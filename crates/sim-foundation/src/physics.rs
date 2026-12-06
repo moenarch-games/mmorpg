@@ -1053,10 +1053,11 @@ impl World {
 
     /// Lets every walking body step up small ledges from the next [`World::step`] on (#750), and
     /// follow ground as far below as it climbs (#1640), or with `None` (the default) stops it at
-    /// their faces. Only a walk steps: a body not rising, not weightless, with its legs down (no
-    /// bottom [`Trim`]) and on support at the start of its move, or riding up the riser its
-    /// last move stepped (a slow walk climbs a riser's rounded edge over a few moves, which
-    /// neither settles nor falls). A jump or a fall never climbs a ledge.
+    /// their faces. Only a walk steps: a body standing (no [`Trim`]: not rolling, its legs
+    /// untucked), not rising, not weightless and on support at the start of its move, or just
+    /// off a nosing it walked over. A slow walk headed into a riser reaches far enough to step
+    /// it in one move. Both rules read only the body's pose and velocity, so a restored world
+    /// steps as the unbroken one. A jump, fall or roll never steps.
     pub fn set_step_up(&mut self, step_up: Option<StepUp>) -> Result<(), PhysicsError> {
         dispatch!(self, &mut self.worlds, world => world.set_step_up(step_up))
     }
@@ -1786,11 +1787,17 @@ mod tests {
         assert!(x < 150.0, "walked down at {speed}: x {x}");
         assert!((y - 90.0).abs() < 0.5, "feet on the floor at {speed}: {y}");
         for (tick, pair) in down.windows(2).enumerate() {
-            // Physics Engine stays grounded throughout; the Rapier oracle loses ground for a
-            // tick while a slow walk rolls over a nosing.
+            // Never off the ground two ticks running: a slow walk rests a tick on a nosing's
+            // rounded edge, past where it is walkable, before the step down sets it on the next
+            // tread; a run stays grounded throughout on Physics Engine. The Rapier oracle loses
+            // ground a tick at slow and fast paces alike.
             assert!(
-                pair[1].1 || !engine,
-                "airborne on the way down at {speed}, tick {tick}: {down:?}"
+                pair[0].1 || pair[1].1 || !engine,
+                "airborne two ticks running on the way down at {speed}, tick {tick}: {down:?}"
+            );
+            assert!(
+                pair[1].1 || !engine || speed < 6,
+                "a run airborne on the way down at {speed}, tick {tick}: {down:?}"
             );
             assert!(
                 pair[1].0 <= pair[0].0 + 1.5,

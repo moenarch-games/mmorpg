@@ -21,7 +21,7 @@ t=1000 hunter p1 e1 ack6 (-5381,1008,93) sees[]
 t=1156 hunter move -> applied seq=7 epoch=1 forward=1 strafe=0 facing=49152
 t=1157 hunter p1 e1 ack7 (-5394,1148,1703) sees[]
 t=1200 hunter p1 e1 ack7 (-5845,1136,1705) sees[]
-t=1400 hunter p1 e1 ack7 (-7936,1190,1708) sees[]
+t=1400 hunter p1 e1 ack7 (-7936,1190,1709) sees[]
 t=1460 hunter move -> applied seq=8 epoch=1 forward=1 strafe=0 facing=32768
 t=1461 hunter p1 e1 ack8 (-8566,1190,1698) sees[]
 t=1470 hunter select_target -> applied seq=9 epoch=1 entity=creature:108

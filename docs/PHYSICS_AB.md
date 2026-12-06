@@ -327,7 +327,7 @@ Measured at the commit the timing table names:
 | vale-crowded-fights-64 | 297 / 124 (bots step in, #1249) | 2 apart (max 9.4) | continues |
 | vale-ogre-brawl | 73.9 / 1.2 (from tick 53) | 3 apart (max 31.7) | continues |
 | vale-mill-hoist | 0.001 / 0.07 | 59 apart (max 810) | continues |
-| vale-mill-ramps | 0.67 / 1.1 | 0 apart (max 0.72) | continues |
+| vale-mill-ramps | 0.76 / 5.1 (the dock's planks stepped a tick apart, #1640) | 0 apart (max 0.72) | continues |
 | vale-charge-path | 0 / 0.03 | 0 apart (max 0.72) | continues |
 | vale-watch-post | 0 / 0.01 | 44 apart (max 907) | continues |
 | vale-crate-shove | 3.0 / 0.22 (player 2 stops at its crate) | 2 apart (max 2.5); crates 2.5 short of Rapier's slide | continues |
@@ -404,6 +404,14 @@ Intentional or explained differences:
    every tick. Growing back never sets a capsule inside the rock (#1660): before, a cast 2 units
    narrower than the capsule passed an overhang steeper than about 48°, the capsule grew into
    it, and the engine pushed it out of the rock (difference 6) while Rapier left it there.
+9. **Step-up (#1640).** Both arms step a standing walk up risers to 28 units and follow it down
+   as far: Physics Engine through its autostep and the adapter's step down, Rapier through its
+   controller's autostep and snap. The adapter's rules are the same on both arms and read only
+   the body's pose and velocity, so a restored zone steps exactly as the unbroken run: a slow
+   walk headed into a riser reaches 9 units (`shared::reach_step`), and a walk off a nosing
+   does not fall (`shared::walks_off`). The arms take a step a tick apart where the walker meets
+   it at a different phase (the mill dock's planks in `vale-mill-ramps`, about 5 units for that
+   tick). Physics Engine climbs risers up to 30 units, Rapier to 29.
 
 ## 60 Hz (#379)
 

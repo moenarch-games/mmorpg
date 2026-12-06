@@ -92,8 +92,6 @@ pub(super) struct World {
     controller: KinematicCharacterController,
     bodies: BTreeMap<BodyId, RigidBody>,
     handles: BTreeMap<BodyId, Handles>,
-    /// The bodies whose last walking move rose (#1640), as on the Physics Engine arm.
-    riding: BTreeSet<BodyId>,
     #[cfg(feature = "physics-ab")]
     controller_collisions: AtomicU64,
 }
@@ -112,7 +110,6 @@ impl Clone for World {
         let mut world = Self::new(Vec3i::ZERO);
         world.gravity = self.gravity;
         world.controller = self.controller;
-        world.riding = self.riding.clone();
         world.bodies = self.bodies.clone();
         world.ground = self.ground.clone();
         world.rebuild();
@@ -483,7 +480,6 @@ impl World {
             },
             bodies: BTreeMap::new(),
             handles: BTreeMap::new(),
-            riding: BTreeSet::new(),
             #[cfg(feature = "physics-ab")]
             controller_collisions: AtomicU64::new(0),
         }
@@ -581,7 +577,6 @@ impl World {
 
     pub fn remove_body(&mut self, id: BodyId) -> Option<RigidBody> {
         let body = self.bodies.remove(&id)?;
-        self.riding.remove(&id);
         if in_fixed_world(&body) {
             self.fixed = None;
         }
@@ -607,8 +602,6 @@ impl World {
     /// Places a moving body at `position` without resolving contact: placement by the zone
     /// (respawns, evade resets, recovery), never movement.
     pub fn set_position(&mut self, id: BodyId, position: Vec3i) -> Result<(), PhysicsError> {
-        // A placed body climbs nothing it was stepping (#1640).
-        self.riding.remove(&id);
         self.place(id, exact(position))
     }
 
@@ -686,6 +679,7 @@ impl World {
             body,
             body.position,
             QueryFilter::default().predicate(&predicate),
+            SUPPORT_REACH,
         )
         .is_some()
     }
@@ -897,26 +891,32 @@ impl World {
             // into the ground, which the controller answers with a nudge back up. A body just
             // above the ground settles onto it.
             let mut settle = 0.0;
-            // Only a walk steps up (#1640), and one riding up a riser neither settles nor falls,
-            // as on the Physics Engine arm.
+            // Only a walk steps up (#1640), and one walking off a nosing does not fall, as on
+            // the Physics Engine arm.
             let mut walking = false;
-            let legs_down = body.trim.bottom == 0;
-            let riding = !body.weightless
-                && legs_down
-                && velocity[1] <= 0.0
-                && self.controller.autostep.is_some()
-                && self.riding.contains(&id);
-            match (!body.weightless && !riding).then(|| self.ground_gap(body, body.position)) {
+            // Standing: neither rolling (a lowered top) nor with tucked legs (#1605).
+            let standing = body.trim == super::Trim::NONE;
+            let gap = (!body.weightless).then(|| self.ground_gap(body, body.position));
+            let walks_off = match (self.controller.autostep, gap) {
+                (
+                    Some(CharacterAutostep {
+                        max_height: CharacterLength::Absolute(height),
+                        ..
+                    }),
+                    Some(gap),
+                ) if standing && super::shared::walks_off(velocity, gap) => self
+                    .ground_gap_within(body, body.position, CONTACT_OFFSET + height)
+                    .is_some(),
+                _ => false,
+            };
+            match gap {
                 // A swimmer (#274) keeps the vertical velocity the zone gave it.
-                None => {
-                    if riding {
-                        velocity[1] = 0.0;
-                        walking = true;
-                    }
-                }
+                None => {}
+                // Off a nosing (`shared::walks_off`): no fall.
+                Some(_) if walks_off => walking = true,
                 Some(Some(gap)) if velocity[1] <= 0.0 => {
                     velocity[1] = 0.0;
-                    walking = legs_down;
+                    walking = standing;
                     if gap > GAP_TOLERANCE_UNITS {
                         settle = -gap;
                     }
@@ -938,10 +938,18 @@ impl World {
                 velocity[1] + settle + carry[1],
                 velocity[2] + carry[2],
             ];
+            // A slow walk into a riser reaches far enough to step it (#1640).
+            let desired = if walking
+                && self.controller.autostep.is_some()
+                && velocity[0].hypot(velocity[2]) < super::shared::STEP_REACH_UNITS
+            {
+                super::shared::reach_step(desired, self.riser_ahead(body))
+            } else {
+                desired
+            };
             // A body with nowhere to go stays exactly where it is: asked to move nowhere, the
             // controller still snaps and nudges it by fractions of a unit.
             if desired == [0.0; 3] {
-                self.riding.remove(&id);
                 self.bodies
                     .get_mut(&id)
                     .ok_or_else(|| error("moving body vanished"))?
@@ -971,12 +979,6 @@ impl World {
                 )?;
             }
             let to = [from[0] + moved[0], from[1] + moved[1], from[2] + moved[2]];
-            // A walk that rose stepped up or rides up a riser: its next move goes on climbing.
-            if walking && to[1] - body.position[1] > 1.0e-3 {
-                self.riding.insert(id);
-            } else {
-                self.riding.remove(&id);
-            }
             let supported = grounded && self.ground_below(body, to);
             if (supported && velocity[1] <= 0.0)
                 || (velocity[1] > 0.0 && vertical_contact && moved[1] < velocity[1] - 1.0e-3)
@@ -1107,19 +1109,66 @@ impl World {
     /// How far (units) static ground within the support reach lies below `body` at
     /// `position`, beyond the controller's contact offset.
     fn ground_gap(&self, body: &RigidBody, position: [f32; 3]) -> Option<f32> {
+        self.ground_gap_within(body, position, SUPPORT_REACH)
+    }
+
+    /// [`Self::ground_gap`] within `reach` metres.
+    fn ground_gap_within(&self, body: &RigidBody, position: [f32; 3], reach: f32) -> Option<f32> {
         self.support_gap(
             body,
             position,
             Self::without_open_floor(QueryFilter::only_fixed(), self.open_floor(body, position)),
+            reach,
         )
     }
 
-    /// [`Self::ground_gap`] against the colliders `filter` admits.
+    /// Whether a fixed face too steep to stand on lies just ahead of `body` along its horizontal
+    /// velocity and facing it within 45° (#1640), as on the Physics Engine arm: a riser a walk
+    /// heads into.
+    fn riser_ahead(&self, body: &RigidBody) -> bool {
+        let [x, _, z] = body.velocity;
+        let length = x.hypot(z);
+        if length == 0.0 {
+            return false;
+        }
+        let queries = self.world.broad_phase.as_query_pipeline(
+            &self.queries,
+            &self.world.bodies,
+            &self.world.colliders,
+            Self::without_open_floor(
+                QueryFilter::only_fixed(),
+                self.open_floor(body, body.position),
+            ),
+        );
+        queries
+            .cast_shape(
+                &Pose::from_translation(raised(body, body.position)),
+                Vector::new(x / length, 0.0, z / length),
+                &body_capsule(body),
+                ShapeCastOptions {
+                    target_distance: CONTACT_OFFSET,
+                    stop_at_penetration: false,
+                    max_time_of_impact: CONTACT_OFFSET
+                        + super::shared::RISER_REACH_UNITS / UNITS_PER_METRE,
+                    compute_impact_geometry_on_penetration: true,
+                },
+            )
+            .is_some_and(|(_, hit)| {
+                let normal = hit.normal1;
+                let facing = -(normal.x * x + normal.z * z) / length;
+                normal.dot(Vector::Y) < self.controller.max_slope_climb_angle.cos()
+                    && facing > 0.0
+                    && facing >= std::f32::consts::FRAC_1_SQRT_2 * normal.x.hypot(normal.z)
+            })
+    }
+
+    /// [`Self::ground_gap`] against the colliders `filter` admits, within `reach` metres.
     fn support_gap(
         &self,
         body: &RigidBody,
         position: [f32; 3],
         filter: QueryFilter<'_>,
+        reach: f32,
     ) -> Option<f32> {
         // Rapier reports only the first hit. A capsule leaning on a face too steep to stand on
         // (a ramp's chute end, #59) can still stand on the terrain beside it (#423), so a
@@ -1146,7 +1195,7 @@ impl World {
                 ShapeCastOptions {
                     target_distance: CONTACT_OFFSET,
                     stop_at_penetration: false,
-                    max_time_of_impact: SUPPORT_REACH,
+                    max_time_of_impact: reach,
                     compute_impact_geometry_on_penetration: true,
                 },
             )?;

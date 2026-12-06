@@ -23,6 +23,36 @@ pub(super) const DEBRIS_REST_SPIN: f32 = 0.9 / crate::TICK_HZ as f32;
 /// turning point, does not freeze short of where buoyancy, weight and contact balance.
 pub(super) const WATER_REST_SPEED_UNITS: f32 = 2.0 / crate::TICK_HZ as f32;
 pub(super) const WATER_REST_CHANGE_UNITS: f32 = 1.0 / crate::TICK_HZ as f32;
+/// How far beyond its contact offset (units) a walker looks ahead along its intent for a riser
+/// it walks into (#1640, [`STEP_REACH_UNITS`]).
+pub(super) const RISER_REACH_UNITS: f32 = 2.0;
+/// The least horizontal reach (units) of a walking move headed into a riser (#1640). The
+/// autostep sets a character onto a step no further than its move reaches, and a capsule set
+/// down short of the tread rests on the step's rounded edge where it is too steep, so a slower
+/// move would slide back off the step every tick (both backends). A walk headed into a riser
+/// within 45° of head-on reaches at least this far; a wall blocks it all the same.
+pub(super) const STEP_REACH_UNITS: f32 = 9.0;
+
+/// Whether a walk carries on off the ground (#1640), both backends' rule: a walker (no vertical
+/// velocity at all, a horizontal intent) with no ground within the ground prediction, which the
+/// caller has found within the step's height below, has just walked off a stair's nosing. It
+/// walks on without falling, and the step down sets it on the tread below. Read from the
+/// body's pose and velocity alone, so a restored zone walks as the unbroken run does.
+#[allow(clippy::float_cmp)]
+pub(super) fn walks_off(velocity: [f32; 3], gap: Option<f32>) -> bool {
+    velocity[1] == 0.0 && (velocity[0] != 0.0 || velocity[2] != 0.0) && gap.is_none()
+}
+
+/// A walking move's `desired` translation (units), its horizontal reach raised to
+/// [`STEP_REACH_UNITS`] while it heads into a riser (`into_riser`).
+pub(super) fn reach_step(desired: [f32; 3], into_riser: bool) -> [f32; 3] {
+    let length = libm::hypotf(desired[0], desired[2]);
+    if !into_riser || length == 0.0 || length >= STEP_REACH_UNITS {
+        return desired;
+    }
+    let scale = STEP_REACH_UNITS / length;
+    [desired[0] * scale, desired[1], desired[2] * scale]
+}
 
 /// Whether a just-stepped piece, moving at `before` ahead of the step, settles: it may, it is
 /// slower than [`DEBRIS_REST_SPEED_UNITS`] and turns slower than [`DEBRIS_REST_SPIN`], and in
