@@ -2788,7 +2788,8 @@ impl<D: Fn(&str) -> f32> Frame<'_, D> {
     /// rate rounded to thousandths, so the hurt volumes the zone measured at that phase stand
     /// on the drawn limbs. Without the zone's clock (any other unit) it plays on its own.
     fn phased(&self, want: Want) -> Want {
-        let Some(tick) = self.cues.tick.filter(|_| !want.once) else {
+        // Reduced motion holds every clip still, phased or not.
+        let Some(tick) = self.cues.tick.filter(|_| !want.once && !self.cues.reduced) else {
             return want;
         };
         let duration = (self.duration)(want.clip);
