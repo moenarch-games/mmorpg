@@ -425,18 +425,27 @@ pub(crate) fn build(
             },
         });
     }
-    // Aerated water belongs at disturbances, not along every quiet stretch.
+    // Aerated water belongs at disturbances, not along every quiet stretch. The cascade falls
+    // into the mill race where there is one (#1598, Greyhaven ground 4), at its own level, and
+    // its foam starts half a metre down the race, off the raised Wolfrun ford beside the fall.
+    let (plunge, [plunge_start, plunge_end]) = content::mill_race().map_or(
+        (level, [[-41.9, 23.85], [-40.5, 22.5]]),
+        |race| (metres(race.surface) + 0.012, [[-41.5, 23.45], [-40.1, 22.1]]),
+    );
+    // The wheel's foam lies in the brook below it: with a mill race the brook begins half a
+    // metre further down, where the race falls into it.
+    let mill_x = if content::mill_race().is_some() { [-32.1, -30.6] } else { [-32.7, -31.2] };
     for (name, start, end, speed) in [
         (
             "plunge",
-            [-41.9, level + 0.006, 23.85],
-            [-40.5, level + 0.006, 22.5],
+            [plunge_start[0], plunge + 0.006, plunge_start[1]],
+            [plunge_end[0], plunge + 0.006, plunge_end[1]],
             0.9,
         ),
         (
             "mill",
-            [-32.7, level + 0.006, 20.],
-            [-31.2, level + 0.006, 20.],
+            [mill_x[0], level + 0.006, 20.],
+            [mill_x[1], level + 0.006, 20.],
             0.65,
         ),
         (
@@ -471,7 +480,8 @@ pub(crate) fn build(
                     point(segment, 1.),
                 ]);
             }
-            if wet_flow(g, &foam, start, end, level) {
+            // Each disturbance at its own water's level: the start's, less its 6 mm lift.
+            if wet_flow(g, &foam, start, end, start[1] - 0.006) {
                 animated.push(Animated {
                     draws: vec![draw(
                         &format!("brook-{name}-foam-{trail}"),
@@ -614,7 +624,7 @@ pub(crate) fn culvert(b: &mut Batcher) {
         .filter(|c| (content::CULVERT_POST..=content::CULVERT_TOP).contains(&c.id))
     {
         // Where a terrain candidate moves it (#1598), as the zone's collider.
-        let by = mmorpg_core::greyhaven_vale::candidate::moved(c.id).unwrap_or([0; 3]);
+        let by = mmorpg_core::greyhaven_vale::world_changes::moved(c.id).unwrap_or([0; 3]);
         let p = [0, 1, 2].map(|axis| metres(c.position[axis] + by[axis]));
         let h = c.half_extents.map(metres);
         let shape = box_shape();
@@ -822,9 +832,13 @@ mod tests {
     fn upper_water_clears_the_terrain_to_the_lake() {
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
+        // Within half a metre of the centre line: Greyhaven ground 4 (#1598) shapes the banks to
+        // rise out of the water toward its edge (1.3 m; on the outlet, levees whose crest stands
+        // just above the surface), so the bed meets the surface there instead of lying under it
+        // to the volume's full width.
         for (points, water_surface, width) in [
-            (content::inflow(), content::UPPER_SURFACE, 1.25),
-            (content::outlet(), content::UPPER_SURFACE, 1.25),
+            (content::inflow(), content::UPPER_SURFACE, 0.5),
+            (content::outlet(), content::UPPER_SURFACE, 0.5),
         ] {
             let water = metres(water_surface);
             for pair in points.windows(2) {

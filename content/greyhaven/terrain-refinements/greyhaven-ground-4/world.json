@@ -1,0 +1,380 @@
+{
+  "note": "The candidate build's world changes (candidate.rs): written to world.json beside candidate.bin.",
+  "brook": {
+    "surface": -60,
+    "note": "The Greyhaven Brook 0.55 m lower, between walls below the paths, on a new course: west to east through the Outpost into a sink at the Millbrook cliff's foot. Each point carries the bed's waterline half width and centre depth (cm), as landscape.json's villageBed; above the mill's wheel the accepted reach is a mill race at the accepted level (millRace). The ford is the stair spot, where the stepping stones cross.",
+    "course": {
+      "points": [
+        [
+          -3150,
+          2000
+        ],
+        [
+          -2500,
+          2500
+        ],
+        [
+          -1850,
+          3000
+        ],
+        [
+          -1100,
+          3280
+        ],
+        [
+          -450,
+          3220
+        ],
+        [
+          0,
+          3160
+        ],
+        [
+          600,
+          3120
+        ],
+        [
+          1250,
+          3150
+        ],
+        [
+          1750,
+          3330
+        ],
+        [
+          2200,
+          3450
+        ],
+        [
+          2700,
+          3460
+        ],
+        [
+          3230,
+          3330
+        ],
+        [
+          3550,
+          3330
+        ],
+        [
+          3800,
+          3350
+        ]
+      ],
+      "bed": [
+        [
+          100,
+          60
+        ],
+        [
+          150,
+          70
+        ],
+        [
+          160,
+          70
+        ],
+        [
+          170,
+          70
+        ],
+        [
+          150,
+          70
+        ],
+        [
+          135,
+          70
+        ],
+        [
+          140,
+          70
+        ],
+        [
+          145,
+          70
+        ],
+        [
+          130,
+          30
+        ],
+        [
+          150,
+          70
+        ],
+        [
+          150,
+          70
+        ],
+        [
+          130,
+          35
+        ],
+        [
+          120,
+          60
+        ],
+        [
+          100,
+          50
+        ]
+      ],
+      "ford": [
+        1750,
+        3330
+      ],
+      "millRace": {
+        "surface": -5,
+        "points": [
+          [
+            -4200,
+            2400
+          ],
+          [
+            -4000,
+            2200
+          ],
+          [
+            -3400,
+            2000
+          ],
+          [
+            -3300,
+            2000
+          ]
+        ],
+        "bed": [
+          [
+            170,
+            35
+          ],
+          [
+            210,
+            35
+          ],
+          [
+            100,
+            24
+          ],
+          [
+            100,
+            35
+          ]
+        ],
+        "note": "From the rim's cascade to the mill's wheel at the accepted level and on the accepted bed: below the cascade the rim's rock (45005) lies buried under the bed, and a lower brook would bare it across the Wolfrun ford. The brook falls 0.55 m at the wheel."
+      }
+    }
+  },
+  "moves": [
+    {
+      "collider": 104,
+      "by": [
+        0,
+        0,
+        200
+      ],
+      "dressing": [
+        "settlement-prop-11-shop-sign-tailor"
+      ],
+      "note": "House 104 (the tailor's) 2 m south, with its porch and sign, for the brook's south bend before it."
+    },
+    {
+      "collider": 44444,
+      "by": [
+        0,
+        0,
+        200
+      ],
+      "note": "The tailor's sign post, with the house."
+    },
+    {
+      "collider": 105,
+      "by": [
+        0,
+        0,
+        60
+      ],
+      "note": "House 105 0.6 m south: the brook narrows past its corner to the stair spot."
+    },
+    {
+      "collider": 44448,
+      "by": [
+        0,
+        0,
+        60
+      ],
+      "note": "House 105's sign post 0.6 m south, with its house."
+    },
+    {
+      "collider": 106,
+      "by": [
+        -30,
+        0,
+        450
+      ],
+      "note": "House 106 4.5 m south (and 0.3 m west, clear of the palisade's corner), with its porch: the brook bends south past the market's back fence."
+    },
+    {
+      "collider": 107,
+      "by": [
+        700,
+        0,
+        -450
+      ],
+      "note": "The well 8.3 m to the plaza's east edge, above the stair spot, between the spawn grid's slots and the market's lantern."
+    },
+    {
+      "collider": 65069,
+      "by": [
+        700,
+        0,
+        -450
+      ],
+      "note": "The well's winding frame, with it."
+    },
+    {
+      "collider": 7103,
+      "dressing": [
+        "outpost-lamp-4"
+      ],
+      "by": [
+        200,
+        0,
+        -250
+      ],
+      "note": "The Outpost layout's lamp by the market (outpost-lamp-4) 3.2 m, off the stair spot's north flight."
+    },
+    {
+      "collider": 108,
+      "by": [
+        200,
+        0,
+        700
+      ],
+      "note": "The Outpost waystone 7.3 m to the bridge's south end, west of the South Road, off the brook's new course."
+    },
+    {
+      "collider": 550,
+      "by": [
+        -400,
+        0,
+        0
+      ],
+      "note": "The shrine's arch moves in with the smaller plaza's east edge (candidate 3)."
+    },
+    {
+      "collider": 551,
+      "by": [
+        -400,
+        0,
+        0
+      ],
+      "note": "The shrine's east walls move in with it."
+    },
+    {
+      "collider": 552,
+      "by": [
+        -400,
+        0,
+        0
+      ]
+    },
+    {
+      "collider": 555,
+      "by": [
+        -400,
+        0,
+        0
+      ],
+      "note": "The pillars move in to flank the cave mouth."
+    },
+    {
+      "collider": 556,
+      "by": [
+        -400,
+        0,
+        0
+      ]
+    },
+    {
+      "collider": 557,
+      "by": [
+        -400,
+        0,
+        0
+      ],
+      "note": "The fallen blocks move in with the wall they fell from."
+    },
+    {
+      "dressing": [
+        "quest-drowned-inscription"
+      ],
+      "by": [
+        -400,
+        0,
+        0
+      ],
+      "note": "The drowned inscription moves in with the plaza's east edge: it stood on the removed east row (owner, 2026-12-06)."
+    }
+  ],
+  "evidence": [
+    {
+      "spot": "the drowned inscription",
+      "at": [
+        -8020,
+        200,
+        -5400
+      ],
+      "note": "The quest's spot, with its stone on the 8 m plaza."
+    }
+  ],
+  "spawns": [
+    {
+      "creature": 903,
+      "at": [
+        1660,
+        2790
+      ],
+      "note": "The breakable barrel out of the stair spot's ford, to the top of its north flight."
+    },
+    {
+      "creature": 904,
+      "at": [
+        -1900,
+        3500
+      ],
+      "note": "The breakable crate off the brook's new north wall, beside house 103 on the south bank."
+    },
+    {
+      "npc": 8,
+      "at": [
+        -2560,
+        1875
+      ],
+      "note": "The western guard, who watches the mill towpath, off the brook's new course below the mill to the bank above it."
+    },
+    {
+      "npc": 16,
+      "at": [
+        2120,
+        2520
+      ],
+      "note": "Herbalist Nessa, out of the well's new place, beside the market's lantern."
+    },
+    {
+      "npc": 20,
+      "at": [
+        1640,
+        2900
+      ],
+      "note": "Washer Elin, who stood in the new water, at the top of the stair spot's north flight: the washing steps."
+    }
+  ],
+  "remove": [
+    "shrine-floor-1",
+    "shrine-floor-2",
+    "shrine-floor-3",
+    "shrine-shells-1"
+  ]
+}

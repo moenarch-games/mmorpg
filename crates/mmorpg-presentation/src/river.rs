@@ -51,7 +51,7 @@ const FORD_STONES: usize = 6;
 /// Where the stepping stones cross: the accepted ford, or a terrain candidate's on its own
 /// course (#1598).
 fn ford() -> [f64; 2] {
-    mmorpg_core::greyhaven_vale::candidate::brook_course()
+    mmorpg_core::greyhaven_vale::world_changes::brook_course()
         .and_then(|course| course.ford)
         .map_or(FORD, |at| at.map(metres))
 }

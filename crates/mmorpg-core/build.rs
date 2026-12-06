@@ -9,6 +9,9 @@
 //! `world.json` (the brook's level, moved structures, removed dressing), `dressing.json` (added
 //! dressing placements) and `collision.json` (their collision, from the one collision
 //! generator). Each is embedded when present and empty otherwise.
+//!
+//! The brook's level is generated as a constant: the candidate's, and the one an adopted
+//! refinement's `world.json` sets (`content/greyhaven/terrain-refinements/<name>/`).
 
 use std::{
     env, fs,
@@ -72,24 +75,53 @@ fn main() {
         fs::write(out_dir.join(embedded), text).expect("the build directory is writable");
     }
     // The brook's level is a constant every reader shares, so it is generated, not parsed at
-    // run time.
-    let brook_surface = if world.is_empty() {
-        None
-    } else {
-        let value: serde_json::Value =
-            serde_json::from_str(&world).expect("the candidate's world.json is valid JSON");
+    // run time: the candidate's, if it sets one, else the last adopted refinement's (#1598).
+    let surface_of = |world: &str, origin: &str| -> Option<i64> {
+        if world.trim().is_empty() {
+            return None;
+        }
+        let value: serde_json::Value = serde_json::from_str(world)
+            .unwrap_or_else(|error| panic!("{origin} is not valid JSON: {error}"));
         value.pointer("/brook/surface").map(|surface| {
             surface
                 .as_i64()
                 .expect("brook.surface is a whole number of units")
         })
     };
+    let brook_surface = surface_of(&world, "the candidate's world.json");
+    let refinements = Path::new(&env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"))
+        .join("../../content/greyhaven/terrain-refinements");
+    println!("cargo:rerun-if-changed={}", refinements.display());
+    let mut adopted: Vec<PathBuf> = fs::read_dir(&refinements)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path().join("world.json"))
+                .filter(|path| path.exists())
+                .collect()
+        })
+        .unwrap_or_default();
+    adopted.sort();
+    let mut adopted_surface = None;
+    for path in &adopted {
+        println!("cargo:rerun-if-changed={}", path.display());
+        let text = fs::read_to_string(path)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        adopted_surface = surface_of(&text, &path.display().to_string()).or(adopted_surface);
+    }
+    let constant = |surface: Option<i64>| {
+        surface.map_or_else(|| "None".to_owned(), |surface| format!("Some({surface})"))
+    };
     fs::write(
         out_dir.join("terrain-candidate-consts.rs"),
         format!(
             "/// The Greyhaven Brook's surface in a candidate build that sets one (units).\n\
-             pub const BROOK_SURFACE: Option<i32> = {};\n",
-            brook_surface.map_or_else(|| "None".to_owned(), |surface| format!("Some({surface})"))
+             pub const BROOK_SURFACE: Option<i32> = {};\n\
+             /// The Greyhaven Brook's surface as the adopted refinements set it (units), in\n\
+             /// their folders' order under `content/greyhaven/terrain-refinements/`.\n\
+             pub const ADOPTED_BROOK_SURFACE: Option<i32> = {};\n",
+            constant(brook_surface),
+            constant(adopted_surface),
         ),
     )
     .expect("the build directory is writable");

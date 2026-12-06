@@ -132,8 +132,7 @@
       "name": "masonry",
       "bundle": "scenery/greyhaven-masonry.kit",
       "descriptor": "greyhaven-masonry-descriptor",
-      "about": "Greyhaven's waterside masonry (asset-tooling#915): channel walls, steps, abutments, house foundations and bed stones. Only a terrain candidate under review places it (#1598).",
-      "candidate": true,
+      "about": "Greyhaven's waterside masonry (asset-tooling#915): channel walls, steps, abutments, house foundations and bed stones. Greyhaven ground 4 places it along the brook (#1598).",
       "entries": [
         "greyhaven-masonry.kit.abutment-h10",
         "greyhaven-masonry.kit.abutment-h15",

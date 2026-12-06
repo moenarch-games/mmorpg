@@ -2,13 +2,17 @@
 //! low drainage culverts. Immutable content shared by physics and both presentations.
 use crate::{StaticCollider, WaterChannel, WaterVolume};
 
-/// The brook's level: the accepted one, or a terrain candidate's (#1598).
-pub const SURFACE: i32 = match super::candidate::BROOK_SURFACE {
-    Some(surface) => surface,
-    None => GROUND_SURFACE,
+/// The brook's level: a terrain candidate's, else the adopted refinements' (#1598: Greyhaven
+/// ground 4 lays it 0.55 m below the authored ground's carve), else the carve's own.
+pub const SURFACE: i32 = match (
+    super::candidate::BROOK_SURFACE,
+    super::candidate::ADOPTED_BROOK_SURFACE,
+) {
+    (Some(surface), _) | (None, Some(surface)) => surface,
+    (None, None) => GROUND_SURFACE,
 };
-/// The level the authored ground is carved to (`village_ground`): the accepted brook's, which a
-/// candidate's offsets are measured from, whatever level the candidate gives the water.
+/// The level the authored ground is carved to (`village_ground`): the brook's before the
+/// refinements, which their offsets are measured from, whatever level they give the water.
 const GROUND_SURFACE: i32 = -5;
 /// The village water volume covers the broadest cut. The terrain sets the actual banks.
 pub const HALF_WIDTH: i32 = 380;
@@ -27,7 +31,7 @@ pub const OUTLET_CURRENT: i32 = 120;
 /// Authored control points, shared by terrain, authoritative water and client scenery: the
 /// accepted course, or a terrain candidate's (#1598).
 pub fn village() -> &'static [[i32; 2]] {
-    super::candidate::brook_course().map_or_else(accepted_village, |course| &course.points)
+    super::world_changes::brook_course().map_or_else(accepted_village, |course| &course.points)
 }
 /// The accepted course, which the authored ground is carved along ([`village_ground`]) whatever
 /// course a candidate gives the water, and under whose end the sink's rock stands.
@@ -36,7 +40,7 @@ pub fn accepted_village() -> &'static [[i32; 2]] {
 }
 /// The waterline half width and centre depth at each of [`village`]'s points.
 fn village_bed() -> &'static [[i32; 2]] {
-    super::candidate::brook_course().map_or_else(
+    super::world_changes::brook_course().map_or_else(
         || super::landscape::data().village_bed.as_slice(),
         |course| &course.bed,
     )
@@ -112,7 +116,7 @@ const MILL_RACE_HALF_WIDTH: i32 = 250;
 /// ordinary build.
 #[must_use]
 pub fn mill_race() -> Option<WaterVolume> {
-    let race = super::candidate::brook_course()?.mill_race.as_ref()?;
+    let race = super::world_changes::brook_course()?.mill_race.as_ref()?;
     Some(WaterVolume {
         name: "Greyhaven Mill Race".to_owned(),
         centre: race.points[0],
@@ -147,7 +151,7 @@ pub fn wet_ground(x: i32, z: i32) -> bool {
             } else {
                 width + BANK_APRON
             }
-    }) || super::candidate::brook_course()
+    }) || super::world_changes::brook_course()
         .and_then(|course| course.mill_race.as_ref())
         .and_then(|race| village_profile(&race.points, &race.bed, x, z))
         .is_some_and(|(distance, width, _)| distance < width + BANK_APRON)

@@ -145,29 +145,31 @@ const AFTER_NATURE: [&str; 13] = [
 ];
 
 fn greyhaven_sources(nature: &str) -> Vec<&str> {
-    BEFORE_NATURE
+    let mut sources: Vec<&str> = BEFORE_NATURE
         .into_iter()
         .chain([nature])
         .chain(AFTER_NATURE)
-        // A terrain candidate's added dressing (#1598); none in an ordinary build.
-        .chain(mmorpg_core::greyhaven_vale::candidate::dressing_source())
-        .collect()
+        .collect();
+    // The terrain refinements' added dressing (#1598): the adopted ones' and a candidate's.
+    for source in mmorpg_core::greyhaven_vale::world_changes::dressing_sources() {
+        sources.push(source);
+    }
+    sources
 }
 
-/// A terrain candidate's changes to the committed placements (#1598): the ones it takes away go,
-/// and the ones over a collider it moves (their `collider` or `fallbackCollider`) or that it names
-/// move with it.
-/// An ordinary build changes nothing.
-fn candidate_changes(mut placements: Vec<Placed>) -> Vec<Placed> {
-    use mmorpg_core::greyhaven_vale::candidate;
-    let removed = candidate::removed_dressing();
-    placements.retain(|placed| removed.iter().all(|name| *name != placed.id));
+/// The terrain refinements' changes to the committed placements (#1598), the adopted ones' and a
+/// candidate's: the ones they take away go, and the ones over a collider they move (their
+/// `collider` or `fallbackCollider`) or that they name move with it.
+fn refinement_changes(mut placements: Vec<Placed>) -> Vec<Placed> {
+    use mmorpg_core::greyhaven_vale::world_changes;
+    let removed: BTreeSet<&str> = world_changes::removed_dressing().collect();
+    placements.retain(|placed| !removed.contains(placed.id.as_str()));
     for placed in &mut placements {
         if let Some(by) = [placed.collider, placed.fallback_collider]
             .into_iter()
             .flatten()
-            .find_map(candidate::moved)
-            .or_else(|| candidate::moved_dressing(&placed.id))
+            .find_map(world_changes::moved)
+            .or_else(|| world_changes::moved_dressing(&placed.id))
         {
             placed.position = [0, 1, 2].map(|axis| placed.position[axis] + by[axis]);
         }
@@ -454,7 +456,7 @@ static GREYHAVEN_PLACED: LazyLock<Vec<Placed>> = LazyLock::new(|| {
     parse(&greyhaven_sources(include_str!(
         "../../../content/greyhaven/dressing/nature.json"
     )))
-    .map(candidate_changes)
+    .map(refinement_changes)
     .expect("committed Greyhaven dressing is valid")
 });
 
@@ -469,7 +471,7 @@ static GREYHAVEN_PLACED: OnceLock<Vec<Placed>> = OnceLock::new();
 #[cfg(all(target_arch = "wasm32", feature = "fetched-nature-dressing"))]
 pub fn seed_nature(bytes: &[u8]) -> Result<(), String> {
     let nature = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
-    let placements = candidate_changes(parse(&greyhaven_sources(nature))?);
+    let placements = refinement_changes(parse(&greyhaven_sources(nature))?);
     GREYHAVEN_PLACED
         .set(placements)
         .map_err(|_| "Greyhaven dressing has already been installed".to_owned())
@@ -807,11 +809,12 @@ mod tests {
                 "masonry"
             ]
         );
-        // The Sunken Shrine (#431): every one of the kit's 14 modules, 44 placed with the
-        // sealed vault's (#1019, #683).
+        // The Sunken Shrine (#431): every one of the kit's 14 modules, 40 placed with the
+        // sealed vault's (#1019, #683): Greyhaven ground 4 (#1598) takes away the east row of
+        // floor slabs and its shells (three slabs and a shell) with the plaza's east edge.
         let shrine = placed_kit("shrine").unwrap();
         assert_eq!(shrine.entries.len(), 14);
-        assert_eq!(shrine.placements(&s, &mixed).len(), 44);
+        assert_eq!(shrine.placements(&s, &mixed).len(), 40);
         for kit in kits {
             assert!(
                 kit.entries.iter().all(|entry| kit.owns(entry)),
@@ -827,7 +830,7 @@ mod tests {
             );
             // A kit only a terrain candidate places (#1598) has placements in a candidate build.
             let candidate_build =
-                mmorpg_core::greyhaven_vale::candidate::dressing_source().is_some();
+                mmorpg_core::greyhaven_vale::candidate::embedded();
             assert!(
                 (kit.candidate && !candidate_build) || !kit.placements(&s, &mixed).is_empty(),
                 "{} is placed",

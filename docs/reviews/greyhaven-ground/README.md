@@ -25,3 +25,9 @@ moves the brook to run from west to east through the Outpost:
 - out through the east palisade into a limestone sink at the Millbrook cliff's foot.
 
 Its pose `water-brook-east` frames the new reach at the reference's angle.
+
+The owner approved candidate 4 as built on 2026-12-06, the mill race included
+([#1598](https://github.com/moenarch-games/mmorpg/issues/1598#issuecomment-7462305185)). It is
+adopted as the refinement `greyhaven-ground-4` (`content/greyhaven/terrain-refinements/`,
+[Adopted refinements](../../TERRAIN_CANDIDATE.md#adopted-refinements)): its ground, and its world
+files (the course, moves, spawns, evidence and the masonry with its collision), are content.

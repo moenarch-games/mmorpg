@@ -1,0 +1,293 @@
+{
+  "area": {
+    "area": 11,
+    "margin": 400000,
+    "name": "Farmland and Hamlets"
+  },
+  "baseGround": "532f5d1a42b7d82f",
+  "block": {
+    "columns": 955,
+    "origin": [
+      -190800,
+      -148400
+    ],
+    "rows": 743,
+    "step": 400,
+    "zoneCell": [
+      0,
+      0
+    ]
+  },
+  "bytes": 1432955,
+  "checks": {
+    "changedSamples": 518249,
+    "exactProtectedMoved": 597,
+    "exactProtectedMovedByChannel": 597,
+    "exactProtectedSamples": 19512,
+    "offsetCm": {
+      "max": 405,
+      "meanInSubject": -16.1,
+      "min": -500,
+      "rms": 158.7
+    },
+    "samples": 709565,
+    "windowEdgeMoved": 0
+  },
+  "format": "mmorpg.greyhaven.terrain-refinement",
+  "generated": {
+    "erodedDigest": "59c1e34f4ccda73c",
+    "erodedFingerprint": "26a61b4494f24af1"
+  },
+  "input": {
+    "contentRevision": "8d6dad6e0456a874",
+    "fixtureFingerprint": "31d9843b2555736d4661bed8a4148f08f0e1db303eccd2f9810bda9cfd21d9fd",
+    "fixtureSha256": "f4f1dea43940360f759f9291c2d57114634732656a547715e0557cb7ae9651d9",
+    "mmorpgCommit": "b7b771b6eda086a7e509d609ac2f1b239ba70925",
+    "mmorpgDirty": false,
+    "spec": "content/greyhaven/authoring/terrain-candidates/greyhaven-ground-4.json",
+    "specSha256": "008b8b343e6ae6490f47dc6c2ba22d5d65c75d6cdcdda5f4ff263fbdea3b64ec",
+    "worldgenCommit": "019712fc171b0d20c8b71149021c180c80803d23",
+    "worldgenDirty": false
+  },
+  "name": "greyhaven-ground-4",
+  "note": "An adopted terrain refinement: content. See docs/TERRAIN_CANDIDATE.md, \"Adopted refinements\".",
+  "offsets": "393dd1a888a46228",
+  "protection": "content/greyhaven/authoring/generation-protection.json",
+  "seeds": {
+    "amplifiedAreas": [
+      {
+        "area": 0,
+        "origin": "derived",
+        "seed": 420900768,
+        "terrain": 768397867
+      },
+      {
+        "area": 1,
+        "origin": "derived",
+        "seed": 1655255239,
+        "terrain": 2050514901
+      },
+      {
+        "area": 2,
+        "origin": "derived",
+        "seed": 2075143463,
+        "terrain": 2621827394
+      },
+      {
+        "area": 3,
+        "origin": "derived",
+        "seed": 4088466700,
+        "terrain": 3634110722
+      },
+      {
+        "area": 4,
+        "origin": "derived",
+        "seed": 2522584288,
+        "terrain": 3601724175
+      },
+      {
+        "area": 5,
+        "origin": "derived",
+        "seed": 3205338534,
+        "terrain": 919339266
+      },
+      {
+        "area": 6,
+        "origin": "derived",
+        "seed": 3774092729,
+        "terrain": 2137987669
+      },
+      {
+        "area": 7,
+        "origin": "derived",
+        "seed": 496171966,
+        "terrain": 3212030937
+      },
+      {
+        "area": 8,
+        "origin": "derived",
+        "seed": 3830964409,
+        "terrain": 453282328
+      },
+      {
+        "area": 9,
+        "origin": "derived",
+        "seed": 1257713584,
+        "terrain": 889510583
+      },
+      {
+        "area": 11,
+        "origin": "derived",
+        "seed": 200424639,
+        "terrain": 2744642291
+      },
+      {
+        "area": 12,
+        "origin": "derived",
+        "seed": 4195923920,
+        "terrain": 2924095450
+      },
+      {
+        "area": 13,
+        "origin": "derived",
+        "seed": 671737150,
+        "terrain": 2610477992
+      },
+      {
+        "area": 14,
+        "origin": "derived",
+        "seed": 2961542349,
+        "terrain": 3805666819
+      },
+      {
+        "area": 15,
+        "origin": "derived",
+        "seed": 2661453572,
+        "terrain": 3191052690
+      },
+      {
+        "area": 16,
+        "origin": "derived",
+        "seed": 1605785818,
+        "terrain": 4246375879
+      },
+      {
+        "area": 17,
+        "origin": "derived",
+        "seed": 1601713090,
+        "terrain": 2343778940
+      },
+      {
+        "area": 18,
+        "origin": "derived",
+        "seed": 1231884196,
+        "terrain": 4207264574
+      },
+      {
+        "area": 19,
+        "origin": "derived",
+        "seed": 1066166950,
+        "terrain": 271861164
+      },
+      {
+        "area": 20,
+        "origin": "derived",
+        "seed": 3670448869,
+        "terrain": 3822770235
+      },
+      {
+        "area": 21,
+        "origin": "derived",
+        "seed": 2543114995,
+        "terrain": 2998585473
+      },
+      {
+        "area": 22,
+        "origin": "derived",
+        "seed": 1247570700,
+        "terrain": 2666467765
+      },
+      {
+        "area": 23,
+        "origin": "derived",
+        "seed": 3168787294,
+        "terrain": 562224680
+      },
+      {
+        "area": 24,
+        "origin": "derived",
+        "seed": 1702856572,
+        "terrain": 3408124607
+      },
+      {
+        "area": 25,
+        "origin": "derived",
+        "seed": 2771806758,
+        "terrain": 226636757
+      },
+      {
+        "area": 26,
+        "origin": "derived",
+        "seed": 2769837702,
+        "terrain": 2227745834
+      },
+      {
+        "area": 27,
+        "origin": "derived",
+        "seed": 1064437006,
+        "terrain": 2278725153
+      }
+    ],
+    "erosionLayer": 3259605809,
+    "fixture": {
+      "continent": {
+        "source": "content/world/atlas.json",
+        "value": 7331
+      },
+      "region": {
+        "source": "content/greyhaven/authoring/region_design.py",
+        "value": "0x47524559"
+      },
+      "subregion": {
+        "source": "mmorpg-core greyhaven_vale (terrain::SEED, design.json forests and rockfields)",
+        "value": {
+          "forests": "Westmere Woods=0xb61d0f171bedf687;Southwood=0x5b14c4db6be8fd13;Crown Pines=0x7887c702fbfee5a7;Highland Pines=0x2beab81ad7e068ab;Greyfang Pines=0x1b050d2bdf2d0797;Delving Woods=0x4395f3a559d5af96;Eastern Rise Woods=0x2dea412610c9524a;Fenwater Alders=0x60a690cc332769a6;Marsh Alders=0xc0dbd5ae418421e1;Downs Copse=0xb0b6244bb473bf54;Greywater Spinney=0x95914436c4ecb501;Downs North Copse=0x853672c31eb4397b;Downs South Copse=0x921721dbdcb715e9;Greywater Willows=0x2a1b2f96213d0c22;Downs Trees=0x10812be9779234cb;Westmere Meadow Trees=0x3ae0e0550810e6ab;Hamlet Hedgerows=0x9efe8784e0d29f9e;Hollowpine Reach=0xe4c87afa322b359b;Greyfang Ridge Pines=0x9676388f4148ca2c;Greyfang Ridge East Pines=0x2128f245f16bf9e7;Eastwater Alders=0x5d9fe8dbef9618ec;Southmeadow West Copse=0x0639f6ad16fa8eb4;Southmeadow East Copse=0x23329ac78b857476;Eastdown Copse=0xd659ee86cf12b7e6;Eastdown Crown=0x514cb8b02097de83;Eastdown Dell Thicket=0x77da6102d5cd6703;Eastdown Lone Oak=0x2404e53b35d52b4d;Eastdown Hedgerow=0x60aaf83871340a9b;Westmere Shoulder Pines=0xf2103213394d3de4;Southmeadow Shoulder Pines=0xdf2c7e94d48ffa3a;Southwood Shoulder Pines=0xe6582868adf4a102;Millbrook Backhill Pines=0xa7ddfbd97bbc91cd;Greywater Shoulder Woods=0xa0586a465e3e2811;Downs Shoulder Woods=0xc949c2a8ef372e54",
+          "rockfields": "Greyfang Scree=0xb121f051a3de9c02;Crown Boulders=0xc83552b030fdaf32;Delving Boulders=0xdbcb2d477c4261b6;Highland Stones=0x68154f4402cb599e;Downs Stones=0x89e6fc5d1a647058;Southwood Stones=0x06d2285d4b235e6f;Eastern Rise Rocks=0x2879413e62a18936;Greyfang Ridge Rocks=0xa8371c9e082e7fe9;Greyfang Ridge East Rocks=0xbdaca57fbceec4ee",
+          "zoneHills": "0x4752455948494c4c"
+        }
+      }
+    },
+    "spec": {
+      "note": "0x47524559, region_design.py's seed, as for Delving Heights.",
+      "region": 1196574041
+    }
+  },
+  "settings": {
+    "amplified": {
+      "areaProfiles": {},
+      "areaSeeds": {},
+      "blendWeight": 0.35,
+      "profile": {
+        "ridge": 0.5,
+        "roughness": 0.45,
+        "slopeGain": 2.0
+      },
+      "protectionRampCells": 2,
+      "regionBlendCells": 4,
+      "subdivision": 2
+    },
+    "erosion": {
+      "areaProfiles": {},
+      "blendWeight": 0.8,
+      "channelArea": 20000.0,
+      "coarseIterations": 24,
+      "coarseStride": 0,
+      "deposition": 1.0,
+      "erodibility": 0.012,
+      "fineIterations": 40,
+      "hillslopeCreep": 0.45,
+      "maxDeposition": 3.0,
+      "maxIncision": 5.0,
+      "profile": {
+        "erodibility": 1.0,
+        "hardness": 1.0,
+        "talus": 0.8
+      },
+      "protectionRamp": 10,
+      "seed": 1196574041,
+      "sinkFill": 0.25,
+      "slopeHardening": 2.0,
+      "strata": 0.4,
+      "strataWavelength": 60.0,
+      "thermalIterations": 32,
+      "thermalRate": 0.25
+    }
+  },
+  "sha256": "f3135fc6d17db2f97260eeff2c42e86c3cd07179ac44cc36f89bc2b815abc3ae",
+  "version": 1,
+  "world": {
+    "collision.json": "7bffacdfc68dcc14b85dab464121aa97bd5eaf399e94ee085675c86768c5fa2f",
+    "dressing.json": "acceb89bad322fa8bc9462000bb49a3a46725608d951f7b45efbd7a8b44027d0",
+    "world.json": "8e6695d4cd77455258914f8319e90e2257f0c5e83521cfd34ab7352e605a9371"
+  }
+}

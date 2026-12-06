@@ -109,7 +109,7 @@ pub fn parse(source: &str) -> Result<Layout, ZoneError> {
         serde_json::from_str(source).map_err(|_| ZoneError::new("invalid layout JSON"))?;
     // A terrain candidate's moves (#1598) name the decorations that move with them.
     for decoration in &mut layout.decoration {
-        if let Some(by) = super::candidate::moved_dressing(&decoration.id) {
+        if let Some(by) = super::world_changes::moved_dressing(&decoration.id) {
             decoration.position = [
                 decoration.position[0] + by[0],
                 decoration.position[1] + by[2],
