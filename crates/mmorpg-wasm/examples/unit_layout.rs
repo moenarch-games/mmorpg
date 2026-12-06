@@ -22,8 +22,8 @@ fn main() {
         .map(|others| {
             let run = unit_layout::interpolation(others, 64);
             format!(
-                "{{\"dimensions\":{{\"entities\":{}}},\"metrics\":{{\"samples_visited\":{},\"warm_frame_allocations\":{}}}}}",
-                run.units, run.samples_visited, run.warm_frame_allocations,
+                "{{\"dimensions\":{{\"entities\":{}}},\"metrics\":{{\"samples_visited\":{},\"warm_frame_allocations\":{},\"step_tracks\":{}}}}}",
+                run.units, run.samples_visited, run.warm_frame_allocations, run.step_tracks,
             )
         })
         .collect();

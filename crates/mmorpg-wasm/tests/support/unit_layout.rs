@@ -210,6 +210,8 @@ pub struct InterpolationRun {
     pub samples_visited: usize,
     /// The most allocations one measured frame's interpolation made.
     pub warm_frame_allocations: usize,
+    /// The most units the step smoothing (#1640) held a drawn height for after a frame.
+    pub step_tracks: usize,
 }
 
 /// `entities` wolves walking around the viewer at the hub, a projection a frame (the local
@@ -256,12 +258,15 @@ pub fn interpolation(entities: usize, frames: usize) -> InterpolationRun {
         units.push(Rc::new(snapshot.clone()), frame as f64 / 60.);
         let visited = units.samples_visited();
         let before = allocations();
-        units.interpolate(0.5, &[]).expect("interpolated");
+        units
+            .interpolate(0.5, &[], frame as f64 / 60.)
+            .expect("interpolated");
         let allocated = allocations() - before;
         if frame >= warm_up {
             run.units = entities + 1;
             run.samples_visited = run.samples_visited.max(units.samples_visited() - visited);
             run.warm_frame_allocations = run.warm_frame_allocations.max(allocated);
+            run.step_tracks = run.step_tracks.max(units.step_tracks());
         }
     }
     run

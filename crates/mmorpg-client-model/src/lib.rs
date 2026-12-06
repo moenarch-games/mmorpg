@@ -8,7 +8,8 @@
 //! local character-name policy (#1245), and the words for refusals, events, unit names and
 //! the HUD status (#1278), and the minimap, tab targeting, item, aura, cooldown, depths loot,
 //! waystone and quest-brief panel rules (#1280), and the unit frames' target heading, guard,
-//! experience, action-slot lesson and party row words (#1231).
+//! experience, action-slot lesson and party row words (#1231), and drawn height smoothed over
+//! steps and kerbs (#1640).
 //!
 //! Everything here is a plain function or struct over `mmorpg-core` types and
 //! local input, with no I/O and no rendering. The native client calls it
@@ -44,6 +45,7 @@ pub mod power_draw;
 pub mod prediction;
 pub mod quest;
 pub mod solo_combat;
+pub mod step_smoothing;
 pub mod targeting;
 pub mod texts;
 pub mod theme;

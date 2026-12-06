@@ -375,7 +375,8 @@ use sim_foundation::{entity, ramp, rock};
 pub use sim_movement::{
     BACKPEDAL_SPEED_SUBUNITS_PER_TICK, BACKPEDAL_SPEED_UNITS_PER_SECOND,
     JUMP_VELOCITY_SUBUNITS_PER_TICK, JUMP_VELOCITY_UNITS_PER_SECOND, PLAYER_HALF_EXTENTS_UNITS,
-    RUN_SPEED_SUBUNITS_PER_TICK, RUN_SPEED_UNITS_PER_SECOND, approach, climb, roll, surface,
+    RUN_SPEED_SUBUNITS_PER_TICK, RUN_SPEED_UNITS_PER_SECOND, STEP_UP_HEIGHT_UNITS, approach, climb,
+    roll, surface,
 };
 pub use smoke::{MAX_SMOKE_CLOUDS, MAX_SMOKE_RELEASED, SmokeCloud};
 pub use snapshot::{
