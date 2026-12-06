@@ -144,8 +144,9 @@ its combat layer and compares the posed mesh with their bounds.
 A basic strike's slash is its weapon's segment every 1/120 s (`segmentsPerSecond`) from four ticks
 before its contact to two after, measured from the clip both clients play (#1315):
 `contactSegment` (8) is the blade at the clip's contact frame, which the clients fit to the zone's
-contact tick, the four after it the follow-through. The zone tests the whole slash once, on that
-authoritative contact tick, so the hit lands where the cut passes within 33 ms of the blow (#1603).
+contact tick, the four after it the follow-through. The zone tests each tick the segments the blade
+passes then against the bodies where they stand, and a body takes the blow on the first tick the
+blade meets it, once per strike; the contact tick also tests the follow-through (#1618).
 While the strike winds up, `sweptSegments` counts the segments the blade has passed by the sample
 (`sim-combat`'s `trace::swept_frames`): none before its approach, two a tick, through the contact
 segment at the contact. Production Studio draws the passed segments solid and the rest of the cut
