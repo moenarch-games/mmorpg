@@ -27,6 +27,10 @@ physics-ab = ["sim-foundation/physics-ab", "dep:rapier3d", "dep:web-time"]
 # compiled-in ones before anything reads content. Never in release, hosted or Pages builds.
 dev-content = []
 
+[build-dependencies]
+# Reads a terrain candidate's world.json (#1598): the brook level it sets is a constant.
+serde_json = "=1.0.154"
+
 [dev-dependencies]
 # The authored-backend A/B test drives the production engine directly.
 physics-engine.workspace = true

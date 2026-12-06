@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "name": "greyhaven-ground-3",
+  "note": "Review candidate 3 for #1598 (Greyhaven overhaul layer 1: ground), after the owner's decisions on candidate 2 (2026-12-05, docs/reviews/greyhaven-ground/brook-style.png): a narrow brook through the Outpost between dry-stone retaining walls, with steps, abutments, fenced banks and stone foundations under the waterside houses, which move back a little; Stillwater's inflow and outlet on fine ground with a wet bed and dry banks; a smaller Sunken Shrine plaza in a natural shelf, slope and deep bowl. Candidate 2's erosion and channel stage elsewhere. Editing this file makes another candidate; nothing here is adopted content.",
+  "area": "Farmland and Hamlets",
+  "marginMetres": 4000,
+  "keepAdopted": true,
+  "seeds": {
+    "region": 1196574041,
+    "note": "0x47524559, region_design.py's seed, as for Delving Heights."
+  },
+  "amplified": {
+    "subdivision": 2
+  },
+  "erosion": {
+    "seed": 1196574041,
+    "fineIterations": 40,
+    "erodibility": 0.012,
+    "deposition": 1.0,
+    "maxIncision": 5.0,
+    "maxDeposition": 3.0,
+    "slopeHardening": 2.0,
+    "strata": 0.4,
+    "strataWavelength": 60.0,
+    "thermalIterations": 32,
+    "thermalRate": 0.25,
+    "hillslopeCreep": 0.45,
+    "blendWeight": 0.8,
+    "protectionRamp": 10,
+    "profile": {
+      "erodibility": 1.0,
+      "hardness": 1.0,
+      "talus": 0.8
+    }
+  },
+  "world": {
+    "note": "The candidate build's world changes (candidate.rs): written to world.json beside candidate.bin.",
+    "brook": {"surface": -60, "note": "The Greyhaven Brook's level drops 0.55 m, so it runs between walls below the paths instead of level with the meadow."},
+    "moves": [
+      {"collider": 104, "by": [0, 0, 80], "dressing": ["settlement-prop-11-shop-sign-tailor"], "note": "House 104 (the tailor's) moves 0.8 m back from the brook, with its sign, for a path between its door and the wall."},
+      {"collider": 108, "by": [-25, 0, -95], "note": "The Outpost waystone moves 1 m off the brook's new wall line."},
+      {"collider": 684, "by": [0, -55, 0], "note": "The culvert's lintel drops with the brook, so the culvert stays lower than a person."},
+      {"collider": 550, "by": [-400, 0, 0], "note": "The shrine's arch moves in with the smaller plaza's east edge."},
+      {"collider": 551, "by": [-400, 0, 0], "note": "The shrine's east walls move in with it."},
+      {"collider": 552, "by": [-400, 0, 0]},
+      {"collider": 555, "by": [-400, 0, 0], "note": "The pillars move in to flank the cave mouth."},
+      {"collider": 556, "by": [-400, 0, 0]},
+      {"collider": 557, "by": [-400, 0, 0], "note": "The fallen blocks move in with the wall they fell from."}
+    ],
+    "remove": ["shrine-floor-1", "shrine-floor-2", "shrine-floor-3", "shrine-shells-1"],
+    "removeNote": "The shrine plaza's east row of floor slabs and the shells on it: the plaza is 8 m wide instead of 12 m, and the bowl's slope rises over that row."
+  },
+  "channel": {
+    "note": "channel.py on the 4 m lattice: candidate 2's carved beds and banks for the zone's water volumes, and Stillwater's bowl, now filled round a smaller plaza. The brook, Stillwater's inflow and its outlet are shaped on fine ground by the waterside stage instead.",
+    "keep": ["crossing", "ford", "cave", "road", "pad"],
+    "keepFootprints": ["structure", "mesh"],
+    "structures": "regrade",
+    "regradeRaiseCm": 5,
+    "regradeRaiseLowCm": 50,
+    "lowPropM": 3.0,
+    "walkedOn": ["7009", "7090"],
+    "walkedOnNote": "Low, but walked on: the lakeshore dock and its step (tests/world/art_collision.rs) keep the 5 cm rule.",
+    "overWater": ["7009"],
+    "noMargin": ["550", "551", "552", "553", "554"],
+    "noMarginNote": "The shrine's arch and walls stand on the plaza's edges: the bowl beyond them may fill.",
+    "overWaterNote": "The lakeshore dock stands out over the lake on its piles: the bowl may deepen beneath its far end, which already spans water 4 m deep.",
+    "footprintMarginM": 0.5,
+    "largeFootprintM2": 400,
+    "spans": ["680", "681", "682", "684", "690"],
+    "spansNote": "The Outpost bridge's deck and rails, the culvert's top and the sink rock span the brook: the bed may deepen under them.",
+    "keepBoxes": [
+      {"note": "the player spawn grid (greyhaven_vale::SPAWN_GRID, 32 x 16 slots at 1 m), which must stay at y 0", "min": [-1550, 1250], "max": [1550, 2750]},
+      {"note": "the Sunken Shrine's plaza, now 8 m wide: its west two-thirds, before the cave mouth", "exact": true, "min": [-8800, -6000], "max": [-8000, -4800]},
+      {"note": "the shrine's cave floor, its rooms, passage and vault (shrine::flattens): their floor stays", "exact": true, "min": [-15200, -5600], "max": [-8800, -5200]},
+      {"note": "under the air-pocket room and the vault, whose floors are wider than the cave", "exact": true, "min": [-13600, -6000], "max": [-11600, -4800]}
+    ],
+    "floorBoxes": [
+      {"note": "the rock cover over the cave (580-596) rests on the cave roof at 5.0 m: the bowl beside it never opens a way under it", "min": [-15600, -6400], "max": [-8800, -4400], "cm": 520},
+      {"note": "the cover's first block (580) beside the plaza: its corner over the plaza's slope stays closed as it was", "min": [-9200, -6400], "max": [-9200, -4400], "cm": 860}
+    ],
+    "skip": ["Greyhaven Brook", "Stillwater Inflow", "Stillwater Outlet"],
+    "skipNote": "Shaped on fine ground by the waterside stage.",
+    "rampSamples": 2,
+    "bedReachAboveM": 0.0,
+    "keepAdopted": false,
+    "shallows": [],
+    "depth": {"perHalfWidthM": 0.55, "minM": 0.9, "maxM": 2.4, "edgeM": 0.25, "coreSteps": 0.6},
+    "riffle": {"spacingWidths": 6, "amplitude": 0.45},
+    "bank": {"freeboardM": 0.05, "rise": 0.5, "reachM": 6, "maxRaiseM": 1.0, "edgeFreeboardM": 0.05},
+    "lakes": {
+      "Stillwater Lake": {"edgeM": 0.15, "shelfM": 2.5, "shelfDepthM": 0.45, "slope": 0.72, "depthM": 9.0, "fill": true, "rampFromKept": false, "maxSlope": 0.72,
+                          "note": "A shelf, a slope at most 36 degrees and the deep bowl; filled where the old 12 m plaza lay deeper than it."}
+    }
+  },
+  "fine": {
+    "subdivision": 4,
+    "taperSamples": 1,
+    "source": "coarse",
+    "blocks": [
+      {"name": "Stillwater inflow", "zoneCell": [440, 347], "cells": [13, 11]},
+      {"name": "Stillwater outlet", "zoneCell": [457, 359], "cells": [9, 19]},
+      {"name": "Greyhaven Brook, west of the spawn grid", "zoneCell": [466, 375], "cells": [7, 19]},
+      {"name": "Greyhaven Brook, past the spawn grid (which stays on the 4 m ground)", "zoneCell": [473, 378], "cells": [7, 16]}
+    ]
+  },
+  "waterside": {
+    "note": "waterside.py on the fine blocks: the brook's walled reach through the Outpost and its natural reaches, and Stillwater's perched inflow and outlet between low levees.",
+    "spans": ["680", "681", "682", "683", "684", "690"],
+    "keepRules": ["road", "ford", "crossing", "pad"],
+    "keepRulesNote": "As in the channel stage: a road over a perched stream keeps its ground and its ford. Between the brook's walls the channel is cut through them; the bridges span it.",
+    "keepBoxes": [
+      {"note": "the player spawn grid, as in the channel stage", "min": [-1550, 1250], "max": [1550, 2750]}
+    ],
+    "footprintMarginM": 0.3,
+    "largeFootprintM2": 400,
+    "channels": [
+      {
+        "water": "Greyhaven Brook", "dropLast": true,
+        "bedWidths": "landscape", "scale": 0.7, "minM": 1.3, "maxM": 2.6,
+        "depthM": 0.8, "edgeM": 0.35,
+        "riffle": {"spacingM": 9, "amplitude": 0.35},
+        "shallows": [
+          {"note": "the ford below the Outpost bridge (tests/world/village_brook.rs), between its two flights", "at": [300, 3850], "radiusM": 3, "depthM": 0.4},
+          {"note": "the culvert's sill, so it stays lower than a person", "at": [-495, 5000], "radiusM": 2, "depthM": 0.35},
+          {"note": "the ford at the west gate, below the mill, where the Wolfrun climb and the Mill Bank Walk cross (tests/world/vale_basin.rs, village_brook.rs)", "at": [-3550, 2050], "radiusM": 5, "depthM": 0.12},
+          {"note": "the ford on the way to the north-western lake (village_brook.rs)", "at": [-4100, 2150], "radiusM": 4, "depthM": 0.2}
+        ],
+        "bank": {"freeboardM": 0.08, "rise": 0.6, "topM": 0.6, "reachM": 6.5, "maxRaiseM": 0.7},
+        "walled": {"from": [-1520, 3120], "to": [-440, 4880], "halfWidthM": 1.45, "bankAboveSurfaceM": 0.5,
+                   "note": "A 2.9 m channel between the walls, from house 104's west end to the south palisade's culvert."}
+      },
+      {
+        "water": "Stillwater Inflow", "kind": "perched", "halfWidthM": 1.3, "depthM": 0.7, "edgeM": 0.25,
+        "intoLakes": ["Stillwater Lake"],
+        "riffle": {"spacingM": 12, "amplitude": 0.35},
+        "bank": {"freeboardM": 0.07, "crestM": 1.4, "outerSlope": 0.4, "reachM": 4.5, "maxRaiseM": 1.0}
+      },
+      {
+        "water": "Stillwater Outlet", "kind": "perched", "halfWidthM": 1.3, "depthM": 0.7, "edgeM": 0.25,
+        "intoLakes": ["Stillwater Lake"],
+        "riffle": {"spacingM": 12, "amplitude": 0.35},
+        "shallows": [
+          {"note": "the rim outlet's upper ford, walked in tests/world/village_brook.rs", "at": [-7100, -3000], "radiusM": 6, "depthM": 0.4}
+        ],
+        "bank": {"freeboardM": 0.07, "crestM": 1.4, "outerSlope": 0.4, "reachM": 4.5, "maxRaiseM": 1.0}
+      }
+    ],
+    "masonry": {
+      "firstCollider": 96000,
+      "minCopingAboveSurfaceM": 0.4,
+      "maxCopingAboveSurfaceM": 1.0,
+      "fenceBackM": 0.25,
+      "clearBoxes": [
+        {"note": "the south gate's approach (tests/content/greyhaven_vale.rs: a player fits through beside both posts): the brook's east bank runs into it on its way to the culvert, so that stretch has no wall or fence", "min": [-260, 4450], "max": [300, 5000]}
+      ],
+      "steps": [
+        {"note": "the ford's east bank", "at": [450, 3850]},
+        {"note": "the ford's west bank", "at": [120, 3850]},
+        {"note": "before house 104's door", "at": [-1100, 3400]},
+        {"note": "the north bank by the waystone", "at": [-350, 3040]}
+      ],
+      "bridges": [
+        {"note": "the Outpost bridge (fort body 680): its deck rests on an abutment on each bank; the seats are shortened (z 0.85) to stay out of the spawn plaza", "at": [0, 3150], "alongX": false, "seatScale": 850},
+        {"note": "a timber footbridge (settlement.props.footbridge, 9 m) where the South Road crosses the walled brook between the bridge and the south gate, on an abutment on each bank", "at": [0, 4369], "alongX": false, "seatScale": 850, "asset": "settlement.props.footbridge", "halfLengthM": 4.5}
+      ],
+      "foundations": [
+        {"structure": "104", "piece": "foundation-8x6", "yaw": 32768, "showM": 0.3},
+        {"structure": "105", "piece": "foundation-8x6", "yaw": 32768, "showM": 0.3}
+      ],
+      "bedStones": [
+        {"piece": "cascade-3m", "alongShare": 0.03, "crestBelowSurfaceM": 0.05},
+        {"piece": "riffle-3m", "alongShare": 0.16},
+        {"piece": "boulder-1", "alongShare": 0.22, "acrossM": 0.9},
+        {"piece": "boulder-2", "alongShare": 0.24, "acrossM": -0.95},
+        {"piece": "riffle-2m", "alongShare": 0.36},
+        {"piece": "boulder-3", "alongShare": 0.44, "acrossM": 1.0},
+        {"piece": "cascade-2m", "alongShare": 0.52, "crestBelowSurfaceM": 0.05},
+        {"piece": "boulder-1", "alongShare": 0.62, "acrossM": -0.9},
+        {"piece": "riffle-3m", "alongShare": 0.78},
+        {"piece": "boulder-2", "alongShare": 0.86, "acrossM": 0.95},
+        {"piece": "cascade-3m", "alongShare": 0.93, "crestBelowSurfaceM": 0.05}
+      ]
+    }
+  }
+}

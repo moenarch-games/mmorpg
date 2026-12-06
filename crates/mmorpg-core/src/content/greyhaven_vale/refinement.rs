@@ -82,6 +82,17 @@ pub(super) fn apply(ground: &mut Terrain) {
     }
 }
 
+/// The fine patches every adopted refinement lays on the zone grid (#1625), in order.
+pub(super) fn patches() -> Vec<crate::TerrainPatch> {
+    let mut patches = Vec::new();
+    for source in ADOPTED {
+        if let Ok(Some(block)) = candidate::parse(source.offsets) {
+            candidate::merge_patches(&mut patches, &block.patches);
+        }
+    }
+    patches
+}
+
 fn add(ground: &mut Terrain, source: &Source) -> Result<(), String> {
     let record: Record = serde_json::from_str(source.record).map_err(|error| error.to_string())?;
     let block = candidate::parse(source.offsets)?.ok_or("the offsets file is empty")?;

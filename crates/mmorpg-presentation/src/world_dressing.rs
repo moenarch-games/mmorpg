@@ -149,7 +149,30 @@ fn greyhaven_sources(nature: &str) -> Vec<&str> {
         .into_iter()
         .chain([nature])
         .chain(AFTER_NATURE)
+        // A terrain candidate's added dressing (#1598); none in an ordinary build.
+        .chain(mmorpg_core::greyhaven_vale::candidate::dressing_source())
         .collect()
+}
+
+/// A terrain candidate's changes to the committed placements (#1598): the ones it takes away go,
+/// and the ones over a collider it moves (their `collider` or `fallbackCollider`) or that it names
+/// move with it.
+/// An ordinary build changes nothing.
+fn candidate_changes(mut placements: Vec<Placed>) -> Vec<Placed> {
+    use mmorpg_core::greyhaven_vale::candidate;
+    let removed = candidate::removed_dressing();
+    placements.retain(|placed| removed.iter().all(|name| *name != placed.id));
+    for placed in &mut placements {
+        if let Some(by) = [placed.collider, placed.fallback_collider]
+            .into_iter()
+            .flatten()
+            .find_map(candidate::moved)
+            .or_else(|| candidate::moved_dressing(&placed.id))
+        {
+            placed.position = [0, 1, 2].map(|axis| placed.position[axis] + by[axis]);
+        }
+    }
+    placements
 }
 
 /// Every kit that draws dressing, by its asset keys' prefix, with the static-scene fallback
@@ -203,6 +226,10 @@ pub struct PlacedKit {
     /// [`Kit`] its entries' prefix names in [`KITS`].
     #[serde(default, rename = "standIn")]
     pub stand_in: Option<Kit>,
+    /// Whether only a terrain candidate under review places it (#1598): an ordinary build
+    /// has no placements of it.
+    #[serde(default)]
+    pub candidate: bool,
     /// The kit's placed entries.
     pub entries: Vec<&'static str>,
 }
@@ -427,6 +454,7 @@ static GREYHAVEN_PLACED: LazyLock<Vec<Placed>> = LazyLock::new(|| {
     parse(&greyhaven_sources(include_str!(
         "../../../content/greyhaven/dressing/nature.json"
     )))
+    .map(candidate_changes)
     .expect("committed Greyhaven dressing is valid")
 });
 
@@ -441,7 +469,7 @@ static GREYHAVEN_PLACED: OnceLock<Vec<Placed>> = OnceLock::new();
 #[cfg(all(target_arch = "wasm32", feature = "fetched-nature-dressing"))]
 pub fn seed_nature(bytes: &[u8]) -> Result<(), String> {
     let nature = std::str::from_utf8(bytes).map_err(|error| error.to_string())?;
-    let placements = parse(&greyhaven_sources(nature))?;
+    let placements = candidate_changes(parse(&greyhaven_sources(nature))?);
     GREYHAVEN_PLACED
         .set(placements)
         .map_err(|_| "Greyhaven dressing has already been installed".to_owned())
@@ -775,7 +803,8 @@ mod tests {
                 "den",
                 "discoveries",
                 "shrine",
-                "sandstone"
+                "sandstone",
+                "masonry"
             ]
         );
         // The Sunken Shrine (#431): every one of the kit's 14 modules, 44 placed with the
@@ -796,8 +825,11 @@ mod tests {
                 "{}",
                 kit.name
             );
+            // A kit only a terrain candidate places (#1598) has placements in a candidate build.
+            let candidate_build =
+                mmorpg_core::greyhaven_vale::candidate::dressing_source().is_some();
             assert!(
-                !kit.placements(&s, &mixed).is_empty(),
+                (kit.candidate && !candidate_build) || !kit.placements(&s, &mixed).is_empty(),
                 "{} is placed",
                 kit.name
             );

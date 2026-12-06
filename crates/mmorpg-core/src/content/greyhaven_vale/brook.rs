@@ -2,7 +2,14 @@
 //! low drainage culverts. Immutable content shared by physics and both presentations.
 use crate::{StaticCollider, WaterChannel, WaterVolume};
 
-pub const SURFACE: i32 = -5;
+/// The brook's level: the accepted one, or a terrain candidate's (#1598).
+pub const SURFACE: i32 = match super::candidate::BROOK_SURFACE {
+    Some(surface) => surface,
+    None => GROUND_SURFACE,
+};
+/// The level the authored ground is carved to (`village_ground`): the accepted brook's, which a
+/// candidate's offsets are measured from, whatever level the candidate gives the water.
+const GROUND_SURFACE: i32 = -5;
 /// The village water volume covers the broadest cut. The terrain sets the actual banks.
 pub const HALF_WIDTH: i32 = 380;
 const BANK_APRON: i32 = 270;
@@ -177,25 +184,25 @@ pub(super) fn village_ground(x: i32, z: i32, base: i32) -> i32 {
     }
     // The approach timbers end at z=36 m. Keep their south landing dry.
     if (-400..=0).contains(&x) && z == 3600 {
-        return base.max(SURFACE + 16);
+        return base.max(GROUND_SURFACE + 16);
     }
     // At the Millbrook sluice the existing stone stop spans a narrow run, with its
     // control on the east bank. Shape the two rows that meet underneath it.
     if (6000..=6400).contains(&z) {
         match x {
-            -800 => return base.min(SURFACE - 22),
-            -1200 | -400 => return base.max(SURFACE + 47),
+            -800 => return base.min(GROUND_SURFACE - 22),
+            -1200 | -400 => return base.max(GROUND_SURFACE + 47),
             _ => {}
         }
     }
     if distance <= width {
         let depth = depth * (width * width - distance * distance) / (width * width);
-        return base.min(SURFACE - depth);
+        return base.min(GROUND_SURFACE - depth);
     }
     let apron = (width + BANK_APRON - distance).max(0);
     // At grid samples just outside a narrow reach the bank stays at least ankle-dry. A
     // submerged adjoining sample then meets it before the physical channel's outer limit.
-    let bank = base.max(SURFACE + 10);
+    let bank = base.max(GROUND_SURFACE + 10);
     base + (bank - base) * apron / BANK_APRON
 }
 

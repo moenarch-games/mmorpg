@@ -47,6 +47,11 @@ Buildings, towers and palisades are sheer.
 Run after `scripts/fetch-bundles.sh`, from anywhere, with the standard library and cargo:
 
     python3 content/greyhaven/authoring/collision.py
+
+A terrain candidate's added dressing (#1598) collides the same way, into the candidate's own
+folder instead of the committed files:
+
+    python3 content/greyhaven/authoring/collision.py --candidate DIR   # DIR/dressing.json -> DIR/collision.json
 """
 import hashlib
 import json
@@ -54,6 +59,7 @@ import math
 import pathlib
 import struct
 import subprocess
+import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 AUTHORING = ROOT / 'content/greyhaven/authoring'
@@ -71,6 +77,9 @@ KITS = {
     'limestone-rocks.kit.': (ROOT / 'web/public/scenery/limestone-rocks.kit',
                              'limestone-rocks-descriptor'),
     'climbing.kit.': (ROOT / 'web/public/scenery/climbing.kit', 'climbing-descriptor'),
+    # Placed only by a terrain candidate under review so far (#1598, `--candidate`).
+    'greyhaven-masonry.kit.': (ROOT / 'web/public/scenery/greyhaven-masonry.kit',
+                               'greyhaven-masonry-descriptor'),
 }
 # The procedural models walked as a whole: one hull of all they draw.
 WHOLE = ('Ramp',)
@@ -154,6 +163,54 @@ def wedge(centre, size):
     return corners if not mirrored else [corners[i] for i in (1, 0, 3, 2, 5, 4)]
 
 
+# A triangular prism's six corners as `flight_ramp` gives them (each end: foot front, foot back,
+# top back) and its eight triangles, wound by `outward`.
+PRISM = [(0, 1, 2), (3, 5, 4), (0, 3, 4), (0, 4, 1), (1, 4, 5), (1, 5, 2), (2, 5, 3), (2, 3, 0)]
+
+
+def flight_ramp(treads):
+    """The ramp a flight of `tread…` boxes walks as: across the treads, from the foot (one
+    riser below the lowest tread's top, one tread in front of it) up to the back of the highest
+    tread at one riser above its top, where the flight's threshold begins. The flight descends
+    towards whichever horizontal axis its treads step along."""
+    tops = sorted(t['center'][1] + t['size'][1] / 2 for t in treads)
+    riser = tops[1] - tops[0]
+    along = 2 if abs(treads[0]['center'][2] - treads[1]['center'][2]) >= abs(
+        treads[0]['center'][0] - treads[1]['center'][0]) else 0
+    across = 0 if along == 2 else 2
+    low = min(treads, key=lambda t: t['center'][1] + t['size'][1] / 2)
+    high = max(treads, key=lambda t: t['center'][1] + t['size'][1] / 2)
+    down = 1 if low['center'][along] > high['center'][along] else -1
+    depth = low['size'][along]
+    foot = low['center'][along] + down * (depth / 2 + depth)
+    back = high['center'][along] - down * high['size'][along] / 2
+    a0 = min(t['center'][across] - t['size'][across] / 2 for t in treads)
+    a1 = max(t['center'][across] + t['size'][across] / 2 for t in treads)
+    y_foot, y_top = tops[0] - riser, tops[-1] + riser
+
+    def point(a, b, y):
+        p = [0.0, y, 0.0]
+        p[along], p[across] = b, a
+        return p
+
+    return [point(a, foot, y_foot) for a in (a0,)] + [point(a0, back, y_foot), point(a0, back, y_top)] \
+        + [point(a1, foot, y_foot), point(a1, back, y_foot), point(a1, back, y_top)]
+
+
+def outward(points, triangles):
+    """`triangles` over `points` (a convex solid) wound so that each faces away from its centre."""
+    centre = [sum(p[axis] for p in points) / len(points) for axis in range(3)]
+    wound = []
+    for a, b, c in triangles:
+        pa, pb, pc = points[a], points[b], points[c]
+        u = [pb[i] - pa[i] for i in range(3)]
+        v = [pc[i] - pa[i] for i in range(3)]
+        n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+        out = [pa[i] - centre[i] for i in range(3)]
+        wound.append((a, b, c) if sum(n[i] * out[i] for i in range(3)) >= 0 else (a, c, b))
+    return wound
+
+
 def boxes_mesh(proxies, gables=False):
     """A kit's solid `collisionProxies` boxes (the wolf den's, #963), with the walkable decks and
     ladders of the discoveries kit (#913), as one closed, outward-wound triangle mesh in the
@@ -169,6 +226,15 @@ def boxes_mesh(proxies, gables=False):
     prism = [(0, 1, 2), (3, 5, 4), (0, 3, 4), (0, 4, 1), (1, 4, 5), (1, 5, 2), (2, 5, 3), (2, 3, 0)]
     # A gable's foot corners (-X, +X) and apex at each face, -Z then +Z, and its outward faces.
     gable = [(0, 2, 1), (3, 4, 5), (0, 1, 4), (0, 4, 3), (1, 2, 5), (1, 5, 4), (2, 0, 3), (2, 3, 5)]
+    treads = [p for p in proxies if p.get('tag') == 'solid' and str(p.get('name', '')).startswith('tread')]
+    if len(treads) >= 2:
+        # A flight of steps (asset-tooling's greyhaven-masonry, #1598): characters have no
+        # step-up, so its `tread…` boxes collide as the ramp under their nosings, from the bed
+        # one riser below and one tread out from the lowest tread to the top of the highest.
+        base = len(vertices)
+        vertices += flight_ramp(treads)
+        triangles += [[base + a, base + b, base + c] for a, b, c in outward(vertices[base:], PRISM)]
+        proxies = [p for p in proxies if p not in treads]
     for proxy in proxies:
         if proxy.get('tag') == 'solid' and str(proxy.get('name', '')).startswith('ramp'):
             base = len(vertices)
@@ -245,10 +311,23 @@ def lines_of(items):
 # --- The world dressing -------------------------------------------------------------------------
 
 def dressing():
-    kits, sources = {}, {}
     placements = []
     for path in sorted(DRESSING.glob('*.json')):
         placements += json.loads(path.read_text())['placements']
+    write_dressing(placements, OUT / 'greyhaven-dressing.json')
+
+
+def candidate_dressing(folder):
+    """A terrain candidate's added dressing (#1598): `folder`/dressing.json's placements collide
+    as their art, written to `folder`/collision.json, which a candidate build reads beside its
+    `candidate.bin` (docs/TERRAIN_CANDIDATE.md). The same generator as the committed dressing's."""
+    folder = pathlib.Path(folder)
+    placements = json.loads((folder / 'dressing.json').read_text())['placements']
+    write_dressing(placements, folder / 'collision.json')
+
+
+def write_dressing(placements, path):
+    kits, sources = {}, {}
     asset_grips = json.loads((AUTHORING / 'asset-grips.json').read_text())['grips']
     meshes = {}
     for placement in placements:
@@ -295,9 +374,9 @@ def dressing():
     lines = header('dressing', sources) + ['"meshes":[']
     lines += lines_of(meshes)
     lines += [']', '}']
-    path = OUT / 'greyhaven-dressing.json'
     path.write_text('\n'.join(lines) + '\n')
-    print(f'{len(meshes)} dressing meshes into {path.relative_to(ROOT)}')
+    shown = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
+    print(f'{len(meshes)} dressing meshes into {shown}')
 
 
 # --- The Outpost kit's buildings ----------------------------------------------------------------
@@ -778,6 +857,9 @@ def structures():
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--candidate':
+        candidate_dressing(sys.argv[2])
+        return
     dressing()
     outpost_buildings()
     settlement_props()

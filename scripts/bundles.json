@@ -181,6 +181,12 @@
       "about": "The stones along Greyhaven's watercourses (asset-tooling#538)."
     },
     {
+      "dest": "scenery/greyhaven-masonry.kit",
+      "release": "greyhaven-masonry",
+      "archive": "greyhaven-masonry.kit",
+      "about": "Greyhaven's waterside masonry (asset-tooling#915): dry-stone channel walls, steps, abutments, house foundations and bed stones. Only a terrain candidate places it so far (#1598)."
+    },
+    {
       "dest": "scenery/greyhaven.nature",
       "release": "greyhaven-nature",
       "archive": "greyhaven.nature",
