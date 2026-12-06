@@ -895,8 +895,8 @@ mod tests {
         let streams = value["minimap"]["streams"].as_array().unwrap();
         assert_eq!(
             streams.len(),
-            4,
-            "the connected Outpost watercourse and cascade"
+            5,
+            "the connected Outpost watercourse and cascade, with Greyhaven ground 4's mill race (#1598)"
         );
         assert!(streams.iter().all(|stream| {
             stream["points"]

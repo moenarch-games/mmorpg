@@ -9,11 +9,14 @@ fn source() -> Value {
 #[test]
 fn saved_overrides_reopen_with_matching_authoritative_and_visual_placements() {
     let mut document = source();
-    // Move an existing house, suppress another, and reuse its clear plot for the new prefab.
+    // Move an existing house, suppress another, and reuse its clear plot for the new prefab: the
+    // plots where Greyhaven ground 4 (#1598) stands houses 106 and 104, south of the brook's
+    // new course, 106 nudged half a metre north: east, it would touch the structure beside it,
+    // and west, its square the brook's wall by the stair spot.
     document["collision"] = json!([
-        {"id": 106, "position": [2450, 3600]},
-        {"id": 104, "position": [-1100, 3800], "removed": true},
-        {"id": 60000, "position": [-1100, 3800]}
+        {"id": 106, "position": [2370, 4000]},
+        {"id": 104, "position": [-1100, 4000], "removed": true},
+        {"id": 60000, "position": [-1100, 4000]}
     ]);
     document["decoration"][0]["position"] = json!([-1850, 1000]);
     let saved = serde_json::to_string_pretty(&document).unwrap();
@@ -70,7 +73,7 @@ fn saved_overrides_reopen_with_matching_authoritative_and_visual_placements() {
         .sum();
     for (index, (before, after)) in base.iter().zip(&moved).enumerate() {
         // The two gathering-space additions have fixed world anchors.
-        let expected = if index < following { [50, 0] } else { [0, 0] };
+        let expected = if index < following { [0, -50] } else { [0, 0] };
         assert_eq!([after[0] - before[0], after[2] - before[2]], expected);
     }
     // A lamp collides where the layout stands it (#577), so moving one changes gameplay

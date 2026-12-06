@@ -288,6 +288,16 @@ pub fn descriptor_lods(json: &str) -> Result<Vec<EntryLods>, String> {
 mod tests {
     use super::*;
 
+    /// How many of the nature and limestone kits' placements the terrain refinements add as
+    /// dressing (#1598: Greyhaven ground 4's sink is framed with the limestone kit's blocks):
+    /// authored, not composed from the scenery, and placed after the committed files' own.
+    fn added_by_refinements() -> usize {
+        mmorpg_core::greyhaven_vale::world_changes::dressing_sources()
+            .flat_map(|source| world_dressing::parse(&[source]).unwrap())
+            .filter(|placed| matches!(placed.kit(), Some(Kit::Nature | Kit::Limestone)))
+            .count()
+    }
+
     #[test]
     fn every_tree_bush_and_unclimbable_rock_is_placed() {
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
@@ -297,7 +307,8 @@ mod tests {
             .iter()
             .filter(|p| draws(&scenery, p))
             .collect();
-        assert_eq!(placements.len(), drawn.len());
+        // The refinements' added limestone follows the composed placements (#1598).
+        assert_eq!(placements.len(), drawn.len() + added_by_refinements());
         assert!(drawn.iter().any(|p| matches!(p.kind, PropKind::Rock(_))));
         let mut hulls = 0;
         for (prop, placement) in drawn.iter().zip(&placements) {
@@ -332,7 +343,8 @@ mod tests {
             .iter()
             .filter(|placed| matches!(placed.kit(), Some(Kit::Nature | Kit::Limestone)))
             .collect();
-        assert_eq!(committed.len(), composed.len());
+        // The refinements' added limestone follows the composed placements (#1598).
+        assert_eq!(committed.len(), composed.len() + added_by_refinements());
         let drawn = placements(&scenery);
         for ((placed, composed), drawn) in committed.iter().zip(&composed).zip(&drawn) {
             assert_eq!(**placed, composed.placed());

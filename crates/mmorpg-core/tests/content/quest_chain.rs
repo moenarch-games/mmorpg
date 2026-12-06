@@ -21,7 +21,31 @@ const HUB: [i32; 2] = [-1_800, 2_000];
 /// Each trip ends within quest reach of the NPC, arrival slack included.
 // Return through the open square east of the authored produce stall.
 const TO_MARSHAL: &[[i32; 2]] = &[[-1_500, 2_000], [-1_500, 1_150], [-2_200, 1_150]];
-const TO_TANNER: &[[i32; 2]] = &[[-2_400, 2_850]];
+/// The Tanner works on the brook's south bank (#1598, Greyhaven ground 4): over the Outpost
+/// bridge, the one bridge across the walled brook, west along the bank and through the gap
+/// between the brook's fence and the tannery's north wall, clear of the wall (a walker grazing a
+/// wall it walks along stops).
+const TO_TANNER: &[[i32; 2]] = &[
+    [-300, 2_600],
+    [0, 2_900],
+    [0, 3_700],
+    [-600, 3_550],
+    [-1_700, 3_500],
+    [-1_880, 3_200],
+    [-2_050, 3_215],
+    [-2_300, 3_230],
+];
+/// Back from the Tanner to the hub over the Outpost bridge, a little south of [`TO_TANNER`]'s
+/// way along the bank, clear of the brook's fence.
+const FROM_TANNER: &[[i32; 2]] = &[
+    [-2_050, 3_215],
+    [-1_880, 3_200],
+    [-1_650, 3_580],
+    [-600, 3_600],
+    [0, 3_700],
+    [0, 2_900],
+    HUB,
+];
 /// The Wolfrun Trail over the mill bank crossing and up the Wolfrun Climb (#423) to the den clearing.
 const TO_WOODS: &[[i32; 2]] = &[
     [-3_200, 2_135],
@@ -67,8 +91,9 @@ const TO_EXPLORE: &[[i32; 2]] = &[
     [13_000, 13_000],
     [13_000, 21_500],
 ];
-/// Released spirits rise beside the graveyard, north of the hub.
-const FROM_GRAVEYARD: &[[i32; 2]] = &[[-1_800, 4_150], HUB];
+/// Released spirits rise beside the graveyard, south of the hub across the walled brook
+/// (#1598, Greyhaven ground 4): south of house 104, then north over the Outpost bridge.
+const FROM_GRAVEYARD: &[[i32; 2]] = &[[-1_800, 4_500], [-300, 4_500], [0, 4_200], [0, 2_800], HUB];
 
 struct Script {
     zone: ZoneSimulation,
@@ -486,7 +511,7 @@ fn a_new_warden_completes_the_first_quests_of_the_greyhaven_chain() {
         script.marker(npc_named("Farmer Osric Mill")),
         Some(QuestMarker::InProgress)
     );
-    script.walk_path(&[HUB]);
+    script.walk_path(FROM_TANNER);
     script.walk_path(TO_FARMER);
     for _ in 0..10 {
         script.tick();

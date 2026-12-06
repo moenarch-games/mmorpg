@@ -324,7 +324,7 @@ window after the last snapshot, so it holds under every ADR 0023 crash-loss poli
 
 **Injected failure.** Removing Reset Character's in-combat refusal (`if false &&` before
 `self.player_in_combat` in `crates/mmorpg-core/src/reset.rs`) fails `starter-journey` at its
-first affected expectation, `t=1155 expect recruit event error:in_combat FAIL got events[]`, and
+first affected expectation, `t=1314 expect recruit event error:in_combat FAIL got events[]`, and
 then at the turn-in, because the reset teleported the recruit out of the Marshal's reach. Core's
 `resets_are_refused_in_combat_released_when_dead_and_bounded_when_repeated` catches it too.
 

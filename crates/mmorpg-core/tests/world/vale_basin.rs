@@ -192,9 +192,19 @@ fn the_lake_and_the_shrine_lie_in_the_terrace() {
     use greyhaven_vale::{lake, shrine};
     let definition = greyhaven_vale::greyhaven_vale_definition();
 
-    // The relocated lake apron stays level; the farther cave cover follows the weathered rim.
+    // The relocated lake apron is the lake's shore: Greyhaven ground 4 (#1598) raises the
+    // ground just past the water's edge (by at most 1 m) until it stands above the surface, so
+    // the drawn water never hangs beside the ground. The farther cave cover follows the
+    // weathered rim.
+    let shore = |x, z| {
+        let ground = definition.ground_at(x, z);
+        assert!(
+            (lake::SURFACE..=basin::TERRACE_Y + 100).contains(&ground),
+            "the shore at {x}, {z} stands at {ground}"
+        );
+    };
     let [x, z] = lake::place([3_200, -5_600]);
-    assert_eq!(definition.ground_at(x, z), basin::TERRACE_Y);
+    shore(x, z);
     let [x, z] = lake::place([10_000, -4_400]);
     // Beyond the level lake apron, the rim over the far cave runs on at the terrace
     // height to the heart's edge (#816), high above its floor and vaulted room.
@@ -207,7 +217,7 @@ fn the_lake_and_the_shrine_lie_in_the_terrace() {
     assert_eq!(shrine::FLOOR_Y, basin::TERRACE_Y - 900);
     // The rounded south cliff under the lake: floor, then terrace.
     assert_eq!(definition.ground_at(-3_000, -5_200), 0);
-    assert_eq!(definition.ground_at(-6_400, -5_200), basin::TERRACE_Y);
+    shore(-6_400, -5_200);
 }
 
 #[test]
@@ -416,8 +426,11 @@ fn the_ridge_path_joins_the_woods_to_the_hollow_on_the_rim() {
         &mut zone,
         &[[-6_600, -7_700], [-6_000, -9_800], [-3_900, -10_800]],
     );
+    // Along Stillwater's east shore Greyhaven ground 4 (#1598) raises the ground just past the
+    // water's edge to 11.27–11.50 m, so the drawn lake never hangs beside it: the band's top
+    // moves with the approved shore, not the shore with the band.
     assert!(
-        trail.iter().all(|at| (1000.0..1130.0).contains(&at[1])),
+        trail.iter().all(|at| (1000.0..1160.0).contains(&at[1])),
         "the path stays on the rim"
     );
 }

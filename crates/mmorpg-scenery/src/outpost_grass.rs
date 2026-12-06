@@ -63,7 +63,8 @@ mod tests {
         // Stillwater's woodland basin, shore talus and lurkers (#1343), the rare enemies (#1388) and Delving Heights' adopted
         // erosion (#1395), the Vale's wooded hills and farm clearings (#1300), and the widened
         // Greywater through the Outpost (#1301) and the rim band covering the faces under the climbs' lanes
-        // (#1526), and Fenford's stall, nets and ford post with the crossing's boars (#1655).
+        // (#1526), Fenford's stall, nets and ford post with the crossing's boars (#1655), and
+        // Greyhaven ground 4: its ground, the brook's new course and the world on it (#1598).
         assert_eq!(before.stable_hash(), 0x8877_48ed_87fc_a492);
         let original: Vec<_> = before
             .props

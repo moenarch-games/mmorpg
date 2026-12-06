@@ -417,12 +417,16 @@ fn relief_is_flat_under_structures_roads_plaza_spawns_and_water() {
         let feet = SPAWN_GRID.feet(u16::try_from(slot).unwrap()).unwrap();
         assert!(flat(feet[0], feet[2]));
     }
+    // The drawn lake bed lies under the water. Greyhaven ground 4 (#1598) raises the shore just
+    // past the water's edge above the surface, inside the lake volume's ellipse; there the drawn
+    // ground adds no relief over the zone's own.
     let lake = scenery.water[0];
+    let terrain = greyhaven_vale::terrain();
     for x in (lake.centre[0] - lake.radii[0]..=lake.centre[0] + lake.radii[0]).step_by(100) {
         for z in (lake.centre[1] - lake.radii[1]..=lake.centre[1] + lake.radii[1]).step_by(100) {
             if lake.contains(x, z) {
                 assert!(
-                    scenery.surface_at(x, z) <= lake.surface,
+                    scenery.surface_at(x, z) <= lake.surface.max(terrain.height_at(x, z)),
                     "lake bed ({x}, {z})"
                 );
             }
@@ -783,11 +787,17 @@ fn outpost_kit_buildings_are_drawn_where_they_collide() {
                 .collect();
             let turned = frame.turn([local[0], local[1], local[2]]);
             let expected: [i32; 3] = std::array::from_fn(|axis| frame.origin[axis] + turned[axis]);
+            // Where the adopted terrain refinements move the house (#1598: Greyhaven ground 4
+            // moves houses 104–106 off the brook's new course), both clients draw it moved.
+            let by = greyhaven_vale::world_changes::moved(house)
+                .or_else(|| greyhaven_vale::world_changes::moved_dressing(id))
+                .unwrap_or([0; 3]);
             let position: Vec<i64> = placement["position"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|value| value.as_i64().unwrap())
+                .zip(by)
+                .map(|(value, by)| value.as_i64().unwrap() + i64::from(by))
                 .collect();
             assert_eq!(
                 position,

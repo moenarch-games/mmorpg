@@ -17,7 +17,7 @@
 # Death and release are `vale-wolf-hunt`'s; the remaining coverage map is docs/SCENARIOS.md.
 name = "starter-journey"
 zone = 1
-ticks = 1500
+ticks = 1659
 digest_interval = 50
 
 [[bots]]
@@ -173,68 +173,94 @@ tick = 598
 bot = "recruit"
 action = "reset_character"
 
-# South from the graveyard through the brook, then east to the courtyard.
+# From the graveyard south of the walled brook (#1598, Greyhaven ground 4): round house 104's
+# south side, north over the Outpost bridge, the one bridge across the brook, and up the South
+# Road and across the plaza to the courtyard.
 [[steps]]
 tick = 602
 bot = "recruit"
 action = "move"
 forward = 1
 strafe = 0
-facing = 30402
+facing = 8994
 
 [[steps]]
-tick = 860
+tick = 647
 bot = "recruit"
 action = "move"
 forward = 1
 strafe = 0
-facing = 21728
+facing = 16384
 
 [[steps]]
-tick = 962
+tick = 759
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 24030
+
+[[steps]]
+tick = 824
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 32768
+
+[[steps]]
+tick = 950
+bot = "recruit"
+action = "move"
+forward = 1
+strafe = 0
+facing = 35506
+
+[[steps]]
+tick = 1121
 bot = "recruit"
 action = "move"
 forward = 0
 strafe = 0
-facing = 21728
+facing = 35506
 
 # The lesson: accepted and started beside the Sergeant, whose partner then stands in the yard.
 [[steps]]
-tick = 964
+tick = 1123
 bot = "recruit"
 action = "accept_quest"
 npc = 72
 quest = 101
 
 [[steps]]
-tick = 966
+tick = 1125
 bot = "recruit"
 action = "quest_action"
 npc = 72
 
 [[steps]]
-tick = 970
+tick = 1129
 bot = "recruit"
 action = "select_target"
 entity = "creature:3400"
 
 [[steps]]
-tick = 972
+tick = 1131
 bot = "recruit"
 action = "use_ability"
 ability = 1
 
 # Swings build the rage (the first contact credits the first drill), then Heroic Strike.
 [[steps]]
-tick = 976
+tick = 1135
 bot = "recruit"
 action = "swing"
 entity = "creature:3400"
-until = 1180
+until = 1339
 every = 75
 
 [[steps]]
-tick = 1150
+tick = 1309
 bot = "recruit"
 action = "use_ability"
 ability = 1
@@ -242,17 +268,17 @@ ability = 1
 # Still fighting the partner, so no reset (combat is refused before the cooldown); sheathed,
 # back across the plaza to the Marshal.
 [[steps]]
-tick = 1154
+tick = 1313
 bot = "recruit"
 action = "reset_character"
 
 [[steps]]
-tick = 1156
+tick = 1315
 bot = "recruit"
 action = "sheathe"
 
 [[steps]]
-tick = 1158
+tick = 1317
 bot = "recruit"
 action = "move"
 forward = 1
@@ -260,7 +286,7 @@ strafe = 0
 facing = 51516
 
 [[steps]]
-tick = 1268
+tick = 1427
 bot = "recruit"
 action = "move"
 forward = 1
@@ -268,7 +294,7 @@ strafe = 0
 facing = 40960
 
 [[steps]]
-tick = 1328
+tick = 1487
 bot = "recruit"
 action = "move"
 forward = 0
@@ -277,7 +303,7 @@ facing = 40960
 
 # The turn-in pays 15 experience and 1 copper once; the repeat is refused and pays nothing.
 [[steps]]
-tick = 1330
+tick = 1489
 bot = "recruit"
 action = "complete_quest"
 npc = 1
@@ -285,7 +311,7 @@ quest = 101
 choice = 0
 
 [[steps]]
-tick = 1332
+tick = 1491
 bot = "recruit"
 action = "complete_quest"
 npc = 1
@@ -426,19 +452,19 @@ experience = 0
 [[expect]]
 kind = "target"
 bot = "recruit"
-tick = 971
+tick = 1130
 entity = "creature:3400"
 
 [[expect]]
 kind = "event"
 bot = "recruit"
-tick = 973
+tick = 1132
 event = "error:not_learned"
 
 [[expect]]
 kind = "quest"
 bot = "recruit"
-tick = 993
+tick = 1152
 quest = 101
 quest_state = "active"
 progress = [1, 0, 0]
@@ -446,7 +472,7 @@ progress = [1, 0, 0]
 [[expect]]
 kind = "quest"
 bot = "recruit"
-tick = 1151
+tick = 1310
 quest = 101
 quest_state = "active"
 progress = [1, 1, 0]
@@ -454,59 +480,59 @@ progress = [1, 1, 0]
 [[expect]]
 kind = "event"
 bot = "recruit"
-tick = 1155
+tick = 1314
 event = "error:in_combat"
 
 [[expect]]
 kind = "unit"
 bot = "recruit"
-tick = 1155
+tick = 1314
 entity = "bot:recruit"
 state = "in_combat"
 
 [[expect]]
 kind = "quest"
 bot = "recruit"
-tick = 1331
+tick = 1490
 quest = 101
 quest_state = "completed"
 
 [[expect]]
 kind = "copper"
 bot = "recruit"
-tick = 1331
+tick = 1490
 copper = 1
 
 [[expect]]
 kind = "progression"
 bot = "recruit"
-tick = 1331
+tick = 1490
 level = 1
 experience = 15
 
 [[expect]]
 kind = "event"
 bot = "recruit"
-tick = 1333
+tick = 1492
 event = "error:invalid_quest"
 
 [[expect]]
 kind = "copper"
 bot = "recruit"
-tick = 1340
+tick = 1499
 copper = 1
 
 [[expect]]
 kind = "progression"
 bot = "recruit"
-tick = 1340
+tick = 1499
 level = 1
 experience = 15
 
 [[expect]]
 kind = "marker"
 bot = "recruit"
-tick = 1340
+tick = 1499
 npc = 72
 marker = "none"
 
@@ -515,7 +541,7 @@ marker = "none"
 [[expect]]
 kind = "unit"
 bot = "recruit"
-by_tick = 1480
-from_tick = 1340
+by_tick = 1639
+from_tick = 1499
 entity = "bot:recruit"
 state = "out_of_combat"

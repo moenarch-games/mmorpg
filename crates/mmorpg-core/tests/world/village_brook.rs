@@ -74,14 +74,21 @@ fn the_village_river_has_wide_pools_and_shallow_access() {
         assert!(river.contains(x, z));
         river.surface - content.definition().ground_at(x, z)
     };
-    // Both sides of the mill pool are wet four metres apart, across the old 1.8 m course.
-    for z in [2550, 2950] {
-        assert!(depth(-2200, z) > 5);
+    // Greyhaven ground 4 (#1598): the brook runs west to east along the plaza's south side
+    // between walls, its bed 0.56 m deep (median) at 2.6–3.4 m wide. Both sides of the walled
+    // reach before house 104 are wet 2.5 m apart.
+    for z in [3150, 3400] {
+        assert!(depth(-1100, z) > 30, "{z}: {}", depth(-1100, z));
     }
-    let pool = depth(-2200, 2800);
-    let riffle = depth(-735, 6200);
-    assert!(pool >= 75 && (10..=55).contains(&riffle));
-    assert!(depth(0, 3600) <= 0, "the footbridge landing stays dry");
+    // A pool below the mill, the riffle before the east palisade's sill, and the stair spot's
+    // wadeable ford.
+    let pool = depth(-2500, 2500);
+    let riffle = depth(3230, 3330);
+    let ford = depth(1750, 3330);
+    assert!(pool >= 60, "pool {pool}");
+    assert!((10..=55).contains(&riffle), "riffle {riffle}");
+    assert!((10..=40).contains(&ford), "ford {ford}");
+    assert!(depth(0, 3500) <= 0, "the bridge's south abutment stays dry");
 }
 
 #[test]
@@ -170,7 +177,9 @@ fn brook_bridge_ford_gate_culvert_and_recovery() {
         bridge.feet()
     );
     assert!(highest >= 11., "walked on the deck: {highest}");
-    let mut ford = Walker::at(300, 3850);
+    // The stair spot (#1598, Greyhaven ground 4): a 0.3 m ford between two facing flights, the
+    // one place inside the palisade but the bridge to cross the walled brook.
+    let mut ford = Walker::at(1750, 3330);
     assert_eq!(
         WaterMode::of_feet(
             ford.zone.content().waters(),
@@ -178,12 +187,11 @@ fn brook_bridge_ford_gate_culvert_and_recovery() {
         ),
         WaterMode::Wading
     );
-    ford.walk(16384);
+    ford.walk(32768);
     ford.ticks(60);
-    // Out of the water onto the bank, up to house 105's chimney (#683), which stands out of its
-    // west gable at x 718 on this line.
+    // Out of the water up the north flight onto the plaza's edge, by the well.
     assert!(
-        ford.feet()[0] > 650.
+        ford.feet()[2] < 3000.
             && WaterMode::of_feet(
                 ford.zone.content().waters(),
                 ford.feet().map(|v| v.round() as i32)
@@ -200,6 +208,10 @@ fn brook_bridge_ford_gate_culvert_and_recovery() {
         gate.feet()
     );
     for (x, z) in [
+        // Out from the mill's wall south-west first (#1598): where the mill stops the walker on
+        // Greyhaven ground 4's mill race, at (-3593, 2070), it touches the mill's wall, and a
+        // walker heading along a wall it grazes does not slide.
+        (-3650., 2200.),
         (-3600., 2450.),
         (-3400., 2450.),
         (-3400., 2135.),
@@ -267,7 +279,9 @@ fn brook_bridge_ford_gate_culvert_and_recovery() {
         climb.go(x, z);
     }
     let mut alley = Walker::at(-2100, 900);
-    for (x, z) in [(-1800., 900.), (-1800., 2000.), (-2200., 3100.)] {
+    // Down the alley to the brook's north bank, where Greyhaven ground 4's (#1598) fence stands
+    // on the wall over the water; the old course's bank beyond it is now across the brook.
+    for (x, z) in [(-1800., 900.), (-1800., 2000.), (-2100., 2450.)] {
         alley.go(x, z);
     }
     let mut drain = Walker::at(-500, 4700);
