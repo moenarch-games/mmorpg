@@ -25,6 +25,8 @@ impl fmt::Display for ConfigError {
 impl Error for ConfigError {}
 
 fn main() -> Result<(), Box<dyn Error>> {
+    // This host runs the world map, which is Greyhaven's game (#1633).
+    mmorpg_core::greyhaven_vale::install();
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     if arguments.len() == 1 && arguments[0] == "--version" {
         println!("{}", serde_json::to_string_pretty(&build_identity())?);

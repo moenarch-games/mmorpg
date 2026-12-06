@@ -2,7 +2,8 @@
 //! knobs a designer turns during playtests. Each incident has its own committed file,
 //! `content/greyhaven/incidents/<incident>.json`, with named fields in readable units (zone
 //! clock times, zone hours, real seconds and minutes, metres) and the design notes beside them.
-//! Each is parsed once, into ticks and units, the first time a simulation asks for it; the
+//! Each is parsed once, into ticks and units, the first time a simulation asks for it, and
+//! handed to Greyhaven's [`crate::ruleset::Ruleset`] (#1633); the
 //! incident modules ([`crate::raid`], [`crate::cart`], [`crate::hunt`], [`crate::crossing`],
 //! [`crate::supply`], [`crate::flock`], [`crate::patrol`]) read the parsed values and never the
 //! files.
@@ -10,8 +11,6 @@
 //! The values decide gameplay in every zone, so [`fingerprint`] feeds every
 //! [`crate::ZoneContent::revision`] (ADR 0006). Capacity and encoding bounds (`MAX_*`) and the
 //! reaches clients mirror stay in code.
-
-use std::sync::LazyLock;
 
 use crate::content::sources::{self, File, Note, Sources, shape};
 use serde::Deserialize;
@@ -238,68 +237,73 @@ pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     ]
 }
 
-static TUNING: LazyLock<IncidentTuning> = LazyLock::new(|| {
+/// Greyhaven's committed incident tuning, for its [`crate::ruleset::Ruleset`].
+pub(crate) fn committed() -> IncidentTuning {
     load(sources::active()).expect("committed Greyhaven incident tuning is valid")
-});
+}
 
-static FINGERPRINT: LazyLock<Vec<u64>> = LazyLock::new(|| words(&TUNING));
-
-/// Every incident's committed tuning.
+/// Every incident's tuning, from the running game's [`crate::ruleset::Ruleset`].
+///
+/// # Panics
+///
+/// If the running game has no incidents.
 #[must_use]
 pub fn tuning() -> &'static IncidentTuning {
-    &TUNING
+    crate::ruleset::active()
+        .incidents()
+        .expect("the running game's ruleset has incident tuning")
 }
 
 /// The night raid's committed tuning.
 #[must_use]
 pub fn raid() -> &'static RaidTuning {
-    &TUNING.raid
+    &tuning().raid
 }
 
 /// The cart journey's committed tuning.
 #[must_use]
 pub fn cart() -> &'static CartTuning {
-    &TUNING.cart
+    &tuning().cart
 }
 
 /// The hunter's outing's committed tuning.
 #[must_use]
 pub fn hunt() -> &'static HuntTuning {
-    &TUNING.hunt
+    &tuning().hunt
 }
 
 /// The ford crossing's committed tuning.
 #[must_use]
 pub fn crossing() -> &'static CrossingTuning {
-    &TUNING.crossing
+    &tuning().crossing
 }
 
 /// The supply patrols' committed tuning.
 #[must_use]
 pub fn supply() -> &'static SupplyTuning {
-    &TUNING.supply
+    &tuning().supply
 }
 
 /// The livestock's committed tuning.
 #[must_use]
 pub fn flock() -> &'static FlockTuning {
-    &TUNING.flock
+    &tuning().flock
 }
 
 /// The coordinated patrols' committed tuning.
 #[must_use]
 pub fn patrol() -> &'static PatrolTuning {
-    &TUNING.patrol
+    &tuning().patrol
 }
 
 /// Every parsed value in a fixed order, for the content revision: the parsed ticks and units,
 /// not the files' text, so notes and formatting move nothing.
 pub(crate) fn fingerprint() -> &'static [u64] {
-    &FINGERPRINT
+    crate::ruleset::active().incident_fingerprint()
 }
 
 #[allow(clippy::cast_sign_loss)]
-fn words(tuning: &IncidentTuning) -> Vec<u64> {
+pub(crate) fn words(tuning: &IncidentTuning) -> Vec<u64> {
     let IncidentTuning {
         raid,
         cart,

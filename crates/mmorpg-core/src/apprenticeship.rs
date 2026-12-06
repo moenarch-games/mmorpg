@@ -45,6 +45,12 @@ pub const ROAD_RAIDER: CreatureId = CreatureId::new(3_403);
 pub const FARM_RAIDERS: [CreatureId; 2] = [CreatureId::new(3_404), CreatureId::new(3_405)];
 pub const GUARD_AT: [i32; 2] = [4_000, 2_130];
 pub const RAID_AT: [i32; 2] = [4_130, 2_000];
+/// Cleave's steward and foes: Fenford's carter on the south bank and the crossing's raiders, two
+/// bandits from the south bank's reeds and one down the north-east bank
+/// ([`crate::greyhaven_vale::fenford`] names them by these IDs).
+pub const CARTER_ALDO: NpcId = NpcId::new(64);
+pub const REED_BANDITS: [CreatureId; 2] = [CreatureId::new(2_960), CreatureId::new(2_961)];
+pub const BANK_BANDIT: CreatureId = CreatureId::new(2_962);
 
 impl Drill {
     /// Its hook name, after `apprenticeship.`.
@@ -98,7 +104,7 @@ impl Drill {
             Self::SilenceHorn => NpcId::new(9),
             Self::BreakPatrol => ROAD_GUARD,
             Self::TakeBlow | Self::Rally | Self::Leap => NpcId::new(4),
-            Self::Cleave => crate::greyhaven_vale::fenford::CARTER_ALDO,
+            Self::Cleave => CARTER_ALDO,
         }
     }
 
@@ -118,11 +124,7 @@ impl Drill {
             Self::SilenceHorn => &[SCOUT, REINFORCEMENT],
             Self::BreakPatrol => &[ROAD_RAIDER],
             Self::TakeBlow | Self::Rally | Self::Leap => &FARM_RAIDERS,
-            Self::Cleave => &[
-                crate::greyhaven_vale::fenford::REED_BANDITS[0],
-                crate::greyhaven_vale::fenford::REED_BANDITS[1],
-                crate::greyhaven_vale::fenford::BANK_BANDIT,
-            ],
+            Self::Cleave => &[REED_BANDITS[0], REED_BANDITS[1], BANK_BANDIT],
         }
     }
 

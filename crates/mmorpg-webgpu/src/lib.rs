@@ -24,6 +24,12 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
     JsError::new(&error.to_string()).into()
 }
 
+/// Makes Greyhaven the module's game when it is instantiated (#1633).
+#[wasm_bindgen(start)]
+fn start() {
+    mmorpg_core::greyhaven_vale::install();
+}
+
 /// Installs the site's nature dressing and reuses the worker's immutable Greyhaven base parts.
 /// A missing or invalid seed leaves the normal content construction available.
 #[wasm_bindgen(js_name = seedWorldData)]

@@ -114,10 +114,11 @@ pub struct WaystoneSite {
 }
 
 /// The whole network, in ID order: every zone's stones, which their content authors
-/// (Greyhaven's `content/greyhaven/waystones.json`, the Seam Test zones' code).
+/// (Greyhaven's `content/greyhaven/waystones.json`, the Seam Test zones' code), from the running
+/// game's [`crate::ruleset::Ruleset`].
 #[must_use]
 pub fn waystones() -> &'static [WaystoneSite] {
-    crate::content::waystone_network()
+    crate::ruleset::active().waystones()
 }
 
 /// The network's stone of `id`.

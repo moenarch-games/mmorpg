@@ -119,10 +119,10 @@ impl StatTotals {
 
 /// The largest stamina any combination of catalog items reaches: the most-stamina item of every
 /// slot. Bounds recovered heal-over-time amounts. Computed from the catalog when it loads
-/// (#1595), since the catalog is content.
+/// (#1595), since the catalog is content; the running game's [`crate::ruleset::Ruleset`] holds it.
 #[must_use]
 pub fn max_equipped_stamina() -> u16 {
-    crate::content::max_equipped_stamina()
+    crate::ruleset::active().max_equipped_stamina()
 }
 
 /// The largest stamina any combination of `items` reaches: the most-stamina item of every slot.

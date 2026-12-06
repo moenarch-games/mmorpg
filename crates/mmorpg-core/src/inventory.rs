@@ -68,10 +68,10 @@ impl ItemTemplate {
 /// Every catalog item, in stable ID order: content (`content/greyhaven/items/`, #1595), checked
 /// when it loads. Equippable items stack to one; consumable effects, prices and loot tables are
 /// separate rules. Quest items are plain bag items that quest content names as collect
-/// objectives.
+/// objectives. The running game's [`crate::ruleset::Ruleset`] holds it.
 #[must_use]
 pub fn item_catalog() -> &'static [ItemTemplate] {
-    crate::content::item_catalog()
+    crate::ruleset::active().items()
 }
 
 /// The stacks every new player's bag starts with ([`Inventory::starter`]); loading the catalog

@@ -7,8 +7,8 @@
 //! a test checks the list below matches the directory. [`ItemTemplate::check`] stays the generic
 //! validation; loading checks what spans items and files: a file's items fit its category, names
 //! and IDs are unique, every item code names by ID ([`NAMED`], the starter grant and the great
-//! weapons) is the item it means, and [`crate::max_equipped_stamina`] is computed from the
-//! loaded catalog.
+//! weapons) is the item it means. [`crate::max_equipped_stamina`] is computed from the catalog
+//! when the ruleset is built ([`crate::ruleset::Ruleset::new`]).
 
 use std::sync::LazyLock;
 
@@ -131,7 +131,6 @@ pub(crate) struct Catalog {
     items: Vec<ItemTemplate>,
     /// Beside `items`.
     values: Vec<ItemValue>,
-    max_equipped_stamina: u16,
 }
 
 fn parse_item(
@@ -275,12 +274,7 @@ fn parse(files: &[(&str, &str)]) -> Result<Catalog, String> {
     {
         return Err(format!("great weapon {look:?} has no item"));
     }
-    let max_equipped_stamina = crate::equipment::stamina_bound(&items);
-    Ok(Catalog {
-        items,
-        values,
-        max_equipped_stamina,
-    })
+    Ok(Catalog { items, values })
 }
 
 impl Catalog {
@@ -338,16 +332,6 @@ pub(crate) fn committed() -> &'static Catalog {
     &CATALOG
 }
 
-/// Every item, in ID order.
-pub(crate) fn catalog() -> &'static [ItemTemplate] {
-    CATALOG.items()
-}
-
-/// The largest stamina any combination of catalog items reaches.
-pub(crate) fn max_equipped_stamina() -> u16 {
-    CATALOG.max_equipped_stamina
-}
-
 /// What one unit of a catalog item is worth, and its category; `None` for an unknown item.
 #[must_use]
 pub fn item_value(item: ItemId) -> Option<ItemValue> {
@@ -390,12 +374,12 @@ mod tests {
 
     #[test]
     fn the_catalog_loads_in_id_order_with_one_value_per_item() {
-        let items = catalog();
+        let items = committed().items();
         assert_eq!(items.len(), 57);
         assert!(items.windows(2).all(|pair| pair[0].id < pair[1].id));
         assert_eq!(CATALOG.values.len(), items.len());
         // The heaviest piece of each slot: 3 + 3 + 2 + 5 + 1 + 1.
-        assert_eq!(max_equipped_stamina(), 15);
+        assert_eq!(crate::equipment::stamina_bound(items), 15);
         assert_eq!(committed().named("Worn Dagger"), Ok(ItemId::new(2)));
         assert!(committed().named("Golden Spoon").is_err());
     }
