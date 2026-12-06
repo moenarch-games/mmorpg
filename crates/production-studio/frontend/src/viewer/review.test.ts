@@ -204,7 +204,7 @@ describe("composite figure review (#1536)", () => {
   const sample = (id: string, tick: number, striking: boolean) => ({
     id, state: id.replace(/-\d+$/, ""), tick, seconds: tick / 60,
     simulation: {
-      feetUnits: [0, 0, 0], facingRadians: 0,
+      feetUnits: [0, 0, 0], centreUnits: [0, 90, 0], facingRadians: 0,
       movementCollider: { shape: "capsule", centreUnits: [0, 90, 0], halfSegmentUnits: 60, radiusUnits: 30, axis: "+Y" },
       hurtVolume: { shape: "aabb", centreUnits: [0, 90, 0], halfExtentsUnits: [30, 90, 30] },
       strike: striking ? strike : null,

@@ -56,6 +56,34 @@ pub fn capsule_dimensions(half_extents: Vec3i) -> (f32, f32) {
     (half_height - radius, radius)
 }
 
+/// How much of a moving unit's box its capsule leaves out, in whole units (#1605): `bottom`
+/// below it (legs tucked in a jump) and `top` above it (a body kept low). The body's centre and
+/// box stay its full-height ones, so its feet, projections and every gameplay rule read the same
+/// body; only collision meets the shorter capsule, which keeps at least its radius of segment.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub struct Trim {
+    pub bottom: u16,
+    pub top: u16,
+}
+
+impl Trim {
+    /// The whole box.
+    pub const NONE: Self = Self { bottom: 0, top: 0 };
+
+    /// How far the capsule's centre sits above the box's, in units.
+    #[must_use]
+    pub fn rise(self) -> f32 {
+        (f32::from(self.bottom) - f32::from(self.top)) / 2.0
+    }
+
+    /// Whether a capsule trimmed so keeps a segment inside a box of `half_extents`.
+    #[must_use]
+    pub fn fits(self, half_extents: Vec3i) -> bool {
+        let radius = half_extents.x.max(half_extents.z).min(half_extents.y);
+        i32::from(self.bottom) + i32::from(self.top) <= 2 * (half_extents.y - radius)
+    }
+}
+
 /// A short vertical ray spanning the queried terrain cell (the fine one where a patch refines
 /// it, #1625). Bounding it by its four samples avoids subtracting a world-height ray's nearly
 /// equal distances at half-unit rounding ties.
@@ -196,6 +224,9 @@ pub struct RigidBody {
     /// An asleep unit (#814): the step leaves it where it is, though it still blocks others.
     /// Set by the zone every tick, never canonical.
     asleep: bool,
+    /// How much of a moving unit's box its capsule leaves out (#1605): set by the zone from
+    /// authoritative state and deterministic clearance casts, never canonical.
+    trim: Trim,
     mesh: Option<std::sync::Arc<crate::StaticMesh>>,
 }
 
@@ -264,6 +295,7 @@ impl RigidBody {
             velocity: [0.0; 3],
             half_extents,
             weightless: false,
+            trim: Trim::NONE,
             asleep: false,
             mesh: None,
         }
@@ -294,6 +326,7 @@ impl RigidBody {
             velocity: [0.0; 3],
             half_extents: Vec3i::ZERO,
             weightless: false,
+            trim: Trim::NONE,
             asleep: false,
             mesh: None,
         }
@@ -315,6 +348,7 @@ impl RigidBody {
             velocity: [0.0; 3],
             half_extents,
             weightless: false,
+            trim: Trim::NONE,
             asleep: false,
             mesh: None,
         }
@@ -335,6 +369,7 @@ impl RigidBody {
             velocity: [0.0; 3],
             half_extents,
             weightless: false,
+            trim: Trim::NONE,
             asleep: false,
             mesh: None,
         }
@@ -363,6 +398,7 @@ impl RigidBody {
             velocity: [0.0; 3],
             half_extents: Vec3i::new(bound(hx, hz), hy, bound(hz, hx)),
             weightless: false,
+            trim: Trim::NONE,
             asleep: false,
             mesh: None,
         }
@@ -378,6 +414,7 @@ impl RigidBody {
             velocity: [0.0; 3],
             half_extents: Vec3i::new(radius, radius, radius),
             weightless: false,
+            trim: Trim::NONE,
             asleep: false,
             mesh: None,
         }
@@ -393,6 +430,7 @@ impl RigidBody {
             velocity: [0.0; 3],
             half_extents,
             weightless: false,
+            trim: Trim::NONE,
             asleep: false,
             mesh: None,
         }
@@ -424,6 +462,7 @@ impl RigidBody {
             velocity,
             half_extents,
             weightless: false,
+            trim: Trim::NONE,
             asleep: false,
             mesh: None,
         }
@@ -479,6 +518,29 @@ impl RigidBody {
     #[must_use]
     pub const fn half_extents(&self) -> Vec3i {
         self.half_extents
+    }
+
+    /// How much of its box a moving unit's capsule leaves out now (#1605).
+    #[must_use]
+    pub const fn trim(&self) -> Trim {
+        self.trim
+    }
+
+    /// The centre of the capsule collision meets, in units: the body's centre raised by its
+    /// trim's [`Trim::rise`].
+    #[must_use]
+    pub fn collider_centre(&self) -> [f32; 3] {
+        let [x, y, z] = self.position;
+        [x, y + self.trim.rise(), z]
+    }
+
+    /// The capsule collision meets as `(half segment, radius)` in units: [`capsule_dimensions`]
+    /// of its box, shortened by its trim (#1605).
+    #[must_use]
+    pub fn capsule(&self) -> (f32, f32) {
+        let (half_segment, radius) = capsule_dimensions(self.half_extents);
+        let cut = (f32::from(self.trim.bottom) + f32::from(self.trim.top)) / 2.0;
+        ((half_segment - cut).max(0.0), radius)
     }
 
     pub const fn is_moving(&self) -> bool {
@@ -910,6 +972,56 @@ impl World {
     pub fn set_asleep(&mut self, id: BodyId, asleep: bool) -> Result<(), PhysicsError> {
         self.disturb(id, |_| !asleep);
         dispatch!(self, &mut self.worlds, world => world.set_asleep(id, asleep))
+    }
+
+    /// Trims moving body `id`'s capsule (#1605) from the next step on: its centre, box and
+    /// velocity stay, only the capsule collision meets changes. The physics world never checks
+    /// the space a longer capsule takes: a caller grows one only into room it cast for
+    /// ([`World::cast_body`]). Fails for a trim that leaves no segment ([`Trim::fits`]).
+    pub fn set_trim(&mut self, id: BodyId, trim: Trim) -> Result<(), PhysicsError> {
+        self.retrim(id, trim, 0)
+    }
+
+    /// [`World::set_trim`] with the body's centre raised `rise` whole units first: with a trim
+    /// moved from its bottom to its top by as much, the capsule stays exactly where it was and
+    /// only the body's feet come up to its bottom (tucked legs set down on what they met, #1605).
+    pub fn retrim(&mut self, id: BodyId, trim: Trim, rise: u16) -> Result<(), PhysicsError> {
+        let body = self
+            .body(id)
+            .filter(|body| body.is_moving())
+            .ok_or_else(|| error(format!("moving physics body {} is missing", id.0)))?;
+        if body.trim == trim && rise == 0 {
+            return Ok(());
+        }
+        if !trim.fits(body.half_extents) {
+            return Err(error(format!(
+                "trim {trim:?} leaves body {} no capsule",
+                id.0
+            )));
+        }
+        self.disturb(id, |_| true);
+        dispatch!(self, &mut self.worlds, world => world.retrim(id, trim, rise))
+    }
+
+    /// The first body accepted by `hits` that moving body `id`'s own capsule, trimmed as it is
+    /// now, meets when swept along `translation` (units) from where it stands, with the fraction
+    /// of the sweep and the contact normal (#1605). The body itself is never met; a body the
+    /// capsule starts overlapping is met at fraction 0. `inset` (units) narrows the capsule as
+    /// tall as it is, so what it already leans against beside it is not met. `None` for a body
+    /// that is not moving.
+    pub fn cast_body(
+        &self,
+        id: BodyId,
+        translation: [f32; 3],
+        inset: f32,
+        hits: impl Fn(BodyId) -> bool,
+    ) -> Option<RayHit> {
+        dispatch!(self, &self.worlds, world => world.cast_body(
+            id,
+            translation,
+            inset,
+            |other| other != id && hits(other),
+        ))
     }
 
     /// Records `id` as disturbed when it is asleep and `changes` says the call changes it.

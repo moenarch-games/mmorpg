@@ -8,10 +8,12 @@
 pub mod approach;
 pub mod climb;
 pub mod cradle;
+pub mod posture;
 pub mod roll;
 pub mod surface;
 pub mod walk;
 
+pub use posture::Posture;
 pub use roll::Roll;
 
 use sim_foundation::collision::{

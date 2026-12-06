@@ -951,6 +951,8 @@ impl ZoneSimulation {
         zone.restore_rewind_history(snapshot.rewind_history, snapshot.tick)?;
         zone.place_npcs(false)?;
         zone.schedule_platforms(zone.tick, true)?;
+        // Every capsule as the unbroken run holds it, the world around it in place (#1605).
+        zone.restore_postures()?;
         if let Some(rewards) = &snapshot.rewards {
             rewards.validate()?;
             if rewards

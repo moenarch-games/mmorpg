@@ -394,10 +394,11 @@ export class ReviewScene {
       const factor = this.subject?.kind === "humanoid" ? presentationScale(height, stature) : 1;
       if (pane === this.panes[1]) {
         this.scale = factor;
-        // A figure pivots where the game camera does: above its body centre (the movement capsule's).
+        // A figure pivots where the game camera does: above its body centre (the standing box's;
+        // a posture trims only the movement capsule, #1605).
         const body = this.sample?.simulation.movementCollider;
         this.centreY = this.subject?.kind === "humanoid" && body && this.sample
-          ? (body.centreUnits[1] - this.sample.simulation.feetUnits[1]) / this.units()
+          ? (this.sample.simulation.centreUnits[1] - this.sample.simulation.feetUnits[1]) / this.units()
           : (bind.max.y - bind.min.y) * factor / 2 + bind.min.y * factor;
       }
       pane.model.scale.setScalar(metres * factor);

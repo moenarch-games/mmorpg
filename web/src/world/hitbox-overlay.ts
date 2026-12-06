@@ -205,8 +205,12 @@ export class HitboxOverlay {
     const near = (point: readonly number[]) => Math.hypot(point[0]! - viewer[0]!, point[2]! - viewer[2]!) <= RANGE_METRES;
     for (const body of view.bodies) {
       if (!near(body.centre)) continue;
-      // The movement box only moves the unit: faint. Its head, torso and limbs take the hits (#1539).
-      box(lines, body.centre, body.half, COLOURS.collision);
+      // The movement box only moves the unit: faint, trimmed by its posture (#1605). Its head,
+      // torso and limbs take the hits (#1539).
+      const [below, above] = body.trim;
+      const centre = [body.centre[0]!, body.centre[1]! + (below - above) / 2, body.centre[2]!];
+      const half = [body.half[0]!, body.half[1]! - (below + above) / 2, body.half[2]!];
+      box(lines, centre, half, COLOURS.collision);
       const colour = body.kind === "player" ? COLOURS.player : body.kind === "creature" ? COLOURS.creature : COLOURS.other;
       for (const volume of body.volumes) capsule(lines, volume.ends[0], volume.ends[1], volume.radius, colour);
     }
