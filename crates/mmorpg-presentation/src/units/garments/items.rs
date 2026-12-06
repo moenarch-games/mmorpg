@@ -9,8 +9,7 @@
 //! outfit's zone looks, with per-mesh overrides ([`GarmentItem::overrides`]). Every class has
 //! its outfit in the library (asset-tooling #852), the plate drops wear the knight's plates,
 //! and every resident and humanoid enemy wears an outfit of library pieces in their own looks
-//! (#1646); where the library lacks a piece (the farmer's straw hat, the outriders' kettle hat,
-//! the tanner's leather apron) the closest one stands in.
+//! (#1646).
 
 use crate::units::imported::{Hat, Resident};
 use mmorpg_core::{ItemId, PlayerClass};
@@ -422,10 +421,10 @@ pub const MARSHAL_OUTFIT: [GarmentItem; 7] = [
 /// The watch's iron: the guards' helm and plates.
 const WATCH_IRON: &[ZoneLook] = &[look("metal", "iron", "iron")];
 
-/// The watch's guards: an iron helm (the library has no kettle hat), the quilted jerkin in woad,
+/// The watch's guards: an iron kettle hat (asset-tooling #928), the quilted jerkin in woad,
 /// iron pauldrons and vambraces, charcoal trousers and tall boots.
 pub const GUARD_OUTFIT: [GarmentItem; 7] = [
-    wear(HELM_SLOT, "plate.helm", WATCH_LOOK).with(WATCH_IRON),
+    wear(HELM_SLOT, "helm.kettle", WATCH_LOOK).with(WATCH_IRON),
     wear("chest", "jerkin", WATCH_LOOK).with(WATCH_IRON),
     wear("shoulders", "plate.pauldrons", WATCH_LOOK).with(WATCH_IRON),
     wear("arms", "plate.vambraces", WATCH_LOOK).with(WATCH_IRON),
@@ -457,8 +456,8 @@ pub const INNKEEPER_OUTFIT: [GarmentItem; 5] = [
     wear("boots", "footwear.shoes", INNKEEPER_LOOK),
 ];
 
-/// The farmer's sage smock, straw-coloured cap (the library has no straw hat), rope belt,
-/// walnut trousers and the Peasant's boots.
+/// The farmer's sage smock, straw hat (asset-tooling #928), rope belt, walnut trousers and the
+/// Peasant's boots.
 const FARMER_LOOK: &[ZoneLook] = &[
     look("cloth", "linen.poor", "sage"),
     look("trim", "linen.poor", "undyed"),
@@ -471,9 +470,11 @@ const FARMER_LOOK: &[ZoneLook] = &[
 
 /// Farmer Osric Mill.
 pub const FARMER_OUTFIT: [GarmentItem; 5] = [
-    wear(HELM_SLOT, "commoner.cap", FARMER_LOOK).with(&[
+    wear(HELM_SLOT, "hat.straw", FARMER_LOOK).with(&[
         look("cloth", "linen.poor", "straw"),
-        look("trim", "linen.poor", "straw"),
+        look("lining", "linen.poor", "straw"),
+        look("trim", "linen.poor", "walnut"),
+        look("leather", "leather.dark", "saddle"),
     ]),
     wear("chest", "commoner.tunic.long", FARMER_LOOK),
     wear("belt", "belt.rope", FARMER_LOOK).with(&[look("cloth", "linen.poor", "straw")]),
@@ -500,8 +501,8 @@ pub const HEALER_OUTFIT: [GarmentItem; 4] = [
     wear("boots", "footwear.sandals", HEALER_LOOK),
 ];
 
-/// The tanner's undyed shirt, a saddle-brown apron (the library has no leather apron), a grey skirt
-/// and ankle boots.
+/// The tanner's undyed shirt, a heavy saddle leather work apron (asset-tooling #929), a grey
+/// skirt and ankle boots.
 const TANNER_LOOK: &[ZoneLook] = &[
     look("cloth", "linen", "undyed"),
     look("trim", "linen.poor", "undyed"),
@@ -515,9 +516,9 @@ const TANNER_LOOK: &[ZoneLook] = &[
 /// Tanner Hilda Brook, on the woman's body.
 pub const TANNER_OUTFIT: [GarmentItem; 4] = [
     wear("chest", "commoner.shirt", TANNER_LOOK),
-    wear("belt", "commoner.apron", TANNER_LOOK).with(&[
-        look("cloth", "linen.poor", "saddle"),
-        look("trim", "linen.poor", "tan"),
+    wear("belt", "leather.apron", TANNER_LOOK).with(&[
+        look("leather", "leather", "saddle"),
+        look("trim", "linen", "linen"),
     ]),
     wear("legs", "commoner.skirt", TANNER_LOOK).with(&[
         look("cloth", "wool.poor", "ash"),
@@ -569,10 +570,10 @@ pub const REDBRAND_BANDIT_OUTFIT: [GarmentItem; 6] = [
     wear("boots", "ranger.boots", REDBRAND_LOOK),
 ];
 
-/// The Redbrand outriders: the jerkin in the band's red under an iron helm (the library has no
-/// kettle hat), and no cape over the crossbow on the back.
+/// The Redbrand outriders: the jerkin in the band's red under an iron kettle hat, and no cape
+/// over the crossbow on the back.
 pub const REDBRAND_CROSSBOWMAN_OUTFIT: [GarmentItem; 6] = [
-    wear(HELM_SLOT, "plate.helm", REDBRAND_LOOK),
+    wear(HELM_SLOT, "helm.kettle", REDBRAND_LOOK),
     wear("chest", "jerkin", REDBRAND_LOOK).with(&[
         look("cloth", "wool", "madder"),
         look("trim", "wool", "charcoal"),
@@ -583,10 +584,10 @@ pub const REDBRAND_CROSSBOWMAN_OUTFIT: [GarmentItem; 6] = [
     wear("boots", "ranger.boots", REDBRAND_LOOK),
 ];
 
-/// The Redbrand shield-bearers: the knight's plate in iron under a helm (the library has no
-/// Ironcrest crest), a tabard in the band's red.
+/// The Redbrand shield-bearers: the knight's plate in iron under the Ironcrest helm with its
+/// horsehair crest (the `trim` zone) in the band's red, a tabard in the band's red.
 pub const REDBRAND_BRUTE_OUTFIT: [GarmentItem; 8] = [
-    wear(HELM_SLOT, "plate.helm", REDBRAND_LOOK),
+    wear(HELM_SLOT, "helm.ironcrest", REDBRAND_LOOK).with(&[look("trim", "wool.poor", "madder")]),
     wear("chest", "plate.cuirass", REDBRAND_LOOK),
     wear("overgarment", "tabard", REDBRAND_LOOK).with(&[
         look("cloth", "wool", "madder"),
