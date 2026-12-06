@@ -13,7 +13,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { ReviewKtx2Loader, transcoderPath, type TextureReport } from "./textures";
 
 import {
-  advance, boxOf, candidateFrame, chooseLod, compareByDesign, compareClips, compareCoincide, gameSequence, LAYERS,
+  advance, boxOf, candidateFrame, chooseLod, compareByDesign, compareClips, compareCoincide, gameSequence, ghostPairing, LAYERS,
   presentationScale, sampleAt, toReviewFrame, unplace, union,
   type Box, type CameraView, type CandidateManifest, type Finding, type GeometryExport, type LayerCounts, type LayerId, type Measured, type Overlays,
   type Proxy, type Sample, type Shape, type Subject, type TimelineState, type View,
@@ -51,9 +51,13 @@ export type TryOn = { socket: string; item: string; joint: string; matrix: numbe
  * The revision's reference model drawn as a translucent ghost (#1622), such as the body a garment is worn on. It is posed
  * by the candidate's skeleton: each of its joints takes the local transform of the drawn level's joint of the same name
  * (`pairs`, per level), so it follows every clip, scrub and level switch; joints the candidate lacks keep its rest pose.
+ * A socket-attached piece (a hairstyle, a beard) shares no skeleton with it, only the joint it attaches by, as its own
+ * root: the ghost then keeps its rest (bind) pose and is placed whole so that its joint of that name coincides with the
+ * piece's (`anchors`, per level), which is where the figure's socket puts the piece in the game (#1622).
  * It is never measured, compared or bounded with the candidate.
  */
-type Ghost = { root: THREE.Object3D; meshes: THREE.Mesh[]; rest: Level["rest"]; pairs: Map<number, [THREE.Object3D, THREE.Object3D][]>; joints: number };
+type GhostPair = [THREE.Object3D, THREE.Object3D];
+type Ghost = { root: THREE.Object3D; meshes: THREE.Mesh[]; rest: Level["rest"]; pairs: Map<number, GhostPair[]>; anchors: Map<number, GhostPair>; joints: number };
 
 class Pane {
   readonly scene = new THREE.Scene();
@@ -113,10 +117,16 @@ class Pane {
     }
     if (this.ghost) {
       toRest(this.ghost);
-      for (const [joint, candidate] of this.ghost.pairs.get(this.current()?.level ?? this.shown) ?? []) {
+      const level = this.current()?.level ?? this.shown;
+      for (const [joint, candidate] of this.ghost.pairs.get(level) ?? []) {
         joint.position.copy(candidate.position);
         joint.quaternion.copy(candidate.quaternion);
         joint.scale.copy(candidate.scale);
+      }
+      const anchor = this.ghost.anchors.get(level);
+      if (anchor) {
+        this.scene.updateMatrixWorld(true);
+        placeOn(this.ghost.root, anchor[0], anchor[1]);
       }
     }
     this.scene.updateMatrixWorld(true);
@@ -233,8 +243,11 @@ export type SceneSnapshot = {
     parts: { asset: string; label: string; level: number | null; drawn: boolean }[];
     /** The candidate's own meshes drawn (its part may be hidden while composed). */
     candidateDrawn: boolean;
-    /** The reference model's ghost (#1622): drawn, and how many of its joints the drawn level poses. */
-    ghost: { drawn: boolean; posed: number; joints: number } | null;
+    /**
+     * The reference model's ghost (#1622): drawn, how many of its joints the drawn level poses, and for a socket-attached
+     * piece the joint it is placed by and that joint's world position (the piece's joint of that name is at the same).
+     */
+    ghost: { drawn: boolean; posed: number; joints: number; anchor: string | null; anchorWorld: number[] | null } | null;
   }[];
   /** Items tried on: socket, item, joint and how many shown levels across both panes carry it. */
   tryOn: { socket: string; item: string; joint: string; shown: number; worldPosition: number[] | null }[];
@@ -960,18 +973,22 @@ export class ReviewScene {
         prepass.renderOrder = 2;
         mesh.parent!.add(prepass);
       }
-      const pairs = new Map<number, [THREE.Object3D, THREE.Object3D][]>();
+      const pairs = new Map<number, GhostPair[]>();
+      const anchors = new Map<number, GhostPair>();
+      const ghostJoints = new Map(joints.map((joint) => [gltfName(joint), joint]));
       for (const level of pane.levels) {
         const named = new Map<string, THREE.Object3D>();
-        level.root.traverse((object) => { if (!named.has(gltfName(object))) { named.set(gltfName(object), object); } });
-        pairs.set(level.level, joints.flatMap((joint) => {
-          const candidate = named.get(gltfName(joint));
-          return candidate ? [[joint, candidate] as [THREE.Object3D, THREE.Object3D]] : [];
-        }));
+        level.root.traverse((object) => { if (object !== level.root && !named.has(gltfName(object))) { named.set(gltfName(object), object); } });
+        const { shared, anchors: attach } = ghostPairing(
+          joints.map((joint) => ({ name: gltfName(joint), parent: parentName(joint, root) })),
+          new Map([...named].map(([name, object]) => [name, parentName(object, level.root)])),
+        );
+        pairs.set(level.level, shared.map((name) => [ghostJoints.get(name)!, named.get(name)!]));
+        if (attach[0]) { anchors.set(level.level, [ghostJoints.get(attach[0])!, named.get(attach[0])!]); }
       }
       if (pane.ghost) { pane.model.remove(pane.ghost.root); disposeTree(pane.ghost.root); }
       pane.model.add(root);
-      pane.ghost = { root, meshes, rest: captureRest(root), pairs, joints: joints.length };
+      pane.ghost = { root, meshes, rest: captureRest(root), pairs, anchors, joints: joints.length };
       pane.pose(pane.clip, pane.clipTime);
       this.applyOverlays(pane);
     }
@@ -983,10 +1000,16 @@ export class ReviewScene {
     return pane.ghost?.pairs.get(pane.current()?.level ?? pane.shown)?.length ?? 0;
   }
 
-  /** The candidate pane's ghost: meshes, joints posed by the drawn level and joints in all; null without one. */
-  ghostSummary(): { meshes: number; posed: number; joints: number } | null {
+  /** The joint the ghost is placed by in the pane's drawn level (a socket-attached piece's), else null. */
+  private ghostAnchor(pane: Pane): THREE.Object3D | null {
+    return pane.ghost?.anchors.get(pane.current()?.level ?? pane.shown)?.[0] ?? null;
+  }
+
+  /** The candidate pane's ghost: meshes, joints posed by the drawn level, joints in all and the joint it is placed by. */
+  ghostSummary(): { meshes: number; posed: number; joints: number; anchor: string | null } | null {
     const pane = this.panes[1];
-    return pane.ghost && { meshes: pane.ghost.meshes.length, posed: this.ghostPosed(pane), joints: pane.ghost.joints };
+    const anchor = this.ghostAnchor(pane);
+    return pane.ghost && { meshes: pane.ghost.meshes.length, posed: this.ghostPosed(pane), joints: pane.ghost.joints, anchor: anchor && gltfName(anchor) };
   }
 
   /** Every joint name of the candidate's levels: what its sockets can attach to. */
@@ -1046,7 +1069,11 @@ export class ReviewScene {
           return { asset: part.asset, label: part.label, level: part.shown, drawn: !!entry?.root.visible && entry.meshes.some((mesh) => mesh.visible) };
         });
         const candidateDrawn = !!level?.root.visible && level.meshes.some((mesh) => mesh.visible);
-        const ghost = pane.ghost && { drawn: isShown(pane.ghost.root) && pane.ghost.meshes.length > 0, posed: this.ghostPosed(pane), joints: pane.ghost.joints };
+        const anchor = this.ghostAnchor(pane);
+        const ghost = pane.ghost && {
+          drawn: isShown(pane.ghost.root) && pane.ghost.meshes.length > 0, posed: this.ghostPosed(pane), joints: pane.ghost.joints,
+          anchor: anchor && gltfName(anchor), anchorWorld: anchor && anchor.getWorldPosition(new THREE.Vector3()).toArray().map(r4),
+        };
         return { label: pane.label, lod: pane.shown, clip: pane.clip, time: pane.clip ? r4(pane.clipTime) : null, actionTime: nullableR4(pane.actionTime()), visible, levels: pane.levels.map((l) => l.level), parts, candidateDrawn, ghost };
       }),
       timeline: this.view.timeline,
@@ -1120,6 +1147,22 @@ function captureRest(root: THREE.Object3D): Level["rest"] {
   const rest: Level["rest"] = [];
   root.traverse((node) => rest.push({ node, position: node.position.clone(), quaternion: node.quaternion.clone(), scale: node.scale.clone() }));
   return rest;
+}
+
+/** The name of a node's parent, or null when its parent is `root` (the file's scene). */
+function parentName(object: THREE.Object3D, root: THREE.Object3D): string | null {
+  return object.parent && object.parent !== root ? gltfName(object.parent) : null;
+}
+
+/**
+ * Places `root`, its pose already set, so that its descendant `joint` coincides with `target` in position, rotation and
+ * scale: the ghost under a socket-attached piece, put where the piece's attach joint is (#1622).
+ */
+function placeOn(root: THREE.Object3D, joint: THREE.Object3D, target: THREE.Object3D) {
+  const inRoot = root.matrixWorld.clone().invert().multiply(joint.matrixWorld);
+  const inParent = root.parent!.matrixWorld.clone().invert().multiply(target.matrixWorld);
+  inParent.multiply(inRoot.invert()).decompose(root.position, root.quaternion, root.scale);
+  root.updateMatrixWorld(true);
 }
 
 /** A node's name as the file spells it: three's loader strips dots and other path characters from `name`. */

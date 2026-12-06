@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   advance, anchorFor, boxOf, candidateFrame, chooseLod, compareByDesign, compareClips, compareCoincide, defaultOverlays, FRAME_SECONDS,
-  clipLibraries, gameSequence, layerStates, lodDistances, matchSubject, namedSubject, parseGeometryExport, referenceModel, requestFrom, sampleAt, scrub, step, timeline, toggle, toReviewFrame,
+  clipLibraries, gameSequence, ghostPairing, layerStates, lodDistances, matchSubject, namedSubject, parseGeometryExport, referenceModel, requestFrom, sampleAt, scrub, step, timeline, toggle, toReviewFrame,
   unplace, validateCounts, type CandidateManifest, type GeometryExport, type Sample, type View,
 } from "./review";
 
@@ -290,6 +290,20 @@ describe("reference model ghost (#1622)", () => {
     expect(referenceModel({ reference: "missing.glb" }, artifacts)).toMatchObject({ artifact: "missing.glb", ref: null });
     expect(referenceModel({ reference: { asset: "humanoid.body.male" } }, artifacts)).toHaveProperty("problem");
     expect(referenceModel({ reference: 3 }, artifacts)).toHaveProperty("problem");
+  });
+
+  test("a garment's joints pose the ghost; a socket-attached piece's root joint places it", () => {
+    const body = [
+      { name: "Armature", parent: null }, { name: "root", parent: "Armature" }, { name: "neck_01", parent: "root" },
+      { name: "Head", parent: "neck_01" }, { name: "hand_r", parent: "root" },
+    ];
+    // Trousers on the body's whole skeleton: every joint they share sits under the same parent.
+    const garment = new Map<string, string | null>([["Armature", null], ["root", "Armature"], ["neck_01", "root"], ["Head", "neck_01"], ["Trousers", null]]);
+    expect(ghostPairing(body, garment)).toEqual({ shared: ["Armature", "root", "neck_01", "Head"], anchors: [] });
+    // A hairstyle: its own Head joint at the file's root, its chain below it.
+    const hair = new Map<string, string | null>([["Hair_Long", null], ["Head", null], ["hair_back_01", "Head"]]);
+    expect(ghostPairing(body, hair)).toEqual({ shared: [], anchors: ["Head"] });
+    expect(ghostPairing(body, new Map([["crate", null]]))).toEqual({ shared: [], anchors: [] });
   });
 
   test("the ghost layer is on by default, absent without a reference and says why it is not drawn", () => {
