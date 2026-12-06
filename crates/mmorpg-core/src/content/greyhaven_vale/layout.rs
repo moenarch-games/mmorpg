@@ -105,8 +105,17 @@ impl Layout {
 }
 
 pub fn parse(source: &str) -> Result<Layout, ZoneError> {
-    let layout: Layout =
+    let mut layout: Layout =
         serde_json::from_str(source).map_err(|_| ZoneError::new("invalid layout JSON"))?;
+    // A terrain candidate's moves (#1598) name the decorations that move with them.
+    for decoration in &mut layout.decoration {
+        if let Some(by) = super::candidate::moved_dressing(&decoration.id) {
+            decoration.position = [
+                decoration.position[0] + by[0],
+                decoration.position[1] + by[2],
+            ];
+        }
+    }
     if layout.version != 1 || layout.generator != "greyhaven-15" {
         return Err(ZoneError::new(
             "layout generator/version conflict; explicitly rebase the overrides",

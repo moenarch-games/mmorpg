@@ -8,8 +8,8 @@
 //!
 //! A candidate may also change the world on the ground (#1598): the files beside its
 //! `candidate.bin` set the brook's level ([`BROOK_SURFACE`]), move structures ([`moved`]),
-//! remove and add world dressing ([`dressing_source`], [`removed_dressing`]) and give the added
-//! dressing its collision ([`collision_source`]), which the one collision generator
+//! remove and add world dressing ([`dressing_source`], [`removed_dressing`]), give the brook a
+//! new course ([`brook_course`]) and give the added dressing its collision ([`collision_source`]), which the one collision generator
 //! (`content/greyhaven/authoring/collision.py`) wrote from the art. An ordinary build embeds
 //! none of them.
 
@@ -34,9 +34,9 @@ struct World {
     #[serde(default)]
     #[allow(dead_code)]
     note: String,
-    /// The brook's level, read at build time ([`BROOK_SURFACE`]).
+    /// The brook's level, read at build time ([`BROOK_SURFACE`]), and its course
+    /// ([`brook_course`]).
     #[serde(default)]
-    #[allow(dead_code)]
     brook: serde_json::Value,
     /// Colliders the candidate moves, with everything placed by them.
     #[serde(default)]
@@ -44,6 +44,49 @@ struct World {
     /// Dressing placements (by ID) the candidate takes away.
     #[serde(default)]
     remove: Vec<String>,
+    /// Authored spawns the candidate stands somewhere else (`content/greyhaven/spawns/`).
+    #[serde(default)]
+    spawns: Vec<SpawnMove>,
+    /// Quests' evidence spots the candidate re-places (`content/greyhaven/quests/`).
+    #[serde(default)]
+    evidence: Vec<EvidenceMove>,
+}
+
+/// One re-placed evidence spot: the quest spot `spot` (by name), now at `at`.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EvidenceMove {
+    spot: String,
+    at: [i32; 3],
+    /// For review only: why it moves.
+    #[serde(default)]
+    #[allow(dead_code)]
+    note: String,
+}
+
+/// Where the candidate puts evidence spot `name`, if it re-places it.
+#[must_use]
+pub fn evidence_at(name: &str) -> Option<[i32; 3]> {
+    CHANGES
+        .evidence
+        .iter()
+        .find(|spot| spot.spot == name)
+        .map(|spot| spot.at)
+}
+
+/// One re-placed spawn: a creature or prop (`creature`) or a person (`npc`) by ID, now at `at`.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpawnMove {
+    #[serde(default)]
+    creature: Option<u32>,
+    #[serde(default)]
+    npc: Option<u32>,
+    at: [i32; 2],
+    /// For review only: why it moves.
+    #[serde(default)]
+    #[allow(dead_code)]
+    note: String,
 }
 
 /// One move: the colliders and generated meshes with the `collider` ID, the dressing placed
@@ -114,6 +157,80 @@ pub(super) fn move_meshes(meshes: &mut [StaticMesh]) {
 #[must_use]
 pub fn removed_dressing() -> &'static [String] {
     &CHANGES.remove
+}
+
+/// Where the candidate stands creature or prop spawn `id`, if it re-places it.
+#[must_use]
+pub fn creature_at(id: u32) -> Option<[i32; 2]> {
+    CHANGES
+        .spawns
+        .iter()
+        .find(|spawn| spawn.creature == Some(id))
+        .map(|spawn| spawn.at)
+}
+
+/// Where the candidate stands person `id`, if it re-places them.
+#[must_use]
+pub fn npc_at(id: u32) -> Option<[i32; 2]> {
+    CHANGES
+        .spawns
+        .iter()
+        .find(|spawn| spawn.npc == Some(id))
+        .map(|spawn| spawn.at)
+}
+
+/// A candidate's new course for the Greyhaven Brook (`brook.course` in `world.json`, #1598
+/// candidate 4): its authored points with a waterline half width and centre depth at each, as
+/// `landscape.json`'s `villageBed`, and where the stepping stones cross it (`brook.ford`).
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct BrookCourse {
+    pub points: Vec<[i32; 2]>,
+    pub bed: Vec<[i32; 2]>,
+    #[serde(default)]
+    pub ford: Option<[i32; 2]>,
+    /// The reach above the course's first point at its own level (`millRace`), if any.
+    #[serde(default)]
+    pub mill_race: Option<MillRace>,
+}
+
+/// A mill race (candidate 4): the brook from the rim's cascade to the western mill's wheel at
+/// `surface`, the accepted level, so the brook drops at the wheel instead of lying lower beside
+/// the rim's buried rock; `points` with a `bed` each, as [`BrookCourse`]'s.
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MillRace {
+    pub points: Vec<[i32; 2]>,
+    pub bed: Vec<[i32; 2]>,
+    pub surface: i32,
+    /// For review only: why the race keeps its level.
+    #[serde(default)]
+    #[allow(dead_code)]
+    note: String,
+}
+
+static COURSE: LazyLock<Option<BrookCourse>> = LazyLock::new(|| {
+    let course = CHANGES.brook.get("course")?;
+    let course: BrookCourse = serde_json::from_value(course.clone())
+        .expect("the embedded candidate's brook.course is valid");
+    let valid = |points: &[[i32; 2]], bed: &[[i32; 2]]| {
+        points.len() >= 2 && bed.len() == points.len() && points.windows(2).all(|p| p[0] != p[1])
+    };
+    assert!(
+        valid(&course.points, &course.bed)
+            && course
+                .mill_race
+                .as_ref()
+                .is_none_or(|race| valid(&race.points, &race.bed)),
+        "a candidate brook course needs connected points with a bed each"
+    );
+    Some(course)
+});
+
+/// The candidate's course for the brook, if it moves it; an ordinary build has none.
+#[must_use]
+pub fn brook_course() -> Option<&'static BrookCourse> {
+    COURSE.as_ref()
 }
 
 /// The candidate's added dressing, a dressing file (`content/greyhaven/dressing/*.json`'s

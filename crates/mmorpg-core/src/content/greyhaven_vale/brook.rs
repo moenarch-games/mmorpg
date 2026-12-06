@@ -24,10 +24,26 @@ pub const CURRENT: i32 = 60;
 pub const INFLOW_CURRENT: i32 = 90;
 pub const OUTLET_CURRENT: i32 = 120;
 
-/// Authored control points, shared by terrain, authoritative water and client scenery.
+/// Authored control points, shared by terrain, authoritative water and client scenery: the
+/// accepted course, or a terrain candidate's (#1598).
 pub fn village() -> &'static [[i32; 2]] {
+    super::candidate::brook_course().map_or_else(accepted_village, |course| &course.points)
+}
+/// The accepted course, which the authored ground is carved along ([`village_ground`]) whatever
+/// course a candidate gives the water, and under whose end the sink's rock stands.
+pub fn accepted_village() -> &'static [[i32; 2]] {
     &super::landscape::data().watercourses.village
 }
+/// The waterline half width and centre depth at each of [`village`]'s points.
+fn village_bed() -> &'static [[i32; 2]] {
+    super::candidate::brook_course().map_or_else(
+        || super::landscape::data().village_bed.as_slice(),
+        |course| &course.bed,
+    )
+}
+/// Where the accepted course runs ([`village_profile`]'s reach): a candidate's course is
+/// looked up within its own points' bounds.
+const ACCEPTED_REACH: ([i32; 2], [i32; 2]) = ([-4900, 1300], [1050, 9500]);
 pub fn inflow() -> &'static [[i32; 2]] {
     &super::landscape::data().watercourses.inflow
 }
@@ -88,6 +104,29 @@ pub fn waters() -> [WaterVolume; 3] {
     ]
 }
 
+/// The mill race's half width (#1598, candidate 4): its accepted bed's broadest cut.
+const MILL_RACE_HALF_WIDTH: i32 = 250;
+
+/// A terrain candidate's mill race (#1598, candidate 4): the brook from the rim's cascade to the
+/// western mill's wheel at its own level, beside the brook that falls at the wheel. None in an
+/// ordinary build.
+#[must_use]
+pub fn mill_race() -> Option<WaterVolume> {
+    let race = super::candidate::brook_course()?.mill_race.as_ref()?;
+    Some(WaterVolume {
+        name: "Greyhaven Mill Race".to_owned(),
+        centre: race.points[0],
+        radii: [MILL_RACE_HALF_WIDTH; 2],
+        surface: race.surface,
+        air_pockets: vec![],
+        channel: Some(WaterChannel {
+            points: race.points.clone(),
+            half_width: MILL_RACE_HALF_WIDTH,
+            current: CURRENT,
+        }),
+    })
+}
+
 /// Centimetres to the closest authored centreline, using the same segment metric as water.
 fn distance(points: &[[i32; 2]], x: i32, z: i32) -> i32 {
     let squared =
@@ -98,7 +137,7 @@ fn distance(points: &[[i32; 2]], x: i32, z: i32) -> i32 {
 /// Clear scenery relief and trunk placement from the authored water banks too.
 #[must_use]
 pub fn wet_ground(x: i32, z: i32) -> bool {
-    village_profile(x, z).is_some_and(|(distance, width, _)| {
+    village_profile(village(), village_bed(), x, z).is_some_and(|(distance, width, _)| {
         let legacy_bank = (-4800..=900).contains(&x)
             && (1400..=9400).contains(&z)
             && !((-1600..=1600).contains(&x) && (1200..=2800).contains(&z));
@@ -108,7 +147,11 @@ pub fn wet_ground(x: i32, z: i32) -> bool {
             } else {
                 width + BANK_APRON
             }
-    }) || upper_distance(x, z) < 650
+    }) || super::candidate::brook_course()
+        .and_then(|course| course.mill_race.as_ref())
+        .and_then(|race| village_profile(&race.points, &race.bed, x, z))
+        .is_some_and(|(distance, width, _)| distance < width + BANK_APRON)
+        || upper_distance(x, z) < 650
         || super::lake::near_shore(x, z, 250)
         || under_sink(x, z)
 }
@@ -138,14 +181,28 @@ pub fn upper_ground(x: i32, z: i32, base: i32) -> i32 {
     base.min(cut)
 }
 
-/// Distance, waterline half-width and centre depth at the closest point on the lower course.
-/// The authored widths and depths interpolate along the same segments as the current.
-fn village_profile(x: i32, z: i32) -> Option<(i32, i32, i32)> {
-    if !(-4900..=1050).contains(&x) || !(1300..=9500).contains(&z) {
+/// Distance, waterline half-width and centre depth at the closest point on the lower course
+/// `points`, whose bed is `bed`. The authored widths and depths interpolate along the same
+/// segments as the current.
+fn village_profile(
+    points: &[[i32; 2]],
+    bed: &[[i32; 2]],
+    x: i32,
+    z: i32,
+) -> Option<(i32, i32, i32)> {
+    let (min, max) = if std::ptr::eq(points, accepted_village()) {
+        ACCEPTED_REACH
+    } else {
+        let reach = |pick: fn(i32, i32) -> i32, from: i32| {
+            [0, 1].map(|axis| points.iter().map(|p| p[axis]).fold(from, pick))
+        };
+        let [min, max] = [reach(i32::min, i32::MAX), reach(i32::max, i32::MIN)];
+        (min.map(|v| v - 700), max.map(|v| v + 700))
+    };
+    if !(min[0]..=max[0]).contains(&x) || !(min[1]..=max[1]).contains(&z) {
         return None;
     }
-    let data = super::landscape::data();
-    let (index, squared) = village()
+    let (index, squared) = points
         .windows(2)
         .enumerate()
         .map(|(i, p)| {
@@ -155,14 +212,14 @@ fn village_profile(x: i32, z: i32) -> Option<(i32, i32, i32)> {
             )
         })
         .min_by_key(|&(_, squared)| squared)?;
-    let [ax, az] = village()[index];
-    let [bx, bz] = village()[index + 1];
+    let [ax, az] = points[index];
+    let [bx, bz] = points[index + 1];
     let (dx, dz) = (bx - ax, bz - az);
     let length = dx * dx + dz * dz;
     let along = ((x - ax) * dx + (z - az) * dz).clamp(0, length);
     let [width, depth] = std::array::from_fn(|axis| {
-        let a = data.village_bed[index][axis];
-        let b = data.village_bed[index + 1][axis];
+        let a = bed[index][axis];
+        let b = bed[index + 1][axis];
         a + (b - a) * along / length
     });
     Some((squared.isqrt() as i32, width, depth))
@@ -176,7 +233,12 @@ pub(super) fn village_ground(x: i32, z: i32, base: i32) -> i32 {
     if base >= 100 || ((-1600..=1600).contains(&x) && (1200..=2800).contains(&z)) {
         return base;
     }
-    let Some((distance, width, depth)) = village_profile(x, z) else {
+    let Some((distance, width, depth)) = village_profile(
+        accepted_village(),
+        &super::landscape::data().village_bed,
+        x,
+        z,
+    ) else {
         return base;
     };
     if (4800..=5200).contains(&z) || z >= 8000 || x <= -2800 {
