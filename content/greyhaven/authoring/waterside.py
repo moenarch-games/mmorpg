@@ -276,7 +276,8 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
                              bridge | {"face": face, "facing": facing}))
         if "asset" in bridge:
             ends = [np.array([cx, cz]) + unit_axis * s * bridge["halfLengthM"] * 100 for s in (-1, 1)]
-            foot = max(coarse_at(*end) for end in ends) - 5
+            # Both ends sink into their banks a little: no lip stands proud of the path.
+            foot = min(coarse_at(*end) for end in ends) - 8
             placements.append({
                 "id": f"brook-footbridge-{len(placements)}", "asset": bridge["asset"],
                 "position": [int(round(cx)), int(round(foot)), int(round(cz))],
@@ -514,10 +515,11 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
             path = in_walls & (past > wall_t) & (past <= reach)
             copings = channel["walled"].get("bankAboveSurfaceM", 0.55) * 100 + lvl
             target[path] = np.maximum(out[path], np.minimum(copings, out[path] + bank_cfg["maxRaiseM"] * 100))
-        # Structures keep their ground beside the water; a road, ford or crossing keeps its bed
-        # (it wades as before) but takes the banks. Between the walls the channel is cut through
-        # whatever it crosses: the bridges span it.
-        crossing = ruled & inside & ~in_walls
+        # Structures keep their ground beside the water. Over a perched stream, whose level stays,
+        # a road, ford or crossing keeps its bed (it wades as before) but takes the banks; a
+        # lowered stream's bed is cut through them, or the old bed would stand as a step in it.
+        # Between the walls the channel is cut through whatever it crosses: the bridges span it.
+        crossing = ruled & inside & ~in_walls & (channel.get("kind") == "perched")
         kept_here = (keep & ~inside) | crossing
         moved = ~kept_here
         out = np.where(near & moved, target, out)

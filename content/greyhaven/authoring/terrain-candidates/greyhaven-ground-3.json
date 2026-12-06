@@ -99,7 +99,8 @@
     "blocks": [
       {"name": "Stillwater inflow", "zoneCell": [440, 347], "cells": [13, 11]},
       {"name": "Stillwater outlet", "zoneCell": [457, 359], "cells": [9, 19]},
-      {"name": "Greyhaven Brook", "zoneCell": [466, 375], "cells": [14, 19]}
+      {"name": "Greyhaven Brook, west of the spawn grid", "zoneCell": [466, 375], "cells": [7, 19]},
+      {"name": "Greyhaven Brook, past the spawn grid (which stays on the 4 m ground)", "zoneCell": [473, 378], "cells": [7, 16]}
     ]
   },
   "waterside": {
