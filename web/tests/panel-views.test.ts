@@ -19,15 +19,17 @@ test("a sale is the whole stack at the vendor's own price, worded by the shared 
 });
 
 test("limited offers name what is left and when they refill, worded by the shared item rules (#1589)", () => {
-  // Trader Maren (NPC 42) sells her level 6 pieces one per character an hour; her first six offers are unlimited.
+  // Trader Maren (NPC 42) sells five smoked eels per character an hour (#1655); her other two offers are unlimited.
   const hour = 216_000n;
   const full = offerLimits(42, 0n, []);
-  expect(full.slice(0, 6).every((row) => row.text === null && row.available)).toBe(true);
-  expect(full[6]).toEqual({ text: "Limit 1 per hour", available: true });
+  expect(full[0]).toEqual({ text: "Limit 5 per hour", available: true });
+  expect(full.slice(1).every((row) => row.text === null && row.available)).toBe(true);
   const tick = hour - 12n * 3600n;
-  const bought = offerLimits(42, tick, [{ npc: 42, offer: 6, sold: 1, refillsAt: hour }]);
-  expect(bought[6]).toEqual({ text: "Limit reached · more in 12 min", available: false });
-  expect(bought[7]).toEqual({ text: "Limit 1 per hour", available: true });
+  const some = offerLimits(42, tick, [{ npc: 42, offer: 0, sold: 2, refillsAt: hour }]);
+  expect(some[0]).toEqual({ text: "3 of 5 left for you · more in 12 min", available: true });
+  const bought = offerLimits(42, tick, [{ npc: 42, offer: 0, sold: 5, refillsAt: hour }]);
+  expect(bought[0]).toEqual({ text: "Limit reached · more in 12 min", available: false });
+  expect(bought[1]).toEqual({ text: null, available: true });
   // The smith racks two of each great weapon every half hour for everyone.
   expect(offerLimits(43, tick, [{ npc: 43, offer: 1, sold: 2, refillsAt: hour }])[1]).toEqual({ text: "Sold out · restocks in 12 min", available: false });
 });
