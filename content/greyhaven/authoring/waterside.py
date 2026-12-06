@@ -401,6 +401,11 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
     zs = z0 + np.arange(rows)[:, None] * step + np.zeros((1, columns))
     out = surface.astype(float).copy()
     keep = kept_footprints(doc, spec, xs, zs)
+    for box_ in spec.get("keepBoxes", []):
+        # Kept ground (the player spawn grid), with the fine samples of the cells round it.
+        (kx0, kz0), (kx1, kz1) = box_["min"], box_["max"]
+        grow = w["step"]
+        keep |= (xs >= kx0 - grow) & (xs <= kx1 + grow) & (zs >= kz0 - grow) & (zs <= kz1 + grow)
     report = {"cell": list(cell), "cells": list(cells), "channels": []}
     for channel in spec["channels"]:
         course = course_of(doc, channel)
@@ -455,7 +460,11 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
             # A levee never stands more than `maxRaiseM` over the ground: on a cliff edge it stops.
             target[lift] = np.minimum(levee[lift], out[lift] + bank_cfg.get("maxRaiseM", 1.0) * 100)
         else:
-            bank = lvl + bank_cfg["freeboardM"] * 100 + np.clip(past, 0, None) * bank_cfg["rise"]
+            # Out of the water the bank rises to its top, never higher, and never by more than
+            # `maxRaiseM` over the ground it had.
+            bank = lvl + np.minimum(bank_cfg["freeboardM"] * 100 + np.clip(past, 0, None) * bank_cfg["rise"],
+                                    bank_cfg["topM"] * 100)
+            bank = np.minimum(bank, out + bank_cfg["maxRaiseM"] * 100)
             lift = (~inside) & near & (past <= reach) & (out < bank)
             target[lift] = bank[lift]
         if walled:

@@ -105,6 +105,9 @@
   "waterside": {
     "note": "waterside.py on the fine blocks: the brook's walled reach through the Outpost and its natural reaches, and Stillwater's perched inflow and outlet between low levees.",
     "spans": ["680", "681", "682", "683", "684", "690"],
+    "keepBoxes": [
+      {"note": "the player spawn grid, as in the channel stage", "min": [-1550, 1250], "max": [1550, 2750]}
+    ],
     "footprintMarginM": 0.3,
     "largeFootprintM2": 400,
     "channels": [
@@ -117,7 +120,7 @@
           {"note": "the ford below the Outpost bridge (tests/world/village_brook.rs), between its two flights", "at": [300, 3850], "radiusM": 3, "depthM": 0.4},
           {"note": "the culvert's sill, so it stays lower than a person", "at": [-495, 5000], "radiusM": 2, "depthM": 0.35}
         ],
-        "bank": {"freeboardM": 0.08, "rise": 0.6, "reachM": 6.5, "maxRaiseM": 0.7},
+        "bank": {"freeboardM": 0.08, "rise": 0.6, "topM": 0.6, "reachM": 6.5, "maxRaiseM": 0.7},
         "walled": {"from": [-1520, 3120], "to": [-440, 4880], "halfWidthM": 1.45, "bankAboveSurfaceM": 0.5,
                    "note": "A 2.9 m channel between the walls, from house 104's west end to the south palisade's culvert."}
       },
