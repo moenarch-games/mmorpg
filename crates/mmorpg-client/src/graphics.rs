@@ -2117,9 +2117,22 @@ mod tests {
                             [150, 15, 250],
                         )
                     };
+                    // The first static body ID past every collider, door and platform.
+                    let body = content
+                        .definition()
+                        .colliders()
+                        .iter()
+                        .map(|collider| collider.id)
+                        .chain(content.doors().iter().map(|door| door.body))
+                        .chain(content.platforms().iter().map(|platform| platform.body))
+                        .chain(content.ramps().iter().map(|ramp| ramp.body))
+                        .chain(content.rocks().iter().map(|(body, _)| *body))
+                        .max()
+                        .unwrap_or(0)
+                        + 1;
                     mmorpg_core::Platform {
                         id: mmorpg_core::PlatformId::new(9_605),
-                        body: 3_999_605,
+                        body,
                         half_extents: half,
                         low,
                         high: [low[0], low[1], low[2] + 1],
