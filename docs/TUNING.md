@@ -41,7 +41,11 @@ edit needs a restart of `bun run dev`.
 2. **Check without a client:** `cargo run -p mmorpg-core --example check-content` runs every tuning loader over
    `content/` (or `-- --dir <dir>`) and prints every error: a missing or unlisted file, each file's shape with its
    JSON path, line and column, then each loader's own validation and what spans files (names resolve, every creature
-   has loot, no vendor buys back above any sell price, …). It exits non-zero on any error.
+   has loot, no vendor buys back above any sell price, …). It exits non-zero on any error. For how the domains
+   relate beyond what loading refuses (spawnable quest targets, item sources, level bands, reward outliers, a
+   settlement's people, buildings and creatures), `cargo run -p mmorpg-core --example content-coherence -- --out
+   docs/reviews/coherence/greyhaven.md` regenerates the read-only coherence report
+   ([docs/reviews/coherence/](reviews/coherence/README.md), #1644) from the compiled-in content.
 3. **See it in the browser:** run `bun run dev` in `web/`, open the local single-player world and edit a tuning file.
    The dev server sends the files edited since it started; the page checks them with the same loaders inside its
    WASM module and reloads, and the fresh module installs them before anything reads content, so the local zone
