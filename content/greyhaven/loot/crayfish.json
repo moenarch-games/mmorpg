@@ -3,10 +3,12 @@
   "tables": [
     {
       "creature": "River Crayfish",
-      "note": "A crayfish carries no pelt either; what it guarded on the bank is a little more coin.",
+      "note": "A crayfish carries no pelt; what it gives up is its own body (#1655, campaign #1568 decision 21): tail meat more often than its great claw, and a little coin from what it guarded on the bank. About 5.4 copper-equivalent a kill at levels 3-4, under the region's median per level (docs/reviews/coherence).",
       "copper": [2, 6],
       "outcomes": [
-        {"weight": 1}
+        {"weight": 2, "item": "Crayfish Tail"},
+        {"weight": 1, "item": "Crayfish Claw"},
+        {"weight": 2}
       ]
     }
   ]

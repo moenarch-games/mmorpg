@@ -21,6 +21,17 @@
         {"id": 1282, "at": [99000, 38500], "facing": "east"},
         {"id": 1283, "at": [102200, 36000], "facing": "south"}
       ]
+    },
+    {
+      "note": "Boars fat on the Fenwater's south meadows (#1655), some 40 m south of the river and 110 m from the Ford Inn: the boars of Hob's *Tusks and Tallow* and of this sub-region's description. Level 2, the top of the Young Boar's range and the level of the chain's other Fenwater-alder boars on the Downs: the gentlest creatures of the crossing (its marauders 3, crayfish 3-4), a deliberate exception to its band for a supper errand by the inn.",
+      "creature": "Young Boar",
+      "levels": [2, 2],
+      "spawns": [
+        {"id": 1300, "at": [103000, 31050], "facing": "north"},
+        {"id": 1301, "at": [103800, 31000], "facing": "west"},
+        {"id": 1302, "at": [102400, 31600], "facing": "east"},
+        {"id": 1303, "at": [103300, 30300], "facing": "south"}
+      ]
     }
   ],
   "npcs": [
