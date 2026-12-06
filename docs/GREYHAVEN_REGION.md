@@ -41,7 +41,7 @@ Mountain streams feed both basins:
 | Marsh-Lake Wetlands | The marsh basin round the lake and pools, alder copses | lurkers, boars, wolves |
 | Greyfang Approach | Pine slopes and scree under the mountains, the road north | Redbrand outriders (4–5) |
 | Delving Heights | Rugged high ground round the Delving Run's ravine | Redbrand veterans (5), hill ogres |
-| Fenwater Crossing | Meadows and alders along the river, the ford | field marauders (3), boars |
+| Fenwater Crossing | Meadows and alders along the river, the ford | field marauders (3), boars on the south meadows (2), river crayfish on the north bank (3–4) |
 | King's Road Downs | Open downs with copses and a spinney by the Greywater | marauders (3), boars, rats |
 | Southwood | Mixed oak, birch and pine wood | boars (1–2), wolves (2), bear (3–4), forest lynxes on its eastern and southern edge (2–3) |
 | Westmere Woods | Dense pine wood round the tarn | wolf packs (2), boars, tarn lurkers (3) |
@@ -167,7 +167,7 @@ its buildings reuse the Vale's visuals:
 | --- | --- | --- |
 | Barrowdown | A knoll of the King's Road Downs, off the Fenwater Link by Barrowdown Lane | Three houses, the Barrow Rest alehouse, a barn, a well, a waystone |
 | Barrowdown Ring | West of the hamlet | Eight standing stones round an old barrow |
-| Fenford | North of the Fenwater's ford, up Fenford Lane from the Fen Road | Three houses, the Ford Inn, a mill, a well, a waystone |
+| Fenford | North of the Fenwater's ford, up Fenford Lane from the Fen Road | Three houses, the Ford Inn, a mill, a well, a waystone, Maren's stall, Ilsa's drying nets; Osk's ford post (a lantern post and his boat on the bank) above the ford |
 | Westmere Lodge | Westmere Tarn's eastern shore, at the Westmere Road's end | The fisher's lodge, a tent and fire, a waystone |
 | Hunters' Camp | On the Southwood Trail | A lodge, tents, a fire and drying racks |
 | Delving Workings | At the Delving Track's end | A mine mouth in the rock, a watchtower, a camp; the Redbrands hold it |
@@ -218,10 +218,16 @@ clip leaves the hands empty.
 - **Barrowdown:** Gwen Barrow keeps the Barrow Rest, Shepherd Corin and Farmer Tobin Hale take
   their midday ale there, Old Maud keeps watch at the barrow ring, and Pip runs to the stones in
   the morning and to the alehouse in the afternoon.
-- **Fenford:** Hob Ferris keeps the Ford Inn, Miller Wynne works the mill, Ferryman Osk waits at
-  the ford, Netter Ilsa mends nets in the square, and Trader Maren keeps a stall with the
-  region's gear by day (#826): padded armour, the buckler and shortsword, and the level 6 mace,
-  jerkin and cowl.
+- **Fenford** (the first settlement authored by relation, #1655: `content/greyhaven/settlements/fenford.json`
+  names its places and links its people to them): Hob Ferris keeps the Ford Inn and pours with a
+  tankard in hand, Miller Wynne hauls sacks at his mill and fetches water at noon, Ferryman Osk
+  waits at his ford post above the ford, a lantern post with his boat drawn up on the bank below,
+  and lives in the village's west cottage some 100 m up the lane, Netter Ilsa mends nets by her
+  drying nets in the square, and Trader Maren keeps a stall by the square by day (#826) with the
+  Fenwater's own goods: smoked eel (five per traveller an hour), crayfish tails and netting
+  twine. She buys river food at 40% of its value. River Crayfish give up tail meat and claws as
+  well as coin, and the boars of Hob's *Tusks and Tallow* root on the meadows south of the
+  river, level 2 like the chain's other Fenwater boars, the gentlest creatures of the crossing.
 - **Westmere Lodge:** Fisher Brann fishes the tarn and eats at the fire at noon. Netmender Gerda
   and Lodge Hand Orm work by the hall, and Drifter Ivo, a wary stranger, warms himself at the
   fire (#1019). Angler Dunn is lost in the woods up the beck until a player leads him home, and

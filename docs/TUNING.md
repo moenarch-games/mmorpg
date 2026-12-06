@@ -23,6 +23,8 @@ the path starts at `content/`:
 | `items/finds.json` | `item-finds` | `greyhaven_vale/finds.rs` |
 | `region.json` | `region` | `greyhaven_vale/region.rs` |
 | `quests/<chain>.json` | `quests` | `greyhaven_vale/quests.rs` |
+| `archetypes.json` | `archetypes` | `greyhaven_vale/settlement_model.rs` |
+| `settlements/<settlement>.json` | `settlement` | `greyhaven_vale/settlement_model.rs` |
 | `content/abilities/<class>.json`, `abilities/creatures.json` | `abilities` | `ability/catalog.rs` |
 
 Geometry, layout and art files (`design.json`, `terrain.json`, `areas.json`, `landscape.json`, `dressing/`,
@@ -31,6 +33,20 @@ so a change to them needs a rebuild. So does a new or renamed file in a tuning d
 files in code. The interface theme (`content/ui/theme.json` and `logo.json`, HUD palette included) is not a zone
 loader's either: the client rules parse it and the dev server writes it into the page's CSS when it starts, so an
 edit needs a restart of `bun run dev`.
+
+### Settlements by relation (#1655)
+
+A migrated settlement (so far only Fenford, the pilot of campaign #1568) has a file in `settlements/`: its named
+places by stable ID, each naming a structure of `settlements.rs` or a placed prop of `village_props.rs` by kind and
+position (the geometry stays there), and its people by NPC name, each with one archetype of `archetypes.json`, the
+place it works at and the place it lives in. A person's chores and a trader's markup and buy-back rates resolve
+from the person's own value, else its archetype's, else the settlement's `defaults`, and the report shows which.
+An archetype edit therefore reaches every person of it on the next build, while a person's own value stays.
+Loading refuses what cannot hold: a place that is not what it says, a person standing over 12 m from its work,
+a walk home that ends outside its home, a home over 60 m from work without `lives_away`, a vendor file that sets
+the markup or rates its settlement resolves, a `chores.json` row for a settlement person (the presentation's
+check), and a stall offer whose item names none of the settlement's `origins`. Items may name an `origin`
+(`items/<category>.json`).
 
 ## Edit, check, see
 
