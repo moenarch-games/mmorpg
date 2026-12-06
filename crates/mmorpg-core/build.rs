@@ -105,8 +105,8 @@ fn main() {
     let mut adopted_surface = None;
     for path in &adopted {
         println!("cargo:rerun-if-changed={}", path.display());
-        let text = fs::read_to_string(path)
-            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let text =
+            fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         adopted_surface = surface_of(&text, &path.display().to_string()).or(adopted_surface);
     }
     let constant = |surface: Option<i64>| {

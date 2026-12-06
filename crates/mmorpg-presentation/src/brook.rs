@@ -428,13 +428,20 @@ pub(crate) fn build(
     // Aerated water belongs at disturbances, not along every quiet stretch. The cascade falls
     // into the mill race where there is one (#1598, Greyhaven ground 4), at its own level, and
     // its foam starts half a metre down the race, off the raised Wolfrun ford beside the fall.
-    let (plunge, [plunge_start, plunge_end]) = content::mill_race().map_or(
-        (level, [[-41.9, 23.85], [-40.5, 22.5]]),
-        |race| (metres(race.surface) + 0.012, [[-41.5, 23.45], [-40.1, 22.1]]),
-    );
+    let (plunge, [plunge_start, plunge_end]) =
+        content::mill_race().map_or((level, [[-41.9, 23.85], [-40.5, 22.5]]), |race| {
+            (
+                metres(race.surface) + 0.012,
+                [[-41.5, 23.45], [-40.1, 22.1]],
+            )
+        });
     // The wheel's foam lies in the brook below it: with a mill race the brook begins half a
     // metre further down, where the race falls into it.
-    let mill_x = if content::mill_race().is_some() { [-32.1, -30.6] } else { [-32.7, -31.2] };
+    let mill_x = if content::mill_race().is_some() {
+        [-32.1, -30.6]
+    } else {
+        [-32.7, -31.2]
+    };
     for (name, start, end, speed) in [
         (
             "plunge",

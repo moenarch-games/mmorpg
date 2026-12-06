@@ -829,8 +829,7 @@ mod tests {
                 kit.name
             );
             // A kit only a terrain candidate places (#1598) has placements in a candidate build.
-            let candidate_build =
-                mmorpg_core::greyhaven_vale::candidate::embedded();
+            let candidate_build = mmorpg_core::greyhaven_vale::candidate::embedded();
             assert!(
                 (kit.candidate && !candidate_build) || !kit.placements(&s, &mixed).is_empty(),
                 "{} is placed",
