@@ -409,7 +409,7 @@ mod tests {
     #[test]
     fn the_catalog_loads_in_id_order_with_one_value_per_item() {
         let items = committed().items();
-        assert_eq!(items.len(), 57);
+        assert_eq!(items.len(), 61);
         assert!(items.windows(2).all(|pair| pair[0].id < pair[1].id));
         assert_eq!(CATALOG.values.len(), items.len());
         // The heaviest piece of each slot: 3 + 3 + 2 + 5 + 1 + 1.

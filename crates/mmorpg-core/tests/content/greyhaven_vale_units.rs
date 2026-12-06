@@ -810,6 +810,7 @@ fn spawns_populate_their_subzones() {
         ((wilds::FENWATER_CROSSING, "Field Marauder"), 4),
         // River Crayfish (#996) on the Fenwater's bank.
         ((wilds::FENWATER_CROSSING, "River Crayfish"), 2),
+        ((wilds::FENWATER_CROSSING, "Young Boar"), 4),
         // One crayfish keeps to the ford itself, inside Fenford's traced area (#1063).
         ((greyhaven_vale::settlements::FENFORD, "River Crayfish"), 1),
         ((wilds::KINGS_ROAD_DOWNS, "Field Marauder"), 4),

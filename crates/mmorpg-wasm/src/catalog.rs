@@ -442,7 +442,7 @@ mod tests {
         let item = |id, name, slot, stats| {
             let max_stack = match id {
                 1 => 20,
-                10 | 19..=21 | 29 => 10,
+                10 | 19..=21 | 29 | 58..=61 => 10,
                 28 => 20,
                 22 | 31 => 5,
                 _ => 1,
@@ -733,11 +733,9 @@ mod tests {
                     offer(6, 15), offer(5, 20), offer(3, 25), offer(4, 25),
                     offer(23, 25),
                 ]},
-                // Trader Maren at Fenford (#826), a quarter over value (#1558).
-                {"npc": 42, "offers": [
-                    offer(9, 15), offer(8, 15), offer(7, 19), offer(5, 25),
-                    offer(3, 32), offer(23, 32), offer(12, 45), offer(13, 45), offer(14, 45),
-                ]},
+                // Trader Maren at Fenford (#826), a quarter over value (#1558): the Fenwater's
+                // smoked eel, crayfish tails and netting twine (#1655).
+                {"npc": 42, "offers": [offer(60, 5), offer(59, 3), offer(61, 4)]},
                 // The Outpost smith's boar-spear recipe (#917) and great weapons (#1073).
                 {"npc": 43, "offers": [
                     {"item": 30, "price": 20, "materials": [[28, 4], [29, 2], [19, 2]]},
