@@ -13,17 +13,14 @@ use super::greyhaven_vale::{self, quests, units};
 use crate::{
     Area, AreaId, CreatureSpawn, DepthsChamber, DepthsSite, DepthsSpawn, HandoffCorridor,
     STANDARD_GRAVITY, SpawnGrid, StaticCollider, XzBounds, ZoneAreas, ZoneContent, ZoneDefinition,
-    ZoneId,
 };
 
-/// The instance-slot zone IDs a host may run; content for each is identical.
-pub const ZONE_IDS: core::ops::Range<u32> = 20_000..20_032;
-
-/// Whether `zone` is an instance slot of the depths.
-#[must_use]
-pub const fn is_depths_zone(zone: ZoneId) -> bool {
-    zone.get() >= ZONE_IDS.start && zone.get() < ZONE_IDS.end
-}
+/// The instance-slot zone IDs, the arrival and the zone test are core's instance-zone contract
+/// ([`crate::depths`]); this dungeon is laid out around them.
+pub use crate::depths::{
+    DEPTHS_ARRIVAL as ARRIVAL, DEPTHS_ARRIVAL_FACING as ARRIVAL_FACING,
+    DEPTHS_ZONE_IDS as ZONE_IDS, is_depths_zone,
+};
 
 const FLOOR_TOP: i32 = 0;
 const WALL_THICKNESS: i32 = 100;
@@ -32,10 +29,8 @@ const PASSAGE_HALF_WIDTH: i32 = 300;
 use crate::trig::facing::{EAST, WEST};
 const WANDER_RADIUS: i32 = 300;
 
-/// Body centre of an arriving character: just inside the entrance hall, on its axis.
-pub const ARRIVAL: [i32; 3] = [-8_800, FLOOR_TOP + crate::PLAYER_HALF_EXTENTS_UNITS[1], 0];
-/// An arriving character faces into the hall.
-pub const ARRIVAL_FACING: u16 = EAST;
+const _: () = assert!(ARRIVAL[1] == FLOOR_TOP + crate::PLAYER_HALF_EXTENTS_UNITS[1]);
+
 /// Feet XZ where released players stand before the checkpoint unlocks: by the entrance.
 pub const ENTRANCE: [i32; 2] = [-8_500, 900];
 /// Feet XZ of the checkpoint, in the alcove between the first and second chambers.
@@ -466,5 +461,6 @@ fn build() -> Result<Arc<ZoneContent>, crate::ZoneError> {
 /// The depths content, one revision for every party size and slot.
 #[must_use]
 pub fn content() -> Arc<ZoneContent> {
+    crate::greyhaven_vale::install();
     Arc::clone(&CONTENT)
 }

@@ -209,8 +209,9 @@ pub use crossing::{
 };
 pub use den::{DEN_LEG_TICKS, FLEE_RADIUS_UNITS, HUNT_RADIUS_UNITS, WildlifeDen};
 pub use depths::{
-    DepthsChamber, DepthsRun, DepthsRunStart, DepthsSite, DepthsSpawn, DepthsThreshold,
-    ThresholdRequest, WIPE_DELAY_TICKS, depths_arrival,
+    DEPTHS_ARRIVAL, DEPTHS_ARRIVAL_FACING, DEPTHS_ZONE_IDS, DepthsChamber, DepthsRun,
+    DepthsRunStart, DepthsSite, DepthsSpawn, DepthsThreshold, ThresholdRequest, WIPE_DELAY_TICKS,
+    depths_arrival, is_depths_zone,
 };
 pub use depths_boss::{
     BossAttempt, BossDrop, BossOutcome, BossProgress, BossReport, DepthsBoss, DepthsDropView,

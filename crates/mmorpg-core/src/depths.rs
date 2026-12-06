@@ -38,6 +38,22 @@ use crate::{
 /// A wipe resolves after every present player has been dead this long (5 s).
 pub const WIPE_DELAY_TICKS: u64 = crate::long_ticks_from_ms(5_000) as u64;
 
+/// The instance-slot zone IDs a host may run; content for each is identical. The hosts and the
+/// run directory share this range, so it is the instance-zone contract, not authored content.
+pub const DEPTHS_ZONE_IDS: core::ops::Range<u32> = 20_000..20_032;
+
+/// Whether `zone` is an instance slot of the depths.
+#[must_use]
+pub const fn is_depths_zone(zone: ZoneId) -> bool {
+    zone.get() >= DEPTHS_ZONE_IDS.start && zone.get() < DEPTHS_ZONE_IDS.end
+}
+
+/// Body centre of an arriving character: just inside the entrance hall, on its axis, over the
+/// depths floor, whose top is at height 0.
+pub const DEPTHS_ARRIVAL: [i32; 3] = [-8_800, crate::PLAYER_HALF_EXTENTS_UNITS[1], 0];
+/// An arriving character faces into the hall.
+pub const DEPTHS_ARRIVAL_FACING: u16 = crate::trig::facing::EAST;
+
 /// A public zone's way into the depths.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DepthsThreshold {
@@ -244,8 +260,8 @@ pub struct ThresholdRequest {
 pub const fn depths_arrival(zone: ZoneId) -> CharacterLocation {
     CharacterLocation {
         zone_id: zone,
-        position: crate::redbrand_depths::ARRIVAL,
-        facing: crate::redbrand_depths::ARRIVAL_FACING,
+        position: DEPTHS_ARRIVAL,
+        facing: DEPTHS_ARRIVAL_FACING,
     }
 }
 
@@ -592,7 +608,7 @@ impl ZoneSimulation {
         &self,
         record: &crate::CharacterRecord,
     ) -> Option<([i32; 3], u16)> {
-        if !crate::redbrand_depths::is_depths_zone(record.location.zone_id) {
+        if !is_depths_zone(record.location.zone_id) {
             return None;
         }
         let threshold = self.content.depths_threshold()?;

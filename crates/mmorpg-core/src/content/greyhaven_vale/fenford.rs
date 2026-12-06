@@ -52,13 +52,13 @@ pub const LANE_HURDLES: LoadSpotId = LoadSpotId::new(8);
 pub const WATCHMAN_CORWIN: NpcId = NpcId::new(62);
 pub const BOATMAN_TEAGUE: NpcId = NpcId::new(63);
 /// The carter on the south bank and the reed-cutter on the Marsh Lake's island.
-pub const CARTER_ALDO: NpcId = NpcId::new(64);
+pub const CARTER_ALDO: NpcId = crate::apprenticeship::CARTER_ALDO;
 pub const REEDCUTTER_NELL: NpcId = NpcId::new(65);
 
 /// The crossing's raiders: two bandits from the south bank's reeds, one down the north-east bank.
 pub const SPAWN_IDS: std::ops::RangeInclusive<u32> = 2_960..=2_962;
-pub const REED_BANDITS: [CreatureId; 2] = [CreatureId::new(2_960), CreatureId::new(2_961)];
-pub const BANK_BANDIT: CreatureId = CreatureId::new(2_962);
+pub const REED_BANDITS: [CreatureId; 2] = crate::apprenticeship::REED_BANDITS;
+pub const BANK_BANDIT: CreatureId = crate::apprenticeship::BANK_BANDIT;
 
 /// The cart's way: Aldo's post on the Fen Road's south bank, down to the south stake's approach,
 /// through the water at the middle stake, up past the north stake and off the bank by the lane's
