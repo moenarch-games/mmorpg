@@ -117,8 +117,9 @@ type Dress = {
   /** The load a player carries in both arms (#1077), hung on its chest socket; null for empty arms and residents. */
   load: ChoreCarry | null;
   /**
-   * A player dressed from the garment library on a generic body (#1332): its body and the class whose starter
-   * outfit it wears (empty: unclassed) with its equipped armour drops, once the body and every garment have loaded;
+   * A player or resident dressed from the garment library on a generic body (#1332, #1646): its body and the class
+   * whose starter outfit it wears (empty: unclassed) or the resident's outfit (`Resident::key`) with its equipped
+   * armour drops, once the body and every garment have loaded;
    * null keeps the Ranger figure.
    */
   garments?: { sex: "male" | "female"; classId: string; drops: readonly number[] } | null;
@@ -1574,6 +1575,16 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
 type PlayerSelection = { figure: string; keys: () => readonly string[] };
 
 /**
+ * The chore items a resident (#904) or the Redbrand signal horn (#952) a Redbrand carries, hidden until a placement
+ * shows one, by preset id; none for anyone else.
+ */
+function residentChores(resident: string | null): readonly ChoreCarry[] {
+  if (resident?.startsWith("resident.")) { return equipmentOf().chores; }
+  if (resident?.startsWith("enemy.redbrand.")) { return [equipmentOf().signalHorn]; }
+  return [];
+}
+
+/**
  * The items a look wears: its loadout's, its headwear's and its hairstyle (the tintable variant),
  * and with the dagger the throwables it draws from the belt (#611).
  */
@@ -1826,6 +1837,9 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     });
     if (detail) { applyFaceDetail(model, detail, body.complexionMap); }
     if (dress.load) { body.carryChores(model, [dress.load], held); }
+    // A resident holds its routine's chore item, a Redbrand may sound the signal horn (#904, #952, #1646).
+    const chores = residentChores(dress.resident);
+    if (chores.length > 0) { body.carryChores(model, chores, held); }
     if (dress.physique) { applyPhysique(model, dress.physique, body.physique); }
     const posable = mixerPosable(model, body.sources, () => { wardrobe.release(look.key); });
     // Both player bodies stand at the one ordinary player stature (#1370).
@@ -1872,7 +1886,8 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
       posable.bounds = male.bounds;
       return posable;
     };
-    if (resident === null && dress.garments) {
+    // A player or a resident (#1646) on a generic body in the garment library.
+    if (dress.garments) {
       return dressGarments(dress, dress.garments);
     }
     if (resident === null && dress.figure === figureKeys().female) {
@@ -1936,8 +1951,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
       figure.wear(model, worn, preset.hair, preset.tint);
       // A resident holds its routine's chore item (#904); enemies have no routines, but a Redbrand
       // may sound the signal horn (#952).
-      if (resident.startsWith("resident.")) { figure.carryChores(model); }
-      if (resident.startsWith("enemy.redbrand.")) { figure.carryChores(model, [equipmentOf().signalHorn]); }
+      figure.carryChores(model, residentChores(resident));
       if (preset.faction) { tintMaterials(model, preset.faction.materials, preset.faction.color); }
       if (preset.tone) { tintMaterials(model, preset.tone.materials, preset.tone.color); }
       // Age and build keys (#380) after the face: build targets are on everything worn, age
@@ -2372,9 +2386,9 @@ export class QuaterniusUnits {
     return this.#residents;
   }
 
-  /** Whether the residents' presets are drawable. */
+  /** Whether the residents are drawable: on the bodies from the garment library (#1646), or in their presets. */
   residentsLoaded(): boolean {
-    return this.#residentsLoaded;
+    return this.#residentsLoaded || Boolean(this.#figures?.garments());
   }
 
   /** Models that finished loading since the last call, with their clip lengths. */
@@ -2498,8 +2512,9 @@ export class QuaterniusUnits {
       // Every player wears their own look from the shared resolver (#1371); the selection preview, which has none,
       // the page's look. Only the viewer wears its chosen headwear.
       const own = unit.headwear && unit.kind === "Ranger";
-      const look = unit.kind !== "Ranger" || unit.resident ? null
-        : unit.look ?? (own ? { sex: viewer.sex ?? "male", hair: viewer.hair, face: viewer.face, physique: viewer.physique ?? null, detail: viewer.detail ?? null } : null);
+      // A resident wears its own look from the shared resolver too (#1646).
+      const look = unit.kind !== "Ranger" ? null
+        : unit.look ?? (own && !unit.resident ? { sex: viewer.sex ?? "male", hair: viewer.hair, face: viewer.face, physique: viewer.physique ?? null, detail: viewer.detail ?? null } : null);
       const playerFigure = look?.sex === "female" ? figureKeys().female : figureKeys().male;
       if (unit.kind === "Ranger" && !unit.resident && asset.playerReady?.(playerFigure) === false) { this.#hideBars(unit.id); continue; }
       const resident = unit.kind === "Ranger" && this.#residentsLoaded ? unit.resident : null;
@@ -2514,17 +2529,20 @@ export class QuaterniusUnits {
       // Every player wears their class outfit and equipped drops from the garment library on a generic body once it
       // has loaded (#1332, #1338 f); until then, or without the kit, the Ranger figure in its class outfit.
       const sex = playerFigure === figureKeys().female ? "female" : "male";
-      const classId = unit.outfit?.preset.startsWith("class.") ? unit.outfit.preset.slice("class.".length) : "";
+      // A resident wears its own outfit (#1646), a player its class's.
+      const classId = unit.resident ? unit.wearer ?? "" : unit.outfit?.preset.startsWith("class.") ? unit.outfit.preset.slice("class.".length) : "";
       const drops = unit.outfit?.drops ?? [];
-      const garments = unit.kind === "Ranger" && !unit.resident &&
+      const garments = unit.kind === "Ranger" && (!unit.resident || (unit.wearer !== null && look !== null)) &&
         asset.garmentsReady?.(sex, classId, drops, own ? viewer.headwear : null) ? { sex, classId, drops } as const : null;
+      // A resident dressed from the library never waits for the Ranger figures' presets.
+      if (unit.kind === "Ranger" && unit.resident && !garments && !this.#residentsLoaded) { this.#hideBars(unit.id); continue; }
       const dress: Dress = {
         loadout: unit.loadout, headwear: own ? viewer.headwear : null, hair: look?.hair ?? null,
-        face: look?.face ?? null, physique: look?.physique ?? null, detail: look?.detail ?? null, resident,
+        face: look?.face ?? null, physique: look?.physique ?? null, detail: look?.detail ?? null, resident: garments ? unit.resident : resident,
         figure: garments ? (sex === "female" ? figureKeys().bodyFemale : figureKeys().bodyMale) : resident !== null ? unit.figure : playerFigure,
         outfit: garments ? null : outfit, garments,
         // Until a guard's own look has built, he wears the plain preset.
-        variety: resident !== null && unit.variety !== null && asset.variedReady?.(resident, unit.variety, unit.figure ?? figureKeys().male) ? unit.variety : null,
+        variety: !garments && resident !== null && unit.variety !== null && asset.variedReady?.(resident, unit.variety, unit.figure ?? figureKeys().male) ? unit.variety : null,
         // A player's carried load (#1077): lifting or setting it down redresses the figure with its holder.
         load: unit.kind === "Ranger" && !unit.resident && unit.chore?.item.startsWith("equipment.load.") ? unit.chore : null,
       };
@@ -2533,7 +2551,9 @@ export class QuaterniusUnits {
         !asset.itemsReady(dress.figure ?? figureKeys().male, [...lookItems(dress.loadout, dress.headwear, dress.hair), ...detailItems(dress.detail),
           // A body draws its default piece for a style it lacks (#1373): that piece must have loaded too (#1374).
           ...(dress.garments && dress.hair ? [hairPiece(dress.hair, dress.garments.sex)?.key] : []).filter((key): key is string => key !== undefined),
-          ...(dress.load ? [dress.load.item] : [])])) {
+          ...(dress.load ? [dress.load.item] : []),
+          // A resident on a body carries its chore items on the body's sockets (#1646).
+          ...(dress.garments ? residentChores(dress.resident).map((chore) => chore.item) : [])])) {
         // Its figure or worn items still load (#979): the previous look stays until they have.
         if (unit.id === "selection-preview" && instance && instance.kind === unit.kind) {
           seen.add(unit.id);

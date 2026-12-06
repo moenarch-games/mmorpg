@@ -8,8 +8,9 @@
 //! The looks are asset-tooling's review set (`review/humanoid-clothing/examples.json`): an
 //! outfit's zone looks, with per-mesh overrides ([`GarmentItem::overrides`]). Every class has
 //! its outfit in the library (asset-tooling #852), the plate drops wear the knight's plates,
-//! and the commoners' clothes are named for the residents. The guards', healers', marshal's and
-//! enemies' clothes are not in the library: they keep the `humanoid-ranger-*` figures.
+//! and every resident and humanoid enemy wears an outfit of library pieces in their own looks
+//! (#1646); where the library lacks a piece (the farmer's straw hat, the outriders' kettle hat,
+//! the tanner's leather apron) the closest one stands in.
 
 use crate::units::imported::{Hat, Resident};
 use mmorpg_core::{ItemId, PlayerClass};
@@ -389,27 +390,344 @@ pub const FARMWIFE_OUTFIT: [GarmentItem; 5] = [
     wear("boots", "footwear.shoes", FARMWIFE_LOOK).with(&[look("leather", "leather", "saddle")]),
 ];
 
-/// The clothes a resident wears from the garment library, if they are in it: the villagers
-/// the commoners'. `None` keeps the resident's `humanoid-appearance` preset on the Ranger figure
-/// (the clients draw residents there for now).
+/// The Greyhaven watch's colours (the presets' blue faction): woad wool edged in weld, saddle
+/// leather, steel.
+const WATCH_LOOK: &[ZoneLook] = &[
+    look("cloth", "wool.fine", "woad"),
+    look("trim", "wool.fine", "weld"),
+    look("lining", "linen", "linen"),
+    look("patch", "wool.fine", "weld"),
+    look("leather", "leather", "saddle"),
+    look("sole", "leather.dark", "black"),
+    look("metal", "steel", "steel"),
+];
+
+/// Marshal Elden Greywatch: bareheaded in the knight's plate under the watch's woad tabard.
+pub const MARSHAL_OUTFIT: [GarmentItem; 7] = [
+    wear("chest", "plate.cuirass", WATCH_LOOK).with(&[
+        look("cloth", "wool", "woad"),
+        look("trim", "wool", "charcoal"),
+    ]),
+    wear("overgarment", "tabard", WATCH_LOOK),
+    wear("shoulders", "plate.pauldrons", WATCH_LOOK),
+    wear("arms", "plate.vambraces", WATCH_LOOK),
+    wear("gloves", "plate.gauntlets", WATCH_LOOK),
+    wear("legs", "plate.legs", WATCH_LOOK).with(&[
+        look("cloth", "wool", "charcoal"),
+        look("trim", "wool", "charcoal"),
+    ]),
+    wear("boots", "plate.sabatons", WATCH_LOOK),
+];
+
+/// The watch's iron: the guards' helm and plates.
+const WATCH_IRON: &[ZoneLook] = &[look("metal", "iron", "iron")];
+
+/// The watch's guards: an iron helm (the library has no kettle hat), the quilted jerkin in woad,
+/// iron pauldrons and vambraces, charcoal trousers and tall boots.
+pub const GUARD_OUTFIT: [GarmentItem; 7] = [
+    wear(HELM_SLOT, "plate.helm", WATCH_LOOK).with(WATCH_IRON),
+    wear("chest", "jerkin", WATCH_LOOK).with(WATCH_IRON),
+    wear("shoulders", "plate.pauldrons", WATCH_LOOK).with(WATCH_IRON),
+    wear("arms", "plate.vambraces", WATCH_LOOK).with(WATCH_IRON),
+    wear("belt", "belt", WATCH_LOOK),
+    wear("legs", "ranger.trousers", WATCH_LOOK).with(&[look("cloth", "wool", "charcoal")]),
+    wear("boots", "ranger.boots", WATCH_LOOK),
+];
+
+/// The innkeeper's linen shirt, madder vest and apron, walnut trousers and shoes.
+const INNKEEPER_LOOK: &[ZoneLook] = &[
+    look("cloth", "linen", "linen"),
+    look("trim", "linen.fine", "undyed"),
+    look("lining", "linen", "linen"),
+    look("patch", "linen.poor", "undyed"),
+    look("leather", "leather", "saddle"),
+    look("sole", "leather.dark", "black"),
+    look("metal", "brass", "brass"),
+];
+
+/// Innkeeper Bram Tolliver.
+pub const INNKEEPER_OUTFIT: [GarmentItem; 5] = [
+    wear("chest", "commoner.shirt", INNKEEPER_LOOK),
+    wear("overgarment", "commoner.vest", INNKEEPER_LOOK).with(&[
+        look("cloth", "wool", "madder"),
+        look("trim", "wool", "walnut"),
+    ]),
+    wear("belt", "commoner.apron", INNKEEPER_LOOK).with(&[look("cloth", "linen", "undyed")]),
+    wear("legs", "peasant.trousers", INNKEEPER_LOOK).with(&[look("cloth", "wool", "walnut")]),
+    wear("boots", "footwear.shoes", INNKEEPER_LOOK),
+];
+
+/// The farmer's sage smock, straw-coloured cap (the library has no straw hat), rope belt,
+/// walnut trousers and the Peasant's boots.
+const FARMER_LOOK: &[ZoneLook] = &[
+    look("cloth", "linen.poor", "sage"),
+    look("trim", "linen.poor", "undyed"),
+    look("lining", "linen", "linen"),
+    look("patch", "linen.poor", "straw"),
+    look("leather", "leather", "tan"),
+    look("sole", "leather.dark", "black"),
+    look("metal", "iron", "iron"),
+];
+
+/// Farmer Osric Mill.
+pub const FARMER_OUTFIT: [GarmentItem; 5] = [
+    wear(HELM_SLOT, "commoner.cap", FARMER_LOOK).with(&[
+        look("cloth", "linen.poor", "straw"),
+        look("trim", "linen.poor", "straw"),
+    ]),
+    wear("chest", "commoner.tunic.long", FARMER_LOOK),
+    wear("belt", "belt.rope", FARMER_LOOK).with(&[look("cloth", "linen.poor", "straw")]),
+    wear("legs", "peasant.trousers", FARMER_LOOK).with(&[look("cloth", "wool.poor", "walnut")]),
+    wear("boots", "peasant.boots", FARMER_LOOK),
+];
+
+/// The healer's monk's habit: a walnut robe and sleeves, a rope belt, sandals.
+const HEALER_LOOK: &[ZoneLook] = &[
+    look("cloth", "wool.poor", "walnut"),
+    look("trim", "wool.poor", "walnut"),
+    look("lining", "linen.poor", "undyed"),
+    look("patch", "wool.poor", "walnut"),
+    look("leather", "leather", "saddle"),
+    look("sole", "leather.dark", "saddle"),
+    look("metal", "iron", "iron"),
+];
+
+/// Brother Aldous.
+pub const HEALER_OUTFIT: [GarmentItem; 4] = [
+    wear("chest", "robe", HEALER_LOOK),
+    wear("arms", "sleeves.fitted", HEALER_LOOK),
+    wear("belt", "belt.rope", HEALER_LOOK).with(&[look("cloth", "linen.poor", "undyed")]),
+    wear("boots", "footwear.sandals", HEALER_LOOK),
+];
+
+/// The tanner's undyed shirt, a saddle-brown apron (the library has no leather apron), a grey skirt
+/// and ankle boots.
+const TANNER_LOOK: &[ZoneLook] = &[
+    look("cloth", "linen", "undyed"),
+    look("trim", "linen.poor", "undyed"),
+    look("lining", "linen", "linen"),
+    look("patch", "linen.poor", "tan"),
+    look("leather", "leather.dark", "saddle"),
+    look("sole", "leather.dark", "black"),
+    look("metal", "iron", "iron"),
+];
+
+/// Tanner Hilda Brook, on the woman's body.
+pub const TANNER_OUTFIT: [GarmentItem; 4] = [
+    wear("chest", "commoner.shirt", TANNER_LOOK),
+    wear("belt", "commoner.apron", TANNER_LOOK).with(&[
+        look("cloth", "linen.poor", "saddle"),
+        look("trim", "linen.poor", "tan"),
+    ]),
+    wear("legs", "commoner.skirt", TANNER_LOOK).with(&[
+        look("cloth", "wool.poor", "ash"),
+        look("trim", "wool", "charcoal"),
+    ]),
+    wear("boots", "footwear.ankleboots", TANNER_LOOK),
+];
+
+/// The marauders, farmhands turned raiders: coarse walnut wool patched in russet.
+const MARAUDER_LOOK: &[ZoneLook] = &[
+    look("cloth", "wool.poor", "walnut"),
+    look("trim", "linen.poor", "undyed"),
+    look("lining", "linen.poor", "undyed"),
+    look("patch", "wool.poor", "russet"),
+    look("leather", "leather.dark", "walnut"),
+    look("sole", "leather.dark", "black"),
+    look("metal", "iron", "iron"),
+];
+
+/// The field marauders: a patched short tunic, wound forearms, a rope belt, coarse trousers
+/// and leg wraps.
+pub const MARAUDER_OUTFIT: [GarmentItem; 5] = [
+    wear("chest", "commoner.tunic.short", MARAUDER_LOOK),
+    wear("arms", "wraps.forearm", MARAUDER_LOOK).with(&[look("cloth", "linen.poor", "undyed")]),
+    wear("belt", "belt.rope", MARAUDER_LOOK).with(&[look("cloth", "linen.poor", "straw")]),
+    wear("legs", "peasant.trousers", MARAUDER_LOOK).with(&[look("cloth", "wool.poor", "ash")]),
+    wear("boots", "footwear.wraps", MARAUDER_LOOK),
+];
+
+/// The Redbrand band: charcoal wool and black leather under the band's madder red, iron.
+const REDBRAND_LOOK: &[ZoneLook] = &[
+    look("cloth", "wool", "charcoal"),
+    look("trim", "wool", "madder"),
+    look("lining", "linen", "ash"),
+    look("patch", "wool", "madder"),
+    look("leather", "leather.dark", "black"),
+    look("sole", "leather.dark", "black"),
+    look("metal", "iron", "iron"),
+];
+
+/// The Redbrand rank and file: a charcoal jerkin under the band's red shoulder cape, black
+/// belt and bracers, charcoal trousers and tall boots, bareheaded.
+pub const REDBRAND_BANDIT_OUTFIT: [GarmentItem; 6] = [
+    wear("chest", "jerkin", REDBRAND_LOOK),
+    wear("overgarment", "cape.shoulder", REDBRAND_LOOK).with(&[look("cloth", "wool", "madder")]),
+    wear("arms", "ranger.bracers", REDBRAND_LOOK),
+    wear("belt", "belt", REDBRAND_LOOK),
+    wear("legs", "ranger.trousers", REDBRAND_LOOK),
+    wear("boots", "ranger.boots", REDBRAND_LOOK),
+];
+
+/// The Redbrand outriders: the jerkin in the band's red under an iron helm (the library has no
+/// kettle hat), and no cape over the crossbow on the back.
+pub const REDBRAND_CROSSBOWMAN_OUTFIT: [GarmentItem; 6] = [
+    wear(HELM_SLOT, "plate.helm", REDBRAND_LOOK),
+    wear("chest", "jerkin", REDBRAND_LOOK).with(&[
+        look("cloth", "wool", "madder"),
+        look("trim", "wool", "charcoal"),
+    ]),
+    wear("arms", "ranger.bracers", REDBRAND_LOOK),
+    wear("belt", "belt", REDBRAND_LOOK),
+    wear("legs", "ranger.trousers", REDBRAND_LOOK),
+    wear("boots", "ranger.boots", REDBRAND_LOOK),
+];
+
+/// The Redbrand shield-bearers: the knight's plate in iron under a helm (the library has no
+/// Ironcrest crest), a tabard in the band's red.
+pub const REDBRAND_BRUTE_OUTFIT: [GarmentItem; 8] = [
+    wear(HELM_SLOT, "plate.helm", REDBRAND_LOOK),
+    wear("chest", "plate.cuirass", REDBRAND_LOOK),
+    wear("overgarment", "tabard", REDBRAND_LOOK).with(&[
+        look("cloth", "wool", "madder"),
+        look("trim", "wool", "charcoal"),
+    ]),
+    wear("shoulders", "plate.pauldrons", REDBRAND_LOOK),
+    wear("arms", "plate.vambraces", REDBRAND_LOOK),
+    wear("gloves", "plate.gauntlets", REDBRAND_LOOK),
+    wear("legs", "plate.legs", REDBRAND_LOOK),
+    wear("boots", "plate.sabatons", REDBRAND_LOOK),
+];
+
+/// Garrick Redbrand: bareheaded in steel plate under the band's red edged in gold.
+const GARRICK_LOOK: &[ZoneLook] = &[
+    look("cloth", "wool.fine", "madder"),
+    look("trim", "wool.fine", "gold"),
+    look("lining", "linen", "ash"),
+    look("patch", "wool.fine", "madder"),
+    look("leather", "leather.dark", "black"),
+    look("sole", "leather.dark", "black"),
+    look("metal", "steel", "steel"),
+];
+
+/// Garrick Redbrand.
+pub const GARRICK_OUTFIT: [GarmentItem; 7] = [
+    wear("chest", "plate.cuirass", GARRICK_LOOK).with(&[look("cloth", "wool", "charcoal")]),
+    wear("overgarment", "tabard", GARRICK_LOOK),
+    wear("shoulders", "plate.pauldrons", GARRICK_LOOK),
+    wear("arms", "plate.vambraces", GARRICK_LOOK),
+    wear("gloves", "plate.gauntlets", GARRICK_LOOK),
+    wear("legs", "plate.legs", GARRICK_LOOK).with(&[
+        look("cloth", "wool", "charcoal"),
+        look("trim", "wool", "charcoal"),
+    ]),
+    wear("boots", "plate.sabatons", GARRICK_LOOK),
+];
+
+/// Captain Ulric Thorn: Garrick's plate gone near-black (blackened steel) over charcoal and
+/// oxblood.
+const THORN_LOOK: &[ZoneLook] = &[
+    look("cloth", "wool", "charcoal"),
+    look("trim", "wool", "oxblood"),
+    look("lining", "linen", "ash"),
+    look("patch", "wool", "oxblood"),
+    look("leather", "leather.dark", "black"),
+    look("sole", "leather.dark", "black"),
+    look("metal", "steel", "charcoal"),
+];
+
+/// Captain Ulric Thorn, bareheaded.
+pub const THORN_OUTFIT: [GarmentItem; 7] = [
+    wear("chest", "plate.cuirass", THORN_LOOK),
+    wear("overgarment", "tabard", THORN_LOOK).with(&[look("cloth", "wool", "oxblood")]),
+    wear("shoulders", "plate.pauldrons", THORN_LOOK),
+    wear("arms", "plate.vambraces", THORN_LOOK),
+    wear("gloves", "plate.gauntlets", THORN_LOOK),
+    wear("legs", "plate.legs", THORN_LOOK),
+    wear("boots", "plate.sabatons", THORN_LOOK),
+];
+
+/// The Redbrand Deserter: the rank and file's jerkin in his faded red ([`DROP_DESERTER`], as
+/// his cowl drops), a tattered mantle, bareheaded.
+pub const DESERTER_OUTFIT: [GarmentItem; 6] = [
+    wear("chest", "jerkin", DROP_DESERTER),
+    wear("overgarment", "mantle.tattered", DROP_DESERTER).with(&[
+        look("cloth", "wool.poor", "russet"),
+        look("trim", "wool.poor", "charcoal"),
+    ]),
+    wear("arms", "ranger.bracers", DROP_DESERTER),
+    wear("belt", "belt", DROP_DESERTER),
+    wear("legs", "ranger.trousers", DROP_DESERTER).with(&[look("cloth", "wool.poor", "walnut")]),
+    wear("boots", "ranger.boots", DROP_DESERTER),
+];
+
+/// The clothes a resident wears from the garment library (#1646): the villagers the
+/// commoners', everyone else their own.
 #[must_use]
-pub const fn resident_outfit(resident: Resident) -> Option<&'static [GarmentItem]> {
+pub const fn resident_outfit(resident: Resident) -> &'static [GarmentItem] {
     match resident {
-        Resident::Villager => Some(&LABOURER_OUTFIT),
-        Resident::VillagerWoman => Some(&FARMWIFE_OUTFIT),
-        Resident::Marshal
-        | Resident::Guard
-        | Resident::Innkeeper
-        | Resident::Farmer
-        | Resident::Healer
-        | Resident::Tanner
-        | Resident::Marauder
-        | Resident::RedbrandBandit
-        | Resident::RedbrandCrossbowman
-        | Resident::RedbrandBrute
-        | Resident::Thorn
-        | Resident::Deserter
-        | Resident::Garrick => None,
+        Resident::Villager => &LABOURER_OUTFIT,
+        Resident::VillagerWoman => &FARMWIFE_OUTFIT,
+        Resident::Marshal => &MARSHAL_OUTFIT,
+        Resident::Guard => &GUARD_OUTFIT,
+        Resident::Innkeeper => &INNKEEPER_OUTFIT,
+        Resident::Farmer => &FARMER_OUTFIT,
+        Resident::Healer => &HEALER_OUTFIT,
+        Resident::Tanner => &TANNER_OUTFIT,
+        Resident::Marauder => &MARAUDER_OUTFIT,
+        Resident::RedbrandBandit => &REDBRAND_BANDIT_OUTFIT,
+        Resident::RedbrandCrossbowman => &REDBRAND_CROSSBOWMAN_OUTFIT,
+        Resident::RedbrandBrute => &REDBRAND_BRUTE_OUTFIT,
+        Resident::Thorn => &THORN_OUTFIT,
+        Resident::Deserter => &DESERTER_OUTFIT,
+        Resident::Garrick => &GARRICK_OUTFIT,
+    }
+}
+
+/// Whose clothes a character dressed from the library wears: a class's starter outfit (`None`:
+/// the unclassed look) or a resident's.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Wearer {
+    Class(Option<PlayerClass>),
+    Resident(Resident),
+}
+
+impl From<Option<PlayerClass>> for Wearer {
+    fn from(class: Option<PlayerClass>) -> Self {
+        Self::Class(class)
+    }
+}
+
+impl From<Resident> for Wearer {
+    fn from(resident: Resident) -> Self {
+        Self::Resident(resident)
+    }
+}
+
+impl Wearer {
+    /// The outfit the wearer starts in.
+    #[must_use]
+    pub const fn outfit(self) -> &'static [GarmentItem] {
+        match self {
+            Self::Class(class) => starter_outfit(class),
+            Self::Resident(resident) => resident_outfit(resident),
+        }
+    }
+
+    /// The wearer the browser names `name`: empty for the unclassed look, a class name (any
+    /// case) or a resident's [`Resident::key`].
+    #[must_use]
+    pub fn of_name(name: &str) -> Option<Self> {
+        if name.is_empty() {
+            return Some(Self::Class(None));
+        }
+        if let Some(resident) = Resident::of_key(name) {
+            return Some(Self::Resident(resident));
+        }
+        (0..=u8::MAX)
+            .map_while(PlayerClass::from_code)
+            .find(|class| class.name().eq_ignore_ascii_case(name))
+            .map(|class| Self::Class(Some(class)))
     }
 }
 
@@ -623,15 +941,15 @@ pub fn wardrobe(
     Some(worn)
 }
 
-/// What a player of class `class` (None: unclassed) wears from the library with `drops` under
+/// What `wearer` (a player's class or a resident) wears from the library with `drops` under
 /// `hat` ([`wardrobe`]), or `None` when a drop is not in it.
 #[must_use]
-pub fn player_wardrobe(
-    class: Option<PlayerClass>,
+pub fn wearer_wardrobe(
+    wearer: impl Into<Wearer>,
     drops: impl IntoIterator<Item = ItemId>,
     hat: Option<Option<Hat>>,
 ) -> Option<Vec<Worn>> {
-    wardrobe(starter_outfit(class), drops, hat)
+    wardrobe(wearer.into().outfit(), drops, hat)
 }
 
 #[cfg(test)]
@@ -718,11 +1036,36 @@ mod tests {
     }
 
     #[test]
-    fn the_villagers_wear_the_commoners_clothes() {
+    fn every_resident_wears_a_library_outfit_one_item_per_slot() {
+        use strum::VariantArray;
+        assert_eq!(resident_outfit(Resident::Villager), &LABOURER_OUTFIT[..]);
+        for &resident in Resident::VARIANTS {
+            let outfit = resident_outfit(resident);
+            assert!(!outfit.is_empty(), "{resident:?}");
+            let mut slots: Vec<&str> = outfit.iter().map(|item| item.slot).collect();
+            slots.sort_unstable();
+            slots.dedup();
+            assert_eq!(
+                slots.len(),
+                outfit.len(),
+                "{resident:?} wears two in a slot"
+            );
+            let wearer = Wearer::of_name(resident.key());
+            assert_eq!(wearer, Some(Wearer::Resident(resident)));
+        }
+        // Garrick and Thorn are bareheaded; the brutes and the outriders wear a helm.
+        let helmed = |resident| {
+            resident_outfit(resident)
+                .iter()
+                .any(|item| item.slot == HELM_SLOT)
+        };
+        assert!(!helmed(Resident::Garrick) && !helmed(Resident::Thorn));
+        assert!(helmed(Resident::RedbrandBrute) && helmed(Resident::RedbrandCrossbowman));
+        assert_eq!(Wearer::of_name(""), Some(Wearer::Class(None)));
         assert_eq!(
-            resident_outfit(Resident::Villager),
-            Some(&LABOURER_OUTFIT[..])
+            Wearer::of_name("warden"),
+            Some(Wearer::Class(Some(PlayerClass::Warden)))
         );
-        assert_eq!(resident_outfit(Resident::Guard), None);
+        assert_eq!(Wearer::of_name("resident.nobody"), None);
     }
 }

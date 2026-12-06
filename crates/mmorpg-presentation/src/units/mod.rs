@@ -26,6 +26,7 @@ pub mod kit_effects;
 pub mod loads;
 pub mod player;
 pub mod presets;
+pub mod resident_look;
 pub mod signal;
 pub mod strike_aim;
 pub mod sway;
@@ -2452,7 +2453,10 @@ impl UnitPresenter {
                                 appearance::PlayerLook::resolve(body.sex, edited.or(projected))
                             })
                         }
-                        _ => None,
+                        // A resident wears its own look on the generic body (#1646).
+                        _ => resident.map(|resident| {
+                            resident_look::resident_look(resident, Some(entity.id()))
+                        }),
                     },
                     headwear: (viewer && !dead && !shifted).then_some(input.viewer.headwear),
                     swing: sway::Swing::default(),

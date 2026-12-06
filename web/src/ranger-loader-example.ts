@@ -46,7 +46,7 @@ if (await models.preload("Ranger")) {
     models.update([{ id: "ranger-example", kind: "Ranger", entity: { kind: "player", id: 1 },
       feet: [0, 0, 0], yaw, pitch: 0, heightMetres: 1.8, clip, time, lower: [clip, time],
       layers: [{ clip, time, weight: 1, mask: "all" }],
-      tint: null, loadout: "bow-and-quiver", resident: null, figure: null, variety: null, outfit: null, headwear: false, swing: null, chains: null,
+      tint: null, loadout: "bow-and-quiver", resident: null, figure: null, wearer: null, variety: null, outfit: null, headwear: false, swing: null, chains: null,
       placements: carriedItems("bow-and-quiver", null, clip.startsWith("Bow_")), bowDraw: 0, channel: null }],{ headwear: "none", hair: { style: "parted", color: "brown" }, face: {} });
     const view = { viewMatrix: matrix(camera.matrixWorldInverse), projectionMatrix: matrix(camera.projectionMatrix) };
     renderer.render({ camera: view, nodes: [] });
