@@ -4,7 +4,6 @@
 //! [`GarmentWardrobe::dress`] for an appearance and uploads each merged part's arrays once per
 //! [`AppearanceKey`]; identical outfits share them. Presentation only.
 
-use mmorpg_core::PlayerClass;
 use mmorpg_presentation::units::garments::{
     self, AppearanceCache, AppearanceKey, Grouping, Library, Merged, SourcePrimitive, SourceScene,
     SourceTarget,
@@ -142,7 +141,8 @@ impl GarmentWardrobe {
     }
 
     /// The garment scenes (`entry/variant`) `figure` wears for class `class` (its id; empty for
-    /// the unclassed look) with the armour `drops` (catalog item ids) under the headwear `hat`
+    /// the unclassed look) or the resident whose key it is (`Resident::key`, #1646) with the
+    /// armour `drops` (catalog item ids) under the headwear `hat`
     /// (`class`, `wayfarer-hood`, `ranger-cap`,
     /// `ironcrest-helm`, `none`; undefined for anyone but the viewer). Empty when that look is
     /// or a drop is not in the library: the figure keeps its `humanoid-ranger-*` outfit.
@@ -313,21 +313,14 @@ impl GarmentWardrobe {
     }
 }
 
-/// What a player of class `class` (empty: unclassed) wears from the library with `drops`
-/// equipped under `hat`, or `None` when the class or a drop is not in it.
-fn worn(class: &str, drops: &[u32], hat: Option<&str>) -> Option<Vec<garments::Worn>> {
-    let class = if class.is_empty() {
-        None
-    } else {
-        Some(
-            (0..=u8::MAX)
-                .map_while(PlayerClass::from_code)
-                .find(|candidate| candidate.name().eq_ignore_ascii_case(class))?,
-        )
-    };
+/// What `wearer` wears from the library with `drops` equipped under `hat`, or `None` when the
+/// wearer or a drop is not in it: a player of the class `wearer` names (empty: unclassed) or
+/// the resident whose key it is (`imported::Resident::key`, #1646).
+fn worn(wearer: &str, drops: &[u32], hat: Option<&str>) -> Option<Vec<garments::Worn>> {
+    let wearer = garments::items::Wearer::of_name(wearer)?;
     let hat = hat.map(Hat::of_name);
-    garments::items::player_wardrobe(
-        class,
+    garments::items::wearer_wardrobe(
+        wearer,
         drops.iter().copied().map(mmorpg_core::ItemId::new),
         hat,
     )

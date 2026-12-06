@@ -54,7 +54,8 @@ fn every_class_and_sex_is_drawn_as_the_ranger_humanoid() {
     assert_ne!(warden, ranger, "the Warden and Ranger outfits differ");
     assert_ne!(arcanist, ranger, "the Arcanist and Ranger outfits differ");
     assert_ne!(arcanist, warden, "the Arcanist and Warden outfits differ");
-    // Every class carries its two socket items and wears its outfit's plates.
+    // Every class carries its two socket items and wears its merged garment library outfit;
+    // the residents in view wear theirs too (#1646), so no unit draws Ranger-figure plates.
     for (class, draws) in [0, 1, 2]
         .into_iter()
         .flat_map(|class| [(class, scene(class, 0)), (class, scene(class, 1))])
@@ -74,8 +75,8 @@ fn every_class_and_sex_is_drawn_as_the_ranger_humanoid() {
         assert!(
             draws
                 .iter()
-                .any(|draw| draw.id.to_string().contains("-plate-")),
-            "class {class}'s plates"
+                .any(|draw| draw.id.to_string().starts_with("unit-player-1-mesh-")),
+            "class {class}'s garments"
         );
     }
 }

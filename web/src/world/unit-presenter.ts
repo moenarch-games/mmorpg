@@ -126,6 +126,8 @@ export type ImportedRequest = {
   resident: string | null;
   /** The Ranger figure a resident is drawn on, by its character key (`imported::Figure`, #493). */
   figure: string | null;
+  /** A resident's garment library outfit (`Resident::key`, #1646), which the wardrobe dresses it in; null for anyone else. */
+  wearer: string | null;
   /** A varied resident's look seed (its NPC id; asset-tooling #380): each guard is his own man. */
   variety: number | null;
   /** A player's class starter outfit (asset-tooling #379). */
@@ -738,13 +740,13 @@ export class SharedUnits {
       const time = numbers[n + 6]!; const lowerTime = numbers[n + 7]!;
       n += 8;
       for (let layer = 0; layer < layerCount; layer += 1, n += 2) {
-        const word = w + 18 + layer * 2;
+        const word = w + 19 + layer * 2;
         layers.push({ clip: strings[words[word]!]!, mask: strings[words[word + 1]!]! as LayerMask, time: numbers[n]!, weight: numbers[n + 1]! });
       }
       let placements: readonly HeldPlacement[] = NO_PLACEMENTS;
       if (placementCount > 0) {
         const placed: HeldPlacement[] = [];
-        for (let index = 0, word = w + 18 + layerCount * 2; index < placementCount; index += 1, word += 4) {
+        for (let index = 0, word = w + 19 + layerCount * 2; index < placementCount; index += 1, word += 4) {
           placed.push({ item: strings[words[word]!]!, socket: strings[words[word + 1]!]!, mode: words[word + 2]!, place: text(word + 3) });
         }
         placements = placed;
@@ -768,8 +770,9 @@ export class SharedUnits {
         chore: chore === null ? null : { item: chore, socket: text(w + 14)! },
         aim,
         look: words[w + 17] === NONE ? null : this.#look(words[w + 17]!),
+        wearer: text(w + 18),
       });
-      cursor.word = w + 18 + layerCount * 2 + placementCount * 4;
+      cursor.word = w + 19 + layerCount * 2 + placementCount * 4;
       cursor.number = n;
     }
     return requests;

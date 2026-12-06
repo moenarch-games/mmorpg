@@ -306,8 +306,12 @@ impl Presentation {
             // The Ranger's traversal clips' speeds and authored root paths (#500).
             self.units_presenter
                 .model_motions(Kind::Ranger, skinned::ranger_motions());
-            // The residents and humanoid enemies wear their presets on the Ranger (#418, #39).
-            if !crate::bundled::holds_all() || skinned::residents_drawable() {
+            // The residents and humanoid enemies wear their library outfits on the bodies
+            // (#1646), or without the library their presets on the Ranger (#418, #39).
+            if !crate::bundled::holds_all()
+                || skinned::garments::available()
+                || skinned::residents_drawable()
+            {
                 self.units_presenter.residents_ready();
             }
         }
@@ -1500,58 +1504,48 @@ fn prepare_unit_art(imported: &mmorpg_presentation::units::ImportedUnit) {
     if !ranger_ready(imported) {
         return;
     }
-    if let Some(resident) = imported.resident {
+    // Without the garment library a resident keeps its preset on the Ranger figure.
+    if let Some(resident) = imported.resident
+        && !skinned::garments::available()
+    {
         let _ = skinned::resident_look(resident, imported.variety);
-    } else {
-        let look = imported.look.unwrap_or_else(|| {
-            mmorpg_presentation::units::appearance::PlayerLook::resolve(
-                mmorpg_core::Sex::Male,
-                None,
-            )
-        });
-        let hat = imported.headwear;
-        let _ = skinned::garments::dressed(
-            imported.outfit.map(|outfit| outfit.class),
-            imported.outfit.map_or([None; 4], |outfit| outfit.items),
-            hat,
-            look,
-        );
-        let _ = skinned::Equipment::player_hair(&look);
-        let _ = skinned::Equipment::player_beard(&look);
+        return;
     }
+    let look = imported.look.unwrap_or_else(|| {
+        mmorpg_presentation::units::appearance::PlayerLook::resolve(mmorpg_core::Sex::Male, None)
+    });
+    let hat = imported.headwear;
+    let _ = skinned::garments::dressed(
+        wearer(imported),
+        imported.outfit.map_or([None; 4], |outfit| outfit.items),
+        hat,
+        look,
+    );
+    let _ = skinned::Equipment::player_hair(&look);
+    let _ = skinned::Equipment::player_beard(&look);
+}
+
+/// Whose garments an imported humanoid wears: its resident's (#1646) or its class's.
+fn wearer(
+    imported: &mmorpg_presentation::units::ImportedUnit,
+) -> mmorpg_presentation::units::garments::items::Wearer {
+    use mmorpg_presentation::units::garments::items::Wearer;
+    imported.resident.map_or_else(
+        || Wearer::Class(imported.outfit.map(|outfit| outfit.class)),
+        Wearer::Resident,
+    )
 }
 
 /// An imported unit's posed model, its model-to-world placement, its pose for the frame and
-/// its draws with what it holds and carries: a named resident or humanoid enemy in its preset
-/// (#418, #39), anyone else as [`dressed`] has them. None while a resident's look is not at
-/// hand; run inside `crate::bundled::attempt`, which says whether any other piece was missing.
+/// its draws with what it holds and carries, as [`dressed`] has them. None while its look is not
+/// at hand; run inside `crate::bundled::attempt`, which says whether any other piece was missing.
 fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose_view::Body> {
     let id = crate::world::DrawKey::unit(imported.entity);
     let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
     if ranger && !crate::bundled::holds_all() && !ranger_ready(imported) {
         return None;
     }
-    let (asset, placement, posed, mut body, figure) = match imported.resident.filter(|_| ranger) {
-        Some(resident) => {
-            let (asset, placement, posed, body) =
-                skinned::resident_look(resident, imported.variety)?.draws(
-                    &id,
-                    imported.root,
-                    imported.height,
-                    &imported.animation.layers,
-                    imported.tint,
-                    imported.swing,
-                );
-            (
-                asset,
-                placement,
-                posed,
-                body,
-                mmorpg_presentation::units::imported::Figure::Male,
-            )
-        }
-        None => dressed(imported)?,
-    };
+    let (asset, placement, posed, mut body, figure, preset) = dressed(imported)?;
     // A player on the woman's body holds her weapons on her own sockets (#1371).
     if let Some(weapon) = imported
         .loadout
@@ -1582,8 +1576,8 @@ fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose
     // load rides its own body's socket at the man's world size (#1077, #1371).
     if let Some(chore) = imported.animation.carry.chore.filter(|_| ranger)
         && let Some(item) = match imported.resident {
-            Some(resident) => skinned::Equipment::chore(resident.figure(), chore),
-            None => skinned::Equipment::player_chore(figure, chore),
+            Some(resident) if preset => skinned::Equipment::chore(resident.figure(), chore),
+            _ => skinned::Equipment::player_chore(figure, chore),
         }
     {
         body.extend(item.draws_swung(
@@ -1600,18 +1594,22 @@ fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose
     Some((asset, placement, posed, body))
 }
 
-/// A Ranger player in their class starter outfit and chosen headwear, or the plain imported
-/// model of an animal or hooded Ranger: the posed model, its model-to-world placement, its pose
-/// for the frame and draws.
-fn dressed(
-    imported: &mmorpg_presentation::units::ImportedUnit,
-) -> Option<(
+/// What [`dressed`] draws: the posed model, its placement, its pose, its draws, its figure and
+/// whether it is a resident's preset on the Ranger figure.
+type DressedUnit = (
     &'static skinned::Model,
     three_d_animation::Mat4,
     skinned::Posed,
     Vec<crate::world::SceneDraw>,
     mmorpg_presentation::units::imported::Figure,
-)> {
+    bool,
+);
+
+/// A Ranger player in their class starter outfit and chosen headwear, a resident in its own
+/// clothes and look (#1646), or the plain imported model of an animal or hooded Ranger: the
+/// posed model, its model-to-world placement, its pose for the frame, draws, the figure they are
+/// on and whether a resident wears its preset on the Ranger figure (without the library).
+fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<DressedUnit> {
     use mmorpg_presentation::units::appearance::PlayerLook;
     let id = crate::world::DrawKey::unit(imported.entity);
     let ranger = imported.kind == mmorpg_presentation::units::imported::Kind::Ranger;
@@ -1625,7 +1623,7 @@ fn dressed(
     if ranger
         && let Some(look) = crate::bundled::whole(|| {
             skinned::garments::dressed(
-                imported.outfit.map(|outfit| outfit.class),
+                wearer(imported),
                 imported.outfit.map_or([None; 4], |outfit| outfit.items),
                 hat,
                 player_look,
@@ -1678,7 +1676,27 @@ fn dressed(
                 imported.tint,
             ));
         }
-        return Some((asset, placement, posed, body, player_look.figure));
+        return Some((asset, placement, posed, body, player_look.figure, false));
+    }
+    // Without the library a resident wears its preset on the Ranger figure (#418, #39).
+    if let Some(resident) = imported.resident.filter(|_| ranger) {
+        let (asset, placement, posed, body) = skinned::resident_look(resident, imported.variety)?
+            .draws(
+                &id,
+                imported.root,
+                imported.height,
+                &imported.animation.layers,
+                imported.tint,
+                imported.swing,
+            );
+        return Some((
+            asset,
+            placement,
+            posed,
+            body,
+            mmorpg_presentation::units::imported::Figure::Male,
+            true,
+        ));
     }
     // A player wears their class starter outfit (asset-tooling #379).
     let outfit = imported
@@ -1780,6 +1798,7 @@ fn dressed(
         posed,
         body,
         mmorpg_presentation::units::imported::Figure::Male,
+        false,
     ))
 }
 

@@ -12,9 +12,10 @@ use super::{
     Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb, decode_glb_image,
     linear_texture_data, next_texture_id, ranger_clips, ranger_secondary, srgb, texture_data,
 };
-use mmorpg_core::{ItemId, PlayerClass};
+use mmorpg_core::ItemId;
 use mmorpg_presentation::units::appearance::PlayerLook;
 use mmorpg_presentation::units::face;
+use mmorpg_presentation::units::garments::items::Wearer;
 use mmorpg_presentation::units::garments::{
     self, AppearanceCache, Grouping, Library, SourcePrimitive, SourceScene, SourceTarget,
 };
@@ -48,6 +49,12 @@ fn library() -> Option<&'static Library> {
             })
         })
         .as_ref()
+}
+
+/// Whether the garment library and the man's body were fetched before the build: without them
+/// residents keep their presets on the Ranger figures (#1646).
+pub(in crate::presentation) fn available() -> bool {
+    library().is_some()
 }
 
 /// The woman's body entry, her own hair and their files (#1371); `BODY` is empty without it.
@@ -544,27 +551,28 @@ fn thread_merges() -> usize {
     THREAD_MERGES.get()
 }
 
-/// A player of class `class` (None: unclassed) with the armour `drops` equipped (the viewer's,
-/// head to feet) dressed from the library under the viewer's headwear choice `hat` (None for
-/// everyone else) in its resolved `look` (#1371): the man's or the woman's body, shaped and
-/// coloured for the look, wearing the merged garments. None when the class or a drop is not in
-/// the library or the body or kit is missing.
+/// A player of class `class` (None: unclassed) or a resident (#1646), the `wearer`, with the
+/// armour `drops` equipped (the viewer's, head to feet) dressed from the library under the
+/// viewer's headwear choice `hat` (None for everyone else) in its resolved `look` (#1371): the
+/// man's or the woman's body, shaped and coloured for the look, wearing the merged garments.
+/// None when the class or a drop is not in the library or the body or kit is missing.
 pub(in crate::presentation) fn dressed(
-    class: Option<PlayerClass>,
+    wearer: impl Into<Wearer>,
     drops: [Option<ItemId>; 4],
     hat: Option<Option<Hat>>,
     look: PlayerLook,
 ) -> Option<Dressed> {
+    let wearer = wearer.into();
     // Each ask resolves once: a frame then costs one lookup per player, not a resolve.
     type Ask = (
-        Option<u8>,
+        Wearer,
         [Option<u32>; 4],
         Option<Option<&'static str>>,
         PlayerLook,
     );
     static ASKED: OnceLock<Mutex<HashMap<Ask, Option<Dressed>>>> = OnceLock::new();
     let ask = (
-        class.map(PlayerClass::code),
+        wearer,
         drops.map(|drop| drop.map(ItemId::get)),
         hat.map(|hat| hat.map(Hat::name)),
         look,
@@ -579,7 +587,7 @@ pub(in crate::presentation) fn dressed(
     }
     // Kept only when every file it needed was at hand (#1470): a look still to come is tried
     // again, not remembered as one the library cannot dress.
-    let dressed = crate::bundled::whole(|| dress(class, drops, hat, &look))?;
+    let dressed = crate::bundled::whole(|| dress(wearer, drops, hat, &look))?;
     *asked
         .lock()
         .expect("the dressed looks are not poisoned")
@@ -656,7 +664,7 @@ pub(in crate::presentation) fn request(
         let _ = files.ready(figure.complexion);
     }
     let Some(worn) =
-        garments::items::player_wardrobe(Some(outfit.class), outfit.drops(), Some(hat))
+        garments::items::wearer_wardrobe(Some(outfit.class), outfit.drops(), Some(hat))
     else {
         return;
     };
@@ -693,14 +701,14 @@ pub(in crate::presentation) fn request(
 
 /// Resolves and merges (or finds in the cache) the look [`dressed`] asks for.
 fn dress(
-    class: Option<PlayerClass>,
+    wearer: Wearer,
     drops: [Option<ItemId>; 4],
     hat: Option<Option<Hat>>,
     look: &PlayerLook,
 ) -> Option<Dressed> {
     let library = library()?;
     let body = body(look.figure);
-    let worn = garments::items::player_wardrobe(class, drops.into_iter().flatten(), hat)?;
+    let worn = garments::items::wearer_wardrobe(wearer, drops.into_iter().flatten(), hat)?;
     // The garments take the body's build morphs (bust, glutes); the face is the body's own.
     let build = look.build_weights(descriptor(look.figure));
     let resolved = garments::resolve(library, look.figure, &worn, &build).ok()?;
@@ -835,6 +843,7 @@ fn dress(
 mod tests {
     use super::*;
     use crate::presentation::skinned::Equipment;
+    use mmorpg_core::PlayerClass;
 
     const NO_DROPS: [Option<ItemId>; 4] = [None; 4];
 
@@ -1258,7 +1267,7 @@ mod tests {
                     Some(Some(Hat::Cap)),
                 ] {
                     for drop in std::iter::once(None).chain(drops.iter().copied().map(Some)) {
-                        let worn = garments::items::player_wardrobe(class, drop, hat)
+                        let worn = garments::items::wearer_wardrobe(class, drop, hat)
                             .expect("every drop has a library look");
                         if let Err(error) = garments::resolve(
                             library,
@@ -1287,5 +1296,42 @@ mod tests {
         }
         let plate = [None, Some(ItemId::new(16)), None, Some(ItemId::new(18))];
         assert!(dressed(Some(PlayerClass::Ranger), plate, None, man()).is_some());
+    }
+
+    /// Every resident and humanoid enemy (#1646) is dressed from the library on its own body in
+    /// its own look, a varied one in two of its seeds.
+    #[test]
+    fn every_resident_is_dressed_from_the_library() {
+        use mmorpg_presentation::units::imported::Resident;
+        use mmorpg_presentation::units::resident_look::resident_look;
+        use strum::VariantArray;
+        let Some(library) = library() else {
+            assert_eq!(
+                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+                Ok("1"),
+                "the humanoid body or garment library is not fetched: run scripts/fetch-bundles.sh"
+            );
+            eprintln!("SKIPPED: the garment library is not fetched");
+            return;
+        };
+        for &resident in Resident::VARIANTS {
+            for seed in [1, 2] {
+                let look = resident_look(resident, Some(seed));
+                let worn = garments::items::wearer_wardrobe(resident, [], None)
+                    .expect("a resident wears no drops");
+                if let Err(error) = garments::resolve(
+                    library,
+                    look.figure,
+                    &worn,
+                    &look.build_weights(descriptor(look.figure)),
+                ) {
+                    panic!("{resident:?}: {error}");
+                }
+                assert!(
+                    dressed(resident, NO_DROPS, None, look).is_some(),
+                    "{resident:?} {seed} dresses"
+                );
+            }
+        }
     }
 }

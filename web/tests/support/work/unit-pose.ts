@@ -80,7 +80,7 @@ export function request(index: number, still: boolean, frame: number): ImportedR
     id: `unit-${index}`, kind: "Ranger", entity: { kind: "npc", id: index }, feet: [index, 0, still ? 0 : frame * 0.1], yaw: still ? 0 : 0.1 * frame, pitch: 0,
     heightMetres: 1.8, clip: "Idle", time, lower: ["Idle", time],
     layers: [{ clip: "Idle", time, weight: 1, mask: "all" }, ...(sword ? [{ clip: "TimedSword_Slash", time, weight: 1, mask: "upper" as const }] : [])],
-    tint: still ? [0.4, 0.4, 0.4] : null, loadout: null, resident: null, figure: null, variety: null, outfit: null, headwear: false,
+    tint: still ? [0.4, 0.4, 0.4] : null, loadout: null, resident: null, figure: null, wearer: null, variety: null, outfit: null, headwear: false,
     swing: still ? null : turn(0.05 * Math.sin(frame)) as [number, number, number, number], chains: null,
     placements: sheathed ? SHEATHED : [], bowDraw: 0,
     channel: sheathed ? { joint: "hand_l", point: [0, 0.1, 0] } : null, aim: sword ? 0.2 : 0,
