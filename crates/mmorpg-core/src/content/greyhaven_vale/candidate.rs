@@ -279,21 +279,34 @@ pub(super) fn add(ground: &mut Terrain, candidate: Option<&Candidate>) {
         let row = usize::from(candidate.cell[1]) + index / block;
         ground.heights[row * across + column] += i32::from(offset);
     }
-    if !candidate.patches.is_empty() {
-        // A later candidate's fine ground replaces an earlier one's over the same cells.
-        ground.patches.retain(|patch| {
-            !candidate.patches.iter().any(|new| {
-                (0..2).all(|axis| {
-                    patch.cell[axis] < new.cell[axis] + new.cells[axis]
-                        && new.cell[axis] < patch.cell[axis] + patch.cells[axis]
-                })
-            })
-        });
-        ground.patches.extend(candidate.patches.iter().cloned());
-        ground
-            .patches
-            .sort_by_key(|patch| (patch.cell[1], patch.cell[0]));
+    merge_patches(&mut ground.patches, &candidate.patches);
+}
+
+/// Lays `new` fine patches over `patches`: a later candidate's fine ground replaces an earlier
+/// one's over the same cells, in the grid's order.
+pub(super) fn merge_patches(patches: &mut Vec<TerrainPatch>, new: &[TerrainPatch]) {
+    if new.is_empty() {
+        return;
     }
+    patches.retain(|patch| {
+        !new.iter().any(|new| {
+            (0..2).all(|axis| {
+                patch.cell[axis] < new.cell[axis] + new.cells[axis]
+                    && new.cell[axis] < patch.cell[axis] + patch.cells[axis]
+            })
+        })
+    });
+    patches.extend(new.iter().cloned());
+    patches.sort_by_key(|patch| (patch.cell[1], patch.cell[0]));
+}
+
+/// The embedded candidate's fine patches (#1625); none in an ordinary build.
+#[must_use]
+pub(super) fn embedded_patches() -> Vec<TerrainPatch> {
+    parse(SOURCE)
+        .expect("the embedded terrain candidate is valid")
+        .map(|candidate| candidate.patches)
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

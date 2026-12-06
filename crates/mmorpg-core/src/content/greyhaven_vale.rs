@@ -1149,7 +1149,13 @@ pub fn seed_base(
         columns: terrain::ZONE_COLUMNS,
         rows: terrain::ZONE_ROWS,
         heights,
-        patches: Vec::new(),
+        // A seed carries the heights; the fine patches (#1625) are this same build's own, from
+        // its adopted refinements and any candidate, laid as [`terrain`] lays them.
+        patches: {
+            let mut patches = refinement::patches();
+            candidate::merge_patches(&mut patches, &candidate::embedded_patches());
+            patches
+        },
     };
     if TERRAIN.cell.get().is_some()
         || COLLIDERS.cell.get().is_some()
