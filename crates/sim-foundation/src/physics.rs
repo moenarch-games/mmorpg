@@ -940,8 +940,16 @@ impl World {
     }
 
     /// Places a moving body at `position` without resolving contact: placement by the zone
-    /// (respawns, evade resets, recovery), never movement.
+    /// (respawns, evade resets, recovery), never movement. A placed body stands on its feet:
+    /// tucked legs (#1605) come down to them, and a lowered top stays.
     pub fn set_position(&mut self, id: BodyId, position: Vec3i) -> Result<(), PhysicsError> {
+        if let Some(trim) = self
+            .body(id)
+            .map(|body| body.trim)
+            .filter(|trim| trim.bottom > 0)
+        {
+            self.set_trim(id, Trim { bottom: 0, ..trim })?;
+        }
         #[cfg(feature = "physics-ab")]
         let start = web_time::Instant::now();
         self.disturb(id, |_| true);
