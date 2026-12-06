@@ -1,6 +1,5 @@
 use game_server::{
-    BrowserRoutePrefix, MatchHost, MatchHostWebTransportConfig, MatchRuntime,
-    serve_match_host_with_shutdown,
+    BrowserRoutePrefix, MatchHost, MatchHostServer, MatchHostWebTransportConfig, MatchRuntime,
 };
 use mmorpg_client::{
     ClientError,
@@ -98,7 +97,9 @@ impl LocalHost {
         };
         let task = tokio::spawn(async move {
             match mode {
-                HostMode::Anonymous(host) => serve_match_host_with_shutdown(host, config, receiver)
+                HostMode::Anonymous(host) => MatchHostServer::new(host, config)
+                    .shutdown(receiver)
+                    .serve()
                     .await
                     .map_err(Box::<dyn std::error::Error + Send + Sync>::from),
                 HostMode::Persistent(directory) => {

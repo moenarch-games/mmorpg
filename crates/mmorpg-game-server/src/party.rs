@@ -419,14 +419,12 @@ pub async fn serve_open_zone_host(
             zones,
         );
         tokio::spawn(Arc::clone(&parties).run());
-        game_server::serve_prepared_live_match_host_with_status_and_control_and_shutdown(
-            prepared,
-            control(parties),
-            transport,
-            status,
-            shutdown,
-        )
-        .await?;
+        game_server::MatchHostServer::new(prepared, transport)
+            .control(control(parties))
+            .status(status)
+            .shutdown(shutdown)
+            .serve()
+            .await?;
     } else {
         let mut host = game_server::MatchHost::new(validated.len())?;
         for (id, mut adapter) in validated {
@@ -444,14 +442,12 @@ pub async fn serve_open_zone_host(
             zones,
         );
         tokio::spawn(Arc::clone(&parties).run());
-        game_server::serve_live_match_host_with_status_and_control_and_shutdown(
-            host,
-            control(parties),
-            transport,
-            status,
-            shutdown,
-        )
-        .await?;
+        game_server::MatchHostServer::new(host, transport)
+            .control(control(parties))
+            .status(status)
+            .shutdown(shutdown)
+            .serve()
+            .await?;
     }
     Ok(())
 }

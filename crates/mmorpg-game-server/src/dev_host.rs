@@ -2,10 +2,9 @@
 use crate::party::{PartyChannel, PartyControl, PartyService, PartyZone};
 use crate::{DevCharacterService, DevCharacterStorage, ZoneGameServerAdapter, zone_match_id};
 use game_server::{
-    LiveMatchHost, MatchHostRecoveryConfig, MatchHostStatusConfig, MatchHostWebTransportConfig,
-    MatchId, PreparedLiveMatchHost, RecoveryImage, ReplayRecord,
+    LiveMatchHost, MatchHostRecoveryConfig, MatchHostServer, MatchHostStatusConfig,
+    MatchHostWebTransportConfig, MatchId, PreparedLiveMatchHost, RecoveryImage, ReplayRecord,
     prepare_live_match_host_for_recovery,
-    serve_prepared_live_match_host_with_status_and_control_and_shutdown,
 };
 use mmorpg_characters::EntryBackend;
 use mmorpg_control_plane::party::PartyAuthority;
@@ -265,13 +264,11 @@ async fn serve_characters_managed<B: EntryBackend + Send + 'static>(
             }
         }))
     };
-    let serving = serve_prepared_live_match_host_with_status_and_control_and_shutdown(
-        prepared,
-        (*control).clone(),
-        transport,
-        status,
-        stopping,
-    );
+    let serving = MatchHostServer::new(prepared, transport)
+        .control((*control).clone())
+        .status(status)
+        .shutdown(stopping)
+        .serve();
     tokio::pin!(serving);
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

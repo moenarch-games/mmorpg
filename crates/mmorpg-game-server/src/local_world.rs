@@ -22,12 +22,12 @@ const PORT_CONFLICT_ATTEMPTS: u32 = 3;
 /// Whether serving failed because the status listener or the WebTransport endpoint could not
 /// bind its port. Both bind before recovery is consumed, so a retry starts from the same save.
 pub fn is_port_conflict(error: &(dyn std::error::Error + 'static)) -> bool {
-    use game_server::{HostStatusServerError, MatchHostTransportError};
+    use game_server::{MatchHostServerError, MatchHostTransportError};
     matches!(
-        error.downcast_ref::<HostStatusServerError>(),
+        error.downcast_ref::<MatchHostServerError>(),
         Some(
-            HostStatusServerError::Bind(_)
-                | HostStatusServerError::Transport(MatchHostTransportError::Endpoint(_))
+            MatchHostServerError::Bind(_)
+                | MatchHostServerError::Transport(MatchHostTransportError::Endpoint(_))
         )
     )
 }
@@ -650,17 +650,17 @@ mod tests {
 
     #[test]
     fn only_a_lost_port_restarts_the_host() {
-        use game_server::{HostStatusServerError, MatchHostTransportError};
-        let boxed = |error: HostStatusServerError| -> Box<dyn std::error::Error + Send + Sync> {
+        use game_server::{MatchHostServerError, MatchHostTransportError};
+        let boxed = |error: MatchHostServerError| -> Box<dyn std::error::Error + Send + Sync> {
             Box::new(error)
         };
-        let taken = boxed(HostStatusServerError::Bind("address in use".into()));
+        let taken = boxed(MatchHostServerError::Bind("address in use".into()));
         assert!(is_port_conflict(taken.as_ref()));
-        let endpoint = boxed(HostStatusServerError::Transport(
+        let endpoint = boxed(MatchHostServerError::Transport(
             MatchHostTransportError::Endpoint("address in use".into()),
         ));
         assert!(is_port_conflict(endpoint.as_ref()));
-        let identity = boxed(HostStatusServerError::Transport(
+        let identity = boxed(MatchHostServerError::Transport(
             MatchHostTransportError::Identity("bad key".into()),
         ));
         assert!(!is_port_conflict(identity.as_ref()));

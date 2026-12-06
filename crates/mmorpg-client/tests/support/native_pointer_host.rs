@@ -1,7 +1,6 @@
 //! Disposable real TLS/WebTransport zone host, matching connected_world.rs.
 use game_server::{
-    BrowserRoutePrefix, MatchHost, MatchHostWebTransportConfig, MatchRuntime,
-    serve_match_host_with_shutdown,
+    BrowserRoutePrefix, MatchHost, MatchHostServer, MatchHostWebTransportConfig, MatchRuntime,
 };
 use mmorpg_core::ZoneId;
 use mmorpg_game_server::zone_match_id;
@@ -12,7 +11,7 @@ pub(super) struct LocalHost {
     pub(super) certificate: PathBuf,
     pub(super) url: String,
     _shutdown: tokio::sync::mpsc::Sender<()>,
-    task: tokio::task::JoinHandle<Result<(), game_server::MatchHostTransportError>>,
+    task: tokio::task::JoinHandle<Result<(), game_server::MatchHostServerError>>,
 }
 
 impl LocalHost {
@@ -52,19 +51,22 @@ impl LocalHost {
         let port = reservation.local_addr().unwrap().port();
         let (shutdown, receiver) = tokio::sync::mpsc::channel(1);
         drop(reservation);
-        let task = tokio::spawn(serve_match_host_with_shutdown(
-            host,
-            MatchHostWebTransportConfig {
-                bind_ip: None,
-                port,
-                certificate_pem: certificate.clone(),
-                private_key_pem: key,
-                route_prefix: BrowserRoutePrefix::new("/game").unwrap(),
-                allowed_origins: None,
-                drain_grace: Duration::from_millis(10),
-            },
-            receiver,
-        ));
+        let task = tokio::spawn(
+            MatchHostServer::new(
+                host,
+                MatchHostWebTransportConfig {
+                    bind_ip: None,
+                    port,
+                    certificate_pem: certificate.clone(),
+                    private_key_pem: key,
+                    route_prefix: BrowserRoutePrefix::new("/game").unwrap(),
+                    allowed_origins: None,
+                    drain_grace: Duration::from_millis(10),
+                },
+            )
+            .shutdown(receiver)
+            .serve(),
+        );
         Self {
             _temporary: temporary,
             certificate,
