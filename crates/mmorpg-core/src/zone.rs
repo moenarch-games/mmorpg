@@ -1876,6 +1876,11 @@ pub(crate) fn physics_error(error: crate::physics::PhysicsError) -> ZoneError {
 fn authored_collision(content: &ZoneContent) -> Result<World, ZoneError> {
     let definition = content.definition();
     let mut world = World::new(vector(definition.gravity()));
+    // Characters walk up and down steps and kerbs (#1640); the zone's predictor builds the
+    // same world, so prediction steps as the zone does.
+    world
+        .set_step_up(Some(sim_movement::STEP_UP))
+        .map_err(physics_error)?;
     let spawn = definition.spawn_grid().feet(0).unwrap_or([0; 3]);
     for collider in definition.colliders() {
         let meshes = definition.static_meshes();
