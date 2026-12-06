@@ -334,6 +334,7 @@ fn parse(design: &str, terrain: &str) -> Result<Design, String> {
         columns: grid.columns,
         rows: grid.rows,
         heights: grid.heights.into_iter().flatten().collect(),
+        patches: Vec::new(),
     };
     terrain.validate().map_err(|error| error.to_string())?;
     let rivers = source

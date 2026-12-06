@@ -11,6 +11,7 @@
 use serde::Deserialize;
 
 use super::{candidate, terrain};
+use crate::Terrain;
 
 /// The adopted refinements, in the order they are applied.
 const ADOPTED: &[Source] = &[Source {
@@ -64,15 +65,15 @@ pub fn offsets(name: &str) -> Option<candidate::Candidate> {
     candidate::parse(source.offsets).ok().flatten()
 }
 
-/// Adds every adopted refinement to the zone grid's `heights` (row-major,
+/// Adds every adopted refinement to the zone grid `ground` (its heights row-major,
 /// [`terrain::ZONE_COLUMNS`] wide).
 ///
 /// # Panics
 ///
 /// When a refinement's file or the ground under it is not what its record names.
-pub(super) fn apply(heights: &mut [i32]) {
+pub(super) fn apply(ground: &mut Terrain) {
     for source in ADOPTED {
-        if let Err(error) = add(heights, source) {
+        if let Err(error) = add(ground, source) {
             panic!(
                 "terrain refinement {}: {error} (docs/TERRAIN_CANDIDATE.md, \"Adopted refinements\")",
                 source.name
@@ -81,10 +82,27 @@ pub(super) fn apply(heights: &mut [i32]) {
     }
 }
 
-fn add(heights: &mut [i32], source: &Source) -> Result<(), String> {
+fn add(ground: &mut Terrain, source: &Source) -> Result<(), String> {
     let record: Record = serde_json::from_str(source.record).map_err(|error| error.to_string())?;
     let block = candidate::parse(source.offsets)?.ok_or("the offsets file is empty")?;
-    let found = fingerprint(block.offsets.iter().map(|&offset| i32::from(offset)));
+    // A version 2 file's fine patches (#1625) follow the offsets: per patch its first cell,
+    // size, subdivision and fine offsets.
+    let fine = block.patches.iter().flat_map(|patch| {
+        patch
+            .cell
+            .iter()
+            .chain(&patch.cells)
+            .map(|&word| i32::from(word))
+            .chain([i32::from(patch.subdivision)])
+            .chain(patch.offsets.iter().copied())
+    });
+    let found = fingerprint(
+        block
+            .offsets
+            .iter()
+            .map(|&offset| i32::from(offset))
+            .chain(fine),
+    );
     if found != record.offsets {
         return Err(format!(
             "the offsets are {found}, the record names {}",
@@ -96,7 +114,7 @@ fn add(heights: &mut [i32], source: &Source) -> Result<(), String> {
     let first = [usize::from(block.cell[0]), usize::from(block.cell[1])];
     let under = (0..rows).flat_map(|row| {
         let start = (first[1] + row) * across + first[0];
-        heights[start..start + columns].iter().copied()
+        ground.heights[start..start + columns].iter().copied()
     });
     let found = fingerprint(under);
     if found != record.base_ground {
@@ -106,7 +124,7 @@ fn add(heights: &mut [i32], source: &Source) -> Result<(), String> {
             record.base_ground
         ));
     }
-    candidate::add(heights, Some(&block));
+    candidate::add(ground, Some(&block));
     Ok(())
 }
 
@@ -155,14 +173,14 @@ mod tests {
     #[test]
     fn a_refinement_over_changed_ground_or_with_another_file_is_refused() {
         let source = &ADOPTED[0];
-        let base = greyhaven_vale::unrefined_terrain().heights;
+        let base = greyhaven_vale::unrefined_terrain();
 
         let mut edited = base.clone();
         let block = offsets(source.name).unwrap();
         let inside = (usize::from(block.cell[1]) + 5) * usize::from(terrain::ZONE_COLUMNS)
             + usize::from(block.cell[0])
             + 5;
-        edited[inside] += 1;
+        edited.heights[inside] += 1;
         let error = add(&mut edited, source).unwrap_err();
         assert!(error.contains("changed since it was baked"), "{error}");
 

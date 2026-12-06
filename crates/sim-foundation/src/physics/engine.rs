@@ -129,16 +129,19 @@ fn engine_error(what: &str, failure: impl fmt::Debug) -> PhysicsError {
     error(format!("physics-engine {what} failed: {failure:?}"))
 }
 
-/// The authored ground: the content it came from, its heightfield prepared once for the zone
-/// world and its response lane (#855), its engine body and the game ID it shares with the floor
-/// it rises from.
+/// The authored ground: the content it came from, its heightfields prepared once for the zone
+/// world and its response lane (#855: the grid, then one per fine patch, #1625), their engine
+/// bodies and the game ID they share with the floor they rise from.
 #[derive(Clone)]
 struct Ground {
     terrain: crate::Terrain,
-    prepared: PreparedHeightfield,
-    body: EngineId,
+    prepared: Prepared,
+    bodies: Vec<EngineId>,
     floor: BodyId,
 }
+
+/// A terrain's prepared heightfields: its grid, with any refined cells removed, then each patch.
+type Prepared = std::sync::Arc<[PreparedHeightfield]>;
 
 /// The isolated static-response world (#666): the zone's static bodies, kept in step with the
 /// ones that changed, and the resting debris it retains as fixed bodies. Props, debris and
@@ -674,34 +677,53 @@ impl World {
     }
 
     pub fn set_query_terrain(&mut self, id: BodyId, terrain: crate::Terrain) {
-        let prepared = PreparedHeightfield::new(&heightfield(&terrain))
-            .expect("validated query bounds are a valid heightfield");
+        let prepared = prepare(&terrain);
         self.install_terrain(id, terrain, prepared);
     }
 
-    fn install_terrain(
-        &mut self,
-        id: BodyId,
-        terrain: crate::Terrain,
-        prepared: PreparedHeightfield,
-    ) {
+    fn install_terrain(&mut self, id: BodyId, terrain: crate::Terrain, prepared: Prepared) {
         self.response = None;
         if let Some(ground) = self.ground.take() {
-            self.engine.remove_body(ground.body);
-            self.games.remove(&ground.body.to_bits());
+            for body in ground.bodies {
+                self.engine.remove_body(body);
+                self.games.remove(&body.to_bits());
+            }
         }
-        let body = self
-            .engine
-            .add_prepared_heightfield(&prepared, Material::default(), None)
-            .expect("a prepared heightfield is admitted");
-        self.games.insert(body.to_bits(), id);
+        let bodies = prepared
+            .iter()
+            .map(|field| {
+                let body = self
+                    .engine
+                    .add_prepared_heightfield(field, Material::default(), None)
+                    .expect("a prepared heightfield is admitted");
+                self.games.insert(body.to_bits(), id);
+                body
+            })
+            .collect();
         self.ground = Some(Ground {
             terrain,
             prepared,
-            body,
+            bodies,
             floor: id,
         });
     }
+}
+
+/// `terrain`'s heightfields prepared now: the grid, then each fine patch (#1625).
+fn prepare(terrain: &crate::Terrain) -> Prepared {
+    std::iter::once(heightfield(terrain))
+        .chain(
+            terrain
+                .patches
+                .iter()
+                .map(|patch| patch_heightfield(terrain, patch)),
+        )
+        .map(|desc| {
+            // Content validation already bounds the grid; an engine refusal is a broken
+            // invariant.
+            PreparedHeightfield::new(&desc).expect("validated terrain is a valid heightfield")
+        })
+        .collect()
 }
 
 /// Prepares `terrain` as a heightfield now, so the next world laid on it ([`World::set_terrain`])
@@ -714,13 +736,13 @@ pub(super) fn prepare_terrain(terrain: &crate::Terrain) {
 const PREPARED_TERRAINS: usize = 4;
 
 /// Terrains this process prepared most recently, newest last.
-static PREPARED: Mutex<Vec<(crate::Terrain, PreparedHeightfield)>> = Mutex::new(Vec::new());
+static PREPARED: Mutex<Vec<(crate::Terrain, Prepared)>> = Mutex::new(Vec::new());
 
-/// `terrain` prepared as an engine heightfield, shared with every earlier world on the same
+/// `terrain` prepared as engine heightfields, shared with every earlier world on the same
 /// terrain (#869). Preparing the zone grid takes about 160 ms, and the browser's local host
 /// rebuilds a world from its snapshot for each world save every 5 s; the prepared terrain is
 /// immutable and a pure function of `terrain`, so sharing it changes no result.
-fn prepared_heightfield(terrain: &crate::Terrain) -> PreparedHeightfield {
+fn prepared_heightfield(terrain: &crate::Terrain) -> Prepared {
     let mut prepared = PREPARED.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(index) = prepared.iter().position(|(known, _)| known == terrain) {
         let entry = prepared.remove(index);
@@ -728,9 +750,7 @@ fn prepared_heightfield(terrain: &crate::Terrain) -> PreparedHeightfield {
         prepared.push(entry);
         return shared;
     }
-    // Content validation already bounds the grid; an engine refusal is a broken invariant.
-    let shared = PreparedHeightfield::new(&heightfield(terrain))
-        .expect("validated content terrain is a valid heightfield");
+    let shared = prepare(terrain);
     if prepared.len() == PREPARED_TERRAINS {
         prepared.remove(0);
     }
@@ -746,22 +766,28 @@ fn heightfield(terrain: &crate::Terrain) -> HeightfieldDesc {
     #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
     let cell_centre =
         |index: usize, origin: i32| origin + index as i32 * terrain.step + terrain.step / 2;
+    // A cell a fine patch refines is that patch's heightfield's (#1625).
+    #[allow(clippy::cast_possible_wrap)]
+    let refined = |row: usize, column: usize| {
+        !terrain.patches.is_empty() && terrain.patch_of(column as i64, row as i64).is_some()
+    };
     let removed_cells = (0..rows - 1)
         .flat_map(|row| (0..columns - 1).map(move |column| (row, column)))
         .map(|(row, column)| {
-            [
-                (row, column),
-                (row + 1, column),
-                (row, column + 1),
-                (row + 1, column + 1),
-            ]
-            .iter()
-            .all(|&(r, c)| terrain.heights[r * columns + c] == 0)
-                && terrain.low_within(
-                    cell_centre(column, terrain.origin[0]),
-                    cell_centre(row, terrain.origin[1]),
-                    terrain.step,
-                ) >= 0
+            refined(row, column)
+                || [
+                    (row, column),
+                    (row + 1, column),
+                    (row, column + 1),
+                    (row + 1, column + 1),
+                ]
+                .iter()
+                .all(|&(r, c)| terrain.heights[r * columns + c] == 0)
+                    && terrain.low_within(
+                        cell_centre(column, terrain.origin[0]),
+                        cell_centre(row, terrain.origin[1]),
+                        terrain.step,
+                    ) >= 0
         })
         .collect();
     #[allow(clippy::cast_precision_loss)]
@@ -780,10 +806,38 @@ fn heightfield(terrain: &crate::Terrain) -> HeightfieldDesc {
     }
 }
 
+/// `patch` of `terrain` as an engine heightfield over its fine samples (#1625). Its border lies
+/// exactly on the coarse cells' edges around it. Flat fine cells are left to the floor like
+/// flat grid cells.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+fn patch_heightfield(terrain: &crate::Terrain, patch: &crate::TerrainPatch) -> HeightfieldDesc {
+    let (columns, rows) = (patch.columns(), patch.rows());
+    let heights = terrain.fine_heights(patch);
+    let ([x0, z0], fine) = terrain.fine_origin(patch);
+    let centre = |index: usize, origin: i32| origin + index as i32 * fine + fine / 2;
+    let removed_cells = (0..rows - 1)
+        .flat_map(|row| (0..columns - 1).map(move |column| (row, column)))
+        .map(|(row, column)| {
+            [(0, 0), (1, 0), (0, 1), (1, 1)]
+                .iter()
+                .all(|&(dc, dr)| heights[(row + dr) * columns + column + dc] == 0.0)
+                && terrain.low_within(centre(column, x0), centre(row, z0), fine) >= 0
+        })
+        .collect();
+    HeightfieldDesc {
+        origin: Vector(x0 as f32, 0.0, z0 as f32),
+        cell_size: (fine as f32, fine as f32),
+        columns,
+        rows,
+        heights: heights.iter().map(|&height| height as f32).collect(),
+        removed_cells: Some(removed_cells),
+        material: Material::default(),
+    }
+}
+
 impl World {
     pub fn terrain_height(&self, x: i32, z: i32) -> Option<f32> {
         let ground = self.ground.as_ref()?;
-        let terrain = ground.body;
         let (top, distance) = super::terrain_probe_span(&ground.terrain, x, z);
         // The same probe as the Rapier backend: a hundredth of a unit off the grid lines.
         #[allow(clippy::cast_precision_loss)]
@@ -797,7 +851,7 @@ impl World {
             return None;
         }
         hits.iter()
-            .find(|hit| hit.body == terrain)
+            .find(|hit| ground.bodies.contains(&hit.body))
             .map(|hit| top - hit.fraction * distance)
     }
 
@@ -1398,9 +1452,9 @@ impl World {
                 ..Config::default()
             })
             .map_err(|failure| engine_error("response world", failure))?;
-            if let Some(ground) = &self.ground {
+            for field in self.ground.iter().flat_map(|ground| ground.prepared.iter()) {
                 engine
-                    .add_prepared_heightfield(&ground.prepared, Material::default(), None)
+                    .add_prepared_heightfield(field, Material::default(), None)
                     .map_err(|failure| engine_error("response terrain", failure))?;
             }
             let mut fixed = BTreeMap::new();

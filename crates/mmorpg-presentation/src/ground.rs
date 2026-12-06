@@ -777,6 +777,12 @@ pub(crate) fn grid_overlays(
                 if holes.iter().any(|hole| overlaps(*hole, cell)) {
                     continue;
                 }
+                if let Some(patch) = crate::fine::patch(g, c, r) {
+                    let corners = [s0, s0 + 1, s0 + g.columns, s0 + g.columns + 1];
+                    let paint = (corners.map(|i| weights[i]), corners.map(|i| colors[i]));
+                    fine_overlay(out, &crate::fine::Cell::new(g, patch, c, r), layer, paint);
+                    continue;
+                }
                 for tri in [
                     [s0, s0 + g.columns, s0 + 1],
                     [s0 + 1, s0 + g.columns, s0 + g.columns + 1],
@@ -805,6 +811,48 @@ pub(crate) fn grid_overlays(
                     }
                 }
             }
+        }
+    }
+}
+
+/// `layer`'s overlay over a refined grid cell (#1625): its fine triangles, with the cell's
+/// corner weights and colours (`paint`) blended over them. A triangle every corner of which
+/// the layer covers less than half is left out, as over the coarse cells.
+fn fine_overlay(
+    out: &mut Geometry,
+    cell: &crate::fine::Cell,
+    layer: Layer,
+    (weights, colors): ([f64; 4], [u32; 4]),
+) {
+    let (lift, tile) = (layer.lift(), layer.tile_metres());
+    let weight = |u: f64, v: f64| {
+        (weights[0] * (1. - u) + weights[1] * u) * (1. - v)
+            + (weights[2] * (1. - u) + weights[3] * u) * v
+    };
+    let mut shared = BTreeMap::new();
+    for triangle in cell.triangles() {
+        let samples = triangle.map(|(k, l)| cell.sample(k, l));
+        if samples.iter().all(|s| weight(s.u, s.v) < 0.5) {
+            continue;
+        }
+        let projection = Projection::of(layer, samples.map(|s| s.n));
+        for ((k, l), sample) in triangle.into_iter().zip(samples) {
+            let index = *shared.entry((k, l, projection)).or_insert_with(|| {
+                let (p, n) = (sample.p, sample.n);
+                let index = vertex(
+                    out,
+                    [p[0], p[1] + lift, p[2]],
+                    n,
+                    crate::fine::blend(colors, sample.u, sample.v),
+                    weight(sample.u, sample.v),
+                );
+                let (du, dv) = projection.axes();
+                let dot = |d: V| p[0] * d[0] + p[1] * d[1] + p[2] * d[2];
+                out.uv.push([dot(du) / tile, dot(dv) / tile]);
+                out.tangents.push(tangent(n, du, dv));
+                index
+            });
+            out.indices.push(index);
         }
     }
 }

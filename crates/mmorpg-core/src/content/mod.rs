@@ -16,7 +16,7 @@ mod zone_content;
 pub(crate) use sim_foundation::collision::within_content_range;
 pub use sim_foundation::collision::{
     MAX_CONTENT_COORDINATE_UNITS, MAX_STATIC_COLLIDERS, MAX_TERRAIN_HEIGHT_UNITS, StaticCollider,
-    Terrain, XzBounds,
+    Terrain, TerrainPatch, XzBounds,
 };
 pub use sim_foundation::static_mesh::StaticMesh;
 

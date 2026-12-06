@@ -807,6 +807,58 @@
       ]
     },
     {
+      "id": "fine-ground-reads",
+      "description": "One body's ground reads over terrain with fine patches near water (#1625): its height (Terrain::height_at, which finds the patch refining its cell) and its low read over its footprint (Terrain::low_within, which opens the floor over basins every tick and reads the fine samples under it). Patches are scanned in order, so the tests grow with the patches in a zone; the fine samples a read visits do not. A terrain without patches does neither. Measured by sim-foundation's fine_ground_work example and fine_ground_work test.",
+      "dimensions": {
+        "patches": {
+          "description": "fine patches of 3 × 3 cells at 1 m in the terrain, read at every half metre with a 31-unit footprint"
+        }
+      },
+      "scalePoints": [
+        {
+          "patches": 1
+        },
+        {
+          "patches": 16
+        },
+        {
+          "patches": 64
+        }
+      ],
+      "metrics": [
+        {
+          "name": "largest_read_patch_tests",
+          "unit": "tests",
+          "signal": "operation-count",
+          "notes": "Patch tests of the costliest read: the height's lookup, then the low read's overlap test of every patch.",
+          "budget": {
+            "max": 128
+          },
+          "growth": [
+            {
+              "dimension": "patches",
+              "bound": "linear"
+            }
+          ]
+        },
+        {
+          "name": "largest_read_fine_samples",
+          "unit": "samples",
+          "signal": "operation-count",
+          "notes": "Fine samples the costliest low read visits: a footprint spans at most two cells a side, 9 × 9 samples at 1 m.",
+          "budget": {
+            "max": 81
+          },
+          "growth": [
+            {
+              "dimension": "patches",
+              "bound": "constant"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "mover-pairs",
       "description": "Turn every walking mover's move around the moving capsules it touches (slide-around, #1149): the engine arm takes each walker's neighbours from a horizontal cell index of the moving bodies, kept on placement and each move batch, instead of scanning every moving body, so a tick's pair work follows walkers and local density, and an asleep or still body costs nothing until a walker comes near. Before the index a tick examined walkers × all moving bodies (512 walkers: 262,144; 128 walkers beside 1,024 sleepers: 147,456). Measured by sim-foundation's mover_pairs_work example and mover_pairs test.",
       "dimensions": {

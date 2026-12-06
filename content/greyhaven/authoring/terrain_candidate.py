@@ -14,7 +14,8 @@ terrain-candidates/<name>.json, and writes into DIR:
     fixture/        the read-only geography fixture the candidate was made from
     amplified/      worldgen's noise-amplified surface at 1 m (comparison only)
     eroded/         worldgen's eroded surface on the zone's own 4 m lattice, with its maps
-    candidate.bin   the eroded surface as height offsets over the zone grid (the game's input)
+    candidate.bin   the eroded surface as height offsets over the zone grid (the game's input), and
+                    the fine patches of the spec's `fine` blocks near water (fine_ground.py, #1625)
     candidate.json  identity, inputs, settings, cost, checks and conflicts
     maps/           matched maps of the unmodified, amplified and eroded surfaces
 
@@ -44,6 +45,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import channel
+import fine_ground
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
@@ -52,8 +54,9 @@ FORMAT = "mmorpg.greyhaven.terrain-candidate"
 REFINEMENT_FORMAT = "mmorpg.greyhaven.terrain-refinement"
 # Adopted refinements: content, read by crates/mmorpg-core/src/content/greyhaven_vale/refinement.rs.
 REFINEMENTS = REPO / "content" / "greyhaven" / "terrain-refinements"
-# crates/mmorpg-core/src/content/greyhaven_vale/candidate.rs reads this layout.
-MAGIC = b"MMTC\x01\0\0\0"
+# crates/mmorpg-core/src/content/greyhaven_vale/candidate.rs reads this layout, and version 2
+# with fine patches after it (fine_ground.py, #1625).
+MAGIC = fine_ground.MAGIC_V1
 VARIABLE = "MMORPG_TERRAIN_CANDIDATE"
 # water-v2.bin: this, the block as candidate.bin's header, then (current, foam) bytes per sample.
 WATER_MAGIC = b"MMWV\x01\0\0\0"
@@ -221,8 +224,9 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     if np.abs(offsets).max() > 32767:
         raise Refused("an offset does not fit the candidate file")
 
-    body = MAGIC + np.array([w["zoneCell"][0], w["zoneCell"][1], w["columns"], w["rows"]], dtype="<u2").tobytes() \
-        + offsets.astype("<i2").tobytes()
+    amplified_header, amplified_mm = read_body(amplified_dir, "amplified")
+    patches = fine_patches(spec, doc, ground, offsets, amplified_mm) if "fine" in spec else []
+    body = fine_ground.encode(w["zoneCell"], w["columns"], w["rows"], offsets, patches)
     (out / "candidate.bin").write_bytes(body)
     water_body = b""
     if water_v2 is not None:
@@ -232,7 +236,6 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
                                             dtype="<u2").tobytes() + water_v2.tobytes()
         (out / "water-v2.bin").write_bytes(water_body)
 
-    amplified_header, amplified_mm = read_body(amplified_dir, "amplified")
     checks, more = measure(doc, ground, offsets, protection, amplified_mm, spec["amplified"]["subdivision"])
     conflicts += more
     checks["exactProtectedMoved"] = int(np.count_nonzero(offsets[protection == 2]))
@@ -246,6 +249,8 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
                               "note": "Samples beside a water whose bank would need more than the channel "
                                       "stage's largest raise to stand above the surface: the water's edge "
                                       "may still stand proud of the ground there."})
+    if patches:
+        checks["fine"] = fine_ground.summary(patches)
     worldgen_checks = eroded_header["checks"]
     kept = worldgen_checks.pop("keptDepressions", [])
     identity = {
@@ -298,6 +303,48 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
           f"{len(conflicts)} conflicts to review; "
           f"candidate sha256 {identity['output']['candidateSha256'][:16]}; wrote {out}")
     return 0
+
+
+def fine_patches(spec: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray,
+                 amplified_mm: np.ndarray) -> list[fine_ground.Patch]:
+    """The spec's fine blocks near water (#1625) as fine patches over the candidate's ground.
+
+    `source: "amplified"` (the default) keeps worldgen's amplified detail: the candidate's coarse
+    surface plus the amplified surface's departure from the unmodified one. `source: "coarse"`
+    starts flat on the candidate's coarse surface, for a later stage to shape. Either way the
+    border is held to the coarse ground and `taperSamples` fine samples blend into it."""
+    fine, w = spec["fine"], doc["window"]
+    subdivision, taper = fine["subdivision"], fine.get("taperSamples", 2)
+    source = fine.get("source", "amplified")
+    amplified_subdivision = spec["amplified"]["subdivision"]
+    if source not in ("amplified", "coarse"):
+        raise Refused(f"unknown fine source {source}")
+    if source == "amplified" and amplified_subdivision % subdivision:
+        raise Refused(f"the amplified surface at 1/{amplified_subdivision} cell has no samples every 1/{subdivision}")
+    expected = ((w["rows"] - 1) * amplified_subdivision + 1, (w["columns"] - 1) * amplified_subdivision + 1)
+    if source == "amplified" and amplified_mm.shape != expected:
+        raise Refused(f"the amplified surface is {amplified_mm.shape}, not the window's {expected}")
+    candidate = ground + offsets
+    patches = []
+    for block in sorted(fine["blocks"], key=lambda block: (block["zoneCell"][1], block["zoneCell"][0])):
+        cell, cells = tuple(block["zoneCell"]), tuple(block["cells"])
+        try:
+            surface = fine_ground.coarse_surface(candidate, w, cell, cells, subdivision)
+            if source == "amplified":
+                ratio = amplified_subdivision // subdivision
+                r0 = (cell[1] - w["zoneCell"][1]) * amplified_subdivision
+                c0 = (cell[0] - w["zoneCell"][0]) * amplified_subdivision
+                rows, columns = surface.shape
+                amplified = amplified_mm[r0:r0 + (rows - 1) * ratio + 1:ratio,
+                                         c0:c0 + (columns - 1) * ratio + 1:ratio] / 10.0
+                surface = surface + amplified - fine_ground.coarse_surface(ground, w, cell, cells, subdivision)
+            patches.append(fine_ground.patch_from_surface(candidate, w, cell, cells, subdivision, surface, taper))
+        except ValueError as error:
+            raise Refused(str(error)) from error
+    found = fine_ground.problems(patches, w["zoneCell"], w["columns"], w["rows"])
+    if found:
+        raise Refused("; ".join(found))
+    return patches
 
 
 def measure(doc, ground, offsets, protection, amplified_mm, subdivision) -> tuple[dict, list[dict]]:
@@ -515,7 +562,7 @@ def verify(folder: Path) -> int:
     body = (folder / "candidate.bin").read_bytes()
     if sha256(body) != identity["output"]["candidateSha256"]:
         raise Refused("candidate.bin is not the one candidate.json describes")
-    offsets = np.frombuffer(body[len(MAGIC) + 8:], dtype="<i2").reshape(w["rows"], w["columns"]).astype(np.int64)
+    _, _, _, offsets, patches = fine_ground.decode(body)
     # A candidate build has its own target directory: the variable rebuilds mmorpg-core.
     target = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target")) / "terrain-candidate"
     env = os.environ | {VARIABLE: str((folder / "candidate.bin").resolve()), "CARGO_TARGET_DIR": str(target)}
@@ -539,6 +586,9 @@ def verify(folder: Path) -> int:
         "rulesChangedSamples": int(np.count_nonzero(
             np.asarray(built["layers"]["rules"]) != np.asarray(doc["layers"]["rules"]))),
         "sitesUnchangedInPlan": [s["at"][:2] for s in built["sites"]] == [s["at"][:2] for s in doc["sites"]],
+        # The zone's terrain holds each of the candidate's fine patches as written (#1625).
+        "finePatches": len(patches),
+        "finePatchesInTheBuild": holds_patches(built, patches),
     }
     (folder / "verify.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print(json.dumps(report, indent=2, sort_keys=True))
@@ -546,8 +596,19 @@ def verify(folder: Path) -> int:
     report["exactProtectedMovedByChannel"] = identity["checks"].get("exactProtectedMovedByChannel", 0)
     ok = report["groundIsFixturePlusOffsets"] and report["areasUnchanged"] \
         and report["exactProtectedMoved"] == report["exactProtectedMovedByChannel"] \
-        and report["candidateContentRevision"] != report["acceptedContentRevision"]
+        and report["candidateContentRevision"] != report["acceptedContentRevision"] \
+        and report["finePatchesInTheBuild"]
     return 0 if ok else 1
+
+
+def holds_patches(export: dict, patches: list[fine_ground.Patch]) -> bool:
+    """Whether a fixture export's terrain holds every one of `patches` as it is."""
+    exported = {
+        (tuple(p["zoneCell"]), tuple(p["cells"]), p["subdivision"]): p["offsets"]
+        for p in export["layers"].get("finePatches", [])
+    }
+    return all(exported.get((p.zone_cell, p.cells, p.subdivision)) == p.offsets.ravel().tolist()
+               for p in patches)
 
 
 def fnv1a(values: np.ndarray) -> str:
@@ -568,7 +629,7 @@ def adopt(folder: Path) -> int:
         raise Refused("candidate.bin is not the one candidate.json describes")
     if identity["input"]["mmorpgDirty"] or identity["input"]["worldgenDirty"]:
         raise Refused("the candidate was baked from uncommitted inputs")
-    offsets = np.frombuffer(body[len(MAGIC) + 8:], dtype="<i2").reshape(w["rows"], w["columns"])
+    _, _, _, offsets, patches = fine_ground.decode(body)
     checks = identity["checks"]
     record = {
         "format": REFINEMENT_FORMAT,
@@ -576,7 +637,7 @@ def adopt(folder: Path) -> int:
         "name": identity["name"],
         "note": "An adopted terrain refinement: content. See docs/TERRAIN_CANDIDATE.md, \"Adopted refinements\".",
         "baseGround": fnv1a(grid(doc, doc["layers"]["height"])),
-        "offsets": fnv1a(offsets),
+        "offsets": fnv1a(fine_ground.fingerprint_words(offsets, patches)),
         "sha256": identity["output"]["candidateSha256"],
         "bytes": len(body),
         "area": {key: identity["area"][key] for key in ("area", "name", "margin")},
@@ -603,7 +664,7 @@ def check_adopted(name: str) -> int:
     record = json.loads((REFINEMENTS / f"{name}.json").read_text())
     body = (REFINEMENTS / f"{name}.bin").read_bytes()
     block = record["block"]
-    offsets = np.frombuffer(body[len(MAGIC) + 8:], dtype="<i2").reshape(block["rows"], block["columns"]).astype(np.int64)
+    _, _, _, offsets, patches = fine_ground.decode(body)
     area, margin = record["area"]["name"], str(record["area"]["margin"] // 100)
     with tempfile.TemporaryDirectory() as scratch:
         subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--area", area, "--margin", margin,
@@ -630,13 +691,21 @@ def check_adopted(name: str) -> int:
         "exactProtectedSamples": int(np.count_nonzero(protection == 2)),
         "exactProtectedMoved": int(np.count_nonzero(offsets[protection == 2])),
         "windowEdgeMoved": int(np.count_nonzero(offsets[edge])),
+        "finePatches": len(patches),
     }
     # Only a channel stage moves exactly protected (water) samples, as many as it did at the bake.
     report["exactProtectedMovedByChannel"] = record["checks"].get("exactProtectedMovedByChannel", 0)
+    if patches:
+        # The content's terrain holds the refinement's fine patches as recorded (#1625).
+        result = subprocess.run(EXPORTER + [area, margin], cwd=REPO, capture_output=True, timeout=3600)
+        if result.returncode != 0:
+            raise Refused("the export failed:\n" + result.stderr.decode(errors="replace"))
+        report["finePatchesInTheContent"] = holds_patches(json.loads(result.stdout), patches)
     print(json.dumps(report, indent=2, sort_keys=True))
     ok = report["fileIsRecorded"] and report["baseGroundIsRecorded"] and report["groundIsBasePlusOffsets"] \
         and report["exactProtectedMoved"] == report["exactProtectedMovedByChannel"] \
-        and report["windowEdgeMoved"] == 0
+        and report["windowEdgeMoved"] == 0 \
+        and report.get("finePatchesInTheContent", True)
     return 0 if ok else 1
 
 

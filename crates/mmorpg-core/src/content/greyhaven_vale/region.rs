@@ -72,6 +72,7 @@ fn parse(source: &str) -> Result<Region, String> {
         columns: grid.columns,
         rows: grid.rows,
         heights: grid.heights.into_iter().flatten().collect(),
+        patches: Vec::new(),
     };
     terrain.validate().map_err(|error| error.to_string())?;
     let band_origin = outline.iter().map(|point| point[1]).min().unwrap_or(0);

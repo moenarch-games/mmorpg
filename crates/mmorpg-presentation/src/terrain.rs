@@ -70,6 +70,10 @@ pub fn surface(g: &TerrainGrid, x: f64, z: f64) -> f64 {
     let [gx, gz] = grid_at(g, x, z);
     let c = gx.floor().clamp(0., (g.columns - 2) as f64) as isize;
     let r = gz.floor().clamp(0., (g.rows - 2) as f64) as isize;
+    // A refined cell's surface is its fine triangles (#1625).
+    if let Some(patch) = crate::fine::patch(g, c as usize, r as usize) {
+        return crate::fine::Cell::new(g, patch, c as usize, r as usize).surface(x, z);
+    }
     let fx = (gx - c as f64).clamp(0., 1.);
     let fz = (gz - r as f64).clamp(0., 1.);
     let h = |dc, dr| height(g, c + dc, r + dr);
@@ -301,6 +305,39 @@ fn around_holes(
     }
 }
 
+/// Grid cell `(c, r)`, refined by `patch` (#1625), as its fine triangles: the cell's corner
+/// colours blended, the base drawn whole under any overlay.
+fn fine_cell(
+    out: &mut Geometry,
+    g: &TerrainGrid,
+    biomes: &[Biome],
+    patch: &mmorpg_core::TerrainPatch,
+    c: usize,
+    r: usize,
+) {
+    let cell = crate::fine::Cell::new(g, patch, c, r);
+    let colors = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dc, dr)| {
+        let sample = (r + dr) * g.columns + c + dc;
+        let [x, z] = g.sample_xz(c + dc, r + dr).map(metres);
+        tone(biomes[sample], x, z)
+    });
+    let sub = cell.subdivision();
+    let first = out.p.len() as u32;
+    for l in 0..=sub {
+        for k in 0..=sub {
+            let sample = cell.sample(k, l);
+            out.p.push(sample.p);
+            out.n.push(sample.n);
+            out.colors
+                .push(rgb(crate::fine::blend(colors, sample.u, sample.v)).map(f64::from));
+        }
+    }
+    for triangle in cell.triangles() {
+        out.indices
+            .extend(triangle.map(|(k, l)| first + (l * (sub + 1) + k) as u32));
+    }
+}
+
 /// Triangulates a grid. A far ring leaves out the cells inside `inner`, the near grid's
 /// rectangle `[min x, min z, max x, max z]` in metres, and sinks its vertices inside it. A cell
 /// overlapping one of `holes` (`[min x, min z, max x, max z]`, metres) is drawn around it, and
@@ -333,6 +370,10 @@ pub(crate) fn grid(
             let cell = g.cell_rect(c, r).map(metres);
             if holes.iter().any(|hole| overlaps(*hole, cell)) {
                 around_holes(out, g, biomes, s, cell, holes);
+                continue;
+            }
+            if !far && let Some(patch) = crate::fine::patch(g, c, r) {
+                fine_cell(out, g, biomes, patch, c, r);
                 continue;
             }
             for sample in [

@@ -169,7 +169,8 @@ fn bounds(c: &StaticCollider) -> (Tile, Tile) {
 }
 
 /// Keep one surrounding cell, too, so cells meeting a below-zero terrain basin
-/// still receive exactly the same boundary treatment as the whole heightfield.
+/// still receive exactly the same boundary treatment as the whole heightfield. The window keeps
+/// the fine ground of the cells it covers (#1625).
 fn patch(terrain: &Terrain, lo: Tile, hi: Tile) -> Terrain {
     let axis = |i: usize, n: u16| {
         let cell = |tile: i32| (tile * TILE - terrain.origin[i]).div_euclid(terrain.step);
@@ -180,24 +181,6 @@ fn patch(terrain: &Terrain, lo: Tile, hi: Tile) -> Terrain {
     };
     let (left, right) = axis(0, terrain.columns);
     let (top, bottom) = axis(1, terrain.rows);
-    let heights = (top..=bottom)
-        .flat_map(|z| {
-            let stride = i32::from(terrain.columns);
-            (left..=right).filter_map(move |x| {
-                usize::try_from(z * stride + x)
-                    .ok()
-                    .and_then(|i| terrain.heights.get(i).copied())
-            })
-        })
-        .collect();
-    Terrain {
-        origin: [
-            terrain.origin[0] + left * terrain.step,
-            terrain.origin[1] + top * terrain.step,
-        ],
-        step: terrain.step,
-        columns: u16::try_from(right - left + 1).unwrap_or(2),
-        rows: u16::try_from(bottom - top + 1).unwrap_or(2),
-        heights,
-    }
+    // Samples `left..=right` are the cells `left..right`.
+    terrain.window([left, top], [right - 1, bottom - 1])
 }

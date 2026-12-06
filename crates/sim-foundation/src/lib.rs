@@ -15,7 +15,7 @@ pub mod rock;
 pub mod static_mesh;
 pub mod trig;
 
-pub use collision::{StaticCollider, Terrain};
+pub use collision::{StaticCollider, Terrain, TerrainPatch};
 pub use ramp::{Ramp, RampRise};
 pub use rock::RockShape;
 pub use static_mesh::StaticMesh;

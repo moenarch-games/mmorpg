@@ -13,9 +13,14 @@ pub const fn within_content_range(value: i32) -> bool {
     -MAX_CONTENT_COORDINATE_UNITS <= value && value <= MAX_CONTENT_COORDINATE_UNITS
 }
 
+mod fine;
+
+pub use fine::{FineReadWork, MAX_SUBDIVISION, TerrainPatch};
+
 /// Authored ground heights on a square grid (#159): `heights[row * columns + column]` is the
 /// ground's height in units at `(origin[0] + column × step, origin[1] + row × step)`. The zone's
-/// physics walks units on it; between samples the ground is bilinear.
+/// physics walks units on it; between samples the ground is bilinear. `patches` refine blocks of
+/// its cells near water to 1–2 m ([`TerrainPatch`], #1625).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Terrain {
     pub origin: [i32; 2],
@@ -23,37 +28,36 @@ pub struct Terrain {
     pub columns: u16,
     pub rows: u16,
     pub heights: Vec<i32>,
+    /// Finer ground over blocks of cells, ordered by first cell (row, then column), apart.
+    pub patches: Vec<TerrainPatch>,
 }
 
 /// Terrain heights stay within ±this many units (1 km: the mountains round a region, #810).
 pub const MAX_TERRAIN_HEIGHT_UNITS: i32 = 100_000;
 
 impl Terrain {
-    /// The ground height at `(x, z)` in units: bilinear between samples, clamped to the edge
-    /// outside the grid.
+    /// The ground height at `(x, z)` in units: bilinear between samples (the fine ones where a
+    /// patch refines the cell), clamped to the edge outside the grid.
     #[must_use]
     pub fn height_at(&self, x: i32, z: i32) -> i32 {
-        let columns = i64::from(self.columns);
-        let rows = i64::from(self.rows);
+        let ((column, fx), (row, fz)) = self.cell_of(x, z);
+        if let Some(patch) = self.patch_of(column, row) {
+            return self.fine_height_at(patch, (column, fx), (row, fz));
+        }
         let step = i64::from(self.step);
-        let local = |value: i32, origin: i32, count: i64| {
-            let offset = (i64::from(value) - i64::from(origin)).clamp(0, (count - 1) * step);
-            let cell = (offset / step).min(count - 2);
-            (cell, offset - cell * step)
-        };
-        let (column, fx) = local(x, self.origin[0], columns);
-        let (row, fz) = local(z, self.origin[1], rows);
-        let at =
-            |c: i64, r: i64| i64::from(self.heights[usize::try_from(r * columns + c).unwrap_or(0)]);
-        let top = at(column, row) * (step - fx) + at(column + 1, row) * fx;
-        let bottom = at(column, row + 1) * (step - fx) + at(column + 1, row + 1) * fx;
-        i32::try_from((top * (step - fz) + bottom * fz) / (step * step)).unwrap_or(0)
+        i32::try_from(self.coarse_scaled(column, row, fx, fz) / (step * step)).unwrap_or(0)
     }
 
-    /// The lowest sample of the grid cells within `reach` units of `(x, z)` (a square): their
-    /// ground, triangulated or bilinear, never dips below it.
+    /// The lowest sample of the grid cells within `reach` units of `(x, z)` (a square), fine
+    /// samples included where a patch refines them: their ground, triangulated or bilinear,
+    /// never dips below it.
     #[must_use]
     pub fn low_within(&self, x: i32, z: i32, reach: i32) -> i32 {
+        self.low_within_work(x, z, reach).0
+    }
+
+    /// [`Self::low_within`] and the fine samples it read.
+    fn low_within_work(&self, x: i32, z: i32, reach: i32) -> (i32, usize) {
         let columns = i64::from(self.columns);
         let rows = i64::from(self.rows);
         let step = i64::from(self.step);
@@ -65,13 +69,23 @@ impl Terrain {
             cell(value - reach, origin, count)..=cell(value + reach, origin, count) + 1
         };
         let mut low = i32::MAX;
-        for row in span(z, self.origin[1], rows) {
-            for column in span(x, self.origin[0], columns) {
+        let (row_samples, column_samples) = (
+            span(z, self.origin[1], rows),
+            span(x, self.origin[0], columns),
+        );
+        for row in row_samples.clone() {
+            for column in column_samples.clone() {
                 let index = usize::try_from(row * columns + column).unwrap_or(0);
                 low = low.min(self.heights[index]);
             }
         }
-        low
+        if self.patches.is_empty() {
+            return (low, 0);
+        }
+        // The cells are the samples' range less its last one.
+        let cells = |samples: std::ops::RangeInclusive<i64>| *samples.start()..=*samples.end() - 1;
+        let (fine, read) = self.fine_low(cells(column_samples), cells(row_samples));
+        (fine.map_or(low, |fine| low.min(fine)), read)
     }
 
     pub fn validate(&self) -> Result<(), ZoneError> {
@@ -96,7 +110,7 @@ impl Terrain {
                 "terrain grid is empty, inconsistent or out of range",
             ));
         }
-        Ok(())
+        self.validate_patches()
     }
 }
 
