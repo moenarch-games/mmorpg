@@ -620,6 +620,10 @@ mod tests {
                     json!("head"),
                     stats(2, 1, 2, 0)
                 ),
+                item(58, "Crayfish Claw", Value::Null, stats(0, 0, 0, 0)),
+                item(59, "Crayfish Tail", Value::Null, stats(0, 0, 0, 0)),
+                item(60, "Smoked Eel", Value::Null, stats(0, 0, 0, 0)),
+                item(61, "Netting Twine", Value::Null, stats(0, 0, 0, 0)),
             ])
         );
         let quests = value["quests"].as_array().unwrap();

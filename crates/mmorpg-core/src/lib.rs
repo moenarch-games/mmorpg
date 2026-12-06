@@ -160,7 +160,7 @@ pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
 pub use content::greyhaven_vale::economy::{
     fenford_trader_stock, loot_table, smith_stock, starter_vendor_stock,
 };
-pub use content::greyhaven_vale::items::item_value;
+pub use content::greyhaven_vale::items::{item_origin, item_value};
 pub use content::greyhaven_vale::waystones::{
     BARROWDOWN, FENFORD, GREYHAVEN_OUTPOST, WESTMERE_LODGE,
 };

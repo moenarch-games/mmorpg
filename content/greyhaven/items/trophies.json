@@ -4,6 +4,7 @@
   "items": {
     "Sunken Relic": {"id": 11, "value": 4},
     "Boar Tusk": {"id": 19, "stack": 10, "value": 4, "note": "A quest item of the region (#820): what its creatures carry while a quest needs it."},
-    "Redbrand Orders": {"id": 22, "stack": 5, "value": 4, "note": "A quest item of the region (#820)."}
+    "Redbrand Orders": {"id": 22, "stack": 5, "value": 4, "note": "A quest item of the region (#820)."},
+    "Crayfish Claw": {"id": 58, "stack": 10, "value": 3, "origin": "Fenwater", "note": "A River Crayfish's great claw (#1655): the shell that turns blows from its front."}
   }
 }

@@ -30,6 +30,14 @@
         "note": {
           "$ref": "#/$defs/Note"
         },
+        "origin": {
+          "default": null,
+          "description": "Where the item comes from (#1655, campaign #1568 decision 8): a place or region name a\nsettlement's `origins` can list; most items do not say yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "slot": {
           "anyOf": [
             {
