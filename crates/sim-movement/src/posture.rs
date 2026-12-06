@@ -31,10 +31,14 @@ pub const LOW_HEIGHT_UNITS: u16 = 120;
 /// What a growing capsule keeps clear of what it grows toward, in units: past the controller's
 /// contact offset, so a body grown under a ceiling never starts its move touching it.
 const GROW_SKIN_UNITS: f32 = 1.0;
-/// How much narrower than the body its clearance casts are, in units: a wall the body leans on
-/// beside it (within the controller's contact offset, or pressed a little into it) is neither
-/// ceiling nor floor.
+/// How much narrower than the body its clearance cast against a fixed body it already overlaps
+/// is, in units: a wall it is pressed a little into beside it is neither ceiling nor floor.
+/// Everything else is met by the full capsule (#1660), so growing never sets it inside a face
+/// the narrower capsule would pass (an overhang steeper than about 48°).
 const GROW_INSET_UNITS: f32 = 2.0;
+/// The most fixed bodies one clearance cast sets aside because the capsule already overlaps
+/// them; past that it grows no further.
+const MAX_PRESSED_BODIES: usize = 4;
 /// The most a capsule's top is ever trimmed, in units: a roll's, and a tuck set down under it.
 /// With a tuck below it the capsule keeps its segment ([`Trim::fits`]).
 pub const MAX_TOP_TRIM_UNITS: u16 =
@@ -89,7 +93,8 @@ pub struct Settled {
     pub trim: Trim,
     /// How far the body was raised onto what its tucked legs met, in units.
     pub raised: u16,
-    /// Clearance casts it took: one for growing the top, one for the bottom.
+    /// Clearance casts it took: one for growing the top and one for the bottom, plus one for
+    /// each fixed body the capsule already overlaps and one narrower cast against those (#1660).
     pub casts: u8,
 }
 
@@ -113,19 +118,17 @@ pub fn settle(world: &mut World, body: BodyId, posture: Posture) -> Result<Settl
     if trim.top > want.top {
         let need = trim.top - want.top;
         world.set_trim(body, trim)?;
-        settled.casts += 1;
-        trim.top -= room(world, body, need, 1.0);
+        trim.top -= room(world, body, need, 1.0, &mut settled.casts);
     }
     let mut rise = 0;
     if trim.bottom > want.bottom {
         let need = trim.bottom - want.bottom;
         world.set_trim(body, trim)?;
-        settled.casts += 1;
         // The legs reach down once there is room for all of them. In the air the tuck holds
         // until then; a body standing on its tucked capsule reaches as far as there is room and
         // the rest sets it down on what its legs met, its top trimmed as much so its capsule
         // stays put.
-        let free = room(world, body, need, -1.0);
+        let free = room(world, body, need, -1.0, &mut settled.casts);
         if free == need {
             trim.bottom = want.bottom;
         } else if trim.top + (need - free) <= MAX_TOP_TRIM_UNITS && world.grounded(body) {
@@ -160,12 +163,45 @@ pub fn restore(world: &mut World, body: BodyId, posture: Posture) -> Result<Sett
 }
 
 /// How many whole units of `need` the body's capsule can grow along `direction` (1 up, -1
-/// down) without meeting a fixed body, keeping [`GROW_SKIN_UNITS`] clear.
-fn room(world: &World, body: BodyId, need: u16, direction: f32) -> u16 {
+/// down) without meeting a fixed body, keeping [`GROW_SKIN_UNITS`] clear; `casts` counts the
+/// clearance casts it takes.
+///
+/// The capsule itself is cast, at its full width (#1660): a narrower one passes an overhang
+/// steeper than about 48° by more than the skin, and the capsule grown into it would start its
+/// next move inside the rock, where the two physics backends part (`docs/PHYSICS_AB.md`,
+/// embedded starts). A fixed body the capsule already overlaps (a wall it is pressed a little
+/// into) meets that cast at once, so it is set aside and met by a cast [`GROW_INSET_UNITS`]
+/// narrower instead. A body clear of everything, the usual case, casts once.
+fn room(world: &World, body: BodyId, need: u16, direction: f32, casts: &mut u8) -> u16 {
     let reach = f32::from(need) + GROW_SKIN_UNITS;
     let fixed = |other: BodyId| world.body(other).is_some_and(|other| !other.is_moving());
     let translation = [0.0, direction * reach, 0.0];
-    let Some(hit) = world.cast_body(body, translation, GROW_INSET_UNITS, fixed) else {
+    let mut pressed: Vec<BodyId> = Vec::new();
+    let full = loop {
+        *casts += 1;
+        let hit = world.cast_body(body, translation, 0.0, |other| {
+            fixed(other) && !pressed.contains(&other)
+        });
+        match hit {
+            Some(hit) if hit.fraction <= 0.0 && pressed.len() < MAX_PRESSED_BODIES => {
+                pressed.push(hit.body);
+            }
+            hit => break hit,
+        }
+    };
+    let narrow = if pressed.is_empty() {
+        None
+    } else {
+        *casts += 1;
+        world.cast_body(body, translation, GROW_INSET_UNITS, |other| {
+            pressed.contains(&other)
+        })
+    };
+    let Some(hit) = [full, narrow]
+        .into_iter()
+        .flatten()
+        .min_by(|a, b| a.fraction.total_cmp(&b.fraction))
+    else {
         return need;
     };
     let free = (hit.fraction * reach - GROW_SKIN_UNITS).max(0.0);
@@ -303,6 +339,28 @@ mod tests {
         settle(&mut world, BODY, Posture::Tucked).unwrap();
         let settled = settle(&mut world, BODY, Posture::Upright).unwrap();
         assert_eq!((settled.trim, settled.raised), (Trim::NONE, 0));
+    }
+
+    #[test]
+    fn an_overhang_over_the_side_holds_the_body_low() {
+        // #1660: a slab 150 up whose edge reaches 1 unit in over the capsule's side, as a
+        // buttress overhangs a body that rolled in under it. A narrower cast passes the edge;
+        // the capsule grown that far would start its next move inside the slab.
+        let mut world = world(None);
+        world
+            .add_body(RigidBody::fixed(
+                CEILING,
+                Vec3i::new(29 + 300, 200, 0),
+                Vec3i::new(300, 50, 300),
+            ))
+            .unwrap();
+        settle(&mut world, BODY, Posture::Low).unwrap();
+        let settled = settle(&mut world, BODY, Posture::Upright).unwrap();
+        assert!(settled.trim.top > 0, "held low: {settled:?}");
+        // The capsule's top meets the edge 7.7 units above its upper sphere's centre.
+        let reach = top(&world) - 30.0 + (30.0_f32 * 30.0 - 29.0 * 29.0).sqrt();
+        assert!(reach < 150.0, "never into the slab: {reach}");
+        assert!(reach > 147.0, "grows as far as there is room: {reach}");
     }
 
     #[test]

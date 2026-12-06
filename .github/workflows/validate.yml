@@ -236,8 +236,10 @@ jobs:
               path.startswith("web/") or path in ["scripts/runtime_budget.py", "scripts/operation-work.py"] for path in paths)
           selected["work-contract"] = os.environ.get("FULL_VALIDATION") == "true" or (pr and code and not relabelled)
           # The Rapier A/B test runs only where its own inputs change (#1390; #1117 keeps it out of
-          # ordinary runs): its drivers and workloads, the bot scenarios it replays, and this file.
-          ab_inputs = ['crates/mmorpg-core/tests/physics_ab.rs', 'crates/mmorpg-core/tests/support/physics_ab.rs', 'crates/mmorpg-core/tests/support/greyhaven_workload.rs', 'crates/mmorpg-core/src/physics_ab.rs', 'crates/mmorpg-scenarios/scenarios/bots/**', '.github/workflows/validate.yml']
+          # ordinary runs): its drivers and workloads, the bot scenarios it replays, this file, and
+          # the code both backends move characters with (#1660): sim-foundation's physics and
+          # collision, sim-movement (walk, roll, climb, posture) and mmorpg-core's mobility.
+          ab_inputs = ['crates/mmorpg-core/tests/physics_ab.rs', 'crates/mmorpg-core/tests/support/physics_ab.rs', 'crates/mmorpg-core/tests/support/greyhaven_workload.rs', 'crates/mmorpg-core/src/physics_ab.rs', 'crates/mmorpg-core/src/mobility.rs', 'crates/sim-foundation/src/physics.rs', 'crates/sim-foundation/src/physics/**', 'crates/sim-foundation/src/collision.rs', 'crates/sim-foundation/src/collision/**', 'crates/sim-movement/src/**', 'crates/mmorpg-scenarios/scenarios/bots/**', '.github/workflows/validate.yml']
           selected["physics-ab"] = pr and not relabelled and os.environ.get("FULL_VALIDATION") != "true" and any(included(path, ab_inputs) for path in paths)
           # Main's pushes record the runtime baseline the next PR and merge-queue runs warn against.
           selected["runtime-budgets"] = selected["work-contract"] or (os.environ["GITHUB_EVENT_NAME"] == "push" and os.environ.get("DOCS_ONLY") != "true")
