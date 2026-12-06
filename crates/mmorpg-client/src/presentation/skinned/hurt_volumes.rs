@@ -1175,7 +1175,7 @@ fn measure_bites() -> Vec<(HurtTrack, &'static str, Vec<Vec<Volume>>)> {
                 continue;
             }
             let next = bites.follow.map(|(next, _)| next);
-            let step = u16::from(TRACK_STEP_TICKS);
+            let step = TRACK_STEP_TICKS;
             let keys = (0..=contact / step + 1)
                 .map(|key| {
                     let seconds =
