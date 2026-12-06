@@ -139,8 +139,9 @@ roll's travel. Standing, walking (a snared run) and running each way from the fa
 drawn or sheathed, follow measured loops: 6 to 24 keys evenly over the clip's cycle, about one
 every 2 ticks of play, blended between. The zone tick phases a loop in the zone and in both
 clients (`hurt::loop_phase`): the presenter pins a player's idle, gait, guard and stance loops
-to it at the gait's nominal pace, so the volumes swing with the drawn legs. Hit reactions are
-#1627's. A dead body has none. A basic strike covers a body when its
+to it at the gait's nominal pace, so the volumes swing with the drawn legs. A creature's quick
+or heavy attack follows its clip every 3 ticks from its wind-up to its contact. Hit reactions
+(#1627) are measured on their own. A dead body has none. A basic strike covers a body when its
 slash passes within its thickness of one of them; the strike's sector (reach, half width, band) is
 what a jumping strike slams, and only a basic strike's broad phase. Production Studio draws them in
 its combat layer and compares the posed mesh with their bounds.

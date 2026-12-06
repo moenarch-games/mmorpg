@@ -14,10 +14,10 @@
 //!   its facing, holding its weapon drawn or not. A loop's phase is the zone tick's
 //!   ([`hurt::loop_phase`]), which both clients phase the drawn clip by too, so the volumes
 //!   swing with the drawn legs. A jumping strike reaches its touchdown frame over its wind-up, a
-//!   timed swing leans into its family's first strike, and a creature's attack carries it
-//!   toward its contact pose as the wind-up runs, so a bite's head reaches out as it lands.
-//!   Other moving bodies take the run's stride; the rest stand. A dead body has none: no attack
-//!   reaches a corpse.
+//!   timed swing leans into its family's first strike, and a creature's attack follows its
+//!   measured clip from the wind-up to its contact (#1645), so a bite's head reaches out as it
+//!   lands. Other moving bodies take the run's stride; the rest stand. A dead body has none: no
+//!   attack reaches a corpse.
 //! - **Facing and place.** The volumes turn with the unit's authoritative facing and stand on
 //!   its body's feet, at its position now or, for a rewound swing (#680), where it stood.
 //! - **Held low.** A body its capsule keeps low under a ceiling after a roll (#1605) is pressed
