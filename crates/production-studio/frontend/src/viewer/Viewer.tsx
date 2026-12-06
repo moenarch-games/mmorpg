@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type Anchor, type Revision } from "../api";
 import { FieldPanel, Panel } from "../panel";
 import { type CatalogueSource } from "./compose";
-import { loadCatalogue, loadRevision, Unsupported, verified, type Integrity } from "./load";
+import { loadCatalogue, loadReference, loadRevision, Unsupported, verified, type Integrity, type LoadedReference } from "./load";
 import {
   anchorFor, candidateFrame, defaultOverlays, FRAME_SECONDS, gameFrameSteps, gameSequence, LAYERS, layerStates, lodDistances, matchSubject, namedSubject,
   parseGeometryExport, scrub, sequenceDuration, step, timeline, toggle, validateCounts,
@@ -40,6 +40,8 @@ type Loaded = {
   clips: ArrayBuffer[];
   /** The game's catalogue for compose and try-on (#1541), or why there is none. */
   catalogue: CatalogueSource;
+  /** The reference model the revision declares for the ghost layer (#1622), verified, or why it cannot be drawn. */
+  reference: LoadedReference | null;
 };
 
 async function loadAll(token: string, project: string, revision: Revision, previous: Revision | null): Promise<Loaded> {
@@ -71,7 +73,7 @@ async function loadAll(token: string, project: string, revision: Revision, previ
       previousLevels = earlier.levels;
     } catch { /* an earlier revision the review cannot draw: compare with the source level only */ }
   }
-  return { candidate, previous: previousCandidate, exported, exportProblem, subject: matchSubject(candidate, exported, namedSubject(revision.manifest.review_config)), namedSubject: namedSubject(revision.manifest.review_config), integrity, levels, previousLevels, clips, catalogue };
+  return { candidate, previous: previousCandidate, exported, exportProblem, subject: matchSubject(candidate, exported, namedSubject(revision.manifest.review_config)), namedSubject: namedSubject(revision.manifest.review_config), integrity, levels, previousLevels, clips, catalogue, reference: await loadReference(token, project, revision) };
 }
 
 /** Each overlay's state for this revision: drawn, or absent, inapplicable or invalid with its reason (#1536). */
@@ -83,13 +85,31 @@ function layersOf(review: ReviewScene, loaded: Loaded): LayerState[] {
     subject: loaded.subject,
     namedSubject: loaded.namedSubject,
     counts: review.layerCounts(),
+    ghost: ghostState(review, loaded.reference),
   });
 }
 
-/** A pane label's note of the look's other parts it draws (#1541). */
+/** The ghost layer's state (#1622): the declared reference drawn and how it is posed, or why it is not drawn. */
+function ghostState(review: ReviewScene, reference: LoadedReference | null): { status: LayerState["status"]; reason: string } | undefined {
+  if (!reference) { return undefined; }
+  if (reference.problem) { return { status: "invalid", reason: reference.problem }; }
+  const ghost = review.ghostSummary();
+  if (review.ghostProblem || !ghost || ghost.meshes === 0) {
+    return { status: "invalid", reason: review.ghostProblem ?? `${reference.label} has no mesh to draw` };
+  }
+  const posed = ghost.joints === 0
+    ? "it has no joints, so it stands at its own rest pose"
+    : ghost.posed === ghost.joints
+      ? `posed by the candidate's skeleton (all ${ghost.joints} joints) and clip`
+      : `posed by the candidate's skeleton and clip on ${ghost.posed} of its ${ghost.joints} joints; the candidate lacks the others, which stay at rest`;
+  return { status: "shown", reason: `${reference.label}, translucent and context only (never part of the candidate, its counts or checks): ${posed}` };
+}
+
+/** A pane label's note of the look's other parts it draws (#1541) and of the ghost (#1622). */
 function composed(pane: SceneSnapshot["panes"][number] | undefined): string {
   const drawn = pane?.parts.filter((part) => part.drawn).length ?? 0;
-  return drawn ? ` + ${drawn} part${drawn === 1 ? "" : "s"}${pane?.candidateDrawn === false ? " (candidate hidden)" : ""}` : "";
+  const parts = drawn ? ` + ${drawn} part${drawn === 1 ? "" : "s"}${pane?.candidateDrawn === false ? " (candidate hidden)" : ""}` : "";
+  return parts + (pane?.ghost?.drawn ? " + ghost" : "");
 }
 
 const LAYER_STATUS: Record<LayerState["status"], string> = { shown: "", absent: "absent", "not-applicable": "not applicable", invalid: "invalid" };
@@ -192,6 +212,10 @@ function ReviewViewer({ token, project, revision, previous, onAnchor, request, o
       try {
         await review.load(1, { candidate: loaded.candidate, levels: loaded.levels, label: `Candidate r${revision.number}`, clips: loaded.clips });
         await review.load(0, left);
+        // The ghost is context: one that cannot be read is said under its layer, never refuses the review (#1622).
+        if (loaded.reference?.bytes) {
+          try { await review.setGhost(loaded.reference.bytes); } catch (error) { review.ghostProblem = `${loaded.reference.label} could not be read as glTF: ${(error as Error).message}`; }
+        }
       } catch (error) {
         if (alive) { setProblem({ message: `The models could not be read: ${(error as Error).message}`, unsupported: false }); }
         return;
@@ -394,7 +418,7 @@ function ReviewViewer({ token, project, revision, previous, onAnchor, request, o
                   {layer.label}
                   {!shown && state && <span className="layer-status"> — {LAYER_STATUS[state.status]}</span>}
                 </label>
-                {state && (!shown || layer.side === "game" || layer.id === "sockets") && <span className="small layer-reason">{state.reason}</span>}
+                {state && (!shown || layer.side !== "candidate" || layer.id === "sockets") && <span className="small layer-reason">{state.reason}</span>}
               </div>
             );
           })}

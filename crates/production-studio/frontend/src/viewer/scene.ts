@@ -47,6 +47,13 @@ type PartModel = { asset: string; label: string; levels: PartLevel[]; shown: num
 export type PartInput = { asset: string; label: string; levels: { level: number; source: ArrayBuffer | string }[] };
 /** An item tried on a socket (#1541): the joint it rides, its transform in the joint's frame (column-major) and its model. */
 export type TryOn = { socket: string; item: string; joint: string; matrix: number[]; model: THREE.Object3D };
+/**
+ * The revision's reference model drawn as a translucent ghost (#1622), such as the body a garment is worn on. It is posed
+ * by the candidate's skeleton: each of its joints takes the local transform of the drawn level's joint of the same name
+ * (`pairs`, per level), so it follows every clip, scrub and level switch; joints the candidate lacks keep its rest pose.
+ * It is never measured, compared or bounded with the candidate.
+ */
+type Ghost = { root: THREE.Object3D; meshes: THREE.Mesh[]; rest: Level["rest"]; pairs: Map<number, [THREE.Object3D, THREE.Object3D][]>; joints: number };
 
 class Pane {
   readonly scene = new THREE.Scene();
@@ -63,6 +70,7 @@ class Pane {
   /** The clips of the verified clip libraries, which the look's other parts play too. */
   libraries: THREE.AnimationClip[] = [];
   parts: PartModel[] = [];
+  ghost: Ghost | null = null;
 
   constructor() {
     this.scene.background = new THREE.Color(0x1c2621);
@@ -101,6 +109,14 @@ class Pane {
         const looping = source.duration > 0 ? ((time % source.duration) + source.duration) % source.duration : 0;
         action.time = Math.min(looping, source.duration);
         entry.mixer.update(0);
+      }
+    }
+    if (this.ghost) {
+      toRest(this.ghost);
+      for (const [joint, candidate] of this.ghost.pairs.get(this.current()?.level ?? this.shown) ?? []) {
+        joint.position.copy(candidate.position);
+        joint.quaternion.copy(candidate.quaternion);
+        joint.scale.copy(candidate.scale);
       }
     }
     this.scene.updateMatrixWorld(true);
@@ -217,6 +233,8 @@ export type SceneSnapshot = {
     parts: { asset: string; label: string; level: number | null; drawn: boolean }[];
     /** The candidate's own meshes drawn (its part may be hidden while composed). */
     candidateDrawn: boolean;
+    /** The reference model's ghost (#1622): drawn, and how many of its joints the drawn level poses. */
+    ghost: { drawn: boolean; posed: number; joints: number } | null;
   }[];
   /** Items tried on: socket, item, joint and how many shown levels across both panes carry it. */
   tryOn: { socket: string; item: string; joint: string; shown: number; worldPosition: number[] | null }[];
@@ -247,6 +265,8 @@ export class ReviewScene {
   primaryAsset = "";
   partsShown: Record<string, boolean> = {};
   hiddenRegions = new Set<string>();
+  /** Why the declared reference model could not be drawn as the ghost (#1622), if it could not. */
+  ghostProblem: string | null = null;
   private tryOns = new Map<string, { item: string; joint: string; objects: THREE.Object3D[] }>();
   private frame = 0;
   private last = 0;
@@ -296,6 +316,7 @@ export class ReviewScene {
     this.ktx2.dispose();
     for (const pane of this.panes) {
       for (const level of [...pane.levels, ...pane.parts.flatMap((part) => part.levels)]) { disposeTree(level.root); }
+      if (pane.ghost) { disposeTree(pane.ghost.root); }
       disposeTree(pane.game);
     }
     this.renderer.dispose();
@@ -675,6 +696,8 @@ export class ReviewScene {
         for (const mesh of level.meshes) { mesh.visible = o.mesh && this.partShown(part.asset) && !this.regionHidden(mesh, level.root); }
       }
     }
+    // The ghost is whole whatever the garments drawn hide: seeing the body under them is its purpose.
+    if (pane.ghost) { pane.ghost.root.visible = o.ghost; }
     for (const child of pane.game.children) { child.visible = o[child.name as LayerId] ?? true; }
   }
 
@@ -902,6 +925,69 @@ export class ReviewScene {
     return lacking;
   }
 
+  // -------------------------------------------------------------------------------------------
+  // The ghost (#1622): the revision's reference model, translucent and posed by the candidate
+
+  /**
+   * Draws `source`, the revision's verified reference model, as a translucent ghost in both panes, in the candidate's
+   * frame and scale, posed by its joints of the same name. A depth-only pass first keeps the ghost one clean surface (no
+   * darker overlaps where the body folds over itself); the candidate, drawn opaque before it, hides what it covers.
+   * Nothing picks, measures or compares it.
+   */
+  async setGhost(source: ArrayBuffer): Promise<void> {
+    for (const pane of this.panes) {
+      const { scene: root } = await this.parseModel(source);
+      root.name = "ghost";
+      const meshes: THREE.Mesh[] = [];
+      const joints: THREE.Object3D[] = [];
+      root.traverse((object) => {
+        if ((object as THREE.Mesh).isMesh) { meshes.push(object as THREE.Mesh); }
+        if ((object as THREE.Bone).isBone) { joints.push(object); }
+      });
+      const colour = new THREE.MeshStandardMaterial({ color: COLOUR.ghost, transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.85, metalness: 0 });
+      const depth = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true });
+      const ignore = () => {};
+      for (const mesh of meshes) {
+        for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) { material.dispose(); }
+        mesh.material = colour;
+        mesh.renderOrder = 3;
+        mesh.frustumCulled = false;
+        mesh.raycast = ignore;
+        const prepass = mesh.clone() as THREE.Mesh;
+        prepass.name = `ghost-depth:${mesh.name}`;
+        prepass.material = depth;
+        prepass.renderOrder = 2;
+        mesh.parent!.add(prepass);
+      }
+      const pairs = new Map<number, [THREE.Object3D, THREE.Object3D][]>();
+      for (const level of pane.levels) {
+        const named = new Map<string, THREE.Object3D>();
+        level.root.traverse((object) => { if (!named.has(gltfName(object))) { named.set(gltfName(object), object); } });
+        pairs.set(level.level, joints.flatMap((joint) => {
+          const candidate = named.get(gltfName(joint));
+          return candidate ? [[joint, candidate] as [THREE.Object3D, THREE.Object3D]] : [];
+        }));
+      }
+      if (pane.ghost) { pane.model.remove(pane.ghost.root); disposeTree(pane.ghost.root); }
+      pane.model.add(root);
+      pane.ghost = { root, meshes, rest: captureRest(root), pairs, joints: joints.length };
+      pane.pose(pane.clip, pane.clipTime);
+      this.applyOverlays(pane);
+    }
+    this.notify();
+  }
+
+  /** How many of the ghost's joints the pane's drawn level poses. */
+  private ghostPosed(pane: Pane): number {
+    return pane.ghost?.pairs.get(pane.current()?.level ?? pane.shown)?.length ?? 0;
+  }
+
+  /** The candidate pane's ghost: meshes, joints posed by the drawn level and joints in all; null without one. */
+  ghostSummary(): { meshes: number; posed: number; joints: number } | null {
+    const pane = this.panes[1];
+    return pane.ghost && { meshes: pane.ghost.meshes.length, posed: this.ghostPosed(pane), joints: pane.ghost.joints };
+  }
+
   /** Every joint name of the candidate's levels: what its sockets can attach to. */
   jointNames(): Set<string> {
     const names = new Set<string>();
@@ -922,6 +1008,7 @@ export class ReviewScene {
       sockets: level?.layers.sockets.length ?? 0,
       "candidate-collision": level?.layers["candidate-collision"].length ?? 0,
       "game-sockets": level?.layers["game-sockets"].length ?? 0,
+      ghost: pane.ghost?.meshes.length ?? 0,
       socketNodes: level?.socketNodes ?? 0,
       socketJoints: level?.socketJoints ?? 0,
     };
@@ -958,7 +1045,8 @@ export class ReviewScene {
           return { asset: part.asset, label: part.label, level: part.shown, drawn: !!entry?.root.visible && entry.meshes.some((mesh) => mesh.visible) };
         });
         const candidateDrawn = !!level?.root.visible && level.meshes.some((mesh) => mesh.visible);
-        return { label: pane.label, lod: pane.shown, clip: pane.clip, time: pane.clip ? r4(pane.clipTime) : null, actionTime: nullableR4(pane.actionTime()), visible, levels: pane.levels.map((l) => l.level), parts, candidateDrawn };
+        const ghost = pane.ghost && { drawn: isShown(pane.ghost.root) && pane.ghost.meshes.length > 0, posed: this.ghostPosed(pane), joints: pane.ghost.joints };
+        return { label: pane.label, lod: pane.shown, clip: pane.clip, time: pane.clip ? r4(pane.clipTime) : null, actionTime: nullableR4(pane.actionTime()), visible, levels: pane.levels.map((l) => l.level), parts, candidateDrawn, ghost };
       }),
       timeline: this.view.timeline,
       overlays: this.view.overlays,

@@ -1,11 +1,11 @@
 // What the 3D review reads through the studio's API, each file verified against its digest before
 // it is drawn (#1435): a revision's candidate levels and clip libraries, and for compose and try-on
 // (#1541) the other parts of a look, released files named by the game's catalogue and the catalogue
-// itself. Nothing here writes.
+// itself, and the reference model a revision declares for the ghost layer (#1622). Nothing here writes.
 
 import { api, ApiError, type ArtifactRef, type Revision } from "../api";
 import { catalogueClip, catalogueOf, rewriteUris, type Catalogue, type CatalogueFile, type CatalogueSource, type Release } from "./compose";
-import { clipLibraries, parseGeometryExport, type CandidateManifest, type GeometryExport } from "./review";
+import { clipLibraries, parseGeometryExport, referenceModel, type CandidateManifest, type GeometryExport } from "./review";
 
 /** A revision the 3D review has nothing to draw for: said plainly, not raised as an error. */
 export class Unsupported extends Error {}
@@ -80,6 +80,26 @@ export async function loadRevision(token: string, project: string, revision: Rev
     if (verifiedLibrary.ok) { clips.push(verifiedLibrary.bytes); }
   }
   return { candidate, levels, clips };
+}
+
+/**
+ * The reference model a revision declares for the ghost layer (#1622), verified against the studio manifest's digest. It
+ * is context only: its result is the ghost's, never a row of the candidate's byte checks.
+ */
+export type LoadedReference = { label: string; bytes: ArrayBuffer | null; problem: string | null };
+
+export async function loadReference(token: string, project: string, revision: Revision): Promise<LoadedReference | null> {
+  const declared = referenceModel(revision.manifest.review_config, revision.manifest.artifacts);
+  if (!declared) { return null; }
+  if ("problem" in declared) { return { label: "reference", bytes: null, problem: declared.problem }; }
+  const label = declared.asset ?? declared.artifact;
+  if (!declared.ref) { return { label, bytes: null, problem: `review_config.reference names ${declared.artifact}, which the revision did not submit` }; }
+  try {
+    const { bytes, ok } = await verified(token, project, declared.ref, []);
+    return ok ? { label, bytes, problem: null } : { label, bytes: null, problem: `${declared.artifact}'s bytes do not match the studio manifest's digest` };
+  } catch (error) {
+    return { label, bytes: null, problem: `${declared.artifact} could not be read: ${(error as Error).message}` };
+  }
 }
 
 /** The project reference the game's catalogue export is published under (#1541). */

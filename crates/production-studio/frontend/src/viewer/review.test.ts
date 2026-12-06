@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   advance, anchorFor, boxOf, candidateFrame, chooseLod, compareByDesign, compareClips, compareCoincide, defaultOverlays, FRAME_SECONDS,
-  clipLibraries, gameSequence, layerStates, lodDistances, matchSubject, namedSubject, parseGeometryExport, requestFrom, sampleAt, scrub, step, timeline, toggle, toReviewFrame,
+  clipLibraries, gameSequence, layerStates, lodDistances, matchSubject, namedSubject, parseGeometryExport, referenceModel, requestFrom, sampleAt, scrub, step, timeline, toggle, toReviewFrame,
   unplace, validateCounts, type CandidateManifest, type GeometryExport, type Sample, type View,
 } from "./review";
 
@@ -106,14 +106,14 @@ describe("overlays and anchors", () => {
       camera: "orbit d=12.3m fov=50 az=30 el=15",
       component: "game-sample:attack-14",
       time_ms: 233,
-      layer: "rig,sockets,candidate-collision,game-collision,combat",
+      layer: "rig,sockets,candidate-collision,ghost,game-collision,combat",
     });
     const request = requestFrom(anchor);
     expect(request.lod).toBe(1);
     expect(request.camera).toEqual({ kind: "orbit", distance: 12.3, fov: 50, azimuth: 30, elevation: 15 });
     expect(request.gameState).toBe("attack");
     expect(request.time).toBeCloseTo(0.233);
-    expect(request.layers).toEqual(["rig", "sockets", "candidate-collision", "game-collision", "combat"]);
+    expect(request.layers).toEqual(["rig", "sockets", "candidate-collision", "ghost", "game-collision", "combat"]);
     expect(requestFrom({ layer: "unknown-layer" }).layers).toBeNull();
   });
 });
@@ -245,7 +245,7 @@ describe("composite figure review (#1536)", () => {
   test("every layer is drawn or says why not", () => {
     const subject = matchSubject(ranger, exported, namedSubject(reviewConfig));
     const states = Object.fromEntries(layerStates({ candidate: ranger, exported, exportProblem: null, subject, namedSubject: namedSubject(reviewConfig), counts: drawn }).map((s) => [s.id, s]));
-    expect(Object.keys(states).sort()).toEqual(["candidate-collision", "combat", "game-collision", "game-proxy", "game-sockets", "mesh", "rig", "sockets", "wireframe"]);
+    expect(Object.keys(states).sort()).toEqual(["candidate-collision", "combat", "game-collision", "game-proxy", "game-sockets", "ghost", "mesh", "rig", "sockets", "wireframe"]);
     for (const id of ["mesh", "wireframe", "rig", "sockets", "game-sockets", "game-collision", "combat"]) { expect(states[id].status).toBe("shown"); }
     expect(states.sockets.reason).toContain("declared socket joints");
     expect(states["candidate-collision"].status).toBe("absent");
@@ -269,5 +269,35 @@ describe("composite figure review (#1536)", () => {
     // Declared socket joints the levels lack are invalid, not an empty checked overlay.
     const noJoints = layerStates({ candidate: ranger, exported, exportProblem: null, subject: null, namedSubject: null, counts: { ...drawn, sockets: 0, socketJoints: 0 } });
     expect(noJoints.find((s) => s.id === "sockets")?.status).toBe("invalid");
+  });
+});
+
+describe("reference model ghost (#1622)", () => {
+  const artifacts = [
+    { name: "lod0.glb", sha256: "a".repeat(64), bytes: 10 },
+    { name: "reference/humanoid.body.male.lod0.glb", sha256: "b".repeat(64), bytes: 20 },
+  ];
+
+  test("review_config.reference names a submitted artifact, as a string or an object", () => {
+    expect(referenceModel({}, artifacts)).toBeNull();
+    expect(referenceModel({ reference: "reference/humanoid.body.male.lod0.glb" }, artifacts)).toEqual({
+      artifact: "reference/humanoid.body.male.lod0.glb", asset: null, note: null, ref: artifacts[1],
+    });
+    expect(referenceModel({ reference: { artifact: "reference/humanoid.body.male.lod0.glb", asset: "humanoid.body.male", note: "LOD 0" } }, artifacts)).toMatchObject({
+      asset: "humanoid.body.male", note: "LOD 0", ref: { sha256: "b".repeat(64) },
+    });
+    // Named but not submitted: declared, without bytes to draw.
+    expect(referenceModel({ reference: "missing.glb" }, artifacts)).toMatchObject({ artifact: "missing.glb", ref: null });
+    expect(referenceModel({ reference: { asset: "humanoid.body.male" } }, artifacts)).toHaveProperty("problem");
+    expect(referenceModel({ reference: 3 }, artifacts)).toHaveProperty("problem");
+  });
+
+  test("the ghost layer is on by default, absent without a reference and says why it is not drawn", () => {
+    expect(defaultOverlays().ghost).toBe(true);
+    const candidate = { logicalAssetId: "humanoid-clothing.ranger.trousers.male", lods: [] } as unknown as CandidateManifest;
+    const base = { candidate, exported: null, exportProblem: null, subject: null, namedSubject: null, counts: {} };
+    expect(layerStates(base).find((s) => s.id === "ghost")).toMatchObject({ status: "absent", reason: expect.stringContaining("review_config.reference") });
+    expect(layerStates({ ...base, ghost: { status: "shown", reason: "humanoid.body.male" } }).find((s) => s.id === "ghost")?.status).toBe("shown");
+    expect(layerStates({ ...base, ghost: { status: "invalid", reason: "not submitted" } }).find((s) => s.id === "ghost")).toMatchObject({ status: "invalid", reason: "not submitted" });
   });
 });

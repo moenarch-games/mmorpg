@@ -114,7 +114,7 @@ pending ──claim──▶ in_review ──decide──▶ approved | changes_
 | `producer_receipt` | the tool's receipt, optional |
 | `game_revision` | the game revision it is reviewed against |
 | `geometry_export` | the game's read-only authoritative geometry export (#1434), optional; opaque |
-| `review_config` | settings that change what the reviewer sees |
+| `review_config` | settings that change what the reviewer sees, such as `reference`, the model a piece is worn on (#1622, below) |
 | `baseline` | the accepted content it would replace, optional |
 | `technical` | the tool's technical checks; any `fail` blocks approval |
 
@@ -255,6 +255,17 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
   A clip library a part names by digest but its revision did not submit (asset-tooling's automatic
   part candidates) plays from the catalogue's file of the same digest. All of it is viewer state: it
   never changes the candidate, its review identity or a decision.
+- **Ghost** (#1622). A piece reviewed on a model it attaches to, such as trousers on the body, declares that
+  model in `review_config.reference`: one of the revision's artifacts by name, as a string or
+  `{ "artifact": "reference/humanoid.body.male.glb", "asset": "humanoid.body.male", "note": "…" }`
+  (asset-tooling submits the male body's LOD 0 with the male garments). The review verifies its bytes against the studio
+  manifest and draws it in both panes as a translucent, non-pickable ghost in the candidate's frame and scale, posed by
+  the candidate's skeleton: each of its joints takes the drawn level's joint of the same name, so it follows every clip,
+  scrub and level switch (joints the candidate lacks keep its rest pose). It sits behind the `ghost` overlay, on by
+  default, and is whole whatever the shown garments hide. It is context only: it never enters the candidate manifest,
+  the counts, findings, bounds or *Technical validation*; a reference the revision did not submit or whose bytes fail
+  says so under the layer, which is *absent* when the revision declares none. Adding one is a new review identity, as any
+  change to the studio manifest is, so a producer submits it as a revision.
 - **Two panes, one view.** The left pane is the source level (LOD0) of the revision, or the
   previous revision at the same level; the right pane is the candidate. Both are drawn through
   one camera (the game's orbit rig from the export — behind the facing, shoulder offset, resting
@@ -270,7 +281,7 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
   clip and time, so switching levels never jumps.
 - **Overlays**, each a colour and independent: mesh, wireframe, rig, candidate sockets (its
   `socket.*` nodes, or else the joints its `rig.sockets` declares), candidate collision proxies
-  (joint-local proxies follow their joint), game sockets (the bundle's, placed on the candidate's
+  (joint-local proxies follow their joint), the ghost of the reference model (above), game sockets (the bundle's, placed on the candidate's
   joint of that name; an armour socket's frame is where the figure-space armour piece's origin
   goes), game authored proxy, game collision (the movement capsule, a prop's simulated mesh) and
   combat volumes (the hurt volumes: head, torso and limb capsules, #1539; a schema 1 export's hurt box; while a strike is pending its traced slash, the segments its blade has

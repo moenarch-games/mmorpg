@@ -299,14 +299,16 @@ export function sampleAt(samples: Sample[], time: number): { sample: Sample; cli
 // Overlays
 
 export type LayerId =
-  | "mesh" | "wireframe" | "rig" | "sockets" | "candidate-collision" | "game-sockets" | "game-proxy" | "game-collision" | "combat";
+  | "mesh" | "wireframe" | "rig" | "sockets" | "candidate-collision" | "ghost" | "game-sockets" | "game-proxy" | "game-collision" | "combat";
 
-export const LAYERS: { id: LayerId; label: string; colour: string; side: "candidate" | "game" }[] = [
+/** `context`: drawn for orientation only, never part of the candidate, its counts or its findings (the ghost, #1622). */
+export const LAYERS: { id: LayerId; label: string; colour: string; side: "candidate" | "context" | "game" }[] = [
   { id: "mesh", label: "Mesh", colour: "#c9c1b0", side: "candidate" },
   { id: "wireframe", label: "Wireframe", colour: "#f2c14e", side: "candidate" },
   { id: "rig", label: "Rig", colour: "#ff8a3d", side: "candidate" },
   { id: "sockets", label: "Sockets", colour: "#2ec4d6", side: "candidate" },
   { id: "candidate-collision", label: "Candidate collision proxies", colour: "#36b37e", side: "candidate" },
+  { id: "ghost", label: "Ghost (reference model)", colour: "#9cc8ff", side: "context" },
   { id: "game-sockets", label: "Game sockets (presentation)", colour: "#f5f5f5", side: "game" },
   { id: "game-proxy", label: "Game authored proxy", colour: "#d65db1", side: "game" },
   { id: "game-collision", label: "Game collision (simulation)", colour: "#e5484d", side: "game" },
@@ -317,7 +319,7 @@ export type Overlays = Record<LayerId, boolean>;
 
 export function defaultOverlays(): Overlays {
   return {
-    mesh: true, wireframe: false, rig: false, sockets: true, "candidate-collision": true,
+    mesh: true, wireframe: false, rig: false, sockets: true, "candidate-collision": true, ghost: true,
     "game-sockets": false, "game-proxy": true, "game-collision": true, combat: true,
   };
 }
@@ -343,6 +345,8 @@ export function layerStates(input: {
   subject: Subject | null;
   namedSubject: string | null;
   counts: LayerCounts;
+  /** The ghost's state (#1622): drawn, or why not; without one the revision declares no reference. */
+  ghost?: { status: LayerStatus; reason: string };
 }): LayerState[] {
   const { candidate, exported, subject, namedSubject, counts } = input;
   const n = (id: LayerId) => counts[id] ?? 0;
@@ -379,6 +383,9 @@ export function layerStates(input: {
   } else {
     out.push(state("candidate-collision", "invalid", `${collision.proxies.length} proxies are declared but none could be drawn (an unsupported shape or a target node the levels lack)`));
   }
+  out.push(input.ghost
+    ? state("ghost", input.ghost.status, input.ghost.reason)
+    : state("ghost", "absent", "the revision declares no reference model (review_config.reference)"));
 
   if (!subject) {
     for (const id of ["game-sockets", "game-proxy", "game-collision", "combat"] as const) { out.push(state(id, noSubject, noSubjectReason)); }
@@ -415,6 +422,32 @@ export function layerStates(input: {
     ? `the hurt volumes at every sample; while a strike is pending (ticks ${Math.min(...striking)}–${Math.max(...striking)}) its traced slash, the frames its blade has passed solid and the rest of the cut as thin lines, all of it magenta at contact${contact !== undefined ? ` (tick ${contact})` : ""} with the follow-through fainter; a jumping strike's slam sector instead`
     : "the hurt box at every sample; no sample has a pending strike"));
   return out;
+}
+
+/**
+ * The reference model the revision's review configuration declares (#1622), if any: `review_config.reference` names one
+ * of the revision's artifacts, as a string or `{ artifact, asset?, note? }`, such as the body a garment is worn on. It is
+ * context for the reviewer only: drawn as a translucent ghost, never part of the candidate manifest, its counts or checks.
+ */
+export type ReferenceModel = { artifact: string; asset: string | null; note: string | null; ref: { name: string; sha256: string; bytes: number } | null };
+
+export function referenceModel(
+  reviewConfig: Record<string, unknown> | null | undefined,
+  artifacts: { name: string; sha256: string; bytes: number }[],
+): ReferenceModel | { problem: string } | null {
+  const value = reviewConfig?.reference;
+  if (value === undefined || value === null) { return null; }
+  const declared = typeof value === "string" ? { artifact: value } : typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  if (!declared || typeof declared.artifact !== "string" || declared.artifact === "") {
+    return { problem: "review_config.reference must name an artifact: a string or { artifact, asset?, note? }" };
+  }
+  const ref = artifacts.find((each) => each.name === declared.artifact) ?? null;
+  return {
+    artifact: declared.artifact,
+    asset: typeof declared.asset === "string" ? declared.asset : null,
+    note: typeof declared.note === "string" ? declared.note : null,
+    ref: ref && { name: ref.name, sha256: ref.sha256, bytes: ref.bytes },
+  };
 }
 
 /** The subject the revision's review configuration names, if any (`review_config.subject`). */
