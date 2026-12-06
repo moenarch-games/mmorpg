@@ -156,11 +156,13 @@ static EAST: LazyLock<Arc<ZoneContent>> = LazyLock::new(|| {
 
 #[must_use]
 pub fn west() -> Arc<ZoneContent> {
+    crate::greyhaven_vale::install();
     Arc::clone(&WEST)
 }
 
 #[must_use]
 pub fn east() -> Arc<ZoneContent> {
+    crate::greyhaven_vale::install();
     Arc::clone(&EAST)
 }
 

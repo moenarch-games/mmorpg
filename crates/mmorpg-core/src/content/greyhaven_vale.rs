@@ -102,6 +102,43 @@ pub mod wilds;
 /// The logical zone Greyhaven Vale runs as: its waystones' zone and the hosts' default.
 pub const ZONE: crate::ZoneId = crate::ZoneId::new(1);
 
+/// Greyhaven as a game a process runs (#1633): the world map's zones (Greyhaven Vale, the
+/// Redbrand Depths and the Seam Test zones) share its ruleset.
+pub const GAME: crate::ruleset::Game = crate::ruleset::Game {
+    name: "greyhaven",
+    ruleset,
+};
+
+/// Greyhaven's ruleset: its item catalog and finds, every zone's waystones (Greyhaven's
+/// `content/greyhaven/waystones.json` and the Seam Test zones' code) and its incident tuning, read
+/// from the running process's tuning files ([`crate::content_sources`]).
+#[must_use]
+pub fn ruleset() -> crate::ruleset::Ruleset {
+    crate::ruleset::Ruleset::new(
+        items::committed().items().to_vec(),
+        finds::finds().to_vec(),
+        waystones::sites()
+            .iter()
+            .cloned()
+            .chain(super::seam_test::waystone_sites())
+            .collect(),
+        Some(super::incidents::committed()),
+    )
+}
+
+/// Makes Greyhaven this process's game ([`crate::ruleset::install`]): every entry point calls it
+/// at start-up, and so does every zone content of the world map. The ruleset itself is built on
+/// the first read of a rule, so the dev build's edited tuning files still apply.
+///
+/// # Panics
+///
+/// If the process already runs another game.
+pub fn install() {
+    if let Err(error) = crate::ruleset::install(GAME) {
+        panic!("{error}");
+    }
+}
+
 /// The fixed simulation seed, independent of the content revision, so content and economy
 /// changes do not reroll Greyhaven's existing creature/combat scripts.
 pub const RNG_SEED: u64 = 0x3cbc_808b_be89_b29c;
@@ -2660,5 +2697,6 @@ fn content_with_spawns(
 /// NPCs and graveyard, validated once and shared.
 #[must_use]
 pub fn content() -> Arc<ZoneContent> {
+    install();
     Arc::clone(&CONTENT)
 }

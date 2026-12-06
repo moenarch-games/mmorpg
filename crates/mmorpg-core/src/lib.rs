@@ -93,6 +93,7 @@ mod revisioned;
 mod rewards;
 mod rewind;
 mod routine;
+pub mod ruleset;
 mod seat;
 mod shapes;
 mod signal;

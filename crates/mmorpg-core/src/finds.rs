@@ -141,10 +141,10 @@ pub struct ItemFind {
 }
 
 /// Every variant and named item, in item order: content, `content/greyhaven/items/finds.json`
-/// (#1575).
+/// (#1575), from the running game's [`crate::ruleset::Ruleset`].
 #[must_use]
 pub fn item_finds() -> &'static [ItemFind] {
-    crate::content::item_finds()
+    crate::ruleset::active().finds()
 }
 
 #[must_use]
