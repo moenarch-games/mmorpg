@@ -219,6 +219,35 @@ is a build constant, moved colliders and meshes move, and the dressing is added 
 placements and the zone's generated collision. An ordinary build embeds none of them. A kit that
 only a candidate places is marked `"candidate": true` in `placed-kits.json`.
 
+### Candidate 4: a new course for the brook
+
+`greyhaven-ground-4.json` (#1598, the owner's decisions of 2026-12-06) runs the Greyhaven Brook
+from west to east through the Outpost. The spec extends the world and waterside sections:
+
+- **The course** (`world.brook.course`): the course's `points`, a `bed` for each (waterline
+  half width and centre depth, as `landscape.json`'s `villageBed`) and the stepping stones'
+  `ford`.
+  - **Readers:** the water volume, the scenery's clearance, both clients' ribbons and the
+    stepping stones (`candidate::brook_course`).
+  - **The accepted course stays for:** the authored ground's carve, so the candidate's offsets
+    are still over the accepted ground, and the old sink's rocks, whose collision stands there.
+- **The mill race** (`millRace`): the reach above the mill's wheel, at its own level and on its
+  accepted bed (`brook::mill_race`). The brook drops at the wheel: lower water above the mill
+  would bare the rim's buried rock across the Wolfrun ford.
+- **Other world changes:**
+  - `spawns` re-places authored creatures, props and people by ID.
+  - `evidence` re-places a quest's evidence spot by name.
+  - A move's `dressing` names also move Outpost layout decorations.
+  - A moved market house leaves its square where it stood.
+- **Waterside:**
+  - `dry` fills the old bed inside the palisade to the meadow beside it.
+  - `walled.widths` lets the walled reach narrow and widen along a meander.
+  - `bedStones` may stand `at` a point of the course.
+  - `masonry.sink` frames the course's end with limestone.
+  - A ford's core is its bed exactly, which may raise it.
+  - Each fence piece collides on its own.
+  - Where a channel crosses a fine block's border, the border takes the shaped bed.
+
 ## Candidate builds
 
 `MMORPG_TERRAIN_CANDIDATE=<candidate.bin>` at build time makes any build a candidate build:
