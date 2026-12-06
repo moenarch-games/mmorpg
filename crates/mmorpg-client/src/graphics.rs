@@ -1924,7 +1924,8 @@ mod tests {
             Cast,
         }
         use Act::{
-            Beast, Cast, Chain, Death, Guard, Idle, Jump, Over, Roll, Run, Running, Shot, Under, Walk,
+            Beast, Cast, Chain, Death, Guard, Idle, Jump, Over, Roll, Run, Running, Shot, Under,
+            Walk,
         };
         // The commands a posture case's striker sends on `frame` (#1605).
         let posture_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -2261,13 +2262,14 @@ mod tests {
                 zone.admit_character(1, &striker).unwrap();
                 let target_at = [feet[0], feet[1], feet[2] + gap];
                 if !matches!(act, Beast | Over | Under) {
-                    let mut target = record(
-                        &format!("target-{name}"),
-                        PlayerClass::Cleric,
-                        target_at,
-                        32_768,
-                        None,
-                    );
+                    // A walker's snare is the target Ranger's Concussive Shot.
+                    let class = if act == Walk {
+                        PlayerClass::Ranger
+                    } else {
+                        PlayerClass::Cleric
+                    };
+                    let mut target =
+                        record(&format!("target-{name}"), class, target_at, 32_768, None);
                     if act == Death {
                         target.health = 1;
                     }
@@ -2489,7 +2491,7 @@ mod tests {
                                     .unwrap();
                                 player.combat.abilities.auras.push(mmorpg_core::Aura {
                                     ability: snare,
-                                    caster: EntityRef::Player(1),
+                                    caster: EntityRef::Player(2),
                                     remaining: mmorpg_core::ability::ability_by_id(snare)
                                         .and_then(|ability| ability.aura())
                                         .unwrap()
