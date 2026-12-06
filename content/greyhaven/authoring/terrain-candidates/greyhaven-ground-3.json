@@ -88,7 +88,7 @@
     "riffle": {"spacingWidths": 6, "amplitude": 0.45},
     "bank": {"freeboardM": 0.05, "rise": 0.5, "reachM": 6, "maxRaiseM": 1.0, "edgeFreeboardM": 0.05},
     "lakes": {
-      "Stillwater Lake": {"edgeM": 0.15, "shelfM": 2.5, "shelfDepthM": 0.45, "slope": 0.72, "depthM": 9.0, "fill": true, "rampFromKept": false,
+      "Stillwater Lake": {"edgeM": 0.15, "shelfM": 2.5, "shelfDepthM": 0.45, "slope": 0.72, "depthM": 9.0, "fill": true, "rampFromKept": false, "maxSlope": 0.72,
                           "note": "A shelf, a slope at most 36 degrees and the deep bowl; filled where the old 12 m plaza lay deeper than it."}
     }
   },
@@ -105,6 +105,8 @@
   "waterside": {
     "note": "waterside.py on the fine blocks: the brook's walled reach through the Outpost and its natural reaches, and Stillwater's perched inflow and outlet between low levees.",
     "spans": ["680", "681", "682", "683", "684", "690"],
+    "keepRules": ["road", "ford", "crossing", "pad"],
+    "keepRulesNote": "As in the channel stage: a road over a perched stream keeps its ground and its ford. Between the brook's walls the channel is cut through them; the bridges span it.",
     "keepBoxes": [
       {"note": "the player spawn grid, as in the channel stage", "min": [-1550, 1250], "max": [1550, 2750]}
     ],
@@ -151,8 +153,9 @@
         {"note": "before house 104's door", "at": [-1100, 3400]},
         {"note": "the north bank by the waystone", "at": [-350, 3040]}
       ],
-      "abutments": [
-        {"note": "the Outpost bridge's deck (fort body 680) on both banks", "at": [0, 3150]}
+      "bridges": [
+        {"note": "the Outpost bridge (fort body 680): its deck rests on an abutment on each bank; the seats are shortened (z 0.85) to stay out of the spawn plaza", "at": [0, 3150], "alongX": false, "seatScale": 850},
+        {"note": "a timber footbridge (settlement.props.footbridge, 9 m) where the South Road crosses the walled brook between the bridge and the south gate, on an abutment on each bank", "at": [0, 4369], "alongX": false, "seatScale": 850, "asset": "settlement.props.footbridge", "halfLengthM": 4.5}
       ],
       "foundations": [
         {"structure": "104", "piece": "foundation-8x6", "yaw": 32768, "showM": 0.3},

@@ -435,6 +435,24 @@ def carve(doc: dict, heights: np.ndarray, spec: dict,
     bounds = (np.minimum(standing_floor, heights), ceiling)
     np.clip(out, *bounds, out=out)
     edges_low = repair_edges(doc, out, heights, spec, wet, raise_weight, skip, ceiling)
+    # A bowl's floor never falls faster than `maxSlope` from a neighbour that stays higher (a
+    # shore boulder's footing, the rock over the shrine's cave): it rises until it is walkable.
+    limits = [cfg.get("maxSlope") for cfg in spec.get("lakes", {}).values() if cfg.get("maxSlope")]
+    if limits and unramped.any():
+        slope_limit = min(limits)
+        movable = unramped & ~kept
+        for _ in range(8):
+            higher = np.full(out.shape, -np.inf)
+            for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
+                drop = slope_limit * step * math.hypot(dr, dc)
+                shifted = np.full(out.shape, -np.inf)
+                shifted[max(dr, 0):rows + min(dr, 0), max(dc, 0):columns + min(dc, 0)] = \
+                    out[max(-dr, 0):rows + min(-dr, 0), max(-dc, 0):columns + min(-dc, 0)] - drop
+                higher = np.maximum(higher, shifted)
+            raise_here = movable & (higher > out)
+            if not raise_here.any():
+                break
+            out[raise_here] = higher[raise_here]
     np.clip(out, *bounds, out=out)
 
     # How far the ground under each structure's footprint moved, sampled every 0.5 m.

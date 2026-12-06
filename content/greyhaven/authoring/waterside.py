@@ -255,11 +255,33 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
         side = 1.0 if (t[0] * to[1] - t[1] * to[0]) >= 0 else -1.0
         gaps[side].append((along - STEPS_W / 2, along + STEPS_W / 2))
         features.append(("steps", along, side, flight))
-    for bridge in cfg["abutments"]:
-        along = course.along_of(bridge["at"])
+    # Bridges cross along X or Z: an abutment stands square to the bridge where its axis meets
+    # each wall's face, and the walls and fences leave room for it.
+    for bridge in cfg["bridges"]:
+        cx, cz = bridge["at"]
+        unit_axis = np.array([1.0, 0.0]) if bridge["alongX"] else np.array([0.0, 1.0])
+        ts = np.arange(-600, 601, 2.0)
+        px, pz = cx + unit_axis[0] * ts, cz + unit_axis[1] * ts
+        d, along_pts, sides = course.nearest(px, pz)
         for side in (1.0, -1.0):
-            gaps[side].append((along - PIER_W / 2, along + PIER_W / 2))
-            features.append(("abutment", along, side, bridge))
+            on_side = np.where(sides == side, np.abs(d - half), np.inf)
+            i = int(np.argmin(on_side))
+            face = np.array([px[i], pz[i]])
+            # The abutment's +Z faces the water: back along the axis towards the course.
+            facing = -unit_axis * np.sign(ts[i]) if ts[i] != 0 else -unit_axis
+            reach = PIER_W / 2 / max(abs(float(np.cross(np.r_[course.at(along_pts[i])[1], 0],
+                                                             np.r_[unit_axis, 0])[2])), 0.3)
+            gaps[side].append((along_pts[i] - reach, along_pts[i] + reach))
+            features.append(("abutment", float(along_pts[i]), side,
+                             bridge | {"face": face, "facing": facing}))
+        if "asset" in bridge:
+            ends = [np.array([cx, cz]) + unit_axis * s * bridge["halfLengthM"] * 100 for s in (-1, 1)]
+            foot = max(coarse_at(*end) for end in ends) - 5
+            placements.append({
+                "id": f"brook-footbridge-{len(placements)}", "asset": bridge["asset"],
+                "position": [int(round(cx)), int(round(foot)), int(round(cz))],
+                "yaw": 16384 if bridge["alongX"] else 0, "scale": [1000, 1000, 1000],
+                "collider": next(ids)})
 
     level_cache = {}
 
@@ -342,10 +364,12 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
                          "tangent": t.tolist(), "top": top, "height": h, "back": flight_back,
                          "half": STEPS_W / 2})
         else:
+            face, facing = feature["face"], feature["facing"]
             placements.append({
                 "id": f"brook-abutment-{len(placements)}", "asset": f"{KIT}abutment-{name}",
                 "position": [int(round(face[0])), int(round(top)), int(round(face[1]))],
-                "yaw": yaw_of(*(-normal)), "scale": [1000, 1000, 1000], "collider": next(ids)})
+                "yaw": yaw_of(*facing), "scale": [1000, 1000, feature.get("seatScale", 1000)],
+                "collider": next(ids)})
 
     # Foundations under the waterside houses, at their (moved) footprints.
     sites = {s["id"]: s for s in doc["sites"] if s["kind"] == "structure"}
@@ -380,7 +404,7 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
             entry["collider"] = next(ids)
         placements.append(entry)
 
-    notes.append(f"{walls} wall pieces, {len(cfg['steps'])} flights, {2 * len(cfg['abutments'])} abutments, "
+    notes.append(f"{walls} wall pieces, {len(cfg['steps'])} flights, {2 * len(cfg['bridges'])} abutments, {sum('asset' in b for b in cfg['bridges'])} footbridges, "
                  f"{len(cfg.get('foundations', []))} foundations, {len(cfg.get('bedStones', []))} bed stones")
     return {"placements": placements, "cuts": cuts, "notes": notes,
             "reach": {"fromCm": round(a0), "toCm": round(a1), "halfWidthCm": half}}
@@ -406,6 +430,16 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
         (kx0, kz0), (kx1, kz1) = box_["min"], box_["max"]
         grow = w["step"]
         keep |= (xs >= kx0 - grow) & (xs <= kx1 + grow) & (zs >= kz0 - grow) & (zs <= kz1 + grow)
+    # The protection rules the channel stage keeps (roads, fords, crossings, pads), at the
+    # nearest 4 m sample: a road over a perched stream keeps its ground and its ford.
+    ruled = np.zeros(xs.shape, dtype=bool)
+    if spec.get("keepRules"):
+        rules = np.asarray(doc["layers"]["rules"], dtype=np.int64).reshape(w["rows"], w["columns"])
+        bit = {rule["name"]: rule["bit"] for rule in doc["rules"]}
+        mask = sum(1 << bit[name] for name in spec["keepRules"])
+        c = np.clip(np.rint((xs - w["origin"][0]) / w["step"]).astype(int), 0, w["columns"] - 1)
+        r = np.clip(np.rint((zs - w["origin"][1]) / w["step"]).astype(int), 0, w["rows"] - 1)
+        ruled = (rules[r, c] & mask) != 0
     report = {"cell": list(cell), "cells": list(cells), "channels": []}
     for channel in spec["channels"]:
         course = course_of(doc, channel)
@@ -476,7 +510,11 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
             path = in_walls & (past > wall_t) & (past <= reach)
             copings = channel["walled"].get("bankAboveSurfaceM", 0.55) * 100 + lvl
             target[path] = np.maximum(out[path], np.minimum(copings, out[path] + bank_cfg["maxRaiseM"] * 100))
-        moved = ~keep | inside
+        # Structures keep their ground beside the water; a road, ford or crossing keeps its bed
+        # (it wades as before) but takes the banks. Between the walls the channel is cut through
+        # whatever it crosses: the bridges span it.
+        kept_here = (keep & ~inside) | (ruled & inside & ~in_walls)
+        moved = ~kept_here
         out = np.where(near & moved, target, out)
         report["channels"].append({"water": channel["water"], "samples": int(np.count_nonzero(near & moved)),
                                    "deepestCm": round(float(lvl - out[inside].min())) if inside.any() else None})
@@ -516,11 +554,15 @@ def apply_cuts(out: np.ndarray, xs: np.ndarray, zs: np.ndarray, cuts: list[dict]
             tx, tz = cut["tangent"]
             back = (xs - fx) * nx + (zs - fz) * nz  # cm into the bank
             across = (xs - fx) * tx + (zs - fz) * tz
-            inside = (back >= -10) & (back <= cut["back"] + 30) & (np.abs(across) <= cut["half"])
-            # From the bed at the face up to the bank at the flight's back, below the treads.
+            beside = np.abs(across) <= cut["half"]
+            inside = (back >= -10) & (back <= cut["back"]) & beside
+            # From the bed at the face up to the flight's top at its back, below the treads.
             share = np.clip(back / max(cut["back"], 1), 0, 1)
             below = cut["top"] - cut["height"] + share * cut["height"] - 20
             out = np.where(inside, np.minimum(out, below), out)
+            # Behind the threshold the path meets the top step flush.
+            behind = (back > cut["back"]) & (back <= cut["back"] + 100) & beside
+            out = np.where(behind, cut["top"] - 2, out)
         elif cut["kind"] == "cascade":
             ax, az = cut["at"]
             tx, tz = cut["tangent"]
