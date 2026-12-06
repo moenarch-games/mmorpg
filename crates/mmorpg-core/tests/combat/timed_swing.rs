@@ -170,13 +170,17 @@ fn a_timed_swing_winds_up_visibly_then_strikes_and_restores_mid_swing_exactly() 
         assert_eq!(zone.snapshot().unwrap(), restored.snapshot().unwrap());
         if struck_at.is_none() && health(&zone, 2) < before {
             struck_at = Some(tick);
+            // The sweep strikes once the wind-up is over, never during it (#1645: the
+            // standing body's loop may meet the sweep's first slice).
+            assert_ne!(
+                zone.swing_of(1).map(|swing| swing.phase()),
+                Some(SwingPhase::Startup),
+                "no damage during the wind-up"
+            );
         }
     }
     let struck_at = struck_at.expect("the sweep struck the opponent");
-    assert!(
-        struck_at >= timed.startup_ticks() / 2,
-        "no damage during the wind-up"
-    );
+    assert!(struck_at > 0, "no damage during the wind-up");
     assert!(zone.swing_of(1).is_none());
 }
 
