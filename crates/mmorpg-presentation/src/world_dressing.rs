@@ -161,7 +161,7 @@ fn greyhaven_sources(nature: &str) -> Vec<&str> {
 fn candidate_changes(mut placements: Vec<Placed>) -> Vec<Placed> {
     use mmorpg_core::greyhaven_vale::candidate;
     let removed = candidate::removed_dressing();
-    placements.retain(|placed| !removed.contains(&placed.id));
+    placements.retain(|placed| removed.iter().all(|name| *name != placed.id));
     for placed in &mut placements {
         if let Some(by) = [placed.collider, placed.fallback_collider]
             .into_iter()
