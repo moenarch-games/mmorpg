@@ -290,6 +290,34 @@ pub fn adds(id: u32) -> bool {
     IDS.contains(&id)
 }
 
+/// Whether collider `id` is a house foundation the refinements lay (#1598: the masonry kit's
+/// foundations under Greyhaven ground 4's houses 104–106), which a house stands on.
+#[must_use]
+pub fn is_foundation(id: u32) -> bool {
+    static IDS: LazyLock<std::collections::BTreeSet<u32>> = LazyLock::new(|| {
+        #[derive(serde::Deserialize)]
+        struct Placement {
+            asset: String,
+            #[serde(default)]
+            collider: Option<u32>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Dressing {
+            placements: Vec<Placement>,
+        }
+        dressing_sources()
+            .flat_map(|source| {
+                serde_json::from_str::<Dressing>(source)
+                    .expect("an embedded refinement's dressing is valid")
+                    .placements
+            })
+            .filter(|placed| placed.asset.contains(".kit.foundation"))
+            .filter_map(|placed| placed.collider)
+            .collect()
+    });
+    IDS.contains(&id)
+}
+
 /// The added dressing's generated collision, each in `content/collision/greyhaven-dressing.json`'s
 /// format, adopted ones first.
 pub fn collision_sources() -> impl Iterator<Item = &'static str> {
