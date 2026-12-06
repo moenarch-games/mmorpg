@@ -38,7 +38,9 @@ descriptor, bundle and art digests it came from.
   `collisionProxies` boxes), scaled and turned by the placement. The asset meshes are closed
   and outward wound and leave the apron and rubble out, so characters walk onto them. A solid
   box named `ramp…` is the wedge inside it, rising toward the asset's origin along the axis it
-  is offset on: the footbridge's sloped ends, the hen coop's ramp. The settlement props placed
+  is offset on: the footbridge's sloped ends, the hen coop's ramp. A flight's `tread…` boxes
+  (the masonry kit's steps) collide as they are, treads and risers: characters step up and down
+  risers of up to 28 cm (#1640). The settlement props placed
   over a structure's box collide so too, scaled to it, and the box stays their placement: the
   farm and settlement wells, the standing stones and waystones, the settlements' barrels,
   crates and carts, the Vale's fixed signposts, barrels and carts, and the Delving Run
