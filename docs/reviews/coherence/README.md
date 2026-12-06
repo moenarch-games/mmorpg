@@ -54,10 +54,33 @@ the Marsh-Lake Wetlands' Bog Toads. Not fixed here (no content or doc changes in
 - Seven routine residents, Innkeeper Hob Ferris and Trader Maren among them, have no chores row and
   hold nothing all day.
 
-## Fenford (proposed pilot)
+## Fenford after the pilot (#1655, content revision `e5cb8219dc74fcd6`)
 
-The report's Fenford section resolves the five people to their posts, homes, errands, quests,
-stock, nearby creatures and props. What it shows for a migration to fix or author:
+Fenford is the first settlement authored by relation (`content/greyhaven/settlements/fenford.json`
+over `content/greyhaven/archetypes.json`, Atlas 5.1.i1655 and 5.3.i1655). The regenerated report
+shows:
+
+- **Named places** with stable IDs (`ford-inn`, `wynne-mill`, `mill-cottage`, `osk-cottage`,
+  `ilsa-cottage`, `fenford-well`, `maren-stall`, `ilsa-netting-place`, `osk-ford-post`), and for
+  each person the place it works at and lives in, which loading checks instead of the report
+  inferring them from distance. Osk's 100 m walk home is stated (`lives_away`).
+- **Maren's stall, Ilsa's drying nets and Osk's ford post** (a lantern post, his boat drawn up on
+  the bank) now stand. Maren sells the Fenwater's goods (smoked eel, crayfish tails, netting twine),
+  and her markup, rates and work chore each name their layer: settlement default, archetype or her
+  own.
+- **River goods:** River Crayfish drop tails and claws beside their coin, about 5.4
+  copper-equivalent a kill, under the median per level.
+- ***Tusks and Tallow*** now has its boars 104 m from Hob, on the crossing's south meadows at level 2
+  (see Atlas 5.1.i1655-2 for why not the crossing's 3–4).
+- **Chores:** every Fenford resident holds something; the routine warning lists five residents
+  elsewhere, down from seven.
+- **No new contradiction or warning.** The documentation drift on the crossing's boars is resolved;
+  the other drift above stands.
+
+## Fenford before the pilot (content revision `8d6dad6e0456a874`)
+
+The report's Fenford section resolved the five people to their posts, homes, errands, quests,
+stock, nearby creatures and props. What it showed for a migration to fix or author:
 
 - **Buildings exist only as unnamed boxes.** Fenford's ten structures (three walk-in cottages, the
   walk-in farmhouse that is the Ford Inn, the windmill, well, waystone, two crates and a cart) carry

@@ -25,11 +25,12 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use mmorpg_core::greyhaven_vale::settlement_model::{self, Layer, PlaceKind, Sourced};
 use mmorpg_core::greyhaven_vale::{self, cottages, settlements};
 use mmorpg_core::{
     CreatureTemplate, CreatureTemplateId, ItemId, LootOutcome, Npc, NpcId, NpcRole, Quest, QuestId,
-    QuestObjective, ZoneContent, item_catalog, item_finds, item_template, item_value, loot_table,
-    redbrand_depths,
+    QuestObjective, ZoneContent, item_catalog, item_finds, item_origin, item_template, item_value,
+    loot_table, redbrand_depths,
 };
 
 const USAGE: &str = "usage: content-coherence [--out FILE]";
@@ -494,7 +495,7 @@ impl Report {
             found.push((
                 Class::Warning,
                 format!(
-                    "{} routine resident(s) hold nothing at work or on errands (no chores.json row): {}",
+                    "{} routine resident(s) hold nothing at work or on errands (no chores row): {}",
                     unlisted.len(),
                     unlisted.join(", ")
                 ),
@@ -804,8 +805,21 @@ impl Report {
             (
                 "Chores (presentation)".into(),
                 self.chores.len(),
-                "`content/greyhaven/chores.json`, by NPC name",
+                "`content/greyhaven/chores.json`, by NPC name; a migrated settlement's people from its settlement file",
                 "`mmorpg-presentation/src/units/chores.rs`",
+            ),
+            (
+                format!(
+                    "Named places (in {} migrated settlement(s))",
+                    settlement_model::committed().settlements.len()
+                ),
+                settlement_model::committed()
+                    .settlements
+                    .iter()
+                    .map(|s| s.places.len())
+                    .sum::<usize>(),
+                "`settlements/<settlement>.json` (places by stable ID, people, geographic defaults), `archetypes.json`",
+                "`greyhaven_vale/settlement_model.rs`",
             ),
             (
                 "Regional settlement structures".into(),
@@ -995,13 +1009,15 @@ impl Report {
             out,
             "## Gaps for the #1568 schema slice\n\n\
              What a typed relational slice would have to add or move before a settlement can be authored by relation \
-             rather than by coordinate. Each is evidenced by the inventory above.\n\n\
-             1. **Buildings have no identity.** The {unnamed} settlement structures are rows of `(kind, centre, size, \
-             height)` in Rust tables, addressed only by collider ID; the Ford Inn is named in a code comment. Nothing \
-             links an NPC to its workplace or home: the link is two coordinates that happen to be close.\n\
+             rather than by coordinate. Each is evidenced by the inventory above. Fenford, the pilot (#1655), now \
+             names its places, links its people to them and resolves their chores and trade terms through layers; \
+             the gaps below stand for the other settlements and for what the pilot left in place.\n\n\
+             1. **Buildings have no identity** outside Fenford. The {unnamed} settlement structures are rows of \
+             `(kind, centre, size, height)` in Rust tables, addressed only by collider ID; a migrated settlement's \
+             places name them by kind and position, which loading checks, but the geometry stays in the tables.\n\
              2. **Routines are Rust.** All {rust_routines} routines (home path, errands, seats, doors) are authored in \
-             `residents.rs`/`units.rs` as coordinates; the presentation's chores for the same days are a separate file \
-             keyed by display name and matched by errand order.\n\
+             `residents.rs`/`units.rs` as coordinates; a migrated settlement checks that each person's walk home ends \
+             in the place it lives at, and resolves its chores, but the paths stay in code.\n\
              3. **No authored level bands or quest levels.** Areas carry no intended band, quests no level, items no \
              level or power budget; the bands above are inferred from spawns, the quest levels are implicit in their \
              chains, and item levels appear only in notes.\n\
@@ -1011,21 +1027,72 @@ impl Report {
              display name; renaming an NPC silently changes its look and its chores.\n\
              6. **Code-owned bindings.** Creature-to-ability bindings, shielded templates, bosses, rares, caches, dens, \
              landmarks and gather nodes are Rust lists, outside `check-content`.\n\
-             7. **No origin, culture or faction field** on items, creatures or NPCs (decisions 8, 14, 21): the cultural \
-             identity a settlement migration would show has nowhere to live yet.\n\
-             8. **No settlement entity.** A settlement is a named area plus a yard in `settlements.rs`; its people, \
-             vendors, quests and structures relate to it only by standing inside its polygon.\n"
+             7. **Origin only on items, and only some.** Items may name an `origin` (decision 8), and a migrated \
+             settlement's stalls carry only goods of its origins; creatures and NPCs have no origin, culture or \
+             faction field yet (decisions 14, 21).\n\
+             8. **One settlement entity so far.** Fenford has a settlement file; every other settlement is a named \
+             area plus a yard in `settlements.rs`, its people, vendors, quests and structures related to it only by \
+             standing inside its polygon. Quests relate to a migrated settlement's places through their giver.\n"
         );
     }
 
     fn render_fenford(&self, out: &mut String) {
         let _ = writeln!(
             out,
-            "## Fenford (proposed pilot)\n\n\
-             The five people #1568 names, resolved through their IDs. Buildings are the nearest settlement structure \
-             (there is no explicit link); creatures are every spawn within {} m of the NPC's post.\n",
+            "## Fenford (pilot, migrated in #1655)\n\n\
+             The five people #1568 names, resolved through their IDs. Fenford is authored through the typed settlement \
+             model (`settlements/fenford.json`, `archetypes.json`): its places carry stable IDs its people name for \
+             where they work and live, and each resolved property names its layer (local, archetype or settlement \
+             default). Creatures are every spawn within {} m of the NPC's post.\n",
             NEARBY_UNITS / 100
         );
+        if let Some(settlement) = settlement_model::committed()
+            .settlements
+            .iter()
+            .find(|s| s.name == "Fenford")
+        {
+            let _ = writeln!(out, "### Named places\n");
+            let _ = writeln!(
+                out,
+                "| ID | Name | Is | At | Who works here | Who lives here |"
+            );
+            let _ = writeln!(out, "| --- | --- | --- | --- | --- | --- |");
+            for place in &settlement.places {
+                let is = match place.kind {
+                    PlaceKind::Structure(building) => {
+                        format!("{} structure", format!("{building:?}").to_lowercase())
+                    }
+                    PlaceKind::Prop(name) => format!("`{name}` prop"),
+                };
+                let who = |pick: fn(&settlement_model::Person) -> &str| {
+                    let names: Vec<&str> = settlement
+                        .people
+                        .iter()
+                        .filter(|person| pick(person) == place.id)
+                        .map(|person| person.name.as_str())
+                        .collect();
+                    if names.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        names.join(", ")
+                    }
+                };
+                let _ = writeln!(
+                    out,
+                    "| `{}` | {} | {is} | {:?} | {} | {} |",
+                    place.id,
+                    place.name,
+                    place.at,
+                    who(|person| person.works_at.as_str()),
+                    who(|person| person.lives_at.as_str())
+                );
+            }
+            let _ = writeln!(
+                out,
+                "\nStalls carry goods of origin: {}.\n",
+                settlement.origins.join(", ")
+            );
+        }
         let fenford: Vec<&Structure> = self
             .structures
             .iter()
@@ -1082,7 +1149,70 @@ impl Report {
                 ""
             }
         );
-        let _ = writeln!(out, "- **Workplace:** {}.", self.nearest(npc.position));
+        match settlement_model::committed().person(&npc.name) {
+            Some((settlement, person)) => {
+                let place = |id: &str| {
+                    settlement
+                        .place(id)
+                        .map_or_else(|| id.to_owned(), |p| format!("{} (`{id}`)", p.name))
+                };
+                let _ = writeln!(
+                    out,
+                    "- **Archetype:** {}. **Works at** {}; **lives at** {}{}.",
+                    person.archetype,
+                    place(&person.works_at),
+                    place(&person.lives_at),
+                    person
+                        .lives_away
+                        .as_ref()
+                        .map(|why| format!(" (lives away: {})", why.trim_end_matches('.')))
+                        .unwrap_or_default()
+                );
+                let chore = |chore: &Option<Sourced<String>>| {
+                    chore.as_ref().map_or_else(
+                        || "nothing".to_owned(),
+                        |c| format!("{} ({})", c.value, c.from.name()),
+                    )
+                };
+                let mut resolved = vec![format!("work chore {}", chore(&person.work))];
+                if person.errands > 0 {
+                    resolved.push(format!("errand chore {}", chore(&person.errand)));
+                }
+                if let Some(terms) = &person.vendor {
+                    resolved.push(format!(
+                        "markup {}% ({})",
+                        terms.markup.value,
+                        terms.markup.from.name()
+                    ));
+                    for (category, rate) in &terms.buys {
+                        resolved.push(format!(
+                            "buys {category} at {}% ({})",
+                            rate.value,
+                            rate.from.name()
+                        ));
+                    }
+                }
+                let _ = writeln!(out, "- **Resolved properties:** {}.", resolved.join("; "));
+                let overrides = person
+                    .vendor
+                    .iter()
+                    .flat_map(|t| &t.buys)
+                    .any(|(_, r)| r.from == Layer::Local)
+                    || [&person.work, &person.errand]
+                        .into_iter()
+                        .flatten()
+                        .any(|c| c.from == Layer::Local);
+                if overrides {
+                    let _ = writeln!(
+                        out,
+                        "- **Explicit local overrides:** kept over any archetype or default change."
+                    );
+                }
+            }
+            None => {
+                let _ = writeln!(out, "- **Workplace:** {}.", self.nearest(npc.position));
+            }
+        }
         match c.routine(npc.id) {
             Some(routine) => {
                 let home = routine.path.last().copied().unwrap_or(npc.position);
@@ -1201,9 +1331,12 @@ impl Report {
                         )
                     })
                     .unwrap_or_default();
+                let origin = item_origin(offer.item)
+                    .map(|origin| format!(", from {origin}"))
+                    .unwrap_or_default();
                 let _ = writeln!(
                     out,
-                    "  - {} for {}c (value {}c){limit}; also from: {}.",
+                    "  - {} for {}c (value {}c{origin}){limit}; also from: {}.",
                     item_name(offer.item),
                     offer.price,
                     value_of(offer.item),
@@ -1705,11 +1838,13 @@ fn structures() -> Vec<Structure> {
     out
 }
 
+/// The days the presentation draws: `chores.json`'s rows and, for the people of a migrated
+/// settlement (#1655), the days their settlement file resolves, as the presentation merges them.
 fn chores() -> BTreeMap<String, ChoreDay> {
     let table: serde_json::Value =
         serde_json::from_str(CHORES).expect("chores.json is resident-chores-v1");
     let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
-    table["residents"]
+    let mut days: BTreeMap<String, ChoreDay> = table["residents"]
         .as_object()
         .expect("chores.json has residents")
         .iter()
@@ -1725,5 +1860,19 @@ fn chores() -> BTreeMap<String, ChoreDay> {
                 },
             )
         })
-        .collect()
+        .collect();
+    for person in settlement_model::committed().people() {
+        days.insert(
+            person.name.clone(),
+            ChoreDay {
+                work: person.work.as_ref().map(|chore| chore.value.clone()),
+                errands: person
+                    .errand_chores()
+                    .into_iter()
+                    .map(|chore| chore.map(str::to_owned))
+                    .collect(),
+            },
+        );
+    }
+    days
 }
