@@ -80,6 +80,13 @@ const SLOPE_STEP_UNITS: f32 = 0.5;
 /// the tick their fight can begin: `vale-wolf-hunt` up the Wolfrun Climb (#423) and through
 /// Wolfrun Woods until it turns toward the den wolf.
 const CLIMBS: [(&str, usize); 1] = [("vale-wolf-hunt", 1_492)];
+/// Scripted players bounded with [`SCRIPTED_POSITION_TOLERANCE_UNITS`] only up to a tick, by
+/// workload, player and tick (#1660): `vale-roll`'s crag roller rolls in under the buttress's
+/// overhang on its low capsule (#1605) and presses on into it, where Rapier's controller
+/// creeps along the overhang about 1° off head-on and the engine's stops (difference 8 in
+/// `docs/PHYSICS_AB.md`). It is bounded to the tick it meets the overhang and compared after;
+/// every other scripted player stays bounded on every tick.
+const BOUNDED_UNTIL: [(&str, u32, u64); 1] = [("vale-roll", 2, 37)];
 /// Shot contact fractions on identical states: both backends solve the same ray against the
 /// same boxes, capsules and triangles in `f32`.
 const SHOT_FRACTION_TOLERANCE: f32 = 1.0e-4;
@@ -828,6 +835,27 @@ fn player_divergence(a: &Trace, b: &Trace) -> (f32, f32, Option<u64>) {
     (horizontal, vertical, first)
 }
 
+/// The largest horizontal and vertical player differences on the ticks `name` bounds them
+/// ([`BOUNDED_UNTIL`]).
+fn bounded_player_divergence(name: &str, a: &Trace, b: &Trace) -> (f32, f32) {
+    let bounded = |player: u32, tick: u64| {
+        BOUNDED_UNTIL.iter().all(|&(workload, unbounded, until)| {
+            workload != name || unbounded != player || tick <= until
+        })
+    };
+    let (mut horizontal, mut vertical) = (0.0_f32, 0.0_f32);
+    for (left, right) in a.snapshots.iter().zip(&b.snapshots) {
+        for (p, q) in left.players.iter().zip(&right.players) {
+            if bounded(p.player_id, left.tick) {
+                let d = [0, 1, 2].map(|axis| (p.position[axis] - q.position[axis]).abs());
+                horizontal = horizontal.max(d[0].hypot(d[2]));
+                vertical = vertical.max(d[1]);
+            }
+        }
+    }
+    (horizontal, vertical)
+}
+
 /// Largest final horizontal creature difference, how many creatures end a unit or more apart
 /// or in a different life state, and the first tick a creature's rounded position differs.
 fn creature_divergence(a: &Trace, b: &Trace) -> (f32, usize, Option<u64>) {
@@ -1405,6 +1433,12 @@ fn check_workload(workload: Workload) -> Result<()> {
     // Workloads whose players are only scripted (no fixture placement inside geometry)
     // must agree: positions within the tolerance, the same command outcomes and doors.
     if SCRIPTED.contains(&name.as_str()) {
+        let (horizontal, vertical) = bounded_player_divergence(&name, &rapier, &engine);
+        if BOUNDED_UNTIL.iter().any(|&(workload, ..)| workload == name) {
+            println!(
+                "  {name}: bounded players part by at most Δxz={horizontal:.4} Δy={vertical:.4}"
+            );
+        }
         assert!(
             horizontal <= SCRIPTED_POSITION_TOLERANCE_UNITS + crate_gap
                 && vertical <= SCRIPTED_POSITION_TOLERANCE_UNITS,

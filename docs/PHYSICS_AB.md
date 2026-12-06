@@ -15,7 +15,10 @@ CI runs the A/B test (`cargo test -p mmorpg-core --features physics-ab --test ph
 full validation, and in its own `physics-ab` job on any PR or merge-queue run that changes its
 inputs: `tests/physics_ab.rs`, `tests/support/{physics_ab,greyhaven_workload}.rs`,
 `src/physics_ab.rs` and the bot scenarios it replays (`crates/mmorpg-scenarios/scenarios/bots/`,
-#1390). Other changes leave it to full validation and physics-engine's downstream canary (#1117).
+#1390), and the code both backends move characters with (#1660): `sim-foundation`'s
+`physics.rs`, `physics/`, `collision.rs` and `collision/`, `sim-movement/src/` and
+`mmorpg-core`'s `src/mobility.rs`. Other changes leave it to full validation and
+physics-engine's downstream canary (#1117).
 
 Zone construction and recovery always use Physics Engine outside diagnostics. Greyhaven uses its
 retained hulls and cave meshes for characters, support, ray/projectile and shape queries.
@@ -286,7 +289,8 @@ Across backends:
 - Scripted workloads (`two-bots-move`, `vale-hub-walk`, `vale-idle-16`, `vale-swim`,
   `vale-mill-hoist`, `vale-crate-shove`, `vale-crate-smash`, `vale-missiles`, `vale-traversal`, `vale-climb` and
   `vale-roll`): players within **1 unit** (the rounding step gameplay sees; in
-  `vale-crate-shove` plus the crates' gap, since a player walks into its resting crate),
+  `vale-crate-shove` plus the crates' gap, since a player walks into its resting crate;
+  `vale-roll`'s crag roller only until it meets the buttress's overhang, difference 8 below),
   identical command outcomes and door states, and the players' grounded state identical on
   every tick.
 - The fighting fixtures (`vale-fights-8`, `vale-fights-32`, `vale-crowded-fights-64`): identical
@@ -331,7 +335,7 @@ Measured at the commit the timing table names:
 | vale-missiles | 0 / 0.03 | 4 apart (max 6.1); same missiles strike, world hits within 0.001 | continues |
 | vale-traversal | 0.02 / 0.01 | 0 apart (max 0.72) | continues |
 | vale-climb | 0.41 / 0.85 | 37 apart (max 810) | continues |
-| vale-roll | 0.14 / 0.63 | 0 apart (max 0.57) | continues |
+| vale-roll | 5.1 / 0.67 (crag roller under the overhang, difference 8; bounded players 0.51 / 0.26) | 0 apart (max 0.77) | continues |
 | vale-swim | 0.12 / 0.27 | 2 apart (max 3.9) | continues |
 
 Every query decision on identical states agreed (up to 14,306 probes per workload).
@@ -389,6 +393,17 @@ Intentional or explained differences:
 7. **Exact ties.** Content is authored on round coordinates; a sight line run exactly along a
    box face is a tie each arm breaks its own way (Rapier in `f32` metres). The fighting fixtures
    stand their players 7 units off their spawns' rows.
+8. **Pressed in under an overhang** (#1660). Since #1605 a rolling capsule is 1.2 m tall, so
+   `vale-roll`'s crag roller rolls in under the sculpted buttress's overhang, which no standing
+   capsule reached, and presses on into it with the top of its capsule. There Rapier's
+   controller creeps along the overhang's face about 1° off head-on (about 0.2 units a tick)
+   while the engine's stops; held low by the overhang when the roll ends, it grows back as far
+   as room allows on both, and Rapier's creeps out from under it. Every start along the
+   buttress tried (x 1,420–1,580) meets such an overhang. The crag roller is bounded to the
+   tick it meets the overhang (tick 37) and compared after; the other rollers stay bounded on
+   every tick. Growing back never sets a capsule inside the rock (#1660): before, a cast 2 units
+   narrower than the capsule passed an overhang steeper than about 48°, the capsule grew into
+   it, and the engine pushed it out of the rock (difference 6) while Rapier left it there.
 
 ## 60 Hz (#379)
 
