@@ -120,7 +120,9 @@
         "riffle": {"spacingM": 9, "amplitude": 0.35},
         "shallows": [
           {"note": "the ford below the Outpost bridge (tests/world/village_brook.rs), between its two flights", "at": [300, 3850], "radiusM": 3, "depthM": 0.4},
-          {"note": "the culvert's sill, so it stays lower than a person", "at": [-495, 5000], "radiusM": 2, "depthM": 0.35}
+          {"note": "the culvert's sill, so it stays lower than a person", "at": [-495, 5000], "radiusM": 2, "depthM": 0.35},
+          {"note": "the ford at the west gate, below the mill, where the Wolfrun climb and the Mill Bank Walk cross (tests/world/vale_basin.rs, village_brook.rs)", "at": [-3550, 2050], "radiusM": 5, "depthM": 0.12},
+          {"note": "the ford on the way to the north-western lake (village_brook.rs)", "at": [-4100, 2150], "radiusM": 4, "depthM": 0.2}
         ],
         "bank": {"freeboardM": 0.08, "rise": 0.6, "topM": 0.6, "reachM": 6.5, "maxRaiseM": 0.7},
         "walled": {"from": [-1520, 3120], "to": [-440, 4880], "halfWidthM": 1.45, "bankAboveSurfaceM": 0.5,
@@ -147,6 +149,9 @@
       "minCopingAboveSurfaceM": 0.4,
       "maxCopingAboveSurfaceM": 1.0,
       "fenceBackM": 0.25,
+      "clearBoxes": [
+        {"note": "the south gate's approach (tests/content/greyhaven_vale.rs: a player fits through beside both posts): the brook's east bank runs into it on its way to the culvert, so that stretch has no wall or fence", "min": [-260, 4450], "max": [300, 5000]}
+      ],
       "steps": [
         {"note": "the ford's east bank", "at": [450, 3850]},
         {"note": "the ford's west bank", "at": [120, 3850]},

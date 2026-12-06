@@ -323,6 +323,10 @@ def layout(doc: dict, ground: np.ndarray, spec: dict) -> dict:
             fence_runs.append((side, s0, s1))
             fence_pieces = []
             for centre, direction, length in lay_run(face, s0, s1, split_lengths(s1 - s0)):
+                # No wall where a way must stay open (the south gate's approach).
+                if any(box["min"][0] <= centre[0] <= box["max"][0] and box["min"][1] <= centre[1] <= box["max"][1]
+                       for box in cfg.get("clearBoxes", [])):
+                    continue
                 along_here = course.nearest(np.array([centre[0]]), np.array([centre[1]]))[1][0]
                 top = level(along_here, side)
                 name, _ = height_name(top)
@@ -513,7 +517,8 @@ def shape_block(doc: dict, spec: dict, cell, cells, subdivision: int, surface: n
         # Structures keep their ground beside the water; a road, ford or crossing keeps its bed
         # (it wades as before) but takes the banks. Between the walls the channel is cut through
         # whatever it crosses: the bridges span it.
-        kept_here = (keep & ~inside) | (ruled & inside & ~in_walls)
+        crossing = ruled & inside & ~in_walls
+        kept_here = (keep & ~inside) | crossing
         moved = ~kept_here
         out = np.where(near & moved, target, out)
         report["channels"].append({"water": channel["water"], "samples": int(np.count_nonzero(near & moved)),
