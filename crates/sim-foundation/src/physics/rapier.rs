@@ -92,6 +92,8 @@ pub(super) struct World {
     controller: KinematicCharacterController,
     bodies: BTreeMap<BodyId, RigidBody>,
     handles: BTreeMap<BodyId, Handles>,
+    /// The bodies whose last walking move rose (#1640), as on the Physics Engine arm.
+    riding: BTreeSet<BodyId>,
     #[cfg(feature = "physics-ab")]
     controller_collisions: AtomicU64,
 }
@@ -109,6 +111,8 @@ impl Clone for World {
     fn clone(&self) -> Self {
         let mut world = Self::new(Vec3i::ZERO);
         world.gravity = self.gravity;
+        world.controller = self.controller;
+        world.riding = self.riding.clone();
         world.bodies = self.bodies.clone();
         world.ground = self.ground.clone();
         world.rebuild();
@@ -479,6 +483,7 @@ impl World {
             },
             bodies: BTreeMap::new(),
             handles: BTreeMap::new(),
+            riding: BTreeSet::new(),
             #[cfg(feature = "physics-ab")]
             controller_collisions: AtomicU64::new(0),
         }
@@ -576,6 +581,7 @@ impl World {
 
     pub fn remove_body(&mut self, id: BodyId) -> Option<RigidBody> {
         let body = self.bodies.remove(&id)?;
+        self.riding.remove(&id);
         if in_fixed_world(&body) {
             self.fixed = None;
         }
@@ -601,6 +607,8 @@ impl World {
     /// Places a moving body at `position` without resolving contact: placement by the zone
     /// (respawns, evade resets, recovery), never movement.
     pub fn set_position(&mut self, id: BodyId, position: Vec3i) -> Result<(), PhysicsError> {
+        // A placed body climbs nothing it was stepping (#1640).
+        self.riding.remove(&id);
         self.place(id, exact(position))
     }
 
@@ -692,14 +700,17 @@ impl World {
         Ok(())
     }
 
-    #[allow(clippy::cast_precision_loss)]
-    pub fn set_step_up(&mut self, step_up: Option<StepUp>) {
-        let metres = |units: i32| CharacterLength::Absolute(units as f32 / UNITS_PER_METRE);
+    /// Step-up for walking moves, which also snap down as far as they climb (#1640), as the
+    /// Physics Engine arm.
+    #[allow(clippy::cast_precision_loss, clippy::unnecessary_wraps)]
+    pub fn set_step_up(&mut self, step_up: Option<StepUp>) -> Result<(), PhysicsError> {
+        let metres = |units: i32| units as f32 / UNITS_PER_METRE;
         self.controller.autostep = step_up.map(|step| CharacterAutostep {
-            max_height: metres(step.max_height),
-            min_width: metres(step.min_width),
+            max_height: CharacterLength::Absolute(metres(step.max_height)),
+            min_width: CharacterLength::Absolute(metres(step.min_width)),
             include_dynamic_bodies: false,
         });
+        Ok(())
     }
 
     pub fn set_weightless(&mut self, id: BodyId, weightless: bool) -> Result<(), PhysicsError> {
@@ -886,11 +897,26 @@ impl World {
             // into the ground, which the controller answers with a nudge back up. A body just
             // above the ground settles onto it.
             let mut settle = 0.0;
-            match (!body.weightless).then(|| self.ground_gap(body, body.position)) {
+            // Only a walk steps up (#1640), and one riding up a riser neither settles nor falls,
+            // as on the Physics Engine arm.
+            let mut walking = false;
+            let legs_down = body.trim.bottom == 0;
+            let riding = !body.weightless
+                && legs_down
+                && velocity[1] <= 0.0
+                && self.controller.autostep.is_some()
+                && self.riding.contains(&id);
+            match (!body.weightless && !riding).then(|| self.ground_gap(body, body.position)) {
                 // A swimmer (#274) keeps the vertical velocity the zone gave it.
-                None => {}
+                None => {
+                    if riding {
+                        velocity[1] = 0.0;
+                        walking = true;
+                    }
+                }
                 Some(Some(gap)) if velocity[1] <= 0.0 => {
                     velocity[1] = 0.0;
+                    walking = legs_down;
                     if gap > GAP_TOLERANCE_UNITS {
                         settle = -gap;
                     }
@@ -915,6 +941,7 @@ impl World {
             // A body with nowhere to go stays exactly where it is: asked to move nowhere, the
             // controller still snaps and nudges it by fractions of a unit.
             if desired == [0.0; 3] {
+                self.riding.remove(&id);
                 self.bodies
                     .get_mut(&id)
                     .ok_or_else(|| error("moving body vanished"))?
@@ -925,7 +952,7 @@ impl World {
                 super::shared::slide_around(self.bodies.values(), body, desired, &mut mover_pairs);
             let mut from = body.position;
             let (mut moved, mut grounded, mut vertical_contact, level) =
-                self.move_shape(body, from, desired)?;
+                self.move_shape(body, from, desired, walking)?;
             // Rapier's slope handling finds no horizontal tangent on a level face (normal
             // straight up), so a settle's slight descent onto one counts as slipping and drops
             // the whole horizontal move for the tick (a knocked-back player in
@@ -936,10 +963,20 @@ impl World {
                 && (desired[0] - moved[0]).hypot(desired[2] - moved[2]) > GAP_TOLERANCE_UNITS
             {
                 from[1] += settle;
-                (moved, grounded, vertical_contact, _) =
-                    self.move_shape(body, from, [desired[0], desired[1] - settle, desired[2]])?;
+                (moved, grounded, vertical_contact, _) = self.move_shape(
+                    body,
+                    from,
+                    [desired[0], desired[1] - settle, desired[2]],
+                    walking,
+                )?;
             }
             let to = [from[0] + moved[0], from[1] + moved[1], from[2] + moved[2]];
+            // A walk that rose stepped up or rides up a riser: its next move goes on climbing.
+            if walking && to[1] - body.position[1] > 1.0e-3 {
+                self.riding.insert(id);
+            } else {
+                self.riding.remove(&id);
+            }
             let supported = grounded && self.ground_below(body, to);
             if (supported && velocity[1] <= 0.0)
                 || (velocity[1] > 0.0 && vertical_contact && moved[1] < velocity[1] - 1.0e-3)
@@ -982,13 +1019,25 @@ impl World {
 
     /// The translation (units) the controller applies to `body` at `from` for `desired`,
     /// whether it ends grounded or contacts a ceiling, and whether it met only level faces
-    /// (at least one).
+    /// (at least one). Only a `walking` move steps up (#1640).
     fn move_shape(
         &self,
         body: &RigidBody,
         from: [f32; 3],
         desired: [f32; 3],
+        walking: bool,
     ) -> Result<([f32; 3], bool, bool, bool), PhysicsError> {
+        let controller = KinematicCharacterController {
+            autostep: self.controller.autostep.filter(|_| walking),
+            // A walk follows ground down as far as it steps up; nothing else snaps further, and
+            // with step-up on a weightless swimmer or climber never snaps.
+            snap_to_ground: match self.controller.autostep {
+                Some(step) if walking => Some(step.max_height),
+                Some(_) if body.weightless => None,
+                _ => self.controller.snap_to_ground,
+            },
+            ..self.controller
+        };
         let handle = self
             .handles
             .get(&body.id)
@@ -1007,7 +1056,7 @@ impl World {
         let mut collisions = 0_u64;
         let mut vertical_contact = false;
         let (mut hits, mut level_hits) = (0_u32, 0_u32);
-        let movement = self.controller.move_shape(
+        let movement = controller.move_shape(
             self.world.integration_parameters.dt,
             &queries,
             &body_capsule(body),
