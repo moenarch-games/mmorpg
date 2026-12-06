@@ -126,6 +126,38 @@ fn shield_guards(resident: Option<Resident>, record: &EntitySnapshot) -> bool {
     resident == Some(Resident::RedbrandBrute) && record.flags.in_combat && !record.flags.dead
 }
 
+/// The zone's tick against the presentation clock (#1645): how far each projection's tick
+/// stands from the presentation time it arrived at, smoothed so the loops it phases run evenly
+/// through arrival jitter, and taken afresh after a jump (a reconnect or a stall).
+#[derive(Clone, Copy, Debug, Default)]
+struct TickClock {
+    offset: Option<f64>,
+}
+
+impl TickClock {
+    /// The share of each arrival's offset the clock moves toward.
+    const SMOOTHING: f64 = 0.05;
+    /// An arrival this many ticks off the clock resets it.
+    const RESET_TICKS: f64 = 30.;
+
+    fn observe(&mut self, tick: u64, seconds: f64) {
+        #[allow(clippy::cast_precision_loss)]
+        let observed = tick as f64 - seconds * f64::from(mmorpg_core::TICK_HZ);
+        self.offset = Some(match self.offset {
+            Some(offset) if (observed - offset).abs() < Self::RESET_TICKS => {
+                offset + (observed - offset) * Self::SMOOTHING
+            }
+            _ => observed,
+        });
+    }
+
+    /// The zone tick at presentation time `seconds`, once a projection has arrived.
+    fn at(self, seconds: f64) -> Option<f64> {
+        self.offset
+            .map(|offset| seconds * f64::from(mmorpg_core::TICK_HZ) + offset)
+    }
+}
+
 /// The local player's reversible attack preparation (Atlas 6.6.10, #415): an instant ability
 /// pressed or aimed but not yet answered by the zone. It only poses the viewer's upper body;
 /// commands, eligibility, windows and hits stay the zone's.
@@ -359,6 +391,8 @@ pub struct UnitPresenter {
     blend: imported::Blend,
     /// The local player's unanswered attack preparation.
     preparation: Option<LocalPreparation>,
+    /// The zone's tick against the presentation clock (#1645), which phases players' loops.
+    tick_clock: TickClock,
     provisional_swing: Option<u32>,
     provisional_impact: Option<u32>,
     provisional_health: Option<(EntityRef, f32)>,
@@ -442,6 +476,7 @@ impl UnitPresenter {
             equipment: None,
             blend: imported::Blend::default(),
             preparation: None,
+            tick_clock: TickClock::default(),
             provisional_swing: None,
             provisional_impact: None,
             provisional_health: None,
@@ -698,6 +733,7 @@ impl UnitPresenter {
         seconds: f64,
         presented: PresentedCombatEvents,
     ) {
+        self.tick_clock.observe(snapshot.tick, seconds);
         let anchors = snapshot
             .entities
             .iter()
@@ -2356,6 +2392,10 @@ impl UnitPresenter {
                         footwork: resident == Some(Resident::RedbrandBandit)
                             && unit.record.flags.in_combat,
                         shield_guard: shield_guards(resident, &unit.record) && !stunned,
+                        // A player's loops keep the zone's phase (#1645).
+                        tick: (unit.record.kind == EntityKind::Player)
+                            .then(|| self.tick_clock.at(seconds))
+                            .flatten(),
                         now: seconds,
                         dt: input.dt,
                         reduced,
