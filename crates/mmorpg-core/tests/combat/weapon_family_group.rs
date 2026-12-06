@@ -25,8 +25,9 @@ const SPEAR_SLOT: u8 = 2;
 /// North of the lead wolf, 3 m from it, inside its pull.
 const START: [i32; 2] = [16_000, 10_300];
 const PACK: [CreatureId; 3] = [fen_pack::LEAD, fen_pack::FOLLOWER, fen_pack::FLANKER];
-/// How long the scripted fight runs.
-const FIGHT_TICKS: u64 = 600;
+/// How long the scripted fight runs: long enough for the joint-limited spear thrusts (#1638),
+/// 11–24 cm shorter, to see two wolves off as well.
+const FIGHT_TICKS: u64 = 800;
 
 /// What one fight produced, all read from the player's own projection.
 #[derive(Clone, Debug, PartialEq)]

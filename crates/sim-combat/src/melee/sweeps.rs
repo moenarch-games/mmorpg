@@ -13,82 +13,82 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // Unarmed_Jab
         (Unarmed, First) => BladeSweep::new(77, 10, 139, 142),
         // Unarmed_Cross
-        (Unarmed, Second) => BladeSweep::new(77, 15, 134, 139),
+        (Unarmed, Second) => BladeSweep::new(77, 15, 138, 139),
         // Unarmed_Hook
         (Unarmed, Finisher) => BladeSweep::new(57, 54, 138, 145),
         // Unarmed_Run_Strike
         (Unarmed, Running) => BladeSweep::new(26, 12, 119, 146),
         // Unarmed_Jump_Strike
-        (Unarmed, Jumping) => BladeSweep::new(73, 26, 96, 163),
+        (Unarmed, Jumping) => BladeSweep::new(73, 25, 97, 163),
         // Sword_Regular_A
-        (Sword, First) => BladeSweep::new(125, 37, 51, 222),
+        (Sword, First) => BladeSweep::new(125, 39, 50, 221),
         // Sword_Regular_B
-        (Sword, Second) => BladeSweep::new(129, 60, 125, 193),
+        (Sword, Second) => BladeSweep::new(128, 74, 125, 188),
         // Sword_Regular_C
-        (Sword, Finisher) => BladeSweep::new(143, 16, 36, 240),
+        (Sword, Finisher) => BladeSweep::new(143, 24, 35, 243),
         // Sword_Run_Strike
-        (Sword, Running) => BladeSweep::new(125, 55, 74, 226),
+        (Sword, Running) => BladeSweep::new(125, 52, 75, 226),
         // Sword_Jump_Strike
-        (Sword, Jumping) => BladeSweep::new(126, 43, 36, 228),
+        (Sword, Jumping) => BladeSweep::new(126, 42, 36, 229),
         // Mace_Swing_A
-        (Mace, First) => BladeSweep::new(102, 32, 59, 211),
+        (Mace, First) => BladeSweep::new(103, 33, 59, 211),
         // Mace_Swing_B
-        (Mace, Second) => BladeSweep::new(97, 57, 97, 178),
+        (Mace, Second) => BladeSweep::new(100, 57, 102, 178),
         // Mace_Swing_C
-        (Mace, Finisher) => BladeSweep::new(110, 24, 55, 228),
+        (Mace, Finisher) => BladeSweep::new(108, 16, 54, 227),
         // Mace_Run_Strike
-        (Mace, Running) => BladeSweep::new(103, 40, 69, 213),
+        (Mace, Running) => BladeSweep::new(105, 30, 70, 213),
         // Mace_Jump_Strike
-        (Mace, Jumping) => BladeSweep::new(100, 19, 28, 224),
+        (Mace, Jumping) => BladeSweep::new(100, 16, 28, 224),
         // Dagger_Stab_R
-        (Dagger, First) => BladeSweep::new(106, 23, 115, 122),
+        (Dagger, First) => BladeSweep::new(106, 22, 119, 122),
         // Dagger_Slash_L
-        (Dagger, Second) => BladeSweep::new(85, 65, 74, 175),
+        (Dagger, Second) => BladeSweep::new(85, 65, 74, 174),
         // Dagger_Sinister
-        (Dagger, Finisher) => BladeSweep::new(100, 24, 112, 124),
+        (Dagger, Finisher) => BladeSweep::new(100, 24, 121, 123),
         // Dagger_Run_Strike
-        (Dagger, Running) => BladeSweep::new(102, 31, 110, 120),
+        (Dagger, Running) => BladeSweep::new(102, 26, 112, 117),
         // Dagger_Jump_Strike
-        (Dagger, Jumping) => BladeSweep::new(86, 37, 54, 204),
+        (Dagger, Jumping) => BladeSweep::new(86, 27, 54, 203),
         // Staff_Strike_A
-        (Staff, First) => BladeSweep::new(162, 10, 158, 164),
+        (Staff, First) => BladeSweep::new(162, 10, 156, 162),
         // Staff_Strike_B
-        (Staff, Second) => BladeSweep::new(79, 87, 22, 206),
+        (Staff, Second) => BladeSweep::new(79, 87, 24, 206),
         // Staff_Strike_C
-        (Staff, Finisher) => BladeSweep::new(157, 10, 28, 238),
+        (Staff, Finisher) => BladeSweep::new(154, 10, 30, 238),
         // Staff_Run_Strike
-        (Staff, Running) => BladeSweep::new(162, 90, 119, 192),
+        (Staff, Running) => BladeSweep::new(157, 83, 115, 208),
         // Staff_Jump_Strike
-        (Staff, Jumping) => BladeSweep::new(133, 19, -6, 243),
+        (Staff, Jumping) => BladeSweep::new(156, 64, -6, 243),
         // Spear_Thrust_A
-        (Spear, First) => BladeSweep::new(203, 2, 115, 124),
+        (Spear, First) => BladeSweep::new(192, 4, 112, 125),
         // Spear_Thrust_A
-        (Spear, Second) => BladeSweep::new(203, 2, 115, 124),
+        (Spear, Second) => BladeSweep::new(192, 4, 112, 125),
         // Spear_Thrust_B
-        (Spear, Finisher) => BladeSweep::new(223, 7, 126, 154),
+        (Spear, Finisher) => BladeSweep::new(212, 7, 126, 154),
         // Spear_Run_Strike
-        (Spear, Running) => BladeSweep::new(200, 5, 90, 131),
+        (Spear, Running) => BladeSweep::new(176, 8, 124, 150),
         // Spear_Jump_Strike
-        (Spear, Jumping) => BladeSweep::new(127, 8, -17, 91),
+        (Spear, Jumping) => BladeSweep::new(122, 7, -17, 94),
         // Bow_Bash_A
         (Bow, First) => BladeSweep::new(91, 61, 179, 200),
         // Bow_Bash_A
         (Bow, Second) => BladeSweep::new(91, 61, 179, 200),
         // Bow_Bash_B
-        (Bow, Finisher) => BladeSweep::new(77, 73, 180, 200),
+        (Bow, Finisher) => BladeSweep::new(78, 72, 181, 200),
         // Bow_Run_Strike
-        (Bow, Running) => BladeSweep::new(84, 57, 59, 208),
+        (Bow, Running) => BladeSweep::new(84, 56, 59, 207),
         // Bow_Jump_Strike
-        (Bow, Jumping) => BladeSweep::new(86, 19, 31, 99),
+        (Bow, Jumping) => BladeSweep::new(86, 18, 31, 101),
         // TwoHand_Swing_A
-        (TwoHanded, First) => BladeSweep::new(156, 31, 0, 256),
+        (TwoHanded, First) => BladeSweep::new(155, 29, 3, 256),
         // TwoHand_Swing_B
-        (TwoHanded, Second) => BladeSweep::new(164, 81, 103, 141),
+        (TwoHanded, Second) => BladeSweep::new(163, 81, 103, 143),
         // TwoHand_Swing_C
-        (TwoHanded, Finisher) => BladeSweep::new(170, 11, -4, 278),
+        (TwoHanded, Finisher) => BladeSweep::new(170, 14, -4, 282),
         // TwoHand_Sword_Run_Strike
-        (TwoHanded, Running) => BladeSweep::new(186, 89, 86, 220),
+        (TwoHanded, Running) => BladeSweep::new(188, 86, 91, 218),
         // TwoHand_Jump_Strike
-        (TwoHanded, Jumping) => BladeSweep::new(170, 25, -16, 279),
+        (TwoHanded, Jumping) => BladeSweep::new(156, 18, -18, 279),
     }
 }
