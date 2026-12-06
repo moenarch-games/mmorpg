@@ -99,6 +99,8 @@ function ghostState(review: ReviewScene, reference: LoadedReference | null): { s
   }
   const posed = ghost.joints === 0
     ? "it has no joints, so it stands at its own rest pose"
+    : ghost.anchor && ghost.posed === 0
+      ? `at its rest pose, placed so that its ${ghost.anchor} is the piece's ${ghost.anchor}, where the figure's socket puts the piece`
     : ghost.posed === ghost.joints
       ? `posed by the candidate's skeleton (all ${ghost.joints} joints) and clip`
       : `posed by the candidate's skeleton and clip on ${ghost.posed} of its ${ghost.joints} joints; the candidate lacks the others, which stay at rest`;

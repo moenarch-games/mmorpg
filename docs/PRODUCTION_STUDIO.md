@@ -261,7 +261,11 @@ revision's geometry export ([GAMEPLAY_GEOMETRY_EXPORT.md](GAMEPLAY_GEOMETRY_EXPO
   (asset-tooling submits the male body's LOD 0 with the male garments). The review verifies its bytes against the studio
   manifest and draws it in both panes as a translucent, non-pickable ghost in the candidate's frame and scale, posed by
   the candidate's skeleton: each of its joints takes the drawn level's joint of the same name, so it follows every clip,
-  scrub and level switch (joints the candidate lacks keep its rest pose). It sits behind the `ghost` overlay, on by
+  scrub and level switch (joints the candidate lacks keep its rest pose). A socket-attached piece (a hairstyle or beard,
+  whose own `Head` joint is its root) shares no skeleton with the body, only the joint it attaches by: a joint of the
+  same name under another parent. The ghost then keeps its rest (bind) pose and is placed whole so that its joint of that
+  name coincides with the piece's, which is where the figure's socket puts the piece in the game (asset-tooling submits
+  the body of each hair fit's head). It sits behind the `ghost` overlay, on by
   default, and is whole whatever the shown garments hide. It is context only: it never enters the candidate manifest,
   the counts, findings, bounds or *Technical validation*; a reference the revision did not submit or whose bytes fail
   says so under the layer, which is *absent* when the revision declares none. Adding one is a new review identity, as any

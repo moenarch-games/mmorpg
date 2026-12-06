@@ -452,6 +452,25 @@ export function referenceModel(
   };
 }
 
+/**
+ * How the ghost follows the candidate (#1622): its joints the candidate has under the same parent (`shared`: a garment on
+ * the body's whole skeleton) take that joint's local transform; a joint of the same name under another parent is where a
+ * socket-attached piece meets the model (`anchors`: a hairstyle's or beard's root `Head`, which the figure's socket lands
+ * on the body's `Head`), so the whole ghost is placed to make the two coincide. A parent of `null` is the file's scene.
+ */
+export function ghostPairing(
+  ghost: { name: string; parent: string | null }[],
+  candidate: Map<string, string | null>,
+): { shared: string[]; anchors: string[] } {
+  const shared: string[] = [];
+  const anchors: string[] = [];
+  for (const joint of ghost) {
+    if (!candidate.has(joint.name)) { continue; }
+    (candidate.get(joint.name) === joint.parent ? shared : anchors).push(joint.name);
+  }
+  return { shared, anchors };
+}
+
 /** The subject the revision's review configuration names, if any (`review_config.subject`). */
 export function namedSubject(reviewConfig: Record<string, unknown> | null | undefined): string | null {
   return typeof reviewConfig?.subject === "string" ? reviewConfig.subject : null;
