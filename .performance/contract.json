@@ -1781,7 +1781,7 @@
     },
     {
       "id": "client-interpolate",
-      "description": "Snapshot interpolation both clients draw units with (#1058, mmorpg-client-model's SnapshotHistory, measured through the browser's mmorpg-wasm adapter): one frame sampled 2 ticks behind the newest projection walks the two bracketing projections once.",
+      "description": "Snapshot interpolation both clients draw units with (#1058, mmorpg-client-model's SnapshotHistory, measured through the browser's mmorpg-wasm adapter): one frame sampled 2 ticks behind the newest projection walks the two bracketing projections once, and smooths each unit's drawn height over steps (#1640, mmorpg-client-model's StepSmoothing) with one ordered lookup of the unit's held height.",
       "dimensions": { "entities": { "description": "projected units, the viewer included" } },
       "scalePoints": [{ "entities": 9 }, { "entities": 17 }, { "entities": 33 }, { "entities": 64 }],
       "metrics": [
@@ -1796,9 +1796,16 @@
           "name": "warm_frame_allocations",
           "unit": "allocations",
           "signal": "operation-count",
-          "notes": "Counting allocator around one warm frame's interpolation, the sampled records included; the history and poses reuse their buffers.",
+          "notes": "Counting allocator around one warm frame's interpolation, the sampled records included; the history, poses and step smoothing's held heights reuse their buffers.",
           "budget": { "max": 0 },
           "growth": [{ "dimension": "entities", "bound": "constant" }]
+        },
+        {
+          "name": "step_tracks",
+          "unit": "units",
+          "signal": "operation-count",
+          "notes": "Units the step smoothing (#1640) holds a drawn height for after a measured frame: one per projected unit, dropped a second after a unit is last drawn, never growing with frames.",
+          "growth": [{ "dimension": "entities", "bound": "linear" }]
         }
       ]
     },
