@@ -292,20 +292,42 @@ fn ids(value: &Value) -> Vec<String> {
         .collect()
 }
 
+/// One UTF-16 unit of a seed string into the FNV-1a state.
+fn mix(state: u32, unit: u16) -> u32 {
+    (state ^ u32::from(unit)).wrapping_mul(16_777_619)
+}
+
 /// A small deterministic generator (mulberry32) over a string seed, bit-for-bit the browser's
 /// former `seeded`.
-struct Seeded(u32);
+pub(crate) struct Seeded(u32);
 
 impl Seeded {
-    fn new(seed: &str) -> Self {
-        let mut state = 2_166_136_261_u32;
-        for unit in seed.encode_utf16() {
-            state = (state ^ u32::from(unit)).wrapping_mul(16_777_619);
-        }
-        Self(state)
+    pub(crate) fn new(seed: &str) -> Self {
+        Self(seed.encode_utf16().fold(2_166_136_261_u32, mix))
     }
 
-    fn next(&mut self) -> f64 {
+    /// [`Self::new`] of `"{key}#{seed}"`, without building the string: a unit's look is drawn
+    /// every frame.
+    pub(crate) fn keyed(key: &str, seed: u32) -> Self {
+        let mut digits = [0_u16; 10];
+        let mut len = 0;
+        let mut rest = seed;
+        loop {
+            // A decimal digit, in 0..10: clippy sees the bound.
+            let digit = (rest % 10) as u16;
+            digits[len] = u16::from(b'0') + digit;
+            len += 1;
+            rest /= 10;
+            if rest == 0 {
+                break;
+            }
+        }
+        let state = key.encode_utf16().fold(2_166_136_261_u32, mix);
+        let state = mix(state, u16::from(b'#'));
+        Self(digits[..len].iter().rev().copied().fold(state, mix))
+    }
+
+    pub(crate) fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x6d2b_79f5);
         let state = self.0;
         let mut t = (state ^ (state >> 15)).wrapping_mul(1 | state);
@@ -314,7 +336,7 @@ impl Seeded {
     }
 
     /// One of `items`; a draw is spent even on an empty list.
-    fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
+    pub(crate) fn pick<'a, T>(&mut self, items: &'a [T]) -> Option<&'a T> {
         let at = self.next() * items.len() as f64;
         items.get(at as usize)
     }
@@ -445,6 +467,15 @@ mod tests {
                 0.920_486_883_027_479
             ]
         );
+        for (key, seed) in [
+            ("resident.guard", 3),
+            ("enemy.marauder", 0),
+            ("x", 4_000_000_123),
+        ] {
+            let mut keyed = Seeded::keyed(key, seed);
+            let mut built = Seeded::new(&format!("{key}#{seed}"));
+            assert_eq!(keyed.next(), built.next(), "{key}#{seed}");
+        }
     }
 
     #[test]

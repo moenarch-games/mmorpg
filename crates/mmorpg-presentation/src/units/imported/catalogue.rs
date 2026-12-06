@@ -838,7 +838,7 @@ impl Figure {
 /// A character drawn on a Ranger figure in a `humanoid-appearance` preset: a named Greyhaven
 /// resident in the bundle's own preset (#418, #493), or a humanoid enemy in a game-authored
 /// preset over the male bundle's outfits (#39; [`crate::units::presets::enemy_presets`]).
-#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::VariantArray)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, strum::VariantArray)]
 pub enum Resident {
     Villager,
     VillagerWoman,
@@ -979,6 +979,26 @@ impl Resident {
             Self::Thorn => "enemy.redbrand.thorn",
             Self::Deserter => "enemy.redbrand.deserter",
         }
+    }
+
+    /// The resident's own name in the garment library's outfits (#1646): its preset id, but
+    /// the villagers, who share the farmer's and the tanner's presets, have their own.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Villager => "resident.villager",
+            Self::VillagerWoman => "resident.villager.woman",
+            _ => self.preset(),
+        }
+    }
+
+    /// The resident whose [`Self::key`] is `key`.
+    #[must_use]
+    pub fn of_key(key: &str) -> Option<Self> {
+        Self::VARIANTS
+            .iter()
+            .copied()
+            .find(|resident| resident.key() == key)
     }
 
     /// Whether the units sharing this preset each wear their own fixed variation of it
