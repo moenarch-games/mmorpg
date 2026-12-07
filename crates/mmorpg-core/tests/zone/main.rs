@@ -37,6 +37,7 @@ mod quests;
 mod recovery;
 mod routines;
 mod seal_step;
+mod seats;
 mod smoke_step;
 mod sparring_release;
 mod supply_step;
