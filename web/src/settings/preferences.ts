@@ -42,14 +42,18 @@ export type GraphicsQuality = (typeof GRAPHICS_QUALITIES)[number];
 /**
  * What a preset draws (`content/settings/graphics-quality.json`, which the native client reads through
  * `mmorpg_presentation::quality`): three-lighting's shadow profile, the world detail and render scale it gives when the
- * player leaves those to it, the placed scenery's level-of-detail bias and the ground textures' anisotropy. Ambient
- * particles are native only (the browser draws none).
+ * player leaves those to it, the placed scenery's level-of-detail bias and the ground textures' anisotropy. Its ambient
+ * particles are the ambient life on WebGL 2 (#1698; campfire smoke and mist only in the WebGPU world, which applies the
+ * whole preset itself); ambient occlusion and bloom are render-engine's, so WebGL 2 draws neither (three-lighting's
+ * `ambientOcclusionSupport` and `bloomSupport` say so).
  */
 export type QualityPreset = {
   shadows: GraphicsQuality;
   worldDetail: GraphicsQuality;
   lodBias: number;
   ambientParticles: boolean;
+  ambientOcclusion: "off" | "low" | "medium" | "high";
+  bloom: boolean;
   renderScale: number;
   textureAnisotropy: number;
 };
@@ -123,8 +127,8 @@ export type ClientPreferences = {
   graphicsQuality: GraphicsQuality;
   /** Whether `graphicsQuality` is the device's suggestion (`graphics.quality` is `auto`). */
   graphicsQualityAuto: boolean;
-  /** The preset's renderer side: shadow profile, level-of-detail bias and ground texture anisotropy. */
-  quality: Pick<QualityPreset, "shadows" | "lodBias" | "textureAnisotropy">;
+  /** The preset's renderer side: shadow profile, level-of-detail bias, ground texture anisotropy and ambient particles. */
+  quality: Pick<QualityPreset, "shadows" | "lodBias" | "textureAnisotropy" | "ambientParticles">;
   /** Ground detail (`graphics.world_detail`, else the preset's): the grass field's reach and density, or none. */
   worldDetail: WorldDetail;
   /** The 3D scene's share of the canvas resolution, or dynamic (`graphics.render_scale`, #1107, else the preset's). */
@@ -198,7 +202,7 @@ export function clientPreferences(values: Readonly<Record<string, SettingValue>>
     maxPixelRatio: RENDER_RESOLUTION_PIXEL_RATIO[resolution?.type === "choice" && isRenderResolution(resolution.value) ? resolution.value : "balanced"],
     graphicsQuality,
     graphicsQualityAuto: chosen === null,
-    quality: { shadows: preset.shadows, lodBias: preset.lodBias, textureAnisotropy: preset.textureAnisotropy },
+    quality: { shadows: preset.shadows, lodBias: preset.lodBias, textureAnisotropy: preset.textureAnisotropy, ambientParticles: preset.ambientParticles },
     // `preset` (the default) and `scale_preset` follow the graphics quality; another choice overrides it.
     worldDetail: detail?.type === "choice" && isGraphicsQuality(detail.value) ? detail.value : preset.worldDetail,
     renderScale: scale?.type === "choice" && Object.hasOwn(RENDER_SCALE_CHOICES, scale.value)

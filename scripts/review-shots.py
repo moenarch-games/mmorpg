@@ -148,6 +148,8 @@ def main():
                         help="graphics preset to draw (#1383; default medium, whatever the renderer)")
     parser.add_argument("--no-water-effects", action="store_true",
                         help="draw the water without its waves, foam and caustics (render-engine#229): the before shots")
+    parser.add_argument("--no-render-effects", action="store_true",
+                        help="draw without the fog's sun glow, ambient life, ambient occlusion and bloom (#1698): the before shots")
     args = parser.parse_args()
     manifest = json.loads(args.poses.read_text())
     width, height = manifest["size"]
@@ -200,6 +202,8 @@ def main():
         print(f"HUD visible after {report['hudVisibleSeconds']} s")
         if args.no_water_effects:
             page.evaluate("window.__valeDebug.setWaterEffects(false)")
+        if args.no_render_effects:
+            page.evaluate("window.__valeDebug.setRenderEffects(false)")
         if not args.combat_recordings or args.renderer == "webgl2":
             page.evaluate("window.__valeDebug.fetchAllArt()")
         # Streamed art (kits, nature, ambient animals) arrives after the HUD.

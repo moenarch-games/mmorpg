@@ -123,14 +123,14 @@
     },
     {
       "name": "wolfrun-ruins-glade",
-      "note": "Key art: the precinct's glade at midday from its south-west corner, butterflies over the grass (native) (#1693)",
+      "note": "Key art: the precinct's glade at midday from its south-west corner, butterflies over the grass (#1693, #1698)",
       "eye": [-100.5, 14.2, 55.2],
       "target": [-84, 11.6, 44.5],
       "hour": 12.5
     },
     {
       "name": "wolfrun-ruins-dusk",
-      "note": "Key art: the tomb at dusk beside a broken column, the first fireflies (native) (#1693)",
+      "note": "Key art: the tomb at dusk beside a broken column, the first fireflies (#1693, #1698)",
       "eye": [-92.8, 12.7, 52],
       "target": [-101, 12.4, 46.6],
       "hour": 18.75

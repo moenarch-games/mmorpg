@@ -1,0 +1,7 @@
+{
+  "note": "Authored ambient-life sites (#1698), beside the ones derived from the woods and still water: kind is fireflies, butterflies, dust or leaves; centre on the ground and half extents x, z in metres. mmorpg_presentation::ambient_life reads it for both clients. The Wolfrun ruins' glade (#1693) has butterflies by day and fireflies from dusk.",
+  "sites": [
+    { "kind": "butterflies", "centre": [-95.0, 10.83, 47.5], "half": [13.0, 8.5] },
+    { "kind": "fireflies", "centre": [-95.0, 10.83, 47.5], "half": [13.0, 8.5] }
+  ]
+}

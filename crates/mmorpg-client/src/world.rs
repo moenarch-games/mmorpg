@@ -168,9 +168,8 @@ pub struct ParticleSites {
     pub campfires: Vec<[f32; 3]>,
     /// Low mist wisps over the scenery's still water (lake and marsh pools).
     pub mist: Vec<MistPatch>,
-    /// Fireflies over Greyhaven's glades (`mmorpg_presentation::ambient::GLADES`,
-    /// #1693): each a box on the drawn ground.
-    pub glades: Vec<MistPatch>,
+    /// The ambient life's sites (#1698): fireflies, butterflies, dust and leaves.
+    pub life: mmorpg_presentation::ambient_life::AmbientLife,
 }
 
 /// A box of mist over one water body: its centre on the surface and its half extents (x, z).
@@ -194,7 +193,11 @@ pub struct ImpactBurst {
 }
 
 impl ParticleSites {
-    fn new(scenery: &Scenery, point_lights: &[mmorpg_presentation::lights::PointLight]) -> Self {
+    fn new(
+        scenery: &Scenery,
+        point_lights: &[mmorpg_presentation::lights::PointLight],
+        placements: &[mmorpg_presentation::lod::Placement],
+    ) -> Self {
         let campfires = point_lights
             .iter()
             .filter(|light| {
@@ -219,21 +222,28 @@ impl ParticleSites {
                 half: [metres(water.radii[0]) * 0.75, metres(water.radii[1]) * 0.75],
             })
             .collect();
-        let glades = if scenery.greyhaven() {
-            mmorpg_presentation::ambient::GLADES
-                .iter()
-                .map(|&([x, z], [hx, hz])| MistPatch {
-                    centre: [metres(x), metres(scenery.surface_at(x, z)), metres(z)],
-                    half: [metres(hx), metres(hz)],
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let water: Vec<_> = scenery
+            .water
+            .iter()
+            .map(|water| {
+                (
+                    [
+                        metres(water.centre[0]),
+                        metres(water.surface),
+                        metres(water.centre[1]),
+                    ],
+                    [metres(water.radii[0]), metres(water.radii[1])],
+                )
+            })
+            .collect();
+        let mut life = mmorpg_presentation::ambient_life::AmbientLife::derive(placements, &water);
+        if scenery.greyhaven() {
+            life = life.with_sites(mmorpg_presentation::ambient_life::greyhaven_sites());
+        }
         Self {
             campfires,
             mist,
-            glades,
+            life,
         }
     }
 }
@@ -646,7 +656,7 @@ impl WorldScene {
             bias: 1.,
         };
         let point_lights = mmorpg_presentation::lights::point_lights(&scene, scenery);
-        let particle_sites = Arc::new(ParticleSites::new(scenery, &point_lights));
+        let particle_sites = Arc::new(ParticleSites::new(scenery, &point_lights, &placements));
         Self {
             nature: NatureState::new(nature),
             veins,

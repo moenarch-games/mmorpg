@@ -93,7 +93,14 @@ impl SceneRenderer {
                     & (wgpu::Features::DEPTH_CLIP_CONTROL
                         | wgpu::Features::DUAL_SOURCE_BLENDING
                         | wgpu::Features::FLOAT32_FILTERABLE
-                        | wgpu::Features::TIMESTAMP_QUERY),
+                        | wgpu::Features::TIMESTAMP_QUERY
+                        // Bloom's chain in Bevy's format, and the ambient occlusion's R16Float
+                        // depth chain (#1698).
+                        | wgpu::Features::RG11B10UFLOAT_RENDERABLE
+                        | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES),
+                // The five storage textures per stage the ambient occlusion needs, where the
+                // adapter has them.
+                required_limits: render_engine::renderer::renderer_limits(&adapter.limits()),
                 ..Default::default()
             })
             .await?;
@@ -111,12 +118,8 @@ impl SceneRenderer {
     /// The renderer's side of the effective graphics settings (#1383).
     #[cfg(not(target_arch = "wasm32"))]
     fn set_quality(&mut self, graphics: &crate::settings::Graphics) {
-        self.frame.set_quality(
-            graphics.preset.shadows,
-            graphics.preset.ambient_particles,
-            graphics.preset.texture_anisotropy,
-            graphics.render_scale,
-        );
+        self.frame
+            .set_quality(&graphics.preset, graphics.render_scale);
     }
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn resize(&mut self, width: u32, height: u32) {
@@ -1136,7 +1139,7 @@ mod tests {
             let first = world.frame(0.0, true, view.eye, None);
             let sites = &first.particle_sites;
             assert!(!sites.campfires.is_empty() && !sites.mist.is_empty());
-            let environment = 3 * sites.campfires.len() + sites.mist.len() + 2 * sites.glades.len();
+            let environment = 3 * sites.campfires.len() + sites.mist.len();
             renderer.render(&target, &first, &[], view, None).unwrap();
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
 
@@ -1919,6 +1922,267 @@ mod tests {
             .await
             .unwrap();
             println!("saved {count} frames in {}", directory.display());
+        });
+    }
+
+    /// The render plan's phase 0 natively (#1698): Greyhaven at a few poses, at 1920 × 1080,
+    /// before (no ambient occlusion, bloom, sun glow or ambient life) and after, at each
+    /// preset. Writes `<pose>-<preset>-<before|after>.png` and `cost.json` (GPU time per pass and
+    /// CPU prepare and encode, medians of 60 frames) into `MMORPG_PHASE0_SHOTS`.
+    #[test]
+    #[ignore = "requires a GPU; manual render evidence"]
+    fn greyhaven_phase0_shots() {
+        use mmorpg_core::ZoneCommand;
+        use mmorpg_presentation::{ambient_life::Kind, quality::GraphicsQuality};
+        let Some(directory) = std::env::var_os("MMORPG_PHASE0_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let only: Option<Vec<String>> = std::env::var("MMORPG_PHASE0_ONLY")
+            .ok()
+            .map(|names| names.split(',').map(str::to_owned).collect());
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let mut zone =
+                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+            zone.add_player(1).unwrap();
+            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
+                .unwrap();
+            zone.advance_tick().unwrap();
+            let projection = zone.snapshot_for_player(1).unwrap();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            let start = Instant::now();
+            let mut presentation =
+                Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+            presentation.push(projection, start).unwrap();
+            let ground = |x: f32, z: f32| world.surface_y(x, z);
+            // The woods: the dust site nearest the Wolfrun approach, looking towards the sun.
+            let probe = presentation.frame(&world, start, debug_view([0.; 3], [1., 0., 0.]));
+            let woods = probe
+                .particle_sites
+                .life
+                .sites()
+                .iter()
+                .filter(|site| site.kind == Kind::Dust)
+                .min_by(|a, b| {
+                    let d = |s: &&mmorpg_presentation::ambient_life::Site| {
+                        (s.centre[0] + 110.).hypot(s.centre[2] - 20.)
+                    };
+                    d(a).total_cmp(&d(b))
+                })
+                .map(|site| [site.centre[0], site.centre[2]])
+                .unwrap();
+            let towards_sun = |hour: f32, eye: [f32; 2], above: f32| {
+                let sun = super::frame::DAY_CYCLE.to_sun(hour);
+                let flat = render_engine::glam::Vec2::new(sun.x, sun.z)
+                    .normalize_or(render_engine::glam::Vec2::X);
+                let y = ground(eye[0], eye[1]) + above;
+                debug_view(
+                    [eye[0], y, eye[1]],
+                    [eye[0] + flat.x * 30., y + 1.5, eye[1] + flat.y * 30.],
+                )
+            };
+            let shots = [
+                ("woods-golden", 17.4, towards_sun(17.4, woods, 1.8)),
+                ("woods-night", 22.5, towards_sun(10., woods, 1.8)),
+                (
+                    "stillwater-night",
+                    21.5,
+                    debug_view([-63.5, 13.74, -49.], [-82., 11.15, -56.]),
+                ),
+                (
+                    "barrowdown-cottage",
+                    10.,
+                    debug_view([521.5, 11., 642.], [516., 10.5, 636.5]),
+                ),
+                (
+                    "meadow-hillside",
+                    16.5,
+                    debug_view([530., 35., 640.], [750., 0., 620.]),
+                ),
+                // The Wolfrun ruins' glade at dusk (#1693): its authored fireflies.
+                (
+                    "wolfrun-ruins-dusk",
+                    18.75,
+                    debug_view([-92.8, 12.7, 52.], [-101., 12.4, 46.6]),
+                ),
+                (
+                    "wolfrun-ruins-glade",
+                    12.5,
+                    debug_view([-100.5, 14.2, 55.2], [-84., 11.6, 44.5]),
+                ),
+            ];
+            let size = [1920, 1080];
+            let instance = wgpu::Instance::default();
+            let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+            let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+            let mut renderer = SceneRenderer::new(&adapter, format, size[0], size[1])
+                .await
+                .unwrap();
+            let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("phase 0 shots"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let target = texture.create_view(&Default::default());
+            let timed = renderer
+                .device
+                .features()
+                .contains(wgpu::Features::TIMESTAMP_QUERY);
+            if timed {
+                renderer.frame.enable_gpu_timing(&renderer.device);
+            }
+            let info = adapter.get_info();
+            println!(
+                "adapter={} backend={:?} driver={} {} gpu_timestamps={timed}",
+                info.name, info.backend, info.driver, info.driver_info
+            );
+            let median = |values: &mut Vec<f64>| {
+                values.sort_by(f64::total_cmp);
+                values.get(values.len() / 2).copied().unwrap_or(f64::NAN)
+            };
+            let ms = |span: Duration| span.as_secs_f64() * 1e3;
+            let mut costs = Vec::new();
+            // One presentation clock through every render, so the particles always step forwards.
+            let mut clock = 0u64;
+            for (name, hour, view) in shots {
+                if only
+                    .as_ref()
+                    .is_some_and(|only| !only.iter().any(|o| o == name))
+                {
+                    continue;
+                }
+                let mut cost = serde_json::Map::new();
+                for quality in GraphicsQuality::ALL {
+                    renderer.set_quality(&crate::settings::Graphics {
+                        quality,
+                        preset: *quality.preset(),
+                        render_scale: RenderScale::Fixed(quality.preset().render_scale as f32),
+                    });
+                    for (state, shown) in [("before", false), ("after", true)] {
+                        renderer.frame.show_phase0(shown);
+                        let mut gpu = Vec::new();
+                        let mut prepare = Vec::new();
+                        let mut encode = Vec::new();
+                        let mut wall = Vec::new();
+                        let mut passes: Vec<(&str, Vec<f64>)> = Vec::new();
+                        for sample in 0..300 {
+                            // The first 240 frames (4 s) let the art stream in and the ambient
+                            // life populate; the last 60 are measured.
+                            clock += 1;
+                            let at = start + Duration::from_millis(1000 / 60 * clock);
+                            let mut frame = presentation.frame(&world, at, view);
+                            frame.lighting.set_hour(hour);
+                            if sample == 0 {
+                                // Every art the pose draws, uploaded before the first frame.
+                                for _ in 0..20 {
+                                    let deadline = Instant::now() + Duration::from_secs(5);
+                                    if renderer.frame.preload(&frame, deadline) {
+                                        break;
+                                    }
+                                }
+                            }
+                            let began = Instant::now();
+                            renderer.render(&target, &frame, &[], view, None).unwrap();
+                            renderer
+                                .device
+                                .poll(wgpu::PollType::Wait {
+                                    submission_index: None,
+                                    timeout: Some(Duration::from_secs(120)),
+                                })
+                                .unwrap();
+                            if sample < 240 {
+                                continue;
+                            }
+                            let profile = renderer.frame.profile();
+                            prepare.push(ms(profile.prepare));
+                            wall.push(ms(began.elapsed()));
+                            encode.push(ms(profile.encode));
+                            let Some(spans) = renderer
+                                .frame
+                                .gpu_passes(&renderer.device, &renderer.queue)
+                                .unwrap()
+                            else {
+                                continue;
+                            };
+                            gpu.push(spans.iter().map(|(_, span)| span).sum());
+                            for (label, span) in spans {
+                                match passes.iter_mut().find(|(seen, _)| *seen == label) {
+                                    Some((_, samples)) => samples.push(span),
+                                    None => passes.push((label, vec![span])),
+                                }
+                            }
+                        }
+                        let pixels =
+                            texture_pixels(&renderer, &texture, size, Duration::from_secs(10))
+                                .unwrap();
+                        image::save_buffer(
+                            directory.join(format!("{name}-{}-{state}.png", quality.name())),
+                            &pixels,
+                            size[0],
+                            size[1],
+                            image::ExtendedColorType::Rgba8,
+                        )
+                        .unwrap();
+                        let passes: serde_json::Map<_, _> = passes
+                            .into_iter()
+                            .map(|(label, mut spans)| (label.to_owned(), median(&mut spans).into()))
+                            .collect();
+                        let (life, sites) = renderer.frame.ambient_life();
+                        println!(
+                            "shot={name} {} {state} wall_ms={:.3} gpu_ms={:.3} prepare_ms={:.3} encode_ms={:.3} life_emitters={life} sites={sites} passes={}",
+                            quality.name(),
+                            median(&mut wall),
+                            median(&mut gpu),
+                            median(&mut prepare),
+                            median(&mut encode),
+                            serde_json::Value::Object(passes.clone()),
+                        );
+                        cost.insert(
+                            format!("{}-{state}", quality.name()),
+                            serde_json::json!({
+                                "gpuMs": median(&mut gpu),
+                                "prepareMs": median(&mut prepare),
+                                "wallMs": median(&mut wall),
+                                "encodeMs": median(&mut encode),
+                                "ambientLifeEmitters": life,
+                                "passes": passes,
+                            }),
+                        );
+                    }
+                }
+                costs.push(serde_json::json!({
+                    "name": name,
+                    "hour": hour,
+                    "eye": view.eye,
+                    "target": view.target,
+                    "cost": cost,
+                }));
+            }
+            let report = serde_json::json!({
+                "adapter": info.name,
+                "backend": format!("{:?}", info.backend),
+                "driver": format!("{} {}", info.driver, info.driver_info),
+                "size": size,
+                "shots": costs,
+            });
+            std::fs::write(
+                directory.join("cost.json"),
+                serde_json::to_string_pretty(&report).unwrap() + "\n",
+            )
+            .unwrap();
         });
     }
 

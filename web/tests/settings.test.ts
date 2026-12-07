@@ -143,7 +143,7 @@ const DEFAULT_HUD = Object.fromEntries(SETTINGS_DEFINITIONS.filter((definition) 
 const DEFAULT_NAMEPLATES = { mode: "all", scale: 1 };
 /** `auto` on a device suggested `medium` (the default until the suggestion is known, #1383). */
 const DEFAULT_GRAPHICS = {
-  graphicsQuality: "medium", graphicsQualityAuto: true, quality: { shadows: "medium", lodBias: 1.5, textureAnisotropy: 4 },
+  graphicsQuality: "medium", graphicsQualityAuto: true, quality: { shadows: "medium", lodBias: 1.5, textureAnisotropy: 4, ambientParticles: true },
   worldDetail: "medium", renderScale: 1,
 } as const;
 const DEFAULT_WHEELS = {
@@ -179,7 +179,7 @@ describe("graphics quality presets (#1383)", () => {
     preferences.setSuggestedQuality("low");
     expect(preferences.values()).toMatchObject({
       graphicsQuality: "low", graphicsQualityAuto: true, worldDetail: "low", renderScale: 0.75,
-      quality: { shadows: "low", lodBias: 2, textureAnisotropy: 1 },
+      quality: { shadows: "low", lodBias: 2, textureAnisotropy: 1, ambientParticles: false },
     });
     // Nothing about the suggestion is stored.
     expect(storage.getItem("mmorpg.settings.user.v1")).toBeNull();
@@ -188,7 +188,7 @@ describe("graphics quality presets (#1383)", () => {
     preferences.set(SETTING.worldDetail, { type: "choice", value: "medium" });
     expect(preferences.values()).toMatchObject({
       graphicsQuality: "high", graphicsQualityAuto: false, worldDetail: "medium", renderScale: 1,
-      quality: { shadows: "high", lodBias: 1, textureAnisotropy: 8 },
+      quality: { shadows: "high", lodBias: 1, textureAnisotropy: 8, ambientParticles: true },
     });
     expect(published).toEqual(["medium/medium/1", "low/low/0.75", "high/high/1", "high/medium/1"]);
 

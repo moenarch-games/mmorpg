@@ -511,8 +511,28 @@ sets render-engine's shadow profile (`render_engine::quality`, render-engine #20
 smaller maps, fewer cascades, far cascades redrawn less often), the nature and placed
 kits' level-of-detail bias (`Lods::update`; it picks coarser levels nearer the camera
 and never hides a placement), the ambient creatures (none at `low`), the campfire smoke
-and mist (off at `low`; combat impacts always burst), and the render scale when that
-setting is left to the preset (75 % at `low`). `scale_auto` runs render-engine's
+and mist and the ambient life (off at `low`; combat impacts always burst), render-engine's
+screen-space ambient occlusion (wired per preset, but off on every preset until
+render-engine #285's frame stalls are fixed; then `High` on high, `Medium` on medium) and
+`Bloom::EMISSIVE` (high and medium) (#1698), and the render scale when that
+setting is left to the preset (75 % at `low`). The device asks for render-engine's
+`renderer_limits` and, where the adapter has them, `RG11B10UFLOAT_RENDERABLE` and
+`TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`; a device without the occlusion's five storage
+textures draws without it. At every preset the fog's sun inscattering follows
+`lighting::sun_glow` (a warm haze towards the sun, strongest at golden hour).
+
+**Ambient life (#1698).** `mmorpg_presentation::ambient_life` derives sites from the placed
+woods (40 m cells: dust and fireflies where at least eight trees stand, leaves under four
+broadleaves, butterflies in clearings and at the wood's edge) and the still water
+(fireflies), plus the authored sites in `content/greyhaven/ambient-life.json`; area art adds
+its own sites there (the Wolfrun ruins' glade, #1693). The twelve nearest sites within 60 m run one cosmetic render-engine
+emitter each (chosen again after 4 m), spawning in their kind's hours of the zone clock:
+fireflies 18.6–5.5 h (HDR colour, so they bloom), butterflies 7–18.2 h, dust 6.5–19 h and leaves
+6–20 h, all unlit until render-engine #285 fixes lit alpha-blended particles. The quality profile's
+`cosmetic_particles` thins them (half on medium). The WebGL 2 page runs the same sites and
+emitter descriptions on three-lighting's CPU emitters. `greyhaven_phase0_shots`
+(`MMORPG_PHASE0_SHOTS=<dir>`, `--ignored`) shoots poses at each preset before and after
+these effects, with GPU time per pass. `scale_auto` runs render-engine's
 `RenderScaleController` on its `GpuFrameTimer`; without timestamp queries it holds
 100 %. High draws what the client drew before. Collision, targeting, authoritative
 visibility and gameplay cues are the same at every preset. `outpost_frame_time` takes
