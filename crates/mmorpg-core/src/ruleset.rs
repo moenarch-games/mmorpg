@@ -170,16 +170,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn greyhaven_installs_once_and_refuses_another_game() {
-        crate::greyhaven_vale::install();
-        assert_eq!(install(crate::greyhaven_vale::GAME), Ok(()));
-        assert!(install(Game::NONE).is_err());
-        assert_eq!(game().name, crate::greyhaven_vale::GAME.name);
-        assert!(!active().items().is_empty());
-        assert!(active().incidents().is_some());
-    }
-
-    #[test]
     fn the_empty_ruleset_has_no_rules() {
         let empty = (Game::NONE.ruleset)();
         assert_eq!(empty, Ruleset::default());

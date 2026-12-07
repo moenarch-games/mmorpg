@@ -261,8 +261,12 @@ pub(crate) fn files() -> Vec<File> {
     files
 }
 
-/// The catalogue of `sources`.
-pub(crate) fn load(sources: Sources) -> Result<AbilityCatalog, String> {
+/// The catalogue of `sources`, as [`crate::content_sources::check`] loads it.
+///
+/// # Errors
+///
+/// What the class or creature ability files get wrong, named by path.
+pub fn load(sources: Sources) -> Result<AbilityCatalog, String> {
     let classes: Vec<(&str, &str)> = CLASSES
         .iter()
         .map(|&(stem, text)| (stem, sources.text(&class_path(stem), text)))

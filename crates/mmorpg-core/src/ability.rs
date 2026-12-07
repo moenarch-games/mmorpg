@@ -541,7 +541,7 @@ pub enum Shot {
 
 pub(crate) mod catalog;
 mod identity;
-pub use catalog::{ABILITY_CATALOG, AbilityCatalog, ids};
+pub use catalog::{ABILITY_CATALOG, AbilityCatalog, ids, load as load_catalog};
 pub(crate) use identity::catalog_bytes;
 
 /// The catalog row of `id`, if any.
