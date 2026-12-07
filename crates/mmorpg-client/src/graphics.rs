@@ -460,24 +460,7 @@ async fn readback_sequence(
     #[allow(unused_variables)] prewarm_steps: u32,
     timeout: Duration,
 ) -> Result<Vec<u8>, ClientError> {
-    let instance = wgpu::Instance::default();
-    let adapter = instance.request_adapter(&Default::default()).await?;
-    let mut renderer =
-        SceneRenderer::new(&adapter, wgpu::TextureFormat::Rgba8UnormSrgb, width, height).await?;
-    let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("native smoke"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-    });
+    let (mut renderer, texture) = offscreen([width, height]).await?;
     let view = texture.create_view(&Default::default());
     let mut frames = frames.into_iter().peekable();
     if frames.peek().is_none() {
@@ -506,6 +489,51 @@ async fn readback_sequence(
         )?;
     }
     texture_pixels(&renderer, &texture, [width, height], timeout)
+}
+
+/// A renderer drawing into an offscreen texture of `size` that can be read back.
+async fn offscreen(
+    [width, height]: [u32; 2],
+) -> Result<(SceneRenderer, wgpu::Texture), ClientError> {
+    let instance = wgpu::Instance::default();
+    let adapter = instance.request_adapter(&Default::default()).await?;
+    let renderer =
+        SceneRenderer::new(&adapter, wgpu::TextureFormat::Rgba8UnormSrgb, width, height).await?;
+    let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("native smoke"),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    Ok((renderer, texture))
+}
+
+/// Draws `frames` in order on one GPU world and hands `each` every frame's pixels (#1693): a
+/// review walk-through, whose levels of detail and particles carry on from frame to frame.
+#[cfg(test)]
+async fn readback_each(
+    frames: impl IntoIterator<Item = (WorldFrame, CameraView)>,
+    size: [u32; 2],
+    mut each: impl FnMut(usize, Vec<u8>),
+) -> Result<(), ClientError> {
+    let (mut renderer, texture) = offscreen(size).await?;
+    let view = texture.create_view(&Default::default());
+    for (index, (frame, camera)) in frames.into_iter().enumerate() {
+        renderer.render(&view, &frame, &[], camera, None)?;
+        each(
+            index,
+            texture_pixels(&renderer, &texture, size, Duration::from_secs(30))?,
+        );
+    }
+    Ok(())
 }
 
 /// Read pixels from an existing GPU world; a window capture never creates another renderer.
@@ -818,10 +846,23 @@ mod tests {
                 .unwrap();
             let starter = presentation.camera_view(&mut OrbitCamera::default(), &world, start);
             let only = std::env::var("MMORPG_PROFILE_VIEW").ok();
+            // `MMORPG_PROFILE_POSE=<eye x,y,z>/<target x,y,z>` (metres) also times that view as
+            // `pose` (#1693): an area the fixed views do not look at.
+            let pose = std::env::var("MMORPG_PROFILE_POSE").ok().map(|value| {
+                let point = |text: &str| -> [f32; 3] {
+                    let axes: Vec<f32> = text.split(',').map(|v| v.trim().parse().unwrap()).collect();
+                    [axes[0], axes[1], axes[2]]
+                };
+                let (eye, target) = value
+                    .split_once('/')
+                    .expect("MMORPG_PROFILE_POSE is <eye x,y,z>/<target x,y,z>");
+                ("pose", debug_view(point(eye), point(target)), false)
+            });
             let views: Vec<_> = FRAME_TIME_VIEWS
                 .map(|(name, view)| (name, view, false))
                 .into_iter()
                 .chain([("starter", starter, false), ("crowd", CROWD_VIEW, true)])
+                .chain(pose)
                 .filter(|(name, ..)| only.as_deref().is_none_or(|only| only == *name))
                 .collect();
             assert!(!views.is_empty(), "MMORPG_PROFILE_VIEW names no view");
@@ -1094,7 +1135,7 @@ mod tests {
             let first = world.frame(0.0, true, view.eye, None);
             let sites = &first.particle_sites;
             assert!(!sites.campfires.is_empty() && !sites.mist.is_empty());
-            let environment = 3 * sites.campfires.len() + sites.mist.len();
+            let environment = 3 * sites.campfires.len() + sites.mist.len() + sites.glades.len();
             renderer.render(&target, &first, &[], view, None).unwrap();
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
 
@@ -1415,8 +1456,9 @@ mod tests {
 
     /// Native frames at the browser review shots' named poses (#865): every fixed `eye`/`target`
     /// pose (metres) in `scripts/review-poses.json`, or `MMORPG_REVIEW_POSES`, as `<name>.png` in
-    /// `MMORPG_REVIEW_SHOTS`, 1440×900 at the zone's hour. Entity-relative and player poses are
-    /// the browser's alone. `scripts/smoke-native.py --review-shots DIR` runs it.
+    /// `MMORPG_REVIEW_SHOTS`, 1440×900 at the pose's `hour` (#1693) or else the zone's.
+    /// Entity-relative and player poses are the browser's alone.
+    /// `scripts/smoke-native.py --review-shots DIR` runs it.
     #[test]
     #[ignore = "requires a GPU; scripts/smoke-native.py --review-shots runs this explicitly"]
     fn review_pose_shots() {
@@ -1440,7 +1482,7 @@ mod tests {
             let axis = |index: usize| axes.get(index)?.as_f64().map(|v| v as f32);
             Some([axis(0)?, axis(1)?, axis(2)?])
         };
-        let views: Vec<(String, CameraView)> = manifest["poses"]
+        let views: Vec<(String, CameraView, Option<f32>)> = manifest["poses"]
             .as_array()
             .unwrap()
             .iter()
@@ -1448,6 +1490,7 @@ mod tests {
                 Some((
                     pose["name"].as_str()?.to_owned(),
                     debug_view(point(&pose["eye"])?, point(&pose["target"])?),
+                    pose["hour"].as_f64().map(|hour| hour as f32),
                 ))
             })
             .collect();
@@ -1470,7 +1513,7 @@ mod tests {
             presentation.set_reduced_motion(true);
             presentation.push(projection, now).unwrap();
             let size = [1440, 900];
-            for (index, (name, view)) in views.into_iter().enumerate() {
+            for (index, (name, view, hour)) in views.into_iter().enumerate() {
                 // Settle the levels of detail at this view before the shot.
                 let now = now + Duration::from_secs(2 * index as u64);
                 for step in 0..4 {
@@ -1480,7 +1523,11 @@ mod tests {
                         view,
                     );
                 }
-                let frame = presentation.frame(&world, now, view);
+                let mut frame = presentation.frame(&world, now, view);
+                if let Some(hour) = hour {
+                    // The sky, sun and fog at the pose's hour, as `greyhaven_lighting_shots`.
+                    frame.lighting.set_hour(hour);
+                }
                 let pixels = readback(&frame, &[], view, size, None).await.unwrap();
                 let path = directory.join(format!("{name}.png"));
                 image::save_buffer(
@@ -1493,6 +1540,121 @@ mod tests {
                 .unwrap();
                 println!("saved {}", path.display());
             }
+        });
+    }
+
+    /// A native walk-through for review (#1693): the camera eases through the keys of
+    /// `MMORPG_REVIEW_WALK_PATH` (JSON: optional `size`, `fps` and `hour`, and `keys`, each an
+    /// `eye` and `target` in metres and its time `at` in seconds) in full motion, the ambient
+    /// animals walking and the particles drifting, as `frame-NNNN.png` in `MMORPG_REVIEW_WALK`;
+    /// `ffmpeg -framerate <fps> -i frame-%04d.png` makes the recording.
+    #[test]
+    #[ignore = "requires a GPU; manual review evidence"]
+    fn review_walk_frames() {
+        use mmorpg_core::ZoneCommand;
+        let (Some(directory), Some(path)) = (
+            std::env::var_os("MMORPG_REVIEW_WALK"),
+            std::env::var_os("MMORPG_REVIEW_WALK_PATH"),
+        ) else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let walk: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let point = |value: &serde_json::Value| -> [f32; 3] {
+            std::array::from_fn(|axis| {
+                value[axis].as_f64().expect("a point is three numbers") as f32
+            })
+        };
+        let keys: Vec<(f32, [f32; 3], [f32; 3])> = walk["keys"]
+            .as_array()
+            .expect("the walk lists its keys")
+            .iter()
+            .map(|key| {
+                (
+                    key["at"].as_f64().expect("each key has its time") as f32,
+                    point(&key["eye"]),
+                    point(&key["target"]),
+                )
+            })
+            .collect();
+        assert!(keys.len() >= 2, "a walk needs two keys");
+        let fps = walk["fps"].as_f64().unwrap_or(30.) as f32;
+        let size = [0, 1].map(|axis| {
+            walk["size"][axis]
+                .as_u64()
+                .map_or([1280, 720][axis], |v| v as u32)
+        });
+        let hour = walk["hour"].as_f64().map(|hour| hour as f32);
+        // Catmull-Rom through the keys, so the camera neither stops nor turns sharply at one.
+        let view_at = |seconds: f32| {
+            let last = keys.len() - 1;
+            let segment = keys
+                .iter()
+                .rposition(|key| key.0 <= seconds)
+                .unwrap_or(0)
+                .min(last - 1);
+            let span = (keys[segment + 1].0 - keys[segment].0).max(f32::EPSILON);
+            let u = ((seconds - keys[segment].0) / span).clamp(0., 1.);
+            let at = |index: usize| &keys[index.min(last)];
+            let (p0, p1, p2, p3) = (
+                at(segment.saturating_sub(1)),
+                at(segment),
+                at(segment + 1),
+                at(segment + 2),
+            );
+            let blend = |pick: fn(&(f32, [f32; 3], [f32; 3])) -> [f32; 3]| -> [f32; 3] {
+                let (a, b, c, d) = (pick(p0), pick(p1), pick(p2), pick(p3));
+                std::array::from_fn(|axis| {
+                    0.5 * (2. * b[axis]
+                        + (c[axis] - a[axis]) * u
+                        + (2. * a[axis] - 5. * b[axis] + 4. * c[axis] - d[axis]) * u * u
+                        + (3. * b[axis] - a[axis] - 3. * c[axis] + d[axis]) * u * u * u)
+                })
+            };
+            debug_view(blend(|key| key.1), blend(|key| key.2))
+        };
+        let count = (keys[keys.len() - 1].0 * fps).floor() as usize + 1;
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let mut zone =
+                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+            zone.add_player(1).unwrap();
+            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
+                .unwrap();
+            zone.advance_tick().unwrap();
+            let projection = zone.snapshot_for_player(1).unwrap();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            let now = Instant::now();
+            let mut presentation =
+                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
+            presentation.push(projection, now).unwrap();
+            let frames = (0..count).map(|index| {
+                let seconds = index as f32 / fps;
+                let view = view_at(seconds);
+                let at = now + Duration::from_secs_f32(seconds);
+                let mut frame = presentation.frame(&world, at, view);
+                if let Some(hour) = hour {
+                    frame.lighting.set_hour(hour);
+                }
+                (frame, view)
+            });
+            readback_each(frames, size, |index, pixels| {
+                image::save_buffer(
+                    directory.join(format!("frame-{index:04}.png")),
+                    &pixels,
+                    size[0],
+                    size[1],
+                    image::ExtendedColorType::Rgba8,
+                )
+                .unwrap();
+            })
+            .await
+            .unwrap();
+            println!("saved {count} frames in {}", directory.display());
         });
     }
 

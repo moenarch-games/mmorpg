@@ -14,6 +14,8 @@ A pose is one of:
 - `{"ambient": n, "offset": [dx, dy, dz]}`: looks at ambient animal `n`'s feet from that offset;
 - `{"player": true}`: the default third-person camera behind the character.
 
+Any pose may add `"hour"` (0–24, #1693): the sky, sun and fog at that hour instead of the zone's.
+
 Prerequisites: build web/ (bun run build). Run from the repository root:
     uv run --with playwright scripts/review-shots.py [--out artifacts/review] [--only NAME ...]
 Defaults to SwiftShader, which runs anywhere; `--gpu` renders on the host GPU instead (ANGLE
@@ -218,6 +220,10 @@ def main():
             report["poses"] = replay_combat(page, args.combat_recordings, args.out, args.renderer, args.only)
         else:
             for pose in poses:
+                # The Pages cycle's hour is 12 + seconds / 50 (`mmorpg_presentation::clock`).
+                hour = pose.get("hour")
+                page.evaluate("seconds => window.__valeDebug.setPresentationTime(seconds)",
+                              None if hour is None else (hour - 12) % 24 * 50)
                 used = pose_camera(page, pose)
                 frames(page, SETTLE_FRAMES)
                 path = args.out / f"{pose['name']}.png"

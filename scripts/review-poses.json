@@ -71,6 +71,48 @@
       "note": "The village brook at third-person height: wavelets, bank foam and caustics on the gravel (#1530)",
       "eye": [-3, 1.7, 28.5],
       "target": [-9, -0.1, 32.3]
+    },
+    {
+      "name": "wolfrun-ruins-eye",
+      "note": "The Wolfrun ruins at eye level from their gate: down the processional way to the tomb in the afternoon (#1693)",
+      "eye": [-78.5, 12.7, 48.2],
+      "target": [-100, 12.2, 47.3],
+      "hour": 16
+    },
+    {
+      "name": "wolfrun-ruins-path",
+      "note": "On the ruins' processional way among the broken columns, ivy and moss, at third-person height (#1693)",
+      "eye": [-87.5, 13.7, 49.6],
+      "target": [-99.5, 11.8, 45.5],
+      "hour": 15
+    },
+    {
+      "name": "wolfrun-ruins-clearing",
+      "note": "The ruins' clearing from its south-west corner: the precinct between the old trunks out to the gate and the deer (#1693)",
+      "eye": [-101.5, 14.6, 55.5],
+      "target": [-82, 11, 44],
+      "hour": 14
+    },
+    {
+      "name": "wolfrun-ruins-deer",
+      "note": "From the precinct out through the arch to the stag and does grazing at the gate, golden hour (#1693)",
+      "eye": [-91, 12.4, 45.5],
+      "target": [-79, 11.8, 48.5],
+      "hour": 17.2
+    },
+    {
+      "name": "wolfrun-ruins-dusk",
+      "note": "The ruins at dusk from the north-west corner over the broken wall (#1693)",
+      "eye": [-106.5, 13.4, 41],
+      "target": [-86, 11.6, 50],
+      "hour": 18
+    },
+    {
+      "name": "wolfrun-ruins-night",
+      "note": "The tomb and the colonnade at night from the gate (#1693)",
+      "eye": [-84, 13, 51],
+      "target": [-99, 12, 46],
+      "hour": 23
     }
   ]
 }
