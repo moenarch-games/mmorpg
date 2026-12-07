@@ -7,6 +7,10 @@
       "ambientParticles": false,
       "ambientOcclusion": "off",
       "bloom": false,
+      "foliageWind": true,
+      "backlitLeaves": false,
+      "alphaToCoverage": false,
+      "colorGrading": true,
       "renderScale": 0.75,
       "textureAnisotropy": 1
     },
@@ -15,8 +19,12 @@
       "worldDetail": "medium",
       "lodBias": 1.5,
       "ambientParticles": true,
-      "ambientOcclusion": "off",
+      "ambientOcclusion": "medium",
       "bloom": true,
+      "foliageWind": true,
+      "backlitLeaves": false,
+      "alphaToCoverage": true,
+      "colorGrading": true,
       "renderScale": 1.0,
       "textureAnisotropy": 4
     },
@@ -25,8 +33,12 @@
       "worldDetail": "high",
       "lodBias": 1.0,
       "ambientParticles": true,
-      "ambientOcclusion": "off",
+      "ambientOcclusion": "high",
       "bloom": true,
+      "foliageWind": true,
+      "backlitLeaves": true,
+      "alphaToCoverage": true,
+      "colorGrading": true,
       "renderScale": 1.0,
       "textureAnisotropy": 8
     }
