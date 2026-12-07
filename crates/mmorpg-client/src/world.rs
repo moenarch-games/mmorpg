@@ -159,6 +159,9 @@ pub struct ParticleSites {
     pub campfires: Vec<[f32; 3]>,
     /// Low mist wisps over the scenery's still water (lake and marsh pools).
     pub mist: Vec<MistPatch>,
+    /// Fireflies over Greyhaven's glades (`mmorpg_presentation::ambient::GLADES`,
+    /// #1693): each a box on the drawn ground.
+    pub glades: Vec<MistPatch>,
 }
 
 /// A box of mist over one water body: its centre on the surface and its half extents (x, z).
@@ -207,7 +210,22 @@ impl ParticleSites {
                 half: [metres(water.radii[0]) * 0.75, metres(water.radii[1]) * 0.75],
             })
             .collect();
-        Self { campfires, mist }
+        let glades = if scenery.greyhaven() {
+            mmorpg_presentation::ambient::GLADES
+                .iter()
+                .map(|&([x, z], [hx, hz])| MistPatch {
+                    centre: [metres(x), metres(scenery.surface_at(x, z)), metres(z)],
+                    half: [metres(hx), metres(hz)],
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Self {
+            campfires,
+            mist,
+            glades,
+        }
     }
 }
 

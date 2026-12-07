@@ -1,7 +1,7 @@
 //! The game-owned GPU particle effects of the native world (#769) over render-engine's
-//! emitters: Greyhaven's campfire flames, sparks and smoke, mist over its still water, and an
-//! authored burst on every zone-confirmed hit or block. render-engine owns the GPU simulation
-//! and drawing; this adapter only decides where and when. Anchors come from authored scenery
+//! emitters: Greyhaven's campfire flames, sparks and smoke, mist over its still water,
+//! fireflies over its glades (#1693), and an authored burst on every zone-confirmed hit or
+//! block. render-engine owns the GPU simulation and drawing; this adapter only decides where and when. Anchors come from authored scenery
 //! and from projection events the zone already delivered, never the other way round: nothing
 //! here feeds back into gameplay. The smoke and flame descriptions follow
 //! `render-engine/examples/kit_showcase.rs` (campfire_day/night), scaled to small campfires.
@@ -74,8 +74,9 @@ impl Effects {
     ) -> u32 {
         // `environment`: the graphics preset's ambient particles (#1383). Impacts, which
         // present confirmed hits, always burst.
-        let wanted =
-            environment && animate && !(sites.campfires.is_empty() && sites.mist.is_empty());
+        let wanted = environment
+            && animate
+            && !(sites.campfires.is_empty() && sites.mist.is_empty() && sites.glades.is_empty());
         if self
             .environment
             .as_ref()
@@ -155,6 +156,12 @@ impl Environment {
             let seed = 0x0315_7000 ^ (index as u32).wrapping_mul(0x85EB_CA6B);
             let id = world.add_emitter(&mist(Some(puff), patch, seed));
             world.set_emitter_transform(id, Mat4::from_translation(Vec3::from(patch.centre)));
+            emitters.push(id);
+        }
+        for (index, glade) in sites.glades.iter().enumerate() {
+            let seed = 0x6A4D_E000 ^ (index as u32).wrapping_mul(0xC2B2_AE35);
+            let id = world.add_emitter(&fireflies(Some(puff), glade, seed));
+            world.set_emitter_transform(id, Mat4::from_translation(Vec3::from(glade.centre)));
             emitters.push(id);
         }
         Self { sites, emitters }
@@ -632,6 +639,62 @@ fn mist(puff: Option<TextureId>, patch: &MistPatch, seed: u32) -> Emitter {
         lighting: Some(ParticleLighting::diffuse()),
         fog: true,
         blend: ParticleBlend::Alpha,
+        active: true,
+    }
+}
+
+/// Fireflies per square metre of glade, and the most one glade holds (#1693).
+const FIREFLY_DENSITY: f32 = 1.0 / 5.0;
+const FIREFLY_MAX: u32 = 96;
+
+/// Fireflies low over a glade (#1693): additive, unlit green-gold sparks that pulse as they
+/// wander. Like the campfires' flames, the sun outshines them by day; they glow at dusk and night.
+/// Unlit on purpose: a lit, alpha-blended speck (pollen in the light) measured a 20/70 ms
+/// alternating frame on the RTX 3060 Ti against 13 ms without it.
+fn fireflies(puff: Option<TextureId>, glade: &MistPatch, seed: u32) -> Emitter {
+    let lifetime = 7.0;
+    let [hx, hz] = glade.half;
+    let count = ((4.0 * hx * hz * FIREFLY_DENSITY).ceil() as u32).clamp(8, FIREFLY_MAX);
+    let glow = Vec4::new(2.4, 3.2, 0.7, 1.0);
+    let dim = Vec4::new(0.5, 0.7, 0.15, 0.6);
+    Emitter {
+        cosmetic: false,
+        capacity: count,
+        spawner: Spawner::rate(count as f32 / lifetime),
+        seed,
+        init: vec![
+            InitModifier::Position(Value::Uniform {
+                min: Vec3::new(-hx, 0.3, -hz),
+                max: Vec3::new(hx, 2.2, hz),
+            }),
+            InitModifier::Velocity(Value::Uniform {
+                min: Vec3::new(-0.3, -0.08, -0.3),
+                max: Vec3::new(0.3, 0.12, 0.3),
+            }),
+            InitModifier::Lifetime(Value::Const(lifetime)),
+            InitModifier::Age(Value::Uniform { min: 0.0, max: 6.0 }),
+        ],
+        accel: Vec3::ZERO,
+        size_over_life: Some(Gradient::new(vec![(0.0, Vec2::splat(0.06))])),
+        color_over_life: Some(ColorOverLife {
+            gradient: Gradient::new(vec![
+                (0.0, dim.with_w(0.0)),
+                (0.12, glow),
+                (0.3, dim),
+                (0.5, glow),
+                (0.7, dim),
+                (0.85, glow),
+                (1.0, dim.with_w(0.0)),
+            ]),
+            blend: ColorBlend::Overwrite,
+        }),
+        orient: Orient::CameraPlane,
+        texture: soft(puff),
+        roundness: 0.0,
+        depth_fade: 0.1,
+        lighting: None,
+        fog: true,
+        blend: ParticleBlend::Add,
         active: true,
     }
 }
