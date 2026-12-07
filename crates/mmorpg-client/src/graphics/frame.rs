@@ -17,7 +17,6 @@ use bytemuck::{Pod, Zeroable};
 use mmorpg_presentation::{
     ground::{Ground, Layer, MASK_CUTOFF, OVERLAY_ALPHA},
     lighting::{self, SceneLight},
-    lod::TINTS,
     quality::Host,
 };
 use render_engine::{
@@ -33,7 +32,10 @@ use render_engine::{
         Ambient, Camera, DayCycle, Fog, FogFalloff, MAX_CASCADES, Moon, PointLight, RAW_SUNLIGHT,
         Scene, ShadowFilter, ShadowMapSizes, Sky, Sun, SunShadows, Tonemapping,
     },
-    world::{Instance, InstanceId, MaterialId, MeshId, ShadowCasting, SkinId, TextureId, World},
+    world::{
+        Appearance, Instance, InstanceId, MaterialId, MeshId, ShadowCasting, SkinId, TextureId,
+        World,
+    },
 };
 // The frame's per-draw lookups (meshes, materials, retained nature) are keyed by this process's own
 // values, never by anything a peer sends, so they take a fast hash instead of SipHash (#1461).
@@ -118,9 +120,6 @@ struct CachedBatch {
     retained: Vec<InstanceId>,
     /// Whether this frame draws the batch.
     drawn: bool,
-    /// Drawn from the frame's instances, never retained: the water surfaces (#1530), since
-    /// render-engine finds the planes of its local reflections (#228) among those alone.
-    per_frame: bool,
     meshes: Vec<crate::world::ResourceKey>,
     materials: Vec<MaterialKey>,
 }
@@ -602,14 +601,12 @@ impl Post {
 /// One uploaded primitive of a tree or rock level (#49).
 struct NaturePart {
     mesh: MeshId,
-    fade_in: MeshId,
-    fade_out: MeshId,
-    /// The settled material per colour variation (`mmorpg_presentation::lod::TINTS`, #1675): the
-    /// base colour scaled, the untinted one the glTF material itself. A cross-fading level draws
-    /// its untinted dissolve copy for the fade's 0.35 s.
-    tinted: [MaterialId; TINTS.len()],
-    /// One dissolve material per fade step (`crate::nature::FADE_STEPS`).
-    fades: Vec<MaterialId>,
+    /// One material for every placement: colour variations (#1675) are the instances' tints and
+    /// cross-fades their dither fades (render-engine #277, #1705).
+    material: MaterialId,
+    /// The glTF material with its textures, before the preset's foliage look.
+    base: StandardMaterial,
+    plant: Option<crate::nature::Plant>,
     /// A layered surface's overlay (`crate::nature::Part::overlay`).
     overlay: bool,
     training_mesh: Option<Box<(Mesh, CullMode)>>,
@@ -626,19 +623,120 @@ struct NatureGpu {
     decoder: crate::nature::Decoder,
     streamed: FxHashMap<(usize, usize), Vec<NaturePart>>,
     waiting: FxHashMap<(usize, usize), usize>,
+    /// The preset's foliage look its plants' materials have.
+    look: FoliageLook,
+}
+
+/// What the graphics preset turns on for foliage (#1705): wind, backlit leaves and
+/// alpha-to-coverage edges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FoliageLook {
+    wind: bool,
+    backlight: bool,
+    coverage: bool,
+    /// Leaf cards with bent normals keep them on their back faces; off only for review's
+    /// before shots.
+    normals: bool,
+}
+
+impl Default for FoliageLook {
+    /// `high`'s, as the frame draws until a preset is applied.
+    fn default() -> Self {
+        Self::of(mmorpg_presentation::quality::GraphicsQuality::High.preset())
+    }
+}
+
+impl FoliageLook {
+    /// Before phase 1: still, unlit through, cut out hard, back faces flipped.
+    const NONE: Self = Self {
+        wind: false,
+        backlight: false,
+        coverage: false,
+        normals: false,
+    };
+
+    fn of(preset: &mmorpg_presentation::quality::QualityPreset) -> Self {
+        Self {
+            wind: preset.foliage_wind,
+            backlight: preset.backlit_leaves,
+            coverage: preset.alpha_to_coverage,
+            normals: true,
+        }
+    }
+}
+
+/// A plant part's material in a foliage `look` (#1705, `mmorpg_presentation::foliage`): the
+/// whole plant bends in the wind from its origin, its leaves flutter, let the light through,
+/// keep their authored normals on back faces and anti-alias their masked edges by coverage.
+/// Every other part keeps `base`.
+fn foliage_material(
+    base: &StandardMaterial,
+    plant: Option<crate::nature::Plant>,
+    look: FoliageLook,
+) -> StandardMaterial {
+    use mmorpg_presentation::foliage;
+    use render_engine::{
+        material::{BackFaceNormals, Translucency},
+        wind::{FoliageWind, WindWeights},
+    };
+    let Some(plant) = plant else {
+        return *base;
+    };
+    let mut material = *base;
+    if look.wind {
+        let wind = foliage::plant_wind(plant.kind, plant.height, plant.leaves);
+        material.wind = Some(FoliageWind {
+            sway: wind.sway,
+            height: wind.height,
+            branch: wind.branch,
+            flutter: wind.flutter,
+            weights: if plant.vertex_weights {
+                WindWeights::VertexColor
+            } else {
+                WindWeights::Height
+            },
+        });
+    }
+    if plant.leaves {
+        if look.normals && plant.bent_normals {
+            material.back_face_normals = BackFaceNormals::Keep;
+        }
+        if look.backlight
+            && let Some(light) = foliage::backlight(plant.kind)
+        {
+            material.translucency = Some(Translucency {
+                diffuse_transmission: light.diffuse_transmission,
+                thickness: light.thickness,
+                forward_scatter: light.forward_scatter,
+                forward_scatter_exponent: light.forward_scatter_exponent,
+            });
+        }
+        if look.coverage && matches!(material.alpha_mode, AlphaMode::Mask(_)) {
+            material.alpha_mode = AlphaMode::AlphaToCoverage;
+        }
+    }
+    material
 }
 
 /// A drawn tree or rock level's identity among the frame's nature draws (#728): its entry,
 /// level, placement, dissolve state and colour variation.
 type NatureKey = (usize, usize, [u32; 16], u32, i8);
 
-/// The [`NaturePart::tinted`] slot of a colour variation in percent; the untinted one for any
-/// other.
-fn tint_slot(percent: i8) -> usize {
-    TINTS
-        .iter()
-        .position(|tint| *tint == percent)
-        .unwrap_or(TINTS.len() / 2)
+/// A nature draw's tint and dither fade (render-engine #277): its colour variation in percent
+/// (#1675) as a grey tint; settled whole, incoming at its share `t` of pixels, outgoing (`-t`)
+/// at `t − 1`, exactly the pixels the incoming level leaves.
+fn nature_appearance(draw: &crate::world::NatureDraw) -> Appearance {
+    let factor = 1. + f32::from(draw.tint) / 100.;
+    Appearance {
+        tint: Vec3::splat(factor),
+        fade: if draw.fade >= 1. {
+            1.
+        } else if draw.fade > 0. {
+            draw.fade
+        } else {
+            -draw.fade - 1.
+        },
+    }
 }
 
 fn nature_key(draw: &crate::world::NatureDraw) -> NatureKey {
@@ -693,7 +791,7 @@ impl NatureGpu {
                     if past(deadline) {
                         return false;
                     }
-                    uploaded.push(Self::part(world, textures, part, training));
+                    uploaded.push(Self::part(world, textures, part, training, self.look));
                 }
             }
         }
@@ -706,9 +804,10 @@ impl NatureGpu {
         textures: &[TextureId],
         part: &crate::nature::Part,
         training: bool,
+        look: FoliageLook,
     ) -> NaturePart {
         let texture = |slot: Option<usize>| slot.map(|i| textures[i]);
-        let material = StandardMaterial {
+        let base = StandardMaterial {
             base_color_texture: texture(part.textures.base_color),
             normal_map_texture: part
                 .textures
@@ -718,30 +817,11 @@ impl NatureGpu {
             metallic_roughness_texture: texture(part.textures.metallic_roughness),
             ..part.material
         };
-        let untinted = world.add_material(&material);
         NaturePart {
             mesh: world.add_mesh(&part.mesh),
-            fade_in: world.add_mesh(&part.fade_in),
-            fade_out: world.add_mesh(&part.fade_out),
-            fades: (0..crate::nature::FADE_STEPS)
-                .map(|step| {
-                    world.add_material(&crate::nature::fade_material(
-                        &material,
-                        crate::nature::fade_threshold(step),
-                    ))
-                })
-                .collect(),
-            tinted: TINTS.map(|percent| {
-                if percent == 0 {
-                    untinted
-                } else {
-                    let factor = 1. + f32::from(percent) / 100.;
-                    world.add_material(&StandardMaterial {
-                        base_color: material.base_color * Vec4::new(factor, factor, factor, 1.),
-                        ..material
-                    })
-                }
-            }),
+            material: world.add_material(&foliage_material(&base, part.plant, look)),
+            base,
+            plant: part.plant,
             overlay: part.overlay,
             training_mesh: training.then(|| {
                 let vertices = part
@@ -814,7 +894,7 @@ impl NatureGpu {
                     key,
                     parts
                         .iter()
-                        .map(|part| Self::part(world, &self.textures, part, training))
+                        .map(|part| Self::part(world, &self.textures, part, training, self.look))
                         .collect(),
                 );
                 self.waiting.remove(&key);
@@ -833,35 +913,47 @@ impl NatureGpu {
             .map(Vec::as_slice)
     }
 
-    /// The instances of one drawn tree or rock level: settled, or its dissolve copy.
+    /// The instances of one drawn tree or rock level, tinted and, while it cross-fades,
+    /// dithered ([`nature_appearance`]).
     fn instances(&self, draw: &crate::world::NatureDraw, out: &mut Vec<Instance>) {
         let Some(parts) = self.parts(draw) else {
             return;
         };
         let world_from_local = Mat4::from_cols_array(&draw.model);
-        let steps = crate::nature::FADE_STEPS;
-        let step = |threshold: f32| ((threshold * steps as f32) as usize).min(steps - 1);
+        let appearance = nature_appearance(draw);
         for part in parts {
             // A layered surface's overlay (#732) covers only a settled level.
             if part.overlay && draw.fade < 1. {
                 continue;
             }
-            let (mesh, material) = if draw.fade >= 1. {
-                (part.mesh, part.tinted[tint_slot(draw.tint)])
-            } else if draw.fade > 0. {
-                // Incoming: kept where its noise reaches 1 - t.
-                (part.fade_in, part.fades[step(1. - draw.fade)])
-            } else {
-                // Outgoing: kept where the complementary noise reaches t.
-                (part.fade_out, part.fades[step(-draw.fade)])
-            };
             out.push(Instance {
-                mesh,
-                material,
+                mesh: part.mesh,
+                material: part.material,
                 world_from_local,
                 skin: None,
                 shadow: ShadowCasting::ALL,
+                appearance,
             });
+        }
+    }
+
+    /// Gives every uploaded plant part the preset's foliage `look` (#1705), once per change.
+    fn restyle(&mut self, world: &mut World, look: FoliageLook) {
+        if look == self.look {
+            return;
+        }
+        self.look = look;
+        let parts = self
+            .levels
+            .iter()
+            .flatten()
+            .flatten()
+            .chain(self.streamed.values().flatten());
+        for part in parts.filter(|part| part.plant.is_some()) {
+            world.set_material(
+                part.material,
+                &foliage_material(&part.base, part.plant, look),
+            );
         }
     }
 }
@@ -892,6 +984,11 @@ pub(super) struct FrameRenderer {
     phase0: bool,
     /// Water v2 is drawn (#1530); off only for review's before shots.
     water_v2: bool,
+    /// The preset's foliage look, wind and colour grade (#1705) ...
+    foliage: FoliageLook,
+    color_grading: bool,
+    /// ... drawn; off only for review's before shots.
+    phase1: bool,
     /// The viewport draws local reflections on water (render-engine#228).
     water_reflections: Option<WaterReflections>,
     /// The dynamic render scale's controller and GPU timer while the player asks for it.
@@ -1007,6 +1104,9 @@ impl FrameRenderer {
             post_applied: None,
             phase0: true,
             water_v2: true,
+            foliage: FoliageLook::default(),
+            color_grading: true,
+            phase1: true,
             water_reflections: water_reflections(QualityProfile::High),
             auto_scale: None,
             meshes: FxHashMap::default(),
@@ -1185,6 +1285,9 @@ impl FrameRenderer {
         self.ambient_particles = preset.ambient_particles;
         self.post = Post::of(preset);
         self.apply_post();
+        self.foliage = FoliageLook::of(preset);
+        self.color_grading = preset.color_grading;
+        self.apply_foliage();
         match scale {
             super::RenderScale::Fixed(scale) => {
                 self.auto_scale = None;
@@ -1212,6 +1315,73 @@ impl FrameRenderer {
             self.phase0 = shown;
             self.apply_post();
         }
+    }
+
+    /// Review only (#1705): draws without phase 1's foliage wind, backlit leaves,
+    /// alpha-to-coverage, kept back-face normals and colour grade, for before/after shots in
+    /// one build. Cheap every frame.
+    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    pub(super) fn show_phase1(&mut self, shown: bool) {
+        if shown != self.phase1 {
+            self.phase1 = shown;
+            self.apply_foliage();
+        }
+    }
+
+    /// The preset's foliage look on the nature library's plants, once per change.
+    fn apply_foliage(&mut self) {
+        let look = if self.phase1 {
+            self.foliage
+        } else {
+            FoliageLook::NONE
+        };
+        self.nature.restyle(&mut self.world, look);
+    }
+
+    /// The day's wind and Greyhaven's grade for one frame's `lighting` (#1705): the
+    /// viewport's wind while the preset moves foliage, the grade blended by the sun's height,
+    /// the forest interior and the cave or building the viewer is in.
+    fn apply_atmosphere(&mut self, lighting: &Lighting) {
+        use mmorpg_presentation::{foliage, grading};
+        use render_engine::grading::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
+        let wind = (self.phase1 && self.foliage.wind && lighting.sky).then(|| {
+            let w = foliage::wind_at(lighting.hour);
+            render_engine::wind::Wind {
+                direction: Vec2::from(w.direction),
+                strength: w.strength,
+                gust_strength: w.gust_strength,
+                gust_spacing: w.gust_spacing,
+                gust_speed: w.gust_speed,
+            }
+        });
+        self.viewport.set_wind(wind);
+        let grade = (self.phase1 && self.color_grading && lighting.sky).then(|| {
+            let elevation = lighting::sun_elevation(DAY_CYCLE.to_sun(lighting.hour).y);
+            grading::greyhaven(elevation, lighting.forest, lighting.interior)
+        });
+        let section = |s: grading::Section| ColorGradingSection {
+            saturation: s.saturation,
+            contrast: s.contrast,
+            gamma: s.gamma,
+            gain: s.gain,
+            lift: s.lift,
+        };
+        let grading = grade.map_or_else(ColorGrading::default, |g| ColorGrading {
+            global: ColorGradingGlobal {
+                exposure: g.exposure,
+                temperature: g.temperature,
+                tint: g.tint,
+                post_saturation: g.post_saturation,
+                ..ColorGradingGlobal::default()
+            },
+            shadows: section(g.shadows),
+            midtones: section(g.midtones),
+            highlights: section(g.highlights),
+        });
+        if grading != self.viewport.color_grading() {
+            self.viewport.set_color_grading(grading);
+        }
+        self.viewport.set_deband_dither(grade.is_some());
     }
 
     /// The preset's ambient occlusion and bloom on the viewport (render-engine #232, #233),
@@ -1424,6 +1594,7 @@ impl FrameRenderer {
                 proxies,
                 ..ShadowCasting::ALL
             },
+            appearance: Appearance::DEFAULT,
         }
     }
 
@@ -1439,7 +1610,7 @@ impl FrameRenderer {
             ..
         } = self;
         let cached = batches.get_mut(&key).expect("resolved above");
-        if cached.drawn || cached.per_frame {
+        if cached.drawn {
             cached.drawn = true;
             instances.extend_from_slice(&cached.instances);
             return;
@@ -1641,7 +1812,6 @@ impl FrameRenderer {
                     instances,
                     retained: Vec::new(),
                     drawn: false,
-                    per_frame: batch.iter().any(|draw| draw.material.water.is_some()),
                     meshes: meshes.into_iter().collect(),
                     materials: materials.into_iter().collect(),
                 },
@@ -1795,6 +1965,7 @@ impl FrameRenderer {
             self.profile.particle_step = particle_started.elapsed();
         }
         let mut scene = scene(&frame.lighting, view);
+        self.apply_atmosphere(&frame.lighting);
         // Water ripples move with the presentation clock; reduced motion holds them still.
         if frame.particles_animated {
             scene.time = frame.particle_seconds as f32;

@@ -505,26 +505,6 @@ fn ambient_life_walk(scenery: &mmorpg_scenery::Scenery) -> Vec<String> {
         .collect()
 }
 
-/// The water batch the native and WebGPU renderers submit every frame instead of retaining
-/// (#1530, so render-engine finds its reflection planes): one instance per draw of the static
-/// scene's water, whatever the camera sees.
-fn water_submission(scene: &StaticScene) -> Vec<String> {
-    vec![sample(
-        &[("frames", 1)],
-        &[
-            ("water_instances", scene.water.len()),
-            (
-                "water_surfaces",
-                scene
-                    .water
-                    .iter()
-                    .filter(|draw| draw.material.water.is_some())
-                    .count(),
-            ),
-        ],
-    )]
-}
-
 fn main() {
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     if std::env::args().any(|arg| arg == "--report") {
@@ -603,7 +583,6 @@ fn main() {
     let operations = [
         ("ambient-life-frame", ambient_life_walk(&scenery)),
         ("water-body-lookup", water_lookup()),
-        ("water-surface-submission", water_submission(&scene)),
         ("camera-only-frames", camera),
         ("region-walk", walk),
         ("unit-frame", unit_frames),
