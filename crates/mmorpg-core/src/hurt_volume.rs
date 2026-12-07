@@ -26,14 +26,19 @@
 //! - **Held low.** A body its capsule keeps low under a ceiling after a roll (#1605) is pressed
 //!   down to that capsule's top, its volumes drawn toward its feet.
 //!
+//! - **Bound first (#1653).** An attack tests a candidate's whole-body [`HurtBound`], read
+//!   with its plan and height ([`ZoneSimulation::hurt_for`]), before looking up its pose or
+//!   placing a volume, and passes over a body the bound rules out. The bound only saves work:
+//!   the volume tests decide every hit, and debug builds check each placed body lies inside it.
+//!
 //! Collision and movement keep the physics bodies; only attacks read these volumes. The work
 //! the tests do is counted for the work contract ([`HurtCounters`]).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sim_combat::hurt::{
-    self, BodyPlan, Heading, HurtLoop, HurtPose, HurtTrack, HurtWork, LoopMotion, PlacedHurt,
-    PoseBlend,
+    self, BodyPlan, Heading, HurtBound, HurtLoop, HurtPose, HurtTrack, HurtWork, LoopMotion,
+    PlacedHurt, PoseBlend,
 };
 
 use crate::entity::body_id;
@@ -112,6 +117,13 @@ pub(crate) struct HurtCounters {
     bodies: AtomicU64,
     volume_tests: AtomicU64,
     distance_evaluations: AtomicU64,
+    /// Whole-body bound tests (#1653), each a distance or two and a turn.
+    bound_tests: AtomicU64,
+    /// Bodies a bound test ruled out before they were placed.
+    bound_rejections: AtomicU64,
+    /// With the bounds off every candidate is placed and tested, the reference the bounds are
+    /// compared against (#1653). Never canonical state.
+    pub(crate) bounds_off: bool,
 }
 
 impl HurtCounters {
@@ -119,6 +131,8 @@ impl HurtCounters {
         self.bodies.store(0, Ordering::Relaxed);
         self.volume_tests.store(0, Ordering::Relaxed);
         self.distance_evaluations.store(0, Ordering::Relaxed);
+        self.bound_tests.store(0, Ordering::Relaxed);
+        self.bound_rejections.store(0, Ordering::Relaxed);
     }
 
     pub(crate) fn add(&self, work: HurtWork) {
@@ -128,14 +142,31 @@ impl HurtCounters {
             .fetch_add(work.distance_evaluations, Ordering::Relaxed);
     }
 
-    /// Bodies placed, volume tests and distance evaluations so far this tick.
-    pub(crate) fn read(&self) -> [u64; 3] {
+    /// Bodies placed, volume tests, distance evaluations, bound tests and bound rejections so
+    /// far this tick.
+    pub(crate) fn read(&self) -> [u64; 5] {
         [
             self.bodies.load(Ordering::Relaxed),
             self.volume_tests.load(Ordering::Relaxed),
             self.distance_evaluations.load(Ordering::Relaxed),
+            self.bound_tests.load(Ordering::Relaxed),
+            self.bound_rejections.load(Ordering::Relaxed),
         ]
     }
+}
+
+/// What placing a unit's body for an attack reads (#1653), read once for both its whole-body
+/// bound and, if the attack may reach that, its volumes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HurtFrame {
+    unit: EntityRef,
+    centre: Vec3i,
+    half: Vec3i,
+    /// How far its capsule is trimmed from the top under a ceiling (#1605).
+    top: i32,
+    plan: Option<(BodyPlan, i32, u16)>,
+    /// The cylinder every volume the body may be placed with lies inside.
+    pub(crate) bound: HurtBound,
 }
 
 /// The capsule standing for a prop's collision box `centre ± half`: along its longest axis, as
@@ -456,6 +487,19 @@ impl ZoneSimulation {
     /// a rewound position. `None` once its body is gone, or for a dead player or creature
     /// (#1604): no attack can reach a corpse, which lies wherever its death clip throws it.
     pub(crate) fn hurt_at(&self, unit: EntityRef, centre: Vec3i) -> Option<PlacedHurt> {
+        self.hurt_frame(unit, centre)
+            .map(|frame| self.place_frame(&frame))
+    }
+
+    /// `unit`'s hurt volumes where it stands now.
+    pub(crate) fn hurt_of(&self, unit: EntityRef) -> Option<PlacedHurt> {
+        let centre = self.world.body(body_id(unit))?.position();
+        self.hurt_at(unit, centre)
+    }
+
+    /// What placing `unit`'s body centred at `centre` reads, with its whole-body bound
+    /// (#1653): `None` exactly when [`Self::hurt_at`] has no body.
+    pub(crate) fn hurt_frame(&self, unit: EntityRef, centre: Vec3i) -> Option<HurtFrame> {
         let dead = match unit {
             EntityRef::Player(id) => self.players.get(&id).is_some_and(|p| !p.is_alive()),
             EntityRef::Creature(id) => self.creatures.get(&id).is_some_and(|c| !c.is_alive()),
@@ -465,30 +509,111 @@ impl ZoneSimulation {
             return None;
         }
         let body = self.world.body(body_id(unit))?;
-        let half = body.half_extents();
+        let (half, top) = (body.half_extents(), i32::from(body.trim().top));
+        let plan = self.body_plan(unit);
+        let bound = match plan {
+            Some((plan, height, _)) => {
+                HurtBound::of_plan(plan, hurt::feet_below(centre, half.y), height)
+            }
+            None => HurtBound::of_box([centre.x, centre.y, centre.z], [half.x, half.y, half.z]),
+        };
+        Some(HurtFrame {
+            unit,
+            centre,
+            half,
+            top,
+            plan,
+            bound,
+        })
+    }
+
+    /// The volumes of the body `frame` reads.
+    fn place_frame(&self, frame: &HurtFrame) -> PlacedHurt {
+        let HurtFrame {
+            unit,
+            centre,
+            half,
+            top,
+            ..
+        } = *frame;
         self.hurt_counters.bodies.fetch_add(1, Ordering::Relaxed);
-        let Some((plan, height, facing)) = self.body_plan(unit) else {
-            return Some(box_hurt(centre, half));
+        let Some((plan, height, facing)) = frame.plan else {
+            return box_hurt(centre, half);
         };
         let (pose, facing) = self.hurt_pose(unit, plan, facing);
         let feet = hurt::feet_below(centre, half.y);
         let placed = hurt::place(pose, feet, facing, height);
         // A body held low under a ceiling after its roll (#1605) is no taller than its capsule;
         // a roll follows its own measured track.
-        let top = i32::from(body.trim().top);
         let rolling = matches!(unit, EntityRef::Player(id)
             if self.players.get(&id).is_some_and(|player| player.roll.rolling().is_some()));
-        Some(if top > 0 && !rolling {
+        let placed = if top > 0 && !rolling {
             placed.held_below(feet.y, feet.y + 2 * half.y - top)
         } else {
             placed
-        })
+        };
+        debug_assert!(
+            frame.bound.encloses(&placed),
+            "{unit:?}'s body leaves its bound (#1653): {:?}",
+            frame.bound
+        );
+        placed
     }
 
-    /// `unit`'s hurt volumes where it stands now.
-    pub(crate) fn hurt_of(&self, unit: EntityRef) -> Option<PlacedHurt> {
+    /// `unit`'s hurt volumes where it stands now for an attack that `may_reach` a body inside a
+    /// bound (#1653): `None` once its body is gone, as [`Self::hurt_of`]; `Some(None)` when the
+    /// attack cannot reach the body's bound, which places nothing.
+    pub(crate) fn hurt_for(
+        &self,
+        unit: EntityRef,
+        may_reach: impl FnOnce(&HurtBound) -> bool,
+    ) -> Option<Option<PlacedHurt>> {
         let centre = self.world.body(body_id(unit))?.position();
-        self.hurt_at(unit, centre)
+        self.hurt_for_at(unit, centre, may_reach)
+    }
+
+    /// [`Self::hurt_for`] with the body centred at `centre`.
+    pub(crate) fn hurt_for_at(
+        &self,
+        unit: EntityRef,
+        centre: Vec3i,
+        may_reach: impl FnOnce(&HurtBound) -> bool,
+    ) -> Option<Option<PlacedHurt>> {
+        let frame = self.hurt_frame(unit, centre)?;
+        Some(
+            self.bound_admits(&frame.bound, may_reach)
+                .then(|| self.place_frame(&frame)),
+        )
+    }
+
+    /// Whether an attack that `may_reach` a body inside `bound` goes on to its volumes, counted
+    /// for the work contract (#1653); always with the bounds off.
+    pub(crate) fn bound_admits(
+        &self,
+        bound: &HurtBound,
+        may_reach: impl FnOnce(&HurtBound) -> bool,
+    ) -> bool {
+        if self.hurt_counters.bounds_off {
+            return true;
+        }
+        self.hurt_counters
+            .bound_tests
+            .fetch_add(1, Ordering::Relaxed);
+        let admits = may_reach(bound);
+        if !admits {
+            self.hurt_counters
+                .bound_rejections
+                .fetch_add(1, Ordering::Relaxed);
+        }
+        admits
+    }
+
+    /// With `on` (the default) attacks rule bodies out by their whole-body bounds before
+    /// placing them (#1653); off, every candidate is placed and tested, the reference the bounds
+    /// are compared against. Never changes an outcome, only the work.
+    #[doc(hidden)]
+    pub fn use_hurt_bounds(&mut self, on: bool) {
+        self.hurt_counters.bounds_off = !on;
     }
 
     /// Counts a test's work.
@@ -542,27 +667,36 @@ impl ZoneSimulation {
     /// on `target`'s body now (#1539): its striking part's ball, or for a humanoid its reference
     /// sword's slash aimed at the body, meets one of the target's volumes.
     pub(crate) fn blow_lands(&self, source: EntityRef, target: EntityRef, heavy: bool) -> bool {
-        let Some(body) = self.hurt_of(target) else {
-            return false;
-        };
         let mut work = HurtWork::default();
         let ball = match source {
             EntityRef::Creature(id) => self.creature_blow_ball(id, heavy),
             _ => None,
         };
         let lands = if let Some((centre, radius)) = ball {
-            body.touches_ball(centre, radius, &mut work)
+            self.hurt_for(target, |bound| bound.may_touch_ball(centre, radius))
+                .flatten()
+                .is_some_and(|body| body.touches_ball(centre, radius, &mut work))
         } else if let (Some((plan, height, facing)), Some(striker)) =
             (self.body_plan(source), self.world.body(body_id(source)))
         {
             let feet = hurt::feet_below(striker.position(), striker.half_extents().y);
             match plan {
-                BodyPlan::Humanoid => crate::combat::BasicTrace::humanoid_blow(height)
-                    .covers(feet, facing, None, &body, &mut work),
+                BodyPlan::Humanoid => {
+                    let blow = crate::combat::BasicTrace::humanoid_blow(height);
+                    let reach = blow.bound(0..usize::MAX, None);
+                    self.hurt_for(target, |bound| {
+                        reach.is_some_and(|reach| reach.may_touch(feet, facing, bound))
+                    })
+                    .flatten()
+                    .is_some_and(|body| blow.covers(feet, facing, None, &body, &mut work))
+                }
                 // A companion beast bites with its own head.
                 _ => hurt::blow_point(plan, false).is_some_and(|point| {
                     let (centre, radius) = hurt::place_blow(point, feet, facing, height);
-                    body.touches_ball(centre, radius + BLOW_SLACK_UNITS, &mut work)
+                    let radius = radius + BLOW_SLACK_UNITS;
+                    self.hurt_for(target, |bound| bound.may_touch_ball(centre, radius))
+                        .flatten()
+                        .is_some_and(|body| body.touches_ball(centre, radius, &mut work))
                 }),
             }
         } else {
@@ -582,26 +716,27 @@ impl ZoneSimulation {
 
 impl ZoneSimulation {
     /// The squared XZ distance from `centre` to the nearest surface of `unit`'s volumes (#1539),
-    /// zero inside one: how far an area attack must reach to catch its body. `None` once its
-    /// body is gone.
-    pub(crate) fn hurt_xz_distance_squared(
+    /// zero inside one, when an area of `radius` about `centre` reaches it: `None` once its body
+    /// is gone or when the area misses it, its whole-body bound first (#1653).
+    pub(crate) fn hurt_area_distance_squared(
         &self,
         unit: EntityRef,
         centre: [i32; 2],
+        radius: i32,
     ) -> Option<i64> {
-        let body = self.hurt_of(unit)?;
+        let body = self.hurt_for(unit, |bound| bound.may_reach_xz(centre, radius))??;
         let mut work = HurtWork::default();
         let distance = body.xz_distance_squared(centre, &mut work);
         self.count_hurt(work);
-        Some(distance)
+        (distance <= i64::from(radius).pow(2)).then_some(distance)
     }
 
     /// Whether an area of `radius` about `centre` (XZ) reaches one of `unit`'s volumes (#1539).
     pub(crate) fn hurt_within_xz(&self, unit: EntityRef, centre: [i32; 2], radius: i32) -> bool {
         self.hurt_near(unit, centre, radius)
             && self
-                .hurt_xz_distance_squared(unit, centre)
-                .is_some_and(|distance| distance <= i64::from(radius).pow(2))
+                .hurt_area_distance_squared(unit, centre, radius)
+                .is_some()
     }
 }
 
@@ -614,5 +749,69 @@ impl ZoneSimulation {
             let reach = i64::from(reach.saturating_add(HURT_BROAD_UNITS));
             crate::reach::xz_distance_squared(centre, [at.x, at.z]) <= reach * reach
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every body the shipped zones place, plan and height (#1653): players and their wolf form,
+    /// minions and companions, and every creature template, a dummy or prop by its box.
+    fn shipped_bodies() -> Vec<(String, Option<BodyPlan>, [i32; 3])> {
+        let player = crate::PLAYER_HALF_EXTENTS_UNITS;
+        let mut bodies = vec![
+            ("player".to_owned(), Some(BodyPlan::Humanoid), player),
+            (
+                "wolf form".to_owned(),
+                Some(BodyPlan::Wolf),
+                [0, WOLF_FORM_HEIGHT_UNITS / 2, 0],
+            ),
+            (
+                "minion".to_owned(),
+                Some(BodyPlan::Humanoid),
+                crate::minion::MINION_HALF_EXTENTS_UNITS,
+            ),
+            (
+                "companion".to_owned(),
+                Some(BodyPlan::Wolf),
+                crate::minion::COMPANION_HALF_EXTENTS_UNITS,
+            ),
+        ];
+        let zones = [
+            crate::content::greyhaven_vale::content(),
+            crate::content::redbrand_depths::content(),
+            crate::content::seam_test::west(),
+            crate::content::seam_test::east(),
+        ];
+        for content in zones {
+            for template in content.creature_templates() {
+                let plan = match template.prop() {
+                    Some(crate::PropKind::TrainingDummy) => Some(BodyPlan::Dummy),
+                    Some(_) => None,
+                    None => family_plan(template.family),
+                };
+                bodies.push((template.name.clone(), plan, template.half_extents));
+            }
+        }
+        bodies
+    }
+
+    /// The broad reach every candidate query and [`ZoneSimulation::hurt_near`] widen by covers
+    /// every shipped body's whole-body bound (#1653): no body any volume of which an attack
+    /// could reach is left out before its bound is tested.
+    #[test]
+    fn the_broad_reach_covers_every_shipped_bodys_bound() {
+        for (name, plan, half) in shipped_bodies() {
+            let bound = match plan {
+                Some(plan) => HurtBound::of_plan(plan, Vec3i::ZERO, 2 * half[1]),
+                None => HurtBound::of_box([0, 0, 0], half),
+            };
+            assert!(
+                bound.radius <= HURT_BROAD_UNITS,
+                "{name} ({plan:?}, {half:?}) reaches {} units from its centre",
+                bound.radius
+            );
+        }
     }
 }

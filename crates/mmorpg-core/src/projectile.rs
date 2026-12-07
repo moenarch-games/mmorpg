@@ -792,7 +792,9 @@ impl ZoneSimulation {
             {
                 continue;
             }
-            let Some(body) = self.hurt_of(unit) else {
+            let Some(Some(body)) = self.hurt_for(unit, |bound| {
+                bound.may_meet_flight(from, to, PROJECTILE_RADIUS_UNITS)
+            }) else {
                 continue;
             };
             if let Some(step) = body.flight_entry(from, to, PROJECTILE_RADIUS_UNITS, &mut work)

@@ -243,7 +243,7 @@ impl ZoneSimulation {
         let [x, y, z] = self.player_feet(player_id).unwrap_or_default();
         let feet = sim_foundation::physics::Vec3i::new(x, y, z);
         let pitch = pending.aim.unwrap_or_else(|| {
-            self.trace_candidates(player_id, feet, profile, &[])
+            self.trace_candidates(player_id, feet, profile, &[], |_| true)
                 .unwrap_or_default()
                 .into_iter()
                 .filter_map(|(_, body)| Some((body.aim_point()?, body.span())))

@@ -378,10 +378,14 @@ impl ZoneSimulation {
             .ok_or_else(|| ZoneError::new("creature physics body is missing"))?;
         let rewound = self.rewound_centre(entity, rewind);
         let centre = rewound.map_or_else(|| body.position(), |[x, y, z]| Vec3i::new(x, y, z));
-        // Its volumes where it stood (#1539), in its pose now.
-        let hurt = self
-            .hurt_at(entity, centre)
-            .ok_or_else(|| ZoneError::new("creature physics body is missing"))?;
+        // Its volumes where it stood (#1539), in its pose now, unless the sweep cannot reach
+        // its whole-body bound (#1653).
+        let Some(hurt) = self
+            .hurt_for_at(entity, centre, |bound| sweep.may_cover(feet, bound))
+            .ok_or_else(|| ZoneError::new("creature physics body is missing"))?
+        else {
+            return Ok(None);
+        };
         // The shared swing geometry: reach, arc (a volume on the striker is always in it) and
         // the height band above the striker's feet.
         let mut work = sim_combat::hurt::HurtWork::default();
@@ -432,6 +436,18 @@ impl Sweep {
             self.half_width,
             Some(self.height.band()),
             work,
+        )
+    }
+
+    /// Whether the sweep from a striker standing on `feet` may cover a volume inside `bound`
+    /// (#1653): [`Self::covers`]'s reach, arc and band against the whole body.
+    pub(crate) fn may_cover(self, feet: Vec3i, bound: &sim_combat::hurt::HurtBound) -> bool {
+        bound.may_be_in_swing(
+            [feet.x, feet.y, feet.z],
+            self.centre,
+            PLAYER_REACH_UNITS,
+            self.half_width,
+            Some(self.height.band()),
         )
     }
 

@@ -112,6 +112,21 @@ impl BasicTrace {
         sim_combat::trace::place(feet, facing, &self.trace, pitch, self.scale)
     }
 
+    /// A bound of the slash's `frames` at every pitch `aim` allows (#1653): a body whose
+    /// whole-body bound it misses is one no frame meets. `None` without a frame.
+    pub(crate) fn bound(
+        &self,
+        frames: std::ops::Range<usize>,
+        aim: Option<i16>,
+    ) -> Option<sim_combat::trace::SlashBound> {
+        sim_combat::trace::slash_bound(
+            &self.trace,
+            frames,
+            sim_combat::trace::pitch_range(aim),
+            self.scale,
+        )
+    }
+
     /// Whether the slash passes within its thickness of one of `body`'s volumes (#1539).
     pub(crate) fn covers(
         &self,
@@ -836,7 +851,12 @@ impl ZoneSimulation {
         let feet = Vec3i::new(x, y, z);
         let mut covered = Vec::new();
         let mut work = HurtWork::default();
-        for (entity, body) in self.trace_candidates(player_id, feet, profile, struck)? {
+        // Bodies the frames cannot reach at any aim are never placed (#1653).
+        let reach = trace.bound(frames.clone(), aim);
+        let may_reach = |bound: &sim_combat::hurt::HurtBound| {
+            reach.is_some_and(|reach| reach.may_touch(feet, facing, bound))
+        };
+        for (entity, body) in self.trace_candidates(player_id, feet, profile, struck, may_reach)? {
             // The camera's aim (#1319) holds for every body; without one, each is aimed at.
             if !trace.covers_frames(feet, facing, aim, &body, frames.clone(), &mut work) {
                 continue;
@@ -854,13 +874,15 @@ impl ZoneSimulation {
     }
 
     /// Every unit the player may attack near enough for a strike of `profile` to trace, with
-    /// its hurt volumes (#1539), in `EntityRef` order, but those it already `struck` (#1618).
+    /// its hurt volumes (#1539), in `EntityRef` order, but those it already `struck` (#1618)
+    /// and those whose whole-body bound the slash cannot reach (`may_reach`, #1653).
     pub(crate) fn trace_candidates(
         &self,
         player_id: PlayerId,
         feet: Vec3i,
         profile: crate::StrikeProfile,
         struck: &[Option<EntityRef>],
+        may_reach: impl Fn(&sim_combat::hurt::HurtBound) -> bool,
     ) -> Result<Vec<(EntityRef, PlacedHurt)>, ZoneError> {
         let mut candidates = Vec::new();
         let mut near = self
@@ -874,9 +896,12 @@ impl ZoneSimulation {
             {
                 continue;
             }
-            let body = self
-                .hurt_of(entity)
-                .ok_or_else(|| ZoneError::new("unit physics body is missing"))?;
+            let Some(body) = self
+                .hurt_for(entity, &may_reach)
+                .ok_or_else(|| ZoneError::new("unit physics body is missing"))?
+            else {
+                continue;
+            };
             candidates.push((entity, body));
         }
         Ok(candidates)
@@ -930,12 +955,17 @@ impl ZoneSimulation {
             {
                 continue;
             }
-            let body = self
-                .hurt_of(entity)
-                .ok_or_else(|| ZoneError::new("unit physics body is missing"))?;
             // A melee swing covers a volume overlapping its band above the feet (#1539); any
             // other facing attack a volume in its sector at any height.
             let from = if band.is_some() { feet } else { origin };
+            let Some(body) = self
+                .hurt_for(entity, |bound| {
+                    bound.may_be_in_swing([from.x, from.y, from.z], facing, reach, half_width, band)
+                })
+                .ok_or_else(|| ZoneError::new("unit physics body is missing"))?
+            else {
+                continue;
+            };
             if !body.in_swing(
                 [from.x, from.y, from.z],
                 facing,

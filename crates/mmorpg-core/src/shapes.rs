@@ -111,7 +111,9 @@ impl ZoneSimulation {
             if !wanted(unit) || !self.hurt_near(unit, [centre[0], centre[2]], range) {
                 continue;
             }
-            let Some(body) = self.hurt_of(unit) else {
+            let Some(Some(body)) = self.hurt_for(unit, |bound| {
+                bound.may_be_in_swing(centre, facing, range, half_width, None)
+            }) else {
                 continue;
             };
             if body.in_swing(centre, facing, range, half_width, None, &mut work)

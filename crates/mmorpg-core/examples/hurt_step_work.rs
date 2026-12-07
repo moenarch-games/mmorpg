@@ -8,7 +8,7 @@ mod hurt_step;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let samples = hurt_step::SCALE_POINTS
         .iter()
-        .map(|&(pairs, idle)| hurt_step::sample(pairs, idle))
+        .map(|&(pairs, idle, crowd)| hurt_step::sample(pairs, idle, crowd))
         .collect::<Result<Vec<_>, _>>()?;
     println!(
         "{{\"operations\":[{{\"id\":\"hurt-test\",\"samples\":[{}]}}]}}",
