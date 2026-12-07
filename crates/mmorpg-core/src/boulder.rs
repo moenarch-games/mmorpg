@@ -334,7 +334,13 @@ impl ZoneSimulation {
             }
             #[allow(clippy::cast_possible_truncation)]
             let direction = direction.map(|axis| (axis * 1_000.0).round() as i64);
-            self.knock_back(victim, direction, IMPACT_KNOCKBACK_UNITS, None);
+            self.knock_back(
+                victim,
+                direction,
+                IMPACT_KNOCKBACK_UNITS,
+                None,
+                crate::HitReaction::Knockback,
+            );
         }
         Ok(())
     }

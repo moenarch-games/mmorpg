@@ -226,8 +226,46 @@ const NAMED_MASK: u32 = 0x7800_0000;
 const AIRBORNE_BIT: u32 = 0x0040_0000;
 /// The appearance word's bit 23 on a player record: the player is in wolf form (#957).
 const SHIFTED_BIT: u32 = 0x0080_0000;
-/// The appearance bits a player record lends to its weapon and form.
-const PLAYER_ONLY_BITS: u32 = DRAWN_BIT | GREAT_MASK | NAMED_MASK | SHIFTED_BIT | AIRBORNE_BIT;
+/// The appearance word's bits 14–21 on a player record: its hit reaction byte (#1627).
+const REACTION_SHIFT: u32 = 14;
+const REACTION_MASK: u32 = 0xFF << REACTION_SHIFT;
+/// The appearance bits a player record lends to its weapon, form and reaction.
+const PLAYER_ONLY_BITS: u32 =
+    DRAWN_BIT | GREAT_MASK | NAMED_MASK | SHIFTED_BIT | AIRBORNE_BIT | REACTION_MASK;
+/// A hit reaction byte (#1627): 0 for none, else `1 + code` in the high three bits and the
+/// ticks since the blow (at most [`mmorpg_core::REACTION_VIEW_ELAPSED_MAX`]) in the low five.
+/// A player record carries it in its appearance word, a creature record in its weapon byte,
+/// which only a player's weapon uses.
+const REACTION_CODE_SHIFT: u8 = 5;
+const REACTION_ELAPSED_MASK: u8 = (1 << REACTION_CODE_SHIFT) - 1;
+const _: () = assert!(mmorpg_core::REACTION_VIEW_ELAPSED_MAX == REACTION_ELAPSED_MASK);
+
+fn reaction_byte(reaction: Option<mmorpg_core::ReactionView>) -> Result<u8, ProtocolError> {
+    let Some(view) = reaction else {
+        return Ok(0);
+    };
+    if view.elapsed > REACTION_ELAPSED_MASK {
+        return Err(ProtocolError::new("hit reaction elapsed is out of range"));
+    }
+    Ok((view.reaction.code() + 1) << REACTION_CODE_SHIFT | view.elapsed)
+}
+
+fn reaction_of(byte: u8) -> Result<Option<mmorpg_core::ReactionView>, ProtocolError> {
+    if byte >> REACTION_CODE_SHIFT == 0 && byte != 0 {
+        return Err(ProtocolError::new("invalid hit reaction"));
+    }
+    from_optional_code(
+        u32::from(byte >> REACTION_CODE_SHIFT),
+        mmorpg_core::HitReaction::from_code,
+        "invalid hit reaction",
+    )
+    .map(|reaction| {
+        reaction.map(|reaction| mmorpg_core::ReactionView {
+            reaction,
+            elapsed: byte & REACTION_ELAPSED_MASK,
+        })
+    })
+}
 /// The weapon byte's low nibble on a player record: 1 + its weapon family's code, 0 for none
 /// (#1088); the high nibble: 1 + the code of the load it carries, 0 for none (#1077).
 const WEAPON_MASK: u8 = 0x0F;
@@ -274,6 +312,13 @@ impl Codec for EntitySnapshot {
         {
             return Err(ProtocolError::new("invalid drawn weapon appearance"));
         }
+        let creature = entity.kind == EntityKind::Creature;
+        if flags.reaction.is_some() && !player && !creature {
+            return Err(ProtocolError::new(
+                "only players and creatures react to hits",
+            ));
+        }
+        let reaction = reaction_byte(flags.reaction)?;
         // The player-only high bits are free in the appearance word. Threat remains its own
         // flag; NPC and creature appearance IDs are untouched.
         let appearance = entity.appearance
@@ -281,7 +326,12 @@ impl Codec for EntitySnapshot {
             | optional_code(flags.named_weapon.map(mmorpg_core::NamedWeapon::code)) << NAMED_SHIFT
             | if flags.shapeshifted { SHIFTED_BIT } else { 0 }
             | if flags.airborne { AIRBORNE_BIT } else { 0 }
-            | if flags.weapon_drawn { DRAWN_BIT } else { 0 };
+            | if flags.weapon_drawn { DRAWN_BIT } else { 0 }
+            | if player {
+                u32::from(reaction) << REACTION_SHIFT
+            } else {
+                0
+            };
         let weapon = u8::try_from(optional_code(
             flags.weapon.map(mmorpg_core::WeaponFamily::code),
         ))
@@ -293,7 +343,12 @@ impl Codec for EntitySnapshot {
             .ok()
             .filter(|load| *load <= WEAPON_MASK)
             .ok_or_else(|| ProtocolError::new("invalid load"))?;
-        let weapon = weapon | load << LOAD_SHIFT;
+        // A creature's weapon byte carries its hit reaction instead (#1627).
+        let weapon = if creature {
+            reaction
+        } else {
+            weapon | load << LOAD_SHIFT
+        };
         if entity.health_percent > 100 {
             return Err(ProtocolError::new("health percent exceeds 100"));
         }
@@ -366,9 +421,17 @@ impl Codec for EntitySnapshot {
         let kind = decode_entity_kind(record.kind)?;
         let player = kind == EntityKind::Player;
         let encoded_appearance = record.appearance;
-        if !player && record.weapon != 0 {
+        let creature = kind == EntityKind::Creature;
+        if !player && !creature && record.weapon != 0 {
             return Err(ProtocolError::new("only a player record carries a weapon"));
         }
+        let reaction = if player {
+            reaction_of(((encoded_appearance & REACTION_MASK) >> REACTION_SHIFT) as u8)?
+        } else if creature {
+            reaction_of(record.weapon)?
+        } else {
+            None
+        };
         let (weapon_drawn, shapeshifted, airborne, weapon, named_weapon, great_weapon, appearance) =
             if player {
                 (
@@ -501,6 +564,7 @@ impl Codec for EntitySnapshot {
                 lootable,
                 traversal,
                 posture,
+                reaction,
             },
         })
     }
@@ -630,6 +694,13 @@ mod tests {
             targets_viewer: rng.bool(),
             ..EntityFlags::default()
         };
+        // A living player or creature may be reacting to a hit (#1627).
+        if matches!(kind, EntityKind::Player | EntityKind::Creature) && !dead && rng.bool() {
+            flags.reaction = Some(mmorpg_core::ReactionView {
+                reaction: rng.pick(&all(mmorpg_core::HitReaction::from_code)),
+                elapsed: u8::try_from(rng.below(32)).unwrap(),
+            });
+        }
         let mut appearance = rng.int::<u32>();
         match kind {
             EntityKind::Player => {
@@ -689,14 +760,14 @@ mod tests {
         let mut rng = Gen::new(5);
         let mut player = entity(&mut rng);
         player.kind = EntityKind::Player;
-        player.appearance = 0x0038_0003;
+        player.appearance = 0x0000_2003;
         player.flags = EntityFlags {
             weapon: Some(mmorpg_core::WeaponFamily::TwoHanded),
             ..EntityFlags::default()
         };
         let mut bytes = Vec::new();
         player.encode(&mut bytes).unwrap();
-        assert_eq!(bytes[5..9], [0, 0x38, 0, 3]);
+        assert_eq!(bytes[5..9], [0, 0, 0x20, 3]);
         assert_eq!(
             bytes[WEAPON_OFFSET],
             mmorpg_core::WeaponFamily::TwoHanded.code() + 1
@@ -709,11 +780,11 @@ mod tests {
                 .to_string(),
             "invalid weapon family"
         );
-        let mut creature = player;
-        creature.kind = EntityKind::Creature;
-        creature.flags = EntityFlags::default();
+        let mut npc = player.clone();
+        npc.kind = EntityKind::Npc;
+        npc.flags = EntityFlags::default();
         let mut bytes = Vec::new();
-        creature.encode(&mut bytes).unwrap();
+        npc.encode(&mut bytes).unwrap();
         assert_eq!(bytes[WEAPON_OFFSET], 0);
         bytes[WEAPON_OFFSET] = 1;
         assert_eq!(
@@ -721,6 +792,28 @@ mod tests {
                 .unwrap_err()
                 .to_string(),
             "only a player record carries a weapon"
+        );
+        // A creature's weapon byte carries its hit reaction instead (#1627); ticks since a blow
+        // without a reaction fail closed.
+        let mut creature = player;
+        creature.kind = EntityKind::Creature;
+        creature.flags = EntityFlags {
+            reaction: Some(mmorpg_core::ReactionView {
+                reaction: mmorpg_core::HitReaction::Knockback,
+                elapsed: 31,
+            }),
+            ..EntityFlags::default()
+        };
+        let mut bytes = Vec::new();
+        creature.encode(&mut bytes).unwrap();
+        assert_eq!(bytes[WEAPON_OFFSET], (3 + 1) << 5 | 31);
+        assert_eq!(EntitySnapshot::decode(&bytes, &mut 0).unwrap(), creature);
+        bytes[WEAPON_OFFSET] = 1;
+        assert_eq!(
+            EntitySnapshot::decode(&bytes, &mut 0)
+                .unwrap_err()
+                .to_string(),
+            "invalid hit reaction"
         );
     }
 

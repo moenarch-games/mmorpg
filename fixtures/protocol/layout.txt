@@ -1055,6 +1055,15 @@ canonical @2688 4B
 canonical @2692 4B
 canonical @2696 8B
 canonical @2704 2B
+canonical @2706 2B
+canonical @2708 1B
+canonical @2709 4B
+canonical @2713 1B
+canonical @2714 2B
+canonical @2716 1B
+canonical @2717 4B
+canonical @2721 1B
+canonical @2722 2B
 training-session @0 2B
 training-session @2 2B
 training-session @4 2B

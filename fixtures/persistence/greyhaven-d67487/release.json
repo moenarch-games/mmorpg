@@ -1,0 +1,15 @@
+{
+  "character": "upgrade-fixture-warden",
+  "completed_quests": [
+    1,
+    3
+  ],
+  "content_revision": "8d6dad6e0456a874",
+  "copper": 2345,
+  "creature": 220,
+  "experience": 290,
+  "level": 3,
+  "objective": 0,
+  "protocol_id": "d67487",
+  "quest": 4
+}

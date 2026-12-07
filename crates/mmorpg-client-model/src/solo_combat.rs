@@ -205,6 +205,8 @@ impl Candidate {
         if snapshot.entities.len() == mmorpg_core::MAX_VISIBLE_ENTITIES
             || snapshot.party.is_some()
             || viewer.dead
+            // A stagger or a fall (#1627) holds the viewer's strikes: nothing to predict.
+            || viewer.hold.is_some()
             || viewer.training.is_some()
             || viewer.cast.is_some()
             || !snapshot.auras.is_empty()

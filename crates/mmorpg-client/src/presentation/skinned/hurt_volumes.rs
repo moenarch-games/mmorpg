@@ -14,9 +14,9 @@
 use super::*;
 use mmorpg_core::hurt::{BodyPart, BodyPlan, HurtLoop, HurtPose, HurtTrack, LoopMotion};
 use mmorpg_core::{
-    CreatureAttack, CreatureFamily, EntityRef, Equipment, GreatWeapon, ItemId, PlayerClass,
-    PlayerCombatPolicy, SpawnGrid, StaticCollider, StrikeVariant, WeaponFamily, ZoneAreas,
-    ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
+    CreatureAttack, CreatureFamily, EntityRef, Equipment, GreatWeapon, HitReaction, ItemId,
+    PlayerClass, PlayerCombatPolicy, SpawnGrid, StaticCollider, StrikeVariant, WeaponFamily,
+    ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
 };
 use mmorpg_presentation::units::imported::melee_clips;
 use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer};
@@ -895,9 +895,29 @@ impl Driver {
         self.zone = ZoneSimulation::from_snapshot(state, content).expect("restored");
     }
 
+    /// The subject struck now (#1627): the zone's state restored with `reaction` begun this
+    /// tick, as a blow would begin it.
+    fn react(&mut self, reaction: HitReaction) {
+        let mut state = self.zone.snapshot().expect("a snapshot");
+        state.reactions = vec![(
+            EntityRef::Player(SUBJECT),
+            mmorpg_core::ReactionState {
+                reaction,
+                elapsed: 0,
+            },
+        )];
+        let content = Arc::clone(self.zone.content());
+        self.zone = ZoneSimulation::from_snapshot(state, content).expect("restored");
+    }
+
     /// One tick: the zone's track for the subject then and the body drawn, fitted when `skin`.
     fn tick(&mut self, skin: bool) -> Shown {
         self.zone.advance_tick().expect("a tick");
+        self.look(skin)
+    }
+
+    /// The zone's track for the subject now and the body drawn, fitted when `skin`.
+    fn look(&mut self, skin: bool) -> Shown {
         let projection = self
             .zone
             .snapshot_for_player(SUBJECT)
@@ -967,8 +987,13 @@ impl Driver {
 
 /// Keys every [`TRACK_STEP_TICKS`] ticks from a track's first, each the sample nearest it.
 fn keys_of(samples: &BTreeMap<u64, Vec<Volume>>) -> Vec<Vec<Volume>> {
+    keys_every(samples, TRACK_STEP_TICKS)
+}
+
+/// Keys every `step` ticks from a track's first, each the sample nearest it.
+fn keys_every(samples: &BTreeMap<u64, Vec<Volume>>, step: u16) -> Vec<Vec<Volume>> {
     let last = *samples.keys().last().expect("a sample");
-    let step = u64::from(TRACK_STEP_TICKS);
+    let step = u64::from(step);
     (0..=last / step)
         .map(|key| {
             let tick = key * step;
@@ -1061,6 +1086,80 @@ fn measure_track(track: HurtTrack) -> (&'static str, Vec<Vec<Volume>>) {
     }
     assert!(!samples.is_empty(), "{track:?} never ran");
     (clip, keys_of(&samples))
+}
+
+/// The clip the presenter draws for the zone's `reaction` on the humanoid (#1627).
+fn reaction_clip(reaction: HitReaction) -> &'static str {
+    let clips = Kind::Ranger.clips().reactions.expect("reactions");
+    match reaction {
+        HitReaction::FlinchLeft => clips.light[0],
+        HitReaction::FlinchRight => clips.light[1],
+        HitReaction::Stagger => clips.heavy,
+        HitReaction::Knockback => clips.knockback,
+        HitReaction::Shove => clips.shove,
+    }
+}
+
+/// `reaction`'s keys (#1627): the drawn body every tick from the blow, while the zone runs the
+/// reaction and the presenter still shows its clip; with the clip and the ticks it shows.
+fn measure_reaction(reaction: HitReaction) -> (&'static str, Vec<Vec<Volume>>, u64) {
+    let clip = reaction_clip(reaction);
+    let track = HurtTrack::Reaction(reaction);
+    let mut driver = Driver::new(Setup::holding(WeaponFamily::Sword, true));
+    // Struck on this tick, which it is seen on first.
+    driver.react(reaction);
+    let mut first = Some(driver.look(true));
+    let mut samples: BTreeMap<u64, Vec<Volume>> = BTreeMap::new();
+    let mut started = false;
+    for _ in 0..600 {
+        let shown = first.take().unwrap_or_else(|| driver.tick(true));
+        match shown.track.filter(|&(at, _)| at == track) {
+            Some((_, tick)) if !started || shown.clips.contains(&clip) => {
+                started = true;
+                samples
+                    .entry(tick)
+                    .or_insert(shown.volumes.expect("skinned"));
+            }
+            _ if started => break,
+            _ => {}
+        }
+    }
+    let last = *samples
+        .keys()
+        .last()
+        .unwrap_or_else(|| panic!("{track:?} never ran"));
+    (clip, keys_every(&samples, 1), last + 1)
+}
+
+/// The top of the head in `key` (thousandths of the body's height).
+fn head_top(key: &[Volume]) -> i32 {
+    key.iter()
+        .filter(|volume| volume.part == BodyPart::Head)
+        .map(|volume| volume.ends[0][1].max(volume.ends[1][1]) + volume.radius)
+        .max()
+        .unwrap_or(0)
+}
+
+/// The key (one a tick) a reaction's body is back up at (#1627): the first after the head's
+/// lowest at which the head stands nine tenths as high as at the blow; 0 when it never falls
+/// that low, the keys' length when it stays down.
+fn get_up(keys: &[Vec<Volume>]) -> usize {
+    let Some(first) = keys.first() else {
+        return 0;
+    };
+    let standing = head_top(first);
+    let up = |key: &Vec<Volume>| head_top(key) * 10 >= standing * 9;
+    let Some((lowest, _)) = keys.iter().enumerate().min_by_key(|(_, key)| head_top(key)) else {
+        return 0;
+    };
+    if up(&keys[lowest]) {
+        return 0;
+    }
+    keys.iter()
+        .enumerate()
+        .skip(lowest)
+        .find(|(_, key)| up(key))
+        .map_or(keys.len(), |(tick, _)| tick)
 }
 
 /// The jump and its landing (#1645): a standing Warden jumps and lands, every tick of both
@@ -1377,6 +1476,7 @@ fn track_source(track: HurtTrack) -> String {
         }
         HurtTrack::Bite(plan, heavy) => format!("HurtTrack::Bite(BodyPlan::{plan:?}, {heavy})"),
         HurtTrack::Loop(_) => unreachable!("a loop is listed by loop_track"),
+        HurtTrack::Reaction(reaction) => format!("HurtTrack::Reaction(HitReaction::{reaction:?})"),
     }
 }
 
@@ -1493,6 +1593,16 @@ fn track_table() -> String {
     for (track, clip, keys) in measure_bites() {
         add(track, clip, keys, &mut arms);
     }
+    // Each hit reaction (#1627): its keys every tick, how long the presenter shows it and
+    // the tick its body is back up from a fall.
+    let mut lengths = String::new();
+    let mut get_ups = String::new();
+    for &reaction in <HitReaction as strum::VariantArray>::VARIANTS {
+        let (clip, keys, ticks) = measure_reaction(reaction);
+        lengths += &format!("        HitReaction::{reaction:?} => {ticks},\n");
+        get_ups += &format!("        HitReaction::{reaction:?} => {},\n", get_up(&keys));
+        add(HurtTrack::Reaction(reaction), clip, keys, &mut arms);
+    }
     let mut loops = String::new();
     for (key, measured) in measure_loops() {
         let pattern = format!(
@@ -1515,13 +1625,15 @@ fn track_table() -> String {
 //! every [`TRACK_STEP_TICKS`] ticks of a humanoid's dodge roll, each basic strike from its
 //! press, its jump from take-off, its landing and each class cast and channel from its first
 //! tick, and of each creature's attack from its wind-up to its contact; and evenly over the
-//! cycle of each loop a humanoid stands, walks or runs in, phased by the zone tick. A list
-//! alike to one before it within a few thousandths reuses it. Generated: `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client hurt_volumes` measures
+//! cycle of each loop a humanoid stands, walks or runs in, phased by the zone tick; every tick
+//! of each hit reaction from its blow, with how long it runs and when its body is back up
+//! (#1627). A list alike to one before it within a few thousandths reuses it. Generated: `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client hurt_volumes` measures
 //! them again; do not edit by hand.
 
 use super::BodyPart::{{self, {parts}}};
 use super::{{BodyPlan, Heading, HurtLoop, HurtTrack, HurtVolume, LoopMotion, LoopTrack}};
 use crate::melee::{{StrikeVariant, WeaponFamily}};
+use crate::reaction::HitReaction;
 
 /// Ticks between two keys of a track.
 pub const TRACK_STEP_TICKS: u16 = {TRACK_STEP_TICKS};
@@ -1549,6 +1661,21 @@ pub const fn loop_track(track: HurtLoop) -> Option<LoopTrack> {{
 {loops}        _ => return None,
     }};
     Some(LoopTrack {{ keys, cycle, rate }})
+}}
+
+/// How many ticks `reaction` runs: its clip's length as the shared presenter draws it.
+#[must_use]
+pub const fn reaction_ticks(reaction: HitReaction) -> u16 {{
+    match reaction {{
+{lengths}    }}
+}}
+
+/// The tick `reaction`'s body is back up from a fall: the first after its head's lowest at which
+/// the head stands nine tenths as high again; 0 for one that never goes down.
+#[must_use]
+pub const fn get_up_ticks(reaction: HitReaction) -> u16 {{
+    match reaction {{
+{get_ups}    }}
 }}
 "
     )

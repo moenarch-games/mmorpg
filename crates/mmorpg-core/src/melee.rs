@@ -33,7 +33,8 @@
 //!
 //! The chain, its windows, a pending strike and the strike that last made contact are
 //! canonical player state, so replay and recovery continue mid-chain exactly. Outcomes stay
-//! health only: no knockback or hitstun.
+//! health only: no knockback or hitstun. The struck body's hit reaction (#1627)
+//! is pose only.
 //!
 //! This module *executes* the strike: its variant, profile, contact and lunge. Whether a
 //! pressed strike may begin, which chain strike it continues, what a stun does to its wind-up

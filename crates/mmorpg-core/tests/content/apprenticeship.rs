@@ -329,24 +329,17 @@ fn the_scouts_horn_can_be_interrupted_after_an_abandoned_lesson() {
     me.accept(id);
     me.start(NpcId::new(9));
     me.stand([3_550, 2_500]);
-    // Stocking Rage and retrying an uninterrupted call are both ordinary combat.
-    for _ in 0..3 {
-        me.swing(SCOUT);
-        me.ticks(80);
-        if me
-            .zone
-            .snapshot_for_player(1)
-            .unwrap()
-            .viewer
-            .resource
-            .unwrap()
-            .value
-            >= 10
-        {
-            break;
-        }
+    // Rage for the bash comes without blows: a critical one staggers the scout out of the call
+    // it began (#1627), and an interrupted call is put off for its whole cooldown.
+    let mut state = me.zone.snapshot().unwrap();
+    for player in &mut state.players {
+        player.combat.abilities.resource = 100;
     }
-    me.ticks(170);
+    me.zone = ZoneSimulation::from_snapshot(state, Arc::clone(me.zone.content())).unwrap();
+    // Sitting out an uninterrupted call is ordinary combat. The provoking blow lands before
+    // the call begins.
+    me.swing(SCOUT);
+    me.ticks(250);
     assert_eq!(me.progress(id), [0; 3]);
     me.start(NpcId::new(9));
     me.stand([3_550, 2_500]);

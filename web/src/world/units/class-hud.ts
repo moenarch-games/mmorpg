@@ -425,6 +425,8 @@ export class ClassHud {
     setData(button, "resource", state.learned && state.resourceShort ? "short" : null);
     setData(button, "range", state.learned && state.outOfRange ? "out" : null);
     setData(button, "gcd", state.cooldown?.kind === "gcd" ? "true" : null);
+    // A stagger or a fall holds every action (#1627).
+    setData(button, "held", state.held ? "true" : null);
     const degrees = state.cooldown ? sweepDegrees(state.cooldown.remaining, state.cooldown.total) : 0;
     setStyle(button, "--sweep", `${degrees.toFixed(1)}deg`);
     const seconds = state.cooldown?.seconds ?? null;

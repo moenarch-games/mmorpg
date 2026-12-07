@@ -161,6 +161,8 @@ pub struct SlotState {
     pub out_of_range: bool,
     /// The viewer is casting or channelling this ability.
     pub casting: bool,
+    /// A stagger or a fall holds the viewer's actions (#1627): the slot cannot be used now.
+    pub held: bool,
     pub cooldown: Option<SlotCooldown>,
     /// The badge under the name: `Practice`, `Trainer`, `Lv 4` or empty once learned (#1231).
     pub badge: String,
@@ -182,6 +184,7 @@ impl SlotState {
             resource_short: slot.resource_short,
             out_of_range: slot.out_of_range,
             casting: slot.casting,
+            held: slot.held,
             cooldown: slot.cooldown.map(|cooldown| SlotCooldown {
                 kind: match cooldown.kind {
                     CooldownKind::Ability => SlotCooldownKind::Cooldown,

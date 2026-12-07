@@ -79,6 +79,8 @@ pub struct SlotState {
     pub out_of_range: bool,
     /// The viewer is casting or channelling this slot's ability.
     pub casting: bool,
+    /// A stagger or a fall holds the viewer's actions (#1627): the slot cannot be used now.
+    pub held: bool,
     pub cooldown: Option<SlotCooldown>,
 }
 
@@ -231,6 +233,7 @@ pub fn slot_state(
             .zip(distance)
             .is_some_and(|(reach, distance)| distance > f64::from(reach)),
         casting: viewer.cast.is_some_and(|cast| cast.ability == ability.id),
+        held: viewer.hold.is_some(),
         cooldown: slot_cooldown(
             ability,
             cooldowns,
@@ -806,6 +809,7 @@ mod tests {
             resource_short: false,
             out_of_range: false,
             casting: false,
+            held: false,
             cooldown: None,
         };
         let labels = slot_labels(&slot, &content);

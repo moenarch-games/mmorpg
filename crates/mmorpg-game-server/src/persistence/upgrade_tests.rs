@@ -566,6 +566,12 @@ async fn the_world_saved_before_first_contact_strikes_upgrades() {
     upgrades_saved_world("greyhaven-b87e12").await;
 }
 
+/// Before zone-owned hit reactions (#1627) a world kept none: it upgrades with none running.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_world_saved_before_hit_reactions_upgrades() {
+    upgrades_saved_world("greyhaven-d67487").await;
+}
+
 fn stored_character_bytes(url: &str) -> Vec<u8> {
     mmorpg_postgres::connect(url)
         .unwrap()

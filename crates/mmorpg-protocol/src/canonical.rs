@@ -145,7 +145,43 @@ pub fn encode_canonical_snapshot(
     encode_crossings(&mut payload, &snapshot.crossing_runs, &snapshot.lures)?;
     encode_smoke(&mut payload, &snapshot.smoke)?;
     encode_vendor_sales(&mut payload, &snapshot.vendor_sales)?;
+    encode_reactions(&mut payload, &snapshot.reactions)?;
     Ok(payload)
+}
+
+/// Running hit reactions (#1627): a count (`u16`, at most one per player and creature), then per
+/// reaction in unit order its unit's reference, its [`mmorpg_core::HitReaction`] code (`u8`) and
+/// the ticks since the blow (`u16`). Which units may react is the core's check.
+fn encode_reactions(
+    payload: &mut Vec<u8>,
+    reactions: &[(EntityRef, mmorpg_core::ReactionState)],
+) -> Result<(), ProtocolError> {
+    payload.extend_from_slice(
+        &encode_u16_count(reactions.len(), MAX_FORCED, "too many hit reactions")?.to_be_bytes(),
+    );
+    for (unit, state) in reactions {
+        encode_entity_ref(payload, Some(*unit));
+        payload.push(state.reaction.code());
+        payload.extend_from_slice(&state.elapsed.to_be_bytes());
+    }
+    Ok(())
+}
+
+fn decode_reactions(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<Vec<(EntityRef, mmorpg_core::ReactionState)>, ProtocolError> {
+    let count = decode_u16_count(payload, offset, MAX_FORCED, "too many hit reactions")?;
+    let mut reactions = Vec::with_capacity(count);
+    for _ in 0..count {
+        let unit = decode_entity_ref(payload, offset)?
+            .ok_or_else(|| ProtocolError::new("a hit reaction needs a unit"))?;
+        let reaction = mmorpg_core::HitReaction::from_code(read_u8(payload, offset)?)
+            .ok_or_else(|| ProtocolError::new("unknown hit reaction"))?;
+        let elapsed = u16::from_be_bytes(take(payload, offset)?);
+        reactions.push((unit, mmorpg_core::ReactionState { reaction, elapsed }));
+    }
+    Ok(reactions)
 }
 
 /// A global purchase count's buyer tag; a per-player count names its character or session.
@@ -1365,6 +1401,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreHitReactions
             | crate::upgrade::Layout::PreFirstContact
             | crate::upgrade::Layout::PreVendorLimits
             | crate::upgrade::Layout::PreResetCooldown
@@ -1396,6 +1433,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreHitReactions
             | crate::upgrade::Layout::PreFirstContact
             | crate::upgrade::Layout::PreVendorLimits
             | crate::upgrade::Layout::PreResetCooldown
@@ -1977,8 +2015,12 @@ pub(crate) fn decode_canonical_in(
     // Purchase counts (#1589) close a current snapshot alone.
     let vendor_sales_written = matches!(
         layout,
-        crate::upgrade::Layout::Current | crate::upgrade::Layout::PreFirstContact
+        crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreHitReactions
+            | crate::upgrade::Layout::PreFirstContact
     );
+    // Hit reactions (#1627) close a current snapshot alone.
+    let reactions_written = layout == crate::upgrade::Layout::Current;
     // The header names the release that wrote the bytes; the body reads as its shape.
     let layout = layout.decodes_as();
     let content_revision = u64::from_be_bytes(take(payload, &mut offset)?);
@@ -2044,6 +2086,11 @@ pub(crate) fn decode_canonical_in(
     } else {
         Vec::new()
     };
+    let reactions = if reactions_written {
+        decode_reactions(payload, &mut offset)?
+    } else {
+        Vec::new()
+    };
     ensure_fully_consumed(payload, offset)?;
     Ok(CanonicalZoneSnapshot {
         rewards,
@@ -2080,6 +2127,7 @@ pub(crate) fn decode_canonical_in(
         lures,
         smoke,
         vendor_sales,
+        reactions,
         loads,
         constructions,
         seals,
@@ -3638,6 +3686,22 @@ pub(crate) mod tests {
                 expires_at: 900,
             }],
             next_summoned_terrain: 5,
+            reactions: vec![
+                (
+                    EntityRef::Player(1),
+                    mmorpg_core::ReactionState {
+                        reaction: mmorpg_core::HitReaction::Stagger,
+                        elapsed: 7,
+                    },
+                ),
+                (
+                    wolf,
+                    mmorpg_core::ReactionState {
+                        reaction: mmorpg_core::HitReaction::Shove,
+                        elapsed: 0x0102,
+                    },
+                ),
+            ],
             forced: vec![
                 (
                     EntityRef::Player(1),
@@ -4536,7 +4600,49 @@ pub(crate) mod tests {
         for player in &mut snapshot.players {
             player.combat.melee.pending = None;
         }
+        snapshot.reactions.clear();
         snapshot
+    }
+
+    /// `snapshot`, which runs no hit reaction, as the layouts before them (#1627) wrote it:
+    /// without the empty reactions' closing `u16` count.
+    fn encode_before_reactions(snapshot: &CanonicalZoneSnapshot) -> Vec<u8> {
+        assert!(snapshot.reactions.is_empty());
+        let mut encoded = encode_canonical_snapshot(snapshot).unwrap();
+        encoded.truncate(encoded.len() - 2);
+        encoded
+    }
+
+    /// The release before zone-owned hit reactions (#1627) wrote this layout without its closing
+    /// reactions: its worlds read as this one's with none running.
+    #[test]
+    fn the_layout_before_hit_reactions_reads_with_none_running() {
+        let mut snapshot = snapshot();
+        assert!(!snapshot.reactions.is_empty());
+        let current = encode_canonical_snapshot(&snapshot).unwrap();
+        assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
+        snapshot.reactions.clear();
+        let mut encoded = encode_before_reactions(&snapshot);
+        assert!(current.len() > encoded.len());
+        let previous = crate::upgrade::Layout::PreHitReactions.protocol_id();
+        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
+        assert!(decode_canonical_snapshot(&encoded).is_err());
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+            snapshot
+        );
+    }
+
+    /// Hit reactions refuse an unknown reaction code (#1627).
+    #[test]
+    fn hit_reactions_refuse_an_unknown_code() {
+        let snapshot = snapshot();
+        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        // The last reaction's code, before its `u16` ticks since the blow.
+        let code = encoded.len() - 3;
+        assert_eq!(encoded[code], mmorpg_core::HitReaction::Shove.code());
+        encoded[code] = 5;
+        assert!(decode_canonical_snapshot(&encoded).is_err());
     }
 
     /// A world saved before first-contact strikes (#1618) reads each pending strike as having
@@ -4544,12 +4650,13 @@ pub(crate) mod tests {
     #[test]
     fn the_layout_before_first_contact_reads_pending_strikes_as_unstruck() {
         let mut snapshot = snapshot();
+        snapshot.reactions.clear();
         let pending = snapshot.players[0].combat.melee.pending.as_mut().unwrap();
         assert!(pending.struck[0].is_some());
-        let struck = encode_canonical_snapshot(&snapshot).unwrap();
+        let struck = encode_before_reactions(&snapshot);
         let pending = snapshot.players[0].combat.melee.pending.as_mut().unwrap();
         pending.struck = [None; mmorpg_core::STRIKE_HITS];
-        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        let mut encoded = encode_before_reactions(&snapshot);
         // The first byte the encodings differ in is the units' count, zero here.
         let count = encoded
             .iter()
@@ -4591,8 +4698,9 @@ pub(crate) mod tests {
             .map(|(byte, _)| *byte)
             .collect();
         assert_eq!(old.len() + 2 * snapshot.players.len(), ready.len());
-        // Without the empty purchase counts' `u16` count that closes this release's snapshot.
-        old.truncate(old.len() - 2);
+        // Without the empty purchase counts' and hit reactions' `u16` counts that close this
+        // release's snapshot.
+        old.truncate(old.len() - 4);
         for layout in [
             crate::upgrade::Layout::PreResetCooldown,
             crate::upgrade::Layout::PreResetCharacter,
@@ -4615,7 +4723,7 @@ pub(crate) mod tests {
         let mut snapshot = without_pending_strikes();
         let current = encode_canonical_snapshot(&snapshot).unwrap();
         snapshot.vendor_sales.clear();
-        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        let mut encoded = encode_before_reactions(&snapshot);
         // An empty count list is its `u16` count alone.
         encoded.truncate(encoded.len() - 2);
         assert!(current.len() > encoded.len());
@@ -4631,12 +4739,14 @@ pub(crate) mod tests {
     /// Purchase counts round-trip by buyer kind and refuse an unknown buyer tag (#1589).
     #[test]
     fn purchase_counts_round_trip_and_refuse_an_unknown_buyer() {
-        let snapshot = snapshot();
+        let mut snapshot = snapshot();
+        snapshot.reactions.clear();
         assert_eq!(snapshot.vendor_sales.len(), 3);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
-        // The last count is the session's: tag, player, NPC, offer, period and units.
-        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2);
+        // The last count is the session's: tag, player, NPC, offer, period and units, before
+        // the empty hit reactions' `u16` count.
+        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 2;
         assert_eq!(encoded[tag], SESSION_SALE);
         encoded[tag] = 3;
         assert!(decode_canonical_snapshot(&encoded).is_err());

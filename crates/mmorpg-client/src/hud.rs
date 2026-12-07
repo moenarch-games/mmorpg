@@ -120,6 +120,7 @@ mod tests {
             resource_short: false,
             out_of_range: false,
             casting: true,
+            held: false,
             cooldown: Some(SlotCooldown {
                 kind: CooldownKind::Ability,
                 remaining: 10,

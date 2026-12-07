@@ -139,7 +139,22 @@ fn fight(spear: bool) -> Fight {
             }
         }
         zone.advance_tick().unwrap();
+        // A critical bite staggers the Warden out of its strike, and a press during the lockout
+        // is refused (#1627): either way the press is spent, and the next one goes in.
+        if zone
+            .reaction(EntityRef::Player(PLAYER))
+            .is_some_and(|state| state.elapsed == 0 && state.reaction.interrupts())
+        {
+            pressed = false;
+        }
         let view = zone.snapshot_for_player(PLAYER).unwrap();
+        if view
+            .events
+            .iter()
+            .any(|event| matches!(event, ZoneEvent::Error { .. }))
+        {
+            pressed = false;
+        }
         let mut struck = 0;
         for event in &view.events {
             match *event {

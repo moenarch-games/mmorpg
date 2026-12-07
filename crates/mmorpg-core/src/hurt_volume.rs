@@ -17,7 +17,9 @@
 //!   timed swing leans into its family's first strike, and a creature's attack follows its
 //!   measured clip from the wind-up to its contact (#1645), so a bite's head reaches out as it
 //!   lands. Other moving bodies take the run's stride; the rest stand. A dead body has none: no
-//!   attack reaches a corpse.
+//!   attack reaches a corpse. A hit reaction's flinch, stagger or throw (#1627) follows its own
+//!   measured track on any humanoid, over a loop, and a stagger or throw over the action it
+//!   cut short.
 //! - **Facing and place.** The volumes turn with the unit's authoritative facing and stand on
 //!   its body's feet, at its position now or, for a rewound swing (#680), where it stood.
 //! - **Held low.** A body its capsule keeps low under a ceiling after a roll (#1605) is pressed
@@ -201,20 +203,59 @@ impl ZoneSimulation {
         })
     }
 
-    /// The measured track a humanoid player's body follows now, the tick it is at and the yaw
-    /// its frame turns to (#1604, #1645): a dodge roll from its first tick; a basic standing or
-    /// running strike from its press, through its wind-up (the countdown to its contact) and
-    /// its recovery (the swing timer, then the chain window, both set at the press); a cast or
-    /// channel from its first tick; a jump from its take-off, read from the body's rise
-    /// ([`jump_ticks`]); a landing from its touchdown; otherwise the loop it stands, walks or
-    /// runs in, keyed by the zone tick, which phases the drawn clip too. `None` for any other
-    /// body, a timed swing, a jumping strike, a climb, a swim or a seat; an action the tables
-    /// have not measured keeps its [`HurtPose`]. The yaw is the roll's travel, which both
-    /// clients draw a roll along (#516), else the facing. Pure authoritative state, so every
-    /// host and tool places the same body; a client's clip clocks never feed back into it. A
-    /// blend of two keys ([`PoseBlend::along`]) is all a tick costs.
+    /// The measured track a humanoid body follows now, the tick it is at and the yaw its frame
+    /// turns to (#1604, #1645, #1627): a running hit reaction's from the blow's tick on any
+    /// humanoid player or creature, else the player's action or loop ([`Self::action_track`]).
+    /// A thrown body (a knockback or shove) follows its reaction over everything else, as the
+    /// clients draw it over a strike; a stagger over the action it cut short; a flinch over a
+    /// loop alone, never over a roll, strike, cast, jump or landing. A flinch or stagger moves
+    /// the whole body only while it stands still on the ground, where the clients move the
+    /// whole body with it; on the move it keeps the loop. Pure authoritative state.
     #[must_use]
     pub fn hurt_track(&self, unit: EntityRef) -> Option<(HurtTrack, u64, u16)> {
+        let (plan, _, facing) = self.body_plan(unit)?;
+        if plan != BodyPlan::Humanoid {
+            return None;
+        }
+        let reaction = self.reaction(unit);
+        let along = |state: crate::ReactionState| {
+            (
+                HurtTrack::Reaction(state.reaction),
+                u64::from(state.elapsed),
+                facing,
+            )
+        };
+        if let Some(state) = reaction.filter(|state| state.reaction.throws()) {
+            return Some(along(state));
+        }
+        let action = self.action_track(unit);
+        let airborne = match unit {
+            EntityRef::Player(id) => self
+                .players
+                .get(&id)
+                .is_some_and(|player| player.landing.airborne),
+            _ => false,
+        };
+        let still = !airborne && !self.body_moving(unit);
+        let looping = matches!(action, None | Some((HurtTrack::Loop(_), _, _)));
+        match reaction {
+            Some(state) if still && (state.reaction.interrupts() || looping) => Some(along(state)),
+            _ => action,
+        }
+    }
+
+    /// The measured track a humanoid player's body follows now apart from a hit reaction, the
+    /// tick it is at and the yaw its frame turns to (#1604, #1645): a dodge roll from its first
+    /// tick; a basic standing or running strike from its press, through its wind-up (the
+    /// countdown to its contact) and its recovery (the swing timer, then the chain window, both
+    /// set at the press); a cast or channel from its first tick; a jump from its take-off, read
+    /// from the body's rise ([`jump_ticks`]); a landing from its touchdown; otherwise the loop
+    /// it stands, walks or runs in, keyed by the zone tick, which phases the drawn clip too.
+    /// `None` for any other body, a timed swing, a jumping strike, a climb, a swim or a seat;
+    /// an action the tables have not measured keeps its [`HurtPose`]. The yaw is the roll's
+    /// travel, which both clients draw a roll along (#516), else the facing. A blend of two
+    /// keys ([`PoseBlend::along`]) is all a tick costs.
+    pub(crate) fn action_track(&self, unit: EntityRef) -> Option<(HurtTrack, u64, u16)> {
         let EntityRef::Player(id) = unit else {
             return None;
         };

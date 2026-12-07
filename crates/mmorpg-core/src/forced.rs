@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use crate::entity::{EntityRef, body_id};
 use crate::physics::Vec3i;
-use crate::{ZoneError, ZoneSimulation};
+use crate::{HitReaction, ZoneError, ZoneSimulation};
 
 /// Immunity after a forced move ends: 1 s.
 pub const FORCED_IMMUNITY_TICKS: u16 = crate::ticks_from_ms(1_000);
@@ -110,13 +110,14 @@ impl ZoneSimulation {
 
     /// Knocks `unit` `distance` units along `direction` (XZ), unless it is immune; returns
     /// whether it moves. `by` is the player who caused it, credited if `unit` is a boulder
-    /// (#299).
+    /// (#299). A unit that moves is thrown by `reaction` (#1627): a knockback or a shove.
     pub(crate) fn knock_back(
         &mut self,
         unit: EntityRef,
         direction: [i64; 2],
         distance: i32,
         by: Option<crate::PlayerId>,
+        reaction: HitReaction,
     ) -> bool {
         // A movable prop (#58) slides instead.
         if let EntityRef::Creature(id) = unit
@@ -150,6 +151,7 @@ impl ZoneSimulation {
                 immune: 0,
             },
         );
+        self.throw(unit, reaction);
         true
     }
 
@@ -162,6 +164,7 @@ impl ZoneSimulation {
         fallback: [i64; 2],
         distance: i32,
         by: Option<crate::PlayerId>,
+        reaction: HitReaction,
     ) -> Result<bool, ZoneError> {
         // A prop broken by the same blast (#288) has no position left.
         if !self.movable(unit) && !self.is_movable_prop(unit) {
@@ -170,7 +173,7 @@ impl ZoneSimulation {
         let at = self.unit_position(unit)?;
         let away = [i64::from(at[0] - from[0]), i64::from(at[2] - from[1])];
         let direction = if away == [0, 0] { fallback } else { away };
-        Ok(self.knock_back(unit, direction, distance, by))
+        Ok(self.knock_back(unit, direction, distance, by, reaction))
     }
 
     /// Whether `unit`'s body fits along the straight path of a charge at `target` (#57): its
@@ -435,7 +438,7 @@ impl ZoneSimulation {
                 } else {
                     aside
                 };
-                self.knock_back(unit, direction, SHOVE_UNITS, None);
+                self.knock_back(unit, direction, SHOVE_UNITS, None, HitReaction::Shove);
             }
         }
         Ok(())
@@ -495,7 +498,8 @@ impl ZoneSimulation {
                         EntityRef::Player(player) => Some(player),
                         _ => None,
                     };
-                    let knocked = self.knock_back(target, delta, knockback, by);
+                    let knocked =
+                        self.knock_back(target, delta, knockback, by, HitReaction::Knockback);
                     if knocked
                         && let (Some(PatrolImpact::Approach { from }), Some(by)) =
                             (moving.patrol, by)

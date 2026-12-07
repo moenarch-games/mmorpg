@@ -51,6 +51,7 @@ pub(crate) fn can_draw(snapshot: &ZoneSnapshot, slot: u8, ability: u32) -> bool 
     on_slot
         && learned
         && !viewer.dead
+        && viewer.hold.is_none()
         && viewer.cast.is_none()
         && !snapshot
             .auras
