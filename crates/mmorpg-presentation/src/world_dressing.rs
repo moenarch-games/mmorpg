@@ -66,7 +66,7 @@ const BEFORE_NATURE: [&str; 7] = [
 ];
 
 /// The remaining dressing files, after the nature placements in placement order.
-const AFTER_NATURE: [&str; 13] = [
+const AFTER_NATURE: [&str; 14] = [
     // The remaining procedural barrels, crates, carts, signposts, lamps, waystones and fences
     // as settlement props over their colliders, composed offline by
     // `examples/export-prop-dressing.rs`.
@@ -141,6 +141,13 @@ const AFTER_NATURE: [&str; 13] = [
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/basin-rim.json"
+    )),
+    // The overgrown tomb precinct in Wolfrun Woods' southern clearing (#1693): the monuments
+    // kit's stone with the shrine kit's arch and flagstones, moss, ivy and undergrowth, composed
+    // by `content/greyhaven/authoring/wolfrun_ruins.py`.
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/greyhaven/dressing/wolfrun-ruins.json"
     )),
 ];
 
@@ -837,15 +844,19 @@ mod tests {
                 "discoveries",
                 "shrine",
                 "sandstone",
-                "masonry"
+                "masonry",
+                "monuments",
+                "moss",
+                "ivy"
             ]
         );
         // The Sunken Shrine (#431): every one of the kit's 14 modules, 40 placed with the
         // sealed vault's (#1019, #683): Greyhaven ground 4 (#1598) takes away the east row of
-        // floor slabs and its shells (three slabs and a shell) with the plaza's east edge.
+        // floor slabs and its shells (three slabs and a shell) with the plaza's east edge. The
+        // Wolfrun ruins (#1693) add its arch and a pillar's stump.
         let shrine = placed_kit("shrine").unwrap();
         assert_eq!(shrine.entries.len(), 14);
-        assert_eq!(shrine.placements(&s, &mixed).len(), 40);
+        assert_eq!(shrine.placements(&s, &mixed).len(), 40 + 2);
         for kit in kits {
             assert!(
                 kit.entries.iter().all(|entry| kit.owns(entry)),

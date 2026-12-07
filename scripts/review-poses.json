@@ -106,6 +106,48 @@
       "eye": [-80, 11.18, -50],
       "target": [-95, 11.15, -58],
       "hour": 13
+    },
+    {
+      "name": "wolfrun-ruins-arch",
+      "note": "Key art: the Wolfrun ruins' arch at eye level against the low sun, the tomb framed in it, stags either side (#1693)",
+      "eye": [-76.5, 12.7, 47.7],
+      "target": [-92, 13, 47.6],
+      "hour": 17.6
+    },
+    {
+      "name": "wolfrun-ruins-path",
+      "note": "Key art: the processional way leading in through the grass to the tomb between broken columns (#1693)",
+      "eye": [-86.8, 12.5, 48.6],
+      "target": [-100, 12.5, 46.9],
+      "hour": 15.5
+    },
+    {
+      "name": "wolfrun-ruins-glade",
+      "note": "Key art: the precinct's glade at midday from its south-west corner, butterflies over the grass (native) (#1693)",
+      "eye": [-100.5, 14.2, 55.2],
+      "target": [-84, 11.6, 44.5],
+      "hour": 12.5
+    },
+    {
+      "name": "wolfrun-ruins-dusk",
+      "note": "Key art: the tomb at dusk beside a broken column, the first fireflies (native) (#1693)",
+      "eye": [-92.8, 12.7, 52],
+      "target": [-101, 12.4, 46.6],
+      "hour": 18.75
+    },
+    {
+      "name": "wolfrun-ruins-deer",
+      "note": "From the precinct out through the arch to the stags grazing at the gate, golden hour (#1693)",
+      "eye": [-91, 12.4, 45.5],
+      "target": [-79, 11.8, 48.5],
+      "hour": 17.2
+    },
+    {
+      "name": "wolfrun-ruins-night",
+      "note": "The tomb and the colonnade at night from the gate (#1693)",
+      "eye": [-84, 13, 51],
+      "target": [-99, 12, 46],
+      "hour": 23
     }
   ]
 }

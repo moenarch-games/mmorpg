@@ -1091,6 +1091,7 @@ impl FrameRenderer {
             &[],
             frame.particle_seconds,
             frame.particles_animated,
+            frame.lighting.hour,
         );
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("campfire screenshot warmup"),
@@ -1678,6 +1679,7 @@ impl FrameRenderer {
             &frame.impacts,
             frame.particle_seconds,
             frame.particles_animated,
+            frame.lighting.hour,
         );
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("presented world"),

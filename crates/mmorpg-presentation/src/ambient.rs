@@ -6,7 +6,8 @@
 //! Westmere Lodge: cows, horses, a donkey, pigs, sheep, goats and chickens. Its `greyhaven-wildlife`
 //! (#857) roams the wilder ground: deer by the hunters' camp, Westmere and the Delving Workings,
 //! boar in the hunters' woods, foxes by the farmland and Greyfang Watch, rabbits on the meadows,
-//! crows by the fields and a songbird by Barrowdown. Each stands on the drawn surface.
+//! crows by the fields and a songbird by Barrowdown, and deer, a fox, a rabbit and birds round
+//! the Wolfrun ruins (#1693). Each stands on the drawn surface.
 //!
 //! Each animal rests (`Idle`, turning toward its next waypoint, then `Eat` once a grazer has
 //! turned; a client whose model has no `Eat` keeps `Idle`) and walks (`Walk`, in place) round
@@ -115,6 +116,10 @@ const BARROW_HEDGE: [i32; 2] = [55_500, 72_500];
 const DELVING_SLOPE: [i32; 2] = [100_000, -60_500];
 const GREYFANG_HEATH: [i32; 2] = [16_000, -82_300];
 
+/// The glades where fireflies glow at dusk and by night (#1693):
+/// each a centre and half extents on the ground, in units. The Wolfrun ruins' precinct.
+pub const GLADES: [([i32; 2], [i32; 2]); 1] = [([-9_500, 4_750], [1_300, 850])];
+
 /// `pasture` moved to its quarter `q` (0–3).
 const fn quarter([x, z]: [i32; 2], q: u8) -> [i32; 2] {
     let (dx, dz) = match q {
@@ -127,7 +132,7 @@ const fn quarter([x, z]: [i32; 2], q: u8) -> [i32; 2] {
 }
 
 #[rustfmt::skip]
-const BEATS: [Beat; 52] = [
+const BEATS: [Beat; 59] = [
     // East of the inn door, between the front wall and the square.
     roam("greyhaven.ambient.cat", [[1_800, 600], [2_080, 640], [1_950, 820]], CAT_PACE, 4.5, 0.),
     // Before the Millbrook farmhouse, inside the field fence.
@@ -187,6 +192,16 @@ const BEATS: [Beat; 52] = [
     graze("greyhaven.wild.fox", quarter(GREYFANG_HEATH, 0), 120, 0.9, 4., 1.),
     graze("greyhaven.wild.boar", quarter(BOAR_WOOD, 1), 110, 0.6, 5., 2.5),
     graze("greyhaven.wild.fox", quarter(BARROW_MEADOW, 1), 120, 0.9, 5., 3.),
+    // The Wolfrun ruins (#1693): three stags grazing at the gate, a rabbit and a crow
+    // in the tomb precinct, a songbird by its south wall and a fox behind the tomb, each clear of
+    // the stone.
+    graze("greyhaven.wild.stag", [-7_700, 4_350], 80, 0.7, 9., 2.),
+    graze("greyhaven.wild.stag", [-7_750, 5_350], 80, 0.7, 8., 5.),
+    graze("greyhaven.wild.stag", [-8_700, 5_260], 90, 0.7, 7., 0.5),
+    graze("greyhaven.wild.rabbit", [-9_350, 4_500], 50, 0.6, 3.5, 1.),
+    graze("greyhaven.wild.crow", [-8_800, 4_400], 50, 0.5, 3., 0.),
+    graze("greyhaven.wild.songbird", [-9_750, 5_330], 50, 0.4, 3., 1.5),
+    graze("greyhaven.wild.fox", [-10_780, 4_950], 100, 0.9, 5., 2.),
 ];
 
 /// One posed animal.
