@@ -4,7 +4,7 @@
   "warnRatio": 1.15,
   "sections": {
     "native": {
-      "description": "Zone scenarios on a hosted CI runner (no GPU), from mmorpg-protocol's runtime_scenarios example in release: Greyhaven zone ticks at three populations of running players, and one publication round (every viewer projected and encoded) at 256. Ceilings leave several times the headroom over a Ryzen 7 5700X (2026-11-27: tick p95 0.33 / 0.83 / 4.1 ms, publication p95 8.0 ms) so runner noise never fails; the 256-player tick stays inside one 60 Hz tick. Hosted runners are noisier than the browser's GPU machine, hence the wider warning ratio.",
+      "description": "Zone scenarios on a hosted CI runner (no GPU), from mmorpg-protocol's runtime_scenarios example in release: Greyhaven zone ticks at three populations of running players, and one publication round (every viewer projected and encoded) at 256. Ceilings leave several times the headroom over a Ryzen 7 5700X (2026-11-27: tick p95 0.33 / 0.83 / 4.1 ms, publication p95 8.0 ms) so runner noise never fails; the 256-player tick stays inside one 60 Hz tick. Hosted runners are noisier than the browser's GPU machine, hence the wider warning ratio. Hosted runners come in a faster and a slower class: on the slower one main measured the 64-player tick at p50 2.5 / p95 5.8–5.9 ms (2026-12-07, runs 47766468088, 47779707443 and #1666's queue run), within 3 % of the old 6 ms ceiling, and #1394's adoption, whose per-tick physics-engine work and fine-ground samples equal main's (only about 9,000 patch range tests a tick are added), failed it at 6.03 ms; that ceiling is now 7.5 ms.",
       "warnRatio": 1.25,
       "command": ["cargo", "run", "-q", "--locked", "--release", "-p", "mmorpg-protocol", "--example", "runtime_scenarios"],
       "scenarios": {
@@ -14,7 +14,7 @@
         ],
         "zone-tick-greyhaven-64": [
           { "metric": "tick_ms.p50", "max": 4 },
-          { "metric": "tick_ms.p95", "max": 6 }
+          { "metric": "tick_ms.p95", "max": 7.5 }
         ],
         "zone-tick-greyhaven-256": [
           { "metric": "tick_ms.p50", "max": 12 },
