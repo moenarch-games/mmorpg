@@ -34,11 +34,13 @@
     }
   },
   "fine": {
-    "note": "Fine ground (#1625) at 1 m over Delving Heights' valley floors and cliffs, with worldgen's amplified detail at twice its height so it reads at eye level (Atlas 5.1.i1394-4).",
+    "note": "Fine ground (#1625) at 1 m over Delving Heights' valley floors and cliffs, on the coarse ground smoothed over 3 m and curved (cubic), so channels cut diagonally across the 4 m lattice lose their steps, with worldgen's amplified detail at twice its height so it reads at eye level (Atlas 5.1.i1394-4).",
     "subdivision": 4,
-    "taperSamples": 2,
+    "taperSamples": 6,
     "source": "amplified",
     "gain": 2.0,
+    "surface": "cubic",
+    "smoothSamples": 0.75,
     "select": {
       "tileCells": 16,
       "valleyIncisionM": 3.0,

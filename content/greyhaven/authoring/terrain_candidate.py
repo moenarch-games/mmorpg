@@ -538,8 +538,12 @@ def fine_patches(spec: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray,
     surface plus the amplified surface's departure from the unmodified one. `source: "coarse"`
     starts flat on the candidate's coarse surface, for a later stage to shape. `gain` scales the
     amplified departure (1 keeps it as worldgen made it). `blocks` lists the blocks, or `select`
-    picks them where the refined ground shows (select_fine_blocks). Either way the
-    border is held to the coarse ground and `taperSamples` fine samples blend into it."""
+    picks them where the refined ground shows (select_fine_blocks). `surface: "cubic"` lays them
+    on the coarse ground's Catmull-Rom surface rather than its bilinear one, away from exactly
+    protected samples (fine_ground.cubic_surface), so the walls of a channel cut diagonally across
+    the 4 m lattice curve instead of stepping; `smoothSamples` first smooths that ground with a
+    Gaussian of so many samples, which also takes out the zigzag of such a channel's floor. Either
+    way the border is held to the coarse ground and `taperSamples` fine samples blend into it."""
     fine, w = spec["fine"], doc["window"]
     subdivision, taper = fine["subdivision"], fine.get("taperSamples", 2)
     source = fine.get("source", "amplified")
@@ -554,11 +558,23 @@ def fine_patches(spec: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray,
     candidate = ground + offsets
     patches = []
     gain = fine.get("gain", 1.0)
+    cubic = fine.get("surface", "bilinear")
+    if cubic not in ("bilinear", "cubic"):
+        raise Refused(f"unknown fine surface {cubic}")
+    # Within a sample of an exactly protected one the bilinear surface stays, so roads, rivers and
+    # structures keep the ground between their samples; the cubic one blends in over two more.
+    exact = grid(doc, doc["protection"]["height"]) == 2
+    cubic_weight = np.clip((channel.chebyshev_distance(exact, 4) - 1) / 2.0, 0, 1)
+    smooth = fine_ground.smoothed(candidate, fine.get("smoothSamples", 0.0)) if cubic == "cubic" else None
     blocks = select_fine_blocks(fine["select"], doc, ground, offsets) if "select" in fine else fine["blocks"]
     for block in sorted(blocks, key=lambda block: (block["zoneCell"][1], block["zoneCell"][0])):
         cell, cells = tuple(block["zoneCell"]), tuple(block["cells"])
         try:
             surface = fine_ground.coarse_surface(candidate, w, cell, cells, subdivision)
+            if cubic == "cubic":
+                weight = fine_ground.coarse_surface(cubic_weight, w, cell, cells, subdivision)
+                cubic_ground = fine_ground.cubic_surface(smooth, w, cell, cells, subdivision)
+                surface = surface + weight * (cubic_ground - surface)
             if source == "amplified":
                 ratio = amplified_subdivision // subdivision
                 r0 = (cell[1] - w["zoneCell"][1]) * amplified_subdivision
