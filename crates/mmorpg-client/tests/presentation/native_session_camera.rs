@@ -121,6 +121,15 @@ fn ground_sampler_matches_independent_four_metre_triangle_barycentres() {
     let mut high = None;
     for r in 0..grid.rows - 1 {
         for c in 0..grid.columns - 1 {
+            // A refined cell draws its fine patch (#1625), not two 4 m triangles: Delving
+            // Heights' candidate 2 (#1394) refines its steepest cliffs.
+            if grid
+                .patches
+                .iter()
+                .any(|patch| patch.refines(c as i64, r as i64))
+            {
+                continue;
+            }
             let vertices = [(c, r), (c, r + 1), (c + 1, r), (c + 1, r + 1)]
                 .map(|(c, r)| grid.vertex(c, r).unwrap().0);
             let range = vertices.iter().map(|v| v[1]).max().unwrap()
