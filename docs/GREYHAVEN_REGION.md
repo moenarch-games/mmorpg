@@ -173,6 +173,7 @@ its buildings reuse the Vale's visuals:
 | Delving Workings | At the Delving Track's end | A mine mouth in the rock, a watchtower, a camp; the Redbrands hold it |
 | Greyfang Watch | Beside the Greyfang Road below the mountains | A tall watchtower and a fire |
 | Crown Stones | Beside the Crown Track | A ring of eight standing stones |
+| Wolfrun ruins | Wolfrun Woods' southern clearing, between its trunk rows | An overgrown tomb precinct (#1693, Atlas 6.3.i1693): a sealed mausoleum facing east down a way of broken columns to a round arch, broken walls against the old trunks, a statue, an obelisk and urns, moss and ivy, grazing stags and fireflies at night (native). Dressing only, composed by `content/greyhaven/authoring/wolfrun_ruins.py`; the stone collides through `collision.py` |
 | Delving Run footbridge | Where the Delving Track crosses the Delving Run | A 9 m plank footbridge on trestles (#828), asset-tooling's `settlement.props.footbridge` (asset-tooling#651); players walk its deck, end ramps and between its rails |
 
 Barrowdown, Fenford and Westmere Lodge hold the network's fourth to sixth waystones, so a
