@@ -1283,11 +1283,22 @@ mod tests {
                     fixture.layers.height[index],
                     terrain.heights[usize::try_from(zone).unwrap()]
                 );
-                assert_eq!(
-                    fixture.layers.height[index],
-                    content.definition().ground_at(x, z),
-                    "({x}, {z})"
+                // On a cell a fine patch refines (Delving Heights candidate 2, #1394), the ground
+                // there is the fine surface, which need not pass through the 4 m sample.
+                let (c, r) = (
+                    i64::from(column + window.zone_cell[0]),
+                    i64::from(row + window.zone_cell[1]),
                 );
+                let refined = [(c, r), (c - 1, r), (c, r - 1), (c - 1, r - 1)]
+                    .into_iter()
+                    .any(|(c, r)| terrain.patch_of(c, r).is_some());
+                if !refined {
+                    assert_eq!(
+                        fixture.layers.height[index],
+                        content.definition().ground_at(x, z),
+                        "({x}, {z})"
+                    );
+                }
                 assert_eq!(
                     fixture.layers.area[index],
                     greyhaven_vale::area_at(x, z).map_or(0, |area| area.id().get())
