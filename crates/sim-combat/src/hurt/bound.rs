@@ -66,12 +66,15 @@ impl PlanBound {
     }
 }
 
-/// Every volume list `plan` may be placed from: its poses, its creature attack tracks and, for
-/// the humanoid, its strikes, roll, jump, landing, casts, hit reactions and loops.
+/// Every volume list `plan` may be placed from: its poses, its creature attack and hit reaction
+/// tracks (#1672) and, for the humanoid, its strikes, roll, jump, landing, casts and loops.
 fn each_list(plan: BodyPlan, mut each: impl FnMut(&'static [HurtVolume])) {
     let mut track = |track: HurtTrack| track_keys(track).iter().for_each(|&key| each(key));
     for heavy in [false, true] {
         track(HurtTrack::Bite(plan, heavy));
+    }
+    for &reaction in HitReaction::VARIANTS {
+        track(HurtTrack::Reaction(plan, reaction));
     }
     if plan == BodyPlan::Humanoid {
         for track_of in [HurtTrack::Roll, HurtTrack::Jump, HurtTrack::Land] {
@@ -84,9 +87,6 @@ fn each_list(plan: BodyPlan, mut each: impl FnMut(&'static [HurtVolume])) {
             for id in CAST_TRACK_IDS {
                 track(HurtTrack::Cast(id, family));
             }
-        }
-        for &reaction in HitReaction::VARIANTS {
-            track(HurtTrack::Reaction(reaction));
         }
     }
     for pose in HurtPose::ALL {
