@@ -116,10 +116,6 @@ const BARROW_HEDGE: [i32; 2] = [55_500, 72_500];
 const DELVING_SLOPE: [i32; 2] = [100_000, -60_500];
 const GREYFANG_HEATH: [i32; 2] = [16_000, -82_300];
 
-/// The glades where fireflies glow at dusk and by night (#1693):
-/// each a centre and half extents on the ground, in units. The Wolfrun ruins' precinct.
-pub const GLADES: [([i32; 2], [i32; 2]); 1] = [([-9_500, 4_750], [1_300, 850])];
-
 /// `pasture` moved to its quarter `q` (0–3).
 const fn quarter([x, z]: [i32; 2], q: u8) -> [i32; 2] {
     let (dx, dz) = match q {

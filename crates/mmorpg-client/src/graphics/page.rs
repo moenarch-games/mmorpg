@@ -331,6 +331,8 @@ pub struct PageWorld {
     training_geometry: bool,
     /// Review only (#1530): the water drawn without its effects (render-engine#229).
     water_effects_hidden: bool,
+    /// Review only (#1698): drawn without ambient occlusion, bloom, sun glow and ambient life.
+    phase0_hidden: bool,
     /// Review only (#1530): the hour the sky and lights are drawn at, instead of the zone's.
     review_hour: Option<f32>,
     /// The page's graphics settings (#1383): its preset, world detail and render scale.
@@ -768,6 +770,12 @@ impl PageWorld {
         self.water_effects_hidden = !shown;
     }
 
+    /// Review only (#1698): hides or shows the ambient occlusion, bloom, the fog's sun glow and
+    /// the ambient life, so one build shoots the world before and after them.
+    pub fn set_render_effects(&mut self, shown: bool) {
+        self.phase0_hidden = !shown;
+    }
+
     /// Review only (#1530): draws the sky and lights at `hour` (0 to 24) instead of the zone's
     /// hour, as the WebGL 2 page's presentation time does; `None` follows the zone again.
     pub fn set_review_hour(&mut self, hour: Option<f32>) {
@@ -931,14 +939,11 @@ impl App for PageWorld {
         if info.resized {
             state.frame.resize([info.width.max(1), info.height.max(1)]);
         }
-        let preset = self.quality.preset.preset();
-        state.frame.set_quality(
-            preset.shadows,
-            preset.ambient_particles,
-            preset.texture_anisotropy,
-            self.quality.render_scale,
-        );
+        state
+            .frame
+            .set_quality(self.quality.preset.preset(), self.quality.render_scale);
         state.frame.show_water_effects(!self.water_effects_hidden);
+        state.frame.show_phase0(!self.phase0_hidden);
         let (resolved, render_scale) = state.frame.quality();
         self.status.render_scale = render_scale;
         if self.status.shadows != resolved.profile.name() {

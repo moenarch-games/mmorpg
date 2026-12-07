@@ -28,7 +28,7 @@ use render_engine::{
     mesh::MeshData,
     quality::{QualityProfile, ResolvedQuality},
     render_scale::{GpuFrameTimer, RenderScaleConfig, RenderScaleController},
-    renderer::{Renderer, Viewport},
+    renderer::{AmbientOcclusion, AmbientOcclusionQuality, Bloom, Renderer, Viewport},
     scene::{
         Ambient, Camera, DayCycle, Fog, FogFalloff, MAX_CASCADES, Moon, PointLight, RAW_SUNLIGHT,
         Scene, ShadowFilter, ShadowMapSizes, Sky, Sun, SunShadows, Tonemapping,
@@ -554,6 +554,9 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
         environment: None,
         fog: lighting.sky.then_some(Fog {
             color: linear3(fog.color).extend(1.),
+            // The warm haze towards the sun (#1698).
+            directional_light_color: Vec4::from(light.sun_glow),
+            directional_light_exponent: light.sun_glow_exponent,
             falloff: {
                 let (extinction, inscattering) = lighting::fog_coefficients(fog.visibility);
                 FogFalloff::Atmospheric {
@@ -561,12 +564,38 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
                     inscattering: Vec3::from(inscattering),
                 }
             },
-            ..Fog::default()
         }),
         // The HUD is drawn by egui over the frame, not as render-engine overlay quads.
         overlay: Vec::new(),
         // The presentation clock water ripples move with; set per frame by `render`.
         time: 0.,
+    }
+}
+
+/// A preset's screen-space post effects on render-engine (#1698): ambient occlusion at its
+/// quality, emissive bloom.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Post {
+    occlusion: Option<AmbientOcclusion>,
+    bloom: Option<Bloom>,
+}
+
+impl Post {
+    fn of(preset: &mmorpg_presentation::quality::QualityPreset) -> Self {
+        use mmorpg_presentation::quality::Occlusion;
+        let quality = match preset.ambient_occlusion {
+            Occlusion::Off => None,
+            Occlusion::Low => Some(AmbientOcclusionQuality::Low),
+            Occlusion::Medium => Some(AmbientOcclusionQuality::Medium),
+            Occlusion::High => Some(AmbientOcclusionQuality::High),
+        };
+        Self {
+            occlusion: quality.map(|quality| AmbientOcclusion {
+                quality,
+                ..AmbientOcclusion::DEFAULT
+            }),
+            bloom: preset.bloom.then_some(Bloom::EMISSIVE),
+        }
     }
 }
 
@@ -851,8 +880,16 @@ pub(super) struct FrameRenderer {
     /// The graphics preset's shadow profile resolved for this device (render-engine #202,
     /// #1383); `High` keeps the scene as built.
     quality: ResolvedQuality,
-    /// Whether campfire smoke and mist are simulated (the preset's ambient particles).
+    /// Whether campfire smoke and mist and the ambient life are simulated (the preset's
+    /// ambient particles).
     ambient_particles: bool,
+    /// The preset's ambient occlusion and bloom (#1698) ...
+    post: Post,
+    /// ... as the viewport has them; `None` until first applied.
+    post_applied: Option<Post>,
+    /// #1698's effects are drawn: ambient occlusion, bloom, the fog's sun glow and the ambient
+    /// life. Off only for review's before shots.
+    phase0: bool,
     /// Water v2 is drawn (#1530); off only for review's before shots.
     water_v2: bool,
     /// The viewport draws local reflections on water (render-engine#228).
@@ -956,7 +993,7 @@ impl FrameRenderer {
         let quality = QualityProfile::High.resolve(&renderer.capabilities());
         // High's local reflections on water (#1530); `set_quality` keeps them to the profile.
         viewport.set_water_reflections(&renderer, water_reflections(QualityProfile::High));
-        Self {
+        let mut frame = Self {
             renderer,
             world,
             effects: Effects::default(),
@@ -966,6 +1003,9 @@ impl FrameRenderer {
             viewport,
             quality,
             ambient_particles: true,
+            post: Post::of(mmorpg_presentation::quality::GraphicsQuality::High.preset()),
+            post_applied: None,
+            phase0: true,
             water_v2: true,
             water_reflections: water_reflections(QualityProfile::High),
             auto_scale: None,
@@ -997,7 +1037,10 @@ impl FrameRenderer {
             particle_step_timed: false,
             #[cfg(target_arch = "wasm32")]
             stages: [0.0; 4],
-        }
+        };
+        // Until a preset is applied it draws as `high` does, its ambient occlusion and bloom too.
+        frame.apply_post();
+        frame
     }
 
     /// How the viewport assigns point lights to fragments: clustered, or per fragment on a
@@ -1062,6 +1105,12 @@ impl FrameRenderer {
         self.effects.environment_emitters()
     }
 
+    /// The running ambient-life emitters and the sites their last choice looked at (#1698).
+    #[cfg(test)]
+    pub(super) fn ambient_life(&self) -> (usize, usize) {
+        self.effects.life()
+    }
+
     #[cfg(test)]
     pub(super) fn impact_emitters(&self) -> Vec<render_engine::world::EmitterId> {
         self.effects.impact_emitters()
@@ -1088,9 +1137,11 @@ impl FrameRenderer {
             &mut self.world,
             &frame.particle_sites,
             self.ambient_particles,
+            self.ambient_particles && self.phase0,
             &[],
             frame.particle_seconds,
             frame.particles_animated,
+            frame.eye,
             frame.lighting.hour,
         );
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1111,19 +1162,17 @@ impl FrameRenderer {
     }
 
     /// The graphics preset's renderer side (#1383): its shadow profile, whether ambient
-    /// particles run, its textures' anisotropic filtering (#1676; the ground's hex-tiled
-    /// reads above all) and the render scale. Cheap to call every frame with the same values.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    /// particles run and how many cosmetic ones spawn, its ambient occlusion and bloom
+    /// (#1698), its textures' anisotropic filtering (#1676; the ground's hex-tiled reads above
+    /// all) and the render scale. Cheap to call every frame with the same values.
     pub fn set_quality(
         &mut self,
-        shadows: mmorpg_presentation::quality::GraphicsQuality,
-        ambient_particles: bool,
-        texture_anisotropy: u8,
+        preset: &mmorpg_presentation::quality::QualityPreset,
         scale: super::RenderScale,
     ) {
         self.world
-            .set_texture_anisotropy(u16::from(texture_anisotropy));
-        let profile = QualityProfile::from_name(shadows.name()).unwrap_or_default();
+            .set_texture_anisotropy(u16::from(preset.texture_anisotropy));
+        let profile = QualityProfile::from_name(preset.shadows.name()).unwrap_or_default();
         if profile != self.quality.profile {
             self.quality = profile.resolve(&self.renderer.capabilities());
             self.apply_water();
@@ -1131,7 +1180,11 @@ impl FrameRenderer {
                 eprintln!("graphics quality {}: {degradation}", profile.name());
             }
         }
-        self.ambient_particles = ambient_particles;
+        // The profile's cosmetic particle budget: the ambient life spawns a share (#1698).
+        self.quality.apply_particles(&mut self.world);
+        self.ambient_particles = preset.ambient_particles;
+        self.post = Post::of(preset);
+        self.apply_post();
         match scale {
             super::RenderScale::Fixed(scale) => {
                 self.auto_scale = None;
@@ -1149,6 +1202,37 @@ impl FrameRenderer {
                 }
             }
         }
+    }
+
+    /// Review only (#1698): draws without ambient occlusion, bloom, the fog's sun glow and the
+    /// ambient life, for before/after shots in one build. Cheap every frame.
+    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
+    pub(super) fn show_phase0(&mut self, shown: bool) {
+        if shown != self.phase0 {
+            self.phase0 = shown;
+            self.apply_post();
+        }
+    }
+
+    /// The preset's ambient occlusion and bloom on the viewport (render-engine #232, #233),
+    /// once per change. A device that cannot run the occlusion draws without it.
+    fn apply_post(&mut self) {
+        let post = if self.phase0 {
+            self.post
+        } else {
+            Post::default()
+        };
+        if self.post_applied == Some(post) {
+            return;
+        }
+        self.post_applied = Some(post);
+        if let Err(error) = self
+            .viewport
+            .set_ambient_occlusion(&self.renderer, post.occlusion)
+        {
+            eprintln!("graphics quality: no ambient occlusion on this device ({error:?})");
+        }
+        self.viewport.set_bloom(&self.renderer, post.bloom);
     }
 
     /// Review only (#1530): draws the water as before Water v2, without its effects
@@ -1676,9 +1760,11 @@ impl FrameRenderer {
             &mut self.world,
             &frame.particle_sites,
             self.ambient_particles,
+            self.ambient_particles && self.phase0,
             &frame.impacts,
             frame.particle_seconds,
             frame.particles_animated,
+            frame.eye,
             frame.lighting.hour,
         );
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1715,6 +1801,11 @@ impl FrameRenderer {
         }
         // The graphics preset's shadow profile only limits the scene's own options (#1383).
         self.quality.apply(&mut scene);
+        if !self.phase0
+            && let Some(fog) = &mut scene.fog
+        {
+            fog.directional_light_color = Vec4::ZERO;
+        }
         // The body of water the camera is in or just above (#1530, render-engine#230): the
         // view from under water, its waterline and what is seen through the surface.
         let body = self

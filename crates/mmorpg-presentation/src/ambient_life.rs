@@ -78,8 +78,8 @@ impl Kind {
     #[must_use]
     pub fn hours(self) -> [f32; 2] {
         match self {
-            Self::Fireflies => [20.0, 5.0],
-            Self::Butterflies => [8.0, 18.0],
+            Self::Fireflies => [18.6, 5.5],
+            Self::Butterflies => [7.0, 18.2],
             Self::Dust => [6.5, 19.0],
             Self::Leaves => [6.0, 20.0],
         }
@@ -656,7 +656,17 @@ mod tests {
 
     #[test]
     fn greyhaven_authored_sites_parse() {
-        let _ = greyhaven_sites();
+        // Each stands on Greyhaven's drawn ground (the Wolfrun ruins' glade, #1693, among them).
+        let scenery = mmorpg_scenery::greyhaven_vale_scenery();
+        for site in greyhaven_sites() {
+            let units = |metres: f32| (metres * mmorpg_core::UNITS_PER_METRE as f32) as i32;
+            let ground = scenery.surface_at(units(site.centre[0]), units(site.centre[2])) as f32
+                / mmorpg_core::UNITS_PER_METRE as f32;
+            assert!(
+                (site.centre[1] - ground).abs() < 0.5,
+                "{site:?} on ground {ground}"
+            );
+        }
         assert!(
             authored_sites(r#"{"sites":[{"kind":"moths","centre":[0,0,0],"half":[1,1]}]}"#)
                 .is_err()
