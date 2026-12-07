@@ -1451,6 +1451,13 @@ impl App {
                 self.retire_held_input();
                 self.panels.ui.settings.bindings.select_character(Some(&id));
                 self.sync_bindings();
+                // The quests this character pinned in this world (#1648).
+                let world = match (&invitation, host_local) {
+                    (_, true) => "host".to_owned(),
+                    (Some(invite), false) => format!("invite/{}", invite.lobby_id),
+                    (None, false) => "online".to_owned(),
+                };
+                self.panels.ui.tracked_quests.select(&world, &id);
                 self.panels.choosing = false;
                 self.scene.presentation.set_preview(None);
                 self.scene.presentation.set_default_appearance(class);

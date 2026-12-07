@@ -15,7 +15,7 @@ use mmorpg_client_model::{
     outbox::{self, MovementCommands},
     pie_menu,
     power_draw::{self, DrawRelease},
-    quest,
+    quest, quest_pins,
 };
 use mmorpg_core as core;
 use serde::{Deserialize, Serialize};
@@ -1171,19 +1171,109 @@ pub struct TrackerRow {
     pub done: bool,
 }
 
-#[wasm_bindgen(js_name = trackerRows, unchecked_return_type = "TrackerRow[]")]
-pub fn tracker_rows(sheet: Ts<QuestSheet>) -> Result<JsValue, JsError> {
-    let sheet = core::QuestSheet::from(&sheet.to_rust()?);
-    let rows: Vec<TrackerRow> = quest::tracker_rows(&sheet, &hosted_content())
-        .into_iter()
-        .map(|row| TrackerRow {
-            text: row.text,
-            quest: row.quest.get(),
-            objective: row.objective,
-            done: row.done,
-        })
-        .collect();
-    to_js(&rows)
+/// The quests pinned to the HUD tracker (#1648, Atlas 5.2.i1648) for one character in one world,
+/// in the player's order; a local presentation preference the page keeps in local storage.
+#[wasm_bindgen]
+pub struct QuestPins {
+    pins: quest_pins::QuestPins,
+    scope: String,
+}
+
+#[wasm_bindgen]
+impl QuestPins {
+    /// The pins `store` (the stored JSON, or empty) keeps for `character` in `world`.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new(store: &str, world: &str, character: &str) -> Self {
+        let scope = quest_pins::scope(world, character);
+        Self {
+            pins: quest_pins::QuestPins::load(store, &scope),
+            scope,
+        }
+    }
+
+    /// The tracked quest IDs, first tracked first.
+    #[must_use]
+    pub fn tracked(&self) -> Vec<u32> {
+        self.pins
+            .tracked()
+            .iter()
+            .map(|quest| quest.get())
+            .collect()
+    }
+
+    /// The quest log's button for `quest`: "Track" or "Untrack".
+    #[wasm_bindgen(js_name = buttonLabel)]
+    #[must_use]
+    pub fn button_label(&self, quest: u32) -> String {
+        self.pins.button_label(core::QuestId::new(quest)).to_owned()
+    }
+
+    /// Tracks or untracks `quest`: "tracked", "untracked", or "full" when the tracker refuses.
+    #[wasm_bindgen(unchecked_return_type = "\"tracked\" | \"untracked\" | \"full\"")]
+    pub fn toggle(&mut self, quest: u32) -> String {
+        match self.pins.toggle(core::QuestId::new(quest)) {
+            quest_pins::TrackOutcome::Tracked => "tracked",
+            quest_pins::TrackOutcome::Untracked => "untracked",
+            quest_pins::TrackOutcome::Full => "full",
+        }
+        .to_owned()
+    }
+
+    /// Drops the pins of quests the received `sheet` no longer holds; whether any went.
+    #[wasm_bindgen(js_name = retainActive)]
+    pub fn retain_active(&mut self, sheet: Ts<QuestSheet>) -> Result<bool, JsError> {
+        let sheet = core::QuestSheet::from(&sheet.to_rust()?);
+        Ok(self.pins.retain_active(&sheet))
+    }
+
+    /// The tracker's rows over `sheet`: each pinned quest and its unfinished objectives.
+    #[wasm_bindgen(unchecked_return_type = "TrackerRow[]")]
+    pub fn rows(&self, sheet: Ts<QuestSheet>) -> Result<JsValue, JsError> {
+        let sheet = core::QuestSheet::from(&sheet.to_rust()?);
+        let rows: Vec<TrackerRow> = quest::tracker_rows(&sheet, &hosted_content(), &self.pins)
+            .into_iter()
+            .map(|row| TrackerRow {
+                text: row.text,
+                quest: row.quest.get(),
+                objective: row.objective,
+                done: row.done,
+            })
+            .collect();
+        to_js(&rows)
+    }
+
+    /// `store` with these pins saved under their scope, as JSON.
+    #[must_use]
+    pub fn save(&self, store: &str) -> String {
+        self.pins.save(store, &self.scope)
+    }
+
+    /// The tracker's line without rows: no active quest, or none tracked.
+    #[wasm_bindgen(js_name = emptyText)]
+    #[must_use]
+    pub fn empty_text(active: bool) -> String {
+        if active {
+            quest_pins::NONE_TRACKED_TEXT
+        } else {
+            quest_pins::NO_QUESTS_TEXT
+        }
+        .to_owned()
+    }
+
+    /// Why a fourth quest is not tracked.
+    #[wasm_bindgen(js_name = limitText)]
+    #[must_use]
+    pub fn limit_text() -> String {
+        quest_pins::LIMIT_TEXT.to_owned()
+    }
+
+    /// How many quests the tracker shows at most.
+    #[wasm_bindgen(js_name = maxTracked)]
+    #[must_use]
+    pub fn max_tracked() -> u32 {
+        u32::try_from(quest_pins::MAX_TRACKED).unwrap_or(u32::MAX)
+    }
 }
 
 /// The HUD line of a running defence (#1019) at assault `phase` with `standing` civilians on

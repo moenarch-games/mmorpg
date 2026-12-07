@@ -1145,6 +1145,8 @@ async function prepareWorld(target: SessionTarget, signal: AbortSignal): Promise
   entry.preview.turntable.cancel();
   input.retire("enteredWorld");
   const { world } = target;
+  // The quests this character pinned to the tracker in this world (#1648).
+  worldView.selectTrackedQuests("server" in target ? `${target.kind}/${target.server.label}` : target.kind, entry.roster.selected());
   worldView.enter(input.sample(), world.source.latestProjection());
   // Leave the selection screen visible while compiling and uploading the first world frame (#547, #1331).
   await nextPaint();

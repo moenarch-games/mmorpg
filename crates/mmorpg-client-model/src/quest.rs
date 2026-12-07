@@ -515,14 +515,25 @@ pub fn defence_status(
     ))
 }
 
-/// The HUD tracker: each active quest followed by its objectives.
+/// The HUD tracker (#1648): each quest the player pinned, in their order, followed by its
+/// unfinished objectives in authored order; a complete one keeps its heading with where to hand
+/// it in and no objective rows. Done objectives stay in the quest log. Pins of quests the sheet
+/// no longer holds show nothing.
 #[must_use]
-pub fn tracker_rows(sheet: &QuestSheet, content: &ZoneContent) -> Vec<TrackerRow> {
+pub fn tracker_rows(
+    sheet: &QuestSheet,
+    content: &ZoneContent,
+    pins: &crate::quest_pins::QuestPins,
+) -> Vec<TrackerRow> {
     let mut rows = Vec::new();
-    for view in quest_views(sheet, content) {
-        let Some(quest) = content.quest(view.quest) else {
+    for pinned in pins.tracked() {
+        let Some(entry) = sheet.entries.iter().find(|entry| entry.quest == *pinned) else {
             continue;
         };
+        let Some(quest) = content.quest(entry.quest) else {
+            continue;
+        };
+        let view = quest_view(quest, &entry.progress, content);
         rows.push(TrackerRow {
             text: if view.complete {
                 format!(
@@ -538,15 +549,14 @@ pub fn tracker_rows(sheet: &QuestSheet, content: &ZoneContent) -> Vec<TrackerRow
             done: view.complete,
         });
         for (index, objective) in (0u8..).zip(view.objectives) {
+            if objective.done {
+                continue;
+            }
             rows.push(TrackerRow {
-                text: format!(
-                    "  {} {}",
-                    if objective.done { "✓" } else { "·" },
-                    objective.text
-                ),
+                text: format!("  · {}", objective.text),
                 quest: view.quest,
                 objective: Some(index),
-                done: objective.done,
+                done: false,
             });
         }
     }
@@ -1192,25 +1202,49 @@ mod tests {
     }
 
     #[test]
-    fn the_tracker_lists_each_quest_and_its_objectives() {
+    fn the_tracker_shows_pinned_quests_in_order_with_unfinished_objectives() {
+        use crate::quest_pins::QuestPins;
         let content = content();
-        let quest = &content.quests()[0];
-        let full: Vec<_> = quest.objectives.iter().map(|o| o.required()).collect();
-        let rows = tracker_rows(&sheet(&[], vec![entry(quest.id, &full)]), &content);
-        assert_eq!(rows.len(), 1 + quest.objectives.len());
+        let multi: Vec<_> = content
+            .quests()
+            .iter()
+            .filter(|quest| quest.objectives.len() > 1)
+            .take(2)
+            .collect();
+        let (first, second) = (multi[0], multi[1]);
+        let partial: Vec<_> = std::iter::once(first.objectives[0].required())
+            .chain(first.objectives[1..].iter().map(|_| 0))
+            .collect();
+        let full: Vec<_> = second.objectives.iter().map(|o| o.required()).collect();
+        let sheet = sheet(
+            &[],
+            vec![entry(first.id, &partial), entry(second.id, &full)],
+        );
+        // Nothing tracked: no rows, though both quests are active.
+        assert!(tracker_rows(&sheet, &content, &QuestPins::default()).is_empty());
+        let mut pins = QuestPins::default();
+        pins.toggle(second.id);
+        pins.toggle(first.id);
+        let rows = tracker_rows(&sheet, &content, &pins);
+        // The player's order, not the sheet's: the complete quest keeps its pin and says
+        // where to hand it in, with no objective rows.
         assert_eq!(
             rows[0].text,
             format!(
                 "{} — return to {}",
-                quest.name,
-                content.npc(quest.ender).unwrap().name
+                second.name,
+                content.npc(second.ender).unwrap().name
             )
         );
-        assert!(rows[1].text.starts_with("  ✓ ") && rows[1].done);
-        assert_eq!(rows[1].objective, Some(0));
-        let started = tracker_rows(&sheet(&[], vec![entry(quest.id, &[])]), &content);
-        assert_eq!(started[0].text, quest.name);
-        assert!(started[1].text.starts_with("  · ") && !started[1].done);
+        assert!(rows[0].done && rows[0].objective.is_none());
+        assert_eq!(rows[1].text, first.name);
+        // The done first objective stays in the log; the rest follow in authored order.
+        let objectives: Vec<_> = rows[2..].iter().map(|row| row.objective).collect();
+        let expected: Vec<_> = (1..first.objectives.len())
+            .map(|index| Some(u8::try_from(index).unwrap()))
+            .collect();
+        assert_eq!(objectives, expected);
+        assert!(rows[2].text.starts_with("  · ") && !rows[2].done);
     }
 
     #[test]

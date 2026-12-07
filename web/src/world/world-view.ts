@@ -1144,6 +1144,8 @@ export class WorldView {
   closeBags(): boolean { return this.#bags.close(); }
 
   closeCharacter(): boolean { return this.#character.close(); }
+  /** The quests `character` pinned to the HUD tracker in `world` (#1648), before entering it. */
+  selectTrackedQuests(world: string, character: string): void { this.#quests.tracked.select(world, character); }
 
   /** Opens or closes the world map (M). */
   toggleWorldMap(): void {

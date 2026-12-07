@@ -11,7 +11,8 @@ import { hudTexts } from "../src/world/units/hud-texts";
 import { BagState } from "../src/world/units/bag-state";
 import { LootState } from "../src/world/units/loot-state";
 import { vendorSales } from "../src/world/units/vendor-state";
-import { dialogNpc, dialogView, QuestState, trackerRows } from "../src/world/units/quest-state";
+import { TrackedQuests } from "../src/world/units/quest-pins";
+import { dialogNpc, dialogView, QuestState } from "../src/world/units/quest-state";
 import { createLocalWorld } from "../src/world/local-world";
 import { LocalZoneSource, type LocalZoneHandle } from "../src/world/local-zone-source";
 import { buildSceneryScene } from "../src/world/scenery-nodes";
@@ -824,7 +825,11 @@ describe("WASM local zone combat intents", () => {
     expect(quests.marker(1)).toBeNull();
     expect(quests.marker(2)).toBe("in-progress");
     expect(quests.feedback).toBe("Accepted: The Wolfrun Cart.");
-    expect(trackerRows(quests.sheet!).map((row) => row.text)).toEqual(["The Wolfrun Cart", "  · Explore Wolfrun Woods", "  · Supply Sack: 0/3"]);
+    // Accepting tracks nothing (#1648); the player pins it.
+    const tracked = new TrackedQuests(() => null);
+    expect(tracked.rows(quests.sheet!)).toEqual([]);
+    tracked.toggle(1);
+    expect(tracked.rows(quests.sheet!).map((row) => row.text)).toEqual(["The Wolfrun Cart", "  · Explore Wolfrun Woods", "  · Supply Sack: 0/3"]);
     source.sendCommand({ kind: "complete-quest", npc: 1, quest: 1, choice: 0 });
     run(source, 1);
     expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: "invalid-quest", target: { kind: "npc", id: 1 } }]);
@@ -834,6 +839,9 @@ describe("WASM local zone combat intents", () => {
     expect(quests.sheet?.entries).toEqual([]);
     expect(quests.marker(1)).toBe("available");
     expect(quests.feedback).toBe("Abandoned: The Wolfrun Cart.");
+    // Abandoning removes its pin and chooses no replacement.
+    tracked.observe(quests.sheet!);
+    expect(tracked.tracked).toEqual([]);
   });
 
   test("intents beyond the per-tick bound are reported, never a session error", async () => {

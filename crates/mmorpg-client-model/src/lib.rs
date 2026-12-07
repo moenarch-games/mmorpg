@@ -44,6 +44,7 @@ pub mod pie_menu;
 pub mod power_draw;
 pub mod prediction;
 pub mod quest;
+pub mod quest_pins;
 pub mod solo_combat;
 pub mod step_smoothing;
 pub mod targeting;

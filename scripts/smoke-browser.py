@@ -1930,7 +1930,8 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.get_by_role("button", name="Accept: The Wolfrun Cart").click()
         step()
         expect(self.page.locator("#quest-dialog-feedback")).to_have_text("Accepted: The Wolfrun Cart.")
-        expect(self.page.locator("#objective")).to_contain_text("Supply Sack: 0/3")
+        # Accepting tracks nothing (#1648): the tracker offers the way to the quest log.
+        expect(self.page.locator("#objective")).to_contain_text("No quests tracked")
         # The Tanner, not the Marshal, takes the cart's sacks (#984): his marker clears, and his
         # dialog lists only quests that end with him (#543), so the accepted card leaves it.
         expect(card).to_have_count(0)
@@ -1943,6 +1944,9 @@ class BrowserAcceptance(unittest.TestCase):
         log = self.page.get_by_role("complementary", name="Quest log", exact=True)
         expect(log).to_be_visible()
         expect(self.page.locator("#quest-log-quests .quest-card")).to_contain_text("The Wolfrun Cart")
+        self.page.get_by_role("button", name="Track: The Wolfrun Cart").click()
+        expect(self.page.locator("#objective")).to_contain_text("Supply Sack: 0/3")
+        expect(self.page.get_by_role("button", name="Untrack: The Wolfrun Cart")).to_be_visible()
         self.page.screenshot(path=str(ARTIFACTS / "quest-log.png"))
         for width, height in [(390, 844), (640, 360)]:
             self.page.set_viewport_size({"width": width, "height": height})
