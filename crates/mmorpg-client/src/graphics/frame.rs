@@ -11,7 +11,7 @@ use crate::{
     camera::CameraView,
     environment::Lighting,
     hud::{HudRect, MAX_HUD_RECTS},
-    world::{DrawBatch, DrawMaterial, DrawSkin, DrawTexture, SceneDraw, WorldFrame},
+    world::{DrawBatch, DrawMaterial, DrawSkin, DrawTexture, SceneDraw, WaterSurface, WorldFrame},
 };
 use bytemuck::{Pod, Zeroable};
 use mmorpg_presentation::{
@@ -19,11 +19,12 @@ use mmorpg_presentation::{
     lighting::{self, SceneLight},
     lod::TINTS,
     quality::Host,
-    water::Water,
 };
 use render_engine::{
     glam::{Mat4, Vec2, Vec3, Vec4},
-    material::{AlphaMode, FlowSpace, StandardMaterial, WaterMaterial},
+    material::{
+        AlphaMode, FlowSpace, StandardMaterial, WaterMaterial, WaterReflections, WaterVolume,
+    },
     mesh::MeshData,
     quality::{QualityProfile, ResolvedQuality},
     render_scale::{GpuFrameTimer, RenderScaleConfig, RenderScaleController},
@@ -104,7 +105,7 @@ struct CachedMaterial {
 }
 
 /// A material's exact field bits.
-type MaterialKey = ([u32; 14], Option<[u32; 22]>);
+type MaterialKey = ([u32; 14], Option<[u32; 23]>);
 
 /// A [`DrawBatch`] resolved into instances once (#588). It stays valid while the batch lives,
 /// drawn or culled, and is dropped with it; its meshes and materials stay resident until then.
@@ -117,6 +118,9 @@ struct CachedBatch {
     retained: Vec<InstanceId>,
     /// Whether this frame draws the batch.
     drawn: bool,
+    /// Drawn from the frame's instances, never retained: the water surfaces (#1530), since
+    /// render-engine finds the planes of its local reflections (#228) among those alone.
+    per_frame: bool,
     meshes: Vec<crate::world::ResourceKey>,
     materials: Vec<MaterialKey>,
 }
@@ -179,6 +183,17 @@ fn draw_mesh_data(draw: &SceneDraw) -> MeshData {
         for (color, &alpha) in data.colors.iter_mut().zip(ground.alpha.iter()) {
             color.w = alpha;
         }
+    }
+    // A water surface's per-vertex inputs (#1530, render-engine#229): r its local current
+    // factor, g the foam it allows; alpha 1 keeps the preset's fallback depth.
+    if let Some(water) = &draw.material.water
+        && water.inputs.len() == data.positions.len()
+    {
+        data.colors = water
+            .inputs
+            .iter()
+            .map(|&[current, foam]| Vec4::new(current, foam, 0., 1.))
+            .collect();
     }
     data
 }
@@ -258,8 +273,15 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
     (fields, m.water.as_ref().map(water_key))
 }
 
-/// A water preset's exact field bits.
-fn water_key(w: &Water) -> [u32; 22] {
+/// Whether a water surface's material reads its mesh's per-vertex inputs (#1530): its preset
+/// asks for them and the mesh has them.
+fn reads_inputs(s: &WaterSurface) -> bool {
+    s.water.vertex_inputs && !s.inputs.is_empty()
+}
+
+/// A water surface's exact preset field bits, and whether it reads its vertex inputs.
+fn water_key(s: &WaterSurface) -> [u32; 23] {
+    let w = &s.water;
     let [ar, ag, ab] = w.absorption.map(f32::to_bits);
     let [sr, sg, sb] = w.scattering.map(f32::to_bits);
     let [fu, fv] = w.flow.map(f32::to_bits);
@@ -286,11 +308,13 @@ fn water_key(w: &Water) -> [u32; 22] {
         w.foam_width.to_bits(),
         w.caustics.to_bits(),
         w.caustic_scale.to_bits(),
+        u32::from(reads_inputs(s)),
     ]
 }
 
 /// render-engine's water material for a shared water preset (#1342).
-fn water_material(m: &DrawMaterial, w: &Water) -> WaterMaterial {
+fn water_material(m: &DrawMaterial, s: &WaterSurface) -> WaterMaterial {
+    let w = &s.water;
     WaterMaterial {
         absorption: Vec3::from(w.absorption),
         scattering: Vec3::from(w.scattering),
@@ -314,7 +338,7 @@ fn water_material(m: &DrawMaterial, w: &Water) -> WaterMaterial {
         foam_width: w.foam_width,
         caustics: w.caustics,
         caustic_scale: w.caustic_scale,
-        vertex_inputs: false,
+        vertex_inputs: reads_inputs(s),
         double_sided: m.double_sided,
     }
 }
@@ -812,6 +836,10 @@ pub(super) struct FrameRenderer {
     quality: ResolvedQuality,
     /// Whether campfire smoke and mist are simulated (the preset's ambient particles).
     ambient_particles: bool,
+    /// Water v2 is drawn (#1530); off only for review's before shots.
+    water_v2: bool,
+    /// The viewport draws local reflections on water (render-engine#228).
+    water_reflections: bool,
     /// The dynamic render scale's controller and GPU timer while the player asks for it.
     auto_scale: Option<(RenderScaleController, Option<GpuFrameTimer>)>,
     meshes: FxHashMap<crate::world::ResourceKey, CachedMesh>,
@@ -867,7 +895,7 @@ impl FrameRenderer {
         // Clustered light assignment where the device supports it, the per-fragment loop
         // otherwise (render-engine#94, #725): each fragment shades only its cluster's point
         // lights instead of all of Greyhaven's lamps and campfires.
-        let viewport = Viewport::new(&renderer, width, height);
+        let mut viewport = Viewport::new(&renderer, width, height);
         let hud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("combat HUD"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../hud.wgsl").into()),
@@ -909,6 +937,8 @@ impl FrameRenderer {
             cache: None,
         });
         let quality = QualityProfile::High.resolve(&renderer.capabilities());
+        // High's local reflections on water (#1530); `set_quality` keeps them to the profile.
+        viewport.set_water_reflections(&renderer, Some(WaterReflections::default()));
         Self {
             renderer,
             world,
@@ -919,6 +949,8 @@ impl FrameRenderer {
             viewport,
             quality,
             ambient_particles: true,
+            water_v2: true,
+            water_reflections: true,
             auto_scale: None,
             meshes: FxHashMap::default(),
             materials: FxHashMap::default(),
@@ -1076,8 +1108,7 @@ impl FrameRenderer {
         let profile = QualityProfile::from_name(shadows.name()).unwrap_or_default();
         if profile != self.quality.profile {
             self.quality = profile.resolve(&self.renderer.capabilities());
-            // Its water tier (render-engine#229): none on low, all but caustics on medium.
-            self.quality.apply_water(&mut self.viewport);
+            self.apply_water();
             for degradation in &self.quality.degradations {
                 eprintln!("graphics quality {}: {degradation}", profile.name());
             }
@@ -1102,15 +1133,33 @@ impl FrameRenderer {
         }
     }
 
-    /// Review only (#1530): draws the water without its effects (render-engine#229), for
+    /// Review only (#1530): draws the water as before Water v2, without its effects
+    /// (render-engine#229), local reflections (#228) or underwater optics (#230), for
     /// before/after shots in one build; shown, the profile's water tier. Cheap every frame.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg_attr(not(any(test, target_arch = "wasm32")), allow(dead_code))]
     pub(super) fn show_water_effects(&mut self, shown: bool) {
-        if shown {
+        if shown != self.water_v2 {
+            self.water_v2 = shown;
+            self.apply_water();
+        }
+    }
+
+    /// The profile's water (#1530): its tier of the water effects (render-engine#229: none on
+    /// low, all but caustics on medium) and, on medium and high, local reflections (#228) at
+    /// the provider's defaults (half size, the two nearest planes, every frame); low keeps the
+    /// environment-only reflection.
+    fn apply_water(&mut self) {
+        let reflections = self.water_v2 && self.quality.profile != QualityProfile::Low;
+        if self.water_v2 {
             self.quality.apply_water(&mut self.viewport);
         } else {
             self.viewport
                 .set_water_effects(render_engine::material::WaterEffects::NONE);
+        }
+        if reflections != self.water_reflections {
+            self.water_reflections = reflections;
+            self.viewport
+                .set_water_reflections(&self.renderer, reflections.then(WaterReflections::default));
         }
     }
 
@@ -1286,7 +1335,8 @@ impl FrameRenderer {
             ..
         } = self;
         let cached = batches.get_mut(&key).expect("resolved above");
-        if cached.drawn {
+        if cached.drawn || cached.per_frame {
+            cached.drawn = true;
             instances.extend_from_slice(&cached.instances);
             return;
         }
@@ -1487,6 +1537,7 @@ impl FrameRenderer {
                     instances,
                     retained: Vec::new(),
                     drawn: false,
+                    per_frame: batch.iter().any(|draw| draw.material.water.is_some()),
                     meshes: meshes.into_iter().collect(),
                     materials: materials.into_iter().collect(),
                 },
@@ -1643,6 +1694,18 @@ impl FrameRenderer {
         }
         // The graphics preset's shadow profile only limits the scene's own options (#1383).
         self.quality.apply(&mut scene);
+        // The body of water the camera is in or just above (#1530, render-engine#230): the
+        // view from under water, its waterline and what is seen through the surface.
+        let body = self
+            .water_v2
+            .then(|| mmorpg_presentation::water::body_at(&frame.water_bodies, view.eye))
+            .flatten();
+        self.viewport.set_water_volume(body.map(|body| WaterVolume {
+            min: Vec3::from(body.min),
+            max: Vec3::from(body.max),
+            absorption: Vec3::from(body.water.absorption),
+            scattering: Vec3::from(body.water.scattering),
+        }));
         #[cfg(target_arch = "wasm32")]
         marks.push(web_time::Instant::now());
         #[cfg(test)]

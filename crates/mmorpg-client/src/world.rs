@@ -23,7 +23,16 @@ pub struct DrawMaterial {
     /// mesh's UVs; its vertex colours then hold only the material's colour factor.
     pub texture: Option<DrawTexture>,
     /// A water surface (#1342): render-engine's `WaterMaterial` with this preset.
-    pub water: Option<mmorpg_presentation::water::Water>,
+    pub water: Option<WaterSurface>,
+}
+
+/// A water surface draw's material (#1342): its preset, and the mesh's per-vertex inputs
+/// when the preset reads them (`Geometry::water`, #1530).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaterSurface {
+    pub water: mmorpg_presentation::water::Water,
+    /// One local current factor and foam allowance per mesh vertex; empty without inputs.
+    pub inputs: Arc<[[f32; 2]]>,
 }
 
 /// An imported model's base-colour texture and its material's authored roughness, uploaded
@@ -234,6 +243,8 @@ pub struct WorldFrame {
     /// Where the scenery's GPU particle effects stand (#769): campfires and water mist.
     /// Shared with every frame so the GPU emitter lifetimes survive camera movement.
     pub particle_sites: Arc<ParticleSites>,
+    /// The bodies of water the camera may look through from inside (#1530), in content order.
+    pub water_bodies: Arc<[mmorpg_presentation::water::Body]>,
     /// Presentation-only time; never advances the authoritative zone simulation.
     pub particle_seconds: f64,
     /// Reduced motion retires the moving environment particles and plays impacts subtly.
@@ -307,6 +318,8 @@ pub struct WorldScene {
     /// The scenery's campfires and lantern posts (#529).
     point_lights: Vec<mmorpg_presentation::lights::PointLight>,
     particle_sites: Arc<ParticleSites>,
+    /// Greyhaven's authoritative water volumes as bodies (#1530); none elsewhere.
+    water_bodies: Arc<[mmorpg_presentation::water::Body]>,
     nature: NatureState,
     /// Each ore vein's full and spent nature placements, in wire order (#917).
     veins: Vec<[usize; 2]>,
@@ -519,7 +532,14 @@ fn material(
             alpha: geometry.alpha.iter().map(|&a| a as f32).collect(),
         }),
         texture: None,
-        water: material.water,
+        water: material.water.map(|water| WaterSurface {
+            water,
+            inputs: geometry
+                .water
+                .iter()
+                .map(|input| input.map(|v| v as f32))
+                .collect(),
+        }),
     }
 }
 
@@ -617,6 +637,12 @@ impl WorldScene {
             additional_draws: Vec::new(),
             point_lights,
             particle_sites,
+            water_bodies: if scenery.greyhaven() {
+                mmorpg_presentation::water::bodies(mmorpg_core::greyhaven_vale::content().waters())
+                    .into()
+            } else {
+                Arc::new([])
+            },
             statics,
             water_draws,
             animated,
@@ -730,6 +756,7 @@ impl WorldScene {
             draws,
             lighting,
             particle_sites: Arc::clone(&self.particle_sites),
+            water_bodies: Arc::clone(&self.water_bodies),
             particle_seconds: seconds,
             particles_animated: animate,
             impacts: Vec::new(),

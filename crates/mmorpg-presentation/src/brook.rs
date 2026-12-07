@@ -164,8 +164,9 @@ pub(crate) fn cascade() -> Geometry {
     fall
 }
 
-/// A stream surface vertex: position, texture coordinates in metres and tangent.
-type Vertex = ([f64; 3], [f64; 2], [f64; 4]);
+/// A stream surface vertex: position, texture coordinates in metres, tangent and the water's
+/// per-vertex inputs ([`crate::water::stream_inputs`]).
+type Vertex = ([f64; 3], [f64; 2], [f64; 4], [f64; 2]);
 
 /// Distance in metres from a channel's centre to the wet edge in direction `normal`.
 pub(crate) fn wet_edge(
@@ -199,6 +200,7 @@ fn clip(corners: &[Vertex], kept: impl Fn([f64; 3]) -> bool) -> Vec<Vertex> {
             std::array::from_fn(|k| a.0[k] + (b.0[k] - a.0[k]) * t),
             std::array::from_fn(|k| a.1[k] + (b.1[k] - a.1[k]) * t),
             std::array::from_fn(|k| a.2[k] + (b.2[k] - a.2[k]) * t),
+            std::array::from_fn(|k| a.3[k] + (b.3[k] - a.3[k]) * t),
         )
     };
     let mut out = Vec::with_capacity(corners.len() + 2);
@@ -290,21 +292,41 @@ fn water_ribbon(
                     && surface(g, p[0], p[2]) < level - 0.015
             })
     };
+    // The water's local inputs per station (#1530): its depth over the drawn bed on the centre
+    // line, and how far up from a lake it lies (slack water where it widens into the lake).
+    let inputs = |i: usize, across: f64| {
+        let [x, z] = line[i];
+        let depth = level - surface(g, x, z);
+        let mouth = lake.map_or(1., |(c, r)| {
+            let reach = ((x - c[0]) / r[0]).hypot((z - c[1]) / r[1]) - 1.;
+            reach * r[0].min(r[1]) / 8.
+        });
+        crate::water::stream_inputs(across, depth, mouth)
+    };
     let mut channel = Geometry::default();
     for i in 0..line.len() - 1 {
         let (near, far) = (row(i), row(i + 1));
         for (a, b) in [(0, 1), (1, 2)] {
-            let corners = [near[a], far[a], far[b], near[b]]
-                .into_iter()
-                .zip([i, i + 1, i + 1, i]);
+            let corners = [near[a], far[a], far[b], near[b]].into_iter().zip([
+                (i, a),
+                (i + 1, a),
+                (i + 1, b),
+                (i, b),
+            ]);
             let corners: Vec<Vertex> = corners
-                .map(|(corner, station)| {
+                .map(|(corner, (station, side))| {
                     let tangent = downstream(station);
                     let centre = line[station];
                     // Across: the offset from the centre line, perpendicular to downstream.
                     let across = (corner[0] - centre[0]) * -tangent[2]
                         + (corner[2] - centre[1]) * tangent[0];
-                    (corner, [along[station], across], tangent)
+                    let bank = if side == 1 { 0. } else { 1. };
+                    (
+                        corner,
+                        [along[station], across],
+                        tangent,
+                        inputs(station, bank),
+                    )
                 })
                 .collect();
             let clipped = clip(&corners, kept);
@@ -312,6 +334,7 @@ fn water_ribbon(
                 channel.face(&clipped.iter().map(|v| v.0).collect::<Vec<_>>());
                 channel.uv.extend(clipped.iter().map(|v| v.1));
                 channel.tangents.extend(clipped.iter().map(|v| v.2));
+                channel.water.extend(clipped.iter().map(|v| v.3));
             }
         }
     }

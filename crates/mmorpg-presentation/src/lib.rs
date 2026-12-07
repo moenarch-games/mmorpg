@@ -741,6 +741,7 @@ fn identity<'a>(draws: impl Iterator<Item = &'a Draw>, terrain: &tiles::Tiles) -
                 g.uv.as_flattened(),
                 g.tangents.as_flattened(),
                 &g.alpha,
+                g.water.as_flattened(),
             ] {
                 hash.narrowed(values);
             }

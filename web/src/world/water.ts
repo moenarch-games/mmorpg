@@ -21,6 +21,7 @@ export class WaterSurfaces {
       geometry.setAttribute("position", new THREE.BufferAttribute(surface.positions, 3));
       geometry.setAttribute("normal", new THREE.BufferAttribute(surface.normals, 3));
       if (surface.uvs) { geometry.setAttribute("uv", new THREE.BufferAttribute(surface.uvs, 2)); }
+      if (surface.inputs) { geometry.setAttribute("color", new THREE.BufferAttribute(waterInputs(surface.inputs), 4)); }
       geometry.setIndex(new THREE.BufferAttribute(surface.indices, 1));
       geometry.computeBoundingSphere();
       this.#geometries.push(geometry);
@@ -53,4 +54,20 @@ export class WaterSurfaces {
     this.#materials.clear();
     this.root.clear();
   }
+}
+
+/**
+ * A stream's per-vertex inputs (#1530, two floats each: local current factor, foam allowed) as the `color` attribute
+ * three-lighting's `WaterMaterial` reads with `vertexInputs` (render-engine#229): r and g the inputs, alpha 1 keeps the
+ * preset's fallback depth.
+ */
+export function waterInputs(inputs: Float32Array): Float32Array {
+  const count = inputs.length / 2;
+  const color = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    color[i * 4] = inputs[i * 2]!;
+    color[i * 4 + 1] = inputs[i * 2 + 1]!;
+    color[i * 4 + 3] = 1;
+  }
+  return color;
 }

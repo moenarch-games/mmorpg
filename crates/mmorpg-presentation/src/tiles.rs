@@ -219,6 +219,7 @@ impl Tiles {
                     uv: Vec::with_capacity(corners),
                     tangents: Vec::with_capacity(corners),
                     alpha: Vec::with_capacity(corners),
+                    water: Vec::new(),
                     indices: Vec::with_capacity(corners),
                 };
                 (key, piece)
@@ -385,6 +386,7 @@ impl Tiles {
                             uv: Vec::with_capacity(uv),
                             tangents: Vec::with_capacity(tangents),
                             alpha: Vec::with_capacity(alpha),
+                            water: Vec::new(),
                             indices: Vec::with_capacity(indices),
                         };
                         (ground, geometry)
