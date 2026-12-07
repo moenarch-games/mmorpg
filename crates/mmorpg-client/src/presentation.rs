@@ -232,6 +232,7 @@ impl Presentation {
                         fade: 1.,
                         model: part.model,
                         training_target: None,
+                        tint: 0,
                     },
                     roofs.get(&index).copied(),
                 ))

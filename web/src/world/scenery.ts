@@ -161,6 +161,8 @@ export type SceneryContent = StaticSceneContent & {
   settlementTrainingTargets(): Uint32Array;
   kitModels(kit: string): Float32Array;
   kitWear(kit: string): Float32Array;
+  /** Per placement its base-colour multiplier (#1675): a placed kit's colour variation, 1 for the other kits. */
+  kitTints(kit: string): Float32Array;
   KitLods: new (kit: string, descriptor: string) => KitLodsHandle;
   /** The ordinary placed kits of the shared inventory (#683) as JSON: per kit its name, bundle directory, descriptor and label. */
   placedKits(): string;
@@ -616,10 +618,11 @@ export function decodeScenery(parts: SceneryExportParts): Scenery {
   };
 }
 
-/** A kit's placements from the generic kit API (#1085): per placement its entry and column-major matrix in metres. */
-function kitPlacements(content: SceneryContent, kit: string): { key: string; matrix: Float32Array }[] {
+/** A kit's placements from the generic kit API (#1085): per placement its entry, column-major matrix in metres and tint (#1675). */
+function kitPlacements(content: SceneryContent, kit: string): { key: string; matrix: Float32Array; tint: number }[] {
   const models = content.kitModels(kit);
-  return content.kitKeys(kit).map((key, index) => ({ key, matrix: models.slice(index * 16, index * 16 + 16) }));
+  const tints = content.kitTints(kit);
+  return content.kitKeys(kit).map((key, index) => ({ key, matrix: models.slice(index * 16, index * 16 + 16), tint: tints[index] ?? 1 }));
 }
 
 /** A bundle the shared presentation places (#49, #621): its entries, placements and level selection. */
