@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Runtime budgets of named scenarios (#1256, Atlas 7.1.i1256): wall-clock milliseconds and per-frame JS-WASM boundary crossings. A value past its `max` (or under its `min`) is an error; one worse than main's baseline by more than `warnRatio` is a warning. Checked by scripts/runtime_budget.py (native) and scripts/profile-browser.py --budgets (browser). The deterministic work bounds stay in contract.json.",
+  "description": "Runtime budgets of named scenarios (#1256, Atlas 7.1.i1256): wall-clock milliseconds and per-frame JS-WASM boundary crossings. A value past its `max` (or under its `min`) is an error; one worse than main's baseline by more than `warnRatio` is a warning. A native breach that main measured on the same runner in the same job shares (the change no more than `warnRatio` worse than it) is only a warning naming the slower runner (#1686, Atlas 7.1.i1686). Checked by scripts/runtime_budget.py (native) and scripts/profile-browser.py --budgets (browser). The deterministic work bounds stay in contract.json.",
   "warnRatio": 1.15,
   "sections": {
     "native": {

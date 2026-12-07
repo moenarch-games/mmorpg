@@ -87,6 +87,8 @@ uv run --with playwright python scripts/profile-browser.py --no-sweep --budgets 
 
 `--write-baseline .performance/browser-baseline.json` records new values; a change that moves frame times or crossings on purpose (such as the #1257 frame-rate fix) updates the baseline and tightens the ceilings in the same PR.
 
+The native budgets' same-runner rule (Atlas 7.1.i1686: a crossed ceiling main shares on the same runner only warns) does not apply here: the committed baseline is not measured in the same run, so it cannot tell machine load from the change, and a crossed browser ceiling stays an error. On a breach, profile main's build on the same machine by hand to compare.
+
 Hardware tiers (#1381): [docs/reviews/hardware-tiers](reviews/hardware-tiers/README.md) benchmarks the browser and the native client at 1280×720 and 1920×1080 against the provisional tier targets (`--size`, `--combat`, the report's `memory` section and its `fps`, the frame rate over the frames' own span since #1422; natively `MMORPG_PROFILE_SIZE`), and records what limits each and which tiers are unmeasured.
 
 ## Projection ingest (#1009)
