@@ -94,15 +94,6 @@ impl SceneRenderer {
                         | wgpu::Features::DUAL_SOURCE_BLENDING
                         | wgpu::Features::FLOAT32_FILTERABLE
                         | wgpu::Features::TIMESTAMP_QUERY),
-                // render-engine's ambient occlusion (#1693) binds five storage textures a stage
-                // where the adapter allows them; without, the frame draws without it.
-                required_limits: wgpu::Limits {
-                    max_storage_textures_per_shader_stage: adapter
-                        .limits()
-                        .max_storage_textures_per_shader_stage
-                        .clamp(4, 8),
-                    ..wgpu::Limits::default()
-                },
                 ..Default::default()
             })
             .await?;
@@ -120,8 +111,12 @@ impl SceneRenderer {
     /// The renderer's side of the effective graphics settings (#1383).
     #[cfg(not(target_arch = "wasm32"))]
     fn set_quality(&mut self, graphics: &crate::settings::Graphics) {
-        self.frame
-            .set_quality(&graphics.preset, graphics.render_scale);
+        self.frame.set_quality(
+            graphics.preset.shadows,
+            graphics.preset.ambient_particles,
+            graphics.preset.texture_anisotropy,
+            graphics.render_scale,
+        );
     }
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn resize(&mut self, width: u32, height: u32) {

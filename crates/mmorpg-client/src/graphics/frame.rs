@@ -27,7 +27,7 @@ use render_engine::{
     mesh::MeshData,
     quality::{QualityProfile, ResolvedQuality},
     render_scale::{GpuFrameTimer, RenderScaleConfig, RenderScaleController},
-    renderer::{AmbientOcclusion, Bloom, Renderer, Viewport},
+    renderer::{Renderer, Viewport},
     scene::{
         Ambient, Camera, DayCycle, Fog, FogFalloff, MAX_CASCADES, Moon, PointLight, RAW_SUNLIGHT,
         Scene, ShadowFilter, ShadowMapSizes, Sky, Sun, SunShadows, Tonemapping,
@@ -451,25 +451,6 @@ fn standard_material(m: &DrawMaterial) -> StandardMaterial {
     }
 }
 
-/// The preset's sun glow (#1693): a warm share of the exposed sun colour added to the fog
-/// toward the sun, darkened where its shadow falls, and how tightly it gathers round the sun.
-const SUN_GLOW: Vec4 = Vec4::new(1.0, 0.82, 0.58, 0.55);
-const SUN_GLOW_EXPONENT: f32 = 10.0;
-
-/// The preset's soft bloom (#1693): render-engine's natural, energy-conserving glow, gentler.
-const BLOOM: Bloom = Bloom {
-    intensity: 0.1,
-    ..Bloom::NATURAL
-};
-
-/// Turns the preset's screen-space ambient occlusion and bloom on or off (#1693); both are
-/// no-ops when unchanged, and a device that cannot run the occlusion draws without it.
-fn apply_post(renderer: &Renderer, viewport: &mut Viewport, occlusion: bool, bloom: bool) {
-    let _ =
-        viewport.set_ambient_occlusion(renderer, occlusion.then_some(AmbientOcclusion::DEFAULT));
-    viewport.set_bloom(renderer, bloom.then_some(BLOOM));
-}
-
 /// render-engine's scene for one frame's lighting seen from `view`: the shared presentation's
 /// [`SceneLight`] by the sun's height, the sun and moon placed by [`DAY_CYCLE`].
 #[must_use]
@@ -831,8 +812,6 @@ pub(super) struct FrameRenderer {
     quality: ResolvedQuality,
     /// Whether campfire smoke and mist are simulated (the preset's ambient particles).
     ambient_particles: bool,
-    /// Whether the fog glows toward the sun (the preset's sun glow, #1693).
-    sun_glow: bool,
     /// The dynamic render scale's controller and GPU timer while the player asks for it.
     auto_scale: Option<(RenderScaleController, Option<GpuFrameTimer>)>,
     meshes: FxHashMap<crate::world::ResourceKey, CachedMesh>,
@@ -888,10 +867,7 @@ impl FrameRenderer {
         // Clustered light assignment where the device supports it, the per-fragment loop
         // otherwise (render-engine#94, #725): each fragment shades only its cluster's point
         // lights instead of all of Greyhaven's lamps and campfires.
-        let mut viewport = Viewport::new(&renderer, width, height);
-        // Until a preset is applied it draws as `high` does: its occlusion and bloom too (#1693).
-        let high = mmorpg_presentation::quality::GraphicsQuality::High.preset();
-        apply_post(&renderer, &mut viewport, high.ambient_occlusion, high.bloom);
+        let viewport = Viewport::new(&renderer, width, height);
         let hud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("combat HUD"),
             source: wgpu::ShaderSource::Wgsl(include_str!("../hud.wgsl").into()),
@@ -943,7 +919,6 @@ impl FrameRenderer {
             viewport,
             quality,
             ambient_particles: true,
-            sun_glow: high.sun_glow,
             auto_scale: None,
             meshes: FxHashMap::default(),
             materials: FxHashMap::default(),
@@ -1088,25 +1063,18 @@ impl FrameRenderer {
 
     /// The graphics preset's renderer side (#1383): its shadow profile, whether ambient
     /// particles run, its textures' anisotropic filtering (#1676; the ground's hex-tiled
-    /// reads above all), its ambient occlusion, bloom and sun glow (#1693) and the render
-    /// scale. Cheap to call every frame with the same values.
+    /// reads above all) and the render scale. Cheap to call every frame with the same values.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn set_quality(
         &mut self,
-        preset: &mmorpg_presentation::quality::QualityPreset,
+        shadows: mmorpg_presentation::quality::GraphicsQuality,
+        ambient_particles: bool,
+        texture_anisotropy: u8,
         scale: super::RenderScale,
     ) {
         self.world
-            .set_texture_anisotropy(u16::from(preset.texture_anisotropy));
-        apply_post(
-            &self.renderer,
-            &mut self.viewport,
-            preset.ambient_occlusion,
-            preset.bloom,
-        );
-        self.sun_glow = preset.sun_glow;
-        let ambient_particles = preset.ambient_particles;
-        let profile = QualityProfile::from_name(preset.shadows.name()).unwrap_or_default();
+            .set_texture_anisotropy(u16::from(texture_anisotropy));
+        let profile = QualityProfile::from_name(shadows.name()).unwrap_or_default();
         if profile != self.quality.profile {
             self.quality = profile.resolve(&self.renderer.capabilities());
             // Its water tier (render-engine#229): none on low, all but caustics on medium.
@@ -1677,17 +1645,6 @@ impl FrameRenderer {
         }
         // The graphics preset's shadow profile only limits the scene's own options (#1383).
         self.quality.apply(&mut scene);
-        // The sun's glow fades out as it sets: below the horizon the exposure opens up and the
-        // glow would whiten the ground the camera looks down at.
-        let sun_up = DAY_CYCLE.to_sun(frame.lighting.hour).y;
-        let glow = ((sun_up - 0.01) / 0.07).clamp(0., 1.);
-        if self.sun_glow
-            && glow > 0.
-            && let Some(fog) = &mut scene.fog
-        {
-            fog.directional_light_color = SUN_GLOW * Vec4::new(1., 1., 1., glow * glow);
-            fog.directional_light_exponent = SUN_GLOW_EXPONENT;
-        }
         #[cfg(target_arch = "wasm32")]
         marks.push(web_time::Instant::now());
         #[cfg(test)]

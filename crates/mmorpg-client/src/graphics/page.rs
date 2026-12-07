@@ -923,7 +923,12 @@ impl App for PageWorld {
             state.frame.resize([info.width.max(1), info.height.max(1)]);
         }
         let preset = self.quality.preset.preset();
-        state.frame.set_quality(preset, self.quality.render_scale);
+        state.frame.set_quality(
+            preset.shadows,
+            preset.ambient_particles,
+            preset.texture_anisotropy,
+            self.quality.render_scale,
+        );
         state.frame.show_water_effects(!self.water_effects_hidden);
         let (resolved, render_scale) = state.frame.quality();
         self.status.render_scale = render_scale;

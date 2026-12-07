@@ -82,18 +82,6 @@ pub struct QualityPreset {
     /// Anisotropic filtering of the ground's textures (the browser's; render-engine's sampler
     /// is its own).
     pub texture_anisotropy: u8,
-    /// Screen-space ambient occlusion (render-engine's, natively, #1693): the creases where
-    /// stone meets the ground, column bases and the shade under foliage darken. Off on every
-    /// preset for now: it measured a 64 ms frame against 15 ms at the Wolfrun ruins (RTX 3060
-    /// Ti), the GPU's own passes 16 ms. The browser draws none yet.
-    pub ambient_occlusion: bool,
-    /// HDR bloom (render-engine's, natively, #1693): flames, fireflies and the bright sky glow
-    /// softly. The browser draws none yet.
-    pub bloom: bool,
-    /// Sun inscattering in the fog (render-engine's, natively, #1693): looking toward a low sun
-    /// the air glows warm, darkened where the sun's shadow falls, so light reads through gaps
-    /// in the canopy. The browser draws none yet.
-    pub sun_glow: bool,
 }
 
 /// The device's GPU as far as a suggestion needs it.
@@ -244,13 +232,6 @@ mod tests {
         assert!(low.render_scale >= 0.5);
         assert!(low.texture_anisotropy <= medium.texture_anisotropy);
         assert!(medium.texture_anisotropy <= high.texture_anisotropy);
-        // The post effects (#1693) are the high preset's alone. Ambient occlusion stays off
-        // everywhere until render-engine's no longer stalls the frame (64 ms against 15 ms at the
-        // Wolfrun ruins on an RTX 3060 Ti).
-        for preset in [low, medium] {
-            assert!(!preset.ambient_occlusion && !preset.bloom && !preset.sun_glow);
-        }
-        assert!(!high.ambient_occlusion && high.bloom && high.sun_glow);
         assert!(high.ambient_particles && !low.ambient_particles);
     }
 

@@ -50,10 +50,6 @@ export type QualityPreset = {
   ambientParticles: boolean;
   renderScale: number;
   textureAnisotropy: number;
-  /** Native ambient occlusion, bloom and sun glow (#1693); the browser draws none of them yet. */
-  ambientOcclusion: boolean;
-  bloom: boolean;
-  sunGlow: boolean;
 };
 export const QUALITY_PRESETS: Readonly<Record<GraphicsQuality, QualityPreset>> = qualityTable.presets as Record<GraphicsQuality, QualityPreset>;
 
