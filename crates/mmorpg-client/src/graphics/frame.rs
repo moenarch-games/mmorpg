@@ -273,6 +273,23 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
     (fields, m.water.as_ref().map(water_key))
 }
 
+/// A quality profile's local reflections on water (#1530, render-engine#228): the provider's
+/// defaults on high (half size, the two nearest planes, every frame); on medium a quarter of
+/// the size and the nearest plane only, since each plane redraws the opaque scene (about
+/// 2–5 ms of GPU time on high at 1280×720 on an RTX 3060 Ti); none on low, which keeps the
+/// environment-only reflection.
+fn water_reflections(profile: QualityProfile) -> Option<WaterReflections> {
+    match profile {
+        QualityProfile::Low => None,
+        QualityProfile::Medium => Some(WaterReflections {
+            scale: 0.25,
+            max_planes: 1,
+            ..WaterReflections::default()
+        }),
+        QualityProfile::High => Some(WaterReflections::default()),
+    }
+}
+
 /// Whether a water surface's material reads its mesh's per-vertex inputs (#1530): its preset
 /// asks for them and the mesh has them.
 fn reads_inputs(s: &WaterSurface) -> bool {
@@ -839,7 +856,7 @@ pub(super) struct FrameRenderer {
     /// Water v2 is drawn (#1530); off only for review's before shots.
     water_v2: bool,
     /// The viewport draws local reflections on water (render-engine#228).
-    water_reflections: bool,
+    water_reflections: Option<WaterReflections>,
     /// The dynamic render scale's controller and GPU timer while the player asks for it.
     auto_scale: Option<(RenderScaleController, Option<GpuFrameTimer>)>,
     meshes: FxHashMap<crate::world::ResourceKey, CachedMesh>,
@@ -938,7 +955,7 @@ impl FrameRenderer {
         });
         let quality = QualityProfile::High.resolve(&renderer.capabilities());
         // High's local reflections on water (#1530); `set_quality` keeps them to the profile.
-        viewport.set_water_reflections(&renderer, Some(WaterReflections::default()));
+        viewport.set_water_reflections(&renderer, water_reflections(QualityProfile::High));
         Self {
             renderer,
             world,
@@ -950,7 +967,7 @@ impl FrameRenderer {
             quality,
             ambient_particles: true,
             water_v2: true,
-            water_reflections: true,
+            water_reflections: water_reflections(QualityProfile::High),
             auto_scale: None,
             meshes: FxHashMap::default(),
             materials: FxHashMap::default(),
@@ -1145,11 +1162,13 @@ impl FrameRenderer {
     }
 
     /// The profile's water (#1530): its tier of the water effects (render-engine#229: none on
-    /// low, all but caustics on medium) and, on medium and high, local reflections (#228) at
-    /// the provider's defaults (half size, the two nearest planes, every frame); low keeps the
-    /// environment-only reflection.
+    /// low, all but caustics on medium) and its local reflections ([`water_reflections`]).
     fn apply_water(&mut self) {
-        let reflections = self.water_v2 && self.quality.profile != QualityProfile::Low;
+        let reflections = if self.water_v2 {
+            water_reflections(self.quality.profile)
+        } else {
+            None
+        };
         if self.water_v2 {
             self.quality.apply_water(&mut self.viewport);
         } else {
@@ -1159,7 +1178,7 @@ impl FrameRenderer {
         if reflections != self.water_reflections {
             self.water_reflections = reflections;
             self.viewport
-                .set_water_reflections(&self.renderer, reflections.then(WaterReflections::default));
+                .set_water_reflections(&self.renderer, reflections);
         }
     }
 
