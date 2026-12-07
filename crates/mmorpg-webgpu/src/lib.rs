@@ -369,6 +369,14 @@ impl WorldRenderer {
         self.running.with(|world, _| world.set_water_effects(shown));
     }
 
+    /// Review only (#1530): draws the sky and lights at `hour` instead of the zone's, as the
+    /// WebGL 2 page's presentation time does; NaN follows the zone again.
+    #[wasm_bindgen(js_name = setReviewHour)]
+    pub fn set_review_hour(&self, hour: f32) {
+        self.running
+            .with(|world, _| world.set_review_hour(Some(hour)));
+    }
+
     #[wasm_bindgen(js_name = setTrainingGeometry)]
     pub fn set_training_geometry(&self, shown: bool) {
         self.running

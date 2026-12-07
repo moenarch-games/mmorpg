@@ -11,11 +11,12 @@ import type { Color, PropKind, Scenery } from "./scenery";
 
 /**
  * A stream or lake surface drawn with three-lighting's `WaterMaterial` (#1342), the native client's render-engine
- * `WaterMaterial`: world-space positions with up normals and, for a stream, UVs in metres (u downstream).
+ * `WaterMaterial`: world-space positions with up normals and, for a stream, UVs in metres (u downstream) and its
+ * per-vertex inputs (#1530), two floats each: the local current factor and the foam allowed.
  */
 export type WaterSurface = {
   id: string; water: WaterParameters; model: Matrix4Values;
-  positions: Float32Array; normals: Float32Array; uvs: Float32Array | null; indices: Uint32Array;
+  positions: Float32Array; normals: Float32Array; uvs: Float32Array | null; inputs: Float32Array | null; indices: Uint32Array;
 };
 
 /**
@@ -152,7 +153,7 @@ const NEAREST_SHADOW = { shadowCascades: 1 };
 const THIN_BLADED = new Set(["greyhaven-brook-turf"]);
 
 type GeometryEntry = {
-  resourceKey: string; vertexOffset: number; vertexCount: number; colored: boolean; textured: boolean; weighted: boolean; indexOffset: number; indexCount: number;
+  resourceKey: string; vertexOffset: number; vertexCount: number; colored: boolean; textured: boolean; weighted: boolean; flowing?: boolean; indexOffset: number; indexCount: number;
 };
 type DrawEntry = {
   id: string; geometry: number; model: number; color: Color; emissive: Color | null; opacity: number; ground?: { layer: string; overlay: boolean };
@@ -222,7 +223,7 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
   const vertices = content.staticSceneVertices();
   const indices = content.staticSceneIndices();
   const models = content.staticSceneModels();
-  const floats = (entry: GeometryEntry) => entry.vertexCount * ((entry.colored ? 9 : 6) + (entry.textured ? 6 : 0) + (entry.weighted ? 1 : 0));
+  const floats = (entry: GeometryEntry) => entry.vertexCount * ((entry.colored ? 9 : 6) + (entry.textured ? 6 : 0) + (entry.weighted ? 1 : 0) + (entry.flowing ? 2 : 0));
   for (const entry of layout.geometries) {
     if (entry.vertexOffset + floats(entry) > vertices.length || entry.indexOffset + entry.indexCount > indices.length) {
       fail(`geometry ${entry.resourceKey} exceeds the shared buffers`);
@@ -338,15 +339,18 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
   const water = layout.water.filter((draw) => !draw.water).map((draw): RendererSceneNode => lazyGeometry({
     id: draw.id, color: draw.color, opacity: draw.opacity, modelMatrix: model(draw),
   }, draw) as unknown as RendererSceneNode);
-  // Streams and lakes (#1342): positions, normals, [colours,] [UVs and tangents,] as the layout writes them.
+  // Streams and lakes (#1342): positions, normals, [colours,] [UVs and tangents,] [weights,] [inputs,] as the layout
+  // writes them.
   const waterSurfaces = layout.water.filter((draw) => draw.water).map((draw): WaterSurface => {
     const entry = geometryEntry(draw);
     const { vertexOffset: start, vertexCount: count } = entry;
     const uvs = start + count * (entry.colored ? 9 : 6);
+    const inputs = uvs + count * ((entry.textured ? 6 : 0) + (entry.weighted ? 1 : 0));
     return {
       id: draw.id, water: draw.water!, model: model(draw),
       positions: vertices.subarray(start, start + count * 3), normals: vertices.subarray(start + count * 3, start + count * 6),
       uvs: entry.textured ? vertices.subarray(uvs, uvs + count * 2) : null,
+      inputs: entry.flowing ? vertices.subarray(inputs, inputs + count * 2) : null,
       indices: indices.subarray(entry.indexOffset, entry.indexOffset + entry.indexCount),
     };
   });

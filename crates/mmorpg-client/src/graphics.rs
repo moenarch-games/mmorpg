@@ -701,6 +701,7 @@ mod tests {
                     .collect(),
                 lighting: crate::environment::Lighting::at(12.),
                 particle_sites: Default::default(),
+                water_bodies: Default::default(),
                 particle_seconds: 0.,
                 particles_animated: false,
                 impacts: Vec::new(),
@@ -1493,6 +1494,246 @@ mod tests {
                 .unwrap();
                 println!("saved {}", path.display());
             }
+        });
+    }
+
+    /// Water v2 evidence (#1530), in `MMORPG_WATER_SHOTS`: Greyhaven's shores by day and dusk,
+    /// the brook at its crossing and close up, a Stillwater panorama, the lake from under its
+    /// surface and at its waterline, each as `<shot>-before.png` (the water as before Water
+    /// v2: no waves, foam, caustics, local currents, reflections or underwater optics) and
+    /// `<shot>-after.png`, 1280×720 at the high preset; `dive-NNN.png`, a camera crossing
+    /// Stillwater's surface with the ripples moving; and `cost.json`, each shot's median GPU
+    /// time per pass and CPU prepare and encode over 60 frames before and after.
+    #[test]
+    #[ignore = "requires a GPU; manual water evidence"]
+    fn greyhaven_water_shots() {
+        use mmorpg_core::ZoneCommand;
+        let Some(directory) = std::env::var_os("MMORPG_WATER_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let mut zone =
+                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+            zone.add_player(1).unwrap();
+            zone.apply_command(1, 1, ZoneCommand::ChooseClass { class: 0, sex: 1 })
+                .unwrap();
+            zone.advance_tick().unwrap();
+            let projection = zone.snapshot_for_player(1).unwrap();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            let start = Instant::now();
+            let mut presentation =
+                Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+            presentation.set_reduced_motion(true);
+            presentation.push(projection, start).unwrap();
+            let lake = greyhaven_vale::stillwater_lake().surface as f32 / 100.;
+            let ground = |x: f32, z: f32| world.surface_y(x, z);
+            let at = |eye: [f32; 2], above: f32, target: [f32; 3]| {
+                debug_view([eye[0], ground(eye[0], eye[1]) + above, eye[1]], target)
+            };
+            let shots = [
+                (
+                    "shore-day",
+                    10.0,
+                    at([-63.5, -49.0], 1.9, [-82.0, lake, -56.0]),
+                ),
+                (
+                    "shore-dusk",
+                    18.3,
+                    at([-63.5, -49.0], 1.9, [-82.0, lake, -56.0]),
+                ),
+                ("bridge", 15.0, at([7.0, 29.0], 1.9, [0.0, 0.3, 32.0])),
+                (
+                    "brook-close",
+                    13.0,
+                    debug_view([-3.0, 1.7, 28.5], [-9.0, -0.1, 32.3]),
+                ),
+                (
+                    "lake-panorama",
+                    14.0,
+                    debug_view([-56.0, 33.0, -39.0], [-87.0, 11.0, -53.0]),
+                ),
+                (
+                    "under",
+                    13.0,
+                    debug_view([-82.0, lake - 1.4, -51.0], [-94.0, lake - 2.2, -57.0]),
+                ),
+                (
+                    "waterline",
+                    13.0,
+                    debug_view([-80.0, lake + 0.03, -50.0], [-95.0, lake, -58.0]),
+                ),
+            ];
+            let size = [1280, 720];
+            let instance = wgpu::Instance::default();
+            let adapter = instance.request_adapter(&Default::default()).await.unwrap();
+            let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+            let mut renderer = SceneRenderer::new(&adapter, format, size[0], size[1])
+                .await
+                .unwrap();
+            let texture = renderer.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("water shots"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let target = texture.create_view(&Default::default());
+            let timed = renderer
+                .device
+                .features()
+                .contains(wgpu::Features::TIMESTAMP_QUERY);
+            if timed {
+                renderer.frame.enable_gpu_timing(&renderer.device);
+            }
+            let info = adapter.get_info();
+            println!(
+                "adapter={} backend={:?} driver={} {} gpu_timestamps={timed}",
+                info.name, info.backend, info.driver, info.driver_info
+            );
+            let save = |name: &str, pixels: &[u8]| {
+                image::save_buffer(
+                    directory.join(format!("{name}.png")),
+                    pixels,
+                    size[0],
+                    size[1],
+                    image::ExtendedColorType::Rgba8,
+                )
+                .unwrap();
+            };
+            let median = |values: &mut Vec<f64>| {
+                values.sort_by(f64::total_cmp);
+                values.get(values.len() / 2).copied().unwrap_or(f64::NAN)
+            };
+            let ms = |span: Duration| span.as_secs_f64() * 1e3;
+            let mut costs = Vec::new();
+            for (index, (name, hour, view)) in shots.into_iter().enumerate() {
+                let now = start + Duration::from_secs(2 * index as u64);
+                for step in 0..4 {
+                    let _ = presentation.frame(
+                        &world,
+                        now - Duration::from_millis(250 * (4 - step)),
+                        view,
+                    );
+                }
+                let mut frame = presentation.frame(&world, now, view);
+                frame.lighting.set_hour(hour);
+                let mut cost = serde_json::Map::new();
+                for (state, shown) in [("before", false), ("after", true)] {
+                    renderer.frame.show_water_effects(shown);
+                    let mut gpu = Vec::new();
+                    let mut prepare = Vec::new();
+                    let mut encode = Vec::new();
+                    let mut passes: Vec<(&str, Vec<f64>)> = Vec::new();
+                    for sample in 0..70 {
+                        renderer.render(&target, &frame, &[], view, None).unwrap();
+                        renderer
+                            .device
+                            .poll(wgpu::PollType::Wait {
+                                submission_index: None,
+                                timeout: Some(Duration::from_secs(120)),
+                            })
+                            .unwrap();
+                        if sample < 10 {
+                            continue;
+                        }
+                        let profile = renderer.frame.profile();
+                        prepare.push(ms(profile.prepare));
+                        encode.push(ms(profile.encode));
+                        let Some(spans) = renderer
+                            .frame
+                            .gpu_passes(&renderer.device, &renderer.queue)
+                            .unwrap()
+                        else {
+                            continue;
+                        };
+                        gpu.push(spans.iter().map(|(_, span)| span).sum());
+                        for (label, span) in spans {
+                            match passes.iter_mut().find(|(seen, _)| *seen == label) {
+                                Some((_, samples)) => samples.push(span),
+                                None => passes.push((label, vec![span])),
+                            }
+                        }
+                    }
+                    let pixels =
+                        texture_pixels(&renderer, &texture, size, Duration::from_secs(10)).unwrap();
+                    save(&format!("{name}-{state}"), &pixels);
+                    let passes: serde_json::Map<_, _> = passes
+                        .into_iter()
+                        .map(|(label, mut spans)| (label.to_owned(), median(&mut spans).into()))
+                        .collect();
+                    println!(
+                        "shot={name} {state} gpu_ms={:.3} prepare_ms={:.3} encode_ms={:.3} passes={}",
+                        median(&mut gpu),
+                        median(&mut prepare),
+                        median(&mut encode),
+                        serde_json::Value::Object(passes.clone()),
+                    );
+                    cost.insert(
+                        state.to_owned(),
+                        serde_json::json!({
+                            "gpuMs": median(&mut gpu),
+                            "prepareMs": median(&mut prepare),
+                            "encodeMs": median(&mut encode),
+                            "passes": passes,
+                        }),
+                    );
+                }
+                costs.push(serde_json::json!({
+                    "name": name,
+                    "hour": hour,
+                    "eye": view.eye,
+                    "target": view.target,
+                    "cost": cost,
+                }));
+            }
+            // A camera diving into Stillwater and up again, the ripples moving.
+            presentation.set_reduced_motion(false);
+            renderer.frame.show_water_effects(true);
+            const DIVE_FRAMES: usize = 96;
+            for index in 0..DIVE_FRAMES {
+                let phase = index as f32 / (DIVE_FRAMES - 1) as f32;
+                // From 1.2 m above the surface to 1.6 m under it and back.
+                let dive = (std::f32::consts::PI * phase).sin();
+                let view = debug_view(
+                    [
+                        -74.0 - 6.0 * phase,
+                        lake + 1.2 - 2.8 * dive,
+                        -48.0 - 3.0 * phase,
+                    ],
+                    [-95.0, lake - 0.8, -58.0],
+                );
+                let now = start + Duration::from_millis(60_000 + 40 * index as u64);
+                let mut frame = presentation.frame(&world, now, view);
+                frame.lighting.set_hour(13.0);
+                renderer.render(&target, &frame, &[], view, None).unwrap();
+                let pixels =
+                    texture_pixels(&renderer, &texture, size, Duration::from_secs(10)).unwrap();
+                save(&format!("dive-{index:03}"), &pixels);
+            }
+            let report = serde_json::json!({
+                "adapter": info.name,
+                "backend": format!("{:?}", info.backend),
+                "driver": format!("{} {}", info.driver, info.driver_info),
+                "size": size,
+                "shots": costs,
+            });
+            std::fs::write(
+                directory.join("cost.json"),
+                serde_json::to_string_pretty(&report).unwrap() + "\n",
+            )
+            .unwrap();
         });
     }
 

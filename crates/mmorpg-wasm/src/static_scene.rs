@@ -8,7 +8,9 @@
 //!   [`vertices`] (positions, then normals, then linear vertex colours when
 //!   `colored`, three floats per vertex each; then, for a textured ground layer (#525),
 //!   or a stream's water surface (#1342), texture coordinates and tangents when `textured`,
-//!   two and four floats per vertex, and weights when `weighted`, one per vertex) and [`indices`];
+//!   two and four floats per vertex, weights when `weighted`, one per vertex, and a stream's
+//!   water inputs when `flowing` (#1530), its local current factor and foam allowance, two
+//!   per vertex) and [`indices`];
 //! - **groups**: static colour batches (`instanced: false`, one draw) and
 //!   instance groups (one draw per placement), with their cull class and XZ
 //!   bounds; each draw names its geometry, a model matrix index into
@@ -240,6 +242,9 @@ struct GeometryEntry<'a> {
     textured: bool,
     /// One weight per vertex (the vertex colour alpha) follows.
     weighted: bool,
+    /// A water surface's inputs (two floats per vertex, #1530) follow; left out when not.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    flowing: bool,
     index_offset: usize,
     index_count: usize,
 }
@@ -297,6 +302,8 @@ struct WaterEntry {
     foam_width: f32,
     caustics: f32,
     caustic_scale: f32,
+    /// The surface's `color` attribute holds its inputs (#1530): its geometry is `flowing`.
+    vertex_inputs: bool,
     double_sided: bool,
 }
 
@@ -343,8 +350,10 @@ impl<'a> Buffers<'a> {
             // Ground layers (#525): texture coordinates, tangents and per-vertex weights.
             let textured = !g.uv.is_empty();
             let weighted = !g.alpha.is_empty();
+            let flowing = !g.water.is_empty();
             let vertex_offset = self.vertices;
-            self.vertices += 3 * (g.p.len() + g.n.len() + g.colors.len()) + g.alpha.len();
+            self.vertices +=
+                3 * (g.p.len() + g.n.len() + g.colors.len()) + g.alpha.len() + 2 * g.water.len();
             if textured {
                 self.vertices += 2 * g.uv.len() + 4 * g.tangents.len();
             }
@@ -359,6 +368,7 @@ impl<'a> Buffers<'a> {
                 colored,
                 textured,
                 weighted,
+                flowing,
                 index_offset,
                 index_count: g.indices.len(),
             });
@@ -396,6 +406,7 @@ impl<'a> Buffers<'a> {
                 foam_width: w.foam_width,
                 caustics: w.caustics,
                 caustic_scale: w.caustic_scale,
+                vertex_inputs: w.vertex_inputs && !draw.geometry.water.is_empty(),
                 double_sided: material.double_sided,
             }),
         }
@@ -458,6 +469,7 @@ pub(crate) fn encode(scene: &StaticScene) -> SceneBuffers {
             vertices.extend(g.tangents.as_flattened().iter().map(|&value| value as f32));
         }
         vertices.extend(g.alpha.iter().map(|&value| value as f32));
+        vertices.extend(g.water.as_flattened().iter().map(|&value| value as f32));
         indices.extend_from_slice(&g.indices);
     }
     debug_assert_eq!(
