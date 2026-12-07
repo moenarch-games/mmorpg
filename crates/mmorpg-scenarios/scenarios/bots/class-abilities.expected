@@ -218,7 +218,7 @@ t=919 warden p1 e1 ack7 (-5381,874,-721) sees[ranger,arcanist] rage0/100 | range
 t=921 warden p1 e1 ack7 (-5381,878,-701) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack7 (-5387,861,-803) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack9 (-5391,844,-905) sees[ranger,warden] mana110/110
 t=924 warden p1 e1 ack7 (-5381,883,-670) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack7 (-5387,866,-772) sees[warden,arcanist] focus100/100 | arcanist p3 e1 ack9 (-5391,849,-875) sees[ranger,warden] mana110/110
 t=925 warden p1 e1 ack7 (-5381,885,-660) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack7 (-5387,868,-762) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack9 (-5391,851,-864) sees[ranger,warden] mana110/110
-t=928 warden p1 e1 ack7 (-5381,890,-629) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack7 (-5387,873,-731) sees[warden,arcanist] focus100/100 | arcanist p3 e1 ack9 (-5391,856,-834) sees[ranger,warden] mana110/110
+t=929 warden p1 e1 ack7 (-5381,891,-619) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack7 (-5387,874,-721) sees[warden,arcanist] focus100/100 | arcanist p3 e1 ack9 (-5391,858,-824) sees[ranger,warden] mana110/110
 t=930 warden p1 e1 ack7 (-5381,893,-609) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack7 (-5387,876,-711) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack9 (-5391,859,-813) sees[ranger,warden] mana110/110
 t=933 warden p1 e1 ack7 (-5381,898,-578) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack7 (-5387,881,-680) sees[warden,arcanist] focus100/100 | arcanist p3 e1 ack9 (-5391,864,-783) sees[ranger,warden] mana110/110
 t=934 warden p1 e1 ack7 (-5381,900,-568) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack7 (-5387,883,-670) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack9 (-5391,866,-772) sees[ranger,warden] mana110/110
@@ -307,8 +307,6 @@ t=1167 warden p1 e1 ack8 (-5499,1143,1718) sees[ranger,arcanist] rage0/100 | ran
 t=1176 warden p1 e1 ack8 (-5594,1140,1718) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack8 (-5494,1144,1718) sees[warden,arcanist] focus100/100 | arcanist p3 e1 ack9 (-5394,1147,1718) sees[ranger,warden] mana110/110
 t=1176 arcanist move -> applied seq=10 epoch=1 forward=1 strafe=0 facing=49152
 t=1177 warden p1 e1 ack8 (-5604,1140,1718) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack8 (-5505,1143,1718) sees[warden,arcanist] focus100/100 | arcanist p3 e1 ack10 (-5404,1147,1718) sees[ranger,warden] mana110/110
-t=1197 warden p1 e1 ack8 (-5814,1139,1719) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack8 (-5714,1145,1718) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack10 (-5614,1141,1718) sees[ranger,warden] mana110/110
-t=1198 warden p1 e1 ack8 (-5824,1138,1719) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack8 (-5725,1145,1718) sees[warden,arcanist] focus100/100 | arcanist p3 e1 ack10 (-5625,1141,1718) sees[ranger,warden] mana110/110
 t=1200 warden p1 e1 ack8 (-5845,1137,1719) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack8 (-5746,1143,1718) sees[warden,arcanist] focus100/100 | arcanist p3 e1 ack10 (-5646,1142,1718) sees[ranger,warden] mana110/110
 t=1226 warden p1 e1 ack8 (-6114,1139,1724) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack8 (-6015,1129,1724) sees[arcanist,warden] focus100/100 | arcanist p3 e1 ack10 (-5917,1132,1721) sees[ranger,warden] mana110/110
 t=1227 warden p1 e1 ack8 (-6124,1140,1724) sees[ranger,arcanist] rage0/100 | ranger p2 e1 ack8 (-6026,1130,1725) sees[warden,arcanist] focus100/100 | arcanist p3 e1 ack10 (-5927,1132,1721) sees[ranger,warden] mana110/110

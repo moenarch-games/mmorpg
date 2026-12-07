@@ -53,8 +53,8 @@ use physics_engine::{BodyId as EngineId, CollisionLayers3d};
 
 use super::mover_grid::MoverGrid;
 use super::shared::{
-    BOULDER_ANGULAR_DAMPING, BOULDER_DENSITY, BOULDER_LINEAR_DAMPING, Dynamic, TICKS_PER_SECOND,
-    comes_to_rest, nearby, over_open_floor,
+    BOULDER_ANGULAR_DAMPING, BOULDER_DENSITY, BOULDER_LINEAR_DAMPING, Dynamic, RISER_REACH_UNITS,
+    TICKS_PER_SECOND, comes_to_rest, nearby, over_open_floor,
 };
 use super::{
     Aabb, BodyId, CONTACT_OFFSET_UNITS, DebrisBody, GroundedWork, Kind, PhysicsError, PieceMedium,
@@ -261,6 +261,10 @@ pub(super) struct World {
     /// it: slide-around examines only those (#1149).
     movers_by_cell: MoverGrid,
     near: Vec<BodyId>,
+    /// The rolling bodies (#1640, [`super::World::set_stepless`]): they never step.
+    stepless: BTreeSet<BodyId>,
+    /// Whether each of this step's moves walks, beside `velocities`.
+    walks: Vec<bool>,
 }
 
 impl fmt::Debug for World {
@@ -307,6 +311,8 @@ impl World {
             probes: ProbeCache::default(),
             movers_by_cell: MoverGrid::default(),
             near: Vec::new(),
+            stepless: BTreeSet::new(),
+            walks: Vec::new(),
         }
     }
 
@@ -660,12 +666,119 @@ impl World {
         Ok(())
     }
 
-    #[allow(clippy::cast_precision_loss)]
-    pub fn set_step_up(&mut self, step_up: Option<StepUp>) {
+    /// Step-up for walking moves, and following ground down as far as it climbs (#1640,
+    /// [`Self::step_down`]). The engine's own 5 cm snap stays for every move, so a fall or a
+    /// jump is never pulled down a step.
+    #[allow(clippy::cast_precision_loss, clippy::unnecessary_wraps)]
+    pub fn set_step_up(&mut self, step_up: Option<StepUp>) -> Result<(), PhysicsError> {
         self.autostep = step_up.map(|step| Autostep {
             max_height: step.max_height as f32,
             min_width: step.min_width as f32,
         });
+        Ok(())
+    }
+
+    /// With step-up on (#1640), after a batch of moves: weightless bodies keep their own
+    /// vertical motion ([`Self::unsnap_weightless`]) and walks follow steps down
+    /// ([`Self::follow_steps_down`]).
+    fn step_down(&mut self, moves: &[CharacterMove], walks: &[bool]) -> Result<(), PhysicsError> {
+        if self.autostep.is_none() {
+            return Ok(());
+        }
+        self.unsnap_weightless(moves)?;
+        self.follow_steps_down(walks)
+    }
+
+    /// Takes back the engine's own snap to ground from a weightless body's move (#1640): a
+    /// swimmer or climber keeps the vertical motion the zone gave it, so one swimming level
+    /// along a lake's bank is never pulled down the bank. The snap is the only thing that
+    /// leaves a grounded move lower than it asked, and it is a straight drop at the move's
+    /// end, so the body is raised back by it.
+    fn unsnap_weightless(&mut self, moves: &[CharacterMove]) -> Result<(), PhysicsError> {
+        let reach = self.settings.offset + self.settings.snap_to_ground.unwrap_or(0.0);
+        let mut results = std::mem::take(&mut self.results);
+        let mut outcome = Ok(());
+        for (result, request) in results.iter_mut().zip(moves) {
+            let id = self.games[&result.body.to_bits()];
+            let snapped = request.desired.1 - result.translation.1;
+            if !result.grounded || snapped <= 1.0e-3 {
+                continue;
+            }
+            let Some(body) = self.bodies.get_mut(&id).filter(|body| body.weightless) else {
+                continue;
+            };
+            let lift = snapped.min(reach);
+            body.position[1] += lift;
+            let (position, centre) = (body.position, body.collider_centre());
+            self.movers_by_cell.moved(id, position);
+            self.probes.get_mut().support.remove(&id);
+            if let Err(failure) = self
+                .engine
+                .set_kinematic_position(result.body, lifted(centre))
+                .map_err(|failure| engine_error("set_kinematic_position", failure))
+            {
+                outcome = Err(failure);
+                break;
+            }
+            result.translation.1 += lift;
+            result.grounded = false;
+        }
+        self.results = results;
+        outcome
+    }
+
+    /// Follows a walk down a step (#1640): a walking move that left its support without rising
+    /// sets the body down on walkable static support within the step height below, as the
+    /// engine's snap to ground would with that reach, and reports it grounded. Only walks:
+    /// a swimmer, a fall or a jump keeps its own vertical motion.
+    fn follow_steps_down(&mut self, walks: &[bool]) -> Result<(), PhysicsError> {
+        let Some(step) = self.autostep else {
+            return Ok(());
+        };
+        let mut results = std::mem::take(&mut self.results);
+        let mut outcome = Ok(());
+        for (result, _) in results
+            .iter_mut()
+            .zip(walks)
+            .filter(|(result, walked)| **walked && !result.grounded && result.translation.1 <= 0.0)
+        {
+            let id = self.games[&result.body.to_bits()];
+            let gap = match self.probe_gap(&self.bodies[&id], step.max_height) {
+                Ok(Some(gap)) if gap > 1.0e-3 => gap,
+                Ok(_) => continue,
+                Err(failure) => {
+                    outcome = Err(failure);
+                    break;
+                }
+            };
+            let Some(body) = self.bodies.get_mut(&id) else {
+                continue;
+            };
+            body.position[1] -= gap;
+            let (position, centre) = (body.position, body.collider_centre());
+            self.movers_by_cell.moved(id, position);
+            self.probes.get_mut().support.remove(&id);
+            if let Err(failure) = self
+                .engine
+                .set_kinematic_position(result.body, lifted(centre))
+                .map_err(|failure| engine_error("set_kinematic_position", failure))
+            {
+                outcome = Err(failure);
+                break;
+            }
+            result.translation.1 -= gap;
+            result.grounded = true;
+        }
+        self.results = results;
+        outcome
+    }
+
+    pub fn set_stepless(&mut self, id: BodyId, stepless: bool) {
+        if stepless {
+            self.stepless.insert(id);
+        } else {
+            self.stepless.remove(&id);
+        }
     }
 
     pub fn set_weightless(&mut self, id: BodyId, weightless: bool) -> Result<(), PhysicsError> {
@@ -970,6 +1083,8 @@ impl World {
         moves.clear();
         let mut velocities = std::mem::take(&mut self.velocities);
         velocities.clear();
+        let mut walks = std::mem::take(&mut self.walks);
+        walks.clear();
         let mut ground_gaps = std::mem::take(&mut self.ground_gaps);
         let revision = self.engine.static_revision();
         let movers = || self.moving.iter().map(|id| &self.bodies[id]);
@@ -979,6 +1094,12 @@ impl World {
         for body in movers().filter(|body| !body.asleep) {
             let mut velocity = body.velocity;
             let mut settle = 0.0;
+            // Only a walk steps up (#1640): a body standing (not rolling, its legs untucked), not
+            // rising, swimming or climbing, on support or walking off a nosing. A jump, a fall
+            // or a roll never climbs a ledge it meets.
+            let mut walking = false;
+            // Standing: neither rolling nor with tucked legs (#1605).
+            let standing = body.trim.bottom == 0 && !self.stepless.contains(&body.id);
             // A swimmer (#274) keeps the zone's vertical velocity.
             if !body.weightless {
                 // The probe sees only static geometry: it stands while neither that nor the
@@ -1001,8 +1122,19 @@ impl World {
                         gap
                     }
                 };
-                if let Some(gap) = gap.filter(|_| velocity[1] <= 0.0) {
+                let walks_off = match self.autostep {
+                    Some(step) if standing && super::shared::walks_off(velocity, gap) => {
+                        self.probe_gap(body, step.max_height)?.is_some()
+                    }
+                    _ => false,
+                };
+                if walks_off {
+                    // Off a nosing ([`super::shared::walks_off`]): no fall; the step down sets
+                    // it on the tread below.
+                    walking = true;
+                } else if let Some(gap) = gap.filter(|_| velocity[1] <= 0.0) {
                     velocity[1] = 0.0;
+                    walking = standing;
                     if gap > 1.0e-3 {
                         settle = -gap;
                     }
@@ -1013,6 +1145,7 @@ impl World {
                 }
             }
             velocities.push((body.id, velocity));
+            walks.push(walking);
             let carry = carried.get(&body.id).copied().unwrap_or([0.0; 3]);
             if carried.contains_key(&body.id) {
                 settle = 0.0;
@@ -1022,6 +1155,15 @@ impl World {
                 velocity[1] + settle + carry[1],
                 velocity[2] + carry[2],
             ];
+            // A slow walk into a riser reaches far enough to step it (#1640).
+            let desired = if walking
+                && self.autostep.is_some()
+                && libm::hypotf(velocity[0], velocity[2]) < super::shared::STEP_REACH_UNITS
+            {
+                super::shared::reach_step(desired, self.riser_ahead(body)?)
+            } else {
+                desired
+            };
             // Turned around touching characters as on the Rapier arm (#534, Rapier oracle),
             // examining only the movers whose cells its reach covers (#1149): a move with no
             // horizontal part is never turned, so it looks up none.
@@ -1040,15 +1182,18 @@ impl World {
                 body: self.handles[&body.id],
                 desired: vector(desired),
                 exclude: self.open_floor(body),
-                autostep: self.autostep,
+                autostep: self.autostep.filter(|_| walking),
             });
         }
         self.ground_gaps = ground_gaps;
         self.near = near;
-        let outcome = self.run_batch(&moves);
+        let outcome = self
+            .run_batch(&moves)
+            .and_then(|()| self.step_down(&moves, &walks));
         self.moves = moves;
         if let Err(failure) = outcome {
             self.velocities = velocities;
+            self.walks = walks;
             return Err(failure);
         }
         let mut moved_bodies = 0;
@@ -1072,6 +1217,7 @@ impl World {
         }
         let moving = velocities.len();
         self.velocities = velocities;
+        self.walks = walks;
         Ok(StepStats {
             moving,
             moved_bodies,
@@ -1160,8 +1306,14 @@ impl World {
     }
 
     fn probe_ground_gap(&self, body: &RigidBody) -> Result<Option<f32>, PhysicsError> {
+        self.probe_gap(body, GROUND_PREDICTION_UNITS)
+    }
+
+    /// The gap to walkable static support within `depth` (units) beyond the contact offset
+    /// below `body`.
+    fn probe_gap(&self, body: &RigidBody, depth: f32) -> Result<Option<f32>, PhysicsError> {
         let offset = self.settings.offset;
-        let reach = offset + GROUND_PREDICTION_UNITS;
+        let reach = offset + depth;
         let (half_segment, radius) = body.capsule();
         Ok(self
             .support_hit(
@@ -1209,6 +1361,56 @@ impl World {
             // no ground (physics-engine #603, #683, #1580).
             .then(|| self.engine.support_of(hit, cast, self.settings.max_slope))
             .flatten()
+        }))
+    }
+
+    /// Whether a static face too steep to stand on lies just ahead of `body` along its
+    /// horizontal velocity and facing it within 45° (#1640): a riser a walk heads into. One short
+    /// sweep of the sphere at the foot of its capsule, as far as the contact offset and
+    /// [`RISER_REACH_UNITS`]: the feet alone, whatever its capsule's trim (a restored world
+    /// grows capsules back from low, so the trim is no canonical state).
+    fn riser_ahead(&self, body: &RigidBody) -> Result<bool, PhysicsError> {
+        let [x, _, z] = body.velocity;
+        let length = libm::hypotf(x, z);
+        if length == 0.0 {
+            return Ok(false);
+        }
+        let reach = self.settings.offset + RISER_REACH_UNITS;
+        let ahead = Vector(x / length * reach, 0.0, z / length * reach);
+        let radius = super::capsule_dimensions(body.half_extents).1;
+        #[allow(clippy::cast_precision_loss)]
+        let feet = body.position[1] - body.half_extents.y as f32 + radius;
+        let cast = ShapeCast::new(
+            QueryPose::new(
+                Shape::Sphere(radius),
+                lifted([body.position[0], feet, body.position[2]]),
+            ),
+            ahead,
+        );
+        let filter = QueryFilter {
+            exclude: Some(self.handles[&body.id]),
+            ..QueryFilter::default()
+        };
+        let mut probes = self.probes.lock();
+        let hits = &mut probes.hits;
+        hits.clear();
+        self.engine
+            .cast_shape(cast, filter, hits)
+            .map_err(|failure| engine_error("riser cast", failure))?;
+        let min_up = libm::cosf(self.settings.max_slope);
+        let (forward_x, forward_z) = (x / length, z / length);
+        Ok(hits.iter().any(|hit| {
+            let Vector(nx, ny, nz) = hit.normal;
+            // Head-on within 45°: a walk along a wall is not slowed into a step.
+            let facing = -(nx * forward_x + nz * forward_z);
+            ny < min_up
+                && facing >= std::f32::consts::FRAC_1_SQRT_2 * libm::hypotf(nx, nz)
+                && facing > 0.0
+                && self
+                    .games
+                    .get(&hit.body.to_bits())
+                    .and_then(|game| self.bodies.get(game))
+                    .is_none_or(|body| !body.is_moving())
         }))
     }
 

@@ -1360,9 +1360,10 @@ fn check_workload(workload: Workload) -> Result<()> {
     if matches!(workload, Workload::MillRamps) {
         // Both hold the chute's walker at its foot (physics-engine #351: too-steep slopes are
         // walls); they part only where Rapier's controller tops the dock's edge 2.5 units
-        // high for a tick before settling.
+        // high for a tick before settling, and where the walker steps up onto the dock's
+        // planks (#1640), which the two arms take a tick apart (about 5 units for that tick).
         assert!(
-            horizontal <= 2.0 && vertical <= 3.0,
+            horizontal <= 2.0 && vertical <= 6.0,
             "{name}: players diverge by Δxz={horizontal} Δy={vertical}"
         );
     }

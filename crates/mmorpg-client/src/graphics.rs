@@ -2046,6 +2046,45 @@ mod tests {
         }
     }
 
+    /// The masonry kit's longest flight (asset-tooling greyhaven-masonry, #1640): its `tread…`
+    /// collision proxies' centres and sizes in metres, read from the fetched bundle.
+    fn kit_flight_treads() -> Vec<([f32; 3], [f32; 3])> {
+        let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../web/public/scenery/greyhaven-masonry.kit/attachments");
+        let descriptor = std::fs::read_dir(&directory)
+            .expect("the masonry kit is fetched (scripts/fetch-bundles.sh)")
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .unwrap();
+        let descriptor: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(descriptor).unwrap()).unwrap();
+        let vector = |value: &serde_json::Value| -> [f32; 3] {
+            std::array::from_fn(|axis| value[axis].as_f64().unwrap() as f32)
+        };
+        descriptor["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|asset| {
+                asset["collisionProxies"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|proxy| {
+                        proxy["name"]
+                            .as_str()
+                            .is_some_and(|name| name.starts_with("tread"))
+                    })
+                    .map(|proxy| (vector(&proxy["center"]), vector(&proxy["size"])))
+                    .collect::<Vec<_>>()
+            })
+            .max_by_key(Vec::len)
+            .unwrap()
+    }
+
     /// Combat congruence videos (#1378): each listed class and main-hand weapon's standing chain
     /// (three strikes) or running strike, or a Ranger's shot with a sword in hand, drawn by the
     /// real zone and shared presenter at the game's speed (one frame per 60 Hz tick) from three
@@ -2098,10 +2137,34 @@ mod tests {
             Walk,
             Run,
             Cast,
+            // #1640: step-up and step-down: running and walking (backpedalling) up the masonry
+            // kit's flight onto its landing and back down, running over a 15 cm kerb and back,
+            // and running into a 35 cm ledge, above the step-up's reach, which stops it.
+            Flight,
+            FlightWalk,
+            Kerb,
+            Ledge,
         }
         use Act::{
-            Beast, Cast, Chain, Death, Guard, Idle, Jump, Over, Roll, Run, Running, Shot, Under,
-            Walk,
+            Beast, Cast, Chain, Death, Flight, FlightWalk, Guard, Idle, Jump, Kerb, Ledge, Over,
+            Roll, Run, Running, Shot, Under, Walk,
+        };
+        // The commands a step case's walker sends on `frame` (#1640): up (+Z) and back down.
+        let step_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
+            let go = |forward, facing| ZoneCommand::Move {
+                forward,
+                strafe: 0,
+                facing,
+            };
+            match (act, frame) {
+                (Flight | Kerb | Ledge, 0 | 60 | 130) => vec![go(0, 0)],
+                (Flight | Kerb | Ledge, 10) => vec![go(1, 0)],
+                (Flight | Kerb | Ledge, 80) => vec![go(1, 32_768)],
+                (FlightWalk, 0 | 90 | 190) => vec![go(0, 32_768)],
+                (FlightWalk, 10) => vec![go(-1, 32_768)],
+                (FlightWalk, 110) => vec![go(-1, 0)],
+                _ => Vec::new(),
+            }
         };
         // The commands a posture case's striker sends on `frame` (#1605).
         let posture_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -2211,6 +2274,10 @@ mod tests {
             (PlayerClass::Warden, None, "sword", Run),
             (PlayerClass::Ranger, None, "bow", Run),
             (PlayerClass::Arcanist, None, "staff", Cast),
+            (PlayerClass::Warden, None, "sword", Flight),
+            (PlayerClass::Warden, None, "sword", FlightWalk),
+            (PlayerClass::Warden, None, "sword", Kerb),
+            (PlayerClass::Warden, None, "sword", Ledge),
         ];
         let content = Arc::new(
             ZoneContent::clone(&greyhaven_vale::content())
@@ -2239,6 +2306,10 @@ mod tests {
                     Walk => "walk",
                     Run => "run",
                     Cast => "cast",
+                    Flight => "steps-run",
+                    FlightWalk => "steps-walk",
+                    Kerb => "kerb",
+                    Ledge => "ledge-35",
                 };
                 let name = format!("{}-{label}-{act_name}", class.name().to_lowercase());
                 if !name.contains(&only) {
@@ -2334,17 +2405,110 @@ mod tests {
                         dwell: 1_000_000,
                     }
                 });
-                let content = match obstacle {
-                    Some(platform) => {
-                        let mut platforms = content.platforms().to_vec();
-                        platforms.push(platform);
-                        Arc::new(
-                            ZoneContent::clone(&content)
-                                .with_platforms(platforms)
-                                .unwrap(),
+                // Where a step case starts (#1640): the open green west of the inn.
+                let step_start = [-1_550, 0, 1_250];
+                // A step case's steps (#1640), as fixed platform boxes ahead (+Z) of where its
+                // walker settles: the masonry kit's flight (its seven `tread…` proxies, turned to
+                // rise along +Z, the lowest riser 1.34 m ahead) with a 2 m landing at the top, or
+                // a 15 cm kerb 2 m deep, or a 35 cm ledge as deep.
+                let steps: Vec<([i32; 3], [i32; 3])> = match act {
+                    Flight | FlightWalk | Kerb | Ledge => {
+                        let mut probe =
+                            ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content))
+                                .unwrap();
+                        let mut record = CharacterRecord::fresh(
+                            ZoneId::new(1),
+                            Arc::clone(&content),
+                            ClassChoice {
+                                class,
+                                sex: Sex::Male,
+                            },
+                            CharacterId::new(format!("probe-{name}")).unwrap(),
                         )
+                        .unwrap();
+                        record.location.position = [
+                            step_start[0],
+                            step_start[1] + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1],
+                            step_start[2],
+                        ];
+                        probe.admit_character(1, &record).unwrap();
+                        for _ in 0..30 {
+                            probe.advance_tick().unwrap();
+                        }
+                        let body = probe
+                            .hitbox_debug()
+                            .bodies
+                            .into_iter()
+                            .find(|body| body.entity == EntityRef::Player(1))
+                            .unwrap();
+                        let [x, ground, z] = [
+                            body.centre[0],
+                            body.centre[1] - body.half[1],
+                            body.centre[2],
+                        ];
+                        if act == Kerb {
+                            vec![([x, ground + 7, z + 250], [150, 8, 100])]
+                        } else if act == Ledge {
+                            vec![([x, ground + 17, z + 250], [150, 18, 100])]
+                        } else {
+                            let mut boxes: Vec<_> = kit_flight_treads()
+                                .into_iter()
+                                .map(|(centre, size)| {
+                                    let units = |metres: f32| (metres * 100.).round() as i32;
+                                    (
+                                        [
+                                            x,
+                                            ground + units(centre[1] + 2.0),
+                                            z + 134 + units(-centre[2]),
+                                        ],
+                                        [units(size[0] / 2.), units(size[1] / 2.), 16],
+                                    )
+                                })
+                                .collect();
+                            let top = boxes.iter().map(|(c, h)| c[2] + h[2]).max().unwrap();
+                            boxes.push(([x, ground + 88, top + 100], [60, 88, 100]));
+                            boxes
+                        }
                     }
-                    None => Arc::clone(&content),
+                    _ => Vec::new(),
+                };
+                // The first static body ID past every collider, door and platform.
+                let first_body = content
+                    .definition()
+                    .colliders()
+                    .iter()
+                    .map(|collider| collider.id)
+                    .chain(content.doors().iter().map(|door| door.body))
+                    .chain(content.platforms().iter().map(|platform| platform.body))
+                    .chain(content.ramps().iter().map(|ramp| ramp.body))
+                    .chain(content.rocks().iter().map(|(body, _)| *body))
+                    .max()
+                    .unwrap_or(0)
+                    + 1;
+                let obstacles: Vec<mmorpg_core::Platform> = obstacle
+                    .into_iter()
+                    .chain(steps.iter().zip(0..).map(|(&(low, half), index)| {
+                        mmorpg_core::Platform {
+                            id: mmorpg_core::PlatformId::new(9_640 + index),
+                            body: first_body + index,
+                            half_extents: half,
+                            low,
+                            high: [low[0], low[1], low[2] + 1],
+                            speed: 1,
+                            dwell: 1_000_000,
+                        }
+                    }))
+                    .collect();
+                let content = if obstacles.is_empty() {
+                    Arc::clone(&content)
+                } else {
+                    let mut platforms = content.platforms().to_vec();
+                    platforms.extend(obstacles.iter().copied());
+                    Arc::new(
+                        ZoneContent::clone(&content)
+                            .with_platforms(platforms)
+                            .unwrap(),
+                    )
                 };
                 let mut scenery = scenery.clone();
                 scenery.content_revision = content.revision();
@@ -2390,7 +2554,7 @@ mod tests {
                         body.centre[2] - 130,
                     ]
                 } else {
-                    [-1_550, 0, 1_250]
+                    step_start
                 };
                 let gap = match act {
                     Chain => std::env::var("MMORPG_COMBAT_GAP")
@@ -2399,7 +2563,8 @@ mod tests {
                         .unwrap_or(130),
                     Running => 650,
                     Shot => 600,
-                    Jump | Roll | Death | Beast | Over | Under => 130,
+                    Jump | Roll | Death | Beast | Over | Under | Flight | FlightWalk | Kerb
+                    | Ledge => 130,
                     Guard => 120,
                     Idle => 300,
                     Walk | Run => 3_000,
@@ -2437,7 +2602,10 @@ mod tests {
                 let striker = record(&format!("striker-{name}"), class, feet, 0, item);
                 zone.admit_character(1, &striker).unwrap();
                 let target_at = [feet[0], feet[1], feet[2] + gap];
-                if !matches!(act, Beast | Over | Under) {
+                if !matches!(
+                    act,
+                    Beast | Over | Under | Flight | FlightWalk | Kerb | Ledge
+                ) {
                     // A walker's snare is the target Ranger's Concussive Shot.
                     let class = if act == Walk {
                         PlayerClass::Ranger
@@ -2532,6 +2700,8 @@ mod tests {
                     Roll => (130, &[]),
                     Over => (130, &[]),
                     Under => (175, &[]),
+                    Flight | Kerb | Ledge => (160, &[]),
+                    FlightWalk => (220, &[]),
                     Guard => (200, &[]),
                     Idle | Walk => (150, &[]),
                     Run => (130, &[]),
@@ -2690,6 +2860,9 @@ mod tests {
                                 });
                             }
                         }
+                        Flight | FlightWalk | Kerb | Ledge => {
+                            commands.extend(step_script(act, frame_index));
+                        }
                         Guard => {
                             use mmorpg_core::StrikeHeight::{High, Low, Middle};
                             match frame_index {
@@ -2752,6 +2925,19 @@ mod tests {
                             body.centre[2] as f32 / 100.,
                         ];
                     }
+                    let drawn = presentation.units(at(tick));
+                    // A step case's cameras follow the drawn body, smoothed over the risers
+                    // (#1640), as the game camera does: the green capsule shows the zone's.
+                    if matches!(act, Flight | FlightWalk | Kerb | Ledge)
+                        && let Some(unit) = drawn.get(&EntityRef::Player(1))
+                    {
+                        let [x, y, z] = unit.pose.position;
+                        camera_at = [
+                            x,
+                            y - mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1] as f32 / 100.,
+                            z,
+                        ];
+                    }
                     let near = |centre: [i32; 3]| {
                         let dx = centre[0] as f32 / 100. - camera_at[0];
                         let dz = centre[2] as f32 / 100. - camera_at[2];
@@ -2764,7 +2950,6 @@ mod tests {
                     } else {
                         winding_now.clone()
                     };
-                    let drawn = presentation.units(at(tick));
                     for (index, camera) in cameras(camera_at).into_iter().enumerate() {
                         let frame = presentation.frame(&world, at(tick), camera);
                         let mut pixels = recorder.shoot(&frame, camera);
@@ -2850,7 +3035,7 @@ mod tests {
                             }
                         }
                         // A posture case's obstacle box (#1605), in orange.
-                        if let Some(platform) = obstacle {
+                        for platform in &obstacles {
                             let (c, h) = (platform.low, platform.half_extents);
                             let corner = |i: usize| {
                                 let sign = |bit: usize| if i & bit == 0 { -1 } else { 1 };

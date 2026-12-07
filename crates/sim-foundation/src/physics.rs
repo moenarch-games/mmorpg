@@ -97,7 +97,8 @@ fn terrain_probe_span(terrain: &crate::Terrain, x: i32, z: i32) -> (f32, f32) {
 
 /// Automatic step-up (#750) for every moving body of a [`World`], in units: a grounded body
 /// walking into a ledge at most `max_height` above its feet, with at least `min_width` of free
-/// depth on top, climbs onto it instead of stopping. Off unless set ([`World::set_step_up`]).
+/// depth on top, climbs onto it instead of stopping, and walking off one at most as deep
+/// follows it down (#1640). Off unless set ([`World::set_step_up`]).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StepUp {
     pub max_height: i32,
@@ -975,6 +976,14 @@ impl World {
         dispatch!(self, &mut self.worlds, world => world.set_weightless(id, weightless))
     }
 
+    /// Marks moving body `id` rolling, or not, for the next step (#1640): a rolling body never
+    /// steps up a ledge or follows a step down. Its capsule's trim cannot tell, for a restored
+    /// world grows every capsule from low; the zone sets this every tick from its canonical
+    /// roll, so a restored world steps exactly as the unbroken one.
+    pub fn set_stepless(&mut self, id: BodyId, stepless: bool) {
+        dispatch!(self, &mut self.worlds, world => world.set_stepless(id, stepless));
+    }
+
     /// Puts moving body `id` to sleep for the next step (#814): it neither moves nor falls,
     /// and other bodies still meet it. Waking it lets it step again.
     pub fn set_asleep(&mut self, id: BodyId, asleep: bool) -> Result<(), PhysicsError> {
@@ -1050,10 +1059,15 @@ impl World {
         into.append(&mut self.disturbed);
     }
 
-    /// Lets every moving body step up small ledges from the next [`World::step`] on (#750), or
-    /// with `None` (the default) stops it at their faces.
-    pub fn set_step_up(&mut self, step_up: Option<StepUp>) {
-        dispatch!(self, &mut self.worlds, world => world.set_step_up(step_up));
+    /// Lets every walking body step up small ledges from the next [`World::step`] on (#750), and
+    /// follow ground as far below as it climbs (#1640), or with `None` (the default) stops it at
+    /// their faces. Only a walk steps: a body standing (no [`Trim`]: not rolling, its legs
+    /// untucked), not rising, not weightless and on support at the start of its move, or just
+    /// off a nosing it walked over. A slow walk headed into a riser reaches far enough to step
+    /// it in one move. Both rules read only the body's pose and velocity, so a restored world
+    /// steps as the unbroken one. A jump, fall or roll never steps.
+    pub fn set_step_up(&mut self, step_up: Option<StepUp>) -> Result<(), PhysicsError> {
+        dispatch!(self, &mut self.worlds, world => world.set_step_up(step_up))
     }
 
     /// Moves platform `id`'s box (#56) to centre `to` during the next [`World::step`], before
@@ -1651,7 +1665,7 @@ mod tests {
                 BODY,
             ))
             .unwrap();
-        world.set_step_up(step_up);
+        world.set_step_up(step_up).unwrap();
         world.step().unwrap();
         // The zone's run intent every tick, keeping physics' vertical velocity.
         for _ in 0..60 {
@@ -1699,6 +1713,177 @@ mod tests {
                 "rapier {rapier:?} vs physics-engine {engine:?}"
             );
         }
+    }
+
+    /// The masonry kit's flight (asset-tooling greyhaven-masonry, #1640): seven 25-unit risers
+    /// and 32-unit treads up along +X from x = 200, then a landing at 175. Each tread is a box
+    /// down to the floor, as the kit's `tread…` proxies are.
+    fn kit_flight(world: &mut World) {
+        world.add_body(RigidBody::floor(BodyId(1), 0)).unwrap();
+        for step in 1..=7 {
+            let top = 25 * step;
+            world
+                .add_body(RigidBody::fixed(
+                    BodyId(1 + step as u64),
+                    Vec3i::new(200 + 32 * step - 16, top / 2, 0),
+                    Vec3i::new(16, top / 2, 100),
+                ))
+                .unwrap();
+        }
+        world
+            .add_body(RigidBody::fixed(
+                BodyId(9),
+                Vec3i::new(424 + 300, 175 / 2, 0),
+                Vec3i::new(300, 175 / 2, 100),
+            ))
+            .unwrap();
+    }
+
+    /// Feet (units) of body 10 each tick, walking at `speed` units per tick along X for
+    /// `ticks`, and whether the zone would find it grounded each tick.
+    fn walk(world: &mut World, speed: i32, ticks: usize) -> Vec<(f32, bool)> {
+        let unit = BodyId(10);
+        (0..ticks)
+            .map(|_| {
+                let fall = world.body(unit).unwrap().velocity().y;
+                world
+                    .set_velocity(unit, Vec3i::new(speed * S, fall, 0))
+                    .unwrap();
+                world.step().unwrap();
+                let body = world.body(unit).unwrap();
+                (body.exact_position()[1] - 90.0, world.grounded(unit))
+            })
+            .collect()
+    }
+
+    const KIT_STEP_UP: StepUp = StepUp {
+        max_height: 28,
+        min_width: 20,
+    };
+
+    fn walks_up_and_down_the_kit_flight(speed: i32) {
+        let mut world = World::new(Vec3i::new(0, -S, 0));
+        kit_flight(&mut world);
+        let unit = BodyId(10);
+        world
+            .add_body(RigidBody::dynamic(
+                unit,
+                Vec3i::new(0, 90, 0),
+                Vec3i::ZERO,
+                BODY,
+            ))
+            .unwrap();
+        world.set_step_up(Some(KIT_STEP_UP)).unwrap();
+        world.step().unwrap();
+        let up = walk(&mut world, speed, 700 / speed as usize);
+        let [x, y, _] = world.body(unit).unwrap().exact_position();
+        assert!(x > 500.0, "walked up the flight at {speed}: x {x}");
+        // Rapier rests up to 1 unit low after a slow climb.
+        assert!(
+            (y - 265.0).abs() < 1.5,
+            "feet on the landing at {speed}: {y}"
+        );
+        // Climbing never slides back: at most it settles onto the tread it reached.
+        assert!(
+            up.windows(2).all(|pair| pair[1].0 >= pair[0].0 - 1.5),
+            "{speed}: {up:?}"
+        );
+        // Back down: it follows every tread, never airborne, never rising.
+        let engine = format!("{world:?}").contains("physics-engine");
+        let down = walk(&mut world, -speed, 700 / speed as usize);
+        let [x, y, _] = world.body(unit).unwrap().exact_position();
+        assert!(x < 150.0, "walked down at {speed}: x {x}");
+        assert!((y - 90.0).abs() < 0.5, "feet on the floor at {speed}: {y}");
+        for (tick, pair) in down.windows(2).enumerate() {
+            // Never off the ground two ticks running: a slow walk rests a tick on a nosing's
+            // rounded edge, past where it is walkable, before the step down sets it on the next
+            // tread; a run stays grounded throughout on Physics Engine. The Rapier oracle loses
+            // ground a tick at slow and fast paces alike.
+            assert!(
+                pair[0].1 || pair[1].1 || !engine,
+                "airborne two ticks running on the way down at {speed}, tick {tick}: {down:?}"
+            );
+            assert!(
+                pair[1].1 || !engine || speed < 6,
+                "a run airborne on the way down at {speed}, tick {tick}: {down:?}"
+            );
+            assert!(
+                pair[1].0 <= pair[0].0 + 1.5,
+                "rose on the way down at {tick}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_walk_and_a_run_climb_and_descend_the_kit_flight() {
+        on_each_backend(|| {
+            walks_up_and_down_the_kit_flight(3);
+            walks_up_and_down_the_kit_flight(6);
+            walks_up_and_down_the_kit_flight(10);
+        });
+    }
+
+    /// A 32-unit ledge, above the step-up's reach, stops a walk (#1640).
+    #[test]
+    fn a_ledge_over_the_limit_still_blocks() {
+        on_each_backend(|| {
+            let mut world = World::new(Vec3i::new(0, -S, 0));
+            world.add_body(RigidBody::floor(BodyId(1), 0)).unwrap();
+            world
+                .add_body(RigidBody::fixed(
+                    BodyId(2),
+                    Vec3i::new(750, 16, 0),
+                    Vec3i::new(500, 16, 500),
+                ))
+                .unwrap();
+            world
+                .add_body(RigidBody::dynamic(
+                    BodyId(10),
+                    Vec3i::new(0, 90, 0),
+                    Vec3i::ZERO,
+                    BODY,
+                ))
+                .unwrap();
+            world.set_step_up(Some(KIT_STEP_UP)).unwrap();
+            world.step().unwrap();
+            walk(&mut world, 10, 60);
+            let [x, y, _] = world.body(BodyId(10)).unwrap().exact_position();
+            assert!(
+                (219.0..=222.0).contains(&x),
+                "stopped at the 32-unit ledge: {x}"
+            );
+            assert!((y - 90.0).abs() < 0.5, "still on the floor: {y}");
+        });
+    }
+
+    /// A body in the air never steps (#1640): one at the top of a jump, its feet 20 units below
+    /// a wall's top, runs into the wall and falls down its face instead of being lifted over.
+    #[test]
+    fn a_body_in_the_air_never_steps_onto_a_wall() {
+        on_each_backend(|| {
+            let mut world = World::new(Vec3i::new(0, -S, 0));
+            world.add_body(RigidBody::floor(BodyId(1), 0)).unwrap();
+            world
+                .add_body(RigidBody::fixed(
+                    BodyId(2),
+                    Vec3i::new(750, 30, 0),
+                    Vec3i::new(500, 30, 500),
+                ))
+                .unwrap();
+            world
+                .add_body(RigidBody::dynamic(
+                    BodyId(10),
+                    Vec3i::new(200, 90 + 40, 0),
+                    Vec3i::ZERO,
+                    BODY,
+                ))
+                .unwrap();
+            world.set_step_up(Some(KIT_STEP_UP)).unwrap();
+            walk(&mut world, 10, 60);
+            let [x, y, _] = world.body(BodyId(10)).unwrap().exact_position();
+            assert!(x < 222.0, "kept off the wall: {x}");
+            assert!((y - 90.0).abs() < 0.5, "fell to the floor: {y}");
+        });
     }
 
     fn a_unit_falls_lands_and_walks_into_a_wall_on() {

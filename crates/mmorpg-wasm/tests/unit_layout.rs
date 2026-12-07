@@ -51,5 +51,7 @@ fn interpolation_visits_each_bracketing_record_once_and_warm_frames_never_alloca
         let run = unit_layout::interpolation(entities, 16);
         assert_eq!(run.samples_visited, 2 * run.units, "{entities}: {run:?}");
         assert_eq!(run.warm_frame_allocations, 0, "{entities}: {run:?}");
+        // One drawn height per unit for the step smoothing (#1640), never more.
+        assert_eq!(run.step_tracks, run.units, "{entities}: {run:?}");
     }
 }
