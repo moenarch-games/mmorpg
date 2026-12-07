@@ -2461,7 +2461,7 @@
     },
     {
       "id": "ambient-life-frame",
-      "description": "Native, WebGPU and WebGL 2 frame (#1698): the ambient life (`mmorpg_presentation::ambient_life`) keeps one cosmetic particle emitter at each of the sites nearest the camera. A frame only checks how far the camera moved; after 4 m it chooses the running sites again, looking at every site of the scene once (2,911 in Greyhaven: its woodland cells, clearings and still water), and adds and removes the emitters that changed. Measured over a 6 m/s, 60 frames-a-second walk from Barrowdown westwards in `cargo run --release -p mmorpg-presentation --example presentation_work --locked`.",
+      "description": "Native, WebGPU and WebGL 2 frame (#1698): the ambient life (`mmorpg_presentation::ambient_life`) keeps one cosmetic particle emitter at each of the sites nearest the camera. A frame only checks how far the camera moved; after 4 m it chooses the running sites again, looking at every site of the scene once (2,913 in Greyhaven: its woodland cells, clearings and still water), and adds and removes the emitters that changed. Measured over a 6 m/s, 60 frames-a-second walk from Barrowdown westwards in `cargo run --release -p mmorpg-presentation --example presentation_work --locked`.",
       "dimensions": {
         "frames": { "description": "frames of the walk" }
       },
@@ -2493,7 +2493,7 @@
           "name": "sites_scanned_per_reselection",
           "unit": "sites",
           "signal": "operation-count",
-          "notes": "Sites one choice looks at: the scene's sites, once each (2,911 in Greyhaven).",
+          "notes": "Sites one choice looks at: the scene's sites, once each (2,913 in Greyhaven).",
           "budget": { "max": 4096 },
           "growth": [{ "dimension": "frames", "bound": "constant" }]
         }
