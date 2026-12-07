@@ -271,6 +271,162 @@ impl PlacedTrace {
     }
 }
 
+/// The pitches a strike aimed at `aim` may take (#1653): the aim alone, or without one any
+/// [`aim_pitch`] picks for a body.
+#[must_use]
+pub const fn pitch_range(aim: Option<i16>) -> [i16; 2] {
+    match aim {
+        Some(aim) => [aim, aim],
+        None => [-MAX_AIM_DOWN, MAX_AIM_UP],
+    }
+}
+
+/// A conservative bound of some frames of a slash (#1653), in the striker's frame before it
+/// turns to its facing (feet at the origin, ahead +Z): every segment of those frames at every
+/// pitch the strike may aim at, stretched by its scale and widened by its thickness, as low and
+/// high across (X), up (Y) and ahead (Z). A body whose bound it misses is one no segment of
+/// those frames passes within the thickness of, whatever the pitch.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SlashBound {
+    pub x: [i32; 2],
+    pub y: [i32; 2],
+    pub z: [i32; 2],
+}
+
+/// The bound of `trace`'s `frames` aimed anywhere within `pitches` (low to high) and stretched
+/// by `scale`, as [`place`] places it; `None` without a frame.
+#[must_use]
+pub fn slash_bound(
+    trace: &StrikeTrace,
+    frames: std::ops::Range<usize>,
+    pitches: [i16; 2],
+    scale: TraceScale,
+) -> Option<SlashBound> {
+    let count = trace.segments.len();
+    let segments = trace
+        .segments
+        .get(frames.start.min(count)..frames.end.min(count))?;
+    if segments.is_empty() {
+        return None;
+    }
+    let [low, high] = [pitches[0].min(pitches[1]), pitches[0].max(pitches[1])];
+    let sweep = i32::from(high) - i32::from(low);
+    let one = i64::from(trig::TRIG_ONE);
+    // A point `[ahead, up]` of the pivot pitched by `pitch`, exactly as `place` turns it.
+    let pitched = |pitch: i16, [ahead, up]: [i64; 2]| {
+        #[allow(clippy::cast_sign_loss)]
+        let pitch = pitch as u16;
+        let (sin, cos) = (i64::from(trig::sin(pitch)), i64::from(trig::cos(pitch)));
+        [
+            (ahead * cos - up * sin) / one,
+            (ahead * sin + up * cos) / one,
+        ]
+    };
+    let [pivot_y, pivot_z] = trace.pivot.map(i64::from);
+    let stretch = |axis: i64| axis * i64::from(scale.reach_permille) / 1_000;
+    let mut bound = [[i64::MAX, i64::MIN]; 3];
+    let mut widen = |axis: usize, values: [i64; 2]| {
+        bound[axis] = [
+            bound[axis][0].min(values[0].min(values[1])),
+            bound[axis][1].max(values[0].max(values[1])),
+        ];
+    };
+    for &[gx, gy, gz, tx, ty, tz] in segments {
+        for [x, y, z] in [[gx, gy, gz], [tx, ty, tz]].map(|end| end.map(i64::from)) {
+            let offset = [z - pivot_z, y - pivot_y];
+            let (from, to) = (pitched(low, offset), pitched(high, offset));
+            let mut ahead = [from[0].min(to[0]), from[0].max(to[0])];
+            let mut up = [from[1].min(to[1]), from[1].max(to[1])];
+            // The arc between the two pitches reaches further where it passes straight ahead,
+            // up, behind or down of the pivot.
+            let far = (offset[0] * offset[0] + offset[1] * offset[1]).isqrt() + 1;
+            if sweep >= 32_768 {
+                (ahead, up) = ([-far, far], [-far, far]);
+            } else if sweep > 0 {
+                let cross = |a: [i64; 2], b: [i64; 2]| a[0] * b[1] - a[1] * b[0];
+                let between =
+                    |direction: [i64; 2]| cross(from, direction) >= 0 && cross(direction, to) >= 0;
+                if between([1, 0]) {
+                    ahead[1] = far;
+                }
+                if between([-1, 0]) {
+                    ahead[0] = -far;
+                }
+                if between([0, 1]) {
+                    up[1] = far;
+                }
+                if between([0, -1]) {
+                    up[0] = -far;
+                }
+            }
+            widen(0, [stretch(x), stretch(x)]);
+            widen(1, up.map(|value| pivot_y + value));
+            widen(2, ahead.map(|value| stretch(pivot_z + value)));
+        }
+    }
+    let radius = i64::from(trace.radius) * i64::from(scale.radius_permille) / 1_000
+        + i64::from(crate::hurt::ROUNDING_UNITS);
+    // A slash is a few metres at most, far inside i32.
+    #[allow(clippy::cast_possible_truncation)]
+    let axis = |axis: usize| {
+        [
+            (bound[axis][0] - radius) as i32,
+            (bound[axis][1] + radius) as i32,
+        ]
+    };
+    Some(SlashBound {
+        x: axis(0),
+        y: axis(1),
+        z: axis(2),
+    })
+}
+
+impl SlashBound {
+    /// Whether the slash, its striker on `feet` facing `facing`, may pass within its thickness
+    /// of a volume inside `body`.
+    #[must_use]
+    pub fn may_touch(&self, feet: Vec3i, facing: u16, body: &crate::hurt::HurtBound) -> bool {
+        if !body.overlaps_heights(
+            feet.y.saturating_add(self.y[0]),
+            feet.y.saturating_add(self.y[1]),
+        ) {
+            return false;
+        }
+        // The body's axis in the striker's frame: `place`'s turn undone.
+        let (sin, cos) = trig::direction(facing);
+        let (sin, cos) = (i64::from(sin), i64::from(cos));
+        let one = i64::from(trig::TRIG_ONE);
+        let world = [
+            i64::from(body.axis[0]) - i64::from(feet.x),
+            i64::from(body.axis[1]) - i64::from(feet.z),
+        ];
+        let local = [
+            (world[0] * cos - world[1] * sin) / one,
+            (world[0] * sin + world[1] * cos) / one,
+        ];
+        let gap = |value: i64, [low, high]: [i32; 2]| {
+            (i64::from(low) - value).max(value - i64::from(high)).max(0)
+        };
+        let (across, ahead) = (gap(local[0], self.x), gap(local[1], self.z));
+        let reach = i64::from(body.radius) + i64::from(crate::hurt::ROUNDING_UNITS);
+        across * across + ahead * ahead <= reach * reach
+    }
+
+    /// Whether every segment of `slash`, placed facing yaw 0 on the origin, lies inside the
+    /// bound shrunk by its thickness: the property the bound keeps, for tests.
+    #[must_use]
+    pub fn encloses(&self, slash: &PlacedTrace) -> bool {
+        let inside = |value: i32, [low, high]: [i32; 2]| {
+            (low + slash.radius..=high - slash.radius).contains(&value)
+        };
+        slash
+            .segments
+            .iter()
+            .flatten()
+            .all(|&[x, y, z]| inside(x, self.x) && inside(y, self.y) && inside(z, self.z))
+    }
+}
+
 /// Whether `trace`, placed as [`place`] places it, covers the box `target_center ±
 /// target_half`.
 #[must_use]
@@ -405,6 +561,82 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every family's slash, any run of its frames, at every pitch its aim range allows and
+    /// stretched by a trait, lies inside its bound (#1653); and a body the bound misses is one
+    /// the slash's segments never pass within their thickness of.
+    #[test]
+    fn a_slash_lies_inside_its_bound_at_every_pitch() {
+        use crate::hurt::{BodyPlan, HurtBound, HurtWork, PoseBlend, place as place_body};
+        use crate::melee::{StrikeVariant, WeaponFamily};
+        let scales = [
+            TraceScale::ONE,
+            TraceScale {
+                reach_permille: 1_250,
+                radius_permille: 1_400,
+            },
+            TraceScale {
+                reach_permille: 800,
+                radius_permille: 700,
+            },
+        ];
+        let body = PoseBlend::at(BodyPlan::Humanoid, crate::hurt::HurtPose::Stand);
+        let (mut ruled_out, mut met) = (0, 0);
+        for family in WeaponFamily::ALL {
+            for variant in StrikeVariant::ALL {
+                let trace = strike_trace(family, variant);
+                for frames in [0..2, 6..9, 8..SLASH_FRAMES, 0..SLASH_FRAMES] {
+                    for scale in scales {
+                        for aim in [None, Some(0), Some(-4_000), Some(MAX_AIM_UP)] {
+                            let pitches = pitch_range(aim);
+                            let bound = slash_bound(&trace, frames.clone(), pitches, scale)
+                                .expect("frames");
+                            let step =
+                                usize::try_from((pitches[1] - pitches[0]) / 12 + 1).unwrap_or(1);
+                            for pitch in (i32::from(pitches[0])..=i32::from(pitches[1]))
+                                .step_by(step)
+                                .chain([i32::from(pitches[1])])
+                            {
+                                let pitch = i16::try_from(pitch).expect("within the aim");
+                                let mut slash = place(Vec3i::ZERO, 0, &trace, pitch, scale);
+                                slash.segments = slash.segments[frames.clone()].to_vec();
+                                assert!(
+                                    bound.encloses(&slash),
+                                    "{family:?} {variant:?} {frames:?} {pitch}: {bound:?}"
+                                );
+                            }
+                            if aim.is_some() || scale != TraceScale::ONE {
+                                continue;
+                            }
+                            // Bodies all round the striker, the aim each picks as the zone does.
+                            for x in (-360..=360).step_by(24) {
+                                for z in (-360..=360).step_by(24) {
+                                    let feet = Vec3i::new(x, 0, z);
+                                    let facing = u16::try_from((x * 13 + z * 7).rem_euclid(65_536))
+                                        .unwrap_or(0);
+                                    let placed = place_body(body, feet, facing, 180);
+                                    let [low, high] = placed.span();
+                                    let pitch = aim_pitch(&trace, low, high);
+                                    let slash = place(Vec3i::ZERO, 0, &trace, pitch, scale);
+                                    let mut work = HurtWork::default();
+                                    let hit = slash.segments[frames.clone()].iter().any(|&ends| {
+                                        placed.touches_segment(ends, slash.radius, &mut work)
+                                    });
+                                    let outline = HurtBound::of_plan(BodyPlan::Humanoid, feet, 180);
+                                    if !bound.may_touch(Vec3i::ZERO, 0, &outline) {
+                                        ruled_out += 1;
+                                        assert!(!hit, "{family:?} {variant:?} at {x}, {z}");
+                                    }
+                                    met += usize::from(hit);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(ruled_out > 0 && met > 0, "{ruled_out} {met}");
     }
 
     #[test]
