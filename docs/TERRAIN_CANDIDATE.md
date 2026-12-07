@@ -11,8 +11,8 @@ unless it replaces one of them ([below](#replacing-an-adopted-refinement-delving
 
 The first candidate is Delving Heights; its review is in
 [docs/reviews/delving-heights-terrain](reviews/delving-heights-terrain/README.md). The owner
-adopted it as baked on 2026-12-02 and asked for one adjusted candidate on 2026-12-07
-([candidate 2](#replacing-an-adopted-refinement-delving-heights-candidate-2)).
+adopted it as baked on 2026-12-02, asked for one adjusted candidate on 2026-12-07
+([candidate 2](#replacing-an-adopted-refinement-delving-heights-candidate-2)) and adopted it the same day.
 
 New candidates can be submitted to the existing [Production Studio terrain review](TERRAIN_REVIEW.md)
 for landscape-first review, synchronized evidence comparison and exact-revision feedback.
@@ -256,15 +256,21 @@ from west to east through the Outpost. The spec extends the world and waterside 
 5.1.i1394-4) re-bakes Delving Heights with a 10 m incision cap, the zone boundary free for height
 and erosion, and fine ground where the refinement shows. Its review is
 [candidate 2 in the Delving Heights review](reviews/delving-heights-terrain/README.md#candidate-2-2026-12-07).
+The owner adopted it as reviewed on 2026-12-07 (Atlas 5.1.i1394-5).
 
 - **`replaces`** names the adopted refinement the candidate takes the place of. The bake exports
   the fixture twice: `fixture/` from the accepted ground, `base/` from the ground before the
   refinements (`geography_fixture.py --unrefined`). worldgen amplifies and erodes `base/`, so
   erosion does not run on eroded ground. The bake refuses when the accepted ground in the window is
-  not `base/` plus the replaced refinement, or the refinement's block is not the window.
+  not `base/` plus the replaced refinement and the other adopted refinements' offsets, or the
+  refinement's block is not the window. `replaces.otherRefinements` counts the samples each other
+  refinement changes in the window (Greyhaven ground 4's banks: 381) and how many of them the
+  candidate changes too.
 - **`candidate.bin` is over the accepted ground**, like any candidate's, so a candidate build,
   `--verify` and `--adopt` work unchanged. Adopted, it is a refinement stacked after the one it
-  replaces (`delving-heights-2` after `delving-heights`); rolling it back returns to the first.
+  replaces and after every other refinement in its window (`delving-heights-2` after
+  `delving-heights` and `greyhaven-ground-4`), which keeps what they add; rolling it back returns
+  to the first.
 - `candidate.json` reports the checks against the accepted ground and, under
   `checks.versusUnrefined`, against the ground before the refinements; `maps-unrefined/` holds the
   maps of the second view. Every bake also writes D8 drainage maps (`drainage-*.png`) and, with
@@ -328,7 +334,8 @@ slope, on the zone's own physics. It runs in every ordinary build too.
 
 A candidate the owner approved becomes content (#1395, Atlas 5.1.i1395). Delving Heights is the
 first. Greyhaven ground 4 (#1598, the brook from west to east) followed on 2026-12-06, the whole
-zone's ground over Delving Heights'. An adopted refinement is two files in
+zone's ground over Delving Heights'. Delving Heights candidate 2 (#1394) followed on 2026-12-07,
+stacked after both. An adopted refinement is two files in
 `content/greyhaven/terrain-refinements/`, and a folder when it changes the world on its ground:
 
 - `<name>.bin`: the reviewed `candidate.bin`, byte for byte;
@@ -382,4 +389,6 @@ refined ground belongs to that content revision ([ADR 0015](adr/0015-persistent-
 
 **Cost.** The grid keeps its size, so collider, mesh, memory and startup are those of the
 authored ground. Each build that links the content grows by the file (302,616 bytes for Delving
-Heights, 1,432,955 for Greyhaven ground 4 with its fine patches, uncompressed).
+Heights, 1,432,955 for Greyhaven ground 4 and 830,948 for Delving Heights candidate 2 with their
+fine patches, uncompressed). Fine patches add to the zone's memory: candidate 2's 30 about 22 MB
+resident with physics.
