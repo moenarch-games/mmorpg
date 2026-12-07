@@ -215,6 +215,7 @@ impl Resources {
                 );
                 g
             }
+            Primitive::Ring(r, w) => ring(r, w),
         });
         Draw {
             id,
@@ -238,6 +239,8 @@ pub enum Primitive {
     Box(V),
     Ball(f64),
     Post(f64, f64),
+    /// A flat ring on the ground (#1649): outer radius and band width, metres.
+    Ring(f64, f64),
 }
 fn sphere(r: f64) -> Geometry {
     let mut g = Geometry::default();
@@ -274,4 +277,23 @@ pub fn root(p: V, yaw: f64, pivot: f64, lay: Option<(Q, f64)>) -> Frame {
     } else {
         base
     }
+}
+
+/// A flat annulus in the XZ plane facing up: outer radius `r`, band width `w` (#1649).
+fn ring(r: f64, w: f64) -> Geometry {
+    const SEGMENTS: u32 = 40;
+    let mut g = Geometry::default();
+    let inner = (r - w).max(0.);
+    for index in 0..=SEGMENTS {
+        let a = f64::from(index) / f64::from(SEGMENTS) * TAU;
+        let (s, c) = a.sin_cos();
+        g.p.push([c * inner, 0., s * inner]);
+        g.p.push([c * r, 0., s * r]);
+        g.n.extend([[0., 1., 0.]; 2]);
+    }
+    for index in 0..SEGMENTS {
+        let [a, b, c, d] = [0, 1, 2, 3].map(|k| index * 2 + k);
+        g.indices.extend([a, c, b, b, c, d]);
+    }
+    g
 }
