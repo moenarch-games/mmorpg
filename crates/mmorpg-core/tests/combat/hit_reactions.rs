@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::hurt::HurtTrack;
+use mmorpg_core::hurt::{BodyPlan, HurtTrack};
 use mmorpg_core::{
     ActionHold, EntityRef, ErrorCode, HitReaction, ReactionState, ReactionView, ZoneCommand,
     ZoneEvent, ZoneSimulation,
@@ -103,8 +103,35 @@ fn shield_bash_throws_its_target_through_the_knockback() {
             elapsed: 0
         })
     );
-    let ticks = usize::from(HitReaction::Knockback.ticks());
-    warden.ticks(ticks - 1);
+    // The wolf runs its own knockback (#1672): its volumes follow the wolf's track and it is
+    // held until its own get-up.
+    let wolf = creature(1);
+    let ticks = usize::from(HitReaction::Knockback.ticks(BodyPlan::Wolf));
+    assert_ne!(
+        HitReaction::Knockback.ticks(BodyPlan::Wolf),
+        HitReaction::Knockback.ticks(BodyPlan::Humanoid)
+    );
+    assert_eq!(
+        warden
+            .zone
+            .hurt_track(wolf)
+            .map(|(track, tick, _)| (track, tick)),
+        Some((
+            HurtTrack::Reaction(BodyPlan::Wolf, HitReaction::Knockback),
+            0
+        ))
+    );
+    assert_eq!(
+        warden.zone.hold(wolf),
+        Some(ActionHold {
+            ticks: HitReaction::Knockback.hold_ticks(BodyPlan::Wolf),
+            movement: true
+        })
+    );
+    let up = usize::from(HitReaction::Knockback.hold_ticks(BodyPlan::Wolf));
+    warden.ticks(up);
+    assert_eq!(warden.zone.hold(wolf), None, "up again after its get-up");
+    warden.ticks(ticks - 1 - up);
     assert_eq!(
         warden.zone.reaction(creature(1)).map(|state| state.elapsed),
         Some(u16::try_from(ticks - 1).unwrap())
@@ -140,12 +167,18 @@ fn a_humanoids_volumes_follow_its_reaction_and_a_snapshot_keeps_it() {
     let track = |zone: &ZoneSimulation| zone.hurt_track(me).map(|(track, tick, _)| (track, tick));
     assert_eq!(
         track(&warden.zone),
-        Some((HurtTrack::Reaction(HitReaction::Stagger), 0))
+        Some((
+            HurtTrack::Reaction(BodyPlan::Humanoid, HitReaction::Stagger),
+            0
+        ))
     );
     warden.ticks(4);
     assert_eq!(
         track(&warden.zone),
-        Some((HurtTrack::Reaction(HitReaction::Stagger), 4))
+        Some((
+            HurtTrack::Reaction(BodyPlan::Humanoid, HitReaction::Stagger),
+            4
+        ))
     );
     let restored = ZoneSimulation::from_snapshot(
         warden.zone.snapshot().unwrap(),
@@ -201,7 +234,7 @@ fn refused(caster: &Caster) -> Vec<ErrorCode> {
 fn a_thrown_body_holds_every_action_and_its_movement_until_it_is_up() {
     let me = EntityRef::Player(1);
     let mut warden = reacting(HitReaction::Knockback);
-    let up = usize::from(HitReaction::Knockback.hold_ticks());
+    let up = usize::from(HitReaction::Knockback.hold_ticks(BodyPlan::Humanoid));
     assert!(
         up > 30,
         "the knockback's get-up is measured from its clip: {up}"
@@ -209,7 +242,7 @@ fn a_thrown_body_holds_every_action_and_its_movement_until_it_is_up() {
     assert_eq!(
         warden.zone.hold(me),
         Some(ActionHold {
-            ticks: HitReaction::Knockback.hold_ticks(),
+            ticks: HitReaction::Knockback.hold_ticks(BodyPlan::Humanoid),
             movement: true,
         })
     );
@@ -226,7 +259,10 @@ fn a_thrown_body_holds_every_action_and_its_movement_until_it_is_up() {
             .zone
             .hurt_track(me)
             .map(|(track, tick, _)| (track, tick)),
-        Some((HurtTrack::Reaction(HitReaction::Knockback), 10))
+        Some((
+            HurtTrack::Reaction(BodyPlan::Humanoid, HitReaction::Knockback),
+            10
+        ))
     );
     assert_eq!(here(&warden), start);
     // A strike, an ability, a roll and a jump are refused or dropped (Atlas 5.2.i1627-3).
@@ -306,7 +342,7 @@ fn a_stagger_locks_actions_for_its_lockout_but_leaves_the_legs_free() {
 
 /// [`mmorpg_core::HitReaction::Stagger`]'s lockout: 0.3 s.
 fn sim_combat_lockout() -> u16 {
-    let lockout = HitReaction::Stagger.hold_ticks();
+    let lockout = HitReaction::Stagger.hold_ticks(BodyPlan::Humanoid);
     assert_eq!(lockout, mmorpg_core::ticks_from_ms(300));
     lockout
 }

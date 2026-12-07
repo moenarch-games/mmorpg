@@ -28,24 +28,8 @@ const TABLE: &str = concat!(
 );
 
 /// The plan a model kind's bodies take.
-fn plan(kind: Kind) -> BodyPlan {
-    match kind {
-        Kind::Ranger => BodyPlan::Humanoid,
-        Kind::Wolf => BodyPlan::Wolf,
-        Kind::Rat => BodyPlan::Rat,
-        Kind::Boar => BodyPlan::Boar,
-        Kind::Bear => BodyPlan::Bear,
-        Kind::Spider => BodyPlan::Spider,
-        Kind::Lurker => BodyPlan::Lurker,
-        Kind::Lynx => BodyPlan::Lynx,
-        Kind::Adder => BodyPlan::Adder,
-        Kind::Bat => BodyPlan::Bat,
-        Kind::Crayfish => BodyPlan::Crayfish,
-        Kind::Stag => BodyPlan::Stag,
-        Kind::Badger => BodyPlan::Badger,
-        Kind::Ram => BodyPlan::Ram,
-        Kind::Toad => BodyPlan::Toad,
-    }
+const fn plan(kind: Kind) -> BodyPlan {
+    kind.body_plan()
 }
 
 /// The creature family a beast model draws, for its attacks' contacts.
@@ -1088,9 +1072,9 @@ fn measure_track(track: HurtTrack) -> (&'static str, Vec<Vec<Volume>>) {
     (clip, keys_of(&samples))
 }
 
-/// The clip the presenter draws for the zone's `reaction` on the humanoid (#1627).
-fn reaction_clip(reaction: HitReaction) -> &'static str {
-    let clips = Kind::Ranger.clips().reactions.expect("reactions");
+/// The clip the presenter draws for the zone's `reaction` on a `kind` body (#1627, #1672).
+fn reaction_clip(kind: Kind, reaction: HitReaction) -> &'static str {
+    let clips = kind.clips().reactions.expect("reactions");
     match reaction {
         HitReaction::FlinchLeft => clips.light[0],
         HitReaction::FlinchRight => clips.light[1],
@@ -1103,8 +1087,8 @@ fn reaction_clip(reaction: HitReaction) -> &'static str {
 /// `reaction`'s keys (#1627): the drawn body every tick from the blow, while the zone runs the
 /// reaction and the presenter still shows its clip; with the clip and the ticks it shows.
 fn measure_reaction(reaction: HitReaction) -> (&'static str, Vec<Vec<Volume>>, u64) {
-    let clip = reaction_clip(reaction);
-    let track = HurtTrack::Reaction(reaction);
+    let clip = reaction_clip(Kind::Ranger, reaction);
+    let track = HurtTrack::Reaction(BodyPlan::Humanoid, reaction);
     let mut driver = Driver::new(Setup::holding(WeaponFamily::Sword, true));
     // Struck on this tick, which it is seen on first.
     driver.react(reaction);
@@ -1131,6 +1115,53 @@ fn measure_reaction(reaction: HitReaction) -> (&'static str, Vec<Vec<Volume>>, u
     (clip, keys_every(&samples, 1), last + 1)
 }
 
+/// The beasts with hit reactions of their own (#1672, asset-tooling #945): their light and
+/// heavy hits are different clips, where the others play one `Hit` for every blow. One a body
+/// plan.
+fn reacting_beasts() -> Vec<Kind> {
+    let mut seen = std::collections::BTreeSet::new();
+    Kind::VARIANTS
+        .iter()
+        .copied()
+        .filter(|&kind| kind != Kind::Ranger)
+        .filter(|&kind| {
+            kind.clips()
+                .reactions
+                .is_some_and(|clips| clips.light[0] != clips.heavy)
+        })
+        .filter(|&kind| seen.insert(plan(kind)))
+        .collect()
+}
+
+/// A beast's `reaction` (#1672): its body every tick from the blow, posed by the clip both
+/// clients play from the blow's tick at its own speed, the zone's reaction running the clip's
+/// length; with the clip and that length.
+fn measure_beast_reaction(
+    kind: Kind,
+    reaction: HitReaction,
+) -> (&'static str, Vec<Vec<Volume>>, u64) {
+    let clip = reaction_clip(kind, reaction);
+    let character = &asset(kind).model;
+    let duration = character
+        .clips
+        .get(clip)
+        .map(|clip| clip.duration)
+        .filter(|&duration| duration > 0.)
+        .unwrap_or_else(|| panic!("{kind:?} has no {clip}"));
+    let hz = f32::from(mmorpg_core::TICK_HZ);
+    // Within a tick of its length, so a u64.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let ticks = (duration * hz).round().max(1.) as u64;
+    let keys = (0..ticks)
+        .map(|tick| {
+            #[allow(clippy::cast_precision_loss)]
+            let seconds = (tick as f32 / hz).min(duration);
+            volumes_at(kind, character, clip, seconds)
+        })
+        .collect();
+    (clip, keys, ticks)
+}
+
 /// The top of the head in `key` (thousandths of the body's height).
 fn head_top(key: &[Volume]) -> i32 {
     key.iter()
@@ -1138,6 +1169,18 @@ fn head_top(key: &[Volume]) -> i32 {
         .map(|volume| volume.ends[0][1].max(volume.ends[1][1]) + volume.radius)
         .max()
         .unwrap_or(0)
+}
+
+/// The height of the trunk's middle in `key` (thousandths of the body's height): its torso
+/// volumes' centres, averaged.
+fn trunk_height(key: &[Volume]) -> i32 {
+    let heights: Vec<i32> = key
+        .iter()
+        .filter(|volume| volume.part == BodyPart::Torso)
+        .map(|volume| (volume.ends[0][1] + volume.ends[1][1]) / 2)
+        .collect();
+    let count = i32::try_from(heights.len()).unwrap_or(i32::MAX).max(1);
+    heights.iter().sum::<i32>() / count
 }
 
 /// The key (one a tick) a reaction's body is back up at (#1627): the first after the head's
@@ -1160,6 +1203,21 @@ fn get_up(keys: &[Vec<Volume>]) -> usize {
         .skip(lowest)
         .find(|(_, key)| up(key))
         .map_or(keys.len(), |(tick, _)| tick)
+}
+
+/// The key a beast thrown down (#1672) is back up at: the first from which its trunk stands
+/// within a tenth of its height at the blow to the clip's end. A beast lies on its trunk
+/// wherever its head is (a flipped spider's fangs point up), and one flipped back over leaps
+/// past its height before it stands, so it is up once its trunk has settled. 0 when it never
+/// leaves its height, the keys' length when it never settles.
+fn beast_get_up(keys: &[Vec<Volume>]) -> usize {
+    let Some(first) = keys.first() else {
+        return 0;
+    };
+    let standing = trunk_height(first);
+    keys.iter()
+        .rposition(|key| (trunk_height(key) - standing).abs() * 10 > standing)
+        .map_or(0, |last| last + 1)
 }
 
 /// The jump and its landing (#1645): a standing Warden jumps and lands, every tick of both
@@ -1476,7 +1534,9 @@ fn track_source(track: HurtTrack) -> String {
         }
         HurtTrack::Bite(plan, heavy) => format!("HurtTrack::Bite(BodyPlan::{plan:?}, {heavy})"),
         HurtTrack::Loop(_) => unreachable!("a loop is listed by loop_track"),
-        HurtTrack::Reaction(reaction) => format!("HurtTrack::Reaction(HitReaction::{reaction:?})"),
+        HurtTrack::Reaction(plan, reaction) => {
+            format!("HurtTrack::Reaction(BodyPlan::{plan:?}, HitReaction::{reaction:?})")
+        }
     }
 }
 
@@ -1594,14 +1654,40 @@ fn track_table() -> String {
         add(track, clip, keys, &mut arms);
     }
     // Each hit reaction (#1627): its keys every tick, how long the presenter shows it and
-    // the tick its body is back up from a fall.
+    // the tick its body is back up from a fall; each beast's own (#1672) before the
+    // humanoid's, which every other plan runs.
     let mut lengths = String::new();
     let mut get_ups = String::new();
+    for kind in reacting_beasts() {
+        let plan = plan(kind);
+        for &reaction in <HitReaction as strum::VariantArray>::VARIANTS {
+            let (clip, keys, ticks) = measure_beast_reaction(kind, reaction);
+            let pattern = format!("(BodyPlan::{plan:?}, HitReaction::{reaction:?})");
+            lengths += &format!("        {pattern} => {ticks},\n");
+            get_ups += &format!(
+                "        {pattern} => {},\n",
+                if reaction.throws() {
+                    beast_get_up(&keys)
+                } else {
+                    0
+                }
+            );
+            add(HurtTrack::Reaction(plan, reaction), clip, keys, &mut arms);
+        }
+    }
     for &reaction in <HitReaction as strum::VariantArray>::VARIANTS {
         let (clip, keys, ticks) = measure_reaction(reaction);
-        lengths += &format!("        HitReaction::{reaction:?} => {ticks},\n");
-        get_ups += &format!("        HitReaction::{reaction:?} => {},\n", get_up(&keys));
-        add(HurtTrack::Reaction(reaction), clip, keys, &mut arms);
+        lengths += &format!("        (_, HitReaction::{reaction:?}) => {ticks},\n");
+        get_ups += &format!(
+            "        (_, HitReaction::{reaction:?}) => {},\n",
+            get_up(&keys)
+        );
+        add(
+            HurtTrack::Reaction(BodyPlan::Humanoid, reaction),
+            clip,
+            keys,
+            &mut arms,
+        );
     }
     let mut loops = String::new();
     for (key, measured) in measure_loops() {
@@ -1626,7 +1712,8 @@ fn track_table() -> String {
 //! press, its jump from take-off, its landing and each class cast and channel from its first
 //! tick, and of each creature's attack from its wind-up to its contact; and evenly over the
 //! cycle of each loop a humanoid stands, walks or runs in, phased by the zone tick; every tick
-//! of each hit reaction from its blow, with how long it runs and when its body is back up
+//! of each hit reaction from its blow, the humanoid's and each fighting beast's own (#1672),
+//! with how long it runs and when its body is back up
 //! (#1627). A list alike to one before it within a few thousandths reuses it. Generated: `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client hurt_volumes` measures
 //! them again; do not edit by hand.
 
@@ -1663,18 +1750,22 @@ pub const fn loop_track(track: HurtLoop) -> Option<LoopTrack> {{
     Some(LoopTrack {{ keys, cycle, rate }})
 }}
 
-/// How many ticks `reaction` runs: its clip's length as the shared presenter draws it.
+/// How many ticks `reaction` runs on a `plan` body: its clip's length as the shared presenter
+/// draws it; a plan without reactions of its own runs the humanoid's.
 #[must_use]
-pub const fn reaction_ticks(reaction: HitReaction) -> u16 {{
-    match reaction {{
+pub const fn reaction_ticks(plan: BodyPlan, reaction: HitReaction) -> u16 {{
+    match (plan, reaction) {{
 {lengths}    }}
 }}
 
-/// The tick `reaction`'s body is back up from a fall: the first after its head's lowest at which
-/// the head stands nine tenths as high again; 0 for one that never goes down.
+/// The tick `reaction`'s `plan` body is back up from a fall: the first after its lowest at which
+/// it stands nine tenths as high again by its head; a beast thrown down (#1672) the first from
+/// which its trunk stays within a tenth of its height at the blow; 0 for one that never goes
+/// down, the whole reaction for one that stays down; a plan without reactions of its own the
+/// humanoid's.
 #[must_use]
-pub const fn get_up_ticks(reaction: HitReaction) -> u16 {{
-    match reaction {{
+pub const fn get_up_ticks(plan: BodyPlan, reaction: HitReaction) -> u16 {{
+    match (plan, reaction) {{
 {get_ups}    }}
 }}
 "

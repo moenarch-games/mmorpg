@@ -3433,9 +3433,18 @@ mod tests {
         assert_eq!(frame(&mut playback, 0., 2.1).lower.0, "Bow_Release");
         assert_eq!(frame(&mut playback, 0., 2.8).lower.0, "Bow_Recovery");
         assert_eq!(frame(&mut playback, 0., 3.8).lower.0, "Idle_Loop");
-        // A model without casts has none to start; a beast flinches with its one hit (#889).
+        // A model without casts has none to start; a fighting beast flinches with its own clip
+        // (#1672), the other beasts with their one hit (#889).
         assert!(Kind::Wolf.cast(Some(PlayerClass::Ranger), None).is_none());
-        assert_eq!(Kind::Wolf.reaction(Reaction::Chest), Some("Hit"));
+        assert_eq!(
+            Kind::Wolf.reaction(Reaction::Chest),
+            Some("hit_flinch_left")
+        );
+        assert_eq!(
+            Kind::Wolf.reaction(Reaction::Knockback),
+            Some("hit_knockback")
+        );
+        assert_eq!(Kind::Lynx.reaction(Reaction::Chest), Some("Hit"));
         assert_eq!(
             Kind::Ranger.cycle_of("Bow_Release").and_then(|c| c.aim),
             Some("Bow_Aim_Loop")
