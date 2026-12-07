@@ -976,6 +976,14 @@ impl World {
         dispatch!(self, &mut self.worlds, world => world.set_weightless(id, weightless))
     }
 
+    /// Marks moving body `id` rolling, or not, for the next step (#1640): a rolling body never
+    /// steps up a ledge or follows a step down. Its capsule's trim cannot tell, for a restored
+    /// world grows every capsule from low; the zone sets this every tick from its canonical
+    /// roll, so a restored world steps exactly as the unbroken one.
+    pub fn set_stepless(&mut self, id: BodyId, stepless: bool) {
+        dispatch!(self, &mut self.worlds, world => world.set_stepless(id, stepless));
+    }
+
     /// Puts moving body `id` to sleep for the next step (#814): it neither moves nor falls,
     /// and other bodies still meet it. Waking it lets it step again.
     pub fn set_asleep(&mut self, id: BodyId, asleep: bool) -> Result<(), PhysicsError> {

@@ -261,6 +261,8 @@ pub(super) struct World {
     /// it: slide-around examines only those (#1149).
     movers_by_cell: MoverGrid,
     near: Vec<BodyId>,
+    /// The rolling bodies (#1640, [`super::World::set_stepless`]): they never step.
+    stepless: BTreeSet<BodyId>,
     /// Whether each of this step's moves walks, beside `velocities`.
     walks: Vec<bool>,
 }
@@ -309,6 +311,7 @@ impl World {
             probes: ProbeCache::default(),
             movers_by_cell: MoverGrid::default(),
             near: Vec::new(),
+            stepless: BTreeSet::new(),
             walks: Vec::new(),
         }
     }
@@ -770,6 +773,14 @@ impl World {
         outcome
     }
 
+    pub fn set_stepless(&mut self, id: BodyId, stepless: bool) {
+        if stepless {
+            self.stepless.insert(id);
+        } else {
+            self.stepless.remove(&id);
+        }
+    }
+
     pub fn set_weightless(&mut self, id: BodyId, weightless: bool) -> Result<(), PhysicsError> {
         let body = self
             .bodies
@@ -1087,8 +1098,8 @@ impl World {
             // rising, swimming or climbing, on support or walking off a nosing. A jump, a fall
             // or a roll never climbs a ledge it meets.
             let mut walking = false;
-            // Standing: neither rolling (a lowered top) nor with tucked legs (#1605).
-            let standing = body.trim == super::Trim::NONE;
+            // Standing: neither rolling nor with tucked legs (#1605).
+            let standing = body.trim.bottom == 0 && !self.stepless.contains(&body.id);
             // A swimmer (#274) keeps the zone's vertical velocity.
             if !body.weightless {
                 // The probe sees only static geometry: it stands while neither that nor the
@@ -1355,7 +1366,9 @@ impl World {
 
     /// Whether a static face too steep to stand on lies just ahead of `body` along its
     /// horizontal velocity and facing it within 45° (#1640): a riser a walk heads into. One short
-    /// sweep of its capsule, as far as the contact offset and [`RISER_REACH_UNITS`].
+    /// sweep of the sphere at the foot of its capsule, as far as the contact offset and
+    /// [`RISER_REACH_UNITS`]: the feet alone, whatever its capsule's trim (a restored world
+    /// grows capsules back from low, so the trim is no canonical state).
     fn riser_ahead(&self, body: &RigidBody) -> Result<bool, PhysicsError> {
         let [x, _, z] = body.velocity;
         let length = libm::hypotf(x, z);
@@ -1364,8 +1377,14 @@ impl World {
         }
         let reach = self.settings.offset + RISER_REACH_UNITS;
         let ahead = Vector(x / length * reach, 0.0, z / length * reach);
+        let radius = super::capsule_dimensions(body.half_extents).1;
+        #[allow(clippy::cast_precision_loss)]
+        let feet = body.position[1] - body.half_extents.y as f32 + radius;
         let cast = ShapeCast::new(
-            QueryPose::new(collider(body), lifted(body.collider_centre())),
+            QueryPose::new(
+                Shape::Sphere(radius),
+                lifted([body.position[0], feet, body.position[2]]),
+            ),
             ahead,
         );
         let filter = QueryFilter {

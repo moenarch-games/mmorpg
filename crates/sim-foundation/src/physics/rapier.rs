@@ -92,6 +92,8 @@ pub(super) struct World {
     controller: KinematicCharacterController,
     bodies: BTreeMap<BodyId, RigidBody>,
     handles: BTreeMap<BodyId, Handles>,
+    /// The rolling bodies (#1640), as on the Physics Engine arm.
+    stepless: BTreeSet<BodyId>,
     #[cfg(feature = "physics-ab")]
     controller_collisions: AtomicU64,
 }
@@ -110,6 +112,7 @@ impl Clone for World {
         let mut world = Self::new(Vec3i::ZERO);
         world.gravity = self.gravity;
         world.controller = self.controller;
+        world.stepless = self.stepless.clone();
         world.bodies = self.bodies.clone();
         world.ground = self.ground.clone();
         world.rebuild();
@@ -480,6 +483,7 @@ impl World {
             },
             bodies: BTreeMap::new(),
             handles: BTreeMap::new(),
+            stepless: BTreeSet::new(),
             #[cfg(feature = "physics-ab")]
             controller_collisions: AtomicU64::new(0),
         }
@@ -707,6 +711,14 @@ impl World {
         Ok(())
     }
 
+    pub fn set_stepless(&mut self, id: BodyId, stepless: bool) {
+        if stepless {
+            self.stepless.insert(id);
+        } else {
+            self.stepless.remove(&id);
+        }
+    }
+
     pub fn set_weightless(&mut self, id: BodyId, weightless: bool) -> Result<(), PhysicsError> {
         let body = self
             .bodies
@@ -894,8 +906,8 @@ impl World {
             // Only a walk steps up (#1640), and one walking off a nosing does not fall, as on
             // the Physics Engine arm.
             let mut walking = false;
-            // Standing: neither rolling (a lowered top) nor with tucked legs (#1605).
-            let standing = body.trim == super::Trim::NONE;
+            // Standing: neither rolling nor with tucked legs (#1605).
+            let standing = body.trim.bottom == 0 && !self.stepless.contains(&body.id);
             let gap = (!body.weightless).then(|| self.ground_gap(body, body.position));
             let walks_off = match (self.controller.autostep, gap) {
                 (
@@ -1131,6 +1143,10 @@ impl World {
         if length == 0.0 {
             return false;
         }
+        // The sphere at the foot of its capsule, whatever the trim, as on the Physics Engine arm.
+        let radius = super::capsule_dimensions(body.half_extents).1;
+        #[allow(clippy::cast_precision_loss)]
+        let feet = body.position[1] - body.half_extents.y as f32 + radius;
         let queries = self.world.broad_phase.as_query_pipeline(
             &self.queries,
             &self.world.bodies,
@@ -1142,9 +1158,9 @@ impl World {
         );
         queries
             .cast_shape(
-                &Pose::from_translation(raised(body, body.position)),
+                &Pose::from_translation(lifted([body.position[0], feet, body.position[2]])),
                 Vector::new(x / length, 0.0, z / length),
-                &body_capsule(body),
+                &rapier3d::prelude::Ball::new(radius / UNITS_PER_METRE),
                 ShapeCastOptions {
                     target_distance: CONTACT_OFFSET,
                     stop_at_penetration: false,

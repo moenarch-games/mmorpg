@@ -1536,6 +1536,9 @@ impl ZoneSimulation {
                 player.roll.rolling().is_some(),
                 rising_free,
             );
+            // A roll never steps (#1640): from the canonical roll, as a restored zone sets it.
+            self.world
+                .set_stepless(body, posture == sim_movement::Posture::Low);
             let settled = sim_movement::posture::settle(&mut self.world, body, posture)
                 .map_err(physics_error)?;
             self.tick_work.posture_casts += usize::from(settled.casts);
@@ -1553,6 +1556,10 @@ impl ZoneSimulation {
                 player.is_alive(),
                 player.roll.rolling().is_some(),
                 false,
+            );
+            self.world.set_stepless(
+                body_id(EntityRef::Player(player_id)),
+                posture == sim_movement::Posture::Low,
             );
             sim_movement::posture::restore(
                 &mut self.world,
