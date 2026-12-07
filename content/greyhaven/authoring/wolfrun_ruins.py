@@ -246,7 +246,7 @@ def placements(site):
 # within 60 m, rooted on the drawn surface): clumped by a noise field, thick at the feet of the
 # stone and the trunks, thin and dry on the trodden way, with flowers in the sunny middle.
 COVER = (-11000, 3650, -7650, 5850)  # x0, z0, x1, z1 in units
-COVER_STEP = 55
+COVER_STEP = 70
 GRASS_SHADE = ['greyhaven-meadow.kit.grass-clump', 'greyhaven-meadow.kit.grass-tall',
                'greyhaven-meadow.kit.grass-short', 'greyhaven-meadow.kit.grass-clump']
 GRASS_OPEN = ['greyhaven-meadow.kit.grass-short', 'greyhaven-meadow.kit.grass-clump',

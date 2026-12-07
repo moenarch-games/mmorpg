@@ -779,8 +779,9 @@ fn fireflies(puff: Option<TextureId>, glade: &MistPatch, seed: u32) -> Emitter {
 }
 
 /// Butterflies in a glade by day (#1693): small unlit sprites, each its own pale colour, that
-/// flap ([`wings_texture`]) as they wander. Unlit at a daylight luminance (cd/m²), so they
-/// read in the sun and only fly by day ([`GladeLife`]).
+/// flap ([`wings_texture`]) as they wander, by day only ([`GladeLife`]). Unlit: a lit, blended
+/// speck stalled the frame (see [`fireflies`]). They stay local and simple until the shared
+/// ambient-particle system of #1698 takes them over.
 fn butterflies(wings: Option<TextureId>, glade: &MistPatch, seed: u32) -> Emitter {
     let lifetime = 4.0;
     let [hx, hz] = glade.half;
@@ -804,8 +805,8 @@ fn butterflies(wings: Option<TextureId>, glade: &MistPatch, seed: u32) -> Emitte
             InitModifier::Age(Value::Uniform { min: 0.0, max: 3.5 }),
             // Cream, sulphur yellow and orange-tip wings.
             InitModifier::Color(Value::Uniform {
-                min: Vec4::new(180.0, 130.0, 35.0, 1.0),
-                max: Vec4::new(280.0, 260.0, 200.0, 1.0),
+                min: Vec4::new(0.7, 0.5, 0.12, 1.0),
+                max: Vec4::new(0.95, 0.9, 0.7, 1.0),
             }),
         ],
         accel: Vec3::new(0.0, -0.05, 0.0),
@@ -832,7 +833,7 @@ fn butterflies(wings: Option<TextureId>, glade: &MistPatch, seed: u32) -> Emitte
         depth_fade: 0.05,
         lighting: None,
         fog: true,
-        blend: ParticleBlend::Alpha,
+        blend: ParticleBlend::Add,
         active: true,
     }
 }
