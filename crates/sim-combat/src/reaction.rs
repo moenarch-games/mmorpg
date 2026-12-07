@@ -8,14 +8,17 @@
 //!   it round.
 //!
 //! Each runs for a fixed number of ticks ([`HitReaction::ticks`]): the length of the clip the
-//! clients draw for it, measured with its hurt track ([`crate::hurt::reaction_ticks`]). A
-//! knockback's travel is the forced move's.
+//! clients draw for it on the struck body's plan, measured with its hurt track
+//! ([`crate::hurt::reaction_ticks`]): the humanoid's, or a beast's own (#1672, Atlas
+//! 5.2.i1672). A knockback's travel is the forced move's.
 //!
 //! **Holds** (owner decision, Atlas 5.2.i1627-3, superseding 5.2.i679-2 for these): a flinch
 //! leaves the unit's actions alone; a stagger interrupts a cast, channel, swing or strike in
 //! progress and locks the unit's actions for [`STAGGER_LOCKOUT_TICKS`]; a thrown body loses
 //! its cast or strike too and can neither act nor move until it is back up, the get-up its
-//! clip shows ([`HitReaction::hold_ticks`]).
+//! clip shows on its plan ([`HitReaction::hold_ticks`]).
+
+use crate::hurt::BodyPlan;
 
 /// How a struck body reacts.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
@@ -91,10 +94,11 @@ impl HitReaction {
         self.weight() == 2
     }
 
-    /// How many ticks the reaction runs: its clip's length as the clients draw it.
+    /// How many ticks the reaction runs on a `plan` body: its clip's length as the clients draw
+    /// it, a beast's its own (#1672).
     #[must_use]
-    pub const fn ticks(self) -> u16 {
-        crate::hurt::reaction_ticks(self)
+    pub const fn ticks(self, plan: BodyPlan) -> u16 {
+        crate::hurt::reaction_ticks(plan, self)
     }
 
     /// Whether the reaction cuts the unit's action in progress short (Atlas 5.2.i1627-3): a
@@ -106,13 +110,14 @@ impl HitReaction {
 
     /// How many ticks from the blow the reaction holds the unit's actions (Atlas 5.2.i1627-3):
     /// none for a flinch, [`STAGGER_LOCKOUT_TICKS`] for a stagger, and a thrown body until it
-    /// is back on its feet, the get-up its clip shows ([`crate::hurt::get_up_ticks`]).
+    /// is back on its feet, the get-up its clip shows on a `plan` body
+    /// ([`crate::hurt::get_up_ticks`]): a beast its own (#1672).
     #[must_use]
-    pub const fn hold_ticks(self) -> u16 {
+    pub const fn hold_ticks(self, plan: BodyPlan) -> u16 {
         match self {
             Self::FlinchLeft | Self::FlinchRight => 0,
             Self::Stagger => STAGGER_LOCKOUT_TICKS,
-            Self::Knockback | Self::Shove => crate::hurt::get_up_ticks(self),
+            Self::Knockback | Self::Shove => crate::hurt::get_up_ticks(plan, self),
         }
     }
 
@@ -129,14 +134,21 @@ pub const STAGGER_LOCKOUT_TICKS: u16 = sim_foundation::ticks_from_ms(300);
 
 #[cfg(test)]
 mod tests {
-    use super::HitReaction;
+    use super::{BodyPlan, HitReaction};
     use strum::VariantArray;
 
     #[test]
     fn codes_round_trip_and_harder_reactions_win() {
         for &reaction in HitReaction::VARIANTS {
             assert_eq!(HitReaction::from_code(reaction.code()), Some(reaction));
-            assert!(reaction.ticks() > 0, "{reaction:?}");
+            for &plan in BodyPlan::VARIANTS {
+                assert!(reaction.ticks(plan) > 0, "{plan:?} {reaction:?}");
+                // A thrown body is held no longer than its reaction runs.
+                assert!(
+                    reaction.hold_ticks(plan) <= reaction.ticks(plan),
+                    "{plan:?}"
+                );
+            }
         }
         assert_eq!(HitReaction::from_code(5), None);
         assert!(HitReaction::Stagger.replaces(HitReaction::FlinchLeft));

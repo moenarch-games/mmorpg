@@ -19,7 +19,8 @@
 //!   lands. Other moving bodies take the run's stride; the rest stand. A dead body has none: no
 //!   attack reaches a corpse. A hit reaction's flinch, stagger or throw (#1627) follows its own
 //!   measured track on any humanoid, over a loop, and a stagger or throw over the action it
-//!   cut short.
+//!   cut short; on the wolf, rat, boar, bear, spider and marsh lurker (#1672) its own beast's,
+//!   whose clip both clients play on the whole body, standing or on the move.
 //! - **Facing and place.** The volumes turn with the unit's authoritative facing and stand on
 //!   its body's feet, at its position now or, for a rewound swing (#680), where it stood.
 //! - **Held low.** A body its capsule keeps low under a ceiling after a roll (#1605) is pressed
@@ -145,7 +146,7 @@ fn box_hurt(centre: Vec3i, half: Vec3i) -> PlacedHurt {
 
 impl ZoneSimulation {
     /// `unit`'s plan, height (units) and facing, or `None` for a prop.
-    fn body_plan(&self, unit: EntityRef) -> Option<(BodyPlan, i32, u16)> {
+    pub(crate) fn body_plan(&self, unit: EntityRef) -> Option<(BodyPlan, i32, u16)> {
         match unit {
             EntityRef::Player(id) => {
                 let player = self.players.get(&id)?;
@@ -210,21 +211,28 @@ impl ZoneSimulation {
     /// clients draw it over a strike; a stagger over the action it cut short; a flinch over a
     /// loop alone, never over a roll, strike, cast, jump or landing. A flinch or stagger moves
     /// the whole body only while it stands still on the ground, where the clients move the
-    /// whole body with it; on the move it keeps the loop. Pure authoritative state.
+    /// whole body with it; on the move it keeps the loop. A beast with reactions of its own
+    /// (#1672) follows its running one whatever it does, as both clients play the clip on its
+    /// whole body; its attack ends a flinch or stagger and never starts under one. Pure
+    /// authoritative state.
     #[must_use]
     pub fn hurt_track(&self, unit: EntityRef) -> Option<(HurtTrack, u64, u16)> {
         let (plan, _, facing) = self.body_plan(unit)?;
-        if plan != BodyPlan::Humanoid {
-            return None;
-        }
         let reaction = self.reaction(unit);
         let along = |state: crate::ReactionState| {
             (
-                HurtTrack::Reaction(state.reaction),
+                HurtTrack::Reaction(plan, state.reaction),
                 u64::from(state.elapsed),
                 facing,
             )
         };
+        if plan != BodyPlan::Humanoid {
+            return reaction
+                .filter(|state| {
+                    !hurt::track_keys(HurtTrack::Reaction(plan, state.reaction)).is_empty()
+                })
+                .map(along);
+        }
         if let Some(state) = reaction.filter(|state| state.reaction.throws()) {
             return Some(along(state));
         }
