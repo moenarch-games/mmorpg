@@ -12,10 +12,19 @@ ground, and the meadow kit's grass and flowers and a few bed stones cover the gr
 detail ([`ground_cover`]): thick at the stone's feet and round the trunks, thin on the way.
 Everything stands on the zone's ground as the site context reports it.
 
-The standing stone (monuments kit and the shrine kit's arch and stump) is solid:
-each piece has its own collider from `FIRST_COLLIDER`, which `collision.py` generates from the
-art. The moss and ivy are walk-through and have none. No creature spawn, path, quest spot or tree
-moves; the trunks are the woods' own colliders, unchanged.
+The old growth (#1706, asset-tooling's `greyhaven-old-growth` kit) makes it read as old: three
+hero trees frame the precinct, an ancient oak beside the broken west wall behind the tomb, a
+beech column grown through the gate's north stub and a yew behind the tomb by the obelisk
+([`HERO_TREES`]); mossy boulders gripped by roots lie at their feet, roots run out across the
+floor to the column bases and fallen drums and ring the woods' own trunks ([`ROOTS`]), and
+ferns, mossy stones, pebbles and fallen branches lie over the floor ([`forest_floor`]): ferns
+thick in the shade at the stone's and the trunks' feet, all of it thinning on the way.
+
+The standing stone (monuments kit and the shrine kit's arch and stump), the hero trees' trunks
+and the boulders are solid: each piece has its own collider from `FIRST_COLLIDER`, which
+`collision.py` generates from the art. The moss, ivy, roots, ferns and floor scatter are
+walk-through and have none. No creature spawn, path, quest spot or woods tree moves; the woods'
+trunks are their own colliders, unchanged.
 
 1. Export the site's ground and bodies (the same arguments as `SITE` and `HALF`):
 
@@ -169,6 +178,67 @@ GROWTH = [
     ('wolfrun-ruins-ivy-ground-6', 'ivy.kit.ground-creeper', None, (-8640, 0, 4060), 10, (800, 1000, 700), 'Mid'),
 ]
 
+# Polypody on the fallen stone's tops (#1706): (id, the stone's collider, yaw, scale). It sits
+# on the top of that collider as the site context reports it, sunk 4 cm into the moss.
+ON_STONE = [
+    ('wolfrun-ruins-polypody-drum-1', 65407, 40, 750),
+    ('wolfrun-ruins-polypody-drum-4', 65410, 110, 700),
+    ('wolfrun-ruins-polypody-fallen-north', 65417, 200, 750),
+    ('wolfrun-ruins-polypody-fallen-way', 65412, 300, 650),
+    ('wolfrun-ruins-polypody-column-4', 65406, 70, 700),
+]
+
+# The hero trees (#1706): (id, asset, (x, z), yaw, uniform scale in thousandths). Each trunk
+# collides as the kit's trunk tube; its foot stands on the lowest ground round it, so the flare
+# and buttresses, which run 0.3 m below, never show a gap.
+HERO_TREES = [
+    # The ancient oak beside the broken west wall, its crown over the tomb's north-west corner:
+    # the tomb's frame in the arch and the way.
+    ('wolfrun-ruins-oak', 'greyhaven-old-growth.kit.ancient-oak', (-10870, 3990), 200, 1050),
+    # The beech column grown through the gate's north stub, framing the arch.
+    ('wolfrun-ruins-beech', 'greyhaven-old-growth.kit.ancient-beech', (-8560, 4110), 75, 950),
+    # The yew behind the tomb's south-west corner by the obelisk: with the oak, the tomb's
+    # frame, its dark crown low over the precinct's back.
+    ('wolfrun-ruins-yew', 'greyhaven-old-growth.kit.ancient-yew', (-10750, 5350), 320, 900),
+]
+# The trunk tubes' radii (metres, unscaled), from the kit's collision meshes.
+TRUNK_RADIUS = {'ancient-oak': 1.5, 'ancient-beech': 1.51, 'ancient-yew': 2.26}
+
+# Mossy boulders gripped by roots (#1706): (id, (x, z), the trunk (x, z) its roots come from,
+# uniform scale). `roots-over-stone` shares the boulder's transform with its -X toward the tree.
+BOULDERS = [
+    ('wolfrun-ruins-boulder-oak', (-11040, 4280), (-10870, 3990), 1100),
+    ('wolfrun-ruins-boulder-beech', (-8250, 3990), (-8560, 4110), 1000),
+    ('wolfrun-ruins-boulder-yew', (-10500, 5620), (-10750, 5350), 950),
+    # Under the woods' north trunk behind the wall's gap, its roots through the gap.
+    ('wolfrun-ruins-boulder-north', (-9660, 4060), (-9673, 3731), 900),
+]
+
+# Roots (#1706): (id, asset, origin (x, z), toward (x, z), uniform scale). A sprawl runs its
+# length (+Z) from its origin toward the stone it wraps; a trunk ring stands round a woods trunk.
+ROOTS = [
+    # From the hero trees out over the floor to the stone.
+    ('wolfrun-ruins-roots-oak-urn', 'roots-sprawl', (-10780, 4140), (-10608, 4473), 1150),
+    ('wolfrun-ruins-roots-oak-wall', 'roots-sprawl', (-10760, 3930), (-10560, 3700), 1000),
+    ('wolfrun-ruins-roots-beech-drums', 'roots-sprawl', (-8660, 4060), (-8960, 4040), 1100),
+    ('wolfrun-ruins-roots-yew-obelisk', 'roots-sprawl', (-10620, 5350), (-10350, 5350), 1050),
+    ('wolfrun-ruins-roots-yew-tomb', 'roots-sprawl', (-10660, 5230), (-10515, 5010), 900),
+    # From the woods' trunks to the column bases and the wall.
+    ('wolfrun-ruins-roots-south-column-2', 'roots-sprawl', (-9380, 5530), (-9560, 5150), 1100),
+    ('wolfrun-ruins-roots-south-column', 'roots-sprawl', (-9055, 5520), (-9120, 5160), 1000),
+    ('wolfrun-ruins-roots-north-drum', 'roots-sprawl', (-9200, 3880), (-9330, 4180), 950),
+    # Rings round the woods' trunks the views see.
+    ('wolfrun-ruins-roots-ring-1', 'roots-trunk-ring', (-10125, 3812), (-10125, 4500), 1000),
+    ('wolfrun-ruins-roots-ring-2', 'roots-trunk-ring', (-9673, 3731), (-9673, 4500), 1050),
+    ('wolfrun-ruins-roots-ring-3', 'roots-trunk-ring', (-9194, 3799), (-8500, 3799), 950),
+    ('wolfrun-ruins-roots-ring-4', 'roots-trunk-ring', (-8159, 4260), (-8159, 5000), 1050),
+    ('wolfrun-ruins-roots-ring-5', 'roots-trunk-ring', (-9326, 5639), (-9326, 4500), 950),
+    ('wolfrun-ruins-roots-ring-6', 'roots-trunk-ring', (-9039, 5623), (-8500, 5000), 1000),
+    ('wolfrun-ruins-roots-ring-7', 'roots-trunk-ring', (-8558, 5630), (-8558, 4500), 1100),
+    ('wolfrun-ruins-roots-ring-8', 'roots-trunk-ring', (-8104, 5266), (-7500, 5266), 900),
+]
+OLD_GROWTH = 'greyhaven-old-growth.kit.'
+
 
 def context():
     if not CONTEXT.exists():
@@ -218,6 +288,33 @@ def placements(site):
             placed['tilt'] = [round(t / 360 * 65536) for t in tilt]
         out.append(placed)
         frames[name] = (placed['position'], yaw, scale)
+    # The old growth's solid pieces (#1706) take the next colliders, after the stone's.
+    for name, asset, (x, z), yaw, scale in HERO_TREES:
+        reach = TRUNK_RADIUS[asset.rsplit('.', 1)[1]] * scale / 1000
+        out.append({'id': name, 'asset': asset,
+                    'position': [x, lowest(site, (x, z), (reach, reach), 0), z],
+                    'yaw': yaw_units(yaw), 'scale': [scale] * 3, 'collider': collider})
+        collider += 1
+    for name, (x, z), tree, scale in BOULDERS:
+        yaw = towards_minus_x((x, z), tree)
+        foot = lowest(site, (x, z), (0.6 * scale / 1000, 0.45 * scale / 1000), yaw)
+        common = {'position': [x, foot, z], 'yaw': yaw_units(yaw), 'scale': [scale] * 3}
+        out.append({'id': name, 'asset': OLD_GROWTH + 'boulder-mossy', **common,
+                    'collider': collider, 'cull': 'Mid'})
+        collider += 1
+        out.append({'id': name + '-roots', 'asset': OLD_GROWTH + 'roots-over-stone', **common,
+                    'cull': 'Scatter'})
+    for name, kind, (x, z), toward, scale in ROOTS:
+        yaw = math.degrees(math.atan2(toward[0] - x, toward[1] - z))
+        out.append({'id': name, 'asset': OLD_GROWTH + kind,
+                    'position': [x, min(sample(site, x, z)), z], 'yaw': yaw_units(yaw),
+                    'scale': [scale] * 3, 'cull': 'Scatter'})
+    bodies = {b['id']: b for b in site['bodies']}
+    for name, body, yaw, scale in ON_STONE:
+        (x, y, z), top = bodies[body]['centre'], bodies[body]['half'][1]
+        out.append({'id': name, 'asset': OLD_GROWTH + 'fern-polypody',
+                    'position': [x, y + top - 4, z], 'yaw': yaw_units(yaw),
+                    'scale': [scale] * 3, 'cull': 'Scatter'})
     for name, asset, parent, offset, yaw, scale, cull in GROWTH:
         if parent is None:
             x, _, z = offset
@@ -238,7 +335,12 @@ def placements(site):
         if cull:
             placed['cull'] = cull
         out.append(placed)
-    return out + ground_cover(site)
+    return out + forest_floor(site) + ground_cover(site)
+
+
+def towards_minus_x(at, tree):
+    """The yaw (degrees) that turns a piece at `at` so its -X points at `tree`."""
+    return math.degrees(math.atan2(tree[1] - at[1], at[0] - tree[0]))
 
 
 # --- Ground cover ------------------------------------------------------------------------------
@@ -292,8 +394,14 @@ def obstacles(site):
         if tilt:  # a drum or urn on its side lies along its own X
             hx, hz = 1.1, 0.55
         boxes.append((x, z, math.radians(yaw), hx * scale[0] / 1000, hz * scale[2] / 1000))
+    for _, (x, z), tree, scale in BOULDERS:
+        boxes.append((x, z, math.radians(towards_minus_x((x, z), tree)), 0.65 * scale / 1000,
+                      0.5 * scale / 1000))
     trunks = [(b['centre'][0], b['centre'][2], b['half'][0]) for b in site['bodies']
               if b['half'][0] == b['half'][2] and b['half'][0] < 70 and b['half'][1] == 250]
+    # The hero trees' trunks, a little inside their tubes' corners (#1706).
+    trunks += [(x, z, TRUNK_RADIUS[asset.rsplit('.', 1)[1]] * scale / 10)
+               for _, asset, (x, z), _, scale in HERO_TREES]
     return boxes, trunks
 
 
@@ -345,6 +453,67 @@ def ground_cover(site):
                 scale = 700 + int(unit(6, i, j) * 450)
             out.append({'id': f'wolfrun-ruins:cover:{i}:{j}', 'asset': asset, 'position': [x, 0, z],
                         'yaw': mix(7, i, j) % 65536, 'scale': [scale] * 3, 'groundDetail': True})
+    return out
+
+
+# --- Forest floor (#1706) -----------------------------------------------------------------------
+# The old-growth kit's ferns and floor scatter over the same ground as the cover, on its own
+# coarser grid: hart's-tongue and polypody thick in the shade at the stone's and the trunks' feet
+# and in noise-shaped damp patches, none on the way; mossy stones, pebbles and fallen branches
+# in drifts over the floor (branches under the trunks, pebbles by the stone), thinning on the way.
+FLOOR_STEP = 110
+FERNS = ['fern-hartstongue', 'fern-hartstongue', 'fern-hartstongue-small', 'fern-polypody']
+TINT = [-4, 0, 4]
+
+
+def forest_floor(site):
+    boxes, trunks = obstacles(site)
+    x0, z0, x1, z1 = COVER
+    out = []
+    for i in range((x1 - x0) // FLOOR_STEP + 1):
+        for j in range((z1 - z0) // FLOOR_STEP + 1):
+            x = x0 + i * FLOOR_STEP + round((unit(21, i, j) - 0.5) * FLOOR_STEP * 0.9)
+            z = z0 + j * FLOOR_STEP + round((unit(22, i, j) - 0.5) * FLOOR_STEP * 0.9)
+            stone, bark = clearance(boxes, trunks, x, z)
+            if stone < 0.05 or bark < 0.15:
+                continue
+            way = abs(z - AXIS_Z) < 160 and TOMB_X + 300 < x < GATE_X + 100
+            damp = noise(x, z, 520, 23)
+            # Ferns: in the shade at the feet of the stone and the trunks, and in damp patches.
+            fern = 0.07 + 0.4 * damp ** 2
+            if stone < 0.9:
+                fern = max(fern, 0.6)
+            if bark < 1.8:
+                fern = max(fern, 0.65)
+            if way:
+                fern = 0
+            if unit(24, i, j) < fern:
+                kind = FERNS[mix(25, i, j) % len(FERNS)]
+                if stone < 0.9 and unit(26, i, j) < 0.4:
+                    kind = 'fern-polypody'
+                scale = 850 + int(unit(27, i, j) * 450)
+                out.append({'id': f'wolfrun-ruins:floor:{i}:{j}', 'asset': OLD_GROWTH + kind,
+                            'position': [x, sample(site, x, z)[1], z],
+                            'yaw': mix(28, i, j) % 65536, 'scale': [scale] * 3,
+                            'cull': 'Scatter', 'tint': TINT[mix(29, i, j) % 3]})
+                continue
+            # Floor scatter: a sparse drift everywhere, sparser still on the way.
+            drift = 0.035 + 0.09 * noise(x, z, 640, 31) ** 2
+            if way:
+                drift *= 0.15
+            if unit(32, i, j) >= drift or stone < 0.4 or bark < 0.6:
+                continue
+            pick = unit(33, i, j)
+            if bark < 3.5 and pick < 0.45:
+                kind = 'branches-mossy'
+            elif stone < 2.5 and pick < 0.6 or way:
+                kind = 'pebbles'
+            else:
+                kind = 'stones-mossy' if pick < 0.75 else 'pebbles' if pick < 0.88 else 'branches-mossy'
+            scale = 850 + int(unit(34, i, j) * 350)
+            out.append({'id': f'wolfrun-ruins:floor:{i}:{j}', 'asset': OLD_GROWTH + kind,
+                        'position': [x, sample(site, x, z)[1], z], 'yaw': mix(35, i, j) % 65536,
+                        'scale': [scale] * 3, 'cull': 'Scatter'})
     return out
 
 
