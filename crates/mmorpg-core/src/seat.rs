@@ -268,280 +268,57 @@ impl ZoneSimulation {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use crate::{
-        DAY_TICKS, ErrorCode, PlayerId, Sitting, ZONE_START_TIME, ZoneCommand, ZoneEvent, ZoneId,
-        ZoneSimulation, greyhaven_vale,
+        EntityRef, PlayerId, STANDARD_GRAVITY, Sitting, SpawnGrid, StaticCollider, ZoneCommand,
+        ZoneDefinition, ZoneId, ZoneSimulation,
     };
 
-    use super::{PostureView, SeatId};
-
     const P: PlayerId = 1;
-    const OTHER: PlayerId = 2;
+    const GROUND: ZoneCommand = ZoneCommand::Sit { seat: None };
 
-    fn at(time: u32) -> u64 {
-        u64::from((time + DAY_TICKS - ZONE_START_TIME) % DAY_TICKS)
-    }
-
-    /// A zone at `tick` with players standing on the ground at `spots`, settled.
-    fn zone(tick: u64, spots: &[[i32; 2]]) -> ZoneSimulation {
-        let mut zone =
-            ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
-        for player in 1..=u32::try_from(spots.len()).unwrap() {
-            zone.add_player(player).unwrap();
-        }
-        let mut state = zone.snapshot().unwrap();
-        state.tick = tick;
-        for (player, &[x, z]) in state.players.iter_mut().zip(spots) {
-            let y =
-                zone.content().definition().ground_at(x, z) + crate::PLAYER_HALF_EXTENTS_UNITS[1];
-            player.position = crate::physics::from_units([x, y, z]);
-        }
-        let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
-        for _ in 0..3 {
-            zone.advance_tick().unwrap();
-        }
-        zone
-    }
-
-    fn sitting(zone: &ZoneSimulation, player: PlayerId) -> Sitting {
-        zone.players[&player].sitting
-    }
-
-    fn errors(zone: &ZoneSimulation, player: PlayerId) -> Vec<ErrorCode> {
-        zone.players[&player]
-            .events
-            .iter()
-            .filter_map(|event| match event {
-                ZoneEvent::Error { code, .. } => Some(*code),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn send(zone: &mut ZoneSimulation, player: PlayerId, sequence: u32, command: ZoneCommand) {
-        zone.apply_command(player, sequence, command).unwrap();
+    fn send(zone: &mut ZoneSimulation, sequence: u32, command: ZoneCommand) {
+        zone.apply_command(P, sequence, command).unwrap();
         zone.advance_tick().unwrap();
     }
 
-    fn posture(zone: &ZoneSimulation, viewer: PlayerId, entity: crate::EntityRef) -> PostureView {
-        zone.snapshot_for_player(viewer)
-            .unwrap()
-            .entities
-            .iter()
-            .find(|record| record.entity() == entity)
-            .unwrap()
-            .flags
-            .posture
-    }
-
-    const GROUND: ZoneCommand = ZoneCommand::Sit { seat: None };
-    const STILL: [i32; 2] = [0, 1_600];
-
-    #[test]
-    fn slash_sit_sits_on_the_ground_projected_and_moving_or_jumping_stands() {
-        let mut z = zone(0, &[STILL]);
-        send(&mut z, P, 1, GROUND);
-        assert_eq!(sitting(&z, P), Sitting::Ground);
-        assert_eq!(
-            posture(&z, P, crate::EntityRef::Player(P)),
-            PostureView::Sitting
-        );
-        send(
-            &mut z,
-            P,
-            2,
-            ZoneCommand::Move {
-                forward: 1,
-                strafe: 0,
-                facing: 0,
-            },
-        );
-        assert_eq!(sitting(&z, P), Sitting::No);
-        send(
-            &mut z,
-            P,
-            3,
-            ZoneCommand::Move {
-                forward: 0,
-                strafe: 0,
-                facing: 0,
-            },
-        );
-        for _ in 0..30 {
-            z.advance_tick().unwrap();
-        }
-        send(&mut z, P, 4, GROUND);
-        assert_eq!(sitting(&z, P), Sitting::Ground);
-        send(&mut z, P, 5, ZoneCommand::Jump);
-        assert_eq!(sitting(&z, P), Sitting::No);
-        // Asking again stands back up.
-        for _ in 0..60 {
-            z.advance_tick().unwrap();
-        }
-        send(&mut z, P, 6, GROUND);
-        send(&mut z, P, 7, GROUND);
-        assert_eq!(sitting(&z, P), Sitting::No);
-    }
-
-    #[test]
-    fn a_chair_moves_the_sitter_to_its_spot_and_a_held_seat_refuses() {
-        let seat = *z_seat(2);
-        let beside = [seat.stand[0] + 100, seat.stand[1]];
-        let mut z = zone(0, &[beside, [seat.stand[0] - 100, seat.stand[1]]]);
-        let take = ZoneCommand::Sit {
-            seat: Some(seat.id),
-        };
-        send(&mut z, P, 1, take);
-        assert_eq!(sitting(&z, P), Sitting::On(seat.id));
-        let body = z.player_position(P).unwrap();
-        assert_eq!([body.x, body.z], seat.stand);
-        assert_eq!(z.players[&P].facing, seat.facing);
-        // The other player is refused with the clear code and stays standing.
-        send(&mut z, OTHER, 1, take);
-        assert_eq!(errors(&z, OTHER), [ErrorCode::SeatTaken]);
-        assert_eq!(sitting(&z, OTHER), Sitting::No);
-        // The projection names the seat by where the body stands.
-        assert_eq!(
-            posture(&z, OTHER, crate::EntityRef::Player(P)),
-            PostureView::Sitting
-        );
-    }
-
-    #[test]
-    fn a_seat_out_of_reach_is_refused() {
-        let seat = *z_seat(2);
-        let mut z = zone(0, &[[seat.stand[0] + 400, seat.stand[1]]]);
-        send(
-            &mut z,
-            P,
-            1,
-            ZoneCommand::Sit {
-                seat: Some(seat.id),
-            },
-        );
-        assert_eq!(errors(&z, P), [ErrorCode::OutOfRange]);
-        assert_eq!(sitting(&z, P), Sitting::No);
-    }
-
+    /// Damage and an attack end a ground sit; on flat ground, no game's content (#1633). The
+    /// seats themselves are tested over Greyhaven in `tests/zone/seats.rs`.
     #[test]
     fn damage_and_attacking_end_a_sit() {
-        let mut z = zone(0, &[STILL]);
-        send(&mut z, P, 1, GROUND);
-        z.damage_player(
-            crate::EntityRef::Creature(crate::CreatureId::new(1)),
-            P,
-            1,
-            false,
+        let ground = ZoneDefinition::with_spawn_grid(
+            STANDARD_GRAVITY,
+            SpawnGrid {
+                origin: [0, 0],
+                columns: 4,
+                spacing: 100,
+            },
+            vec![StaticCollider {
+                id: 1,
+                position: [0, -50, 0],
+                half_extents: [2_000, 50, 2_000],
+            }],
         )
         .unwrap();
-        assert_eq!(sitting(&z, P), Sitting::No);
-        send(&mut z, P, 2, GROUND);
-        assert_eq!(sitting(&z, P), Sitting::Ground);
+        let mut z = ZoneSimulation::with_definition(ZoneId::new(1), ground).unwrap();
+        z.add_player(P).unwrap();
+        for _ in 0..3 {
+            z.advance_tick().unwrap();
+        }
+        send(&mut z, 1, GROUND);
+        assert_eq!(z.players[&P].sitting, Sitting::Ground);
+        z.damage_player(EntityRef::Creature(crate::CreatureId::new(1)), P, 1, false)
+            .unwrap();
+        assert_eq!(z.players[&P].sitting, Sitting::No);
+        send(&mut z, 2, GROUND);
+        assert_eq!(z.players[&P].sitting, Sitting::Ground);
         send(
             &mut z,
-            P,
             3,
             ZoneCommand::Swing {
                 facing: 0,
                 aim: None,
             },
         );
-        assert_eq!(sitting(&z, P), Sitting::No);
-    }
-
-    #[test]
-    fn the_market_bench_seats_match_where_the_square_places_the_bench() {
-        use crate::greyhaven_vale::market;
-        let content = greyhaven_vale::content();
-        let house = content
-            .definition()
-            .colliders()
-            .iter()
-            .find(|collider| collider.id == market::HOUSE)
-            .unwrap()
-            .position;
-        let bench = market::placements([house[0], house[2]])
-            .into_iter()
-            .find(|placement| placement.item == market::Item::Bench)
-            .unwrap();
-        assert_eq!([bench.position[0], bench.position[2]], market::BENCH);
-        assert_eq!(bench.yaw, 0, "its front faces +Z, as the seats sit");
-    }
-
-    fn z_seat(id: u32) -> &'static crate::Seat {
-        // The hosted content lives for the process, so tests can hold its seats.
-        let content: &'static _ = Box::leak(Box::new(greyhaven_vale::content()));
-        content.seat(SeatId::new(id)).unwrap()
-    }
-
-    #[test]
-    fn residents_sit_at_their_seats_by_their_routines_and_a_held_seat_is_theirs() {
-        let content = greyhaven_vale::content();
-        let finn = crate::NpcId::new(21);
-        let hilda = crate::NpcId::new(2);
-        // Finn is on the bench from the morning, and refuses a player his place.
-        let seat = *content.seat(SeatId::new(1)).unwrap();
-        let mut z = zone(0, &[[seat.stand[0] + 60, seat.stand[1] + 60]]);
-        assert_eq!(z.npc_seat(finn), Some(seat.id));
-        assert_eq!(
-            posture(&z, P, crate::EntityRef::Npc(finn)),
-            PostureView::Sitting
-        );
-        send(
-            &mut z,
-            P,
-            1,
-            ZoneCommand::Sit {
-                seat: Some(seat.id),
-            },
-        );
-        assert_eq!(errors(&z, P), [ErrorCode::SeatTaken]);
-        // Hilda takes her chair for the night, and a player on it stands up as she arrives.
-        let chair = *content.seat(SeatId::new(3)).unwrap();
-        let night = at(crate::DUSK + crate::HOUR_TICKS);
-        let mut z = zone(night, &[[chair.stand[0] + 80, chair.stand[1]]]);
-        assert_eq!(
-            z.npc_seat(hilda),
-            Some(chair.id),
-            "she is home by this hour"
-        );
-        z.players.get_mut(&P).unwrap().sitting = Sitting::On(chair.id);
-        z.advance_tick().unwrap();
-        assert_eq!(sitting(&z, P), Sitting::No);
-        // By day she is at her tannery and sits on nothing.
-        assert_eq!(zone(0, &[STILL]).npc_seat(hilda), None);
-    }
-
-    #[test]
-    fn a_sit_survives_a_snapshot_restore() {
-        let seat = *z_seat(2);
-        let mut z = zone(0, &[[seat.stand[0] + 100, seat.stand[1]]]);
-        send(
-            &mut z,
-            P,
-            1,
-            ZoneCommand::Sit {
-                seat: Some(seat.id),
-            },
-        );
-        let snapshot = z.snapshot().unwrap();
-        let mut restored =
-            ZoneSimulation::from_snapshot(snapshot, Arc::clone(z.content())).unwrap();
-        assert_eq!(sitting(&restored, P), Sitting::On(seat.id));
-        for _ in 0..20 {
-            z.advance_tick().unwrap();
-            restored.advance_tick().unwrap();
-            assert_eq!(z.snapshot().unwrap(), restored.snapshot().unwrap());
-        }
-        // Two sitters on one seat in a recovered state fail closed.
-        let mut bad = z.snapshot().unwrap();
-        let held = bad.players[0].clone();
-        bad.players.push(crate::CanonicalPlayerSnapshot {
-            player_id: OTHER,
-            ..held
-        });
-        assert!(ZoneSimulation::from_snapshot(bad, Arc::clone(z.content())).is_err());
+        assert_eq!(z.players[&P].sitting, Sitting::No);
     }
 }

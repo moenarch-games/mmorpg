@@ -162,6 +162,12 @@ pub struct ZoneContent {
 /// A body as `(centre, half extents)` in units.
 type BodyBox = ([i32; 3], [i32; 3]);
 
+thread_local! {
+    /// Full simulation hashes on this thread; see
+    /// [`ZoneContent::simulation_hashes_on_this_thread`]. Once per content construction.
+    static SIMULATION_HASHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 impl ZoneContent {
     /// Validates and orders the unit tables:
     ///
@@ -493,6 +499,15 @@ impl ZoneContent {
     #[must_use]
     pub const fn revision(&self) -> u64 {
         self.fingerprint
+    }
+
+    /// Test hook: how many full simulation hashes (colliders, meshes, terrain heights) content
+    /// construction ran on this thread, so integration tests can show the terrain is hashed
+    /// once per build (#1008, #1633). Not gameplay API.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn simulation_hashes_on_this_thread() -> u32 {
+        SIMULATION_HASHES.with(std::cell::Cell::get)
     }
 
     #[must_use]
@@ -4444,8 +4459,7 @@ impl ZoneContent {
 
     // Preserve the pre-inventory default seed for unchanged physical/unit content.
     fn compute_simulation_fingerprint(&self) -> u64 {
-        #[cfg(test)]
-        identity_once_tests::SIMULATION_HASHES.with(|count| count.set(count.get() + 1));
+        SIMULATION_HASHES.with(|count| count.set(count.get() + 1));
         let mut hash = Fnv1a::new();
         hash.bytes(b"mmorpg.zone-content/v1");
         let definition = &self.definition;
@@ -5147,53 +5161,5 @@ mod tests {
         let physical = ZoneContent::from_definition(ground());
         assert_ne!(colliders_differ.revision(), physical.revision());
         assert_eq!(physical.graveyard(), [0, 0]);
-    }
-}
-
-#[cfg(test)]
-mod identity_once_tests {
-    use std::cell::Cell;
-
-    use super::*;
-
-    thread_local! {
-        /// Full simulation hashes (colliders, meshes, terrain heights) on this thread.
-        pub(super) static SIMULATION_HASHES: Cell<u32> = const { Cell::new(0) };
-    }
-
-    fn hashes() -> u32 {
-        SIMULATION_HASHES.with(Cell::get)
-    }
-
-    /// Construction hashes the terrain once, a rebuild yields the same identity, and a `with_*`
-    /// after construction still refreshes the revision without rehashing the terrain.
-    #[test]
-    fn identity_is_unchanged_and_the_terrain_is_hashed_once() {
-        let definition = crate::greyhaven_vale::greyhaven_vale_definition();
-        let before = hashes();
-        let greyhaven = crate::greyhaven_vale::content_with_definition(definition.clone()).unwrap();
-        assert_eq!(
-            hashes() - before,
-            1,
-            "one full hash per Greyhaven construction"
-        );
-
-        let physical = ZoneContent::from_definition(definition.clone());
-        let before = hashes();
-        let reseeded = physical.clone().with_rng_seed(7);
-        let mutated = reseeded
-            .clone()
-            .with_player_combat(PlayerCombatPolicy::Safe);
-        assert_eq!(hashes(), before, "with_* reuses the construction hash");
-        assert_ne!(reseeded.revision(), physical.revision());
-
-        assert_eq!(mutated.rng_seed(), 7);
-
-        // The revision follows the content (ADR 0006), so it is not pinned here; rebuilding
-        // the same content yields the same identity. The pre-#1008 values were compared
-        // when this landed; `the_content_identity_is_pinned` keeps pinning the seed.
-        let rebuilt = crate::greyhaven_vale::content_with_definition(definition).unwrap();
-        assert_eq!(rebuilt.revision(), greyhaven.revision());
-        assert_eq!(rebuilt.rng_seed(), greyhaven.rng_seed());
     }
 }

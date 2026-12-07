@@ -240,22 +240,3 @@ pub fn find_text(item: ItemId) -> Option<String> {
     parts.push(find.source.clone());
     Some(parts.join(" · "))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SHORTSWORD: ItemId = ItemId::new(3);
-    const SPEAR: ItemId = ItemId::new(23);
-
-    #[test]
-    fn rolled_variants_cover_their_buckets() {
-        let picks: Vec<_> = (0..8)
-            .map(|roll| roll_variant(SHORTSWORD, roll).get())
-            .collect();
-        assert_eq!(picks, [3, 3, 3, 3, 24, 24, 25, 25]);
-        assert_eq!(roll_variant(ItemId::new(2), 7), ItemId::new(2));
-        assert!(rolls_as(SHORTSWORD, ItemId::new(25)) && !rolls_as(SPEAR, ItemId::new(25)));
-        assert!(!rolls_as(SHORTSWORD, ItemId::new(27)));
-    }
-}

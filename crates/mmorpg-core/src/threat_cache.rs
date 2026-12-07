@@ -104,7 +104,66 @@ impl ZoneSimulation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ZoneId;
+    use crate::{
+        CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn, CreatureTemplate,
+        CreatureTemplateId, SpawnGrid, StaticCollider, ZoneAreas, ZoneContent, ZoneDefinition,
+        ZoneId,
+    };
+
+    /// Flat ground with player spawn slots along +X from the origin and two boars 120 m away,
+    /// far outside every viewer's interest; no game's content (#1633).
+    fn content() -> Arc<ZoneContent> {
+        let ground = ZoneDefinition::with_spawn_grid(
+            crate::STANDARD_GRAVITY,
+            SpawnGrid {
+                origin: [0, 0],
+                columns: 32,
+                spacing: 100,
+            },
+            vec![StaticCollider {
+                id: 1,
+                position: [0, -50, 0],
+                half_extents: [10_000, 50, 10_000],
+            }],
+        )
+        .unwrap();
+        let template = CreatureTemplateId::new(1);
+        let boar = CreatureTemplate {
+            id: template,
+            name: "Test Boar".into(),
+            family: CreatureFamily::Boar,
+            behaviour: CreatureBehaviour::Neutral,
+            min_level: 1,
+            max_level: 1,
+            elite: false,
+            health: 40,
+            health_per_level: 0,
+            damage: [2, 3],
+            damage_per_level: 0,
+            swing_ticks: 60,
+            respawn_ticks: 1_800,
+            half_extents: [40, 45, 40],
+        };
+        let spawn = |id, position| CreatureSpawn {
+            id: CreatureId::new(id),
+            template,
+            position,
+            facing: 0,
+            wander_radius: 0,
+            levels: None,
+        };
+        Arc::new(
+            ZoneContent::new(
+                ground,
+                ZoneAreas::default(),
+                vec![boar],
+                vec![spawn(1, [8_000, 9_000]), spawn(2, [9_000, 9_000])],
+                Vec::new(),
+                [0, -3_000],
+            )
+            .unwrap(),
+        )
+    }
 
     /// Every recipient's projection, each derived from a fresh set as before #1006.
     fn per_recipient(zone: &mut ZoneSimulation, players: &[PlayerId]) -> Vec<crate::ZoneSnapshot> {
@@ -126,9 +185,7 @@ mod tests {
 
     #[test]
     fn recipients_share_one_derivation_with_identical_projections() {
-        let mut zone =
-            ZoneSimulation::with_content(ZoneId::new(1), crate::content::greyhaven_vale::content())
-                .unwrap();
+        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content()).unwrap();
         let players: Vec<PlayerId> = (1..=4).collect();
         for &player in &players {
             zone.add_player(player).unwrap();

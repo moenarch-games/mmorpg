@@ -1690,6 +1690,18 @@ impl ZoneSimulation {
         self.notify_observers(&[source, target], &BTreeSet::from([player_id]), event);
     }
 
+    /// Test hook: [`Self::creature_dies`] now, so integration tests can settle a final blow from
+    /// an exact spot (#1633). Not gameplay API.
+    #[doc(hidden)]
+    pub fn kill_creature(
+        &mut self,
+        creature_id: CreatureId,
+        killer: Option<EntityRef>,
+    ) -> Result<(), ZoneError> {
+        let now = self.tick;
+        self.creature_dies(creature_id, killer, now)
+    }
+
     /// The creature leaves a corpse without a physics body; its tap stays.
     /// `killer` is `None` for a world trap (#300), the credit still follows the tap.
     pub(crate) fn creature_dies(
@@ -2090,72 +2102,5 @@ impl ZoneSimulation {
             }
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use crate::greyhaven_vale::{self, quests};
-    use crate::quest::{MAX_QUEST_OBJECTIVES, QuestEntry};
-    use crate::{CreatureId, EntityRef, ZoneId, ZoneSimulation};
-
-    /// A zone with player 1 on *The River's Teeth* (#1019) standing `offset` units from crayfish
-    /// `id`, which it tapped and which faces north.
-    fn struck_from(id: CreatureId, offset: [i32; 2]) -> ZoneSimulation {
-        let content = greyhaven_vale::content();
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-        zone.add_player(1).unwrap();
-        let at = content
-            .creature_spawns()
-            .iter()
-            .find(|spawn| spawn.id == id)
-            .unwrap()
-            .position;
-        let mut state = zone.snapshot().unwrap();
-        let [x, z] = [at[0] + offset[0], at[1] + offset[1]];
-        let y = content.definition().ground_at(x, z) + crate::PLAYER_HALF_EXTENTS_UNITS[1];
-        state.players[0].position = crate::physics::from_units([x, y, z]);
-        let mut zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-        zone.players
-            .get_mut(&1)
-            .unwrap()
-            .quests
-            .entries
-            .push(QuestEntry {
-                quest: quests::quest_named("The River's Teeth"),
-                progress: [0; MAX_QUEST_OBJECTIVES],
-            });
-        let creature = zone.creatures.get_mut(&id).unwrap();
-        creature.facing = 32_768;
-        creature.tapped_by = Some(1);
-        zone
-    }
-
-    #[test]
-    fn only_a_final_blow_from_outside_the_front_arc_counts_for_an_outflank() {
-        let crayfish = CreatureId::new(3_160);
-        // From in front of a crayfish facing north, the kill is no flank …
-        let mut zone = struck_from(crayfish, [0, -150]);
-        let now = zone.tick;
-        zone.creature_dies(crayfish, Some(EntityRef::Player(1)), now)
-            .unwrap();
-        assert_eq!(zone.players[&1].quests.entries[0].progress[0], 0);
-        // … from its side or its back it is; one without a striker never is.
-        for offset in [[150, 0], [-150, 0], [0, 150]] {
-            let mut zone = struck_from(crayfish, offset);
-            let now = zone.tick;
-            zone.creature_dies(crayfish, Some(EntityRef::Player(1)), now)
-                .unwrap();
-            assert_eq!(
-                zone.players[&1].quests.entries[0].progress[0], 1,
-                "{offset:?}"
-            );
-        }
-        let mut zone = struck_from(crayfish, [150, 0]);
-        let now = zone.tick;
-        zone.creature_dies(crayfish, None, now).unwrap();
-        assert_eq!(zone.players[&1].quests.entries[0].progress[0], 0);
     }
 }
