@@ -59,9 +59,13 @@ The client presentation has its own operations in the same contract: see [presen
 
 Beside the deterministic bounds, `.performance/runtime.json` budgets wall-clock runtime of named scenarios (owner decision, Atlas 7.1.i1256). Its `native` section times the `runtime_scenarios` example of `mmorpg-protocol` in release: Greyhaven zone ticks with 16, 64 and 256 running players, and one publication round (every viewer projected and encoded) at 256, as p50/p95 milliseconds. A value above its absolute ceiling is an error; one worse than main's latest baseline by more than the section's `warnRatio` is a warning only. Timings never decide correctness.
 
+Hosted runners come in a faster and a slower class, so a ceiling crossed on a slow runner is judged against main on that same runner (Atlas 7.1.i1686, #1686). With `--same-runner-base REV`, a crossed ceiling builds `REV`'s example in a temporary git worktree (sharing the target directory) and runs it interleaved with the change (`--rounds` pairs, 2 by default); each side's median decides. The breach is an error only when the change is worse than `REV` by more than `warnRatio`; a breach `REV` shares is a warning naming the slower runner. Without a same-runner measurement a breach stays an error. `scripts/test_runtime_budget.py` tests the decision.
+
 ```sh
 python3 scripts/runtime_budget.py native --out artifacts/runtime/native.json     # measure and check the ceilings
 python3 scripts/runtime_budget.py native --baseline <main's native.json>          # also warn on regressions
+python3 scripts/runtime_budget.py native --same-runner-base origin/main           # judge a breach against main on this machine
+python3 -m unittest scripts/test_runtime_budget.py                                # the decision's unit tests
 ```
 
-CI runs it in the `runtime-budgets` job of `.github/workflows/validate.yml` wherever the work contract runs; each push to `main` measures the baseline and stores it as a cache entry that later PR and merge-queue runs restore. The ceilings leave several times the headroom over a 2026-11-27 measurement (Ryzen 7 5700X: tick p95 0.33, 0.83 and 4.1 ms; publication p95 8.0 ms) so hosted-runner noise never fails a run; the 256-player tick stays within one 60 Hz tick.
+CI runs it in the `runtime-budgets` job of `.github/workflows/validate.yml` wherever the work contract runs; each push to `main` measures the baseline and stores it as a cache entry that later PR and merge-queue runs restore. PR and merge-queue runs pass their base commit (the PR's base, or the merge queue's base commit) as `--same-runner-base`, so the extra build and runs happen only when a ceiling is crossed; main's own pushes still fail on a breach. The ceilings leave several times the headroom over a 2026-11-27 measurement (Ryzen 7 5700X: tick p95 0.33, 0.83 and 4.1 ms; publication p95 8.0 ms) so hosted-runner noise never fails a run; the 256-player tick stays within one 60 Hz tick.
