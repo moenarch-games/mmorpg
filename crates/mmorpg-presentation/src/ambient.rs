@@ -195,8 +195,8 @@ const BEATS: [Beat; 59] = [
     // The Wolfrun ruins (#1693): three stags grazing at the gate, a rabbit and a crow
     // in the tomb precinct, a songbird by its south wall and a fox behind the tomb, each clear of
     // the stone.
-    graze("greyhaven.wild.stag", [-7_900, 4_700], 100, 0.7, 9., 2.),
-    graze("greyhaven.wild.stag", [-7_800, 5_000], 90, 0.7, 8., 5.),
+    graze("greyhaven.wild.stag", [-7_700, 4_350], 80, 0.7, 9., 2.),
+    graze("greyhaven.wild.stag", [-7_750, 5_350], 80, 0.7, 8., 5.),
     graze("greyhaven.wild.stag", [-8_700, 5_260], 90, 0.7, 7., 0.5),
     graze("greyhaven.wild.rabbit", [-9_350, 4_500], 50, 0.6, 3.5, 1.),
     graze("greyhaven.wild.crow", [-8_800, 4_400], 50, 0.5, 3., 0.),

@@ -37,6 +37,8 @@ const MIST_MAX: u32 = 96;
 pub(super) struct Effects {
     /// The soft white sprite every campfire and mist emitter shares.
     puff: Option<TextureId>,
+    /// The butterflies' wingbeat sheet (#1693).
+    wings: Option<TextureId>,
     environment: Option<Environment>,
     impacts: Option<Impacts>,
     last_seconds: Option<f64>,
@@ -47,6 +49,10 @@ pub(super) struct Effects {
 struct Environment {
     sites: Arc<ParticleSites>,
     emitters: Vec<EmitterId>,
+    /// Each glade's butterflies and fireflies, in [`ParticleSites::glades`] order.
+    glades: Vec<[EmitterId; 2]>,
+    /// What the glades show at the last frame's hour; `None` before the first.
+    day: Option<Option<GladeLife>>,
 }
 
 /// One inactive emitter per impact kind and intensity, burst at each confirmed impact.
@@ -71,6 +77,7 @@ impl Effects {
         impacts: &[ImpactBurst],
         seconds: f64,
         animate: bool,
+        hour: f32,
     ) -> u32 {
         // `environment`: the graphics preset's ambient particles (#1383). Impacts, which
         // present confirmed hits, always burst.
@@ -87,9 +94,12 @@ impl Effects {
                 world.remove_emitter(id);
             }
         }
-        if wanted && self.environment.is_none() {
+        if wanted {
             let puff = *self.puff.get_or_insert_with(|| puff_texture(world));
-            self.environment = Some(Environment::new(world, puff, Arc::clone(sites)));
+            let wings = *self.wings.get_or_insert_with(|| wings_texture(world));
+            self.environment
+                .get_or_insert_with(|| Environment::new(world, puff, wings, Arc::clone(sites)))
+                .daylight(world, puff, wings, hour);
         }
         if !impacts.is_empty() {
             let live = self.impacts.get_or_insert_with(|| Impacts::new(world));
@@ -137,7 +147,12 @@ impl Effects {
 }
 
 impl Environment {
-    fn new(world: &mut World, puff: TextureId, sites: Arc<ParticleSites>) -> Self {
+    fn new(
+        world: &mut World,
+        puff: TextureId,
+        wings: TextureId,
+        sites: Arc<ParticleSites>,
+    ) -> Self {
         let mut emitters = Vec::new();
         for (index, &embers) in sites.campfires.iter().enumerate() {
             let seed = 0x5A0C_E000 ^ (index as u32).wrapping_mul(0x9E37_79B9);
@@ -158,13 +173,77 @@ impl Environment {
             world.set_emitter_transform(id, Mat4::from_translation(Vec3::from(patch.centre)));
             emitters.push(id);
         }
-        for (index, glade) in sites.glades.iter().enumerate() {
-            let seed = 0x6A4D_E000 ^ (index as u32).wrapping_mul(0xC2B2_AE35);
-            let id = world.add_emitter(&fireflies(Some(puff), glade, seed));
-            world.set_emitter_transform(id, Mat4::from_translation(Vec3::from(glade.centre)));
-            emitters.push(id);
+        // Each glade's butterflies and fireflies start idle; `daylight` wakes the hour's.
+        let mut glades = Vec::new();
+        for glade in &sites.glades {
+            let at = Mat4::from_translation(Vec3::from(glade.centre));
+            let pair = [GladeLife::Butterflies, GladeLife::Fireflies].map(|life| {
+                let id = world.add_emitter(&life.emitter(puff, wings, glade, false));
+                world.set_emitter_transform(id, at);
+                emitters.push(id);
+                id
+            });
+            glades.push(pair);
         }
-        Self { sites, emitters }
+        Self {
+            sites,
+            emitters,
+            glades,
+            day: None,
+        }
+    }
+
+    /// Wakes the glades' butterflies by day and their fireflies at dusk and by night (#1693),
+    /// once each time the hour crosses from one to the other.
+    fn daylight(&mut self, world: &mut World, puff: TextureId, wings: TextureId, hour: f32) {
+        let day = GladeLife::of(hour);
+        if self.day == Some(day) {
+            return;
+        }
+        self.day = Some(day);
+        for (glade, ids) in self.sites.glades.iter().zip(&self.glades) {
+            for (life, &id) in [GladeLife::Butterflies, GladeLife::Fireflies]
+                .into_iter()
+                .zip(ids)
+            {
+                world.set_emitter(id, &life.emitter(puff, wings, glade, day == Some(life)));
+            }
+        }
+    }
+}
+
+/// What flies over a glade at an hour (#1693): butterflies in the daylight, fireflies from dusk
+/// to dawn, neither in between.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GladeLife {
+    Butterflies,
+    Fireflies,
+}
+
+impl GladeLife {
+    fn of(hour: f32) -> Option<Self> {
+        if (7.0..18.2).contains(&hour) {
+            Some(Self::Butterflies)
+        } else if !(5.5..18.6).contains(&hour) {
+            Some(Self::Fireflies)
+        } else {
+            None
+        }
+    }
+
+    fn emitter(
+        self,
+        puff: TextureId,
+        wings: TextureId,
+        glade: &MistPatch,
+        active: bool,
+    ) -> Emitter {
+        let seed = 0x6A4D_E000 ^ (glade.centre[0].to_bits() ^ glade.centre[2].to_bits());
+        let emitter = match self {
+            Self::Butterflies => butterflies(Some(wings), glade, seed ^ 0xB7),
+            Self::Fireflies => fireflies(Some(puff), glade, seed),
+        };
+        Emitter { active, ..emitter }
     }
 }
 
@@ -655,8 +734,8 @@ fn fireflies(puff: Option<TextureId>, glade: &MistPatch, seed: u32) -> Emitter {
     let lifetime = 7.0;
     let [hx, hz] = glade.half;
     let count = ((4.0 * hx * hz * FIREFLY_DENSITY).ceil() as u32).clamp(8, FIREFLY_MAX);
-    let glow = Vec4::new(2.4, 3.2, 0.7, 1.0);
-    let dim = Vec4::new(0.5, 0.7, 0.15, 0.6);
+    let glow = Vec4::new(0.9, 1.5, 0.25, 1.0);
+    let dim = Vec4::new(0.2, 0.32, 0.05, 0.6);
     Emitter {
         cosmetic: false,
         capacity: count,
@@ -697,6 +776,118 @@ fn fireflies(puff: Option<TextureId>, glade: &MistPatch, seed: u32) -> Emitter {
         blend: ParticleBlend::Add,
         active: true,
     }
+}
+
+/// Butterflies in a glade by day (#1693): small unlit sprites, each its own pale colour, that
+/// flap ([`wings_texture`]) as they wander. Unlit at a daylight luminance (cd/m²), so they
+/// read in the sun and only fly by day ([`GladeLife`]).
+fn butterflies(wings: Option<TextureId>, glade: &MistPatch, seed: u32) -> Emitter {
+    let lifetime = 4.0;
+    let [hx, hz] = glade.half;
+    let count = 22;
+    let fade = Vec4::new(1.0, 1.0, 1.0, 0.0);
+    Emitter {
+        cosmetic: false,
+        capacity: count,
+        spawner: Spawner::rate(count as f32 / lifetime),
+        seed,
+        init: vec![
+            InitModifier::Position(Value::Uniform {
+                min: Vec3::new(-hx, 0.35, -hz),
+                max: Vec3::new(hx, 2.0, hz),
+            }),
+            InitModifier::Velocity(Value::Uniform {
+                min: Vec3::new(-0.7, -0.12, -0.7),
+                max: Vec3::new(0.7, 0.22, 0.7),
+            }),
+            InitModifier::Lifetime(Value::Const(lifetime)),
+            InitModifier::Age(Value::Uniform { min: 0.0, max: 3.5 }),
+            // Cream, sulphur yellow and orange-tip wings.
+            InitModifier::Color(Value::Uniform {
+                min: Vec4::new(180.0, 130.0, 35.0, 1.0),
+                max: Vec4::new(280.0, 260.0, 200.0, 1.0),
+            }),
+        ],
+        accel: Vec3::new(0.0, -0.05, 0.0),
+        size_over_life: Some(Gradient::new(vec![(0.0, Vec2::splat(0.22))])),
+        color_over_life: Some(ColorOverLife {
+            gradient: Gradient::new(vec![
+                (0.0, fade),
+                (0.1, Vec4::ONE),
+                (0.9, Vec4::ONE),
+                (1.0, fade),
+            ]),
+            blend: ColorBlend::Multiply,
+        }),
+        orient: Orient::CameraPlane,
+        texture: wings.map(|texture| ParticleTexture {
+            texture,
+            mapping: TextureMapping::Modulate,
+            flipbook: Some(Flipbook {
+                grid: UVec2::splat(WING_GRID),
+                frames: WING_GRID * WING_GRID,
+            }),
+        }),
+        roundness: 0.0,
+        depth_fade: 0.05,
+        lighting: None,
+        fog: true,
+        blend: ParticleBlend::Alpha,
+        active: true,
+    }
+}
+
+/// The wingbeat sheet's grid: its frames play once over a butterfly's life, a four-frame beat
+/// over and over.
+const WING_GRID: u32 = 8;
+const WING_CELL: u32 = 32;
+
+/// A white butterfly seen from above in [`WING_GRID`]² frames of [`WING_CELL`] px, its wings
+/// opening and closing every four frames, with a darker rim and body; the particle's colour
+/// tints it.
+fn wings_texture(world: &mut World) -> TextureId {
+    let size = WING_GRID * WING_CELL;
+    let mut rgba = vec![0u8; (size * size * 4) as usize];
+    for frame in 0..WING_GRID * WING_GRID {
+        let open: f32 = [1.0, 0.62, 0.28, 0.62][(frame % 4) as usize];
+        let (cx, cy) = (frame % WING_GRID * WING_CELL, frame / WING_GRID * WING_CELL);
+        for y in 0..WING_CELL {
+            for x in 0..WING_CELL {
+                let p = (Vec2::new(x as f32, y as f32) + 0.5) / WING_CELL as f32 * 2.0 - 1.0;
+                let side = Vec2::new(p.x.abs() / open.max(0.05), p.y);
+                // Fore and hind wings, ellipses either side of the body.
+                let fore = ((side - Vec2::new(0.42, -0.22)) / Vec2::new(0.42, 0.36)).length();
+                let hind = ((side - Vec2::new(0.3, 0.3)) / Vec2::new(0.3, 0.28)).length();
+                let wing = fore.min(hind);
+                let body = p.x.abs() < 0.07 && p.y.abs() < 0.55;
+                let (shade, alpha) = if body {
+                    (0.2, 1.0)
+                } else if wing < 1.0 {
+                    (
+                        if wing > 0.78 { 0.55 } else { 1.0 },
+                        ((1.0 - wing) * 6.0).min(1.0),
+                    )
+                } else {
+                    (1.0, 0.0)
+                };
+                let i = (((cy + y) * size + cx + x) * 4) as usize;
+                let value = (shade * 255.0) as u8;
+                rgba[i..i + 4].copy_from_slice(&[value, value, value, (alpha * 255.0) as u8]);
+            }
+        }
+    }
+    world.add_texture(&TextureData {
+        width: size,
+        height: size,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        // One level: mipmaps would bleed neighbouring frames into each other.
+        levels: vec![rgba],
+        sampler: Sampler {
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            ..Sampler::default()
+        },
+    })
 }
 
 /// The showcase's 64×64 white soft puff, with an alpha mask and box-filtered mip levels.
