@@ -282,6 +282,7 @@ impl NativeApplication {
                 choosing: false,
                 chat_focused: false,
                 pad_ui: Vec::new(),
+                prompt: mmorpg_client::interaction::InteractPrompt::default(),
             },
         };
         let event_loop = EventLoop::builder()
