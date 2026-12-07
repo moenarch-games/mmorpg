@@ -8,6 +8,7 @@ is in [TERRAIN_CANDIDATE.md](../../TERRAIN_CANDIDATE.md).
 called the candidate below is the accepted ground since then, and "unmodified" is
 `unrefined_terrain()`. The text below is the review as it was written, before the decision: it
 asked the owner to adopt, adjust or reject (Atlas 5.1.i1394), with the recommendation at the end.
+The adjusted candidate the owner then asked for is [candidate 2](#candidate-2-2026-12-07), at the end.
 
 ## Identity
 
@@ -139,3 +140,71 @@ in plan but shallow in view. Before adoption:
 3. decide 5.1.i1394-2 separately; it does not block this candidate.
 
 Adopting it as it is (A) is safe but modest. Rejecting it (C) keeps the smooth hills.
+
+## Candidate 2 (2026-12-07)
+
+The owner took the recommendation (Atlas 5.1.i1394-3) and answered 5.1.i1394-2 with fine patches
+where the refinement shows (5.1.i1394-4). Candidate 2 is that adjusted candidate, for review
+before adoption; nothing is adopted. Its frames and maps were handed to the owner outside the
+repository.
+
+| | |
+| --- | --- |
+| Spec | `terrain-candidates/delving-heights-2.json` (SHA-256 `2684da8d…`), poses `delving-heights-2-poses.json` |
+| Changes from candidate 1 | incision cap 6 m → 10 m; the zone boundary free for height and erosion (was blend); fine ground at 1 m on 30 blocks; same seeds and other settings |
+| Inputs | mmorpg `559e01ff`, worldgen `5770f33b`, content revision `e5cb8219dc74fcd6`; eroded from the ground before candidate 1 (`base/`, fixture `b13d1c45…`) |
+| Candidate | `candidate.bin`, 830,948 bytes, SHA-256 `6fd76c6f…`, offsets over the accepted ground; two full bakes give the same bytes |
+| Candidate build | content revision `e92530ee6623d1ff` |
+
+**Against candidate 1 (the accepted ground).** The change is where candidate 1 reached its 6 m
+cap: 3,195 of Delving Heights' 60,272 samples move by 10 cm or more, by up to 5.2 m deeper. No
+sample rises more than 1 cm, no site's ground moves, and the boundary embankment of candidate 1
+(5.2 m) is gone, because the boundary now erodes with its surroundings.
+
+**Against the ground before candidate 1**, as candidate 1 was reviewed:
+
+| Check | Result |
+| --- | --- |
+| Exactly protected samples (2,029), window edge | 0 moved |
+| Delving Track (256 profile points), Delving Run (259) | 0 changed |
+| Height change | −10.0 m to +0.34 m, RMS 2.13 m, mean −1.10 m in the area |
+| At the 10 m cap | 0.9 % of the area, 1.3 % of the window |
+| Drainage (worldgen) | 0 introduced sinks or uphill links; sink samples 3,322 → 444; 89 % of the accepted channels keep a channel within one sample |
+| Slopes in the area | steeper than 30°: 7.8 % → 9.6 %; steeper than 45°: 0.20 % → 0.26 % |
+| Spawns | the same three as candidate 1 (1275 by −3.8 m), which the owner accepted with it |
+
+The cap is worldgen's one cap per bake, so it also applies beyond the walls: 2,547 of the 56,395
+samples there go deeper than 6 m. A per-area cap would need a worldgen setting.
+
+**Fine ground.** 30 blocks of 16 × 16-cell tiles (16,128 cells, about a quarter of the area's size) over the valley
+floors (3 m of erosion or more) and cliffs (steeper than 35°), at 1 m: 264,030 fine samples. They
+lie on the coarse ground smoothed over 3 m and curved, so channels cut diagonally across the 4 m
+lattice lose its steps, plus worldgen's amplified detail at twice its height. Against the
+coarse ground they move by 18 cm RMS, 99 % within 66 cm; 584 samples move more than a metre (−2.4
+to +2.2 m), where the smoothing rounds a gully's floor or rim.
+
+| Cost (development machine, diagnostic) | Ordinary build | Candidate build |
+| --- | --- | --- |
+| Candidate or refinement file | 302,616 bytes (candidate 1) | 830,948 bytes (+528,332 of fine patches) |
+| Greyhaven content resident | 42.8 MB | 47.5 MB |
+| Zone with physics resident | 248.9 MB | 271.3 MB (+22.4 MB) |
+| Zone startup | 0.6–1.0 s | 0.6–1.2 s |
+| 11.6 M height reads over the window | 0.20–0.30 s | 0.38–1.01 s (30 patches scanned per read) |
+
+The ground reads stay inside `fine-ground-reads`' budget of 64 patches; with Greyhaven candidate 4's
+5 (#1666) the zone would have 35.
+
+**Traversal and continuity on the candidate build.** `--verify`: the build's ground is the
+accepted ground plus the offsets at all 151,300 samples, the 30 patches are held as written, areas
+and sites in plan are unchanged. All 168 `world` tests pass, among them the 646 m Delving Heights
+route on the zone's physics. `stuck_sweep::areas` (`MMORPG_SWEEP_STEP=1000`): 0 stuck of 48,919.
+`stuck_sweep::climbs`: 2 stuck of 23,294, both the Millbrook Farm samples already stuck on main
+(#1667), far outside the window.
+
+**Frames.** Native and browser at the eight poses of candidate 1 and three close ones on fine
+blocks. The deeper gullies read from the Track and the south valley. Steep gully walls carry the
+scenery's scree scatter, which lies in diagonal rows; that is the scatter's placement, not the
+ground.
+
+**Decision asked:** adopt candidate 2 (stacked after `delving-heights`), adjust again, or keep
+candidate 1.
