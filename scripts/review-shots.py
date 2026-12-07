@@ -13,8 +13,8 @@ A pose is one of:
 - `{"eye": [x, y, z], "target": [x, y, z]}`: a fixed camera in metres (`flyToPose`);
 - `{"ambient": n, "offset": [dx, dy, dz]}`: looks at ambient animal `n`'s feet from that offset;
 - `{"player": true}`: the default third-person camera behind the character.
-
-Any pose may add `"hour"` (0–24, #1693): the sky, sun and fog at that hour instead of the zone's.
+Any pose may add `"hour": h` (0 to 24) to draw the sky and lights at that hour on either renderer
+(the debug presentation time, #1530); without it the zone's own hour.
 
 Prerequisites: build web/ (bun run build). Run from the repository root:
     uv run --with playwright scripts/review-shots.py [--out artifacts/review] [--only NAME ...]
@@ -220,10 +220,11 @@ def main():
             report["poses"] = replay_combat(page, args.combat_recordings, args.out, args.renderer, args.only)
         else:
             for pose in poses:
-                # The Pages cycle's hour is 12 + seconds / 50 (`mmorpg_presentation::clock`).
+                # A pose's `hour` draws the sky at that hour (the Pages cycle's presentation time,
+                # 20 minutes a day from noon); without one, the zone's own hour.
                 hour = pose.get("hour")
-                page.evaluate("seconds => window.__valeDebug.setPresentationTime(seconds)",
-                              None if hour is None else (hour - 12) % 24 * 50)
+                seconds = None if hour is None else (hour - 12.0) % 24.0 / 24.0 * 1200.0
+                page.evaluate("s => window.__valeDebug.setPresentationTime(s)", seconds)
                 used = pose_camera(page, pose)
                 frames(page, SETTLE_FRAMES)
                 path = args.out / f"{pose['name']}.png"

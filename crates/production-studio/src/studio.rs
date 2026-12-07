@@ -58,6 +58,9 @@ pub struct TaskSummary {
     /// approval), so an inbox shows technical state apart from the human decision.
     pub checks: usize,
     pub failed_checks: usize,
+    /// The latest revision is content the game already ships, reviewed as it is (#1691), not
+    /// a new candidate.
+    pub established: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub github_ref: Option<GithubRef>,
 }
@@ -713,6 +716,7 @@ impl Studio {
                     integrated_revision: task.integrations.last().map(|done| done.revision),
                     checks: task.latest().manifest.technical.len(),
                     failed_checks: task.latest().manifest.failed_checks().count(),
+                    established: task.latest().manifest.established,
                     github_ref: task.github_ref.clone(),
                 })
                 .collect()

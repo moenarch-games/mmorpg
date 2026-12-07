@@ -2409,6 +2409,92 @@
       ]
     },
     {
+      "id": "water-body-lookup",
+      "description": "Native and WebGPU frame (#1530): `mmorpg_presentation::water::body_at` picks the body of water the camera is in or just above for render-engine's underwater view, once a frame. It tests the eye against every air pocket, then the bodies in content order until one holds it. Measured by `body_at_counted` over the first `bodies` of Greyhaven's water volumes at four eyes (dry land, under Stillwater, over the village brook, in the Sunken Shrine's air pocket), the most of any eye, in `cargo run --release -p mmorpg-presentation --example presentation_work --locked`.",
+      "dimensions": {
+        "bodies": {
+          "description": "water volumes the lookup holds, a prefix of Greyhaven's in content order"
+        }
+      },
+      "scalePoints": [
+        {
+          "bodies": 8
+        },
+        {
+          "bodies": 32
+        },
+        {
+          "bodies": 80
+        }
+      ],
+      "metrics": [
+        {
+          "name": "bodies_tested",
+          "unit": "tests",
+          "signal": "operation-count",
+          "notes": "Footprint tests in one frame: at most one per body (an eye on dry land tests them all).",
+          "growth": [
+            {
+              "dimension": "bodies",
+              "bound": "linear"
+            }
+          ]
+        },
+        {
+          "name": "pockets_tested",
+          "unit": "tests",
+          "signal": "operation-count",
+          "notes": "Air pocket tests in one frame: at most one per pocket the bodies hold (Greyhaven has one, a volume at most four).",
+          "budget": {
+            "max": 4
+          }
+        },
+        {
+          "name": "air_pockets",
+          "unit": "pockets",
+          "signal": "operation-count",
+          "notes": "Air pockets the bodies hold, the bound of pockets_tested.",
+          "budget": {
+            "max": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "water-surface-submission",
+      "description": "Native and WebGPU frame (#1530): the static scene's water batch is submitted with the frame's instances every frame instead of retained in render-engine's world, since render-engine chooses the planes of its local reflections (#228) among the frame's instances only. One instance per draw of `StaticScene::water`, whatever the camera sees; render-engine culls them. Measured in `cargo run --release -p mmorpg-presentation --example presentation_work --locked`.",
+      "dimensions": {
+        "frames": {
+          "description": "frames submitted"
+        }
+      },
+      "scalePoints": [
+        {
+          "frames": 1
+        }
+      ],
+      "metrics": [
+        {
+          "name": "water_instances",
+          "unit": "instances",
+          "signal": "operation-count",
+          "notes": "Instances the water batch adds to one frame: Greyhaven's stream reaches, lakes and pools, its waterfall and ice and tar patches (90 at #1530).",
+          "budget": {
+            "max": 128
+          }
+        },
+        {
+          "name": "water_surfaces",
+          "unit": "draws",
+          "signal": "operation-count",
+          "notes": "Of those, the draws with render-engine's water material (87 at #1530).",
+          "budget": {
+            "max": 128
+          }
+        }
+      ]
+    },
+    {
       "id": "static-scene-batching",
       "description": "Browser world build (#855): the world-build worker's static scene batches every prop, ground-cover and brook piece into colour buckets and instance batches keyed by value, names each batch once when it finishes, and finds a piece's instance geometry among those sharing its fingerprint; before, every piece formatted its batch's name and scanned every instance geometry. Measured by `StaticScene::batch_work` over Greyhaven's first `props` props in `cargo run --release -p mmorpg-presentation --example presentation_work --locked`.",
       "dimensions": { "props": { "description": "Greyhaven's scenery props, the first this many, the scene is batched over" } },

@@ -1,0 +1,202 @@
+# Gameplay geometry harmony: audit (#1692, first slice)
+
+Where the shapes the zone simulates disagree with the body both clients draw, measured for every
+body plan across its clips. No gameplay, content or fixture changed; this is the evidence the
+campaign's derivation proposal ([#1692](https://github.com/moenarch-games/mmorpg/issues/1692)) is
+built on.
+
+Game revision: `07d43931` (main, 2026-12-07) with the bundles `scripts/fetch-bundles.sh` fetched
+then. **The bear and boar are being redesigned (asset-tooling #961, not yet published): their
+rows below are the shipped models and will change.**
+
+## How it was measured
+
+`print_geometry_harmony` (`crates/mmorpg-client/src/presentation/skinned/hurt_volumes/harmony.rs`,
+`#[ignore]`d) reuses the hurt-volume generator's own machinery rather than a second pose system:
+its CPU skinning of the shipped models, its joint groups per volume, and its zone driver, which
+runs `ZoneSimulation` on a flat stage and draws the subject with the shared `UnitPresenter` at
+60 frames a second as a client does.
+
+- **Humanoid**: a player holding each weapon family is driven through the zone (idle, run,
+  snared walk, the four basic strikes; with a sword also the dodge roll, the jump and landing
+  and the five hit reactions). Each tick compares the drawn, skinned figure with what the zone
+  has for that tick: the hurt volumes and collision capsule from `hitbox_debug` (the functions
+  the hit tests and the physics body use), and each strike's slash frames.
+- **Beasts**: each model posed every tick of its idle, walk, run, quick and heavy attack (the
+  wind-up clip running on into its strike clip), its own hit reactions and its death, fitted to
+  its shipped template's box height as the presenter draws it, against the volumes the zone
+  picks for that state (the standing pose through idle, the one run stride through locomotion,
+  the bite and reaction tracks by tick) and the template's collision capsule.
+- The Druid's wolf form and companion are the wolf model at their own drawn, hurt and collision
+  sizes. Humanoid creatures (Redbrands, marauders, Mirefin, ogres), NPCs and skeleton minions are
+  drawn by procedural models this tooling cannot skin; they take the Ranger-measured humanoid
+  volumes scaled to their box height and are **not covered**. The humanoid figure is the body
+  mesh the generator fits: garments and held items are separate models and not measured.
+
+The measures, per frame:
+
+| Check | Measure |
+| --- | --- |
+| Collision vs mesh | How far the mesh reaches past the capsule's radius across (within its height), above its top; the air the capsule leaves beside the body (radius less the mesh's half width); share of vertices outside it |
+| Mesh outside hurt volumes | Vertices of the joints the volumes list (a tail, ear tips or a weapon are listed apart as "unlisted") outside every volume: share, 95th percentile and largest distance; per part the 95th percentile of its own vertices |
+| Volume where no body is | Share of each volume outside the mesh's visual hull (front, side and top silhouettes): a lower bound of the volume that lies outside the body |
+| Strike vs drawn weapon | Each tick from 4 before the contact to 2 after, the drawn weapon segment against the slash frame the zone tests that tick (frame `8 + 2·offset`), the strike's reach against the drawn tip, its band against the drawn blade's heights |
+| Bite vs jaw | The blow ball (striking part's end, radius and the 30 cm slack) against the jaw's furthest reach over the attack clip, and when that reach happens against the zone's contact tick |
+| Bound vs mesh | Each plan's whole-body bound (#1653) against the furthest any living frame's mesh reaches |
+
+The baseline to read the rest against: the generator fits each capsule as thick as three in four
+of its vertices lie from its axis, so a standing humanoid has about 37 % of its vertices just
+outside its volumes, 6 cm at the 95th percentile and 15 cm at most (fingers and the nose).
+
+## Worst mismatches by body plan
+
+Centimetres, and in brackets the share of the body's height. Living clips only (a dead body has no
+volumes); the clip and frame are where the worst value was. Full per-clip tables:
+[report.md](report.md).
+
+| Body (height) | Mesh past capsule radius | Capsule air beside body | Mesh outside volumes p95 / max | Worst part p95 | Volume outside silhouette | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Humanoid (180) | 87 (48 %) roll +9; 61 (34 %) running strike; 80 (44 %) spear finisher; 11 (6 %) idle | none (shoulders 6 past) | 41 (23 %) / 51 (28 %) after landing, +81…+87 | Head 47 (26 %) after landing | right forearm 100 % late in a sword strike's recovery | capsule held at 120 cm while the drawn body stands up to 63 cm above it (roll +0…+6, +24…+33) |
+| Wolf (90) | 73 (81 %) knockback; 57 (63 %) run; 51 (57 %) idle | 22 (24 %) each side | 27 (30 %) / 46 (51 %) walk | Leg 45 (50 %) walk | leg 87 % run | tail up to 70 cm outside every volume (unlisted by design) |
+| Rat (30) | 38 (127 %) quick bite | 5 (17 %) | 16 (53 %) / 19 (63 %) run | Leg 18 (60 %) run | leg 80 % run | tail up to 46 cm outside |
+| Boar (90) ⚠ #961 | 47 (52 %) heavy bite | 24 (27 %) | 21 (23 %) / 26 (29 %) run | Leg 25 (28 %) run; Head 18 (20 %) at heavy contact | leg 69 % run | |
+| Bear (130) ⚠ #961 | 81 (62 %) knockback; 66 (51 %) above the capsule rearing (heavy) | 12 (9 %) | 56 (43 %) / 62 (48 %) walk | Leg 62 (48 %) walk | leg 68 % run | |
+| Spider (46) | 96 (209 %) heavy bite | legs 23 (50 %) wider than the capsule | 9 (20 %) / 15 (33 %) | Leg 14 (30 %) run | legs 91–96 % | its blow strikes from a front leg, not the fangs (below) |
+| Lurker (30) | 77 (257 %) quick bite | body 23 (77 %) wider than the capsule | 21 (70 %) / 32 (107 %) run | Tail 29, Leg 23 | legs 100 % walk, run | |
+| Druid wolf form (drawn 80) | 71 (89 %) knockback; 51 idle | the player's capsule: 180 cm tall, 100 cm above the wolf | 23 (29 %) / 41 (51 %) walk | Leg 41 walk | head 60–87 % | volumes scaled to 90 cm on an 80 cm drawn wolf (+12.5 %) |
+| Companion wolf (80) | 76 (95 %) knockback | 9 | 24 (30 %) / 34 (43 %) run | Leg 40 walk | leg 87 % run | |
+
+The other beasts (lynx, adder, bat, crayfish, stag, badger, ram, toad) are in [report.md](report.md);
+their pattern is the same: locomotion is the worst (stag walk leg p95 46 cm, bat wings 39 cm,
+ram run leg 34 cm), and long or low bodies overhang their round capsule (adder 98 cm, stag 145 cm
+dying).
+
+### What the numbers say
+
+1. **Beast locomotion has one pose.** The zone holds a beast's single "passing stride" through its
+   whole walk and run cycle, so the legs the clients draw are up to 62 cm (bear walk) away from
+   the volumes; a player's loops are measured over their cycle (#1645), the beasts' are not.
+2. **Humanoid tracks end before the drawn action does.** After a dodge roll (+36…+60) and after a
+   landing (+81 on), the zone is back on the idle loop while the clients still draw the recovery:
+   head 47 cm, legs 35 cm off. Late in a strike's recovery, once its measured keys have run out,
+   the zone falls back to the standing pose (`hurt_pose`'s rest) while the drawn weapon stance
+   holds the forearm elsewhere. A running strike's first two
+   ticks put the volumes on the strike's first key while the drawn body is still mid-stride
+   (p95 21 cm).
+3. **Quadrupeds collide as a round post.** One upright capsule as wide as the box: a wolf's
+   muzzle and tail stand 51–73 cm past it while 22 cm of air is left either side; a lurker or
+   spider is wider than its capsule. The Druid in wolf form keeps the 1.8 m player capsule.
+4. **One body, three heights.** The Druid's wolf form is drawn 80 cm tall (the companion's
+   height), hurt at 90 cm (`WOLF_FORM_HEIGHT_UNITS`) and collides at 180 cm.
+5. **Straight capsules on bent limbs.** A single capsule per two-joint leg (spider, lurker, the
+   beasts' legs) is fitted along a bent limb, so 70–100 % of its volume is outside the drawn leg.
+6. **The bound is a bound of the volumes, not the body.** Every placed volume is inside its plan's
+   bound (#1653), but the mesh reaches past it by up to 9 cm (stag), 7 cm (humanoid roll, ram), as
+   the volumes sit inside the skin.
+
+<img src="wolf-run-t8.svg" width="640" alt="Wolf at the eighth tick of its run: the zone's single stride pose against the drawn legs, and the round capsule against the long body">
+
+*Wolf, run, tick 8: grey the drawn body's silhouette, coloured the zone's hurt volumes (head red,
+torso amber, legs green), dashed blue the collision capsule. The zone holds one stride; the drawn
+legs are elsewhere.*
+
+<img src="humanoid-sword-jump-t81.svg" width="640" alt="Humanoid 81 ticks after a jump: the zone's standing volumes against the drawn landing crouch">
+
+*Humanoid, about 1.35 s (82 ticks) after the jump: the landing track has ended and the zone's
+volumes stand while the body is still drawn in the landing crouch.*
+
+<img src="humanoid-sword-roll-t9.svg" width="640" alt="Humanoid nine ticks into a dodge roll: the tumbling body reaches far past its lowered capsule">
+
+*Humanoid, roll +9: the volumes follow the drawn tumble; the capsule, lowered to 120 cm, stays on
+the feet while the body dives 87 cm past it.*
+
+<img src="druid-wolf-form-idle-t0.svg" width="640" alt="Druid wolf form standing: an 80 cm wolf inside a 180 cm player capsule, its volumes scaled to 90 cm">
+
+*Druid wolf form: the wolf drawn at 80 cm, its volumes at 90 cm, inside the player's 180 cm capsule.*
+
+<img src="spider-idle-t0.svg" width="640" alt="Cave spider standing: thick straight leg capsules around thin bent legs">
+
+*Cave spider: one straight capsule per bent leg.*
+
+[Bear idle](bear-idle-t0.svg) and [humanoid after a roll](humanoid-sword-roll-t45.svg) are also
+included.
+
+## Strikes: drawn weapon against the zone's slash
+
+| Family | Variant | Clip | Clip rate | Gap at contact | Worst gap, −4…+2 ticks | Reach vs drawn tip + 30 | Band vs drawn blade |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Sword | First | `Sword_Regular_A` | 1.60 | 2 | **82** (−4) | 155 vs 125+30 | [−100, 200] vs [63, 222] |
+| Sword | Second | `Sword_Regular_B` | 1.33 | 3 | **39** (−3) | 158 vs 129+30 | [−100, 200] vs [123, 190] |
+| Sword | Finisher | `Sword_Regular_C` | 1.57 | 2 | **101** (−4) | 173 vs 140+30 | [−100, 200] vs [47, 246] |
+| Mace | Second | `Mace_Swing_B` | 1.33 | 2 | **39** (−4) | 130 vs 100+30 | [−100, 200] vs [111, 181] |
+| Mace | Finisher | `Mace_Swing_C` | 1.29 | 2 | **38** (−3) | 138 vs 107+30 | [−100, 200] vs [62, 230] |
+| Staff | Second | `Staff_Strike_B` | 1.33 | 2 | **33** (−3) | 109 vs 69+30 | [−100, 200] vs [25, 222] |
+| Staff | Finisher | `Staff_Strike_C` | 1.17 | 3 | **32** (−3) | 184 vs 156+30 | [−100, 200] vs [34, 235] |
+| Spear | Finisher | `Spear_Thrust_B` | 1.27 | 4 | 16 (−4) | 242 vs 214+30 | [−60, 200] vs [70, 156] |
+| every strike at rate 1.00 (running strikes, two-handed) | | | 1.00 | 2–3 | ≤ 4 | tip + 30 | |
+
+All 32 strikes are in [report.md](report.md). At the contact frame the drawn weapon is within
+2–4 cm of the zone's slash everywhere: the presenter's fit of the clip's contact to the zone's
+contact tick (#900) works. Away from the contact it does not for clips played faster or slower
+than authored: the slash's frames are taken every 1/120 s of **clip** time, while the clients play
+those clips at the fitted rate (1.17–1.60×), so the frames the zone tests 3–4 ticks before contact
+lie up to a metre from the blade drawn then. Since a body takes the blow on the first tick the
+blade meets it (#1618), these strikes can land on a body the drawn blade has not reached yet, or
+miss one it has. The reach is the drawn tip plus 30 cm within 1 cm everywhere. The height band is a
+separate hand-tuned number: its top (200 cm) is below the drawn overhead blades (up to 246 cm) and
+its bottom far below anything drawn; it only broad-phases a basic strike, so it is harmless today,
+but it is a second source. Unarmed's running strike strikes with the shoulder (`upperarm_r`), a
+joint ball with no weapon segment.
+
+## Bites: blow ball against the jaw
+
+| Beast | Attack | Striking part | Ball front | Jaw furthest (tick vs contact) | Ball − jaw |
+| --- | --- | --- | --- | --- | --- |
+| Wolf | quick / heavy | Head | 124 / 130 | 102 (0) / 108 (−2) | +22 / +22 |
+| Rat | quick / heavy | Head | 82 / 69 | 53 (0) / 46 (**+30**) | +29 / +23 |
+| Boar ⚠ | quick / heavy | Head | 105 / 118 | 79 (+7) / 92 (−1) | +25 / +26 |
+| Bear ⚠ | quick / heavy | **Leg** / Head | 141 / 151 | 103 (**+13**) / 123 (+3) | +38 / +28 |
+| Spider | quick / heavy | **Leg** | 120 / 140 | fangs 30 (0) / 49 (+1) | **+90 / +91** |
+| Lurker | quick / heavy | Head | 119 / 83 | 92 (0) / 76 (**−10**) | +27 / +7 |
+| Bat | both | **Wing** | 64 | 24 (**−24**) | +40 |
+| Badger | heavy | Head | 84 | 64 (**−50**) | +20 |
+| Crayfish | heavy | Arm (claw) | 105 | 75 (**−18**) | +30 |
+
+Centimetres ahead of the body's centre at the template's size; all beasts in [report.md](report.md).
+The ball reaching 20–40 cm past the jaw is the designed 30 cm slack plus the part's radius. The
+outliers: the striking part is "the volume reaching furthest ahead at contact", so the spider bites
+from a front leg 81–102 cm out while its fangs are at 30–49 cm, the bear's quick attack from a paw
+and the bat's from a wing; and several clips reach furthest well before or after the zone's contact
+tick (bat 24 ticks early, badger's heavy 50 early, rat's heavy 30 late).
+
+## Bounds
+
+| Plan | Bound reach | Mesh reach (where) | Bound − mesh | Capsule radius |
+| --- | --- | --- | --- | --- |
+| Humanoid | 110 | 117 (roll +10) | −7 | 30 |
+| Wolf | 109 | 113 (knockback) | −5 | 40 |
+| Boar ⚠ | 89 | 92 (heavy bite) | −3 | 45 |
+| Bear ⚠ | 129 | 131 (knockback) | −2 | 50 |
+| Spider | 122 | 119 (heavy bite) | +2 | 23 |
+| Lurker | 89 | 92 (quick bite) | −3 | 15 |
+| Stag | 177 | 185 (quick bite) | −9 | 45 |
+
+The bound encloses every volume by construction (debug builds assert it); it is not meant to
+enclose the drawn body, and the table shows by how much the drawn body exceeds it.
+
+## Reproduce
+
+```sh
+scripts/fetch-bundles.sh
+MMORPG_HARMONY_OUT=artifacts/geometry-harmony \
+  cargo test -p mmorpg-client --lib --locked print_geometry_harmony -- --ignored --nocapture
+# the export the review stage reads, for the humanoid's capsule, posture trims and strike rules
+cargo run -p mmorpg-presentation --example export-gameplay-geometry --locked -- --out artifacts/gameplay-geometry --check
+```
+
+The audit prints the tables of [report.md](report.md) (about 4 minutes on a test build) and, with
+`MMORPG_HARMONY_OUT`, writes the side and front views as SVG. Two runs give identical tables. The
+export agreed with the audit on what it covers (capsule radius 30, a roll's capsule trimmed to
+120 cm, the dagger's reaches 136/115/130/132); it has no posed mesh (`missing`: "posed joint and
+socket world transforms"), which is why the mesh comparison lives beside the hurt-volume
+generator.

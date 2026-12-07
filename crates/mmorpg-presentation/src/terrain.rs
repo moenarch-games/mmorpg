@@ -640,14 +640,7 @@ pub fn build(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) -> Vec<Draw> {
         let mesh = water_ellipse(g, c, r, metres(w.surface));
         let mut mat = material(0xffffff, false);
         // The wetlands' waters are peat-stained pools; every other lake is clear (#1342).
-        let marsh = mmorpg_core::greyhaven_vale::marsh::WATERS
-            .iter()
-            .any(|marsh| marsh.name == w.name);
-        mat.water = Some(if marsh {
-            crate::water::POOL
-        } else {
-            crate::water::LAKE
-        });
+        mat.water = Some(crate::water::still(w.name));
         water.push(Draw {
             id: format!("water-{i}"),
             resource_key: format!("scenery:water:{i}"),

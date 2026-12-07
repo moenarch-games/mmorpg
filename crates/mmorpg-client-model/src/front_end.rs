@@ -85,6 +85,8 @@ pub fn modes(platform: Platform) -> [ModeCard; 2] {
 pub enum MenuAction {
     Resume,
     Settings,
+    /// Edit HUD (#1650): arrange, scale and hide HUD panels, or reset them to defaults.
+    EditHud,
     /// Reset Character (#1525): after [`RESET_CHARACTER`]'s confirmation, ask the zone to
     /// return a stuck character to its release spot.
     ResetCharacter,
@@ -100,7 +102,7 @@ pub struct MenuEntry {
     pub label: &'static str,
 }
 
-/// The game menu (#636) in `mode`: Resume, Settings, Greyhaven's Reset Character (#1525),
+/// The game menu (#636) in `mode`: Resume, Settings, Edit HUD (#1650), Greyhaven's Reset Character (#1525),
 /// then the way out this platform has. The browser returns to the mode's selection screen; the
 /// native window claims its character for the whole session, so it quits.
 #[must_use]
@@ -113,6 +115,10 @@ pub fn game_menu(platform: Platform, mode: Mode) -> Vec<MenuEntry> {
         MenuEntry {
             action: MenuAction::Settings,
             label: "Settings",
+        },
+        MenuEntry {
+            action: MenuAction::EditHud,
+            label: "Edit HUD",
         },
     ];
     if mode == Mode::Greyhaven {
@@ -257,15 +263,27 @@ mod tests {
         };
         assert_eq!(
             labels(Platform::Browser, Mode::Greyhaven),
-            ["Resume", "Settings", "Reset Character", "Characters"]
+            [
+                "Resume",
+                "Settings",
+                "Edit HUD",
+                "Reset Character",
+                "Characters"
+            ]
         );
         assert_eq!(
             labels(Platform::Browser, Mode::BattleRoyale),
-            ["Resume", "Settings", "Change loadout"]
+            ["Resume", "Settings", "Edit HUD", "Change loadout"]
         );
         assert_eq!(
             labels(Platform::Native, Mode::Greyhaven),
-            ["Resume", "Settings", "Reset Character", "Quit game"]
+            [
+                "Resume",
+                "Settings",
+                "Edit HUD",
+                "Reset Character",
+                "Quit game"
+            ]
         );
     }
 

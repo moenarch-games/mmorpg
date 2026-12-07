@@ -389,6 +389,82 @@ fn combat_marks() -> Vec<String> {
         .collect()
 }
 
+/// The per-frame lookup of the body of water the camera is in (#1530): over the first `bodies`
+/// of Greyhaven's water volumes, the most bodies and air pockets one frame tests, at an eye on
+/// dry land (every body tested), under Stillwater, over the village brook and in the Sunken
+/// Shrine's air pocket.
+fn water_lookup() -> Vec<String> {
+    use mmorpg_core::greyhaven_vale;
+    use mmorpg_presentation::water::{LookupWork, bodies, body_at_counted};
+    let content = greyhaven_vale::content();
+    let all = bodies(content.waters());
+    let lake = greyhaven_vale::stillwater_lake();
+    let metres = |units: i32| units as f32 / 100.;
+    let pocket = greyhaven_vale::shrine::AIR_POCKET;
+    let eyes = [
+        [0., 40., -400.],
+        [
+            metres(lake.centre[0]),
+            metres(lake.surface) - 1.5,
+            metres(lake.centre[1]),
+        ],
+        [-9., 1.7, 32.],
+        std::array::from_fn(|axis| metres(pocket.min[axis] + pocket.max[axis]) / 2.),
+    ];
+    WATER_BODIES
+        .into_iter()
+        .map(|count| {
+            assert!(
+                all.len() >= count,
+                "Greyhaven has {} water volumes",
+                all.len()
+            );
+            let mut most = LookupWork::default();
+            for eye in eyes {
+                let mut work = LookupWork::default();
+                let _ = body_at_counted(&all[..count], eye, &mut work);
+                most.bodies_tested = most.bodies_tested.max(work.bodies_tested);
+                most.pockets_tested = most.pockets_tested.max(work.pockets_tested);
+            }
+            let pockets = all[..count]
+                .iter()
+                .map(mmorpg_presentation::water::Body::air_pockets)
+                .sum();
+            sample(
+                &[("bodies", count)],
+                &[
+                    ("bodies_tested", most.bodies_tested),
+                    ("pockets_tested", most.pockets_tested),
+                    ("air_pockets", pockets),
+                ],
+            )
+        })
+        .collect()
+}
+
+/// Prefixes of Greyhaven's water volumes `water_lookup` samples.
+const WATER_BODIES: [usize; 3] = [8, 32, 80];
+
+/// The water batch the native and WebGPU renderers submit every frame instead of retaining
+/// (#1530, so render-engine finds its reflection planes): one instance per draw of the static
+/// scene's water, whatever the camera sees.
+fn water_submission(scene: &StaticScene) -> Vec<String> {
+    vec![sample(
+        &[("frames", 1)],
+        &[
+            ("water_instances", scene.water.len()),
+            (
+                "water_surfaces",
+                scene
+                    .water
+                    .iter()
+                    .filter(|draw| draw.material.water.is_some())
+                    .count(),
+            ),
+        ],
+    )]
+}
+
 fn main() {
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     if std::env::args().any(|arg| arg == "--report") {
@@ -465,6 +541,8 @@ fn main() {
         })
         .collect();
     let operations = [
+        ("water-body-lookup", water_lookup()),
+        ("water-surface-submission", water_submission(&scene)),
         ("camera-only-frames", camera),
         ("region-walk", walk),
         ("unit-frame", unit_frames),

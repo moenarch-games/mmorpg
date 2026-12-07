@@ -214,6 +214,7 @@ impl Preview {
             draws: Vec::new(),
             lighting,
             particle_sites: Default::default(),
+            water_bodies: Default::default(),
             particle_seconds: 0.,
             particles_animated: false,
             impacts: Vec::new(),
@@ -330,6 +331,8 @@ pub struct PageWorld {
     training_geometry: bool,
     /// Review only (#1530): the water drawn without its effects (render-engine#229).
     water_effects_hidden: bool,
+    /// Review only (#1530): the hour the sky and lights are drawn at, instead of the zone's.
+    review_hour: Option<f32>,
     /// The page's graphics settings (#1383): its preset, world detail and render scale.
     quality: PageQuality,
     /// The viewer's headwear style, as the page's look names it; `None` wears none.
@@ -765,6 +768,12 @@ impl PageWorld {
         self.water_effects_hidden = !shown;
     }
 
+    /// Review only (#1530): draws the sky and lights at `hour` (0 to 24) instead of the zone's
+    /// hour, as the WebGL 2 page's presentation time does; `None` follows the zone again.
+    pub fn set_review_hour(&mut self, hour: Option<f32>) {
+        self.review_hour = hour.filter(|hour| hour.is_finite());
+    }
+
     pub fn set_training_geometry(&mut self, shown: bool) {
         self.training_geometry = shown;
         if let Some(zone) = &mut self.zone {
@@ -996,13 +1005,16 @@ impl App for PageWorld {
             return;
         };
         let begin = Instant::now();
-        let frame = zone.presentation.page_frame(
+        let mut frame = zone.presentation.page_frame(
             &scene.world,
             begin,
             view,
             [info.width, info.height],
             !state.resident,
         );
+        if let Some(hour) = self.review_hour {
+            frame.lighting.set_hour(hour);
+        }
         let built = Instant::now();
         if !state.resident {
             // Uploaded, and the viewer's own figure with it: its art is asked for by these

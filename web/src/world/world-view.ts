@@ -1934,6 +1934,8 @@ export class WorldView {
           throw new Error("Presentation time must be finite");
         }
         this.#presentationTime = seconds;
+        // The WebGPU world draws its own sky: the same hour, for review shots on either renderer (#1530).
+        this.#gpu?.setReviewHour(seconds === null ? null : wasm.pagesHour(seconds, true));
       },
       presentationFrame: () => ({
         environment: this.#lastEnvironment,

@@ -41,6 +41,150 @@ pub struct Water {
     pub caustics: f32,
     /// The caustic network's cell size in metres.
     pub caustic_scale: f32,
+    /// The surface's mesh carries per-vertex inputs ([`stream_inputs`], render-engine#229):
+    /// the local current as a factor of [`Water::flow`] and the foam it allows.
+    pub vertex_inputs: bool,
+}
+
+/// A stream surface vertex's inputs (#1530, render-engine#229 `vertex_inputs`) from the drawn
+/// geography under it: `across` 0 on the centre line to 1 at the bank, `depth` the metres of
+/// water over the drawn bed at its station's centre, `mouth` 0 where the stream meets a lake to
+/// 1 a few metres up it. Returns the local current as a factor of the stream's own (riffles
+/// over shallow gravel, slower pools, slack water along the banks and into a lake) and the foam
+/// allowed (along the banks, and mid-stream only over riffles). Presentation only: the
+/// authoritative current is core's, one speed per channel.
+#[must_use]
+pub fn stream_inputs(across: f64, depth: f64, mouth: f64) -> [f64; 2] {
+    // 0 over a deep pool (0.6 m or more) to 1 over a shallow riffle (0.15 m or less).
+    let riffle = ((0.6 - depth) / 0.45).clamp(0., 1.);
+    let across = across.clamp(0., 1.);
+    let mouth = mouth.clamp(0., 1.);
+    let current = (0.7 + 0.65 * riffle) * (1. - 0.6 * across * across) * (0.35 + 0.65 * mouth);
+    let foam = (0.3 + 0.5 * riffle) + (1. - (0.3 + 0.5 * riffle)) * across;
+    [current, foam]
+}
+
+/// A body of water the camera can look through from inside (#1530, render-engine#230): one of
+/// the content's authoritative water volumes, the box the renderer's underwater optics fill
+/// (its top the flat surface) and the preset its surface is drawn with, so the view from
+/// inside matches the view from above. Presentation only: swimming, breath and currents stay
+/// core's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Body {
+    volume: mmorpg_core::WaterVolume,
+    /// The box's corners in metres; `max[1]` is the surface.
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub water: Water,
+}
+
+impl Body {
+    /// How many breathable air pockets the body holds.
+    #[must_use]
+    pub fn air_pockets(&self) -> usize {
+        self.volume.air_pockets.len()
+    }
+}
+
+/// How far below its surface a body's box reaches, in metres: past every Greyhaven bed, which
+/// the opaque scene draws and which hides what lies beyond it.
+const BODY_DEPTH_METRES: f32 = 40.;
+/// A camera this far above a body's surface, over its footprint, still gets its volume: the
+/// waterline sweeps across the frame as a swimming camera crosses the surface.
+const ABOVE_SURFACE_UNITS: i32 = 300;
+
+/// The preset a still body's surface is drawn with: the wetlands' peat pools, every other lake
+/// clear.
+#[must_use]
+pub fn still(name: &str) -> Water {
+    if mmorpg_core::greyhaven_vale::marsh::WATERS
+        .iter()
+        .any(|marsh| marsh.name == name)
+    {
+        POOL
+    } else {
+        LAKE
+    }
+}
+
+/// The content's water volumes as bodies, in content order.
+#[must_use]
+pub fn bodies(waters: &[mmorpg_core::WaterVolume]) -> Vec<Body> {
+    let m = |units: i32| units as f32 / mmorpg_core::UNITS_PER_METRE as f32;
+    waters
+        .iter()
+        .map(|volume| {
+            let (min, max, water) = match &volume.channel {
+                Some(channel) => {
+                    let along = |axis: usize| channel.points.iter().map(move |p| p[axis]);
+                    let (x0, x1) = (along(0).min(), along(0).max());
+                    let (z0, z1) = (along(1).min(), along(1).max());
+                    let w = channel.half_width;
+                    (
+                        [x0.unwrap_or(0) - w, z0.unwrap_or(0) - w],
+                        [x1.unwrap_or(0) + w, z1.unwrap_or(0) + w],
+                        stream(m(channel.current)),
+                    )
+                }
+                None => (
+                    [
+                        volume.centre[0] - volume.radii[0],
+                        volume.centre[1] - volume.radii[1],
+                    ],
+                    [
+                        volume.centre[0] + volume.radii[0],
+                        volume.centre[1] + volume.radii[1],
+                    ],
+                    still(&volume.name),
+                ),
+            };
+            let surface = m(volume.surface);
+            Body {
+                volume: volume.clone(),
+                min: [m(min[0]), surface - BODY_DEPTH_METRES, m(min[1])],
+                max: [m(max[0]), surface, m(max[1])],
+                water,
+            }
+        })
+        .collect()
+}
+
+/// The body the camera at `eye` (metres) is in or just above: the first whose footprint holds
+/// it, as core's water modes take the first volume over a unit's feet; none with the eye in an
+/// air pocket, which is breathable.
+#[must_use]
+pub fn body_at(bodies: &[Body], eye: [f32; 3]) -> Option<&Body> {
+    body_at_counted(bodies, eye, &mut LookupWork::default())
+}
+
+/// [`body_at`]'s work, counted for `.performance/contract.json`'s `water-body-lookup`: it
+/// runs once a frame, over every body and air pocket at most.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LookupWork {
+    /// Air pockets the eye was tested against.
+    pub pockets_tested: usize,
+    /// Bodies whose footprint the eye was tested against.
+    pub bodies_tested: usize,
+}
+
+/// [`body_at`], adding its work to `work`.
+pub fn body_at_counted<'a>(
+    bodies: &'a [Body],
+    eye: [f32; 3],
+    work: &mut LookupWork,
+) -> Option<&'a Body> {
+    let units = eye.map(|v| (v * mmorpg_core::UNITS_PER_METRE as f32).round() as i32);
+    for pocket in bodies.iter().flat_map(|body| &body.volume.air_pockets) {
+        work.pockets_tested += 1;
+        if pocket.contains(units) {
+            return None;
+        }
+    }
+    bodies.iter().find(|body| {
+        work.bodies_tested += 1;
+        body.volume.contains(units[0], units[2])
+            && units[1] <= body.volume.surface + ABOVE_SURFACE_UNITS
+    })
 }
 
 /// Clear woodland streams (#1342): shallow gravel shows almost untinted, a faint green-amber
@@ -68,6 +212,8 @@ pub const fn stream(current_metres_per_second: f32) -> Water {
         foam_width: 0.3,
         caustics: 0.18,
         caustic_scale: 0.3,
+        // Local currents and foam masks from the drawn course (#1530): [`stream_inputs`].
+        vertex_inputs: true,
     }
 }
 
@@ -92,6 +238,7 @@ pub const LAKE: Water = Water {
     foam_width: 0.2,
     caustics: 0.12,
     caustic_scale: 0.45,
+    vertex_inputs: false,
 };
 
 /// The wetlands' pools (#426): still, peat-stained water that browns quickly with depth.
@@ -114,4 +261,50 @@ pub const POOL: Water = Water {
     foam_width: 0.3,
     caustics: 0.,
     caustic_scale: 0.35,
+    vertex_inputs: false,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmorpg_core::greyhaven_vale;
+
+    #[test]
+    fn the_camera_takes_the_body_over_it_but_not_in_an_air_pocket() {
+        let content = greyhaven_vale::content();
+        let bodies = bodies(content.waters());
+        assert_eq!(bodies.len(), content.waters().len());
+        let lake = greyhaven_vale::stillwater_lake();
+        let surface = lake.surface as f32 / 100.;
+        let [x, z] = lake.centre.map(|v| v as f32 / 100.);
+        let under = body_at(&bodies, [x, surface - 1.5, z]).expect("under Stillwater");
+        assert_eq!(under.max[1], surface);
+        assert_eq!(under.water, LAKE);
+        assert!(
+            body_at(&bodies, [x, surface + 10., z]).is_none(),
+            "high above"
+        );
+        assert!(
+            body_at(&bodies, [x + 40., surface - 1.5, z]).is_none(),
+            "off its shore"
+        );
+        let pocket = greyhaven_vale::shrine::AIR_POCKET;
+        let inside =
+            std::array::from_fn(|axis| (pocket.min[axis] + pocket.max[axis]) as f32 / 200.);
+        assert!(body_at(&bodies, inside).is_none(), "breathable");
+        // Every channel is drawn as a stream that reads its vertex inputs.
+        for (body, volume) in bodies.iter().zip(content.waters()) {
+            assert_eq!(body.water.vertex_inputs, volume.channel.is_some());
+        }
+    }
+
+    #[test]
+    fn streams_run_fast_over_riffles_and_slack_at_their_banks_and_mouths() {
+        let [riffle, riffle_foam] = stream_inputs(0., 0.1, 1.);
+        let [pool, pool_foam] = stream_inputs(0., 1., 1.);
+        let [bank, bank_foam] = stream_inputs(1., 0.1, 1.);
+        let [mouth, _] = stream_inputs(0., 0.1, 0.);
+        assert!(riffle > 1. && pool < 1. && bank < riffle && mouth < riffle);
+        assert!(bank_foam == 1. && riffle_foam > pool_foam && pool_foam > 0.);
+    }
+}

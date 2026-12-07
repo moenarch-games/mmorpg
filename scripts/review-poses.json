@@ -73,6 +73,41 @@
       "target": [-9, -0.1, 32.3]
     },
     {
+      "name": "stillwater-shore-day",
+      "note": "Stillwater from its eastern shore by day: the banks and trees in local reflections, the shelf's depth (#1530)",
+      "eye": [-63.5, 13.74, -49],
+      "target": [-82, 11.15, -56],
+      "hour": 10
+    },
+    {
+      "name": "stillwater-shore-dusk",
+      "note": "The same shore at dusk (#1530)",
+      "eye": [-63.5, 13.74, -49],
+      "target": [-82, 11.15, -56],
+      "hour": 18.3
+    },
+    {
+      "name": "brook-bridge",
+      "note": "The village brook under its timber crossing: currents, riffle foam and reflections of the deck (#1530)",
+      "eye": [7, 1.74, 29],
+      "target": [0, 0.3, 32],
+      "hour": 15
+    },
+    {
+      "name": "stillwater-under",
+      "note": "Under Stillwater's surface: the bed through the water and the surface from below (#1530; WebGPU and native only)",
+      "eye": [-82, 9.75, -51],
+      "target": [-94, 8.95, -57],
+      "hour": 13
+    },
+    {
+      "name": "stillwater-waterline",
+      "note": "The camera at Stillwater's surface: the waterline across the frame (#1530; WebGPU and native only)",
+      "eye": [-80, 11.18, -50],
+      "target": [-95, 11.15, -58],
+      "hour": 13
+    },
+    {
       "name": "wolfrun-ruins-arch",
       "note": "Key art: the Wolfrun ruins' arch at eye level against the low sun, the tomb framed in it, stags either side (#1693)",
       "eye": [-76.5, 12.7, 47.7],

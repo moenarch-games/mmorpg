@@ -1,8 +1,9 @@
 //! Windows of the game interface: chat, quest tracker/log, NPC dialogue,
 //! vendor, bags, character, loot and the party frame. Each control only names a shared command.
-use super::{GameUi, LogTab, UiFrame, UiIntent, chat, line_color, panel_frame};
+use super::{CHAT, GameUi, LogTab, PARTY, UiFrame, UiIntent, chat, line_color};
 use crate::interaction::NpcContext;
 use egui::{Align2, Color32, RichText, Vec2};
+use mmorpg_client_model::hud_layout::HudWidget;
 use mmorpg_client_model::items::{
     ATTRIBUTE_NAMES, item_detail, item_line, item_name, offer_available, offer_limit_text,
     offer_text, sale, slot_title,
@@ -100,10 +101,8 @@ impl GameUi {
         snapshot: &ZoneSnapshot,
         intents: &mut Vec<UiIntent>,
     ) {
-        let Some(state) = &snapshot.party else {
-            return;
-        };
-        if let Some(invite) = &state.invite {
+        let state = snapshot.party.as_ref();
+        if let Some(invite) = state.and_then(|state| state.invite.as_ref()) {
             egui::Window::new("Party invite")
                 .anchor(Align2::CENTER_TOP, Vec2::new(0.0, 180.0))
                 .resizable(false)
@@ -124,37 +123,44 @@ impl GameUi {
                     });
                 });
         }
-        let Some(frame) = party_model::party_frame(state, snapshot.viewer_id) else {
+        let Some(frame) =
+            state.and_then(|state| party_model::party_frame(state, snapshot.viewer_id))
+        else {
+            // Edit HUD arranges the frame without a party (#1650).
+            let size = Vec2::new(200.0, 60.0);
+            self.hud.placeholder(ctx, HudWidget::Party, PARTY, size);
             return;
         };
-        egui::Area::new(egui::Id::unique("party-frame"))
-            .anchor(Align2::LEFT_TOP, Vec2::new(12.0, 200.0))
-            .show(ctx, |ui| {
-                panel_frame().show(ui, |ui| {
-                    ui.set_width(200.0);
-                    ui.label(RichText::new("Party").strong());
-                    for row in &frame.rows {
-                        ui.horizontal(|ui| {
-                            let text = row.line();
-                            let color = if row.online {
-                                Color32::from_gray(225)
-                            } else {
-                                Color32::from_gray(130)
-                            };
-                            ui.label(RichText::new(text).color(color));
-                            if frame.leads && !row.you && ui.small_button("Kick").clicked() {
-                                intents.push(UiIntent::Party(PartyRequest::Kick {
-                                    member: row.index,
-                                    version: frame.version,
-                                }));
-                            }
-                        });
-                    }
-                    if ui.button("Leave party").clicked() {
-                        intents.push(UiIntent::Party(PartyRequest::Leave));
-                    }
-                });
+        if !self.hud.shown(HudWidget::Party) {
+            return;
+        }
+        let panel = self.hud.frame();
+        self.hud.area(ctx, HudWidget::Party, PARTY).show(ctx, |ui| {
+            panel.show(ui, |ui| {
+                ui.set_width(200.0);
+                ui.label(RichText::new("Party").strong());
+                for row in &frame.rows {
+                    ui.horizontal(|ui| {
+                        let text = row.line();
+                        let color = if row.online {
+                            Color32::from_gray(225)
+                        } else {
+                            Color32::from_gray(130)
+                        };
+                        ui.label(RichText::new(text).color(color));
+                        if frame.leads && !row.you && ui.small_button("Kick").clicked() {
+                            intents.push(UiIntent::Party(PartyRequest::Kick {
+                                member: row.index,
+                                version: frame.version,
+                            }));
+                        }
+                    });
+                }
+                if ui.button("Leave party").clicked() {
+                    intents.push(UiIntent::Party(PartyRequest::Leave));
+                }
             });
+        });
     }
 
     pub(super) fn chat_frame(
@@ -163,62 +169,65 @@ impl GameUi {
         snapshot: &ZoneSnapshot,
         intents: &mut Vec<UiIntent>,
     ) {
-        egui::Area::new(egui::Id::unique("chat"))
-            .anchor(Align2::LEFT_BOTTOM, Vec2::new(12.0, -12.0))
-            .show(ctx, |ui| {
-                panel_frame().show(ui, |ui| {
-                    ui.set_width(300.0);
-                    ui.horizontal(|ui| {
-                        ui.selectable_value(&mut self.log_tab, LogTab::Chat, "Chat");
-                        ui.selectable_value(&mut self.log_tab, LogTab::Combat, "Combat");
+        // A hidden chat (#1650) still opens while the player types a line.
+        if !self.hud.shown(HudWidget::Chat) && !self.chat_focus_requested && !self.chat_focused {
+            return;
+        }
+        let panel = self.hud.frame();
+        self.hud.area(ctx, HudWidget::Chat, CHAT).show(ctx, |ui| {
+            panel.show(ui, |ui| {
+                ui.set_width(300.0);
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.log_tab, LogTab::Chat, "Chat");
+                    ui.selectable_value(&mut self.log_tab, LogTab::Combat, "Combat");
+                });
+                let lines = match self.log_tab {
+                    LogTab::Chat => &self.logs.chat,
+                    LogTab::Combat => &self.logs.combat,
+                };
+                egui::ScrollArea::vertical()
+                    .max_height(130.0)
+                    .stick_to_bottom(true)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for line in lines.lines() {
+                            ui.label(
+                                RichText::new(&line.text)
+                                    .size(12.5)
+                                    .color(line_color(line.kind)),
+                            );
+                        }
                     });
-                    let lines = match self.log_tab {
-                        LogTab::Chat => &self.logs.chat,
-                        LogTab::Combat => &self.logs.combat,
-                    };
-                    egui::ScrollArea::vertical()
-                        .max_height(130.0)
-                        .stick_to_bottom(true)
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            for line in lines.lines() {
-                                ui.label(
-                                    RichText::new(&line.text)
-                                        .size(12.5)
-                                        .color(line_color(line.kind)),
-                                );
+                let edit = ui.add(
+                    egui::TextEdit::singleline(&mut self.chat_text)
+                        .hint_text("Enter to chat · /s /y /invite /leave /wave /bow /sit")
+                        .desired_width(f32::INFINITY),
+                );
+                if self.chat_focus_requested {
+                    edit.request_focus();
+                    self.chat_focus_requested = false;
+                }
+                if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    let raw = std::mem::take(&mut self.chat_text);
+                    if let Some(party) = party_model::parse_party_chat(&raw) {
+                        match party.map(|command| party_request(snapshot, command)) {
+                            Ok(Ok(request)) => intents.push(UiIntent::Party(request)),
+                            Ok(Err(problem)) | Err(problem) => {
+                                self.logs.note(chat::LineKind::System, problem);
                             }
-                        });
-                    let edit = ui.add(
-                        egui::TextEdit::singleline(&mut self.chat_text)
-                            .hint_text("Enter to chat · /s /y /invite /leave /wave /bow /sit")
-                            .desired_width(f32::INFINITY),
-                    );
-                    if self.chat_focus_requested {
-                        edit.request_focus();
-                        self.chat_focus_requested = false;
-                    }
-                    if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        let raw = std::mem::take(&mut self.chat_text);
-                        if let Some(party) = party_model::parse_party_chat(&raw) {
-                            match party.map(|command| party_request(snapshot, command)) {
-                                Ok(Ok(request)) => intents.push(UiIntent::Party(request)),
-                                Ok(Err(problem)) | Err(problem) => {
-                                    self.logs.note(chat::LineKind::System, problem);
-                                }
-                            }
-                        } else if !raw.trim().is_empty() {
-                            match chat::parse_chat_input(&raw) {
-                                Ok(command) => intents.push(UiIntent::Command(command)),
-                                Err(problem) => {
-                                    self.logs.note(chat::LineKind::System, problem);
-                                }
+                        }
+                    } else if !raw.trim().is_empty() {
+                        match chat::parse_chat_input(&raw) {
+                            Ok(command) => intents.push(UiIntent::Command(command)),
+                            Err(problem) => {
+                                self.logs.note(chat::LineKind::System, problem);
                             }
                         }
                     }
-                    self.chat_focused = edit.has_focus();
-                });
+                }
+                self.chat_focused = edit.has_focus();
             });
+        });
     }
 
     pub(super) fn quest_tracker(&mut self, ui: &mut egui::Ui, frame: &UiFrame<'_>) {

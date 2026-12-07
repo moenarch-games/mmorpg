@@ -13,6 +13,9 @@ pub struct Geometry {
     /// Vertex colour alpha per vertex, or empty for opaque: a ground overlay's weight over
     /// [`crate::ground::OVERLAY_ALPHA`].
     pub alpha: Vec<f64>,
+    /// A water surface's per-vertex inputs, or empty: its local current factor and the foam
+    /// it allows ([`crate::water::stream_inputs`], #1530).
+    pub water: Vec<[f64; 2]>,
     pub indices: Vec<u32>,
 }
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]

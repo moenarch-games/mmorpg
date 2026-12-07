@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, describe, storedToken, storeToken, type Project, type Summary, type TaskState } from "./api";
 import { usePanel } from "./panel";
+import { KIND_FILTERS, matchesKind, type KindFilter } from "./queue";
 import { formatRoute, parseRoute, type Route } from "./route";
 import { TaskView } from "./TaskView";
 
@@ -213,13 +214,14 @@ function Workspace({ token, project, route, onUnauthorized }: {
   const [stateFilter, setStateFilter] = useState<StateFilter>("open");
   const [assignment, setAssignment] = useState<Assignment>("all");
   const [assetFilter, setAssetFilter] = useState("");
+  const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [generation, setGeneration] = useState(0);
   const refresh = useCallback(() => setGeneration((value) => value + 1), []);
   // Phone only (studio.css): the queue shows when no task is open; opening a task folds it away.
   const [queueOpen, setQueueOpen] = useState(route.task === null);
   useEffect(() => { setQueueOpen(route.task === null); }, [route.task]);
   const [filtersOpen, toggleFilters] = usePanel("queue.filters", false);
-  const activeFilters = Number(stateFilter !== "open") + Number(assignment !== "all") + Number(assetFilter !== "");
+  const activeFilters = Number(stateFilter !== "open") + Number(assignment !== "all") + Number(assetFilter !== "") + Number(kindFilter !== "all");
 
   useEffect(() => {
     let alive = true;
@@ -239,9 +241,10 @@ function Workspace({ token, project, route, onUnauthorized }: {
     .filter((task) => stateFilter === "all" || (stateFilter === "open" ? task.state === "pending" || task.state === "in_review" : task.state === stateFilter))
     .filter((task) => assignment === "all" || (assignment === "mine" ? task.reviewer === project.actor : task.reviewer === null))
     .filter((task) => !assetFilter || task.asset.toLowerCase().includes(assetFilter.toLowerCase()))
+    .filter((task) => matchesKind(task, kindFilter))
     // The next task to review first: mine in review, then unclaimed pending, oldest change first.
     .sort((a, b) => rank(a, project.actor) - rank(b, project.actor) || a.updated_at - b.updated_at || a.id - b.id),
-  [tasks, stateFilter, assignment, assetFilter, project.actor]);
+  [tasks, stateFilter, assignment, assetFilter, kindFilter, project.actor]);
 
   const next = shown.find((task) => task.state === "pending" || (task.state === "in_review" && task.reviewer === project.actor));
   const openNext = useCallback(() => {
@@ -287,6 +290,12 @@ function Workspace({ token, project, route, onUnauthorized }: {
               <option value="unassigned">Unassigned</option>
             </select>
           </label>
+          <label>
+            <span>Kind</span>
+            <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value as KindFilter)}>
+              {KIND_FILTERS.map((filter) => <option key={filter.value} value={filter.value}>{filter.label}</option>)}
+            </select>
+          </label>
           <label className="wide">
             <span>Asset</span>
             <input type="search" placeholder="figure/ranger" value={assetFilter} onChange={(event) => setAssetFilter(event.target.value)} />
@@ -311,7 +320,7 @@ function Workspace({ token, project, route, onUnauthorized }: {
                   <span className="asset">{task.asset}</span>
                   <span className={`state ${task.state}`}>{STATE_LABEL[task.state]}</span>
                   <span className="meta">
-                    #{task.id} · r{task.revision} · {task.reviewer ? (task.reviewer === project.actor ? "assigned to me" : shortActor(task.reviewer)) : "unassigned"}
+                    #{task.id} · r{task.revision}{task.established ? " · established" : ""} · {task.reviewer ? (task.reviewer === project.actor ? "assigned to me" : shortActor(task.reviewer)) : "unassigned"}
                   </span>
                   {task.failed_checks > 0
                     ? <span className="checks failing">{task.failed_checks} of {task.checks} checks failing</span>

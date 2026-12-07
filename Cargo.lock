@@ -5591,7 +5591,7 @@ dependencies = [
 [[package]]
 name = "render-engine"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/render-engine.git?branch=main#e4d9530f07de9767440a72c2c2e9fffc3073d774"
+source = "git+https://github.com/moritzbrantner/render-engine.git?branch=main#7283671b76a4913308c48d8755518e27e7ed8948"
 dependencies = [
  "bevy_mikktspace",
  "bytemuck",
@@ -5606,7 +5606,7 @@ dependencies = [
 [[package]]
 name = "render-engine-web"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/render-engine.git?branch=main#e4d9530f07de9767440a72c2c2e9fffc3073d774"
+source = "git+https://github.com/moritzbrantner/render-engine.git?branch=main#7283671b76a4913308c48d8755518e27e7ed8948"
 dependencies = [
  "js-sys",
  "render-engine",

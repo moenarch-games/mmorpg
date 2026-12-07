@@ -1,5 +1,6 @@
 //! Native composition of the shared consumer catalog and settings-core.
 //! Values are client preferences only; bindings retain input-bindings ownership.
+use mmorpg_client_model::hud_layout::{HudLayout, HudValue};
 use serde::Deserialize;
 use settings_core::{
     PreservedEntries, SettingDefinition, SettingId, SettingScope, SettingValue, SettingsRegistry,
@@ -356,6 +357,24 @@ impl Preferences {
         }
     }
 
+    /// The HUD arrangement the stored preferences describe (#1650).
+    #[must_use]
+    pub fn hud_layout(&self) -> HudLayout {
+        HudLayout::from_settings(|id| self.value(id).ok().map(hud_value))
+    }
+
+    /// Stores `layout` (#1650): changed values as overrides, defaults reset, so a reset HUD keeps
+    /// no overrides. Saving to disk is the caller's, as for every other change.
+    pub fn set_hud_layout(&mut self, layout: &HudLayout) -> Result<(), String> {
+        for (id, value) in layout.to_settings() {
+            match value {
+                Some(value) => self.set(&id, setting_value(value))?,
+                None => self.reset(&id)?,
+            }
+        }
+        Ok(())
+    }
+
     pub fn set(&mut self, raw_id: &str, value: SettingValue) -> Result<(), String> {
         let (id, scope) = self.known(raw_id)?;
         self.scopes
@@ -442,6 +461,25 @@ fn durable_scopes() -> [(SettingScope, &'static str); 2] {
         (SettingScope::Device, "settings.device.json"),
     ]
 }
+/// A settings value as the shared HUD definition reads it.
+fn hud_value(value: &SettingValue) -> HudValue {
+    match value {
+        SettingValue::Bool(value) => HudValue::Bool(*value),
+        SettingValue::Integer(value) => HudValue::Integer(*value),
+        SettingValue::Number(value) => HudValue::Number(*value),
+        SettingValue::Text(value) | SettingValue::Choice(value) => HudValue::Choice(value.clone()),
+    }
+}
+
+fn setting_value(value: HudValue) -> SettingValue {
+    match value {
+        HudValue::Bool(value) => SettingValue::Bool(value),
+        HudValue::Integer(value) => SettingValue::Integer(value),
+        HudValue::Number(value) => SettingValue::Number(value),
+        HudValue::Choice(value) => SettingValue::Choice(value),
+    }
+}
+
 fn message(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
@@ -449,6 +487,72 @@ fn message(error: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The catalogue stores exactly the shared HUD definition's settings (#1650), with its
+    /// limits and defaults, and a saved arrangement reloads from the User file.
+    #[test]
+    fn hud_layout_settings_match_the_shared_definition_and_persist() {
+        use mmorpg_client_model::hud_layout::{
+            Anchor, HudWidget, INTERFACE_SCALE, MAX_OFFSET, OPACITY, PANEL_SCALE,
+        };
+        use settings_core::SettingKind;
+        let mut preferences = Preferences::new().unwrap();
+        let catalogued: BTreeSet<String> = preferences
+            .presentation()
+            .iter()
+            .map(|entry| entry.id.to_string())
+            .filter(|id| id.starts_with("hud."))
+            .collect();
+        let shared: BTreeSet<String> = HudLayout::setting_ids().into_iter().collect();
+        assert_eq!(catalogued, shared);
+        let number = |id: &str| match preferences.definition(id).unwrap().kind {
+            SettingKind::Number { min, max } => (min as f32, max as f32),
+            ref other => panic!("{id}: {other:?}"),
+        };
+        assert_eq!(
+            number("hud.ui_scale"),
+            (INTERFACE_SCALE.min, INTERFACE_SCALE.max)
+        );
+        assert_eq!(number("hud.panel_opacity"), (OPACITY.min, OPACITY.max));
+        for widget in HudWidget::ALL {
+            let id = widget.setting(mmorpg_client_model::hud_layout::Field::Scale);
+            assert_eq!(number(&id), (PANEL_SCALE.min, PANEL_SCALE.max));
+            let x = widget.setting(mmorpg_client_model::hud_layout::Field::X);
+            let bound = i64::from(MAX_OFFSET);
+            assert_eq!(
+                preferences.definition(&x).unwrap().kind,
+                SettingKind::Integer {
+                    min: -bound,
+                    max: bound
+                }
+            );
+            let anchor = widget.setting(mmorpg_client_model::hud_layout::Field::Anchor);
+            let options: Vec<String> = Anchor::ALL.iter().map(|a| a.id().to_owned()).collect();
+            assert_eq!(
+                preferences.definition(&anchor).unwrap().kind,
+                SettingKind::Choice { options }
+            );
+        }
+        assert_eq!(preferences.hud_layout(), HudLayout::default());
+
+        let mut layout = HudLayout::default();
+        layout.placement_mut(HudWidget::Minimap).anchor = Anchor::BottomRight;
+        layout.placement_mut(HudWidget::Minimap).offset = [-30.0, -200.0];
+        layout.placement_mut(HudWidget::Chat).visible = false;
+        layout.ui_scale = 1.2;
+        preferences.set_hud_layout(&layout).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        preferences.save(directory.path()).unwrap();
+        let (reloaded, problems) = Preferences::load(directory.path()).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(reloaded.hud_layout(), layout);
+
+        // Reset HUD to defaults leaves no HUD override behind.
+        preferences.set_hud_layout(&HudLayout::default()).unwrap();
+        for id in HudLayout::setting_ids() {
+            assert!(!preferences.overridden(&id).unwrap(), "{id}");
+        }
+    }
     #[test]
     fn category_reset_uses_shared_metadata_and_preserves_other_categories_and_dormant_entries() {
         let mut preferences = Preferences::new().unwrap();
@@ -465,6 +569,7 @@ mod tests {
                 "settings.category.controls",
                 "settings.category.wheels",
                 "settings.category.accessibility",
+                "settings.category.hud",
                 "settings.category.audio",
                 "settings.category.graphics"
             ]
