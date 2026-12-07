@@ -2098,7 +2098,9 @@ mod tests {
     /// a red plate on each contact tick and a green one on each tick the zone dealt damage.
     /// Further cases (#1604) jump and jump-strike, roll in place and on the run, raise the
     /// Warden's guard lanes against a striking target, kill a 1-health target, and fight a
-    /// Greyhaven wolf; the cameras follow a jumper or roller. Each clip is an H.264
+    /// Greyhaven wolf; the cameras follow a jumper or roller. The #1672 cases strike a Greyhaven
+    /// wolf and bear (an ordinary hit, a critical one and Shield Bash), the cameras on the beast
+    /// through its own reaction. Each clip is an H.264
     /// MP4 `<case>.mp4` in `MMORPG_COMBAT_VIDEOS`, with its first contact frame `<case>.png`;
     /// `MMORPG_COMBAT_ONLY` keeps the cases whose name contains it. Needs `ffmpeg`.
     #[test]
@@ -2154,10 +2156,14 @@ mod tests {
             // out of its cast by a critical blow and recasts after the lockout.
             Down,
             Staggered,
+            // #1672: a Greyhaven beast of this family struck by the Warden: 0 an ordinary hit
+            // (a flinch), 1 a critical one (a stagger), 2 Shield Bash (a knockback), the
+            // cameras on the beast.
+            Struck(mmorpg_core::CreatureFamily, u8),
         }
         use Act::{
             Beast, Cast, Chain, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle, Jump, Kerb,
-            Knock, Ledge, Light, Over, Roll, Run, Running, Shot, Staggered, Under, Walk,
+            Knock, Ledge, Light, Over, Roll, Run, Running, Shot, Staggered, Struck, Under, Walk,
         };
         // The commands a step case's walker sends on `frame` (#1640): up (+Z) and back down.
         let step_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -2187,6 +2193,43 @@ mod tests {
                     ability: mmorpg_core::ability::ids::SHIELD_BASH.get(),
                     target: Some(EntityRef::Player(2)),
                     facing: Some(0),
+                }],
+                _ => Vec::new(),
+            }
+        };
+        // The commands a struck beast's case (#1672) sends on `frame`: from `start`, a swing at
+        // the beast wherever it stands, or Shield Bash 5 ticks later.
+        let beast_script = |act: Act,
+                            frame: u32,
+                            start: u32,
+                            zone: &ZoneSimulation,
+                            beast: EntityRef|
+         -> Vec<ZoneCommand> {
+            let Struck(_, blow) = act else {
+                return Vec::new();
+            };
+            let debug = zone.hitbox_debug();
+            let centre = |unit: EntityRef| {
+                debug
+                    .bodies
+                    .iter()
+                    .find(|body| body.entity == unit)
+                    .map(|body| body.centre)
+            };
+            let facing = match (centre(EntityRef::Player(1)), centre(beast)) {
+                (Some(me), Some(it)) => {
+                    let turn = ((it[0] - me[0]) as f32).atan2((it[2] - me[2]) as f32)
+                        / std::f32::consts::TAU;
+                    (turn.rem_euclid(1.) * 65_536.) as u32 as u16
+                }
+                _ => 0,
+            };
+            match blow {
+                0 | 1 if frame == start => vec![ZoneCommand::Swing { facing, aim: None }],
+                2 if frame == start + 5 => vec![ZoneCommand::UseAbility {
+                    ability: mmorpg_core::ability::ids::SHIELD_BASH.get(),
+                    target: Some(beast),
+                    facing: Some(facing),
                 }],
                 _ => Vec::new(),
             }
@@ -2336,6 +2379,15 @@ mod tests {
             (PlayerClass::Warden, None, "sword", Down),
             (PlayerClass::Warden, None, "sword", Staggered),
         ];
+        let mut cases = cases;
+        for family in [
+            mmorpg_core::CreatureFamily::Wolf,
+            mmorpg_core::CreatureFamily::Bear,
+        ] {
+            for blow in 0..3 {
+                cases.push((PlayerClass::Warden, None, "sword", Struck(family, blow)));
+            }
+        }
         let content = Arc::new(
             ZoneContent::clone(&greyhaven_vale::content())
                 .with_player_combat(PlayerCombatPolicy::FreeForAll),
@@ -2372,6 +2424,13 @@ mod tests {
                     Knock => "knockback",
                     Down => "knockdown-acts",
                     Staggered => "staggered-cast",
+                    Struck(mmorpg_core::CreatureFamily::Wolf, 0) => "wolf-light-hit",
+                    Struck(mmorpg_core::CreatureFamily::Wolf, 1) => "wolf-heavy-hit",
+                    Struck(mmorpg_core::CreatureFamily::Wolf, _) => "wolf-knockback",
+                    Struck(mmorpg_core::CreatureFamily::Bear, 0) => "bear-light-hit",
+                    Struck(mmorpg_core::CreatureFamily::Bear, 1) => "bear-heavy-hit",
+                    Struck(mmorpg_core::CreatureFamily::Bear, _) => "bear-knockback",
+                    Struck(..) => "beast-hit",
                 };
                 let name = format!("{}-{label}-{act_name}", class.name().to_lowercase());
                 if !name.contains(&only) {
@@ -2579,19 +2638,27 @@ mod tests {
                 // The striker stands at the open green west of the inn, facing +Z (yaw 0), the
                 // target in reach ahead facing it; a runner starts further back, a shooter 6 m.
                 // A wolf's fight (#1604) stands 1.3 m before a Greyhaven wolf's spawn, on its
-                // ground, and the aggressive wolf engages; there is no second player.
-                let feet = if act == Beast {
+                // ground, and the aggressive wolf engages; there is no second player. A struck
+                // beast's case (#1672) stands as far before its family's spawn nearest the green
+                // as its body is deep, plus 0.6 m.
+                let mut beast = None;
+                let feet = if matches!(act, Beast | Struck(..)) {
+                    let family = match act {
+                        Struck(family, _) => family,
+                        _ => mmorpg_core::CreatureFamily::Wolf,
+                    };
                     // The aggressive wolf spawned nearest the green, where its body stands.
                     let wolves: Vec<_> = content
                         .creature_templates()
                         .iter()
                         .filter(|template| {
-                            template.family == mmorpg_core::CreatureFamily::Wolf
+                            template.family == family
                                 && template.prop().is_none()
-                                && matches!(
-                                    template.behaviour,
-                                    mmorpg_core::CreatureBehaviour::Aggressive
-                                )
+                                && (matches!(act, Struck(..))
+                                    || matches!(
+                                        template.behaviour,
+                                        mmorpg_core::CreatureBehaviour::Aggressive
+                                    ))
                         })
                         .map(|template| template.id)
                         .collect();
@@ -2610,10 +2677,16 @@ mod tests {
                         .into_iter()
                         .find(|body| body.entity == EntityRef::Creature(spawn.id))
                         .unwrap();
+                    beast = Some(EntityRef::Creature(spawn.id));
+                    let gap = if act == Beast {
+                        130
+                    } else {
+                        body.half[0].max(body.half[2]) + 60
+                    };
                     [
                         body.centre[0],
                         body.centre[1] - body.half[1],
-                        body.centre[2] - 130,
+                        body.centre[2] - gap,
                     ]
                 } else {
                     step_start
@@ -2626,7 +2699,7 @@ mod tests {
                     Running => 650,
                     Shot => 600,
                     Jump | Roll | Death | Beast | Over | Under | Flight | FlightWalk | Kerb
-                    | Ledge | Light | Heavy | Knock | Down | Staggered => 130,
+                    | Ledge | Light | Heavy | Knock | Down | Staggered | Struck(..) => 130,
                     Guard => 120,
                     Idle => 300,
                     Walk | Run => 3_000,
@@ -2663,7 +2736,7 @@ mod tests {
                 };
                 let mut striker = record(&format!("striker-{name}"), class, feet, 0, item);
                 // A knockback case's Warden (#1627) has been taught Shield Bash.
-                if matches!(act, Knock | Down) {
+                if matches!(act, Knock | Down | Struck(_, 2)) {
                     striker
                         .quests
                         .taught
@@ -2673,7 +2746,7 @@ mod tests {
                 let target_at = [feet[0], feet[1], feet[2] + gap];
                 if !matches!(
                     act,
-                    Beast | Over | Under | Flight | FlightWalk | Kerb | Ledge
+                    Beast | Over | Under | Flight | FlightWalk | Kerb | Ledge | Struck(..)
                 ) {
                     // A walker's snare is the target Ranger's Concussive Shot.
                     let class = if act == Walk {
@@ -2751,6 +2824,96 @@ mod tests {
                     let seed = (1..4_000u64).find(|&seed| lands(seed)).expect("a seed");
                     println!("{name}: seed {seed}");
                     base.rng_state = seed;
+                    zone = ZoneSimulation::from_snapshot(base, Arc::clone(&content)).unwrap();
+                }
+                // A struck beast's case (#1672) plays the seed and start whose blow gives the beast
+                // the reaction the case wants (a flinch, a stagger, a knockback), preferring one it
+                // shows to its end. A probe zone runs the recording's warm-up and script.
+                let mut struck_at = 0u32;
+                if let (Struck(family, blow), Some(beast)) = (act, beast) {
+                    use mmorpg_core::HitReaction;
+                    let plan = match family {
+                        mmorpg_core::CreatureFamily::Bear => mmorpg_core::hurt::BodyPlan::Bear,
+                        _ => mmorpg_core::hurt::BodyPlan::Wolf,
+                    };
+                    let mut base = zone.snapshot().unwrap();
+                    for player in &mut base.players {
+                        player.combat.abilities.resource = 100;
+                    }
+                    let wanted = |reaction: HitReaction| match blow {
+                        0 => matches!(reaction, HitReaction::FlinchLeft | HitReaction::FlinchRight),
+                        1 => reaction == HitReaction::Stagger,
+                        _ => reaction == HitReaction::Knockback,
+                    };
+                    // Whether the blow gives the wanted reaction, and whether it runs its length.
+                    let lands = |seed: u64, start: u32| -> Option<bool> {
+                        let mut state = base.clone();
+                        state.rng_state = seed;
+                        let mut probe =
+                            ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+                        let mut sequence = 1;
+                        for _ in 0..20 {
+                            probe.advance_tick().unwrap();
+                        }
+                        let away = ZoneCommand::Swing {
+                            facing: 32_768,
+                            aim: Some(0),
+                        };
+                        probe.apply_command(1, sequence, away).unwrap();
+                        sequence += 1;
+                        for _ in 0..101 {
+                            probe.advance_tick().unwrap();
+                        }
+                        let mut began = None;
+                        for frame in 0..start + 200 {
+                            for command in beast_script(act, frame, start, &probe, beast) {
+                                probe.apply_command(1, sequence, command).unwrap();
+                                sequence += 1;
+                            }
+                            probe.advance_tick().unwrap();
+                            match (began, probe.reaction(beast)) {
+                                (None, Some(state)) if state.elapsed == 0 => {
+                                    if !wanted(state.reaction) {
+                                        return None;
+                                    }
+                                    began = Some(state.reaction);
+                                }
+                                (None, _) if frame > start + 60 => return None,
+                                (Some(reaction), Some(state)) if state.reaction != reaction => {
+                                    return Some(false);
+                                }
+                                (Some(reaction), None) => {
+                                    // Ended: on its own once it ran its length.
+                                    return Some(
+                                        frame >= start + u32::from(reaction.ticks(plan)) - 1,
+                                    );
+                                }
+                                _ => {}
+                            }
+                        }
+                        began.map(|_| false)
+                    };
+                    let mut fallback = None;
+                    let mut chosen = None;
+                    'search: for start in [0u32, 10, 20, 30, 40, 50] {
+                        for seed in 1..300u64 {
+                            match lands(seed, start) {
+                                Some(true) => {
+                                    chosen = Some((seed, start));
+                                    break 'search;
+                                }
+                                Some(false) if fallback.is_none() => {
+                                    fallback = Some((seed, start));
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    let whole = chosen.is_some();
+                    let (seed, start) = chosen.or(fallback).expect("a seed and start");
+                    println!("{name}: seed {seed}, start {start}, shown to its end {whole}");
+                    base.rng_state = seed;
+                    struck_at = start;
                     zone = ZoneSimulation::from_snapshot(base, Arc::clone(&content)).unwrap();
                 }
                 let mut target_sequence = 1;
@@ -2842,6 +3005,7 @@ mod tests {
                     Cast => (160, &[]),
                     Light | Heavy => (110, &[]),
                     Knock => (130, &[]),
+                    Struck(..) => (150, &[]),
                     Down => (160, &[]),
                     Staggered => (120, &[]),
                 };
@@ -2876,6 +3040,8 @@ mod tests {
                 let mut since_press = 0u32;
                 // The cameras frame the striker, a runner where it strikes, 2 m before its target.
                 let lift = presentation.rendered(feet)[1] - feet[1] as f32 / 100.;
+                // A struck beast's camera axis (#1672), from the striker to the beast.
+                let mut struck_axis: Option<[f32; 2]> = None;
                 let mut camera_at = {
                     let z = if act == Running {
                         target_at[2] - 200
@@ -3005,6 +3171,17 @@ mod tests {
                             commands.extend(reaction_script(act, frame_index));
                             target_commands.extend(target_script(act, frame_index));
                         }
+                        Struck(..) => {
+                            if let Some(beast) = beast {
+                                commands.extend(beast_script(
+                                    act,
+                                    frame_index,
+                                    struck_at,
+                                    &zone,
+                                    beast,
+                                ));
+                            }
+                        }
                         Guard => {
                             use mmorpg_core::StrikeHeight::{High, Low, Middle};
                             match frame_index {
@@ -3081,11 +3258,13 @@ mod tests {
                         ];
                     }
                     // A reaction case (#1627) frames the target, wherever the blow throws it.
-                    if matches!(act, Light | Heavy | Knock | Down | Staggered)
-                        && let Some(body) = debug
-                            .bodies
-                            .iter()
-                            .find(|body| body.entity == EntityRef::Player(2))
+                    let framed = match act {
+                        Struck(..) => beast,
+                        _ => Some(EntityRef::Player(2)),
+                    };
+                    if matches!(act, Light | Heavy | Knock | Down | Staggered | Struck(..))
+                        && let Some(body) =
+                            debug.bodies.iter().find(|body| Some(body.entity) == framed)
                     {
                         camera_at = [
                             body.centre[0] as f32 / 100.,
@@ -3093,6 +3272,54 @@ mod tests {
                             body.centre[2] as f32 / 100. - 0.6,
                         ];
                     }
+                    // A struck beast's cameras (#1672) stand round the beast off the line from the
+                    // striker (fixed once it reacts), so the striker never hides it: at its
+                    // flank, higher at its other flank and high over the first, as far off
+                    // as its body is large.
+                    let struck_views = match (act, beast) {
+                        (Struck(..), Some(beast)) => {
+                            let body = debug.bodies.iter().find(|body| body.entity == beast);
+                            let me = debug
+                                .bodies
+                                .iter()
+                                .find(|body| body.entity == EntityRef::Player(1));
+                            body.zip(me).map(|(body, me)| {
+                                let m = |value: i32| value as f32 / 100.;
+                                let feet = [
+                                    m(body.centre[0]),
+                                    m(body.centre[1] - body.half[1]) + lift,
+                                    m(body.centre[2]),
+                                ];
+                                let [dx, dz] = struck_axis.unwrap_or_else(|| {
+                                    let dx = m(body.centre[0] - me.centre[0]);
+                                    let dz = m(body.centre[2] - me.centre[2]);
+                                    let length = dx.hypot(dz).max(0.01);
+                                    [dx / length, dz / length]
+                                });
+                                // Fixed once the beast reacts, wherever the blow throws it.
+                                if zone.reaction(beast).is_some() {
+                                    struck_axis.get_or_insert([dx, dz]);
+                                }
+                                let [px, pz] = [dz, -dx];
+                                let size = (m(body.half[1]) / 0.4).max(1.);
+                                let view = |along: f32, across: f32, up: f32| CameraView {
+                                    field_of_view_degrees: 50.,
+                                    eye: [
+                                        feet[0] + (dx * along + px * across) * size,
+                                        feet[1] + up * size,
+                                        feet[2] + (dz * along + pz * across) * size,
+                                    ],
+                                    target: [feet[0], feet[1] + 0.4 * size, feet[2]],
+                                };
+                                [
+                                    view(0.2, 2.8, 0.9),
+                                    view(-0.6, -2.6, 1.6),
+                                    view(0.9, 1.9, 2.8),
+                                ]
+                            })
+                        }
+                        _ => None,
+                    };
                     let near = |centre: [i32; 3]| {
                         let dx = centre[0] as f32 / 100. - camera_at[0];
                         let dz = centre[2] as f32 / 100. - camera_at[2];
@@ -3105,7 +3332,11 @@ mod tests {
                     } else {
                         winding_now.clone()
                     };
-                    for (index, camera) in cameras(camera_at).into_iter().enumerate() {
+                    for (index, camera) in struck_views
+                        .unwrap_or_else(|| cameras(camera_at))
+                        .into_iter()
+                        .enumerate()
+                    {
                         let frame = presentation.frame(&world, at(tick), camera);
                         let mut pixels = recorder.shoot(&frame, camera);
                         let mut canvas = Canvas {
