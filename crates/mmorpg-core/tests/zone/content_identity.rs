@@ -1,6 +1,7 @@
-//! The content revision covers private homes and seats on their own (#1002).
+//! The content revision covers private homes and seats on their own (#1002), and content
+//! construction hashes the terrain once (#1008).
 
-use mmorpg_core::{Seat, SeatId, ZoneContent, ZoneDefinition, greyhaven_vale};
+use mmorpg_core::{PlayerCombatPolicy, Seat, SeatId, ZoneContent, ZoneDefinition, greyhaven_vale};
 
 #[test]
 fn private_homes_change_the_revision() {
@@ -43,4 +44,38 @@ fn seats_change_the_revision_without_routines() {
         bare.clone().with_seats(vec![seat(0)]).unwrap().revision(),
         seated.revision()
     );
+}
+
+/// Construction hashes the terrain once, a rebuild yields the same identity, and a `with_*`
+/// after construction still refreshes the revision without rehashing the terrain. Moved from
+/// `zone_content.rs`'s unit tests (#1633).
+#[test]
+fn identity_is_unchanged_and_the_terrain_is_hashed_once() {
+    let hashes = ZoneContent::simulation_hashes_on_this_thread;
+    let definition = greyhaven_vale::greyhaven_vale_definition();
+    let before = hashes();
+    let greyhaven = greyhaven_vale::content_with_definition(definition.clone()).unwrap();
+    assert_eq!(
+        hashes() - before,
+        1,
+        "one full hash per Greyhaven construction"
+    );
+
+    let physical = ZoneContent::from_definition(definition.clone());
+    let before = hashes();
+    let reseeded = physical.clone().with_rng_seed(7);
+    let mutated = reseeded
+        .clone()
+        .with_player_combat(PlayerCombatPolicy::Safe);
+    assert_eq!(hashes(), before, "with_* reuses the construction hash");
+    assert_ne!(reseeded.revision(), physical.revision());
+
+    assert_eq!(mutated.rng_seed(), 7);
+
+    // The revision follows the content (ADR 0006), so it is not pinned here; rebuilding
+    // the same content yields the same identity. The pre-#1008 values were compared
+    // when this landed; `the_content_identity_is_pinned` keeps pinning the seed.
+    let rebuilt = greyhaven_vale::content_with_definition(definition).unwrap();
+    assert_eq!(rebuilt.revision(), greyhaven.revision());
+    assert_eq!(rebuilt.rng_seed(), greyhaven.rng_seed());
 }
