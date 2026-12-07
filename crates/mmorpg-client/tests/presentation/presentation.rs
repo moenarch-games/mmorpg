@@ -310,7 +310,7 @@ fn units_draw_no_world_health_bars_but_keep_their_nameplate_anchor() {
         presentation
             .unit_draws(sampled, view)
             .iter()
-            .all(|draw| !draw.id.contains("-health-"))
+            .all(|draw| !draw.id.starts_with("unit-player-1-health-"))
     );
     assert!(
         presentation

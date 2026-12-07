@@ -6,18 +6,17 @@ use serde_json::json;
 
 fn main() {
     let samples = [32_usize, 64, 128].map(|units| {
-        // A tight crowd: plates every 30 px on a 6-wide grid, one selection among them.
+        // A tight crowd: plates every 30 px on a 6-wide grid, the nearest selected; beyond the
+        // 24 loudest and nearest, more units add no work.
         let candidates: Vec<Candidate> = (0..units)
             .map(|index| Candidate {
                 x: 600.0 + (index % 6) as f32 * 30.0,
                 y: 400.0 + (index / 6) as f32 * 12.0,
                 distance: 5.0 + index as f32 * 0.25,
-                emphasis: if index == units / 2 {
+                emphasis: if index == 0 {
                     Emphasis::Selected
-                } else if index % 3 == 0 {
-                    Emphasis::Notable
                 } else {
-                    Emphasis::Quiet
+                    Emphasis::Notable
                 },
                 width: 96.0,
                 height: 22.0,
