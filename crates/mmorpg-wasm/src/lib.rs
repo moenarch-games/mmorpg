@@ -1830,6 +1830,133 @@ fn placed_kit(
     }
 }
 
+/// The hosted zone's ambient life (#1698, `mmorpg_presentation::ambient_life`) for the WebGL 2
+/// page, which runs each site's emitter on three-lighting's CPU port of render-engine's: the
+/// same sites, choice of the nearest and emitter descriptions as the native and WebGPU world.
+#[wasm_bindgen]
+pub struct AmbientLife {
+    life: mmorpg_presentation::ambient_life::AmbientLife,
+    eye: Option<[f32; 3]>,
+    near: Vec<u32>,
+}
+
+#[wasm_bindgen]
+impl AmbientLife {
+    /// The sites of the hosted zone: its woods (the nature kit's placements), its still water
+    /// and, in Greyhaven, the authored sites.
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Result<Self, JsError> {
+        let s = scenery::hosted_scenery();
+        let metres = |units: i32| units as f32 / mmorpg_core::UNITS_PER_METRE as f32;
+        let water: Vec<_> = s
+            .water
+            .iter()
+            .map(|water| {
+                (
+                    [
+                        metres(water.centre[0]),
+                        metres(water.surface),
+                        metres(water.centre[1]),
+                    ],
+                    [metres(water.radii[0]), metres(water.radii[1])],
+                )
+            })
+            .collect();
+        let mut life =
+            mmorpg_presentation::ambient_life::AmbientLife::derive(placed_kit("nature")?.1, &water);
+        if s.greyhaven() {
+            life = life.with_sites(mmorpg_presentation::ambient_life::greyhaven_sites());
+        }
+        Ok(Self {
+            life,
+            eye: None,
+            near: Vec::new(),
+        })
+    }
+
+    /// The sites to run for a camera at `(x, y, z)` metres, nearest first, or `undefined` while
+    /// it has moved less than `RESELECT_METRES` since they were last chosen.
+    pub fn near(&mut self, x: f32, y: f32, z: f32) -> Option<Vec<u32>> {
+        use mmorpg_presentation::ambient_life::RESELECT_METRES;
+        if self
+            .eye
+            .is_some_and(|last| (x - last[0]).hypot(z - last[2]) < RESELECT_METRES)
+        {
+            return None;
+        }
+        self.eye = Some([x, y, z]);
+        self.life.near([x, y, z], &mut self.near);
+        Some(self.near.clone())
+    }
+
+    /// Whether site `index`'s kind spawns at zone-clock `hour`.
+    pub fn active(&self, index: u32, hour: f32) -> bool {
+        self.life
+            .sites()
+            .get(index as usize)
+            .is_some_and(|site| site.kind.active_at(hour))
+    }
+
+    /// Site `index`'s emitter at `hour` as three-lighting's `EmitterDescription` JSON, without
+    /// its texture: `sprite` names it ([`ambient_life_sprite`]) and `centre` is the emitter's
+    /// translation.
+    pub fn emitter(&self, index: u32, hour: f32) -> Result<String, JsError> {
+        use mmorpg_presentation::ambient_life::{SPRITE_FRAMES, Sprite, emitter};
+        let site = self
+            .life
+            .sites()
+            .get(index as usize)
+            .ok_or_else(|| JsError::new(&format!("no ambient life site {index}")))?;
+        let e = emitter(site, index, hour);
+        let uniform = |[min, max]: [[f32; 3]; 2]| serde_json::json!({ "min": min, "max": max });
+        Ok(serde_json::json!({
+            "centre": site.centre,
+            "sprite": e.sprite.name(),
+            "flipbook": (e.sprite != Sprite::Soft)
+                .then(|| serde_json::json!({ "grid": e.sprite.grid(), "frames": SPRITE_FRAMES })),
+            "capacity": e.capacity,
+            "spawner": { "count": e.rate, "spawnDuration": 1.0, "period": 1.0, "cycles": 0 },
+            "seed": e.seed,
+            "init": [
+                { "kind": "position", "value": uniform(e.position) },
+                { "kind": "velocity", "value": uniform(e.velocity) },
+                { "kind": "lifetime", "value": { "min": e.lifetime[0], "max": e.lifetime[1] } },
+                { "kind": "age", "value": { "min": e.age[0], "max": e.age[1] } },
+                { "kind": "color", "value": { "min": e.color[0], "max": e.color[1] } },
+            ],
+            "accel": e.accel,
+            "sizeOverLife": e.size_over_life,
+            "colorOverLife": { "gradient": e.color_over_life, "blend": "multiply" },
+            "orient": "cameraPlane",
+            "roundness": 0.0,
+            "depthFade": e.depth_fade,
+            "lighting": e.lit.then(|| serde_json::json!({
+                "perceptualRoughness": 1.0, "metallic": 0.0, "reflectance": 0.0,
+            })),
+            "fog": true,
+            "blend": if e.additive { "add" } else { "alpha" },
+            "active": e.active,
+            "cosmetic": true,
+        })
+        .to_string())
+    }
+}
+
+/// The ambient life's sprite `name` (`soft`, `leaf` or `butterfly`): a square sRGB RGBA8 image,
+/// its side in pixels first as four little-endian bytes.
+#[wasm_bindgen(js_name = ambientLifeSprite)]
+pub fn ambient_life_sprite(name: &str) -> Result<Vec<u8>, JsError> {
+    use mmorpg_presentation::ambient_life::{Sprite, sprite};
+    let kind = Sprite::ALL
+        .into_iter()
+        .find(|sprite| sprite.name() == name)
+        .ok_or_else(|| JsError::new(&format!("no ambient life sprite {name:?}")))?;
+    let image = sprite(kind);
+    let mut bytes = image.size.to_le_bytes().to_vec();
+    bytes.extend(image.rgba);
+    Ok(bytes)
+}
+
 /// The ordinary placed kits (#683), in inventory order, as JSON: each kit's `name` (for
 /// [`kit_entries`], [`kit_keys`], [`kit_models`] and [`KitLods`]), its `bundle` directory under
 /// the site root, its `descriptor` attachment, its `label` and, for a kit that replaces a

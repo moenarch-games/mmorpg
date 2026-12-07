@@ -11,6 +11,7 @@ import {
   type SunShadows,
   type ToneMappingLuts,
   type Vec3,
+  type Vec4,
 } from "@moritzbrantner/three-lighting";
 import {
   applyQuality,
@@ -95,6 +96,8 @@ type SceneLight = {
   ev100: number; transmission: number; environmentIntensity: number; bounceNits: number; sunShadows: boolean;
   ambientNits: number; sunLux: number; moonLux: number; fogDensity: number;
   sunlight: Vec3; ambientColor: Vec3; sunColor: Vec3; moonColor: Vec3; bounceColor: Vec3; fogColor: Vec3;
+  /** The fog's warm haze towards the sun (#1698, three-lighting `directionalLightColor`): colour, strength in alpha. */
+  sunGlow: Vec4; sunGlowExponent: number;
 };
 
 function sceneLight(toSunUp: number, frame: LightingFrame): SceneLight {
@@ -106,6 +109,7 @@ function sceneLight(toSunUp: number, frame: LightingFrame): SceneLight {
     ev100: v[0]!, transmission: v[1]!, environmentIntensity: v[2]!, bounceNits: v[3]!, sunShadows: v[4] === 1,
     ambientNits: v[5]!, sunLux: v[6]!, moonLux: v[7]!, fogDensity: v[8]!,
     sunlight: rgb(9), ambientColor: rgb(12), sunColor: rgb(15), moonColor: rgb(18), bounceColor: rgb(21), fogColor: rgb(24),
+    sunGlow: [v[27]!, v[28]!, v[29]!, v[30]!], sunGlowExponent: v[31]!,
   };
 }
 
@@ -245,6 +249,12 @@ export class GreyhavenLighting {
     this.#resolved = null;
   }
 
+  /** Review only (#1698): the fog drawn without its sun glow, so one build shoots it before and after. */
+  setSunGlow(shown: boolean): void {
+    this.#sunGlowHidden = !shown;
+  }
+  #sunGlowHidden = false;
+
   /** The shadow profile in effect and what this context could not give it, once a frame resolved it. */
   get quality(): ResolvedQuality | null {
     return this.#resolved;
@@ -345,6 +355,9 @@ export class GreyhavenLighting {
     lighting.fog = fog ? {
       color: [linear(light.fogColor[0]), linear(light.fogColor[1]), linear(light.fogColor[2]), 1],
       falloff: FogFalloff.atmospheric(scaleFog(shared.fogExtinction), scaleFog(shared.fogInscattering)),
+      // The warm haze towards the sun (#1698), as the native scene's.
+      directionalLightColor: this.#sunGlowHidden ? [0, 0, 0, 0] : light.sunGlow,
+      directionalLightExponent: light.sunGlowExponent,
     } : null;
     const lights: PointLight[] = [];
     if (pointLights) {

@@ -294,7 +294,7 @@ pub fn scene_light(
     };
     let light = lighting::SceneLight::new(to_sun_up, interior, sky, raw_sunlight, outpost);
     let fog = lighting::Fog::at(hour, outpost);
-    let mut out = Vec::with_capacity(27);
+    let mut out = Vec::with_capacity(32);
     out.extend([
         light.ev100,
         light.transmission,
@@ -312,6 +312,9 @@ pub fn scene_light(
     out.extend(light.moon_color);
     out.extend(light.bounce_color);
     out.extend(fog.color);
+    // The fog's sun glow (#1698): colour and strength, then exponent.
+    out.extend(light.sun_glow);
+    out.push(light.sun_glow_exponent);
     out
 }
 
@@ -327,7 +330,7 @@ mod tests {
         assert_eq!(tables["hair"]["parted"], "hair.simple-parted");
         assert_eq!(tables["signalHorn"]["item"], "equipment.tool.signal-horn");
         assert!(!tables["chores"].as_array().unwrap().is_empty());
-        assert_eq!(scene_light(1., 0., true, 1., 12., None, None).len(), 27);
+        assert_eq!(scene_light(1., 0., true, 1., 12., None, None).len(), 32);
         assert_eq!(
             tables["throwables"]["carriers"],
             json!(["dagger", "dagger.twin", "bow-and-quiver.dagger.twin"])

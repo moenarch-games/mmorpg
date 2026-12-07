@@ -40,6 +40,7 @@ import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { KitEffects } from "./kit-effects";
 import { presentationAssets } from "./presentation-assets";
 import { RaidSmoke } from "./raid-smoke";
+import { AmbientLife } from "./ambient-life";
 import { type RaidSiteSpots, raidSiteAt } from "./raid-aid";
 import type { RaidPrepSpots } from "./raid-prep";
 import { RaidSigns } from "./raid-signs";
@@ -280,6 +281,10 @@ export class WorldView {
   readonly #kitEffects = new KitEffects();
   /** Smoke over a raided barn (#530); one permanent imported root. */
   readonly #raidSmoke = new RaidSmoke();
+  /** Fireflies, butterflies, dust and leaves near the camera (#1698), the WebGL 2 page's; the WebGPU world draws its own. */
+  readonly #ambientLife = new AmbientLife();
+  /** Review only (#1698): the sun glow and ambient life are drawn. */
+  #renderEffects = true;
   readonly #raidSigns = new RaidSigns();
   /** The latest projection's minimap dot classes by entity key (#1280). */
   #dots: { projection: ProjectionView | null; classes: ReadonlyMap<string, MinimapDotClass> } = { projection: null, classes: new Map() };
@@ -545,6 +550,7 @@ export class WorldView {
       fixedRootEntry("world", () => this.#impacts),
       fixedRootEntry("world", () => this.#kitEffects),
       fixedRootEntry("world", () => this.#raidSmoke),
+      fixedRootEntry("world", () => this.#ambientLife),
       fixedRootEntry("world", () => this.#raidSigns),
       fixedRootEntry("world", () => this.#hitboxes),
     ]);
@@ -950,6 +956,7 @@ export class WorldView {
     this.interaction.resetControls(null);
     this.#impacts.clear();
     this.#raidSmoke.clear();
+    this.#ambientLife.clear();
     this.#raidSigns.clear();
     this.#clearModels();
     this.#lastSceneryNodes = [];
@@ -1528,6 +1535,9 @@ export class WorldView {
     const hour = this.#presentationTime === null ? wasm.zoneSkyHour(tick, animate) : wasm.pagesHour(this.#presentationTime, true);
     const dayFraction = wasm.dayFraction(hour);
     frame.dayFraction = dayFraction;
+    // The ambient life at the preset's ambient particles, thinned by its cosmetic budget (#1698).
+    const life = (this.#graphics?.quality.ambientParticles ?? true) && animate && !this.#plan && this.#renderEffects;
+    this.#ambientLife.update(view.eye, hour, deltaSeconds, life, this.#lighting.quality?.settings.cosmeticParticles ?? 1);
     const environment = environmentAt(ENVIRONMENT, dayFraction);
     frame.environment = environment;
     this.#lastEnvironment = environment;
@@ -1657,7 +1667,7 @@ export class WorldView {
     // Submitting roots adds them to the renderer's scene, and anything later added under a submitted root is drawn without
     // it; `renderImportedRoots` also draws a whole frame, so it runs only when the set of roots changes, not each time a
     // streamed cell, tile or group joins one (a doubled frame every few metres of walking).
-    const detached = !this.#impacts.root.parent || !this.#kitEffects.root.parent || !this.#raidSmoke.root.parent || !this.#raidSigns.root.parent;
+    const detached = !this.#impacts.root.parent || !this.#kitEffects.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#raidSigns.root.parent;
     if (detached || (this.#rootsStale && !sameRoots(roots, this.#submittedRoots))) {
       this.#renderer.renderImportedRoots({ camera, roots: roots.slice() });
       this.#submittedRoots = new Set(roots);
@@ -2010,6 +2020,17 @@ export class WorldView {
         this.#lighting.setWaterEffects(shown);
         this.#gpu?.setWaterEffects(shown);
       },
+      /**
+       * Review only (#1698): hides or shows the fog's sun glow and the ambient life on either renderer, and on WebGPU
+       * the ambient occlusion and bloom (WebGL 2 has neither).
+       */
+      setRenderEffects: (shown: boolean) => {
+        this.#renderEffects = shown;
+        this.#lighting.setSunGlow(shown);
+        this.#gpu?.setRenderEffects(shown);
+      },
+      /** The WebGL 2 page's ambient life (#1698): its running emitters and last frame's work. */
+      ambientLife: () => this.#ambientLife.work,
       /** Stops (or resumes) advancing the world source, so captures at several poses see one zone state (#753). */
       holdWorld: (hold: boolean) => {
         this.#holdWorld = hold;
