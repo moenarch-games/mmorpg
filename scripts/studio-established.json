@@ -1,0 +1,7 @@
+{
+  "note": "#1691: per shipped asset (logical asset ID), the GitHub issue the studio posts reviewer decisions and comments on (github_ref) and, optionally, the geometry export subject it is compared with (subject). scripts/studio-established.ts reads it; an asset missing here is submitted without a link unless --github-ref names one.",
+  "assets": {
+    "greyhaven.wild.bear": { "github_ref": "moritzbrantner/asset-tooling#961" },
+    "greyhaven.wild.boar": { "github_ref": "moritzbrantner/asset-tooling#961" }
+  }
+}

@@ -706,6 +706,70 @@ fn development_tokens_never_serve_beyond_loopback_or_beside_an_issuer() {
 }
 
 #[tokio::test]
+async fn shipped_content_is_reviewed_as_an_established_task() {
+    let h = Harness::new();
+    for bytes in [
+        b"{\"candidate\":1}".as_slice(),
+        b"{\"colliders\":[]}",
+        b"shipped bear",
+        b"new boar",
+    ] {
+        h.upload("mmorpg", MMORPG_PRODUCER, bytes).await;
+    }
+    // An established revision must name the shipped release entry it is.
+    let mut shipped = manifest("greyhaven.wild.bear", b"shipped bear");
+    shipped["established"] = json!(true);
+    let (status, _) = h
+        .post(
+            "/api/projects/mmorpg/tasks",
+            MMORPG_PRODUCER,
+            shipped.clone(),
+        )
+        .await;
+    assert!(status.is_client_error(), "{status}");
+    shipped["baseline"] = json!("greyhaven-wildlife:greyhaven.wild.bear:default@0003a9ac");
+    let (status, bear) = h
+        .post("/api/projects/mmorpg/tasks", MMORPG_PRODUCER, shipped)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{bear}");
+    let (status, _) = h
+        .post(
+            "/api/projects/mmorpg/tasks",
+            MMORPG_PRODUCER,
+            manifest("greyhaven.wild.boar", b"new boar"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (_, list) = h.get("/api/projects/mmorpg/tasks", &h.alice()).await;
+    let established: Vec<(&str, bool)> = list["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|task| {
+            (
+                task["asset"].as_str().unwrap(),
+                task["established"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        established,
+        [
+            ("greyhaven.wild.bear", true),
+            ("greyhaven.wild.boar", false)
+        ]
+    );
+    let (_, task) = h
+        .get(
+            &format!("/api/projects/mmorpg/tasks/{}", bear["task"]),
+            &h.alice(),
+        )
+        .await;
+    assert_eq!(task["revisions"][0]["manifest"]["established"], true);
+}
+
+#[tokio::test]
 async fn each_reviewer_sees_their_projects_and_producers_read_actionable_feedback() {
     let h = Harness::new();
     let alice = h.alice();

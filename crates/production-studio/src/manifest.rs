@@ -135,6 +135,12 @@ pub struct Manifest {
     /// The currently accepted content this candidate would replace, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline: Option<String>,
+    /// The candidate is the content the game already ships, reviewed as it is (#1691): its
+    /// `baseline` names that shipped release entry and revision, and approving it keeps it. It
+    /// changes the question a reviewer answers, so it is part of the review identity; left out
+    /// when false, so earlier manifests keep their identities.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub established: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub technical: Vec<TechnicalCheck>,
     /// The GitHub issue or pull request the task reports to (#1669). Not reviewed content: the
@@ -160,6 +166,11 @@ impl Manifest {
         check_name("game_revision", &self.game_revision)?;
         if let Some(baseline) = &self.baseline {
             check_name("baseline", baseline)?;
+        } else if self.established {
+            return Err(
+                "an established revision names the shipped release entry it is as its baseline"
+                    .into(),
+            );
         }
         if self.artifacts.len() > MAX_ARTIFACTS {
             return Err(format!("at most {MAX_ARTIFACTS} artifacts"));
@@ -299,6 +310,7 @@ mod tests {
             geometry_export: None,
             review_config: serde_json::from_str(r#"{"b": 1, "a": {"y": 2, "x": 1}}"#).unwrap(),
             baseline: None,
+            established: false,
             technical: Vec::new(),
             github_ref: None,
         };
@@ -311,5 +323,38 @@ mod tests {
         assert_ne!(a.identity("p"), a.identity("q"));
         b.game_revision = "abd".into();
         assert_ne!(a.identity("p"), b.identity("p"));
+    }
+
+    #[test]
+    fn an_established_revision_names_what_it_ships_and_is_its_own_identity() {
+        let text = |established: &str| {
+            format!(
+                r#"{{"schema": "{SCHEMA}", "asset": "greyhaven.wild.bear",
+                "candidate": {{"name": "candidate.json", "sha256": "{0}", "bytes": 1}},
+                "artifacts": [], "game_revision": "mmorpg@abc",
+                "baseline": "greyhaven-wildlife:greyhaven.wild.bear:default@{0}"{established}}}"#,
+                "a".repeat(64)
+            )
+        };
+        let mut candidate: Manifest = serde_json::from_str(&text("")).unwrap();
+        let mut established: Manifest =
+            serde_json::from_str(&text(r#", "established": true"#)).unwrap();
+        candidate.normalize().unwrap();
+        established.normalize().unwrap();
+        assert!(!candidate.established && established.established);
+        assert_ne!(candidate.identity("p"), established.identity("p"));
+        // `false` is the default and left out, so earlier manifests keep their identities.
+        let mut explicit: Manifest =
+            serde_json::from_str(&text(r#", "established": false"#)).unwrap();
+        explicit.normalize().unwrap();
+        assert_eq!(explicit.identity("p"), candidate.identity("p"));
+        assert!(
+            !serde_json::to_string(&candidate)
+                .unwrap()
+                .contains("established")
+        );
+
+        established.baseline = None;
+        assert!(established.normalize().unwrap_err().contains("baseline"));
     }
 }

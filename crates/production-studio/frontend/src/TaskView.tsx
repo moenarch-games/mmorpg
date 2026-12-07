@@ -179,7 +179,9 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
 
       <Panel id="task.compare" title="Baseline and current" aside={previous ? `against revision ${previous.number}` : "first revision"} defaultOpen="wide">
         <dl className="facts">
-          <div><dt>Accepted baseline</dt><dd>{viewed.manifest.baseline ? <code>{viewed.manifest.baseline}</code> : "none (new asset)"}</dd></div>
+          {viewed.manifest.established
+            ? <div><dt>Established</dt><dd>the content the game ships as <code>{viewed.manifest.baseline}</code>, reviewed as it is: approving keeps it, requesting changes asks its producer for a new version</dd></div>
+            : <div><dt>Accepted baseline</dt><dd>{viewed.manifest.baseline ? <code>{viewed.manifest.baseline}</code> : "none (new asset)"}</dd></div>}
           <div><dt>Compared with</dt><dd>{previous ? `revision ${previous.number}` : "nothing earlier: first revision"}</dd></div>
           <div><dt>Game revision</dt><dd><code>{viewed.manifest.game_revision}</code>{previous && previous.manifest.game_revision !== viewed.manifest.game_revision && <> (was <code>{previous.manifest.game_revision}</code>)</>}</dd></div>
           <div><dt>Review identity</dt><dd><code title={viewed.identity}>{short(viewed.identity)}</code></dd></div>
