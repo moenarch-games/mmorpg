@@ -44,6 +44,16 @@ const ADOPTED: &[Source] = &[
             collision: include_str!(refinement_file!("greyhaven-ground-4/collision.json")),
         }),
     },
+    // Delving Heights candidate 2 (#1394, the owner's adoption of 2026-12-07): eroded from the
+    // ground before `delving-heights` with a 10 m incision cap and fine ground at 1 m, its
+    // offsets over the ground with it. It stacks after Greyhaven ground 4, whose banks in the
+    // window it leaves as they are.
+    Source {
+        name: "delving-heights-2",
+        offsets: include_bytes!(refinement_file!("delving-heights-2.bin")),
+        record: include_str!(refinement_file!("delving-heights-2.json")),
+        world: None,
+    },
 ];
 
 struct Source {
