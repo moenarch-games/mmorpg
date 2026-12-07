@@ -300,7 +300,9 @@ export function buildSceneryScene(scenery: Scenery, content: StaticSceneContent,
     }
     if (!group.instanced) {
       const [draw] = group.draws;
-      if (draw!.ground) {
+      // A kit's stand-in (a collision surface its art stands over, such as a placed fence's,
+      // #1598) stays a batch even on the rock layer: only a batch is hidden while its kit draws.
+      if (draw!.ground && !group.fallback) {
         // Shared static rock geometry is already in world space, as terrain tiles are.
         surfaces.push(surface(draw!));
         continue;
