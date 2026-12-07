@@ -1851,3 +1851,6 @@ fn print_hurt_volumes() {
         }
     }
 }
+
+/// The gameplay-geometry harmony audit (#1692), for review.
+mod harmony;
