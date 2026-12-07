@@ -57,8 +57,9 @@ describe("quest state", () => {
       "Inspect the Greyfang toll book (done)",
       "Decide what becomes of Watchman Garth",
     ]);
-    // The rubbing is taken at the drowned inscription while the bag holds none.
-    const inscription = [-7620, 200 + 90, -5400];
+    // The rubbing is taken at the drowned inscription while the bag holds none: on the shrine plaza, 4 m in with its
+    // east edge on Greyhaven ground 4 (#1598).
+    const inscription = [-8020, 200 + 90, -5400];
     expect(evidenceInReach(sheet({ entries: [{ quest: 47, progress: [0, 0, 0] }] }), inscription)).toBe(9);
     expect(evidenceInReach(sheet({ entries: [{ quest: 47, progress: [1, 0, 0] }] }), inscription)).toBeNull();
     // Garth hears the decision in the dialog, never through Interact's quest action.
