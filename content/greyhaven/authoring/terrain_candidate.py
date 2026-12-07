@@ -278,12 +278,16 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     # refinement a candidate replaces); `accepted` is what candidate.bin's offsets are over.
     ground = grid(base_doc, base_doc["layers"]["height"]).astype(np.int64)
     accepted = grid(doc, doc["layers"]["height"]).astype(np.int64)
-    replaced = None
+    replaced, others = None, {}
     if replaces:
         replaced = replaced_refinement(replaces, w)
-        if not np.array_equal(accepted, ground + replaced["offsets"]):
-            raise Refused(f"the accepted ground in the window is not the unrefined ground plus {replaces}: "
-                          "another refinement changes it")
+        # Other adopted refinements may reach into the window too (Greyhaven ground 4's banks in
+        # Delving Heights, #1394). The file's offsets stay over the ground with the replaced one,
+        # so an adoption stacks the candidate after all of them and keeps what they add.
+        others = other_refinements(replaces, w)
+        if not np.array_equal(accepted, ground + replaced["offsets"] + sum(others.values(), np.zeros_like(ground))):
+            raise Refused(f"the accepted ground in the window is not the unrefined ground plus {replaces} "
+                          "and the other adopted refinements: something else changes it")
     offsets = np.rint(eroded_mm / 10.0).astype(np.int64) - ground
     protection = grid(doc, doc["protection"]["height"])
     conflicts = []
@@ -444,7 +448,15 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
             "name": replaces, "sha256": replaced["sha256"], "offsets": replaced["fingerprint"],
             "baseFixtureFingerprint": base_doc["fingerprint"], "baseFixtureSha256": sha256(fixture_path.read_bytes()),
             "note": "Eroded from the ground before this refinement (base/); candidate.bin holds the difference "
-                    "over the accepted ground, which includes it, so an adoption stacks it after the refinement.",
+                    "over the accepted ground, which includes it, so an adoption stacks it after the refinement "
+                    "and after any other adopted refinement that changes the window (otherRefinements).",
+            # Samples another adopted refinement changes in the window, and how many of them the
+            # candidate changes too (where the two would add up).
+            "otherRefinements": {
+                other: {"changedSamples": int(np.count_nonzero(delta)),
+                        "alsoChangedByCandidate": int(np.count_nonzero((delta != 0) & (offsets != 0)))}
+                for other, delta in others.items()
+            },
         }
     (out / "candidate.json").write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
     limit = max(6.0, spec["erosion"].get("maxIncision", 6.0))
@@ -476,6 +488,25 @@ def replaced_refinement(name: str, w: dict) -> dict:
     if patches:
         raise Refused(f"{name} has fine patches; a candidate replacing it would have to merge them")
     return {"offsets": offsets, "sha256": record["sha256"], "fingerprint": record["offsets"]}
+
+
+def other_refinements(name: str, w: dict) -> dict:
+    """The coarse offsets of every adopted refinement but `name` over the window `w`, by name,
+    for those that change a sample in it."""
+    found = {}
+    for path in sorted(REFINEMENTS.glob("*.json")):
+        if path.stem == name:
+            continue
+        cell, columns, rows, offsets, _ = fine_ground.decode((REFINEMENTS / f"{path.stem}.bin").read_bytes())
+        window = np.zeros((w["rows"], w["columns"]), dtype=np.int64)
+        c0, r0 = cell[0] - w["zoneCell"][0], cell[1] - w["zoneCell"][1]
+        cs, rs = max(c0, 0), max(r0, 0)
+        ce, re_ = min(c0 + columns, w["columns"]), min(r0 + rows, w["rows"])
+        if ce > cs and re_ > rs:
+            window[rs:re_, cs:ce] = offsets[rs - r0:re_ - r0, cs - c0:ce - c0]
+        if window.any():
+            found[path.stem] = window
+    return found
 
 
 def select_fine_blocks(select: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray) -> list[dict]:
