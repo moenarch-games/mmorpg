@@ -357,3 +357,49 @@ mod tests {
         assert!(context.quests.is_none());
     }
 }
+
+/// The Interact prompt and its cue (#1649): the shared rule's
+/// [`mmorpg_client_model::interaction::prompt`], read again once per projection, quest sheet
+/// and bindings revision rather than every frame. A hint only; the press resolves the ladder
+/// again and the zone checks it.
+#[derive(Default)]
+pub struct InteractPrompt {
+    read: Option<(u64, Vec<mmorpg_core::QuestEntry>, u64)>,
+    /// "E — Talk to Hilda", and whether it is blocked.
+    pub line: Option<(String, bool)>,
+    pub cue: Option<mmorpg_client_model::interaction::Cue>,
+}
+impl InteractPrompt {
+    /// Reads the prompt for `snapshot`, or none without one, naming keys from `bindings`.
+    pub fn update(
+        &mut self,
+        snapshot: Option<&ZoneSnapshot>,
+        content: &ZoneContent,
+        entries: &[mmorpg_core::QuestEntry],
+        bindings: &crate::ui::bindings::BindingPanel,
+    ) {
+        let Some(snapshot) = snapshot else {
+            *self = Self::default();
+            return;
+        };
+        let revision = bindings.revision();
+        if self.read.as_ref().is_some_and(|(tick, read, bound)| {
+            *tick == snapshot.tick && read.as_slice() == entries && *bound == revision
+        }) {
+            return;
+        }
+        self.read = Some((snapshot.tick, entries.to_vec(), revision));
+        let prompt = mmorpg_client_model::interaction::prompt(snapshot, content, entries);
+        self.cue = prompt.as_ref().and_then(|prompt| prompt.cue);
+        self.line = prompt.map(|prompt| {
+            let action = match prompt.key {
+                mmorpg_client_model::interaction::PromptKey::Interact => "world.interact",
+                mmorpg_client_model::interaction::PromptKey::Sheathe => "combat.toggleWeapon",
+            };
+            (
+                prompt.line(bindings.key_label(action).as_deref()),
+                prompt.blocked,
+            )
+        });
+    }
+}

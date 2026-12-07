@@ -732,6 +732,11 @@ impl Presentation {
             .set_interaction(mmorpg_presentation::units::Interaction { loot_window, npc });
     }
 
+    /// The object the Interact prompt names (#1649); `None` hides its ring.
+    pub fn set_interaction_cue(&mut self, cue: Option<mmorpg_client_model::interaction::Cue>) {
+        self.units_presenter.set_interaction_cue(cue);
+    }
+
     /// The player sent an attack with `ability` at `now`: the character winds up at once and
     /// holds short of the swing until the zone accepts or refuses it (Atlas 6.6.10).
     /// Presentation only; the zone decides the outcome.

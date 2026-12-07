@@ -4688,6 +4688,7 @@ mod tests {
                     project_to_viewport(view, size, point).map(|[x, y]| egui::pos2(x, y))
                 },
                 eye: view.eye,
+                interact_prompt: None,
             };
             assert!(
                 selection_evidence || presentation.labels().len() > 1,
