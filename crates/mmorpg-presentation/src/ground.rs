@@ -13,6 +13,11 @@
 //! adds detail around the palette instead of replacing it. Without the bundle the same meshes
 //! draw flat in their vertex colours, masked at half weight: the explicit fallback.
 //!
+//! The UVs are world metres over [`Layer::tile_metres`], so they run on across tiles. The
+//! clients read them hex-tiled with macro variation, as the bundle's `terrain-descriptor`
+//! declares each layer's `sampling` (#1676, render-engine#263): the repeat no longer shows as a
+//! lattice from afar, while the palette, the weights and the masks stay as they are.
+//!
 //! Overlays cast no shadows: a masked caster is cut by its material's alpha alone, without the
 //! vertex alpha, so an overlay would shadow the ground under its invisible parts. Its material
 //! alpha is [`OVERLAY_ALPHA`], below the cut-off, and its vertex alpha the weight divided by it,

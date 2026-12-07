@@ -114,6 +114,7 @@ impl SceneRenderer {
         self.frame.set_quality(
             graphics.preset.shadows,
             graphics.preset.ambient_particles,
+            graphics.preset.texture_anisotropy,
             graphics.render_scale,
         );
     }
