@@ -175,24 +175,26 @@ pub const NIGHT: Grade = Grade {
     highlights: Section::IDENTITY,
 };
 
-/// `outdoors` under the Wolfrun ruins' canopy: a third of a stop darker, warmer, deeper and
-/// richer shadows and a little more midtone contrast, over whatever the hour's grade is, so the
-/// precinct keeps the day's emerald and the evening's amber.
+/// `outdoors` under the Wolfrun ruins' canopy with `daylight` (0 to 1) of the sun up: by day a
+/// third of a stop darker, deeper and richer shadows and a little more midtone contrast, and
+/// always warmer, over whatever the hour's grade is, so the precinct keeps the day's emerald and
+/// the evening's amber. From dusk the woods are dark enough: only the warmth stays.
 #[must_use]
-pub fn forest_interior(outdoors: &Grade) -> Grade {
+pub fn forest_interior(outdoors: &Grade, daylight: f32) -> Grade {
+    let day = daylight.clamp(0., 1.);
     Grade {
-        exposure: outdoors.exposure - 0.3,
+        exposure: outdoors.exposure - 0.3 * day,
         temperature: outdoors.temperature + 0.012,
         tint: outdoors.tint - 0.003,
         post_saturation: outdoors.post_saturation,
         shadows: Section {
-            saturation: outdoors.shadows.saturation * 1.06,
-            gamma: outdoors.shadows.gamma * 0.92,
-            lift: 0.,
+            saturation: outdoors.shadows.saturation * (1. + 0.06 * day),
+            gamma: outdoors.shadows.gamma * (1. - 0.08 * day),
+            lift: outdoors.shadows.lift * (1. - day),
             ..outdoors.shadows
         },
         midtones: Section {
-            contrast: outdoors.midtones.contrast * 1.04,
+            contrast: outdoors.midtones.contrast * (1. + 0.04 * day),
             ..outdoors.midtones
         },
         highlights: outdoors.highlights,
@@ -231,7 +233,10 @@ pub fn greyhaven(elevation: f32, forest: f32, interior: f32) -> Grade {
     // The canopy's warmth by day; by night the ruins grade as the woods do.
     let forest = forest.clamp(0., 1.) * (1. - night);
     outdoors
-        .lerp(&forest_interior(&outdoors), forest)
+        .lerp(
+            &forest_interior(&outdoors, smooth(0., 12., elevation)),
+            forest,
+        )
         .lerp(&Grade::IDENTITY, interior.clamp(0., 1.))
 }
 

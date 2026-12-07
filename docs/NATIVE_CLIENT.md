@@ -531,8 +531,8 @@ on grass it cost 2–3 ms in the Wolfrun ruins), and back faces keeping
 the authored normal (`BackFaceNormals::Keep`) on leaf cards whose normals are bent. The
 viewport's wind follows `foliage::wind_at` on the zone clock (freshest at 15:00, near calm
 before dawn; Greyhaven has no weather yet). Greyhaven's colour grade
-(`mmorpg_presentation::grading`, emerald by day, amber at golden hour, cool at night, warmer
-and darker in the Wolfrun ruins' precinct, none in caves and buildings) is set on the
+(`mmorpg_presentation::grading`, emerald by day, amber through dusk, cool at night, warmer (and by
+day darker) in the Wolfrun ruins' precinct, none in caves and buildings) is set on the
 viewport every frame with Bevy's deband dither. A tree, rock or kit level cross-fading into
 the next draws its one mesh and material with render-engine's per-instance dither fade, and
 a placement's colour variation (#1675) is its instance tint, so a part uploads one mesh and
