@@ -512,14 +512,35 @@ smaller maps, fewer cascades, far cascades redrawn less often), the nature and p
 kits' level-of-detail bias (`Lods::update`; it picks coarser levels nearer the camera
 and never hides a placement), the ambient creatures (none at `low`), the campfire smoke
 and mist and the ambient life (off at `low`; combat impacts always burst), render-engine's
-screen-space ambient occlusion (wired per preset, but off on every preset until
-render-engine #285's frame stalls are fixed; then `High` on high, `Medium` on medium) and
+screen-space ambient occlusion (`High` on high, `Medium` on medium, since render-engine
+#287 keeps its pipeline across render-scale rebuilds: no stall measured, #1705) and
 `Bloom::EMISSIVE` (high and medium) (#1698), and the render scale when that
 setting is left to the preset (75 % at `low`). The device asks for render-engine's
 `renderer_limits` and, where the adapter has them, `RG11B10UFLOAT_RENDERABLE` and
 `TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES`; a device without the occlusion's five storage
 textures draws without it. At every preset the fog's sun inscattering follows
 `lighting::sun_glow` (a warm haze towards the sun, strongest at golden hour).
+
+**Foliage and grade (#1705).** The nature library's plants (`mmorpg_presentation::foliage`:
+the nature bundle's trees and bushes and the meadow kit's grass and flower cards) draw
+with render-engine's foliage features per preset: wind on every preset (the whole plant
+bends from its origin by a height ramp, or by the kit's `COLOR_1` weights where an entry
+has them, asset-tooling#974's convention; bark bends without fluttering), alpha-to-coverage
+edges on medium and high, backlit leaves (`Translucency`) on high (trees and bushes only:
+on grass it cost 2–3 ms in the Wolfrun ruins), and back faces keeping
+the authored normal (`BackFaceNormals::Keep`) on leaf cards whose normals are bent. The
+viewport's wind follows `foliage::wind_at` on the zone clock (freshest at 15:00, near calm
+before dawn; Greyhaven has no weather yet). Greyhaven's colour grade
+(`mmorpg_presentation::grading`, emerald by day, amber at golden hour, cool at night, warmer
+and darker in the Wolfrun ruins' precinct, none in caves and buildings) is set on the
+viewport every frame with Bevy's deband dither. A tree, rock or kit level cross-fading into
+the next draws its one mesh and material with render-engine's per-instance dither fade, and
+a placement's colour variation (#1675) is its instance tint, so a part uploads one mesh and
+one material instead of three meshes and eleven materials. The static water batch stays
+retained like every other batch (render-engine #271 finds its reflection planes among
+retained instances). `greyhaven_phase1_shots` (`MMORPG_PHASE1_SHOTS=<dir>`, `--ignored`;
+`MMORPG_PHASE1_FEATURES=1` for each feature alone and the ambient occlusion under render-scale
+steps) shoots the ruins' key-art poses and the woods before and after.
 
 **Ambient life (#1698).** `mmorpg_presentation::ambient_life` derives sites from the placed
 woods (40 m cells: dust and fireflies where at least eight trees stand, leaves under four
