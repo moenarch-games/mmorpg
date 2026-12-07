@@ -8,7 +8,9 @@ the forest. A sealed mausoleum faces east down a processional way between broken
 fallen drums to a round-arched gate; broken memorial walls run between the old trunks along the
 north and south, which have grown up against and through them. Moss lies on the stone and the
 shady ground, ivy climbs the walls, columns and the tomb's corners and creeps over the corners'
-ground. Everything stands on the zone's ground as the site context reports it.
+ground, and the meadow kit's grass and flowers and a few bed stones cover the ground as ground
+detail ([`ground_cover`]): thick at the stone's feet and round the trunks, thin on the way.
+Everything stands on the zone's ground as the site context reports it.
 
 The standing stone (monuments kit and the shrine kit's arch and stump) is solid:
 each piece has its own collider from `FIRST_COLLIDER`, which `collision.py` generates from the
@@ -236,6 +238,113 @@ def placements(site):
         if cull:
             placed['cull'] = cull
         out.append(placed)
+    return out + ground_cover(site)
+
+
+# --- Ground cover ------------------------------------------------------------------------------
+# The meadow kit's grass and flowers and the river stones' bed stones as ground detail (drawn
+# within 60 m, rooted on the drawn surface): clumped by a noise field, thick at the feet of the
+# stone and the trunks, thin and dry on the trodden way, with flowers in the sunny middle.
+COVER = (-11000, 3650, -7650, 5850)  # x0, z0, x1, z1 in units
+COVER_STEP = 55
+GRASS_SHADE = ['greyhaven-meadow.kit.grass-clump', 'greyhaven-meadow.kit.grass-tall',
+               'greyhaven-meadow.kit.grass-short', 'greyhaven-meadow.kit.grass-clump']
+GRASS_OPEN = ['greyhaven-meadow.kit.grass-short', 'greyhaven-meadow.kit.grass-clump',
+              'greyhaven-meadow.kit.grass-short',
+              'greyhaven-meadow.kit.grass-tall']
+GRASS_WAY = ['greyhaven-meadow.kit.grass-dry', 'greyhaven-meadow.kit.grass-short']
+FLOWERS = ['greyhaven-meadow.kit.flowers-white', 'greyhaven-meadow.kit.flowers-yellow',
+           'greyhaven-meadow.kit.flowers-mixed', 'greyhaven-meadow.kit.flowers-white']
+STONES = ['river-stones.kit.bed-1', 'river-stones.kit.bed-2']
+
+
+def mix(*values):
+    """A stable 64-bit hash of integers (splitmix64 steps)."""
+    h = 0x9E3779B97F4A7C15
+    for v in values:
+        h = (h ^ (v & 0xFFFFFFFFFFFFFFFF)) * 0xBF58476D1CE4E5B9 & 0xFFFFFFFFFFFFFFFF
+        h = (h ^ (h >> 27)) * 0x94D049BB133111EB & 0xFFFFFFFFFFFFFFFF
+        h ^= h >> 31
+    return h
+
+
+def unit(*values):
+    return mix(*values) / 2 ** 64
+
+
+def noise(x, z, cell, seed):
+    """Smooth value noise in [0, 1] over cells of `cell` units."""
+    gx, gz = x / cell, z / cell
+    ix, iz = math.floor(gx), math.floor(gz)
+    fx, fz = gx - ix, gz - iz
+    sx, sz = fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)
+    corner = lambda a, b: unit(seed, ix + a, iz + b)
+    top = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * sx
+    bottom = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * sx
+    return top + (bottom - top) * sz
+
+
+def obstacles(site):
+    """The stone's footprints (oriented boxes, metres) and the trunks (circles, units)."""
+    boxes = []
+    for _, asset, (x, z), yaw, scale, _, tilt in STONE:
+        hx, hz = FOOTPRINTS[asset]
+        if tilt:  # a drum or urn on its side lies along its own X
+            hx, hz = 1.1, 0.55
+        boxes.append((x, z, math.radians(yaw), hx * scale[0] / 1000, hz * scale[2] / 1000))
+    trunks = [(b['centre'][0], b['centre'][2], b['half'][0]) for b in site['bodies']
+              if b['half'][0] == b['half'][2] and b['half'][0] < 70 and b['half'][1] == 250]
+    return boxes, trunks
+
+
+def clearance(boxes, trunks, x, z):
+    """Metres from (x, z) to the nearest stone footprint and to the nearest trunk's bark."""
+    stone = math.inf
+    for bx, bz, turn, hx, hz in boxes:
+        dx, dz = (x - bx) / UNITS, (z - bz) / UNITS
+        c, s = math.cos(turn), math.sin(turn)
+        # Into the piece's frame: the inverse of +Z turning toward +X.
+        lx, lz = c * dx - s * dz, s * dx + c * dz
+        ox, oz = max(abs(lx) - hx, 0), max(abs(lz) - hz, 0)
+        inside = abs(lx) <= hx and abs(lz) <= hz
+        stone = min(stone, -1 if inside else math.hypot(ox, oz))
+    bark = min((math.hypot(x - tx, z - tz) - r) / UNITS for tx, tz, r in trunks) if trunks else math.inf
+    return stone, bark
+
+
+def ground_cover(site):
+    boxes, trunks = obstacles(site)
+    x0, z0, x1, z1 = COVER
+    out = []
+    for i in range((x1 - x0) // COVER_STEP + 1):
+        for j in range((z1 - z0) // COVER_STEP + 1):
+            x = x0 + i * COVER_STEP + round((unit(1, i, j) - 0.5) * COVER_STEP * 0.9)
+            z = z0 + j * COVER_STEP + round((unit(2, i, j) - 0.5) * COVER_STEP * 0.9)
+            stone, bark = clearance(boxes, trunks, x, z)
+            if stone < 0.12 or bark < 0.2:
+                continue
+            on_way = abs(z - AXIS_Z) < 140 and TOMB_X + 300 < x < GATE_X + 100
+            patch = noise(x, z, 380, 7)
+            # Thick where the stone and trunks shelter it, thin on the way, clumped elsewhere.
+            density = 0.18 + 0.75 * patch ** 1.6
+            if stone < 1.2 or bark < 1.8:
+                density = max(density, 0.85)
+            if on_way:
+                density *= 0.3
+            pick = unit(3, i, j)
+            if pick > density:
+                continue
+            kind = unit(4, i, j)
+            if stone < 1.6 and kind < 0.05:
+                asset, scale = STONES[mix(5, i, j) % 2], 450 + int(unit(6, i, j) * 400)
+            elif not on_way and stone > 1.8 and bark > 2.0 and noise(x, z, 260, 11) > 0.62 and kind < 0.45:
+                asset, scale = FLOWERS[mix(5, i, j) % len(FLOWERS)], 800 + int(unit(6, i, j) * 400)
+            else:
+                pool = GRASS_WAY if on_way else GRASS_SHADE if (stone < 1.2 or bark < 1.8) else GRASS_OPEN
+                asset = pool[mix(5, i, j) % len(pool)]
+                scale = 700 + int(unit(6, i, j) * 450)
+            out.append({'id': f'wolfrun-ruins:cover:{i}:{j}', 'asset': asset, 'position': [x, 0, z],
+                        'yaw': mix(7, i, j) % 65536, 'scale': [scale] * 3, 'groundDetail': True})
     return out
 
 

@@ -112,7 +112,11 @@ mod tests {
                 assert!(
                     (f64::from(p.model[13]) - crate::terrain::surface(&grid, x, z)).abs() < 0.0001
                 );
-                assert!((80. ..112.).contains(&x) && (164. ..196.).contains(&z));
+                // The Southmeadow patch's, or the Wolfrun ruins' ground cover (#1693).
+                assert!(
+                    (80. ..112.).contains(&x) && (164. ..196.).contains(&z)
+                        || (-110.5..-76.).contains(&x) && (36. ..59.).contains(&z)
+                );
                 assert!(
                     s.road_distance([(x * 100.).round() as i32, (z * 100.).round() as i32]) > 250
                 );
@@ -122,7 +126,7 @@ mod tests {
             .iter()
             .filter(|p| p.ground_detail);
         for p in detail {
-            assert!(p.id.starts_with("southmeadow:"));
+            assert!(p.id.starts_with("southmeadow:") || p.id.starts_with("wolfrun-ruins:cover:"));
             assert!(p.collider.is_none() && p.fallback_collider.is_none());
         }
     }
