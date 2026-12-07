@@ -161,7 +161,11 @@ zone's shapes are from the drawn body, in `sim-combat`'s `hurt::body`, checked b
 A basic strike's slash is its weapon's segment every 1/120 s (`segmentsPerSecond`) from four ticks
 before its contact to two after, measured from the clip both clients play (#1315):
 `contactSegment` (8) is the blade at the clip's contact frame, which the clients fit to the zone's
-contact tick, the four after it the follow-through. The zone tests each tick the segments the blade
+contact tick, the four after it the follow-through. The segments are 1/120 s of the clip as the
+clients play it (#1692): its wind-up at the rate fitted to the contact tick (1.17–1.60× for the
+sword, mace, staff and spear chains), the follow-through at authored speed, so every segment is the
+blade drawn at that moment. The family's band is derived from those segments: their heights at
+every pitch the aim allows, thickness included (`sim-combat`'s `family_band`). The zone tests each tick the segments the blade
 passes then against the bodies where they stand, and a body takes the blow on the first tick the
 blade meets it, once per strike; the contact tick also tests the follow-through (#1618).
 While the strike winds up, `sweptSegments` counts the segments the blade has passed by the sample

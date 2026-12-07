@@ -225,3 +225,56 @@ scripts/fetch-bundles.sh
 MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client --lib --locked body_description -- --ignored
 cargo test -p sim-combat --locked bodies_agree_with_their_shapes
 ```
+
+## Strike slash at the played rate (slice 2)
+
+The slash and blade sweep are now measured through the presenter's own fit (`Fit`, #900): each
+1/120 s of a slash is the clip time the clients draw then, the wind-up at its fitted rate and the
+follow-through at authored speed (`blade_sweeps.rs`). Every basic strike's drawn weapon is now
+within 6 cm of the frame the zone tests on every tick from −4 to +2 (worst: the dagger finisher,
+6 cm at −4), where the fitted-rate chains were 16–101 cm; the nine strike exceptions left `KNOWN`.
+Reaches move by at most 1 cm (tip + 30 as before). The height band is no longer tuned by hand: it
+is the family's slashes at every pitch the aim allows, thickness included (`family_band`,
+checked by `every_family_band_is_its_slashes_at_every_aim`):
+
+| Family | Band before | Band now |
+| --- | --- | --- |
+| Unarmed | [−80, 180] | [−13, 194] |
+| Sword | [−100, 200] | [−59, 265] |
+| Mace | [−100, 200] | [−38, 250] |
+| Dagger | [−60, 180] | [−21, 216] |
+| Staff | [−100, 200] | [−85, 276] |
+| Spear | [−60, 200] | [−101, 252] |
+| Bow | [−100, 200] | [−42, 257] |
+| Two-handed | [−100, 200] | [−113, 306] |
+
+The band only broad-phases a jumping strike's slam and a running strike's lunge stop; basic
+strikes hit by their slash.
+
+First contact against a standing humanoid straight ahead, in ticks after the press (60 per
+second), before → after; unchanged strikes are left out:
+
+| Strike | 0.6 m | 1.0 m | 1.4 m | 1.8 m |
+| --- | --- | --- | --- | --- |
+| Sword first | 12 → 13 | 13 → 14 | 13 → 14 | – |
+| Sword second | 11 | 13 → 14 | 14 | – |
+| Sword finisher | 20 → 21 | 21 → 22 | 22 | – |
+| Mace second | 17 | 17 → 18 | – | – |
+| Mace finisher | 25 → 26 | 26 → 27 | – | – |
+| Dagger finisher | 7 | 8 → 9 | – | – |
+| Staff second | 17 | 19 → 20 | – | – |
+| Staff finisher | 20 | 21 → 22 | 22 | miss → 23 |
+| Spear finisher | 18 | 18 | 18 | 19 → 20 |
+| Bow finisher | 22 | 23 → 22 | – | – |
+
+The fitted chains no longer land up to two ticks before the drawn blade arrives. Contact ticks are
+unchanged, so every strike still lands by its contact tick.
+
+<img src="warden-sword-first-approach.jpg" width="960" alt="A Warden's first sword strike (played at 1.60×) at ticks 134, 135 and 136 from the side, front three-quarter and game cameras: the slash's passed segments follow the drawn blade overhead, and the blow lands as the blade reaches the cleric's head">
+
+*The Warden's sword chain, first strike (`Sword_Regular_A` at 1.60×), three ticks of its approach
+in the congruence video (`MMORPG_COMBAT_VIDEOS=DIR MMORPG_COMBAT_ONLY=warden-sword-chain cargo
+test -p mmorpg-client --lib combat_congruence_videos -- --ignored`): yellow the slash frames the
+zone has tested, red its contact frame, green plate the tick the zone deals damage. The tested
+frames follow the drawn blade down, and the blow lands as it reaches the cleric; the hitstop then
+holds the blade there.*
