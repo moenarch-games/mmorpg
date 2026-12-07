@@ -171,7 +171,10 @@ pub fn restore(world: &mut World, body: BodyId, posture: Posture) -> Result<Sett
 /// next move inside the rock, where the two physics backends part (`docs/PHYSICS_AB.md`,
 /// embedded starts). A fixed body the capsule already overlaps (a wall it is pressed a little
 /// into) meets that cast at once, so it is set aside and met by a cast [`GROW_INSET_UNITS`]
-/// narrower instead. A body clear of everything, the usual case, casts once.
+/// narrower instead. A body clear of everything, the usual case, casts once. The room is
+/// rounded to the nearest whole unit where the capsule grown that far overlaps none of those
+/// bodies, which the casts swept clear, else down (#1640): a restored body grows
+/// back as high as the unbroken run kept it.
 fn room(world: &World, body: BodyId, need: u16, direction: f32, casts: &mut u8) -> u16 {
     let reach = f32::from(need) + GROW_SKIN_UNITS;
     let fixed = |other: BodyId| world.body(other).is_some_and(|other| !other.is_moving());
@@ -205,10 +208,19 @@ fn room(world: &World, body: BodyId, need: u16, direction: f32, casts: &mut u8) 
         return need;
     };
     let free = (hit.fraction * reach - GROW_SKIN_UNITS).max(0.0);
-    // `free` is below `need` here, so the cast is in range.
+    // `free` is below `need` here, so the casts are in range.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let whole = free as u16;
-    whole.min(need)
+    let (whole, nearest) = (free as u16, (free + 0.5) as u16);
+    // To the nearest whole unit where the capsule grown that far overlaps no fixed body the
+    // casts met (#1640): the casts swept it clear up to the hit, `free` plus the skin, so
+    // growing less than half a unit past `free` keeps it short of the rock (#1660), and a
+    // restored body grows back as high as the unbroken run kept it beside an overhang.
+    let distance = hit.fraction * reach;
+    if f32::from(nearest) < distance {
+        nearest.min(need)
+    } else {
+        whole.min(need)
+    }
 }
 
 #[cfg(test)]

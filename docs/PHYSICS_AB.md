@@ -411,7 +411,10 @@ Intentional or explained differences:
    walk headed into a riser reaches 9 units (`shared::reach_step`), and a walk off a nosing
    does not fall (`shared::walks_off`). The arms take a step a tick apart where the walker meets
    it at a different phase (the mill dock's planks in `vale-mill-ramps`, about 5 units for that
-   tick). Physics Engine climbs risers up to 30 units, Rapier to 29.
+   tick). Physics Engine climbs risers up to 30 units, Rapier to 29. Because step-up brings a
+   climber beside an overhang, a capsule restored from low grows back to the nearest whole unit
+   of room where the grown capsule overlaps no fixed body, not only down to the last whole unit
+   (refining item 8), so a restored zone climbs on as the unbroken one.
 
 ## 60 Hz (#379)
 
