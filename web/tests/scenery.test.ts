@@ -117,6 +117,7 @@ describe("scenery provider and local world", () => {
     kitModels: (kit: string) => kit === "ambient" ? Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 18, 0, 6, 1) : new Float32Array(),
     settlementTrainingTargets: () => new Uint32Array(),
     kitWear: () => new Float32Array(),
+    kitTints: () => new Float32Array(),
     KitLods: class { variants() { return []; } update() { return new Float32Array(); } },
     kitSurface: () => undefined,
     placedKits: () => JSON.stringify([{ name: "den", bundle: "scenery/wolf-den.kit", descriptor: "wolf-den-descriptor", label: "wolf-den.kit" }]),

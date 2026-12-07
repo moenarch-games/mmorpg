@@ -13,8 +13,16 @@ function upload(attribute: THREE.BufferAttribute, count: number): void {
 function place(mesh: THREE.InstancedMesh, count: number, warm: boolean): boolean {
   mesh.count = count;
   mesh.visible = count > 0 || warm;
-  if (count > 0) { upload(mesh.instanceMatrix, count); }
+  if (count > 0) {
+    upload(mesh.instanceMatrix, count);
+    if (mesh.instanceColor) { upload(mesh.instanceColor, count); }
+  }
   return count > 0;
+}
+
+/** Sets instance `slot`'s colour to the grey `factor`. */
+function tint(mesh: THREE.InstancedMesh, slot: number, factor: number): void {
+  (mesh.instanceColor!.array as Float32Array).fill(factor, slot * 3, slot * 3 + 3);
 }
 
 type ShaderPatch = (shader: THREE.WebGLProgramParametersWithUniforms) => void;
@@ -131,6 +139,8 @@ export class InstancedLevels {
   /** Per placement its entry index and current model matrix. */
   readonly #entryOf: number[];
   readonly #matrices: Float32Array[];
+  /** Per placement its base-colour multiplier (#1675), or null when every one draws its art as authored. */
+  readonly #tints: Float32Array | null;
   /** Per placement where it is drawn (one slot settled, two while cross-fading). */
   #slots: Slot[][];
   /** Per entry, per level how many placements it draws (settled and fading). */
@@ -150,15 +160,19 @@ export class InstancedLevels {
 
   /**
    * `levels[entry][level]` is the level's glTF scene in the entry frame; `placements` name their entry and carry 16
-   * column-major entry-to-world floats (metres).
+   * column-major entry-to-world floats (metres), and optionally a base-colour multiplier (`tint`, #1675).
    */
-  constructor(name: string, entries: readonly string[], levels: readonly (readonly THREE.Object3D[])[], placements: readonly { key: string; matrix: ArrayLike<number> }[]) {
+  constructor(name: string, entries: readonly string[], levels: readonly (readonly THREE.Object3D[])[], placements: readonly { key: string; matrix: ArrayLike<number>; tint?: number }[]) {
     this.root.name = name;
     // Never moved (the instances carry the placements): no world matrices to recompute per pass.
     this.root.matrixAutoUpdate = false;
     this.#entryOf = placements.map((placement) => entries.indexOf(placement.key));
     if (this.#entryOf.some((entry) => entry < 0)) { throw new Error(`a ${name} placement names no entry`); }
     this.#matrices = placements.map((placement) => Float32Array.from(placement.matrix));
+    // Per-instance colour only where a placement is tinted: other kits keep their programs as they were.
+    this.#tints = placements.some((placement) => (placement.tint ?? 1) !== 1)
+      ? Float32Array.from(placements, (placement) => placement.tint ?? 1)
+      : null;
     const capacity = entries.map((_, entry) => this.#entryOf.filter((of) => of === entry).length);
     // Materials are shared across levels and entries where the glTFs share them.
     const materials = new Map<THREE.Material, THREE.Material>();
@@ -186,8 +200,13 @@ export class InstancedLevels {
         const fade = new THREE.InstancedBufferAttribute(new Float32Array(size).fill(1), 1);
         fade.setUsage(THREE.DynamicDrawUsage);
         fadingGeometry.setAttribute("instanceFade", fade);
-        const instanced = (meshGeometry: THREE.BufferGeometry, meshMaterial: THREE.Material, suffix: string) => {
+        const instanced = (meshGeometry: THREE.BufferGeometry, meshMaterial: THREE.Material, suffix: string, tinted = true) => {
           const mesh = new THREE.InstancedMesh(meshGeometry, meshMaterial, size);
+          if (tinted && this.#tints) {
+            // LitMaterial multiplies the vertex colour by `instanceColor` (three's InstancedMesh.setColorAt).
+            mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(size * 3).fill(1), 3);
+            mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+          }
           mesh.name = `${entries[entry]}#${parts.length}${suffix}`;
           // Placements are culled by the shared selection (by the descriptor bounds), not by one stale sphere.
           mesh.frustumCulled = false;
@@ -206,7 +225,7 @@ export class InstancedLevels {
         const settled = instanced(geometry, passes?.lit ?? source, "");
         let depth: THREE.InstancedMesh | null = null;
         if (passes) {
-          depth = instanced(geometry, passes.depth, ".depth");
+          depth = instanced(geometry, passes.depth, ".depth", false);
           // The settled instances' own matrices: one buffer, uploaded once.
           depth.instanceMatrix = settled.instanceMatrix;
           depth.userData.notShadowCaster = true;
@@ -239,12 +258,14 @@ export class InstancedLevels {
       if (t >= 1) {
         const slot = settled[entry]![level]!++;
         for (const part of parts) { (part.settled.instanceMatrix.array as Float32Array).set(matrix, slot * 16); }
+        if (this.#tints) { for (const part of parts) { tint(part.settled, slot, this.#tints[placement]!); } }
         this.#slots[placement]!.push({ level, slot, fading: false });
       } else {
         const slot = fading[entry]![level]!++;
         for (const part of parts) {
           (part.fading.instanceMatrix.array as Float32Array).set(matrix, slot * 16);
           (part.fade.array as Float32Array)[slot] = t;
+          if (this.#tints) { tint(part.fading, slot, this.#tints[placement]!); }
         }
         this.#slots[placement]!.push({ level, slot, fading: true });
       }
