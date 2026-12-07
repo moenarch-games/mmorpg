@@ -439,3 +439,18 @@
 .training-row { display: flex; justify-content: space-between; gap: .6rem; }
 .training-log { max-height: 6rem; overflow: auto; white-space: pre-line; font-variant-numeric: tabular-nums; }
 .training-panel label { display: block; margin: .3rem 0; }
+
+/* The Interact prompt (#1649) leads the action dock: what E does now, or why it would not. */
+.interact-prompt {
+  margin: 0;
+  align-self: center;
+  border-radius: .45em;
+  background: rgb(10 14 20 / 78%);
+  color: #ecf2fa;
+  padding: .3em .7em;
+  font-size: .85em;
+  letter-spacing: .01em;
+}
+.interact-prompt[data-blocked="true"] {
+  color: #bfc1c6;
+}

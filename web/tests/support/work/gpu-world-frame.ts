@@ -21,7 +21,7 @@ function renderer(recordOwnBody: (length: number) => void): Renderer {
     frame: (...args: Parameters<Renderer["frame"]>) => { recordOwnBody(args[7].length); return 2; },
     setReducedMotion: () => undefined, setHeadwear: () => undefined,
     setGraphicsQuality: () => undefined,
-    setInteraction: () => undefined, pick: () => undefined, report: () => "{}", loseDevice: () => undefined, stop: () => undefined, free: () => undefined,
+    setInteraction: () => undefined, setInteractionCue: () => undefined, pick: () => undefined, report: () => "{}", loseDevice: () => undefined, stop: () => undefined, free: () => undefined,
   } as unknown as Renderer;
 }
 
@@ -39,7 +39,7 @@ const MODULE: GpuModule = {
 
 /**
  * `PROJECTIONS` projections through a session, each shown for `frames` world frames as the world view shows them (the
- * projection, the unchanged interaction, then the page's presenter where the units stand, then the camera): the most
+ * projection, the unchanged interaction and Interact cue (#1649), then the page's presenter where the units stand, then the camera): the most
  * calls into the module any one frame made, the most projections any one projection's frames encoded, the most draws,
  * imported models, platforms and effects the page's presenter laid out in one frame, and the fewest units it placed.
  */
@@ -74,6 +74,7 @@ export function gpuWorldFrames(frames: number): {
       const callsBefore = gpuWorldWork().moduleCalls;
       world.push(projection);
       world.setInteraction(false, null);
+      world.setInteractionCue([]);
       ownBody[0] = tick * 10 + frame;
       const presented = units.frame(interpolated(frame / frames, ownBody), projection, {
         seconds: (tick + frame / frames) / 60, dt: 1 / (60 * frames), reducedMotion: false, barYaw: 0, look: LOOK, standOnly: true,

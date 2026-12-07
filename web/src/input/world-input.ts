@@ -27,6 +27,8 @@ export function createWorldInput(host: InputHost) {
   let jumps = 0;
   let rolls = 0;
   let lastWeaponDrawn: boolean | null = null;
+  // The Interact prompt names the working Interact and weapon toggle keys (#1649).
+  let interactKeys: { talk: readonly string[]; sheathe: readonly string[] } = { talk: [], sheathe: [] };
   const controls = new GameControls({
     screen: () => {
       const world = host.current();
@@ -281,11 +283,13 @@ export function createWorldInput(host: InputHost) {
     bind(profile: Profile) {
       controls.setProfile(profile);
       host.view()?.setDirectedBinding(actionBindingLabels("combat.directedStrike", profile));
+      interactKeys = { talk: actionBindingLabels("ui.talk", profile), sheathe: actionBindingLabels("combat.toggleWeapon", profile) };
     },
     setMenu(menu: Parameters<TouchControls["setMenu"]>[0]) {
       touchControls.setMenu(menu);
     },
     update(view: WorldView) {
+      view.setInteractBindings(interactKeys.talk, interactKeys.sheathe);
       if (lastWeaponDrawn !== null && lastWeaponDrawn !== view.weaponDrawn) {
         controls.retire("weaponModeChanged");
         touchControls.reset();
