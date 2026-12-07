@@ -142,7 +142,9 @@ fn authored_surfaces_receive_the_contact_of_a_real_swing() {
     let scenery = mmorpg_scenery::greyhaven_vale_scenery();
     for (name, origin, facing, aim, expected) in [
         ("wood", [2300, 475], 0, -3500, Surface::Wood),
-        ("stone", [1100, 2775], 0, -3500, Surface::Stone),
+        // North of the well, which Greyhaven ground 4 (#1598) moves 7 m east and 4.5 m north to
+        // the plaza's east edge, as before.
+        ("stone", [1800, 2325], 0, -3500, Surface::Stone),
         ("metal", [2450, -510], 0, -4200, Surface::Metal),
         ("terrain", [100, 550], 0, -13_653, Surface::Earth),
     ] {

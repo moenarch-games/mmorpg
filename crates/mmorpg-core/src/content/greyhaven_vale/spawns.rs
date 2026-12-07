@@ -248,7 +248,7 @@ fn parse(
         for group in source.creatures {
             for mut row in group.spawns {
                 // A terrain candidate may stand the spawn elsewhere (#1598).
-                row.at = super::candidate::creature_at(row.id).unwrap_or(row.at);
+                row.at = super::world_changes::creature_at(row.id).unwrap_or(row.at);
                 let creature = template(
                     row.id,
                     either(row.creature.as_ref(), group.creature.as_ref()),
@@ -280,7 +280,7 @@ fn parse(
         for group in source.props {
             for mut row in group.spawns {
                 // A terrain candidate may stand the spawn elsewhere (#1598).
-                row.at = super::candidate::creature_at(row.id).unwrap_or(row.at);
+                row.at = super::world_changes::creature_at(row.id).unwrap_or(row.at);
                 let prop = template(row.id, either(row.prop.as_ref(), group.prop.as_ref()))?;
                 if !matches!(prop.behaviour, CreatureBehaviour::Prop(_)) {
                     return Err(format!(
@@ -307,7 +307,7 @@ fn parse(
         }
         for group in source.npcs {
             for mut row in group.people {
-                row.at = super::candidate::npc_at(row.id).unwrap_or(row.at);
+                row.at = super::world_changes::npc_at(row.id).unwrap_or(row.at);
                 let role = either(row.role.as_ref(), group.role.as_ref())
                     .ok_or_else(|| format!("{file}: NPC {} has no role", row.id))?;
                 let role = ROLES

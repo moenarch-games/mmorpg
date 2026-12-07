@@ -41,13 +41,13 @@
     {"id":"quest-spring-jugs","asset":"settlement.props.pottery","position":[96000,815,22150],"yaw":0,"scale":[1000,1000,1000]},
     {"id":"quest-casting-stake-first","asset":"discoveries.kit.fen-marker","position":[93351,487,24371],"yaw":16384,"scale":[700,700,700]},
     {"id":"quest-casting-stake-second","asset":"discoveries.kit.fen-marker","position":[95351,507,24791],"yaw":16384,"scale":[700,700,700]},
-    {"id":"quest-casting-stake-third","asset":"discoveries.kit.fen-marker","position":[97351,487,25211],"yaw":16384,"scale":[700,700,700]},
+    {"id":"quest-casting-stake-third","asset":"discoveries.kit.fen-marker","position":[97351,551,25211],"yaw":16384,"scale":[700,700,700]},
     {"id":"quest-lane-hurdles","asset":"settlement.props.firewood","position":[107300,327,27500],"yaw":16384,"scale":[1100,1100,1100]},
     {"id":"quest-cut-net-crate","asset":"settlement.props.fish-crate","position":[-70050,-1829,4250],"yaw":49152,"scale":[1000,1000,1000]},
     {"id":"quest-net-stake","asset":"discoveries.kit.fen-marker","position":[-71200,-2031,2800],"yaw":40000,"scale":[700,700,700]},
     {"id":"quest-beck-mouth-stake","asset":"discoveries.kit.fen-marker","position":[-80600,-1911,-2300],"yaw":32768,"scale":[700,700,700]},
     {"id":"quest-angler-creel","asset":"settlement.props.fish-crate","position":[-77500,-997,-3600],"yaw":20000,"scale":[900,900,900]},
-    {"id":"quest-angler-fire","asset":"discoveries.kit.fire-ring","position":[-77800,464,-14000],"yaw":0,"scale":[800,800,800]},
+    {"id":"quest-angler-fire","asset":"discoveries.kit.fire-ring","position":[-77800,64,-14000],"yaw":0,"scale":[800,800,800]},
     {"id":"quest-crown-lookout-rock","asset":"crag.kit.outcrop-talus-1","position":[-71900,2333,-29300],"yaw":12000,"scale":[1400,1400,1400],"collider":65270,"grip":"rock"},
     {"id":"quest-crown-lookout-step","asset":"crag.kit.outcrop-talus-2","position":[-71500,2307,-28950],"yaw":30000,"scale":[1000,1000,1000],"collider":65271,"grip":"rock"}
   ]

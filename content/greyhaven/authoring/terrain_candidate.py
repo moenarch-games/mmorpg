@@ -951,6 +951,15 @@ def adopt(folder: Path) -> int:
                                                 "exactProtectedMoved", "windowEdgeMoved", "offsetCm")}
         | {"exactProtectedMovedByChannel": checks.get("exactProtectedMovedByChannel", 0)},
     }
+    # The world on the ground (#1598): the candidate's world, dressing and collision files are
+    # adopted with it, byte for byte, into a folder of the refinement's name. greyhaven_vale's
+    # refinement.rs embeds them and world_changes.rs applies them.
+    world = {name: (folder / name).read_bytes() for name in WORLD_FILES if (folder / name).exists()}
+    if world:
+        record["world"] = {name: sha256(text) for name, text in world.items()}
+        (REFINEMENTS / identity["name"]).mkdir(parents=True, exist_ok=True)
+        for name, text in world.items():
+            (REFINEMENTS / identity["name"] / name).write_bytes(text)
     REFINEMENTS.mkdir(exist_ok=True)
     (REFINEMENTS / f"{identity['name']}.bin").write_bytes(body)
     (REFINEMENTS / f"{identity['name']}.json").write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
@@ -970,14 +979,20 @@ def check_adopted(name: str) -> int:
         subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--area", area, "--margin", margin,
                         "--out", scratch], cwd=REPO, check=True, stdout=subprocess.DEVNULL)
         doc = json.loads((Path(scratch) / "fixture.json").read_text())
-    result = subprocess.run(EXPORTER + [area, margin, "unrefined"], cwd=REPO, capture_output=True, timeout=3600)
+    # The ground it was baked over: the authored ground with the refinements adopted before it.
+    result = subprocess.run(EXPORTER + [area, margin, f"before={name}"], cwd=REPO, capture_output=True, timeout=3600)
     if result.returncode != 0:
-        raise Refused("the unrefined export failed:\n" + result.stderr.decode(errors="replace"))
+        raise Refused("the base ground's export failed:\n" + result.stderr.decode(errors="replace"))
     base_doc = json.loads(result.stdout)
+    # And with it: later refinements stacked on it are not its offsets.
+    result = subprocess.run(EXPORTER + [area, margin, f"through={name}"], cwd=REPO, capture_output=True, timeout=3600)
+    if result.returncode != 0:
+        raise Refused("the refined ground's export failed:\n" + result.stderr.decode(errors="replace"))
+    through_doc = json.loads(result.stdout)
     w = doc["window"]
     if [w["zoneCell"], w["columns"], w["rows"]] != [block["zoneCell"], block["columns"], block["rows"]]:
         raise Refused("the area's window is no longer the refinement's block")
-    heights = grid(doc, doc["layers"]["height"]).astype(np.int64)
+    heights = grid(doc, through_doc["layers"]["height"]).astype(np.int64)
     base = grid(doc, base_doc["layers"]["height"]).astype(np.int64)
     protection = grid(doc, doc["protection"]["height"])
     edge = np.ones_like(offsets, dtype=bool)
@@ -986,6 +1001,10 @@ def check_adopted(name: str) -> int:
         "name": name,
         "contentRevision": doc["contentRevision"],
         "fileIsRecorded": sha256(body) == record["sha256"],
+        # Its world files (#1598) are the adopted ones.
+        "worldFilesAreRecorded": all(
+            sha256((REFINEMENTS / name / file).read_bytes()) == digest
+            for file, digest in record.get("world", {}).items()),
         "baseGroundIsRecorded": fnv1a(base) == record["baseGround"],
         "groundIsBasePlusOffsets": bool(np.array_equal(heights, base + offsets)),
         "exactProtectedSamples": int(np.count_nonzero(protection == 2)),
@@ -1002,7 +1021,8 @@ def check_adopted(name: str) -> int:
             raise Refused("the export failed:\n" + result.stderr.decode(errors="replace"))
         report["finePatchesInTheContent"] = holds_patches(json.loads(result.stdout), patches)
     print(json.dumps(report, indent=2, sort_keys=True))
-    ok = report["fileIsRecorded"] and report["baseGroundIsRecorded"] and report["groundIsBasePlusOffsets"] \
+    ok = report["fileIsRecorded"] and report["worldFilesAreRecorded"] \
+        and report["baseGroundIsRecorded"] and report["groundIsBasePlusOffsets"] \
         and report["exactProtectedMoved"] == report["exactProtectedMovedByChannel"] \
         and report["windowEdgeMoved"] == 0 \
         and report.get("finePatchesInTheContent", True)

@@ -174,9 +174,9 @@ that would need more than the largest raise, and `checks.channel.edgePointsBelow
 points just past an edge still below the surface.
 
 A region-wide refinement overlaps Delving Heights' block. Its record names the ground after
-Delving Heights as its base, so the build applies the two in order. `--check-adopted` still
-compares one refinement with the unrefined ground, so checking stacked refinements needs it to
-apply the earlier ones first. That change belongs with an adoption.
+Delving Heights as its base, so the build applies the two in order, and `--check-adopted`
+compares each refinement with the ground before it and the ground through it (the fixture
+exporter's `before=NAME` and `through=NAME`).
 
 The stage also bakes Water v2's per-vertex inputs, `water-v2.bin` (`MMWV` version 1, the block as
 in `candidate.bin`, then a byte of current and a byte of foam allowance per sample) and
@@ -327,12 +327,25 @@ slope, on the zone's own physics. It runs in every ordinary build too.
 ## Adopted refinements
 
 A candidate the owner approved becomes content (#1395, Atlas 5.1.i1395). Delving Heights is the
-first. An adopted refinement is two files in `content/greyhaven/terrain-refinements/`:
+first. Greyhaven ground 4 (#1598, the brook from west to east) followed on 2026-12-06, the whole
+zone's ground over Delving Heights'. An adopted refinement is two files in
+`content/greyhaven/terrain-refinements/`, and a folder when it changes the world on its ground:
 
 - `<name>.bin`: the reviewed `candidate.bin`, byte for byte;
 - `<name>.json`: its import record. It holds the file's SHA-256, the block of the zone grid, the
   input commits of this repository and worldgen, the fixture fingerprint, the settings and seeds,
-  the protection policy, worldgen's output identity and the bake's checks.
+  the protection policy, worldgen's output identity and the bake's checks, and the SHA-256 of
+  each world file (`world`);
+- `<name>/`: the reviewed candidate's `world.json`, `dressing.json` and `collision.json`, byte for
+  byte (Greyhaven ground 4's: the brook's level, course and mill race, the moved houses, well,
+  lamp, waystone, shrine pieces and inscription, the re-placed spawns and evidence, the removed
+  shrine floor, and the walls, flights, fences and limestone with their collision).
+
+`greyhaven_vale/world_changes.rs` applies the adopted refinements' world files in order, then a
+candidate build's: moves add up, a later course, level or re-placement replaces an earlier one,
+and removed and added dressing accumulate. Every reader of the candidate's world changes (core
+water, colliders, spawns, quests and layout; both clients' dressing, brook and ribbons) reads
+them there, so an adopted world change is content like the ground under it.
 
 `greyhaven_vale::terrain()` adds the offsets, and any fine patches, to the authored ground
 (`greyhaven_vale/refinement.rs`). The zone's one terrain grid then carries them to the collider,
@@ -363,10 +376,10 @@ adopted block: such an edit need not change the ground, so only this check sees 
 **Rebuild.** Check out the record's `input.mmorpgCommit` and worldgen's `input.worldgenCommit`,
 bake with the command at the top and compare `candidate.bin`'s SHA-256 with the record's.
 
-**Roll back.** Remove the refinement's entry from `ADOPTED` in `refinement.rs` and its two files,
+**Roll back.** Remove the refinement's entry from `ADOPTED` in `refinement.rs` and its files,
 then re-record the fixtures. The ground is the authored one again. A persistent world saved on the
 refined ground belongs to that content revision ([ADR 0015](adr/0015-persistent-world-upgrades.md)).
 
 **Cost.** The grid keeps its size, so collider, mesh, memory and startup are those of the
 authored ground. Each build that links the content grows by the file (302,616 bytes for Delving
-Heights, uncompressed).
+Heights, 1,432,955 for Greyhaven ground 4 with its fine patches, uncompressed).

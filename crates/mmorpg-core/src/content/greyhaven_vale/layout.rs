@@ -109,7 +109,7 @@ pub fn parse(source: &str) -> Result<Layout, ZoneError> {
         serde_json::from_str(source).map_err(|_| ZoneError::new("invalid layout JSON"))?;
     // A terrain candidate's moves (#1598) name the decorations that move with them.
     for decoration in &mut layout.decoration {
-        if let Some(by) = super::candidate::moved_dressing(&decoration.id) {
+        if let Some(by) = super::world_changes::moved_dressing(&decoration.id) {
             decoration.position = [
                 decoration.position[0] + by[0],
                 decoration.position[1] + by[2],
@@ -231,8 +231,10 @@ pub fn compile(source: &str) -> Result<ZoneDefinition, ZoneError> {
         if let Some(left) = colliders.iter().find(|collider| collider.id == id)
             && colliders.iter().any(|right| {
                 right.id != left.id
-                    // Authored house foundations intentionally sink into the ground slab.
+                    // Authored house foundations intentionally sink into the ground slab, and a
+                    // house stands on a terrain refinement's masonry foundation (#1598).
                     && right.id != ids::GROUND
+                    && !super::world_changes::is_foundation(right.id)
                     && !(ids::MARKET.contains(&left.id) && ids::MARKET.contains(&right.id))
                     // The goods on the stalls' counters (#891) stand on them.
                     && !(ids::MARKET.contains(&left.id)

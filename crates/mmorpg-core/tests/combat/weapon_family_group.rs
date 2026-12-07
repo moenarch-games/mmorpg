@@ -216,10 +216,13 @@ fn sword_and_spear_fight_the_fen_pack_differently() {
         spear.summary()
     );
     // A wolf bites from its muzzle's reach (1.2 m, #1307, #1539), inside both weapons', so the
-    // pack crowds the wielder: the sword's sweep catches more than one wolf at a time, and so does
-    // the spear's thrust through the muzzles crowding in, and both see the pack's first wolves off.
+    // pack crowds the wielder: the sword's sweep catches more than one wolf at a time, more often
+    // than the spear's thrust, and both see the pack's first wolves off. On Greyhaven ground 4
+    // (#1598) the pack stands on the fen's eroded slope (about 13 %, 3 % before), where the
+    // wolves crowd in at different heights and the thrust takes them one by one, as this
+    // module's own account has it; on the level ground before, it also ran through two muzzles.
     assert!(
-        sword.multi > 0 && spear.multi > 0,
+        sword.multi > 0 && sword.multi > spear.multi,
         "{} | {}",
         sword.summary(),
         spear.summary()

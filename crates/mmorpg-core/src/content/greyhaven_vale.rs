@@ -99,6 +99,7 @@ pub mod village_props;
 pub mod waystones;
 pub mod westmere;
 pub mod wilds;
+pub mod world_changes;
 
 /// The logical zone Greyhaven Vale runs as: its waystones' zone and the hosts' default.
 pub const ZONE: crate::ZoneId = crate::ZoneId::new(1);
@@ -1066,6 +1067,18 @@ pub fn terrain() -> Terrain {
     ground
 }
 
+/// The zone's terrain grid with the adopted refinements up to the refinement `name`: before it
+/// (the ground it was baked over), or through it. `--check-adopted` compares the two (#1598), so
+/// a refinement stacked on earlier ones is checked against its own base. `None` for a name that
+/// is not adopted.
+#[must_use]
+pub fn terrain_at_refinement(name: &str, through: bool) -> Option<Terrain> {
+    let at = refinement::position(name)?;
+    let mut ground = unrefined_terrain();
+    refinement::apply_up_to(&mut ground, at + usize::from(through));
+    Some(ground)
+}
+
 /// The zone's terrain grid before any adopted refinement: the ground refinements are baked from
 /// and the reference to roll back to. No rule or client stands on it.
 #[must_use]
@@ -1250,13 +1263,7 @@ pub fn authored_terrain() -> Terrain {
 /// Where a footprint `[min, max]` rests on the terrain: on level ground (the valley floor, the
 /// farm terrace) at its height, on a slope at its lowest corner, sunk 0.3 m so nothing floats.
 fn footing(min: [i32; 2], max: [i32; 2]) -> i32 {
-    let corners = corners(min, max);
-    let lowest = lowest_corner(min, max);
-    if corners.iter().all(|&height| height == lowest) {
-        lowest
-    } else {
-        lowest - 30
-    }
+    footing_on(&TERRAIN, min, max)
 }
 
 /// The terrain's height at a footprint's corners.
@@ -1275,11 +1282,40 @@ const fn standing(id: u32, min: [i32; 2], max: [i32; 2], height: i32) -> StaticC
     StaticCollider::over_footprint(id, min, max, 0, height)
 }
 
-/// A box over an authored footprint, resting on the terrain there (#159).
+/// A box over an authored footprint, resting on the terrain there (#159). A structure a terrain
+/// refinement moves (#1598, [`world_changes::moved_from`]) keeps the footing it had on the ground
+/// the move was authored on, as its art does; [`colliders`] then moves it.
 fn on_terrain(id: u32, min: [i32; 2], max: [i32; 2], height: i32) -> StaticCollider {
     let mut collider = standing(id, min, max, height);
-    collider.position[1] += footing(min, max);
+    collider.position[1] += match world_changes::moved_from(id) {
+        Some(base) => footing_on(ground_under_refinements(base), min, max),
+        None => footing(min, max),
+    };
     collider
+}
+
+/// The zone's terrain with only the first `count` adopted refinements (#1598): the ground a later
+/// refinement's moves were authored on. Built once per count.
+fn ground_under_refinements(count: usize) -> &'static Terrain {
+    static GROUNDS: LazyLock<Vec<OnceLock<Terrain>>> =
+        LazyLock::new(|| (0..=refinement::count()).map(|_| OnceLock::new()).collect());
+    GROUNDS[count].get_or_init(|| {
+        let mut ground = unrefined_terrain();
+        refinement::apply_up_to(&mut ground, count);
+        ground
+    })
+}
+
+/// [`footing`] on `terrain`.
+fn footing_on(terrain: &Terrain, min: [i32; 2], max: [i32; 2]) -> i32 {
+    let corners = [min, [max[0], min[1]], max, [min[0], max[1]]]
+        .map(|corner| terrain.height_at(corner[0], corner[1]));
+    let lowest = corners.into_iter().min().unwrap_or(0);
+    if corners.iter().all(|&height| height == lowest) {
+        lowest
+    } else {
+        lowest - 30
+    }
 }
 
 /// Wolfrun Woods trunk generator: a jittered grid of 4.5 m cells west of the
@@ -1849,7 +1885,7 @@ fn colliders() -> Vec<StaticCollider> {
     // A terrain candidate's moved structures (#1598); none in an ordinary build. A closed
     // building's kit collision is derived from its moved box, and the market square from its
     // moved house, as the layout derives it ([`market::placements`]).
-    candidate::move_colliders(&mut colliders);
+    world_changes::move_colliders(&mut colliders);
     if let Some(house) = colliders
         .iter()
         .find(|collider| collider.id == market::HOUSE)
@@ -2426,7 +2462,7 @@ fn build_base_definition() -> ZoneDefinition {
     let mut colliders = COLLIDERS.clone();
     let mut placed = placed_meshes(&colliders);
     // A terrain candidate's moved structures (#1598): a house's sign moves with it.
-    candidate::move_meshes(&mut placed);
+    world_changes::move_meshes(&mut placed);
     let placed_ids: std::collections::BTreeSet<u32> = placed.iter().map(|mesh| mesh.id).collect();
     colliders.retain(|collider| {
         !structures::contains(collider.id)

@@ -1929,7 +1929,7 @@ export class WorldView {
       controls: () => ({ mode: this.interaction.cameraMode, pointer: this.interaction.pointerOwner, heading: this.#orbit.heading }),
       /** Named areas with their bounds in simulation units, for tools that walk the regions. */
       areas: () => structuredClone(this.#zone?.scenery.scenery.areas ?? []),
-      /** Starts every area's art, which otherwise streams in around the character. */
+      /** Starts every area's art and every placed kit, which otherwise stream in around the character. */
       fetchAllArt: () => this.#zone?.fetchAllArt(),
       /** An orthographic map of the world alone (no units or fog) over an XZ rectangle in metres; `null` leaves it. */
       planView: (plan: PlanView | null) => {

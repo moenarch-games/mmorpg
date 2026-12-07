@@ -89,16 +89,16 @@ fn generated() -> Generated {
         "../../../content/collision/greyhaven-dressing.json"
     ))
     .expect("committed Greyhaven dressing collision is valid");
-    // A terrain candidate's moved placements and added dressing (#1598); none in an ordinary
-    // build.
+    // The terrain refinements' moved placements and added dressing (#1598): the adopted ones'
+    // and a candidate's.
     for mesh in &mut generated.meshes {
-        if let Some(by) = super::candidate::moved(mesh.id) {
+        if let Some(by) = super::world_changes::moved(mesh.id) {
             mesh.position = [0, 1, 2].map(|axis| mesh.position[axis] + by[axis]);
         }
     }
-    if let Some(source) = super::candidate::collision_source() {
+    for source in super::world_changes::collision_sources() {
         let added: Generated = serde_json::from_str(source)
-            .expect("the embedded candidate dressing collision is valid");
+            .expect("an embedded refinement's dressing collision is valid");
         generated.meshes.extend(added.meshes);
     }
     generated
@@ -150,7 +150,7 @@ pub fn meshes() -> Vec<StaticMesh> {
     // A terrain candidate's moved structures (#1598); the dressing's meshes moved in
     // [`dressing_meshes`].
     let mut structures = super::structures::meshes();
-    super::candidate::move_meshes(&mut structures);
+    super::world_changes::move_meshes(&mut structures);
     dressing_meshes().into_iter().chain(structures).collect()
 }
 

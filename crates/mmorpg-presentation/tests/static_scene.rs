@@ -596,8 +596,8 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
     let parts = mmorpg_presentation::settlement_props::parts(&scenery);
     assert_eq!(
         parts.len(),
-        1254,
-        "market square, brook additions, the Delving Run footbridge (#828), the sixteen cottages' and six farmhouses' furniture (#843, #847, #886), the villages' clutter and stand-ins (#851), the second batch (#891), the smith's bench (#917), the Wolfrun cart scene (#984), Millbrook's quest timber pile, the farmland stories' millrace debris, grain, timber and loaves, the Downs beacon's firewood, Fenford's crated brake wheel, spring trough and jugs and the hurdles at its lane's foot, Westmere's cut-net crate and Dunn's creel (#1019) and the procedural props and fences they replace (#683), and the Outpost training yard's three scarecrows (#1466), and Fenford's stall, fish crate, drying nets, lantern post and boat (#1655)"
+        1305,
+        "market square, brook additions, the Delving Run footbridge (#828), the sixteen cottages' and six farmhouses' furniture (#843, #847, #886), the villages' clutter and stand-ins (#851), the second batch (#891), the smith's bench (#917), the Wolfrun cart scene (#984), Millbrook's quest timber pile, the farmland stories' millrace debris, grain, timber and loaves, the Downs beacon's firewood, Fenford's crated brake wheel, spring trough and jugs and the hurdles at its lane's foot, Westmere's cut-net crate and Dunn's creel (#1019) and the procedural props and fences they replace (#683), and the Outpost training yard's three scarecrows (#1466), and Fenford's stall, fish crate, drying nets, lantern post and boat (#1655), and the 51 fence pieces along Greyhaven ground 4's walled brook (#1598)"
     );
     for family in [
         ["stall", "cart", "crate"],
@@ -627,7 +627,10 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
         .iter()
         .find(|prop| prop.collider == Some(market::HOUSE))
         .unwrap();
-    let [cx, cz] = market::centre([house.position[0], house.position[2]]);
+    // A refinement that moves the house leaves its square where it stood (#1598: Greyhaven ground
+    // 4 moves house 106 4.5 m south, the brook running between them).
+    let by = mmorpg_core::greyhaven_vale::world_changes::moved(market::HOUSE).unwrap_or([0; 3]);
+    let [cx, cz] = market::centre([house.position[0] - by[0], house.position[2] - by[2]]);
     let [hx, hz] = market::HALF_EXTENTS;
     // The square's own props, not the villages' clutter and stand-ins (#851), the Wolfrun cart scene
     // (#984), the quests' own props such as Millbrook's timber pile (#1019) or the walk-in houses'
@@ -715,8 +718,18 @@ fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
         let own = mmorpg_core::greyhaven_vale::ids::MARKET.contains(&collider.id);
         // The stalls' goods (#891) lie on their counters.
         let goods = mmorpg_core::greyhaven_vale::ids::SETTLEMENT_PROPS.contains(&collider.id);
+        // Greyhaven ground 4 (#1598) stands the well and a lamp off the stair spot on the plaza's
+        // east edge by the market's lantern, inside the square's corner, and walls the brook
+        // along the square's south edge: what it moves or adds there keeps clear of the square's
+        // own props.
+        let changes = mmorpg_core::greyhaven_vale::world_changes::moved(collider.id).is_some()
+            || mmorpg_core::greyhaven_vale::world_changes::adds(collider.id);
+        let moved = changes
+            && colliders
+                .iter()
+                .all(|prop| !footprint(prop).intersects(footprint(collider)));
         assert!(
-            apart || own || goods || collider.id == 1,
+            apart || own || goods || moved || collider.id == 1,
             "collider {}",
             collider.id
         );

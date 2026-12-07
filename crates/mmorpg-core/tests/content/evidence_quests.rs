@@ -299,6 +299,15 @@ fn every_evidence_spot_has_its_art_and_its_quest() {
     ]
     .into_iter()
     .flat_map(|source| serde_json::from_str::<Dressing>(source).unwrap().placements)
+    // Where the adopted terrain refinements stand the art (#1598: Greyhaven ground 4 moves the
+    // drowned inscription's stone 4 m in with the shrine plaza's east edge, and its spot with
+    // it), as both clients place it.
+    .map(|mut placement| {
+        if let Some(by) = greyhaven_vale::world_changes::moved_dressing(&placement.id) {
+            placement.position = [0, 1, 2].map(|axis| placement.position[axis] + by[axis]);
+        }
+        placement
+    })
     .collect();
     let content = greyhaven_vale::content();
     // The 32 quests before #1019, slice 1's three evidence quests, slice 2's seven (35, 37–42)

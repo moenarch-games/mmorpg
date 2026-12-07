@@ -120,7 +120,7 @@
     "the casting stake at the beck's mouth": {"id": 38, "at": [-80600, -1911, -2300], "reach": 200},
     "the lookout rock's crown": {"id": 39, "at": [-71960, 3030, -29260], "reach": 120},
     "Dunn's creel on the north shore": {"id": 40, "at": [-77500, -997, -3600], "reach": 250},
-    "a cold fire up the beck's east side": {"id": 41, "at": [-77800, 464, -14000], "reach": 250},
+    "a cold fire up the beck's east side": {"id": 41, "at": [-77800, 64, -14000], "reach": 250},
     "the net-cutters' stash": {"id": 42, "at": [-94600, -1512, 6700], "reach": 200, "directions": "wrapped in oilcloth under the alders on the outflow's north bank, below the tarn"}
   },
   "attitudes": {

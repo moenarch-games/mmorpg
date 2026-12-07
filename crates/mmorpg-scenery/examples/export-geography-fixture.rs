@@ -5,13 +5,15 @@
 //! and changes no content.
 //!
 //! ```sh
-//! cargo run -p mmorpg-scenery --example export-geography-fixture -- ["Delving Heights" [margin metres [unrefined]]]
+//! cargo run -p mmorpg-scenery --example export-geography-fixture -- ["Delving Heights" [margin metres [unrefined | before=NAME | through=NAME]]]
 //! ```
 //!
 //! Every grid layer is a row-major window of the zone's authoritative 4 m terrain grid: the
 //! heights the zone simulates (not the drawn relief), the named area and drawn biome at each
 //! sample, and the rules ([`RULES`]) that protect or constrain it.
-//! `unrefined` samples the ground before the adopted terrain refinements instead (#1395).
+//! `unrefined` samples the ground before the adopted terrain refinements instead (#1395),
+//! `before=NAME` and `through=NAME` the ground with the refinements adopted before NAME, which
+//! NAME was baked over, and with NAME (#1598).
 use std::collections::{BTreeMap, BTreeSet};
 
 use mmorpg_core::greyhaven_vale::{self, crossings, design, paint as height_paint, terrain};
@@ -362,8 +364,8 @@ fn main() {
     let margin = args.next().map_or(DEFAULT_MARGIN_METRES, |metres| {
         metres.parse().expect("the margin is whole metres")
     });
-    let unrefined = args.next().is_some_and(|word| word == "unrefined");
-    match export(&area, margin * 100, unrefined) {
+    let base = args.next();
+    match export(&area, margin * 100, base.as_deref()) {
         Ok(fixture) => println!(
             "{}",
             serde_json::to_string(&fixture).expect("the fixture serializes")
@@ -375,18 +377,26 @@ fn main() {
     }
 }
 
-fn export(name: &str, margin: i32, unrefined: bool) -> Result<Fixture, String> {
+fn export(name: &str, margin: i32, base: Option<&str>) -> Result<Fixture, String> {
     let content = greyhaven_vale::content();
     let definition = content.definition();
     // `unrefined`: the ground before the adopted refinements, which a refinement is baked
-    // from and checked against (#1395). Rules, areas and sites stay the current content's.
-    let ground = if unrefined {
-        greyhaven_vale::unrefined_terrain()
-    } else {
-        definition
+    // from and checked against (#1395); `before=NAME` and `through=NAME`: the ground a
+    // refinement stacked on earlier ones was baked over, and with it (#1598). Rules, areas and
+    // sites stay the current content's.
+    let at = |name: &str, through| {
+        greyhaven_vale::terrain_at_refinement(name, through)
+            .ok_or_else(|| format!("no adopted refinement {name:?}"))
+    };
+    let ground = match base {
+        Some("unrefined") => greyhaven_vale::unrefined_terrain(),
+        Some(word) if word.starts_with("before=") => at(&word["before=".len()..], false)?,
+        Some(word) if word.starts_with("through=") => at(&word["through=".len()..], true)?,
+        Some(word) => return Err(format!("unknown ground {word:?}")),
+        None => definition
             .terrain()
             .ok_or("Greyhaven has no terrain")?
-            .clone()
+            .clone(),
     };
     let areas = greyhaven_vale::areas();
     let subject = areas
@@ -1244,8 +1254,8 @@ mod tests {
     /// every structure, water and site in it protected.
     #[test]
     fn delving_heights_fixture_samples_the_zone() {
-        let fixture = export(DEFAULT_AREA, DEFAULT_MARGIN_METRES * 100, false).expect("exports");
-        let again = export(DEFAULT_AREA, DEFAULT_MARGIN_METRES * 100, false).expect("exports");
+        let fixture = export(DEFAULT_AREA, DEFAULT_MARGIN_METRES * 100, None).expect("exports");
+        let again = export(DEFAULT_AREA, DEFAULT_MARGIN_METRES * 100, None).expect("exports");
         assert_eq!(
             serde_json::to_string(&fixture).unwrap(),
             serde_json::to_string(&again).unwrap()

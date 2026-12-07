@@ -134,6 +134,15 @@ fn metres(value: [f32; 3]) -> Vector {
     Vector::new(value[0], value[1], value[2]) / UNITS_PER_METRE
 }
 
+/// Where a ray or segment from `origin` meets the terrain's heightfields from: a hundredth of a
+/// unit aside, as [`World::terrain_height`] probes. parry's heightfield traversal stops after the
+/// first cell when a ray starts exactly on a cell corner (both next crossings round to just
+/// below zero), so a shot or a line of sight from a whole-metre point over finer ground
+/// (#1625, #1598) missed every fine cell beyond the first. physics-engine meets them.
+fn aside(origin: [f32; 3]) -> [f32; 3] {
+    [origin[0] + 0.01, origin[1], origin[2] + 0.01]
+}
+
 /// A moving body's Rapier position: its game centre raised by the contact offset, so a body
 /// the controller rests on the ground (one offset above it) has its feet exactly on the
 /// ground in game coordinates.
@@ -1298,24 +1307,38 @@ impl World {
         if translation == Vec3i::ZERO {
             return false;
         }
-        let predicate = |_, collider: &rapier3d::prelude::Collider| {
-            blocks(BodyId(
-                u64::try_from(collider.user_data).unwrap_or(u64::MAX),
-            ))
-        };
-        let queries = self.world.broad_phase.as_query_pipeline(
-            &self.queries,
-            &self.world.bodies,
-            &self.world.colliders,
-            QueryFilter::default().predicate(&predicate),
-        );
-        queries
-            .cast_ray(
-                &RapierRay::new(metres(exact(origin)), metres(exact(translation))),
-                1.0,
-                true,
-            )
-            .is_some_and(|(_, time_of_impact)| time_of_impact < 1.0)
+        let (origin, translation) = (exact(origin), exact(translation));
+        let terrain = self.terrain_colliders();
+        // The terrain sees the segment a hundredth of a unit aside ([`Self::cast_ray`]).
+        [false, true].into_iter().any(|on_terrain| {
+            let predicate = |handle, collider: &rapier3d::prelude::Collider| {
+                terrain.contains(&handle) == on_terrain
+                    && blocks(BodyId(
+                        u64::try_from(collider.user_data).unwrap_or(u64::MAX),
+                    ))
+            };
+            let queries = self.world.broad_phase.as_query_pipeline(
+                &self.queries,
+                &self.world.bodies,
+                &self.world.colliders,
+                QueryFilter::default().predicate(&predicate),
+            );
+            let start = if on_terrain { aside(origin) } else { origin };
+            queries
+                .cast_ray(
+                    &RapierRay::new(metres(start), metres(translation)),
+                    1.0,
+                    true,
+                )
+                .is_some_and(|(_, time_of_impact)| time_of_impact < 1.0)
+        })
+    }
+
+    /// The terrain's heightfield colliders: the grid's tiles and its fine patches.
+    fn terrain_colliders(&self) -> &[ColliderHandle] {
+        self.ground
+            .as_ref()
+            .map_or(&[], |ground| ground.colliders.as_slice())
     }
 
     /// The first body accepted by `hits` on the segment from `origin` along `translation`
@@ -1334,19 +1357,37 @@ impl World {
             BodyId(u64::try_from(collider.user_data).unwrap_or(u64::MAX))
         };
         let ray = RapierRay::new(metres(origin), metres(translation));
+        // The terrain's heightfields see the ray a hundredth of a unit aside ([`aside`]); every
+        // other collider sees the ray itself.
+        let aside = RapierRay::new(metres(aside(origin)), metres(translation));
+        let terrain = self.terrain_colliders();
         // The first accepted hit below `below` (an ID), within `reach` of the ray.
         let first = |below: Option<BodyId>, reach: f32| {
-            let predicate = |_, collider: &rapier3d::prelude::Collider| {
-                let id = body(collider);
-                below.is_none_or(|below| id < below) && hits(id)
+            let cast = |on_terrain: bool| {
+                let predicate = |handle, collider: &rapier3d::prelude::Collider| {
+                    let id = body(collider);
+                    terrain.contains(&handle) == on_terrain
+                        && below.is_none_or(|below| id < below)
+                        && hits(id)
+                };
+                let queries = self.world.broad_phase.as_query_pipeline(
+                    &self.queries,
+                    &self.world.bodies,
+                    &self.world.colliders,
+                    QueryFilter::default().predicate(&predicate),
+                );
+                queries.cast_ray_and_get_normal(if on_terrain { &aside } else { &ray }, reach, true)
             };
-            let queries = self.world.broad_phase.as_query_pipeline(
-                &self.queries,
-                &self.world.bodies,
-                &self.world.colliders,
-                QueryFilter::default().predicate(&predicate),
-            );
-            let (handle, hit) = queries.cast_ray_and_get_normal(&ray, reach, true)?;
+            let (handle, hit) = match (cast(false), cast(true)) {
+                (Some(other), Some(ground)) => {
+                    if ground.1.time_of_impact < other.1.time_of_impact {
+                        ground
+                    } else {
+                        other
+                    }
+                }
+                (other, ground) => other.or(ground)?,
+            };
             Some((body(self.world.colliders.get(handle)?), hit))
         };
         // Rapier breaks equally near hits by its tree order; the game breaks them by body ID

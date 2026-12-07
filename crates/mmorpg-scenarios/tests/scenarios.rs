@@ -128,7 +128,8 @@ area = "Nowhere"
 
 #[test]
 fn combat_expectations_read_the_decoded_projection() {
-    // Guard NPC 8 stands on the mill towpath, inside the hub bots' interest radius.
+    // Guard NPC 8 stands on the bank above the mill, inside the hub bots' interest radius:
+    // Greyhaven ground 4 (#1598) moves him 3.8 m north, off the brook's new course.
     let report = run_bots(
         r#"
 name = "wrong-combat"
@@ -194,7 +195,7 @@ tick = 2
     assert!(text.contains("expect alice target npc:8 ok"), "{text}");
     assert!(text.contains("FAIL got health=50/50"), "{text}");
     assert!(
-        text.contains("FAIL got L10 hp100% (-2620,63,2250) []"),
+        text.contains("FAIL got L10 hp100% (-2560,90,1875) []"),
         "{text}"
     );
     assert!(text.contains("FAIL got events[]"), "{text}");

@@ -320,7 +320,16 @@ class PresentedZone {
     if (at) { this.loadKitsNearPoint(at); }
   }
 
-  fetchAllArt(): void { this.#regions?.fetch(null); }
+  /** Review only: every region's art and every placed kit, wherever the avatar stands (#1598). */
+  fetchAllArt(): void {
+    this.#regions?.fetch(null);
+    for (const entry of this.#placedKits) {
+      if (!entry.requested) {
+        entry.requested = true;
+        void entry.kit.load();
+      }
+    }
+  }
   artProgress(id: number | null): { loaded: number; total: number } {
     return this.#regions?.progress(id) ?? { loaded: 0, total: 0 };
   }

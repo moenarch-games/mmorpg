@@ -763,7 +763,7 @@ fn parse(
         }
         for (name, spot) in source.evidence.0 {
             // A terrain candidate may re-place the spot (#1598).
-            let at = super::candidate::evidence_at(&name).unwrap_or(spot.at);
+            let at = super::world_changes::evidence_at(&name).unwrap_or(spot.at);
             parsed.evidence.push(EvidenceSpot {
                 id: EvidenceId::new(spot.id),
                 name,

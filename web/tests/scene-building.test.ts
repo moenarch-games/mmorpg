@@ -165,6 +165,27 @@ test("nature and limestone stand-ins each wait for their own bundle", () => {
   }
 });
 
+// #1598: Greyhaven ground 4's brook fences collide as their own pieces, whose surfaces are drawn on the rock layer as the
+// settlement props' stand-ins. Each stays a batch, so it goes once the props draw, instead of a rock slab over the fence.
+test("a kit's stand-in on the rock layer goes once its kit draws", () => {
+  type Layout = { groups: { fallback?: string; instanced: boolean; draws: { ground?: unknown }[] }[] };
+  const layout = JSON.parse(world.staticScene.staticScene()) as Layout;
+  const rocky = layout.groups.flatMap((group, index) =>
+    group.fallback === "settlementProps" && !group.instanced && group.draws[0]?.ground ? [index] : []);
+  expect(rocky.length).toBeGreaterThan(0);
+  const batches = scene.batches.flatMap((batch, index) => rocky.includes(batch.group) ? [{ batch, index }] : []);
+  expect(batches.length).toBe(rocky.length);
+  const frame = new SceneryFrame(scene);
+  const none = { outpost: false, settlementProps: false, nature: false, limestone: false, climbing: false, crag: false, fortress: false };
+  for (const { batch, index } of batches.slice(0, 5)) {
+    const eye = [batch.center[0], 5, batch.center[1]] as const;
+    const shown = (settlementProps: boolean) =>
+      frame.nodes(eye, { seconds: 0, animate: false, kits: { ...none, settlementProps } }).nodes[index]!.visible !== false;
+    expect(shown(false)).toBe(true);
+    expect(shown(true)).toBe(false);
+  }
+});
+
 // The `scenery-frame` budget (#1091, `.performance/contract.json`): a frame reuses each resident instance batch's shown
 // or hidden renderer batch instead of copying every one of the world's instance batches again. `support/work/scenery-frame.ts`
 // measures it; `scripts/work-evidence.ts` emits the same measurement (#1120).

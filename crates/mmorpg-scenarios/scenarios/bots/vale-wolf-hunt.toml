@@ -311,7 +311,9 @@ tick = 5324
 kind = "position"
 bot = "hunter"
 tick = 5523
-position = [-9393, 1190, -1351]
+# Where the hunter fell: on Greyhaven ground 4 (#1598), with smooth steps (#1640), 16 cm from
+# where it fell before.
+position = [-9378, 1190, -1345]
 
 [[expect]]
 kind = "position"

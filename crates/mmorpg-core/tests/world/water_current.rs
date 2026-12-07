@@ -16,11 +16,12 @@ use support::arena::{self, GRAVEYARD};
 /// Ticks per second.
 const HZ: u64 = mmorpg_core::TICK_HZ as u64;
 
-/// Under the rock the brook sinks beneath, on its last authored segment, 1.8 m upstream of the
-/// segment's end at z 8800.
-const BROOK: [f32; 2] = [-805.0, 8_620.0];
-/// Where the brook's water ends: its last point and round cap.
-const BROOK_END_Z: f32 = 8_800.0;
+/// Inside the east palisade (#1598, Greyhaven ground 4), on the brook's straight reach east to
+/// its sink at the Millbrook cliff's foot.
+const BROOK: [f32; 2] = [3_300.0, 3_330.0];
+/// Where the brook's water ends: its bed rises out of the water against the sink's limestone
+/// at x 36 m, short of its last authored point at the cliff (x 38 m).
+const BROOK_END_X: f32 = 3_550.0;
 /// Deep in Stillwater, west of its centre.
 const LAKE: [f32; 2] = [-9_200.0, -5_300.0];
 
@@ -131,21 +132,21 @@ fn run(mut zone: ZoneSimulation, ticks: u64) -> Vec<CanonicalZoneSnapshot> {
 fn a_lid_in_the_brook_floats_drifts_downstream_and_beaches_where_it_ends() {
     let surface = greyhaven_vale::brook::SURFACE as f32;
     let start = [BROOK[0], surface + 10.0, BROOK[1]];
-    let zone = zone(greyhaven(), [BROOK[0] + 400.0, BROOK[1]], |state| {
+    let zone = zone(greyhaven(), [BROOK[0], BROOK[1] - 400.0], |state| {
         state.debris = vec![lid(1, start)];
         state.next_debris = 2;
     });
     let snapshots = run(zone, u64::from(mmorpg_core::DEBRIS_TICKS) - 1);
     let lid = |snapshot: &CanonicalZoneSnapshot| snapshot.debris.first().map(|piece| piece.body);
     // After 2 s it floats at the depth its density gives and drifts at about the current's
-    // speed, downstream (the last segment runs north).
+    // speed, downstream (the last segment runs east).
     let afloat = lid(&snapshots[usize::try_from(2 * HZ).unwrap()]).expect("the lid floats");
     let depth = afloat.position[1] - (surface + float_offset(PropKind::Barrel, 3.0));
     #[allow(clippy::cast_precision_loss)]
     let current = greyhaven_vale::brook::CURRENT as f32 / HZ as f32;
     assert!(depth.abs() < 1.0, "the lid floats {depth} units off");
     assert!(
-        afloat.velocity[2] > 0.9 * current && afloat.velocity[2] < 1.05 * current,
+        afloat.velocity[0] > 0.9 * current && afloat.velocity[0] < 1.05 * current,
         "the lid drifts at {:?}",
         afloat.velocity
     );
@@ -153,7 +154,7 @@ fn a_lid_in_the_brook_floats_drifts_downstream_and_beaches_where_it_ends() {
     let last = lid(snapshots.last().unwrap()).expect("the lid lasts");
     assert!(last.resting, "the lid still moves: {last:?}");
     assert!(
-        (BROOK_END_Z..BROOK_END_Z + 100.0).contains(&last.position[2]),
+        (BROOK_END_X..BROOK_END_X + 100.0).contains(&last.position[0]),
         "the lid rests at {:?}, not where the brook ends",
         last.position
     );

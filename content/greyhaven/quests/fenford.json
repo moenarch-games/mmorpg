@@ -145,10 +145,10 @@
     "the ford's north stake": {"id": 28, "at": [108200, 150, 28150], "reach": 200},
     "the ford's middle stake": {"id": 29, "at": [108200, 9, 28750], "reach": 200},
     "the ford's south stake": {"id": 30, "at": [108200, 165, 29350], "reach": 200},
-    "the alder roots": {"id": 31, "at": [103200, 518, 26500], "reach": 200, "directions": "in sailcloth among the alder roots, upstream of the boatman's mooring"},
+    "the alder roots": {"id": 31, "at": [103200, 610, 26500], "reach": 200, "directions": "in sailcloth among the alder roots, upstream of the boatman's mooring"},
     "the casting stake by the first crayfish": {"id": 32, "at": [93351, 487, 24371], "reach": 200},
     "the casting stake by the second crayfish": {"id": 33, "at": [95351, 507, 24791], "reach": 200},
-    "the casting stake by the third crayfish": {"id": 34, "at": [97351, 487, 25211], "reach": 200}
+    "the casting stake by the third crayfish": {"id": 34, "at": [97351, 551, 25211], "reach": 200}
   },
   "loads": {
     "the crated brake wheel": {"id": 6, "kind": "crate", "at": [104200, 977, 19700], "reach": 300},
