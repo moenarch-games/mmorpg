@@ -39,6 +39,7 @@ pub mod dev_content;
 pub mod front_end;
 pub mod garments;
 pub mod hitboxes;
+pub mod hud_layout;
 pub mod page_frame;
 pub mod panels;
 pub mod party;

@@ -1897,9 +1897,11 @@ impl ApplicationHandler for App {
             event,
             WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_)
         );
+        // Edit HUD (#1650) takes the keyboard too: arrows nudge a panel, never the character.
         let chat_owns_keyboard = self.panels.chat_focused
             || self.panels.ui.chat_focused()
-            || self.panels.ui.settings.open;
+            || self.panels.ui.settings.open
+            || self.panels.ui.hud.editing();
         let ui_consumed = match (self.panels.egui.as_mut(), self.display.window.as_ref()) {
             (Some(egui), Some(window)) if !keyboard || chat_owns_keyboard => {
                 egui.state.on_window_event(window, &event).consumed

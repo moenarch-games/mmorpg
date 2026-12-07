@@ -86,6 +86,7 @@ pub fn game_menu(mode: Ts<FrontEndMode>) -> Result<JsValue, JsError> {
             action: match entry.action {
                 model::MenuAction::Resume => "resume",
                 model::MenuAction::Settings => "settings",
+                model::MenuAction::EditHud => "edit-hud",
                 model::MenuAction::ResetCharacter => "reset-character",
                 model::MenuAction::Leave => "leave",
                 model::MenuAction::Quit => "quit",

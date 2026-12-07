@@ -33,6 +33,8 @@ import { AccountSignIn } from "./session/account-signin";
 import { OnlineZoneSource } from "./world/online-zone-source";
 import { BattleRoyaleEntry, matchStatus } from "./world/battle-royale/entry";
 import { ModeTabs, labelGameMenu, resetCharacterButtonLabel, resetCharacterPrompt } from "./front-end";
+import { HudArrangement } from "./hud/hud-editor";
+import { layoutSettings } from "./hud/hud-layout";
 import { createArenaWorld, createPracticeWorld } from "./world/battle-royale/world";
 import "./world/battle-royale/style.css";
 import { WorldSession, type SessionTarget } from "./world/active-session";
@@ -52,6 +54,7 @@ import "./character-creation.css";
 import "./class-hud.css";
 import "./settings/settings.css";
 import "./touch-controls.css";
+import "./hud/hud-editor.css";
 import { installAssetCache } from "./asset-cache/register";
 
 // Keep downloaded game bytes for return visits on the built Pages site only (#410).
@@ -405,12 +408,34 @@ async function initializeView(): Promise<WorldView> {
   resize();
   return worldView;
 }
+/**
+ * The HUD's arrangement and Edit HUD (#1650): saved as ordinary `hud.*` User preferences, so
+ * Settings' reset, export and import cover it too.
+ */
+const hudArrangement = new HudArrangement({
+  save: (layout) => {
+    if (!loadedPreferences) { return "Settings are still loading."; }
+    try {
+      loadedPreferences.applyMany(layoutSettings(layout));
+    } catch (error) {
+      return `The HUD layout was not saved: ${errorMessage(error)}`;
+    }
+    return loadedPreferences.problem;
+  },
+  onEditingChange: (editing) => {
+    // Opening or closing Edit HUD never leaves movement, a drag or an action held.
+    input.retire(editing ? "hudEditOpened" : "hudEditClosed");
+    worldView?.interaction.cancelPointer();
+    if (!editing) { canvas.focus({ preventScroll: true }); }
+  },
+});
 /** Whether the Settings modal is open: it blocks game keys and pauses only the local zone (#41 Q8). */
 let settingsOpen = false;
 const input = createWorldInput({
   current: () => session.active?.world ?? null,
   view: () => worldView,
-  modal: () => settingsOpen || gameMenu.open,
+  // Edit HUD (#1650) owns the keyboard and pointer like Settings; the world keeps running.
+  modal: () => settingsOpen || gameMenu.open || hudArrangement.editing,
   selection: () => {
     const { phase } = session.state;
     return phase === "joining" || phase === "preparing"
@@ -435,6 +460,7 @@ const input = createWorldInput({
 let appliedPreferences: ClientPreferences | null = null;
 function applyPreferences(preferences: ClientPreferences): void {
   appliedPreferences = preferences;
+  hudArrangement.setValues(preferences.hud);
   if (worldView) {
     camera.fov = preferences.fieldOfViewDegrees;
     camera.updateProjectionMatrix();
@@ -465,7 +491,11 @@ function applyPreferences(preferences: ClientPreferences): void {
   }
 }
 const preferences = Preferences.open(browserStorage());
-preferences.then((loaded) => loaded.subscribe(applyPreferences), (error: unknown) => console.error(error));
+let loadedPreferences: Preferences | null = null;
+preferences.then((loaded) => {
+  loadedPreferences = loaded;
+  loaded.subscribe(applyPreferences);
+}, (error: unknown) => console.error(error));
 
 /**
  * The graphics preset `auto` stands for on this device (#1383): the shared rule (`mmorpg_presentation::quality`) over
@@ -1191,6 +1221,7 @@ function showWorld(target: SessionTarget): void {
   }
   characterSelect.hidden = true;
   for (const element of worldUi) { element.hidden = false; }
+  hudArrangement.enable();
   const practice = target.kind === "practice";
   const review = target.kind === "scenario";
   scenarioReset.hidden = !review && !practice;
@@ -1289,6 +1320,7 @@ function showSelection(): void {
   input.retire("leftWorld");
   input.resetTouch();
   characterSelect.hidden = false;
+  hudArrangement.cancelEdit();
   for (const element of worldUi) { element.hidden = true; }
   entry.afterLeave();
   lastTime = performance.now();
@@ -1313,6 +1345,7 @@ function openGameMenu(): void {
   labelGameMenu(active.kind === "arena" || active.kind === "practice" ? "battle-royale" : "world", {
     resume: requireElement<HTMLButtonElement>("#game-menu-resume"),
     settings: requireElement<HTMLButtonElement>("#game-menu-settings"),
+    "edit-hud": requireElement<HTMLButtonElement>("#game-menu-edit-hud"),
     "reset-character": resetCharacterButton,
     leave: returnButton,
   });
@@ -1376,6 +1409,11 @@ requireElement<HTMLButtonElement>("#reset-character-confirm").addEventListener("
   gameMenu.close();
   canvas.focus({ preventScroll: true });
   worldView.interaction.recapture();
+});
+// Edit HUD (#1650): its Reset HUD to defaults stays reachable here however many panels are hidden.
+requireElement<HTMLButtonElement>("#game-menu-edit-hud").addEventListener("click", () => {
+  gameMenu.close();
+  hudArrangement.beginEdit();
 });
 requireElement<HTMLButtonElement>("#game-menu-settings").addEventListener("click", () => {
   gameMenu.close();

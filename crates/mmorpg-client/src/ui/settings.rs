@@ -329,6 +329,21 @@ impl SettingsWindow {
         }
     }
 
+    /// Edit HUD's Save (#1650): the arrangement becomes the User preferences and is written to
+    /// the User file at once. It applies even when writing fails, and the problem is returned.
+    pub fn save_hud(
+        &mut self,
+        layout: &mmorpg_client_model::hud_layout::HudLayout,
+    ) -> Result<(), String> {
+        self.preferences.set_hud_layout(layout)?;
+        let directory = self
+            .directory
+            .as_deref()
+            .ok_or("No configuration directory")?;
+        self.preferences
+            .save_scope(directory, settings_core::SettingScope::User)
+    }
+
     fn save_targets(&self, ids: &[String]) -> Result<(), String> {
         let directory = self
             .directory

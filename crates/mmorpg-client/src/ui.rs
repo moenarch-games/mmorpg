@@ -9,6 +9,7 @@ use strum::VariantArray;
 mod ability_art;
 pub mod bindings;
 pub mod creator;
+pub mod hud_layout;
 pub mod minimap;
 pub mod overlay;
 mod panels;
@@ -31,6 +32,7 @@ use mmorpg_client_model::{
     frames::{self, GuardState},
     front_end::{self, MenuAction, Mode, Platform},
     hud::{self, CombatHud, CooldownKind},
+    hud_layout::{Anchor, HudWidget},
     texts,
 };
 use mmorpg_core::{
@@ -185,6 +187,8 @@ pub struct GameUi {
     next_host_probe: Instant,
     ability_art: ability_art::AbilityArt,
     pub settings: settings::SettingsWindow,
+    /// The HUD arrangement and Edit HUD (#1650).
+    pub hud: hud_layout::HudArrangement,
     pub sheets: Sheets,
     pub logs: Logs,
     minimap: Minimap,
@@ -227,6 +231,15 @@ const REFUSAL_SECONDS: Duration = Duration::from_secs(3);
 /// How long a newly recorded rare's journal line shows (#1388).
 const JOURNAL_NOTICE_SECONDS: Duration = Duration::from_secs(5);
 
+/// The native HUD's default placements (#1650), as `egui::Area::anchor` takes them; a panel the
+/// player moves goes to its saved anchor instead (`hud_layout`).
+pub(crate) const PLAYER_FRAME: (Align2, Vec2) = (Align2::LEFT_TOP, Vec2::new(12.0, 12.0));
+pub(crate) const TARGET_FRAME: (Align2, Vec2) = (Align2::LEFT_TOP, Vec2::new(270.0, 12.0));
+pub(crate) const PARTY: (Align2, Vec2) = (Align2::LEFT_TOP, Vec2::new(12.0, 200.0));
+pub(crate) const ACTION_BAR: (Align2, Vec2) = (Align2::CENTER_BOTTOM, Vec2::new(0.0, -12.0));
+pub(crate) const CHAT: (Align2, Vec2) = (Align2::LEFT_BOTTOM, Vec2::new(12.0, -12.0));
+pub(crate) const MINIMAP: (Align2, Vec2) = (Align2::RIGHT_TOP, Vec2::new(-12.0, 12.0));
+
 impl GameUi {
     /// Draws the minimap of another zone's scenery (#145).
     pub fn set_scenery(&mut self, scenery: &Scenery) {
@@ -235,6 +248,7 @@ impl GameUi {
 
     #[must_use]
     pub fn new(scenery: &Scenery) -> Self {
+        let settings = settings::SettingsWindow::default();
         Self {
             ability_art: ability_art::AbilityArt::default(),
             hosting: crate::hosting::Hosting::default(),
@@ -243,7 +257,8 @@ impl GameUi {
             invitation_focused: false,
             enter_hosted_when_ready: false,
             next_host_probe: Instant::now() + Duration::from_secs(1),
-            settings: settings::SettingsWindow::default(),
+            hud: hud_layout::HudArrangement::new(settings.preferences.hud_layout()),
+            settings,
             sheets: Sheets::default(),
             logs: Logs::default(),
             minimap: Minimap::new(scenery),
@@ -478,7 +493,10 @@ impl GameUi {
             || self.character_open
             || self.quest_log_open
             || self.game_menu_open
-            || self.world_map.is_some();
+            || self.world_map.is_some()
+            || self.hud.editing();
+        // Escape cancels Edit HUD's draft.
+        self.hud.cancel();
         self.world_map = None;
         self.bags_open = false;
         self.character_open = false;
@@ -506,6 +524,7 @@ impl GameUi {
             || self.quest_log_open
             || self.game_menu_open
             || self.world_map.is_some()
+            || self.hud.editing()
             || snapshot
                 .and_then(|snapshot| snapshot.loot)
                 .is_some_and(|loot| self.dismissed_loot != Some(loot.claim))
@@ -559,7 +578,13 @@ impl GameUi {
                 .map(|character| character.id.clone());
             self.settings.bindings.select_character(selected.as_deref());
         }
-        if self.settings.show(ctx, !frame.choosing) {
+        // Settings (and its profile import) is where HUD preferences change outside Edit HUD.
+        let settings_were_open = self.settings.open;
+        let settings_open = self.settings.show(ctx, !frame.choosing);
+        if settings_were_open || settings_open {
+            self.hud.set_saved(self.settings.preferences.hud_layout());
+        }
+        if settings_open {
             return intents;
         }
         if self.game_menu_open {
@@ -619,6 +644,12 @@ impl GameUi {
         }
         self.chat_frame(ctx, snapshot, &mut intents);
         self.party(ctx, snapshot, &mut intents);
+        if let Some(layout) = self.hud.show_editor(ctx) {
+            if let Err(problem) = self.settings.save_hud(&layout) {
+                self.refusal = Some((format!("HUD layout not saved: {problem}"), now));
+            }
+            self.hud.set_saved(self.settings.preferences.hud_layout());
+        }
         self.depths_loot(ctx, snapshot, &mut intents);
         if let Some((text, at)) = &self.refusal
             && now.saturating_duration_since(*at) < REFUSAL_SECONDS
@@ -686,6 +717,10 @@ impl GameUi {
                             MenuAction::Settings => {
                                 self.game_menu_open = false;
                                 self.settings.open = true;
+                            }
+                            MenuAction::EditHud => {
+                                self.game_menu_open = false;
+                                self.hud.begin_edit();
                             }
                             MenuAction::ResetCharacter => self.reset_confirming = true,
                             MenuAction::Leave | MenuAction::Quit => {
@@ -877,10 +912,11 @@ impl GameUi {
         intents: &mut Vec<UiIntent>,
     ) {
         let viewer = &snapshot.viewer;
-        egui::Area::new(egui::Id::unique("player-frame"))
-            .anchor(Align2::LEFT_TOP, Vec2::new(12.0, 12.0))
+        let panel = self.hud.frame();
+        self.hud
+            .area(ctx, HudWidget::PlayerFrame, PLAYER_FRAME)
             .show(ctx, |ui| {
-                panel_frame().show(ui, |ui| {
+                panel.show(ui, |ui| {
                     ui.set_width(230.0);
                     let class = viewer
                         .class
@@ -987,12 +1023,18 @@ impl GameUi {
                     auras(ui, &snapshot.auras);
                 });
             });
-        let Some(target) = viewer.target else { return };
+        let Some(target) = viewer.target else {
+            // Edit HUD arranges the frame without a target (#1650).
+            let size = Vec2::new(230.0, 60.0);
+            self.hud
+                .placeholder(ctx, HudWidget::TargetFrame, TARGET_FRAME, size);
+            return;
+        };
         let unit = snapshot.entities.iter().find(|e| e.entity() == target);
-        egui::Area::new(egui::Id::unique("target-frame"))
-            .anchor(Align2::LEFT_TOP, Vec2::new(270.0, 12.0))
+        self.hud
+            .area(ctx, HudWidget::TargetFrame, TARGET_FRAME)
             .show(ctx, |ui| {
-                panel_frame().show(ui, |ui| {
+                panel.show(ui, |ui| {
                     ui.set_width(230.0);
                     let title = frames::target_title(&(frame.names)(target), unit);
                     match unit {
@@ -1080,10 +1122,11 @@ impl GameUi {
         snapshot: &ZoneSnapshot,
         intents: &mut Vec<UiIntent>,
     ) {
-        egui::Area::new(egui::Id::unique("action-bar"))
-            .anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -12.0))
+        let panel = self.hud.frame();
+        self.hud
+            .area(ctx, HudWidget::ActionBar, ACTION_BAR)
             .show(ctx, |ui| {
-                panel_frame().show(ui, |ui| {
+                panel.show(ui, |ui| {
                     if let Some(cast) = snapshot.viewer.cast {
                         cast_bar(ui, cast);
                     }
@@ -1226,30 +1269,59 @@ impl GameUi {
         frame: &UiFrame<'_>,
         snapshot: &ZoneSnapshot,
     ) {
-        egui::Area::new(egui::Id::unique("minimap"))
-            .anchor(Align2::RIGHT_TOP, Vec2::new(-12.0, 12.0))
-            .show(ctx, |ui| {
-                panel_frame().show(ui, |ui| {
-                    ui.set_width(200.0);
-                    self.minimap.paint(
-                        ui,
-                        200.0,
-                        snapshot,
-                        self.sheets.quests.as_ref(),
-                        frame.content,
-                        frame.forward,
-                        self.zoom,
-                    );
-                    ui.horizontal(|ui| {
-                        if ui.small_button("−").on_hover_text("Zoom out").clicked() {
-                            self.zoom = (self.zoom + 1).min(minimap::RADII_METRES.len() - 1);
-                        }
-                        if ui.small_button("+").on_hover_text("Zoom in").clicked() {
-                            self.zoom = self.zoom.saturating_sub(1);
-                        }
-                        ui.small(format!("{} m", minimap::RADII_METRES[self.zoom]));
+        let panel = self.hud.frame();
+        if self.hud.shown(HudWidget::Minimap) {
+            self.hud
+                .area(ctx, HudWidget::Minimap, MINIMAP)
+                .show(ctx, |ui| {
+                    panel.show(ui, |ui| {
+                        ui.set_width(200.0);
+                        self.minimap.paint(
+                            ui,
+                            200.0,
+                            snapshot,
+                            self.sheets.quests.as_ref(),
+                            frame.content,
+                            frame.forward,
+                            self.zoom,
+                        );
+                        ui.horizontal(|ui| {
+                            if ui.small_button("−").on_hover_text("Zoom out").clicked() {
+                                self.zoom = (self.zoom + 1).min(minimap::RADII_METRES.len() - 1);
+                            }
+                            if ui.small_button("+").on_hover_text("Zoom in").clicked() {
+                                self.zoom = self.zoom.saturating_sub(1);
+                            }
+                            ui.small(format!("{} m", minimap::RADII_METRES[self.zoom]));
+                        });
                     });
+                });
+        }
+        if !self.hud.shown(HudWidget::QuestTracker) {
+            return;
+        }
+        // By default the tracker sits under the minimap where the minimap is at its default
+        // place, else in the minimap's corner (#1650).
+        let layout = self.hud.layout();
+        let under_minimap = layout.shown(HudWidget::Minimap)
+            && layout.placement(HudWidget::Minimap).anchor == Anchor::Default;
+        let top = match self.hud.rect(HudWidget::Minimap) {
+            Some(rect) if under_minimap => rect.max.y - ctx.content_rect().min.y + 6.0,
+            _ => MINIMAP.1.y,
+        };
+        self.hud
+            .area(
+                ctx,
+                HudWidget::QuestTracker,
+                (Align2::RIGHT_TOP, Vec2::new(MINIMAP.1.x, top)),
+            )
+            .show(ctx, |ui| {
+                panel.show(ui, |ui| {
+                    ui.set_width(200.0);
                     self.quest_tracker(ui, frame);
+                    if ui.min_rect().height() < 1.0 {
+                        ui.weak("No active quests.");
+                    }
                 });
             });
     }
