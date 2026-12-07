@@ -233,7 +233,7 @@ jobs:
           # An unknown change list counts as a code change. A label other than the validation labels re-runs nothing.
           relabelled = event.get("action") in ["labeled", "unlabeled"] and event.get("label", {}).get("name") not in ["browser-evidence", "full-validation"]
           code = os.environ.get("RUST_CHANGED") == "true" or not paths or any(
-              path.startswith("web/") or path in ["scripts/runtime_budget.py", "scripts/operation-work.py"] for path in paths)
+              path.startswith("web/") or path in ["scripts/runtime_budget.py", "scripts/test_runtime_budget.py", "scripts/operation-work.py"] for path in paths)
           selected["work-contract"] = os.environ.get("FULL_VALIDATION") == "true" or (pr and code and not relabelled)
           # The Rapier A/B test runs only where its own inputs change (#1390; #1117 keeps it out of
           # ordinary runs): its drivers and workloads, the bot scenarios it replays, this file, and
@@ -454,9 +454,12 @@ jobs:
 
   runtime-budgets:
     # Wall-clock runtime of the native zone scenarios (.performance/runtime.json, #1256) on the hosted
-    # runner: a ceiling crossed fails, a regression against main's latest baseline only warns. Runs where
-    # the work contract does; main's pushes measure the baseline (a cache entry per commit). The browser
-    # frame budgets need a GPU and run through scripts/profile-browser.py --budgets instead.
+    # runner: a regression against main's latest baseline only warns. Runs where the work contract does;
+    # main's pushes measure the baseline (a cache entry per commit). A ceiling crossed by a PR or
+    # merge-queue run measures its base (main, or the queue's base commit) on this runner too, interleaved
+    # with the change, and fails only when the change is worse than it by more than warnRatio; a breach
+    # the base shares warns of a slower runner (#1686, Atlas 7.1.i1686). Main's own pushes still fail on
+    # a breach. The browser frame budgets need a GPU and run through scripts/profile-browser.py --budgets.
     needs: scope
     if: needs.scope.outputs.runtime-budgets == 'true'
     runs-on: ubuntu-latest
@@ -483,14 +486,19 @@ jobs:
           path: artifacts/runtime-baseline/native.json
           key: runtime-baseline-${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
           restore-keys: runtime-baseline-
+      - name: Test the runtime budget decision
+        run: python3 -m unittest scripts/test_runtime_budget.py
       - name: Check the native runtime budgets
         shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             python3 scripts/runtime_budget.py native --out artifacts/runtime-baseline/native.json
           else
-            python3 scripts/runtime_budget.py native --baseline artifacts/runtime-baseline/native.json --out artifacts/runtime/native.json
+            python3 scripts/runtime_budget.py native --baseline artifacts/runtime-baseline/native.json --out artifacts/runtime/native.json \
+              ${BASE_SHA:+--same-runner-base "$BASE_SHA"}
           fi
       - name: Record the runtime baseline
         if: github.event_name == 'push'
