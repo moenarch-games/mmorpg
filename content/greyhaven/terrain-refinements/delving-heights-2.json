@@ -1,0 +1,180 @@
+{
+  "area": {
+    "area": 25,
+    "margin": 20000,
+    "name": "Delving Heights"
+  },
+  "baseGround": "8ce2c5bcb8aa8ac9",
+  "block": {
+    "columns": 425,
+    "origin": [
+      21200,
+      -148400
+    ],
+    "rows": 356,
+    "step": 400,
+    "zoneCell": [
+      530,
+      0
+    ]
+  },
+  "bytes": 830948,
+  "checks": {
+    "changedSamples": 22278,
+    "exactProtectedMoved": 0,
+    "exactProtectedMovedByChannel": 0,
+    "exactProtectedSamples": 2029,
+    "offsetCm": {
+      "max": 1,
+      "meanInSubject": -7.8,
+      "min": -520,
+      "rms": 56.2
+    },
+    "samples": 151300,
+    "windowEdgeMoved": 0
+  },
+  "format": "mmorpg.greyhaven.terrain-refinement",
+  "generated": {
+    "erodedDigest": "ec0109d110b2f829",
+    "erodedFingerprint": "e7e635bc25c63055"
+  },
+  "input": {
+    "contentRevision": "23d2cd496de6d759",
+    "fixtureFingerprint": "6f4f195a9e389978feb44634217c009a349a6d7fa0824341c861bad73fa12076",
+    "fixtureSha256": "e8ba70f40b7c469aa565a248a1ba17661761692f2bf891286ae7898a4b203f50",
+    "mmorpgCommit": "96ee1679b3ce2ea59908f04de3054e12705b49b4",
+    "mmorpgDirty": false,
+    "spec": "content/greyhaven/authoring/terrain-candidates/delving-heights-2.json",
+    "specSha256": "2684da8d954202737144db772b11662fccbedb2de9c8eeb6531800b7c2683d11",
+    "worldgenCommit": "5770f33b479bb5f5efc3aa95c6939ce59ccf20bc",
+    "worldgenDirty": false
+  },
+  "name": "delving-heights-2",
+  "note": "An adopted terrain refinement: content. See docs/TERRAIN_CANDIDATE.md, \"Adopted refinements\".",
+  "offsets": "6c2b4a931e588a2e",
+  "protection": "content/greyhaven/authoring/generation-protection.json",
+  "seeds": {
+    "amplifiedAreas": [
+      {
+        "area": 0,
+        "origin": "derived",
+        "seed": 420900768,
+        "terrain": 768397867
+      },
+      {
+        "area": 6,
+        "origin": "derived",
+        "seed": 3774092729,
+        "terrain": 2137987669
+      },
+      {
+        "area": 9,
+        "origin": "derived",
+        "seed": 1257713584,
+        "terrain": 889510583
+      },
+      {
+        "area": 12,
+        "origin": "derived",
+        "seed": 4195923920,
+        "terrain": 2924095450
+      },
+      {
+        "area": 13,
+        "origin": "derived",
+        "seed": 671737150,
+        "terrain": 2610477992
+      },
+      {
+        "area": 18,
+        "origin": "derived",
+        "seed": 1231884196,
+        "terrain": 4207264574
+      },
+      {
+        "area": 24,
+        "origin": "derived",
+        "seed": 1702856572,
+        "terrain": 3408124607
+      },
+      {
+        "area": 25,
+        "origin": "derived",
+        "seed": 2771806758,
+        "terrain": 226636757
+      },
+      {
+        "area": 26,
+        "origin": "derived",
+        "seed": 2769837702,
+        "terrain": 2227745834
+      }
+    ],
+    "erosionLayer": 3259605809,
+    "fixture": {
+      "continent": {
+        "source": "content/world/atlas.json",
+        "value": 7331
+      },
+      "region": {
+        "source": "content/greyhaven/authoring/region_design.py",
+        "value": "0x47524559"
+      },
+      "subregion": {
+        "source": "mmorpg-core greyhaven_vale (terrain::SEED, design.json forests and rockfields)",
+        "value": {
+          "forests": "Westmere Woods=0xb61d0f171bedf687;Southwood=0x5b14c4db6be8fd13;Crown Pines=0x7887c702fbfee5a7;Highland Pines=0x2beab81ad7e068ab;Greyfang Pines=0x1b050d2bdf2d0797;Delving Woods=0x4395f3a559d5af96;Eastern Rise Woods=0x2dea412610c9524a;Fenwater Alders=0x60a690cc332769a6;Marsh Alders=0xc0dbd5ae418421e1;Downs Copse=0xb0b6244bb473bf54;Greywater Spinney=0x95914436c4ecb501;Downs North Copse=0x853672c31eb4397b;Downs South Copse=0x921721dbdcb715e9;Greywater Willows=0x2a1b2f96213d0c22;Downs Trees=0x10812be9779234cb;Westmere Meadow Trees=0x3ae0e0550810e6ab;Hamlet Hedgerows=0x9efe8784e0d29f9e;Hollowpine Reach=0xe4c87afa322b359b;Greyfang Ridge Pines=0x9676388f4148ca2c;Greyfang Ridge East Pines=0x2128f245f16bf9e7;Eastwater Alders=0x5d9fe8dbef9618ec;Southmeadow West Copse=0x0639f6ad16fa8eb4;Southmeadow East Copse=0x23329ac78b857476;Eastdown Copse=0xd659ee86cf12b7e6;Eastdown Crown=0x514cb8b02097de83;Eastdown Dell Thicket=0x77da6102d5cd6703;Eastdown Lone Oak=0x2404e53b35d52b4d;Eastdown Hedgerow=0x60aaf83871340a9b;Westmere Shoulder Pines=0xf2103213394d3de4;Southmeadow Shoulder Pines=0xdf2c7e94d48ffa3a;Southwood Shoulder Pines=0xe6582868adf4a102;Millbrook Backhill Pines=0xa7ddfbd97bbc91cd;Greywater Shoulder Woods=0xa0586a465e3e2811;Downs Shoulder Woods=0xc949c2a8ef372e54",
+          "rockfields": "Greyfang Scree=0xb121f051a3de9c02;Crown Boulders=0xc83552b030fdaf32;Delving Boulders=0xdbcb2d477c4261b6;Highland Stones=0x68154f4402cb599e;Downs Stones=0x89e6fc5d1a647058;Southwood Stones=0x06d2285d4b235e6f;Eastern Rise Rocks=0x2879413e62a18936;Greyfang Ridge Rocks=0xa8371c9e082e7fe9;Greyfang Ridge East Rocks=0xbdaca57fbceec4ee",
+          "zoneHills": "0x4752455948494c4c"
+        }
+      }
+    },
+    "spec": {
+      "note": "0x47524559, region_design.py's seed, set explicitly for the erosion layer. The amplified comparison surface inherits the fixture's region seed and worldgen's derived area seeds.",
+      "region": 1196574041
+    }
+  },
+  "settings": {
+    "amplified": {
+      "areaProfiles": {},
+      "areaSeeds": {},
+      "blendWeight": 0.35,
+      "profile": {
+        "ridge": 0.5,
+        "roughness": 0.45,
+        "slopeGain": 2.0
+      },
+      "protectionRampCells": 2,
+      "regionBlendCells": 4,
+      "subdivision": 4
+    },
+    "erosion": {
+      "areaProfiles": {},
+      "blendWeight": 0.8,
+      "channelArea": 20000.0,
+      "coarseIterations": 24,
+      "coarseStride": 0,
+      "deposition": 1.0,
+      "erodibility": 0.012,
+      "fineIterations": 40,
+      "hillslopeCreep": 0.3,
+      "maxDeposition": 3.0,
+      "maxIncision": 10.0,
+      "profile": {
+        "erodibility": 1.0,
+        "hardness": 1.0,
+        "talus": 0.8
+      },
+      "protectionRamp": 10,
+      "seed": 1196574041,
+      "sinkFill": 0.25,
+      "slopeHardening": 2.0,
+      "strata": 0.5,
+      "strataWavelength": 60.0,
+      "thermalIterations": 24,
+      "thermalRate": 0.25
+    }
+  },
+  "sha256": "6fd76c6f9b56440f4e2a44aae56bfd87f760487cbdfa37540b00675cf7d91664",
+  "version": 1
+}

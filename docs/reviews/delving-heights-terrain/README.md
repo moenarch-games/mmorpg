@@ -208,3 +208,12 @@ ground.
 
 **Decision asked:** adopt candidate 2 (stacked after `delving-heights`), adjust again, or keep
 candidate 1.
+
+**Outcome: adopted as reviewed by the owner on 2026-12-07** (Atlas 5.1.i1394-5), with no
+parameter changes. A re-bake from main (worldgen `5770f33b`) gave the same `candidate.bin`
+(`6fd76c6f…`). Greyhaven ground 4 had been adopted in the meantime (#1666); it raises 381 bank
+samples inside the window, none of which candidate 2 changes, so the bake now counts them
+(`replaces.otherRefinements`) instead of refusing, and the refinement stacks after both
+`delving-heights` and `greyhaven-ground-4`. The fixture fingerprints differ from the review's
+because Greyhaven ground 4 changed the fixture's water and sites; worldgen's eroded and amplified
+digests and every check against the ground before candidate 1 are the review's.

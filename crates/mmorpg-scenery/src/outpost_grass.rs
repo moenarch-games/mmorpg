@@ -64,8 +64,9 @@ mod tests {
         // erosion (#1395), the Vale's wooded hills and farm clearings (#1300), and the widened
         // Greywater through the Outpost (#1301) and the rim band covering the faces under the climbs' lanes
         // (#1526), Fenford's stall, nets and ford post with the crossing's boars (#1655), and
-        // Greyhaven ground 4: its ground, the brook's new course and the world on it (#1598).
-        assert_eq!(before.stable_hash(), 0x961a_7fd4_15cc_dc39);
+        // Greyhaven ground 4: its ground, the brook's new course and the world on it (#1598), and
+        // Delving Heights' candidate 2 with its fine ground (#1394).
+        assert_eq!(before.stable_hash(), 0x4865_0ca8_87a5_cc87);
         let original: Vec<_> = before
             .props
             .iter()
