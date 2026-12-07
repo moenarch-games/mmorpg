@@ -2836,6 +2836,15 @@ mod tests {
                         mmorpg_core::CreatureFamily::Bear => mmorpg_core::hurt::BodyPlan::Bear,
                         _ => mmorpg_core::hurt::BodyPlan::Wolf,
                     };
+                    // The zone's stream and the beast's own, which rolls the blows it takes.
+                    let seeded = |state: &mut mmorpg_core::CanonicalZoneSnapshot, seed: u64| {
+                        state.rng_state = seed;
+                        for creature in &mut state.creatures {
+                            if EntityRef::Creature(creature.creature_id) == beast {
+                                creature.rng_state = seed;
+                            }
+                        }
+                    };
                     let mut base = zone.snapshot().unwrap();
                     for player in &mut base.players {
                         player.combat.abilities.resource = 100;
@@ -2848,7 +2857,7 @@ mod tests {
                     // Whether the blow gives the wanted reaction, and whether it runs its length.
                     let lands = |seed: u64, start: u32| -> Option<bool> {
                         let mut state = base.clone();
-                        state.rng_state = seed;
+                        seeded(&mut state, seed);
                         let mut probe =
                             ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
                         let mut sequence = 1;
@@ -2912,7 +2921,7 @@ mod tests {
                     let whole = chosen.is_some();
                     let (seed, start) = chosen.or(fallback).expect("a seed and start");
                     println!("{name}: seed {seed}, start {start}, shown to its end {whole}");
-                    base.rng_state = seed;
+                    seeded(&mut base, seed);
                     struck_at = start;
                     zone = ZoneSimulation::from_snapshot(base, Arc::clone(&content)).unwrap();
                 }
