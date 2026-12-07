@@ -1,5 +1,6 @@
-//! The gameplay-geometry harmony audit (#1692): read-only, for review (`--ignored`). It changes
-//! no table and decides nothing; it measures where the shapes the zone simulates disagree with
+//! The gameplay-geometry harmony audit (#1692), for review (`--ignored`), and the source of each
+//! body plan's generated description and agreement ([`description`], which the checks in
+//! `sim-combat`'s `hurt::body` read). It measures where the shapes the zone simulates disagree with
 //! the skinned body both clients draw, through the same posing, zone driver and joint groups the
 //! hurt-volume generator uses ([`super`]):
 //!
@@ -310,6 +311,8 @@ struct FrameStats {
     capsule: [f32; 6],
     /// The mesh's furthest reach from the vertical axis and its lowest and highest point (cm).
     extent: [f32; 3],
+    /// The mesh's furthest reach across and fore and aft of the vertical axis (cm).
+    half: [f32; 2],
     /// The zone placed volumes this frame.
     hurt: bool,
     /// How far the vertices of joints no volume lists lie outside every volume (cm).
@@ -360,6 +363,7 @@ fn compare(
         collider.r - half_z,
     ];
     stats.extent = [reach, low, high];
+    stats.half = [half_x, half_z];
     if caps.is_empty() {
         return stats;
     }
@@ -409,6 +413,10 @@ struct Worst {
     hurt_frames: usize,
     /// (value, frame label) per measure.
     values: BTreeMap<String, (f32, String)>,
+    /// The volume most outside the mesh's hull: its share (percent), frame and part.
+    empty: Option<(f32, String, BodyPart)>,
+    /// The first frame's mesh top and half width and length (cm).
+    first: Option<[f32; 3]>,
 }
 
 impl Worst {
@@ -422,6 +430,8 @@ impl Worst {
 
     fn add(&mut self, stats: &FrameStats, at: &str) {
         self.frames += 1;
+        self.first
+            .get_or_insert([stats.extent[2], stats.half[0], stats.half[1]]);
         let [share, across, above, below, air_x, air_z] = stats.capsule;
         self.see("capsule.out%", share * 100., at);
         self.see("capsule.across", across, at);
@@ -446,6 +456,13 @@ impl Worst {
             self.see(format!("part.{name}.out%"), share * 100., at);
             self.see(format!("part.{name}.p95"), p95, at);
             self.see(format!("part.{name}.empty%"), empty * 100., at);
+            if self
+                .empty
+                .as_ref()
+                .is_none_or(|worst| empty * 100. > worst.0)
+            {
+                self.empty = Some((empty * 100., at.to_owned(), part));
+            }
         }
     }
 
@@ -605,6 +622,12 @@ struct Audited {
     collider: Collider,
     clips: Vec<(String, Worst)>,
     notes: Vec<String>,
+    /// The body's name in the checks, its plan and the manifest height it should have.
+    body: String,
+    plan: BodyPlan,
+    height_of: String,
+    /// The heights it is drawn, struck and boxed at (cm).
+    sizes: [f32; 3],
 }
 
 /// A beast's body as the zone and the clients size it: drawn `drawn_cm` tall (the presenter
@@ -638,7 +661,7 @@ fn audit_beast(kind: Kind, out: Option<&std::path::Path>) -> Option<Audited> {
     let plan = kind.body_plan();
     Some(audit_sized(
         kind,
-        format!("{kind:?} ({plan:?})"),
+        [format!("{kind:?} ({plan:?})"), format!("{plan:?}"), name],
         sizes,
         notes,
         out,
@@ -646,14 +669,16 @@ fn audit_beast(kind: Kind, out: Option<&std::path::Path>) -> Option<Audited> {
     ))
 }
 
+/// `names`: the report's title, the body's name in the checks and its manifest height's.
 fn audit_sized(
     kind: Kind,
-    title: String,
+    names: [String; 3],
     sizes: Sizes,
     notes: Vec<String>,
     out: Option<&std::path::Path>,
     views: bool,
 ) -> Audited {
+    let [title, body, height_of] = names;
     let character = &asset(kind).model;
     let plan = kind.body_plan();
     let Sizes {
@@ -711,6 +736,10 @@ fn audit_sized(
         collider,
         clips,
         notes,
+        body,
+        plan,
+        height_of,
+        sizes: [drawn_cm, hurt_cm, collider.top - collider.bottom],
     }
 }
 
@@ -746,6 +775,8 @@ struct Seen {
     /// The winding strike's reach and band (units), as the zone tests it.
     sector: Option<(i32, [i32; 2])>,
     tick: u64,
+    /// The height the presenter draws the figure at (cm).
+    drawn_cm: f32,
 }
 
 /// A short name of the zone's track for a body.
@@ -885,6 +916,7 @@ impl Driver {
             track,
             sector,
             tick: projection.tick,
+            drawn_cm: (unit.height * 100.) as f32,
         }
     }
 
@@ -964,15 +996,18 @@ fn audit_frames(
 }
 
 /// The humanoid holding `family`: idle, walk, run, its four basic strikes, and (sword only) the
-/// roll, jump, landing and hit reactions. Also each strike's blade check.
+/// roll, jump, landing and hit reactions. Also each strike's blade check, its line in `strikes`
+/// and its row in `rows`. Returns the clips and the height the figure is drawn at (cm).
 fn audit_humanoid(
     family: WeaponFamily,
     strikes: &mut Vec<String>,
+    rows: &mut Vec<StrikeRow>,
     timelines: &mut String,
     out: Option<&std::path::Path>,
-) -> Vec<(String, Worst)> {
+) -> (Vec<(String, Worst)>, f32) {
     let groups = groups(Kind::Ranger);
     let mut clips = Vec::new();
+    let mut drawn_cm = f32::NAN;
     let contacts = super::super::blade_sweeps::contacts();
     // Idle and the loops.
     for (label, command, slowed) in [
@@ -1002,6 +1037,9 @@ fn audit_humanoid(
             driver.tick(false);
         }
         let frames: Vec<Seen> = (0..48).map(|_| driver.step_seen(None)).collect();
+        if label == "idle" {
+            drawn_cm = frames[0].drawn_cm;
+        }
         let mut worst = Worst::default();
         audit_frames(&frames, &mut worst, &groups, None);
         if let Some(dir) = out
@@ -1142,6 +1180,20 @@ fn audit_humanoid(
                 gaps.push((offset, gap));
             }
         }
+        let start = frames.first().map_or(contact_tick, |seen| seen.tick);
+        rows.push(StrikeRow {
+            family,
+            variant,
+            clip,
+            gaps: std::array::from_fn(|index| {
+                let offset = index as i64 - 4;
+                gaps.iter()
+                    .find(|(at, _)| *at == offset)
+                    .map(|(_, gap)| *gap)
+            }),
+            blade: frames.iter().map(|seen| seen.blade).collect::<Option<_>>(),
+            contact: contact_tick.saturating_sub(start),
+        });
         let worst_gap =
             gaps.iter().copied().fold(
                 (0, 0f32),
@@ -1190,7 +1242,7 @@ fn audit_humanoid(
         }
     }
     if family != WeaponFamily::Sword {
-        return clips;
+        return (clips, drawn_cm);
     }
     // The roll, the jump and its landing, and the hit reactions.
     for (label, command) in [("roll", ZoneCommand::Roll), ("jump", ZoneCommand::Jump)] {
@@ -1271,7 +1323,7 @@ fn audit_humanoid(
         worst.add(&stats, &format!("death {time:.2}s"));
     }
     clips.push(("death".to_owned(), worst));
-    clips
+    (clips, drawn_cm)
 }
 
 // ---- Views ----
@@ -1602,69 +1654,114 @@ fn report_bites(report: &mut String, kind: Kind, height_cm: f32) {
     }
 }
 
-#[test]
-#[ignore = "a review audit (#1692): prints the report, writes views to MMORPG_HARMONY_OUT"]
-fn print_geometry_harmony() {
-    let out = std::env::var_os("MMORPG_HARMONY_OUT").map(std::path::PathBuf::from);
-    let out = out.as_deref();
-    let mut report = String::new();
-    let mut bounds = String::new();
-    let mut bites = String::new();
-    let beasts = [
-        Kind::Wolf,
-        Kind::Rat,
-        Kind::Boar,
-        Kind::Bear,
-        Kind::Spider,
-        Kind::Lurker,
-        Kind::Lynx,
-        Kind::Adder,
-        Kind::Bat,
-        Kind::Crayfish,
-        Kind::Stag,
-        Kind::Badger,
-        Kind::Ram,
-        Kind::Toad,
-    ];
-    let mut strikes = Vec::new();
-    let mut timelines = String::new();
+/// One basic strike's drawn weapon against the zone's slash frames.
+struct StrikeRow {
+    family: WeaponFamily,
+    variant: StrikeVariant,
+    clip: &'static str,
+    /// The gap each tick from −4 to +2 around contact (cm).
+    gaps: [Option<f32>; 7],
+    /// The drawn weapon (grip, far end) each tick from the strike's first, in its frame (cm),
+    /// if it holds one every tick.
+    blade: Option<Vec<[[f32; 3]; 2]>>,
+    /// Ticks from the strike's first to its contact.
+    contact: u64,
+}
+
+/// The whole audit: the report's parts and what the body description is generated from.
+struct All {
+    report: String,
+    bounds: String,
+    bites: String,
+    strike_lines: Vec<String>,
+    timelines: String,
+    bodies: Vec<Audited>,
+    strikes: Vec<StrikeRow>,
+}
+
+/// The beasts audited, in the report's order.
+const BEASTS: [Kind; 14] = [
+    Kind::Wolf,
+    Kind::Rat,
+    Kind::Boar,
+    Kind::Bear,
+    Kind::Spider,
+    Kind::Lurker,
+    Kind::Lynx,
+    Kind::Adder,
+    Kind::Bat,
+    Kind::Crayfish,
+    Kind::Stag,
+    Kind::Badger,
+    Kind::Ram,
+    Kind::Toad,
+];
+
+fn audit_all(out: Option<&std::path::Path>) -> All {
+    let mut all = All {
+        report: String::new(),
+        bounds: String::new(),
+        bites: String::new(),
+        strike_lines: Vec::new(),
+        timelines: String::new(),
+        bodies: Vec::new(),
+        strikes: Vec::new(),
+    };
     let _ = writeln!(
-        report,
+        all.report,
         "## Humanoid (players, humanoid creatures and NPCs, skeleton minions)"
     );
+    let player = Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, [0, 0]);
     for family in WeaponFamily::ALL {
-        let clips = audit_humanoid(family, &mut strikes, &mut timelines, out);
+        let (clips, drawn_cm) = audit_humanoid(
+            family,
+            &mut all.strike_lines,
+            &mut all.strikes,
+            &mut all.timelines,
+            out,
+        );
         let audited = Audited {
             name: format!("Humanoid holding {family:?}"),
             height_cm: PLAYER_CM,
-            collider: Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, [0, 0]),
+            collider: player,
             clips,
             notes: Vec::new(),
+            body: format!("Humanoid holding {family:?}"),
+            plan: BodyPlan::Humanoid,
+            height_of: "Player".into(),
+            sizes: [drawn_cm, PLAYER_CM, player.top - player.bottom],
         };
-        report_body(&mut report, &audited);
+        report_body(&mut all.report, &audited);
         if family == WeaponFamily::Sword {
-            report_bound(&mut bounds, BodyPlan::Humanoid, PLAYER_CM, &audited);
+            report_bound(&mut all.bounds, BodyPlan::Humanoid, PLAYER_CM, &audited);
         }
+        all.bodies.push(audited);
     }
-    let _ = writeln!(report, "\n## Beasts");
-    for kind in beasts {
+    let _ = writeln!(all.report, "\n## Beasts");
+    for kind in BEASTS {
         let Some(audited) = audit_beast(kind, out) else {
             continue;
         };
-        report_body(&mut report, &audited);
-        report_bound(&mut bounds, kind.body_plan(), audited.height_cm, &audited);
-        report_bites(&mut bites, kind, audited.height_cm);
+        report_body(&mut all.report, &audited);
+        report_bound(
+            &mut all.bounds,
+            kind.body_plan(),
+            audited.height_cm,
+            &audited,
+        );
+        report_bites(&mut all.bites, kind, audited.height_cm);
+        all.bodies.push(audited);
     }
     // The wolf's model in its other bodies: a Druid in wolf form keeps the player's capsule and
     // is drawn as tall as the companion while its volumes take the wolf form's height; the
     // companion is drawn and struck at its own box.
-    let player = Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, [0, 0]);
     let companion = mmorpg_core::COMPANION_HALF_EXTENTS_UNITS;
     let companion_cm = 2. * companion[1] as f32;
     let wolf_form_cm = 90.;
-    for (title, sizes, note) in [
+    for (title, body, sizes, note) in [
         (
             "Druid wolf form (Wolf)",
+            "Druid wolf form",
             Sizes {
                 drawn_cm: companion_cm,
                 hurt_cm: wolf_form_cm,
@@ -1676,6 +1773,7 @@ fn print_geometry_harmony() {
         ),
         (
             "Druid companion wolf (Wolf)",
+            "Druid companion wolf",
             Sizes {
                 drawn_cm: companion_cm,
                 hurt_cm: companion_cm,
@@ -1684,23 +1782,36 @@ fn print_geometry_harmony() {
             format!("box {companion:?} units"),
         ),
     ] {
-        let audited = audit_sized(Kind::Wolf, title.into(), sizes, vec![note], out, false);
-        report_body(&mut report, &audited);
+        let names = [title.into(), body.into(), body.into()];
+        let audited = audit_sized(Kind::Wolf, names, sizes, vec![note], out, false);
+        report_body(&mut all.report, &audited);
+        all.bodies.push(audited);
     }
-    println!("{report}");
+    all
+}
+
+#[test]
+#[ignore = "a review audit (#1692): prints the report, writes views to MMORPG_HARMONY_OUT"]
+fn print_geometry_harmony() {
+    let out = std::env::var_os("MMORPG_HARMONY_OUT").map(std::path::PathBuf::from);
+    let all = audit_all(out.as_deref());
+    println!("{}", all.report);
     println!(
         "\n## Strikes\n\n| Family | Variant | Clip | Clip rate | Drawn vs zone frame at contact cm | Worst over −4…+2 ticks cm | Reach vs drawn tip cm | Band vs drawn blade cm |\n|---|---|---|---|---|---|---|---|"
     );
-    for line in strikes {
+    for line in all.strike_lines {
         println!("{line}");
     }
-    println!("\n## Roll and jump, tick by tick\n{timelines}");
+    println!("\n## Roll and jump, tick by tick\n{}", all.timelines);
     println!(
         "\n## Bites\n\n| Beast | Attack | Contact tick | Striking part | Blow point ahead @ height cm | Ball front cm | Jaw front at contact cm | Jaw front furthest cm | Ball − furthest cm | Begins at cm |\n|---|---|---|---|---|---|---|---|---|---|"
     );
-    println!("{bites}");
+    println!("{}", all.bites);
     println!(
         "\n## Bounds\n\n| Plan | Bound reach cm | Span cm | Mesh reach cm (where) | Mesh top cm | Capsule radius cm | Bound − mesh reach cm |\n|---|---|---|---|---|---|---|"
     );
-    println!("{bounds}");
+    println!("{}", all.bounds);
 }
+
+/// The body description and agreement generated from the audit (#1692).
+mod description;

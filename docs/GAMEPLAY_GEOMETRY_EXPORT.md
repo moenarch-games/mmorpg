@@ -148,6 +148,14 @@ slash passes within its thickness of one of them; the strike's sector (reach, ha
 what a jumping strike slams, and only a basic strike's broad phase. Production Studio draws them in
 its combat layer and compares the posed mesh with their bounds.
 
+Each body plan's body description (#1692, Atlas 5.2.i1692) adds its idle footprint, each creature
+attack's striking-part path, each basic strike's drawn blade per played tick and how far the
+zone's shapes are from the drawn body, in `sim-combat`'s `hurt::body`, checked by
+`bodies_agree_with_their_shapes`. Regenerate it after the hurt tables move (about 6 minutes;
+`body_description_is_current` fails until then):
+`MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client --lib --locked body_description -- --ignored`
+([the harmony review](reviews/geometry-harmony/README.md#body-description-and-checks-the-proposals-slice-1)).
+
 ## Strike timing
 
 A basic strike's slash is its weapon's segment every 1/120 s (`segmentsPerSecond`) from four ticks

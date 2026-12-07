@@ -24,6 +24,10 @@
 //!   cylinder about its feet baked from every table its plan has, and passes over a body that
 //!   bound rules out; only a body it may reach is placed and tested volume by volume.
 //!
+//! - **The body description (#1692).** [`body`] adds, per plan, the idle footprint, each
+//!   attack's striking part and its path, each strike's drawn blade, and checks that every
+//!   shape the zone simulates agrees with the drawn body.
+//!
 //! Movement and collision keep their bodies; these volumes only decide who an attack reaches.
 
 use sim_foundation::physics::Vec3i;
@@ -31,6 +35,7 @@ use sim_foundation::trig;
 
 use crate::melee::{StrikeVariant, WeaponFamily};
 
+pub mod body;
 mod bound;
 mod shapes;
 mod tracks;
