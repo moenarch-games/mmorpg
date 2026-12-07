@@ -141,6 +141,7 @@ fn place_scaled(
         ])),
         scale: size,
         cull,
+        tint: 0,
     });
 }
 
@@ -300,6 +301,7 @@ fn sink(out: &mut Vec<Placement>, g: &TerrainGrid) {
             model: matrix(frame),
             scale: size,
             cull: Cull::Far,
+            tint: 0,
         });
     }
 }

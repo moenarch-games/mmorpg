@@ -7,12 +7,15 @@ import { InstancedLevels } from "../src/world/instanced-levels";
 // cut-out layers are lit once per visible sample instead of once per layer.
 type Lit = THREE.ShaderMaterial & { alphaMode: string };
 
-function levels() {
+function levels(tints: readonly number[] | null = null) {
   const leaves = new LitMaterial({ alphaMode: "mask", alphaCutoff: 0.4, doubleSided: true });
   const bark = new LitMaterial();
   const scene = new THREE.Group();
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), leaves), new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), bark));
-  const placements = [0, 4, 8].map((x) => ({ key: "tree", matrix: new THREE.Matrix4().makeTranslation(x, 0, 0).toArray(new Float32Array(16)) }));
+  const placements = [0, 4, 8].map((x, index) => ({
+    key: "tree", matrix: new THREE.Matrix4().makeTranslation(x, 0, 0).toArray(new Float32Array(16)),
+    ...(tints ? { tint: tints[index]! } : {}),
+  }));
   const instanced = new InstancedLevels("test", ["tree"], [[scene]], placements);
   const meshes = new Map((instanced.root.children as THREE.InstancedMesh[]).map((mesh) => [mesh.name, mesh]));
   return { instanced, meshes, leaves, bark };
@@ -64,5 +67,18 @@ describe("masked kit parts' depth pass", () => {
     expect([settled.count, depth.count, depth.visible]).toEqual([2, 2, true]);
     instanced.apply(new Float32Array([1, 0, 0.5]));
     expect([settled.count, depth.count, depth.visible]).toEqual([0, 0, false]);
+  });
+
+  test("tinted placements carry their base-colour multiplier per instance; an untinted kit has no instance colour (#1675)", () => {
+    const untinted = levels([1, 1, 1]).meshes;
+    expect([...untinted.values()].every((mesh) => mesh.instanceColor === null)).toBe(true);
+    const { instanced, meshes } = levels([0.96, 1, 1.04]);
+    const settled = meshes.get("tree#0")!;
+    const fading = meshes.get("tree#0.fading")!;
+    expect(meshes.get("tree#0.depth")!.instanceColor).toBeNull();
+    // Placement 2 settled in slot 0, placement 0 in slot 1, placement 1 fading in slot 0.
+    instanced.apply(new Float32Array([2, 0, 1, 0, 0, 1, 1, 0, 0.5]));
+    expect([...settled.instanceColor!.array.slice(0, 6)].map((v) => Math.round(v * 100))).toEqual([104, 104, 104, 96, 96, 96]);
+    expect([...fading.instanceColor!.array.slice(0, 3)]).toEqual([1, 1, 1]);
   });
 });

@@ -11,8 +11,8 @@
 //!   bite winding up, movement) and how far a wind-up has run, and [`place`] blends the resting
 //!   pose toward it by that share, turns it to the facing and scales it to the body's height.
 //! - **The tracks (#1604).** A humanoid's basic strikes, dodge roll and hit reactions (#1627,
-//!   [`crate::reaction`]) move the whole body
-//!   through their clip, so a single pose cannot follow them: each has a [`HurtTrack`], its
+//!   [`crate::reaction`]), and a beast's hit reactions (#1672), move the whole body through
+//!   their clip, so a single pose cannot follow them: each has a [`HurtTrack`], its
 //!   volumes every [`TRACK_STEP_TICKS`] ticks from the action's first tick, measured from the
 //!   body the shared presenter draws at that tick of the zone's action (the strike fitted to the
 //!   zone's contact, its recovery, a roll's tumble). [`PoseBlend::along`] blends the two keys
@@ -191,8 +191,9 @@ pub enum HurtTrack {
     /// A loop a humanoid plays over and over (#1645): its key is the zone tick, which phases
     /// the loop's clip in both the zone and the clients ([`loop_phase`]).
     Loop(HurtLoop),
-    /// A humanoid's hit reaction (#1627), from the tick of the blow, in the frame of its facing.
-    Reaction(crate::reaction::HitReaction),
+    /// A `plan` body's hit reaction (#1627; a beast's, #1672), from the tick of the blow, in
+    /// the frame of its facing.
+    Reaction(BodyPlan, crate::reaction::HitReaction),
 }
 
 /// Which way a gait travels from the body's facing (#1645), as the clients pick its clip:
@@ -297,7 +298,7 @@ pub fn loop_seconds(tick: f64, rate: u16, cycle: u32) -> f64 {
 #[must_use]
 pub const fn track_step(track: HurtTrack) -> u16 {
     match track {
-        HurtTrack::Reaction(_) => 1,
+        HurtTrack::Reaction(..) => 1,
         _ => TRACK_STEP_TICKS,
     }
 }
@@ -992,11 +993,12 @@ mod tests {
     fn every_track_follows_a_humanoid_and_runs_out() {
         let stand = hurt_volumes(BodyPlan::Humanoid, HurtPose::Stand).len();
         let mut tracks = vec![HurtTrack::Roll];
+        let humanoid = BodyPlan::Humanoid;
         for &reaction in <crate::reaction::HitReaction as strum::VariantArray>::VARIANTS {
-            tracks.push(HurtTrack::Reaction(reaction));
+            tracks.push(HurtTrack::Reaction(humanoid, reaction));
             // A reaction keys each tick it runs.
-            let keys = track_keys(HurtTrack::Reaction(reaction)).len();
-            assert_eq!(usize::from(reaction.ticks()), keys, "{reaction:?}");
+            let keys = track_keys(HurtTrack::Reaction(humanoid, reaction)).len();
+            assert_eq!(usize::from(reaction.ticks(humanoid)), keys, "{reaction:?}");
         }
         for family in WeaponFamily::ALL {
             for variant in [
@@ -1019,6 +1021,38 @@ mod tests {
             assert!(PoseBlend::along(track, ticks - 1).is_some(), "{track:?}");
             assert!(PoseBlend::along(track, ticks).is_none(), "{track:?}");
         }
+    }
+
+    #[test]
+    fn each_fighting_beast_reacts_along_its_own_track() {
+        use crate::reaction::HitReaction;
+        for plan in [
+            BodyPlan::Wolf,
+            BodyPlan::Rat,
+            BodyPlan::Boar,
+            BodyPlan::Bear,
+            BodyPlan::Spider,
+            BodyPlan::Lurker,
+        ] {
+            let stand = hurt_volumes(plan, HurtPose::Stand).len();
+            for &reaction in <HitReaction as strum::VariantArray>::VARIANTS {
+                let keys = track_keys(HurtTrack::Reaction(plan, reaction));
+                // Its clip's length, a key each tick, each its plan's volumes.
+                assert_eq!(usize::from(reaction.ticks(plan)), keys.len(), "{plan:?}");
+                assert!(keys.iter().all(|key| key.len() == stand), "{plan:?}");
+            }
+            // Thrown down, it is held until it is up again, at the latest when its clip ends.
+            let up = HitReaction::Knockback.hold_ticks(plan);
+            assert!(up > HitReaction::Knockback.ticks(plan) / 2, "{plan:?} {up}");
+            assert!(up <= HitReaction::Knockback.ticks(plan), "{plan:?} {up}");
+        }
+        // A beast without the clips runs the humanoid's lengths and follows no track.
+        let lynx = HurtTrack::Reaction(BodyPlan::Lynx, HitReaction::Stagger);
+        assert!(track_keys(lynx).is_empty());
+        assert_eq!(
+            HitReaction::Stagger.ticks(BodyPlan::Lynx),
+            HitReaction::Stagger.ticks(BodyPlan::Humanoid)
+        );
     }
 
     #[test]

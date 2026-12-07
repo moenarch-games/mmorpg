@@ -149,6 +149,26 @@ const WILD_CLIPS: Clips = Clips {
     }),
 };
 
+/// The six beasts the zone fights first, the wolf, rat, boar, bear, cave spider and marsh lurker,
+/// with hit reactions of their own (#1672, asset-tooling #945): flinches to either side, a
+/// stagger and a knockback that throws them down and lets them up again, each in place and
+/// ending on the idle stance. A large creature's shove throws them down too. A block or guard
+/// break, which they never show, keeps the one `Hit`.
+const BEAST_CLIPS: Clips = Clips {
+    reactions: Some(ReactionClips {
+        chest: "hit_flinch_left",
+        head: "hit_stagger",
+        knockback: "hit_knockback",
+        shove: "hit_knockback",
+        block: "Hit",
+        guard_break: "Hit",
+        light: ["hit_flinch_left", "hit_flinch_right"],
+        heavy: "hit_stagger",
+        rooted: None,
+    }),
+    ..WILD_CLIPS
+};
+
 /// The wildlife release's lynx (#989, asset-tooling #778): it rests and walks like the other
 /// beasts, crouches to stalk as its fight starts, and pounces in three clips, `Pounce_Windup`,
 /// `Pounce_Lunge` (whose contact the zone's pounce lands on) and `Pounce_Recover`.
@@ -1041,6 +1061,30 @@ impl ClimbClips {
 }
 
 impl Kind {
+    /// The body plan the zone measures this model's bodies by ([`mmorpg_core::hurt`]): its hurt
+    /// volumes, and how long its hit reactions run (#1672).
+    #[must_use]
+    pub const fn body_plan(self) -> mmorpg_core::hurt::BodyPlan {
+        use mmorpg_core::hurt::BodyPlan;
+        match self {
+            Self::Ranger => BodyPlan::Humanoid,
+            Self::Wolf => BodyPlan::Wolf,
+            Self::Rat => BodyPlan::Rat,
+            Self::Boar => BodyPlan::Boar,
+            Self::Bear => BodyPlan::Bear,
+            Self::Spider => BodyPlan::Spider,
+            Self::Lurker => BodyPlan::Lurker,
+            Self::Lynx => BodyPlan::Lynx,
+            Self::Adder => BodyPlan::Adder,
+            Self::Bat => BodyPlan::Bat,
+            Self::Crayfish => BodyPlan::Crayfish,
+            Self::Stag => BodyPlan::Stag,
+            Self::Badger => BodyPlan::Badger,
+            Self::Ram => BodyPlan::Ram,
+            Self::Toad => BodyPlan::Toad,
+        }
+    }
+
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -1318,9 +1362,10 @@ impl Kind {
                 rest: None,
                 bites: None,
             },
-            // The wildlife release's beasts (#889) share one clip set.
+            // The wildlife release's beasts (#889) share one clip set, with their own hit
+            // reactions (#1672).
             Self::Wolf | Self::Rat | Self::Boar | Self::Bear | Self::Spider | Self::Lurker => {
-                WILD_CLIPS
+                BEAST_CLIPS
             }
             Self::Lynx => LYNX_CLIPS,
             Self::Adder => ADDER_CLIPS,

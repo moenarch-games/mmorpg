@@ -170,9 +170,22 @@ pub struct Placement {
     pub scale: f64,
     /// Beyond its class's reach the placement is hidden, like the procedural prop.
     pub cull: crate::Cull,
+    /// Colour variation in percent, one of [`TINTS`] (#1675): renderers multiply the art's base
+    /// colour by [`Self::tint_factor`]. 0 draws the art as authored.
+    pub tint: i8,
 }
 
+/// The colour variations a placement takes, in percent (#1675): few, so a renderer without
+/// per-instance colour draws each as its own material.
+pub const TINTS: [i8; 3] = [-4, 0, 4];
+
 impl Placement {
+    /// The base-colour multiplier of [`Self::tint`].
+    #[must_use]
+    pub fn tint_factor(&self) -> f32 {
+        1. + f32::from(self.tint) / 100.
+    }
+
     /// The placement as [`Lods`] selects its levels.
     #[must_use]
     pub fn placed(&self) -> Placed<'static> {

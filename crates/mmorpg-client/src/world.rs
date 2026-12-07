@@ -259,6 +259,8 @@ pub struct NatureDraw {
     pub fade: f32,
     pub model: [f32; 16],
     pub(crate) training_target: Option<mmorpg_core::CreatureId>,
+    /// Colour variation in percent (`mmorpg_presentation::lod::Placement::tint`, #1675).
+    pub tint: i8,
 }
 
 /// The trees' and rocks' placements and their level-of-detail state (#49).
@@ -267,6 +269,7 @@ struct Nature {
     lods: mmorpg_presentation::nature::Lods,
     entries: Vec<usize>,
     models: Vec<[f32; 16]>,
+    tints: Vec<i8>,
     training_targets: Vec<Option<mmorpg_core::CreatureId>>,
     /// The presentation clock of the last frame.
     seconds: Option<f64>,
@@ -591,6 +594,7 @@ impl WorldScene {
                 })
                 .collect(),
             models: placements.iter().map(|placement| placement.model).collect(),
+            tints: placements.iter().map(|placement| placement.tint).collect(),
             training_targets: placements
                 .iter()
                 .map(|placement| {
@@ -751,6 +755,7 @@ impl WorldScene {
             lods,
             entries,
             models,
+            tints,
             training_targets,
             bias,
             ..
@@ -769,12 +774,14 @@ impl WorldScene {
         ) {
             let (entry, model) = (entries[shown.placement], models[shown.placement]);
             let training_target = training_targets[shown.placement];
+            let tint = tints[shown.placement];
             draws.push(NatureDraw {
                 entry,
                 level: shown.level,
                 fade: shown.fade,
                 model,
                 training_target,
+                tint,
             });
             for mover in crate::nature::movers_for(entry) {
                 let posed = render_engine::glam::Mat4::from_cols_array(&model) * mover.pose(clock);
@@ -784,6 +791,7 @@ impl WorldScene {
                     fade: shown.fade,
                     model: posed.to_cols_array(),
                     training_target,
+                    tint,
                 });
             }
         }

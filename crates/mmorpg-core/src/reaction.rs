@@ -7,8 +7,10 @@
 //!   it: a knockback, or a large creature's shove. A harder reaction takes over from a running
 //!   one ([`HitReaction::replaces`]). A flinch never shows over the unit's own strike, roll or
 //!   attack, as the clients never drew one over them; a stagger never over a roll.
-//! - **How long.** Each runs [`HitReaction::ticks`], its clip's length as the clients draw it,
-//!   counted from the blow's tick. Death ends any; a roll, strike, swing, cast or attack the
+//! - **How long.** Each runs [`HitReaction::ticks`], its clip's length as the clients draw it
+//!   on the unit's body plan (the wolf's, rat's, boar's, bear's, spider's and marsh lurker's
+//!   their own, #1672), counted from the blow's tick; a thrown beast is held until its own
+//!   get-up. Death ends any; a roll, strike, swing, cast or attack the
 //!   unit begins ends a flinch or stagger early; a thrown body runs its course.
 //! - **Holds** (owner decision, Atlas 5.2.i1627-3). A flinch leaves the unit's actions alone.
 //!   A stagger interrupts the cast, channel, swing or strike in progress (a cast as any
@@ -104,6 +106,13 @@ impl ZoneSimulation {
         }
     }
 
+    /// The body plan whose clips `unit`'s reactions run by (#1672): a beast's own, a Druid's in
+    /// wolf form the wolf's, else the humanoid's.
+    fn reaction_plan(&self, unit: EntityRef) -> sim_combat::hurt::BodyPlan {
+        self.body_plan(unit)
+            .map_or(sim_combat::hurt::BodyPlan::Humanoid, |(plan, _, _)| plan)
+    }
+
     /// Whether `unit` is mid-roll, which no stagger shows over.
     fn rolling(&self, unit: EntityRef) -> bool {
         matches!(unit, EntityRef::Player(id)
@@ -114,7 +123,10 @@ impl ZoneSimulation {
     #[must_use]
     pub fn hold(&self, unit: EntityRef) -> Option<ActionHold> {
         let state = self.reaction(unit)?;
-        let ticks = state.reaction.hold_ticks().checked_sub(state.elapsed)?;
+        let ticks = state
+            .reaction
+            .hold_ticks(self.reaction_plan(unit))
+            .checked_sub(state.elapsed)?;
         (ticks > 0).then_some(ActionHold {
             ticks,
             movement: state.reaction.holds_movement(),
@@ -236,7 +248,7 @@ impl ZoneSimulation {
             .reactions
             .iter()
             .filter(|&(&unit, state)| {
-                state.elapsed.saturating_add(1) >= state.reaction.ticks()
+                state.elapsed.saturating_add(1) >= state.reaction.ticks(self.reaction_plan(unit))
                     || !self.reacts(unit)
                     || (!state.reaction.throws() && self.busy(unit))
             })
@@ -298,7 +310,9 @@ impl ZoneSimulation {
             }
             last = Some(unit);
             // A dead unit shows none.
-            if self.unit_alive_now(unit) && state.elapsed < state.reaction.ticks() {
+            if self.unit_alive_now(unit)
+                && state.elapsed < state.reaction.ticks(self.reaction_plan(unit))
+            {
                 self.reactions.insert(unit, state);
             }
         }

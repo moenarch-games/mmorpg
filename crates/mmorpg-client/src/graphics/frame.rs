@@ -17,6 +17,7 @@ use bytemuck::{Pod, Zeroable};
 use mmorpg_presentation::{
     ground::{Ground, Layer, MASK_CUTOFF, OVERLAY_ALPHA},
     lighting::{self, SceneLight},
+    lod::TINTS,
     quality::Host,
     water::Water,
 };
@@ -530,7 +531,10 @@ struct NaturePart {
     mesh: MeshId,
     fade_in: MeshId,
     fade_out: MeshId,
-    material: MaterialId,
+    /// The settled material per colour variation (`mmorpg_presentation::lod::TINTS`, #1675): the
+    /// base colour scaled, the untinted one the glTF material itself. A cross-fading level draws
+    /// its untinted dissolve copy for the fade's 0.35 s.
+    tinted: [MaterialId; TINTS.len()],
     /// One dissolve material per fade step (`crate::nature::FADE_STEPS`).
     fades: Vec<MaterialId>,
     /// A layered surface's overlay (`crate::nature::Part::overlay`).
@@ -552,8 +556,17 @@ struct NatureGpu {
 }
 
 /// A drawn tree or rock level's identity among the frame's nature draws (#728): its entry,
-/// level, placement and dissolve state.
-type NatureKey = (usize, usize, [u32; 16], u32);
+/// level, placement, dissolve state and colour variation.
+type NatureKey = (usize, usize, [u32; 16], u32, i8);
+
+/// The [`NaturePart::tinted`] slot of a colour variation in percent; the untinted one for any
+/// other.
+fn tint_slot(percent: i8) -> usize {
+    TINTS
+        .iter()
+        .position(|tint| *tint == percent)
+        .unwrap_or(TINTS.len() / 2)
+}
 
 fn nature_key(draw: &crate::world::NatureDraw) -> NatureKey {
     (
@@ -561,6 +574,7 @@ fn nature_key(draw: &crate::world::NatureDraw) -> NatureKey {
         draw.level,
         draw.model.map(f32::to_bits),
         draw.fade.to_bits(),
+        draw.tint,
     )
 }
 
@@ -631,6 +645,7 @@ impl NatureGpu {
             metallic_roughness_texture: texture(part.textures.metallic_roughness),
             ..part.material
         };
+        let untinted = world.add_material(&material);
         NaturePart {
             mesh: world.add_mesh(&part.mesh),
             fade_in: world.add_mesh(&part.fade_in),
@@ -643,7 +658,17 @@ impl NatureGpu {
                     ))
                 })
                 .collect(),
-            material: world.add_material(&material),
+            tinted: TINTS.map(|percent| {
+                if percent == 0 {
+                    untinted
+                } else {
+                    let factor = 1. + f32::from(percent) / 100.;
+                    world.add_material(&StandardMaterial {
+                        base_color: material.base_color * Vec4::new(factor, factor, factor, 1.),
+                        ..material
+                    })
+                }
+            }),
             overlay: part.overlay,
             training_mesh: training.then(|| {
                 let vertices = part
@@ -749,7 +774,7 @@ impl NatureGpu {
                 continue;
             }
             let (mesh, material) = if draw.fade >= 1. {
-                (part.mesh, part.material)
+                (part.mesh, part.tinted[tint_slot(draw.tint)])
             } else if draw.fade > 0. {
                 // Incoming: kept where its noise reaches 1 - t.
                 (part.fade_in, part.fades[step(1. - draw.fade)])

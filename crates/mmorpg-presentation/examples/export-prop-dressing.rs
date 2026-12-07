@@ -69,6 +69,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             wear: 0,
             ground_detail: false,
             cull: None,
+            tilt: [0, 0],
+            tint: 0,
         };
         let [x, _, z] = p.position;
         if p.kind != PropKind::Fence {

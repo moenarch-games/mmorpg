@@ -111,6 +111,7 @@ fn placement(entry: &'static str, frame: Affine, largest: f64) -> Placement {
         model: matrix(frame),
         scale: largest,
         cull: Cull::Far,
+        tint: 0,
     }
 }
 

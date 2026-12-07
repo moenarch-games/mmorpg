@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Cull, Kit,
     geometry::matrix,
-    geometry::{Affine, compose, ry, scale, translate},
+    geometry::{Affine, compose, rx, ry, rz, scale, translate},
     lod::Placement,
 };
 
@@ -349,6 +349,30 @@ pub struct Placed {
     /// The distance class beyond which the placement is hidden; [`Cull::Far`] when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cull: Option<Cull>,
+    /// A small lean after the turn, about the asset's own X then Z axis, 65 536 per turn (#1675):
+    /// a loose rock settled at an angle. Level when absent. Presentation only.
+    #[serde(default, skip_serializing_if = "is_level")]
+    pub tilt: [i16; 2],
+    /// Colour variation in percent of the art's own, one of [`crate::lod::TINTS`] (#1675); 0 when
+    /// absent. Presentation only.
+    #[serde(default, skip_serializing_if = "is_untinted")]
+    pub tint: i8,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if"
+)]
+fn is_level(tilt: &[i16; 2]) -> bool {
+    *tilt == [0, 0]
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if"
+)]
+fn is_untinted(tint: &i8) -> bool {
+    *tint == 0
 }
 
 /// A placement's climbable or sheer setting (#1195).
@@ -377,9 +401,13 @@ impl Placed {
             .position
             .map(|units| f64::from(units) / f64::from(UNITS_PER_METRE));
         let [sx, sy, sz] = self.scale.map(|permille| f64::from(permille) / 1_000.);
+        let turn = |steps: f64| steps / 65_536. * std::f64::consts::TAU;
+        let [pitch, roll] = self.tilt.map(|steps| turn(f64::from(steps)));
         compose(&[
             translate(x, y, z),
-            ry(f64::from(self.yaw) / 65_536. * std::f64::consts::TAU),
+            ry(turn(f64::from(self.yaw))),
+            rx(pitch),
+            rz(roll),
             scale(sx, sy, sz),
         ])
     }
@@ -528,6 +556,7 @@ pub fn placements_of(s: &Scenery, kits: &[Kit]) -> Vec<Placement> {
                     .map(|permille| f64::from(permille) / 1_000.)
                     .fold(0., f64::max),
                 cull: placed.cull.unwrap_or(Cull::Far),
+                tint: placed.tint,
             }
         })
         .collect()
@@ -562,6 +591,7 @@ pub fn ground_details(s: &Scenery, entries: &'static [&'static str]) -> Vec<Plac
                     .map(|v| f64::from(v) / 1000.)
                     .fold(0., f64::max),
                 cull: Cull::Scatter,
+                tint: p.tint,
             }
         })
         .collect()
@@ -585,6 +615,7 @@ pub fn kit_placements(s: &Scenery, entries: &'static [&'static str]) -> Vec<Plac
                     .map(|permille| f64::from(permille) / 1_000.)
                     .fold(0., f64::max),
                 cull: p.cull.unwrap_or(Cull::Far),
+                tint: p.tint,
             })
         })
         .collect()

@@ -62,8 +62,8 @@ export type PlacedKitSource = {
   /** The static-scene stand-in an inventory kit hides once drawn (#1011), if it has one. */
   standIn?: keyof DrawnKits;
   entries: readonly string[];
-  /** Every placement: its entry and 16 column-major model floats (metres). */
-  placements: readonly { key: string; matrix: Float32Array }[];
+  /** Every placement: its entry and 16 column-major model floats (metres) and its base-colour multiplier (#1675). */
+  placements: readonly { key: string; matrix: Float32Array; tint?: number }[];
   /** The shared selection for these placements from the bundle's descriptor JSON. */
   lods(descriptor: string): KitLodsHandle;
   /** The layered surface the descriptor JSON declares (#732), or null for a baked kit. */

@@ -1887,6 +1887,8 @@ struct KitPart {
     model: [f32; 16],
     /// The building's wear in [0, 1] (the Outpost kit, #420); 0 for every other kit.
     wear: f32,
+    /// The base-colour multiplier of a placed kit's colour variation (#1675); 1 for the others.
+    tint: f32,
 }
 
 /// A kit's bundle entries and placements for [`kit_entries`], [`kit_keys`], [`kit_models`] and
@@ -1916,6 +1918,7 @@ fn kit_parts(
                 entry: part.entry,
                 model: part.model,
                 wear: part.wear,
+                tint: 1.,
             });
             (
                 mmorpg_presentation::outpost_kit::entries(scenery),
@@ -1928,6 +1931,7 @@ fn kit_parts(
                 entry: part.entry,
                 model: part.model,
                 wear: 0.,
+                tint: 1.,
             });
             (
                 mmorpg_presentation::settlement_props::entries(),
@@ -1946,6 +1950,7 @@ fn kit_parts(
                     entry: pose.key,
                     model: pose.model,
                     wear: 0.,
+                    tint: 1.,
                 })
                 .collect();
             let entries = parts
@@ -1960,6 +1965,7 @@ fn kit_parts(
                 entry: placement.entry,
                 model: placement.model,
                 wear: 0.,
+                tint: placement.tint_factor(),
             });
             return Ok((entries, Cow::Owned(parts.collect())));
         }
@@ -2037,6 +2043,17 @@ pub fn settlement_training_targets() -> Result<Vec<u32>, JsError> {
 #[wasm_bindgen(js_name = kitWear)]
 pub fn kit_wear(kit: &str) -> Result<Vec<f32>, JsError> {
     Ok(kit_parts(kit)?.1.iter().map(|part| part.wear).collect())
+}
+
+/// Each placement's base-colour multiplier, in [`kit_models`] order: a placed kit's colour
+/// variation (#1675, `mmorpg_presentation::lod::Placement::tint`); 1 for every other kit's.
+///
+/// # Errors
+///
+/// For an unknown kit.
+#[wasm_bindgen(js_name = kitTints)]
+pub fn kit_tints(kit: &str) -> Result<Vec<f32>, JsError> {
+    Ok(kit_parts(kit)?.1.iter().map(|part| part.tint).collect())
 }
 
 /// A placed kit's layered surface (#732) from its bundle's descriptor, as JSON: the mask

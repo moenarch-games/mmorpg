@@ -1701,9 +1701,9 @@ impl UnitPresenter {
             return;
         };
         // The zone's reaction runs no longer than the zone runs it (#1627), which is measured
-        // from this clip's length.
+        // from this clip's length, a beast's its own (#1672).
         let length = hit.map_or(length, |hit| {
-            length.min(f32::from(hit.ticks()) / f32::from(mmorpg_core::TICK_HZ))
+            length.min(f32::from(hit.ticks(kind.body_plan())) / f32::from(mmorpg_core::TICK_HZ))
         });
         self.playbacks
             .entry(entity)

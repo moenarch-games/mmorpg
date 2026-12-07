@@ -2,12 +2,15 @@
 //! #596).
 //!
 //! Every scenery tree, every bush and every rock that is not climbing rock becomes one placed
-//! bundle entry: oaks and birches the broadleaf, pines the conifer, bushes a stable pick of the
+//! bundle entry: oaks and birches the broadleaf, pines the conifer, bushes a hashed pick of the
 //! three bushes, rocks one of the three rocks. A collider rock's entry is the one its zone
 //! collider collides as ([`mmorpg_core::RockShape`]), fitted into the collider's box exactly
 //! like the proxy, so the drawn rock and its collision agree. Bushes stay walk-through foliage
-//! (#577). While a client does not draw the bundle, the static scene draws the procedural
-//! trees and bushes ([`crate::Kit::Nature`] fallback groups) and rocks ([`crate::Kit::Limestone`]).
+//! (#577). Each placement's turn, pick, lean and tint come from one integer hash of its collider
+//! or position (#1675): trees and bushes turn freely, a collider rock by quarter turns that keep
+//! it in its box, a loose rounded rock freely with a little lean and a loose flat one along the
+//! slope's contour. While a client does not draw the bundle, the static scene draws the
+//! procedural trees and bushes ([`crate::Kit::Nature`] fallback groups) and rocks ([`crate::Kit::Limestone`]).
 //!
 //! Greyhaven's placements are world dressing (#683): [`compose_all`] composes them offline
 //! (`examples/export-nature-dressing.rs`) into `content/greyhaven/dressing/nature.json`, and the
@@ -15,14 +18,15 @@
 //!
 //! The shared [`Lods`] ([`crate::lod`]) picks each placement's level of detail from the
 //! bundle's `lodSelection` metadata and cross-fades every switch. Presentation only.
-use mmorpg_core::{Grip, RockShape, UNITS_PER_METRE};
+use mmorpg_core::{Grip, RockShape, UNITS_PER_METRE, rng::splitmix64};
 use mmorpg_scenery::{Prop, PropKind, Scenery, TerrainGrid, TreeVariant};
 
 use crate::{
     Cull, Kit,
     geometry::matrix,
     geometry::metres,
-    geometry::{compose, ry, scale, translate},
+    geometry::{compose, rx, ry, rz, scale, translate},
+    lod::TINTS,
     world_dressing,
 };
 
@@ -82,28 +86,113 @@ pub fn draws(s: &Scenery, p: &Prop) -> bool {
     }
 }
 
-/// The rock `p` is drawn as: its collider's proxy, or for a rock without one, a stable pick.
-fn rock_shape(s: &Scenery, p: &Prop) -> RockShape {
+/// A placement's presentation variation (#1675): one integer hash of the prop's stable identity,
+/// its collider or, without one, its position in units, so every client and every export
+/// derives the same turn, pick and tint, and neighbours share none of them more often than
+/// chance. The linear `(|x| · k + |z|) mod 3` picks this replaces drew diagonal stripes of one
+/// bush, and the collider trees all faced one way.
+#[derive(Clone, Copy, Debug)]
+struct Variation(u64);
+
+/// Salts of the two identities, so a collider ID and a packed position never share a hash, and
+/// neither shares bits with the scenery's own picks from the same IDs (a tree's species).
+const COLLIDER_SALT: u64 = 0x6e61_7475_7265_0001;
+const POSITION_SALT: u64 = 0x6e61_7475_7265_0002;
+
+impl Variation {
+    fn of(p: &Prop) -> Self {
+        Self(p.collider.map_or_else(
+            || {
+                let [x, _, z] = p.position;
+                splitmix64(POSITION_SALT ^ ((u64::from(x as u32) << 32) | u64::from(z as u32)))
+            },
+            |id| splitmix64(COLLIDER_SALT ^ u64::from(id)),
+        ))
+    }
+
+    /// A continuous turn, 65 536 per turn.
+    const fn yaw(self) -> u16 {
+        (self.0 >> 48) as u16
+    }
+
+    /// An index below `n`.
+    fn pick(self, n: usize) -> usize {
+        ((((self.0 >> 16) & 0xffff_ffff) * n as u64) >> 32) as usize
+    }
+
+    /// One of [`TINTS`].
+    fn tint(self) -> i8 {
+        TINTS[(((self.0 & 0xffff) * TINTS.len() as u64) >> 16) as usize]
+    }
+
+    /// An independent value in `[-1, 1)` for `lane`.
+    fn signed(self, lane: u64) -> f64 {
+        let bits = splitmix64(self.0 ^ lane) >> 11;
+        bits as f64 / (1u64 << 52) as f64 - 1.
+    }
+}
+
+/// A rounded loose rock's largest lean either way, about each of its own axes (radians).
+const ROUNDED_TILT: f64 = 6. * std::f64::consts::PI / 180.;
+/// How far a flat rock's turn strays from the contour (radians).
+const FLAT_JITTER: f64 = 8. * std::f64::consts::PI / 180.;
+/// A loose rock drawn lower than this share of its narrower width is a flat one.
+const FLAT_RATIO: f64 = 0.6;
+/// Ground steeper than this (rise over run) turns a flat rock along its contour.
+const SLOPED: f64 = 0.05;
+
+/// Radians as 65 536ths of a turn.
+fn steps(radians: f64) -> i32 {
+    (radians / std::f64::consts::TAU * 65_536.).round() as i32
+}
+
+/// A loose rock's turn and lean (#1675): a flat one lies with its long side along the slope's
+/// contour, as a slab settles; a rounded one turns freely and leans a little. Returns the turn,
+/// the lean and how far its foot sinks so the leaned rim shows no gap.
+fn loose_rock(
+    g: &TerrainGrid,
+    v: Variation,
+    [x, z]: [f64; 2],
+    [hx, height, hz]: [f64; 3],
+) -> (u16, [i16; 2], f64) {
+    let flat = height < FLAT_RATIO * 2. * hx.min(hz);
+    if flat {
+        let slope = [
+            (crate::terrain::surface(g, x + 1., z) - crate::terrain::surface(g, x - 1., z)) / 2.,
+            (crate::terrain::surface(g, x, z + 1.) - crate::terrain::surface(g, x, z - 1.)) / 2.,
+        ];
+        if slope[0].hypot(slope[1]) > SLOPED {
+            // The contour runs across the fall line; the long side lies along it, either way round.
+            let contour = [-slope[1], slope[0]];
+            // `ry(a)` carries local +X to (cos a, -sin a) and local +Z to (sin a, cos a).
+            let along = if hx >= hz {
+                (-contour[1]).atan2(contour[0])
+            } else {
+                contour[0].atan2(contour[1])
+            };
+            let flip = if v.pick(2) == 1 {
+                std::f64::consts::PI
+            } else {
+                0.
+            };
+            let yaw = along + flip + v.signed(1) * FLAT_JITTER;
+            return (steps(yaw).rem_euclid(65_536) as u16, [0, 0], 0.);
+        }
+        return (v.yaw(), [0, 0], 0.);
+    }
+    let lean = [v.signed(2), v.signed(3)].map(|unit| unit * ROUNDED_TILT);
+    let sink = hx.max(hz) * lean[0].hypot(lean[1]).sin();
+    (v.yaw(), lean.map(|radians| steps(radians) as i16), sink)
+}
+
+/// The rock `p` is drawn as: its collider's proxy, or for a rock without one, a hashed pick.
+fn rock_shape(s: &Scenery, p: &Prop, v: Variation) -> RockShape {
     p.collider
         .and_then(|id| s.rock(id))
         .unwrap_or_else(|| RockShape {
-            proxy: u8::try_from(
-                (u64::from(p.position[0].unsigned_abs()) * 31
-                    + u64::from(p.position[2].unsigned_abs()))
-                    % 3,
-            )
-            .unwrap_or(0),
+            proxy: u8::try_from(v.pick(LIMESTONE_ROCKS.len())).unwrap_or(0),
             quarters: 0,
         })
-}
-
-/// The bush `p` is drawn as, a stable pick from its position (an index into [`BUSHES`]).
-fn bush(p: &Prop) -> usize {
-    usize::try_from(
-        (u64::from(p.position[0].unsigned_abs()) * 17 + u64::from(p.position[2].unsigned_abs()))
-            % 3,
-    )
-    .unwrap_or(0)
 }
 
 /// One tree, bush or rock the bundle draws, as the offline export composes it (#683): its
@@ -115,8 +204,12 @@ pub struct Composed {
     pub entry: &'static str,
     pub at: [f64; 3],
     pub yaw: u16,
+    /// A loose rounded rock's lean about its own X then Z axis, 65 536 per turn (#1675).
+    pub tilt: [i16; 2],
     pub scale: [f64; 3],
     pub cull: Cull,
+    /// Colour variation in percent, one of [`TINTS`] (#1675).
+    pub tint: i8,
 }
 
 impl Composed {
@@ -137,21 +230,28 @@ impl Composed {
             wear: 0,
             ground_detail: false,
             cull: Some(self.cull),
+            tilt: self.tilt,
+            tint: self.tint,
         }
     }
 
     fn placement(&self) -> Placement {
         let [x, y, z] = self.at;
         let [sx, sy, sz] = self.scale;
+        let turn = |steps: f64| steps / 65_536. * std::f64::consts::TAU;
+        let [pitch, roll] = self.tilt.map(|steps| turn(f64::from(steps)));
         Placement {
             entry: self.entry,
             model: matrix(compose(&[
                 translate(x, y, z),
-                ry(f64::from(self.yaw) / 65_536. * std::f64::consts::TAU),
+                ry(turn(f64::from(self.yaw))),
+                rx(pitch),
+                rz(roll),
                 scale(sx, sy, sz),
             ])),
             scale: sx.max(sy).max(sz),
             cull: self.cull,
+            tint: self.tint,
         }
     }
 }
@@ -164,7 +264,10 @@ fn composed(s: &Scenery, g: &TerrainGrid, p: &Prop) -> Option<Composed> {
     let x = metres(p.position[0]);
     let z = metres(p.position[2]);
     let seed = crate::props::seed(p);
-    let (entry, y, size, cull) = match p.kind {
+    let v = Variation::of(p);
+    // Trees and bushes turn freely (#1675): a tree's trunk collider is its axis-aligned
+    // footprint box, which a round trunk turned about its own axis stays inside.
+    let (entry, y, yaw, tilt, size, cull) = match p.kind {
         PropKind::Tree(variant) => {
             let background = p.collider.is_none();
             // Fitted to the procedural tree's height: about 7.5 m in the woods.
@@ -184,14 +287,16 @@ fn composed(s: &Scenery, g: &TerrainGrid, p: &Prop) -> Option<Composed> {
             (
                 entry,
                 crate::terrain::surface(g, x, z),
+                v.yaw(),
+                [0, 0],
                 [size, height, size],
                 cull,
             )
         }
         PropKind::Bush => {
-            // A stable pick of the three, scaled uniformly to the procedural bush's volume (its
+            // A hashed pick of the three, scaled uniformly to the procedural bush's volume (its
             // half extents: about 1.2 × 0.9 × 1.2 m at scale 1), so each keeps its own shape.
-            let pick = bush(p);
+            let pick = v.pick(BUSHES.len());
             let [w, h, d] = BUSH_SIZES[pick];
             let [hx, hy, hz] = p.half_extents.map(metres);
             let size = ((2. * hx / w) * (2. * hy / h) * (2. * hz / d)).cbrt();
@@ -199,21 +304,47 @@ fn composed(s: &Scenery, g: &TerrainGrid, p: &Prop) -> Option<Composed> {
             (
                 BUSHES[pick],
                 crate::terrain::surface(g, x, z) - 0.06 * size,
+                v.yaw(),
+                [0, 0],
                 [size; 3],
                 Cull::Mid,
             )
         }
         PropKind::Rock(_) => {
-            let shape = rock_shape(s, p);
+            let shape = rock_shape(s, p, v);
             let [hx, hy, hz] = p.half_extents.map(metres);
             let (entry, [body_x, body_height, body_z]) = LIMESTONE_ROCKS[usize::from(shape.proxy)];
             // Fitted to the collider's box, which the drawn rock fills; physics keeps its proxy.
             let fit = [hx / body_x, 2. * hy / body_height, hz / body_z];
-            // A collider rock stands on its body's bottom, where its proxy collides.
+            // A collider rock stands on its body's bottom, where its proxy collides, and fills
+            // its box: turned a hashed number of quarter turns with its fit's X and Z swapped
+            // on an odd one, it still fills the same box, so the drawn rock and its collision
+            // agree. A free turn or lean would carry its corners out of the box.
             if p.collider.is_some() {
-                (entry, metres(p.position[1]), fit, Cull::Always)
+                let quarters = v.pick(4);
+                let [fx, fy, fz] = fit;
+                (
+                    entry,
+                    metres(p.position[1]),
+                    p.yaw.wrapping_add(16_384 * quarters as u16),
+                    [0, 0],
+                    if quarters % 2 == 1 {
+                        [hz / body_x, fy, hx / body_z]
+                    } else {
+                        [fx, fy, fz]
+                    },
+                    Cull::Always,
+                )
             } else {
-                (entry, crate::terrain::surface(g, x, z), fit, Cull::Mid)
+                let (yaw, tilt, sink) = loose_rock(g, v, [x, z], [hx, 2. * hy, hz]);
+                (
+                    entry,
+                    crate::terrain::surface(g, x, z) - sink,
+                    yaw,
+                    tilt,
+                    fit,
+                    Cull::Mid,
+                )
             }
         }
         _ => return None,
@@ -226,9 +357,11 @@ fn composed(s: &Scenery, g: &TerrainGrid, p: &Prop) -> Option<Composed> {
         id,
         entry,
         at: [x, y, z],
-        yaw: p.yaw,
+        yaw,
+        tilt,
         scale: size,
         cull,
+        tint: v.tint(),
     })
 }
 
@@ -356,6 +489,126 @@ mod tests {
             for (a, b) in drawn.model.iter().zip(exact.model) {
                 assert!((a - b).abs() < 0.02, "{}", placed.id);
             }
+        }
+    }
+
+    /// Each placement of `entries` with its nearest neighbour of the same entry within 20 m.
+    fn nearest_pairs<'a>(
+        composed: &'a [Composed],
+        same: impl Fn(&Composed, &Composed) -> bool,
+        entries: &[&str],
+    ) -> Vec<(&'a Composed, &'a Composed)> {
+        const CELL: f64 = 10.;
+        let cell = |c: &Composed| {
+            [
+                (c.at[0] / CELL).floor() as i64,
+                (c.at[2] / CELL).floor() as i64,
+            ]
+        };
+        let chosen: Vec<_> = composed
+            .iter()
+            .filter(|c| entries.contains(&c.entry))
+            .collect();
+        let mut grid = std::collections::HashMap::<[i64; 2], Vec<&Composed>>::new();
+        for c in &chosen {
+            grid.entry(cell(c)).or_default().push(c);
+        }
+        let distance = |a: &Composed, b: &Composed| (a.at[0] - b.at[0]).hypot(a.at[2] - b.at[2]);
+        chosen
+            .iter()
+            .filter_map(|a| {
+                let [cx, cz] = cell(a);
+                (-2..=2)
+                    .flat_map(|dx| (-2..=2).map(move |dz| [cx + dx, cz + dz]))
+                    .filter_map(|key| grid.get(&key))
+                    .flatten()
+                    .filter(|b| !std::ptr::eq(**b, *a) && same(a, b))
+                    .map(|b| (distance(a, b), *b))
+                    .filter(|(d, _)| *d < 2. * CELL)
+                    .min_by(|x, y| x.0.total_cmp(&y.0))
+                    .map(|(_, b)| (*a, b))
+            })
+            .collect()
+    }
+
+    /// Neighbouring trees and bushes of one mesh share their turn within 5° no more often than
+    /// chance, and neighbouring bushes their pick (#1675): before, 12,620 of 14,420 trees faced
+    /// one way and the bush pick drew diagonal stripes.
+    #[test]
+    fn neighbours_vary_no_less_than_chance() {
+        let scenery = mmorpg_scenery::greyhaven_vale_scenery();
+        let composed = compose_all(&scenery);
+        let same_mesh = |a: &Composed, b: &Composed| a.entry == b.entry;
+        // Two independent uniform turns lie within 5° of each other 10 / 360 of the time.
+        let chance = 10. / 360.;
+        for (label, entries) in [("trees", &[BROADLEAF, CONIFER][..]), ("bushes", &BUSHES)] {
+            let pairs = nearest_pairs(&composed, same_mesh, entries);
+            assert!(pairs.len() > 1_000, "{label}: {} pairs", pairs.len());
+            let close = pairs
+                .iter()
+                .filter(|(a, b)| {
+                    let apart = a.yaw.wrapping_sub(b.yaw).min(b.yaw.wrapping_sub(a.yaw));
+                    f64::from(apart) / 65_536. * 360. < 5.
+                })
+                .count();
+            let share = close as f64 / pairs.len() as f64;
+            assert!(
+                share < 1.5 * chance,
+                "{label}: {close} of {} nearest neighbours turned within 5°",
+                pairs.len()
+            );
+        }
+        // Each bush's nearest bush is the same one no more often than three even picks would be.
+        let pairs = nearest_pairs(&composed, |_, _| true, &BUSHES);
+        let same = pairs.iter().filter(|(a, b)| a.entry == b.entry).count();
+        let share = same as f64 / pairs.len() as f64;
+        assert!(share < 1. / 3. + 0.03, "{same} of {} bushes", pairs.len());
+        // Every tint is taken; the collider rocks take every quarter turn, and none leans.
+        for tint in TINTS {
+            assert!(composed.iter().filter(|c| c.tint == tint).count() * 5 > composed.len());
+        }
+        let rocks: Vec<_> = composed
+            .iter()
+            .filter(|c| c.entry.starts_with("limestone-rocks") && c.cull == Cull::Always)
+            .collect();
+        for quarter in 0..4 {
+            let turned = rocks.iter().filter(|c| c.yaw / 16_384 == quarter).count();
+            assert!(turned * 6 > rocks.len(), "{turned} of {}", rocks.len());
+        }
+        assert!(rocks.iter().all(|c| c.tilt == [0, 0]));
+    }
+
+    /// A loose flat rock lies along a slope's contour and a rounded one leans a little, sunk so
+    /// its rim shows no gap (#1675). Greyhaven's nature rocks all collide, so its export takes
+    /// neither; a zone composing loose rocks does.
+    #[test]
+    fn loose_rocks_lie_along_the_slope_or_lean() {
+        // Rising 2 m every 10 m toward +X: the contour runs along Z.
+        let grid = TerrainGrid {
+            origin: [-1_000, -1_000],
+            step: 1_000,
+            columns: 3,
+            rows: 3,
+            heights: (0..9).map(|i| (i % 3) * 200).collect(),
+            biomes: Vec::new(),
+            colors: Vec::new(),
+            patches: Vec::new(),
+        };
+        for seed in 0..64 {
+            let v = Variation(splitmix64(seed));
+            // Long in X, low: its X axis turns onto the contour, within the jitter.
+            let (yaw, tilt, sink) = loose_rock(&grid, v, [0., 0.], [1., 0.4, 0.5]);
+            let angle = f64::from(yaw) / 65_536. * std::f64::consts::TAU;
+            assert!(
+                angle.cos().abs() < (FLAT_JITTER + 0.01).sin(),
+                "{seed}: {yaw}"
+            );
+            assert_eq!((tilt, sink), ([0, 0], 0.));
+            // Rounded: a lean within its bound, and a sink to match.
+            let (_, tilt, sink) = loose_rock(&grid, v, [0., 0.], [0.6, 1., 0.6]);
+            let bound = steps(ROUNDED_TILT);
+            assert!(tilt.iter().all(|t| i32::from(t.abs()) <= bound), "{tilt:?}");
+            assert!((0. ..0.6 * 0.15).contains(&sink), "{sink}");
         }
     }
 
