@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "delving-heights-2",
+  "note": "Review candidate 2 for #1394, after the owner's decisions of 2026-12-07 (Atlas 5.1.i1394-3, 5.1.i1394-4): delving-heights.json's settings with a 10 m incision cap, the zone boundary free for height and erosion (generation-protection.json), and fine ground where the refinement shows. It replaces the adopted delving-heights refinement: erosion runs on the ground before it, and the file holds the difference over the accepted ground. Nothing here is adopted content.",
+  "area": "Delving Heights",
+  "marginMetres": 200,
+  "replaces": "delving-heights",
+  "seeds": {
+    "region": 1196574041,
+    "note": "0x47524559, region_design.py's seed, set explicitly for the erosion layer. The amplified comparison surface inherits the fixture's region seed and worldgen's derived area seeds."
+  },
+  "amplified": {
+    "subdivision": 4
+  },
+  "erosion": {
+    "seed": 1196574041,
+    "fineIterations": 40,
+    "erodibility": 0.012,
+    "deposition": 1.0,
+    "maxIncision": 10.0,
+    "maxDeposition": 3.0,
+    "slopeHardening": 2.0,
+    "strata": 0.5,
+    "strataWavelength": 60.0,
+    "thermalIterations": 24,
+    "thermalRate": 0.25,
+    "hillslopeCreep": 0.3,
+    "blendWeight": 0.8,
+    "protectionRamp": 10,
+    "profile": {
+      "erodibility": 1.0,
+      "hardness": 1.0,
+      "talus": 0.8
+    }
+  },
+  "fine": {
+    "note": "Fine ground (#1625) at 1 m over Delving Heights' valley floors and cliffs, with worldgen's amplified detail at twice its height so it reads at eye level (Atlas 5.1.i1394-4).",
+    "subdivision": 4,
+    "taperSamples": 2,
+    "source": "amplified",
+    "gain": 2.0,
+    "select": {
+      "tileCells": 16,
+      "valleyIncisionM": 3.0,
+      "cliffSlope": 0.7,
+      "minShare": 0.1,
+      "maxPatches": 40
+    }
+  }
+}

@@ -157,8 +157,9 @@ def classify(policy: dict, names: list[str], bits: np.ndarray) -> tuple[dict, li
 # ---------------------------------------------------------------- the zone's export and the atlas
 
 
-def export_core(area: str, margin: int) -> bytes:
-    result = subprocess.run(EXPORTER + [area, str(margin)], cwd=REPO, capture_output=True, timeout=1800)
+def export_core(area: str, margin: int, unrefined: bool = False) -> bytes:
+    result = subprocess.run(EXPORTER + [area, str(margin)] + (["unrefined"] if unrefined else []),
+                            cwd=REPO, capture_output=True, timeout=1800)
     if result.returncode != 0:
         raise Refused("export-geography-fixture failed:\n" + result.stderr.decode(errors="replace"))
     return result.stdout
@@ -345,10 +346,10 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(area: str, margin: int) -> tuple[bytes, bytes, dict, np.ndarray, dict]:
+def build(area: str, margin: int, unrefined: bool = False) -> tuple[bytes, bytes, dict, np.ndarray, dict]:
     policy = json.loads(POLICY.read_text())
     sources = declared_sources(policy)
-    core = json.loads(export_core(area, margin))
+    core = json.loads(export_core(area, margin, unrefined))
     if core.get("format") != "mmorpg.greyhaven.geography-core" or core.get("version") != 1:
         raise Refused(f"unknown core export {core.get('format')!r} {core.get('version')!r}")
     extra_names, extra_bits, edits = edit_rules(core, sources)
@@ -400,7 +401,8 @@ def build(area: str, margin: int) -> tuple[bytes, bytes, dict, np.ndarray, dict]
                       **crop(region_grid, w, coarse_margin)},
             "design": {"source": "content/greyhaven/terrain.json (region_design.py, 16 m)",
                        **crop(design_grid, w, coarse_margin)},
-            "zone": {"source": "the zone's terrain (greyhaven_vale::terrain, 4 m): layers.height"},
+            "zone": {"source": "the zone's terrain before the adopted refinements (greyhaven_vale::unrefined_terrain, 4 m): layers.height"
+                     if unrefined else "the zone's terrain (greyhaven_vale::terrain, 4 m): layers.height"},
         },
         "seeds": {
             "continent": {"value": layers["atlas"]["seed"], "source": "content/world/atlas.json"},
@@ -424,7 +426,8 @@ def build(area: str, margin: int) -> tuple[bytes, bytes, dict, np.ndarray, dict]
         "checks": core["checks"] | validation | {"protectedSamples": protected, "conflicts": 0},
         "provenance": {"inputs": fingerprints,
                        "exporter": "cargo run -p mmorpg-scenery --example export-geography-fixture",
-                       "command": f"uv run content/greyhaven/authoring/geography_fixture.py --area {area!r} --margin {margin}"},
+                       "command": f"uv run content/greyhaven/authoring/geography_fixture.py --area {area!r} --margin {margin}"
+                                  + (" --unrefined" if unrefined else "")},
     }
     body = json.dumps(doc, sort_keys=True, separators=(",", ":"))
     doc["fingerprint"] = hashlib.sha256(body.encode()).hexdigest()
@@ -555,6 +558,9 @@ def main() -> int:
     p.add_argument("--margin", type=int, default=atlas.ZONE_MARGIN, help="metres of surroundings")
     p.add_argument("--out", type=Path, help="write the fixture, masks, report and preview here")
     p.add_argument("--check", type=Path, help="export again and compare with this folder's fixture")
+    p.add_argument("--unrefined", action="store_true",
+                   help="sample the ground before the adopted terrain refinements, as a candidate that "
+                        "replaces one is baked from (terrain_candidate.py, #1394)")
     p.add_argument("--self-test", action="store_true")
     args = p.parse_args()
     if args.self_test:
@@ -562,8 +568,8 @@ def main() -> int:
     if not args.out and not args.check:
         p.error("give --out or --check")
     try:
-        first = build(args.area, args.margin)
-        second = build(args.area, args.margin)
+        first = build(args.area, args.margin, args.unrefined)
+        second = build(args.area, args.margin, args.unrefined)
     except Refused as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
         return 1

@@ -1,0 +1,71 @@
+{
+  "size": [1440, 900],
+  "poses": [
+    {
+      "name": "overview",
+      "note": "Delving Heights from the south-west, high above the Delving Run",
+      "eye": [760, 190, -380],
+      "target": [1050, 90, -760]
+    },
+    {
+      "name": "bridge-up-the-run",
+      "note": "From the Delving Run footbridge, north up the ravine",
+      "eye": [701.5, 51, -605],
+      "target": [695, 52, -700]
+    },
+    {
+      "name": "track-valley",
+      "note": "A tributary valley north-east of the Delving Track, where the candidate cuts 5.8 m",
+      "eye": [770, 74, -650],
+      "target": [800, 60, -690]
+    },
+    {
+      "name": "south-valley",
+      "note": "The valley south of the Track at 848, -512, where the candidate cuts 6 m",
+      "eye": [815, 66, -480],
+      "target": [850, 52, -515]
+    },
+    {
+      "name": "hillside-spawn",
+      "note": "The hillside wolf spawn at 950, -760, whose ground the candidate lowers",
+      "eye": [925, 99, -735],
+      "target": [955, 91, -765]
+    },
+    {
+      "name": "pad-outlook",
+      "note": "From the Delving Mine's pad, south-east over the eastern slopes",
+      "eye": [1118, 108, -688],
+      "target": [1260, 92, -560]
+    },
+    {
+      "name": "east-valley",
+      "note": "The eastern valley at 1348, -496, where the candidate cuts 6 m",
+      "eye": [1305, 78, -455],
+      "target": [1350, 56, -500]
+    },
+    {
+      "name": "mountain-foot",
+      "note": "North up the Delving Run's head to the mountains beyond the walls",
+      "eye": [700, 100, -900],
+      "target": [660, 190, -1140]
+    },
+    {
+      "name": "fine-valley-floor",
+      "note": "Candidate 2 (#1394): its deepest cut beyond candidate 1 (5.2 m), on a 1 m fine block",
+      "eye": [1592.0, 37.6, -428.0],
+      "target": [1572.0, 23.3, -408.0]
+    },
+    {
+      "name": "fine-cliff",
+      "note": "Candidate 2: the steepest ground on a fine block, at the mountain foot",
+      "eye": [620.0, 91.8, -972.0],
+      "target": [640.0, 84.5, -992.0]
+    },
+    {
+      "name": "fine-south-valley",
+      "note": "Candidate 2: the south valley's floor on a fine block, close",
+      "eye": [868.0, 61.3, -528.0],
+      "target": [848.0, 51.3, -508.0]
+    }
+  ]
+}
