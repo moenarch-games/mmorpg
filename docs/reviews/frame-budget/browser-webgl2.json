@@ -1,0 +1,4874 @@
+{
+  "source": "scripts/profile-browser.py",
+  "cpus": 16,
+  "loadAverageAtStart": [
+    4.3,
+    5.6,
+    7.1
+  ],
+  "scenarios": {
+    "idle": {
+      "seconds": 6.0,
+      "observedSpanSeconds": 6.083,
+      "drawnFrames": 155,
+      "fps": 25.5,
+      "rafIntervalMs": {
+        "n": 155,
+        "p50": 33.3,
+        "p95": 66.7,
+        "p99": 66.8,
+        "max": 166.7,
+        "mean": 39.25
+      },
+      "cpuFrameMs": {
+        "n": 156,
+        "p50": 20.7,
+        "p95": 27.9,
+        "p99": 33.8,
+        "max": 141.9,
+        "mean": 22.53
+      },
+      "rafCallbackCpuMs": {
+        "n": 156,
+        "p50": 20.9,
+        "p95": 28.1,
+        "p99": 33.9,
+        "max": 142,
+        "mean": 22.64
+      },
+      "phasesMs": {
+        "input": {
+          "p50": 0.1,
+          "p95": 0.2,
+          "p99": 0.3,
+          "max": 0.4
+        },
+        "simulation": {
+          "p50": 4.3,
+          "p95": 6.6,
+          "p99": 9.6,
+          "max": 9.8
+        },
+        "projection": {
+          "p50": 0.6,
+          "p95": 0.8,
+          "p99": 1,
+          "max": 1.6
+        },
+        "units": {
+          "p50": 1,
+          "p95": 1.4,
+          "p99": 1.6,
+          "max": 1.7
+        },
+        "scene": {
+          "p50": 3.1,
+          "p95": 4.7,
+          "p99": 5.4,
+          "max": 8.3
+        },
+        "render": {
+          "p50": 10.8,
+          "p95": 14.3,
+          "p99": 17.5,
+          "max": 127.4
+        },
+        "hud": {
+          "p50": 0.9,
+          "p95": 1,
+          "p99": 1.2,
+          "max": 1.4
+        }
+      },
+      "worstCpuFrame": {
+        "ms": 141.9,
+        "phases": {
+          "input": 0.2,
+          "simulation": 6.1,
+          "projection": 0.7,
+          "units": 1,
+          "scene": 5.7,
+          "render": 127.4,
+          "hud": 0.8
+        }
+      },
+      "worstCpuFrames": [
+        {
+          "ms": 141.9,
+          "render": 127.4,
+          "simulation": 6.1,
+          "ticks": 3,
+          "created": {
+            "objects": 2,
+            "geometries": 2,
+            "materials": 0,
+            "instanceUploads": 2
+          }
+        },
+        {
+          "ms": 39.2,
+          "render": 27.1,
+          "simulation": 6,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 33.8,
+          "render": 16.5,
+          "simulation": 8.8,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 32.7,
+          "render": 17.5,
+          "simulation": 6.2,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 32.5,
+          "render": 15.3,
+          "simulation": 6.2,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        }
+      ],
+      "wasmBoundaryPerFrame": {
+        "calls": {
+          "n": 156,
+          "p50": 260,
+          "p95": 300,
+          "p99": 300,
+          "max": 304,
+          "mean": 262.11
+        },
+        "imports": {
+          "n": 156,
+          "p50": 1840,
+          "p95": 2446,
+          "p99": 2446,
+          "max": 2448,
+          "mean": 1899.59
+        },
+        "bytesIn": {
+          "n": 156,
+          "p50": 2104,
+          "p95": 2200,
+          "p99": 2200,
+          "max": 2536,
+          "mean": 2104.99
+        },
+        "bytesOut": {
+          "n": 156,
+          "p50": 26024,
+          "p95": 27436,
+          "p99": 27436,
+          "max": 67653,
+          "mean": 26500.8
+        }
+      },
+      "framesCreatingResources": 7,
+      "ticksPerFrame": {
+        "n": 156,
+        "p50": 2,
+        "p95": 3,
+        "p99": 3,
+        "max": 3,
+        "mean": 2.15
+      },
+      "nodes": 34,
+      "instanceBatches": 72,
+      "drawCallsPerFrame": 8749.7,
+      "trianglesPerFrame": 4697377,
+      "drawsByPass": {
+        "sun-cascade-0": {
+          "calls": 67.0,
+          "triangles": 611964
+        },
+        "sun-cascade-2": {
+          "calls": 84.5,
+          "triangles": 584080
+        },
+        "main-opaque": {
+          "calls": 313.9,
+          "triangles": 2910631
+        },
+        "sky-composite": {
+          "calls": 3.0,
+          "triangles": 3
+        },
+        "main-transparent": {
+          "calls": 16.0,
+          "triangles": 4917
+        },
+        "tone-mapping": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "output": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "sun-cascade-1": {
+          "calls": 86.5,
+          "triangles": 555649
+        },
+        "sky": {
+          "calls": 1.2,
+          "triangles": 1
+        }
+      },
+      "outpostKitDraws": {
+        "main": 8.0,
+        "shadow": 5.0
+      },
+      "mainPassTopContributors": {
+        "distinct": 177,
+        "top": [
+          {
+            "key": "greyhaven.grass \u203a grass:-#,# | ShaderMaterial [instanced]",
+            "calls": 27.0,
+            "triangles": 322138
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:cloth | garments.cloth",
+            "calls": 9.0,
+            "triangles": 106172
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:leather | garments.leather",
+            "calls": 9.0,
+            "triangles": 45494
+          },
+          {
+            "key": "static-scene \u203a river-greywater-# | water:uv",
+            "calls": 9.0,
+            "triangles": 3976
+          },
+          {
+            "key": "unit-npc-#-model \u203a Eyes | MI_Eyes",
+            "calls": 8.0,
+            "triangles": 6144
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:#,# | ShaderMaterial [instanced]",
+            "calls": 7.0,
+            "triangles": 34442
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:metal | garments.metal",
+            "calls": 7.0,
+            "triangles": 21088
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### | Leaves_Core [instanced]",
+            "calls": 7.0,
+            "triangles": 9462
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:-#,# | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 37078
+          },
+          {
+            "key": "scenery.greyhaven-brook-turf.detail | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 101760
+          },
+          {
+            "key": "scenery.greyhaven-fern-understory.detail | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 12600
+          },
+          {
+            "key": "ambient-life | ShaderMaterial",
+            "calls": 6.0,
+            "triangles": 525
+          },
+          {
+            "key": "greyhaven.wild.rabbit \u203a Rabbit_# | Rabbit-fur+Rabbit-pale+Rabbit-pink+Rabbit-dark",
+            "calls": 5.0,
+            "triangles": 3090
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.###.depth | Leaves_Bush [instanced]",
+            "calls": 5.0,
+            "triangles": 9880
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### | Leaves_Bush [instanced]",
+            "calls": 5.0,
+            "triangles": 9880
+          }
+        ]
+      },
+      "shadowPassTopContributors": {
+        "distinct": 74,
+        "top": [
+          {
+            "key": "unit-npc-#-model \u203a shadow:double",
+            "calls": 25.5,
+            "triangles": 40227
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:cloth",
+            "calls": 25.5,
+            "triangles": 292968
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:leather",
+            "calls": 22.0,
+            "triangles": 114442
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:metal",
+            "calls": 15.0,
+            "triangles": 115160
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### [instanced]",
+            "calls": 11.0,
+            "triangles": 13753
+          },
+          {
+            "key": "scenery.greyhaven-fern-understory.detail [instanced]",
+            "calls": 8.5,
+            "triangles": 14040
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow (shadow view #)",
+            "calls": 7.5,
+            "triangles": 69089
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow",
+            "calls": 6.0,
+            "triangles": 19288
+          },
+          {
+            "key": "Greyhaven fortifications \u203a Greyhaven fortifications:shadow:double",
+            "calls": 5.0,
+            "triangles": 162633
+          },
+          {
+            "key": "Outpost kit \u203a Outpost kit:shadow (shadow view #)",
+            "calls": 4.0,
+            "triangles": 89005
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bed-### [instanced]",
+            "calls": 4.0,
+            "triangles": 13136
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bank-### [instanced]",
+            "calls": 4.0,
+            "triangles": 27638
+          },
+          {
+            "key": "greyhaven-masonry.kit \u203a greyhaven-masonry.kit.wall-#m-h### [instanced]",
+            "calls": 4.0,
+            "triangles": 10380
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.conifer## [instanced]",
+            "calls": 4.0,
+            "triangles": 62720
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.broadleaf## [instanced]",
+            "calls": 4.0,
+            "triangles": 68337
+          }
+        ]
+      },
+      "gpuMs": {
+        "n": 156,
+        "p50": 17.54,
+        "p95": 32.16,
+        "p99": 36.02,
+        "max": 157.69,
+        "mean": 19.52
+      },
+      "gpuIssueMs": {
+        "n": 156,
+        "p50": 9.4,
+        "p95": 12.6,
+        "p99": 14.3,
+        "max": 126.2,
+        "mean": 10.6
+      },
+      "gpuFrames": {
+        "timed": 156,
+        "disjoint": 0,
+        "queriesPerFrame": 48
+      },
+      "gpuByPass": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 0.64,
+          "mean": 0.109,
+          "issueP50": 3.3,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 2.42,
+          "p95": 3.23,
+          "mean": 2.654,
+          "issueP50": 1.2,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 0.56,
+          "p95": 2.71,
+          "mean": 1.079,
+          "issueP50": 1.7,
+          "drawnFraction": 0.5
+        },
+        "main-opaque": {
+          "p50": 11.49,
+          "p95": 18.32,
+          "mean": 12.681,
+          "issueP50": 2.9,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.81,
+          "p95": 5.54,
+          "mean": 1.192,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-transparent": {
+          "p50": 0.26,
+          "p95": 2.02,
+          "mean": 0.416,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.05,
+          "p95": 0.37,
+          "mean": 0.081,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.05,
+          "p95": 0.29,
+          "mean": 0.073,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 1.33,
+          "p95": 2.83,
+          "mean": 1.154,
+          "issueP50": 1.6,
+          "drawnFraction": 0.5
+        },
+        "sky": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.082,
+          "issueP50": 0,
+          "drawnFraction": 0.04
+        }
+      },
+      "gpuByLabel": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 0.64,
+          "mean": 0.109,
+          "issueP50": 3.3,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 2.42,
+          "p95": 3.23,
+          "mean": 2.654,
+          "issueP50": 1.2,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 0.56,
+          "p95": 2.71,
+          "mean": 1.079,
+          "issueP50": 1.7,
+          "drawnFraction": 0.5
+        },
+        "main-opaque:kits": {
+          "p50": 1.98,
+          "p95": 2.87,
+          "mean": 2.045,
+          "issueP50": 0.8,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:other": {
+          "p50": 2.51,
+          "p95": 3.99,
+          "mean": 2.657,
+          "issueP50": 0.5,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:static-scene": {
+          "p50": 0.14,
+          "p95": 0.82,
+          "mean": 0.304,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:terrain": {
+          "p50": 1.96,
+          "p95": 3.68,
+          "mean": 2.727,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:grass": {
+          "p50": 2.53,
+          "p95": 3.83,
+          "mean": 2.676,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:units": {
+          "p50": 1.09,
+          "p95": 1.92,
+          "mean": 1.17,
+          "issueP50": 0.7,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:ground-detail": {
+          "p50": 0.27,
+          "p95": 0.42,
+          "mean": 0.286,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:water": {
+          "p50": 0.22,
+          "p95": 0.24,
+          "mean": 0.222,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature": {
+          "p50": 0.09,
+          "p95": 0.1,
+          "mean": 0.094,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-depth": {
+          "p50": 0.11,
+          "p95": 0.19,
+          "mean": 0.121,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-leaves": {
+          "p50": 0.18,
+          "p95": 0.28,
+          "mean": 0.189,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:resolve": {
+          "p50": 0.12,
+          "p95": 0.92,
+          "mean": 0.19,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.45,
+          "p95": 2.66,
+          "mean": 0.616,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "sky-composite:resolve": {
+          "p50": 0.36,
+          "p95": 2.88,
+          "mean": 0.576,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:static-scene": {
+          "p50": 0.01,
+          "p95": 0.05,
+          "mean": 0.013,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:resolve": {
+          "p50": 0.24,
+          "p95": 1.93,
+          "mean": 0.384,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:other": {
+          "p50": 0.02,
+          "p95": 0.04,
+          "mean": 0.018,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.05,
+          "p95": 0.37,
+          "mean": 0.081,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.05,
+          "p95": 0.29,
+          "mean": 0.073,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 1.33,
+          "p95": 2.83,
+          "mean": 1.154,
+          "issueP50": 1.6,
+          "drawnFraction": 0.5
+        },
+        "sky:400x200": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.023,
+          "issueP50": 0,
+          "drawnFraction": 0.04
+        },
+        "sky:aerial-march": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.038,
+          "issueP50": 0,
+          "drawnFraction": 0.04
+        },
+        "sky:environment": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.022,
+          "issueP50": 0,
+          "drawnFraction": 0.01
+        }
+      },
+      "longAnimationFrames": {
+        "count": 4,
+        "worst": [
+          {
+            "start": 23004.5,
+            "duration": 285.79999999981374,
+            "blocking": 225.4,
+            "render": 209.59999999962747,
+            "scripts": [
+              {
+                "invoker": "Worker.onmessage",
+                "duration": 65.79999999981374,
+                "source": "_onMessage"
+              },
+              {
+                "invoker": "TimerHandler:setTimeout",
+                "duration": 8.100000000558794,
+                "source": ""
+              },
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 209.5,
+                "source": ""
+              }
+            ]
+          },
+          {
+            "start": 23789.099999999627,
+            "duration": 146.5,
+            "blocking": 96.3,
+            "render": 142.20000000018626,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 142,
+                "source": ""
+              }
+            ]
+          },
+          {
+            "start": 23547.099999999627,
+            "duration": 67.90000000037253,
+            "blocking": 6.5,
+            "render": 39.299999999813735,
+            "scripts": [
+              {
+                "invoker": "Response.arrayBuffer.then",
+                "duration": 10.599999999627471,
+                "source": "http://127.0.0.1:43369/mmorpg/assets/three-core-jD-7EsmV.js"
+              },
+              {
+                "invoker": "TimerHandler:setTimeout",
+                "duration": 17.09999999962747,
+                "source": ""
+              },
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 39.299999999813735,
+                "source": ""
+              }
+            ]
+          }
+        ]
+      },
+      "interactionsOver16Ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null,
+        "mean": null
+      },
+      "slowEvents": [],
+      "cpuProfile": {
+        "sampledMs": 6515,
+        "self": [
+          {
+            "function": "(program)",
+            "ms": 2928,
+            "percent": 44.9
+          },
+          {
+            "function": "(anonymous) page-presentation-DWD5DIhB.js:216",
+            "ms": 169,
+            "percent": 2.6
+          },
+          {
+            "function": "multiplyMatrices three-core-jD-7EsmV.js:1",
+            "ms": 133,
+            "percent": 2.0
+          },
+          {
+            "function": "GA three-WnA6rF-i.js:4221",
+            "ms": 118,
+            "percent": 1.8
+          },
+          {
+            "function": "<physics_engine[eff38d0276a4a089]::approximate::World>::shape_query mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 104,
+            "percent": 1.6
+          },
+          {
+            "function": "di page-presentation-DWD5DIhB.js:216",
+            "ms": 100,
+            "percent": 1.5
+          },
+          {
+            "function": "#m renderer-CdGyIQSW.js:1888",
+            "ms": 96,
+            "percent": 1.5
+          },
+          {
+            "function": "<geometry_kernels[1c571836d1bcb91a]::heightfield::PreparedHeightfield3>::capsule_sweep_counted mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 87,
+            "percent": 1.3
+          },
+          {
+            "function": "updateMatrixWorld three-core-jD-7EsmV.js:1",
+            "ms": 86,
+            "percent": 1.3
+          },
+          {
+            "function": "o three-WnA6rF-i.js:1",
+            "ms": 78,
+            "percent": 1.2
+          },
+          {
+            "function": "h three-WnA6rF-i.js:3819",
+            "ms": 49,
+            "percent": 0.8
+          },
+          {
+            "function": "bindVertexArray",
+            "ms": 48,
+            "percent": 0.7
+          },
+          {
+            "function": "E three-WnA6rF-i.js:3819",
+            "ms": 47,
+            "percent": 0.7
+          },
+          {
+            "function": "texSubImage2D",
+            "ms": 46,
+            "percent": 0.7
+          },
+          {
+            "function": "geometry_kernels[1c571836d1bcb91a]::primitive3::closest::closest_segment_points[1] mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 40,
+            "percent": 0.6
+          },
+          {
+            "function": "ot renderer-CdGyIQSW.js:11",
+            "ms": 38,
+            "percent": 0.6
+          },
+          {
+            "function": "#Ne page-presentation-DWD5DIhB.js:216",
+            "ms": 37,
+            "percent": 0.6
+          },
+          {
+            "function": "#v renderer-CdGyIQSW.js:1888",
+            "ms": 35,
+            "percent": 0.5
+          },
+          {
+            "function": "de three-WnA6rF-i.js:4197",
+            "ms": 34,
+            "percent": 0.5
+          },
+          {
+            "function": "<sim_foundation[792cd4c80b5a621f]::physics::engine::World>::step mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 34,
+            "percent": 0.5
+          },
+          {
+            "function": "toArray three-core-jD-7EsmV.js:1",
+            "ms": 32,
+            "percent": 0.5
+          },
+          {
+            "function": "upload three-WnA6rF-i.js:4119",
+            "ms": 32,
+            "percent": 0.5
+          },
+          {
+            "function": "Mm.renderBufferDirect three-WnA6rF-i.js:4221",
+            "ms": 32,
+            "percent": 0.5
+          },
+          {
+            "function": "compose three-core-jD-7EsmV.js:1",
+            "ms": 31,
+            "percent": 0.5
+          },
+          {
+            "function": "x renderer-CdGyIQSW.js:3162",
+            "ms": 31,
+            "percent": 0.5
+          }
+        ],
+        "inclusive": [
+          {
+            "function": "(root)",
+            "ms": 6515,
+            "percent": 100.0
+          },
+          {
+            "function": "",
+            "ms": 3555,
+            "percent": 54.6
+          },
+          {
+            "function": "Gl game-Co_gc5ct.js:32",
+            "ms": 3546,
+            "percent": 54.4
+          },
+          {
+            "function": "frame page-presentation-DWD5DIhB.js:216",
+            "ms": 3504,
+            "percent": 53.8
+          },
+          {
+            "function": "run page-presentation-DWD5DIhB.js:2",
+            "ms": 3503,
+            "percent": 53.8
+          },
+          {
+            "function": "update page-presentation-DWD5DIhB.js:216",
+            "ms": 3503,
+            "percent": 53.8
+          },
+          {
+            "function": "(program)",
+            "ms": 2928,
+            "percent": 44.9
+          },
+          {
+            "function": "#ae page-presentation-DWD5DIhB.js:216",
+            "ms": 1920,
+            "percent": 29.5
+          },
+          {
+            "function": "render page-presentation-DWD5DIhB.js:216",
+            "ms": 1916,
+            "percent": 29.4
+          },
+          {
+            "function": "render renderer-CdGyIQSW.js:11",
+            "ms": 1916,
+            "percent": 29.4
+          },
+          {
+            "function": "draw quaternius-units-DACStj20.js:1",
+            "ms": 1879,
+            "percent": 28.8
+          },
+          {
+            "function": "Ys quaternius-units-DACStj20.js:1",
+            "ms": 1875,
+            "percent": 28.8
+          },
+          {
+            "function": "(anonymous) quaternius-units-DACStj20.js:1",
+            "ms": 1730,
+            "percent": 26.6
+          },
+          {
+            "function": "xc wasm-runtime-84FMOq-r.js:2",
+            "ms": 1704,
+            "percent": 26.1
+          },
+          {
+            "function": "render renderer-CdGyIQSW.js:3162",
+            "ms": 1702,
+            "percent": 26.1
+          },
+          {
+            "function": "#g renderer-CdGyIQSW.js:3162",
+            "ms": 1701,
+            "percent": 26.1
+          },
+          {
+            "function": "#y renderer-CdGyIQSW.js:3162",
+            "ms": 1698,
+            "percent": 26.1
+          },
+          {
+            "function": "draw page-presentation-DWD5DIhB.js:216",
+            "ms": 1698,
+            "percent": 26.1
+          },
+          {
+            "function": "n.render wasm-runtime-84FMOq-r.js:2",
+            "ms": 1293,
+            "percent": 19.9
+          },
+          {
+            "function": "#m renderer-CdGyIQSW.js:3162",
+            "ms": 1289,
+            "percent": 19.8
+          },
+          {
+            "function": "Mm.render three-WnA6rF-i.js:4221",
+            "ms": 1281,
+            "percent": 19.7
+          },
+          {
+            "function": "hr three-WnA6rF-i.js:4221",
+            "ms": 928,
+            "percent": 14.2
+          },
+          {
+            "function": "oi three-WnA6rF-i.js:4221",
+            "ms": 926,
+            "percent": 14.2
+          },
+          {
+            "function": "Er three-WnA6rF-i.js:4221",
+            "ms": 910,
+            "percent": 14.0
+          },
+          {
+            "function": "n.renderBufferDirect wasm-runtime-84FMOq-r.js:2",
+            "ms": 867,
+            "percent": 13.3
+          }
+        ]
+      }
+    },
+    "move-rotate": {
+      "seconds": 6.279921993999778,
+      "observedSpanSeconds": 10.783,
+      "drawnFrames": 205,
+      "fps": 19.0,
+      "rafIntervalMs": {
+        "n": 205,
+        "p50": 33.4,
+        "p95": 83.4,
+        "p99": 166.7,
+        "max": 866.6,
+        "mean": 52.6
+      },
+      "cpuFrameMs": {
+        "n": 206,
+        "p50": 24.0,
+        "p95": 48.1,
+        "p99": 108.1,
+        "max": 123.1,
+        "mean": 30.24
+      },
+      "rafCallbackCpuMs": {
+        "n": 206,
+        "p50": 24.1,
+        "p95": 48.2,
+        "p99": 108.2,
+        "max": 123.3,
+        "mean": 30.37
+      },
+      "phasesMs": {
+        "input": {
+          "p50": 0.1,
+          "p95": 0.3,
+          "p99": 0.3,
+          "max": 0.3
+        },
+        "simulation": {
+          "p50": 3.9,
+          "p95": 11.1,
+          "p99": 11.6,
+          "max": 11.6
+        },
+        "projection": {
+          "p50": 0.7,
+          "p95": 1.1,
+          "p99": 1.2,
+          "max": 1.5
+        },
+        "units": {
+          "p50": 1.1,
+          "p95": 2,
+          "p99": 3.3,
+          "max": 61.8
+        },
+        "scene": {
+          "p50": 4.2,
+          "p95": 11,
+          "p99": 13.9,
+          "max": 17.1
+        },
+        "render": {
+          "p50": 13.5,
+          "p95": 25.5,
+          "p99": 58.2,
+          "max": 102
+        },
+        "hud": {
+          "p50": 1,
+          "p95": 1.6,
+          "p99": 2.6,
+          "max": 3.5
+        }
+      },
+      "worstCpuFrame": {
+        "ms": 123.1,
+        "phases": {
+          "input": 0,
+          "simulation": 2.8,
+          "projection": 0.9,
+          "units": 1.6,
+          "scene": 13.2,
+          "render": 102,
+          "hud": 2.6
+        }
+      },
+      "worstCpuFrames": [
+        {
+          "ms": 123.1,
+          "render": 102,
+          "simulation": 2.8,
+          "ticks": 2,
+          "created": {
+            "objects": 1,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 1
+          }
+        },
+        {
+          "ms": 114.6,
+          "render": 38.5,
+          "simulation": 3.9,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 108.1,
+          "render": 62.3,
+          "simulation": 3,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 75.9,
+          "render": 58.2,
+          "simulation": 2.8,
+          "ticks": 2,
+          "created": {
+            "objects": 6,
+            "geometries": 3,
+            "materials": 2,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 68.7,
+          "render": 46.5,
+          "simulation": 8.2,
+          "ticks": 2,
+          "created": {
+            "objects": 3,
+            "geometries": 3,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        }
+      ],
+      "wasmBoundaryPerFrame": {
+        "calls": {
+          "n": 206,
+          "p50": 260,
+          "p95": 308,
+          "p99": 314,
+          "max": 419,
+          "mean": 273.42
+        },
+        "imports": {
+          "n": 206,
+          "p50": 1840,
+          "p95": 2466,
+          "p99": 2466,
+          "max": 2470,
+          "mean": 1988.83
+        },
+        "bytesIn": {
+          "n": 206,
+          "p50": 2104,
+          "p95": 2200,
+          "p99": 2536,
+          "max": 49424,
+          "mean": 2437.51
+        },
+        "bytesOut": {
+          "n": 206,
+          "p50": 27284,
+          "p95": 58952,
+          "p99": 95960,
+          "max": 4069876,
+          "mean": 57876.82
+        }
+      },
+      "framesCreatingResources": 8,
+      "ticksPerFrame": {
+        "n": 206,
+        "p50": 2,
+        "p95": 3,
+        "p99": 3,
+        "max": 3,
+        "mean": 2.37
+      },
+      "nodes": 34,
+      "instanceBatches": 72,
+      "drawCallsPerFrame": 8691.7,
+      "trianglesPerFrame": 4850509,
+      "drawsByPass": {
+        "sun-cascade-0": {
+          "calls": 74.8,
+          "triangles": 619857
+        },
+        "sun-cascade-2": {
+          "calls": 90.1,
+          "triangles": 639540
+        },
+        "main-opaque": {
+          "calls": 297.8,
+          "triangles": 2884611
+        },
+        "sky-composite": {
+          "calls": 3.0,
+          "triangles": 3
+        },
+        "main-transparent": {
+          "calls": 15.9,
+          "triangles": 5036
+        },
+        "tone-mapping": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "output": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "sun-cascade-1": {
+          "calls": 91.0,
+          "triangles": 574424
+        },
+        "sky": {
+          "calls": 2.7,
+          "triangles": 3
+        }
+      },
+      "outpostKitDraws": {
+        "main": 8.0,
+        "shadow": 5.2
+      },
+      "mainPassTopContributors": {
+        "distinct": 232,
+        "top": [
+          {
+            "key": "greyhaven.grass \u203a grass:-#,# | ShaderMaterial [instanced]",
+            "calls": 25.4,
+            "triangles": 354994
+          },
+          {
+            "key": "static-scene \u203a river-greywater-# | water:uv",
+            "calls": 8.2,
+            "triangles": 3750
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:cloth | garments.cloth",
+            "calls": 7.3,
+            "triangles": 87386
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:leather | garments.leather",
+            "calls": 7.2,
+            "triangles": 35108
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:-#,# | ShaderMaterial [instanced]",
+            "calls": 6.7,
+            "triangles": 40350
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:#,# | ShaderMaterial [instanced]",
+            "calls": 6.6,
+            "triangles": 37306
+          },
+          {
+            "key": "unit-npc-#-model \u203a Eyes | MI_Eyes",
+            "calls": 6.6,
+            "triangles": 5059
+          },
+          {
+            "key": "ambient-life | ShaderMaterial",
+            "calls": 6.3,
+            "triangles": 600
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### | Leaves_Core [instanced]",
+            "calls": 6.1,
+            "triangles": 8326
+          },
+          {
+            "key": "scenery.greyhaven-brook-turf.detail | ShaderMaterial [instanced]",
+            "calls": 5.9,
+            "triangles": 104091
+          },
+          {
+            "key": "scenery.greyhaven-fern-understory.detail | ShaderMaterial [instanced]",
+            "calls": 5.6,
+            "triangles": 13764
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:metal | garments.metal",
+            "calls": 5.5,
+            "triangles": 14098
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:#,# | ShaderMaterial [instanced]",
+            "calls": 4.9,
+            "triangles": 22600
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.###.depth | Leaves_Bush [instanced]",
+            "calls": 4.5,
+            "triangles": 8646
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### | Leaves_Bush [instanced]",
+            "calls": 4.5,
+            "triangles": 8646
+          }
+        ]
+      },
+      "shadowPassTopContributors": {
+        "distinct": 108,
+        "top": [
+          {
+            "key": "unit-npc-#-model \u203a shadow:double",
+            "calls": 27.7,
+            "triangles": 43606
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:cloth",
+            "calls": 27.6,
+            "triangles": 321614
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:leather",
+            "calls": 23.8,
+            "triangles": 124444
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:metal",
+            "calls": 16.5,
+            "triangles": 108922
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### [instanced]",
+            "calls": 10.3,
+            "triangles": 12728
+          },
+          {
+            "key": "scenery.greyhaven-fern-understory.detail [instanced]",
+            "calls": 8.6,
+            "triangles": 16674
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow (shadow view #)",
+            "calls": 7.8,
+            "triangles": 71169
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow",
+            "calls": 6.1,
+            "triangles": 22012
+          },
+          {
+            "key": "Greyhaven fortifications \u203a Greyhaven fortifications:shadow:double",
+            "calls": 5.1,
+            "triangles": 166138
+          },
+          {
+            "key": "Outpost kit \u203a Outpost kit:shadow (shadow view #)",
+            "calls": 4.2,
+            "triangles": 97242
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bed-### [instanced]",
+            "calls": 4.1,
+            "triangles": 10899
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bank-### [instanced]",
+            "calls": 4.1,
+            "triangles": 23156
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.conifer## [instanced]",
+            "calls": 4.1,
+            "triangles": 68125
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.broadleaf## [instanced]",
+            "calls": 3.8,
+            "triangles": 65714
+          },
+          {
+            "key": "unit-creature-piece",
+            "calls": 3.7,
+            "triangles": 44
+          }
+        ]
+      },
+      "gpuMs": {
+        "n": 206,
+        "p50": 19.67,
+        "p95": 34.0,
+        "p99": 40.45,
+        "max": 355.28,
+        "mean": 23.53
+      },
+      "gpuIssueMs": {
+        "n": 206,
+        "p50": 11.9,
+        "p95": 21.6,
+        "p99": 27.3,
+        "max": 99.6,
+        "mean": 14.36
+      },
+      "gpuFrames": {
+        "timed": 206,
+        "disjoint": 0,
+        "queriesPerFrame": 48
+      },
+      "gpuByPass": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 1.67,
+          "mean": 0.435,
+          "issueP50": 4.1,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 2.78,
+          "p95": 4.57,
+          "mean": 3.005,
+          "issueP50": 1.5,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 2.07,
+          "p95": 4.29,
+          "mean": 1.643,
+          "issueP50": 1.9,
+          "drawnFraction": 0.54
+        },
+        "main-opaque": {
+          "p50": 11.35,
+          "p95": 16.46,
+          "mean": 13.647,
+          "issueP50": 3.5,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.89,
+          "p95": 5.39,
+          "mean": 1.253,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-transparent": {
+          "p50": 0.35,
+          "p95": 2.13,
+          "mean": 0.937,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.06,
+          "p95": 0.42,
+          "mean": 0.094,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.06,
+          "p95": 0.32,
+          "mean": 0.079,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 2.14,
+          "p95": 4.58,
+          "mean": 1.712,
+          "issueP50": 1.8,
+          "drawnFraction": 0.53
+        },
+        "sky": {
+          "p50": 0,
+          "p95": 5.16,
+          "mean": 0.728,
+          "issueP50": 0,
+          "drawnFraction": 0.23
+        }
+      },
+      "gpuByLabel": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 1.67,
+          "mean": 0.435,
+          "issueP50": 4.1,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 2.78,
+          "p95": 4.57,
+          "mean": 3.005,
+          "issueP50": 1.5,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 2.07,
+          "p95": 4.29,
+          "mean": 1.643,
+          "issueP50": 1.9,
+          "drawnFraction": 0.54
+        },
+        "main-opaque:kits": {
+          "p50": 2.29,
+          "p95": 4.45,
+          "mean": 2.58,
+          "issueP50": 1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:other": {
+          "p50": 2.47,
+          "p95": 4.25,
+          "mean": 2.833,
+          "issueP50": 0.7,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:static-scene": {
+          "p50": 0.16,
+          "p95": 1.33,
+          "mean": 0.356,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:terrain": {
+          "p50": 1.81,
+          "p95": 3.67,
+          "mean": 2.018,
+          "issueP50": 0.3,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:grass": {
+          "p50": 2.12,
+          "p95": 2.87,
+          "mean": 1.957,
+          "issueP50": 0.3,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:units": {
+          "p50": 1.02,
+          "p95": 1.98,
+          "mean": 2.576,
+          "issueP50": 0.8,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:ground-detail": {
+          "p50": 0.24,
+          "p95": 0.37,
+          "mean": 0.236,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:water": {
+          "p50": 0.33,
+          "p95": 0.53,
+          "mean": 0.321,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature": {
+          "p50": 0.09,
+          "p95": 0.34,
+          "mean": 0.142,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-depth": {
+          "p50": 0.11,
+          "p95": 0.32,
+          "mean": 0.21,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-leaves": {
+          "p50": 0.17,
+          "p95": 0.43,
+          "mean": 0.215,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:resolve": {
+          "p50": 0.14,
+          "p95": 0.91,
+          "mean": 0.204,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.48,
+          "p95": 2.55,
+          "mean": 0.645,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "sky-composite:resolve": {
+          "p50": 0.41,
+          "p95": 2.84,
+          "mean": 0.609,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:static-scene": {
+          "p50": 0.01,
+          "p95": 0.34,
+          "mean": 0.11,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:resolve": {
+          "p50": 0.27,
+          "p95": 1.9,
+          "mean": 0.405,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:other": {
+          "p50": 0.02,
+          "p95": 0.04,
+          "mean": 0.422,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.06,
+          "p95": 0.42,
+          "mean": 0.094,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.06,
+          "p95": 0.32,
+          "mean": 0.079,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 2.14,
+          "p95": 4.58,
+          "mean": 1.712,
+          "issueP50": 1.8,
+          "drawnFraction": 0.53
+        },
+        "sky:environment": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.057,
+          "issueP50": 0,
+          "drawnFraction": 0.01
+        },
+        "sky:400x200": {
+          "p50": 0,
+          "p95": 0.19,
+          "mean": 0.227,
+          "issueP50": 0,
+          "drawnFraction": 0.13
+        },
+        "sky:aerial-march": {
+          "p50": 0,
+          "p95": 4.32,
+          "mean": 0.444,
+          "issueP50": 0,
+          "drawnFraction": 0.17
+        },
+        "main-transparent:water": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.0,
+          "issueP50": 0,
+          "drawnFraction": 0.01
+        }
+      },
+      "longAnimationFrames": {
+        "count": 10,
+        "worst": [
+          {
+            "start": 39232.09999999963,
+            "duration": 830.7999999998137,
+            "blocking": 0,
+            "render": 23.09999999962747,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 22.799999999813735,
+                "source": ""
+              }
+            ]
+          },
+          {
+            "start": 43861,
+            "duration": 124.59999999962747,
+            "blocking": 74.2,
+            "render": 123.5,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 123.40000000037253,
+                "source": ""
+              }
+            ]
+          },
+          {
+            "start": 45369.5,
+            "duration": 115.59999999962747,
+            "blocking": 65,
+            "render": 115.09999999962747,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 114.79999999981374,
+                "source": ""
+              }
+            ]
+          }
+        ]
+      },
+      "interactionsOver16Ms": {
+        "n": 1,
+        "p50": 96,
+        "p95": 96,
+        "p99": 96,
+        "max": 96,
+        "mean": 96.0
+      },
+      "slowEvents": [
+        {
+          "name": "pointerover",
+          "start": 43654.9,
+          "processingStart": 43707.1,
+          "processingEnd": 43707.1,
+          "duration": 128,
+          "interactionId": 0
+        },
+        {
+          "name": "pointerenter",
+          "start": 43654.9,
+          "processingStart": 43707.1,
+          "processingEnd": 43707.1,
+          "duration": 128,
+          "interactionId": 0
+        },
+        {
+          "name": "pointerenter",
+          "start": 43654.9,
+          "processingStart": 43707.1,
+          "processingEnd": 43707.1,
+          "duration": 128,
+          "interactionId": 0
+        },
+        {
+          "name": "pointerenter",
+          "start": 43654.9,
+          "processingStart": 43707.1,
+          "processingEnd": 43707.1,
+          "duration": 128,
+          "interactionId": 0
+        },
+        {
+          "name": "pointerenter",
+          "start": 43654.9,
+          "processingStart": 43707.1,
+          "processingEnd": 43707.1,
+          "duration": 128,
+          "interactionId": 0
+        }
+      ]
+    },
+    "dense-woods": {
+      "seconds": 6.0,
+      "observedSpanSeconds": 18.999,
+      "drawnFrames": 428,
+      "fps": 22.5,
+      "rafIntervalMs": {
+        "n": 428,
+        "p50": 33.4,
+        "p95": 66.7,
+        "p99": 66.8,
+        "max": 1599.9,
+        "mean": 44.39
+      },
+      "cpuFrameMs": {
+        "n": 429,
+        "p50": 21.8,
+        "p95": 33.8,
+        "p99": 36.1,
+        "max": 42.4,
+        "mean": 23.0
+      },
+      "rafCallbackCpuMs": {
+        "n": 429,
+        "p50": 21.8,
+        "p95": 34.1,
+        "p99": 36.3,
+        "max": 42.6,
+        "mean": 23.09
+      },
+      "phasesMs": {
+        "input": {
+          "p50": 0.1,
+          "p95": 0.2,
+          "p99": 0.3,
+          "max": 0.3
+        },
+        "simulation": {
+          "p50": 4.2,
+          "p95": 10.7,
+          "p99": 11.2,
+          "max": 11.6
+        },
+        "projection": {
+          "p50": 0.5,
+          "p95": 0.9,
+          "p99": 1,
+          "max": 3.9
+        },
+        "units": {
+          "p50": 1,
+          "p95": 1.7,
+          "p99": 3,
+          "max": 4.4
+        },
+        "scene": {
+          "p50": 3.2,
+          "p95": 5.2,
+          "p99": 7.1,
+          "max": 8.9
+        },
+        "render": {
+          "p50": 10.7,
+          "p95": 17.4,
+          "p99": 19.1,
+          "max": 31.4
+        },
+        "hud": {
+          "p50": 0.9,
+          "p95": 1.2,
+          "p99": 1.3,
+          "max": 2.3
+        }
+      },
+      "worstCpuFrame": {
+        "ms": 42.4,
+        "phases": {
+          "input": 0.1,
+          "simulation": 2.5,
+          "projection": 1,
+          "units": 1.5,
+          "scene": 4.8,
+          "render": 31.4,
+          "hud": 1.1
+        }
+      },
+      "worstCpuFrames": [
+        {
+          "ms": 42.4,
+          "render": 31.4,
+          "simulation": 2.5,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 37.0,
+          "render": 17.5,
+          "simulation": 10.8,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 36.6,
+          "render": 17,
+          "simulation": 11,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 36.2,
+          "render": 18.7,
+          "simulation": 8.2,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 36.1,
+          "render": 18.5,
+          "simulation": 8.1,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        }
+      ],
+      "wasmBoundaryPerFrame": {
+        "calls": {
+          "n": 429,
+          "p50": 259,
+          "p95": 297,
+          "p99": 297,
+          "max": 301,
+          "mean": 266.42
+        },
+        "imports": {
+          "n": 429,
+          "p50": 1730,
+          "p95": 2270,
+          "p99": 2270,
+          "max": 2272,
+          "mean": 1857.15
+        },
+        "bytesIn": {
+          "n": 429,
+          "p50": 2104,
+          "p95": 2200,
+          "p99": 2200,
+          "max": 2540,
+          "mean": 2121.52
+        },
+        "bytesOut": {
+          "n": 429,
+          "p50": 25832,
+          "p95": 27212,
+          "p99": 27212,
+          "max": 67461,
+          "mean": 26610.08
+        }
+      },
+      "framesCreatingResources": 0,
+      "ticksPerFrame": {
+        "n": 429,
+        "p50": 2,
+        "p95": 3,
+        "p99": 3,
+        "max": 3,
+        "mean": 2.29
+      },
+      "nodes": 41,
+      "instanceBatches": 78,
+      "drawCallsPerFrame": 2986.3,
+      "trianglesPerFrame": 6014677,
+      "drawsByPass": {
+        "sun-cascade-0": {
+          "calls": 18.5,
+          "triangles": 337635
+        },
+        "sun-cascade-1": {
+          "calls": 72.3,
+          "triangles": 475618
+        },
+        "main-opaque": {
+          "calls": 183.0,
+          "triangles": 4140259
+        },
+        "sky-composite": {
+          "calls": 3.0,
+          "triangles": 3
+        },
+        "main-transparent": {
+          "calls": 46.0,
+          "triangles": 16061
+        },
+        "tone-mapping": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "output": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "sun-cascade-2": {
+          "calls": 92.2,
+          "triangles": 1045098
+        },
+        "sky": {
+          "calls": 1.7,
+          "triangles": 2
+        }
+      },
+      "outpostKitDraws": {
+        "main": 0.0,
+        "shadow": 2.0
+      },
+      "mainPassTopContributors": {
+        "distinct": 137,
+        "top": [
+          {
+            "key": "static-scene \u203a river-westmere-beck-# | water:uv",
+            "calls": 22.0,
+            "triangles": 2376
+          },
+          {
+            "key": "static-scene \u203a river-westmere-outflow-# | water:uv",
+            "calls": 10.0,
+            "triangles": 1160
+          },
+          {
+            "key": "scenery.prop-pieces.always | ShaderMaterial [instanced]",
+            "calls": 9.0,
+            "triangles": 520
+          },
+          {
+            "key": "ambient-life | ShaderMaterial",
+            "calls": 9.0,
+            "triangles": 991
+          },
+          {
+            "key": "scenery.handholds.mid | ShaderMaterial [instanced]",
+            "calls": 8.0,
+            "triangles": 11736
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### | Leaves_Core [instanced]",
+            "calls": 6.0,
+            "triangles": 16268
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.###.depth | Leaves_Bush [instanced]",
+            "calls": 6.0,
+            "triangles": 35256
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### | Leaves_Bush [instanced]",
+            "calls": 6.0,
+            "triangles": 35256
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:-#,-# | ShaderMaterial [instanced]",
+            "calls": 5.0,
+            "triangles": 17228
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:-#,# | ShaderMaterial [instanced]",
+            "calls": 4.0,
+            "triangles": 12561
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bed-### | river-stone [instanced]",
+            "calls": 4.0,
+            "triangles": 32270
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bank-### | river-stone [instanced]",
+            "calls": 4.0,
+            "triangles": 88042
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.boulder-### | river-stone [instanced]",
+            "calls": 4.0,
+            "triangles": 2254
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.broadleaf## | Leaves_Core [instanced]",
+            "calls": 4.0,
+            "triangles": 161300
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.conifer## | Leaves_Core [instanced]",
+            "calls": 4.0,
+            "triangles": 283648
+          }
+        ]
+      },
+      "shadowPassTopContributors": {
+        "distinct": 79,
+        "top": [
+          {
+            "key": "unit-npc-#-model \u203a shadow:double",
+            "calls": 14.5,
+            "triangles": 14730
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:cloth",
+            "calls": 14.5,
+            "triangles": 165216
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### [instanced]",
+            "calls": 12.0,
+            "triangles": 26880
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:leather",
+            "calls": 11.5,
+            "triangles": 64838
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:metal",
+            "calls": 8.0,
+            "triangles": 64883
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bank-### [instanced]",
+            "calls": 5.5,
+            "triangles": 86521
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bed-### [instanced]",
+            "calls": 5.0,
+            "triangles": 20515
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.broadleaf## [instanced]",
+            "calls": 5.0,
+            "triangles": 39376
+          },
+          {
+            "key": "Greyhaven fortifications \u203a Greyhaven fortifications:shadow:double",
+            "calls": 4.5,
+            "triangles": 136011
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow",
+            "calls": 4.5,
+            "triangles": 7263
+          },
+          {
+            "key": "scenery.handholds.mid (shadow view #) [instanced]",
+            "calls": 4.0,
+            "triangles": 2245
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow (shadow view #)",
+            "calls": 4.0,
+            "triangles": 37036
+          },
+          {
+            "key": "greyhaven.nature.tree.conifer## (shadow view #) [instanced]",
+            "calls": 4.0,
+            "triangles": 374065
+          },
+          {
+            "key": "scenery.greyhaven-fern-understory.detail [instanced]",
+            "calls": 3.5,
+            "triangles": 7938
+          },
+          {
+            "key": "unit-creature-piece",
+            "calls": 3.0,
+            "triangles": 36
+          }
+        ]
+      },
+      "gpuMs": {
+        "n": 429,
+        "p50": 18.99,
+        "p95": 23.32,
+        "p99": 36.97,
+        "max": 41.42,
+        "mean": 19.44
+      },
+      "gpuIssueMs": {
+        "n": 429,
+        "p50": 9.3,
+        "p95": 15.4,
+        "p99": 17.0,
+        "max": 29.7,
+        "mean": 10.33
+      },
+      "gpuFrames": {
+        "timed": 429,
+        "disjoint": 0,
+        "queriesPerFrame": 45
+      },
+      "gpuByPass": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 0.56,
+          "mean": 0.085,
+          "issueP50": 3.4,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 2.43,
+          "p95": 4.03,
+          "mean": 2.499,
+          "issueP50": 0.5,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 0.57,
+          "p95": 3.54,
+          "mean": 1.19,
+          "issueP50": 1.6,
+          "drawnFraction": 0.5
+        },
+        "main-opaque": {
+          "p50": 12.64,
+          "p95": 14.35,
+          "mean": 12.562,
+          "issueP50": 2.0,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.68,
+          "p95": 0.74,
+          "mean": 0.742,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-transparent": {
+          "p50": 0.55,
+          "p95": 0.59,
+          "mean": 0.568,
+          "issueP50": 0.4,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.05,
+          "p95": 0.05,
+          "mean": 0.051,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.05,
+          "p95": 0.05,
+          "mean": 0.048,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 0,
+          "p95": 4.57,
+          "mean": 1.599,
+          "issueP50": 0,
+          "drawnFraction": 0.5
+        },
+        "sky": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.098,
+          "issueP50": 0,
+          "drawnFraction": 0.05
+        }
+      },
+      "gpuByLabel": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 0.56,
+          "mean": 0.085,
+          "issueP50": 3.4,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 2.43,
+          "p95": 4.03,
+          "mean": 2.499,
+          "issueP50": 0.5,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 0.57,
+          "p95": 3.54,
+          "mean": 1.19,
+          "issueP50": 1.6,
+          "drawnFraction": 0.5
+        },
+        "main-opaque:kits": {
+          "p50": 1.48,
+          "p95": 2.39,
+          "mean": 1.536,
+          "issueP50": 0.6,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:other": {
+          "p50": 0.18,
+          "p95": 1.03,
+          "mean": 0.385,
+          "issueP50": 0.6,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:static-scene": {
+          "p50": 0.09,
+          "p95": 0.96,
+          "mean": 0.165,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:terrain": {
+          "p50": 5.38,
+          "p95": 5.88,
+          "mean": 5.287,
+          "issueP50": 0.3,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:grass": {
+          "p50": 0.04,
+          "p95": 0.1,
+          "mean": 0.067,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:ground-detail": {
+          "p50": 0.05,
+          "p95": 0.06,
+          "mean": 0.055,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:water": {
+          "p50": 0.77,
+          "p95": 0.86,
+          "mean": 0.776,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature": {
+          "p50": 1.55,
+          "p95": 1.74,
+          "mean": 1.563,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-depth": {
+          "p50": 0.74,
+          "p95": 0.82,
+          "mean": 0.746,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-leaves": {
+          "p50": 1.86,
+          "p95": 2.07,
+          "mean": 1.862,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:resolve": {
+          "p50": 0.11,
+          "p95": 0.11,
+          "mean": 0.119,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.36,
+          "p95": 0.4,
+          "mean": 0.385,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "sky-composite:resolve": {
+          "p50": 0.32,
+          "p95": 0.34,
+          "mean": 0.357,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:static-scene": {
+          "p50": 0.29,
+          "p95": 0.32,
+          "mean": 0.282,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:resolve": {
+          "p50": 0.22,
+          "p95": 0.22,
+          "mean": 0.238,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:kits": {
+          "p50": 0.03,
+          "p95": 0.03,
+          "mean": 0.028,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:other": {
+          "p50": 0.02,
+          "p95": 0.02,
+          "mean": 0.02,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.05,
+          "p95": 0.05,
+          "mean": 0.051,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.05,
+          "p95": 0.05,
+          "mean": 0.048,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 0,
+          "p95": 4.57,
+          "mean": 1.599,
+          "issueP50": 0,
+          "drawnFraction": 0.5
+        },
+        "sky:400x200": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.026,
+          "issueP50": 0,
+          "drawnFraction": 0.04
+        },
+        "sky:aerial-march": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.037,
+          "issueP50": 0,
+          "drawnFraction": 0.04
+        },
+        "sky:environment": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.036,
+          "issueP50": 0,
+          "drawnFraction": 0.01
+        }
+      },
+      "longAnimationFrames": {
+        "count": 1,
+        "worst": [
+          {
+            "start": 68566.09999999963,
+            "duration": 1593.4000000003725,
+            "blocking": 0,
+            "render": 18.5,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 18.199999999254942,
+                "source": ""
+              }
+            ]
+          }
+        ]
+      },
+      "interactionsOver16Ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null,
+        "mean": null
+      },
+      "slowEvents": []
+    },
+    "dense-hub": {
+      "seconds": 6.0,
+      "observedSpanSeconds": 11.283,
+      "drawnFrames": 301,
+      "fps": 26.7,
+      "rafIntervalMs": {
+        "n": 301,
+        "p50": 33.3,
+        "p95": 33.4,
+        "p99": 66.7,
+        "max": 1100.0,
+        "mean": 37.48
+      },
+      "cpuFrameMs": {
+        "n": 302,
+        "p50": 19.4,
+        "p95": 22.0,
+        "p99": 24.9,
+        "max": 38.3,
+        "mean": 19.23
+      },
+      "rafCallbackCpuMs": {
+        "n": 303,
+        "p50": 19.5,
+        "p95": 22.1,
+        "p99": 25.1,
+        "max": 38.4,
+        "mean": 19.34
+      },
+      "phasesMs": {
+        "input": {
+          "p50": 0.1,
+          "p95": 0.2,
+          "p99": 0.2,
+          "max": 0.3
+        },
+        "simulation": {
+          "p50": 4,
+          "p95": 4.6,
+          "p99": 6,
+          "max": 6.4
+        },
+        "projection": {
+          "p50": 0.4,
+          "p95": 0.6,
+          "p99": 0.6,
+          "max": 0.7
+        },
+        "units": {
+          "p50": 1,
+          "p95": 1.1,
+          "p99": 1.3,
+          "max": 1.5
+        },
+        "scene": {
+          "p50": 3,
+          "p95": 3.4,
+          "p99": 4.5,
+          "max": 5.4
+        },
+        "render": {
+          "p50": 10.4,
+          "p95": 12.7,
+          "p99": 13.6,
+          "max": 27.3
+        },
+        "hud": {
+          "p50": 0.8,
+          "p95": 1,
+          "p99": 1.1,
+          "max": 1.2
+        }
+      },
+      "worstCpuFrame": {
+        "ms": 38.3,
+        "phases": {
+          "input": 0.1,
+          "simulation": 4.5,
+          "projection": 0.5,
+          "units": 1.1,
+          "scene": 3.6,
+          "render": 27.3,
+          "hud": 1.2
+        }
+      },
+      "worstCpuFrames": [
+        {
+          "ms": 38.3,
+          "render": 27.3,
+          "simulation": 4.5,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 25.7,
+          "render": 13.6,
+          "simulation": 5.9,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 25.4,
+          "render": 13.6,
+          "simulation": 4.1,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 24.9,
+          "render": 15.3,
+          "simulation": 2.5,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 24.0,
+          "render": 12.3,
+          "simulation": 6,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        }
+      ],
+      "wasmBoundaryPerFrame": {
+        "calls": {
+          "n": 302,
+          "p50": 256,
+          "p95": 256,
+          "p99": 294,
+          "max": 294,
+          "mean": 252.47
+        },
+        "imports": {
+          "n": 302,
+          "p50": 1730,
+          "p95": 1730,
+          "p99": 2270,
+          "max": 2270,
+          "mean": 1705.53
+        },
+        "bytesIn": {
+          "n": 302,
+          "p50": 2104,
+          "p95": 2104,
+          "p99": 2200,
+          "max": 2411,
+          "mean": 2092.2
+        },
+        "bytesOut": {
+          "n": 302,
+          "p50": 26048,
+          "p95": 26048,
+          "p99": 27428,
+          "max": 66291,
+          "mean": 26343.58
+        }
+      },
+      "framesCreatingResources": 0,
+      "ticksPerFrame": {
+        "n": 302,
+        "p50": 2,
+        "p95": 2,
+        "p99": 3,
+        "max": 3,
+        "mean": 2.02
+      },
+      "nodes": 41,
+      "instanceBatches": 70,
+      "drawCallsPerFrame": 4838.9,
+      "trianglesPerFrame": 6250603,
+      "drawsByPass": {
+        "sun-cascade-0": {
+          "calls": 32.0,
+          "triangles": 400597
+        },
+        "sun-cascade-2": {
+          "calls": 93.5,
+          "triangles": 958668
+        },
+        "main-opaque": {
+          "calls": 344.0,
+          "triangles": 4357650
+        },
+        "sky-composite": {
+          "calls": 3.0,
+          "triangles": 3
+        },
+        "main-transparent": {
+          "calls": 26.0,
+          "triangles": 5981
+        },
+        "tone-mapping": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "output": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "sun-cascade-1": {
+          "calls": 86.0,
+          "triangles": 505578
+        },
+        "sky": {
+          "calls": 1.2,
+          "triangles": 1
+        }
+      },
+      "outpostKitDraws": {
+        "main": 8.0,
+        "shadow": 4.0
+      },
+      "mainPassTopContributors": {
+        "distinct": 184,
+        "top": [
+          {
+            "key": "structure | ShaderMaterial",
+            "calls": 22.0,
+            "triangles": 264
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:-#,# | ShaderMaterial [instanced]",
+            "calls": 13.0,
+            "triangles": 185606
+          },
+          {
+            "key": "scenery.handholds.mid | ShaderMaterial [instanced]",
+            "calls": 12.0,
+            "triangles": 25178
+          },
+          {
+            "key": "static-scene \u203a river-westmere-beck-# | water:uv",
+            "calls": 11.0,
+            "triangles": 1572
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:cloth | garments.cloth",
+            "calls": 8.0,
+            "triangles": 87824
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:leather | garments.leather",
+            "calls": 8.0,
+            "triangles": 41807
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:#,# | ShaderMaterial [instanced]",
+            "calls": 7.0,
+            "triangles": 139150
+          },
+          {
+            "key": "scenery.prop-pieces.always | ShaderMaterial [instanced]",
+            "calls": 7.0,
+            "triangles": 400
+          },
+          {
+            "key": "unit-npc-#-model \u203a Eyes | MI_Eyes",
+            "calls": 7.0,
+            "triangles": 5376
+          },
+          {
+            "key": "ambient-life | ShaderMaterial",
+            "calls": 7.0,
+            "triangles": 656
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:-#,-# | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 15180
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:-#,-# | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 17849
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:metal | garments.metal",
+            "calls": 6.0,
+            "triangles": 54456
+          },
+          {
+            "key": "unit-npc-#-model \u203a Eyebrows | MI_Hair_1",
+            "calls": 5.0,
+            "triangles": 4920
+          },
+          {
+            "key": "limestone-rocks.kit \u203a limestone-rocks.kit.block-### | limestone-rock [instanced]",
+            "calls": 5.0,
+            "triangles": 22356
+          }
+        ]
+      },
+      "shadowPassTopContributors": {
+        "distinct": 81,
+        "top": [
+          {
+            "key": "unit-npc-#-model \u203a shadow:double",
+            "calls": 20.5,
+            "triangles": 24886
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:cloth",
+            "calls": 20.5,
+            "triangles": 233033
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:leather",
+            "calls": 17.5,
+            "triangles": 94014
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:metal",
+            "calls": 11.5,
+            "triangles": 84104
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow (shadow view #)",
+            "calls": 7.5,
+            "triangles": 59546
+          },
+          {
+            "key": "scenery.greyhaven-fern-understory.detail [instanced]",
+            "calls": 7.5,
+            "triangles": 14760
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### [instanced]",
+            "calls": 7.0,
+            "triangles": 13862
+          },
+          {
+            "key": "Greyhaven fortifications \u203a Greyhaven fortifications:shadow:double",
+            "calls": 6.5,
+            "triangles": 170106
+          },
+          {
+            "key": "greyhaven.nature.tree.conifer## (shadow view #) [instanced]",
+            "calls": 4.0,
+            "triangles": 259969
+          },
+          {
+            "key": "climbing.kit \u203a climbing.kit.vine-top## [instanced]",
+            "calls": 4.0,
+            "triangles": 1064
+          },
+          {
+            "key": "scenery.handholds.mid (shadow view #) [instanced]",
+            "calls": 4.0,
+            "triangles": 4213
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow",
+            "calls": 3.5,
+            "triangles": 5214
+          },
+          {
+            "key": "greyhaven.inn \u203a greyhaven.inn:shadow:double",
+            "calls": 3.5,
+            "triangles": 9634
+          },
+          {
+            "key": "climbing.kit \u203a climbing.kit.vine-strip## [instanced]",
+            "calls": 3.5,
+            "triangles": 6276
+          },
+          {
+            "key": "static-scene \u203a static-scene:animated:shadow:animated",
+            "calls": 3.0,
+            "triangles": 42174
+          }
+        ]
+      },
+      "gpuMs": {
+        "n": 302,
+        "p50": 16.78,
+        "p95": 18.66,
+        "p99": 20.3,
+        "max": 30.36,
+        "mean": 16.84
+      },
+      "gpuIssueMs": {
+        "n": 302,
+        "p50": 9.3,
+        "p95": 11.4,
+        "p99": 12.4,
+        "max": 25.9,
+        "mean": 9.65
+      },
+      "gpuFrames": {
+        "timed": 302,
+        "disjoint": 0,
+        "queriesPerFrame": 52
+      },
+      "gpuByPass": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 0.35,
+          "mean": 0.053,
+          "issueP50": 3.1,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 2.3,
+          "p95": 2.75,
+          "mean": 2.199,
+          "issueP50": 0.7,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 0,
+          "p95": 3.41,
+          "mean": 1.413,
+          "issueP50": 0,
+          "drawnFraction": 0.5
+        },
+        "main-opaque": {
+          "p50": 10.8,
+          "p95": 11.72,
+          "mean": 10.757,
+          "issueP50": 2.9,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.68,
+          "p95": 0.7,
+          "mean": 0.673,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-transparent": {
+          "p50": 0.29,
+          "p95": 0.31,
+          "mean": 0.293,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.05,
+          "p95": 0.05,
+          "mean": 0.045,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.04,
+          "p95": 0.05,
+          "mean": 0.044,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 0,
+          "p95": 2.99,
+          "mean": 1.28,
+          "issueP50": 0,
+          "drawnFraction": 0.5
+        },
+        "sky": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.083,
+          "issueP50": 0,
+          "drawnFraction": 0.04
+        }
+      },
+      "gpuByLabel": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 0.35,
+          "mean": 0.053,
+          "issueP50": 3.1,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 2.3,
+          "p95": 2.75,
+          "mean": 2.199,
+          "issueP50": 0.7,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 0,
+          "p95": 3.41,
+          "mean": 1.413,
+          "issueP50": 0,
+          "drawnFraction": 0.5
+        },
+        "main-opaque:kits": {
+          "p50": 0.88,
+          "p95": 1.45,
+          "mean": 0.959,
+          "issueP50": 0.7,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:other": {
+          "p50": 2.06,
+          "p95": 2.31,
+          "mean": 2.064,
+          "issueP50": 0.7,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:static-scene": {
+          "p50": 0.12,
+          "p95": 0.6,
+          "mean": 0.205,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:terrain": {
+          "p50": 3.92,
+          "p95": 4.56,
+          "mean": 3.899,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:grass": {
+          "p50": 0.8,
+          "p95": 1.18,
+          "mean": 0.844,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:ground-detail": {
+          "p50": 0.15,
+          "p95": 0.16,
+          "mean": 0.148,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:units": {
+          "p50": 0.44,
+          "p95": 0.49,
+          "mean": 0.457,
+          "issueP50": 0.6,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:water": {
+          "p50": 0.2,
+          "p95": 0.23,
+          "mean": 0.207,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature": {
+          "p50": 0.58,
+          "p95": 0.61,
+          "mean": 0.574,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-depth": {
+          "p50": 0.48,
+          "p95": 0.5,
+          "mean": 0.481,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-leaves": {
+          "p50": 0.83,
+          "p95": 0.86,
+          "mean": 0.811,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:resolve": {
+          "p50": 0.11,
+          "p95": 0.11,
+          "mean": 0.108,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.36,
+          "p95": 0.37,
+          "mean": 0.35,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "sky-composite:resolve": {
+          "p50": 0.32,
+          "p95": 0.33,
+          "mean": 0.323,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:static-scene": {
+          "p50": 0.05,
+          "p95": 0.06,
+          "mean": 0.046,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:resolve": {
+          "p50": 0.22,
+          "p95": 0.22,
+          "mean": 0.216,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:other": {
+          "p50": 0.02,
+          "p95": 0.03,
+          "mean": 0.024,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:water": {
+          "p50": 0.0,
+          "p95": 0.0,
+          "mean": 0.002,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:kits": {
+          "p50": 0.0,
+          "p95": 0.01,
+          "mean": 0.004,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.05,
+          "p95": 0.05,
+          "mean": 0.045,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.04,
+          "p95": 0.05,
+          "mean": 0.044,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 0,
+          "p95": 2.99,
+          "mean": 1.28,
+          "issueP50": 0,
+          "drawnFraction": 0.5
+        },
+        "sky:environment": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.015,
+          "issueP50": 0,
+          "drawnFraction": 0.01
+        },
+        "sky:400x200": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.047,
+          "issueP50": 0,
+          "drawnFraction": 0.03
+        },
+        "sky:aerial-march": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.021,
+          "issueP50": 0,
+          "drawnFraction": 0.03
+        }
+      },
+      "longAnimationFrames": {
+        "count": 1,
+        "worst": [
+          {
+            "start": 104667.39999999944,
+            "duration": 1114,
+            "blocking": 0,
+            "render": 18.699999999254942,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 18.5,
+                "source": ""
+              }
+            ]
+          }
+        ]
+      },
+      "interactionsOver16Ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null,
+        "mean": null
+      },
+      "slowEvents": []
+    },
+    "western-lake": {
+      "seconds": 6.0,
+      "observedSpanSeconds": 8.866,
+      "drawnFrames": 247,
+      "fps": 27.9,
+      "rafIntervalMs": {
+        "n": 247,
+        "p50": 33.3,
+        "p95": 33.4,
+        "p99": 33.5,
+        "max": 666.7,
+        "mean": 35.9
+      },
+      "cpuFrameMs": {
+        "n": 248,
+        "p50": 15.3,
+        "p95": 18.6,
+        "p99": 20.9,
+        "max": 21.6,
+        "mean": 15.44
+      },
+      "rafCallbackCpuMs": {
+        "n": 249,
+        "p50": 15.4,
+        "p95": 18.7,
+        "p99": 21,
+        "max": 21.7,
+        "mean": 15.53
+      },
+      "phasesMs": {
+        "input": {
+          "p50": 0.1,
+          "p95": 0.2,
+          "p99": 0.2,
+          "max": 0.3
+        },
+        "simulation": {
+          "p50": 1.6,
+          "p95": 4.4,
+          "p99": 6.4,
+          "max": 6.7
+        },
+        "projection": {
+          "p50": 0.4,
+          "p95": 0.5,
+          "p99": 0.6,
+          "max": 0.7
+        },
+        "units": {
+          "p50": 1,
+          "p95": 1.1,
+          "p99": 1.3,
+          "max": 1.6
+        },
+        "scene": {
+          "p50": 2.9,
+          "p95": 3.3,
+          "p99": 4.3,
+          "max": 4.8
+        },
+        "render": {
+          "p50": 7.8,
+          "p95": 9.5,
+          "p99": 11,
+          "max": 13.8
+        },
+        "hud": {
+          "p50": 0.8,
+          "p95": 0.9,
+          "p99": 1,
+          "max": 1.1
+        }
+      },
+      "worstCpuFrame": {
+        "ms": 21.6,
+        "phases": {
+          "input": 0.1,
+          "simulation": 1.5,
+          "projection": 0.4,
+          "units": 1.1,
+          "scene": 3.8,
+          "render": 13.8,
+          "hud": 0.9
+        }
+      },
+      "worstCpuFrames": [
+        {
+          "ms": 21.6,
+          "render": 13.8,
+          "simulation": 1.5,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 21.1,
+          "render": 9.5,
+          "simulation": 6,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 20.9,
+          "render": 8.1,
+          "simulation": 6.7,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 20.3,
+          "render": 7.1,
+          "simulation": 6.4,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 20.1,
+          "render": 10.4,
+          "simulation": 4.1,
+          "ticks": 2,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        }
+      ],
+      "wasmBoundaryPerFrame": {
+        "calls": {
+          "n": 248,
+          "p50": 259,
+          "p95": 259,
+          "p99": 259,
+          "max": 297,
+          "mean": 254.69
+        },
+        "imports": {
+          "n": 248,
+          "p50": 1730,
+          "p95": 1730,
+          "p99": 1730,
+          "max": 2270,
+          "mean": 1694.69
+        },
+        "bytesIn": {
+          "n": 248,
+          "p50": 2104,
+          "p95": 2104,
+          "p99": 2200,
+          "max": 2411,
+          "mean": 2090.63
+        },
+        "bytesOut": {
+          "n": 248,
+          "p50": 25832,
+          "p95": 25832,
+          "p99": 29930,
+          "max": 66075,
+          "mean": 26192.2
+        }
+      },
+      "framesCreatingResources": 0,
+      "ticksPerFrame": {
+        "n": 248,
+        "p50": 2,
+        "p95": 2,
+        "p99": 2,
+        "max": 3,
+        "mean": 2.0
+      },
+      "nodes": 41,
+      "instanceBatches": 61,
+      "drawCallsPerFrame": 2457.4,
+      "trianglesPerFrame": 4182714,
+      "drawsByPass": {
+        "sun-cascade-0": {
+          "calls": 14.0,
+          "triangles": 245075
+        },
+        "sun-cascade-1": {
+          "calls": 37.2,
+          "triangles": 311056
+        },
+        "main-opaque": {
+          "calls": 118.2,
+          "triangles": 2745872
+        },
+        "sky-composite": {
+          "calls": 3.0,
+          "triangles": 3
+        },
+        "main-transparent": {
+          "calls": 13.0,
+          "triangles": 12283
+        },
+        "tone-mapping": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "output": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "sun-cascade-2": {
+          "calls": 87.5,
+          "triangles": 853940
+        },
+        "sky": {
+          "calls": 1.5,
+          "triangles": 1
+        }
+      },
+      "outpostKitDraws": {
+        "main": 0.0,
+        "shadow": 2.0
+      },
+      "mainPassTopContributors": {
+        "distinct": 115,
+        "top": [
+          {
+            "key": "ambient-life | ShaderMaterial",
+            "calls": 8.0,
+            "triangles": 749
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### | Leaves_Core [instanced]",
+            "calls": 7.0,
+            "triangles": 6430
+          },
+          {
+            "key": "scenery.prop-pieces.always | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 380
+          },
+          {
+            "key": "scenery.handholds.mid | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 6888
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.###.depth | Leaves_Bush [instanced]",
+            "calls": 6.0,
+            "triangles": 8710
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### | Leaves_Bush [instanced]",
+            "calls": 6.0,
+            "triangles": 8710
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:-#,-# | ShaderMaterial [instanced]",
+            "calls": 5.0,
+            "triangles": 11087
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bed-### | river-stone [instanced]",
+            "calls": 4.0,
+            "triangles": 20049
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bank-### | river-stone [instanced]",
+            "calls": 4.0,
+            "triangles": 56860
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.boulder-### | river-stone [instanced]",
+            "calls": 4.0,
+            "triangles": 2666
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.broadleaf## | Leaves_Core [instanced]",
+            "calls": 2.4,
+            "triangles": 80906
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.broadleaf##.depth | Bark_NormalTree [instanced]",
+            "calls": 2.4,
+            "triangles": 171500
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.broadleaf## | Bark_NormalTree [instanced]",
+            "calls": 2.4,
+            "triangles": 171500
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bar-### | river-stone [instanced]",
+            "calls": 2.0,
+            "triangles": 13450
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.conifer## | Leaves_Core [instanced]",
+            "calls": 2.0,
+            "triangles": 89208
+          }
+        ]
+      },
+      "shadowPassTopContributors": {
+        "distinct": 71,
+        "top": [
+          {
+            "key": "unit-npc-#-model \u203a shadow:double",
+            "calls": 10.1,
+            "triangles": 10231
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:cloth",
+            "calls": 9.8,
+            "triangles": 113039
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### [instanced]",
+            "calls": 9.5,
+            "triangles": 5459
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.broadleaf## [instanced]",
+            "calls": 7.5,
+            "triangles": 107085
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:leather",
+            "calls": 7.0,
+            "triangles": 41202
+          },
+          {
+            "key": "Greyhaven fortifications \u203a Greyhaven fortifications:shadow:double",
+            "calls": 4.5,
+            "triangles": 136040
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.tree.conifer## [instanced]",
+            "calls": 4.5,
+            "triangles": 201588
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:metal",
+            "calls": 4.4,
+            "triangles": 43095
+          },
+          {
+            "key": "scenery.handholds.mid (shadow view #) [instanced]",
+            "calls": 3.0,
+            "triangles": 2739
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bed-### [instanced]",
+            "calls": 3.0,
+            "triangles": 3655
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bank-### [instanced]",
+            "calls": 3.0,
+            "triangles": 11632
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow",
+            "calls": 3.0,
+            "triangles": 5632
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow (shadow view #)",
+            "calls": 3.0,
+            "triangles": 30010
+          },
+          {
+            "key": "scenery.prop-pieces.always [instanced]",
+            "calls": 2.5,
+            "triangles": 180
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.boulder-### [instanced]",
+            "calls": 2.5,
+            "triangles": 379
+          }
+        ]
+      },
+      "gpuMs": {
+        "n": 248,
+        "p50": 15.33,
+        "p95": 17.62,
+        "p99": 18.94,
+        "max": 20.14,
+        "mean": 15.39
+      },
+      "gpuIssueMs": {
+        "n": 248,
+        "p50": 6.7,
+        "p95": 8.3,
+        "p99": 9.6,
+        "max": 12.4,
+        "mean": 6.41
+      },
+      "gpuFrames": {
+        "timed": 248,
+        "disjoint": 0,
+        "queriesPerFrame": 41
+      },
+      "gpuByPass": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 0.23,
+          "mean": 0.03,
+          "issueP50": 2.4,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 1.64,
+          "p95": 2.57,
+          "mean": 1.694,
+          "issueP50": 0.4,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 0.53,
+          "p95": 1.38,
+          "mean": 0.503,
+          "issueP50": 0.7,
+          "drawnFraction": 0.5
+        },
+        "main-opaque": {
+          "p50": 9.51,
+          "p95": 10.34,
+          "mean": 9.553,
+          "issueP50": 1.4,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.68,
+          "p95": 0.69,
+          "mean": 0.672,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-transparent": {
+          "p50": 1.59,
+          "p95": 1.64,
+          "mean": 1.575,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.05,
+          "p95": 0.05,
+          "mean": 0.049,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.05,
+          "p95": 0.05,
+          "mean": 0.045,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 0.71,
+          "p95": 2.86,
+          "mean": 1.186,
+          "issueP50": 2.2,
+          "drawnFraction": 0.5
+        },
+        "sky": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.088,
+          "issueP50": 0,
+          "drawnFraction": 0.04
+        }
+      },
+      "gpuByLabel": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 0.23,
+          "mean": 0.03,
+          "issueP50": 2.4,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 1.64,
+          "p95": 2.57,
+          "mean": 1.694,
+          "issueP50": 0.4,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 0.53,
+          "p95": 1.38,
+          "mean": 0.503,
+          "issueP50": 0.7,
+          "drawnFraction": 0.5
+        },
+        "main-opaque:kits": {
+          "p50": 1.71,
+          "p95": 2.15,
+          "mean": 1.697,
+          "issueP50": 0.4,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:other": {
+          "p50": 0.31,
+          "p95": 0.64,
+          "mean": 0.303,
+          "issueP50": 0.4,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:static-scene": {
+          "p50": 0.07,
+          "p95": 0.08,
+          "mean": 0.089,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:terrain": {
+          "p50": 3.94,
+          "p95": 4.09,
+          "mean": 3.914,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:grass": {
+          "p50": 0.01,
+          "p95": 0.02,
+          "mean": 0.023,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:water": {
+          "p50": 0.44,
+          "p95": 0.46,
+          "mean": 0.455,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature": {
+          "p50": 1.0,
+          "p95": 1.04,
+          "mean": 0.994,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-depth": {
+          "p50": 0.44,
+          "p95": 0.47,
+          "mean": 0.453,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-leaves": {
+          "p50": 1.53,
+          "p95": 1.58,
+          "mean": 1.516,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:resolve": {
+          "p50": 0.11,
+          "p95": 0.11,
+          "mean": 0.109,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.36,
+          "p95": 0.37,
+          "mean": 0.355,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "sky-composite:resolve": {
+          "p50": 0.32,
+          "p95": 0.32,
+          "mean": 0.317,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:static-scene": {
+          "p50": 1.32,
+          "p95": 1.36,
+          "mean": 1.312,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:resolve": {
+          "p50": 0.21,
+          "p95": 0.21,
+          "mean": 0.211,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:kits": {
+          "p50": 0.03,
+          "p95": 0.04,
+          "mean": 0.035,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:other": {
+          "p50": 0.02,
+          "p95": 0.02,
+          "mean": 0.017,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.05,
+          "p95": 0.05,
+          "mean": 0.049,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.05,
+          "p95": 0.05,
+          "mean": 0.045,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 0.71,
+          "p95": 2.86,
+          "mean": 1.186,
+          "issueP50": 2.2,
+          "drawnFraction": 0.5
+        },
+        "sky:400x200": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.037,
+          "issueP50": 0,
+          "drawnFraction": 0.03
+        },
+        "sky:aerial-march": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.02,
+          "issueP50": 0,
+          "drawnFraction": 0.03
+        },
+        "sky:environment": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.031,
+          "issueP50": 0,
+          "drawnFraction": 0.01
+        }
+      },
+      "longAnimationFrames": {
+        "count": 1,
+        "worst": [
+          {
+            "start": 124774.89999999944,
+            "duration": 631.6000000005588,
+            "blocking": 0,
+            "render": 20.200000000186265,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 19.899999999441206,
+                "source": ""
+              }
+            ]
+          }
+        ]
+      },
+      "interactionsOver16Ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null,
+        "mean": null
+      },
+      "slowEvents": []
+    },
+    "overview": {
+      "seconds": 6.0,
+      "observedSpanSeconds": 8.85,
+      "drawnFrames": 170,
+      "fps": 19.2,
+      "rafIntervalMs": {
+        "n": 170,
+        "p50": 50,
+        "p95": 66.8,
+        "p99": 83.4,
+        "max": 499.9,
+        "mean": 52.06
+      },
+      "cpuFrameMs": {
+        "n": 171,
+        "p50": 30.1,
+        "p95": 38.1,
+        "p99": 41.9,
+        "max": 42.4,
+        "mean": 29.98
+      },
+      "rafCallbackCpuMs": {
+        "n": 171,
+        "p50": 30.3,
+        "p95": 38.4,
+        "p99": 42,
+        "max": 42.5,
+        "mean": 30.05
+      },
+      "phasesMs": {
+        "input": {
+          "p50": 0.1,
+          "p95": 0.2,
+          "p99": 0.3,
+          "max": 0.3
+        },
+        "simulation": {
+          "p50": 6.2,
+          "p95": 10.3,
+          "p99": 10.7,
+          "max": 11
+        },
+        "projection": {
+          "p50": 0.6,
+          "p95": 0.9,
+          "p99": 1,
+          "max": 1.1
+        },
+        "units": {
+          "p50": 1.3,
+          "p95": 1.7,
+          "p99": 1.7,
+          "max": 1.8
+        },
+        "scene": {
+          "p50": 4,
+          "p95": 5,
+          "p99": 5.4,
+          "max": 8.3
+        },
+        "render": {
+          "p50": 16.9,
+          "p95": 23.4,
+          "p99": 24.8,
+          "max": 27.6
+        },
+        "hud": {
+          "p50": 1,
+          "p95": 1.3,
+          "p99": 1.4,
+          "max": 1.6
+        }
+      },
+      "worstCpuFrame": {
+        "ms": 42.4,
+        "phases": {
+          "input": 0.2,
+          "simulation": 10.3,
+          "projection": 0.8,
+          "units": 1.5,
+          "scene": 4.9,
+          "render": 23.6,
+          "hud": 1.1
+        }
+      },
+      "worstCpuFrames": [
+        {
+          "ms": 42.4,
+          "render": 23.6,
+          "simulation": 10.3,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 42.2,
+          "render": 23.7,
+          "simulation": 10.3,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 41.9,
+          "render": 22.6,
+          "simulation": 10.3,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 41.5,
+          "render": 22.6,
+          "simulation": 10.7,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        },
+        {
+          "ms": 40.8,
+          "render": 22.3,
+          "simulation": 10.2,
+          "ticks": 3,
+          "created": {
+            "objects": 0,
+            "geometries": 0,
+            "materials": 0,
+            "instanceUploads": 0
+          }
+        }
+      ],
+      "wasmBoundaryPerFrame": {
+        "calls": {
+          "n": 171,
+          "p50": 293,
+          "p95": 293,
+          "p99": 293,
+          "max": 294,
+          "mean": 274.04
+        },
+        "imports": {
+          "n": 171,
+          "p50": 2270,
+          "p95": 2270,
+          "p99": 2270,
+          "max": 2270,
+          "mean": 2019.05
+        },
+        "bytesIn": {
+          "n": 171,
+          "p50": 2200,
+          "p95": 2200,
+          "p99": 2200,
+          "max": 2411,
+          "mean": 2150.36
+        },
+        "bytesOut": {
+          "n": 171,
+          "p50": 27212,
+          "p95": 27212,
+          "p99": 27212,
+          "max": 66075,
+          "mean": 26900.39
+        }
+      },
+      "framesCreatingResources": 0,
+      "ticksPerFrame": {
+        "n": 171,
+        "p50": 3,
+        "p95": 3,
+        "p99": 3,
+        "max": 3,
+        "mean": 2.58
+      },
+      "nodes": 41,
+      "instanceBatches": 60,
+      "drawCallsPerFrame": 4394.1,
+      "trianglesPerFrame": 5423583,
+      "drawsByPass": {
+        "sun-cascade-0": {
+          "calls": 6.0,
+          "triangles": 94459
+        },
+        "sun-cascade-1": {
+          "calls": 44.0,
+          "triangles": 306212
+        },
+        "main-opaque": {
+          "calls": 470.2,
+          "triangles": 4247982
+        },
+        "sky-composite": {
+          "calls": 3.0,
+          "triangles": 3
+        },
+        "main-transparent": {
+          "calls": 16.0,
+          "triangles": 4665
+        },
+        "tone-mapping": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "output": {
+          "calls": 1.0,
+          "triangles": 1
+        },
+        "sun-cascade-2": {
+          "calls": 98.9,
+          "triangles": 770258
+        },
+        "sky": {
+          "calls": 1.2,
+          "triangles": 1
+        }
+      },
+      "outpostKitDraws": {
+        "main": 9.0,
+        "shadow": 2.5
+      },
+      "mainPassTopContributors": {
+        "distinct": 223,
+        "top": [
+          {
+            "key": "greyhaven.grass \u203a grass:-#,# | ShaderMaterial [instanced]",
+            "calls": 31.0,
+            "triangles": 559750
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:#,# | ShaderMaterial [instanced]",
+            "calls": 21.0,
+            "triangles": 186960
+          },
+          {
+            "key": "structure | ShaderMaterial",
+            "calls": 21.0,
+            "triangles": 252
+          },
+          {
+            "key": "unit-npc-#-model \u203a Eyes | MI_Eyes",
+            "calls": 18.0,
+            "triangles": 13824
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:cloth | garments.cloth",
+            "calls": 18.0,
+            "triangles": 205744
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:leather | garments.leather",
+            "calls": 18.0,
+            "triangles": 90525
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:metal | garments.metal",
+            "calls": 13.0,
+            "triangles": 75544
+          },
+          {
+            "key": "unit-npc-#-model \u203a Eyebrows | MI_Hair_1",
+            "calls": 12.0,
+            "triangles": 11808
+          },
+          {
+            "key": "scenery.handholds.mid | ShaderMaterial [instanced]",
+            "calls": 8.0,
+            "triangles": 22490
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:-#,-# | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 15180
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:#,# | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 35040
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:-#,# | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 29139
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:-#,-# | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 17849
+          },
+          {
+            "key": "greyhaven.grass \u203a grass:far:#,-# | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 20193
+          },
+          {
+            "key": "scenery.prop-pieces.always | ShaderMaterial [instanced]",
+            "calls": 6.0,
+            "triangles": 380
+          }
+        ]
+      },
+      "shadowPassTopContributors": {
+        "distinct": 86,
+        "top": [
+          {
+            "key": "unit-npc-#-model \u203a shadow:double",
+            "calls": 14.5,
+            "triangles": 14359
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:cloth",
+            "calls": 14.5,
+            "triangles": 170776
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:leather",
+            "calls": 11.5,
+            "triangles": 60184
+          },
+          {
+            "key": "unit-npc-#-model \u203a garments:metal",
+            "calls": 7.5,
+            "triangles": 47015
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow",
+            "calls": 4.0,
+            "triangles": 8374
+          },
+          {
+            "key": "settlement props \u203a settlement props:shadow (shadow view #)",
+            "calls": 3.5,
+            "triangles": 38715
+          },
+          {
+            "key": "Greyhaven fortifications \u203a Greyhaven fortifications:shadow:double",
+            "calls": 3.5,
+            "triangles": 85471
+          },
+          {
+            "key": "greyhaven.nature \u203a greyhaven.nature.bush.### [instanced]",
+            "calls": 3.5,
+            "triangles": 7311
+          },
+          {
+            "key": "Outpost kit \u203a Outpost kit:shadow (shadow view #)",
+            "calls": 2.5,
+            "triangles": 63863
+          },
+          {
+            "key": "river-stones.kit \u203a river-stones.kit.bank-### [instanced]",
+            "calls": 2.5,
+            "triangles": 9742
+          },
+          {
+            "key": "limestone-rocks.kit \u203a limestone-rocks.kit.block-### [instanced]",
+            "calls": 2.5,
+            "triangles": 1980
+          },
+          {
+            "key": "scenery.handholds.mid (shadow view #) [instanced]",
+            "calls": 2.0,
+            "triangles": 475
+          },
+          {
+            "key": "unit-npc-#-model \u203a toolbasket-geometry_#",
+            "calls": 2.0,
+            "triangles": 151
+          },
+          {
+            "key": "static-scene \u203a static-scene:shadow:single (shadow view #)",
+            "calls": 2.0,
+            "triangles": 153629
+          },
+          {
+            "key": "greyhaven.terrain \u203a terrain:grass (shadow view #)",
+            "calls": 2.0,
+            "triangles": 37417
+          }
+        ]
+      },
+      "gpuMs": {
+        "n": 171,
+        "p50": 25.4,
+        "p95": 29.17,
+        "p99": 30.02,
+        "max": 32.45,
+        "mean": 25.36
+      },
+      "gpuIssueMs": {
+        "n": 171,
+        "p50": 15.3,
+        "p95": 21.3,
+        "p99": 22.7,
+        "max": 25.2,
+        "mean": 15.53
+      },
+      "gpuFrames": {
+        "timed": 171,
+        "disjoint": 0,
+        "queriesPerFrame": 52
+      },
+      "gpuByPass": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 1.13,
+          "mean": 0.109,
+          "issueP50": 5.3,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 2.16,
+          "p95": 3.35,
+          "mean": 2.107,
+          "issueP50": 0.3,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 0.57,
+          "p95": 4.77,
+          "mean": 1.855,
+          "issueP50": 1.4,
+          "drawnFraction": 0.5
+        },
+        "main-opaque": {
+          "p50": 16.95,
+          "p95": 18.79,
+          "mean": 16.933,
+          "issueP50": 6.0,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.81,
+          "p95": 0.97,
+          "mean": 0.872,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-transparent": {
+          "p50": 0.57,
+          "p95": 0.68,
+          "mean": 0.605,
+          "issueP50": 0.3,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.05,
+          "p95": 0.06,
+          "mean": 0.053,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.05,
+          "p95": 0.06,
+          "mean": 0.054,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 0,
+          "p95": 6.57,
+          "mean": 2.582,
+          "issueP50": 0,
+          "drawnFraction": 0.5
+        },
+        "sky": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.195,
+          "issueP50": 0,
+          "drawnFraction": 0.05
+        }
+      },
+      "gpuByLabel": {
+        "between-passes": {
+          "p50": 0,
+          "p95": 1.13,
+          "mean": 0.109,
+          "issueP50": 5.3,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-0": {
+          "p50": 2.16,
+          "p95": 3.35,
+          "mean": 2.107,
+          "issueP50": 0.3,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-1": {
+          "p50": 0.57,
+          "p95": 4.77,
+          "mean": 1.855,
+          "issueP50": 1.4,
+          "drawnFraction": 0.5
+        },
+        "main-opaque:kits": {
+          "p50": 2.53,
+          "p95": 3.75,
+          "mean": 2.603,
+          "issueP50": 1.2,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:other": {
+          "p50": 2.17,
+          "p95": 3.15,
+          "mean": 2.341,
+          "issueP50": 1.0,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:static-scene": {
+          "p50": 0.1,
+          "p95": 0.96,
+          "mean": 0.212,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:terrain": {
+          "p50": 6.76,
+          "p95": 7.34,
+          "mean": 6.71,
+          "issueP50": 0.3,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:grass": {
+          "p50": 1.06,
+          "p95": 1.28,
+          "mean": 1.071,
+          "issueP50": 0.7,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:units": {
+          "p50": 1.27,
+          "p95": 2.43,
+          "mean": 1.313,
+          "issueP50": 2.4,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:ground-detail": {
+          "p50": 0.01,
+          "p95": 0.01,
+          "mean": 0.012,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:water": {
+          "p50": 0.27,
+          "p95": 0.42,
+          "mean": 0.282,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature": {
+          "p50": 0.79,
+          "p95": 0.87,
+          "mean": 0.8,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-depth": {
+          "p50": 0.39,
+          "p95": 0.58,
+          "mean": 0.41,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:nature-leaves": {
+          "p50": 1.03,
+          "p95": 1.12,
+          "mean": 1.035,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-opaque:resolve": {
+          "p50": 0.12,
+          "p95": 0.17,
+          "mean": 0.145,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sky-composite": {
+          "p50": 0.45,
+          "p95": 0.49,
+          "mean": 0.455,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "sky-composite:resolve": {
+          "p50": 0.36,
+          "p95": 0.49,
+          "mean": 0.416,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:static-scene": {
+          "p50": 0.22,
+          "p95": 0.24,
+          "mean": 0.225,
+          "issueP50": 0.1,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:resolve": {
+          "p50": 0.24,
+          "p95": 0.32,
+          "mean": 0.277,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:other": {
+          "p50": 0.05,
+          "p95": 0.06,
+          "mean": 0.052,
+          "issueP50": 0.2,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:water": {
+          "p50": 0.02,
+          "p95": 0.03,
+          "mean": 0.024,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "main-transparent:kits": {
+          "p50": 0.03,
+          "p95": 0.03,
+          "mean": 0.028,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "tone-mapping": {
+          "p50": 0.05,
+          "p95": 0.06,
+          "mean": 0.053,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "output": {
+          "p50": 0.05,
+          "p95": 0.06,
+          "mean": 0.054,
+          "issueP50": 0,
+          "drawnFraction": 1.0
+        },
+        "sun-cascade-2": {
+          "p50": 0,
+          "p95": 6.57,
+          "mean": 2.582,
+          "issueP50": 0,
+          "drawnFraction": 0.5
+        },
+        "sky:400x200": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.095,
+          "issueP50": 0,
+          "drawnFraction": 0.04
+        },
+        "sky:aerial-march": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.068,
+          "issueP50": 0,
+          "drawnFraction": 0.04
+        },
+        "sky:environment": {
+          "p50": 0,
+          "p95": 0,
+          "mean": 0.033,
+          "issueP50": 0,
+          "drawnFraction": 0.01
+        }
+      },
+      "longAnimationFrames": {
+        "count": 1,
+        "worst": [
+          {
+            "start": 139248.7999999998,
+            "duration": 505.5,
+            "blocking": 0,
+            "render": 24.700000000186265,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 24.5,
+                "source": ""
+              }
+            ]
+          }
+        ]
+      },
+      "interactionsOver16Ms": {
+        "n": 0,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null,
+        "mean": null
+      },
+      "slowEvents": []
+    }
+  },
+  "sweep": [],
+  "browser": {
+    "version": "159.0.8154.6",
+    "channel": "chromium",
+    "headless": true,
+    "args": [
+      "--enable-gpu",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan,WebGPU",
+      "--use-vulkan=native"
+    ],
+    "gpu": {
+      "devices": [
+        {
+          "vendorId": 4318,
+          "deviceId": 9353,
+          "vendorString": "Google Inc. (NVIDIA)",
+          "deviceString": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 Ti (0x00002489)), NVIDIA-595.112.7.0)",
+          "driverVendor": "NVIDIA",
+          "driverVersion": "595.112.7.0"
+        }
+      ],
+      "features": {
+        "2d_canvas": "enabled",
+        "direct_rendering_display_compositor": "disabled_off_ok",
+        "gpu_compositing": "enabled",
+        "multiple_raster_threads": "enabled_on",
+        "opengl": "enabled_on",
+        "rasterization": "enabled",
+        "skia_graphite": "disabled_off",
+        "trees_in_viz": "disabled_off",
+        "video_decode": "enabled",
+        "video_encode": "disabled_software",
+        "vulkan": "enabled_on",
+        "webgl": "enabled",
+        "webgpu": "enabled",
+        "webgpu_on_vk_via_gl_interop": "disabled_off",
+        "webnn": "disabled_off"
+      }
+    }
+  },
+  "activity": "greyhaven",
+  "coldSelectionSeconds": 5.38,
+  "display": {
+    "viewport": [
+      1920,
+      1080
+    ],
+    "deviceScaleFactor": 1,
+    "renderer": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 Ti (0x00002489)), NVIDIA)",
+    "drawingBuffer": [
+      1920,
+      1080
+    ],
+    "devicePixelRatio": 1
+  },
+  "graphics": {
+    "quality": "high",
+    "auto": true,
+    "preset": {
+      "shadows": "high",
+      "lodBias": 1,
+      "textureAnisotropy": 8,
+      "ambientParticles": true
+    },
+    "worldDetail": "high",
+    "renderScale": 1,
+    "scale": 1,
+    "shadows": {
+      "profile": "high",
+      "settings": {
+        "shadowMapSize": 2048,
+        "pointShadowMapSize": 1024,
+        "sunCascades": 4,
+        "shadowFilter": "gaussian",
+        "cascadeUpdateIntervals": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "minCasterTexels": 0,
+        "maxShadowedPointLights": null,
+        "maxShadowedSpotLights": null,
+        "cosmeticParticles": 1,
+        "waterEffects": [
+          "localFlow",
+          "waves",
+          "foam",
+          "caustics"
+        ],
+        "textureAnisotropy": 16
+      },
+      "degradations": [
+        {
+          "kind": "perFragmentLights"
+        }
+      ],
+      "capabilities": {
+        "maxTextureSize": 32768,
+        "maxTextureArrayLayers": 2048,
+        "msaaSamples": 4,
+        "clusteredLighting": false,
+        "gpuCulling": false,
+        "sky": true,
+        "unclippedDepth": false,
+        "timestamps": true,
+        "maxShadowedPointLights": 4,
+        "maxShadowedSpotLights": 4,
+        "maxAnisotropy": 16
+      }
+    },
+    "renderer": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 Ti (0x00002489)), NVIDIA)"
+  },
+  "outpostKit": {
+    "loaded": true,
+    "wornMaterials": 6,
+    "textureBytes": 6991040,
+    "downloadBytes": 2955847,
+    "downloadFiles": 57
+  },
+  "pageErrors": [],
+  "graphicsBackend": {
+    "preference": "webgl2",
+    "backend": "webgl2",
+    "attempts": [],
+    "fallbackReason": null,
+    "notice": null,
+    "contextLosses": 0,
+    "worldState": "empty",
+    "bundles": null,
+    "gpu": null
+  },
+  "wasmBoundary": {
+    "counted": true,
+    "topExports": [
+      {
+        "name": "__wbindgen_malloc",
+        "calls": 276099
+      },
+      {
+        "name": "__externref_table_dealloc",
+        "calls": 76432
+      },
+      {
+        "name": "__wbindgen_free",
+        "calls": 65558
+      },
+      {
+        "name": "figureScale",
+        "calls": 62908
+      },
+      {
+        "name": "kitlods_setSun",
+        "calls": 42423
+      },
+      {
+        "name": "kitlods_update",
+        "calls": 42423
+      },
+      {
+        "name": "ambientlife_active",
+        "calls": 30736
+      },
+      {
+        "name": "questViews",
+        "calls": 13984
+      },
+      {
+        "name": "__externref_table_alloc",
+        "calls": 8849
+      },
+      {
+        "name": "__externref_drop_slice",
+        "calls": 7201
+      },
+      {
+        "name": "questpins_rows",
+        "calls": 6994
+      },
+      {
+        "name": "dialogNpc",
+        "calls": 6993
+      },
+      {
+        "name": "isZoneNight",
+        "calls": 6993
+      },
+      {
+        "name": "mechanismInReach",
+        "calls": 6993
+      },
+      {
+        "name": "panelViews",
+        "calls": 6993
+      },
+      {
+        "name": "projectionstore_ingestLocal",
+        "calls": 6993
+      },
+      {
+        "name": "questpins_retainActive",
+        "calls": 6993
+      },
+      {
+        "name": "shrineStatus",
+        "calls": 6993
+      },
+      {
+        "name": "unitpresenter_push",
+        "calls": 6993
+      },
+      {
+        "name": "chatlog_receive",
+        "calls": 6992
+      }
+    ]
+  },
+  "memory": {
+    "jsHeapUsedMB": 270.9,
+    "jsHeapTotalMB": 319.1,
+    "domNodes": 5989,
+    "renderer": {
+      "geometries": 1466,
+      "textures": 702,
+      "programs": 135,
+      "retainedBundles": 44
+    },
+    "loading": {
+      "marks": {
+        "wasm-fetch": 1017,
+        "wasm-ready": 1018,
+        "character-shown": 3009,
+        "world-build": 3266,
+        "world-create": 4533,
+        "world-created": 4613,
+        "view-loaded": 4639,
+        "picker-ready": 4640,
+        "enter-enabled": 5152,
+        "scene-derived": 7835,
+        "static-derived": 7835,
+        "far-derived": 7879,
+        "grass-derived": 8044,
+        "entry-click": 10760,
+        "joined": 11278,
+        "static-built": 11560,
+        "world-prepared": 12210,
+        "first-frame": 12861,
+        "art-settled": 23558
+      }
+    }
+  },
+  "loadAverageAtEnd": [
+    6.9,
+    6.0,
+    7.0
+  ]
+}
