@@ -107,6 +107,10 @@ export class ClassHud {
   /** Labels of the directed-strike action's working bindings; empty when unbound. */
   #directedLabels: readonly string[] = [];
   #tooltipIndex: number | null = null;
+  /** Each slot's state in the projection the bar shows, which the open tooltip reads (#1647). */
+  #slotStates: readonly SlotState[] = [];
+  /** The availability line and note the open tooltip shows, so a projection that changes them redraws it. */
+  #tooltipLine = "";
   readonly #aim: { root: HTMLElement; cells: HTMLElement[] };
   readonly #guard: { root: HTMLElement; cells: HTMLElement[]; label: HTMLElement };
 
@@ -224,6 +228,7 @@ export class ClassHud {
     this.#hideTooltip();
     this.#bar.replaceChildren();
     this.#slots = [];
+    this.#slotStates = [];
     this.#slotKey = "";
     this.#barStates.reset();
     this.#barCatalog = null;
@@ -301,12 +306,18 @@ export class ClassHud {
       this.#slotKey = key;
       this.#buildSlots(states.map((state) => state.ability), catalog);
     }
+    this.#slotStates = states;
     states.forEach((state, index) => {
       const slot = this.#slots[index];
       if (slot) {
         this.#paintSlot(slot, state);
       }
     });
+    // An open tooltip follows cooldowns, resource and range as they change (#1647).
+    const open = this.#tooltipIndex;
+    if (open !== null && tooltipLineKey(states[open]) !== this.#tooltipLine) {
+      this.#tooltipFor(open);
+    }
   }
 
   #buildSlots(ids: readonly number[], catalog: ContentCatalog): void {
@@ -445,7 +456,9 @@ export class ClassHud {
     if (!snapshot || !catalog || !button || !ability) {
       return;
     }
-    const tip = tooltipText(ability, catalog, snapshot.viewer.level);
+    const state = this.#slotStates[index] ?? null;
+    this.#tooltipLine = tooltipLineKey(state);
+    const tip = tooltipText(ability, catalog, state);
     const tooltip = this.#tooltip;
     tooltip.replaceChildren();
     const title = document.createElement("strong");
@@ -471,10 +484,16 @@ export class ClassHud {
         : "Directed strike: unbound. Assign it in Settings › Controls.";
       tooltip.append(directed);
     }
-    const trainingNote = button.dataset.lesson || tip.note;
-    if (trainingNote) {
+    // The shared availability line (#1647): trainer or unlock guidance, a cooldown, a short resource or the range.
+    if (tip.availability) {
+      const availability = document.createElement("em");
+      availability.className = "tooltip-availability";
+      availability.textContent = tip.availability;
+      tooltip.append(availability);
+    }
+    if (tip.note) {
       const note = document.createElement("em");
-      note.textContent = trainingNote;
+      note.textContent = tip.note;
       tooltip.append(note);
     }
     tooltip.hidden = false;
@@ -624,4 +643,9 @@ export class ClassHud {
       this.#floating.shift()?.element.remove();
     }
   }
+}
+
+/** What an open tooltip's live lines depend on: the slot's availability line and practice note (#1647). */
+function tooltipLineKey(state: SlotState | null | undefined): string {
+  return `${state?.availability ?? ""}\u0000${state?.learned ? state.lessonNote ?? "" : ""}`;
 }

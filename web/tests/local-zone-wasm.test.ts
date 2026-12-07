@@ -722,7 +722,7 @@ describe("WASM local zone combat intents", () => {
     expect(catalog.abilities.get(12)?.channel).toBe(true);
     // Range lines come from the core catalog (#1013): Renew, Divine Shield and Rejuvenation land
     // on a selected friend within 30 m, or on the caster without one.
-    const rangeLine = (id: number) => tooltipText(catalog.abilities.get(id)!, catalog, 60).lines[1];
+    const rangeLine = (id: number) => tooltipText(catalog.abilities.get(id)!, catalog, null).lines[1];
     expect([35, 37, 40].map(rangeLine)).toEqual(Array(3).fill("30 m range, friendly or self"));
     expect([1, 9, 10, 15].map(rangeLine)).toEqual(["Melee range", "30 m range", "Self", "20 m range"]);
   });

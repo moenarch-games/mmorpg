@@ -64,10 +64,21 @@ export function resourceName(kind: ResourceKind): string {
   return RESOURCE_NAMES[kind];
 }
 
-export type Tooltip = { title: string; lines: readonly string[]; description: string; note: string | null };
+export type Tooltip = {
+  title: string;
+  lines: readonly string[];
+  description: string;
+  /** The shared availability line of the slot (#1647): `Not enough Rage`, `Ready in 3 seconds`, the trainer guidance, … */
+  availability: string | null;
+  /** A lent technique's practice lesson, shown beside a live availability line. */
+  note: string | null;
+};
 
-/** The tooltip for an ability: name, cost, range, cast time, cooldown and description. */
-export function tooltipText(ability: AbilityRecord, catalog: ContentCatalog, viewerLevel: number): Tooltip {
+/**
+ * The tooltip for an ability: name, cost, range, cast time, cooldown and description, with the availability line and
+ * practice lesson of `slot`, the slot's state in the current projection (`null` outside the action bar).
+ */
+export function tooltipText(ability: AbilityRecord, catalog: ContentCatalog, slot: SlotState | null): Tooltip {
   const presentation = presentationOf(ability.id);
   const resource = [...catalog.classes.values()].find((record) => record.name === ability.user)?.resource;
   const lines: string[] = [];
@@ -85,6 +96,7 @@ export function tooltipText(ability: AbilityRecord, catalog: ContentCatalog, vie
     title: ability.name,
     lines,
     description: presentation?.description ?? "",
-    note: viewerLevel < ability.level ? `Unlocks at level ${ability.level}` : null,
+    availability: slot?.availability ?? null,
+    note: slot?.learned && slot.lessonNote !== slot.availability ? slot.lessonNote : null,
   };
 }

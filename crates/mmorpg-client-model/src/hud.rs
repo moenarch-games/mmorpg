@@ -6,8 +6,8 @@
 //! zone answers every `UseAbility` itself.
 use mmorpg_core::{
     ABILITY_CATALOG, Ability, AbilityId, AbilityRange, AbilityUser, AuraKind, AuraView, CastView,
-    Cooldown, EntityRef, PlayerClass, ResourceView, TICK_HZ, ViewerState, ZoneContent,
-    ZoneSnapshot, ability_by_id, trig, unit,
+    Cooldown, EntityRef, PlayerClass, ResourceKind, ResourceView, TICK_HZ, ViewerState,
+    ZoneContent, ZoneSnapshot, ability_by_id, trig, unit,
 };
 
 /// At most this many abilities sit on the action bar: two rows, the second reached with Shift
@@ -281,6 +281,61 @@ pub fn slot_labels(slot: &SlotState, content: &ZoneContent) -> SlotLabels {
     SlotLabels { badge, lesson }
 }
 
+/// The tooltip's one plain-language availability line for `slot` (#1647, Atlas `5.2.i1647`),
+/// the same in both clients, or `None` while nothing in the projection holds the ability back.
+///
+/// One reason is chosen, the first of: the trainer or unlock guidance of a locked slot (its
+/// [`SlotLabels::lesson`], else `Unlocks at level 6`); a stagger or fall holding every action;
+/// the ability's own cooldown (`Ready in 3 seconds`); a short class resource (`Not enough
+/// Rage`, `resource` naming the viewer's); a selection the ability would aim at but cannot
+/// reach (`Target out of range`). The global cooldown only dims the slot. These are hints read
+/// from the projection: the zone still answers every use, and a slot without a selection says
+/// nothing about targets, since an ability may aim forward or land on its caster.
+#[must_use]
+pub fn availability_line(
+    slot: &SlotState,
+    labels: &SlotLabels,
+    resource: Option<ResourceKind>,
+) -> Option<String> {
+    if !slot.learned {
+        return Some(
+            labels
+                .lesson
+                .clone()
+                .unwrap_or_else(|| format!("Unlocks at level {}", slot.unlock_level)),
+        );
+    }
+    if slot.held {
+        return Some("Regaining balance".to_owned());
+    }
+    if let Some(cooldown) = slot
+        .cooldown
+        .filter(|cooldown| cooldown.kind == CooldownKind::Ability && cooldown.remaining > 0)
+    {
+        let seconds = cooldown.remaining.div_ceil(TICK_HZ);
+        let unit = if seconds == 1 { "second" } else { "seconds" };
+        return Some(format!("Ready in {seconds} {unit}"));
+    }
+    if slot.resource_short {
+        return Some(format!(
+            "Not enough {}",
+            resource.map_or("resource", resource_title)
+        ));
+    }
+    slot.out_of_range.then(|| "Target out of range".to_owned())
+}
+
+/// A class resource's name as a tooltip writes it.
+#[must_use]
+pub const fn resource_title(kind: ResourceKind) -> &'static str {
+    match kind {
+        ResourceKind::Rage => "Rage",
+        ResourceKind::Focus => "Focus",
+        ResourceKind::Mana => "Mana",
+        ResourceKind::Faith => "Faith",
+    }
+}
+
 /// What the cast bar shows for a cast or channel.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CastBar {
@@ -477,7 +532,7 @@ pub fn aura_rows(auras: &[AuraView]) -> AuraRows {
 mod tests {
     use super::*;
     use mmorpg_core::GLOBAL_COOLDOWN_TICKS;
-    use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot, ResourceKind};
+    use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot};
 
     const FIREBOLT: u32 = 9;
     const FROST_NOVA: u32 = 10;
@@ -838,5 +893,155 @@ mod tests {
             ..plain
         };
         assert_eq!(slot_labels(&learned, &content).badge, "");
+    }
+
+    /// The availability line `ability` shows for `viewer`, `cooldowns` and the target `distance`.
+    fn line(
+        ability: &Ability,
+        viewer: &ViewerState,
+        cooldowns: &[Cooldown],
+        distance: Option<f64>,
+    ) -> Option<String> {
+        let content = mmorpg_core::greyhaven_vale::content();
+        let slot = slot_state(ability, viewer, cooldowns, distance);
+        availability_line(
+            &slot,
+            &slot_labels(&slot, &content),
+            viewer.resource.map(|resource| resource.kind),
+        )
+    }
+
+    #[test]
+    fn the_availability_line_counts_a_cooldown_down_to_ready() {
+        let nova = ability(FROST_NOVA);
+        let running = |remaining: u16| {
+            [Cooldown {
+                ability: nova.id,
+                remaining,
+            }]
+        };
+        let at = |remaining| line(nova, &viewer(), &running(remaining), None);
+        assert_eq!(at(3 * TICK_HZ).as_deref(), Some("Ready in 3 seconds"));
+        assert_eq!(at(2 * TICK_HZ + 1).as_deref(), Some("Ready in 3 seconds"));
+        // The slot's own countdown stops below 2 s (#1280); the line keeps counting.
+        assert_eq!(at(1).as_deref(), Some("Ready in 1 second"));
+        assert_eq!(at(0), None);
+        assert_eq!(line(nova, &viewer(), &[], None), None);
+        // The global cooldown only dims the slot.
+        let global = ViewerState {
+            global_cooldown: TICK_HZ,
+            global_cooldown_total: TICK_HZ,
+            ..viewer()
+        };
+        assert_eq!(line(nova, &global, &[], None), None);
+    }
+
+    #[test]
+    fn the_availability_line_names_a_short_resource_until_it_recovers() {
+        let firebolt = ability(FIREBOLT);
+        let with = |value: u16, kind| ViewerState {
+            resource: Some(ResourceView {
+                kind,
+                value,
+                max: 176,
+            }),
+            ..viewer()
+        };
+        let short = with(firebolt.cost - 1, ResourceKind::Mana);
+        assert_eq!(
+            line(firebolt, &short, &[], None).as_deref(),
+            Some("Not enough Mana")
+        );
+        let enough = with(firebolt.cost, ResourceKind::Mana);
+        assert_eq!(line(firebolt, &enough, &[], None), None);
+        let rage = with(ability(STRIKE).cost - 1, ResourceKind::Rage);
+        assert_eq!(
+            line(ability(STRIKE), &rage, &[], None).as_deref(),
+            Some("Not enough Rage")
+        );
+        // A running cooldown is the reason shown first.
+        let nova = ability(FROST_NOVA);
+        let cooling = [Cooldown {
+            ability: nova.id,
+            remaining: 4 * TICK_HZ,
+        }];
+        assert_eq!(
+            line(nova, &with(0, ResourceKind::Mana), &cooling, None).as_deref(),
+            Some("Ready in 4 seconds")
+        );
+    }
+
+    #[test]
+    fn the_availability_line_follows_the_target_into_range() {
+        let firebolt = ability(FIREBOLT);
+        let reach = f64::from(firebolt.range.reach().unwrap());
+        assert_eq!(
+            line(firebolt, &viewer(), &[], Some(reach + 1.0)).as_deref(),
+            Some("Target out of range")
+        );
+        assert_eq!(line(firebolt, &viewer(), &[], Some(reach)), None);
+        // No selection says nothing: an ability may aim forward or land on its caster.
+        assert_eq!(line(firebolt, &viewer(), &[], None), None);
+        let renew = ability_by_id(mmorpg_core::ability::ids::RENEW).unwrap();
+        assert_eq!(line(renew, &viewer(), &[], Some(9_000.0)), None);
+        // Low mana is named before the distance.
+        let short = ViewerState {
+            resource: Some(ResourceView {
+                kind: ResourceKind::Mana,
+                value: 0,
+                max: 176,
+            }),
+            ..viewer()
+        };
+        assert_eq!(
+            line(firebolt, &short, &[], Some(reach + 1.0)).as_deref(),
+            Some("Not enough Mana")
+        );
+        let held = ViewerState {
+            hold: Some(mmorpg_core::ActionHold {
+                ticks: 10,
+                movement: false,
+            }),
+            ..viewer()
+        };
+        assert_eq!(
+            line(firebolt, &held, &[], Some(reach + 1.0)).as_deref(),
+            Some("Regaining balance")
+        );
+    }
+
+    #[test]
+    fn a_locked_slot_keeps_its_trainer_and_unlock_guidance() {
+        let content = mmorpg_core::greyhaven_vale::content();
+        let (cleave, wardens_oath) = mmorpg_core::apprenticeship::TECHNIQUES[5];
+        let slot = SlotState {
+            ability: cleave.get(),
+            learned: false,
+            unlock_level: 4,
+            lesson: Some(wardens_oath),
+            exercise: false,
+            resource_short: true,
+            out_of_range: true,
+            casting: false,
+            held: false,
+            cooldown: None,
+        };
+        let labels = slot_labels(&slot, &content);
+        assert_eq!(
+            availability_line(&slot, &labels, Some(ResourceKind::Rage)),
+            labels.lesson
+        );
+        let plain = SlotState {
+            lesson: None,
+            ..slot
+        };
+        assert_eq!(
+            availability_line(&plain, &slot_labels(&plain, &content), None).as_deref(),
+            Some("Unlocks at level 4")
+        );
+        assert_eq!(
+            line(ability(BLIZZARD), &viewer(), &[], None).as_deref(),
+            Some("Unlocks at level 6")
+        );
     }
 }

@@ -168,12 +168,20 @@ pub struct SlotState {
     pub badge: String,
     /// The lesson that teaches a trainer's technique, or `null`.
     pub lesson_note: Option<String>,
+    /// The tooltip's plain availability line (#1647): trainer or unlock guidance, `Ready in 3
+    /// seconds`, `Not enough Rage`, `Target out of range`; `null` while nothing holds it back.
+    pub availability: Option<String>,
 }
 
 impl SlotState {
-    fn of(slot: &hud::SlotState, content: &core::ZoneContent) -> Self {
+    fn of(
+        slot: &hud::SlotState,
+        content: &core::ZoneContent,
+        resource: Option<core::ResourceKind>,
+    ) -> Self {
         let labels = hud::slot_labels(slot, content);
         Self {
+            availability: hud::availability_line(slot, &labels, resource),
             badge: labels.badge,
             lesson_note: labels.lesson,
             ability: slot.ability,
@@ -203,10 +211,12 @@ impl SlotState {
 pub fn action_bar(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
     let content = hosted_content();
-    let slots: Vec<SlotState> = hud::CombatHud::from_projection(&snapshot)
+    let hud = hud::CombatHud::from_projection(&snapshot);
+    let resource = hud.resource.map(|resource| resource.kind);
+    let slots: Vec<SlotState> = hud
         .slots
         .iter()
-        .map(|slot| SlotState::of(slot, &content))
+        .map(|slot| SlotState::of(slot, &content, resource))
         .collect();
     to_js(&slots)
 }
