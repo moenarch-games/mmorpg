@@ -813,16 +813,22 @@ fn check_climb(
             worst_allowance = worst_allowance.max(allowance);
             let d = [0, 1, 2].map(|axis| (p.position[axis] - q.position[axis]).abs());
             worst = worst.max(d[0].hypot(d[2])).max(d[1]);
-            // Rapier's ground snap takes a walker down a too-steep bank's face a tick before the
-            // engine's character follows (difference 6 in `docs/PHYSICS_AB.md`; on Greyhaven
-            // ground 4's fine bank of the brook, #1598): a height the engine reaches a tick before
-            // or after is the same step, one tick apart. Horizontal divergence stays bounded.
+            // Off a too-steep bank's edge Rapier's ground snap takes a walker down the face over
+            // two ticks while the engine's smooth step-down (#1640) waits a tick and drops the
+            // rest at once (difference 6 in `docs/PHYSICS_AB.md`; on Greyhaven ground 4's fine
+            // bank of the brook, #1598): a height between the engine's a tick before and a tick
+            // after is the same descent, timed apart by under a tick. Horizontal divergence
+            // stays bounded.
             let in_step = || {
-                [index.checked_sub(1), index.checked_add(1)]
+                let around: Vec<f32> = [index.checked_sub(1), index.checked_add(1)]
                     .into_iter()
                     .flatten()
                     .filter_map(|other| engine.snapshots.get(other)?.players.get(player))
-                    .any(|other| (p.position[1] - other.position[1]).abs() <= allowance)
+                    .map(|other| other.position[1])
+                    .collect();
+                let low = around.iter().copied().fold(f32::INFINITY, f32::min);
+                let high = around.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+                (low - allowance..=high + allowance).contains(&p.position[1])
             };
             if d[0].hypot(d[2]) > allowance || (d[1] > allowance && !in_step()) {
                 return Err(format!(

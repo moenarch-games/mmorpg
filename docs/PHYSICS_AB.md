@@ -393,11 +393,12 @@ Intentional or explained differences:
    gliding along the lake's floor stalls for a tick now and then. Its ground snap also snaps a
    walker stepping off a too-steep bank 2 units down onto the bank's face. `vale-swim`'s wader
    therefore leaves the bank in a jump and nobody glides along the floor. On Greyhaven ground
-   4's fine ground (#1598), `vale-wolf-hunt`'s hunter walks the brook's natural bank below the
-   mill and Rapier's snap takes it 1.9 units down a tick before the engine's character follows
-   (tick 186). Its climb check (gap 5 below) therefore accepts a height difference the engine
-   reaches a tick before or after: the same step, one tick apart. Its horizontal divergence stays
-   bounded on every tick. On a level face
+   4's fine ground (#1598), `vale-wolf-hunt`'s hunter steps off the brook's natural bank below
+   the mill, 14 units down: Rapier's snap takes it down over ticks 186–188, while the engine's
+   smooth step-down (#1640) waits a tick and drops the rest at once; from tick 188 they agree
+   again. Its climb check (gap 5 below) therefore accepts a height between the engine's a tick
+   before and a tick after: the same descent, timed apart by under a tick. Its horizontal
+   divergence stays bounded on every tick. On a level face
    (normal straight up) Rapier's slope handling finds no horizontal tangent, so a body settling
    the last fraction of a unit onto it lost its whole horizontal move for the tick (a knocked-back
    player in `vale-fights-32` fell 5 units behind, #861); when only level faces stop a settling
