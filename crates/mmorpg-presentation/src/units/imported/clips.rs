@@ -950,9 +950,10 @@ impl Reaction {
         }
     }
 
-    /// An ordinary hit never cuts the unit's own strike short.
+    /// An ordinary hit never cuts the unit's own strike short; a critical one staggers it out
+    /// of it, as the zone interrupts it (#1627).
     pub(super) const fn interrupts(self) -> bool {
-        !matches!(self, Self::Chest | Self::Head)
+        !matches!(self, Self::Chest)
     }
 }
 

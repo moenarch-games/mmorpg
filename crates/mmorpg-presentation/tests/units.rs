@@ -914,6 +914,17 @@ fn an_emote_in_the_projection_plays_on_its_speaker_until_a_blow_ends_it() {
         amount: 1,
         critical: false,
     }];
+    // The zone projects the blow's flinch (#1627).
+    let viewer = scene
+        .snapshot
+        .entities
+        .iter_mut()
+        .find(|record| record.entity() == EntityRef::Player(1))
+        .expect("the viewer");
+    viewer.flags.reaction = Some(mmorpg_core::ReactionView {
+        reaction: mmorpg_core::HitReaction::FlinchLeft,
+        elapsed: 0,
+    });
     scene.presenter.push(&scene.snapshot, 1.3);
     scene.snapshot.events.clear();
     assert_ne!(viewer_upper(&frame(&mut scene, 1.4)).0, "Emote_Wave");

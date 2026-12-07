@@ -34,6 +34,8 @@ pub struct HurtStepRun {
     pub hurt_bodies_placed: usize,
     pub hurt_volume_tests: usize,
     pub hurt_distance_evaluations: usize,
+    /// Hit reactions the reaction step advanced (#1627): the struck wolves' flinches.
+    pub reactions_advanced: usize,
     /// Strikes that landed over the measured ticks.
     pub landed: usize,
 }
@@ -162,6 +164,7 @@ pub fn measure(pairs: usize, idle: usize) -> Result<HurtStepRun, Box<dyn Error>>
         run.hurt_distance_evaluations = run
             .hurt_distance_evaluations
             .max(work.hurt_distance_evaluations);
+        run.reactions_advanced = run.reactions_advanced.max(work.reactions_advanced);
         for player in 1..=pairs {
             let view = zone.snapshot_for_player(u32::try_from(player)?)?;
             run.landed += view
@@ -186,8 +189,11 @@ pub fn measure(pairs: usize, idle: usize) -> Result<HurtStepRun, Box<dyn Error>>
 pub fn sample(pairs: usize, idle: usize) -> Result<String, Box<dyn Error>> {
     let run = measure(pairs, idle)?;
     Ok(format!(
-        "{{\"dimensions\":{{\"pairs\":{pairs},\"idle\":{idle}}},\"metrics\":{{\"hurt_bodies_placed\":{},\"hurt_volume_tests\":{},\"hurt_distance_evaluations\":{}}}}}",
-        run.hurt_bodies_placed, run.hurt_volume_tests, run.hurt_distance_evaluations
+        "{{\"dimensions\":{{\"pairs\":{pairs},\"idle\":{idle}}},\"metrics\":{{\"hurt_bodies_placed\":{},\"hurt_volume_tests\":{},\"hurt_distance_evaluations\":{},\"reactions_advanced\":{}}}}}",
+        run.hurt_bodies_placed,
+        run.hurt_volume_tests,
+        run.hurt_distance_evaluations,
+        run.reactions_advanced
     ))
 }
 

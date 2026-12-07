@@ -13,8 +13,8 @@
 use mmorpg_core as core;
 
 use crate::wire::{
-    EntityKind, EntityState, GreatWeapon, LoadKind, NamedWeapon, PostureView, Traversal,
-    WeaponFamily,
+    EntityKind, EntityState, GreatWeapon, HitReaction, LoadKind, NamedWeapon, PostureView,
+    Traversal, WeaponFamily,
 };
 
 /// Words in one unit record.
@@ -40,7 +40,9 @@ pub mod word {
     /// One byte each, 0 for none or 1 + the index in the wire enum's `ALL`: weapon family (bits
     /// 0–7), named weapon (8–15), great weapon (16–23) and carried load (24–31).
     pub const GEAR: usize = 13;
-    /// Traversal index (bits 0–7) and posture index (8–15) in their wire enums' `ALL`.
+    /// Traversal index (bits 0–7) and posture index (8–15) in their wire enums' `ALL`, and the
+    /// hit reaction (16–23, #1627): 0 for none, else 1 + its index in `ALL` times 32 plus the ticks
+    /// since its blow.
     pub const POSE: usize = 14;
 }
 
@@ -120,8 +122,12 @@ pub fn push_unit(unit: &core::EntitySnapshot, out: &mut Vec<i32>) {
         | (optional_code(NamedWeapon::ALL, flags.named_weapon.map(NamedWeapon::from)) << 8)
         | (optional_code(GreatWeapon::ALL, flags.great_weapon.map(GreatWeapon::from)) << 16)
         | (optional_code(LoadKind::ALL, flags.load.map(LoadKind::from)) << 24);
+    let reaction = flags.reaction.map_or(0, |view| {
+        (code(HitReaction::ALL, &view.reaction.into()) + 1) * 32 + i32::from(view.elapsed)
+    });
     let pose = code(Traversal::ALL, &flags.traversal.into())
-        | (code(PostureView::ALL, &flags.posture.into()) << 8);
+        | (code(PostureView::ALL, &flags.posture.into()) << 8)
+        | (reaction << 16);
     let [x, y, z] = unit.position;
     let [vx, vy, vz] = unit.velocity;
     out.extend_from_slice(&[
@@ -212,6 +218,13 @@ pub fn unpack_unit(record: &[i32]) -> Result<EntityState, String> {
                 .unwrap_or(Traversal::Free),
             posture: decode(PostureView::ALL, byte(pose, 8), false, "posture")?
                 .unwrap_or(PostureView::Free),
+            reaction: decode(HitReaction::ALL, byte(pose, 16) / 32, true, "hit reaction")?.map(
+                |reaction| crate::wire::ReactionState {
+                    reaction,
+                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                    elapsed: (byte(pose, 16) % 32) as u8,
+                },
+            ),
         },
     })
 }

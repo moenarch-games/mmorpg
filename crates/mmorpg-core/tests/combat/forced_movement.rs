@@ -17,15 +17,15 @@ use mmorpg_core::{
 };
 use support::arena::{self, NORTHWARD, WOLF};
 
-const WARDEN: u8 = 0;
+pub(super) const WARDEN: u8 = 0;
 const ARCANIST: u8 = 2;
 
-fn creature(id: u32) -> EntityRef {
+pub(super) fn creature(id: u32) -> EntityRef {
     EntityRef::Creature(CreatureId::new(id))
 }
 
 /// Flat ground plus `walls`, with sturdy wolves at `spawns`.
-fn content(walls: Vec<StaticCollider>, spawns: &[[i32; 2]]) -> Arc<ZoneContent> {
+pub(super) fn content(walls: Vec<StaticCollider>, spawns: &[[i32; 2]]) -> Arc<ZoneContent> {
     let mut colliders = vec![StaticCollider {
         id: 1,
         position: [0, -50, 0],
@@ -62,14 +62,14 @@ fn content(walls: Vec<StaticCollider>, spawns: &[[i32; 2]]) -> Arc<ZoneContent> 
     )
 }
 
-struct Caster {
-    zone: ZoneSimulation,
+pub(super) struct Caster {
+    pub(super) zone: ZoneSimulation,
     sequence: u32,
     events: Vec<ZoneEvent>,
 }
 
 impl Caster {
-    fn new(content: Arc<ZoneContent>, class: u8) -> Self {
+    pub(super) fn new(content: Arc<ZoneContent>, class: u8) -> Self {
         let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
         zone.add_player(1).unwrap();
         let zone = support::classes::at_level(zone, 1, 6);
@@ -92,25 +92,25 @@ impl Caster {
         caster
     }
 
-    fn send(&mut self, command: ZoneCommand) {
+    pub(super) fn send(&mut self, command: ZoneCommand) {
         self.sequence += 1;
         self.zone.apply_command(1, self.sequence, command).unwrap();
     }
 
-    fn tick(&mut self) {
+    pub(super) fn tick(&mut self) {
         self.zone.advance_tick().unwrap();
         let events = self.zone.snapshot_for_player(1).unwrap().events;
         self.events.extend(events);
     }
 
-    fn ticks(&mut self, count: usize) {
+    pub(super) fn ticks(&mut self, count: usize) {
         for _ in 0..count {
             self.tick();
         }
     }
 
     /// Turns to face `target` (#517), then uses `ability`.
-    fn cast(&mut self, ability: mmorpg_core::AbilityId, target: EntityRef) {
+    pub(super) fn cast(&mut self, ability: mmorpg_core::AbilityId, target: EntityRef) {
         self.send(arena::face(&self.zone, 1, target));
         self.send(ZoneCommand::UseAbility {
             ability: ability.get(),
@@ -119,7 +119,7 @@ impl Caster {
         });
     }
 
-    fn refusals(&self) -> Vec<&ZoneEvent> {
+    pub(super) fn refusals(&self) -> Vec<&ZoneEvent> {
         self.events
             .iter()
             .filter(|event| matches!(event, ZoneEvent::Error { .. }))

@@ -1117,7 +1117,8 @@ impl GameUi {
                                             button
                                         };
                                         let response =
-                                            ui.add_enabled(!snapshot.viewer.dead, button);
+                                            // A stagger or a fall (#1627) holds the bar.
+                                            ui.add_enabled(!snapshot.viewer.dead && !slot.held, button);
                                         if let Some(cooldown) = slot.cooldown {
                                             let share = cooldown.share();
                                             let rect = response.rect;

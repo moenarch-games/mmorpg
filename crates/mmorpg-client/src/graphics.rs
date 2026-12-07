@@ -2144,10 +2144,20 @@ mod tests {
             FlightWalk,
             Kerb,
             Ledge,
+            // #1627: the target's hit reactions: a light hit, a critical (heavy) one and a
+            // Shield Bash's knockback, the cameras on the target.
+            Light,
+            Heavy,
+            Knock,
+            // #1627 holds (Atlas 5.2.i1627-3): the knocked-down Cleric tries to strike, cast,
+            // jump and walk until it is up; the Cleric casting Smite at the Warden is staggered
+            // out of its cast by a critical blow and recasts after the lockout.
+            Down,
+            Staggered,
         }
         use Act::{
-            Beast, Cast, Chain, Death, Flight, FlightWalk, Guard, Idle, Jump, Kerb, Ledge, Over,
-            Roll, Run, Running, Shot, Under, Walk,
+            Beast, Cast, Chain, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle, Jump, Kerb,
+            Knock, Ledge, Light, Over, Roll, Run, Running, Shot, Staggered, Under, Walk,
         };
         // The commands a step case's walker sends on `frame` (#1640): up (+Z) and back down.
         let step_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -2163,6 +2173,48 @@ mod tests {
                 (FlightWalk, 0 | 90 | 190) => vec![go(0, 32_768)],
                 (FlightWalk, 10) => vec![go(-1, 32_768)],
                 (FlightWalk, 110) => vec![go(-1, 0)],
+                _ => Vec::new(),
+            }
+        };
+        // The commands a reaction case's striker sends on `frame` (#1627).
+        let reaction_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
+            match (act, frame) {
+                (Light | Heavy, 0) | (Staggered, 10) => vec![ZoneCommand::Swing {
+                    facing: 0,
+                    aim: Some(0),
+                }],
+                (Knock | Down, 5) => vec![ZoneCommand::UseAbility {
+                    ability: mmorpg_core::ability::ids::SHIELD_BASH.get(),
+                    target: Some(EntityRef::Player(2)),
+                    facing: Some(0),
+                }],
+                _ => Vec::new(),
+            }
+        };
+        // The commands a hold case's target (the Cleric) sends on `frame` (#1627).
+        let target_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
+            let smite = ZoneCommand::UseAbility {
+                ability: mmorpg_core::ability::ids::SMITE.get(),
+                target: Some(EntityRef::Player(1)),
+                facing: Some(32_768),
+            };
+            let walk = |forward| ZoneCommand::Move {
+                forward,
+                strafe: 0,
+                facing: 32_768,
+            };
+            match (act, frame) {
+                (Down, 20 | 35 | 50 | 65 | 80) => vec![
+                    ZoneCommand::Swing {
+                        facing: 32_768,
+                        aim: Some(0),
+                    },
+                    smite,
+                    ZoneCommand::Jump,
+                    walk(1),
+                ],
+                (Down, 110) => vec![walk(0)],
+                (Staggered, 0 | 32 | 70) => vec![smite],
                 _ => Vec::new(),
             }
         };
@@ -2278,6 +2330,11 @@ mod tests {
             (PlayerClass::Warden, None, "sword", FlightWalk),
             (PlayerClass::Warden, None, "sword", Kerb),
             (PlayerClass::Warden, None, "sword", Ledge),
+            (PlayerClass::Warden, None, "sword", Light),
+            (PlayerClass::Warden, None, "sword", Heavy),
+            (PlayerClass::Warden, None, "sword", Knock),
+            (PlayerClass::Warden, None, "sword", Down),
+            (PlayerClass::Warden, None, "sword", Staggered),
         ];
         let content = Arc::new(
             ZoneContent::clone(&greyhaven_vale::content())
@@ -2310,6 +2367,11 @@ mod tests {
                     FlightWalk => "steps-walk",
                     Kerb => "kerb",
                     Ledge => "ledge-35",
+                    Light => "light-hit",
+                    Heavy => "heavy-hit",
+                    Knock => "knockback",
+                    Down => "knockdown-acts",
+                    Staggered => "staggered-cast",
                 };
                 let name = format!("{}-{label}-{act_name}", class.name().to_lowercase());
                 if !name.contains(&only) {
@@ -2564,7 +2626,7 @@ mod tests {
                     Running => 650,
                     Shot => 600,
                     Jump | Roll | Death | Beast | Over | Under | Flight | FlightWalk | Kerb
-                    | Ledge => 130,
+                    | Ledge | Light | Heavy | Knock | Down | Staggered => 130,
                     Guard => 120,
                     Idle => 300,
                     Walk | Run => 3_000,
@@ -2599,7 +2661,14 @@ mod tests {
                     record.location.facing = facing;
                     record
                 };
-                let striker = record(&format!("striker-{name}"), class, feet, 0, item);
+                let mut striker = record(&format!("striker-{name}"), class, feet, 0, item);
+                // A knockback case's Warden (#1627) has been taught Shield Bash.
+                if matches!(act, Knock | Down) {
+                    striker
+                        .quests
+                        .taught
+                        .insert(mmorpg_core::ability::ids::SHIELD_BASH);
+                }
                 zone.admit_character(1, &striker).unwrap();
                 let target_at = [feet[0], feet[1], feet[2] + gap];
                 if !matches!(
@@ -2618,6 +2687,71 @@ mod tests {
                         target.health = 1;
                     }
                     zone.admit_character(2, &target).unwrap();
+                }
+                // A reaction case (#1627) plays the seed whose blow lands as the case wants it:
+                // a light case's blow an ordinary hit, a heavy one's critical, a knockback the
+                // target thrown back. A probe zone runs the recording's warm-up and script.
+                if matches!(act, Light | Heavy | Knock | Down | Staggered) {
+                    let mut base = zone.snapshot().unwrap();
+                    for player in &mut base.players {
+                        player.combat.abilities.resource = 100;
+                    }
+                    let target_z = |probe: &ZoneSimulation| {
+                        let state = probe.snapshot().unwrap();
+                        state
+                            .players
+                            .iter()
+                            .find(|player| player.player_id == 2)
+                            .map_or(0., |player| player.position[2])
+                    };
+                    let lands = |seed: u64| {
+                        let mut state = base.clone();
+                        state.rng_state = seed;
+                        let mut probe =
+                            ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+                        let mut sequence = 1;
+                        let mut send = |probe: &mut ZoneSimulation, command| {
+                            probe.apply_command(1, sequence, command).unwrap();
+                            sequence += 1;
+                        };
+                        for _ in 0..20 {
+                            probe.advance_tick().unwrap();
+                        }
+                        let away = ZoneCommand::Swing {
+                            facing: 32_768,
+                            aim: Some(0),
+                        };
+                        send(&mut probe, away);
+                        probe.advance_tick().unwrap();
+                        for _ in 0..100 {
+                            probe.advance_tick().unwrap();
+                        }
+                        let start = target_z(&probe);
+                        let mut target_sequence = 1;
+                        for frame in 0..60 {
+                            for command in reaction_script(act, frame) {
+                                send(&mut probe, command);
+                            }
+                            for command in target_script(act, frame) {
+                                probe.apply_command(2, target_sequence, command).unwrap();
+                                target_sequence += 1;
+                            }
+                            probe.advance_tick().unwrap();
+                            let events = probe.snapshot_for_player(1).unwrap().events;
+                            for event in events {
+                                if let ZoneEvent::DamageDealt { critical, .. } = event
+                                    && !matches!(act, Knock | Down)
+                                {
+                                    return critical == matches!(act, Heavy | Staggered);
+                                }
+                            }
+                        }
+                        matches!(act, Knock | Down) && (target_z(&probe) - start).abs() > 150.
+                    };
+                    let seed = (1..4_000u64).find(|&seed| lands(seed)).expect("a seed");
+                    println!("{name}: seed {seed}");
+                    base.rng_state = seed;
+                    zone = ZoneSimulation::from_snapshot(base, Arc::clone(&content)).unwrap();
                 }
                 let mut target_sequence = 1;
                 let start = Instant::now();
@@ -2706,6 +2840,10 @@ mod tests {
                     Idle | Walk => (150, &[]),
                     Run => (130, &[]),
                     Cast => (160, &[]),
+                    Light | Heavy => (110, &[]),
+                    Knock => (130, &[]),
+                    Down => (160, &[]),
+                    Staggered => (120, &[]),
                 };
                 let guard = |lane| ZoneCommand::Guard { lane };
                 let cameras = |feet: [f32; 3]| {
@@ -2863,6 +3001,10 @@ mod tests {
                         Flight | FlightWalk | Kerb | Ledge => {
                             commands.extend(step_script(act, frame_index));
                         }
+                        Light | Heavy | Knock | Down | Staggered => {
+                            commands.extend(reaction_script(act, frame_index));
+                            target_commands.extend(target_script(act, frame_index));
+                        }
                         Guard => {
                             use mmorpg_core::StrikeHeight::{High, Low, Middle};
                             match frame_index {
@@ -2936,6 +3078,19 @@ mod tests {
                             x,
                             y - mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1] as f32 / 100.,
                             z,
+                        ];
+                    }
+                    // A reaction case (#1627) frames the target, wherever the blow throws it.
+                    if matches!(act, Light | Heavy | Knock | Down | Staggered)
+                        && let Some(body) = debug
+                            .bodies
+                            .iter()
+                            .find(|body| body.entity == EntityRef::Player(2))
+                    {
+                        camera_at = [
+                            body.centre[0] as f32 / 100.,
+                            (body.centre[1] - body.half[1]) as f32 / 100. + lift,
+                            body.centre[2] as f32 / 100. - 0.6,
                         ];
                     }
                     let near = |centre: [i32; 3]| {
@@ -3096,6 +3251,12 @@ mod tests {
                         if hit_left > 0 {
                             canvas.rect([54, 48, 36, 20], [30, 200, 60]);
                         }
+                        // While the target's reaction holds its actions (#1627): a blue plate,
+                        // with the ticks it has left.
+                        if let Some(hold) = zone.hold(EntityRef::Player(2)) {
+                            canvas.rect([96, 48, 36, 20], [40, 90, 230]);
+                            canvas.number(u32::from(hold.ticks), [96, 74], 3, [120, 160, 255]);
+                        }
                         for y in 0..view_size[1] {
                             let from = (y * view_size[0] * 4) as usize;
                             let to = ((y * composite_size[0] + index as u32 * view_size[0]) * 4)
@@ -3104,7 +3265,7 @@ mod tests {
                                 .copy_from_slice(&pixels[from..from + (view_size[0] * 4) as usize]);
                         }
                     }
-                    if contact && still.is_none() {
+                    if (contact || (hit && matches!(act, Knock | Down))) && still.is_none() {
                         still = Some(composite.clone());
                     }
                     contact_left = contact_left.saturating_sub(1);

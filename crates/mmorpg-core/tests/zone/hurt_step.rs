@@ -24,5 +24,10 @@ fn hurt_work_follows_the_fights_and_not_the_sleepers() {
             run.hurt_distance_evaluations <= 96 * pairs,
             "{pairs}/{idle}: {run:?}"
         );
+        // Each struck wolf flinches (#1627); the sleepers never react.
+        assert!(
+            (1..=pairs).contains(&run.reactions_advanced),
+            "{pairs}/{idle}: {run:?}"
+        );
     }
 }

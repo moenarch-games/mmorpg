@@ -10,7 +10,8 @@
 //! - **The pose.** The game picks the pose from authoritative state (a roll, a jump, a strike or
 //!   bite winding up, movement) and how far a wind-up has run, and [`place`] blends the resting
 //!   pose toward it by that share, turns it to the facing and scales it to the body's height.
-//! - **The tracks (#1604).** A humanoid's basic strikes and dodge roll move the whole body
+//! - **The tracks (#1604).** A humanoid's basic strikes, dodge roll and hit reactions (#1627,
+//!   [`crate::reaction`]) move the whole body
 //!   through their clip, so a single pose cannot follow them: each has a [`HurtTrack`], its
 //!   volumes every [`TRACK_STEP_TICKS`] ticks from the action's first tick, measured from the
 //!   body the shared presenter draws at that tick of the zone's action (the strike fitted to the
@@ -30,7 +31,7 @@ use crate::melee::{StrikeVariant, WeaponFamily};
 mod shapes;
 mod tracks;
 pub use shapes::{blow_point, measured_volumes};
-pub use tracks::{TRACK_STEP_TICKS, loop_track, track_keys};
+pub use tracks::{TRACK_STEP_TICKS, get_up_ticks, loop_track, reaction_ticks, track_keys};
 
 /// What a volume is part of; labels for debugging and review only, every part takes the same
 /// damage.
@@ -190,6 +191,8 @@ pub enum HurtTrack {
     /// A loop a humanoid plays over and over (#1645): its key is the zone tick, which phases
     /// the loop's clip in both the zone and the clients ([`loop_phase`]).
     Loop(HurtLoop),
+    /// A humanoid's hit reaction (#1627), from the tick of the blow, in the frame of its facing.
+    Reaction(crate::reaction::HitReaction),
 }
 
 /// Which way a gait travels from the body's facing (#1645), as the clients pick its clip:
@@ -289,6 +292,16 @@ pub fn loop_seconds(tick: f64, rate: u16, cycle: u32) -> f64 {
     phase / 1_000. / f64::from(sim_foundation::TICK_HZ)
 }
 
+/// Ticks between two keys of `track`: every tick for a hit reaction (#1627), whose short, quick
+/// clip a blend over several ticks would trail; [`TRACK_STEP_TICKS`] for the others.
+#[must_use]
+pub const fn track_step(track: HurtTrack) -> u16 {
+    match track {
+        HurtTrack::Reaction(_) => 1,
+        _ => TRACK_STEP_TICKS,
+    }
+}
+
 /// The most volumes one body has.
 pub const MAX_VOLUMES: usize = 12;
 
@@ -376,7 +389,7 @@ impl PoseBlend {
             return Self::looping(loop_track(motion)?, tick);
         }
         let keys = track_keys(track);
-        let step = u64::from(TRACK_STEP_TICKS);
+        let step = u64::from(track_step(track));
         let tick = if track == HurtTrack::Jump {
             tick.min((keys.len() as u64).saturating_sub(1) * step)
         } else {
@@ -979,6 +992,12 @@ mod tests {
     fn every_track_follows_a_humanoid_and_runs_out() {
         let stand = hurt_volumes(BodyPlan::Humanoid, HurtPose::Stand).len();
         let mut tracks = vec![HurtTrack::Roll];
+        for &reaction in <crate::reaction::HitReaction as strum::VariantArray>::VARIANTS {
+            tracks.push(HurtTrack::Reaction(reaction));
+            // A reaction keys each tick it runs.
+            let keys = track_keys(HurtTrack::Reaction(reaction)).len();
+            assert_eq!(usize::from(reaction.ticks()), keys, "{reaction:?}");
+        }
         for family in WeaponFamily::ALL {
             for variant in [
                 StrikeVariant::First,
@@ -993,8 +1012,9 @@ mod tests {
             let keys = track_keys(track);
             assert!(keys.len() >= 2, "{track:?}");
             assert!(keys.iter().all(|key| key.len() == stand), "{track:?}");
-            let ticks = u64::from(TRACK_STEP_TICKS) * keys.len() as u64;
-            let half = PoseBlend::along(track, u64::from(TRACK_STEP_TICKS) / 2 + 1).unwrap();
+            let step = u64::from(track_step(track));
+            let ticks = step * keys.len() as u64;
+            let half = PoseBlend::along(track, step / 2).unwrap();
             assert_eq!((half.from, half.to), (keys[0], keys[1]), "{track:?}");
             assert!(PoseBlend::along(track, ticks - 1).is_some(), "{track:?}");
             assert!(PoseBlend::along(track, ticks).is_none(), "{track:?}");

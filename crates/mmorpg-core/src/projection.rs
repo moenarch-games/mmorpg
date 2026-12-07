@@ -61,6 +61,9 @@ pub struct EntityFlags {
     pub traversal: crate::TraversalView,
     /// A sitting player or NPC, or a resident in bed or getting up (#619).
     pub posture: crate::PostureView,
+    /// A living player's or creature's running hit reaction (#1627), which every viewer draws
+    /// alike; `None` for every other unit.
+    pub reaction: Option<crate::ReactionView>,
 }
 
 /// One unit in a player-visible projection.
@@ -162,6 +165,9 @@ pub struct ViewerState {
     pub global_cooldown_total: u16,
     /// Ticks until Reset Character may be used again (#1588); 0 when it is ready.
     pub reset_cooldown: u16,
+    /// What the viewer's hit reaction holds now (#1627, Atlas 5.2.i1627-3): its actions' ticks
+    /// left and whether its movement too; `None` while it acts freely.
+    pub hold: Option<crate::ActionHold>,
     /// Inclusive melee damage range, the equipment bonus included.
     pub damage: [u16; 2],
     pub guard: GuardView,
@@ -507,6 +513,7 @@ impl ZoneSimulation {
                     global_cooldown: viewer.global_cooldown,
                     global_cooldown_total: viewer.global_cooldown_total,
                     reset_cooldown: viewer.reset_cooldown,
+                    hold: self.hold(EntityRef::Player(player_id)),
                     damage: viewer.melee_damage(),
                     guard: GuardView {
                         raised: viewer.guard.raised,
@@ -714,6 +721,7 @@ impl ZoneSimulation {
                     health_percent: health_percent(player.health, player.max_health()),
                     flags: EntityFlags {
                         traversal: crate::TraversalView::of(player.traversal, player.roll),
+                        reaction: self.reaction_view(entity),
                         posture: if player.sitting.is_sitting() {
                             crate::PostureView::Sitting
                         } else {
@@ -804,6 +812,7 @@ impl ZoneSimulation {
                         targets_viewer,
                         traversal: crate::TraversalView::Free,
                         posture: crate::PostureView::Free,
+                        reaction: self.reaction_view(entity),
                     },
                 }
             }

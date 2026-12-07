@@ -367,6 +367,71 @@ mirror!(
     }
 );
 mirror!(
+    /// How a struck unit reacts (#1627), which the zone owns.
+    #[serde(rename_all = "kebab-case")]
+    HitReaction = core::HitReaction {
+        FlinchLeft,
+        FlinchRight,
+        Stagger,
+        Knockback,
+        Shove
+    }
+);
+
+/// What the viewer's hit reaction holds (#1627): its actions' ticks left and whether its
+/// movement too.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionHold {
+    pub ticks: u16,
+    pub movement: bool,
+}
+
+impl From<core::ActionHold> for ActionHold {
+    fn from(hold: core::ActionHold) -> Self {
+        Self {
+            ticks: hold.ticks,
+            movement: hold.movement,
+        }
+    }
+}
+
+impl From<ActionHold> for core::ActionHold {
+    fn from(hold: ActionHold) -> Self {
+        Self {
+            ticks: hold.ticks,
+            movement: hold.movement,
+        }
+    }
+}
+
+/// A unit's running hit reaction (#1627) and the ticks since its blow, at most 31.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct ReactionState {
+    pub reaction: HitReaction,
+    pub elapsed: u8,
+}
+
+impl From<core::ReactionView> for ReactionState {
+    fn from(view: core::ReactionView) -> Self {
+        Self {
+            reaction: view.reaction.into(),
+            elapsed: view.elapsed,
+        }
+    }
+}
+
+impl From<ReactionState> for core::ReactionView {
+    fn from(state: ReactionState) -> Self {
+        Self {
+            reaction: state.reaction.into(),
+            elapsed: state.elapsed,
+        }
+    }
+}
+
+mirror!(
     /// The breakable prop a debris piece came from (#288).
     #[serde(rename_all = "snake_case")]
     DebrisKind = core::PropKind {
@@ -481,6 +546,10 @@ pub struct EntityFlags {
     pub lootable: bool,
     pub traversal: Traversal,
     pub posture: PostureView,
+    /// A living player's or creature's running hit reaction (#1627); absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub reaction: Option<ReactionState>,
 }
 
 /// One visible unit.
@@ -534,6 +603,7 @@ impl From<&core::EntitySnapshot> for EntityState {
                 lootable: flags.lootable,
                 traversal: flags.traversal.into(),
                 posture: flags.posture.into(),
+                reaction: flags.reaction.map(Into::into),
             },
         }
     }
@@ -569,6 +639,7 @@ impl From<&EntityState> for core::EntitySnapshot {
                 lootable: flags.lootable,
                 traversal: flags.traversal.into(),
                 posture: flags.posture.into(),
+                reaction: flags.reaction.map(Into::into),
             },
         }
     }
@@ -752,6 +823,11 @@ pub struct ViewerState {
     /// Ticks until Reset Character may be used again (#1588); 0 when it is ready.
     #[serde(default)]
     pub reset_cooldown: u16,
+    /// What the viewer's hit reaction holds now (#1627): its actions' ticks left and whether its
+    /// movement too; absent while it acts freely.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[tsify(optional)]
+    pub hold: Option<ActionHold>,
     pub damage: DamageRange,
     pub guard: GuardState,
     /// A living Warden's movement-dependent melee stance (#155); null for other players.
@@ -2325,6 +2401,7 @@ impl ProjectionPage {
                 global_cooldown: viewer.global_cooldown,
                 global_cooldown_total: viewer.global_cooldown_total,
                 reset_cooldown: viewer.reset_cooldown,
+                hold: viewer.hold.map(Into::into),
                 damage: DamageRange { min, max },
                 guard: GuardState {
                     raised: viewer.guard.raised.map(Into::into),
@@ -2572,6 +2649,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
                 global_cooldown: viewer.global_cooldown,
                 global_cooldown_total: viewer.global_cooldown_total,
                 reset_cooldown: viewer.reset_cooldown,
+                hold: viewer.hold.map(Into::into),
                 damage: [viewer.damage.min, viewer.damage.max],
                 guard: core::GuardView {
                     raised: viewer.guard.raised.map(Into::into),

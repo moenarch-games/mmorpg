@@ -531,6 +531,10 @@ impl ZoneSimulation {
         };
         // A lure lying near it (#1019) draws its facing.
         let lured = self.lure_bearing(id, spawn.template, here);
+        // A thrown body (#1627) stays where it fell until it is up, as a stunned one does.
+        let fallen = self
+            .hold(crate::EntityRef::Creature(id))
+            .is_some_and(|hold| hold.movement);
         let Some(creature) = self.creatures.get_mut(&id) else {
             return Ok(());
         };
@@ -549,8 +553,12 @@ impl ZoneSimulation {
                 creature.health = creature.health.min(template.max_health(creature.level));
             }
         }
-        let speed = crate::aura::speed_percent(&creature.auras);
-        let stunned = crate::aura::has_kind(&creature.auras, crate::AuraKind::Stun);
+        let speed = if fallen {
+            0
+        } else {
+            crate::aura::speed_percent(&creature.auras)
+        };
+        let stunned = crate::aura::has_kind(&creature.auras, crate::AuraKind::Stun) || fallen;
         let lunge = crate::lunge(template.family);
         let pounce = match (chase, lunge) {
             (Some((target, to)), Some(lunge)) if !leashed && !casting => {

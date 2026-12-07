@@ -425,6 +425,8 @@ pub struct CanonicalZoneSnapshot {
     pub next_projectile: u32,
     /// Forced moves in progress and immunities, in unit order (#287).
     pub forced: Vec<(crate::EntityRef, crate::ForcedState)>,
+    /// Hit reactions running on living players and creatures, in unit order (#1627).
+    pub reactions: Vec<(crate::EntityRef, crate::ReactionState)>,
     /// Pieces of broken props in ID order, and the next piece ID (#288).
     pub debris: Vec<crate::Debris>,
     pub next_debris: u32,
@@ -576,6 +578,7 @@ impl CanonicalZoneSnapshot {
     /// charges aimed at it end with the usual immunity.
     fn forget_forced_unit(&mut self, departed: EntityRef) {
         self.forced.retain(|(unit, _)| *unit != departed);
+        self.reactions.retain(|(unit, _)| *unit != departed);
         for (_, state) in &mut self.forced {
             if state
                 .moving
@@ -769,6 +772,7 @@ impl ZoneSimulation {
             projectiles: self.projectiles.values().copied().collect(),
             next_projectile: self.next_projectile,
             forced: self.forced_states(),
+            reactions: self.reaction_states(),
             debris: self.debris.values().copied().collect(),
             next_debris: self.next_debris,
             boulders: self.canonical_boulders(),
@@ -915,6 +919,7 @@ impl ZoneSimulation {
             .collect();
         zone.next_projectile = snapshot.next_projectile;
         zone.restore_forced(snapshot.forced)?;
+        zone.restore_reactions(snapshot.reactions)?;
         zone.restore_debris(snapshot.debris, snapshot.next_debris)?;
         zone.restore_boulders(&snapshot.boulders)?;
         zone.restore_traps(&snapshot.traps)?;

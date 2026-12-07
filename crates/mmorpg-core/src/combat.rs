@@ -292,6 +292,10 @@ impl ZoneSimulation {
         let refusal = match intent {
             PlayerIntent::Training(control) => self.training_control(player_id, control, now),
             PlayerIntent::Swing { .. } if !alive => Some((ErrorCode::YouAreDead, None)),
+            // A stagger or a fall (#1627) refuses the press outright.
+            PlayerIntent::Swing { .. } if self.held(EntityRef::Player(player_id)) => {
+                Some((ErrorCode::Stunned, None))
+            }
             // The swing turns the player; combat resolution swings once the timer allows.
             PlayerIntent::Swing { facing, aim } => {
                 self.update_player(player_id, |player| {
@@ -610,6 +614,8 @@ impl ZoneSimulation {
             return;
         }
         self.tick_work.damage_applications += 1;
+        // The struck body flinches or staggers (#1627).
+        self.react_to_blow(source, target, critical);
         let participants = [source, target]
             .into_iter()
             .filter_map(|entity| match entity {
@@ -780,7 +786,9 @@ impl ZoneSimulation {
             return Ok(());
         };
         // The action graph decides whether the pressed swing begins now (#1221).
-        if !crate::action::basic_melee_ready(self.action_graph, player) {
+        if !crate::action::basic_melee_ready(self.action_graph, player)
+            || self.held(EntityRef::Player(player_id))
+        {
             return Ok(());
         }
         self.begin_strike(player_id)
@@ -1339,6 +1347,8 @@ impl ZoneSimulation {
         if self.creatures.get(&creature_id).is_none_or(swing_quiet) {
             return Ok(());
         }
+        // A stagger or a fall (#1627) holds the swing like a stun.
+        let reacting = self.held(EntityRef::Creature(creature_id));
         let Some(creature) = self.creatures.get_mut(&creature_id) else {
             return Ok(());
         };
@@ -1348,7 +1358,8 @@ impl ZoneSimulation {
         // winding up (#889).
         let held = creature.ai != CreatureAi::Engaged
             || creature.cast.is_some()
-            || crate::aura::has_kind(&creature.auras, crate::AuraKind::Stun);
+            || crate::aura::has_kind(&creature.auras, crate::AuraKind::Stun)
+            || reacting;
         if let Some(mut pending) = creature.attack.take() {
             if held {
                 return Ok(());
@@ -1616,6 +1627,7 @@ impl ZoneSimulation {
                         [i64::from(x), i64::from(z)],
                         crate::RAM_SHOVE_UNITS,
                         None,
+                        crate::HitReaction::Shove,
                     );
                 }
                 Ok(())

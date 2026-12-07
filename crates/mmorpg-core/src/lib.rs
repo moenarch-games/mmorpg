@@ -87,6 +87,7 @@ mod pvp;
 mod quest;
 pub mod raid;
 mod rare;
+mod reaction;
 mod reckoning;
 mod reset;
 mod revisioned;
@@ -342,6 +343,7 @@ pub use ramp::{MAX_RAMPS, Ramp, RampRise};
 pub use rare::{
     MAX_RARE_TEXT_BYTES, MAX_RARES, MAX_ROAM_STOPS, RareEncounter, RareHabit, RoamRoute, RoamStop,
 };
+pub use reaction::{ActionHold, REACTION_VIEW_ELAPSED_MAX, ReactionState, ReactionView};
 pub use reckoning::{Harm, MAX_RECKONING_POOLS, RECKONING_ALLY_RADIUS};
 pub use reset::RESET_CHARACTER_COOLDOWN_TICKS;
 pub use rewards::{
@@ -367,6 +369,7 @@ pub use sim_combat::melee::{
     MAX_INTERVAL_TICKS, StrikeProfile, StrikeReward, StrikeVariant, TARGET_RADIUS_UNITS,
     WeaponFamily, blade_sweep,
 };
+pub use sim_combat::reaction::HitReaction;
 pub use sim_combat::trace;
 pub use sim_combat::unit;
 pub use sim_foundation::{

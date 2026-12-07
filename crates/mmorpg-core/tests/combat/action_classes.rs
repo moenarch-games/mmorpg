@@ -509,6 +509,18 @@ fn an_incoming_stun_interrupts_an_arcanist_cast() {
     // A configuration in which a stun preserves the cast keeps it running
     // and says so.
     let mut unshaken = Hero::new(PlayerClass::Arcanist, &UNSHAKEN);
+    // Still immune to forced moves, the hero meets the bash's stun alone: its knockback would
+    // cut any cast short whatever the graph says (Atlas 5.2.i1627-3).
+    let mut state = unshaken.zone.snapshot().unwrap();
+    state.forced = vec![(
+        EntityRef::Player(1),
+        mmorpg_core::ForcedState {
+            moving: None,
+            immune: mmorpg_core::FORCED_IMMUNITY_TICKS,
+        },
+    )];
+    unshaken.zone = ZoneSimulation::from_snapshot(state, Arc::clone(&unshaken.content)).unwrap();
+    unshaken.zone.set_action_graph(unshaken.graph).unwrap();
     unshaken.use_ability(ids::FIREBOLT, Some(WOLF_ID));
     unshaken.tick();
     let events = unshaken.bashed();

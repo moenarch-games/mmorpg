@@ -391,7 +391,8 @@ impl MouseOwners {
         let aim_lost = self.aiming.is_some_and(|aiming| {
             !crate::manual_aim::still_aims(snapshot, aiming.slot, aiming.ability)
         });
-        if snapshot.viewer.dead || stunned || aim_lost {
+        // A stagger or a fall (#1627) holds the viewer's actions as a stun does.
+        if snapshot.viewer.dead || stunned || snapshot.viewer.hold.is_some() || aim_lost {
             self.interrupt()
         } else {
             None

@@ -27,6 +27,10 @@ use crate::wire::{
 use crate::wire::{EventRecord, SummonedRecord, TrapRecord};
 use crate::{MAX_PLAYER_PROJECTION_BYTES, ProtocolError};
 
+/// The viewer's hit reaction hold byte (#1627): ticks left in the low seven bits, the high bit
+/// set when it holds movement too.
+const HOLD_TICKS_MASK: u8 = 0x7f;
+const HOLD_MOVEMENT_BIT: u8 = 0x80;
 /// Content revision, acknowledged sequence and viewer ID after the prefix.
 const HEADER_BYTES: usize = COMMON_HEADER_BYTES + 8 + 4 + 4;
 /// Health, maximum health, level, flags and the viewer's target.
@@ -230,6 +234,7 @@ fn pack(
         viewer.trainer_access != [0, 0],
         viewer.claimed_encounter.is_some(),
         viewer.reset_cooldown > 0,
+        viewer.hold.is_some(),
     ]));
     if viewer.trainer_access != [0, 0] {
         payload.extend_from_slice(&viewer.trainer_access);
@@ -244,6 +249,15 @@ fn pack(
             return Err(ProtocolError::new("invalid projected encounter claim"));
         }
         encode_claim(&mut payload, claim);
+    }
+    // A hit reaction's hold (#1627), only while it holds: the ticks left in the low seven bits,
+    // the high bit set when it holds movement too.
+    if let Some(hold) = viewer.hold {
+        let ticks = u8::try_from(hold.ticks)
+            .ok()
+            .filter(|ticks| (1..=HOLD_TICKS_MASK).contains(ticks))
+            .ok_or_else(|| ProtocolError::new("invalid hit reaction hold"))?;
+        payload.push(ticks | if hold.movement { HOLD_MOVEMENT_BIT } else { 0 });
     }
     // Reset Character's cooldown (#1588), like the trainer masks only while it runs.
     if viewer.reset_cooldown > 0 {
@@ -600,6 +614,7 @@ fn decode_projection(
         has_trainer,
         has_claim,
         has_reset_cooldown,
+        has_hold,
     ] = read_flags(read_u8(payload, &mut offset)?)?;
     let trainer_access = if has_trainer {
         take(payload, &mut offset)?
@@ -622,6 +637,19 @@ fn decode_projection(
             return Err(ProtocolError::new("invalid projected encounter claim"));
         }
         Some(claim)
+    } else {
+        None
+    };
+    let hold = if has_hold {
+        let byte = read_u8(payload, &mut offset)?;
+        let ticks = byte & HOLD_TICKS_MASK;
+        if ticks == 0 {
+            return Err(ProtocolError::new("invalid hit reaction hold"));
+        }
+        Some(mmorpg_core::ActionHold {
+            ticks: u16::from(ticks),
+            movement: byte & HOLD_MOVEMENT_BIT != 0,
+        })
     } else {
         None
     };
@@ -935,6 +963,7 @@ fn decode_projection(
             global_cooldown,
             global_cooldown_total,
             reset_cooldown,
+            hold,
             damage,
             guard,
             stance,
@@ -1362,6 +1391,7 @@ pub(crate) mod tests {
                 global_cooldown: 25,
                 global_cooldown_total: 60,
                 reset_cooldown: 0,
+                hold: None,
                 // Level 4's 6–9 plus half of 6 intellect.
                 damage: [9, 12],
                 // A held guard recovering from a break.
@@ -1561,6 +1591,10 @@ pub(crate) mod tests {
                         targets_viewer: true,
                         traversal: mmorpg_core::TraversalView::Free,
                         posture: mmorpg_core::PostureView::Free,
+                        reaction: Some(mmorpg_core::ReactionView {
+                            reaction: mmorpg_core::HitReaction::FlinchRight,
+                            elapsed: 9,
+                        }),
                     },
                 },
                 EntitySnapshot {
@@ -2087,6 +2121,38 @@ pub(crate) mod tests {
                 _ => unreachable!(),
             }
             assert!(decode_snapshot(&encode_snapshot(&invalid).unwrap()).is_err());
+        }
+    }
+
+    /// The viewer's hit reaction hold (#1627) rides one byte while it holds: ticks left and
+    /// whether movement is held too; a zero or oversized hold fails closed.
+    #[test]
+    fn the_viewers_hold_round_trips_in_one_byte() {
+        let plain = fixture_snapshot();
+        let without = encode_snapshot(&plain).unwrap();
+        for hold in [
+            mmorpg_core::ActionHold {
+                ticks: 18,
+                movement: false,
+            },
+            mmorpg_core::ActionHold {
+                ticks: 127,
+                movement: true,
+            },
+        ] {
+            let mut held = plain.clone();
+            held.viewer.hold = Some(hold);
+            let encoded = encode_snapshot(&held).unwrap();
+            assert_eq!(encoded.len(), without.len() + 1);
+            assert_eq!(decode_snapshot(&encoded).unwrap(), held);
+        }
+        for ticks in [0, 128] {
+            let mut held = plain.clone();
+            held.viewer.hold = Some(mmorpg_core::ActionHold {
+                ticks,
+                movement: false,
+            });
+            assert!(encode_snapshot(&held).is_err(), "{ticks}");
         }
     }
 
@@ -2677,6 +2743,7 @@ pub(crate) mod tests {
                         evading: kind == EntityKind::Creature,
                         targets_viewer: true,
                         posture: mmorpg_core::PostureView::Free,
+                        reaction: None,
                         traversal: if kind == EntityKind::Player {
                             mmorpg_core::TraversalView::Rolling
                         } else {
@@ -2753,6 +2820,7 @@ pub(crate) mod tests {
                 global_cooldown: 0,
                 global_cooldown_total: 0,
                 reset_cooldown: 0,
+                hold: None,
                 damage: [u16::MAX; 2],
                 guard: GuardView::default(),
                 stance: None,

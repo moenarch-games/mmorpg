@@ -412,6 +412,8 @@ pub struct ZoneTickWork {
     /// Clearance casts of the players' postures (#1605): one per capsule growing back, none
     /// for a body that keeps the height it has.
     pub posture_casts: usize,
+    /// Hit reactions the reaction step advanced or ended (#1627): each running one once.
+    pub reactions_advanced: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }
@@ -447,6 +449,8 @@ pub struct ZoneSimulation {
     pub(crate) next_projectile: u32,
     /// Forced moves in progress and the immunity after them (#287).
     pub(crate) forced: BTreeMap<EntityRef, crate::ForcedState>,
+    /// Hit reactions running (#1627).
+    pub(crate) reactions: BTreeMap<EntityRef, crate::ReactionState>,
     /// Pieces of broken props by ID (#288).
     pub(crate) debris: BTreeMap<u32, crate::Debris>,
     pub(crate) next_debris: u32,
@@ -679,6 +683,7 @@ impl ZoneSimulation {
             resolving_ability: None,
             next_projectile: 1,
             forced: BTreeMap::new(),
+            reactions: BTreeMap::new(),
             debris: BTreeMap::new(),
             next_debris: 1,
             summoned_terrain: BTreeMap::new(),
@@ -843,6 +848,7 @@ impl ZoneSimulation {
         }
         self.forget_caster(entity);
         self.forget_forced_unit(entity);
+        self.reactions.remove(&entity);
         // Its minions vanish with it (#295).
         for minion in self.minions_of(player_id) {
             self.dismiss_minion(minion);
@@ -922,6 +928,8 @@ impl ZoneSimulation {
     ) -> Result<(), ZoneError> {
         let now = self.tick;
         let tracks_holds = self.action_graph.tracks_holds();
+        // A stagger or a fall (#1627) drops a jump or roll pressed meanwhile.
+        let held = self.held(EntityRef::Player(player_id));
         let player = self
             .players
             .get_mut(&player_id)
@@ -973,12 +981,12 @@ impl ZoneSimulation {
             }
             // Resolved during the next tick against the pre-step world.
             ZoneCommand::Jump => {
-                player.jump_pending = alive;
+                player.jump_pending = alive && !held;
                 None
             }
             // Resolved like a jump (#516); a press while rolling or recovering is dropped.
             ZoneCommand::Roll => {
-                if alive && player.roll == crate::Roll::Ready {
+                if alive && !held && player.roll == crate::Roll::Ready {
                     player.roll = crate::Roll::Pending;
                 }
                 None
@@ -1111,7 +1119,8 @@ impl ZoneSimulation {
 
     /// Advances one tick in a fixed order:
     ///
-    /// 0. with reward tracking, zone payouts deferred by earlier ticks, oldest first, while
+    /// 0. running hit reactions count their tick and end (#1627); then, with reward tracking,
+    ///    zone payouts deferred by earlier ticks, oldest first, while
     ///    the tick has room (#1112);
     /// 1. every player's pending intents, in `(player id, sequence)` order,
     ///    including class choices and ability use (instant abilities resolve
@@ -1161,6 +1170,8 @@ impl ZoneSimulation {
             player.events.clear();
             player.chat.clear();
         }
+        // Hit reactions count their tick and end (#1627).
+        self.advance_reactions();
         // Zone payouts that did not fit an earlier tick come first (#1112).
         self.pay_deferred_rewards()?;
         self.consume_intents()?;
@@ -1286,7 +1297,12 @@ impl ZoneSimulation {
             // Setting velocities never moves bodies, so every grounded probe in
             // this pass observes the same pre-step positions regardless of order.
             let alive = state.is_alive();
-            let stunned = crate::aura::has_kind(&state.auras, crate::AuraKind::Stun);
+            // A fall (#1627) holds the body as a stun does until it is up; a stagger only its
+            // actions: no roll or jump, but the legs stay free.
+            let hold = self.hold(EntityRef::Player(player_id));
+            let held = hold.is_some();
+            let stunned = crate::aura::has_kind(&state.auras, crate::AuraKind::Stun)
+                || hold.is_some_and(|hold| hold.movement);
             // A living swimmer (#274) has no gravity: held rise intent moves it up or down,
             // and the surface holds it with its head out of the water.
             let centre = body.position();
@@ -1322,6 +1338,7 @@ impl ZoneSimulation {
                     laden.push(player_id);
                 }
                 let can = !stunned
+                    && !held
                     && swim_depth.is_none()
                     && grounded
                     && !state.traversal.holds()
@@ -1404,7 +1421,7 @@ impl ZoneSimulation {
                 crate::water::swim_vertical_velocity(depth, rise)
             } else if let Some(jump) = walk::jump_velocity(
                 supported,
-                alive && !stunned && state.jump_pending,
+                alive && !stunned && !held && state.jump_pending,
                 JUMP_VELOCITY_SUBUNITS_PER_TICK,
             ) {
                 jump
@@ -1430,6 +1447,10 @@ impl ZoneSimulation {
                     None => {
                         let free = movement_velocity(state)?;
                         let mut percent = crate::aura::movement_percent(&state.auras, surface);
+                        // A fall (#1627) holds the body until it is up, as a stun does.
+                        if hold.is_some_and(|hold| hold.movement) {
+                            percent = 0;
+                        }
                         // A load slows nobody, but no boost carries it past the run speed
                         // (#1077).
                         if carrying {

@@ -45,8 +45,8 @@ use std::{
 use mmorpg_client_model::solo_combat::{CombatOverlay, PresentedCombatEvents};
 use mmorpg_core::{
     AbilityId, ClassChoice, CreatureTemplate, CreatureTemplateId, EntityKind, EntityRef,
-    EntitySnapshot, PLAYER_HALF_EXTENTS_UNITS, ProjectileKind, PropKind, StrikeAim, StrikeHeight,
-    StrikeSide, UNITS_PER_METRE, ZoneContent, ZoneEvent, ZoneSnapshot,
+    EntitySnapshot, HitReaction, PLAYER_HALF_EXTENTS_UNITS, ProjectileKind, PropKind, StrikeAim,
+    StrikeHeight, StrikeSide, UNITS_PER_METRE, ZoneContent, ZoneEvent, ZoneSnapshot,
 };
 use mmorpg_scenery::Scenery;
 
@@ -74,27 +74,6 @@ pub const COMPANION_TINT: [f32; 3] = [0.6, 1.0, 0.45];
 /// lets go: the late-input grace (150 ms) plus an ordinary round trip and a held follow-up's
 /// short wait. An acceptance after that still plays its strike, from the start.
 pub const PREPARATION_ANSWER_SECONDS: f64 = 0.75;
-
-/// The reaction a hit of `ability` shows (#538): a bash, blast or charge knocks the target back;
-/// a large creature's stomp or smash shoves it round.
-fn knockback(ability: AbilityId) -> Option<Reaction> {
-    use mmorpg_core::AbilityEffect;
-    match mmorpg_core::ability_by_id(ability)?.effect {
-        AbilityEffect::Bash { knockback, .. }
-        | AbilityEffect::Blast { knockback, .. }
-        | AbilityEffect::Charge { knockback }
-            if knockback > 0 =>
-        {
-            Some(Reaction::Knockback)
-        }
-        AbilityEffect::Stomp { knockback, .. } | AbilityEffect::Smash { knockback, .. }
-            if knockback > 0 =>
-        {
-            Some(Reaction::Shove)
-        }
-        _ => None,
-    }
-}
 
 /// Whether the aura of `ability` stuns (#582): Shield Bash and Gouge.
 fn stuns(ability: AbilityId) -> bool {
@@ -412,6 +391,12 @@ pub struct UnitPresenter {
     whiffs: u32,
     /// Ordinary hits shown, for alternating the light hits left and right (#885).
     hits: u32,
+    /// The zone's hit reaction each unit was last projected with and the ticks since its blow
+    /// (#1627): a new one, or the same one starting over, plays from its blow.
+    reactions: BTreeMap<EntityRef, (HitReaction, u8)>,
+    /// A predicted flinch (Atlas 5.9.i1514): its unit and when it began, which the zone's
+    /// confirmed flinch takes over without starting again.
+    provisional_flinch: Option<(EntityRef, f64)>,
     /// Beasts last seen out of combat: each turns alert as it starts a fight (#889).
     calm: BTreeSet<EntityRef>,
     /// Platforms a client's kit draws instead of their procedural pillar (#591).
@@ -488,6 +473,8 @@ impl UnitPresenter {
             timed_swings: BTreeMap::new(),
             whiffs: 0,
             hits: 0,
+            reactions: BTreeMap::new(),
+            provisional_flinch: None,
             calm: BTreeSet::new(),
             kit_platforms: BTreeSet::new(),
             channel_origins: BTreeMap::new(),
@@ -689,6 +676,8 @@ impl UnitPresenter {
         self.sleepers.clear();
         self.rests.clear();
         self.recoils.clear();
+        self.reactions.clear();
+        self.provisional_flinch = None;
         self.kick = None;
         self.foot_locks.clear();
         self.equipment = None;
@@ -784,6 +773,8 @@ impl UnitPresenter {
         };
         let start = skip(presented.start, self.provisional_swing);
         let impact = skip(presented.impact, self.provisional_impact);
+        // The zone's hit reactions (#1627) begin before this projection's blows hold them.
+        self.projected_reactions(snapshot, seconds);
         self.animate_events(
             snapshot,
             snapshot
@@ -845,6 +836,7 @@ impl UnitPresenter {
         {
             self.provisional_impact = Some(impact.sequence);
             self.react(snapshot, impact.target, Reaction::Chest, seconds);
+            self.provisional_flinch = Some((impact.target, seconds));
             self.impact(snapshot, source, [source, impact.target], seconds);
         }
     }
@@ -856,18 +848,6 @@ impl UnitPresenter {
         seconds: f64,
     ) {
         let viewer = EntityRef::Player(snapshot.viewer_id);
-        // The units that resolved a knockback this projection (#538): their hits throw the
-        // target back, a large creature's stomp or smash shoves it round.
-        let knockers: BTreeMap<EntityRef, Reaction> = snapshot
-            .events
-            .iter()
-            .filter_map(|event| match *event {
-                ZoneEvent::AbilityUsed {
-                    source, ability, ..
-                } => knockback(ability).map(|reaction| (source, reaction)),
-                _ => None,
-            })
-            .collect();
         // A swing covering several units reports one attack each; it is still one swing, so a
         // twin-dagger holder alternates hands per swing (#603).
         let mut swingers = BTreeSet::new();
@@ -897,23 +877,17 @@ impl UnitPresenter {
                     critical,
                     ..
                 } => {
-                    let reaction = knockers.get(&source).copied().unwrap_or(if critical {
-                        Reaction::Head
-                    } else {
-                        Reaction::Chest
-                    });
-                    self.react(snapshot, target, reaction, seconds);
-                    self.impact(snapshot, viewer, [source, target], seconds);
-                }
-                // A bash knocks back without damage.
-                ZoneEvent::AbilityUsed {
-                    ability,
-                    target: Some(target),
-                    ..
-                } if ability != mmorpg_core::ability::ids::SIGNAL_HORN => {
-                    if let Some(reaction) = knockback(ability) {
+                    // The zone's projection carries a player's or creature's reaction (#1627);
+                    // a minion, which has none, flinches at the blow.
+                    if let EntityRef::Minion(_) = target {
+                        let reaction = if critical {
+                            Reaction::Head
+                        } else {
+                            Reaction::Chest
+                        };
                         self.react(snapshot, target, reaction, seconds);
                     }
+                    self.impact(snapshot, viewer, [source, target], seconds);
                 }
                 ZoneEvent::Blocked { target, .. } => {
                     self.react(snapshot, target, Reaction::Block, seconds);
@@ -1612,11 +1586,73 @@ impl UnitPresenter {
         );
     }
 
+    /// Plays the zone's hit reactions (#1627) as this projection carries them: a unit whose
+    /// reaction is new, or started over (fewer ticks since its blow than last projected), plays
+    /// its clip from the blow's tick, so every viewer shows the same reaction at the same point.
+    /// A predicted flinch (Atlas 5.9.i1514) the zone confirms as a flinch carries on.
+    fn projected_reactions(&mut self, snapshot: &ZoneSnapshot, seconds: f64) {
+        let tick = 1. / f64::from(mmorpg_core::TICK_HZ);
+        let mut seen = BTreeMap::new();
+        for record in &snapshot.entities {
+            let entity = record.entity();
+            let Some(view) = record.flags.reaction else {
+                continue;
+            };
+            seen.insert(entity, (view.reaction, view.elapsed));
+            if self
+                .reactions
+                .get(&entity)
+                .is_some_and(|&(reaction, elapsed)| {
+                    reaction == view.reaction && view.elapsed >= elapsed
+                })
+            {
+                continue;
+            }
+            let flinch = matches!(
+                view.reaction,
+                HitReaction::FlinchLeft | HitReaction::FlinchRight
+            );
+            if let Some((unit, at)) = self.provisional_flinch
+                && unit == entity
+            {
+                self.provisional_flinch = None;
+                if flinch && seconds - at < 0.5 {
+                    continue;
+                }
+            }
+            let reaction = match view.reaction {
+                HitReaction::FlinchLeft | HitReaction::FlinchRight => Reaction::Chest,
+                HitReaction::Stagger => Reaction::Head,
+                HitReaction::Knockback => Reaction::Knockback,
+                HitReaction::Shove => Reaction::Shove,
+            };
+            let began = seconds - f64::from(view.elapsed) * tick;
+            // A stagger or a fall cut the unit's swing short in the zone (#1627).
+            if view.reaction.interrupts() {
+                self.timed_swings.remove(&entity);
+            }
+            self.react_as(snapshot, entity, (reaction, Some(view.reaction)), began);
+        }
+        self.reactions = seen;
+    }
+
     fn react(
         &mut self,
         snapshot: &ZoneSnapshot,
         entity: EntityRef,
         reaction: Reaction,
+        seconds: f64,
+    ) {
+        self.react_as(snapshot, entity, (reaction, None), seconds);
+    }
+
+    /// `entity` reacts with `reaction` from `seconds`, as the zone's `hit` (#1627) when it says
+    /// which: for as long as the zone runs it.
+    fn react_as(
+        &mut self,
+        snapshot: &ZoneSnapshot,
+        entity: EntityRef,
+        (reaction, hit): (Reaction, Option<HitReaction>),
         seconds: f64,
     ) {
         let Some((kind, _, _)) = self.class_of(snapshot, entity) else {
@@ -1639,16 +1675,22 @@ impl UnitPresenter {
                 _ => None,
             })
             .and_then(|clip| self.clip(kind, clip));
-        // An ordinary hit flinches left and right in turn and a critical one staggers back,
-        // where the model has the light and heavy hits (#885).
-        let varied = kind.clips().reactions.and_then(|clips| match reaction {
-            Reaction::Chest => {
-                self.hits = self.hits.wrapping_add(1);
-                Some(clips.light[usize::from(self.hits.is_multiple_of(2))])
-            }
-            Reaction::Head => Some(clips.heavy),
-            _ => None,
-        });
+        // An ordinary hit flinches to the side the zone says (#1627), else left and right in
+        // turn, and a critical one staggers back, where the model has the light and heavy hits
+        // (#885).
+        let varied = kind
+            .clips()
+            .reactions
+            .and_then(|clips| match (reaction, hit) {
+                (_, Some(HitReaction::FlinchLeft)) => Some(clips.light[0]),
+                (_, Some(HitReaction::FlinchRight)) => Some(clips.light[1]),
+                (Reaction::Chest, _) => {
+                    self.hits = self.hits.wrapping_add(1);
+                    Some(clips.light[usize::from(self.hits.is_multiple_of(2))])
+                }
+                (Reaction::Head, _) => Some(clips.heavy),
+                _ => None,
+            });
         let Some((clip, length)) = shield
             .or_else(|| varied.and_then(|clip| self.clip(kind, clip)))
             .or_else(|| {
@@ -1658,6 +1700,11 @@ impl UnitPresenter {
         else {
             return;
         };
+        // The zone's reaction runs no longer than the zone runs it (#1627), which is measured
+        // from this clip's length.
+        let length = hit.map_or(length, |hit| {
+            length.min(f32::from(hit.ticks()) / f32::from(mmorpg_core::TICK_HZ))
+        });
         self.playbacks
             .entry(entity)
             .or_default()

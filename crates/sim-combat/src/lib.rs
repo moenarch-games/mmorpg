@@ -8,6 +8,7 @@
 pub mod class;
 pub mod hurt;
 pub mod melee;
+pub mod reaction;
 pub mod swing;
 pub mod trace;
 pub mod unit;

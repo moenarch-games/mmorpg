@@ -453,7 +453,7 @@ impl ZoneSimulation {
     }
 
     /// The shared ability checks in their fixed order (class, learned, the
-    /// directed mode when `directed`, alive, stunned, casting, global
+    /// directed mode when `directed`, alive, stunned or held by a hit reaction, casting, global
     /// cooldown and cooldown, resource); `None` for an absent player.
     pub(crate) fn ready_ability(
         &self,
@@ -478,7 +478,8 @@ impl ZoneSimulation {
         if !player.is_alive() {
             return Some(Err(ErrorCode::YouAreDead));
         }
-        if has_kind(&player.auras, AuraKind::Stun) {
+        // A stagger or a fall holds the player's actions as a stun does (#1627).
+        if has_kind(&player.auras, AuraKind::Stun) || self.held(EntityRef::Player(player_id)) {
             return Some(Err(ErrorCode::Stunned));
         }
         if player.cast.is_some() {
@@ -726,6 +727,7 @@ impl ZoneSimulation {
                         fallback,
                         knockback,
                         Some(player_id),
+                        crate::HitReaction::Knockback,
                     )?;
                 }
             }
@@ -1262,6 +1264,7 @@ impl ZoneSimulation {
                 fallback,
                 push,
                 Some(attacker),
+                crate::HitReaction::Knockback,
             )?;
         }
         if landed >= 2 {
@@ -1303,6 +1306,7 @@ impl ZoneSimulation {
                 [i64::from(x), i64::from(z)],
                 push,
                 None,
+                crate::HitReaction::Shove,
             )?;
         }
         Ok(())
@@ -1943,7 +1947,14 @@ impl ZoneSimulation {
                     );
                     let amount = self.creature_scaled(creature_id, roll)?;
                     self.creature_damages_player(creature_id, player_id, amount, false)?;
-                    self.knock_away(victim, [centre[0], centre[2]], fallback, knockback, None)?;
+                    self.knock_away(
+                        victim,
+                        [centre[0], centre[2]],
+                        fallback,
+                        knockback,
+                        None,
+                        crate::HitReaction::Shove,
+                    )?;
                 }
             }
             _ => {}
@@ -2044,6 +2055,7 @@ impl ZoneSimulation {
         if creature.ability_timer > 0
             || creature.attack.is_some()
             || has_kind(&creature.auras, AuraKind::Stun)
+            || self.held(EntityRef::Creature(creature_id))
         {
             return Ok(false);
         }
