@@ -140,7 +140,6 @@ impl HudArrangement {
     }
 
     /// The shared panel frame with the arrangement's background opacity.
-    #[must_use]
     pub fn frame(&self) -> egui::Frame {
         let theme = theme::shared();
         let opacity = self.layout().panel_opacity;
