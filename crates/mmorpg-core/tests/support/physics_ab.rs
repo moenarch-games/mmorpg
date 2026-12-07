@@ -636,10 +636,39 @@ fn barrel_chain_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 /// until they despawn; the crate settles afloat and the boulder sinks in Stillwater (8 s).
 pub const BROOK_FLOAT_TICKS: usize = mmorpg_core::golden::t30(240) as usize;
 
-/// A Warden wading in Greyhaven Brook 0.8 m upstream (south) of the barrel, inside an unarmed
-/// strike's reach (#1249), and a watcher on Stillwater's terrace.
-const BROOK_FLOAT_PLAYERS: [(u32, [f32; 2]); 2] =
-    [(1, [-838.0, 7_250.0]), (2, [-6_500.0, -5_300.0])];
+/// Where the barrel stands in Greyhaven Brook, where the Warden wades and which way it faces
+/// (#667): the middle of the brook's longest straight reach on its course as the content gives
+/// it (Greyhaven ground 4's, #1598), the Warden 0.8 m upstream inside an unarmed strike's reach
+/// (#1249), facing downstream.
+pub fn brook_float_site() -> ([i32; 2], [f32; 2], u16) {
+    let points = mmorpg_core::greyhaven_vale::brook::village();
+    let length = |pair: &[[i32; 2]]| {
+        f64::from(pair[1][0] - pair[0][0]).hypot(f64::from(pair[1][1] - pair[0][1]))
+    };
+    let reach = points
+        .windows(2)
+        .fold(None::<&[[i32; 2]]>, |best, pair| match best {
+            Some(best) if length(best) >= length(pair) => Some(best),
+            _ => Some(pair),
+        })
+        .expect("the brook has a reach");
+    let [a, b] = [reach[0], reach[1]].map(|p| p.map(f64::from));
+    let along = [b[0] - a[0], b[1] - a[1]].map(|axis| axis / length(reach));
+    let middle = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    #[allow(clippy::cast_possible_truncation)]
+    let barrel = middle.map(|axis| axis.round() as i32);
+    #[allow(clippy::cast_possible_truncation)]
+    let warden = [0, 1].map(|axis| (middle[axis] - 80.0 * along[axis]) as f32);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let facing = ((along[0].atan2(along[1]) / std::f64::consts::TAU).rem_euclid(1.0) * 65_536.0)
+        .round() as u32 as u16;
+    (barrel, warden, facing)
+}
+
+/// The Warden by the barrel ([`brook_float_site`]) and a watcher on Stillwater's terrace.
+fn brook_float_players() -> [(u32, [f32; 2]); 2] {
+    [(1, brook_float_site().1), (2, [-6_500.0, -5_300.0])]
+}
 
 /// The barrel standing in the brook, the heavy crate and the boulder dropped into Stillwater.
 pub const BROOK_FLOAT_BARREL: u32 = 9_300;
@@ -649,7 +678,7 @@ pub const BROOK_FLOAT_BOULDER: u32 = 9_302;
 /// surface, drifting east at one unit per tick.
 pub const BROOK_FLOAT_LAKE: [[f32; 2]; 2] = [[-9_200.0, -5_300.0], [-8_000.0, -5_000.0]];
 
-/// Greyhaven with a barrel in the brook's last open reach and a heavy crate and a boulder on
+/// Greyhaven with a barrel in the brook ([`brook_float_site`]) and a heavy crate and a boulder on
 /// Stillwater's south shore.
 fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box<dyn Error>> {
     let hosted = mmorpg_core::greyhaven_vale::content();
@@ -673,7 +702,7 @@ fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box
         spawn(
             BROOK_FLOAT_BARREL,
             template(mmorpg_core::PropKind::Barrel)?,
-            [-838, 7_330],
+            brook_float_site().0,
         ),
         spawn(
             BROOK_FLOAT_CRATE,
@@ -691,7 +720,7 @@ fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box
 /// The brook-float zone: the players placed, the Warden at level 6, the crate and the boulder
 /// falling into the lake.
 fn brook_float_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
-    let zone = placed_zone_in(brook_float_content()?, &BROOK_FLOAT_PLAYERS)?;
+    let zone = placed_zone_in(brook_float_content()?, &brook_float_players())?;
     let mut state = zone.snapshot()?;
     for player in &mut state.players {
         player.combat.level = 6;
@@ -714,16 +743,17 @@ fn brook_float_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
     )?)
 }
 
-/// The brook-float commands: the Warden faces downstream (north), targets the barrel and swings
-/// at it until it breaks.
+/// The brook-float commands: the Warden faces downstream ([`brook_float_site`]), targets the
+/// barrel and swings at it until it breaks.
 fn brook_float_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
+    let facing = brook_float_site().2;
     match tick {
         0 => vec![(
             1,
             ZoneCommand::Move {
                 forward: 0,
                 strafe: 0,
-                facing: 0,
+                facing,
             },
         )],
         1 => vec![(
@@ -732,13 +762,7 @@ fn brook_float_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
                 BROOK_FLOAT_BARREL,
             )))),
         )],
-        2..BROOK_FLOAT_TICKS => vec![(
-            1,
-            ZoneCommand::Swing {
-                facing: 0,
-                aim: None,
-            },
-        )],
+        2..BROOK_FLOAT_TICKS => vec![(1, ZoneCommand::Swing { facing, aim: None })],
         _ => Vec::new(),
     }
 }

@@ -266,11 +266,13 @@ On **each** backend, every run must:
   Firebolted from beyond the blast), chain every explosion into one tick on both arms, throw
   exactly the 64-piece per-tick cap then, keep every piece finite and above the ground and
   despawn them all;
-- in `vale-brook-float` (#667: a level-6 Warden wading in Greyhaven Brook breaks a barrel
-  standing in it; a heavy crate and a boulder fall into Stillwater), break the barrel at the same
-  tick on both arms; two seconds later at least two of its pieces float in the brook within 10
-  units of the surface and drift downstream at over half the current; by the end the crate has
-  settled within 3 units of the depth its density gives and the boulder has sunk 3 m;
+- in `vale-brook-float` (#667: a level-6 Warden wading in Greyhaven Brook, mid-way along its
+  longest reach on the content's course (#1598), breaks a barrel standing in it; a heavy crate
+  and a boulder fall into Stillwater), break the barrel at the same tick on both arms; two
+  seconds later at least two of its pieces float in the brook within 10 units of the surface
+  and drift downstream (along the course where each floats) at over half the current; by the
+  end the crate has settled within 3 units of the depth its density gives and the boulder has
+  sunk 3 m;
 - in `vale-traversal`, keep the Warden flying south on its momentum two (30 Hz) ticks after it
   let go of the keys mid-air;
 - in `vale-missiles`, strike some wolf with a missile, with every missile spent the same way
@@ -378,14 +380,24 @@ Intentional or explained differences:
    see the terrain (Rapier skips box–heightfield pairs); door probes only look for units, so
    occupancy agrees. Fine patches near water (#1625) are one more heightfield each on both
    arms (a Rapier tile, an engine heightfield body under the terrain's game ID), and both
-   remove the grid cells they refine.
+   remove the grid cells they refine. parry's heightfield ray traversal stops after its first
+   cell when a ray starts exactly on a cell corner (both next crossings round below zero), so
+   on Greyhaven ground 4 (#1598) a shot or sight line from a whole-metre point over the fine
+   ground saw past it on Rapier (`vale-charge-path`, `vale-missiles`: 0.95 against the
+   engine's correct 0.32). The Rapier arm's rays and segments meet the terrain a hundredth of a
+   unit aside, as its ground probe already did; every other collider sees the ray itself.
 5. **Contact gap.** Rapier units came as close as 0.22 units to a box (`vale-climb`), engine
    units 0.2496, never inside.
 6. **Rapier on the heightfield.** Rapier's controller catches on heightfield cell seams: a
    charging player in `vale-fights-32` rises 0.9 units for a tick on flat terrain, and a diver
    gliding along the lake's floor stalls for a tick now and then. Its ground snap also snaps a
    walker stepping off a too-steep bank 2 units down onto the bank's face. `vale-swim`'s wader
-   therefore leaves the bank in a jump and nobody glides along the floor. On a level face
+   therefore leaves the bank in a jump and nobody glides along the floor. On Greyhaven ground
+   4's fine ground (#1598), `vale-wolf-hunt`'s hunter walks the brook's natural bank below the
+   mill and Rapier's snap takes it 1.9 units down a tick before the engine's character follows
+   (tick 186). Its climb check (gap 5 below) therefore accepts a height difference the engine
+   reaches a tick before or after: the same step, one tick apart. Its horizontal divergence stays
+   bounded on every tick. On a level face
    (normal straight up) Rapier's slope handling finds no horizontal tangent, so a body settling
    the last fraction of a unit onto it lost its whole horizontal move for the tick (a knocked-back
    player in `vale-fights-32` fell 5 units behind, #861); when only level faces stop a settling

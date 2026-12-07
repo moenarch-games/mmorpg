@@ -1519,6 +1519,70 @@ mod tests {
     }
 
     #[test]
+    fn a_ray_meets_the_fine_ground() {
+        on_each_backend(a_ray_meets_the_fine_ground_on);
+    }
+
+    /// A shot or a line of sight over finer ground (#1625, #1598) meets the fine cells where
+    /// they lie, not the coarse ground they refine: straight down onto the channel's sloping
+    /// bank and bed, and slantwise along it.
+    fn a_ray_meets_the_fine_ground_on() {
+        let sub = 4;
+        let (columns, rows) = (3 * sub + 1, sub + 1);
+        let offsets = (0..rows)
+            .flat_map(|j| {
+                (0..columns).map(move |i| match (j, i) {
+                    (1..=3, 5..=7) => -60,
+                    (1..=3, 4 | 8) => -30,
+                    _ => 0,
+                })
+            })
+            .collect();
+        let terrain = crate::Terrain {
+            origin: [-800, -400],
+            step: 400,
+            columns: 5,
+            rows: 4,
+            heights: vec![100; 20],
+            patches: vec![crate::TerrainPatch {
+                cell: [1, 1],
+                cells: [3, 1],
+                subdivision: 4,
+                offsets,
+            }],
+        };
+        let mut world = world();
+        world.set_terrain(BodyId(1), terrain.clone());
+        for x in [-300, 0, 50, 200, 350] {
+            let ground = terrain.height_at(x, 200) as f32;
+            let hit = world
+                .cast_ray([x as f32, 300.0, 200.0], [0.0, -400.0, 0.0], |_| true)
+                .unwrap_or_else(|| panic!("no ground under {x}"));
+            let y = 300.0 - 400.0 * hit.fraction;
+            assert!(
+                (y - ground).abs() < 1.0,
+                "down at {x}: {y}, ground {ground}"
+            );
+        }
+        // Slantwise down over the channel's bed: it meets the far bank's slope.
+        let hit = world
+            .cast_ray([100.0, 150.0, 200.0], [400.0, -100.0, 0.0], |_| true)
+            .expect("the ray meets the far bank");
+        let x = 100.0 + 400.0 * hit.fraction;
+        assert!((x - 409.0).abs() < 20.0, "slant met the ground at x {x}");
+        // From exactly a fine cell's corner, back across the bed: it meets the near bank's slope,
+        // cells away (a shot launched from a whole-metre point, #1598).
+        let hit = world
+            .cast_ray([300.0, 80.0, 300.0], [-500.0, 0.0, -100.0], |_| true)
+            .expect("the ray from a corner meets the near bank");
+        let x = 300.0 - 500.0 * hit.fraction;
+        assert!(
+            (x + 33.0).abs() < 15.0,
+            "from a corner met the ground at x {x}"
+        );
+    }
+
+    #[test]
     fn a_unit_walks_down_into_a_fine_channel_and_out_again() {
         on_each_backend(a_unit_walks_down_into_a_fine_channel_and_out_again_on);
     }

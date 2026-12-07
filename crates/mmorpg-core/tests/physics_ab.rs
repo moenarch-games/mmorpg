@@ -684,9 +684,16 @@ fn check_brook_float(name: &str, rapier: &Trace, engine: &Trace) {
             .iter()
             .filter(|piece| {
                 let [x, y, z] = piece.body.position;
+                // Downstream along the course where the piece floats (#1598: Greyhaven ground 4's
+                // brook runs west to east).
+                #[allow(clippy::cast_precision_loss)]
+                let flow = channel.flow_at(x as i32, z as i32).map(|axis| axis as f32);
+                let speed = flow[0].hypot(flow[1]).max(f32::EPSILON);
+                let downstream =
+                    (piece.body.velocity[0] * flow[0] + piece.body.velocity[2] * flow[1]) / speed;
                 channel.contains(x as i32, z as i32)
                     && (y - brook_surface).abs() < 10.0
-                    && piece.body.velocity[2] > 0.5 * current
+                    && downstream > 0.5 * current
             })
             .count();
         println!(
@@ -806,7 +813,18 @@ fn check_climb(
             worst_allowance = worst_allowance.max(allowance);
             let d = [0, 1, 2].map(|axis| (p.position[axis] - q.position[axis]).abs());
             worst = worst.max(d[0].hypot(d[2])).max(d[1]);
-            if d[0].hypot(d[2]) > allowance || d[1] > allowance {
+            // Rapier's ground snap takes a walker down a too-steep bank's face a tick before the
+            // engine's character follows (difference 6 in `docs/PHYSICS_AB.md`; on Greyhaven
+            // ground 4's fine bank of the brook, #1598): a height the engine reaches a tick before
+            // or after is the same step, one tick apart. Horizontal divergence stays bounded.
+            let in_step = || {
+                [index.checked_sub(1), index.checked_add(1)]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|other| engine.snapshots.get(other)?.players.get(player))
+                    .any(|other| (p.position[1] - other.position[1]).abs() <= allowance)
+            };
+            if d[0].hypot(d[2]) > allowance || (d[1] > allowance && !in_step()) {
                 return Err(format!(
                     "tick {}: player {player} Rapier {:?} engine {:?} beyond {allowance:.2} units",
                     left.tick, p.position, q.position
