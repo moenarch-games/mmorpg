@@ -5022,6 +5022,199 @@ mod tests {
         });
     }
 
+    /// Nameplate evidence (#1651): the viewer, a selected wounded wolf, an idle wolf, a quest NPC
+    /// and four players at ordinary play distance, with the interface over the world, by day and
+    /// by night, as `day.png` and `night.png` in `MMORPG_NAMEPLATE_SHOTS`.
+    #[test]
+    #[ignore = "requires a GPU; writes review evidence"]
+    fn nameplate_evidence_shots() {
+        use crate::{
+            interaction::NpcContext,
+            ui::{GameUi, UiFrame, overlay::EguiPaint},
+        };
+        use mmorpg_client_model::hud::CombatHud;
+        use mmorpg_core::{
+            EntityKind, EntityRef, NpcId, UNITS_PER_METRE, ZoneCommand,
+            greyhaven_vale::units::templates::TIMBER_WOLF,
+        };
+        let Some(directory) = std::env::var_os("MMORPG_NAMEPLATE_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let size = [1280, 720];
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let mut zone =
+                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+            for player in 1..=5 {
+                zone.add_player(player).unwrap();
+                zone.apply_command(
+                    player,
+                    1,
+                    ZoneCommand::ChooseClass {
+                        class: u8::try_from(player % 4).unwrap(),
+                        sex: u8::try_from(player % 2).unwrap(),
+                    },
+                )
+                .unwrap();
+            }
+            let mut projection = loop {
+                zone.advance_tick().unwrap();
+                let projection = zone.snapshot_for_player(1).unwrap();
+                if projection.inventory.is_some() {
+                    break projection;
+                }
+            };
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            let now = Instant::now();
+            let mut presentation =
+                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
+            presentation.push(projection.clone(), now).unwrap();
+            let mut camera = OrbitCamera::default();
+            let view = presentation.camera_view(&mut camera, &world, now);
+            // Stand the scene in front of the camera, on the ground.
+            let viewer = projection
+                .entities
+                .iter()
+                .find(|unit| unit.entity() == EntityRef::Player(1))
+                .unwrap()
+                .clone();
+            let [vx, _, vz] = viewer.position.map(|p| p as f32 / UNITS_PER_METRE as f32);
+            let (fx, fz) = {
+                let (x, z) = (view.target[0] - view.eye[0], view.target[2] - view.eye[2]);
+                let length = x.hypot(z).max(1e-3);
+                (x / length, z / length)
+            };
+            let at = |ahead: f32, right: f32| {
+                let x = vx + fx * ahead - fz * right;
+                let z = vz + fz * ahead + fx * right;
+                let y = world.surface_y(x, z);
+                [x, y, z].map(|m| (m * UNITS_PER_METRE as f32).round() as i32)
+            };
+            let wolf = |id: u32, position, health_percent, level| {
+                let mut wolf = viewer.clone();
+                wolf.kind = EntityKind::Creature;
+                wolf.id = id;
+                wolf.appearance = TIMBER_WOLF.get();
+                wolf.position = position;
+                wolf.level = level;
+                wolf.health_percent = health_percent;
+                wolf.flags = mmorpg_core::EntityFlags {
+                    hostile: true,
+                    attackable: true,
+                    in_combat: health_percent < 100,
+                    ..Default::default()
+                };
+                wolf
+            };
+            let selected = wolf(9001, at(6.0, 1.8), 62, 4);
+            let idle = wolf(9002, at(13.0, -4.5), 100, 3);
+            projection.viewer.target = Some(selected.entity());
+            // A quest giver with a marker over its head (#1648).
+            let quest_npc = projection
+                .quests
+                .as_ref()
+                .and_then(|sheet| sheet.markers.first())
+                .map_or(NpcId::new(3), |marker| marker.npc);
+            projection.entities.retain(|unit| match unit.entity() {
+                EntityRef::Player(_) => true,
+                EntityRef::Npc(npc) => npc == quest_npc,
+                _ => false,
+            });
+            for (index, unit) in projection.entities.iter_mut().enumerate() {
+                match unit.entity() {
+                    EntityRef::Player(1) => {}
+                    EntityRef::Player(player) => {
+                        unit.position = at(9.5 + index as f32 * 0.4, 1.0 + player as f32 * 1.1);
+                        if player == 3 {
+                            unit.health_percent = 71;
+                        }
+                    }
+                    EntityRef::Npc(_) => unit.position = at(8.0, -2.6),
+                    _ => {}
+                }
+            }
+            assert!(
+                projection
+                    .entities
+                    .iter()
+                    .any(|unit| unit.entity() == EntityRef::Npc(quest_npc)),
+                "the quest NPC is in sight"
+            );
+            projection.entities.extend([selected, idle]);
+            // Several ticks, so interpolation settles every unit where it now stands.
+            for step in 1..=12 {
+                projection.tick += 1;
+                presentation
+                    .push(projection.clone(), now + Duration::from_millis(50 * step))
+                    .unwrap();
+            }
+            let later = now + Duration::from_millis(50 * 12 + 300);
+            for (name, hour) in [("day", 15.0), ("night", 22.5)] {
+                let view = presentation.camera_view(&mut camera, &world, later);
+                let mut frame = world.frame(0.0, false, view.eye, None);
+                frame
+                    .draws
+                    .extend(presentation.unit_draws(later, view).iter().cloned());
+                frame.lighting.set_hour(hour);
+                let mut ui = GameUi::new(&scenery);
+                ui.observe(&projection, &content, later);
+                let mut npc = NpcContext::default();
+                npc.observe(&projection);
+                let hud = CombatHud::from_projection(&projection);
+                let names = |entity| presentation.unit_name(entity);
+                let ui_frame = UiFrame {
+                    combat_overlay: Default::default(),
+                    snapshot: Some(&projection),
+                    content: &content,
+                    hud: Some(&hud),
+                    names: &names,
+                    forward: [fx, fz],
+                    connection: None,
+                    choosing: false,
+                    labels: presentation.labels(),
+                    project: &|point| {
+                        project_to_viewport(view, size, point).map(|[x, y]| egui::pos2(x, y))
+                    },
+                    eye: view.eye,
+                    interact_prompt: None,
+                };
+                let context = egui::Context::default();
+                crate::ui::theme::apply(&context);
+                let mut paint = EguiPaint::default();
+                for pass in 0..10 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(size[0] as f32, size[1] as f32),
+                        )),
+                        time: Some(f64::from(pass) * 0.1),
+                        ..Default::default()
+                    };
+                    let output = context.run_pass(input, |ctx| {
+                        let _ = ui.show(ctx, &ui_frame, &mut npc, later);
+                    });
+                    let _ = paint.prepare(&context, output);
+                }
+                let pixels = readback(&frame, &[], view, size, Some(&mut paint))
+                    .await
+                    .unwrap();
+                image::save_buffer(
+                    directory.join(format!("{name}.png")),
+                    &pixels,
+                    size[0],
+                    size[1],
+                    image::ExtendedColorType::Rgba8,
+                )
+                .unwrap();
+                println!("saved {name}.png");
+            }
+        });
+    }
+
     #[test]
     #[ignore = "requires a GPU; scripts/smoke-native.py runs this explicitly"]
     fn the_projected_combat_hud_changes_gpu_pixels() {

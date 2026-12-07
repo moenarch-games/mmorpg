@@ -70,6 +70,7 @@ import { carriedItems, QuaterniusUnits, type FaceFeature, type Hair, type Headwe
 import type { WorldSource, ZoneWorld } from "./world-source";
 import type { AudioPreferences, WorldSound } from "./world-sound";
 import { profileFacts, profilePhase, profiling } from "./frame-profile";
+import { NameplateLayer, type NameplateMode } from "./units/nameplates";
 
 /** No Interact cue (#1649): nothing to ring. */
 const NO_CUE: readonly number[] = [];
@@ -101,6 +102,8 @@ export type WorldViewElements = {
   waystone: WaystoneElements;
   vendor: VendorElements;
   quests: QuestElements;
+  /** The overhead nameplates' layer (#1651). */
+  nameplates: HTMLElement;
   depthsLoot: DepthsLootElements;
   party: PartyElements;
   chat: ChatElements;
@@ -313,6 +316,8 @@ export class WorldView {
   readonly #waystone: WaystonePanel;
   readonly #vendor: VendorPanel;
   readonly #quests: QuestPanel;
+  readonly #nameplates: NameplateLayer;
+  readonly #platePoint = new THREE.Vector3();
   readonly #chat: ChatFrame;
   readonly #depthsLoot: DepthsLootPanel;
   readonly #party: PartyFrame;
@@ -448,6 +453,7 @@ export class WorldView {
       this.#bags.close();
       this.#closeQuests();
     });
+    this.#nameplates = new NameplateLayer(elements.nameplates);
     // The quest dialog and log share the bag panes' places on screen, so they replace them.
     this.#quests = new QuestPanel(elements.quests, (command) => this.queueIntent(() => command), () => {
       this.#loot.close(false);
@@ -1431,7 +1437,7 @@ export class WorldView {
     this.#impacts.update(now);
     const roof = this.#roofOf(projection.raid ? (this.#raidSite(projection.units.count > 0 ? projection.units.position(0) : null)?.area ?? null) : null, scenery.scenery);
     this.#raidSmoke.update(projection.raid, roof?.top ?? null, roof?.span ?? [0, 0], now);
-    frame.unitNodes = this.#plan ? NO_NODES : this.#models.visibleNodes(presented.nodes);
+    frame.unitNodes = this.#plan ? NO_NODES : presented.nodes;
   }
 
   /** Camera: the orbit follows the viewer (or a focused opponent), rooms adapt the boom, and the listener follows the eye. */
@@ -1687,6 +1693,7 @@ export class WorldView {
     if (this.#interactPrompt.dataset.blocked !== blocked) { this.#interactPrompt.dataset.blocked = blocked; }
     this.#progressionHud.update(projection, now);
     this.#minimap.update(scenery.scenery, { x: self.x, z: self.z });
+    this.#placeNameplates(frame);
     this.#quests.placeMarkers(this.#markerPoints(frame.anchors, projection));
     // The atmosphere draws the sky (#600); the CSS sky remains only where the browser cannot draw it.
     const cssSky = !this.#gpuDrawn && !this.#lighting.drawsSky;
@@ -1740,6 +1747,7 @@ export class WorldView {
 
   /** Drops every per-unit and visual state; the next frame pushes the latest projection again. */
   #resetUnits(): void {
+    this.#nameplates.clear();
     if (this.#units) {
       this.#units.units.reset();
       this.#units.units.takeAudio();
@@ -1784,7 +1792,41 @@ export class WorldView {
     return this.#gpuState;
   }
 
-  /** Screen anchors above every projected NPC, from the camera this frame drew with. */
+  /** Which overhead nameplates show and their size (`hud.nameplates`, `hud.nameplate_scale`, #1651). */
+  setNameplates(mode: NameplateMode, scale: number): void {
+    this.#nameplates.setOptions(mode, scale);
+  }
+
+  /**
+   * The overhead nameplates over this frame's units (#1651), from the camera this frame drew with: the shared rules
+   * pick and arrange them, the layer moves its pooled plates. A map view hides them with the units.
+   */
+  #placeNameplates(frame: WorldFrame): void {
+    if (this.#plan) {
+      this.#nameplates.clear();
+      return;
+    }
+    const { projection, view } = frame;
+    const canvas = this.#elements.canvas;
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    const point = this.#platePoint;
+    const camera = this.#camera;
+    const project = (at: readonly [number, number, number]) => {
+      point.set(at[0], at[1], at[2]).project(camera);
+      return point.z > -1 && point.z < 1 ? { x: ((point.x + 1) / 2) * width, y: ((1 - point.y) / 2) * height } : null;
+    };
+    // The selection's locally predicted health, as the target frame shows it until the zone answers.
+    const combat = frame.combatOverlay;
+    const target = projection.viewer.target;
+    const health = combat?.[8] ?? -1;
+    const provisional = target?.kind === "creature" && target.id === combat?.[6] && health >= 0
+      ? { key: `creature:${target.id}`, health } : undefined;
+    this.#nameplates.setReducedMotion(!this.#animate);
+    this.#nameplates.update(projection, this.#quests.markedNpcs(), frame.presented.units, project, view.eye, { width, height }, provisional);
+  }
+
+  /** Screen anchors above every projected NPC, from the camera this frame drew with; over its nameplate when it has one. */
   #markerPoints(anchors: ReadonlyMap<string, { x: number; feetY: number; z: number }>, projection: ProjectionView): MarkerPoint[] {
     const canvas = this.#elements.canvas;
     const width = canvas.clientWidth;
@@ -1797,6 +1839,11 @@ export class WorldView {
         continue;
       }
       const npc = units.id(index);
+      const plated = this.#nameplates.markerPoints.get(npc);
+      if (plated) {
+        points.push({ npc, x: plated.x, y: plated.y, onScreen: true });
+        continue;
+      }
       const anchor = anchors.get(entityKey({ kind: "npc", id: npc }));
       if (!anchor) {
         continue;

@@ -1759,6 +1759,57 @@
       ]
     },
     {
+      "id": "nameplate-arrange",
+      "description": "Overhead nameplates (#1651): one frame's arrangement of a crowd's plates by mmorpg-client-model's nameplates::arrange, which both clients run each frame (the browser through one mmorpg-wasm call). The loudest and nearest 24 plates are placed, each tried at its anchor and at most three plate heights up against the plates already placed. Emitted by mmorpg-client-model's nameplate_work example.",
+      "dimensions": {
+        "units": {
+          "description": "plates competing for one small patch of screen"
+        }
+      },
+      "scalePoints": [
+        {
+          "units": 32
+        },
+        {
+          "units": 64
+        },
+        {
+          "units": 128
+        }
+      ],
+      "metrics": [
+        {
+          "name": "overlap_tests",
+          "unit": "tests",
+          "signal": "operation-count",
+          "notes": "Rectangle tests against the plates already placed: at most 24 plates times 4 heights each, however many units are in sight (nameplates::MAX_OVERLAP_TESTS).",
+          "budget": {
+            "max": 1104
+          },
+          "growth": [
+            {
+              "dimension": "units",
+              "bound": "constant"
+            }
+          ]
+        },
+        {
+          "name": "plates_placed",
+          "unit": "plates",
+          "signal": "operation-count",
+          "budget": {
+            "max": 24
+          },
+          "growth": [
+            {
+              "dimension": "units",
+              "bound": "constant"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "id": "own-movement-prediction",
       "description": "Hosted client movement (#1508): reconcile the own Greyhaven body and run one fresh tick with the shared movement and physics rules.",
       "dimensions": { "pending_ticks": { "description": "ticks of local movement with the intent still awaiting acknowledgement" } },

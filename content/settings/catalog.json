@@ -1084,6 +1084,69 @@
     {
       "target": "shared",
       "definition": {
+        "id": "hud.nameplates",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "all",
+            "relevant",
+            "selected"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "all"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.nameplates",
+        "metadata": {
+          "label_key": "settings.hud.nameplates.label",
+          "category_key": "settings.category.hud",
+          "order": 30,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.hud"
+          ],
+          "description_key": "settings.hud.nameplates.description"
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.nameplate_scale",
+        "kind": {
+          "type": "number",
+          "min": 0.75,
+          "max": 1.5
+        },
+        "default": {
+          "type": "number",
+          "value": 1
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.nameplate_scale",
+        "metadata": {
+          "label_key": "settings.hud.nameplate_scale.label",
+          "category_key": "settings.category.hud",
+          "order": 40,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.hud"
+          ],
+          "description_key": "settings.hud.nameplate_scale.description"
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
         "id": "hud.player_frame.anchor",
         "kind": {
           "type": "choice",
@@ -2268,7 +2331,14 @@
     "settings.choice.bottom_left": "Bottom left",
     "settings.choice.bottom": "Bottom",
     "settings.choice.bottom_right": "Bottom right",
-    "settings.search.hud": "hud interface layout panels frames scale opacity",
+    "settings.search.hud": "hud interface layout panels frames scale opacity nameplates names health bars",
+    "settings.hud.nameplates.label": "Nameplates",
+    "settings.hud.nameplates.description": "Which units show a name and health bar overhead. Quest markers always show.",
+    "settings.choice.all": "All units",
+    "settings.choice.relevant": "Enemies, party and selection",
+    "settings.choice.selected": "Selection only",
+    "settings.hud.nameplate_scale.label": "Nameplate size",
+    "settings.hud.nameplate_scale.description": "Scales overhead names and health bars.",
     "settings.hud.ui_scale.label": "Interface scale",
     "settings.hud.ui_scale.description": "Scales every HUD panel. Choose Edit HUD in the game menu to move, scale and hide panels.",
     "settings.hud.panel_opacity.label": "Panel background opacity",

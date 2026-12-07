@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
-import type { RendererSceneNode, ThreeSceneRenderer } from "@moritzbrantner/three-d-renderer";
+import type { ThreeSceneRenderer } from "@moritzbrantner/three-d-renderer";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { LitMaterial } from "@moritzbrantner/three-lighting";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -2264,7 +2264,6 @@ export class QuaterniusUnits {
   readonly #rest: RestClip;
   readonly #assets = new Map<QuaterniusKind, Asset | "loading" | "failed">();
   readonly #settled = new Map<QuaterniusKind, Promise<boolean>>();
-  readonly #hiddenBars = new Set<string>();
   readonly #instances = new Map<string, Instance>();
   /**
    * Materials of dropped units, disposed two updates later (#855): a changed look's new figure draws with the same
@@ -2484,23 +2483,12 @@ export class QuaterniusUnits {
     return typeof asset === "object" ? asset.physiqueSupport?.(sex === "female" ? figureKeys().female : figureKeys().male) ?? [] : [];
   }
 
-  /** A figure whose individual look is loading has no health bar until it appears. */
-  visibleNodes(nodes: readonly RendererSceneNode[]): readonly RendererSceneNode[] {
-    return this.#hiddenBars.size === 0 ? nodes : nodes.filter((node) => !this.#hiddenBars.has(node.id));
-  }
-
-  #hideBars(id: string): void {
-    this.#hiddenBars.add(`${id}-health-0`);
-    this.#hiddenBars.add(`${id}-health-1`);
-  }
-
   /**
    * Poses every imported unit, and returns where each caster's spell starts in the world: its `channel`
    * point on the posed hand (#612), for {@link SharedUnits.setChannelOrigins}.
    */
   update(units: readonly ImportedRequest[], viewer: { headwear: Headwear; hair: Hair; face: FaceChoice; physique?: PhysiqueLook | null; sex?: "male" | "female"; detail?: FaceDetailSave | null }):
     { entity: EntityRef; point: [number, number, number] }[] {
-    this.#hiddenBars.clear();
     this.#updates += 1;
     this.#disposeRetired(this.#updates - 2);
     const seen = new Set<string>();
@@ -2516,7 +2504,7 @@ export class QuaterniusUnits {
       const look = unit.kind !== "Ranger" ? null
         : unit.look ?? (own && !unit.resident ? { sex: viewer.sex ?? "male", hair: viewer.hair, face: viewer.face, physique: viewer.physique ?? null, detail: viewer.detail ?? null } : null);
       const playerFigure = look?.sex === "female" ? figureKeys().female : figureKeys().male;
-      if (unit.kind === "Ranger" && !unit.resident && asset.playerReady?.(playerFigure) === false) { this.#hideBars(unit.id); continue; }
+      if (unit.kind === "Ranger" && !unit.resident && asset.playerReady?.(playerFigure) === false) { continue; }
       const resident = unit.kind === "Ranger" && this.#residentsLoaded ? unit.resident : null;
       // Until its preset loads, a player keeps the bundle's default look.
       let outfit: ClassOutfit | null = null;
@@ -2535,7 +2523,7 @@ export class QuaterniusUnits {
       const garments = unit.kind === "Ranger" && (!unit.resident || (unit.wearer !== null && look !== null)) &&
         asset.garmentsReady?.(sex, classId, drops, own ? viewer.headwear : null) ? { sex, classId, drops } as const : null;
       // A resident dressed from the library never waits for the Ranger figures' presets.
-      if (unit.kind === "Ranger" && unit.resident && !garments && !this.#residentsLoaded) { this.#hideBars(unit.id); continue; }
+      if (unit.kind === "Ranger" && unit.resident && !garments && !this.#residentsLoaded) { continue; }
       const dress: Dress = {
         loadout: unit.loadout, headwear: own ? viewer.headwear : null, hair: look?.hair ?? null,
         face: look?.face ?? null, physique: look?.physique ?? null, detail: look?.detail ?? null, resident: garments ? unit.resident : resident,
@@ -2558,8 +2546,6 @@ export class QuaterniusUnits {
         if (unit.id === "selection-preview" && instance && instance.kind === unit.kind) {
           seen.add(unit.id);
           this.#pose(instance, asset, unit);
-        } else {
-          this.#hideBars(unit.id);
         }
         continue;
       }

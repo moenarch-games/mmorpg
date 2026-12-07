@@ -58,7 +58,32 @@
       "npc": "#78dc78",
       "player": "#8cbeff",
       "neutral": "#ffe678"
+    },
+    "nameplate": {
+      "backing": "#070b0ed9",
+      "edge": "#000000b3",
+      "edge_selected": "#e5cf86",
+      "health_friendly": "#4fb661",
+      "health_hostile": "#c9483c",
+      "health_neutral": "#d0ad45",
+      "trail": "#f4e7c2c0",
+      "level": "#d9c58f",
+      "tapped": "#9aa39e",
+      "shadow": "#000000d0",
+      "quest": "#ffd84a",
+      "quest_in_progress": "#b9b9b9"
     }
+  },
+  "nameplate": {
+    "bar_width": 88,
+    "bar_width_selected": 104,
+    "bar_height": 5,
+    "bar_height_selected": 7,
+    "name": 13,
+    "name_selected": 15,
+    "level": 11,
+    "gap": 3,
+    "marker": 30
   },
   "radius": {
     "panel": 10,

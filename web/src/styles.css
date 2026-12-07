@@ -948,17 +948,82 @@ kbd {
   .quest-line { transition: none; }
   .quest-marker[data-fresh=true] { animation: none; filter: drop-shadow(0 0 6px #ffd84a); }
 }
-/* Markers follow NPC heads on screen; they never take pointer input. */
+/* Markers follow NPC heads on screen, over their nameplates; they never take pointer input. */
 .quest-markers { position: fixed; z-index: 2; inset: 0; overflow: hidden; pointer-events: none; }
 .quest-marker {
   position: absolute;
   top: 0;
   left: 0;
-  color: #ffd84a;
-  font: 700 1.9rem/1 Georgia, serif;
-  text-shadow: 0 0 3px #000, 0 2px 4px rgb(0 0 0 / 70%);
+  color: var(--ui-game-nameplate-quest);
+  font: 700 var(--ui-nameplate-marker)/1 Georgia, serif;
+  text-shadow: 0 0 2px var(--ui-game-nameplate-shadow), 0 0 4px var(--ui-game-nameplate-shadow), 0 2px 4px rgb(0 0 0 / 70%);
 }
-.quest-marker[data-marker=in-progress] { color: #b9b9b9; }
+.quest-marker[data-marker=in-progress] { color: var(--ui-game-nameplate-quest-in-progress); }
+
+/*
+ * Overhead nameplates (#1651): one compact plate per unit, a name line over a slim health bar, in the shared theme's
+ * nameplate measures and colours. The world view places each plate's bottom centre at its unit's anchor; quiet plates
+ * (healthy idle friends) are muted and carry no bar, the selection is larger with a gold-edged bar.
+ */
+.nameplates { position: fixed; z-index: 1; inset: 0; overflow: hidden; pointer-events: none; }
+.nameplate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ui-nameplate-gap);
+  transform-origin: 50% 100%;
+  white-space: nowrap;
+  will-change: transform;
+}
+.nameplate-line {
+  display: flex;
+  align-items: baseline;
+  gap: .3em;
+  font: 600 var(--ui-nameplate-name)/1.2 system-ui, sans-serif;
+  letter-spacing: .01em;
+  text-shadow: -1px 0 var(--ui-game-nameplate-shadow), 1px 0 var(--ui-game-nameplate-shadow), 0 -1px var(--ui-game-nameplate-shadow),
+    0 1px var(--ui-game-nameplate-shadow), 0 1px 3px rgb(0 0 0 / 60%);
+}
+.nameplate-level { color: var(--ui-game-nameplate-level); font-size: var(--ui-nameplate-level); font-weight: 600; }
+.nameplate[data-tone=hostile] .nameplate-name { color: var(--ui-game-disposition-hostile); }
+.nameplate[data-tone=npc] .nameplate-name { color: var(--ui-game-disposition-npc); }
+.nameplate[data-tone=player] .nameplate-name { color: var(--ui-game-disposition-player); }
+.nameplate[data-tone=neutral] .nameplate-name { color: var(--ui-game-disposition-neutral); }
+.nameplate[data-tapped=true] .nameplate-name { color: var(--ui-game-nameplate-tapped); }
+.nameplate[data-emphasis=quiet] .nameplate-line { opacity: .82; }
+.nameplate-bar {
+  position: relative;
+  width: var(--ui-nameplate-bar-width);
+  height: var(--ui-nameplate-bar-height);
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--ui-game-nameplate-backing);
+  box-shadow: inset 0 0 0 1px var(--ui-game-nameplate-edge);
+}
+.nameplate-bar[hidden] { display: none; }
+.nameplate-fill,
+.nameplate-trail {
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  max-width: calc(100% - 2px);
+  border-radius: 2px;
+}
+.nameplate-fill { background: linear-gradient(rgb(255 255 255 / 10%) 0 40%, transparent 40%), var(--ui-game-nameplate-health-friendly); }
+.nameplate[data-tone=hostile] .nameplate-fill { background-color: var(--ui-game-nameplate-health-hostile); }
+.nameplate[data-tone=neutral] .nameplate-fill { background-color: var(--ui-game-nameplate-health-neutral); }
+/* Health just lost lingers briefly behind the fill, which is always current; never under reduced motion. */
+.nameplate-trail { background: var(--ui-game-nameplate-trail); transition: width 450ms ease-in 150ms; }
+.nameplates[data-reduced-motion=true] .nameplate-trail { display: none; }
+@media (prefers-reduced-motion: reduce) { .nameplate-trail { display: none; } }
+.nameplate[data-emphasis=selected] .nameplate-line { font-size: var(--ui-nameplate-name-selected); }
+.nameplate[data-emphasis=selected] .nameplate-bar {
+  width: var(--ui-nameplate-bar-width-selected);
+  height: var(--ui-nameplate-bar-height-selected);
+  box-shadow: inset 0 0 0 1px var(--ui-game-nameplate-edge-selected);
+}
 
 /* Zone chat: received lines and a text field in the bottom-right corner. */
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

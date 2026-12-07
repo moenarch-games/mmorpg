@@ -623,6 +623,11 @@ impl GameUi {
             self.sheets.quests.as_ref(),
             &mut self.floating,
             now,
+            world_labels::PlateInput {
+                options: self.settings.preferences.nameplates(),
+                reduced_motion,
+                provisional: frame.combat_overlay.target_health,
+            },
         );
         self.unit_frames(ctx, frame, snapshot, &mut intents);
         self.action_bar(ctx, frame, snapshot, &mut intents);
@@ -927,14 +932,17 @@ impl GameUi {
                         .class
                         .map_or("Adventurer", |c| front_end::class_card(c.class).name);
                     let name = self.character_name.as_deref().unwrap_or("You");
-                    ui.label(
-                        RichText::new(format!("{name} · level {} {class}", viewer.level)).strong(),
+                    frame_heading(
+                        ui,
+                        name.to_owned(),
+                        theme::color(theme::shared().color.text_heading),
+                        Some(format!("Level {} {class}", viewer.level)),
                     );
                     bar(
                         ui,
                         fraction(viewer.health, viewer.max_health),
                         format!("{} / {}", viewer.health, viewer.max_health),
-                        Color32::from_rgb(40, 170, 60),
+                        theme::color(theme::game().nameplate.health_friendly),
                     );
                     if let Some(resource) = viewer.resource {
                         let estimate = frame.combat_overlay.resource;
@@ -1044,8 +1052,13 @@ impl GameUi {
                     let title = frames::target_title(&(frame.names)(target), unit);
                     match unit {
                         Some(unit) => {
-                            let color = world_labels::plate_color(unit.kind, unit.flags.hostile);
-                            ui.label(RichText::new(title).strong().color(color));
+                            let tone = mmorpg_client_model::nameplates::Tone::of(unit);
+                            let color = if unit.flags.tapped_by_other {
+                                theme::color(theme::game().nameplate.tapped)
+                            } else {
+                                theme::color(tone.name_color())
+                            };
+                            frame_heading(ui, title, color, None);
                             if let Some(status) = frames::target_status(Some(unit)) {
                                 ui.label(status);
                             } else {
@@ -1070,11 +1083,16 @@ impl GameUi {
                                             format!("≈{percent:.0}% (−{} estimated)", impact.damage)
                                         },
                                     );
-                                bar(ui, percent / 100.0, text, Color32::from_rgb(40, 170, 60));
+                                bar(ui, percent / 100.0, text, theme::color(tone.health_color()));
                             }
                         }
                         None => {
-                            ui.label(RichText::new(title).strong());
+                            frame_heading(
+                                ui,
+                                title,
+                                theme::color(theme::shared().color.text_muted),
+                                None,
+                            );
                             ui.label(frames::target_status(None).unwrap_or_default());
                         }
                     }
@@ -1717,13 +1735,43 @@ fn party_can_invite(snapshot: &ZoneSnapshot) -> bool {
     }
 }
 
+/// A unit frame bar: the nameplates' bar shape at frame size (#1651), its value written over it
+/// in outlined small text.
 fn bar(ui: &mut egui::Ui, fill: f32, text: String, color: Color32) {
-    ui.add(
-        egui::ProgressBar::new(fill)
-            .fill(color)
-            .text(RichText::new(text).color(Color32::WHITE))
-            .desired_height(16.0),
+    let (rect, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0), egui::Sense::hover());
+    let painter = ui.painter();
+    let edge = theme::color(theme::game().nameplate.edge);
+    world_labels::bar_shape(painter, rect, fill, None, color, edge, 1.0);
+    let galley = painter.layout_no_wrap(
+        text,
+        egui::FontId::proportional(theme::shared().text.small - 1.0),
+        Color32::WHITE,
     );
+    let at = rect.center() - galley.size() / 2.0;
+    world_labels::outlined(painter, at, &galley, 1.0);
+}
+
+/// A unit frame's heading (#1651): the name strong in its colour, and to the right the level
+/// in the nameplates' level colour.
+fn frame_heading(ui: &mut egui::Ui, name: String, color: Color32, level: Option<String>) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(name)
+                .strong()
+                .size(theme::shared().text.body)
+                .color(color),
+        );
+        if let Some(level) = level {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    RichText::new(level)
+                        .size(theme::shared().text.small)
+                        .color(theme::color(theme::game().nameplate.level)),
+                );
+            });
+        }
+    });
 }
 
 fn cast_bar(ui: &mut egui::Ui, cast: mmorpg_core::CastView) {

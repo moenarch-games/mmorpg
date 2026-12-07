@@ -559,6 +559,12 @@ export class ClassHud {
     const texts = hudTexts(snapshot);
     setText(frame.name, texts.targetTitle ?? "");
     const shown = texts.targetStatus === null && record >= 0;
+    // The nameplates' colours (#1651): whose side the target is on, and whether another player claimed it.
+    const kind = record >= 0 ? units.kind(record) : null;
+    const tone = kind === null ? null : units.has(record, "hostile") ? "hostile"
+      : kind === "npc" ? "npc" : kind === "player" ? "player" : "neutral";
+    setData(frame.root, "tone", tone);
+    setData(frame.root, "tapped", record >= 0 && units.has(record, "tappedByOther") ? "true" : null);
     const percent = shown ? units.healthPercent(record) : 0;
     setStyle(frame.health, "--fill", `${shown ? provisionalHealth ?? percent : percent}%`);
     frame.health.parentElement?.setAttribute("aria-valuenow", String(percent));

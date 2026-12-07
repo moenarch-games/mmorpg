@@ -48,6 +48,7 @@ EXAMPLES = [
     ("mmorpg-presentation", "presentation_work"),
     ("mmorpg-client", "crowd_frame_work"),
     ("mmorpg-client-model", "prediction_work"),
+    ("mmorpg-client-model", "nameplate_work"),
     ("mmorpg-wasm", "projection_ingest"),
     ("mmorpg-wasm", "unit_layout"),
     ("mmorpg-wasm", "seeded_content"),

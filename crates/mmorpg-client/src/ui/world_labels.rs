@@ -1,12 +1,15 @@
-//! World-space interface: nameplates and NPC quest `!`/`?` markers above the
-//! presented units, and floating combat text over the units it concerns. Which
-//! texts a projection raises is the shared client rule
-//! ([`mmorpg_client_model::combat_text`], #1234); this module only draws them.
+//! World-space interface: nameplates (name, level and a slim health bar, #1651) and NPC quest
+//! `!`/`?` markers above the presented units, and floating combat text over the units it
+//! concerns. Which units carry a plate and where a crowd's plates go
+//! ([`mmorpg_client_model::nameplates`]) and which texts a projection raises
+//! ([`mmorpg_client_model::combat_text`], #1234) are shared client rules; this module only draws
+//! them.
 //! Purely cosmetic: events are lossy, and everything shown already appears in
 //! the frames and logs.
 use egui::{Align2, Color32, FontId, Pos2};
 use mmorpg_client_model::combat_text::{COMBAT_TEXT_MS, CombatTextFeed, MAX_FLOATING_TEXTS};
 pub use mmorpg_client_model::combat_text::{CombatText, CombatTextKind};
+use mmorpg_client_model::nameplates::{self, NameplateOptions};
 use mmorpg_client_model::theme::{self, GameColors, Rgba};
 use mmorpg_core::{EntityKind, EntityRef, QuestMarker, QuestSheet, ZoneSnapshot};
 // std's on native targets; in a browser the page's clock (#1291).
@@ -93,11 +96,106 @@ pub fn plate_color(kind: EntityKind, hostile: bool) -> Color32 {
     color(game().disposition(kind, hostile))
 }
 
-/// Labels this far from the eye are not drawn.
-const LABEL_RANGE_METRES: f32 = 60.0;
+/// What the nameplates read besides the projection: the stored options, the motion preference
+/// and the selection's locally predicted health, shown until the zone answers.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlateInput {
+    pub options: NameplateOptions,
+    pub reduced_motion: bool,
+    pub provisional: Option<(EntityRef, f32)>,
+}
+
+/// How long lost health lingers as a shrinking trail behind the fill.
+const TRAIL_SECONDS: f32 = 0.45;
+
+/// Text with a one-pixel dark outline: legible over bright sky and grass and dark interiors
+/// alike, without a block behind it.
+pub fn outlined(
+    painter: &egui::Painter,
+    at: Pos2,
+    galley: &std::sync::Arc<egui::Galley>,
+    alpha: f32,
+) {
+    outlined_by(painter, at, galley, alpha, 1.0);
+}
+
+fn outlined_by(
+    painter: &egui::Painter,
+    at: Pos2,
+    galley: &std::sync::Arc<egui::Galley>,
+    alpha: f32,
+    width: f32,
+) {
+    let shadow = color(game().nameplate.shadow).gamma_multiply(alpha);
+    for offset in [
+        [-1.0, 0.0],
+        [1.0, 0.0],
+        [0.0, -1.0],
+        [0.0, 1.0],
+        [1.0, 1.0],
+        [-0.7, -0.7],
+        [0.7, -0.7],
+        [-0.7, 0.7],
+    ] {
+        painter.galley_with_override_text_color(
+            at + egui::vec2(offset[0], offset[1]) * width,
+            galley.clone(),
+            shadow,
+        );
+    }
+    painter.galley(at, galley.clone(), Color32::WHITE);
+}
+
+/// The shared bar shape of the slim nameplate bars and the larger unit frame bars (#1651): a dark
+/// rounded backing with a one-pixel edge, the trail of health just lost and the current fill,
+/// both from the left.
+pub fn bar_shape(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    fill: f32,
+    trail: Option<f32>,
+    fill_color: Color32,
+    edge: Color32,
+    alpha: f32,
+) {
+    let plate = &game().nameplate;
+    let radius = (rect.height() * 0.5).min(3.0);
+    painter.rect_filled(rect, radius, color(plate.backing).gamma_multiply(alpha));
+    let inner = rect.shrink(1.0);
+    let share = |value: f32| {
+        egui::Rect::from_min_size(
+            inner.min,
+            egui::vec2(inner.width() * value.clamp(0.0, 1.0), inner.height()),
+        )
+    };
+    if let Some(trail) = trail.filter(|trail| *trail > fill) {
+        painter.rect_filled(
+            share(trail),
+            radius - 1.0,
+            color(plate.trail).gamma_multiply(alpha),
+        );
+    }
+    if fill > 0.0 {
+        painter.rect_filled(share(fill), radius - 1.0, fill_color.gamma_multiply(alpha));
+        // A faint top light gives the fill a little depth.
+        let top = share(fill);
+        painter.rect_filled(
+            egui::Rect::from_min_size(top.min, egui::vec2(top.width(), top.height() * 0.4)),
+            radius - 1.0,
+            Color32::from_white_alpha(26).gamma_multiply(alpha),
+        );
+    }
+    painter.rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(1.0, edge.gamma_multiply(alpha)),
+        egui::StrokeKind::Inside,
+    );
+}
 
 /// Paints nameplates, quest markers and floating combat text behind every
 /// interface window.
+#[allow(clippy::too_many_arguments)]
 pub fn paint(
     ctx: &egui::Context,
     snapshot: &ZoneSnapshot,
@@ -108,17 +206,24 @@ pub fn paint(
     quests: Option<&QuestSheet>,
     texts: &mut FloatingTexts,
     now: Instant,
+    input: PlateInput,
 ) {
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Background,
         egui::Id::unique("world-labels"),
     ));
-    let viewer = EntityRef::Player(snapshot.viewer_id);
     let anchor_of = |entity| labels.iter().find(|l| l.entity == entity);
+    let marker_of = |entity| match entity {
+        EntityRef::Npc(npc) => quests
+            .and_then(|sheet| sheet.markers.iter().find(|m| m.npc == npc))
+            .map(|m| m.marker),
+        _ => None,
+    };
+    // The shared rules: which units carry a plate, how loud, and where a crowd's plates go.
+    let mut views = Vec::new();
+    let mut candidates = Vec::new();
+    let mut points = Vec::new();
     for label in labels {
-        if label.entity == viewer {
-            continue;
-        }
         let Some(record) = snapshot
             .entities
             .iter()
@@ -126,9 +231,6 @@ pub fn paint(
         else {
             continue;
         };
-        if record.flags.dead {
-            continue;
-        }
         let distance = label
             .anchor
             .iter()
@@ -136,62 +238,132 @@ pub fn paint(
             .map(|(a, e)| (a - e) * (a - e))
             .sum::<f32>()
             .sqrt();
-        if distance > LABEL_RANGE_METRES {
-            continue;
-        }
         let Some(at) = project(label.anchor) else {
             continue;
         };
-        let fade = (1.0 - (distance - LABEL_RANGE_METRES * 0.7) / (LABEL_RANGE_METRES * 0.3))
-            .clamp(0.0, 1.0);
-        let alpha = |c: Color32| c.gamma_multiply(fade);
-        let targeted = snapshot.viewer.target == Some(label.entity);
-        let name = names(label.entity);
-        let color = plate_color(record.kind, record.flags.hostile);
-        let size = if targeted { 15.0 } else { 13.0 };
-        // A dark offset copy keeps the name legible over bright sky and grass.
-        painter.text(
-            at + egui::vec2(1.0, 1.0),
-            Align2::CENTER_BOTTOM,
-            &name,
-            FontId::proportional(size),
-            alpha(Color32::from_black_alpha(200)),
-        );
-        let rect = painter.text(
-            at,
-            Align2::CENTER_BOTTOM,
-            &name,
-            FontId::proportional(size),
-            alpha(color),
-        );
-        let marker = match label.entity {
-            EntityRef::Npc(npc) => quests
-                .and_then(|sheet| sheet.markers.iter().find(|m| m.npc == npc))
-                .map(|m| m.marker),
-            _ => None,
-        };
-        if let Some(marker) = marker {
-            let (glyph, color) = match marker {
-                QuestMarker::Available => ("!", Color32::from_rgb(255, 210, 0)),
-                QuestMarker::Complete => ("?", Color32::from_rgb(255, 210, 0)),
-                QuestMarker::InProgress => ("?", Color32::from_gray(170)),
-            };
-            let top = Pos2::new(at.x, rect.top() - 2.0);
-            painter.text(
-                top + egui::vec2(2.0, 2.0),
-                Align2::CENTER_BOTTOM,
-                glyph,
-                FontId::proportional(34.0),
-                alpha(Color32::from_black_alpha(220)),
-            );
-            painter.text(
-                top,
-                Align2::CENTER_BOTTOM,
-                glyph,
-                FontId::proportional(34.0),
-                alpha(color),
-            );
+        let marker = marker_of(label.entity);
+        if marker.is_some() && !record.flags.dead && distance <= nameplates::RANGE_METRES {
+            // Quest markers show whatever the plate setting, over the plate when it has one.
+            points.push((label.entity, at, distance));
         }
+        let Some(view) = nameplates::plate(
+            snapshot,
+            record,
+            &names(label.entity),
+            marker.is_some(),
+            input.options,
+        ) else {
+            continue;
+        };
+        let scale = input.options.scale * nameplates::distance_scale(distance);
+        let size = nameplates::plate_size(&view, scale);
+        candidates.push(nameplates::Candidate {
+            x: at.x,
+            y: at.y,
+            distance,
+            emphasis: view.emphasis,
+            width: size.width,
+            height: size.height,
+        });
+        views.push((view, size));
+    }
+    let screen = ctx.content_rect();
+    let (placed, _) = nameplates::arrange(&candidates, [screen.width(), screen.height()]);
+    let plate = &game().nameplate;
+    let mut tops: Vec<(EntityRef, Pos2, f32)> = Vec::with_capacity(placed.len());
+    for spot in &placed {
+        let (view, size) = &views[spot.index];
+        let alpha = spot.alpha
+            * if view.emphasis == nameplates::Emphasis::Quiet {
+                0.82
+            } else {
+                1.0
+            };
+        let bottom = Pos2::new(spot.x, spot.y);
+        // The bar, when it shows, sits at the bottom; the name line above it.
+        let mut name_bottom = bottom.y;
+        if let Some(health) = view.health {
+            let shown = input
+                .provisional
+                .filter(|(entity, _)| *entity == view.entity)
+                .map_or(f32::from(health), |(_, hp)| hp);
+            let bar = egui::Rect::from_center_size(
+                Pos2::new(bottom.x, bottom.y - size.bar_height / 2.0),
+                egui::vec2(size.bar_width, size.bar_height),
+            );
+            let trail = (!input.reduced_motion).then(|| {
+                ctx.animate_value_with_time(
+                    egui::Id::unique(("nameplate-trail", view.entity)),
+                    shown,
+                    TRAIL_SECONDS,
+                ) / 100.0
+            });
+            let edge = if view.selected() {
+                color(plate.edge_selected)
+            } else {
+                color(plate.edge)
+            };
+            bar_shape(
+                &painter,
+                bar,
+                shown / 100.0,
+                trail,
+                color(view.tone.health_color()),
+                edge,
+                alpha,
+            );
+            name_bottom = bar.top() - size.gap;
+        }
+        let name = painter.layout_no_wrap(
+            view.name.clone(),
+            FontId::proportional(size.name),
+            color(view.name_color()).gamma_multiply(alpha),
+        );
+        let level = view.level.map(|level| {
+            painter.layout_no_wrap(
+                level.to_string(),
+                FontId::proportional(size.level),
+                color(plate.level).gamma_multiply(alpha),
+            )
+        });
+        let space = size.name * 0.3;
+        let line_width = name.size().x + level.as_ref().map_or(0.0, |level| level.size().x + space);
+        let left = bottom.x - line_width / 2.0;
+        let name_top = name_bottom - name.size().y;
+        if let Some(level) = &level {
+            // The level sits on the name's baseline, smaller and muted.
+            let at = Pos2::new(left, name_bottom - level.size().y - size.name * 0.06);
+            outlined(&painter, at, level, alpha);
+        }
+        let name_left = left + level.as_ref().map_or(0.0, |level| level.size().x + space);
+        outlined(&painter, Pos2::new(name_left, name_top), &name, alpha);
+        tops.push((view.entity, Pos2::new(bottom.x, name_top), alpha));
+    }
+    // Quest markers over their NPC's plate, or its anchor when it shows none.
+    for (entity, at, distance) in points {
+        let Some(marker) = marker_of(entity) else {
+            continue;
+        };
+        let (top, alpha) = tops.iter().find(|(plated, ..)| *plated == entity).map_or(
+            (at, nameplates::distance_alpha(distance)),
+            |(_, top, alpha)| (*top, *alpha),
+        );
+        let (glyph, tint) = match marker {
+            QuestMarker::Available => ("!", plate.quest),
+            QuestMarker::Complete => ("?", plate.quest),
+            QuestMarker::InProgress => ("?", plate.quest_in_progress),
+        };
+        // The plate kept room for it; a quest NPC without a plate hangs it at its anchor.
+        let size = theme::shared().nameplate.marker
+            * input.options.scale
+            * nameplates::distance_scale(distance);
+        let galley = painter.layout_no_wrap(
+            glyph.to_owned(),
+            FontId::proportional(size),
+            color(tint).gamma_multiply(alpha),
+        );
+        let at = Pos2::new(top.x - galley.size().x / 2.0, top.y - galley.size().y);
+        outlined_by(&painter, at, &galley, alpha, 2.0);
     }
     for (text, born, lane) in texts.alive(now) {
         let Some(at) = anchor_of(text.anchor).and_then(|l| project(l.anchor)) else {

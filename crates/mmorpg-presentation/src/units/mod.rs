@@ -1,5 +1,5 @@
 //! Shared unit presentation (#184 part 2): procedural units and imported figures,
-//! locomotion and action poses, spell visuals, health bars and target rings, and the
+//! locomotion and action poses, spell visuals and target rings, and the
 //! clip choice for imported models. Both clients feed it sampled (interpolated)
 //! units and their latest projection; each client then skins its imported models
 //! with its own provider and draws everything else exactly as returned.
@@ -60,13 +60,6 @@ use imported::{Kind, Loadout, Outfit, Playback, Reaction, Region, Resident};
 use kit::{Frame, IQ, Primitive, Resources, offset, qa, qm};
 use player::Hat;
 
-const HEALTH_BAR_WIDTH: f32 = 1.0;
-const HEALTH_BAR_BACKGROUND: [f32; 3] = [0.12, 0.12, 0.14];
-const HEALTH_BAR_FILL: [f32; 3] = [0.18, 0.9, 0.25];
-/// The viewer's own bar (#873): shorter, thinner and a muted green, so it reads below the
-/// hotbar and unit frame that already carry the exact value.
-const SELF_HEALTH_BAR_SCALE: f32 = 0.6;
-const SELF_HEALTH_BAR_FILL: [f32; 3] = [0.05, 0.24, 0.08];
 /// How much a corpse's imported model darkens.
 const CORPSE_TINT: f32 = 0.6;
 /// The Druid companion's green tint (#296) on the CC0 wolf model hostile Timber Wolves also use.
@@ -198,7 +191,8 @@ pub struct FrameInput<'a> {
     pub seconds: f64,
     pub dt: f64,
     pub reduced_motion: bool,
-    /// Camera heading the health bars face.
+    /// Camera heading. Health bars, which faced it, moved into the clients' screen-space
+    /// nameplates (#1651); kept so camera-facing draws need no new input.
     pub bar_yaw: f32,
 }
 
@@ -376,7 +370,6 @@ pub struct UnitPresenter {
     tick_clock: TickClock,
     provisional_swing: Option<u32>,
     provisional_impact: Option<u32>,
-    provisional_health: Option<(EntityRef, f32)>,
     /// The development body overlay (#39): each unit's authoritative body drawn over its model.
     bodies: bool,
     /// Each unit under a stun the client saw the zone apply, until when (#582).
@@ -468,7 +461,6 @@ impl UnitPresenter {
             tick_clock: TickClock::default(),
             provisional_swing: None,
             provisional_impact: None,
-            provisional_health: None,
             bodies: false,
             stuns: BTreeMap::new(),
             hastes: BTreeMap::new(),
@@ -699,7 +691,6 @@ impl UnitPresenter {
         self.preparation = None;
         self.provisional_swing = None;
         self.provisional_impact = None;
-        self.provisional_health = None;
         self.resources = Resources::default();
         self.structures =
             crate::structures::Structures::on_scenery(self.content.pieces(), &self.scenery);
@@ -812,7 +803,6 @@ impl UnitPresenter {
     ) {
         use mmorpg_core::{PredictedStrike, StrikeVariant, WeaponFamily};
         let source = EntityRef::Player(snapshot.viewer_id);
-        self.provisional_health = overlay.target_health;
         if let Some(swing) = overlay.swing
             && self.provisional_swing != Some(swing.sequence)
             && self.class_of(snapshot, source).is_some()
@@ -2639,11 +2629,7 @@ impl UnitPresenter {
             {
                 out.draws.push(trail);
             }
-            // The viewer on the selection turntable is previewed, not in play: no bar.
-            let previewed = viewer && input.viewer.preview_yaw.is_some();
-            if !dead && entity.kind() != EntityKind::Npc && !previewed && !awaited {
-                self.health_bar(&mut out.draws, &id, unit, half, input.bar_yaw, viewer);
-            }
+            // Health shows in each client's screen-space nameplate (#1651), not as world boxes.
             if entity.kind() != EntityKind::Player && snapshot.viewer.target == Some(entity) {
                 let mut ring = self.resources.primitive(
                     format!("{id}-target-ring"),
@@ -3336,77 +3322,6 @@ impl UnitPresenter {
             ));
         }
         body
-    }
-
-    fn health_bar(
-        &mut self,
-        draws: &mut Vec<Draw>,
-        id: &str,
-        unit: &SampledUnit,
-        half: [f32; 3],
-        yaw: f32,
-        viewer: bool,
-    ) {
-        let position = [
-            unit.centre[0],
-            unit.centre[1] + half[1] + 0.3,
-            unit.centre[2],
-        ];
-        let (scale, fill) = if viewer {
-            (SELF_HEALTH_BAR_SCALE, SELF_HEALTH_BAR_FILL)
-        } else {
-            (1.0, HEALTH_BAR_FILL)
-        };
-        let bar_width = HEALTH_BAR_WIDTH * scale;
-        let mut bars = vec![(
-            position,
-            [bar_width + 0.04, 0.12 * scale, 0.04],
-            HEALTH_BAR_BACKGROUND,
-        )];
-        let hp = self
-            .provisional_health
-            .filter(|(target, _)| *target == unit.record.entity() && !unit.record.flags.dead)
-            .map_or_else(
-                || f32::from(unit.record.health_percent.min(100)),
-                |(_, hp)| hp,
-            );
-        let width = bar_width * hp / 100.0;
-        if width > 0.0 {
-            // Local +X is screen-left. Shift the fill toward that edge, and
-            // toward the eye (-local Z) so the background cannot obscure it.
-            let left = (bar_width - width) / 2.0;
-            let front = -0.035;
-            bars.push((
-                [
-                    position[0] + left * yaw.cos() + front * yaw.sin(),
-                    position[1],
-                    position[2] + front * yaw.cos() - left * yaw.sin(),
-                ],
-                [width, 0.08 * scale, 0.02],
-                fill,
-            ));
-        }
-        for (index, (p, size, color)) in bars.into_iter().enumerate() {
-            let mut draw = self.resources.draw(
-                format!("{id}-health-{index}"),
-                "box",
-                0xffffff,
-                Frame {
-                    p: p.map(f64::from),
-                    q: qa(1, f64::from(yaw)),
-                },
-                size.map(|s| f64::from(s) * 0.5),
-            );
-            draw.material.color = color.map(|v| {
-                if v <= 0.003_130_8 {
-                    v * 12.92
-                } else {
-                    1.055 * v.powf(1. / 2.4) - 0.055
-                }
-            });
-            draw.material.unlit = true;
-            draws.push(draw);
-        }
     }
 }
 

@@ -31,6 +31,8 @@ export const SETTING = {
   renderResolution: "graphics.render_resolution",
   worldDetail: "graphics.world_detail",
   renderScale: "graphics.render_scale",
+  nameplates: "hud.nameplates",
+  nameplateScale: "hud.nameplate_scale",
 } as const;
 
 /** The graphics presets (#1383), lowest first; `graphics.quality` is one of them or `auto`. */
@@ -131,7 +133,16 @@ export type ClientPreferences = {
   audio: { masterVolume: number; effectsVolume: number; uiVolume: number; muted: boolean };
   /** The HUD layout's stored values (`hud.*`, #1650), which `hud/hud-layout.ts` reads. */
   hud: Readonly<Record<string, SettingValue>>;
+  /** Which overhead nameplates show and their size (`hud.nameplates`, `hud.nameplate_scale`, #1651). */
+  nameplates: { mode: NameplateMode; scale: number };
 };
+
+export const NAMEPLATE_MODES = ["all", "relevant", "selected"] as const;
+export type NameplateMode = (typeof NAMEPLATE_MODES)[number];
+
+function nameplateMode(value: SettingValue | undefined): NameplateMode {
+  return value?.type === "choice" && (NAMEPLATE_MODES as readonly string[]).includes(value.value) ? value.value as NameplateMode : "all";
+}
 
 /** What the renderers take of the graphics settings (#1383). */
 export type GraphicsPreferences = Pick<ClientPreferences, "graphicsQuality" | "quality" | "worldDetail" | "renderScale">;
@@ -200,6 +211,10 @@ export function clientPreferences(values: Readonly<Record<string, SettingValue>>
       muted: muted?.type === "bool" && muted.value === true,
     },
     hud: Object.fromEntries(Object.entries(values).filter(([id]) => id.startsWith("hud."))),
+    nameplates: {
+      mode: nameplateMode(values[SETTING.nameplates]),
+      scale: Math.min(1.5, Math.max(0.75, numberValue(values[SETTING.nameplateScale], 1))),
+    },
   };
 }
 
