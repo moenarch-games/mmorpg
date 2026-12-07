@@ -2024,6 +2024,7 @@ impl ZoneSimulation {
             player.strafe = Axis::Zero;
             player.jump_pending = false;
             player.roll = crate::Roll::Ready;
+            player.tail = None;
             player.guard = crate::GuardState::default();
         });
         self.notify(player_id, ZoneEvent::Died { entity, killer });

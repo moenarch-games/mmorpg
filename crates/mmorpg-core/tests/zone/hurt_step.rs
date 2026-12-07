@@ -31,6 +31,9 @@ fn hurt_work_follows_the_fights_and_not_the_sleepers() {
             (1..=pairs).contains(&run.reactions_advanced),
             "{label}: {run:?}"
         );
+        // Each fighter's landing tail is visited until its strike ends it (#1692); the wolves
+        // have none.
+        assert_eq!(run.tails_advanced, pairs, "{label}: {run:?}");
     }
 }
 

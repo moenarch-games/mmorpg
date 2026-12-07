@@ -41,7 +41,9 @@ mod shapes;
 mod tracks;
 pub use bound::{CAST_TRACK_IDS, HurtBound, PlanBound, ROUNDING_UNITS, plan_bound};
 pub use shapes::{blow_point, measured_volumes};
-pub use tracks::{TRACK_STEP_TICKS, get_up_ticks, loop_track, reaction_ticks, track_keys};
+pub use tracks::{
+    ROLL_TURN, TRACK_STEP_TICKS, get_up_ticks, loop_track, reaction_ticks, track_keys,
+};
 
 /// What a volume is part of; labels for debugging and review only, every part takes the same
 /// damage.
@@ -304,13 +306,32 @@ pub fn loop_seconds(tick: f64, rate: u16, cycle: u32) -> f64 {
 }
 
 /// Ticks between two keys of `track`: every tick for a hit reaction (#1627), whose short, quick
-/// clip a blend over several ticks would trail; [`TRACK_STEP_TICKS`] for the others.
+/// clip a blend over several ticks would trail, for a dodge roll, whose tumble turns the body
+/// over faster than a blend of keys three ticks apart follows, and for a running strike, whose
+/// first ticks blend the drawn body out of the run's stride within three ticks (#1692);
+/// [`TRACK_STEP_TICKS`] for the others.
 #[must_use]
 pub const fn track_step(track: HurtTrack) -> u16 {
     match track {
-        HurtTrack::Reaction(..) => 1,
+        HurtTrack::Reaction(..)
+        | HurtTrack::Roll
+        | HurtTrack::Strike(_, StrikeVariant::Running) => 1,
         _ => TRACK_STEP_TICKS,
     }
+}
+
+/// The yaw a humanoid's dodge roll's tail (#1692) turns its keys to `since` ticks after the
+/// roll ended: the facing, turned by the share of `turn` (the drawn heading's turn off the
+/// facing as the roll ended, signed yaw units) both clients still draw then ([`ROLL_TURN`]).
+#[must_use]
+pub fn roll_tail_yaw(facing: u16, turn: i16, since: u64) -> u16 {
+    let share = usize::try_from(since)
+        .ok()
+        .and_then(|at| ROLL_TURN.get(at))
+        .copied()
+        .unwrap_or(0);
+    let off = i32::from(turn) * i32::from(share) / 1_000;
+    facing.wrapping_add_signed(i16::try_from(off).unwrap_or(turn))
 }
 
 /// The most volumes one body has.

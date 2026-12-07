@@ -41,6 +41,9 @@ pub struct HurtStepRun {
     pub hurt_bound_rejections: usize,
     /// Hit reactions the reaction step advanced (#1627): the struck wolves' flinches.
     pub reactions_advanced: usize,
+    /// Landing tails the tail step advanced or ended (#1692): each fighter's, until its strike
+    /// ends it.
+    pub tails_advanced: usize,
     /// Strikes that landed over the measured ticks.
     pub landed: usize,
 }
@@ -159,6 +162,9 @@ pub fn warm_zone(
         state.players[index].position = [x, 90.0, z];
         state.players[index].facing = NORTH;
         state.creatures[index].position = [x, 45.0, z + 110.0];
+        // Each fighter has just landed (#1692): its body is still drawn finishing the landing
+        // until its first strike ends the tail.
+        state.players[index].combat.tail = mmorpg_core::hurt_volume::TrackTail::land();
     }
     let mut zone = ZoneSimulation::from_snapshot(state, content)?;
     for _ in 0..WARM_UP_TICKS {
@@ -206,6 +212,7 @@ pub fn measure_with(
         run.hurt_distance_evaluations = run
             .hurt_distance_evaluations
             .max(work.hurt_distance_evaluations);
+        run.tails_advanced = run.tails_advanced.max(work.tails_advanced);
         run.hurt_bound_tests = run.hurt_bound_tests.max(work.hurt_bound_tests);
         run.hurt_bound_rejections = run.hurt_bound_rejections.max(work.hurt_bound_rejections);
         run.reactions_advanced = run.reactions_advanced.max(work.reactions_advanced);
@@ -233,13 +240,14 @@ pub fn measure_with(
 pub fn sample(pairs: usize, idle: usize, crowd: usize) -> Result<String, Box<dyn Error>> {
     let run = measure(pairs, idle, crowd)?;
     Ok(format!(
-        "{{\"dimensions\":{{\"pairs\":{pairs},\"idle\":{idle},\"crowd\":{crowd}}},\"metrics\":{{\"hurt_bodies_placed\":{},\"hurt_volume_tests\":{},\"hurt_distance_evaluations\":{},\"hurt_bound_tests\":{},\"hurt_bound_rejections\":{},\"reactions_advanced\":{}}}}}",
+        "{{\"dimensions\":{{\"pairs\":{pairs},\"idle\":{idle},\"crowd\":{crowd}}},\"metrics\":{{\"hurt_bodies_placed\":{},\"hurt_volume_tests\":{},\"hurt_distance_evaluations\":{},\"hurt_bound_tests\":{},\"hurt_bound_rejections\":{},\"reactions_advanced\":{},\"tails_advanced\":{}}}}}",
         run.hurt_bodies_placed,
         run.hurt_volume_tests,
         run.hurt_distance_evaluations,
         run.hurt_bound_tests,
         run.hurt_bound_rejections,
-        run.reactions_advanced
+        run.reactions_advanced,
+        run.tails_advanced
     ))
 }
 

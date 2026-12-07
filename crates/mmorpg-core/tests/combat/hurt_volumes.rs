@@ -227,3 +227,86 @@ fn volumes_turn_with_the_facing_and_a_roll_tucks_the_head_low() {
         "head, torso and two parts of each limb"
     );
 }
+
+/// After a roll and a landing the zone's volumes follow the body both clients still draw
+/// finishing them (#1692): the roll's track runs on past the roll, its frame easing back from
+/// the roll's travel to the facing, the landing's past its recovery; a step ends either at
+/// once, and a restored zone follows a tail on.
+#[test]
+fn a_roll_and_a_landing_keep_their_tails_until_the_body_moves() {
+    use mmorpg_core::hurt::HurtTrack;
+    let player = EntityRef::Player(1);
+    let mut zone = zone(content([0, -2_000], NORTH, false));
+    zone.advance_tick().unwrap();
+    zone.apply_command(1, 1, ZoneCommand::Roll).unwrap();
+    let rolled = u64::from(mmorpg_core::roll::ROLL_TICKS);
+    let mut tail = Vec::new();
+    for _ in 0..rolled + 120 {
+        zone.advance_tick().unwrap();
+        match zone.hurt_track(player) {
+            Some((HurtTrack::Roll, tick, yaw)) if tick >= rolled => tail.push((tick, yaw)),
+            Some((HurtTrack::Roll, ..)) => assert!(tail.is_empty(), "the roll resumed"),
+            _ => {}
+        }
+    }
+    assert!(tail.len() > 30, "the roll's tail: {tail:?}");
+    assert_eq!(tail[0].0, rolled, "the tail begins as the roll ends");
+    // A standing roll goes straight back: its tail turns from there to the facing.
+    let off = |yaw: u16| i32::from(yaw.cast_signed()).abs();
+    assert!(off(tail[0].1) > 28_000, "{tail:?}");
+    assert!(off(tail.last().unwrap().1) < 1_000, "{tail:?}");
+    assert!(
+        tail.windows(2).all(|pair| off(pair[1].1) <= off(pair[0].1)),
+        "{tail:?}"
+    );
+    // A jump lands, and its landing's track runs on past its recovery until the body steps.
+    zone.apply_command(1, 2, ZoneCommand::Jump).unwrap();
+    let recovery = u64::from(mmorpg_core::LANDING_RECOVERY_TICKS);
+    let mut landed = None;
+    for _ in 0..200 {
+        zone.advance_tick().unwrap();
+        if let Some((HurtTrack::Land, tick, _)) = zone.hurt_track(player)
+            && tick >= recovery + 10
+        {
+            landed = Some(tick);
+            break;
+        }
+    }
+    assert!(landed.is_some(), "the landing's tail");
+    // A restored zone follows the tail on.
+    let content = Arc::clone(zone.content());
+    let mut restored = ZoneSimulation::from_snapshot(zone.snapshot().unwrap(), content).unwrap();
+    zone.advance_tick().unwrap();
+    restored.advance_tick().unwrap();
+    assert_eq!(zone.hurt_track(player), restored.hurt_track(player));
+    zone.apply_command(
+        1,
+        3,
+        ZoneCommand::Move {
+            forward: 1,
+            strafe: 0,
+            facing: NORTH,
+        },
+    )
+    .unwrap();
+    for _ in 0..3 {
+        zone.advance_tick().unwrap();
+    }
+    zone.apply_command(
+        1,
+        4,
+        ZoneCommand::Move {
+            forward: 0,
+            strafe: 0,
+            facing: NORTH,
+        },
+    )
+    .unwrap();
+    for _ in 0..20 {
+        zone.advance_tick().unwrap();
+        assert!(
+            !matches!(zone.hurt_track(player), Some((HurtTrack::Land, ..))),
+            "a step ends the landing's tail for good"
+        );
+    }
+}

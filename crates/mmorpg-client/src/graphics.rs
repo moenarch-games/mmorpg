@@ -2851,10 +2851,16 @@ mod tests {
             // (a flinch), 1 a critical one (a stagger), 2 Shield Bash (a knockback), the
             // cameras on the beast.
             Struck(mmorpg_core::CreatureFamily, u8),
+            // #1692: a plain jump's landing and a standing roll, each left to play out while the
+            // body stands, so the zone's volumes follow the drawn tail after the zone has ended
+            // the action.
+            Land,
+            Recover,
         }
         use Act::{
             Beast, Cast, Chain, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle, Jump, Kerb,
-            Knock, Ledge, Light, Over, Roll, Run, Running, Shot, Staggered, Struck, Under, Walk,
+            Knock, Land, Ledge, Light, Over, Recover, Roll, Run, Running, Shot, Staggered, Struck,
+            Under, Walk,
         };
         // The commands a step case's walker sends on `frame` (#1640): up (+Z) and back down.
         let step_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -3046,6 +3052,8 @@ mod tests {
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Jump),
             (PlayerClass::Warden, None, "sword", Roll),
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Roll),
+            (PlayerClass::Warden, None, "sword", Land),
+            (PlayerClass::Warden, None, "sword", Recover),
             (PlayerClass::Warden, None, "sword", Guard),
             (PlayerClass::Warden, None, "sword", Death),
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Death),
@@ -3097,6 +3105,8 @@ mod tests {
                     Shot => "shot",
                     Jump => "jump",
                     Roll => "roll",
+                    Land => "landing-tail",
+                    Recover => "roll-recovery",
                     Guard => "guard",
                     Death => "death",
                     Beast => "wolf",
@@ -3389,8 +3399,9 @@ mod tests {
                         .unwrap_or(130),
                     Running => 650,
                     Shot => 600,
-                    Jump | Roll | Death | Beast | Over | Under | Flight | FlightWalk | Kerb
-                    | Ledge | Light | Heavy | Knock | Down | Staggered | Struck(..) => 130,
+                    Jump | Roll | Land | Recover | Death | Beast | Over | Under | Flight
+                    | FlightWalk | Kerb | Ledge | Light | Heavy | Knock | Down | Staggered
+                    | Struck(..) => 130,
                     Guard => 120,
                     Idle => 300,
                     Walk | Run => 3_000,
@@ -3695,6 +3706,8 @@ mod tests {
                     Running | Shot => (110, &[]),
                     Jump => (150, &[]),
                     Roll => (130, &[]),
+                    Land => (170, &[]),
+                    Recover => (120, &[]),
                     Over => (130, &[]),
                     Under => (175, &[]),
                     Flight | Kerb | Ledge => (160, &[]),
@@ -3817,6 +3830,12 @@ mod tests {
                             74 => commands.push(swing),
                             _ => {}
                         },
+                        Land | Recover => match frame_index {
+                            0 => commands.push(stop),
+                            4 if act == Land => commands.push(ZoneCommand::Jump),
+                            4 => commands.push(ZoneCommand::Roll),
+                            _ => {}
+                        },
                         Roll => match frame_index {
                             0 | 76 => commands.push(stop),
                             4 | 72 => commands.push(ZoneCommand::Roll),
@@ -3932,11 +3951,13 @@ mod tests {
                     // and a creature's blow ball while it winds up.
                     let debug = zone.hitbox_debug();
                     // A jump or roll carries the striker away: the cameras follow its body.
-                    if matches!(act, Jump | Roll | Over | Under | Walk | Run)
-                        && let Some(body) = debug
-                            .bodies
-                            .iter()
-                            .find(|body| body.entity == EntityRef::Player(1))
+                    if matches!(
+                        act,
+                        Jump | Roll | Land | Recover | Over | Under | Walk | Run
+                    ) && let Some(body) = debug
+                        .bodies
+                        .iter()
+                        .find(|body| body.entity == EntityRef::Player(1))
                     {
                         camera_at = [
                             body.centre[0] as f32 / 100.,
