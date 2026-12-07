@@ -80,6 +80,8 @@ KITS = {
     # Placed only by a terrain candidate under review so far (#1598, `--candidate`).
     'greyhaven-masonry.kit.': (ROOT / 'web/public/scenery/greyhaven-masonry.kit',
                                'greyhaven-masonry-descriptor'),
+    # The Wolfrun ruins' stone (#1693).
+    'monuments.kit.': (ROOT / 'web/public/buildings/monuments.kit', 'monuments-descriptor'),
 }
 # The procedural models walked as a whole: one hull of all they draw.
 WHOLE = ('Ramp',)
@@ -308,9 +310,15 @@ def write_dressing(placements, path):
         sx, sy, sz = (s / 1000 for s in placement['scale'])
         turn = placement['yaw'] / 65536 * math.tau
         c, s = math.cos(turn), math.sin(turn)
+        # A lean after the turn (`Placed::frame`, #1693): about the asset's X, then its Z.
+        pitch, roll = (t / 65536 * math.tau for t in placement.get('tilt', (0, 0)))
+        cp, sp, cr, sr = math.cos(pitch), math.sin(pitch), math.cos(roll), math.sin(roll)
         base = len(generated['vertices'])
         for x, y, z in mesh['vertices']:
             x, y, z = x * sx, y * sy, z * sz
+            # mmorpg_presentation::geometry::rz, then rx; level placements pass unchanged.
+            x, y = cr * x - sr * y, sr * x + cr * y
+            y, z = cp * y - sp * z, sp * y + cp * z
             # mmorpg_presentation::geometry::ry: +Z turns toward +X.
             generated['vertices'].append([units(c * x + s * z) + offset[0], units(y) + offset[1],
                                           units(-s * x + c * z) + offset[2]])

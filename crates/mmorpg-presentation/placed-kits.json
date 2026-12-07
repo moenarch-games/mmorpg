@@ -175,6 +175,51 @@
         "greyhaven-masonry.kit.wall-2m-h15",
         "greyhaven-masonry.kit.wall-2m-h20"
       ]
+    },
+    {
+      "name": "monuments",
+      "bundle": "buildings/monuments.kit",
+      "descriptor": "monuments-descriptor",
+      "about": "The monuments kit's weathered stone pieces as the overgrown Wolfrun ruins (#1693): a sealed mausoleum, memorial walls, broken columns, drums, a statue, an obelisk and urns.",
+      "entries": [
+        "monuments.kit.broken-column",
+        "monuments.kit.column-drum",
+        "monuments.kit.mausoleum-sealed",
+        "monuments.kit.memorial-wall",
+        "monuments.kit.obelisk",
+        "monuments.kit.statue",
+        "monuments.kit.urn"
+      ]
+    },
+    {
+      "name": "moss",
+      "bundle": "scenery/moss.kit",
+      "descriptor": "moss-descriptor",
+      "about": "Cushion moss over the Wolfrun ruins' stone and the shady ground round them (#1693, asset-tooling#554).",
+      "entries": [
+        "moss.kit.corner-strip",
+        "moss.kit.edge-drape",
+        "moss.kit.foot-ring",
+        "moss.kit.ground-mat",
+        "moss.kit.scatter",
+        "moss.kit.step-strip",
+        "moss.kit.top-cap"
+      ]
+    },
+    {
+      "name": "ivy",
+      "bundle": "scenery/ivy.kit",
+      "descriptor": "ivy-descriptor",
+      "about": "English ivy up the Wolfrun ruins' walls and columns and creeping over their ground (#1693, asset-tooling#552).",
+      "entries": [
+        "ivy.kit.column-wrap",
+        "ivy.kit.corner-wrap",
+        "ivy.kit.curtain",
+        "ivy.kit.ground-creeper",
+        "ivy.kit.pedestal-patch",
+        "ivy.kit.runner",
+        "ivy.kit.wall-patch"
+      ]
     }
   ]
 }

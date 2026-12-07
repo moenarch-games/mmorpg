@@ -187,6 +187,18 @@
       "about": "Greyhaven's waterside masonry (asset-tooling#915): dry-stone channel walls, steps, abutments, house foundations and bed stones. Only a terrain candidate places it so far (#1598)."
     },
     {
+      "dest": "scenery/moss.kit",
+      "release": "moss",
+      "archive": "moss.kit",
+      "about": "Cushion moss for stone and shady ground (asset-tooling#554): caps, drapes, foot rings, strips and ground mats, walk-through. The Wolfrun ruins place it (#1693)."
+    },
+    {
+      "dest": "scenery/ivy.kit",
+      "release": "ivy",
+      "archive": "ivy.kit",
+      "about": "English ivy for walls, columns and ground (asset-tooling#552), walk-through. The Wolfrun ruins place it (#1693)."
+    },
+    {
       "dest": "scenery/greyhaven.nature",
       "release": "greyhaven-nature",
       "archive": "greyhaven.nature",
