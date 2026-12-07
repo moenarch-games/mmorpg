@@ -249,12 +249,12 @@ mod tests {
     fn the_adopted_brook_level_is_the_last_adopted_world_s() {
         let set = ADOPTED
             .iter()
+            .rev()
             .filter_map(|source| source.world.as_ref())
-            .filter_map(|files| {
+            .find_map(|files| {
                 let world: serde_json::Value = serde_json::from_str(files.world).unwrap();
                 world.pointer("/brook/surface")?.as_i64()
             })
-            .last()
             .map(|surface| i32::try_from(surface).unwrap());
         assert_eq!(greyhaven_vale::candidate::ADOPTED_BROOK_SURFACE, set);
         let folders = std::fs::read_dir(concat!(

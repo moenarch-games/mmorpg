@@ -200,10 +200,10 @@ pub fn removed_dressing() -> impl Iterator<Item = &'static str> {
 pub fn creature_at(id: u32) -> Option<[i32; 2]> {
     CHANGES
         .iter()
+        .rev()
         .flat_map(|world| &world.spawns)
-        .filter(|spawn| spawn.creature == Some(id))
+        .find(|spawn| spawn.creature == Some(id))
         .map(|spawn| spawn.at)
-        .last()
 }
 
 /// Where the refinements stand person `id`, if one re-places them.
@@ -211,10 +211,10 @@ pub fn creature_at(id: u32) -> Option<[i32; 2]> {
 pub fn npc_at(id: u32) -> Option<[i32; 2]> {
     CHANGES
         .iter()
+        .rev()
         .flat_map(|world| &world.spawns)
-        .filter(|spawn| spawn.npc == Some(id))
+        .find(|spawn| spawn.npc == Some(id))
         .map(|spawn| spawn.at)
-        .last()
 }
 
 /// Where the refinements put evidence spot `name`, if one re-places it.
@@ -222,17 +222,17 @@ pub fn npc_at(id: u32) -> Option<[i32; 2]> {
 pub fn evidence_at(name: &str) -> Option<[i32; 3]> {
     CHANGES
         .iter()
+        .rev()
         .flat_map(|world| &world.evidence)
-        .filter(|spot| spot.spot == name)
+        .find(|spot| spot.spot == name)
         .map(|spot| spot.at)
-        .last()
 }
 
 static COURSE: LazyLock<Option<BrookCourse>> = LazyLock::new(|| {
     let course = CHANGES
         .iter()
-        .filter_map(|world| world.brook.get("course"))
-        .last()?;
+        .rev()
+        .find_map(|world| world.brook.get("course"))?;
     let course: BrookCourse =
         serde_json::from_value(course.clone()).expect("an embedded brook.course is valid");
     let valid = |points: &[[i32; 2]], bed: &[[i32; 2]]| {
