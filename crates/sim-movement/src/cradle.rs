@@ -23,13 +23,12 @@
 //! static geometry. A restored world answers as the unbroken run would, and nothing is stored.
 
 use sim_foundation::entity::PLAYER_BODY_BASE;
-use sim_foundation::physics::{BodyId, RayHit, Vec3i, World};
+use sim_foundation::physics::{BodyId, RayHit, World};
 
 /// How far (units) the casts look. A body resting in a crease sits within the controller's
 /// contact offset (a quarter unit) of the faces; one this far from them still moves.
 pub const CRADLE_REACH_UNITS: f32 = 2.0;
-/// The controller's contact offset (units): a moving body's capsule rests this far above its
-/// game centre, as [`crate::climb`] probes it.
+/// The controller's contact offset (units): how far a body resting against a face keeps from it.
 const CONTACT_OFFSET: f32 = 0.25;
 /// How far (units) the cast for a face the body already touches looks: the contact offset,
 /// with as much again to spare.
@@ -52,12 +51,12 @@ fn length(a: [f32; 3]) -> f32 {
     libm::sqrtf(dot(a, a))
 }
 
-/// The body's capsule as the controller holds it, cast against static content and terrain.
+/// The body's capsule as the controller holds it, trimmed by its posture (#1605), cast against
+/// static content and terrain. A body held low under an overhang rests in a crease on its
+/// shorter capsule; its whole box would start inside the overhang and meet nothing (#1667).
 struct Caster<'a> {
     world: &'a World,
     body: BodyId,
-    origin: [f32; 3],
-    half_extents: Vec3i,
 }
 
 impl Caster<'_> {
@@ -73,7 +72,7 @@ impl Caster<'_> {
         let own = self.body;
         let world = self.world;
         world
-            .cast_shape(self.origin, self.half_extents, translation, |body| {
+            .cast_body(own, translation, 0.0, |body| {
                 body != own
                     && body.0 < PLAYER_BODY_BASE
                     && world.body(body).is_none_or(|body| !body.is_moving())
@@ -95,19 +94,13 @@ pub fn cradled(world: &World, body: BodyId) -> bool {
 #[must_use]
 pub fn cradled_counted(world: &World, body: BodyId, work: &mut CradleWork) -> bool {
     work.reads += 1;
-    let Some(rigid) = world
+    if !world
         .body(body)
-        .filter(|rigid| rigid.is_moving() && !rigid.weightless())
-    else {
+        .is_some_and(|rigid| rigid.is_moving() && !rigid.weightless())
+    {
         return false;
-    };
-    let [x, y, z] = rigid.exact_position();
-    let caster = Caster {
-        world,
-        body,
-        origin: [x, y + CONTACT_OFFSET, z],
-        half_extents: rigid.half_extents(),
-    };
+    }
+    let caster = Caster { world, body };
     // Straight down onto an upward face.
     let Some(under) = caster
         .face([0.0, -1.0, 0.0], CRADLE_REACH_UNITS, work)
@@ -219,6 +212,37 @@ mod tests {
         let mut work = CradleWork::default();
         assert!(cradled_counted(&world, BODY, &mut work), "at {resting:?}");
         assert_eq!(work, CradleWork { reads: 1, casts: 2 });
+    }
+
+    /// A body held low (#1605) rests in the V on its shorter capsule under a slab its whole box
+    /// would reach into (#1667): the casts are of the capsule it has, so it is cradled.
+    #[test]
+    fn a_body_held_low_under_a_slab_is_cradled_on_its_capsule() {
+        let mut world = world(vec![
+            ramp(1, 100, 173, RampRise::NegZ),
+            ramp(2, 100, 173, RampRise::PosZ),
+        ]);
+        drop_in(&mut world, [0, 300, 0], 0);
+        let low = sim_foundation::physics::Trim { bottom: 0, top: 60 };
+        world.set_trim(BODY, low).unwrap();
+        for _ in 0..120 {
+            world.step().unwrap();
+        }
+        let resting = world.body(BODY).unwrap().exact_position();
+        // The slab's underside 20 units below the box's top, 40 above the capsule's.
+        #[allow(clippy::cast_possible_truncation)]
+        let underside = resting[1] as i32 + 90 - 20;
+        world
+            .add_body(RigidBody::fixed(
+                BodyId(3),
+                Vec3i::new(0, underside + 50, 0),
+                Vec3i::new(300, 50, 300),
+            ))
+            .unwrap();
+        world.step().unwrap();
+        assert_eq!(world.body(BODY).unwrap().exact_position(), resting);
+        assert!(!world.grounded(BODY), "physics stands on no steep face");
+        assert!(cradled(&world, BODY), "at {resting:?}");
     }
 
     /// One steep face alone keeps the body sliding, and a body in free fall meets nothing:
