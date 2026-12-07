@@ -143,7 +143,8 @@ const AFTER_NATURE: [&str; 14] = [
         "/../../content/greyhaven/dressing/basin-rim.json"
     )),
     // The overgrown tomb precinct in Wolfrun Woods' southern clearing (#1693): the monuments
-    // kit's stone with the shrine kit's arch and flagstones, moss, ivy and undergrowth, composed
+    // kit's stone with the shrine kit's arch and flagstones, moss, ivy and undergrowth, and the
+    // old-growth kit's hero trees, roots, ferns and floor scatter (#1706), composed
     // by `content/greyhaven/authoring/wolfrun_ruins.py`.
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -847,7 +848,8 @@ mod tests {
                 "masonry",
                 "monuments",
                 "moss",
-                "ivy"
+                "ivy",
+                "old-growth"
             ]
         );
         // The Sunken Shrine (#431): every one of the kit's 14 modules, 40 placed with the

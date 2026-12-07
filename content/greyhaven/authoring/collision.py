@@ -82,6 +82,9 @@ KITS = {
                                'greyhaven-masonry-descriptor'),
     # The Wolfrun ruins' stone (#1693).
     'monuments.kit.': (ROOT / 'web/public/buildings/monuments.kit', 'monuments-descriptor'),
+    # The ruins' hero trees' trunks and mossy boulders (#1706).
+    'greyhaven-old-growth.kit.': (ROOT / 'web/public/scenery/greyhaven-old-growth.kit',
+                                  'greyhaven-old-growth-descriptor'),
 }
 # The procedural models walked as a whole: one hull of all they draw.
 WHOLE = ('Ramp',)
