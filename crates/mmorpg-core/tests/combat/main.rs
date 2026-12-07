@@ -36,6 +36,7 @@ mod guard;
 mod guard_buffer;
 mod hit_reactions;
 mod hit_rewind;
+mod hurt_bounds;
 mod hurt_volumes;
 mod magic_missiles;
 mod minions;

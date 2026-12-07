@@ -1,8 +1,9 @@
 //! The `hurt-test` workload (#1539, `.performance/contract.json`): on wide flat ground, `pairs`
 //! players each stand 10 m from the next, swinging their fists every tick at a wolf standing
-//! before them, all in step, while `idle` wolves sleep far away. Each measured tick counts the
-//! hurt-volume work every attack's resolution did: bodies placed, volume tests and distance
-//! evaluations. Shared by `mmorpg-core`'s `hurt_step` test and `hurt_step_work` example.
+//! before them, all in step, while `idle` wolves sleep far away and `crowd` wolves stand round
+//! each fighter, near enough for its strikes to consider and out of their path (#1653). Each
+//! measured tick counts the hurt-volume work every attack's resolution did: whole-body bound
+//! tests and the bodies they ruled out, bodies placed, volume tests and distance evaluations. Shared by `mmorpg-core`'s `hurt_step` test and `hurt_step_work` example.
 //! Counters only; nothing is timed.
 #![allow(dead_code)]
 
@@ -34,6 +35,10 @@ pub struct HurtStepRun {
     pub hurt_bodies_placed: usize,
     pub hurt_volume_tests: usize,
     pub hurt_distance_evaluations: usize,
+    /// Whole-body bound tests (#1653).
+    pub hurt_bound_tests: usize,
+    /// Bodies the bound tests ruled out before placing them (#1653).
+    pub hurt_bound_rejections: usize,
     /// Hit reactions the reaction step advanced (#1627): the struck wolves' flinches.
     pub reactions_advanced: usize,
     /// Strikes that landed over the measured ticks.
@@ -45,7 +50,20 @@ fn spot(index: usize) -> Result<[i32; 2], Box<dyn Error>> {
     Ok([i32::try_from(index)? * 1_000 - 8_000, 0])
 }
 
-fn content(pairs: usize, idle: usize) -> Result<Arc<ZoneContent>, Box<dyn Error>> {
+/// Where the crowd stands round a fighter (units from its feet; it faces +Z): beside it,
+/// behind it and beside its wolf, inside the strikes' broad reach and out of the fist's path.
+pub const CROWD: [[i32; 2]; 8] = [
+    [-170, -60],
+    [170, -60],
+    [0, -190],
+    [-210, 70],
+    [210, 70],
+    [-170, 200],
+    [170, 200],
+    [0, 320],
+];
+
+fn content(pairs: usize, idle: usize, crowd: usize) -> Result<Arc<ZoneContent>, Box<dyn Error>> {
     let definition = ZoneDefinition::with_spawn_grid(
         mmorpg_core::STANDARD_GRAVITY,
         SpawnGrid {
@@ -92,6 +110,13 @@ fn content(pairs: usize, idle: usize) -> Result<Arc<ZoneContent>, Box<dyn Error>
         let [x, z] = spot(index)?;
         spawns.push(spawn(spawns.len(), [x, z + 110], SOUTH)?);
     }
+    // The crowd round each fighter, each facing it.
+    for index in 0..pairs {
+        let [x, z] = spot(index)?;
+        for [dx, dz] in CROWD.iter().take(crowd) {
+            spawns.push(spawn(spawns.len(), [x + dx, z + dz], SOUTH)?);
+        }
+    }
     // Sleepers far south, beyond every player's wake radius.
     for index in 0..idle {
         let value = i32::try_from(index)?;
@@ -114,9 +139,13 @@ fn content(pairs: usize, idle: usize) -> Result<Arc<ZoneContent>, Box<dyn Error>
     ))
 }
 
-/// The zone of the workload, warmed up: player `i + 1` fights wolf `i + 1`.
-pub fn warm_zone(pairs: usize, idle: usize) -> Result<ZoneSimulation, Box<dyn Error>> {
-    let content = content(pairs, idle)?;
+/// The zone of the workload, warmed up: player `i + 1` fights wolf `i + 1`, the crowd round it.
+pub fn warm_zone(
+    pairs: usize,
+    idle: usize,
+    crowd: usize,
+) -> Result<ZoneSimulation, Box<dyn Error>> {
+    let content = content(pairs, idle, crowd)?;
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content))?;
     for player in 1..=pairs {
         zone.add_player(u32::try_from(player)?)?;
@@ -124,13 +153,11 @@ pub fn warm_zone(pairs: usize, idle: usize) -> Result<ZoneSimulation, Box<dyn Er
     zone.advance_tick()?;
     let mut state = zone.snapshot()?;
     for index in 0..pairs {
-        let player = u32::try_from(index + 1)?;
         let [x, z] = spot(index)?;
         #[allow(clippy::cast_precision_loss)]
         let (x, z) = (x as f32, z as f32);
         state.players[index].position = [x, 90.0, z];
         state.players[index].facing = NORTH;
-        let _ = player;
         state.creatures[index].position = [x, 45.0, z + 110.0];
     }
     let mut zone = ZoneSimulation::from_snapshot(state, content)?;
@@ -140,23 +167,38 @@ pub fn warm_zone(pairs: usize, idle: usize) -> Result<ZoneSimulation, Box<dyn Er
     Ok(zone)
 }
 
-/// Measures [`measured_ticks`] warm ticks of the workload.
-pub fn measure(pairs: usize, idle: usize) -> Result<HurtStepRun, Box<dyn Error>> {
-    let mut zone = warm_zone(pairs, idle)?;
+/// Every fighter presses its swing on `tick`; the swing timer paces its strikes.
+pub fn swing(zone: &mut ZoneSimulation, pairs: usize, tick: usize) -> Result<(), Box<dyn Error>> {
+    for player in 1..=pairs {
+        zone.apply_command(
+            u32::try_from(player)?,
+            u32::try_from(tick)? + 1,
+            ZoneCommand::Swing {
+                facing: NORTH,
+                aim: None,
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// Measures [`measured_ticks`] warm ticks of the workload, its whole-body bounds on.
+pub fn measure(pairs: usize, idle: usize, crowd: usize) -> Result<HurtStepRun, Box<dyn Error>> {
+    measure_with(pairs, idle, crowd, true)
+}
+
+/// [`measure`] with the whole-body bounds on or off (#1653): off places every candidate.
+pub fn measure_with(
+    pairs: usize,
+    idle: usize,
+    crowd: usize,
+    bounds: bool,
+) -> Result<HurtStepRun, Box<dyn Error>> {
+    let mut zone = warm_zone(pairs, idle, crowd)?;
+    zone.use_hurt_bounds(bounds);
     let mut run = HurtStepRun::default();
     for tick in 0..measured_ticks() {
-        // Every fighter presses its swing each tick; the swing timer paces its strikes.
-        for player in 1..=pairs {
-            let player = u32::try_from(player)?;
-            zone.apply_command(
-                player,
-                u32::try_from(tick)? + 1,
-                ZoneCommand::Swing {
-                    facing: NORTH,
-                    aim: None,
-                },
-            )?;
-        }
+        swing(&mut zone, pairs, tick)?;
         zone.advance_tick()?;
         let work = zone.tick_work();
         run.hurt_bodies_placed = run.hurt_bodies_placed.max(work.hurt_bodies_placed);
@@ -164,6 +206,8 @@ pub fn measure(pairs: usize, idle: usize) -> Result<HurtStepRun, Box<dyn Error>>
         run.hurt_distance_evaluations = run
             .hurt_distance_evaluations
             .max(work.hurt_distance_evaluations);
+        run.hurt_bound_tests = run.hurt_bound_tests.max(work.hurt_bound_tests);
+        run.hurt_bound_rejections = run.hurt_bound_rejections.max(work.hurt_bound_rejections);
         run.reactions_advanced = run.reactions_advanced.max(work.reactions_advanced);
         for player in 1..=pairs {
             let view = zone.snapshot_for_player(u32::try_from(player)?)?;
@@ -186,16 +230,26 @@ pub fn measure(pairs: usize, idle: usize) -> Result<HurtStepRun, Box<dyn Error>>
 }
 
 /// One `hurt-test` sample in the work-evidence shape.
-pub fn sample(pairs: usize, idle: usize) -> Result<String, Box<dyn Error>> {
-    let run = measure(pairs, idle)?;
+pub fn sample(pairs: usize, idle: usize, crowd: usize) -> Result<String, Box<dyn Error>> {
+    let run = measure(pairs, idle, crowd)?;
     Ok(format!(
-        "{{\"dimensions\":{{\"pairs\":{pairs},\"idle\":{idle}}},\"metrics\":{{\"hurt_bodies_placed\":{},\"hurt_volume_tests\":{},\"hurt_distance_evaluations\":{},\"reactions_advanced\":{}}}}}",
+        "{{\"dimensions\":{{\"pairs\":{pairs},\"idle\":{idle},\"crowd\":{crowd}}},\"metrics\":{{\"hurt_bodies_placed\":{},\"hurt_volume_tests\":{},\"hurt_distance_evaluations\":{},\"hurt_bound_tests\":{},\"hurt_bound_rejections\":{},\"reactions_advanced\":{}}}}}",
         run.hurt_bodies_placed,
         run.hurt_volume_tests,
         run.hurt_distance_evaluations,
+        run.hurt_bound_tests,
+        run.hurt_bound_rejections,
         run.reactions_advanced
     ))
 }
 
-/// The contract's scale points: (pairs, idle).
-pub const SCALE_POINTS: [(usize, usize); 5] = [(1, 16), (4, 16), (16, 16), (4, 64), (4, 160)];
+/// The contract's scale points: (pairs, idle, crowd).
+pub const SCALE_POINTS: [(usize, usize, usize); 7] = [
+    (1, 16, 1),
+    (4, 16, 1),
+    (16, 16, 1),
+    (4, 64, 1),
+    (4, 160, 1),
+    (4, 16, 4),
+    (4, 16, 8),
+];

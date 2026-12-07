@@ -353,17 +353,20 @@
     },
     {
       "id": "hurt-test",
-      "description": "Body-part hurt volumes one tick (#1539): every strike, bite, swing, area and projectile that resolves places only the bodies whose centre lies within its reach and a large body's length, by a centre distance before anything is placed, and tests the head, torso and limb capsules of those (at most 12 each), each placed from its pose or the two keys either side of the tick of its measured roll, strike, cast, jump or landing track, or of its idle, walk or run loop's zone-tick phase (#1604, #1645), a table lookup; a hit reaction (#1627) is placed along its own track alike, a fighting beast's along its own beast's (#1672), and the reaction step visits each running reaction once a tick, reading its unit's body plan for the reaction's length. A basic strike tests each tick only the slash frames its blade passes then, from the last four ticks of its wind-up through its contact, and no body it already struck (#1618). Pairs here are fighters striking in step at an untouched wolf before them, measured through their first contact; sleeping creatures and fights elsewhere in the same interest cells cost nothing. Measured by mmorpg-core's hurt_step_work example and hurt_step test.",
+      "description": "Body-part hurt volumes one tick (#1539): every strike, bite, swing, area and projectile that resolves places only the bodies whose centre lies within its reach and a large body's length, by a centre distance before anything is placed, and tests the head, torso and limb capsules of those (at most 12 each), each placed from its pose or the two keys either side of the tick of its measured roll, strike, cast, jump or landing track, or of its idle, walk or run loop's zone-tick phase (#1604, #1645), a table lookup; a hit reaction (#1627) is placed along its own track alike, a fighting beast's along its own beast's (#1672), and the reaction step visits each running reaction once a tick, reading its unit's body plan for the reaction's length. A basic strike tests each tick only the slash frames its blade passes then, from the last four ticks of its wind-up through its contact, and no body it already struck (#1618). Before placing a candidate each attack tests its whole-body bound (#1653): a cylinder about its feet baked per body plan from every pose, track and loop table, scaled to its height, against the attack's own bound (a slash's frames at every pitch its aim allows, a bite's ball, a flight, a swing's reach, arc and band, an area's radius), a distance or two each; only a body the attack may reach is placed and tested volume by volume. Pairs here are fighters striking in step at an untouched wolf before them, measured through their first contact; sleeping creatures and fights elsewhere in the same interest cells cost nothing, and a crowd round a fight costs one bound test a bystander. Measured by mmorpg-core's hurt_step_work example and hurt_step test.",
       "dimensions": {
         "pairs": { "description": "players each 10 m from the next, striking in step at the wolf standing 1.1 m before them" },
-        "idle": { "description": "wolves asleep far beyond every player's wake radius" }
+        "idle": { "description": "wolves asleep far beyond every player's wake radius" },
+        "crowd": { "description": "wolves standing round each fighter, inside its strikes' broad reach and out of its fist's path (#1653)" }
       },
       "scalePoints": [
-        { "pairs": 1, "idle": 16 },
-        { "pairs": 4, "idle": 16 },
-        { "pairs": 16, "idle": 16 },
-        { "pairs": 4, "idle": 64 },
-        { "pairs": 4, "idle": 160 }
+        { "pairs": 1, "idle": 16, "crowd": 1 },
+        { "pairs": 4, "idle": 16, "crowd": 1 },
+        { "pairs": 16, "idle": 16, "crowd": 1 },
+        { "pairs": 4, "idle": 64, "crowd": 1 },
+        { "pairs": 4, "idle": 160, "crowd": 1 },
+        { "pairs": 4, "idle": 16, "crowd": 4 },
+        { "pairs": 4, "idle": 16, "crowd": 8 }
       ],
       "metrics": [
         {
@@ -372,7 +375,7 @@
           "signal": "operation-count",
           "notes": "ZoneTickWork::hurt_bodies_placed in the largest measured tick: one per body an attack resolving that tick could reach.",
           "budget": { "max": 32 },
-          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }]
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }, { "dimension": "crowd", "bound": "constant" }]
         },
         {
           "name": "hurt_volume_tests",
@@ -380,7 +383,7 @@
           "signal": "operation-count",
           "notes": "ZoneTickWork::hurt_volume_tests in the largest measured tick: one per volume of a placed body a hit shape was tested against.",
           "budget": { "max": 64 },
-          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }]
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }, { "dimension": "crowd", "bound": "constant" }]
         },
         {
           "name": "hurt_distance_evaluations",
@@ -388,7 +391,23 @@
           "signal": "operation-count",
           "notes": "ZoneTickWork::hurt_distance_evaluations in the largest measured tick: a point-to-axis distance each, a slash or flight segment's nearest-point search counted as 40.",
           "budget": { "max": 1536 },
-          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }]
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }, { "dimension": "crowd", "bound": "constant" }]
+        },
+        {
+          "name": "hurt_bound_tests",
+          "unit": "tests",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::hurt_bound_tests in the largest measured tick (#1653): one whole-body bound test per candidate an attack considers, a distance or two and a turn each; the crowd's own cost.",
+          "budget": { "max": 64 },
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }, { "dimension": "crowd", "bound": "linear" }]
+        },
+        {
+          "name": "hurt_bound_rejections",
+          "unit": "bodies",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::hurt_bound_rejections in the largest measured tick (#1653): candidates a bound test ruled out, never placed nor tested volume by volume; the bystanders here.",
+          "budget": { "max": 64 },
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }, { "dimension": "crowd", "bound": "linear" }]
         },
         {
           "name": "reactions_advanced",
@@ -396,7 +415,7 @@
           "signal": "operation-count",
           "notes": "ZoneTickWork::reactions_advanced in the largest measured tick (#1627): the reaction step visits each running hit reaction once and reads its unit's body plan for its length (#1672), the struck wolves' own flinches here; a zone with none skips it, so the sleepers cost nothing. Starting a reaction is one map insert per blow.",
           "budget": { "max": 32 },
-          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }]
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }, { "dimension": "crowd", "bound": "constant" }]
         }
       ]
     },

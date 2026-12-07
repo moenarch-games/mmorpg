@@ -20,6 +20,9 @@
 //! - **The tests.** A placed body ([`PlacedHurt`]) answers whether a weapon's slash, a creature's
 //!   striking body part, a swing's sector, an area or a projectile's flight reaches any of its
 //!   volumes. Pure integer geometry, so every host and the browser resolve it alike.
+//! - **The bounds (#1653).** Before placing a body, an attack tests its [`HurtBound`], a
+//!   cylinder about its feet baked from every table its plan has, and passes over a body that
+//!   bound rules out; only a body it may reach is placed and tested volume by volume.
 //!
 //! Movement and collision keep their bodies; these volumes only decide who an attack reaches.
 
@@ -28,8 +31,10 @@ use sim_foundation::trig;
 
 use crate::melee::{StrikeVariant, WeaponFamily};
 
+mod bound;
 mod shapes;
 mod tracks;
+pub use bound::{CAST_TRACK_IDS, HurtBound, PlanBound, ROUNDING_UNITS, plan_bound};
 pub use shapes::{blow_point, measured_volumes};
 pub use tracks::{TRACK_STEP_TICKS, get_up_ticks, loop_track, reaction_ticks, track_keys};
 

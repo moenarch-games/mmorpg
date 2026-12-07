@@ -404,6 +404,11 @@ pub struct ZoneTickWork {
     /// Distances those tests evaluated (#1539): a slash or flight against one volume counts
     /// its search.
     pub hurt_distance_evaluations: usize,
+    /// Whole-body bound tests those attacks ran before placing a body (#1653): one each, a
+    /// distance or two and a turn.
+    pub hurt_bound_tests: usize,
+    /// Bodies a bound test ruled out, never placed or tested volume by volume (#1653).
+    pub hurt_bound_rejections: usize,
     /// Courtyard sparring partner lookups of the release step (#1584): one every tick.
     pub sparring_lookups: usize,
     /// Threat entries of the living sparring partner the release step checked for a recruit out
@@ -767,11 +772,13 @@ impl ZoneSimulation {
 
     #[must_use]
     pub fn tick_work(&self) -> ZoneTickWork {
-        let [bodies, tests, evaluations] = self.hurt_counters.read();
+        let [bodies, tests, evaluations, bound_tests, rejections] = self.hurt_counters.read();
         ZoneTickWork {
             hurt_bodies_placed: usize::try_from(bodies).unwrap_or(usize::MAX),
             hurt_volume_tests: usize::try_from(tests).unwrap_or(usize::MAX),
             hurt_distance_evaluations: usize::try_from(evaluations).unwrap_or(usize::MAX),
+            hurt_bound_tests: usize::try_from(bound_tests).unwrap_or(usize::MAX),
+            hurt_bound_rejections: usize::try_from(rejections).unwrap_or(usize::MAX),
             ..self.tick_work
         }
     }

@@ -1351,12 +1351,11 @@ impl ZoneSimulation {
                 continue;
             }
             // Measured to the nearest of its volumes (#1539), so a body half in the blast is caught.
-            let Some(distance) = self.hurt_xz_distance_squared(unit, [centre[0], centre[2]]) else {
+            let Some(distance) =
+                self.hurt_area_distance_squared(unit, [centre[0], centre[2]], radius)
+            else {
                 continue;
             };
-            if distance > i64::from(radius).pow(2) {
-                continue;
-            }
             if self.sight_between(centre, at) {
                 victims.push((unit, distance.isqrt()));
             }
