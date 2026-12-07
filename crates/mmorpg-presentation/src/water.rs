@@ -78,6 +78,14 @@ pub struct Body {
     pub water: Water,
 }
 
+impl Body {
+    /// How many breathable air pockets the body holds.
+    #[must_use]
+    pub fn air_pockets(&self) -> usize {
+        self.volume.air_pockets.len()
+    }
+}
+
 /// How far below its surface a body's box reaches, in metres: past every Greyhaven bed, which
 /// the opaque scene draws and which hides what lies beyond it.
 const BODY_DEPTH_METRES: f32 = 40.;
@@ -146,15 +154,34 @@ pub fn bodies(waters: &[mmorpg_core::WaterVolume]) -> Vec<Body> {
 /// air pocket, which is breathable.
 #[must_use]
 pub fn body_at(bodies: &[Body], eye: [f32; 3]) -> Option<&Body> {
+    body_at_counted(bodies, eye, &mut LookupWork::default())
+}
+
+/// [`body_at`]'s work, counted for `.performance/contract.json`'s `water-body-lookup`: it
+/// runs once a frame, over every body and air pocket at most.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LookupWork {
+    /// Air pockets the eye was tested against.
+    pub pockets_tested: usize,
+    /// Bodies whose footprint the eye was tested against.
+    pub bodies_tested: usize,
+}
+
+/// [`body_at`], adding its work to `work`.
+pub fn body_at_counted<'a>(
+    bodies: &'a [Body],
+    eye: [f32; 3],
+    work: &mut LookupWork,
+) -> Option<&'a Body> {
     let units = eye.map(|v| (v * mmorpg_core::UNITS_PER_METRE as f32).round() as i32);
-    if bodies
-        .iter()
-        .flat_map(|body| &body.volume.air_pockets)
-        .any(|pocket| pocket.contains(units))
-    {
-        return None;
+    for pocket in bodies.iter().flat_map(|body| &body.volume.air_pockets) {
+        work.pockets_tested += 1;
+        if pocket.contains(units) {
+            return None;
+        }
     }
     bodies.iter().find(|body| {
+        work.bodies_tested += 1;
         body.volume.contains(units[0], units[2])
             && units[1] <= body.volume.surface + ABOVE_SURFACE_UNITS
     })
