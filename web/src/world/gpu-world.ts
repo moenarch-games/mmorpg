@@ -10,6 +10,7 @@ import type { WorldRenderer } from "../generated/mmorpg-webgpu/mmorpg_webgpu.js"
 import { sharedSceneSkeleton, sharedTerrainGrids } from "./derived-world";
 import { UnitTextures } from "./unit-textures";
 import { GpuArt, type ArtModule, type ArtProgress } from "./gpu-art";
+import { sameCue } from "./interaction-cue";
 
 /** What the world uses of the generated `mmorpg-webgpu` module and of its renderer; a test stands in for both. */
 export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_webgpu.js"), "carriesContent" | "readBundleFiles" | "seedWorldData"> & ArtModule & {
@@ -17,7 +18,7 @@ export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_we
   WorldRenderer: { start(canvas: HTMLCanvasElement): Promise<Renderer> };
 };
 export type Renderer = Pick<WorldRenderer,
-  "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "setTrainingGeometry" | "setWaterEffects" | "pick" | "report" | "loseDevice" | "stop" | "free"
+  "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "setInteractionCue" | "setTrainingGeometry" | "setWaterEffects" | "pick" | "report" | "loseDevice" | "stop" | "free"
   | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene">>;
 
 /**
@@ -94,6 +95,8 @@ export class GpuWorld {
   /** The interaction the renderer was last told. */
   #lootWindow = false;
   #npc: number | null = null;
+  /** The cue words last told to the renderer (#1649). */
+  #cue: readonly number[] = [];
   /** Resolves once every essential art file is handed over; rejects with the first that could not be fetched. */
   readonly bundles: Promise<void>;
 
@@ -309,6 +312,7 @@ export class GpuWorld {
     this.#pushed = null;
     this.#lootWindow = false;
     this.#npc = null;
+    this.#cue = [];
   }
 
   /** Sets the next frame's camera and own-body pose and returns what the last frame did. */
@@ -358,6 +362,14 @@ export class GpuWorld {
     this.#npc = npc;
     work.moduleCalls += 1;
     this.#renderer.setInteraction(lootWindow, npc ?? undefined);
+  }
+
+  /** The object the Interact prompt names (#1649), from `interactPrompt`'s cue; an unchanged cue is no call into the module. */
+  setInteractionCue(cue: readonly number[]): void {
+    if (sameCue(cue, this.#cue)) { return; }
+    this.#cue = cue;
+    work.moduleCalls += 1;
+    this.#renderer.setInteractionCue(Int32Array.from(cue));
   }
 
   /** The unit or door leaf under a page point in the last drawn frame, or null over neither. */

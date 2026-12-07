@@ -121,6 +121,8 @@ pub struct UiFrame<'a> {
     pub project: world_labels::Project<'a>,
     /// The camera eye in world metres.
     pub eye: [f32; 3],
+    /// The Interact prompt (#1649), "E — Talk to Hilda", and whether a drawn weapon blocks it.
+    pub interact_prompt: Option<(&'a str, bool)>,
 }
 
 /// The character being previewed on the turntable while choosing.
@@ -599,6 +601,9 @@ impl GameUi {
         );
         self.unit_frames(ctx, frame, snapshot, &mut intents);
         self.action_bar(ctx, frame, snapshot, &mut intents);
+        if let Some((line, blocked)) = frame.interact_prompt {
+            interact_prompt(ctx, line, blocked);
+        }
         self.training_panel(ctx, frame, snapshot, &mut intents);
         self.minimap_and_tracker(ctx, frame, snapshot);
         let exploration = self.world_map.is_some().then(|| {
@@ -1706,6 +1711,28 @@ fn waystone_window(
             if !offer.status.is_empty() {
                 ui.small(offer.status);
             }
+        });
+}
+
+/// The Interact prompt (#1649): one compact line under the view's centre, a muted one when
+/// blocked. A hint; it takes no input.
+fn interact_prompt(ctx: &egui::Context, line: &str, blocked: bool) {
+    let color = if blocked {
+        Color32::from_rgb(190, 190, 196)
+    } else {
+        Color32::from_rgb(236, 242, 250)
+    };
+    egui::Area::new(egui::Id::unique("interact-prompt"))
+        .anchor(Align2::CENTER_CENTER, Vec2::new(0.0, 120.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(Color32::from_black_alpha(150))
+                .corner_radius(4.0)
+                .inner_margin(egui::Margin::symmetric(10, 4))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(line).size(16.0).color(color));
+                });
         });
 }
 

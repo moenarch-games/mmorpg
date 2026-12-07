@@ -6,6 +6,7 @@ import type { ShownUnits } from "./world-source";
 import type { SoundOps } from "./world-sound";
 import type { Color } from "./scenery";
 import { freeHandle } from "./zone-lifecycle";
+import { sameCue } from "./interaction-cue";
 import type { FaceDetailSave } from "./character-picker";
 
 /**
@@ -24,6 +25,8 @@ export type UnitPresenterHandle = {
   setBodyOverlay(shown: boolean): void;
   setTrainingGeometry(shown: boolean): void;
   setInteraction(lootWindow: boolean, npc: number | undefined): void;
+  /** The object the Interact prompt names (#1649), as its cue words; empty hides the ring. */
+  setInteractionCue?(words: Int32Array): void;
   setKitPlatforms(platforms: Uint32Array): void;
   setEffectKits(drawn: boolean): void;
   setChannelOrigins(origins: Float64Array): void;
@@ -303,6 +306,8 @@ export function appearanceCode(look: Pick<ViewerLook, "classId" | "sex">): numbe
 
 export class SharedUnits {
   readonly #handle: UnitPresenterHandle;
+  /** The cue words last told to the presenter (#1649). */
+  #cue: readonly number[] = [];
   #combatMarks = true;
   /** The strings the presenter interned, by index (#1057), and what each names once derived. */
   #strings: string[] = [];
@@ -392,6 +397,13 @@ export class SharedUnits {
     this.#handle.setInteraction(lootWindow, npc ?? undefined);
   }
 
+  /** The object the Interact prompt names (#1649), from `interactPrompt`'s cue; told to the presenter only on a change. */
+  setInteractionCue(cue: readonly number[]): void {
+    if (sameCue(cue, this.#cue)) { return; }
+    this.#cue = cue;
+    this.#handle.setInteractionCue?.(Int32Array.from(cue));
+  }
+
   /** The platforms a kit draws (the fortress lifts, #591): no procedural pillar; each frame's `platforms` places them. */
   setKitPlatforms(platforms: readonly number[]): void {
     this.#handle.setKitPlatforms(Uint32Array.from(platforms));
@@ -433,6 +445,7 @@ export class SharedUnits {
   /** Drops every per-unit state; the next frame's layout sends every string and geometry again. */
   reset(): void {
     this.#handle.reset();
+    this.#cue = [];
     this.#forget();
   }
 

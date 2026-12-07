@@ -23,6 +23,9 @@
 //! Every step but the glyph needs free hands: with the weapon drawn, Interact asks to sheathe
 //! it instead. Nothing here decides an outcome; the zone checks reach and everything else again.
 
+mod prompt;
+pub use prompt::{Anchor, CUE_WORDS, Cue, Prompt, PromptKey, SHEATHE_TO_INTERACT, prompt};
+
 use mmorpg_core::{
     EntityKind, EntityRef, EntitySnapshot, NpcId, QuestEntry, ZoneCommand, ZoneContent,
     ZoneSnapshot,

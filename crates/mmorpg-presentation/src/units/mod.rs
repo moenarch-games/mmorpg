@@ -21,6 +21,7 @@ pub mod face;
 pub mod garments;
 pub mod hair;
 pub mod imported;
+mod interaction_cue;
 pub mod kit;
 pub mod kit_effects;
 pub mod loads;
@@ -406,6 +407,8 @@ pub struct UnitPresenter {
     channel_origins: BTreeMap<EntityRef, V>,
     /// What the viewer's windows are open toward (#619).
     interaction: Interaction,
+    /// The Interact prompt's cue (#1649): the one object to ring this frame.
+    interaction_cue: Option<mmorpg_client_model::interaction::Cue>,
     /// The doors last projected, so a flip plays a unit's door clip (#619).
     doors: BTreeMap<mmorpg_core::DoorId, bool>,
     /// The viewer's copper and quest log as last projected: a change with a vendor or quest
@@ -479,6 +482,7 @@ impl UnitPresenter {
             kit_platforms: BTreeSet::new(),
             channel_origins: BTreeMap::new(),
             interaction: Interaction::default(),
+            interaction_cue: None,
             doors: BTreeMap::new(),
             copper: None,
             quest_log: None,
@@ -495,6 +499,16 @@ impl UnitPresenter {
     /// What the viewer's own windows are open toward this frame (#619).
     pub const fn set_interaction(&mut self, interaction: Interaction) {
         self.interaction = interaction;
+    }
+
+    /// The object the Interact prompt names (#1649), from
+    /// [`mmorpg_client_model::interaction::prompt`]; `None` hides the cue. Clients set it whenever
+    /// the prompt changes; it never changes the selection, aim or picking.
+    pub const fn set_interaction_cue(
+        &mut self,
+        cue: Option<mmorpg_client_model::interaction::Cue>,
+    ) {
+        self.interaction_cue = cue;
     }
 
     /// Where each caster's spell starts this frame (#612): the world position, metres, of its
@@ -654,6 +668,7 @@ impl UnitPresenter {
 
     /// A new connection epoch: drop every per-unit and visual state.
     pub fn reset(&mut self) {
+        self.interaction_cue = None;
         self.animators.clear();
         self.playbacks.clear();
         self.sways.clear();
@@ -2053,6 +2068,26 @@ impl UnitPresenter {
         rendered_on(&self.scenery, position)
     }
 
+    /// The Interact cue's ring on a static object (#1649): at its authored base, or on the ground
+    /// there, raised by the drawn relief as the object's art is.
+    fn spot_cue(&mut self, draws: &mut Vec<Draw>) {
+        let Some(cue) = self.interaction_cue else {
+            return;
+        };
+        let mmorpg_client_model::interaction::Anchor::Spot { at, height, radius } = cue.anchor
+        else {
+            return;
+        };
+        let y = height.unwrap_or_else(|| self.scenery.ground_at(at[0], at[1]));
+        let base = self.rendered([at[0], y, at[1]]).map(f64::from);
+        draws.push(interaction_cue::ring(
+            &mut self.resources,
+            cue,
+            base,
+            interaction_cue::spot_radius(radius),
+        ));
+    }
+
     fn duration(&self, kind: Kind, clip: &str) -> f32 {
         self.durations
             .get(&(kind, clip.to_owned()))
@@ -2634,6 +2669,17 @@ impl UnitPresenter {
                         .extend(breakables::blast_ring(&mut self.resources, &id, feet));
                 }
             }
+            if let Some(cue) = self
+                .interaction_cue
+                .filter(|cue| cue.anchor == mmorpg_client_model::interaction::Anchor::Unit(entity))
+            {
+                out.draws.push(interaction_cue::ring(
+                    &mut self.resources,
+                    cue,
+                    feet,
+                    f64::from(half[0].max(half[2])) + interaction_cue::UNIT_MARGIN,
+                ));
+            }
             if self.bodies {
                 self.body_shapes(&mut out.draws, &id, entity, unit.centre, half);
             }
@@ -2647,6 +2693,7 @@ impl UnitPresenter {
                 body,
             });
         }
+        self.spot_cue(&mut out.draws);
         if !reduced {
             let kit = self.kit_effects.drawn().then_some(&mut out.effects);
             out.draws.extend(

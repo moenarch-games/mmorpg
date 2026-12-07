@@ -224,6 +224,7 @@ pub fn run(
             choosing: character.is_none(),
             chat_focused: false,
             pad_ui: Vec::new(),
+            prompt: mmorpg_client::interaction::InteractPrompt::default(),
         },
     };
     event_loop.run_app(&mut app)?;
@@ -436,6 +437,8 @@ struct InterfaceState {
     chat_focused: bool,
     /// Pad focus navigation for the next interface pass.
     pad_ui: Vec<egui::Event>,
+    /// The Interact prompt and its cue (#1649).
+    prompt: mmorpg_client::interaction::InteractPrompt,
 }
 
 struct App {
@@ -1578,6 +1581,12 @@ impl App {
             labels: presentation.labels(),
             project: &project,
             eye: view.eye,
+            interact_prompt: self
+                .panels
+                .prompt
+                .line
+                .as_ref()
+                .map(|(line, blocked)| (line.as_str(), *blocked)),
         };
         // A manual aim's expected landing (#649): a non-authoritative aid on the ground ahead.
         let landing = (self.control.mouse.gesture() == Some(Gesture::Aim))
@@ -2413,6 +2422,27 @@ impl ApplicationHandler for App {
                 self.scene
                     .presentation
                     .set_interaction(loot_window, self.panels.npc_context.npc);
+                // The Interact prompt and its cue (#1649), hidden while a person's context is open.
+                let entries = self
+                    .panels
+                    .npc_context
+                    .quests
+                    .as_ref()
+                    .map_or(&[][..], |sheet| &sheet.entries);
+                let shown = self.scene.presentation.latest().filter(|_| {
+                    self.connected()
+                        && !self.panels.choosing
+                        && self.panels.npc_context.npc.is_none()
+                });
+                self.panels.prompt.update(
+                    shown,
+                    self.scene.presentation.content(),
+                    entries,
+                    &self.panels.ui.settings.bindings,
+                );
+                self.scene
+                    .presentation
+                    .set_interaction_cue(self.panels.prompt.cue);
                 // Once entered, the zone's first frame uploads a share per stage frame (#726);
                 // the stage leaves after the frame on which all of it became resident.
                 let resident = self.scene.stage.as_ref().is_some_and(|stage| stage.entered)

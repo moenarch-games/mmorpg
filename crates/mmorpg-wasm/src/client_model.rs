@@ -1508,6 +1508,45 @@ pub fn next_interaction(
     to_js(&next)
 }
 
+/// The Interact prompt (#1649) in the browser's shape: the line to show and the cue words
+/// to hand the unit presenter.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct InteractPrompt {
+    /// "E — Talk to Hilda", or "H — Sheathe your weapon to interact" when `blocked`.
+    pub line: String,
+    pub blocked: bool,
+    /// `mmorpg_client_model::interaction::Cue::words`, or empty with nothing to mark.
+    pub cue: Vec<i32>,
+}
+
+/// The Interact prompt for the viewer of `snapshot` with the active quests of `sheet` (#1649):
+/// the shared rule's line with `interact_key` (the page's `ui.talk` label) or `sheathe_key`
+/// (`combat.toggleWeapon`) in front, and its cue; `null` with nothing to interact with. The
+/// same resolved action a press sends; a hint only.
+#[wasm_bindgen(js_name = interactPrompt, unchecked_return_type = "InteractPrompt | null")]
+pub fn interact_prompt(
+    snapshot: ProjectionArg,
+    #[wasm_bindgen(unchecked_param_type = "QuestSheet | null")] sheet: JsValue,
+    interact_key: Option<String>,
+    sheathe_key: Option<String>,
+) -> Result<JsValue, JsError> {
+    let snapshot = core_snapshot(&snapshot)?;
+    let entries = quest_entries(sheet)?;
+    let Some(prompt) = interaction::prompt(&snapshot, &hosted_content(), &entries) else {
+        return Ok(JsValue::NULL);
+    };
+    let key = match prompt.key {
+        interaction::PromptKey::Interact => interact_key,
+        interaction::PromptKey::Sheathe => sheathe_key,
+    };
+    to_js(&InteractPrompt {
+        line: prompt.line(key.as_deref()),
+        blocked: prompt.blocked,
+        cue: prompt.cue.map_or_else(Vec::new, |cue| cue.words().to_vec()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

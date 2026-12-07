@@ -800,6 +800,15 @@ impl PageWorld {
         }
     }
 
+    /// The object the Interact prompt names (#1649), as [`mmorpg_client_model::interaction::Cue::words`];
+    /// no words hide its ring.
+    pub fn set_interaction_cue(&mut self, words: &[i32]) {
+        if let Some(zone) = &mut self.zone {
+            zone.presentation
+                .set_interaction_cue(mmorpg_client_model::interaction::Cue::from_words(words));
+        }
+    }
+
     #[must_use]
     pub const fn status(&self) -> &PageStatus {
         &self.status

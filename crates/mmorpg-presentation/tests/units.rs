@@ -1597,3 +1597,69 @@ fn standing_places_every_unit_as_the_frame_does_and_draws_nothing() {
         assert_eq!(stood.kick, frame.kick);
     }
 }
+
+/// The Interact cue (#1649) rings only the one unit or object the prompt names, apart from the
+/// selection disc, and never selects anything itself.
+#[test]
+fn the_interaction_cue_rings_only_the_named_unit_or_spot() {
+    use mmorpg_client_model::interaction::{Anchor, Cue};
+    let mut scene = scene();
+    scene.presenter.push(&scene.snapshot, 0.);
+    let cues = |frame: &UnitFrame| -> Vec<[f32; 3]> {
+        frame
+            .draws
+            .iter()
+            .filter(|draw| draw.id == "interaction-cue")
+            .map(|draw| [draw.model[12], draw.model[13], draw.model[14]])
+            .collect()
+    };
+    assert!(cues(&frame(&mut scene, 0.)).is_empty());
+    let wolf = Cue {
+        anchor: Anchor::Unit(scene.wolf),
+        blocked: false,
+    };
+    scene.presenter.set_interaction_cue(Some(wolf));
+    let drawn = frame(&mut scene, 0.05);
+    let ringed = cues(&drawn);
+    let at = scene
+        .snapshot
+        .entities
+        .iter()
+        .find(|unit| unit.entity() == scene.wolf)
+        .unwrap()
+        .position;
+    let [x, _, z] = scene.presenter.rendered(at);
+    assert_eq!(ringed.len(), 1);
+    assert!((ringed[0][0] - x).abs() < 1e-3 && (ringed[0][2] - z).abs() < 1e-3);
+    // The cue is not the selection: no disc, and the projection's target is untouched.
+    assert!(
+        !drawn
+            .draws
+            .iter()
+            .any(|draw| draw.id.ends_with("-target-ring"))
+    );
+    assert_eq!(scene.snapshot.viewer.target, None);
+    // A unit the projection does not show has no ring.
+    scene.presenter.set_interaction_cue(Some(Cue {
+        anchor: Anchor::Unit(EntityRef::Npc(NpcId::new(9_999))),
+        blocked: false,
+    }));
+    assert!(cues(&frame(&mut scene, 0.1)).is_empty());
+    // A static object's ring stands at its spot, one at a time.
+    scene.presenter.set_interaction_cue(Some(Cue {
+        anchor: Anchor::Spot {
+            at: [at[0] + 300, at[2] - 200],
+            height: Some(at[1]),
+            radius: 60,
+        },
+        blocked: true,
+    }));
+    let ringed = cues(&frame(&mut scene, 0.15));
+    let [x, _, z] = scene.presenter.rendered([at[0] + 300, at[1], at[2] - 200]);
+    assert_eq!(ringed.len(), 1);
+    assert!((ringed[0][0] - x).abs() < 1e-3 && (ringed[0][2] - z).abs() < 1e-3);
+    // A new session forgets it.
+    scene.presenter.reset();
+    scene.presenter.push(&scene.snapshot, 0.2);
+    assert!(cues(&frame(&mut scene, 0.2)).is_empty());
+}

@@ -64,11 +64,15 @@ import { nearestAnimal, projectedUnit, type ProjectedUnit } from "./units/projec
 import { ProgressionHud } from "./units/progression-hud";
 import { WorldViewLifecycle } from "./world-view-lifecycle";
 import { WorldInteraction, type Intent, type WorldInput } from "./world-interaction";
+import type { InteractPrompt } from "./interaction";
 import { WorldPicking } from "./units/world-picking";
 import { carriedItems, QuaterniusUnits, type FaceFeature, type Hair, type Headwear } from "./units/quaternius-units";
 import type { WorldSource, ZoneWorld } from "./world-source";
 import type { AudioPreferences, WorldSound } from "./world-sound";
 import { profileFacts, profilePhase, profiling } from "./frame-profile";
+
+/** No Interact cue (#1649): nothing to ring. */
+const NO_CUE: readonly number[] = [];
 
 /**
  * The in-world presentation: static scenery, animated units, the orbit
@@ -299,6 +303,10 @@ export class WorldView {
   readonly #progressionHud: ProgressionHud;
   readonly #classHud: ClassHud;
   readonly #weaponMode: HTMLButtonElement;
+  /** The Interact prompt (#1649): "E — Talk to Hilda" above the action dock. */
+  readonly #interactPrompt: HTMLParagraphElement;
+  /** The working labels of the Interact (`ui.talk`) and weapon toggle bindings, for the prompt (#1649). */
+  #interactKeys: { talk: readonly string[]; sheathe: readonly string[] } = { talk: [], sheathe: [] };
   readonly #bags: BagsPanel;
   readonly #character: CharacterPane;
   readonly #loot: LootPanel;
@@ -418,6 +426,11 @@ export class WorldView {
     this.#weaponMode.addEventListener("click", () => this.interaction.toggleWeapon());
     // Above the action bar, in the dock's flow: the toolbar's corner holds Loot and Bags (#1079).
     (elements.classHud.querySelector(".action-dock") ?? elements.classHud).prepend(this.#weaponMode);
+    this.#interactPrompt = document.createElement("p");
+    this.#interactPrompt.className = "interact-prompt";
+    this.#interactPrompt.setAttribute("aria-live", "polite");
+    this.#interactPrompt.hidden = true;
+    (elements.classHud.querySelector(".action-dock") ?? elements.classHud).prepend(this.#interactPrompt);
     this.#progressionHud = new ProgressionHud(elements.experienceBar, elements.experienceStatus, elements.progressionFeedback);
     this.#bags = new BagsPanel(elements.bags, (command, onSent) => this.queueIntent(() => command, onSent));
     // The pane and the vendor share the bags' received sheet: one revision covers bag and equipment.
@@ -825,6 +838,23 @@ export class WorldView {
   /** The directed-strike action's working binding labels, for the Heroic Strike slot hint. */
   setDirectedBinding(labels: readonly string[]): void {
     this.#classHud.setDirectedBinding(labels);
+  }
+
+  /** The working labels of the Interact and weapon toggle bindings (#1649), which the Interact prompt names. */
+  setInteractBindings(talk: readonly string[], sheathe: readonly string[]): void {
+    if (talk === this.#interactKeys.talk && sheathe === this.#interactKeys.sheathe) { return; }
+    this.#interactKeys = { talk, sheathe };
+  }
+
+  /**
+   * The Interact prompt (#1649) for the active input: the keyboard label, or none on touch, whose button names the
+   * action. Hidden while a dialogue or trade is open, or the viewer is dead.
+   */
+  #currentPrompt(projection: ProjectionView): InteractPrompt | null {
+    if (projection.viewer.dead || this.#quests.dialogNpc != null || this.#vendor.npc != null) { return null; }
+    const touch = document.documentElement.dataset.input === "touch";
+    const key = (labels: readonly string[]) => touch ? undefined : labels.find((label) => !label.startsWith("Pad "));
+    return this.interaction.prompt(key(this.#interactKeys.talk), key(this.#interactKeys.sheathe));
   }
 
   #trainingGeometry = false;
@@ -1329,10 +1359,14 @@ export class WorldView {
     const shown = source.shown();
     frame.ownBody = shown.kind === "interpolated" ? shown.ownBody : null;
     // On WebGPU the world poses the units (#1382): the page's presenter lays out only where they stand (#1450).
+    // The Interact prompt's cue (#1649) rings the one object it names; told only on a change.
+    const cue = this.#currentPrompt(projection)?.cue ?? NO_CUE;
     if (this.#gpuDrawn) {
       this.#gpu?.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc ?? null);
+      this.#gpu?.setInteractionCue(cue);
     } else {
       units.setInteraction(this.#loot.open, this.#quests.dialogNpc ?? this.#vendor.npc);
+      units.setInteractionCue(cue);
     }
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
@@ -1645,6 +1679,12 @@ export class WorldView {
       : "Exploration · Draw weapon [H]";
     this.#weaponMode.dataset.mode = projection.viewer.weaponDrawn ? "combat" : "exploration";
     this.#weaponMode.disabled = projection.viewer.dead;
+    const prompt = this.#currentPrompt(projection);
+    const line = prompt?.line ?? "";
+    if (this.#interactPrompt.textContent !== line) { this.#interactPrompt.textContent = line; }
+    if (this.#interactPrompt.hidden !== (prompt === null)) { this.#interactPrompt.hidden = prompt === null; }
+    const blocked = prompt?.blocked ? "true" : "false";
+    if (this.#interactPrompt.dataset.blocked !== blocked) { this.#interactPrompt.dataset.blocked = blocked; }
     this.#progressionHud.update(projection, now);
     this.#minimap.update(scenery.scenery, { x: self.x, z: self.z });
     this.#quests.placeMarkers(this.#markerPoints(frame.anchors, projection));

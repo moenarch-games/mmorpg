@@ -6,7 +6,7 @@ import { viewerIndex } from "../replication";
 import type { WheelPreferences } from "../settings/preferences";
 import { touchContext, type TouchContext } from "../input/touch-layout";
 import type { ContentCatalog } from "./catalog";
-import { interactPress, nextInteraction, type InteractPress } from "./interaction";
+import { interactPress, interactPrompt, nextInteraction, type InteractPress, type InteractPrompt } from "./interaction";
 import type { MovementInput } from "./movement-outbox";
 import { cameraRules, movementInput, pointerOwner, type CameraMode, type DragMode, type HeldIntent, type OrbitCamera, type PointerOwner } from "./orbit-camera";
 import type { SharedUnits } from "./unit-presenter";
@@ -73,6 +73,8 @@ export class WorldInteraction {
   #lookSensitivity = 1;
   /** The shared Interact ladder's answer for the touch button (#1252), kept per projection and quest sheet. */
   #touchNext: { projection: ProjectionView | null; sheet: QuestSheet | null; next: InteractPress | null } = { projection: null, sheet: null, next: null };
+  /** The Interact prompt (#1649), read once per projection, quest sheet and key labels. */
+  #prompt: { projection: ProjectionView | null; sheet: QuestSheet | null; interactKey: string | undefined; sheatheKey: string | undefined; prompt: InteractPrompt | null } = { projection: null, sheet: null, interactKey: undefined, sheatheKey: undefined, prompt: null };
   /** Mouse-look travel since a captured left press; past a few pixels the press is no click. */
   #lockedTravel = 0;
   readonly #primaryClick = new PointerClick(0);
@@ -594,6 +596,22 @@ export class WorldInteraction {
         this.#pendingNpc = { target, sequence };
       }
     });
+  }
+
+  /**
+   * The Interact prompt (#1649): what the Interact key does now, named, with `interactKey` (or the weapon toggle's
+   * `sheatheKey` when a drawn weapon blocks it) in front, and the cue words of the one object it names. The shared
+   * client model reads it from the same ladder `interact` presses, once per projection, quest sheet and key labels.
+   */
+  prompt(interactKey: string | undefined, sheatheKey: string | undefined): InteractPrompt | null {
+    const projection = this.host.projection;
+    const sheet = this.host.quests.state.sheet;
+    const cached = this.#prompt;
+    if (cached.projection !== projection || cached.sheet !== sheet || cached.interactKey !== interactKey || cached.sheatheKey !== sheatheKey) {
+      const prompt = projection && !this.host.arena ? interactPrompt(projection, sheet, interactKey, sheatheKey) : null;
+      this.#prompt = { projection, sheet, interactKey, sheatheKey, prompt };
+    }
+    return this.#prompt.prompt;
   }
 
   /** Which touch context buttons apply now (#434), from the last received projection and the shared Interact ladder (#1252). */

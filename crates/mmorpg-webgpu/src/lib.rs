@@ -423,6 +423,14 @@ impl WorldRenderer {
             .with(|world, _| world.set_interaction(loot_window, npc));
     }
 
+    /// The object the Interact prompt names (#1649), as `interactPrompt`'s `cue` words; empty
+    /// hides its ring.
+    #[wasm_bindgen(js_name = setInteractionCue)]
+    pub fn set_interaction_cue(&self, words: &[i32]) {
+        self.running
+            .with(|world, _| world.set_interaction_cue(words));
+    }
+
     /// The unit or door under a canvas point (physical pixels from the top left) in the last
     /// drawn frame, as the page keys them (`creature:108`, `door:3`); `undefined` over none.
     pub fn pick(&self, x: f64, y: f64, pixel_ratio: f64) -> Result<Option<String>, JsValue> {

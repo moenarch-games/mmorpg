@@ -199,6 +199,12 @@ impl Units {
             });
     }
 
+    /// The object the Interact prompt names (#1649), as its cue words; empty hides the ring.
+    pub fn set_interaction_cue(&mut self, words: &[i32]) {
+        self.presenter
+            .set_interaction_cue(mmorpg_client_model::interaction::Cue::from_words(words));
+    }
+
     /// Whether the page draws the strike and spell effect bundles (#894).
     pub fn set_effect_kits(&mut self, drawn: bool) {
         self.presenter.set_effect_kits(drawn);

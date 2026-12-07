@@ -1383,6 +1383,12 @@ impl UnitPresenter {
         self.0.set_interaction(loot_window, npc);
     }
 
+    /// The object the Interact prompt names (#1649), as `interactPrompt`'s `cue`. Presentation only.
+    #[wasm_bindgen(js_name = setInteractionCue)]
+    pub fn set_interaction_cue(&mut self, words: &[i32]) {
+        self.0.set_interaction_cue(words);
+    }
+
     #[wasm_bindgen(js_name = setCombatMarks)]
     pub fn set_combat_marks(&mut self, drawn: bool) {
         self.0.set_combat_marks(drawn);
