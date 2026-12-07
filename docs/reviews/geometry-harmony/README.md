@@ -200,3 +200,28 @@ export agreed with the audit on what it covers (capsule radius 30, a roll's caps
 120 cm, the dagger's reaches 136/115/130/132); it has no posed mesh (`missing`: "posed joint and
 socket world transforms"), which is why the mesh comparison lives beside the hurt-volume
 generator.
+
+## Body description and checks (the proposal's slice 1)
+
+The audit now also generates each body plan's **body description** (Atlas 5.2.i1692) into
+`sim-combat`'s `hurt::body`, beside the pose and track tables it adds to:
+
+- `crates/sim-combat/src/hurt/body/description.rs`: the idle footprint, each creature attack's
+  striking-part path per tick, each basic strike's drawn blade per played tick, and the manifest's
+  values (striking parts, collision shape kind, one height per body).
+- `crates/sim-combat/src/hurt/body/agreement.rs`: per body and clip, how far the zone's shapes are
+  from the drawn body (the numbers of [report.md](report.md), with the frame each is worst at),
+  and the fingerprint of the inputs it was measured from.
+- The authored manifest: `crates/mmorpg-client/src/presentation/skinned/hurt_volumes/manifest.rs`.
+
+`bodies_agree_with_their_shapes` (`crates/sim-combat/src/hurt/body/checks.rs`) holds them to the
+approved thresholds; each failure names its body, clip, check and frame. Today's failures are
+listed there in `KNOWN`, which only shrinks: a fixed one fails the test until it leaves the list.
+`body_description_is_current` fails when the models, the zone's hurt or trace tables, the
+manifest or the templates' heights move without the description being measured again:
+
+```sh
+scripts/fetch-bundles.sh
+MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client --lib --locked body_description -- --ignored
+cargo test -p sim-combat --locked bodies_agree_with_their_shapes
+```
