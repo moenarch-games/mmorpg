@@ -1,5 +1,5 @@
 import type { WorldCommand } from "../../command-wire";
-import type { ObjectiveView, QuestView as ModelQuestView, TrackerRow } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { ObjectiveView, QuestView as ModelQuestView } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { questCompleted, ticksFromMs, type QuestMarkerKind, type QuestSheet, type RaidSignal, type SetDownLoad, type ProjectionView } from "../../replication";
 import { wasm } from "../../wasm";
 import { panelRefusal } from "./hud-texts";
@@ -124,11 +124,6 @@ export function mechanismInReach(at: readonly number[]): { id: number; name: str
  */
 export function shrineStatus(snapshot: ProjectionView): string[] {
   return wasm.shrineStatus(snapshot);
-}
-
-/** The HUD tracker's rows: each active quest followed by its objectives. */
-export function trackerRows(sheet: QuestSheet): TrackerRow[] {
-  return wasm.trackerRows(sheet);
 }
 
 /**

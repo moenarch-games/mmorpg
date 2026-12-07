@@ -12,6 +12,7 @@ pub mod creator;
 pub mod minimap;
 pub mod overlay;
 mod panels;
+pub mod quest_pins;
 pub mod settings;
 mod splash;
 pub mod theme;
@@ -207,6 +208,8 @@ pub struct GameUi {
     selected_bag: Option<u8>,
     move_quantity: u16,
     selected_quest: Option<mmorpg_core::QuestId>,
+    /// The quests pinned to the HUD tracker (#1648).
+    pub tracked_quests: quest_pins::TrackedQuests,
     zoom: usize,
     refusal: Option<(String, Instant)>,
     /// The rares the viewer had recorded when last observed, and the last newly recorded one's
@@ -260,6 +263,7 @@ impl GameUi {
             selected_bag: None,
             move_quantity: 1,
             selected_quest: None,
+            tracked_quests: quest_pins::TrackedQuests::default(),
             zoom: 1,
             refusal: None,
             journal_seen: None,
@@ -402,6 +406,7 @@ impl GameUi {
     pub fn reset(&mut self) {
         self.floating.clear();
         self.sheets = Sheets::default();
+        self.tracked_quests.begin_session();
         self.selected_bag = None;
         self.refusal = None;
         self.journal_seen = None;
@@ -412,6 +417,9 @@ impl GameUi {
     /// Takes one received projection's sheets, chat and feedback.
     pub fn observe(&mut self, snapshot: &ZoneSnapshot, content: &ZoneContent, now: Instant) {
         self.sheets.observe(snapshot);
+        if let Some(sheet) = &self.sheets.quests {
+            self.tracked_quests.observe(sheet);
+        }
         let refusals = self.logs.receive(snapshot, content);
         if let Some(text) = refusals.last() {
             self.refusal = Some((text.clone(), now));

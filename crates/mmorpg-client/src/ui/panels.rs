@@ -10,6 +10,7 @@ use mmorpg_client_model::items::{
 use mmorpg_client_model::panels::{LootAction, depths_loot_rows};
 use mmorpg_client_model::party::{self as party_model, PartyChat};
 use mmorpg_client_model::quest::{self, QuestStanding, quest_brief};
+use mmorpg_client_model::quest_pins;
 use mmorpg_core::{EquipmentSlot, NpcRole, Quest, ZoneCommand, ZoneContent, ZoneSnapshot};
 use mmorpg_protocol::party::PartyRequest;
 use strum::VariantArray;
@@ -220,7 +221,7 @@ impl GameUi {
             });
     }
 
-    pub(super) fn quest_tracker(&self, ui: &mut egui::Ui, frame: &UiFrame<'_>) {
+    pub(super) fn quest_tracker(&mut self, ui: &mut egui::Ui, frame: &UiFrame<'_>) {
         // A running defence nearby (#1019), whoever started it.
         if let Some(line) = frame
             .snapshot
@@ -259,12 +260,21 @@ impl GameUi {
         let Some(sheet) = &self.sheets.quests else {
             return;
         };
-        if sheet.entries.is_empty() {
-            return;
-        }
         ui.separator();
         ui.label(RichText::new("Quests").strong());
-        for row in quest::tracker_rows(sheet, frame.content) {
+        let rows = quest::tracker_rows(sheet, frame.content, &self.tracked_quests.pins);
+        if rows.is_empty() {
+            // Nothing tracked (#1648): a compact route back to the quest log.
+            ui.small(if sheet.entries.is_empty() {
+                quest_pins::NO_QUESTS_TEXT
+            } else {
+                quest_pins::NONE_TRACKED_TEXT
+            });
+            if !sheet.entries.is_empty() && ui.small_button("Open quest log").clicked() {
+                self.quest_log_open = true;
+            }
+        }
+        for row in rows {
             if row.objective.is_some() {
                 ui.small(RichText::new(row.text).color(progress_color(row.done)));
             } else {
@@ -297,9 +307,16 @@ impl GameUi {
                         continue;
                     };
                     let selected = self.selected_quest == Some(quest.id);
-                    if ui.selectable_label(selected, &quest.name).clicked() {
-                        self.selected_quest = Some(quest.id);
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.selectable_label(selected, &quest.name).clicked() {
+                            self.selected_quest = Some(quest.id);
+                        }
+                        // Track/Untrack (#1648): the HUD tracker shows up to three, in this order.
+                        let label = self.tracked_quests.pins.button_label(quest.id);
+                        if ui.small_button(label).clicked() {
+                            self.tracked_quests.toggle(quest.id);
+                        }
+                    });
                     if selected {
                         ui.label(quest_brief(quest, frame.content));
                         quest_progress(ui, quest, &entry.progress, frame.content);
@@ -311,11 +328,16 @@ impl GameUi {
                         ui.separator();
                     }
                 }
+                if let Some(notice) = self.tracked_quests.notice {
+                    ui.colored_label(Color32::from_rgb(255, 170, 90), notice);
+                }
                 ui.small(format!(
-                    "{} of {} quests in the log · {} completed",
+                    "{} of {} quests in the log · {} completed · {} of {} tracked",
                     sheet.entries.len(),
                     mmorpg_core::MAX_QUEST_LOG,
-                    sheet.completed.len()
+                    sheet.completed.len(),
+                    self.tracked_quests.pins.tracked().len(),
+                    quest_pins::MAX_TRACKED
                 ));
             });
         self.quest_log_open = open;

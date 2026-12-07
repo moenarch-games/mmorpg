@@ -934,6 +934,10 @@ kbd {
   .topbar .eyebrow { display: none; }
 }
 .quest-tracker { white-space: pre-line; }
+/* Nothing tracked (#1648): the way back to the quest log. */
+.quest-tracker-open { margin-left: .25rem; padding: .1rem .45rem; font-size: .75rem; }
+.quest-tracked-summary { list-style: none; color: #b7c2bb; font-size: .8rem; }
+.quest-track-limit { margin: .25rem 0 0; color: var(--gold-bright); }
 .quest-line { display: block; transition: color .4s ease, background-color .4s ease; }
 /* A confirmed objective change glows briefly in place; nothing moves or takes input. */
 .quest-line[data-changed=true] { color: var(--gold-bright); background: rgb(255 216 74 / 14%); border-radius: .2rem; }

@@ -14,10 +14,10 @@ import {
   questViews,
   QuestState,
   shrineStatus,
-  trackerRows,
   type QuestNpc,
   type QuestView,
 } from "./quest-state";
+import { TrackedQuests } from "./quest-pins";
 
 export type QuestElements = {
   /** The NPC dialog: quests offered, ready to turn in and in progress at one quest NPC. */
@@ -95,6 +95,8 @@ function objectiveList(view: QuestView | null, quest: QuestRecord): HTMLUListEle
  */
 export class QuestPanel {
   readonly #state = new QuestState();
+  /** The quests pinned to the HUD tracker (#1648), a local preference. */
+  readonly #tracked = new TrackedQuests();
   readonly #elements: QuestElements;
   readonly #send: (command: WorldCommand) => void;
   readonly #onOpen: () => void;
@@ -129,6 +131,7 @@ export class QuestPanel {
   }
 
   get state(): QuestState { return this.#state; }
+  get tracked(): TrackedQuests { return this.#tracked; }
   get dialogOpen(): boolean { return !this.#elements.dialog.hidden; }
   /** The NPC the open dialog faces (#619), or null. */
   get dialogNpc(): number | null { return this.dialogOpen ? (this.#npc?.npc ?? null) : null; }
@@ -249,6 +252,9 @@ export class QuestPanel {
       return;
     }
     this.#state.update(snapshot, catalog);
+    if (this.#state.sheet) {
+      this.#tracked.observe(this.#state.sheet);
+    }
     this.#npc = dialogNpc(snapshot, catalog);
     // The viewer leads the records; its position (units) places the raid and the glyphs.
     const at = snapshot.units.count > 0 ? snapshot.units.position(0) : undefined;
@@ -320,11 +326,13 @@ export class QuestPanel {
 
   /** One row per quest and objective; objectives the zone just advanced are marked changed. */
   #renderTracker(catalog: ContentCatalog | null, sheet: QuestState["sheet"]): void {
-    const rows = catalog && sheet ? trackerRows(sheet) : [];
+    // Only the quests the player pinned (#1648), in their order, with unfinished objectives.
+    const rows = catalog && sheet ? this.#tracked.rows(sheet) : [];
     const changed = rows.map((row) => row.objective !== null && this.#state.highlighted(row.quest, row.objective));
     const defence = this.#defence;
     const shrine = this.#glyph === null ? this.#shrine : [...this.#shrine, this.#glyph];
-    const key = JSON.stringify([rows, changed, defence, shrine]);
+    const active = (sheet?.entries.length ?? 0) > 0;
+    const key = JSON.stringify([rows, changed, defence, shrine, active]);
     if (key === this.#trackerKey) {
       return;
     }
@@ -336,7 +344,15 @@ export class QuestPanel {
       ...shrine.map((line) => element("span", line, "quest-line shrine-status")),
     ];
     if (rows.length === 0) {
-      this.#elements.tracker.replaceChildren(...status, "No active quests. Look for ! over quest givers and press E to talk.");
+      // Nothing tracked: a compact route back to the quest log (#1648).
+      const route: (string | HTMLElement)[] = [wasm.QuestPins.emptyText(active)];
+      if (active) {
+        const open = element("button", "Open quest log", "quest-tracker-open");
+        open.type = "button";
+        open.addEventListener("click", () => { if (!this.logOpen) { this.toggleLog(); } });
+        route.push(" ", open);
+      }
+      this.#elements.tracker.replaceChildren(...status, ...route);
       return;
     }
     this.#elements.tracker.replaceChildren(...status, ...rows.map((row, index) => {
@@ -415,7 +431,9 @@ export class QuestPanel {
 
   #renderLog(catalog: ContentCatalog, sheet: NonNullable<QuestState["sheet"]>): void {
     const views = questViews(sheet, catalog);
-    const key = JSON.stringify([this.#state.busy, views.map((view) => [view.quest.id, view.objectives.map((objective) => objective.current)])]);
+    const tracked = this.#tracked.tracked;
+    const key = JSON.stringify([this.#state.busy, views.map((view) => [view.quest.id, view.objectives.map((objective) => objective.current)]),
+      tracked, this.#tracked.notice]);
     if (key === this.#logKey) {
       return;
     }
@@ -424,8 +442,30 @@ export class QuestPanel {
       this.#elements.logQuests.replaceChildren(element("li", "Your quest log is empty.", "quest-empty"));
       return;
     }
-    this.#elements.logQuests.replaceChildren(...views.map((view) =>
-      this.#card(view.quest, view, catalog, "Abandon", () => this.#state.abandon(view.quest.id), !this.#state.busy)));
+    const cards = views.map((view) => {
+      const card = this.#card(view.quest, view, catalog, "Abandon", () => this.#state.abandon(view.quest.id), !this.#state.busy);
+      // Track/Untrack (#1648): the HUD tracker shows up to three quests, in the order tracked.
+      const label = this.#tracked.label(view.quest.id);
+      const track = element("button", label, "quest-track");
+      track.type = "button";
+      track.setAttribute("aria-label", `${label}: ${view.quest.name}`);
+      track.setAttribute("aria-pressed", String(tracked.includes(view.quest.id)));
+      track.addEventListener("click", () => {
+        this.#tracked.toggle(view.quest.id);
+        this.#render();
+        this.#elements.logQuests.querySelector<HTMLButtonElement>(`[data-quest="${view.quest.id}"] .quest-track`)?.focus();
+      });
+      card.dataset.tracked = String(tracked.includes(view.quest.id));
+      card.querySelector("h3")?.after(track);
+      return card;
+    });
+    const summary = element("li", `${tracked.length} of ${wasm.QuestPins.maxTracked()} quests tracked on the HUD.`, "quest-tracked-summary");
+    if (this.#tracked.notice) {
+      const notice = element("p", this.#tracked.notice, "quest-track-limit");
+      notice.setAttribute("role", "status");
+      summary.append(notice);
+    }
+    this.#elements.logQuests.replaceChildren(summary, ...cards);
   }
 
   /** One quest: name, text, objectives, rewards with any item choice, and an optional action. */
