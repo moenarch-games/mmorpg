@@ -1568,7 +1568,9 @@ mod tests {
                 value[axis].as_f64().expect("a point is three numbers") as f32
             })
         };
-        let keys: Vec<(f32, [f32; 3], [f32; 3])> = walk["keys"]
+        // A key's time, eye and target.
+        type Key = (f32, [f32; 3], [f32; 3]);
+        let keys: Vec<Key> = walk["keys"]
             .as_array()
             .expect("the walk lists its keys")
             .iter()
@@ -1625,7 +1627,7 @@ mod tests {
                 at(segment + 1),
                 at(segment + 2),
             );
-            let blend = |pick: fn(&(f32, [f32; 3], [f32; 3])) -> [f32; 3]| -> [f32; 3] {
+            let blend = |pick: fn(&Key) -> [f32; 3]| -> [f32; 3] {
                 let (a, b, c, d) = (pick(p0), pick(p1), pick(p2), pick(p3));
                 std::array::from_fn(|axis| {
                     0.5 * (2. * b[axis]
