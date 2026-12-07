@@ -19,7 +19,7 @@ export type GpuModule = Pick<typeof import("../generated/mmorpg-webgpu/mmorpg_we
 };
 export type Renderer = Pick<WorldRenderer,
   "push" | "predictCombat" | "reset" | "leave" | "frame" | "setReducedMotion" | "setHeadwear" | "setGraphicsQuality" | "setInteraction" | "setInteractionCue" | "setTrainingGeometry" | "setWaterEffects" | "pick" | "report" | "loseDevice" | "stop" | "free"
-  | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene" | "setReviewHour" | "setRenderEffects">>;
+  | "warm" | "warmStep" | "preview" | "previewState" | "hidePreview"> & Partial<Pick<WorldRenderer, "seedGrids" | "seedScene" | "setReviewHour" | "setRenderEffects" | "setFoliageEffects">>;
 
 /**
  * Deterministic work of the page's side of the WebGPU world (the `gpu-world-frame` budget): calls into the module and
@@ -336,6 +336,11 @@ export class GpuWorld {
   /** Review only (#1698): the ambient occlusion, bloom, the fog's sun glow and the ambient life drawn or not. */
   setRenderEffects(shown: boolean): void {
     this.#renderer.setRenderEffects?.(shown);
+  }
+
+  /** Review only (#1705): foliage wind, backlit leaves, alpha-to-coverage, kept back faces and the colour grade drawn or not. */
+  setFoliageEffects(shown: boolean): void {
+    this.#renderer.setFoliageEffects?.(shown);
   }
 
   /** Review only (#1530): the hour the sky and lights are drawn at; null follows the zone. */

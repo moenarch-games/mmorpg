@@ -273,10 +273,43 @@ pub fn lighting_tables() -> String {
     .to_string()
 }
 
+/// How a placed entry's foliage moves and takes the light (#1705, `mmorpg_presentation::foliage`),
+/// for a plant `height` metres tall: empty for an entry that stands still, otherwise its leaves'
+/// wind (sway, height, branch, flutter; bark takes it without the flutter) and backlight
+/// (diffuse transmission, thickness, forward scatter, its exponent). Once per kit entry.
+#[wasm_bindgen(js_name = plantFoliage)]
+#[must_use]
+pub fn plant_foliage(key: &str, height: f32) -> Vec<f32> {
+    use mmorpg_presentation::foliage;
+    let Some(kind) = foliage::plant_kind(key) else {
+        return Vec::new();
+    };
+    let wind = foliage::plant_wind(kind, height, true);
+    // No backlight (zero transmission) for the meadow's cards.
+    let light = foliage::backlight(kind).unwrap_or(foliage::Backlight {
+        diffuse_transmission: 0.,
+        thickness: 0.,
+        forward_scatter: 0.,
+        forward_scatter_exponent: 1.,
+    });
+    vec![
+        wind.sway,
+        wind.height,
+        wind.branch,
+        wind.flutter,
+        light.diffuse_transmission,
+        light.thickness,
+        light.forward_scatter,
+        light.forward_scatter_exponent,
+    ]
+}
+
 /// One frame's shared lighting and fog, packed as scalars and RGB triples for the
-/// Three.js binding. The Outpost grade follows the projected player in Greyhaven.
+/// Three.js binding. The Outpost grade follows the projected player in Greyhaven, the forest
+/// interior's grade the camera's eye (`eye_x`, `eye_z`, #1705).
 #[wasm_bindgen(js_name = sceneLight)]
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn scene_light(
     to_sun_up: f32,
     interior: f32,
@@ -285,16 +318,22 @@ pub fn scene_light(
     hour: f32,
     viewer_x: Option<f64>,
     viewer_z: Option<f64>,
+    eye_x: f64,
+    eye_z: f64,
 ) -> Vec<f32> {
+    let greyhaven = crate::scenery::hosted_scenery().greyhaven();
     let outpost = match (viewer_x, viewer_z) {
-        (Some(x), Some(z)) if crate::scenery::hosted_scenery().greyhaven() => {
-            lighting::outpost_weight(x, z)
-        }
+        (Some(x), Some(z)) if greyhaven => lighting::outpost_weight(x, z),
         _ => 0.,
+    };
+    let forest = if greyhaven && sky {
+        mmorpg_presentation::grading::forest_weight(eye_x, eye_z)
+    } else {
+        0.
     };
     let light = lighting::SceneLight::new(to_sun_up, interior, sky, raw_sunlight, outpost);
     let fog = lighting::Fog::at(hour, outpost);
-    let mut out = Vec::with_capacity(32);
+    let mut out = Vec::with_capacity(57);
     out.extend([
         light.ev100,
         light.transmission,
@@ -315,6 +354,19 @@ pub fn scene_light(
     // The fog's sun glow (#1698): colour and strength, then exponent.
     out.extend(light.sun_glow);
     out.push(light.sun_glow_exponent);
+    // The day's wind (#1705): direction x, z, strength, gust strength, spacing, speed ...
+    let wind = mmorpg_presentation::foliage::wind_at(hour);
+    out.extend(wind.direction);
+    out.extend([
+        wind.strength,
+        wind.gust_strength,
+        wind.gust_spacing,
+        wind.gust_speed,
+    ]);
+    // ... and Greyhaven's grade (`grading::Grade::to_array`).
+    out.extend(
+        mmorpg_presentation::grading::greyhaven(light.elevation, forest, interior).to_array(),
+    );
     out
 }
 
@@ -330,7 +382,10 @@ mod tests {
         assert_eq!(tables["hair"]["parted"], "hair.simple-parted");
         assert_eq!(tables["signalHorn"]["item"], "equipment.tool.signal-horn");
         assert!(!tables["chores"].as_array().unwrap().is_empty());
-        assert_eq!(scene_light(1., 0., true, 1., 12., None, None).len(), 32);
+        assert_eq!(
+            scene_light(1., 0., true, 1., 12., None, None, -92., 48.).len(),
+            57
+        );
         assert_eq!(
             tables["throwables"]["carriers"],
             json!(["dagger", "dagger.twin", "bow-and-quiver.dagger.twin"])

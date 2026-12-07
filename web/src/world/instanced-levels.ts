@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { litMaterial } from "./lighting";
+import { foliageMaterial, litMaterial, type FoliageLook } from "./lighting";
 import { KIT_FAR_SHADOW, simplifiedShadow } from "./shadow-lod";
 
 /** Uploads only the first `count` items of `attribute` (the drawn instances), not its whole capacity. */
@@ -96,15 +96,17 @@ function maskedPasses(source: THREE.ShaderMaterial): { depth: THREE.ShaderMateri
       shader.fragmentShader = shader.fragmentShader.slice(0, main) + DEPTH_MAIN;
     }
   });
-  Object.assign(depth, { alphaMode: "opaque", colorWrite: false });
+  // The depth pass cuts out at the cutoff; an alpha-to-coverage lit pass anti-aliases the edge behind it (#1705).
+  Object.assign(depth, { alphaMode: "opaque", colorWrite: false, alphaToCoverage: false });
   const lit = litCopy(source, "instanced-levels-equal-depth", invariantPosition);
   Object.assign(lit, { depthFunc: THREE.EqualDepth, depthWrite: false });
   return { depth, lit };
 }
 
-/** Whether `material` cuts out by alpha (a LitMaterial's 'mask'). */
+/** Whether `material` cuts out by alpha (a LitMaterial's 'mask', or its anti-aliased 'alphaToCoverage', #1705). */
 function masked(material: THREE.Material): boolean {
-  return (material as { alphaMode?: string }).alphaMode === "mask";
+  const mode = (material as { alphaMode?: string }).alphaMode;
+  return mode === "mask" || mode === "alphaToCoverage";
 }
 
 /**
@@ -116,7 +118,59 @@ function masked(material: THREE.Material): boolean {
 type Part = {
   settled: THREE.InstancedMesh; depth: THREE.InstancedMesh | null; fading: THREE.InstancedMesh; fade: THREE.InstancedBufferAttribute;
   surface: string;
+  /** A plant part's materials in a foliage look (#1705); null for everything that stands still. */
+  looks: ((look: FoliageLook) => PartMaterials) | null;
 };
+
+/** A part's materials: settled (the masked lit pass), its masked depth pass, and the cross-fading copy. */
+type PartMaterials = { settled: THREE.Material; depth: THREE.Material | null; fading: THREE.Material };
+
+/** A plant entry's foliage for its height (#1705, `mmorpg-wasm`'s `plantFoliage`): its leaves' wind and backlight, or empty. */
+export type PlantFoliage = (key: string, height: number) => ArrayLike<number>;
+let plantFoliage: PlantFoliage | null = null;
+let foliageLook: FoliageLook = { backlight: true, coverage: true, keep: true };
+const live = new Set<InstancedLevels>();
+
+/** Names the page's plants (#1705): kits built from now on draw their trees, bushes and meadow cards as foliage. */
+export function setPlantFoliage(provider: PlantFoliage | null): void {
+  plantFoliage = provider;
+}
+
+/** The graphics preset's (or a review's) foliage look (#1705), applied to every live kit's plants at once. */
+export function setFoliageLook(look: FoliageLook): void {
+  if (look.backlight === foliageLook.backlight && look.coverage === foliageLook.coverage && look.keep === foliageLook.keep) { return; }
+  foliageLook = { ...look };
+  for (const levels of live) { levels.restyle(); }
+}
+
+/**
+ * Whether a geometry's vertex normals stray from its faces' (on average more than about 18°): foliage normals authored
+ * up or out of the plant rather than a flat card's, kept on back faces (#1705, as the native `nature::bent_normals`).
+ */
+function bentNormals(geometry: THREE.BufferGeometry): boolean {
+  const position = geometry.getAttribute("position");
+  const normal = geometry.getAttribute("normal");
+  if (!position || !normal) { return false; }
+  const index = geometry.index;
+  const count = index ? index.count : position.count;
+  const [a, b, c, face, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  let sum = 0;
+  let samples = 0;
+  for (let corner = 0; corner + 2 < count; corner += 3) {
+    const ids = [0, 1, 2].map((k) => index ? index.getX(corner + k) : corner + k);
+    a.fromBufferAttribute(position, ids[0]!);
+    b.fromBufferAttribute(position, ids[1]!);
+    c.fromBufferAttribute(position, ids[2]!);
+    face.subVectors(b, a).cross(c.sub(a));
+    if (face.lengthSq() === 0) { continue; }
+    face.normalize();
+    for (const id of ids) {
+      sum += Math.abs(n.fromBufferAttribute(normal, id).normalize().dot(face));
+      samples += 1;
+    }
+  }
+  return samples > 0 && sum / samples < 0.95;
+}
 
 /** Where a placement's instance stands this frame: its level and slot in the settled or fading meshes. */
 type Slot = { level: number; slot: number; fading: boolean };
@@ -177,21 +231,56 @@ export class InstancedLevels {
     // Materials are shared across levels and entries where the glTFs share them.
     const materials = new Map<THREE.Material, THREE.Material>();
     const maskedMaterials = new Map<THREE.Material, { depth: THREE.ShaderMaterial; lit: THREE.ShaderMaterial }>();
+    const foliageMaterials = new Map<string, PartMaterials>();
+    // Each plant entry's foliage (#1705) for its height: its finest level's top over the entry origin.
+    const plants = levels.map((scenes, entry) => {
+      if (!plantFoliage || !scenes[0]) { return null; }
+      scenes[0].updateMatrixWorld(true);
+      const height = Math.max(new THREE.Box3().setFromObject(scenes[0]).max.y, 0.1);
+      const foliage = plantFoliage(entries[entry]!, height);
+      return foliage.length >= 8 ? Float32Array.from(foliage) : null;
+    });
     this.#levels = levels.map((scenes, entry) => scenes.map((scene) => {
+      const plant = plants[entry]!;
       scene.updateMatrixWorld(true);
       const parts: Part[] = [];
       scene.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) { return; }
         // The entry frame is the bundle's: bake the node transforms into the shared geometry.
         const geometry = (object.geometry as THREE.BufferGeometry).clone().applyMatrix4(object.matrixWorld);
+        const gltf = object.material as THREE.Material;
+        // A plant's leaves and bark (#1705): its foliage materials per look, built as a look first asks for them.
+        const leaves = gltf.side === THREE.DoubleSide || gltf.alphaTest > 0 || gltf.transparent;
+        const keep = leaves && gltf.side === THREE.DoubleSide && bentNormals(geometry);
+        const looks = plant ? (look: FoliageLook): PartMaterials => {
+          const key = `${gltf.uuid}|${keep && look.keep}|${look.backlight}|${look.coverage}`;
+          let found = foliageMaterials.get(key);
+          if (!found) {
+            const lit = foliageMaterial(gltf, plant, leaves, { ...look, keep: keep && look.keep });
+            this.#ownMaterials.add(lit);
+            found = partMaterials(lit);
+            foliageMaterials.set(key, found);
+          }
+          return found;
+        } : null;
         // Lit like the rest of the world (#600); `litMaterial` keeps one per glTF material.
-        const source = litMaterial(object.material as THREE.Material) as THREE.ShaderMaterial;
-        let material = materials.get(source);
-        if (!material) {
-          material = crossFaded(source);
-          materials.set(source, material);
-          this.#ownMaterials.add(material);
-        }
+        const plain = litMaterial(gltf) as THREE.ShaderMaterial;
+        const partMaterials = (source: THREE.ShaderMaterial): PartMaterials => {
+          let material = materials.get(source);
+          if (!material) {
+            material = crossFaded(source);
+            materials.set(source, material);
+            this.#ownMaterials.add(material);
+          }
+          let passes = maskedMaterials.get(source);
+          if (!passes && masked(source)) {
+            passes = maskedPasses(source);
+            maskedMaterials.set(source, passes);
+            this.#ownMaterials.add(passes.depth).add(passes.lit);
+          }
+          return { settled: passes?.lit ?? source, depth: passes?.depth ?? null, fading: material };
+        };
+        const drawn = looks ? looks(foliageLook) : partMaterials(plain);
         const size = Math.max(capacity[entry]!, 1);
         // The fading copy shares the geometry's buffers and adds the per-instance fade.
         const fadingGeometry = new THREE.BufferGeometry();
@@ -216,28 +305,23 @@ export class InstancedLevels {
           this.root.add(mesh);
           return mesh;
         };
-        let passes = maskedMaterials.get(source);
-        if (!passes && masked(source)) {
-          passes = maskedPasses(source);
-          maskedMaterials.set(source, passes);
-          this.#ownMaterials.add(passes.depth).add(passes.lit);
-        }
-        const settled = instanced(geometry, passes?.lit ?? source, "");
+        const settled = instanced(geometry, drawn.settled, "");
         let depth: THREE.InstancedMesh | null = null;
-        if (passes) {
-          depth = instanced(geometry, passes.depth, ".depth", false);
+        if (drawn.depth) {
+          depth = instanced(geometry, drawn.depth, ".depth", false);
           // The settled instances' own matrices: one buffer, uploaded once.
           depth.instanceMatrix = settled.instanceMatrix;
           depth.userData.notShadowCaster = true;
         }
         parts.push({
-          settled, depth, fading: instanced(fadingGeometry, material, ".fading"), fade,
-          surface: (object.material as THREE.Material).name,
+          settled, depth, fading: instanced(fadingGeometry, drawn.fading, ".fading"), fade,
+          surface: gltf.name, looks,
         });
       });
       return parts;
     }));
     this.#shadowGeometries = shadowLevels(this.#levels);
+    if (plants.some((plant) => plant)) { live.add(this); }
     this.#slots = placements.map(() => []);
     this.#counts = this.#levels.map((entryLevels) => entryLevels.map(() => 0));
   }
@@ -305,6 +389,17 @@ export class InstancedLevels {
     }
   }
 
+  /** Draws every plant part in the current foliage look (#1705, [`setFoliageLook`]). */
+  restyle(): void {
+    for (const part of this.#levels.flat(2)) {
+      if (!part.looks) { continue; }
+      const drawn = part.looks(foliageLook);
+      part.settled.material = drawn.settled;
+      if (part.depth && drawn.depth) { part.depth.material = drawn.depth; }
+      part.fading.material = drawn.fading;
+    }
+  }
+
   /** Moves `placement` to `matrix` (16 column-major floats), uploading only its own instances. */
   move(placement: number, matrix: ArrayLike<number>): void {
     const kept = this.#matrices[placement];
@@ -329,6 +424,7 @@ export class InstancedLevels {
   dispose(): void {
     if (this.#disposed) { return; }
     this.#disposed = true;
+    live.delete(this);
     for (const parts of this.#levels.flat()) {
       for (const { settled, depth, fading } of parts) {
         settled.geometry.dispose();
