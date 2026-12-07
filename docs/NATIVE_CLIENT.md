@@ -512,7 +512,7 @@ smaller maps, fewer cascades, far cascades redrawn less often), the nature and p
 kits' level-of-detail bias (`Lods::update`; it picks coarser levels nearer the camera
 and never hides a placement), the ambient creatures (none at `low`), the campfire smoke
 and mist and the ambient life (off at `low`; combat impacts always burst), render-engine's
-screen-space ambient occlusion (`High` on high, `Medium` on medium, since render-engine
+screen-space ambient occlusion (`Medium` on high, `Low` on medium, since render-engine
 #287 keeps its pipeline across render-scale rebuilds: no stall measured, #1705) and
 `Bloom::EMISSIVE` (high and medium) (#1698), and the render scale when that
 setting is left to the preset (75 % at `low`). The device asks for render-engine's

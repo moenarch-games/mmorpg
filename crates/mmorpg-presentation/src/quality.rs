@@ -80,9 +80,10 @@ pub struct QualityPreset {
     /// Whether campfire smoke and mist and the ambient life ([`crate::ambient_life`]) are
     /// simulated. Combat impact particles always are.
     pub ambient_particles: bool,
-    /// render-engine's screen-space ambient occlusion at this quality, or none (#1698): `High` on
-    /// high and `Medium` on medium since render-engine #287 stopped the rebuild stalls (#1705;
-    /// about 2.3–2.7 and 2.0–2.7 ms at 1080p on an RTX 3060 Ti in the Wolfrun ruins).
+    /// render-engine's screen-space ambient occlusion at this quality, or none (#1698): `Medium`
+    /// on high and `Low` on medium since render-engine #287 stopped the rebuild stalls (#1705).
+    /// About 2.1–2.5 ms at 1080p on an RTX 3060 Ti in the Wolfrun ruins, most of it the prepass,
+    /// which its quality does not change.
     pub ambient_occlusion: Occlusion,
     /// render-engine's emissive bloom: lamps, campfires, fireflies and spells glow (#1698).
     pub bloom: bool,
@@ -289,7 +290,7 @@ mod tests {
         );
         assert_eq!(
             [low, medium, high].map(|preset| preset.ambient_occlusion),
-            [Occlusion::Off, Occlusion::Medium, Occlusion::High]
+            [Occlusion::Off, Occlusion::Low, Occlusion::Medium]
         );
         assert!(
             low.foliage_wind && low.color_grading,
