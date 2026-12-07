@@ -9,7 +9,7 @@
 type Group = Record<string, unknown>;
 type ThemeFile = { schema_version: number } & Record<string, Group | number>;
 
-const UNITS: Record<string, string> = { radius: "px", space: "px", text: "px", motion_ms: "ms" };
+const UNITS: Record<string, string> = { radius: "px", space: "px", text: "px", motion_ms: "ms", nameplate: "px" };
 const COLOR = /^#([0-9a-f]{6}|[0-9a-f]{8})$/i;
 const css = (name: string) => name.replaceAll("_", "-");
 

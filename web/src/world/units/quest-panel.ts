@@ -102,6 +102,8 @@ export class QuestPanel {
   readonly #onOpen: () => void;
   readonly #choices = new Map<number, number>();
   readonly #markerNodes = new Map<number, HTMLElement>();
+  #markedSheet: QuestState["sheet"] = null;
+  #marked: readonly number[] = [];
   #catalog: ContentCatalog | null = null;
   #npc: QuestNpc | null = null;
   #dialogKey = "";
@@ -131,6 +133,16 @@ export class QuestPanel {
   }
 
   get state(): QuestState { return this.#state; }
+
+  /** The NPCs a quest marker hangs over (#1648), recomputed only when the sheet changes. */
+  markedNpcs(): readonly number[] {
+    const sheet = this.#state.sheet;
+    if (sheet !== this.#markedSheet) {
+      this.#markedSheet = sheet;
+      this.#marked = sheet?.markers.map((marker) => marker.npc) ?? [];
+    }
+    return this.#marked;
+  }
   get tracked(): TrackedQuests { return this.#tracked; }
   get dialogOpen(): boolean { return !this.#elements.dialog.hidden; }
   /** The NPC the open dialog faces (#619), or null. */

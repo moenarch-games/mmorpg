@@ -9,7 +9,8 @@
 //! the HUD status (#1278), and the minimap, tab targeting, item, aura, cooldown, depths loot,
 //! waystone and quest-brief panel rules (#1280), and the unit frames' target heading, guard,
 //! experience, action-slot lesson and party row words (#1231), and drawn height smoothed over
-//! steps and kerbs (#1640), and the HUD layout preference definition (#1650).
+//! steps and kerbs (#1640), the HUD layout preference definition (#1650), and which units carry
+//! an overhead nameplate and where a crowd's plates go (#1651).
 //!
 //! Everything here is a plain function or struct over `mmorpg-core` types and
 //! local input, with no I/O and no rendering. The native client calls it
@@ -38,6 +39,7 @@ pub mod logo;
 pub mod manual_aim;
 pub mod minimap;
 pub mod mouse_owner;
+pub mod nameplates;
 pub mod outbox;
 pub mod panels;
 pub mod party;

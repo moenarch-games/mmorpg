@@ -360,6 +360,7 @@ const worldElements = {
     notice: requireElement<HTMLElement>("#quest-notice"),
     markers: requireElement<HTMLElement>("#quest-markers"),
   },
+  nameplates: requireElement<HTMLElement>("#nameplates"),
   depthsLoot: {
     panel: requireElement<HTMLElement>("#depths-loot-panel"),
     list: requireElement<HTMLElement>("#depths-loot-list"),
@@ -470,6 +471,7 @@ function applyPreferences(preferences: ClientPreferences): void {
     worldView.interaction.setAimStyle(preferences.aimStyle);
     worldView.interaction.setWheels(preferences.wheels);
     worldView.setMotionPreference(preferences.reduceMotion);
+    worldView.setNameplates(preferences.nameplates.mode, preferences.nameplates.scale);
     worldView.setAudioPreferences(preferences.audio);
     worldView.setWorldDetail(preferences.worldDetail);
     worldView.setGraphicsQuality(preferences);
@@ -602,6 +604,8 @@ if (new URLSearchParams(window.location.search).has("debug")) {
     complete: (view: ProjectionView | ZoneSnapshot | null) => (view ? completeProjection(view) : null),
     pageView: (snapshot: ZoneSnapshot) => standInView(snapshot),
     projectionReplay: () => new ProjectionDecoder(),
+    // A complete projection's wire bytes, which `projectionReplay` decodes: review scenes over the real presenter (#1651).
+    encodeSnapshot: (snapshot: ZoneSnapshot) => wasm.encodeSnapshot(snapshot),
     // Which backend draws, why, and the WebGPU world's counters (#1382); `loseGraphicsDevice` loses its device.
     graphics: () => graphics?.report(),
     loseGraphicsDevice: () => graphics?.loseDevice(),

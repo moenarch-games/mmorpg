@@ -47,7 +47,19 @@
 }
 
 .target-frame { border-color: rgb(229 207 134 / 30%); }
-.frame-name { margin: 0 0 .25rem; font-weight: 650; letter-spacing: .01em; }
+/* The nameplates' typography and bar shape at frame size (#1651). */
+.frame-name {
+  margin: 0 0 .3rem;
+  color: var(--ui-color-text-heading);
+  font-size: var(--ui-text-body);
+  font-weight: 650;
+  letter-spacing: .01em;
+}
+.target-frame[data-tone=hostile] .frame-name { color: var(--ui-game-disposition-hostile); }
+.target-frame[data-tone=npc] .frame-name { color: var(--ui-game-disposition-npc); }
+.target-frame[data-tone=player] .frame-name { color: var(--ui-game-disposition-player); }
+.target-frame[data-tone=neutral] .frame-name { color: var(--ui-game-disposition-neutral); }
+.target-frame[data-tapped=true] .frame-name { color: var(--ui-game-nameplate-tapped); }
 
 .frame-bar,
 .cast-bar {
@@ -55,24 +67,27 @@
   height: 1.05rem;
   margin-bottom: .22rem;
   overflow: hidden;
-  border-radius: .3rem;
-  background: #1a2128;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 10%);
+  border-radius: 3px;
+  background: var(--ui-game-nameplate-backing);
+  box-shadow: inset 0 0 0 1px var(--ui-game-nameplate-edge);
 }
 
 .frame-bar .fill,
 .cast-bar .fill {
   position: absolute;
-  inset: 0 auto 0 0;
+  inset: 1px auto 1px 1px;
   width: var(--fill, 0%);
-  background: #4fae5c;
+  max-width: calc(100% - 2px);
+  border-radius: 2px;
+  background: linear-gradient(rgb(255 255 255 / 10%) 0 40%, transparent 40%), var(--ui-game-nameplate-health-friendly);
 }
 
 .frame-bar.resource[data-resource="rage"] .fill { background: var(--ui-game-resource-rage); }
 .frame-bar.resource[data-resource="focus"] .fill { background: var(--ui-game-resource-focus); }
 .frame-bar.resource[data-resource="mana"] .fill { background: var(--ui-game-resource-mana); }
 .frame-bar.resource[data-resource="faith"] .fill { background: var(--ui-game-resource-faith); }
-.target-frame .frame-bar.health .fill { background: #b84a42; }
+.target-frame[data-tone=hostile] .frame-bar.health .fill { background-color: var(--ui-game-nameplate-health-hostile); }
+.target-frame[data-tone=neutral] .frame-bar.health .fill { background-color: var(--ui-game-nameplate-health-neutral); }
 
 .frame-text,
 .cast-name,
@@ -400,8 +415,9 @@
 /* The party frame, invite prompt and target invite button (#404). */
 .party-frame { width: 12rem; pointer-events: auto; }
 .party-list { margin: .25rem 0 .4rem; padding: 0; list-style: none; }
-.party-member { display: flex; justify-content: space-between; align-items: center; gap: .4rem; padding: .1rem 0; }
-.party-member.offline { color: rgb(237 244 238 / 45%); }
+/* Rows in the nameplates' player colour and weight (#1651). */
+.party-member { display: flex; justify-content: space-between; align-items: center; gap: .4rem; padding: .1rem 0; color: var(--ui-game-disposition-player); font-weight: 600; }
+.party-member.offline { color: var(--ui-color-text-muted); font-weight: 400; }
 .party-member button, #party-leave, .party-invite-target { font-size: .7rem; padding: .1rem .4rem; }
 #party-leave { width: 100%; }
 .party-invite-target { margin-top: .35rem; width: 100%; pointer-events: auto; }

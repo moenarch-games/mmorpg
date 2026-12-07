@@ -1,6 +1,6 @@
 //! Windows of the game interface: chat, quest tracker/log, NPC dialogue,
 //! vendor, bags, character, loot and the party frame. Each control only names a shared command.
-use super::{CHAT, GameUi, LogTab, PARTY, UiFrame, UiIntent, chat, line_color};
+use super::{CHAT, GameUi, LogTab, PARTY, UiFrame, UiIntent, chat, line_color, theme};
 use crate::interaction::NpcContext;
 use egui::{Align2, Color32, RichText, Vec2};
 use mmorpg_client_model::hud_layout::HudWidget;
@@ -141,13 +141,14 @@ impl GameUi {
                 ui.label(RichText::new("Party").strong());
                 for row in &frame.rows {
                     ui.horizontal(|ui| {
+                        // The nameplates' player colour and typography (#1651).
                         let text = row.line();
                         let color = if row.online {
-                            Color32::from_gray(225)
+                            theme::color(theme::game().disposition.player)
                         } else {
-                            Color32::from_gray(130)
+                            theme::color(theme::shared().color.text_muted)
                         };
-                        ui.label(RichText::new(text).color(color));
+                        ui.label(RichText::new(text).strong().color(color));
                         if frame.leads && !row.you && ui.small_button("Kick").clicked() {
                             intents.push(UiIntent::Party(PartyRequest::Kick {
                                 member: row.index,

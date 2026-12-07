@@ -363,6 +363,14 @@ impl Preferences {
         HudLayout::from_settings(|id| self.value(id).ok().map(hud_value))
     }
 
+    /// Which overhead nameplates show and their size (#1651).
+    #[must_use]
+    pub fn nameplates(&self) -> mmorpg_client_model::nameplates::NameplateOptions {
+        mmorpg_client_model::nameplates::NameplateOptions::from_settings(|id| {
+            self.value(id).ok().map(hud_value)
+        })
+    }
+
     /// Stores `layout` (#1650): changed values as overrides, defaults reset, so a reset HUD keeps
     /// no overrides. Saving to disk is the caller's, as for every other change.
     pub fn set_hud_layout(&mut self, layout: &HudLayout) -> Result<(), String> {
@@ -503,12 +511,22 @@ mod tests {
             .map(|entry| entry.id.to_string())
             .filter(|id| id.starts_with("hud."))
             .collect();
-        let shared: BTreeSet<String> = HudLayout::setting_ids().into_iter().collect();
+        // The nameplate options (#1651) sit beside the layout in the HUD category.
+        use mmorpg_client_model::nameplates::{NAMEPLATE_SCALE, NAMEPLATES, SCALE};
+        let shared: BTreeSet<String> = HudLayout::setting_ids()
+            .into_iter()
+            .chain([NAMEPLATES.to_owned(), NAMEPLATE_SCALE.to_owned()])
+            .collect();
         assert_eq!(catalogued, shared);
         let number = |id: &str| match preferences.definition(id).unwrap().kind {
             SettingKind::Number { min, max } => (min as f32, max as f32),
             ref other => panic!("{id}: {other:?}"),
         };
+        assert_eq!(number(NAMEPLATE_SCALE), (SCALE.min, SCALE.max));
+        assert_eq!(
+            preferences.nameplates(),
+            mmorpg_client_model::nameplates::NameplateOptions::default()
+        );
         assert_eq!(
             number("hud.ui_scale"),
             (INTERFACE_SCALE.min, INTERFACE_SCALE.max)

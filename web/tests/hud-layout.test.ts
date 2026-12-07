@@ -13,7 +13,11 @@ class MemoryStorage {
 }
 
 test("the catalogue holds a user setting for every shared HUD field", () => {
-  const ids = new Set(SETTINGS_DEFINITIONS.filter((definition) => definition.id.startsWith("hud.")).map((definition) => definition.id));
+  // The nameplate options (#1651) sit beside the layout in the HUD category.
+  const nameplates = new Set(["hud.nameplates", "hud.nameplate_scale"]);
+  const ids = new Set(SETTINGS_DEFINITIONS.filter((definition) => definition.id.startsWith("hud.") && !nameplates.has(definition.id))
+    .map((definition) => definition.id));
+  expect(SETTINGS_DEFINITIONS.filter((definition) => nameplates.has(definition.id)).length).toBe(2);
   expect(new Set(layoutSettings(defaultLayout()).map((setting) => setting.id))).toEqual(ids);
   expect(SETTINGS_DEFINITIONS.filter((definition) => ids.has(definition.id)).every((definition) => definition.scope === "user")).toBe(true);
   expect(hudWidgets().map((widget) => widget.id)).toEqual(["player_frame", "target_frame", "party", "action_bar", "quest_tracker", "chat", "minimap"]);

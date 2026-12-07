@@ -295,42 +295,28 @@ fn scenery_and_content_of_different_revisions_are_refused() {
     assert!(Presentation::new(1, scenery, greyhaven_vale::content(), Instant::now()).is_err());
 }
 
+/// Health shows only in the screen-space nameplates (#1651): no unit draws a world health bar, so
+/// none shows two, while every living unit keeps its nameplate anchor.
 #[test]
-fn health_bars_follow_the_latest_health_and_clear_on_reset_or_death() {
+fn units_draw_no_world_health_bars_but_keep_their_nameplate_anchor() {
     let now = Instant::now();
     let mut presentation = presentation(now);
     let sampled = now + Duration::from_secs(1);
     let view = OrbitCamera::default().view(presentation.camera_target(now));
-    let fill_width = |presentation: &mut Presentation| {
-        presentation
-            .unit_draws(sampled, view)
-            .into_iter()
-            .find(|draw| draw.id == "unit-player-1-health-1".into())
-            .map(|draw| {
-                let m = draw.model.elements;
-                m[0].hypot(m[2])
-            })
-    };
-    presentation.push(snapshot(10, [0, 90, 0]), now).unwrap();
-    let full = fill_width(&mut presentation).unwrap();
-    let mut damaged = snapshot(12, [0, 90, 0]);
+    let mut damaged = snapshot(10, [0, 90, 0]);
     damaged.entities[0].health_percent = 20;
     presentation.push(damaged, now).unwrap();
-    assert!(!presentation.push(snapshot(11, [0, 90, 0]), now).unwrap());
-    assert!((fill_width(&mut presentation).unwrap() - full * 0.2).abs() < 1e-5);
-    presentation.reset(sampled);
-    assert_eq!(fill_width(&mut presentation), None);
-    presentation.push(snapshot(1, [0, 90, 0]), sampled).unwrap();
-    assert_eq!(fill_width(&mut presentation), Some(full));
-    let mut dead = snapshot(2, [0, 90, 0]);
-    dead.entities[0].flags.dead = true;
-    dead.entities[0].health_percent = 0;
-    presentation.push(dead, sampled).unwrap();
     assert!(
         presentation
-            .unit_draws(sampled + Duration::from_secs(1), view)
+            .unit_draws(sampled, view)
             .iter()
             .all(|draw| !draw.id.starts_with("unit-player-1-health-"))
+    );
+    assert!(
+        presentation
+            .labels()
+            .iter()
+            .any(|label| label.entity == mmorpg_core::EntityRef::Player(1))
     );
 }
 

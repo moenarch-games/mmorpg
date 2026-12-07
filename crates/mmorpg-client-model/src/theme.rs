@@ -187,6 +187,31 @@ pub struct DispositionColors {
     pub neutral: Rgba,
 }
 
+/// The overhead nameplates' and unit frames' bar and accent colours (#1651).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NameplateColors {
+    /// Behind a health bar's fill.
+    pub backing: Rgba,
+    /// A bar's one-pixel edge.
+    pub edge: Rgba,
+    /// The selected unit's bar edge.
+    pub edge_selected: Rgba,
+    pub health_friendly: Rgba,
+    pub health_hostile: Rgba,
+    pub health_neutral: Rgba,
+    /// Health just lost, shrinking behind the current fill (never under reduced motion).
+    pub trail: Rgba,
+    pub level: Rgba,
+    /// A name another player has claimed.
+    pub tapped: Rgba,
+    /// The dark outline that keeps names legible over bright and dark scenes.
+    pub shadow: Rgba,
+    /// A quest NPC's `!`/`?` while a quest is available or complete.
+    pub quest: Rgba,
+    pub quest_in_progress: Rgba,
+}
+
 /// The in-game HUD palette both clients draw (#1590; the native client's colours won).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -196,6 +221,7 @@ pub struct GameColors {
     pub cast_bar: CastBarColors,
     pub chat: ChatColors,
     pub disposition: DispositionColors,
+    pub nameplate: NameplateColors,
 }
 
 impl GameColors {
@@ -269,12 +295,29 @@ impl GameColors {
     }
 }
 
+/// The overhead nameplate's measures in logical pixels at scale 1 (#1651): the slim health bar,
+/// the name and level text, the gap between name and bar and the quest marker's size.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NameplateSizes {
+    pub bar_width: f32,
+    pub bar_width_selected: f32,
+    pub bar_height: f32,
+    pub bar_height_selected: f32,
+    pub name: f32,
+    pub name_selected: f32,
+    pub level: f32,
+    pub gap: f32,
+    pub marker: f32,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Theme {
     schema_version: u64,
     pub color: Colors,
     pub game: GameColors,
+    pub nameplate: NameplateSizes,
     pub radius: Radius,
     pub space: Space,
     pub text: TextSizes,
