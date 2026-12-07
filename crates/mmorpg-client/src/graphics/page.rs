@@ -926,6 +926,7 @@ impl App for PageWorld {
         state.frame.set_quality(
             preset.shadows,
             preset.ambient_particles,
+            preset.texture_anisotropy,
             self.quality.render_scale,
         );
         state.frame.show_water_effects(!self.water_effects_hidden);

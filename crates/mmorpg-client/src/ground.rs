@@ -9,13 +9,115 @@ use std::sync::OnceLock;
 use mmorpg_presentation::ground::Layer;
 use render_engine::{
     glam::Vec3,
-    material::{Sampler, TextureData},
+    material::{
+        HexRotation, HexTiling, HexWeight, MacroVariation, Mapping, Sampler, Sampling, Stochastic,
+        TextureData,
+    },
 };
 
 use crate::nature::{resolve, texture};
 
 mod bundle {
     include!(concat!(env!("OUT_DIR"), "/terrain_bundle.rs"));
+}
+
+mod descriptor {
+    include!(concat!(env!("OUT_DIR"), "/terrain_descriptor.rs"));
+}
+
+/// A layer's `sampling` in the bundle's `terrain-descriptor` (asset-tooling#951,
+/// `docs/material-sampling.md`): how its texture breaks up its repeat.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct KitSampling {
+    stochastic: String,
+    #[serde(default)]
+    rotation: Option<String>,
+    #[serde(default)]
+    weight: Option<String>,
+    #[serde(default)]
+    lattice_scale_repeats: Option<f32>,
+    #[serde(default)]
+    macro_metres: Option<f32>,
+    #[serde(default)]
+    macro_strength: Option<f32>,
+}
+
+#[derive(serde::Deserialize)]
+struct DescriptorLayer {
+    layer: String,
+    #[serde(default)]
+    sampling: Option<KitSampling>,
+}
+
+#[derive(serde::Deserialize)]
+struct Descriptor {
+    layers: Vec<DescriptorLayer>,
+}
+
+/// The layer's non-repetitive sampling (#1676) as its kit declares it: hex tiling and macro
+/// variation (render-engine#263), or `None` for a layer that declares none (it repeats as
+/// before). The lattice follows the mesh's UVs, which `mmorpg_presentation::ground` lays in
+/// world metres per layer (the forest floor turned, rock box-projected), so it runs on across
+/// tiles. A `masked` overlay weighs its copies by luminance instead of height: under height
+/// weights render-engine reads the texture's alpha as height only, while an overlay's mask is
+/// weight × that height alpha.
+pub fn sampling(layer: Layer, masked: bool) -> Option<Sampling> {
+    static LAYERS: OnceLock<Vec<(Layer, Option<Sampling>)>> = OnceLock::new();
+    let layers = LAYERS.get_or_init(|| {
+        let descriptor: Descriptor = serde_json::from_str(descriptor::DESCRIPTOR)
+            .expect("the terrain bundle's descriptor is JSON");
+        Layer::ALL
+            .into_iter()
+            .map(|layer| {
+                let kit = descriptor
+                    .layers
+                    .iter()
+                    .find(|entry| entry.layer == layer.name())
+                    .and_then(|entry| entry.sampling.as_ref());
+                (layer, kit.and_then(|kit| kit_sampling(layer, kit)))
+            })
+            .collect()
+    });
+    let (_, sampling) = layers.iter().find(|(entry, _)| *entry == layer)?;
+    let mut sampling = (*sampling)?;
+    if let (true, Stochastic::Hex(hex)) = (masked, &mut sampling.stochastic) {
+        hex.weight = HexWeight::Luminance;
+    }
+    Some(sampling)
+}
+
+fn kit_sampling(layer: Layer, kit: &KitSampling) -> Option<Sampling> {
+    let stochastic = match kit.stochastic.as_str() {
+        "hex" => Stochastic::Hex(HexTiling {
+            scale: kit.lattice_scale_repeats.unwrap_or(1.),
+            rotation: match kit.rotation.as_deref() {
+                Some("flip") => HexRotation::Flip,
+                Some("none") => HexRotation::None,
+                _ => HexRotation::Free,
+            },
+            weight: match kit.weight.as_deref() {
+                Some("height") => HexWeight::HeightAlpha,
+                _ => HexWeight::Luminance,
+            },
+            // One lattice per layer, so overlapping layers do not turn their copies alike.
+            seed: layer as u32 + 1,
+            ..HexTiling::default()
+        }),
+        _ => Stochastic::None,
+    };
+    let macro_variation = match (kit.macro_metres, kit.macro_strength) {
+        (Some(scale_m), Some(strength)) if scale_m > 0. && strength > 0. => {
+            MacroVariation::Noise { scale_m, strength }
+        }
+        _ => MacroVariation::None,
+    };
+    let sampling = Sampling {
+        mapping: Mapping::Uv0,
+        stochastic,
+        macro_variation,
+    };
+    (!sampling.is_plain()).then_some(sampling)
 }
 
 /// One layer's textures.
@@ -227,6 +329,39 @@ pub fn library() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_layer_samples_as_its_kit_declares() {
+        for entry in Layer::ALL {
+            let base = sampling(entry, false).expect("every Greyhaven layer is stochastic");
+            assert_eq!(
+                base.mapping,
+                Mapping::Uv0,
+                "{entry:?} keeps its world-metre UVs"
+            );
+            assert_eq!(base.macro_variation, MacroVariation::NOISE, "{entry:?}");
+            let Stochastic::Hex(hex) = base.stochastic else {
+                panic!("{entry:?} is hex-tiled");
+            };
+            assert_eq!(
+                (hex.scale, hex.rotation, hex.weight),
+                (1., HexRotation::Free, HexWeight::HeightAlpha),
+                "{entry:?}"
+            );
+            let Some(Sampling {
+                stochastic: Stochastic::Hex(overlay),
+                ..
+            }) = sampling(entry, true)
+            else {
+                panic!("{entry:?}'s overlay is hex-tiled");
+            };
+            assert_eq!(
+                overlay.weight,
+                HexWeight::Luminance,
+                "{entry:?} keeps its mask"
+            );
+        }
+    }
 
     #[test]
     fn every_layer_imports_its_three_textures_with_full_mip_chains() {

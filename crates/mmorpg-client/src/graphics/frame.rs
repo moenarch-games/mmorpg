@@ -366,7 +366,8 @@ impl GroundGpu {
 
     /// A ground draw's material: its layer's textures divided by their mean colour, so the
     /// vertex colours keep the palette; an overlay masked by weight × height
-    /// (`mmorpg_presentation::ground`). Coarse rock keeps colour/roughness detail without
+    /// (`mmorpg_presentation::ground`); the reads hex-tiled with macro variation as the kit
+    /// declares (#1676, `crate::ground::sampling`). Coarse rock keeps colour/roughness detail without
     /// its near normal/occlusion maps. Other far ground and missing textures use flat vertex colours.
     fn material(&self, m: &DrawMaterial, ground: Ground) -> StandardMaterial {
         let (alpha, alpha_mode) = if ground.overlay {
@@ -403,6 +404,8 @@ impl GroundGpu {
             metallic: 0.,
             perceptual_roughness: 1.,
             alpha_mode,
+            // Hex tiling and macro variation as the layer's kit declares them (#1676).
+            sampling: crate::ground::sampling(ground.layer, ground.overlay),
             ..StandardMaterial::default()
         }
     }
@@ -854,7 +857,13 @@ impl FrameRenderer {
         [width, height]: [u32; 2],
     ) -> Self {
         let renderer = Renderer::new(device, queue, format);
-        let world = World::new(&renderer);
+        let mut world = World::new(&renderer);
+        // Until a preset is applied it draws as `high` does, its texture filtering included.
+        world.set_texture_anisotropy(u16::from(
+            mmorpg_presentation::quality::GraphicsQuality::High
+                .preset()
+                .texture_anisotropy,
+        ));
         // Clustered light assignment where the device supports it, the per-fragment loop
         // otherwise (render-engine#94, #725): each fragment shades only its cluster's point
         // lights instead of all of Greyhaven's lamps and campfires.
@@ -1052,14 +1061,18 @@ impl FrameRenderer {
     }
 
     /// The graphics preset's renderer side (#1383): its shadow profile, whether ambient
-    /// particles run, and the render scale. Cheap to call every frame with the same values.
+    /// particles run, its textures' anisotropic filtering (#1676; the ground's hex-tiled
+    /// reads above all) and the render scale. Cheap to call every frame with the same values.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub fn set_quality(
         &mut self,
         shadows: mmorpg_presentation::quality::GraphicsQuality,
         ambient_particles: bool,
+        texture_anisotropy: u8,
         scale: super::RenderScale,
     ) {
+        self.world
+            .set_texture_anisotropy(u16::from(texture_anisotropy));
         let profile = QualityProfile::from_name(shadows.name()).unwrap_or_default();
         if profile != self.quality.profile {
             self.quality = profile.resolve(&self.renderer.capabilities());
