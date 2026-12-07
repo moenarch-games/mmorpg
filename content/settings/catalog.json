@@ -1020,6 +1020,1056 @@
           "description_key": "settings.graphics.render_scale.description"
         }
       }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.ui_scale",
+        "kind": {
+          "type": "number",
+          "min": 0.75,
+          "max": 1.5
+        },
+        "default": {
+          "type": "number",
+          "value": 1
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.ui_scale",
+        "metadata": {
+          "label_key": "settings.hud.ui_scale.label",
+          "category_key": "settings.category.hud",
+          "order": 10,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.hud"
+          ],
+          "description_key": "settings.hud.ui_scale.description"
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.panel_opacity",
+        "kind": {
+          "type": "number",
+          "min": 0.25,
+          "max": 1
+        },
+        "default": {
+          "type": "number",
+          "value": 1
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.panel_opacity",
+        "metadata": {
+          "label_key": "settings.hud.panel_opacity.label",
+          "category_key": "settings.category.hud",
+          "order": 20,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.hud"
+          ],
+          "description_key": "settings.hud.panel_opacity.description"
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.player_frame.anchor",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "default",
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "center",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "default"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.player_frame.anchor",
+        "metadata": {
+          "label_key": "settings.hud.player_frame.anchor.label",
+          "category_key": "settings.category.hud",
+          "order": 100,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.player_frame.x",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.player_frame.x",
+        "metadata": {
+          "label_key": "settings.hud.player_frame.x.label",
+          "category_key": "settings.category.hud",
+          "order": 101,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.player_frame.y",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.player_frame.y",
+        "metadata": {
+          "label_key": "settings.hud.player_frame.y.label",
+          "category_key": "settings.category.hud",
+          "order": 102,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.player_frame.scale",
+        "kind": {
+          "type": "number",
+          "min": 0.75,
+          "max": 1.5
+        },
+        "default": {
+          "type": "number",
+          "value": 1
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.player_frame.scale",
+        "metadata": {
+          "label_key": "settings.hud.player_frame.scale.label",
+          "category_key": "settings.category.hud",
+          "order": 103,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.target_frame.anchor",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "default",
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "center",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "default"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.target_frame.anchor",
+        "metadata": {
+          "label_key": "settings.hud.target_frame.anchor.label",
+          "category_key": "settings.category.hud",
+          "order": 110,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.target_frame.x",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.target_frame.x",
+        "metadata": {
+          "label_key": "settings.hud.target_frame.x.label",
+          "category_key": "settings.category.hud",
+          "order": 111,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.target_frame.y",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.target_frame.y",
+        "metadata": {
+          "label_key": "settings.hud.target_frame.y.label",
+          "category_key": "settings.category.hud",
+          "order": 112,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.target_frame.scale",
+        "kind": {
+          "type": "number",
+          "min": 0.75,
+          "max": 1.5
+        },
+        "default": {
+          "type": "number",
+          "value": 1
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.target_frame.scale",
+        "metadata": {
+          "label_key": "settings.hud.target_frame.scale.label",
+          "category_key": "settings.category.hud",
+          "order": 113,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.party.visible",
+        "kind": {
+          "type": "bool"
+        },
+        "default": {
+          "type": "bool",
+          "value": true
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.party.visible",
+        "metadata": {
+          "label_key": "settings.hud.party.visible.label",
+          "category_key": "settings.category.hud",
+          "order": 32,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.party.anchor",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "default",
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "center",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "default"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.party.anchor",
+        "metadata": {
+          "label_key": "settings.hud.party.anchor.label",
+          "category_key": "settings.category.hud",
+          "order": 120,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.party.x",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.party.x",
+        "metadata": {
+          "label_key": "settings.hud.party.x.label",
+          "category_key": "settings.category.hud",
+          "order": 121,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.party.y",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.party.y",
+        "metadata": {
+          "label_key": "settings.hud.party.y.label",
+          "category_key": "settings.category.hud",
+          "order": 122,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.party.scale",
+        "kind": {
+          "type": "number",
+          "min": 0.75,
+          "max": 1.5
+        },
+        "default": {
+          "type": "number",
+          "value": 1
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.party.scale",
+        "metadata": {
+          "label_key": "settings.hud.party.scale.label",
+          "category_key": "settings.category.hud",
+          "order": 123,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.action_bar.anchor",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "default",
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "center",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "default"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.action_bar.anchor",
+        "metadata": {
+          "label_key": "settings.hud.action_bar.anchor.label",
+          "category_key": "settings.category.hud",
+          "order": 130,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.action_bar.x",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.action_bar.x",
+        "metadata": {
+          "label_key": "settings.hud.action_bar.x.label",
+          "category_key": "settings.category.hud",
+          "order": 131,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.action_bar.y",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.action_bar.y",
+        "metadata": {
+          "label_key": "settings.hud.action_bar.y.label",
+          "category_key": "settings.category.hud",
+          "order": 132,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.action_bar.scale",
+        "kind": {
+          "type": "number",
+          "min": 0.75,
+          "max": 1.5
+        },
+        "default": {
+          "type": "number",
+          "value": 1
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.action_bar.scale",
+        "metadata": {
+          "label_key": "settings.hud.action_bar.scale.label",
+          "category_key": "settings.category.hud",
+          "order": 133,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.quest_tracker.visible",
+        "kind": {
+          "type": "bool"
+        },
+        "default": {
+          "type": "bool",
+          "value": true
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.quest_tracker.visible",
+        "metadata": {
+          "label_key": "settings.hud.quest_tracker.visible.label",
+          "category_key": "settings.category.hud",
+          "order": 34,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.quest_tracker.anchor",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "default",
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "center",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "default"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.quest_tracker.anchor",
+        "metadata": {
+          "label_key": "settings.hud.quest_tracker.anchor.label",
+          "category_key": "settings.category.hud",
+          "order": 140,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.quest_tracker.x",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.quest_tracker.x",
+        "metadata": {
+          "label_key": "settings.hud.quest_tracker.x.label",
+          "category_key": "settings.category.hud",
+          "order": 141,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.quest_tracker.y",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.quest_tracker.y",
+        "metadata": {
+          "label_key": "settings.hud.quest_tracker.y.label",
+          "category_key": "settings.category.hud",
+          "order": 142,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.quest_tracker.scale",
+        "kind": {
+          "type": "number",
+          "min": 0.75,
+          "max": 1.5
+        },
+        "default": {
+          "type": "number",
+          "value": 1
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.quest_tracker.scale",
+        "metadata": {
+          "label_key": "settings.hud.quest_tracker.scale.label",
+          "category_key": "settings.category.hud",
+          "order": 143,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.chat.visible",
+        "kind": {
+          "type": "bool"
+        },
+        "default": {
+          "type": "bool",
+          "value": true
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.chat.visible",
+        "metadata": {
+          "label_key": "settings.hud.chat.visible.label",
+          "category_key": "settings.category.hud",
+          "order": 35,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.chat.anchor",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "default",
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "center",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "default"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.chat.anchor",
+        "metadata": {
+          "label_key": "settings.hud.chat.anchor.label",
+          "category_key": "settings.category.hud",
+          "order": 150,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.chat.x",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.chat.x",
+        "metadata": {
+          "label_key": "settings.hud.chat.x.label",
+          "category_key": "settings.category.hud",
+          "order": 151,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.chat.y",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.chat.y",
+        "metadata": {
+          "label_key": "settings.hud.chat.y.label",
+          "category_key": "settings.category.hud",
+          "order": 152,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.chat.scale",
+        "kind": {
+          "type": "number",
+          "min": 0.75,
+          "max": 1.5
+        },
+        "default": {
+          "type": "number",
+          "value": 1
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.chat.scale",
+        "metadata": {
+          "label_key": "settings.hud.chat.scale.label",
+          "category_key": "settings.category.hud",
+          "order": 153,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.minimap.visible",
+        "kind": {
+          "type": "bool"
+        },
+        "default": {
+          "type": "bool",
+          "value": true
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.minimap.visible",
+        "metadata": {
+          "label_key": "settings.hud.minimap.visible.label",
+          "category_key": "settings.category.hud",
+          "order": 36,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.minimap.anchor",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "default",
+            "top_left",
+            "top",
+            "top_right",
+            "left",
+            "center",
+            "right",
+            "bottom_left",
+            "bottom",
+            "bottom_right"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "default"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.minimap.anchor",
+        "metadata": {
+          "label_key": "settings.hud.minimap.anchor.label",
+          "category_key": "settings.category.hud",
+          "order": 160,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.minimap.x",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.minimap.x",
+        "metadata": {
+          "label_key": "settings.hud.minimap.x.label",
+          "category_key": "settings.category.hud",
+          "order": 161,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.minimap.y",
+        "kind": {
+          "type": "integer",
+          "min": -4000,
+          "max": 4000
+        },
+        "default": {
+          "type": "integer",
+          "value": 0
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.minimap.y",
+        "metadata": {
+          "label_key": "settings.hud.minimap.y.label",
+          "category_key": "settings.category.hud",
+          "order": 162,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
+        "id": "hud.minimap.scale",
+        "kind": {
+          "type": "number",
+          "min": 0.75,
+          "max": 1.5
+        },
+        "default": {
+          "type": "number",
+          "value": 1
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "hud.minimap.scale",
+        "metadata": {
+          "label_key": "settings.hud.minimap.scale.label",
+          "category_key": "settings.category.hud",
+          "order": 163,
+          "discoverability": "advanced",
+          "search_keys": [
+            "settings.search.hud"
+          ]
+        }
+      }
     }
   ],
   "categories": [
@@ -1046,6 +2096,10 @@
     {
       "key": "settings.category.graphics",
       "order": 50
+    },
+    {
+      "key": "settings.category.hud",
+      "order": 35
     }
   ],
   "text": {
@@ -1170,6 +2224,54 @@
     "settings.graphics.quality.label": "Graphics quality",
     "settings.graphics.quality.description": "One preset for shadows, scenery detail, grass, ambient creatures and smoke, render scale and texture filtering. Automatic picks one from this device's graphics card. World detail and render scale follow it unless you set them. Gameplay, collision and targeting are the same at every preset.",
     "settings.search.quality": "graphics quality preset low medium high automatic shadows detail lod performance gpu fps",
-    "settings.search.world_detail": "graphics grass detail foliage quality performance gpu low medium high"
+    "settings.search.world_detail": "graphics grass detail foliage quality performance gpu low medium high",
+    "settings.hud.player_frame.anchor.label": "Player frame anchor",
+    "settings.hud.player_frame.x.label": "Player frame horizontal offset",
+    "settings.hud.player_frame.y.label": "Player frame vertical offset",
+    "settings.hud.player_frame.scale.label": "Player frame scale",
+    "settings.hud.target_frame.anchor.label": "Target frame anchor",
+    "settings.hud.target_frame.x.label": "Target frame horizontal offset",
+    "settings.hud.target_frame.y.label": "Target frame vertical offset",
+    "settings.hud.target_frame.scale.label": "Target frame scale",
+    "settings.hud.party.visible.label": "Show Party",
+    "settings.hud.party.anchor.label": "Party anchor",
+    "settings.hud.party.x.label": "Party horizontal offset",
+    "settings.hud.party.y.label": "Party vertical offset",
+    "settings.hud.party.scale.label": "Party scale",
+    "settings.hud.action_bar.anchor.label": "Action bar anchor",
+    "settings.hud.action_bar.x.label": "Action bar horizontal offset",
+    "settings.hud.action_bar.y.label": "Action bar vertical offset",
+    "settings.hud.action_bar.scale.label": "Action bar scale",
+    "settings.hud.quest_tracker.visible.label": "Show Quest tracker",
+    "settings.hud.quest_tracker.anchor.label": "Quest tracker anchor",
+    "settings.hud.quest_tracker.x.label": "Quest tracker horizontal offset",
+    "settings.hud.quest_tracker.y.label": "Quest tracker vertical offset",
+    "settings.hud.quest_tracker.scale.label": "Quest tracker scale",
+    "settings.hud.chat.visible.label": "Show Chat",
+    "settings.hud.chat.anchor.label": "Chat anchor",
+    "settings.hud.chat.x.label": "Chat horizontal offset",
+    "settings.hud.chat.y.label": "Chat vertical offset",
+    "settings.hud.chat.scale.label": "Chat scale",
+    "settings.hud.minimap.visible.label": "Show Minimap",
+    "settings.hud.minimap.anchor.label": "Minimap anchor",
+    "settings.hud.minimap.x.label": "Minimap horizontal offset",
+    "settings.hud.minimap.y.label": "Minimap vertical offset",
+    "settings.hud.minimap.scale.label": "Minimap scale",
+    "settings.category.hud": "HUD",
+    "settings.choice.default": "Default placement",
+    "settings.choice.top_left": "Top left",
+    "settings.choice.top": "Top",
+    "settings.choice.top_right": "Top right",
+    "settings.choice.left": "Left",
+    "settings.choice.center": "Centre",
+    "settings.choice.right": "Right",
+    "settings.choice.bottom_left": "Bottom left",
+    "settings.choice.bottom": "Bottom",
+    "settings.choice.bottom_right": "Bottom right",
+    "settings.search.hud": "hud interface layout panels frames scale opacity",
+    "settings.hud.ui_scale.label": "Interface scale",
+    "settings.hud.ui_scale.description": "Scales every HUD panel. Choose Edit HUD in the game menu to move, scale and hide panels.",
+    "settings.hud.panel_opacity.label": "Panel background opacity",
+    "settings.hud.panel_opacity.description": "How solid HUD panel backgrounds are; 1 keeps the theme's own look."
   }
 }

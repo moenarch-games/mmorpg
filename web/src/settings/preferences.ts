@@ -129,6 +129,8 @@ export type ClientPreferences = {
   renderScale: RenderScale;
   /** Volume percentages and mute for the game-audio mixer (#447). */
   audio: { masterVolume: number; effectsVolume: number; uiVolume: number; muted: boolean };
+  /** The HUD layout's stored values (`hud.*`, #1650), which `hud/hud-layout.ts` reads. */
+  hud: Readonly<Record<string, SettingValue>>;
 };
 
 /** What the renderers take of the graphics settings (#1383). */
@@ -197,6 +199,7 @@ export function clientPreferences(values: Readonly<Record<string, SettingValue>>
       uiVolume: numberValue(values[SETTING.uiVolume], 100),
       muted: muted?.type === "bool" && muted.value === true,
     },
+    hud: Object.fromEntries(Object.entries(values).filter(([id]) => id.startsWith("hud."))),
   };
 }
 
@@ -301,6 +304,26 @@ export class Preferences {
 
   resetMany(ids: readonly string[]): void {
     this.#session.resetMany(ids);
+    this.#committed();
+  }
+
+  /**
+   * Commits several values at once (Edit HUD's Save, #1650): each `null` resets its setting.
+   * The changes are staged and applied together, so an invalid one changes nothing; one save,
+   * one notification.
+   */
+  applyMany(changes: readonly { id: string; value: SettingValue | null }[]): void {
+    try {
+      const resets = changes.filter(({ value }) => value === null).map(({ id }) => id);
+      if (resets.length > 0) this.#session.stageResetMany(resets);
+      for (const { id, value } of changes) {
+        if (value) this.#session.stageSet(id, value);
+      }
+      this.#session.applyStaged();
+    } catch (error) {
+      this.#session.cancelStaged();
+      throw error;
+    }
     this.#committed();
   }
 

@@ -9,7 +9,7 @@
 //! the HUD status (#1278), and the minimap, tab targeting, item, aura, cooldown, depths loot,
 //! waystone and quest-brief panel rules (#1280), and the unit frames' target heading, guard,
 //! experience, action-slot lesson and party row words (#1231), and drawn height smoothed over
-//! steps and kerbs (#1640).
+//! steps and kerbs (#1640), and the HUD layout preference definition (#1650).
 //!
 //! Everything here is a plain function or struct over `mmorpg-core` types and
 //! local input, with no I/O and no rendering. The native client calls it
@@ -28,6 +28,7 @@ pub mod exploration;
 pub mod frames;
 pub mod front_end;
 pub mod hud;
+pub mod hud_layout;
 pub mod impact;
 pub mod interaction;
 pub mod interpolation;
