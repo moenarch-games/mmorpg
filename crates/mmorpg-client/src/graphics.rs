@@ -94,6 +94,15 @@ impl SceneRenderer {
                         | wgpu::Features::DUAL_SOURCE_BLENDING
                         | wgpu::Features::FLOAT32_FILTERABLE
                         | wgpu::Features::TIMESTAMP_QUERY),
+                // render-engine's ambient occlusion (#1693) binds five storage textures a stage
+                // where the adapter allows them; without, the frame draws without it.
+                required_limits: wgpu::Limits {
+                    max_storage_textures_per_shader_stage: adapter
+                        .limits()
+                        .max_storage_textures_per_shader_stage
+                        .clamp(4, 8),
+                    ..wgpu::Limits::default()
+                },
                 ..Default::default()
             })
             .await?;
@@ -111,12 +120,8 @@ impl SceneRenderer {
     /// The renderer's side of the effective graphics settings (#1383).
     #[cfg(not(target_arch = "wasm32"))]
     fn set_quality(&mut self, graphics: &crate::settings::Graphics) {
-        self.frame.set_quality(
-            graphics.preset.shadows,
-            graphics.preset.ambient_particles,
-            graphics.preset.texture_anisotropy,
-            graphics.render_scale,
-        );
+        self.frame
+            .set_quality(&graphics.preset, graphics.render_scale);
     }
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn resize(&mut self, width: u32, height: u32) {
@@ -1135,7 +1140,7 @@ mod tests {
             let first = world.frame(0.0, true, view.eye, None);
             let sites = &first.particle_sites;
             assert!(!sites.campfires.is_empty() && !sites.mist.is_empty());
-            let environment = 3 * sites.campfires.len() + sites.mist.len() + sites.glades.len();
+            let environment = 3 * sites.campfires.len() + sites.mist.len() + 2 * sites.glades.len();
             renderer.render(&target, &first, &[], view, None).unwrap();
             assert_eq!(renderer.frame.environment_emitter_count(), environment);
 
@@ -1545,7 +1550,8 @@ mod tests {
 
     /// A native walk-through for review (#1693): the camera eases through the keys of
     /// `MMORPG_REVIEW_WALK_PATH` (JSON: optional `size`, `fps` and `hour`, and `keys`, each an
-    /// `eye` and `target` in metres and its time `at` in seconds) in full motion, the ambient
+    /// `eye` and `target` in metres, its time `at` in seconds and optionally the `hour` from it
+    /// on) in full motion, the ambient
     /// animals walking and the particles drifting, as `frame-NNNN.png` in `MMORPG_REVIEW_WALK`;
     /// `ffmpeg -framerate <fps> -i frame-%04d.png` makes the recording.
     #[test]
@@ -1586,7 +1592,27 @@ mod tests {
                 .as_u64()
                 .map_or([1280, 720][axis], |v| v as u32)
         });
-        let hour = walk["hour"].as_f64().map(|hour| hour as f32);
+        // The walk's hour, or from a key on that key's own (a tour of stills at their hours).
+        let walk_hour = walk["hour"].as_f64().map(|hour| hour as f32);
+        let key_hours: Vec<(f32, Option<f32>)> = walk["keys"]
+            .as_array()
+            .expect("the walk lists its keys")
+            .iter()
+            .map(|key| {
+                (
+                    key["at"].as_f64().unwrap_or(0.) as f32,
+                    key["hour"].as_f64().map(|hour| hour as f32),
+                )
+            })
+            .collect();
+        let hour_at = |seconds: f32| {
+            key_hours
+                .iter()
+                .rev()
+                .find(|(at, hour)| *at <= seconds && hour.is_some())
+                .and_then(|(_, hour)| *hour)
+                .or(walk_hour)
+        };
         // Catmull-Rom through the keys, so the camera neither stops nor turns sharply at one.
         let view_at = |seconds: f32| {
             let last = keys.len() - 1;
@@ -1637,7 +1663,7 @@ mod tests {
                 let view = view_at(seconds);
                 let at = now + Duration::from_secs_f32(seconds);
                 let mut frame = presentation.frame(&world, at, view);
-                if let Some(hour) = hour {
+                if let Some(hour) = hour_at(seconds) {
                     frame.lighting.set_hour(hour);
                 }
                 (frame, view)

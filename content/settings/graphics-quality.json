@@ -6,7 +6,10 @@
       "lodBias": 2.0,
       "ambientParticles": false,
       "renderScale": 0.75,
-      "textureAnisotropy": 1
+      "textureAnisotropy": 1,
+      "ambientOcclusion": false,
+      "bloom": false,
+      "sunGlow": false
     },
     "medium": {
       "shadows": "medium",
@@ -14,7 +17,10 @@
       "lodBias": 1.5,
       "ambientParticles": true,
       "renderScale": 1.0,
-      "textureAnisotropy": 4
+      "textureAnisotropy": 4,
+      "ambientOcclusion": false,
+      "bloom": false,
+      "sunGlow": false
     },
     "high": {
       "shadows": "high",
@@ -22,7 +28,10 @@
       "lodBias": 1.0,
       "ambientParticles": true,
       "renderScale": 1.0,
-      "textureAnisotropy": 8
+      "textureAnisotropy": 8,
+      "ambientOcclusion": false,
+      "bloom": true,
+      "sunGlow": true
     }
   },
   "suggestions": {
