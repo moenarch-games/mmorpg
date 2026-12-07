@@ -139,6 +139,8 @@ describe("per-character binding profiles (#41 Q21)", () => {
 const DEFAULT_AUDIO = { masterVolume: 80, effectsVolume: 100, uiVolume: 100, muted: false };
 /** The HUD layout's stored values (#1650): every `hud.*` setting at its catalogue default. */
 const DEFAULT_HUD = Object.fromEntries(SETTINGS_DEFINITIONS.filter((definition) => definition.id.startsWith("hud.")).map((definition) => [definition.id, definition.default]));
+/** Every unit's overhead nameplate at its theme size (`hud.nameplates`, `hud.nameplate_scale`, #1651). */
+const DEFAULT_NAMEPLATES = { mode: "all", scale: 1 };
 /** `auto` on a device suggested `medium` (the default until the suggestion is known, #1383). */
 const DEFAULT_GRAPHICS = {
   graphicsQuality: "medium", graphicsQualityAuto: true, quality: { shadows: "medium", lodBias: 1.5, textureAnisotropy: 4 },
@@ -154,7 +156,7 @@ describe("client preferences over the shared settings session", () => {
   test("a changed field of view persists, reloads and resets", async () => {
     const storage = new MemoryStorage();
     const first = await Preferences.open(storage);
-    expect(first.values()).toEqual({ fieldOfViewDegrees: 50, lookSensitivity: 1, invertVerticalLook: false, holdCamera: "locked", aimStyle: "hold", wheels: DEFAULT_WHEELS, reduceMotion: "system", maxPixelRatio: 1.5, ...DEFAULT_GRAPHICS, audio: DEFAULT_AUDIO, hud: DEFAULT_HUD });
+    expect(first.values()).toEqual({ fieldOfViewDegrees: 50, lookSensitivity: 1, invertVerticalLook: false, holdCamera: "locked", aimStyle: "hold", wheels: DEFAULT_WHEELS, reduceMotion: "system", maxPixelRatio: 1.5, ...DEFAULT_GRAPHICS, audio: DEFAULT_AUDIO, hud: DEFAULT_HUD, nameplates: DEFAULT_NAMEPLATES });
     first.set(SETTING.fieldOfView, { type: "integer", value: 70 });
     first.set(SETTING.reduceMotion, { type: "choice", value: "reduce" });
     first.set(SETTING.renderResolution, { type: "choice", value: "sharp" });
@@ -162,7 +164,7 @@ describe("client preferences over the shared settings session", () => {
 
     const second = await Preferences.open(storage);
     expect(second.problem).toBeNull();
-    expect(second.values()).toEqual({ fieldOfViewDegrees: 70, lookSensitivity: 1, invertVerticalLook: false, holdCamera: "locked", aimStyle: "hold", wheels: DEFAULT_WHEELS, reduceMotion: "reduce", maxPixelRatio: 2, ...DEFAULT_GRAPHICS, audio: DEFAULT_AUDIO, hud: DEFAULT_HUD });
+    expect(second.values()).toEqual({ fieldOfViewDegrees: 70, lookSensitivity: 1, invertVerticalLook: false, holdCamera: "locked", aimStyle: "hold", wheels: DEFAULT_WHEELS, reduceMotion: "reduce", maxPixelRatio: 2, ...DEFAULT_GRAPHICS, audio: DEFAULT_AUDIO, hud: DEFAULT_HUD, nameplates: DEFAULT_NAMEPLATES });
     second.resetAll();
     expect((await Preferences.open(storage)).values().fieldOfViewDegrees).toBe(50);
   });
