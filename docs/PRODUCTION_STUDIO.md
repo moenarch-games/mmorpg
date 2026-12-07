@@ -101,7 +101,8 @@ pending ──claim──▶ in_review ──decide──▶ approved | changes_
   "geometry_export": { "name": "geometry.json", "sha256": "…", "bytes": 4321 },
   "review_config": { "cameras": ["game", "orbit"] },
   "baseline": "figure/ranger@accepted",
-  "technical": [{ "name": "triangle-budget", "status": "pass", "detail": "" }]
+  "technical": [{ "name": "triangle-budget", "status": "pass", "detail": "" }],
+  "github_ref": "moritzbrantner/asset-tooling#913"
 }
 ```
 
@@ -117,9 +118,10 @@ pending ──claim──▶ in_review ──decide──▶ approved | changes_
 | `review_config` | settings that change what the reviewer sees, such as `reference`, the model a piece is worn on (#1622, below) |
 | `baseline` | the accepted content it would replace, optional |
 | `technical` | the tool's technical checks; any `fail` blocks approval |
+| `github_ref` | the GitHub issue or pull request (`owner/repo#number`) decisions and reviewer comments are posted to, optional ([GitHub notices](#github-notices)); `githubRef` is accepted too. Kept on the task, never part of the review identity; a revision naming one relinks the task |
 
 The **review identity** is the SHA-256 of the project and the whole manifest as canonical JSON
-(sorted keys, lists sorted by name). Changing any reviewed input, the game revision, the
+(sorted keys, lists sorted by name). The GitHub reference is not part of it. Changing any reviewed input, the game revision, the
 geometry export or the review configuration is a new identity and so a new revision to review.
 
 ## API
@@ -134,7 +136,7 @@ fields are refused.
 | `PUT /api/projects/{p}/blobs/{sha256}` | producer | raw bytes → 201 stored, 200 already stored; 422 if they do not hash to `sha256` |
 | `GET /api/projects/{p}/blobs/{sha256}` | member | the bytes, verified against their digest |
 | `POST /api/projects/{p}/tasks` | producer | manifest → 201 `{task, revision, identity, duplicate}` (200 when duplicate) |
-| `GET /api/projects/{p}/tasks?state=&asset=` | member | `{tasks: [{id, asset, state, revision, reviewer, updated_at, integrated_revision, checks, failed_checks}]}` (the latest revision's technical checks) |
+| `GET /api/projects/{p}/tasks?state=&asset=` | member | `{tasks: [{id, asset, state, revision, reviewer, updated_at, integrated_revision, checks, failed_checks, github_ref}]}` (the latest revision's technical checks) |
 | `GET /api/projects/{p}/tasks/{t}` | member | the task: revisions with manifests, decisions, comments, integrations |
 | `POST /api/projects/{p}/tasks/{t}/revisions` | producer | `{based_on, manifest}` → as submission |
 | `POST /api/projects/{p}/tasks/{t}/claim` | reviewer | `{revision}` → 204 |
@@ -143,6 +145,7 @@ fields are refused.
 | `POST /api/projects/{p}/tasks/{t}/integrations` | producer | `{revision, reference}` → 204 |
 | `GET /api/projects/{p}/audit?after=N` | member | `{events: [{seq, at, actor, role, action, task, revision, detail}]}` |
 | `GET /api/projects/{p}/feedback?asset=` | member | `{feedback: [{task, asset, state, revision, decision, comments}]}`: what producers act on (below) |
+| `PUT /api/projects/{p}/tasks/{t}/github` | producer | `{github_ref}` (`null` unlinks) → 204: links the task to a GitHub issue or pull request (#1669); audited as `github_linked` |
 | `PUT /api/projects/{p}/references/{name}` | producer | `{sha256, bytes, media_type, note}` → 204: points a project reference at uploaded bytes (#1541); audited as `reference_set` |
 | `GET /api/projects/{p}/references` | member | `{references: [{name, sha256, bytes, media_type, note, by, at}]}` |
 
@@ -164,6 +167,47 @@ It lists every task whose latest revision a reviewer sent back (`changes_request
 anchors included. For a `changes_requested` task the agent submits
 `POST …/tasks/{t}/revisions` with `based_on` set to the listed `revision`; a rejected task takes
 no revision. A task leaves the list when its next revision arrives.
+
+### GitHub notices
+
+A task linked to a GitHub issue or pull request (`github_ref` in the manifest, or
+`PUT …/tasks/{t}/github` for a task that exists) gets one GitHub comment per decision and per
+reviewer comment (#1669), so the agent working on that issue sees it there without polling.
+Claims, producer comments and integrations are not posted. A comment names the project, task,
+asset and revision, the verdict, the reviewer's text as a quote, a comment's anchor (component,
+LOD, clip and time, camera, layer) and a deep link into the inbox; it names no reviewer account
+and carries no credential. The inbox shows the link beside the task's heading.
+
+The service posts only with a `[github]` section:
+
+```toml
+[github]
+studio_url = "https://moenarch.com/production-studio/"  # deep links start here; ends in /
+token_file = "github-token"                              # relative to this file; else PRODUCTION_STUDIO_GITHUB_TOKEN
+owner_token_files = { moritzbrantner = "github-token-moritzbrantner" }  # optional, per owner
+```
+
+A token is a secret on the server like a producer token, never in a repository or a comment. A
+**fine-grained personal access token** reaches one owner's repositories: give it those
+repositories with **Issues: read and write** and **Pull requests: read and write** (Metadata read
+is implied), and list a second owner's token under `owner_token_files`; `token_file` serves every
+owner without its own. A classic token needs `public_repo` (or `repo` for private repositories),
+and its comments appear as its user. Without any token the service refuses to start.
+
+Every decision and reviewer comment on a linked task queues a notice in the project's outbox,
+written to `state.json` with the decision itself, and wakes a background worker; the review
+answers at once whatever GitHub does. The worker posts through the REST API
+(`POST /repos/{owner}/{repo}/issues/{n}/comments`, which serves pull requests too):
+
+- While GitHub is unreachable, answers 5xx, refuses the token (401, 403) or limits the rate
+  (429), a notice is retried after 30 s, doubling to an hour, 48 attempts (about two days) in
+  all. A 404, 410 or 422 (no such issue, or it takes no comment) drops it at once. A dropped
+  notice is logged; the decision stays in the studio.
+- Each attempt is saved before it is sent, and each comment begins with a hidden marker naming
+  its notice (`<!-- production-studio notice <instance>:<project>:<audit seq> -->`, the instance a
+  random name of the data directory). A notice attempted before first searches the issue's
+  comments for its marker and is only posted when none has it, so neither a lost answer nor a
+  restart posts twice.
 
 ## Reviewer inbox
 
@@ -370,6 +414,12 @@ reviewers = [{ issuer = "https://moenarch.com/accounts/", subject = "<account id
 producers = [{ name = "coordinator", token_sha256 = "…" }, { name = "asset-tooling", token_sha256 = "…" }]
 ```
 
+To post decisions to GitHub ([GitHub notices](#github-notices)), the operator adds `[github]` with
+`studio_url = "https://moenarch.com/production-studio/"` and installs the owner's token files as
+systemd credentials beside the configuration (`github-token`, and `github-token-moritzbrantner` for
+asset-tooling's issues when the first token is a fine-grained one of `moenarch-games`), then
+restarts the unit. Until then tasks keep their links and nothing is queued.
+
 - **Reviewers** sign in on <https://moenarch.com/accounts/> with a passkey (or the email
   recovery link) and open the studio: the account service's `moenarch_session` cookie reaches
   the studio on the same host. The studio verifies it with the account service as its
@@ -411,8 +461,8 @@ and whenever served. Missing or altered bytes refuse the request; a failed verif
 approval or integration is recorded in the audit trail (`verification_failed`). Uploading the
 true bytes again repairs the store.
 
-Tasks, revisions, comments, decisions, integrations and the append-only audit trail of every
-project are kept in `<data>/state.json`, replaced atomically after each change. One process
+Tasks, revisions, comments, decisions, integrations, the append-only audit trail and the GitHub
+outbox of every project are kept in `<data>/state.json`, replaced atomically after each change. One process
 serves one data directory.
 
 ## Boundaries

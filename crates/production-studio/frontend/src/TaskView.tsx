@@ -5,7 +5,7 @@ import {
 } from "./api";
 import { shortActor, STATE_LABEL } from "./App";
 import { Panel } from "./panel";
-import { formatRoute, linkTo, type Route } from "./route";
+import { formatRoute, githubUrl, linkTo, type Route } from "./route";
 import { ViewerBoundary } from "./viewer/Fallback";
 import { LAYERS as VIEWER_LAYERS, requestFrom, type ViewRequest } from "./viewer/review";
 
@@ -142,6 +142,7 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
   const mine = task.state === "in_review" && task.reviewer === project.actor;
   const otherHasIt = task.state === "in_review" && task.reviewer !== null && task.reviewer !== project.actor;
   const integrated = task.integrations.length > 0 ? task.integrations[task.integrations.length - 1] : null;
+  const githubLink = task.github_ref ? githubUrl(task.github_ref) : null;
 
   return (
     <article className="task" aria-labelledby="task-heading">
@@ -150,6 +151,7 @@ export function TaskView({ token, project, route, onChanged, onUnauthorized }: {
         <span className={`state ${isLatest ? task.state : "superseded"}`}>{isLatest ? STATE_LABEL[task.state] : "Superseded"}</span>
         <span className="small">Task #{task.id} · reviewing revision {viewed.number} of {task.revisions.length}{task.reviewer ? ` · ${task.reviewer === project.actor ? "assigned to me" : `assigned to ${shortActor(task.reviewer)}`}` : " · unassigned"}</span>
         <CopyLink label="Copy link to this revision" route={{ project: project.id, task: task.id, revision: viewed.number }} />
+        {githubLink && <a className="small" href={githubLink} target="_blank" rel="noreferrer" title="Decisions and reviewer comments are posted there">{task.github_ref}</a>}
       </header>
 
       <nav className="revisions" aria-label="Revisions">

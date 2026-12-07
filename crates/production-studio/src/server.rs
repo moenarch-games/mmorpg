@@ -19,7 +19,8 @@ use crate::auth::{Access, Identity};
 use crate::limit::FailureLimit;
 use crate::manifest::{MAX_ARTIFACT_BYTES, Manifest, SCHEMA, Sha256};
 use crate::review::{
-    Actor, Claim, Decide, Integrate, NewComment, Refusal, Revise, SetReference, TaskState,
+    Actor, Claim, Decide, Integrate, LinkGithub, NewComment, Refusal, Revise, SetReference,
+    TaskState,
 };
 use crate::session::{SessionError, session_cookie};
 use crate::studio::Studio;
@@ -401,6 +402,22 @@ async fn integrate(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// A producer links a task to a GitHub issue or pull request (#1669): 204 changed or unchanged.
+async fn link_github(
+    State(app): Shared,
+    headers: HeaderMap,
+    Path((project, task)): Path<(String, u64)>,
+    Json(request): Json<LinkGithub>,
+) -> ApiResult<StatusCode> {
+    let actor = actor(&app, &headers, &project).await?;
+    blocking(&app, move |app| {
+        app.studio
+            .link_github(&actor, &project, task, request.github_ref, unix_now())
+    })
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// A producer points a project reference at uploaded bytes (#1541): 204 changed or unchanged.
 async fn set_reference(
     State(app): Shared,
@@ -505,6 +522,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route(
             "/api/projects/{project}/tasks/{task}/integrations",
             post(integrate),
+        )
+        .route(
+            "/api/projects/{project}/tasks/{task}/github",
+            put(link_github),
         )
         .route("/api/projects/{project}/references", get(list_references))
         .route(

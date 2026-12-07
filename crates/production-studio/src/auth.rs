@@ -20,6 +20,7 @@ use jsonwebtoken::jwk::{Jwk, JwkSet, PublicKeyUse};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation};
 use serde::{Deserialize, Serialize};
 
+use crate::github::GithubConfig;
 use crate::manifest::Sha256;
 use crate::review::{Actor, Role};
 use crate::session::{MoenarchConfig, Sessions};
@@ -56,6 +57,9 @@ pub struct Config {
     /// limit on failed sign-ins counts by. Only set it when every request passes that proxy.
     #[serde(default)]
     pub client_ip_header: Option<String>,
+    /// Post reviewer decisions and comments to linked GitHub issues and pull requests (#1669).
+    #[serde(default)]
+    pub github: Option<GithubConfig>,
     pub projects: Vec<ProjectConfig>,
 }
 
@@ -158,6 +162,9 @@ impl Config {
         }
         if let Some(moenarch) = &self.moenarch {
             moenarch.check()?;
+        }
+        if let Some(github) = &self.github {
+            github.check()?;
         }
         if let Some(header) = &self.client_ip_header
             && (header.is_empty()

@@ -21,6 +21,11 @@ jsonwebtoken = { version = "=12.0.0", default-features = false, features = ["aws
 http-body-util = "=0.1.5"
 hyper = { version = "=1.13.0", default-features = false, features = ["client", "http1"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["client-legacy", "http1", "tokio"] }
+# Reviewer decisions and comments posted to the linked GitHub issue or pull request (#1669), over
+# HTTPS with the bundled web PKI roots, so the host needs no system certificate store.
+hyper-rustls = { version = "=0.27.10", default-features = false, features = ["http1", "tls12"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "=1.0.12"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 sha2 = "=0.11.1"

@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::Digest;
 
+use crate::github::GithubRef;
+
 /// The schema every submitted manifest names.
 pub const SCHEMA: &str = "production-studio/candidate/1";
 /// The largest artifact the service stores.
@@ -135,6 +137,10 @@ pub struct Manifest {
     pub baseline: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub technical: Vec<TechnicalCheck>,
+    /// The GitHub issue or pull request the task reports to (#1669). Not reviewed content: the
+    /// service records it on the task, and it never changes the review identity.
+    #[serde(default, alias = "githubRef", skip_serializing_if = "Option::is_none")]
+    pub github_ref: Option<GithubRef>,
 }
 
 fn check_name(what: &str, value: &str) -> Result<(), String> {
@@ -202,10 +208,13 @@ impl Manifest {
     }
 
     /// The review identity: a digest over the project and every reviewed input, in canonical
-    /// JSON. Equal identities are the same submission.
+    /// JSON. Equal identities are the same submission. The GitHub reference is not reviewed
+    /// content and never part of it.
     #[must_use]
     pub fn identity(&self, project: &str) -> Sha256 {
-        let value = serde_json::json!({ "project": project, "manifest": self });
+        let mut reviewed = self.clone();
+        reviewed.github_ref = None;
+        let value = serde_json::json!({ "project": project, "manifest": reviewed });
         let mut text = String::new();
         canonical_json(&value, &mut text);
         Sha256::of(text.as_bytes())
@@ -291,6 +300,7 @@ mod tests {
             review_config: serde_json::from_str(r#"{"b": 1, "a": {"y": 2, "x": 1}}"#).unwrap(),
             baseline: None,
             technical: Vec::new(),
+            github_ref: None,
         };
         let mut b = a.clone();
         b.artifacts.reverse();
