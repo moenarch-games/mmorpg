@@ -100,8 +100,8 @@ impl Kind {
     /// Particles alive per 100 m² of a site's footprint.
     fn density(self) -> f32 {
         match self {
-            Self::Fireflies => 6.0,
-            Self::Butterflies => 0.5,
+            Self::Fireflies => 12.0,
+            Self::Butterflies => 2.5,
             Self::Dust => 10.0,
             Self::Leaves => 1.5,
         }
@@ -485,7 +485,7 @@ pub fn emitter(site: &Site, index: u32, hour: f32) -> Emitter {
                 velocity: [[-0.7, -0.15, -0.7], [0.7, 0.25, 0.7]],
                 color: [[0.95, 0.55, 0.12, 1.0], [1.0, 0.95, 0.85, 1.0]],
                 accel: [0.0, -0.01, 0.0],
-                size_over_life: vec![(0.0, [0.17, 0.17])],
+                size_over_life: vec![(0.0, [0.2, 0.2])],
                 color_over_life: fade([1.0; 3], &[(0.0, 0.0), (0.1, 1.0), (0.9, 1.0), (1.0, 0.0)]),
                 sprite: Sprite::Butterfly,
                 lit: LIT,

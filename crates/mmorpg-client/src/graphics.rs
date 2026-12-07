@@ -2003,6 +2003,17 @@ mod tests {
                     16.5,
                     debug_view([530., 35., 640.], [750., 0., 620.]),
                 ),
+                // The Wolfrun ruins' glade at dusk (#1693): its authored fireflies.
+                (
+                    "wolfrun-ruins-dusk",
+                    18.75,
+                    debug_view([-92.8, 12.7, 52.], [-101., 12.4, 46.6]),
+                ),
+                (
+                    "wolfrun-ruins-glade",
+                    12.5,
+                    debug_view([-100.5, 14.2, 55.2], [-84., 11.6, 44.5]),
+                ),
             ];
             let size = [1920, 1080];
             let instance = wgpu::Instance::default();
