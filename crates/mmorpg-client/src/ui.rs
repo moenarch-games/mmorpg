@@ -1100,6 +1100,12 @@ impl GameUi {
                                             format!("{key}\n{name}\n{}", labels.badge)
                                         };
                                         let text = RichText::new(label).size(12.0);
+                                        // A selection beyond reach reddens the label (#1647).
+                                        let text = if !locked && slot.out_of_range {
+                                            text.color(Color32::from_rgb(255, 120, 110))
+                                        } else {
+                                            text
+                                        };
                                         let image =
                                             self.ability_art.image(ctx, slot.ability, locked);
                                         let button = match image {
@@ -1150,18 +1156,28 @@ impl GameUi {
                                         if response.clicked() {
                                             intents.push(UiIntent::AbilitySlot(index as u8 + 1));
                                         }
-                                        response.on_hover_text(
-                                            if let Some(lesson) = labels.lesson {
-                                                lesson
-                                            } else if locked {
-                                                format!(
-                                                    "{name} · unlocks at level {}",
-                                                    slot.unlock_level
-                                                )
-                                            } else {
-                                                name.to_owned()
-                                            },
-                                        );
+                                        // The shared availability line (#1647), read from this
+                                        // frame's projection, so an open tooltip stays current.
+                                        let resource = frame
+                                            .hud
+                                            .and_then(|hud| hud.resource)
+                                            .map(|resource| resource.kind);
+                                        let mut tip = name.to_owned();
+                                        let availability =
+                                            hud::availability_line(slot, &labels, resource);
+                                        if let Some(line) = &availability {
+                                            tip.push('\n');
+                                            tip.push_str(line);
+                                        }
+                                        if let Some(lesson) = labels.lesson.filter(|lesson| {
+                                            !locked && availability.as_ref() != Some(lesson)
+                                        }) {
+                                            tip.push('\n');
+                                            tip.push_str(&lesson);
+                                        }
+                                        response
+                                            .on_hover_text(tip.as_str())
+                                            .on_disabled_hover_text(tip);
                                     }
                                 });
                             }

@@ -74,7 +74,7 @@ describe("sweep and labels", () => {
 
 describe("tooltips", () => {
   test("a cast with a cost and range", () => {
-    const tip = tooltipText(firebolt, catalog, 4);
+    const tip = tooltipText(firebolt, catalog, null);
     expect(tip.title).toBe("Firebolt");
     expect(tip.lines).toEqual(["25 Mana", "30 m range", "2 sec cast"]);
     expect(tip.description.length).toBeGreaterThan(10);
@@ -82,17 +82,40 @@ describe("tooltips", () => {
   });
 
   test("an instant melee ability with a cooldown", () => {
-    expect(tooltipText(bash, catalog, 2).lines).toEqual(["10 Rage", "Melee range", "Instant", "12 sec cooldown"]);
-    expect(tooltipText(strike, catalog, 1).lines).toEqual(["15 Rage", "Melee range", "Instant"]);
+    expect(tooltipText(bash, catalog, null).lines).toEqual(["10 Rage", "Melee range", "Instant", "12 sec cooldown"]);
+    expect(tooltipText(strike, catalog, null).lines).toEqual(["15 Rage", "Melee range", "Instant"]);
   });
 
   test("a channel and a self-centred ability", () => {
-    expect(tooltipText(blizzard, catalog, 6).lines).toEqual(["80 Mana", "30 m range", "6 sec channel"]);
-    expect(tooltipText(nova, catalog, 2).lines).toEqual(["30 Mana", "Self", "Instant", "20 sec cooldown"]);
+    expect(tooltipText(blizzard, catalog, null).lines).toEqual(["80 Mana", "30 m range", "6 sec channel"]);
+    expect(tooltipText(nova, catalog, null).lines).toEqual(["30 Mana", "Self", "Instant", "20 sec cooldown"]);
   });
 
   test("an unlearned ability names its unlock level", () => {
-    expect(tooltipText(blizzard, catalog, 4).note).toBe("Unlocks at level 6");
+    const slot = actionBar(snapshot())[3]!;
+    expect(tooltipText(blizzard, catalog, slot)).toMatchObject({ availability: "Unlocks at level 6", note: null });
+  });
+
+  // The shared availability line (#1647) follows each new projection.
+  test("the availability line counts a cooldown down to ready", () => {
+    const line = (remaining: number) => tooltipText(nova, catalog, actionBar(snapshot({ cooldowns: remaining > 0 ? [{ ability: nova.id, remaining }] : [] }))[1]!).availability;
+    expect(line(3 * TICK_HZ)).toBe("Ready in 3 seconds");
+    expect(line(1)).toBe("Ready in 1 second");
+    expect(line(0)).toBeNull();
+  });
+
+  test("the availability line names a short resource until it recovers", () => {
+    const line = (value: number) => tooltipText(firebolt, catalog, actionBar(snapshot({}, { resource: { kind: "mana", value, max: 176 } }))[0]!).availability;
+    expect(line(firebolt.cost - 1)).toBe("Not enough Mana");
+    expect(line(firebolt.cost)).toBeNull();
+  });
+
+  test("the availability line follows the target into range", () => {
+    const line = (wolfAt: number) => tooltipText(firebolt, catalog, actionBar(snapshot({}, {}, wolfAt))[0]!).availability;
+    expect(line(3_001)).toBe("Target out of range");
+    expect(line(1_000)).toBeNull();
+    // Without a selection the line says nothing about targets: the ability may aim forward.
+    expect(tooltipText(firebolt, catalog, actionBar(snapshot({}, { target: null }, 3_001))[0]!).availability).toBeNull();
   });
 
   test("every catalog ability has presentation facts", () => {
