@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { LitMaterial } from "@moritzbrantner/three-lighting";
+import { LitMaterial, type Sampling } from "@moritzbrantner/three-lighting";
 import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import type { TerrainStreamSource } from "./scenery-nodes";
 import { bundleUrl, presentationAssets } from "./presentation-assets";
@@ -23,7 +23,36 @@ const METALLIC = 0;
 /** `mmorpg_presentation::ground::Layer`, in order. */
 const LAYERS = ["grass", "forest", "gravel", "mud", "sand", "path", "rock"] as const;
 
-type Descriptor = { layers?: { layer?: string; meanColor?: [number, number, number] }[] };
+/** A layer's `sampling` in the bundle's `terrain-descriptor` (asset-tooling#951, `docs/material-sampling.md`). */
+type KitSampling = {
+  stochastic?: string; rotation?: "free" | "flip" | "none"; weight?: string;
+  latticeScaleRepeats?: number; macroMetres?: number; macroStrength?: number;
+};
+type Descriptor = { layers?: { layer?: string; meanColor?: [number, number, number]; sampling?: KitSampling }[] };
+
+/**
+ * The layer's non-repetitive sampling (#1676) as its kit declares it, as `mmorpg-client`'s `ground::sampling` maps it:
+ * hex tiling and macro variation (render-engine#263) over the mesh's UVs, which `mmorpg_presentation::ground` lays in
+ * world metres per layer (the forest floor turned, rock box-projected), so the lattice runs on across tiles; null for a
+ * layer that declares none. A `masked` overlay weighs its copies by luminance: under height weights three-lighting
+ * reads the texture's alpha as height only, while an overlay's mask is weight × that height alpha.
+ */
+export function layerSampling(layer: string, kit: KitSampling | undefined, masked: boolean): Sampling | null {
+  if (!kit) { return null; }
+  const hex = kit.stochastic === "hex"
+    ? {
+      scale: kit.latticeScaleRepeats ?? 1,
+      rotation: kit.rotation ?? "free",
+      weight: !masked && kit.weight === "height" ? "heightAlpha" as const : "luminance" as const,
+      // One lattice per layer, so overlapping layers do not turn their copies alike.
+      seed: LAYERS.indexOf(layer as (typeof LAYERS)[number]) + 1,
+    }
+    : null;
+  const macro = (kit.macroMetres ?? 0) > 0 && (kit.macroStrength ?? 0) > 0
+    ? { scaleM: kit.macroMetres!, strength: kit.macroStrength! }
+    : null;
+  return hex || macro ? { mapping: "uv0", hex, macro } : null;
+}
 
 /** One unpacked tile draw (`static_scene::pack` in `mmorpg-wasm`); colours sRGB 0–1. */
 export type TileDraw = {
@@ -102,7 +131,8 @@ type Placed = GrowingPlaced;
  * tile edge hide the cracks between levels, as natively. Each near layer's material is its glTF material from
  * asset-tooling's `greyhaven-terrain` bundle, its base colour divided by the texture's mean colour so the vertex
  * colours keep the palette; an overlay's weight is its vertex colour alpha and its mask cuts by weight × the texture's
- * height alpha. Until the bundle loads (or for a layer it lacks) textured layers draw flat in their vertex colours: the
+ * height alpha; its reads are hex-tiled with macro variation as the bundle's descriptor declares (#1676,
+ * `layerSampling`). Until the bundle loads (or for a layer it lacks) textured layers draw flat in their vertex colours: the
  * explicit fallback. Presentation only.
  */
 export class Ground {
@@ -234,7 +264,8 @@ export class Ground {
       result.value[0]!.scene.traverse((object) => {
         if (!source && object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) { source = object.material; }
       });
-      const mean = descriptor.layers?.find((entry) => entry.layer === layer)?.meanColor;
+      const declared = descriptor.layers?.find((entry) => entry.layer === layer);
+      const mean = declared?.meanColor;
       if (!source || !mean) { return; }
       const material = source as THREE.MeshStandardMaterial;
       for (const texture of [material.map, material.normalMap, material.roughnessMap, material.metalnessMap, material.aoMap]) {
@@ -257,6 +288,7 @@ export class Ground {
           perceptualRoughness: 1,
           alphaMode: overlay ? "mask" : "opaque",
           alphaCutoff: MASK_CUTOFF,
+          sampling: layerSampling(layer, declared.sampling, overlay),
         });
         this.#materials.get(key)?.dispose();
         this.#materials.set(key, textured);
