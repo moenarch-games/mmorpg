@@ -212,15 +212,35 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
         raise Refused(f"{spec_path.name}: unknown version {spec.get('version')}")
     out.mkdir(parents=True, exist_ok=True)
     cost: dict = {}
+    # A candidate that replaces an adopted refinement (#1394, candidate 2 of Delving Heights) is
+    # baked from the ground before it, so erosion does not run twice. Its file still holds offsets
+    # over the accepted ground: a candidate build lays them on top as for any candidate, and an
+    # adoption stacks them after the refinement they replace.
+    replaces = spec.get("replaces")
+    if replaces and (spec.get("keepAdopted") or "channel" in spec or "waterside" in spec):
+        raise Refused("a candidate that replaces a refinement has no keepAdopted, channel or waterside stage")
+
+    def export(folder: Path, unrefined: bool) -> None:
+        subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--area", spec["area"],
+                        "--margin", str(spec["marginMetres"]), "--out", str(folder)]
+                       + (["--unrefined"] if unrefined else []), cwd=REPO, check=True)
 
     fixture_dir = out / "fixture"
     start = time.monotonic()
-    subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--area", spec["area"],
-                    "--margin", str(spec["marginMetres"]), "--out", str(fixture_dir)], cwd=REPO, check=True)
+    export(fixture_dir, False)
     cost["fixtureSeconds"] = round(time.monotonic() - start, 2)
-    fixture_path = fixture_dir / "fixture.json"
-    doc = json.loads(fixture_path.read_text())
+    doc = json.loads((fixture_dir / "fixture.json").read_text())
     w = doc["window"]
+    # The fixture worldgen generates from: the accepted ground's, or the ground before the
+    # refinement a candidate replaces (base/).
+    base_dir = fixture_dir
+    if replaces:
+        base_dir = out / "base"
+        start = time.monotonic()
+        export(base_dir, True)
+        cost["baseFixtureSeconds"] = round(time.monotonic() - start, 2)
+    fixture_path = base_dir / "fixture.json"
+    base_doc = json.loads(fixture_path.read_text())
 
     examples = worldgen_examples(worldgen)
     amplified_dir, eroded_dir = out / "amplified", out / "eroded"
@@ -251,10 +271,19 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     if [lattice["origin"], lattice["step"], lattice["columns"], lattice["rows"]] != \
             [w["origin"], w["step"], w["columns"], w["rows"]]:
         raise Refused("the eroded lattice is not the fixture's window")
-    if eroded_header["source"]["fixtureFingerprint"] != doc["fingerprint"]:
+    if eroded_header["source"]["fixtureFingerprint"] != base_doc["fingerprint"]:
         raise Refused("the eroded surface was not baked from this fixture")
 
-    ground = grid(doc, doc["layers"]["height"]).astype(np.int64)
+    # `ground` is the base the stages shape (the accepted ground, or the ground before the
+    # refinement a candidate replaces); `accepted` is what candidate.bin's offsets are over.
+    ground = grid(base_doc, base_doc["layers"]["height"]).astype(np.int64)
+    accepted = grid(doc, doc["layers"]["height"]).astype(np.int64)
+    replaced = None
+    if replaces:
+        replaced = replaced_refinement(replaces, w)
+        if not np.array_equal(accepted, ground + replaced["offsets"]):
+            raise Refused(f"the accepted ground in the window is not the unrefined ground plus {replaces}: "
+                          "another refinement changes it")
     offsets = np.rint(eroded_mm / 10.0).astype(np.int64) - ground
     protection = grid(doc, doc["protection"]["height"])
     conflicts = []
@@ -315,6 +344,13 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
                             "placements": len(masonry["placements"])}
     else:
         patches = fine_patches(spec, doc, ground, offsets, amplified_mm) if "fine" in spec else []
+    # What the file holds: the offsets over the accepted ground. The fine patches are over the
+    # candidate's coarse ground, whichever ground the offsets are counted from.
+    base_offsets = offsets
+    if replaced is not None:
+        offsets = base_offsets - replaced["offsets"]
+        if np.count_nonzero(offsets[edge]):
+            raise Refused(f"the candidate and {replaces} differ on the window's edge")
     if np.abs(offsets).max() > 32767:
         raise Refused("an offset does not fit the candidate file")
     body = fine_ground.encode(w["zoneCell"], w["columns"], w["rows"], offsets, patches)
@@ -327,9 +363,19 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
                                             dtype="<u2").tobytes() + water_v2.tobytes()
         (out / "water-v2.bin").write_bytes(water_body)
 
-    checks, more = measure(doc, ground, offsets, protection, amplified_mm, spec["amplified"]["subdivision"])
+    subdivision = spec["amplified"]["subdivision"]
+    checks, more = measure(doc, accepted, offsets, protection, amplified_mm, subdivision, detail_ground=ground)
     conflicts += more
     checks["exactProtectedMoved"] = int(np.count_nonzero(offsets[protection == 2]))
+    if replaced is not None:
+        # The review's other view: the candidate against the ground before the refinement it
+        # replaces, as the refinement itself was reviewed.
+        unrefined_checks, unrefined_conflicts = measure(base_doc, ground, base_offsets, protection,
+                                                        amplified_mm, subdivision)
+        unrefined_checks["exactProtectedMoved"] = int(np.count_nonzero(base_offsets[protection == 2]))
+        checks["versusUnrefined"] = unrefined_checks | {"conflicts": unrefined_conflicts}
+        checks["protectionSameOnBothGrounds"] = bool(np.array_equal(
+            protection, grid(base_doc, base_doc["protection"]["height"])))
     checks["exactProtectedMovedByErosion"] = int(np.count_nonzero(erosion_offsets[protection == 2]))
     checks["exactProtectedMovedByChannel"] = channel_report["exactProtectedMoved"] if channel_report else 0
     checks["adoptedRefinementSamplesKept"] = int(adopted.sum())
@@ -342,6 +388,7 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
                                       "may still stand proud of the ground there."})
     if patches:
         checks["fine"] = fine_ground.summary(patches)
+        checks["fine"]["blocks"] = [{"zoneCell": list(p.zone_cell), "cells": list(p.cells)} for p in patches]
     if waterside_report:
         checks["waterside"] = waterside_report
         if channel_report:
@@ -360,7 +407,7 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
             "mmorpgDirty": bool(git(REPO, "status", "--porcelain")),
             "contentRevision": doc["contentRevision"],
             "fixtureFingerprint": doc["fingerprint"],
-            "fixtureSha256": sha256(fixture_path.read_bytes()),
+            "fixtureSha256": sha256((fixture_dir / "fixture.json").read_bytes()),
             "worldgenCommit": git(worldgen, "rev-parse", "HEAD"),
             "worldgenDirty": bool(git(worldgen, "status", "--porcelain")),
             "spec": str(spec_path.relative_to(REPO)),
@@ -392,8 +439,20 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
                            "kinds": sorted({f["kind"] for f in eroded_header.get("findings", [])})},
         "conflicts": conflicts,
     }
+    if replaced is not None:
+        identity["replaces"] = {
+            "name": replaces, "sha256": replaced["sha256"], "offsets": replaced["fingerprint"],
+            "baseFixtureFingerprint": base_doc["fingerprint"], "baseFixtureSha256": sha256(fixture_path.read_bytes()),
+            "note": "Eroded from the ground before this refinement (base/); candidate.bin holds the difference "
+                    "over the accepted ground, which includes it, so an adoption stacks it after the refinement.",
+        }
     (out / "candidate.json").write_text(json.dumps(identity, indent=2, sort_keys=True) + "\n")
-    maps(doc, ground, offsets, protection, amplified_mm, out / "maps")
+    limit = max(6.0, spec["erosion"].get("maxIncision", 6.0))
+    maps(doc, accepted, offsets, protection, amplified_mm, out / "maps", detail_ground=ground,
+         delta_limit=limit, patches=patches)
+    if replaced is not None:
+        maps(base_doc, ground, base_offsets, protection, amplified_mm, out / "maps-unrefined",
+             delta_limit=limit, patches=patches)
     if water_v2 is not None:
         channel_maps(doc, ground, erosion_offsets, offsets, water_v2, out / "maps")
     print(f"{spec['name']}: {w['columns']} × {w['rows']} samples at {w['step'] // 100} m; "
@@ -404,14 +463,87 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     return 0
 
 
+def replaced_refinement(name: str, w: dict) -> dict:
+    """The adopted refinement `name` a candidate replaces: its offsets over the window, which must
+    be its block, and its identity."""
+    record = json.loads((REFINEMENTS / f"{name}.json").read_text())
+    body = (REFINEMENTS / f"{name}.bin").read_bytes()
+    if sha256(body) != record["sha256"]:
+        raise Refused(f"{name}.bin is not the file its record names")
+    cell, columns, rows, offsets, patches = fine_ground.decode(body)
+    if [list(cell), columns, rows] != [w["zoneCell"], w["columns"], w["rows"]]:
+        raise Refused(f"{name}'s block is not the candidate's window")
+    if patches:
+        raise Refused(f"{name} has fine patches; a candidate replacing it would have to merge them")
+    return {"offsets": offsets, "sha256": record["sha256"], "fingerprint": record["offsets"]}
+
+
+def select_fine_blocks(select: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray) -> list[dict]:
+    """Fine blocks where the refined ground shows (#1394, Atlas 5.1.i1394-2): the subject area's
+    valley floors, where erosion lowered the ground by `valleyIncisionM` or more, and its cliffs,
+    steeper than `cliffSlope` (rise over run) on the candidate's ground.
+
+    The window is cut into tiles of `tileCells` × `tileCells` cells, starting one cell in from its
+    edge so every block stays inside it. A tile is refined when at least `minShare` of its samples
+    are wanted; refined tiles merge into rectangles, along each tile row and then down identical
+    runs. When that makes more than `maxPatches` blocks, `minShare` rises in steps of 0.05, since
+    every ground read scans the patches (`fine-ground-reads`)."""
+    w = doc["window"]
+    candidate_m = (ground + offsets) / 100.0
+    subject = grid(doc, doc["layers"]["area"]) == doc["subject"]["area"]
+    valley = offsets <= -round(select["valleyIncisionM"] * 100)
+    cliff = slope(candidate_m, w["step"] / 100) >= select["cliffSlope"]
+    wanted = (valley | cliff) & subject
+    tile = select["tileCells"]
+    tile_rows, tile_columns = (w["rows"] - 2) // tile, (w["columns"] - 2) // tile
+    share = np.array([[wanted[1 + i * tile:1 + (i + 1) * tile, 1 + j * tile:1 + (j + 1) * tile].mean()
+                       for j in range(tile_columns)] for i in range(tile_rows)])
+    threshold = select["minShare"]
+    while True:
+        chosen = share >= threshold - 1e-9
+        rectangles: list[list[int]] = []  # [first tile row, first tile column, tile columns, tile rows]
+        open_runs: dict[tuple[int, int], list[int]] = {}
+        for i in range(tile_rows):
+            runs, j = [], 0
+            while j < tile_columns:
+                if chosen[i, j]:
+                    start = j
+                    while j < tile_columns and chosen[i, j]:
+                        j += 1
+                    runs.append((start, j - start))
+                else:
+                    j += 1
+            next_runs = {}
+            for run in runs:
+                rectangle = open_runs.get(run)
+                if rectangle is None:
+                    rectangle = [i, run[0], run[1], 0]
+                    rectangles.append(rectangle)
+                rectangle[3] += 1
+                next_runs[run] = rectangle
+            open_runs = next_runs
+        if len(rectangles) <= select["maxPatches"]:
+            break
+        threshold += 0.05
+    blocks = [{"zoneCell": [w["zoneCell"][0] + 1 + c * tile, w["zoneCell"][1] + 1 + r * tile],
+               "cells": [n * tile, m * tile]} for r, c, n, m in rectangles]
+    return sorted(blocks, key=lambda block: (block["zoneCell"][1], block["zoneCell"][0]))
+
+
 def fine_patches(spec: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray,
                  amplified_mm: np.ndarray) -> list[fine_ground.Patch]:
     """The spec's fine blocks near water (#1625) as fine patches over the candidate's ground.
 
     `source: "amplified"` (the default) keeps worldgen's amplified detail: the candidate's coarse
     surface plus the amplified surface's departure from the unmodified one. `source: "coarse"`
-    starts flat on the candidate's coarse surface, for a later stage to shape. Either way the
-    border is held to the coarse ground and `taperSamples` fine samples blend into it."""
+    starts flat on the candidate's coarse surface, for a later stage to shape. `gain` scales the
+    amplified departure (1 keeps it as worldgen made it). `blocks` lists the blocks, or `select`
+    picks them where the refined ground shows (select_fine_blocks). `surface: "cubic"` lays them
+    on the coarse ground's Catmull-Rom surface rather than its bilinear one, away from exactly
+    protected samples (fine_ground.cubic_surface), so the walls of a channel cut diagonally across
+    the 4 m lattice curve instead of stepping; `smoothSamples` first smooths that ground with a
+    Gaussian of so many samples, which also takes out the zigzag of such a channel's floor. Either
+    way the border is held to the coarse ground and `taperSamples` fine samples blend into it."""
     fine, w = spec["fine"], doc["window"]
     subdivision, taper = fine["subdivision"], fine.get("taperSamples", 2)
     source = fine.get("source", "amplified")
@@ -425,10 +557,24 @@ def fine_patches(spec: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray,
         raise Refused(f"the amplified surface is {amplified_mm.shape}, not the window's {expected}")
     candidate = ground + offsets
     patches = []
-    for block in sorted(fine["blocks"], key=lambda block: (block["zoneCell"][1], block["zoneCell"][0])):
+    gain = fine.get("gain", 1.0)
+    cubic = fine.get("surface", "bilinear")
+    if cubic not in ("bilinear", "cubic"):
+        raise Refused(f"unknown fine surface {cubic}")
+    # Within a sample of an exactly protected one the bilinear surface stays, so roads, rivers and
+    # structures keep the ground between their samples; the cubic one blends in over two more.
+    exact = grid(doc, doc["protection"]["height"]) == 2
+    cubic_weight = np.clip((channel.chebyshev_distance(exact, 4) - 1) / 2.0, 0, 1)
+    smooth = fine_ground.smoothed(candidate, fine.get("smoothSamples", 0.0)) if cubic == "cubic" else None
+    blocks = select_fine_blocks(fine["select"], doc, ground, offsets) if "select" in fine else fine["blocks"]
+    for block in sorted(blocks, key=lambda block: (block["zoneCell"][1], block["zoneCell"][0])):
         cell, cells = tuple(block["zoneCell"]), tuple(block["cells"])
         try:
             surface = fine_ground.coarse_surface(candidate, w, cell, cells, subdivision)
+            if cubic == "cubic":
+                weight = fine_ground.coarse_surface(cubic_weight, w, cell, cells, subdivision)
+                cubic_ground = fine_ground.cubic_surface(smooth, w, cell, cells, subdivision)
+                surface = surface + weight * (cubic_ground - surface)
             if source == "amplified":
                 ratio = amplified_subdivision // subdivision
                 r0 = (cell[1] - w["zoneCell"][1]) * amplified_subdivision
@@ -436,7 +582,7 @@ def fine_patches(spec: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray,
                 rows, columns = surface.shape
                 amplified = amplified_mm[r0:r0 + (rows - 1) * ratio + 1:ratio,
                                          c0:c0 + (columns - 1) * ratio + 1:ratio] / 10.0
-                surface = surface + amplified - fine_ground.coarse_surface(ground, w, cell, cells, subdivision)
+                surface = surface + gain * (amplified - fine_ground.coarse_surface(ground, w, cell, cells, subdivision))
             patches.append(fine_ground.patch_from_surface(candidate, w, cell, cells, subdivision, surface, taper))
         except ValueError as error:
             raise Refused(str(error)) from error
@@ -446,7 +592,12 @@ def fine_patches(spec: dict, doc: dict, ground: np.ndarray, offsets: np.ndarray,
     return patches
 
 
-def measure(doc, ground, offsets, protection, amplified_mm, subdivision) -> tuple[dict, list[dict]]:
+def measure(doc, ground, offsets, protection, amplified_mm, subdivision,
+            detail_ground: np.ndarray | None = None) -> tuple[dict, list[dict]]:
+    """The candidate's checks and conflicts against `ground`. worldgen's amplified surface departs
+    from `detail_ground` (the ground it was made from; `ground` unless a candidate replaces a
+    refinement)."""
+    detail_ground = ground if detail_ground is None else detail_ground
     w = doc["window"]
     step_m = w["step"] / 100
     subject = grid(doc, doc["layers"]["area"]) == doc["subject"]["area"]
@@ -491,9 +642,12 @@ def measure(doc, ground, offsets, protection, amplified_mm, subdivision) -> tupl
     # How far the ground beside a protected corridor now lies below it: an embankment.
     rules = grid(doc, doc["layers"]["rules"])
     bit = {rule["name"]: rule["bit"] for rule in doc["rules"]}
+    height_class = {rule["name"]: rule["height"] for rule in doc["rules"]}
     for name, limit in (("road", 60), ("pad", 60), ("boundary", 150)):
         mask = (rules >> bit[name]) & 1 == 1
-        if not mask.any():
+        # A rule the policy leaves free (the zone boundary since #1394's candidate 2) moves with
+        # the ground around it, so it cannot stand proud of it.
+        if not mask.any() or height_class[name] == "free":
             continue
         drop = np.zeros(ground.shape)
         for dr in range(-3, 4):
@@ -509,8 +663,8 @@ def measure(doc, ground, offsets, protection, amplified_mm, subdivision) -> tupl
             })
 
     amplified_cm = amplified_mm / 10.0
-    detail = amplified_cm[::subdivision, ::subdivision] - ground
-    between = amplified_cm - between_samples(ground, amplified_cm.shape)
+    detail = amplified_cm[::subdivision, ::subdivision] - detail_ground
+    between = amplified_cm - between_samples(detail_ground, amplified_cm.shape)
     checks = {
         "samples": int(offsets.size),
         "changedSamples": int(np.count_nonzero(offsets)),
@@ -575,7 +729,44 @@ def slope_classes(heights_m: np.ndarray, step_m: float) -> Image.Image:
     return Image.fromarray(rgb)
 
 
-def maps(doc, ground, offsets, protection, amplified_mm, out: Path) -> None:
+def drainage(heights_m: np.ndarray) -> np.ndarray:
+    """Contributing area in samples by steepest descent (D8): each sample drains to the lowest
+    of its eight neighbours below it; a sample with none below keeps its own water."""
+    rows, columns = heights_m.shape
+    padded = np.pad(heights_m, 1, constant_values=np.inf)
+    best = np.zeros(heights_m.shape)
+    receiver = np.arange(heights_m.size)
+    index = np.arange(heights_m.size).reshape(rows, columns)
+    for dr in (-1, 0, 1):
+        for dc in (-1, 0, 1):
+            if dr == dc == 0:
+                continue
+            drop = (heights_m - padded[1 + dr:1 + dr + rows, 1 + dc:1 + dc + columns]) / np.hypot(dr, dc)
+            better = drop > best
+            best = np.where(better, drop, best)
+            neighbour = np.clip(index + dr * columns + dc, 0, heights_m.size - 1)
+            receiver = np.where(better.ravel(), neighbour.ravel(), receiver)
+    area = np.ones(heights_m.size)
+    for i in np.argsort(-heights_m.ravel(), kind="stable"):
+        if receiver[i] != i:
+            area[receiver[i]] += area[i]
+    return area.reshape(rows, columns)
+
+
+def drainage_map(heights_m: np.ndarray, step_m: float, low: float, high: float) -> Image.Image:
+    """Relief with the drainage network over it: blue by the log of the contributing area."""
+    base = np.asarray(relief(heights_m, step_m, low, high).convert("L").convert("RGB"), dtype=np.float64)
+    t = np.clip((np.log10(drainage(heights_m)) - 1.0) / 2.5, 0, 1)[..., None]
+    water = np.array([30, 90, 220], dtype=np.float64)
+    return Image.fromarray((base * (1 - t) + water * t).astype(np.uint8))
+
+
+def maps(doc, ground, offsets, protection, amplified_mm, out: Path, detail_ground: np.ndarray | None = None,
+         delta_limit: float = 6.0, patches: list | None = None) -> None:
+    """Matched maps of the unmodified (`ground`), amplified and eroded surfaces. worldgen's
+    amplified surface departs from `detail_ground` (`ground` unless the candidate replaces a
+    refinement); `patches` are outlined on `fine-blocks.png`."""
+    detail_ground = ground if detail_ground is None else detail_ground
     out.mkdir(parents=True, exist_ok=True)
     w = doc["window"]
     step_m = w["step"] / 100
@@ -614,8 +805,18 @@ def maps(doc, ground, offsets, protection, amplified_mm, out: Path) -> None:
         slope_classes(heights_m, step).resize(size, Image.NEAREST).save(out / f"slope-{name}.png")
     overlay(relief(*surfaces["eroded"], low, high).resize(size, Image.LANCZOS)).save(out / "overlay-eroded.png")
     overlay(relief(*surfaces["unmodified"], low, high).resize(size, Image.LANCZOS)).save(out / "overlay-unmodified.png")
-    diverging(offsets / 100.0, 6.0).resize(size, Image.NEAREST).save(out / "delta-eroded.png")
-    detail = amplified_mm / 1000.0 - between_samples(ground / 100.0, amplified_mm.shape)
+    diverging(offsets / 100.0, delta_limit).resize(size, Image.NEAREST).save(out / "delta-eroded.png")
+    for name in ("unmodified", "eroded"):
+        overlay(drainage_map(*surfaces[name], low, high).resize(size, Image.LANCZOS)).save(out / f"drainage-{name}.png")
+    if patches:
+        image = overlay(relief(*surfaces["eroded"], low, high).resize(size, Image.LANCZOS))
+        draw = ImageDraw.Draw(image, "RGBA")
+        for patch in patches:
+            c0, r0 = (patch.zone_cell[0] - w["zoneCell"][0]) * scale, (patch.zone_cell[1] - w["zoneCell"][1]) * scale
+            draw.rectangle([c0, r0, c0 + patch.cells[0] * scale, r0 + patch.cells[1] * scale],
+                           outline=(255, 214, 0, 255), fill=(255, 214, 0, 40), width=2)
+        image.save(out / "fine-blocks.png")
+    detail = amplified_mm / 1000.0 - between_samples(detail_ground / 100.0, amplified_mm.shape)
     diverging(detail, 1.0).resize(size, Image.LANCZOS).save(out / "delta-amplified.png")
     mask = np.full(protection.shape + (3,), 240, dtype=np.uint8)
     mask[protection == 1] = (240, 190, 90)

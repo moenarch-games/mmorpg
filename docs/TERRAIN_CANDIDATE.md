@@ -6,11 +6,13 @@ An offline terrain candidate is a refinement of one named area's ground that the
 masks, or reject it. Baking and reviewing adopt nothing: a candidate changes no file under
 `content/`, and an ordinary build has the accepted ground and content revision. An approved
 candidate is imported as content on purpose ([Adopted refinements](#adopted-refinements)). A new
-candidate is baked from the accepted ground, which includes the refinements adopted before it.
+candidate is baked from the accepted ground, which includes the refinements adopted before it,
+unless it replaces one of them ([below](#replacing-an-adopted-refinement-delving-heights-candidate-2)).
 
 The first candidate is Delving Heights; its review is in
 [docs/reviews/delving-heights-terrain](reviews/delving-heights-terrain/README.md). The owner
-adopted it as baked on 2026-12-02.
+adopted it as baked on 2026-12-02 and asked for one adjusted candidate on 2026-12-07
+([candidate 2](#replacing-an-adopted-refinement-delving-heights-candidate-2)).
 
 New candidates can be submitted to the existing [Production Studio terrain review](TERRAIN_REVIEW.md)
 for landscape-first review, synchronized evidence comparison and exact-revision feedback.
@@ -247,6 +249,39 @@ from west to east through the Outpost. The spec extends the world and waterside 
   - A ford's core is its bed exactly, which may raise it.
   - Each fence piece collides on its own.
   - Where a channel crosses a fine block's border, the border takes the shaped bed.
+
+### Replacing an adopted refinement: Delving Heights candidate 2
+
+`delving-heights-2.json` (#1394, the owner's decisions of 2026-12-07, Atlas 5.1.i1394-3 and
+5.1.i1394-4) re-bakes Delving Heights with a 10 m incision cap, the zone boundary free for height
+and erosion, and fine ground where the refinement shows. Its review is
+[candidate 2 in the Delving Heights review](reviews/delving-heights-terrain/README.md#candidate-2-2026-12-07).
+
+- **`replaces`** names the adopted refinement the candidate takes the place of. The bake exports
+  the fixture twice: `fixture/` from the accepted ground, `base/` from the ground before the
+  refinements (`geography_fixture.py --unrefined`). worldgen amplifies and erodes `base/`, so
+  erosion does not run on eroded ground. The bake refuses when the accepted ground in the window is
+  not `base/` plus the replaced refinement, or the refinement's block is not the window.
+- **`candidate.bin` is over the accepted ground**, like any candidate's, so a candidate build,
+  `--verify` and `--adopt` work unchanged. Adopted, it is a refinement stacked after the one it
+  replaces (`delving-heights-2` after `delving-heights`); rolling it back returns to the first.
+- `candidate.json` reports the checks against the accepted ground and, under
+  `checks.versusUnrefined`, against the ground before the refinements; `maps-unrefined/` holds the
+  maps of the second view. Every bake also writes D8 drainage maps (`drainage-*.png`) and, with
+  fine blocks, `fine-blocks.png`.
+
+The `fine` section takes three more keys:
+
+- `select` instead of `blocks` picks the blocks from the candidate's own ground: tiles of
+  `tileCells` cells of the subject area where at least `minShare` of the samples are valley floor
+  (erosion of `valleyIncisionM` or more) or cliff (slope over `cliffSlope`), merged into rectangles.
+  `minShare` rises until there are at most `maxPatches`, since every ground read scans the patches
+  (`fine-ground-reads`).
+- `surface: "cubic"` lays the blocks on the coarse ground's Catmull-Rom surface, after a Gaussian
+  of `smoothSamples` samples, instead of its bilinear one. A channel cut diagonally across the 4 m
+  lattice then has curved walls and a floor without the lattice's zigzag. Within a sample of an
+  exactly protected one the bilinear surface stays.
+- `gain` scales worldgen's amplified detail (1 keeps it as made).
 
 ## Candidate builds
 

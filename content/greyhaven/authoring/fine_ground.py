@@ -82,6 +82,51 @@ def coarse_surface(ground: np.ndarray, window: dict, cell, cells, subdivision: i
     return _between(_block(ground, window, cell, cells), subdivision)
 
 
+def _catmull_rom(t: np.ndarray) -> list[np.ndarray]:
+    """Catmull-Rom weights of the four samples around a point `t` (0–1) past the second."""
+    t2, t3 = t * t, t * t * t
+    return [(-t3 + 2 * t2 - t) / 2, (3 * t3 - 5 * t2 + 2) / 2, (-3 * t3 + 4 * t2 + t) / 2, (t3 - t2) / 2]
+
+
+def smoothed(ground: np.ndarray, sigma: float) -> np.ndarray:
+    """`ground` (samples) under a Gaussian of `sigma` samples, its edge repeated (#1394): what
+    takes the 4 m lattice's zigzag out of a channel cut diagonally across it."""
+    if sigma <= 0:
+        return ground.astype(np.float64)
+    radius = int(np.ceil(3 * sigma))
+    x = np.arange(-radius, radius + 1)
+    kernel = np.exp(-x * x / (2 * sigma * sigma))
+    kernel /= kernel.sum()
+    padded = np.pad(ground.astype(np.float64), radius, mode="edge")
+    rows, columns = ground.shape
+    across = sum(k * padded[:, i:i + columns] for i, k in enumerate(kernel))
+    return sum(k * across[i:i + rows, :] for i, k in enumerate(kernel))
+
+
+def cubic_surface(ground: np.ndarray, window: dict, cell, cells, subdivision: int) -> np.ndarray:
+    """The coarse ground's Catmull-Rom surface (cm) at the fine samples of cells `cell` + `cells`
+    (#1394): it passes through every coarse sample like the bilinear surface, but curves between
+    them instead of folding along the cells' edges, so a channel cut diagonally across the 4 m
+    lattice has smooth walls rather than steps. Samples past the window's edge repeat it."""
+    _block(ground, window, cell, cells)
+    rows, columns = ground.shape
+    c0 = cell[0] - window["zoneCell"][0]
+    r0 = cell[1] - window["zoneCell"][1]
+
+    def along(first: int, count: int, size: int) -> tuple[np.ndarray, list[np.ndarray]]:
+        fine = np.arange(count * subdivision + 1)
+        base = np.minimum(fine // subdivision, count - 1)
+        t = (fine - base * subdivision) / subdivision
+        index = np.stack([np.clip(first + base + k, 0, size - 1) for k in (-1, 0, 1, 2)])
+        return index, _catmull_rom(t)
+
+    row_index, row_weight = along(r0, cells[1], rows)
+    column_index, column_weight = along(c0, cells[0], columns)
+    h = ground.astype(np.float64)
+    across = sum(weight[None, :] * h[:, index] for index, weight in zip(column_index, column_weight))
+    return sum(weight[:, None] * across[index, :] for index, weight in zip(row_index, row_weight))
+
+
 def patch_from_surface(ground: np.ndarray, window: dict, cell, cells, subdivision: int,
                        surface: np.ndarray, taper: int = 0) -> Patch:
     """A patch whose fine ground is `surface` (cm), rounded to whole centimetres. Its border is
@@ -224,6 +269,13 @@ def self_test() -> int:
             failures.append(f"version {body[4]} does not round-trip")
     if decode(encode((10, 20), 6, 5, offsets, []))[0] != (10, 20) or encode((10, 20), 6, 5, offsets, [])[:8] != MAGIC_V1:
         failures.append("a candidate without patches is not version 1")
+    cubic = cubic_surface(ground, window, (11, 21), (3, 2), 4)
+    if cubic.shape != base.shape or not np.allclose(cubic[::4, ::4], ground[1:4, 1:5]):
+        failures.append("the cubic surface does not pass through the coarse samples")
+    plane = (np.arange(30).reshape(5, 6) * 10).astype(np.int64)
+    if not np.allclose(cubic_surface(plane, window, (11, 21), (3, 2), 4),
+                       coarse_surface(plane, window, (11, 21), (3, 2), 4)):
+        failures.append("the cubic surface bends a plane")
     moved = Patch(patch.zone_cell, patch.cells, 4, patch.offsets.copy())
     moved.offsets[0, 3] = 5
     outside = Patch((14, 21), (2, 2), 4, np.zeros((9, 9), dtype=np.int64))
