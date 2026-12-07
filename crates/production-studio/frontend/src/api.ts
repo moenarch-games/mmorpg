@@ -19,6 +19,8 @@ export type Summary = {
   integrated_revision: number | null;
   checks: number;
   failed_checks: number;
+  /** The latest revision is shipped content reviewed as it is (#1691); absent from a studio that predates it. */
+  established?: boolean;
 };
 export type ArtifactRef = { name: string; sha256: string; bytes: number; media_type?: string };
 export type Check = { name: string; status: "pass" | "fail"; detail?: string };
@@ -33,6 +35,8 @@ export type Manifest = {
   geometry_export?: ArtifactRef | null;
   review_config: Record<string, unknown>;
   baseline?: string | null;
+  /** Shipped content reviewed as it is: `baseline` names the release entry it is (#1691). */
+  established?: boolean;
   technical: Check[];
 };
 export type Revision = {

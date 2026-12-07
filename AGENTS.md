@@ -94,6 +94,7 @@ cargo run -p mmorpg-world-studio     # web app for the whole map, Krita and agen
 cargo run -p mmorpg-world-studio -- capture --tiles     # the same capture from the command line: layered Krita documents, masks and map tiles
 cargo run -p mmorpg-world-studio -- import <region>.ora # painted height and biome layers into content/greyhaven/paint/
 cargo run -p production-studio -- serve --config crates/production-studio/studio.dev.toml --dev  # content review API and reviewer inbox on 127.0.0.1:8738 with development tokens; build the inbox first: (cd crates/production-studio/frontend && bun install --frozen-lockfile && bun run build) (docs/PRODUCTION_STUDIO.md)
+bun scripts/studio-established.ts list|submit --assets 'greyhaven.wild.*' --export <gameplay-geometry.json> --url <studio> --token-file <file>  # shipped assets as established review tasks over asset-tooling's submission flow (#1691, docs/PRODUCTION_STUDIO.md)
 uv run --with playwright scripts/smoke-production-studio.py  # Chromium reviews candidates in two projects: stale and concurrent decisions, anchored feedback, restart (#1433)
 uv run content/world/authoring/atlas.py check         # provisional continent atlas: build, previews in artifacts/world-atlas/, geographic checks (docs/WORLD_ATLAS.md)
 uv run content/greyhaven/authoring/areas.py           # Greyhaven's named areas traced from its geography into content/greyhaven/areas.json (--check, docs/WORLD_ATLAS.md)

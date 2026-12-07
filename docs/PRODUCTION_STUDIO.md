@@ -82,6 +82,11 @@ pending ──claim──▶ in_review ──decide──▶ approved | changes_
 - **Integration** is separate from approval: a producer records where the approved latest
   revision landed (a commit, pull request or release). Accepted content stays whatever was
   integrated last until a new integration.
+- An **established** revision (#1691) is content the game already ships, reviewed as it is: its
+  candidate and its `baseline` are the same shipped release entry. Approving it keeps the asset
+  as it ships (nothing to integrate); requesting changes or rejecting it is actionable feedback
+  for its producer like any decision, and the producer's next version is a revision of the same
+  task. See [Established assets](#established-assets).
 - Submitting the same manifest again (same review identity) returns the existing task and
   revision with `"duplicate": true` instead of creating one.
 
@@ -101,6 +106,7 @@ pending ──claim──▶ in_review ──decide──▶ approved | changes_
   "geometry_export": { "name": "geometry.json", "sha256": "…", "bytes": 4321 },
   "review_config": { "cameras": ["game", "orbit"] },
   "baseline": "figure/ranger@accepted",
+  "established": false,
   "technical": [{ "name": "triangle-budget", "status": "pass", "detail": "" }],
   "github_ref": "moritzbrantner/asset-tooling#913"
 }
@@ -117,6 +123,7 @@ pending ──claim──▶ in_review ──decide──▶ approved | changes_
 | `geometry_export` | the game's read-only authoritative geometry export (#1434), optional; opaque |
 | `review_config` | settings that change what the reviewer sees, such as `reference`, the model a piece is worn on (#1622, below) |
 | `baseline` | the accepted content it would replace, optional |
+| `established` | `true` when the candidate is the content the game already ships, reviewed as it is (#1691); `baseline` must then name that shipped release entry and revision. Optional, default `false` and then left out of the identity, so earlier manifests keep theirs; `true` changes the question the reviewer answers, so it is part of the review identity |
 | `technical` | the tool's technical checks; any `fail` blocks approval |
 | `github_ref` | the GitHub issue or pull request (`owner/repo#number`) decisions and reviewer comments are posted to, optional ([GitHub notices](#github-notices)); `githubRef` is accepted too. Kept on the task, never part of the review identity; a revision naming one relinks the task |
 
@@ -136,7 +143,7 @@ fields are refused.
 | `PUT /api/projects/{p}/blobs/{sha256}` | producer | raw bytes → 201 stored, 200 already stored; 422 if they do not hash to `sha256` |
 | `GET /api/projects/{p}/blobs/{sha256}` | member | the bytes, verified against their digest |
 | `POST /api/projects/{p}/tasks` | producer | manifest → 201 `{task, revision, identity, duplicate}` (200 when duplicate) |
-| `GET /api/projects/{p}/tasks?state=&asset=` | member | `{tasks: [{id, asset, state, revision, reviewer, updated_at, integrated_revision, checks, failed_checks, github_ref}]}` (the latest revision's technical checks) |
+| `GET /api/projects/{p}/tasks?state=&asset=` | member | `{tasks: [{id, asset, state, revision, reviewer, updated_at, integrated_revision, checks, failed_checks, established, github_ref}]}` (the latest revision's technical checks and whether it is established) |
 | `GET /api/projects/{p}/tasks/{t}` | member | the task: revisions with manifests, decisions, comments, integrations |
 | `POST /api/projects/{p}/tasks/{t}/revisions` | producer | `{based_on, manifest}` → as submission |
 | `POST /api/projects/{p}/tasks/{t}/claim` | reviewer | `{revision}` → 204 |
@@ -218,8 +225,10 @@ credential.
 
 - **Project selector** in the bar: only the caller's projects; each keeps its own queue.
 - **Queue**: tasks filtered by status (default: awaiting a decision), assignment (to me,
-  unassigned) and asset, ordered mine-in-review, then pending, oldest first. Each row shows its
-  latest revision, reviewer and technical-check result. **Review next** (key `n`) opens the first.
+  unassigned), asset and kind (new candidates or established, shipped content, #1691), ordered
+  mine-in-review, then pending, oldest first. Each row shows its latest revision, whether it is
+  established, its reviewer and technical-check result; an established task names the shipped
+  entry where a candidate shows its accepted baseline. **Review next** (key `n`) opens the first.
 - **Task**: the revision under review is in the link and never changes by itself; a link
   without a revision pins the latest when it opens. It shows the accepted baseline, the
   revision it was based on and each artifact's type, size and SHA-256 against that revision
@@ -452,6 +461,48 @@ restarts the unit. Until then tasks keep their links and nothing is queued.
   After 20 refused credentials within a minute from one client address, that client's API
   requests answer 429 `rate_limited` until the minute ends. While the account service does not
   answer, Moenarch reviewers get 503 `accounts_unavailable`; producers keep working.
+
+## Established assets
+
+Assets shipped before automatic submission, or never reviewed, reach the inbox as **established**
+tasks (#1691) through `scripts/studio-established.ts`, run as the `mmorpg` producer. It reuses
+asset-tooling's submission flow (its `docs/production-studio-submission.md`) rather than copying it:
+asset-tooling's CLI builds and verifies each entry's `production-candidate-v1` from the live
+release, uploading nothing, and its submission module composes the studio manifest (facets,
+checks, clip libraries, reference model) and talks to the API. The script decides only what the
+game ships and binds it to the game:
+
+- **What the game ships**: every model entry of every bundle `scripts/bundles.json` fetches (the
+  placed kits, creatures, figures and items), read from the fetched `web/public/<dest>/manifest.json`
+  (or the live release's, for a release published file by file). Releases asset-tooling cannot
+  review (effects, audio, terrain) are listed with its reason. A candidate whose source entry
+  differs from the fetched one is refused: run `scripts/fetch-bundles.sh` first.
+- **The established revision**: `established: true`, `baseline`
+  `<release>:<key>:<variant>@<sha256 of the shipped LOD0 entry>`, the game's geometry export as
+  `geometry_export` and its revision as `game_revision` (`mmorpg@<commit>`), and, from
+  `scripts/studio-established.json`, the issue decisions go to (`github_ref`) and an optional
+  export `subject`. The bear and the boar link to moritzbrantner/asset-tooling#961, so a request
+  for changes on either posts there ([GitHub notices](#github-notices)).
+- **Idempotent**: nothing is sent when the asset's newest task already holds the shipped bytes
+  (reviewed or awaiting review, as a candidate or established; only its link is updated) or a
+  producer's candidate of it awaits a decision. A decided task holding other bytes gets the
+  shipped bytes as a revision; a rejected one, or none, a new task. Repeat it to work through
+  the backlog a few assets at a time.
+
+```sh
+# A checkout of asset-tooling's main with `bun install` (default ../asset-tooling, or --asset-tooling DIR);
+# its CLI downloads the live releases with gh.
+cargo run -p mmorpg-presentation --example export-gameplay-geometry -- --out artifacts/catalogue
+bun scripts/studio-established.ts list --url https://moenarch.com/production-studio \
+    --token-file ~/.config/production-studio/mmorpg-producer.token          # every shipped asset and its task
+bun scripts/studio-established.ts submit --assets 'greyhaven.wild.bear,greyhaven.wild.boar' \
+    --export artifacts/catalogue/gameplay-geometry.json --url https://moenarch.com/production-studio \
+    --token-file ~/.config/production-studio/mmorpg-producer.token          # add --dry-run to only plan
+bun test scripts/studio-established.test.ts
+```
+
+`--assets` takes comma-separated `*` globs (`greyhaven.wild.*`); without it every shipped asset is
+chosen. `--github-ref owner/repo#n` links assets the mapping does not name.
 
 ## Bytes, storage and audit
 
