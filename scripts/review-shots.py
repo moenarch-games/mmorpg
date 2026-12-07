@@ -209,6 +209,7 @@ def main():
         if args.no_foliage_effects:
             page.evaluate("window.__valeDebug.setFoliageEffects(false)")
         if not args.combat_recordings or args.renderer == "webgl2":
+            # Resolves once every placed kit has loaded (#1705), so no pose is shot before its art.
             page.evaluate("window.__valeDebug.fetchAllArt()")
         # Streamed art (kits, nature, ambient animals) arrives after the HUD.
         if not args.combat_recordings:
@@ -227,6 +228,11 @@ def main():
                 raise
             report["poses"] = replay_combat(page, args.combat_recordings, args.out, args.renderer, args.only)
         else:
+            # Every pose visited once first: art near a pose streams in on approach (the WebGPU
+            # world decodes a level a frame), so the first visit primes what the shot draws (#1705).
+            for pose in poses:
+                pose_camera(page, pose)
+                frames(page, SETTLE_FRAMES)
             for pose in poses:
                 # A pose's `hour` draws the sky at that hour (the Pages cycle's presentation time,
                 # 20 minutes a day from noon); without one, the zone's own hour.
