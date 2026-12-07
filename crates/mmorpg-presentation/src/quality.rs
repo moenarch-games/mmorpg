@@ -6,7 +6,9 @@
 //! and three-lighting's quality profiles, render-engine #202), the level-of-detail bias of the
 //! placed scenery ([`crate::lod::Lods::update`]'s `bias`), world detail (the browser's grass
 //! field, the ambient creatures and the lamps' light), the ambient particles (campfire smoke
-//! and mist, never combat impacts), the render scale and texture filtering. Collision,
+//! and mist and the ambient life of [`crate::ambient_life`], never combat impacts), screen-space
+//! ambient occlusion and emissive bloom (render-engine's, #1698; WebGL 2 has neither), the
+//! render scale and texture filtering. Collision,
 //! targeting, authoritative visibility and gameplay cues (climbing grips, gathering nodes,
 //! impact effects) are the same at every preset.
 //!
@@ -74,14 +76,33 @@ pub struct QualityPreset {
     /// Multiplies every level of detail's `minScreenSize` ([`crate::lod::Lods::update`]):
     /// above 1 the placed scenery switches to coarser levels nearer the camera.
     pub lod_bias: f64,
-    /// Whether campfire smoke and mist are simulated. Combat impact particles always are.
+    /// Whether campfire smoke and mist and the ambient life ([`crate::ambient_life`]) are
+    /// simulated. Combat impact particles always are.
     pub ambient_particles: bool,
+    /// render-engine's screen-space ambient occlusion at this quality, or none (#1698). Off on
+    /// every preset until render-engine #285 (frame stalls) is fixed; then `high` and `medium`
+    /// at their own quality (about 1.5–2.5 and 1.1–2 ms at 1080p on an RTX 3060 Ti).
+    pub ambient_occlusion: Occlusion,
+    /// render-engine's emissive bloom: lamps, campfires, fireflies and spells glow (#1698).
+    pub bloom: bool,
     /// The 3D scene's share of the output resolution per axis when the player leaves
     /// `graphics.render_scale` to the preset.
     pub render_scale: f64,
     /// Anisotropic filtering of the ground's textures (the browser's; render-engine's sampler
     /// is its own).
     pub texture_anisotropy: u8,
+}
+
+/// A preset's screen-space ambient occlusion: off, or render-engine's
+/// `AmbientOcclusionQuality` of the same name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Occlusion {
+    #[default]
+    Off,
+    Low,
+    Medium,
+    High,
 }
 
 /// The device's GPU as far as a suggestion needs it.
@@ -233,6 +254,13 @@ mod tests {
         assert!(low.texture_anisotropy <= medium.texture_anisotropy);
         assert!(medium.texture_anisotropy <= high.texture_anisotropy);
         assert!(high.ambient_particles && !low.ambient_particles);
+        assert_eq!(low.ambient_occlusion, Occlusion::Off);
+        assert!(low.ambient_occlusion <= medium.ambient_occlusion);
+        assert!(medium.ambient_occlusion <= high.ambient_occlusion);
+        assert_eq!(
+            [low, medium, high].map(|preset| preset.bloom),
+            [false, true, true]
+        );
     }
 
     #[test]

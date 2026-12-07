@@ -257,7 +257,44 @@ pub struct SceneLight {
     pub ambient_color: [f32; 3],
     /// ... and brightness in cd/m².
     pub ambient_nits: f32,
+    /// The fog's sun inscattering (#1698, render-engine's and three-lighting's
+    /// `directional_light_color`): this linear colour times its alpha, times the exposed sun,
+    /// is added to the fog where the view looks towards the sun ([`sun_glow`]).
+    pub sun_glow: [f32; 4],
+    /// How tightly that glow gathers round the sun (`directional_light_exponent`).
+    pub sun_glow_exponent: f32,
 }
+
+/// The fog's warm haze towards the sun at a sun `elevation` in degrees (#1698): faint and wide
+/// at noon, strongest, warmest and tightest at golden hour, gone once the sun has set. Returns
+/// the colour with its strength in alpha, and the exponent.
+#[must_use]
+pub fn sun_glow(elevation: f32) -> ([f32; 4], f32) {
+    let smooth = |edge0: f32, edge1: f32, x: f32| {
+        let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let up = smooth(-2.0, 1.0, elevation);
+    let golden = 1.0 - smooth(4.0, 30.0, elevation);
+    let color = blend_rgb(SUN_GLOW_NOON, SUN_GLOW_GOLDEN, golden);
+    (
+        [
+            color[0],
+            color[1],
+            color[2],
+            up * blend(SUN_GLOW_STRENGTH[0], SUN_GLOW_STRENGTH[1], golden),
+        ],
+        blend(SUN_GLOW_EXPONENT[0], SUN_GLOW_EXPONENT[1], golden),
+    )
+}
+
+/// The sun glow's colour at noon and at golden hour, linear RGB ...
+const SUN_GLOW_NOON: [f32; 3] = [1.0, 0.92, 0.78];
+const SUN_GLOW_GOLDEN: [f32; 3] = [1.0, 0.62, 0.3];
+/// ... its strength ...
+const SUN_GLOW_STRENGTH: [f32; 2] = [0.06, 0.25];
+/// ... and exponent.
+const SUN_GLOW_EXPONENT: [f32; 2] = [6.0, 12.0];
 
 impl SceneLight {
     /// The lighting with the sun in direction `to_sun_up` (the up component of the unit
@@ -291,7 +328,12 @@ impl SceneLight {
         let sun_color = blend_rgb([1.; 3], [0.83, 0.94, 1.], sky_grade);
         let sun_lux = raw_sunlight * blend(1., 0.65, sky_grade);
         let sun_transmission = sunlight(elevation);
+        let (mut sun_glow, sun_glow_exponent) = sun_glow(elevation);
+        // No sun haze inside a cave.
+        sun_glow[3] *= 1. - interior;
         Self {
+            sun_glow,
+            sun_glow_exponent,
             elevation,
             ev100: exposure + (exposure.min(7.5) - exposure) * interior,
             transmission,
@@ -320,6 +362,20 @@ impl SceneLight {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fog's sun haze is warmest and strongest at golden hour, faint at noon, gone at night
+    /// and in a cave (#1698).
+    #[test]
+    fn the_sun_glow_follows_the_day() {
+        let (noon, noon_exponent) = sun_glow(60.);
+        let (golden, golden_exponent) = sun_glow(5.);
+        assert!(golden[3] > 2. * noon[3] && noon[3] > 0.);
+        assert!(golden[2] < noon[2], "golden hour's haze is warmer");
+        assert!(golden_exponent > noon_exponent);
+        assert_eq!(sun_glow(-5.).0[3], 0.);
+        assert_eq!(SceneLight::new(0.1, 1., true, 1., 0.).sun_glow[3], 0.);
+        assert!(SceneLight::new(0.1, 0., true, 1., 0.).sun_glow[3] > 0.);
+    }
 
     /// The browser draws the first three of the native client's four cascades, at their cadence.
     #[test]

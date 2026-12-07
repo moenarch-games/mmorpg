@@ -445,6 +445,66 @@ fn water_lookup() -> Vec<String> {
 /// Prefixes of Greyhaven's water volumes `water_lookup` samples.
 const WATER_BODIES: [usize; 3] = [8, 32, 80];
 
+/// The ambient life over a walk (#1698): a camera at 6 m/s and 60 frames a second from
+/// Barrowdown west through the woods and past Stillwater, `frames` long. It chooses the running
+/// sites again only after moving [`ambient_life::RESELECT_METRES`], each time looking at every
+/// site once; at most [`ambient_life::MAX_ACTIVE_SITES`] run, so as many emitters change.
+fn ambient_life_walk(scenery: &mmorpg_scenery::Scenery) -> Vec<String> {
+    use mmorpg_presentation::ambient_life::{self, AmbientLife, RESELECT_METRES};
+    let placements = mmorpg_presentation::nature::placements(scenery);
+    let water: Vec<_> = scenery
+        .water
+        .iter()
+        .map(|water| {
+            let metres = |units: i32| units as f32 / 100.;
+            (
+                [
+                    metres(water.centre[0]),
+                    metres(water.surface),
+                    metres(water.centre[1]),
+                ],
+                [metres(water.radii[0]), metres(water.radii[1])],
+            )
+        })
+        .collect();
+    let life = AmbientLife::derive(&placements, &water).with_sites(ambient_life::greyhaven_sites());
+    [256, 1024, 4096]
+        .into_iter()
+        .map(|frames| {
+            let (mut reselections, mut most_running, mut most_changes, mut most_scanned) =
+                (0, 0, 0, 0);
+            let mut last: Option<[f32; 3]> = None;
+            let mut running: Vec<u32> = Vec::new();
+            let mut near = Vec::new();
+            for frame in 0..frames {
+                let eye = [520. - 0.1 * frame as f32, 12., 640. - 0.05 * frame as f32];
+                if last.is_some_and(|last| {
+                    (eye[0] - last[0]).hypot(eye[2] - last[2]) < RESELECT_METRES
+                }) {
+                    continue;
+                }
+                last = Some(eye);
+                reselections += 1;
+                most_scanned = most_scanned.max(life.near(eye, &mut near));
+                let changes = near.iter().filter(|site| !running.contains(site)).count()
+                    + running.iter().filter(|site| !near.contains(site)).count();
+                most_changes = most_changes.max(changes);
+                running.clone_from(&near);
+                most_running = most_running.max(running.len());
+            }
+            sample(
+                &[("frames", frames)],
+                &[
+                    ("reselections", reselections),
+                    ("largest_running_sites", most_running),
+                    ("largest_reselection_emitter_changes", most_changes),
+                    ("sites_scanned_per_reselection", most_scanned),
+                ],
+            )
+        })
+        .collect()
+}
+
 /// The water batch the native and WebGPU renderers submit every frame instead of retaining
 /// (#1530, so render-engine finds its reflection planes): one instance per draw of the static
 /// scene's water, whatever the camera sees.
@@ -541,6 +601,7 @@ fn main() {
         })
         .collect();
     let operations = [
+        ("ambient-life-frame", ambient_life_walk(&scenery)),
         ("water-body-lookup", water_lookup()),
         ("water-surface-submission", water_submission(&scene)),
         ("camera-only-frames", camera),

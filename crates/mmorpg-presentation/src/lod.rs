@@ -40,6 +40,11 @@ pub struct EntryLods {
     pub radius: f64,
     /// `(variant, minScreenSize)` from the finest level to the coarsest.
     pub levels: Vec<(String, f64)>,
+    /// Per level, the largest [`Lods::update`] `bias` that still draws it (#1698): the
+    /// `minScreenSizeScale` of the coarsest `kit-lod-chain-v1` tier listing it, so the low
+    /// tier (bias 2) never draws a level only the mid and high tiers list. Empty, or shorter
+    /// than `levels`: every bias draws the levels it leaves out.
+    pub max_bias: Vec<f64>,
     /// The drawn art's box `[min, max]` in the entry's frame, metres, when the descriptor
     /// states it.
     pub bounds: Option<[[f64; 3]; 2]>,
@@ -73,11 +78,26 @@ pub fn descriptor_lods(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
     let assets = descriptor["assets"]
         .as_array()
         .ok_or("the descriptor lists no assets")?;
+    // asset-tooling's tiers (`kit-lod-chain-v1`, #960): each one's `minScreenSizeScale`.
+    let tiers: Vec<(&str, f64)> = descriptor["lodPolicy"]["tiers"]
+        .as_object()
+        .map(|tiers| {
+            tiers
+                .iter()
+                .filter_map(|(name, tier)| {
+                    Some((name.as_str(), tier["minScreenSizeScale"].as_f64()?))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     assets
         .iter()
         .map(|asset| {
             let entry = asset["key"].as_str().ok_or("an asset without key")?;
-            let lods = &asset["lods"];
+            // The tiered chain (lod3 and impostors, asset-tooling #962) where the descriptor
+            // has one, its older three levels otherwise.
+            let chain = asset.get("lodChain").filter(|_| !tiers.is_empty());
+            let lods = chain.unwrap_or(&asset["lods"]);
             let sphere = &lods["boundingSphere"];
             let centre = numbers::<3>(&sphere["center"])
                 .ok_or_else(|| format!("{entry} has no bounding sphere"))?;
@@ -97,6 +117,25 @@ pub fn descriptor_lods(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
                 .collect::<Option<Vec<_>>>()
                 .filter(|levels| !levels.is_empty())
                 .ok_or_else(|| format!("{entry} has malformed levels"))?;
+            let max_bias = if chain.is_some() {
+                lods["levels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|level| {
+                        let listed = level["tiers"].as_array();
+                        tiers
+                            .iter()
+                            .filter(|(name, _)| {
+                                listed.is_none_or(|listed| listed.iter().any(|t| t == name))
+                            })
+                            .map(|&(_, scale)| scale)
+                            .fold(f64::NEG_INFINITY, f64::max)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
             let bounds = numbers::<3>(&asset["bounds"]["min"])
                 .zip(numbers::<3>(&asset["bounds"]["max"]))
                 .map(|(min, max)| [min, max]);
@@ -105,6 +144,7 @@ pub fn descriptor_lods(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
                 centre,
                 radius,
                 levels,
+                max_bias,
                 bounds,
             })
         })
@@ -137,6 +177,7 @@ pub fn single_level_lods(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
                 centre,
                 radius,
                 levels: vec![("default".to_owned(), 0.)],
+                max_bias: Vec::new(),
                 bounds: Some([min, max]),
             })
         })
@@ -481,7 +522,16 @@ impl Lods {
                         entry
                             .levels
                             .iter()
-                            .position(|(_, min)| min * bias * margin <= size)
+                            .zip(
+                                entry
+                                    .max_bias
+                                    .iter()
+                                    .map(Some)
+                                    .chain(std::iter::repeat(None)),
+                            )
+                            .position(|((_, min), max)| {
+                                max.is_none_or(|&max| bias <= max) && min * bias * margin <= size
+                            })
                             .unwrap_or(entry.levels.len() - 1)
                     };
                     Some(match state.level {
@@ -590,6 +640,7 @@ mod tests {
                 ("lod1".into(), 0.12),
                 ("lod2".into(), 0.),
             ],
+            max_bias: Vec::new(),
             bounds: None,
         }
     }
@@ -707,6 +758,7 @@ mod tests {
             radius: 40.,
             levels: vec![("default".into(), 0.)],
             bounds: Some([[-40., 0., -2.], [40., 10., 2.]]),
+            max_bias: Vec::new(),
         };
         let sphere = EntryLods {
             bounds: None,
@@ -860,5 +912,47 @@ mod tests {
         assert_eq!(lods[0].centre, [0., 1., 0.]);
         assert_eq!(lods[0].bounds, Some([[-1., 0., -1.], [1., 2., 1.]]));
         assert!(descriptor_lods(&serde_json::json!({"lodSelection": {"metric": "x"}})).is_err());
+    }
+
+    /// asset-tooling's tiered chain (#960, #962): its lod3 and impostor levels, and the low
+    /// tier (bias 2) never draws `default`, however near (#1698).
+    #[test]
+    fn the_tiered_chain_adds_its_levels_and_keeps_lod0_from_low() {
+        let json: Value = serde_json::from_str(
+            r#"{"lodSelection":{"metric":"projected-bounding-sphere-height-fraction"},
+          "lodPolicy":{"tiers":{"high":{"minScreenSizeScale":1},"mid":{"minScreenSizeScale":1.5},
+            "low":{"minScreenSizeScale":2}}},
+          "assets":[{"key":"k","bounds":{"min":[-1,0,-1],"max":[1,2,1]},
+          "lods":{"boundingSphere":{"center":[0,1,0],"radius":2},
+            "levels":[{"variant":"default","minScreenSize":0.3},{"variant":"lod1","minScreenSize":0}]},
+          "lodChain":{"boundingSphere":{"center":[0,1,0],"radius":2},"levels":[
+            {"variant":"default","minScreenSize":0.3,"tiers":["high","mid"]},
+            {"variant":"lod1","minScreenSize":0.1,"tiers":["high","mid","low"]},
+            {"variant":"impostor","minScreenSize":0,"tiers":["high","mid","low"]}]}}]}"#,
+        )
+        .unwrap();
+        let entries = descriptor_lods(&json).unwrap();
+        assert_eq!(
+            entries[0].levels,
+            [
+                ("default".into(), 0.3),
+                ("lod1".into(), 0.1),
+                ("impostor".into(), 0.)
+            ]
+        );
+        assert_eq!(entries[0].max_bias, [1.5, 2., 2.]);
+        let near = |bias: f64| {
+            let mut lods = Lods::new(
+                entries.clone(),
+                [Placed {
+                    entry: "k",
+                    ..at(2.)
+                }],
+            );
+            lods.update([0., 1., 0.], 1., 0., bias, false, None)[0].level
+        };
+        assert_eq!(near(1.), 0);
+        assert_eq!(near(1.5), 0);
+        assert_eq!(near(2.), 1, "low starts at lod1");
     }
 }

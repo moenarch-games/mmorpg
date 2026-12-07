@@ -5,6 +5,8 @@
       "worldDetail": "low",
       "lodBias": 2.0,
       "ambientParticles": false,
+      "ambientOcclusion": "off",
+      "bloom": false,
       "renderScale": 0.75,
       "textureAnisotropy": 1
     },
@@ -13,6 +15,8 @@
       "worldDetail": "medium",
       "lodBias": 1.5,
       "ambientParticles": true,
+      "ambientOcclusion": "off",
+      "bloom": true,
       "renderScale": 1.0,
       "textureAnisotropy": 4
     },
@@ -21,6 +25,8 @@
       "worldDetail": "high",
       "lodBias": 1.0,
       "ambientParticles": true,
+      "ambientOcclusion": "off",
+      "bloom": true,
       "renderScale": 1.0,
       "textureAnisotropy": 8
     }
