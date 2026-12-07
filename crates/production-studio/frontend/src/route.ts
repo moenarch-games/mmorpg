@@ -32,3 +32,9 @@ export function formatRoute(route: Partial<Route>): string {
 export function linkTo(route: Partial<Route>): string {
   return `${location.origin}${location.pathname}${formatRoute(route)}`;
 }
+
+/** The web page of a task's GitHub reference (`owner/repo#number`, #1669); GitHub redirects an issue number that is a pull request. */
+export function githubUrl(reference: string): string | null {
+  const match = reference.match(/^([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)#([1-9][0-9]*)$/);
+  return match ? `https://github.com/${match[1]}/${match[2]}/issues/${match[3]}` : null;
+}

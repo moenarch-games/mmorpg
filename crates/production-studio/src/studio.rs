@@ -2,7 +2,7 @@
 //! each change, and each project's artifacts in a content-addressed directory.
 //!
 //! ```text
-//! <data>/state.json                       every project's tasks and audit trail
+//! <data>/state.json                       every project's tasks, audit trail and GitHub outbox
 //! <data>/projects/<project>/blobs/<sha256> uploaded bytes, named by their digest
 //! ```
 //!
@@ -12,10 +12,12 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::Notify;
 
+use crate::github::{self, Delivery, GithubRef, Notice, Subject};
 use crate::manifest::{Manifest, Sha256, check_asset};
 use crate::review::{
     Actor, AuditEvent, Comment, Decide, Decision, Integrate, NewComment, ProjectLog, Reference,
@@ -29,7 +31,17 @@ const STATE_SCHEMA: &str = "production-studio/state/1";
 #[derive(Default, Serialize, Deserialize)]
 struct State {
     schema: String,
+    /// A random name of this data directory, so GitHub notice IDs of two studios (or of a
+    /// restored and a fresh one) never collide.
+    #[serde(default)]
+    instance: String,
     projects: BTreeMap<String, ProjectLog>,
+}
+
+/// Posting to GitHub, when the service has a `[github]` section (#1669).
+struct Linking {
+    studio_url: String,
+    wake: Arc<Notify>,
 }
 
 /// One row of a project's task list.
@@ -46,6 +58,8 @@ pub struct TaskSummary {
     /// approval), so an inbox shows technical state apart from the human decision.
     pub checks: usize,
     pub failed_checks: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub github_ref: Option<GithubRef>,
 }
 
 /// What a producer can act on for one task (`GET /api/projects/{p}/feedback`): the latest
@@ -64,6 +78,13 @@ pub struct Feedback {
 pub struct Studio {
     root: PathBuf,
     state: Mutex<State>,
+    github: Option<Linking>,
+}
+
+fn random_hex(bytes: usize) -> std::io::Result<String> {
+    let mut random = vec![0_u8; bytes];
+    getrandom::fill(&mut random).map_err(std::io::Error::other)?;
+    Ok(random.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 fn storage(error: impl std::fmt::Display) -> Refusal {
@@ -84,15 +105,7 @@ pub fn check_project(id: &str) -> Result<(), String> {
 }
 
 fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut suffix = [0_u8; 8];
-    getrandom::fill(&mut suffix).map_err(std::io::Error::other)?;
-    let temporary = path.with_extension(format!(
-        "tmp-{}",
-        suffix
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
-    ));
+    let temporary = path.with_extension(format!("tmp-{}", random_hex(8)?));
     let result = (|| {
         let mut file = std::fs::File::create(&temporary)?;
         file.write_all(bytes)?;
@@ -120,6 +133,7 @@ impl Studio {
                 .map_err(|error| format!("{} is not valid: {error}", path.display()))?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => State {
                 schema: STATE_SCHEMA.into(),
+                instance: String::new(),
                 projects: BTreeMap::new(),
             },
             Err(error) => return Err(format!("cannot read {}: {error}", path.display())),
@@ -138,10 +152,79 @@ impl Studio {
         for log in state.projects.values_mut() {
             log.reindex();
         }
+        if state.instance.is_empty() {
+            // Saved with the first change, which is before any notice can name it.
+            state.instance = random_hex(8).map_err(|error| error.to_string())?;
+        }
         Ok(Self {
             root: root.to_path_buf(),
             state: Mutex::new(state),
+            github: None,
         })
+    }
+
+    /// Queues a GitHub comment for every decision and reviewer comment on a linked task from
+    /// now on, with deep links under `studio_url` (#1669). [`github::run`] posts them.
+    #[must_use]
+    pub fn with_github(mut self, studio_url: &str) -> Self {
+        self.github = Some(Linking {
+            studio_url: studio_url.to_owned(),
+            wake: Arc::new(Notify::new()),
+        });
+        self
+    }
+
+    /// What wakes the GitHub worker when a notice is queued, if posting is configured.
+    #[must_use]
+    pub fn github_wake(&self) -> Option<Arc<Notify>> {
+        self.github
+            .as_ref()
+            .map(|linking| Arc::clone(&linking.wake))
+    }
+
+    /// Queues the comment `body` of the event just recorded in `log` when `task` is linked.
+    fn queue_notice(
+        &self,
+        instance: &str,
+        project: &str,
+        log: &mut ProjectLog,
+        task: u64,
+        now: u64,
+        body: impl FnOnce(&str, &Subject<'_>) -> String,
+    ) {
+        let Some(linking) = &self.github else {
+            return;
+        };
+        let (Some(current), Some(event)) = (log.task(task), log.audit.last()) else {
+            return;
+        };
+        let Some(target) = current.github_ref.clone() else {
+            return;
+        };
+        let id = format!("{instance}:{project}:{}", event.seq);
+        let subject = Subject {
+            studio_url: &linking.studio_url,
+            project,
+            task,
+            asset: &current.asset,
+        };
+        let body = body(&id, &subject);
+        log.outbox.push(Notice {
+            id,
+            target,
+            body,
+            queued_at: now,
+            attempts: 0,
+            next_at: now,
+            last_error: String::new(),
+        });
+    }
+
+    /// Wakes the GitHub worker after a change that may have queued a notice.
+    fn wake_github(&self) {
+        if let Some(linking) = &self.github {
+            linking.wake.notify_one();
+        }
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, State>, Refusal> {
@@ -160,12 +243,12 @@ impl Studio {
     fn change<T>(
         &self,
         project: &str,
-        change: impl FnOnce(&mut ProjectLog) -> Result<T, Refusal>,
+        change: impl FnOnce(&mut ProjectLog, &str) -> Result<T, Refusal>,
     ) -> Result<T, Refusal> {
         let mut state = self.lock()?;
         let log = state.projects.get(project).ok_or(Refusal::NotFound)?;
         let mut next = log.clone();
-        let result = change(&mut next);
+        let result = change(&mut next, &state.instance);
         if next.audit.len() != log.audit.len() {
             let previous = state.projects.insert(project.to_owned(), next);
             if let Err(error) = self.save(&state) {
@@ -254,11 +337,13 @@ impl Studio {
         actor: &Actor,
         project: &str,
         mut manifest: Manifest,
-    ) -> Result<(Manifest, Sha256), Refusal> {
+    ) -> Result<(Manifest, Sha256, Option<GithubRef>), Refusal> {
         require(actor, Role::Producer, "only producers submit candidates")?;
         manifest.normalize().map_err(Refusal::Invalid)?;
+        // Kept on the task, not in the reviewed manifest (#1669).
+        let github_ref = manifest.github_ref.take();
         let identity = manifest.identity(project);
-        Ok((manifest, identity))
+        Ok((manifest, identity, github_ref))
     }
 
     /// Opens a review task for a new candidate. Submitting the same candidate again returns
@@ -270,7 +355,7 @@ impl Studio {
         manifest: Manifest,
         now: u64,
     ) -> Result<Submitted, Refusal> {
-        let (manifest, identity) = self.prepare(actor, project, manifest)?;
+        let (manifest, identity, github_ref) = self.prepare(actor, project, manifest)?;
         if let Some((task, revision)) = self.read(project, |log| log.find(&identity))? {
             return Ok(Submitted {
                 task,
@@ -280,7 +365,7 @@ impl Studio {
             });
         }
         self.verify(project, &manifest)?;
-        self.change(project, |log| {
+        self.change(project, |log, _| {
             // Another request may have submitted it meanwhile.
             if let Some((task, revision)) = log.find(&identity) {
                 return Ok(Submitted {
@@ -290,7 +375,7 @@ impl Studio {
                     duplicate: true,
                 });
             }
-            Ok(log.open_task(actor, now, manifest, identity))
+            Ok(log.open_task(actor, now, manifest, identity, github_ref))
         })
     }
 
@@ -305,18 +390,18 @@ impl Studio {
         now: u64,
     ) -> Result<Submitted, Refusal> {
         let based_on = request.based_on;
-        let (manifest, identity) = self.prepare(actor, project, request.manifest)?;
+        let (manifest, identity, github_ref) = self.prepare(actor, project, request.manifest)?;
         if let Some(done) = self.read(project, |log| {
             log.check_revision(task, based_on, &manifest, &identity)
         })?? {
             return Ok(done);
         }
         self.verify(project, &manifest)?;
-        self.change(project, |log| {
+        self.change(project, |log, _| {
             if let Some(done) = log.check_revision(task, based_on, &manifest, &identity)? {
                 return Ok(done);
             }
-            log.add_revision(actor, now, task, manifest, identity)
+            log.add_revision(actor, now, task, manifest, identity, github_ref)
         })
     }
 
@@ -328,7 +413,7 @@ impl Studio {
         revision: u32,
         now: u64,
     ) -> Result<(), Refusal> {
-        self.change(project, |log| log.claim(actor, now, task, revision))
+        self.change(project, |log, _| log.claim(actor, now, task, revision))
     }
 
     /// Decides the latest revision. Approval verifies the revision's bytes first and records
@@ -353,17 +438,31 @@ impl Studio {
                     .map(|current| current.latest().manifest.clone())
             })??;
             if let Err(refusal) = self.verify(project, &manifest) {
-                return self.change(project, |log| {
+                return self.change(project, |log, _| {
                     log.record_verification_failure(actor, now, (task, revision), &refusal);
                     Err(refusal)
                 });
             }
         }
-        self.change(project, |log| {
-            log.decide(actor, now, task, revision, verdict, note)
-        })
+        self.change(project, |log, instance| {
+            log.decide(actor, now, task, revision, verdict, note)?;
+            let decision = log
+                .task(task)
+                .and_then(|current| current.decisions.last())
+                .cloned();
+            if let Some(decision) = decision {
+                self.queue_notice(instance, project, log, task, now, |id, subject| {
+                    github::decision_body(id, subject, &decision)
+                });
+            }
+            Ok(())
+        })?;
+        self.wake_github();
+        Ok(())
     }
 
+    /// A comment on a revision. A reviewer's comment on a linked task is also queued for GitHub;
+    /// a producer's stays in the studio.
     pub fn comment(
         &self,
         actor: &Actor,
@@ -372,15 +471,142 @@ impl Studio {
         request: NewComment,
         now: u64,
     ) -> Result<u32, Refusal> {
-        self.change(project, |log| {
-            log.comment(
+        let id = self.change(project, |log, instance| {
+            let id = log.comment(
                 actor,
                 now,
                 task,
                 request.revision,
                 request.body,
                 request.anchor,
-            )
+            )?;
+            let comment = log
+                .task(task)
+                .and_then(|current| current.comments.last())
+                .cloned();
+            if let Some(comment) = comment.filter(|_| actor.role == Role::Reviewer) {
+                self.queue_notice(instance, project, log, task, now, |id, subject| {
+                    github::comment_body(id, subject, &comment)
+                });
+            }
+            Ok(id)
+        })?;
+        self.wake_github();
+        Ok(id)
+    }
+
+    /// Links `task` to a GitHub issue or pull request, or unlinks it; `false` when it already
+    /// was. Only later decisions and comments are posted.
+    pub fn link_github(
+        &self,
+        actor: &Actor,
+        project: &str,
+        task: u64,
+        github_ref: Option<GithubRef>,
+        now: u64,
+    ) -> Result<bool, Refusal> {
+        self.change(project, |log, _| {
+            log.link_github(actor, now, task, github_ref)
+        })
+    }
+
+    /// Changes `project`'s outbox and saves it; the change is undone when saving fails.
+    fn change_outbox<T>(
+        &self,
+        project: &str,
+        change: impl FnOnce(&mut Vec<Notice>) -> T,
+    ) -> Result<T, Refusal> {
+        let mut state = self.lock()?;
+        let log = state.projects.get_mut(project).ok_or(Refusal::NotFound)?;
+        let before = log.outbox.clone();
+        let result = change(&mut log.outbox);
+        if log.outbox == before {
+            return Ok(result);
+        }
+        if let Err(error) = self.save(&state) {
+            if let Some(log) = state.projects.get_mut(project) {
+                log.outbox = before;
+            }
+            return Err(error);
+        }
+        Ok(result)
+    }
+
+    /// Up to `limit` notices due at `now`, oldest first, with their project.
+    pub fn due_notices(&self, now: u64, limit: usize) -> Result<Vec<(String, Notice)>, Refusal> {
+        let state = self.lock()?;
+        let mut due: Vec<(String, Notice)> = state
+            .projects
+            .iter()
+            .flat_map(|(project, log)| {
+                log.outbox
+                    .iter()
+                    .filter(|notice| notice.next_at <= now)
+                    .map(move |notice| (project.clone(), notice.clone()))
+            })
+            .collect();
+        due.sort_by_key(|(_, notice)| notice.queued_at);
+        due.truncate(limit);
+        Ok(due)
+    }
+
+    /// When the next queued notice is due, if any is queued.
+    pub fn next_notice_at(&self) -> Result<Option<u64>, Refusal> {
+        let state = self.lock()?;
+        Ok(state
+            .projects
+            .values()
+            .flat_map(|log| &log.outbox)
+            .map(|notice| notice.next_at)
+            .min())
+    }
+
+    /// The notices still queued in `project`.
+    pub fn notices(&self, project: &str) -> Result<Vec<Notice>, Refusal> {
+        self.read(project, |log| log.outbox.clone())
+    }
+
+    /// Saves an attempt of notice `id` before it is sent: counts it and schedules the next one.
+    /// Returns how often it was attempted before, or `None` when it is no longer queued.
+    pub fn begin_notice(&self, project: &str, id: &str, now: u64) -> Result<Option<u32>, Refusal> {
+        self.change_outbox(project, |outbox| {
+            let notice = outbox.iter_mut().find(|notice| notice.id == id)?;
+            let previous = notice.attempts;
+            notice.attempts += 1;
+            notice.next_at = now + github::backoff(notice.attempts);
+            Some(previous)
+        })
+    }
+
+    /// Records how an attempt of notice `id` went: posted and dropped notices leave the outbox,
+    /// a failed one stays for its next attempt until it has had [`github::MAX_ATTEMPTS`].
+    pub fn finish_notice(
+        &self,
+        project: &str,
+        id: &str,
+        delivery: &Delivery,
+    ) -> Result<(), Refusal> {
+        self.change_outbox(project, |outbox| {
+            let Some(index) = outbox.iter().position(|notice| notice.id == id) else {
+                return;
+            };
+            match delivery {
+                Delivery::Posted => {
+                    outbox.remove(index);
+                }
+                Delivery::Drop(error) => {
+                    eprintln!("GitHub notice {id} dropped: {error}");
+                    outbox.remove(index);
+                }
+                Delivery::Retry(error) if outbox[index].attempts >= github::MAX_ATTEMPTS => {
+                    eprintln!("GitHub notice {id} dropped after its last attempt: {error}");
+                    outbox.remove(index);
+                }
+                Delivery::Retry(error) => {
+                    eprintln!("GitHub notice {id} will be retried: {error}");
+                    outbox[index].last_error.clone_from(error);
+                }
+            }
         })
     }
 
@@ -407,12 +633,12 @@ impl Studio {
             return Ok(());
         }
         if let Err(refusal) = self.verify(project, &manifest) {
-            return self.change(project, |log| {
+            return self.change(project, |log, _| {
                 log.record_verification_failure(actor, now, (task, revision), &refusal);
                 Err(refusal)
             });
         }
-        self.change(project, |log| {
+        self.change(project, |log, _| {
             if log.check_integration(actor, task, revision, &reference)? {
                 return Ok(());
             }
@@ -447,7 +673,9 @@ impl Studio {
                 request.bytes
             )));
         }
-        self.change(project, |log| log.set_reference(actor, now, name, request))
+        self.change(project, |log, _| {
+            log.set_reference(actor, now, name, request)
+        })
     }
 
     /// The project's references, by name.
@@ -485,6 +713,7 @@ impl Studio {
                     integrated_revision: task.integrations.last().map(|done| done.revision),
                     checks: task.latest().manifest.technical.len(),
                     failed_checks: task.latest().manifest.failed_checks().count(),
+                    github_ref: task.github_ref.clone(),
                 })
                 .collect()
         })

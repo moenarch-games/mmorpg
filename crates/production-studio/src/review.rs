@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::github::{GithubRef, Notice};
 use crate::manifest::{Manifest, Sha256};
 
 /// A task's review state (of its latest revision).
@@ -147,6 +148,9 @@ pub struct Task {
     pub decisions: Vec<Decision>,
     pub comments: Vec<Comment>,
     pub integrations: Vec<Integration>,
+    /// The GitHub issue or pull request decisions and reviewer comments are posted to (#1669).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_ref: Option<GithubRef>,
 }
 
 impl Task {
@@ -226,6 +230,9 @@ pub struct ProjectLog {
     /// such as a game's catalogue export: never part of a review identity or decision.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub references: BTreeMap<String, Reference>,
+    /// GitHub comments waiting to be posted (#1669), saved with the event they report.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outbox: Vec<Notice>,
     /// Review identity → (task, revision), rebuilt from the tasks on load.
     #[serde(skip)]
     identities: BTreeMap<Sha256, (u64, u32)>,
@@ -420,6 +427,7 @@ impl ProjectLog {
         at: u64,
         manifest: Manifest,
         identity: Sha256,
+        github_ref: Option<GithubRef>,
     ) -> Submitted {
         let id = self.tasks.keys().next_back().map_or(1, |last| last + 1);
         self.tasks.insert(
@@ -442,6 +450,7 @@ impl ProjectLog {
                 decisions: Vec::new(),
                 comments: Vec::new(),
                 integrations: Vec::new(),
+                github_ref,
             },
         );
         self.identities.insert(identity.clone(), (id, 1));
@@ -506,8 +515,12 @@ impl ProjectLog {
         task: u64,
         manifest: Manifest,
         identity: Sha256,
+        github_ref: Option<GithubRef>,
     ) -> Result<Submitted, Refusal> {
         let current = self.task_mut(task)?;
+        if github_ref.is_some() {
+            current.github_ref = github_ref;
+        }
         let previous = current.latest().number;
         let number = previous + 1;
         let invalidated = current.state == TaskState::Approved;
@@ -734,6 +747,27 @@ impl ProjectLog {
         self.record(actor, at, "integrated", Some((task, revision)), reference);
         Ok(())
     }
+
+    /// A producer links `task` to a GitHub issue or pull request, or unlinks it (`None`);
+    /// `false` when it already was.
+    pub(crate) fn link_github(
+        &mut self,
+        actor: &Actor,
+        at: u64,
+        task: u64,
+        github_ref: Option<GithubRef>,
+    ) -> Result<bool, Refusal> {
+        require(actor, Role::Producer, "only producers link tasks to GitHub")?;
+        let current = self.task_mut(task)?;
+        if current.github_ref == github_ref {
+            return Ok(false);
+        }
+        current.github_ref.clone_from(&github_ref);
+        let revision = current.latest().number;
+        let detail = github_ref.map_or_else(|| "unlinked".to_owned(), |target| target.to_string());
+        self.record(actor, at, "github_linked", Some((task, revision)), detail);
+        Ok(true)
+    }
 }
 
 /// A reviewer takes a revision into review.
@@ -770,6 +804,14 @@ pub struct Revise {
     /// The latest revision the producer saw; anything else is a stale submission.
     pub based_on: u32,
     pub manifest: Manifest,
+}
+
+/// A producer links a task to a GitHub issue or pull request (`null` unlinks it).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkGithub {
+    #[serde(alias = "githubRef")]
+    pub github_ref: Option<GithubRef>,
 }
 
 /// A record that the approved revision was integrated.

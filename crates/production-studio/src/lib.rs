@@ -7,6 +7,7 @@
 //! and has no write path into any game: it stores digests, bytes and decisions.
 #![forbid(unsafe_code)]
 pub mod auth;
+pub mod github;
 pub mod limit;
 pub mod manifest;
 pub mod review;

@@ -67,6 +67,8 @@ export type Task = {
   decisions: Decision[];
   comments: Comment[];
   integrations: Integration[];
+  /** The GitHub issue or pull request decisions and reviewer comments are posted to (#1669), `owner/repo#number`. */
+  github_ref?: string;
 };
 export type AuditEvent = {
   seq: number;

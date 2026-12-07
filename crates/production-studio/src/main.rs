@@ -2,12 +2,13 @@
 #![forbid(unsafe_code)]
 use std::io::Read;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand};
 use production_studio::auth::{Access, Config, DevTokens, Verifier, check_serving};
+use production_studio::github::Github;
 use production_studio::manifest::Sha256;
 use production_studio::server::{self, App};
 use production_studio::session::Sessions;
@@ -56,7 +57,7 @@ async fn serve(
     let verifier = match &settings.oidc {
         Some(oidc) => Some(Verifier::load(
             oidc,
-            config.parent().unwrap_or_else(|| std::path::Path::new(".")),
+            config.parent().unwrap_or_else(|| Path::new(".")),
         )?),
         None => None,
     };
@@ -83,12 +84,30 @@ async fn serve(
         None
     };
     let sessions = settings.moenarch.clone().map(Sessions::new).transpose()?;
+    let github = match &settings.github {
+        Some(section) => {
+            let tokens = section.tokens(config.parent().unwrap_or_else(|| Path::new(".")))?;
+            Some((
+                section.studio_url.clone(),
+                Github::new(&section.api_url, tokens)?,
+            ))
+        }
+        None => None,
+    };
     let mut access = Access::new(settings, verifier, dev);
     if let Some(sessions) = sessions {
         access = access.with_sessions(sessions);
     }
-    let studio = Studio::open(&data, access.project_ids())?;
-    server::serve(Arc::new(App::new(studio, access)), listen, &frontend).await
+    let mut studio = Studio::open(&data, access.project_ids())?;
+    if let Some((studio_url, _)) = &github {
+        studio = studio.with_github(studio_url);
+    }
+    let app = Arc::new(App::new(studio, access));
+    if let Some((_, client)) = github {
+        eprintln!("posting reviewer decisions and comments to linked GitHub issues");
+        tokio::spawn(production_studio::github::run(Arc::clone(&app), client));
+    }
+    server::serve(app, listen, &frontend).await
 }
 
 #[tokio::main]
