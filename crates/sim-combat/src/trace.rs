@@ -563,6 +563,29 @@ mod tests {
         }
     }
 
+    /// Every family's height band is derived, not tuned (#1692): exactly the heights its
+    /// slashes cover at every pitch the aim allows, thickness included.
+    #[test]
+    fn every_family_band_is_its_slashes_at_every_aim() {
+        use crate::melee::{FamilyMelee, StrikeVariant, WeaponFamily};
+        for family in WeaponFamily::ALL {
+            let band = StrikeVariant::ALL
+                .map(|variant| {
+                    slash_bound(
+                        &strike_trace(family, variant),
+                        0..SLASH_FRAMES,
+                        pitch_range(None),
+                        TraceScale::ONE,
+                    )
+                    .expect("frames")
+                    .y
+                })
+                .into_iter()
+                .reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
+            assert_eq!(Some(FamilyMelee::of(family).band), band, "{family:?}");
+        }
+    }
+
     /// Every family's slash, any run of its frames, at every pitch its aim range allows and
     /// stretched by a trait, lies inside its bound (#1653); and a body the bound misses is one
     /// the slash's segments never pass within their thickness of.

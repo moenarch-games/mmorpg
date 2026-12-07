@@ -8,7 +8,7 @@ use super::{BodyAgreement, ClipFit, StrikeAgreement, Worst};
 use crate::melee::{StrikeVariant, WeaponFamily};
 
 /// The fingerprint of the models, clips, tables, manifest and heights this was measured from.
-pub const INPUTS: &str = "0846c23c1581a4df7cb3a7bb";
+pub const INPUTS: &str = "c68e6d5d5ba966738b6136e0";
 
 /// Every beast template: its plan, name and box height (cm).
 #[rustfmt::skip]
@@ -531,33 +531,33 @@ pub const BODIES: &[BodyAgreement] = &[
 /// Every basic strike the clients draw a weapon for.
 #[rustfmt::skip]
 pub const STRIKES: &[StrikeAgreement] = &[
-    StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::First, clip: "Unarmed_Jab", gaps: [Some(8), Some(5), Some(4), Some(3), Some(2), Some(2), Some(3)] },
-    StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::Second, clip: "Unarmed_Cross", gaps: [Some(6), Some(5), Some(3), Some(3), Some(2), Some(3), Some(3)] },
-    StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::Finisher, clip: "Unarmed_Hook", gaps: [Some(5), Some(4), Some(3), Some(2), Some(2), Some(3), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::First, clip: "Unarmed_Jab", gaps: [Some(2), Some(2), Some(3), Some(3), Some(2), Some(2), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::Second, clip: "Unarmed_Cross", gaps: [Some(2), Some(2), Some(3), Some(2), Some(2), Some(3), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::Finisher, clip: "Unarmed_Hook", gaps: [Some(3), Some(3), Some(3), Some(2), Some(2), Some(3), Some(2)] },
     StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::Running, clip: "Unarmed_Run_Strike", gaps: [None, None, None, None, None, None, None] },
-    StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::First, clip: "Sword_Regular_A", gaps: [Some(82), Some(69), Some(66), Some(22), Some(2), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::Second, clip: "Sword_Regular_B", gaps: [Some(33), Some(39), Some(28), Some(14), Some(3), Some(2), Some(3)] },
-    StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::Finisher, clip: "Sword_Regular_C", gaps: [Some(101), Some(98), Some(48), Some(32), Some(2), Some(1), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::First, clip: "Sword_Regular_A", gaps: [Some(3), Some(3), Some(3), Some(2), Some(2), Some(2), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::Second, clip: "Sword_Regular_B", gaps: [Some(3), Some(3), Some(3), Some(3), Some(3), Some(2), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::Finisher, clip: "Sword_Regular_C", gaps: [Some(3), Some(3), Some(3), Some(3), Some(2), Some(1), Some(2)] },
     StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::Running, clip: "Sword_Run_Strike", gaps: [Some(3), Some(3), Some(3), Some(3), Some(3), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Mace, variant: StrikeVariant::First, clip: "Mace_Swing_A", gaps: [Some(5), Some(14), Some(10), Some(11), Some(2), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Mace, variant: StrikeVariant::Second, clip: "Mace_Swing_B", gaps: [Some(39), Some(32), Some(24), Some(5), Some(2), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Mace, variant: StrikeVariant::Finisher, clip: "Mace_Swing_C", gaps: [Some(38), Some(38), Some(23), Some(15), Some(2), Some(2), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::Mace, variant: StrikeVariant::First, clip: "Mace_Swing_A", gaps: [Some(3), Some(3), Some(3), Some(3), Some(2), Some(2), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::Mace, variant: StrikeVariant::Second, clip: "Mace_Swing_B", gaps: [Some(3), Some(3), Some(2), Some(2), Some(2), Some(2), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::Mace, variant: StrikeVariant::Finisher, clip: "Mace_Swing_C", gaps: [Some(3), Some(3), Some(3), Some(2), Some(2), Some(2), Some(2)] },
     StrikeAgreement { family: WeaponFamily::Mace, variant: StrikeVariant::Running, clip: "Mace_Run_Strike", gaps: [Some(3), Some(3), Some(3), Some(3), Some(2), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Dagger, variant: StrikeVariant::First, clip: "Dagger_Stab_R", gaps: [Some(2), Some(4), Some(3), Some(2), Some(2), Some(2), Some(3)] },
-    StrikeAgreement { family: WeaponFamily::Dagger, variant: StrikeVariant::Second, clip: "Dagger_Slash_L", gaps: [Some(3), Some(9), Some(7), Some(3), Some(2), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Dagger, variant: StrikeVariant::Finisher, clip: "Dagger_Sinister", gaps: [Some(8), Some(9), Some(7), Some(2), Some(2), Some(2), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::Dagger, variant: StrikeVariant::First, clip: "Dagger_Stab_R", gaps: [Some(2), Some(2), Some(2), Some(2), Some(2), Some(2), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Dagger, variant: StrikeVariant::Second, clip: "Dagger_Slash_L", gaps: [Some(3), Some(3), Some(2), Some(2), Some(2), Some(2), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::Dagger, variant: StrikeVariant::Finisher, clip: "Dagger_Sinister", gaps: [Some(6), Some(2), Some(2), Some(2), Some(2), Some(2), Some(2)] },
     StrikeAgreement { family: WeaponFamily::Dagger, variant: StrikeVariant::Running, clip: "Dagger_Run_Strike", gaps: [Some(2), Some(2), Some(2), Some(2), Some(2), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Staff, variant: StrikeVariant::First, clip: "Staff_Strike_A", gaps: [Some(3), Some(3), Some(3), Some(3), Some(2), Some(2), Some(3)] },
-    StrikeAgreement { family: WeaponFamily::Staff, variant: StrikeVariant::Second, clip: "Staff_Strike_B", gaps: [Some(23), Some(33), Some(21), Some(6), Some(2), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Staff, variant: StrikeVariant::Finisher, clip: "Staff_Strike_C", gaps: [Some(29), Some(32), Some(19), Some(13), Some(3), Some(3), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Staff, variant: StrikeVariant::First, clip: "Staff_Strike_A", gaps: [Some(2), Some(2), Some(2), Some(3), Some(2), Some(2), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Staff, variant: StrikeVariant::Second, clip: "Staff_Strike_B", gaps: [Some(2), Some(2), Some(1), Some(2), Some(2), Some(2), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::Staff, variant: StrikeVariant::Finisher, clip: "Staff_Strike_C", gaps: [Some(2), Some(3), Some(2), Some(2), Some(3), Some(3), Some(3)] },
     StrikeAgreement { family: WeaponFamily::Staff, variant: StrikeVariant::Running, clip: "Staff_Run_Strike", gaps: [Some(2), Some(2), Some(2), Some(2), Some(2), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Spear, variant: StrikeVariant::First, clip: "Spear_Thrust_A", gaps: [Some(5), Some(6), Some(6), Some(2), Some(3), Some(3), Some(4)] },
-    StrikeAgreement { family: WeaponFamily::Spear, variant: StrikeVariant::Second, clip: "Spear_Thrust_A", gaps: [Some(5), Some(6), Some(6), Some(2), Some(3), Some(3), Some(4)] },
-    StrikeAgreement { family: WeaponFamily::Spear, variant: StrikeVariant::Finisher, clip: "Spear_Thrust_B", gaps: [Some(16), Some(13), Some(8), Some(4), Some(4), Some(4), Some(4)] },
+    StrikeAgreement { family: WeaponFamily::Spear, variant: StrikeVariant::First, clip: "Spear_Thrust_A", gaps: [Some(2), Some(2), Some(3), Some(3), Some(3), Some(3), Some(4)] },
+    StrikeAgreement { family: WeaponFamily::Spear, variant: StrikeVariant::Second, clip: "Spear_Thrust_A", gaps: [Some(2), Some(2), Some(3), Some(3), Some(3), Some(3), Some(4)] },
+    StrikeAgreement { family: WeaponFamily::Spear, variant: StrikeVariant::Finisher, clip: "Spear_Thrust_B", gaps: [Some(2), Some(3), Some(3), Some(3), Some(4), Some(4), Some(4)] },
     StrikeAgreement { family: WeaponFamily::Spear, variant: StrikeVariant::Running, clip: "Spear_Run_Strike", gaps: [Some(3), Some(3), Some(3), Some(3), Some(3), Some(3), Some(3)] },
-    StrikeAgreement { family: WeaponFamily::Bow, variant: StrikeVariant::First, clip: "Bow_Bash_A", gaps: [Some(8), Some(6), Some(5), Some(4), Some(3), Some(3), Some(3)] },
-    StrikeAgreement { family: WeaponFamily::Bow, variant: StrikeVariant::Second, clip: "Bow_Bash_A", gaps: [Some(8), Some(6), Some(5), Some(4), Some(3), Some(3), Some(3)] },
-    StrikeAgreement { family: WeaponFamily::Bow, variant: StrikeVariant::Finisher, clip: "Bow_Bash_B", gaps: [Some(8), Some(6), Some(4), Some(3), Some(3), Some(3), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Bow, variant: StrikeVariant::First, clip: "Bow_Bash_A", gaps: [Some(3), Some(3), Some(3), Some(3), Some(3), Some(3), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Bow, variant: StrikeVariant::Second, clip: "Bow_Bash_A", gaps: [Some(3), Some(3), Some(3), Some(3), Some(3), Some(3), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Bow, variant: StrikeVariant::Finisher, clip: "Bow_Bash_B", gaps: [Some(3), Some(3), Some(3), Some(3), Some(3), Some(3), Some(3)] },
     StrikeAgreement { family: WeaponFamily::Bow, variant: StrikeVariant::Running, clip: "Bow_Run_Strike", gaps: [Some(3), Some(3), Some(3), Some(3), Some(3), Some(3), Some(3)] },
     StrikeAgreement { family: WeaponFamily::TwoHanded, variant: StrikeVariant::First, clip: "TwoHand_Swing_A", gaps: [Some(3), Some(3), Some(2), Some(3), Some(2), Some(2), Some(2)] },
     StrikeAgreement { family: WeaponFamily::TwoHanded, variant: StrikeVariant::Second, clip: "TwoHand_Swing_B", gaps: [Some(2), Some(2), Some(2), Some(2), Some(2), Some(3), Some(2)] },

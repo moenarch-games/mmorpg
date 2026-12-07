@@ -14,9 +14,15 @@
 //! 1/120 s over the active frames (4 ticks before the contact to 2 after, a narrower window than
 //! the sweep's, so a wind-up held overhead is no hitbox), its family's thickness, and the upper
 //! body's pivot (`spine_01`) and the tip at the contact frame.
+//!
+//! Both are timed as the clients play the clip (#1692): its wind-up fitted to the zone's contact
+//! tick ([`Fit`], #900) and its follow-through at authored speed, so each 1/120 s of a slash is
+//! the blade drawn then, at any fitted rate. A jumping strike plays at authored speed. And each
+//! family's height band (`sim-combat`'s `family_band`) is its slashes' span at every pitch the aim
+//! allows, thickness included: derived, not tuned.
 use super::*;
 use mmorpg_core::{StrikeVariant, WeaponFamily, WeaponLook};
-use mmorpg_presentation::units::imported::{GreatWeapon, melee_clips};
+use mmorpg_presentation::units::imported::{Fit, GreatWeapon, melee_clips};
 
 const TABLE: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -144,6 +150,20 @@ pub(super) fn contacts() -> BTreeMap<String, (String, f32)> {
         .collect()
 }
 
+/// The clip time both clients draw `offset` seconds from the zone's contact of `family`'s
+/// `variant`, its clip's contact frame `contact` seconds in (#1692): the wind-up fitted to the
+/// contact tick as the presenter fits it, authored speed after it and through a jumping strike,
+/// which holds its touchdown instead.
+fn played(family: WeaponFamily, variant: StrikeVariant, contact: f32) -> impl Fn(f32) -> f32 {
+    let zone = f32::from(
+        mmorpg_core::FamilyMelee::of(family)
+            .strike(variant)
+            .contact_ticks,
+    ) / f32::from(mmorpg_core::TICK_HZ);
+    let fit = (variant != StrikeVariant::Jumping).then(|| Fit::new(contact, zone));
+    move |offset| fit.map_or(contact + offset, |fit| fit.at(zone + offset))
+}
+
 /// `family`'s `variant`: the clip measured and its sweep's tip, half arc, low and high.
 fn measure(
     family: WeaponFamily,
@@ -201,8 +221,9 @@ fn measure(
     let steps = ((BEFORE + AFTER) * 120.).round() as u16;
     let at_contact = (BEFORE * 120.).round() as u16;
     let mut focus = [0.; 3];
+    let played = played(family, variant, contact);
     for step in 0..=steps {
-        let time = (contact - BEFORE + f32::from(step) / 120.).clamp(0., duration);
+        let time = played(f32::from(step) / 120. - BEFORE).clamp(0., duration);
         let pose = [Layer::single(clip, time)];
         let held = mul(
             &character
@@ -276,23 +297,52 @@ fn trace_source(trace: &Trace, pad: &str) -> String {
     )
 }
 
-/// The generated tables: `sim-combat`'s sweeps and traces of every family's reference weapon,
-/// and `mmorpg-core`'s of every weapon look (#1378).
+/// The heights above the feet `trace`'s slash covers at every pitch the aim allows, its
+/// thickness included (#1692): `sim-combat`'s bound of all its frames.
+fn slash_heights(trace: &Trace) -> [i32; 2] {
+    use mmorpg_core::trace::{SLASH_FRAMES, StrikeTrace, TraceScale, pitch_range, slash_bound};
+    let narrow = |value: i32| i16::try_from(value).expect("a slash fits in i16 units");
+    let segments: &'static [[i16; 6]] = Box::leak(
+        trace
+            .segments
+            .iter()
+            .map(|segment| segment.map(narrow))
+            .collect::<Box<[_]>>(),
+    );
+    let trace = StrikeTrace::new(
+        trace.pivot.map(narrow),
+        trace.focus.map(narrow),
+        narrow(trace.radius),
+        segments,
+    );
+    slash_bound(&trace, 0..SLASH_FRAMES, pitch_range(None), TraceScale::ONE)
+        .expect("a slash has frames")
+        .y
+}
+
+/// The generated tables: `sim-combat`'s sweeps, bands and traces of every family's reference
+/// weapon, and `mmorpg-core`'s of every weapon look (#1378).
 fn tables() -> (String, String, String) {
     let contacts = contacts();
     let mut arms = String::new();
+    let mut bands = String::new();
     let mut traces = String::new();
     for family in WeaponFamily::ALL {
+        let mut band = [i32::MAX, i32::MIN];
         for variant in StrikeVariant::ALL {
             let (clip, [tip, arc, low, high], trace) =
                 measure(family, variant, loadout(family), &contacts);
             arms += &format!(
                 "        // {clip}\n        ({family:?}, {variant:?}) => BladeSweep::new({tip}, {arc}, {low}, {high}),\n"
             );
+            let [bottom, top] = slash_heights(&trace);
+            band = [band[0].min(bottom), band[1].max(top)];
             let trace = trace_source(&trace, "        ");
             traces +=
                 &format!("        // {clip}\n        ({family:?}, {variant:?}) => {trace},\n");
         }
+        let [bottom, top] = band;
+        bands += &format!("        {family:?} => [{bottom}, {top}],\n");
     }
     let mut looks = String::new();
     for look in WeaponLook::ALL {
@@ -326,8 +376,9 @@ pub const fn strike_trace(family: WeaponFamily, variant: StrikeVariant) -> Strik
     );
     let sweeps = format!(
         "//! Each basic strike's blade sweep (#1249), measured from the clip that shows it with its
-//! family's weapon. Generated: `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client
-//! blade_sweeps` measures the clips again; do not edit by hand.
+//! family's weapon as the clients play it, and each family's height band (#1692). Generated:
+//! `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client blade_sweeps` measures the clips again;
+//! do not edit by hand.
 
 use super::{{BladeSweep, StrikeVariant, WeaponFamily}};
 
@@ -338,6 +389,16 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
     use WeaponFamily::{{Bow, Dagger, Mace, Spear, Staff, Sword, TwoHanded, Unarmed}};
     match (family, variant) {{
 {arms}    }}
+}}
+
+/// The inclusive height band above the striker's feet `family`'s strikes cover, in units
+/// (#1692): every frame of its slashes at every pitch the aim allows, thickness included
+/// ([`crate::trace::slash_bound`]).
+#[must_use]
+pub const fn family_band(family: WeaponFamily) -> [i32; 2] {{
+    use WeaponFamily::{{Bow, Dagger, Mace, Spear, Staff, Sword, TwoHanded, Unarmed}};
+    match family {{
+{bands}    }}
 }}
 "
     );

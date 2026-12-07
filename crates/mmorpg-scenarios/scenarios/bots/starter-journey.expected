@@ -113,21 +113,19 @@ t=1132 recruit p1 e1 ack29 (-426,90,945) sees[] hp31/50 target=creature:3400 rag
 t=1134 recruit p1 e1 ack29 (-426,90,945) sees[] hp33/50 target=creature:3400 rage0/100
 t=1135 recruit swing -> applied seq=30 epoch=1 entity=creature:3400 facing=46691
 t=1136 recruit p1 e1 ack30 (-426,90,945) sees[] hp33/50 target=creature:3400 rage0/100 events[strike:recruit:Sword:1+15]
-t=1149 recruit p1 e1 ack30 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage6/100 events[attack:recruit>creature:3400,dealt:creature:3400:3,quest:101:0=1,attack:creature:3400>recruit,miss:creature:3400>recruit]
-t=1150 recruit p1 e1 ack30 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage6/100
+t=1150 recruit p1 e1 ack30 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage6/100 events[attack:recruit>creature:3400,dealt:creature:3400:3,quest:101:0=1,attack:creature:3400>recruit,miss:creature:3400>recruit]
 t=1151 recruit p1 e1 ack30 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage6/100 events[reward:recruit:1+18]
 t=1152 expect recruit quest 101 ok quest=101 active progress=[1, 0, 0]
 t=1152 recruit p1 e1 ack30 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage6/100
 t=1200 recruit p1 e1 ack30 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage6/100
 t=1210 recruit swing -> applied seq=31 epoch=1 entity=creature:3400 facing=46691
 t=1211 recruit p1 e1 ack31 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage6/100 events[strike:recruit:Sword:1+15]
-t=1224 recruit p1 e1 ack31 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage12/100 events[attack:recruit>creature:3400,dealt:creature:3400:2]
+t=1225 recruit p1 e1 ack31 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage12/100 events[attack:recruit>creature:3400,dealt:creature:3400:2]
 t=1226 recruit p1 e1 ack31 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage12/100 events[reward:recruit:1+18]
 t=1250 recruit p1 e1 ack31 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage12/100
 t=1285 recruit swing -> applied seq=32 epoch=1 entity=creature:3400 facing=46691
 t=1286 recruit p1 e1 ack32 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage12/100 events[strike:recruit:Sword:1+15]
-t=1299 recruit p1 e1 ack32 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage18/100 events[attack:recruit>creature:3400,dealt:creature:3400:4]
-t=1300 recruit p1 e1 ack32 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage18/100
+t=1300 recruit p1 e1 ack32 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage18/100 events[attack:recruit>creature:3400,dealt:creature:3400:4]
 t=1301 recruit p1 e1 ack32 (-426,90,945) sees[] hp33/50 target=creature:3400 in_combat rage18/100 events[reward:recruit:1+18]
 t=1309 recruit use_ability -> applied seq=33 epoch=1 ability=1 entity=none
 t=1310 expect recruit quest 101 ok quest=101 active progress=[1, 1, 0]

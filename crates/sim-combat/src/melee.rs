@@ -20,7 +20,7 @@ use crate::ticks_from_ms;
 
 mod sweeps;
 mod traces;
-pub use sweeps::blade_sweep;
+pub use sweeps::{blade_sweep, family_band};
 pub use traces::strike_trace;
 
 /// Strikes in a standing chain.
@@ -376,10 +376,6 @@ struct Timing {
     running: Timed,
     lunge_units: i32,
     jumping: Timed,
-    /// The inclusive height band above the striker's feet the strikes cover, in units: not
-    /// the clips' (#1249), which swing at a standing human's height where lower creatures
-    /// stand below them.
-    band: [i32; 2],
 }
 
 /// A weapon family's basic strikes.
@@ -390,7 +386,9 @@ pub struct FamilyMelee {
     /// How far the running strike carries the body forward over its wind-up, in units.
     pub lunge_units: i32,
     pub jumping: StrikeProfile,
-    /// The inclusive height band above the striker's feet the strikes cover, in units.
+    /// The inclusive height band above the striker's feet the strikes cover, in units: its
+    /// slashes at every pitch the aim allows ([`family_band`], #1692), so a creature below or
+    /// above the clips' standing human is in it as far as the aimed blade reaches.
     pub band: [i32; 2],
 }
 
@@ -412,7 +410,7 @@ impl FamilyMelee {
             running: timing.running.swept(blade_sweep(family, Running)),
             lunge_units: timing.lunge_units,
             jumping: timing.jumping.swept(blade_sweep(family, Jumping)),
-            band: timing.band,
+            band: family_band(family),
         }
     }
 
@@ -432,7 +430,7 @@ impl FamilyMelee {
         reach - 10
     }
 
-    /// The family's timing, damage, lunge and height band.
+    /// The family's timing, damage and lunge.
     const fn timing(family: WeaponFamily) -> Timing {
         type P = Timed;
         match family {
@@ -446,7 +444,6 @@ impl FamilyMelee {
                 running: P::new(500, 900, 110),
                 lunge_units: 325,
                 jumping: P::new(350, 450, 140),
-                band: [-100, 200],
             },
             // Slow and heavy, a wide swing.
             WeaponFamily::Mace => Timing {
@@ -458,7 +455,6 @@ impl FamilyMelee {
                 running: P::new(500, 1_000, 130),
                 lunge_units: 275,
                 jumping: P::new(350, 600, 170),
-                band: [-100, 200],
             },
             // Later, heavier and wider than the mace, reaching further (#1073): a diagonal cut,
             // a backhand and an overhead, each contacting on its clip's authored frame
@@ -472,7 +468,6 @@ impl FamilyMelee {
                 running: P::new(600, 1_200, 175),
                 lunge_units: 300,
                 jumping: P::new(350, 800, 220),
-                band: [-100, 200],
             },
             // Fast and short.
             WeaponFamily::Dagger => Timing {
@@ -484,7 +479,6 @@ impl FamilyMelee {
                 running: P::new(500, 750, 85),
                 lunge_units: 375,
                 jumping: P::new(350, 350, 110),
-                band: [-60, 180],
             },
             // Sweeping and a little longer, lighter than a mace.
             WeaponFamily::Staff => Timing {
@@ -496,7 +490,6 @@ impl FamilyMelee {
                 running: P::new(500, 950, 100),
                 lunge_units: 300,
                 jumping: P::new(350, 500, 130),
-                band: [-100, 200],
             },
             // The longest reach and the narrowest arc.
             WeaponFamily::Spear => Timing {
@@ -508,7 +501,6 @@ impl FamilyMelee {
                 running: P::new(500, 950, 125),
                 lunge_units: 350,
                 jumping: P::new(350, 500, 140),
-                band: [-60, 200],
             },
             // Jab, cross and hook.
             WeaponFamily::Unarmed => Timing {
@@ -520,7 +512,6 @@ impl FamilyMelee {
                 running: P::new(500, 800, 70),
                 lunge_units: 300,
                 jumping: P::new(350, 400, 90),
-                band: [-80, 180],
             },
             // The bow's limb twice, then a push kick.
             WeaponFamily::Bow => Timing {
@@ -532,7 +523,6 @@ impl FamilyMelee {
                 running: P::new(500, 900, 80),
                 lunge_units: 275,
                 jumping: P::new(350, 450, 100),
-                band: [-100, 200],
             },
         }
     }
