@@ -8,7 +8,7 @@ use super::{BodyAgreement, ClipFit, StrikeAgreement, Worst};
 use crate::melee::{StrikeVariant, WeaponFamily};
 
 /// The fingerprint of the models, clips, tables, manifest and heights this was measured from.
-pub const INPUTS: &str = "0a25427317be43a97f5d7668";
+pub const INPUTS: &str = "429deb470dbd875bfa128082";
 
 /// Every beast template: its plan, name and box height (cm).
 #[rustfmt::skip]
@@ -264,8 +264,8 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "idle", p95: Worst { value: 5, at: "t159" }, max: Worst { value: 11, at: "t152" }, outside: Worst { value: 37, at: "t90" }, part: BodyPart::Torso },
         ClipFit { clip: "walk", p95: Worst { value: 2, at: "t51" }, max: Worst { value: 8, at: "t28" }, outside: Worst { value: 36, at: "t28" }, part: BodyPart::Torso },
         ClipFit { clip: "run", p95: Worst { value: 2, at: "t11" }, max: Worst { value: 8, at: "t13" }, outside: Worst { value: 36, at: "t13" }, part: BodyPart::Torso },
-        ClipFit { clip: "bite-quick", p95: Worst { value: 2, at: "t19" }, max: Worst { value: 8, at: "t21" }, outside: Worst { value: 36, at: "t0" }, part: BodyPart::Torso },
-        ClipFit { clip: "bite-heavy", p95: Worst { value: 2, at: "t22" }, max: Worst { value: 8, at: "t22" }, outside: Worst { value: 37, at: "t13" }, part: BodyPart::Torso },
+        ClipFit { clip: "bite-quick", p95: Worst { value: 2, at: "t15" }, max: Worst { value: 8, at: "t13" }, outside: Worst { value: 37, at: "t63" }, part: BodyPart::Torso },
+        ClipFit { clip: "bite-heavy", p95: Worst { value: 2, at: "t15" }, max: Worst { value: 8, at: "t13" }, outside: Worst { value: 37, at: "t63" }, part: BodyPart::Torso },
         ClipFit { clip: "react-FlinchLeft", p95: Worst { value: 2, at: "t13" }, max: Worst { value: 8, at: "t11" }, outside: Worst { value: 37, at: "t14" }, part: BodyPart::Torso },
         ClipFit { clip: "react-FlinchRight", p95: Worst { value: 2, at: "t19" }, max: Worst { value: 8, at: "t15" }, outside: Worst { value: 37, at: "t14" }, part: BodyPart::Torso },
         ClipFit { clip: "react-Stagger", p95: Worst { value: 2, at: "t47" }, max: Worst { value: 8, at: "t28" }, outside: Worst { value: 36, at: "t49" }, part: BodyPart::Torso },
