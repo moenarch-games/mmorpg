@@ -77,12 +77,7 @@ impl Summoner {
     }
 
     /// A level-6 character of `class`, as [`Self::new`].
-    fn of_class(
-        class: u8,
-        content: Arc<ZoneContent>,
-        feet: Option<[i32; 3]>,
-        facing: u16,
-    ) -> Self {
+    fn of_class(class: u8, content: Arc<ZoneContent>, feet: Option<[i32; 3]>, facing: u16) -> Self {
         let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
         zone.add_player(1).unwrap();
         let mut zone = classes::at_level(zone, 1, 6);
@@ -207,8 +202,14 @@ fn a_skeleton_raised_with_its_back_to_a_ledge_rises_on_the_ledge() {
         panic!("one skeleton: {minions:?}");
     };
     let at = skeleton.position;
-    assert!(rise(&summoner, skeleton).abs() < 10.0, "still on the plateau: {at:?}");
-    assert!(at[2] > -50.0 && at[2] < 0.0, "at the edge behind its summoner: {at:?}");
+    assert!(
+        rise(&summoner, skeleton).abs() < 10.0,
+        "still on the plateau: {at:?}"
+    );
+    assert!(
+        at[2] > -50.0 && at[2] < 0.0,
+        "at the edge behind its summoner: {at:?}"
+    );
 }
 
 #[test]
@@ -216,12 +217,7 @@ fn a_companion_called_at_a_ledge_keeps_to_the_ledge() {
     // The same plateau for a Druid's wolf (#1753): it rises beside its owner and never follows
     // its slot down.
     let plateau = slab(2, [0, 2_000], HIGH, [3_000, 50, 2_050]);
-    let mut summoner = Summoner::of_class(
-        DRUID,
-        content(vec![plateau]),
-        Some([0, HIGH, 0]),
-        NORTH,
-    );
+    let mut summoner = Summoner::of_class(DRUID, content(vec![plateau]), Some([0, HIGH, 0]), NORTH);
     summoner.send(ZoneCommand::UseAbility {
         ability: ids::CALL_COMPANION.get(),
         target: None,

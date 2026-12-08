@@ -753,8 +753,12 @@ impl ZoneSimulation {
             return velocity;
         }
         let reach = half.x.max(half.z) + FOOTING_LOOKAHEAD_UNITS;
-        let ahead = steer(velocity[0], velocity[1], reach * crate::physics::SUBUNITS_PER_UNIT)
-            .map(|delta| delta / crate::physics::SUBUNITS_PER_UNIT);
+        let ahead = steer(
+            velocity[0],
+            velocity[1],
+            reach * crate::physics::SUBUNITS_PER_UNIT,
+        )
+        .map(|delta| delta / crate::physics::SUBUNITS_PER_UNIT);
         let top = centre.y - half.y + RAISE_HEIGHT_BAND_UNITS;
         let depth = 2 * RAISE_HEIGHT_BAND_UNITS;
         #[allow(clippy::cast_precision_loss)]
