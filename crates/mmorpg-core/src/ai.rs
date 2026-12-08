@@ -180,9 +180,16 @@ const fn target_half_width(target: EntityRef) -> i32 {
 }
 
 /// How close (XZ centre distance) a creature of `template` begins a blow at `target`: as far
-/// as its blow reaches at its own height (#1539) plus the target's half-width.
-pub(crate) const fn creature_reach(template: &crate::CreatureTemplate, target: EntityRef) -> i32 {
-    crate::creature_attack::attack_reach_at(template.family, 2 * template.half_extents[1])
+/// as its blow reaches at its own height (#1539) plus the target's half-width, and never nearer
+/// than its own capsule's radius beyond that, where the two bodies meet (#1692 slice 5): a
+/// spider's fangs sit inside the span of its legs, which it cannot press any closer than.
+pub(crate) fn creature_reach(template: &crate::CreatureTemplate, target: EntityRef) -> i32 {
+    let [x, y, z] = template.half_extents;
+    #[allow(clippy::cast_possible_truncation)]
+    let body = crate::physics::capsule_dimensions(Vec3i::new(x, y, z))
+        .1
+        .ceil() as i32;
+    crate::creature_attack::attack_reach_at(template.family, 2 * template.half_extents[1]).max(body)
         + target_half_width(target)
 }
 
