@@ -45,6 +45,34 @@ Not worth doing on this evidence:
 - Particles (≤0.9 ms, Stillwater mist at night), bloom (0.19 ms), tone map (0.05 ms), sky
   (0.6 ms): small.
 
+## Follow-up: recommendations 3, 5, 6 and 7 without a visible change (#1709)
+
+Same harness and poses on main `c68c3fbf`, each change alone against all four off, two rounds,
+medians, GPU ms saved (— none beyond noise); the camera view compared pixel by pixel with the
+same frame off.
+
+| Change | ruins-arch | ruins-glade | ruins-night | woods | stillwater-night | hub |
+| --- | --- | --- | --- | --- | --- | --- |
+| 3: nature casts its first level into the two far cascades | 0.04 | 0.16 | — | 0.02 | — | 0.03 |
+| 5: distant figures draw their shadow levels (camera and reflections) | 0.06 | 0.15 | — | — | — | — |
+| 7: the shrine's cave past its first cells, unseen from outside | 0.03 | — | 0.02 | 0.05 | — | 0.08 |
+| all three (GPU ms saved, of 12–25) | 0.05 | **0.34** | 0.00 | 0.10 | 0.00 | **0.17** |
+
+- **3** saves 0.5–0.9 ms (shadow pass) with the second level's canopy shells in the far
+  cascades, as recommended, but the shell without leaf cards visibly changes distant canopies'
+  self-shadowing at sunset (ruins-arch: 0.8 % of pixels off by more than 8 levels even with the
+  farthest cascade alone) and ground shadows under mid-distance trees. Kept to the first level,
+  leaf cards and all.
+- **5** draws a figure's 30 % and 10 % levels only where their error stays under a quarter pixel
+  (from about 47 m and 186 m at 1080p); half a pixel saved 0.26 ms at ruins-glade but shifted the
+  shading of a skirt at 20 m. ruins-glade's camera triangles fall 2.65M → 2.18M.
+- **6** needs an authored proxy: the settlement is assembled from closed pieces (logs, planks,
+  boxes), and meshoptimizer removes none of its 92,988 triangles even at a 1 m error (pruning
+  about 7 % at 15 cm), so no runtime proxy stays within a shadow texel. Not changed.
+- Proxied nature instances are culled one by one rather than by grid cell: render-engine's CPU
+  `prepare` does about 15,000 more bounds tests per frame where trees cast, 0.0–0.6 ms on this
+  shared machine.
+
 ## Setup
 
 - `main` at `158c384d` (with #1703: bloom on medium/high, sun inscattering, ambient life,

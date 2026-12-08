@@ -2,8 +2,8 @@
 //! through three-lighting (#1083): the scene-wide caster culling and staggered cascades, which
 //! sun cascades small detail casts into (`web/src/world/scenery-nodes.ts`,
 //! `unit-presenter.ts`) and the skinned units' simplified shadow proxies
-//! (`web/src/world/shadow-lod.ts`). Shadow cost only: what a draw is and where it stands is
-//! unchanged.
+//! (`web/src/world/shadow-lod.ts`), which the camera also draws far away where their error stays
+//! under what it resolves (#1709). Cost only: what a draw is and where it stands is unchanged.
 use mmorpg_presentation::lighting;
 use render_engine::{
     mesh::MeshData,
@@ -71,11 +71,58 @@ const UNIT_SHADOW_LEVELS: [ShadowLevel; 2] = [
     },
 ];
 
-/// The skinned bind pose `data`'s shadow proxies per sun cascade, uploaded into `world`: the
-/// near cascade casts [`UNIT_SHADOW_LEVELS`]' first level, the others its second. A proxy keeps
-/// every vertex stream (a skinned proxy needs the same joints and weights) and draws a shorter
-/// index; a level that does not simplify casts the one before it, the first the mesh itself.
-pub fn unit_proxies(world: &mut World, data: &MeshData) -> [Option<MeshId>; MAX_CASCADES] {
+/// A skinned mesh's simplified levels (#1335, #1709), uploaded with it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UnitLevels {
+    /// The mesh each sun cascade casts, nearest first; `None` casts the mesh itself.
+    pub proxies: [Option<MeshId>; MAX_CASCADES],
+    /// [`UNIT_SHADOW_LEVELS`]' levels that simplify, each with the most it may stray from the
+    /// mesh in metres (its relative error over the bind pose's extent), for the camera far away
+    /// ([`Self::camera_mesh`]).
+    pub levels: [Option<(MeshId, f32)>; 2],
+    /// Half the bind pose's extent, metres: how much nearer than its origin the mesh may reach.
+    pub reach: f32,
+}
+
+/// A coarser level stands in for the camera where its error spans at most this share of a
+/// screen pixel: under half a pixel the silhouette does not change, and a quarter keeps the
+/// shading across its larger triangles too (compared shots, #1709).
+const CAMERA_PIXEL_SHARE: f32 = 0.25;
+
+impl UnitLevels {
+    /// The mesh the camera draws for a figure `distance` metres away whose full mesh is `own`,
+    /// where a pixel spans `pixel` metres one metre from the eye (#1709): the coarsest level
+    /// whose error stays under [`CAMERA_PIXEL_SHARE`] of a pixel there. The water's mirrored
+    /// views see it at least as far, so it holds for its reflections too.
+    #[must_use]
+    pub fn camera_mesh(&self, own: MeshId, distance: f32, pixel: f32) -> MeshId {
+        coarsest_within(&self.levels, self.reach, distance, pixel).unwrap_or(own)
+    }
+}
+
+/// The coarsest of `levels` (mesh, error in metres) whose error stays under
+/// [`CAMERA_PIXEL_SHARE`] of a pixel for a mesh reaching `reach` nearer than `distance`.
+fn coarsest_within<T: Copy>(
+    levels: &[Option<(T, f32)>; 2],
+    reach: f32,
+    distance: f32,
+    pixel: f32,
+) -> Option<T> {
+    let tolerance = CAMERA_PIXEL_SHARE * pixel * (distance - reach).max(0.);
+    levels
+        .iter()
+        .rev()
+        .flatten()
+        .find(|(_, error)| *error <= tolerance)
+        .map(|(mesh, _)| *mesh)
+}
+
+/// The skinned bind pose `data`'s simplified levels, uploaded into `world`: the near cascade
+/// casts [`UNIT_SHADOW_LEVELS`]' first level, the others its second, and the camera draws them
+/// far away ([`UnitLevels::camera_mesh`]). A level keeps every vertex stream (a skinned level
+/// needs the same joints and weights) and draws a shorter index; one that does not simplify
+/// casts the one before it, the first the mesh itself.
+pub fn unit_proxies(world: &mut World, data: &MeshData) -> UnitLevels {
     let [near, far] = index_levels(&data.indices, &data.positions, &UNIT_SHADOW_LEVELS);
     let upload = |world: &mut World, indices: Vec<u32>| {
         world.add_mesh(&MeshData {
@@ -83,11 +130,33 @@ pub fn unit_proxies(world: &mut World, data: &MeshData) -> [Option<MeshId>; MAX_
             ..data.clone()
         })
     };
+    let extent = extent(&data.positions);
     let near = near.map(|indices| upload(world, indices));
-    let far = far.map(|indices| upload(world, indices)).or(near);
+    let far_level = far.map(|indices| upload(world, indices));
+    let far = far_level.or(near);
     let mut proxies = [far; MAX_CASCADES];
     proxies[0] = near;
-    proxies
+    let [near_error, far_error] = UNIT_SHADOW_LEVELS.map(|level| level.error * extent);
+    UnitLevels {
+        proxies,
+        levels: [
+            near.map(|mesh| (mesh, near_error)),
+            far_level.map(|mesh| (mesh, far_error)),
+        ],
+        reach: extent / 2.,
+    }
+}
+
+/// The longest side of `positions`' bounding box: what meshoptimizer's relative error scales
+/// with.
+fn extent(positions: &[render_engine::glam::Vec3]) -> f32 {
+    let Some(first) = positions.first() else {
+        return 0.;
+    };
+    let (min, max) = positions
+        .iter()
+        .fold((*first, *first), |(min, max), p| (min.min(*p), max.max(*p)));
+    (max - min).max_element()
 }
 
 /// Removes the uploaded `proxies` ([`unit_proxies`]); a mesh may stand in several cascades.
@@ -202,6 +271,24 @@ mod tests {
             near.iter()
                 .chain(&far)
                 .all(|&i| (i as usize) < sphere.positions.len())
+        );
+    }
+
+    #[test]
+    fn the_camera_draws_a_coarser_level_only_where_its_error_is_under_a_quarter_pixel() {
+        // A figure's levels within 1 cm and 4 cm, reaching a metre from its origin; 1080 rows
+        // over 50°: a pixel spans about 0.86 mm one metre away.
+        let levels = [Some(("near", 0.01)), Some(("far", 0.04))];
+        let pixel = 0.932_615 / 1080.;
+        let at = |distance: f32| coarsest_within(&levels, 1., distance, pixel);
+        assert_eq!(at(10.), None);
+        assert_eq!(at(45.), None);
+        assert_eq!(at(60.), Some("near"));
+        assert_eq!(at(180.), Some("near"));
+        assert_eq!(at(200.), Some("far"));
+        assert_eq!(
+            coarsest_within(&[None, Some(("far", 0.04))], 1., 100., pixel),
+            None
         );
     }
 
