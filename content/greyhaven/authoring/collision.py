@@ -89,7 +89,7 @@ KITS = {
 # The procedural models walked as a whole: one hull of all they draw.
 WHOLE = ('Ramp',)
 OUTPOST_KIT = (ROOT / 'web/public/buildings/outpost.kit', 'outpost-descriptor')
-FORT = ROOT / 'web/public/authored/greyhaven-fort/settlement.gltf'
+FORT = ROOT / 'web/public/authored/greyhaven-fort'
 # The walk-in buildings whose roofs are generated: bundle directory and the entries that close
 # the room's top, its roof and ceiling (both hidden from a viewer indoors, both solid).
 WALK_IN = {
@@ -579,16 +579,20 @@ def objects(positions, triangles):
 
 
 def fort(sources):
-    """The authored fort's bodies as the hulls of the objects whose centre their region holds."""
-    data = FORT.read_bytes()
-    sources['greyhaven-fort'] = {'gltf': hashlib.sha256(data).hexdigest(),
-                                 'bin': hashlib.sha256((FORT.parent / 'settlement.bin').read_bytes()).hexdigest()}
+    """The authored fort's bodies as the hulls of the objects whose centre their region holds:
+    the full level (`default`) of every piece (#1742); the coarser levels never collide."""
+    pieces = [asset['path'] for asset in json.loads((FORT / 'manifest.json').read_text())['assets']
+              if asset['variant'] == 'default']
+    sources['greyhaven-fort'] = {
+        path: hashlib.sha256((FORT / path).read_bytes()).hexdigest()
+        for piece in pieces for path in (piece, piece.removesuffix('.gltf') + '.bin')}
     bodies = json.loads((ROOT / 'content/greyhaven/fort-bodies.json').read_text())['bodies']
     # The smallest region first, so a detail goes to the most specific body.
     bodies.sort(key=lambda b: (math.prod(b['max'][i] - b['min'][i] for i in range(3)), b['id']))
     hulls = {body['id']: [] for body in bodies}
     loose = 0
-    for material, positions, triangles in gltf_primitives(FORT):
+    primitives = (primitive for piece in pieces for primitive in gltf_primitives(FORT / piece))
+    for material, positions, triangles in primitives:
         if any(word in material.lower() for word in DECORATION):
             continue
         for points in objects(positions, triangles):
