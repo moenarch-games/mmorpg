@@ -211,6 +211,34 @@ export function offhandArmPose(frames: Float64Array, point: Float64Array, trunk:
   return generated.offhandArmPose(frames, point, trunk, weight);
 }
 
+let surfaceJointNames: { body: string[]; shell: string[] } | null = null;
+
+/** The body surface's joints (#1718 slice 2b): the segments' ends and the joints whose vertices measure the clothes. */
+export function surfaceJoints(): { body: string[]; shell: string[] } {
+  surfaceJointNames ??= JSON.parse(generated.surfaceJoints()) as { body: string[]; shell: string[] };
+  return surfaceJointNames;
+}
+
+/** Whether an item on `socket` rides the body's surface: the back, a hip or the belt (#1718 slice 2b). */
+export function onBodySurface(socket: string): boolean {
+  return generated.onBodySurface(socket);
+}
+
+/** How far a dressed figure's clothes reach over its body (#1718 slice 2b), from its rest joints and trunk vertices. */
+export function garmentShell(joints: Float64Array, points: Float64Array): Float64Array {
+  return generated.garmentShell(joints, points);
+}
+
+/** An item's place (a matrix in its joint's frame) seated on the body's surface at rest (#1718 slice 2b). */
+export function seatPlace(place: Float64Array, joint: Float64Array, points: Float64Array, joints: Float64Array, shell: Float64Array): Float64Array {
+  return generated.seatPlace(place, joint, points, joints, shell);
+}
+
+/** Shared clearing of a book on the relaxed left hand (#1718 slice 2b) after the provider mixes the clips. */
+export function clearArmPose(frames: Float64Array, points: Float64Array, joints: Float64Array, shell: Float64Array, weight: number): Float64Array {
+  return generated.clearArmPose(frames, points, joints, shell, weight);
+}
+
 /** The shared garment wardrobe (#1332, `mmorpg_wasm::garments::GarmentWardrobe`). */
 export type GarmentWardrobeHandle = generated.GarmentWardrobe;
 

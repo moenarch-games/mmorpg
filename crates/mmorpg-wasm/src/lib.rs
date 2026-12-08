@@ -146,6 +146,148 @@ pub fn offhand_arm_pose(
     }))
 }
 
+/// The body surface's joints (#1718 slice 2b, `units::surface`): `body` the segments' ends,
+/// `shell` the joints whose vertices measure the clothes, as JSON.
+#[wasm_bindgen(js_name = surfaceJoints)]
+#[must_use]
+pub fn surface_joints() -> String {
+    use mmorpg_presentation::units::surface::{BODY_JOINTS, SHELL_JOINTS};
+    serde_json::json!({ "body": BODY_JOINTS, "shell": SHELL_JOINTS }).to_string()
+}
+
+/// Whether an item on `socket` rides the body's surface (#1718 slice 2b, `surface::on_surface`).
+#[wasm_bindgen(js_name = onBodySurface)]
+#[must_use]
+pub fn on_body_surface(socket: &str) -> bool {
+    mmorpg_presentation::units::surface::on_surface(socket)
+}
+
+/// The body surface of a figure (#1718 slice 2b) from its body joints (`surfaceJoints().body`,
+/// seven positions) and its clothes' reach (`garmentShell`, or empty for a bare body).
+fn surface_body(
+    joints: &[f64],
+    shell: &[f64],
+) -> Result<mmorpg_presentation::units::surface::Body, JsError> {
+    use mmorpg_presentation::units::surface::{SHELL_BINS, body};
+    if joints.len() != 21 || joints.iter().chain(shell).any(|value| !value.is_finite()) {
+        return Err(JsError::new("a body needs seven finite joints"));
+    }
+    let bare = body(std::array::from_fn(|i| {
+        [joints[i * 3], joints[i * 3 + 1], joints[i * 3 + 2]]
+    }));
+    if shell.len() != 4 * SHELL_BINS {
+        return Ok(bare);
+    }
+    Ok(bare.dressed(&std::array::from_fn(|segment| {
+        std::array::from_fn(|bin| shell[segment * SHELL_BINS + bin])
+    })))
+}
+
+/// Triples of a flat list as points.
+fn points_of(flat: &[f64]) -> Vec<[f64; 3]> {
+    flat.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect()
+}
+
+/// How far a dressed figure's clothes reach over its body (#1718 slice 2b, `surface::shell`):
+/// its body joints and its trunk and thigh vertices (`surfaceJoints().shell`) in its rest pose,
+/// model space. Per segment and stretch, flat.
+#[wasm_bindgen(js_name = garmentShell)]
+pub fn garment_shell(joints: &[f64], points: &[f64]) -> Result<Vec<f64>, JsError> {
+    let bare = surface_body(joints, &[])?;
+    Ok(
+        mmorpg_presentation::units::surface::shell(&bare, &points_of(points))
+            .into_iter()
+            .flatten()
+            .collect(),
+    )
+}
+
+/// An item's place (column-major matrix in its joint's frame) seated on the body's surface
+/// (#1718 slice 2b, `surface::seat_shift`): the joint's model-space matrix at rest, the item's
+/// vertices in the place's frame, the figure's body joints at rest and its clothes' reach. The
+/// place as it is when nothing seats it.
+#[wasm_bindgen(js_name = seatPlace)]
+pub fn seat_place(
+    place: &[f64],
+    joint: &[f64],
+    points: &[f64],
+    joints: &[f64],
+    shell: &[f64],
+) -> Result<Vec<f64>, JsError> {
+    if place.len() != 16 || joint.len() != 16 {
+        return Err(JsError::new("a place and a joint are 4×4 matrices"));
+    }
+    let body = surface_body(joints, shell)?;
+    let both: Vec<f64> = (0..16)
+        .map(|i| {
+            let (row, column) = (i % 4, i / 4);
+            (0..4)
+                .map(|k| joint[k * 4 + row] * place[column * 4 + k])
+                .sum()
+        })
+        .collect();
+    let world: Vec<[f64; 3]> = points_of(points)
+        .into_iter()
+        .map(|p| {
+            std::array::from_fn(|r| {
+                both[r] * p[0] + both[4 + r] * p[1] + both[8 + r] * p[2] + both[12 + r]
+            })
+        })
+        .collect();
+    let mut seated = place.to_vec();
+    if let Some(shift) = mmorpg_presentation::units::surface::seat_shift(&world, &body) {
+        // The shift into the joint's frame, through the inverse of its linear part.
+        let m = |r: usize, c: usize| joint[c * 4 + r];
+        let det = m(0, 0) * (m(1, 1) * m(2, 2) - m(1, 2) * m(2, 1))
+            - m(0, 1) * (m(1, 0) * m(2, 2) - m(1, 2) * m(2, 0))
+            + m(0, 2) * (m(1, 0) * m(2, 1) - m(1, 1) * m(2, 0));
+        if det.abs() > 1e-12 {
+            let inverse = |r: usize, c: usize| {
+                let (r1, r2) = ((c + 1) % 3, (c + 2) % 3);
+                let (c1, c2) = ((r + 1) % 3, (r + 2) % 3);
+                (m(r1, c1) * m(r2, c2) - m(r1, c2) * m(r2, c1)) / det
+            };
+            for r in 0..3 {
+                seated[12 + r] += (0..3).map(|c| inverse(r, c) * shift[c]).sum::<f64>();
+            }
+        }
+    }
+    Ok(seated)
+}
+
+/// The shared clearing of a book on the relaxed left hand (#1718 slice 2b,
+/// `surface::clear_fit`), over the browser provider's already mixed pose: four frames (the left
+/// arm's parent, upper arm, forearm and hand), each position + quaternion; the book's vertices in
+/// model space; the figure's body joints now and its clothes' reach; how firmly the hand holds the
+/// book. The left upper arm's, forearm's and hand's local quaternions, or none.
+#[wasm_bindgen(js_name = clearArmPose)]
+pub fn clear_arm_pose(
+    frames: &[f64],
+    points: &[f64],
+    joints: &[f64],
+    shell: &[f64],
+    weight: f32,
+) -> Result<Vec<f64>, JsError> {
+    use mmorpg_presentation::units::{kit::Frame, surface};
+    if frames.len() != 28 || frames.iter().chain(points).any(|value| !value.is_finite()) {
+        return Err(JsError::new("a clearing needs four finite frames"));
+    }
+    let body = surface_body(joints, shell)?;
+    let frame = |i: usize| Frame {
+        p: [frames[i], frames[i + 1], frames[i + 2]],
+        q: [frames[i + 3], frames[i + 4], frames[i + 5], frames[i + 6]],
+    };
+    Ok(surface::clear_fit(
+        [frame(0), frame(7), frame(14), frame(21)],
+        &points_of(points),
+        &body,
+        weight,
+    )
+    .map_or_else(Vec::new, |rotations| {
+        rotations.into_iter().flatten().collect()
+    }))
+}
+
 /// The shared timed-sword arm fit, over the browser provider's already mixed pose. Five
 /// frames (parent, upper arm, forearm, hand, weapon socket), each position + quaternion.
 #[wasm_bindgen(js_name = swordArmPose)]

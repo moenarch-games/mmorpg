@@ -2359,7 +2359,7 @@ mod two_handed {
             Loadout::Greatsword,
             Loadout::Spear,
         ] {
-            let hold = hold_of(loadout);
+            let hold = hold(loadout).expect("a two-handed hold");
             let prefixes: &[&str] = if loadout == Loadout::Spear {
                 &["Spear_"]
             } else {
@@ -2388,12 +2388,9 @@ mod two_handed {
                     let globals = character.globals_holding(&pose, hold);
                     let node = |name: &str| character.node(name).expect("a Ranger joint");
                     let origin = |m: &M4| to_body([m[12], m[13], m[14]]);
-                    let main = mul(&globals[node("hand_r")], &hold_of(loadout).socket);
-                    let target = mul(
-                        &main,
-                        &trs(hold_of(loadout).point, [0., 0., 0., 1.], [1.; 3]),
-                    );
-                    let grip = mul(&globals[node("hand_l")], &hold_of(loadout).offhand);
+                    let main = mul(&globals[node("hand_r")], &hold_of(loadout).1);
+                    let target = mul(&main, &trs(hold_of(loadout).2, [0., 0., 0., 1.], [1.; 3]));
+                    let grip = mul(&globals[node("hand_l")], &hold_of(loadout).3);
                     let (g, t) = (origin(&grip), origin(&target));
                     let on_haft = segment_distance(g, origin(&main), t) * cm;
                     let off = if fit {
@@ -2446,10 +2443,21 @@ mod two_handed {
             .fold(0., f32::max)
     }
 
-    fn hold_of(loadout: Loadout) -> Hold {
-        super::super::Equipment::loadout(loadout)
-            .hold()
-            .expect("a two-handed hold")
+    fn hold_of(loadout: Loadout) -> (&'static str, M4, [f32; 3], M4) {
+        let Some(Hold::TwoHanded {
+            joint,
+            socket,
+            point,
+            offhand,
+        }) = hold(loadout)
+        else {
+            panic!("{loadout:?} holds no two-handed item");
+        };
+        (joint, socket, point, offhand)
+    }
+
+    fn hold(loadout: Loadout) -> Option<Hold> {
+        super::super::Equipment::loadout(loadout).hold()
     }
 
     /// The off hand holds the haft within 3 cm through the two-handed stances and strikes the
@@ -2488,6 +2496,146 @@ mod two_handed {
             println!(
                 "{name:<40} grip off {before_off:5.1} -> {after_off:5.1} cm, arm into trunk {before_deep:5.1} -> {after_deep:5.1} cm, past a joint limit {before_over:4.0} -> {after_over:4.0}°"
             );
+        }
+    }
+}
+
+/// Items on the body's surface (#1718 slice 2b): every back, hip and belt item of every loadout
+/// rests on the skeleton's surface on the Ranger figure, and the tome resting on the Arcanist's
+/// left hand stays out of the body through the stances the zone plays with it.
+#[cfg(test)]
+mod surface_items {
+    use super::*;
+    use mmorpg_presentation::units::imported::{Hand, Held, Mask};
+    use mmorpg_presentation::units::surface;
+
+    /// `points` (an item's own frame) placed by `matrix` on `joint` in the pose `globals`.
+    fn placed(globals: &[M4], node: usize, matrix: &M4, points: &[[f32; 3]]) -> Vec<[f64; 3]> {
+        let m = mul(&globals[node], matrix);
+        points
+            .iter()
+            .map(|p| {
+                std::array::from_fn(|r| {
+                    f64::from(m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
+                })
+            })
+            .collect()
+    }
+
+    /// Each loadout's back, hip and belt items, their gap to the body before and after (cm).
+    fn seats() -> Vec<(String, f64, f64)> {
+        let character = &asset(Kind::Ranger).model;
+        let rest = character.globals(&[]);
+        let body = character.surface_of(&rest).expect("the Ranger's body");
+        let mut rows = Vec::new();
+        for &loadout in Loadout::VARIANTS {
+            let equipment = super::super::Equipment::loadout(loadout);
+            for (index, (model, joint, matrix)) in equipment.items.iter().enumerate() {
+                let points = model.rest_points(SEAT_POINTS);
+                let mut places = Vec::new();
+                if equipment.surface.get(index).copied().unwrap_or(false) {
+                    places.push((false, *joint, *matrix));
+                }
+                if let Some(Some((stowed, at))) = equipment.stowed.get(index) {
+                    places.push((true, *stowed, *at));
+                }
+                for (stowed, joint, matrix) in places {
+                    let node = character.node(joint).expect("a socket joint");
+                    let before =
+                        surface::gap(&placed(&rest, node, &matrix.elements, &points), &body);
+                    let seated = equipment.seated(character, index, stowed, joint, &matrix);
+                    let after =
+                        surface::gap(&placed(&rest, node, &seated.elements, &points), &body);
+                    let place = if stowed { "stowed" } else { "worn" };
+                    rows.push((
+                        format!("{loadout:?} item {index} {place} on {joint}"),
+                        before * 100.,
+                        after * 100.,
+                    ));
+                }
+            }
+        }
+        rows
+    }
+
+    #[test]
+    fn back_hip_and_belt_items_rest_on_the_body() {
+        for (name, before, after) in seats() {
+            assert!(
+                after.abs() < 0.3,
+                "{name}: {after:.1} cm off the body after seating ({before:.1} cm before)"
+            );
+        }
+    }
+
+    /// The deepest any tome vertex lies in the body (cm, negative inside) over the Arcanist's
+    /// stance clips, without and with its hand kept clear.
+    fn tome_depths() -> Vec<(&'static str, f64, f64)> {
+        use mmorpg_presentation::units::{appearance::PlayerLook, garments::items::Wearer};
+        // The Arcanist in his robe, as the clients dress him.
+        let character = super::super::garments::dressed(
+            Wearer::Class(Some(PlayerClass::Arcanist)),
+            [None; 4],
+            None,
+            PlayerLook::resolve(mmorpg_core::Sex::Male, None),
+        )
+        .expect("the Arcanist's look (scripts/fetch-bundles.sh)")
+        .model;
+        let equipment = super::super::Equipment::loadout(Loadout::CrystalStaffAndTome);
+        let hold = equipment.hold().expect("the tome's hold");
+        let Hold::Clear { socket, points } = hold else {
+            panic!("the tome is no two-handed item");
+        };
+        let hand = character.node("hand_l").expect("a left hand");
+        ["Idle_Loop", "Jog_Fwd_Loop", "Walk_Fwd_Loop"]
+            .into_iter()
+            .filter(|clip| character.clips.contains_key(clip))
+            .map(|clip| {
+                let duration = character.clips[clip].duration;
+                let deepest = |kept: bool| {
+                    (0..=24u8)
+                        .map(|step| {
+                            let time = duration * f32::from(step) / 24.;
+                            let pose = [
+                                Layer::single(clip, time),
+                                Layer {
+                                    clip: Held::Book.grip(Hand::Left),
+                                    time: 0.,
+                                    weight: 1.,
+                                    mask: Mask::Fingers(Hand::Left),
+                                },
+                            ];
+                            let globals = character.globals_holding(&pose, kept.then_some(&hold));
+                            let body = character.surface_of(&globals).expect("a body");
+                            surface::gap(&placed(&globals, hand, &socket, points), &body)
+                        })
+                        .fold(f64::MAX, f64::min)
+                        * 100.
+                };
+                (clip, deepest(false), deepest(true))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_tome_on_a_relaxed_hand_stays_out_of_the_body() {
+        for (clip, before, after) in tome_depths() {
+            println!("tome in {clip}: {before:.1} -> {after:.1} cm off the body");
+            assert!(
+                after > -0.5,
+                "{clip}: the tome lies {after:.1} cm in the body"
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "a review print"]
+    fn print_surface_items() {
+        for (name, before, after) in seats() {
+            println!("{name:<48} {before:6.1} -> {after:5.1} cm");
+        }
+        for (clip, before, after) in tome_depths() {
+            println!("tome in {clip:<16} {before:6.1} -> {after:5.1} cm");
         }
     }
 }

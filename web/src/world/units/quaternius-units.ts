@@ -8,7 +8,10 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { mergeUnitMeshes, releaseUnit, type MergedUnit } from "./merged-unit";
 import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
-import { carriedPlacements, declaredChains, equipmentTables, figureAppearance, figureScale, loadoutAttachments, offhandArmPose, offhandSocket, swordArmPose, varyPreset } from "../wasm-runtime";
+import {
+  carriedPlacements, clearArmPose, declaredChains, equipmentTables, figureAppearance, figureScale, garmentShell, loadoutAttachments,
+  offhandArmPose, offhandSocket, onBodySurface, seatPlace, surfaceJoints, swordArmPose, varyPreset,
+} from "../wasm-runtime";
 import { faceEditorOptions, faceLook, randomAppearance, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../character-picker";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
@@ -363,6 +366,8 @@ type Instance = {
   joints: Map<string, THREE.Object3D | null>;
   /** Its sword arm and upper-body root, resolved when it is created (#1089). */
   arm: SwordArm | null;
+  /** Its book arm (#1718 slice 2b), resolved when it is created. */
+  book: BookArm | null;
   /** Its off-hand arm on a two-handed item (#1718), resolved when it is created. */
   grip: OffhandArm | null;
   spine: THREE.Object3D | null;
@@ -750,6 +755,178 @@ function poseOffhand(model: THREE.Object3D, arm: OffhandArm | null, layers: read
   model.updateWorldMatrix(true, true);
 }
 
+/**
+ * A figure's body surface at rest (#1718 slice 2b, `units::surface`): its body joints' positions, its clothes' reach and
+ * each body joint's rest matrix in the model's frame, measured once when the unit is created.
+ */
+type Surface = { joints: Float64Array; shell: Float64Array; rest: Map<string, Float64Array> };
+const surfaces = new WeakMap<THREE.Object3D, Surface | null>();
+const restInverse = new THREE.Matrix4();
+const restMatrix = new THREE.Matrix4();
+const restPoint = new THREE.Vector3();
+
+/** The vertices of `root`'s meshes in `root`'s frame, at most about `most`, sampled evenly. */
+function pointsIn(root: THREE.Object3D, most: number, keep: (mesh: THREE.Mesh, vertex: number) => boolean = () => true): Float64Array {
+  root.updateWorldMatrix(true, true);
+  restInverse.copy(root.matrixWorld).invert();
+  let total = 0;
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh) { total += object.geometry.getAttribute("position")?.count ?? 0; }
+  });
+  const step = Math.max(1, Math.ceil(total / most));
+  const points: number[] = [];
+  root.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) { return; }
+    const position = object.geometry.getAttribute("position");
+    if (!position) { return; }
+    restMatrix.multiplyMatrices(restInverse, object.matrixWorld);
+    for (let vertex = 0; vertex < position.count; vertex += step) {
+      if (!keep(object, vertex)) { continue; }
+      restPoint.fromBufferAttribute(position, vertex).applyMatrix4(restMatrix);
+      points.push(restPoint.x, restPoint.y, restPoint.z);
+    }
+  });
+  return Float64Array.from(points);
+}
+
+/** `model`'s body surface measured at rest, before it is first posed; null for a figure without the skeleton's joints. */
+function surfaceAtRest(model: THREE.Object3D): Surface | null {
+  const known = surfaces.get(model);
+  if (known !== undefined) { return known; }
+  model.updateWorldMatrix(true, true);
+  restInverse.copy(model.matrixWorld).invert();
+  const names = surfaceJoints();
+  const joints = new Float64Array(names.body.length * 3);
+  const rest = new Map<string, Float64Array>();
+  for (const [index, name] of names.body.entries()) {
+    const joint = model.getObjectByName(name);
+    if (!joint) {
+      surfaces.set(model, null);
+      return null;
+    }
+    restMatrix.multiplyMatrices(restInverse, joint.matrixWorld);
+    rest.set(name, Float64Array.from(restMatrix.elements));
+    restPoint.setFromMatrixPosition(restMatrix).toArray(joints, index * 3);
+  }
+  // The clothes' reach: the vertices the trunk and thighs carry most of, in the bind pose (a skinned vertex is its own).
+  const shellJoints = new Set(names.shell);
+  const carried = (mesh: THREE.Mesh, vertex: number): boolean => {
+    if (!(mesh instanceof THREE.SkinnedMesh)) { return false; }
+    const index = mesh.geometry.getAttribute("skinIndex");
+    const weight = mesh.geometry.getAttribute("skinWeight");
+    if (!index || !weight) { return false; }
+    let best = 0;
+    let most = -1;
+    for (let k = 0; k < 4; k += 1) {
+      const w = weight.getComponent(vertex, k);
+      if (w > most) { most = w; best = index.getComponent(vertex, k); }
+    }
+    return shellJoints.has(mesh.skeleton.bones[best]?.name ?? "");
+  };
+  const surface = { joints, shell: garmentShell(joints, pointsIn(model, 16_000, carried)), rest };
+  surfaces.set(model, surface);
+  return surface;
+}
+
+const seatScratch = new Float64Array(16);
+
+/**
+ * `place` of an item on a body-surface socket (`onBodySurface`) seated on the body's surface at rest (#1718 slice 2b,
+ * `surface::seat_shift`), for the item whose vertices are `points` in the place's frame; the place itself off the body.
+ */
+function seated(surface: Surface | null, place: Place, points: Float64Array): Place {
+  const joint = surface?.rest.get(place.joint.name);
+  if (!surface || !joint || points.length === 0) { return place; }
+  seatScratch.set(place.matrix.elements);
+  const matrix = new THREE.Matrix4().fromArray(seatPlace(seatScratch, joint, points, surface.joints, surface.shell));
+  return { joint: place.joint, matrix };
+}
+
+/** A held item's vertices in its holder's frame for seating (#1718 slice 2b), sampled once. */
+const itemPoints = new WeakMap<HeldItem, Float64Array>();
+function pointsOfItem(item: HeldItem, most: number): Float64Array {
+  let points = itemPoints.get(item);
+  if (!points) { itemPoints.set(item, points = pointsIn(item.holder, most)); }
+  return points;
+}
+
+/** Seats `held`'s items worn on body-surface sockets (the quiver, the bow on the back) when the unit is created. */
+function seatWorn(model: THREE.Object3D, held: HeldItems | null): void {
+  if (!held) { return; }
+  const surface = surfaceAtRest(model);
+  for (const item of held.items) {
+    if (!onBodySurface(item.socket)) { continue; }
+    item.home = seated(surface, item.home, pointsOfItem(item, 512));
+    item.holder.matrix.copy(item.home.matrix);
+  }
+}
+
+/**
+ * A figure's book on its relaxed left hand (#1718 slice 2b): the left arm's parent, upper arm, forearm and hand, its
+ * body joints, the book's holder and its vertices in the holder's frame, resolved once per unit.
+ */
+type BookArm = { joints: readonly THREE.Object3D[]; body: readonly THREE.Object3D[]; holder: THREE.Object3D; points: Float64Array; world: Float64Array };
+
+/** `model`'s book arm, or null for a figure holding no book on its left hand. */
+function bookArmOf(model: THREE.Object3D, held: HeldItems | null): BookArm | null {
+  const book = held?.items.find((item) => item.socket === "hand_l.shield" && item.item.startsWith("equipment.book."));
+  if (!book) { return null; }
+  const found = ["upperarm_l", "lowerarm_l", "hand_l"].map((name) => model.getObjectByName(name));
+  const body = surfaceJoints().body.map((name) => model.getObjectByName(name));
+  const parent = found[0]?.parent;
+  if (!parent || found.some((joint) => !joint) || body.some((joint) => !joint)) { return null; }
+  const points = pointsIn(book.holder, 48);
+  return {
+    joints: [parent, ...found as THREE.Object3D[]], body: body as THREE.Object3D[], holder: book.holder, points,
+    world: new Float64Array(points.length),
+  };
+}
+
+const bookFrames = new Float64Array(28);
+const bookBody = new Float64Array(21);
+const bookHolder = new THREE.Matrix4();
+
+/** How firmly the book rests on the left hand (`surface::book_weight`): its `Grip_Book_L` finger layer. */
+function bookWeight(layers: readonly ClipLayer[]): number {
+  let weight = 0;
+  for (const layer of layers) {
+    if (layer.clip === "Grip_Book_L" && layer.mask === "fingers_l") { weight += layer.weight; }
+  }
+  return Math.min(1, Math.max(0, weight));
+}
+
+/** The shared clearing (#1718 slice 2b) after authored clip mixing: the book on the relaxed hand out of the body. */
+function poseBook(model: THREE.Object3D, arm: BookArm | null, layers: readonly ClipLayer[]): void {
+  const surface = arm ? surfaces.get(model) : null;
+  if (!arm || !surface) { return; }
+  const weight = bookWeight(layers);
+  if (weight <= 0) { return; }
+  model.updateWorldMatrix(true, true);
+  swordInverse.copy(model.matrixWorld).invert();
+  const [parent, upper, lower, hand] = arm.joints as [THREE.Object3D, THREE.Object3D, THREE.Object3D, THREE.Object3D];
+  [parent, upper, lower, hand].forEach((joint, index) => {
+    swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld);
+    swordJoint.decompose(swordPosition, swordRotation, swordScale);
+    swordPosition.toArray(bookFrames, index * 7);
+    swordRotation.toArray(bookFrames, index * 7 + 3);
+  });
+  arm.body.forEach((joint, index) => {
+    swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld);
+    swordPosition.setFromMatrixPosition(swordJoint).toArray(bookBody, index * 3);
+  });
+  bookHolder.multiplyMatrices(swordInverse, arm.holder.matrixWorld);
+  for (let index = 0; index < arm.points.length; index += 3) {
+    restPoint.fromArray(arm.points, index).applyMatrix4(bookHolder).toArray(arm.world, index);
+  }
+  const rotations = clearArmPose(bookFrames, arm.world, bookBody, surface.shell, weight);
+  if (rotations.length !== 12) { return; }
+  [upper, lower, hand].forEach((joint, index) => {
+    joint.quaternion.fromArray(rotations, index * 4);
+    joint.updateMatrix();
+  });
+  model.updateWorldMatrix(true, true);
+}
+
 function socketsOf(descriptor: unknown): Map<string, Socket> {
   const sockets = new Map<string, Socket>();
   const list = (descriptor as { sockets?: unknown[] } | null)?.sockets;
@@ -974,6 +1151,8 @@ function socketPlace(model: THREE.Object3D, held: HeldItems, item: HeldItem, id:
     const socket = held.sockets.get(id);
     const joint = socket ? jointOf(model, held.joints, socket.joint) : null;
     place = socket && joint ? { joint, matrix: gripPlace(socket.matrix, item.scale, item.gripInverse) } : null;
+    // A back, hip or belt place sits on the body's surface (#1718 slice 2b).
+    if (place && onBodySurface(id)) { place = seated(surfaces.get(model) ?? null, place, pointsOfItem(item, 512)); }
     item.places.set(id, place);
   }
   return place;
@@ -2729,6 +2908,8 @@ export class QuaterniusUnits {
     const { model } = posable;
     // One draw per material class rather than per mesh (#615); throwables, chore items and the bolt show and hide, so stay apart.
     const held = heldItems.get(model) ?? null;
+    // The body's surface at rest, before the unit is first posed, and the items worn on it seated (#1718 slice 2b).
+    seatWorn(model, held);
     const toggled = new Set<THREE.Object3D>(held?.items.filter((item) => item.toggles).map((item) => item.holder));
     // The garment library's family meshes (#1332) are merged already, shared between units and drawn with their texture arrays.
     const garments = model.children.filter((child) => child instanceof THREE.SkinnedMesh && isGarmentMaterial(child.material as THREE.Material));
@@ -2774,7 +2955,7 @@ export class QuaterniusUnits {
     const instance: Instance = {
       kind: unit.kind, dress: dressKey(dress), root, posable,
       clip: "", time: 0, layers: [], materials, tint: undefined, head: model.getObjectByName("Head") ?? null, chains: ChainSway.of(model), entity: unit.entity, merged,
-      held, joints: held?.joints ?? new Map(), arm: swordArmOf(model, held?.sockets), grip: offhandArmOf(model, held), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null,
+      held, joints: held?.joints ?? new Map(), arm: swordArmOf(model, held?.sockets), grip: offhandArmOf(model, held), book: bookArmOf(model, held), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null,
     };
     this.#instances.set(unit.id, instance);
     this.#rootsChanged = true;
@@ -2811,6 +2992,7 @@ export class QuaterniusUnits {
     posable.pose(unit.layers);
     poseSword(model, instance.arm, unit.layers, posable.bounds ?? asset);
     poseOffhand(model, instance.grip, unit.layers);
+    poseBook(model, instance.book, unit.layers);
     bendUpperBody(model, instance.spine, unit.aim ?? 0);
     if (instance.held) {
       placeHeld(model, instance.held, unit.placements, unit.bowDraw);
