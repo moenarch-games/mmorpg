@@ -220,6 +220,27 @@
         "ivy.kit.runner",
         "ivy.kit.wall-patch"
       ]
+    },
+    {
+      "name": "old-growth",
+      "bundle": "scenery/greyhaven-old-growth.kit",
+      "descriptor": "greyhaven-old-growth-descriptor",
+      "about": "The Wolfrun ruins' old growth (#1706, asset-tooling#974): hero oak, beech and yew down to impostors, mossy boulders gripped by roots, roots, ferns, mossy stones, pebbles and fallen branches.",
+      "entries": [
+        "greyhaven-old-growth.kit.ancient-oak",
+        "greyhaven-old-growth.kit.ancient-beech",
+        "greyhaven-old-growth.kit.ancient-yew",
+        "greyhaven-old-growth.kit.boulder-mossy",
+        "greyhaven-old-growth.kit.stones-mossy",
+        "greyhaven-old-growth.kit.roots-trunk-ring",
+        "greyhaven-old-growth.kit.roots-sprawl",
+        "greyhaven-old-growth.kit.roots-over-stone",
+        "greyhaven-old-growth.kit.branches-mossy",
+        "greyhaven-old-growth.kit.pebbles",
+        "greyhaven-old-growth.kit.fern-hartstongue",
+        "greyhaven-old-growth.kit.fern-hartstongue-small",
+        "greyhaven-old-growth.kit.fern-polypody"
+      ]
     }
   ]
 }
