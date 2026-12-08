@@ -262,6 +262,28 @@ fn description(all: &All) -> String {
             }
         }
     }
+    let skeleton = {
+        let joints = super::super::skeleton_joints();
+        let index = |joint| {
+            joints
+                .iter()
+                .position(|&of| of == joint)
+                .expect("a skeleton joint")
+        };
+        let names = joints
+            .iter()
+            .map(|joint| format!("{:?}", joint.name()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let segments = super::super::manifest::HUMANOID
+            .iter()
+            .map(|segment| format!("[{}, {}]", index(segment.ends[0]), index(segment.ends[1])))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "        BodyPlan::Humanoid => Skeleton {{ joints: &[{names}], segments: &[{segments}] }},\n"
+        )
+    };
     let mut footprints = String::new();
     for &plan in BodyPlan::VARIANTS {
         let Some(audited) = all.bodies.iter().find(|audited| audited.plan == plan) else {
@@ -325,7 +347,9 @@ fn description(all: &All) -> String {
 //! --ignored` measures the models again; do not edit by hand.
 
 use super::super::BodyPlan;
-use super::{{BladeTrack, BodyHeight, CollisionShape, Footprint, StrikePath, StrikingPart}};
+use super::{{
+    BladeTrack, BodyHeight, CollisionShape, Footprint, Skeleton, StrikePath, StrikingPart,
+}};
 use crate::melee::{{StrikeVariant, WeaponFamily}};
 
 /// Each body's one height (manifest).
@@ -347,6 +371,15 @@ pub const fn collision_shape(plan: BodyPlan) -> CollisionShape {{
 pub const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<StrikingPart> {{
     Some(match (plan, heavy) {{
 {parts}        _ => return None,
+    }})
+}}
+
+/// `plan`'s joint-chain skeleton (manifest, #1718), if its volumes are one.
+#[must_use]
+#[rustfmt::skip]
+pub const fn skeleton(plan: BodyPlan) -> Option<Skeleton> {{
+    Some(match plan {{
+{skeleton}        _ => return None,
     }})
 }}
 

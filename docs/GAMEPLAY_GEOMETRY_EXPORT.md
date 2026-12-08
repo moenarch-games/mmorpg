@@ -188,7 +188,7 @@ The export says so rather than inventing a shape:
 
 `cargo test -p mmorpg-presentation --example export-gameplay-geometry` exports twice and compares
 the bytes, then checks the samples against the rules they come from: the capsule against
-`capsule_dimensions`, the hurt volumes (ten capsules, the head, torso and two parts a limb), the speeds against the run
+`capsule_dimensions`, the hurt volumes (the joint-chain skeleton's 18 capsules, #1718), the speeds against the run
 speed and the snare, the strike's reach, band and contact against the family row and its slash
 against the trace, the prop against `settlement_props::placed`, and, with the bundle fetched, the
 clips the presenter plays and the strike clip's contact frame against the zone's contact.

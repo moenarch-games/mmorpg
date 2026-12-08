@@ -70,32 +70,51 @@ impl PlanBound {
 /// tracks (#1672), a beast's walk and run (#1692) and, for the humanoid, its strikes, roll,
 /// jump, landing, casts and loops.
 fn each_list(plan: BodyPlan, mut each: impl FnMut(&'static [HurtVolume])) {
-    let mut track = |track: HurtTrack| track_keys(track).iter().for_each(|&key| each(key));
+    each_named_list(plan, |_, _, volumes| each(volumes));
+}
+
+/// What [`each_named_list`] hands each list to: what the list is a key of, the key's index and
+/// the list.
+type EachNamed<'a> = dyn FnMut(&dyn std::fmt::Debug, usize, &'static [HurtVolume]) + 'a;
+
+/// [`each_list`] with what each list is a key of (a track, pose, gait or loop) and its key's
+/// index (0 for a pose), for a check to name (#1718).
+pub(super) fn each_named_list(
+    plan: BodyPlan,
+    mut each: impl FnMut(&dyn std::fmt::Debug, usize, &'static [HurtVolume]),
+) {
+    fn track(track: HurtTrack, each: &mut EachNamed<'_>) {
+        for (index, &key) in track_keys(track).iter().enumerate() {
+            each(&track, index, key);
+        }
+    }
     for heavy in [false, true] {
-        track(HurtTrack::Bite(plan, heavy));
+        track(HurtTrack::Bite(plan, heavy), &mut each);
     }
     for &reaction in HitReaction::VARIANTS {
-        track(HurtTrack::Reaction(plan, reaction));
+        track(HurtTrack::Reaction(plan, reaction), &mut each);
     }
     if plan == BodyPlan::Humanoid {
         for track_of in [HurtTrack::Roll, HurtTrack::Jump, HurtTrack::Land] {
-            track(track_of);
+            track(track_of, &mut each);
         }
         for family in WeaponFamily::ALL {
             for variant in StrikeVariant::ALL {
-                track(HurtTrack::Strike(family, variant));
+                track(HurtTrack::Strike(family, variant), &mut each);
             }
             for id in CAST_TRACK_IDS {
-                track(HurtTrack::Cast(id, family));
+                track(HurtTrack::Cast(id, family), &mut each);
             }
         }
     }
     for pose in HurtPose::ALL {
-        each(hurt_volumes(plan, pose));
+        each(&pose, 0, hurt_volumes(plan, pose));
     }
     for gait in Gait::ALL {
         if let Some(measured) = gait_track(plan, gait) {
-            measured.keys.iter().for_each(|&key| each(key));
+            for (index, &key) in measured.keys.iter().enumerate() {
+                each(&gait, index, key);
+            }
         }
     }
     if plan != BodyPlan::Humanoid {
@@ -108,12 +127,15 @@ fn each_list(plan: BodyPlan, mut each: impl FnMut(&'static [HurtVolume])) {
     for motion in motions {
         for family in WeaponFamily::ALL {
             for drawn in [false, true] {
-                if let Some(measured) = loop_track(HurtLoop {
+                let of = HurtLoop {
                     motion,
                     family,
                     drawn,
-                }) {
-                    measured.keys.iter().for_each(|&key| each(key));
+                };
+                if let Some(measured) = loop_track(of) {
+                    for (index, &key) in measured.keys.iter().enumerate() {
+                        each(&of, index, key);
+                    }
                 }
             }
         }

@@ -380,3 +380,62 @@ outputs did not move.
 MMORPG_COMBAT_ONLY=wolf-chase cargo test -p mmorpg-client --lib combat_congruence_videos --
 --ignored`): magenta the zone's volumes at the drawn body's place, white the blow ball. The legs'
 two capsules each follow the drawn stride.*
+
+## The humanoid as a joint-chain skeleton (#1718, slice 1)
+
+Owner direction (2026-12-08, Atlas 5.2.i1718): a body is a pictogram stick figure, each limb
+segment a capsule between two joints, so the thigh's and the shin's capsules share one end,
+exactly the knee. Hidden first: the drawn art is unchanged. The humanoid's ten capsules fitted
+part by part are now 18 segments between rig joints (`hurt_volumes/manifest.rs`, `HUMANOID`):
+
+| Segments | Joints |
+| --- | --- |
+| Trunk (2) | pelvis → chest (`spine_03`) → neck (`neck_01`) |
+| Neck and head (2) | neck → the head's ball (the middle of the head bone's vertices), and the ball |
+| Each arm (4) | neck → shoulder (the collarbone) → elbow → wrist → the middle finger's last knuckle |
+| Each leg (3) | hip → knee → ankle → toe tip |
+
+The hips sit inside the pelvis's end (its radius reaches them), so the legs take no pelvis bar
+and a body stays under its 20 volumes. Each segment keeps the radius it has standing, as thick
+as three in four of its bones' vertices lie from it (the fitted capsules' rule): standing, the
+trunk 14 and 13 cm, the head's ball 12.6 cm, the neck 8.6 cm, the collarbones 12 cm, the upper
+arms 10 cm (left, whose bone carries more of the shoulder) and 6 cm, forearms 6 cm, hands 5 cm, thighs 11 and 10 cm, shins
+9 cm, feet 6 cm. The generator poses the rig's joints for every pose, track and loop key
+through the same presenter as before; each joint is rounded once, so the segments meeting at it
+share that end exactly. `bodies_agree_with_their_shapes` now also checks every humanoid list
+the zone may place (poses, strike, roll, jump, landing, cast and reaction tracks, loops): the
+segments at a joint share that end, and each segment keeps its standing radius, naming the
+track and key of a failure. Those checks have no known exceptions.
+
+Standing, the thigh used to end 66 cm up and the shin 40 cm up, and their rounded ends left the
+knee 50 to 55 cm up uncovered; both now end at the knee, 54 cm up. Litres of the standing body,
+gained / lost against the fitted capsules (1 cm grid):
+
+| Height | Gained | Lost | Kept |
+| --- | --- | --- | --- |
+| Feet, 0–15 cm | 5.6 | 1.1 | 3.8 |
+| Shins, 15–45 | 1.2 | 4.5 | 13.7 |
+| Knees, 45–62 | 8.2 | 0.2 | 3.8 |
+| Thighs, 62–92 | 5.0 | 2.4 | 22.3 |
+| Pelvis, 92–115 | 8.2 | 2.8 | 13.3 |
+| Chest and arms, 115–145 | 12.6 | 5.2 | 22.0 |
+| Neck and head, 145+ | 11.1 | 1.2 | 8.2 |
+
+The body is 139 litres where it was 104: the knee and the feet are covered, the collarbones
+join the shoulders to the trunk, and the head's ball (its hood included) is rounder. A blow now
+lands on a knee, an ankle or a foot where it used to pass between the capsules. An aimed shot
+aims at the first trunk segment's middle, 109 cm up where it was 125 cm. Against the drawn
+body: 7 known exceptions pass now (the unarmed first strike's p95, the spear's first and second strikes' p95 and max, the mace's
+second's p95 and the sword finisher's max), and 6 were added, all strike frames where the zone's
+key three ticks away puts the thin forearm and hand (5 cm) beside the drawn arm (mace, staff
+and spear first strikes, the spear's second, the two-handed first): 322 → 321 (main after #1720). No bot scenario
+output moved, nor any `mmorpg-core` combat or zone test besides the volume count.
+
+<img src="warden-skeleton-standing.jpg" width="960" alt="A Warden standing, from the side, front three-quarter and game cameras: the cyan hurt volumes are a stick figure of capsules running joint to joint, the thigh and shin meeting at the knee">
+
+*A Warden standing (`MMORPG_COMBAT_VIDEOS=DIR MMORPG_COMBAT_ONLY=warden-sword-idle cargo test
+-p mmorpg-client --lib combat_congruence_videos -- --ignored`): cyan the zone's volumes, the
+joint-chain skeleton, at the drawn body's place.*
+
+The monsters kit's upright bodies (#1704: the Mirefin, the ogre and the raised skeleton) have a
+rig of their own and keep their fitted capsules in this slice.

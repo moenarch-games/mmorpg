@@ -8,6 +8,8 @@
 //! - **Measured.** The part capsules per pose, track and loop key ([`super::measured_volumes`],
 //!   [`super::track_keys`]); and here ([`description`]) the idle [`Footprint`], each attack's
 //!   [`StrikePath`] and each basic strike's drawn blade per played frame ([`BladeTrack`]).
+//!   The humanoid's capsules are its joint-chain [`Skeleton`] (#1718): segments from rig joint
+//!   to rig joint, not capsules fitted part by part.
 //! - **Agreement.** How far the zone's shapes are from the drawn body on every frame the zone
 //!   places them ([`BODIES`], [`STRIKES`]), measured by the same generator. The checks
 //!   (`checks.rs`) hold them to the thresholds the owner approved; today's failures are listed
@@ -28,8 +30,21 @@ mod description;
 
 pub use agreement::{BODIES, INPUTS, STRIKES, TEMPLATES};
 pub use description::{
-    HEIGHTS, blade_track, collision_shape, footprint, strike_path, striking_part,
+    HEIGHTS, blade_track, collision_shape, footprint, skeleton, strike_path, striking_part,
 };
+
+/// A body plan's joint-chain skeleton (#1718, Atlas 5.2.i1718): a pictogram stick figure whose
+/// volumes are segments from one rig joint to the next, so two segments meeting at a joint (the
+/// thigh and the shin at the knee) share that end exactly, each segment at one radius in every
+/// pose. Hidden: the drawn art is unchanged.
+#[derive(Clone, Copy, Debug)]
+pub struct Skeleton {
+    /// Its joints, by rig name (a ball joint is its bone's `centre`).
+    pub joints: &'static [&'static str],
+    /// Each volume's two joints (indices into `joints`), in the order the plan lists its
+    /// volumes; a ball's two are the same.
+    pub segments: &'static [[u8; 2]],
+}
 
 /// What an attack strikes with, as the manifest declares it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

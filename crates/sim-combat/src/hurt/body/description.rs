@@ -4,7 +4,9 @@
 //! --ignored` measures the models again; do not edit by hand.
 
 use super::super::BodyPlan;
-use super::{BladeTrack, BodyHeight, CollisionShape, Footprint, StrikePath, StrikingPart};
+use super::{
+    BladeTrack, BodyHeight, CollisionShape, Footprint, Skeleton, StrikePath, StrikingPart,
+};
 use crate::melee::{StrikeVariant, WeaponFamily};
 
 /// Each body's one height (manifest).
@@ -100,6 +102,16 @@ pub const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<StrikingPart> 
         (BodyPlan::Mirefin, true) => StrikingPart::Jaw,
         (BodyPlan::Ogre, false) => StrikingPart::Claw,
         (BodyPlan::Ogre, true) => StrikingPart::Claw,
+        _ => return None,
+    })
+}
+
+/// `plan`'s joint-chain skeleton (manifest, #1718), if its volumes are one.
+#[must_use]
+#[rustfmt::skip]
+pub const fn skeleton(plan: BodyPlan) -> Option<Skeleton> {
+    Some(match plan {
+        BodyPlan::Humanoid => Skeleton { joints: &["pelvis", "spine_03", "neck_01", "Head centre", "upperarm_l", "lowerarm_l", "hand_l", "middle_03_l", "upperarm_r", "lowerarm_r", "hand_r", "middle_03_r", "thigh_l", "calf_l", "foot_l", "ball_leaf_l", "thigh_r", "calf_r", "foot_r", "ball_leaf_r"], segments: &[[0, 1], [1, 2], [2, 3], [3, 3], [2, 4], [4, 5], [5, 6], [6, 7], [2, 8], [8, 9], [9, 10], [10, 11], [12, 13], [13, 14], [14, 15], [16, 17], [17, 18], [18, 19]] },
         _ => return None,
     })
 }
