@@ -122,7 +122,11 @@ pub fn exhaustive_projection(
             reckoning: 0,
             mastery: observer.mastery,
             footing: combat.footing,
-            velocity: [0; 3],
+            // The canonical body's exact velocity in subunits per tick, as the zone projects it.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+            velocity: observer.velocity.map(|axis| {
+                (axis * mmorpg_core::physics::SUBUNITS_PER_UNIT as f32).round() as i32
+            }),
             waystones: observer.waystones.clone(),
             discoveries: observer.discoveries.clone(),
             rares: observer.rares.clone(),
