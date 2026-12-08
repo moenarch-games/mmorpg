@@ -973,7 +973,8 @@ mod tests {
             // variant as `<view>@<name>` (#1719), in one process: `nograss` leaves out the
             // meadow grass and flowers, `floors=<four digits>` sets the coarsest level settled
             // nature casts per sun cascade, `shafts=off|half|full`, `ssao=off|low|medium|high`
-            // and `phase3=off` override the preset; an empty variant is the shipped frame. An
+            // and `phase3=off` override the preset, `detail=off` draws kit stone without its
+            // detail normals and moss (#1745); an empty variant is the shipped frame. An
             // area's art pass before it (#1750): `hide=<x0>/<z0>/<x1>/<z1>` leaves out the meadow
             // and old-growth kits' placements in that rectangle (metres), `mist=<path>` draws the
             // mist of that file instead of `content/greyhaven/mist.json` and `animals=off` the
@@ -1017,6 +1018,7 @@ mod tests {
                                         }
                                         "phase3" => shown = value != "off",
                                         "backlight" => review.backlight = Some(value != "off"),
+                                        "detail" => review.surface_detail = value != "off",
                                         "animals" => animals = value != "off",
                                         "hide" => {
                                             let rect: Vec<f32> = value

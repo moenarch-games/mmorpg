@@ -120,6 +120,7 @@ describe("scenery provider and local world", () => {
     kitTints: () => new Float32Array(),
     KitLods: class { variants() { return []; } update() { return new Float32Array(); } },
     kitSurface: () => undefined,
+    kitSurfaceDetail: () => undefined,
     placedKits: () => JSON.stringify([{ name: "den", bundle: "scenery/wolf-den.kit", descriptor: "wolf-den-descriptor", label: "wolf-den.kit" }]),
     ambientAnimalClips: () => ["Idle", "Walk"],
     ambientAnimalFrame: () => new Float32Array(18),

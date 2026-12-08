@@ -24,6 +24,7 @@ use mmorpg_presentation::{
     foliage::PlantKind,
     lod::EntryLods,
     surface::{self, LayeredSurface},
+    surface_detail::{self, KitSurfaceDetail},
 };
 use render_engine::{
     glam::{Mat4, Quat, Vec2, Vec3, Vec4},
@@ -54,6 +55,12 @@ mod crag_bundle {
 
 mod crag_descriptor {
     include!(concat!(env!("OUT_DIR"), "/crag_descriptor.rs"));
+}
+
+/// The shared tiling detail normal maps kits' `surfaceDetail` blocks name (#1745,
+/// `mmorpg_presentation::surface_detail`), one swatch entry per map.
+mod surface_detail_bundle {
+    include!(concat!(env!("OUT_DIR"), "/surface_detail_bundle.rs"));
 }
 
 mod settlement_bundle {
@@ -261,6 +268,19 @@ pub struct Textures {
     pub base_color: Option<usize>,
     pub normal: Option<usize>,
     pub metallic_roughness: Option<usize>,
+    /// The kit's detail normal map for its material (#1745), with its repeat and fade.
+    pub detail_normal: Option<DetailSlot>,
+}
+
+/// A detail normal map (render-engine `DetailNormal`) by index into [`Library::textures`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DetailSlot {
+    pub texture: usize,
+    /// Repeats per unit of `TEXCOORD_0`: the entry's own (`KitSurfaceDetail::uv_scale`).
+    pub uv_scale: f32,
+    pub strength: f32,
+    pub fade_start: f32,
+    pub fade_end: f32,
 }
 
 /// One primitive of one level, in the entry frame.
@@ -498,11 +518,15 @@ pub(crate) fn level_count(entry: usize) -> usize {
     catalog().levels.get(entry).map_or(0, Vec::len)
 }
 
-/// The textures shared across decoded levels, with each kit's optional layered surface.
+/// The textures shared across decoded levels, with each kit's optional layered surface and
+/// surface detail.
 #[derive(Default)]
 pub struct Decoder {
     textures: TextureSet,
     layered: BTreeMap<usize, Option<Layered>>,
+    detail: BTreeMap<usize, Option<KitSurfaceDetail>>,
+    /// Each `surface-detail` map's texture, by its swatch entry key.
+    detail_maps: BTreeMap<String, usize>,
 }
 
 impl Decoder {
@@ -539,11 +563,43 @@ impl Decoder {
                 }
                 layered = self.layered[&index].as_ref();
             }
+            let detail = match piece.source {
+                Some(index) => self
+                    .detail
+                    .entry(index)
+                    .or_insert_with(|| {
+                        KitSurfaceDetail::from_descriptor(sources()[index].descriptor)
+                            .expect("a valid surfaceDetail block")
+                            .map(|detail| {
+                                detail.in_look(mmorpg_presentation::look::Look::greyhaven())
+                            })
+                    })
+                    .as_ref(),
+                None => None,
+            };
+            if let Some(detail) = detail {
+                for key in detail.maps() {
+                    if self.detail_maps.contains_key(key) {
+                        continue;
+                    }
+                    let Some(texture) = detail_map(key, &mut self.textures) else {
+                        return Vec::new();
+                    };
+                    self.detail_maps.insert(key.to_owned(), texture);
+                }
+            }
+            static KEYS: OnceLock<Vec<&'static str>> = OnceLock::new();
+            let detail = detail.map(|detail| SurfaceInput {
+                detail,
+                entry: KEYS.get_or_init(entries)[entry],
+                maps: &self.detail_maps,
+            });
             let mut parts = import(
                 piece.path,
                 piece.files,
                 &mut self.textures,
                 layered,
+                detail.as_ref(),
                 piece.node,
             );
             mark_plant(entry, &mut parts);
@@ -904,6 +960,7 @@ impl Layered {
                     false,
                 ),
                 metallic_roughness: None,
+                detail_normal: None,
             }
         };
         let limestone = layer(&surface.layers.limestone.material);
@@ -1048,8 +1105,71 @@ where
     .unwrap_or_default()
 }
 
+/// A kit's surface detail (#1745) for one of its entries, with the maps' textures.
+struct SurfaceInput<'a> {
+    detail: &'a KitSurfaceDetail,
+    entry: &'a str,
+    maps: &'a BTreeMap<String, usize>,
+}
+
+impl SurfaceInput<'_> {
+    /// Material `name`'s detail normal and moss, if the kit gives it any.
+    fn of(&self, name: &str) -> (Option<DetailSlot>, Option<render_engine::material::Moss>) {
+        use render_engine::material::{Channel, Moss, SurfaceMask};
+        let Some(material) = self.detail.material(name) else {
+            return (None, None);
+        };
+        let detail = material.detail_normal.as_ref().and_then(|map| {
+            Some(DetailSlot {
+                texture: *self.maps.get(&map.key)?,
+                uv_scale: self.detail.uv_scale(self.entry, name)?,
+                strength: map.strength,
+                fade_start: map.fade_start,
+                fade_end: map.fade_end,
+            })
+        });
+        let moss = material.moss.map(|moss| Moss {
+            color: Vec3::from(moss.color),
+            perceptual_roughness: moss.perceptual_roughness,
+            amount: moss.amount,
+            facing: moss.facing,
+            softness: moss.softness,
+            flatten: moss.flatten,
+            mask: match moss.mask {
+                surface_detail::Mask::None => SurfaceMask::None,
+                surface_detail::Mask::VertexColor(c) => SurfaceMask::VertexColor(
+                    [Channel::R, Channel::G, Channel::B, Channel::A][usize::from(c)],
+                ),
+            },
+        });
+        (detail, moss)
+    }
+}
+
+/// The texture of `surface-detail` map `key` (its swatch entry's normal texture), or `None`
+/// while its files are still to come (a page asks for them, `crate::bundled`).
+fn detail_map(key: &str, textures: &mut TextureSet) -> Option<usize> {
+    let files = surface_detail_bundle::files();
+    let (_, path) = surface_detail_bundle::ENTRIES
+        .iter()
+        .find(|(name, _)| *name == key)
+        .unwrap_or_else(|| panic!("the {} bundle has {key}", surface_detail::BUNDLE));
+    if !files.ready(path) {
+        return None;
+    }
+    let gltf = parse(path, files);
+    let normal = gltf
+        .materials()
+        .find_map(|material| material.normal_texture().map(|t| t.texture()));
+    Some(
+        slot(textures, files, path, normal, false)
+            .unwrap_or_else(|| panic!("{key} has a normal texture")),
+    )
+}
+
 /// Every primitive of the bundle glTF at `path`, in its scene frame; a layered kit's masked
-/// primitives as their limestone and overlays ([`Layered::parts`]). A node a clip turns is a
+/// primitives as their limestone and overlays ([`Layered::parts`]); a material the kit's
+/// surface detail names with its detail normal and moss (#1745). A node a clip turns is a
 /// separate piece (#891, [`Mover`]): without `node` it is left out, with `node` only that
 /// node's primitives are imported, in its own frame.
 fn import(
@@ -1057,6 +1177,7 @@ fn import(
     files: Files,
     textures: &mut TextureSet,
     layered: Option<&Layered>,
+    surface: Option<&SurfaceInput<'_>>,
     node: Option<usize>,
 ) -> Vec<Part> {
     let gltf = parse(path, files);
@@ -1146,6 +1267,10 @@ fn import(
                 parts.extend(layered.parts(&data, &mask, &material));
                 continue;
             }
+            let (detail_normal, moss) = match (surface, source.name()) {
+                (Some(surface), Some(name)) => surface.of(name),
+                _ => (None, None),
+            };
             let textures = Textures {
                 base_color: slot(pbr.base_color_texture().map(|t| t.texture()), true),
                 normal: slot(source.normal_texture().map(|t| t.texture()), false),
@@ -1153,6 +1278,7 @@ fn import(
                     pbr.metallic_roughness_texture().map(|t| t.texture()),
                     false,
                 ),
+                detail_normal,
             };
             if textures.normal.is_some() && data.generate_tangents().is_err() {
                 data.tangents.clear();
@@ -1171,6 +1297,7 @@ fn import(
                     gltf::material::AlphaMode::Opaque => AlphaMode::Opaque,
                 },
                 double_sided: source.double_sided(),
+                moss,
                 ..StandardMaterial::default()
             };
             parts.push(Part {
@@ -1283,6 +1410,50 @@ mod tests {
                 assert!(base.textures.normal.is_some(), "{entry}");
                 assert!(overlays > 0, "{entry}");
             }
+        }
+    }
+
+    /// The Wolfrun ruins' and the shrine's stone (#1745) draw with their kit's detail normal at
+    /// each entry's own repeat, mossy where the kit's block gives moss; a kit without the block
+    /// (the river stones) draws as before.
+    #[test]
+    fn kit_stone_takes_its_surface_detail() {
+        let mut decoder = Decoder::default();
+        let keys = entries();
+        for (kit, embedded) in mmorpg_presentation::world_dressing::placed_kits()
+            .iter()
+            .zip(placed_kits::KITS)
+            .filter(|(kit, _)| ["monuments", "shrine", "river"].contains(&kit.name))
+        {
+            let detail = KitSurfaceDetail::from_descriptor(embedded.descriptor).unwrap();
+            assert_eq!(detail.is_some(), kit.name != "river", "{}", kit.name);
+            let mut detailed = 0;
+            for &entry_key in &kit.entries {
+                let entry = keys.iter().position(|key| *key == entry_key).unwrap();
+                for level in 0..level_count(entry) {
+                    for part in decoder.level(entry, level).expect("held files") {
+                        let Some(slot) = part.textures.detail_normal else {
+                            continue;
+                        };
+                        let detail = detail.as_ref().expect("only a kit with the block");
+                        assert!(detail.uv_scale(entry_key, "").is_none());
+                        assert!(slot.uv_scale > 1. && slot.strength > 0., "{entry_key}");
+                        let texture = &decoder.textures()[slot.texture];
+                        assert!(texture.levels.len() > 1, "{entry_key}: a mipmapped map");
+                        if let Some(moss) = part.material.moss {
+                            assert_eq!(
+                                moss.mask,
+                                render_engine::material::SurfaceMask::VertexColor(
+                                    render_engine::material::Channel::A
+                                )
+                            );
+                            assert_eq!(part.mesh.colors.len(), part.mesh.positions.len());
+                        }
+                        detailed += 1;
+                    }
+                }
+            }
+            assert_eq!(detailed > 0, kit.name != "river", "{}", kit.name);
         }
     }
 

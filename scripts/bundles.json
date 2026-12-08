@@ -211,6 +211,12 @@
       "about": "Old growth for the forest floor (asset-tooling#974): ancient oak, beech and yew with trunk collision and impostor LOD chains, a mossy boulder with a hull collider, roots, mossy stones, pebbles, branches and ferns. The Wolfrun ruins place it (#1706)."
     },
     {
+      "dest": "scenery/surface-detail",
+      "release": "surface-detail",
+      "archive": "surface-detail",
+      "about": "Shared tiling detail normal maps (asset-tooling#1007): stone, bark, ground, plaster and planks, which the kits' surfaceDetail descriptor blocks name for render-engine's detail normals and moss (#1745)."
+    },
+    {
       "dest": "scenery/greyhaven.nature",
       "release": "greyhaven-nature",
       "archive": "greyhaven.nature",

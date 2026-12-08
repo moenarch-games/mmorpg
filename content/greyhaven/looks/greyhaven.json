@@ -61,5 +61,6 @@
   "occlusion": { "radius": 1.4, "thickness": 1.2 },
   "foliage": { "tint": [0.9, 0.99, 0.7], "roughness": 1.0, "backlight": 1.8 },
   "woodAndRock": { "tint": [0.94, 0.93, 0.9] },
-  "ground": { "tint": [0.92, 0.91, 0.855] }
+  "ground": { "tint": [0.92, 0.91, 0.855] },
+  "moss": [0.052, 0.092, 0.042]
 }

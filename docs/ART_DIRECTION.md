@@ -86,6 +86,9 @@ stay greener and darker than the open vale without turning murky.
   0.7), and strongly translucent against the sun (×1.8 transmission and forward scatter).
 - **Bark, roots and rock:** close to their own colour, slightly cooler and darker (0.94, 0.93,
   0.9).
+- **Moss on kit stone** (#1745): the look's colour, linear (0.052, 0.092, 0.042), a muted olive
+  that reads between sap and olive under the amber sun, in place of the kit descriptors' yellower
+  one; where the kit's mask and the up-facing surface put it.
 - **Ground:** close to its own colour, slightly desaturated towards earth (0.92, 0.91, 0.855).
 - **Characters and their equipment** are not shifted: their own colour and value carry them.
 - Physically based throughout (render-engine's standard material): believable albedo (no pure
@@ -172,10 +175,13 @@ where people stand, so feet and faces read.
 
 ## Techniques the direction would need, in order
 
-Not built yet; each is its own follow-up (#1722's list, ranked for this direction):
+Each is its own follow-up (#1722's list, ranked for this direction); only the first has begun:
 
 1. **Detail normals and moss and wetness masks** on bark, stone and ground: the grounded half's
-   believability up close, without albedo speckle.
+   believability up close, without albedo speckle. The Wolfrun ruins' and the shrine's stone
+   draw detail normals and moss from their kits' `surfaceDetail` blocks on every backend
+   (#1745, [review](reviews/surface-detail/README.md)); bark, ground and wetness follow as kits
+   declare them.
 2. **Coloured shadow tint in the grade** (render-engine's grade sections are scalar today), so
    shade can be cooled without more blue bounce light.
 3. **Better occlusion or GI in shade** (higher-quality ambient occlusion, or a cheap bounce), so

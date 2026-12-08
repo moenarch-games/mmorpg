@@ -502,6 +502,13 @@ fn main() {
     // limestone rocks (asset-tooling#536), river stones (asset-tooling#538), meadow, Wolfrun
     // Den, discoveries, Sunken Shrine and any kit registered after them.
     placed_kits(&manifest_dir, &mut bundles);
+    // The shared tiling detail normal maps the kits' surfaceDetail blocks name (#1745).
+    streamed_bundle(
+        "surface_detail_bundle.rs",
+        &bundles.dir("surface-detail"),
+        None,
+        false,
+    );
     // Greyhaven's ground layer materials (#525) and their descriptor: mean colours and each
     // layer's sampling (#1676).
     let terrain = bundles.dir("greyhaven.terrain");
