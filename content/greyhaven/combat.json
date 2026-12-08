@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "note": "Readable threats (#1770, Atlas 5.2.i1770): a beast whose charge or heavy attack missed stands winded, holding still and starting no attack, and takes extra damage from every source meanwhile. `charge_ms` counts from the contact of a set-piece attack (a boar's or ram's charge, a lynx's pounce, a bat's dive), `heavy_ms` from the contact of an ordinary beast's heavy attack.",
+  "winded": {
+    "damage_percent": 130,
+    "charge_ms": 1200,
+    "heavy_ms": 800
+  }
+}

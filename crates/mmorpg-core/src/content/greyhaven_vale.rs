@@ -34,6 +34,7 @@ pub mod brook;
 pub mod candidate;
 pub mod cart;
 pub mod cave;
+pub mod combat_tuning;
 pub mod cottages;
 pub mod crayfish;
 pub mod crossings;

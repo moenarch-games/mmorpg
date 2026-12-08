@@ -20,6 +20,10 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Layout {
     Current,
+    /// Before winded creatures (#1770): the snapshot ended at its action tails, without the
+    /// creatures standing winded after a missed charge; the rest reads as [`Layout::Current`]
+    /// reads it.
+    PreWinded,
     /// Before action tails (#1692): the snapshot ended at its running reactions, without the
     /// rolls and landings bodies were still drawn finishing; the rest reads as
     /// [`Layout::Current`] reads it.
@@ -56,7 +60,7 @@ impl Layout {
     /// The layout whose decoder reads this one's bytes after its header.
     pub(crate) const fn decodes_as(self) -> Self {
         match self {
-            Self::PreTrackTails | Self::PreHitReactions => Self::Current,
+            Self::PreWinded | Self::PreTrackTails | Self::PreHitReactions => Self::Current,
             Self::PreVendorLimits => Self::PreFirstContact,
             Self::PreResetCharacter => Self::PreResetCooldown,
             other => other,
@@ -66,6 +70,7 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreWinded => 0x0033_4547,
             Self::PreTrackTails => 0x007d_0044,
             Self::PreHitReactions => 0x00d6_7487,
             Self::PreFirstContact => 0x00b8_7e12,
@@ -95,6 +100,11 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    PreviousLayout {
+        protocol_id: Layout::PreWinded.protocol_id(),
+        left_by: "#1770 winded creatures",
+        layout: Layout::PreWinded,
+    },
     PreviousLayout {
         protocol_id: Layout::PreTrackTails.protocol_id(),
         left_by: "#1692 action tails",

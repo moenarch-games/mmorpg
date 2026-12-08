@@ -258,6 +258,29 @@ pub const RAM_RECOVER_TICKS: u16 = crate::ticks_from_ms(1_250 - 542);
 /// creature's shove (#297).
 pub const RAM_SHOVE_UNITS: i32 = crate::SHOVE_UNITS;
 
+/// The boar's charge (#1770), from the wildlife descriptor's `greyhaven.wild.boar` clips: it
+/// paws and stamps through one 0.833 s `Alert`, then its `Attack_B` (1 s) gores on its contact
+/// 0.625 s in. The clip holds its body in place; the zone rushes it along its facing from
+/// 0.25 s into `Attack_B` to that contact. Its quick `Attack_A` bite goes unused: the starter
+/// beast teaches reading a wind-up and stepping out of its line.
+const BOAR_ALERT_MS: u32 = 833;
+const BOAR_CONTACT_MS: u32 = BOAR_ALERT_MS + 625;
+const BOAR_RUSH_START_MS: u32 = BOAR_ALERT_MS + 250;
+/// The boar's warning: the ticks it paws and stamps before it rushes.
+pub const BOAR_ALERT_TICKS: u16 = crate::ticks_from_ms(BOAR_ALERT_MS);
+/// How far beyond its reach (units) the boar begins its charge: 1.4 m, a short rush the
+/// stamping warns of.
+pub const BOAR_RUSH_UNITS: i32 = 140;
+/// The last ticks of the charge's wind-up, from its take-off to its gore, in which the boar
+/// rushes along its facing.
+pub const BOAR_RUSH_TICKS: u16 =
+    crate::ticks_from_ms(BOAR_CONTACT_MS) - crate::ticks_from_ms(BOAR_RUSH_START_MS);
+/// The rush's top speed, enough to cover [`BOAR_RUSH_UNITS`] in [`BOAR_RUSH_TICKS`] (4.5 m/s);
+/// like every leap it closes only the gap to its reach.
+pub const BOAR_RUSH_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(450);
+/// Ticks after its gore the boar stands still, the rest of `Attack_B`.
+pub const BOAR_RECOVER_TICKS: u16 = crate::ticks_from_ms(1_000 - 625);
+
 /// The bog toad's hop (#1000), from the wildlife descriptor's `greyhaven.wild.bog-toad` clips:
 /// its `Attack_B` (1 s) crouches and hops, its root travelling 0.6 m between 0.25 s and the
 /// slam's contact 0.583 s in. Its `Attack_A` is the spit, a creature ability (Bog Spit).
@@ -344,6 +367,13 @@ pub const fn lunge(family: CreatureFamily) -> Option<Lunge> {
             recover_ticks: RAM_RECOVER_TICKS,
             approach_speed: crate::CREATURE_WALK_SPEED_SUBUNITS_PER_TICK,
         }),
+        CreatureFamily::Boar => Some(Lunge {
+            leap_units: BOAR_RUSH_UNITS,
+            leap_ticks: BOAR_RUSH_TICKS,
+            leap_speed: BOAR_RUSH_SPEED_SUBUNITS_PER_TICK,
+            recover_ticks: BOAR_RECOVER_TICKS,
+            approach_speed: crate::CREATURE_WALK_SPEED_SUBUNITS_PER_TICK,
+        }),
         CreatureFamily::Toad => Some(Lunge {
             leap_units: TOAD_HOP_UNITS,
             leap_ticks: TOAD_HOP_TICKS,
@@ -426,7 +456,8 @@ impl CreatureAttack {
 pub const fn contact_ticks(family: CreatureFamily, attack: CreatureAttack) -> Option<u16> {
     let [quick, heavy] = match family {
         CreatureFamily::Wolf => [375, 583],
-        CreatureFamily::Boar => [375, 625],
+        // The boar (#1770) charges only: its `Alert`, then `Attack_B`'s gore.
+        CreatureFamily::Boar => [BOAR_CONTACT_MS, BOAR_CONTACT_MS],
         CreatureFamily::Vermin => [417, 500],
         CreatureFamily::Bear => [458, 833],
         CreatureFamily::Spider => [375, 583],

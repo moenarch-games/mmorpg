@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::greyhaven_vale::{
-    economy, finds, items, practice_yard, quests, region, settlement_model, spawns, units,
+    combat_tuning, economy, finds, items, practice_yard, quests, region, settlement_model, spawns, units,
     waystones,
 };
 use super::incidents;
@@ -181,6 +181,7 @@ pub fn files() -> Vec<File> {
     files.extend(quests::files());
     files.extend(settlement_model::files());
     files.extend(abilities::files());
+    files.extend(combat_tuning::files());
     files
 }
 
@@ -236,6 +237,7 @@ pub fn check(sources: Sources) -> Vec<String> {
     record(waystones::load(sources).map(drop));
     record(region::load(sources).map(drop));
     record(abilities::load(sources).map(drop));
+    record(combat_tuning::load(sources).map(drop));
     errors
 }
 
@@ -358,6 +360,7 @@ mod tests {
             quests::schemas(),
             settlement_model::schemas(),
             abilities::schemas(),
+            combat_tuning::schemas(),
         ]
         .concat();
         let files = files();

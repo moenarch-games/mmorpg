@@ -2070,9 +2070,21 @@ impl ZoneContent {
     }
 
     /// The revision: every content table, then the incident tuning every zone's incidents read
-    /// (#1570). The tuning stays out of the simulation fingerprint, so it never moves the RNG
-    /// seed.
+    /// (#1570) and the combat tuning (#1770). The tuning stays out of the simulation fingerprint,
+    /// so it never moves the RNG seed.
     fn compute_fingerprint(&self) -> u64 {
+        let winded = super::greyhaven_vale::combat_tuning::winded();
+        let mut hash = Fnv1a::new();
+        hash.bytes(b"mmorpg.zone-content/combat-tuning-v1");
+        hash.u64(self.compute_incident_fingerprint());
+        hash.u32(u32::from(winded.damage_percent));
+        hash.u32(u32::from(winded.charge_ticks));
+        hash.u32(u32::from(winded.heavy_ticks));
+        hash.finish()
+    }
+
+    /// The incident tuning every zone's incidents read (#1570) over the content tables.
+    fn compute_incident_fingerprint(&self) -> u64 {
         let tuning = super::incidents::fingerprint();
         let mut hash = Fnv1a::new();
         hash.bytes(b"mmorpg.zone-content/incident-tuning-v1");

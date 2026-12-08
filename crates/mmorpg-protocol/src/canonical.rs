@@ -147,7 +147,61 @@ pub fn encode_canonical_snapshot(
     encode_vendor_sales(&mut payload, &snapshot.vendor_sales)?;
     encode_reactions(&mut payload, &snapshot.reactions)?;
     encode_tails(&mut payload, &snapshot.players)?;
+    encode_winded(&mut payload, &snapshot.creatures)?;
     Ok(payload)
+}
+
+/// The creatures still standing winded after a missed charge or heavy attack (#1770): a count
+/// (`u16`, at most one per creature), then per creature in creature order its ID (`u32`) and the
+/// ticks it stays winded (`u16`).
+fn encode_winded(
+    payload: &mut Vec<u8>,
+    creatures: &[CanonicalCreatureSnapshot],
+) -> Result<(), ProtocolError> {
+    let winded: Vec<_> = creatures
+        .iter()
+        .filter(|creature| creature.winded > 0)
+        .collect();
+    payload.extend_from_slice(
+        &encode_u16_count(
+            winded.len(),
+            MAX_CREATURE_SPAWNS,
+            "too many winded creatures",
+        )?
+        .to_be_bytes(),
+    );
+    for creature in winded {
+        payload.extend_from_slice(&creature.creature_id.get().to_be_bytes());
+        payload.extend_from_slice(&creature.winded.to_be_bytes());
+    }
+    Ok(())
+}
+
+/// The winded creatures [`encode_winded`] wrote, onto their creatures.
+fn decode_winded(
+    payload: &[u8],
+    offset: &mut usize,
+    creatures: &mut [CanonicalCreatureSnapshot],
+) -> Result<(), ProtocolError> {
+    let count = decode_u16_count(
+        payload,
+        offset,
+        MAX_CREATURE_SPAWNS,
+        "too many winded creatures",
+    )?;
+    for _ in 0..count {
+        let creature_id = u32::from_be_bytes(take(payload, offset)?);
+        let ticks = u16::from_be_bytes(take(payload, offset)?);
+        let creature = creatures
+            .iter_mut()
+            .find(|creature| creature.creature_id.get() == creature_id)
+            .ok_or_else(|| ProtocolError::new("a winded entry names no creature"))?;
+        if ticks == 0 || creature.winded > 0 {
+            return Err(ProtocolError::new("malformed winded creature"));
+        }
+        creature.winded = ticks;
+    }
+    Ok(())
 }
 
 /// The rolls and landings players' bodies are still drawn finishing (#1692): a count (`u16`,
@@ -2048,6 +2102,7 @@ impl DecodeIn for CanonicalCreatureSnapshot {
             attack,
             combat_timer,
             wary_ticks,
+            winded: 0,
             tapped_by,
             claimed_at,
             environmental_damage_until,
@@ -2081,6 +2136,7 @@ pub(crate) fn decode_canonical_in(
     let vendor_sales_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreTrackTails
             | crate::upgrade::Layout::PreHitReactions
             | crate::upgrade::Layout::PreFirstContact
@@ -2088,10 +2144,17 @@ pub(crate) fn decode_canonical_in(
     // Hit reactions (#1627) close the snapshots since them.
     let reactions_written = matches!(
         layout,
-        crate::upgrade::Layout::Current | crate::upgrade::Layout::PreTrackTails
+        crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreWinded
+            | crate::upgrade::Layout::PreTrackTails
     );
-    // Action tails (#1692) close a current snapshot alone.
-    let tails_written = layout == crate::upgrade::Layout::Current;
+    // Action tails (#1692) close the snapshots since them.
+    let tails_written = matches!(
+        layout,
+        crate::upgrade::Layout::Current | crate::upgrade::Layout::PreWinded
+    );
+    // Winded creatures (#1770) close a current snapshot alone.
+    let winded_written = layout == crate::upgrade::Layout::Current;
     // The header names the release that wrote the bytes; the body reads as its shape.
     let layout = layout.decodes_as();
     let content_revision = u64::from_be_bytes(take(payload, &mut offset)?);
@@ -2164,6 +2227,9 @@ pub(crate) fn decode_canonical_in(
     };
     if tails_written {
         decode_tails(payload, &mut offset, &mut players)?;
+    }
+    if winded_written {
+        decode_winded(payload, &mut offset, &mut creatures)?;
     }
     ensure_fully_consumed(payload, offset)?;
     Ok(CanonicalZoneSnapshot {
@@ -4115,6 +4181,7 @@ pub(crate) mod tests {
                     attack: None,
                     combat_timer: 150,
                     wary_ticks: 0,
+                    winded: 0,
                     tapped_by: Some(7),
                     claimed_at: None,
                     environmental_damage_until: 0,
@@ -4146,6 +4213,7 @@ pub(crate) mod tests {
                     attack: None,
                     combat_timer: 0,
                     wary_ticks: 0,
+                    winded: 0,
                     tapped_by: Some(8),
                     claimed_at: None,
                     environmental_damage_until: 0,
@@ -4180,6 +4248,7 @@ pub(crate) mod tests {
                     attack: None,
                     combat_timer: 0,
                     wary_ticks: 0,
+                    winded: 0,
                     tapped_by: None,
                     claimed_at: None,
                     environmental_damage_until: 0,
@@ -4205,6 +4274,7 @@ pub(crate) mod tests {
                     attack: None,
                     combat_timer: 0,
                     wary_ticks: 0,
+                    winded: 0,
                     tapped_by: None,
                     claimed_at: None,
                     environmental_damage_until: 0,
