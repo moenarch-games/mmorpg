@@ -265,7 +265,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_ruins_mist_draws_round_the_ruins_and_the_lake_and_nowhere_else() {
+    fn the_mist_draws_round_its_areas_and_nowhere_else() {
         let ruins = [-95., 47.5];
         let fog = lighting::Fog::at(17.6, 1.).color;
         let near = greyhaven_fog(ruins[0], ruins[1], fog, 12.).expect("mist at the ruins");
@@ -288,8 +288,24 @@ mod tests {
                 assert!(y1 < 13., "{volume:?}");
             }
         }
-        // The Outpost's hub and the eastern vale draw none.
-        assert_eq!(greyhaven_fog(5., 31., fog, 12.), None);
+        // The Outpost's hub draws its own (#1737): inside the palisade's reach and low, a sunk
+        // sphere only a cap above the brook's banks (the ground about 0 m).
+        let outpost = greyhaven_fog(5., 31., fog, 12.).expect("mist at the Outpost");
+        assert!(!outpost.volumes.is_empty() && outpost.volumes.len() <= 3);
+        for volume in &outpost.volumes {
+            let ([x0, y0, z0], [x1, y1, z1]) = match volume.shape {
+                Shape::Box { min, max, .. } => (min, max),
+                Shape::Sphere { centre, radius } => {
+                    (centre.map(|v| v - radius), centre.map(|v| v + radius))
+                }
+            };
+            assert!(x0 > -40. && x1 < 40. && z0 > -15. && z1 < 55., "{volume:?}");
+            assert!(y0 < 0. && y1 > 0. && y1 < 20., "{volume:?}");
+            if let Shape::Sphere { .. } = volume.shape {
+                assert!(y1 < 2., "{volume:?}");
+            }
+        }
+        // The eastern vale draws none.
         assert_eq!(greyhaven_fog(600., 0., fog, 12.), None);
     }
 
