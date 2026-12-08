@@ -363,7 +363,7 @@ volume most outside the silhouette in percent), before → after:
 | Toad (36) | 13 → 5 | 20 → 11 | 13 → 6 | 25 → 14 | 100 → 64 % |
 | Bat (38), flying | | | 27 → 9 | 46 → 24 | 98 → 93 % (wings) |
 
-46 known exceptions pass now and left `KNOWN` (369 → 327). Four were added: the wolf's and the
+46 known exceptions pass now and left `KNOWN` (333 → 291). Four were added: the wolf's and the
 companion's knockback and shove, where the hip of the body lying on its side stands 11 cm
 (10 cm) outside its volumes against a 10.8 cm (9.6 cm) limit, between the torso and the upper
 hind leg. What remains for locomotion is mostly the stag's nodding head and the thin parts whose

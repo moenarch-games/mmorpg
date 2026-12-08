@@ -3409,8 +3409,7 @@ mod tests {
                     Shot => 600,
                     Jump | Roll | Land | Recover | Death | Beast | Over | Under | Flight
                     | FlightWalk | Kerb | Ledge | Light | Heavy | Knock | Down | Staggered
-                    | Struck(..)
-                    | Chase => 130,
+                    | Struck(..) | Chase => 130,
                     Guard => 120,
                     Idle => 300,
                     Walk | Run => 3_000,
