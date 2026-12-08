@@ -609,6 +609,8 @@ fn buffers(gltf: &gltf::Gltf, path: &str, files: Files) -> Vec<&'static [u8]> {
 pub fn fade_material(material: &StandardMaterial, threshold: f32) -> StandardMaterial {
     let cutoff = match material.alpha_mode {
         AlphaMode::Mask(cutoff) => cutoff,
+        // Alpha-to-coverage cuts out at 0.5 where it is single-sampled (render-engine #276).
+        AlphaMode::AlphaToCoverage => 0.5,
         AlphaMode::Opaque | AlphaMode::Blend => 1.0,
     };
     let mut faded = *material;

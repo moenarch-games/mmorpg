@@ -38,6 +38,7 @@ pub mod lights;
 pub mod livestock;
 pub mod lod;
 pub mod minimap;
+pub mod mist;
 pub mod nature;
 pub mod outpost_kit;
 mod props;

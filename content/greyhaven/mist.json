@@ -1,0 +1,29 @@
+{
+  "note": "Authored ground mist (#1713): render-engine's height fog mist volumes (#279) per area, read by mmorpg_presentation::mist for both clients. Like the authored ambient life, an area's mist draws while the camera is within reach[0] metres of its centre (x, z) and fades out by reach[1]; there is no zone-wide layer, so mist stays where it is placed. Volumes are boxes (min, max in metres; falloff 1/m above the floor; edge metres of soft fade inside each face) or spheres (centre, radius; sunk below the ground they leave a low cap of mist), each with its densest extinction in 1/m; at most eight draw at once, and each costs every lit fragment in view a little (a soft box most), so keep them few. glow is the sun glow's strength at noon and at golden hour (its colour follows the distance fog's sun glow), glowExponent its tightness at both; the light shafts march the first shaftDistance metres. The Wolfrun ruins (#1693) are the art-direction testbed: one box of mist over the precinct (hard faces: one slab test a fragment instead of a soft box's two; the camera is inside it at the ruins' views), thick on the ground and thinning to a haze the shafts show in under the canopy, and low caps of mist at the tomb and along the processional way; Stillwater Lake, south of them, has mist on the water.",
+  "areas": [
+    {
+      "name": "Wolfrun ruins",
+      "centre": [-95.0, 47.5],
+      "reach": [35.0, 60.0],
+      "glow": [0.45, 0.9],
+      "glowExponent": [5.0, 8.0],
+      "shaftDistance": 70.0,
+      "volumes": [
+        { "shape": "box", "min": [-124.0, 10.2, 26.0], "max": [-64.0, 28.0, 68.0], "falloff": 0.5, "edge": 0.0, "density": 0.022 },
+        { "shape": "sphere", "centre": [-102.5, 3.1, 47.6], "radius": 9.0, "density": 0.35 },
+        { "shape": "sphere", "centre": [-89.5, 2.1, 47.5], "radius": 10.0, "density": 0.25 }
+      ]
+    },
+    {
+      "name": "Stillwater Lake",
+      "centre": [-87.0, -54.0],
+      "reach": [35.0, 60.0],
+      "glow": [0.4, 0.9],
+      "glowExponent": [4.0, 7.0],
+      "shaftDistance": 70.0,
+      "volumes": [
+        { "shape": "box", "min": [-111.0, 10.6, -76.0], "max": [-63.0, 14.5, -32.0], "falloff": 0.8, "edge": 7.0, "density": 0.05 }
+      ]
+    }
+  ]
+}

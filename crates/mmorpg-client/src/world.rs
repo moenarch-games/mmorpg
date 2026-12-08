@@ -774,6 +774,7 @@ impl WorldScene {
             mmorpg_presentation::clock::pages_hour(seconds, animate),
             outpost,
         );
+        lighting.mist = self.greyhaven;
         lighting.interior = if self.greyhaven {
             mmorpg_presentation::lights::cave_interior(viewer)
         } else {

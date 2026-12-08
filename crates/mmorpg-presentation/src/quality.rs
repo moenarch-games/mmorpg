@@ -7,7 +7,8 @@
 //! placed scenery ([`crate::lod::Lods::update`]'s `bias`), world detail (the browser's grass
 //! field, the ambient creatures and the lamps' light), the ambient particles (campfire smoke
 //! and mist and the ambient life of [`crate::ambient_life`], never combat impacts), screen-space
-//! ambient occlusion and emissive bloom (render-engine's, #1698; WebGL 2 has neither), the
+//! ambient occlusion and emissive bloom (render-engine's, #1698; WebGL 2 has neither), light shafts
+//! through the ground mist (#1713; WebGL 2 draws its glow without), the
 //! render scale and texture filtering. Collision,
 //! targeting, authoritative visibility and gameplay cues (climbing grips, gathering nodes,
 //! impact effects) are the same at every preset.
@@ -85,6 +86,9 @@ pub struct QualityPreset {
     pub ambient_occlusion: Occlusion,
     /// render-engine's emissive bloom: lamps, campfires, fireflies and spells glow (#1698).
     pub bloom: bool,
+    /// render-engine's light shafts through the ground mist's sun glow ([`crate::mist`],
+    /// #1713): off, half or full resolution. WebGL 2 draws the glow without shafts.
+    pub light_shafts: Shafts,
     /// The 3D scene's share of the output resolution per axis when the player leaves
     /// `graphics.render_scale` to the preset.
     pub render_scale: f64,
@@ -103,6 +107,17 @@ pub enum Occlusion {
     Low,
     Medium,
     High,
+}
+
+/// A preset's light shafts: off, or render-engine's `LightShafts` of the same name (marched at
+/// half or full render resolution).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Shafts {
+    #[default]
+    Off,
+    Half,
+    Full,
 }
 
 /// The device's GPU as far as a suggestion needs it.
@@ -260,6 +275,10 @@ mod tests {
         assert_eq!(
             [low, medium, high].map(|preset| preset.bloom),
             [false, true, true]
+        );
+        assert_eq!(
+            [low, medium, high].map(|preset| preset.light_shafts),
+            [Shafts::Off, Shafts::Half, Shafts::Full]
         );
     }
 

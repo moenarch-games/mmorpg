@@ -17,6 +17,9 @@ pub struct Lighting {
     /// Blend of Greyhaven's local Outpost grade at the projected viewer.
     pub(crate) outpost: f32,
     pub fog: Fog,
+    /// Greyhaven's authored ground mist draws round the camera (#1713,
+    /// `mmorpg_presentation::mist`); other scenes have none.
+    pub(crate) mist: bool,
     /// The scenery's lights (campfires, lantern posts) at this frame's flicker.
     pub point_lights: Vec<PointLight>,
 }
@@ -45,6 +48,7 @@ impl Lighting {
             interior: 0.,
             outpost,
             fog: Fog::at(hour, outpost),
+            mist: false,
             point_lights: Vec::new(),
         }
     }
