@@ -4891,9 +4891,13 @@ mod rolling_ranger_tests {
                 "{}",
                 part.entry
             );
-            // The frame draws it textured (#753).
+            // The frame draws it textured (#753), a fort piece with its levels (#1742).
             assert!(
-                crate::nature::kit_entry(part.entry).is_some(),
+                if mmorpg_presentation::outpost_kit::is_fort(part.entry) {
+                    crate::nature::entries().contains(&part.entry)
+                } else {
+                    crate::nature::kit_entry(part.entry).is_some()
+                },
                 "{}",
                 part.entry
             );

@@ -137,6 +137,11 @@ covered timber watchtowers, iron-bound open gate frames and faceted palisade in 
 It exports ordinary glTF with colour/normal textures to the committed
 `web/public/authored/greyhaven-fort/` bundle. Both clients reuse their existing static bundle
 loaders and shared Outpost placement. There is no new renderer, importer or asset cache.
+Since #1742 each piece (the keep, each palisade side with its gates and towers, the mill, the
+well, the bridge, the barn, the windmill, the Hollow's tents, the Redbrand camp and the Greyfang
+threshold) is its own entry with four levels the script builds (no bevels and fewer facets,
+then masses with their larger details, then masses alone); the native client selects them like
+a placed kit's and draws the coarsest as the far shadow cascades' and the reflections' proxy.
 The source script used to export simplified closed triangle meshes beside the art; since #683
 the one collision generator makes every body collide as the hulls of the objects the exported
 art draws (`structures.json`, [STATIC_COLLISION.md](STATIC_COLLISION.md)). The old wall IDs

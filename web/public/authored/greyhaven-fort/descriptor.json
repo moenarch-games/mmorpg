@@ -1,0 +1,688 @@
+{
+  "schema": "greyhaven-fort-lods",
+  "units": "metre",
+  "up": "+Y",
+  "handedness": "right",
+  "lodSelection": {
+    "metric": "projected-bounding-sphere-height-fraction",
+    "referenceFovYDegrees": 60
+  },
+  "assets": [
+    {
+      "key": "greyhaven.fort.keep",
+      "bounds": {
+        "min": [
+          -26.25,
+          0,
+          -5.295
+        ],
+        "max": [
+          -7.75,
+          15,
+          7.3
+        ]
+      },
+      "triangles": 19456,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            -17.0,
+            7.5,
+            1.003
+          ],
+          "radius": 13.471
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 19456,
+            "minScreenSize": 0.4154,
+            "referenceMaxDistance": 56
+          },
+          {
+            "variant": "lod1",
+            "triangles": 3376,
+            "minScreenSize": 0.2077,
+            "referenceMaxDistance": 112
+          },
+          {
+            "variant": "lod2",
+            "triangles": 1072,
+            "minScreenSize": 0.1039,
+            "referenceMaxDistance": 225
+          },
+          {
+            "variant": "lod3",
+            "triangles": 204,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.palisade-north",
+      "bounds": {
+        "min": [
+          -31.086,
+          -0.12,
+          -11.287
+        ],
+        "max": [
+          31.086,
+          8.7,
+          -5.3
+        ]
+      },
+      "triangles": 9276,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            0.0,
+            4.29,
+            -8.293
+          ],
+          "radius": 31.54
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 9276,
+            "minScreenSize": 0.7017,
+            "referenceMaxDistance": 78
+          },
+          {
+            "variant": "lod1",
+            "triangles": 2976,
+            "minScreenSize": 0.3509,
+            "referenceMaxDistance": 156
+          },
+          {
+            "variant": "lod2",
+            "triangles": 984,
+            "minScreenSize": 0.1754,
+            "referenceMaxDistance": 311
+          },
+          {
+            "variant": "lod3",
+            "triangles": 364,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.palisade-south",
+      "bounds": {
+        "min": [
+          -32.152,
+          -0.12,
+          38.3
+        ],
+        "max": [
+          33.914,
+          8.7,
+          51.287
+        ]
+      },
+      "triangles": 10152,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            0.881,
+            4.29,
+            44.793
+          ],
+          "radius": 33.953
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 10152,
+            "minScreenSize": 0.7283,
+            "referenceMaxDistance": 81
+          },
+          {
+            "variant": "lod1",
+            "triangles": 3291,
+            "minScreenSize": 0.3642,
+            "referenceMaxDistance": 161
+          },
+          {
+            "variant": "lod2",
+            "triangles": 1052,
+            "minScreenSize": 0.1821,
+            "referenceMaxDistance": 323
+          },
+          {
+            "variant": "lod3",
+            "triangles": 388,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.palisade-west",
+      "bounds": {
+        "min": [
+          -34.917,
+          -0.12,
+          -6.026
+        ],
+        "max": [
+          -30.826,
+          3.448,
+          40.027
+        ]
+      },
+      "triangles": 4908,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            -32.872,
+            1.664,
+            17.0
+          ],
+          "radius": 23.186
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 4908,
+            "minScreenSize": 0.5921,
+            "referenceMaxDistance": 68
+          },
+          {
+            "variant": "lod1",
+            "triangles": 1707,
+            "minScreenSize": 0.2961,
+            "referenceMaxDistance": 136
+          },
+          {
+            "variant": "lod2",
+            "triangles": 558,
+            "minScreenSize": 0.148,
+            "referenceMaxDistance": 271
+          },
+          {
+            "variant": "lod3",
+            "triangles": 186,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.palisade-east",
+      "bounds": {
+        "min": [
+          30.601,
+          -0.12,
+          -6.029
+        ],
+        "max": [
+          34.229,
+          5.22,
+          42.027
+        ]
+      },
+      "triangles": 6836,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            32.415,
+            2.55,
+            17.999
+          ],
+          "radius": 24.244
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 6836,
+            "minScreenSize": 0.6078,
+            "referenceMaxDistance": 69
+          },
+          {
+            "variant": "lod1",
+            "triangles": 1949,
+            "minScreenSize": 0.3039,
+            "referenceMaxDistance": 138
+          },
+          {
+            "variant": "lod2",
+            "triangles": 662,
+            "minScreenSize": 0.1519,
+            "referenceMaxDistance": 276
+          },
+          {
+            "variant": "lod3",
+            "triangles": 262,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.mill",
+      "bounds": {
+        "min": [
+          -35.85,
+          -0.5,
+          9.7
+        ],
+        "max": [
+          -26.9,
+          6.85,
+          23.5
+        ]
+      },
+      "triangles": 4768,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            -31.375,
+            3.175,
+            16.6
+          ],
+          "radius": 9.008
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 4768,
+            "minScreenSize": 0.3071,
+            "referenceMaxDistance": 51
+          },
+          {
+            "variant": "lod1",
+            "triangles": 1280,
+            "minScreenSize": 0.1535,
+            "referenceMaxDistance": 102
+          },
+          {
+            "variant": "lod2",
+            "triangles": 240,
+            "minScreenSize": 0.0768,
+            "referenceMaxDistance": 203
+          },
+          {
+            "variant": "lod3",
+            "triangles": 120,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.well",
+      "bounds": {
+        "min": [
+          9.72,
+          0,
+          28.99
+        ],
+        "max": [
+          12.28,
+          3.4,
+          31.01
+        ]
+      },
+      "triangles": 536,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            11.0,
+            1.7,
+            30.0
+          ],
+          "radius": 2.356
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 536,
+            "minScreenSize": 0.0953,
+            "referenceMaxDistance": 43
+          },
+          {
+            "variant": "lod1",
+            "triangles": 248,
+            "minScreenSize": 0.0476,
+            "referenceMaxDistance": 86
+          },
+          {
+            "variant": "lod2",
+            "triangles": 92,
+            "minScreenSize": 0.0238,
+            "referenceMaxDistance": 171
+          },
+          {
+            "variant": "lod3",
+            "triangles": 62,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.bridge",
+      "bounds": {
+        "min": [
+          -1.95,
+          -0.24,
+          27.88
+        ],
+        "max": [
+          1.95,
+          1.2,
+          36.12
+        ]
+      },
+      "triangles": 9280,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            0.0,
+            0.48,
+            32.0
+          ],
+          "radius": 4.615
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 9280,
+            "minScreenSize": 0.1755,
+            "referenceMaxDistance": 46
+          },
+          {
+            "variant": "lod1",
+            "triangles": 1344,
+            "minScreenSize": 0.0878,
+            "referenceMaxDistance": 91
+          },
+          {
+            "variant": "lod2",
+            "triangles": 216,
+            "minScreenSize": 0.0439,
+            "referenceMaxDistance": 182
+          },
+          {
+            "variant": "lod3",
+            "triangles": 72,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.barn",
+      "bounds": {
+        "min": [
+          73.75,
+          11,
+          35.74
+        ],
+        "max": [
+          86.25,
+          22.29,
+          52.25
+        ]
+      },
+      "triangles": 680,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            80.0,
+            16.645,
+            43.995
+          ],
+          "radius": 11.793
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 680,
+            "minScreenSize": 0.3772,
+            "referenceMaxDistance": 54
+          },
+          {
+            "variant": "lod1",
+            "triangles": 440,
+            "minScreenSize": 0.1886,
+            "referenceMaxDistance": 108
+          },
+          {
+            "variant": "lod2",
+            "triangles": 116,
+            "minScreenSize": 0.0943,
+            "referenceMaxDistance": 217
+          },
+          {
+            "variant": "lod3",
+            "triangles": 32,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.windmill",
+      "bounds": {
+        "min": [
+          85.5,
+          11,
+          16.38
+        ],
+        "max": [
+          92.5,
+          21.6,
+          23.5
+        ]
+      },
+      "triangles": 2456,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            89.0,
+            16.3,
+            19.94
+          ],
+          "radius": 7.281
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 2456,
+            "minScreenSize": 0.2588,
+            "referenceMaxDistance": 49
+          },
+          {
+            "variant": "lod1",
+            "triangles": 532,
+            "minScreenSize": 0.1294,
+            "referenceMaxDistance": 97
+          },
+          {
+            "variant": "lod2",
+            "triangles": 156,
+            "minScreenSize": 0.0647,
+            "referenceMaxDistance": 195
+          },
+          {
+            "variant": "lod3",
+            "triangles": 48,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.hollow",
+      "bounds": {
+        "min": [
+          -14.014,
+          11,
+          -128.515
+        ],
+        "max": [
+          8,
+          13.218,
+          -98.985
+        ]
+      },
+      "triangles": 4020,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            -3.007,
+            12.109,
+            -113.75
+          ],
+          "radius": 18.45
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 4020,
+            "minScreenSize": 0.5143,
+            "referenceMaxDistance": 62
+          },
+          {
+            "variant": "lod1",
+            "triangles": 588,
+            "minScreenSize": 0.2571,
+            "referenceMaxDistance": 124
+          },
+          {
+            "variant": "lod2",
+            "triangles": 96,
+            "minScreenSize": 0.1286,
+            "referenceMaxDistance": 249
+          },
+          {
+            "variant": "lod3",
+            "triangles": 48,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.redbrand",
+      "bounds": {
+        "min": [
+          50.849,
+          10.85,
+          -166.14
+        ],
+        "max": [
+          78.151,
+          13.42,
+          -155.845
+        ]
+      },
+      "triangles": 7524,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            64.5,
+            12.135,
+            -160.992
+          ],
+          "radius": 14.646
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 7524,
+            "minScreenSize": 0.4406,
+            "referenceMaxDistance": 58
+          },
+          {
+            "variant": "lod1",
+            "triangles": 2391,
+            "minScreenSize": 0.2203,
+            "referenceMaxDistance": 115
+          },
+          {
+            "variant": "lod2",
+            "triangles": 784,
+            "minScreenSize": 0.1101,
+            "referenceMaxDistance": 230
+          },
+          {
+            "variant": "lod3",
+            "triangles": 292,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    },
+    {
+      "key": "greyhaven.fort.threshold",
+      "bounds": {
+        "min": [
+          79.24,
+          11,
+          -140
+        ],
+        "max": [
+          79.9,
+          14.5,
+          -136
+        ]
+      },
+      "triangles": 216,
+      "lods": {
+        "boundingSphere": {
+          "center": [
+            79.57,
+            12.75,
+            -138.0
+          ],
+          "radius": 2.678
+        },
+        "levels": [
+          {
+            "variant": "default",
+            "triangles": 216,
+            "minScreenSize": 0.1073,
+            "referenceMaxDistance": 43
+          },
+          {
+            "variant": "lod1",
+            "triangles": 120,
+            "minScreenSize": 0.0537,
+            "referenceMaxDistance": 86
+          },
+          {
+            "variant": "lod2",
+            "triangles": 60,
+            "minScreenSize": 0.0268,
+            "referenceMaxDistance": 173
+          },
+          {
+            "variant": "lod3",
+            "triangles": 12,
+            "minScreenSize": 0,
+            "referenceMaxDistance": null
+          }
+        ]
+      }
+    }
+  ]
+}

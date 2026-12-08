@@ -535,8 +535,8 @@ fn the_outpost_kit_buildings_keep_their_blockouts_only_as_the_fallback() {
     let parts = mmorpg_presentation::outpost_kit::parts(&scenery);
     assert_eq!(
         parts.len(),
-        837,
-        "adopted modules, the authored settlement and the region's sixteen cottages (#818, #847) and six farmhouses (#886), their doorways open (#843)"
+        849,
+        "adopted modules, the authored settlement's thirteen pieces (#1742) and the region's sixteen cottages (#818, #847) and six farmhouses (#886), their doorways open (#843)"
     );
     let houses = scenery.props.iter().filter_map(|prop| {
         prop.collider.filter(|&id| {
