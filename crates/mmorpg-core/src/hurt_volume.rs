@@ -2,9 +2,10 @@
 //! as `sim-combat`'s measured [`hurt`](sim_combat::hurt) volumes, placed from authoritative
 //! state alone.
 //!
-//! - **Plan and size.** Players, humanoid enemies, NPCs and summoned skeletons take the humanoid
+//! - **Plan and size.** Players, humanoid enemies and NPCs take the humanoid
 //!   rig's volumes, scaled to their body's height; a Druid in wolf form the wolf's; each beast
-//!   family its own model's; a practice dummy its post, body and head. Every other prop keeps its
+//!   family, the Mirefins, the ogres and raised skeletons (#1704) its own model's; a practice dummy
+//!   its post, body and head. Every other prop keeps its
 //!   collision box, as one capsule.
 //! - **Pose.** A humanoid player follows measured tracks tick by tick (#1604, #1645,
 //!   [`ZoneSimulation::hurt_track`]): its dodge roll tumbling along its travel (both clients
@@ -207,8 +208,9 @@ pub fn beast_gait(velocity: Vec3i, facing: u16) -> Option<Gait> {
 /// A Druid in wolf form (#957) is the wolf's height.
 const WOLF_FORM_HEIGHT_UNITS: i32 = 90;
 /// How far past a unit's centre its volumes may reach (units), for broad queries: a large
-/// creature's head or an ogre's arm.
-pub(crate) const HURT_BROAD_UNITS: i32 = 200;
+/// creature's head or an ogre's arm, and an ogre thrown flat on its back (#1704), its head
+/// 2.8 m from its feet.
+pub(crate) const HURT_BROAD_UNITS: i32 = 280;
 
 /// The body plan creatures of `family` take; `None` for a prop.
 #[must_use]
@@ -228,10 +230,9 @@ pub const fn family_plan(family: CreatureFamily) -> Option<BodyPlan> {
         CreatureFamily::Badger => BodyPlan::Badger,
         CreatureFamily::Ram => BodyPlan::Ram,
         CreatureFamily::Toad => BodyPlan::Toad,
-        CreatureFamily::Marauder
-        | CreatureFamily::Mirefin
-        | CreatureFamily::Redbrand
-        | CreatureFamily::Ogre => BodyPlan::Humanoid,
+        CreatureFamily::Mirefin => BodyPlan::Mirefin,
+        CreatureFamily::Ogre => BodyPlan::Ogre,
+        CreatureFamily::Marauder | CreatureFamily::Redbrand => BodyPlan::Humanoid,
         CreatureFamily::Prop => return None,
     })
 }
@@ -336,7 +337,7 @@ impl ZoneSimulation {
                 let plan = if crate::minion::is_companion(minion.ability) {
                     BodyPlan::Wolf
                 } else {
-                    BodyPlan::Humanoid
+                    BodyPlan::Skeleton
                 };
                 Some((plan, 2 * half, minion.facing))
             }
@@ -892,7 +893,8 @@ impl ZoneSimulation {
         {
             let feet = hurt::feet_below(striker.position(), striker.half_extents().y);
             match plan {
-                BodyPlan::Humanoid => {
+                // A summoned skeleton (#1704) swings its sword at once, as the humanoids do.
+                BodyPlan::Humanoid | BodyPlan::Skeleton => {
                     let blow = crate::combat::BasicTrace::humanoid_blow(height);
                     let reach = blow.bound(0..usize::MAX, None);
                     self.hurt_for(target, |bound| {
@@ -980,7 +982,7 @@ mod tests {
             ),
             (
                 "minion".to_owned(),
-                Some(BodyPlan::Humanoid),
+                Some(BodyPlan::Skeleton),
                 crate::minion::MINION_HALF_EXTENTS_UNITS,
             ),
             (

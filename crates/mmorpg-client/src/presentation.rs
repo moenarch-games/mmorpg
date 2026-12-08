@@ -726,6 +726,11 @@ impl Presentation {
         self.ambient = ambient;
     }
 
+    /// The graphics preset's level-of-detail bias, for the monsters' levels too (#1704).
+    pub fn set_lod_bias(&mut self, bias: f64) {
+        self.units_presenter.set_lod_bias(bias);
+    }
+
     /// What the player's windows are open toward this frame (#619).
     pub fn set_interaction(&mut self, loot_window: bool, npc: Option<mmorpg_core::NpcId>) {
         self.units_presenter
@@ -1729,6 +1734,10 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
     let asset = match outfit {
         Some((_, worn)) => &worn.model,
         None if ranger && !skinned::ranger_model_ready() => return None,
+        // A monster's level of detail (#1704), while its file is at hand; its finest otherwise.
+        None if skinned::asset_ready_at(imported.kind, imported.level) => {
+            &skinned::asset_at(imported.kind, imported.level).model
+        }
         None => &skinned::asset(imported.kind).model,
     };
     let placement = asset.placement(imported.root, imported.height);

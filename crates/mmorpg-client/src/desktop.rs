@@ -1722,9 +1722,13 @@ impl App {
             graphics.preset.world_detail != mmorpg_presentation::quality::GraphicsQuality::Low;
         self.scene.presentation.set_ambient(ambient);
         self.scene.world.set_lod_bias(graphics.preset.lod_bias);
+        self.scene
+            .presentation
+            .set_lod_bias(graphics.preset.lod_bias);
         if let Some(stage) = &mut self.scene.stage {
             stage.presentation.set_ambient(ambient);
             stage.world.set_lod_bias(graphics.preset.lod_bias);
+            stage.presentation.set_lod_bias(graphics.preset.lod_bias);
         }
         if let Some(renderer) = &mut self.display.renderer {
             renderer.set_quality(&graphics);

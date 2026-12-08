@@ -189,6 +189,11 @@ impl Units {
         self.presenter.set_training_geometry(shown);
     }
 
+    /// The graphics preset's level-of-detail bias, for the monsters' levels (#1704).
+    pub fn set_lod_bias(&mut self, bias: f64) {
+        self.presenter.set_lod_bias(bias);
+    }
+
     /// What the page's windows are open toward this frame (#619): the loot window, and the NPC
     /// a dialogue, quest or vendor window faces.
     pub fn set_interaction(&mut self, loot_window: bool, npc: Option<u32>) {

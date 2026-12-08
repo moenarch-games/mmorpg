@@ -15,9 +15,12 @@ use mmorpg_core::hurt::body::{CollisionShape, StrikingPart};
 /// What `plan`'s quick or `heavy` attack strikes with.
 pub(super) const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<StrikingPart> {
     use StrikingPart::{Claw, Horns, Jaw};
-    let _ = heavy;
     Some(match plan {
-        BodyPlan::Humanoid | BodyPlan::Dummy => return None,
+        BodyPlan::Humanoid | BodyPlan::Dummy | BodyPlan::Skeleton => return None,
+        // The Mirefin rakes with its claw and bites (#1704); the ogre backhands with its free
+        // hand and brings its club down, both from its arms.
+        BodyPlan::Mirefin if heavy => Jaw,
+        BodyPlan::Mirefin | BodyPlan::Ogre => Claw,
         BodyPlan::Crayfish => Claw,
         BodyPlan::Stag | BodyPlan::Ram => Horns,
         BodyPlan::Wolf
@@ -37,7 +40,11 @@ pub(super) const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<Strikin
 /// How `plan`'s bodies collide.
 pub(super) const fn collision_shape(plan: BodyPlan) -> CollisionShape {
     match plan {
-        BodyPlan::Humanoid | BodyPlan::Dummy => CollisionShape::Upright,
+        BodyPlan::Humanoid
+        | BodyPlan::Dummy
+        | BodyPlan::Mirefin
+        | BodyPlan::Ogre
+        | BodyPlan::Skeleton => CollisionShape::Upright,
         _ => CollisionShape::RadiusFromWidth,
     }
 }
@@ -63,6 +70,11 @@ pub(super) const HEIGHTS: &[(BodyPlan, &str, u16)] = &[
     (BodyPlan::Badger, "Millbrook Badger", 36),
     (BodyPlan::Ram, "Highland Ram", 100),
     (BodyPlan::Toad, "Bog Toad", 36),
+    (BodyPlan::Mirefin, "Mirefin Lurker", 160),
+    (BodyPlan::Mirefin, "Old Tarnjaw", 220),
+    (BodyPlan::Ogre, "Hill Ogre", 280),
+    (BodyPlan::Ogre, "Shrine Warden", 280),
+    (BodyPlan::Skeleton, "Raised skeleton", 160),
 ];
 
 /// One volume: its part and the joints whose vertices it fits.
@@ -283,6 +295,29 @@ pub(super) fn groups(kind: Kind) -> Vec<Group> {
             ),
             (Tail, &["Tail1", "Tail2", "Tail3", "Fan"]),
         ],
+        // The monsters kit's upright rigs (#1704): a club or sword (`Weapon`, `WeaponTip`) is
+        // no part of the body a blow may land on.
+        Kind::Mirefin | Kind::Ogre | Kind::Skeleton => {
+            let mut groups = vec![
+                (Head, &["Neck", "Head", "Jaw"][..]),
+                (
+                    Torso,
+                    &["Hips", "Spine", "Chest", "Shoulder.L", "Shoulder.R"],
+                ),
+                (Arm, &["UpperArm.L"]),
+                (Arm, &["Forearm.L", "Hand.L", "Fingers.L"]),
+                (Arm, &["UpperArm.R"]),
+                (Arm, &["Forearm.R", "Hand.R", "Fingers.R"]),
+                (Leg, &["Thigh.L"]),
+                (Leg, &["Shin.L", "Foot.L", "Toe.L"]),
+                (Leg, &["Thigh.R"]),
+                (Leg, &["Shin.R", "Foot.R", "Toe.R"]),
+            ];
+            if kind == Kind::Mirefin {
+                groups.push((Tail, &["Tail", "Tail2"]));
+            }
+            groups
+        }
         Kind::Toad => vec![
             (Head, &["Head", "Jaw", "Throat"]),
             (Torso, &["Body"]),

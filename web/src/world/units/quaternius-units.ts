@@ -123,6 +123,8 @@ type Dress = {
    * null keeps the Ranger figure.
    */
   garments?: { sex: "male" | "female"; classId: string; drops: readonly number[] } | null;
+  /** A monster's drawn level of detail (#1704), once that level has loaded; 0 its finest. */
+  level?: number;
 };
 /** Cosmetic physique morphs (#633, #1370) by canonical key, normalized to [0, 1] with 0.5 neutral. */
 export type PhysiqueLook = Readonly<Record<string, number>>;
@@ -235,10 +237,15 @@ export type LoadedModel = [QuaterniusKind, [string, number][], string | null];
  * loads on first use and is instantiated per unit once ready. Clip choice and clock come from the shared presenter (#184).
  * Presentation only.
  */
-/** A beast's scene in the `greyhaven-wildlife` release (#889, `imported::Kind::wild_key`), which `scripts/fetch-bundles.sh` places in `web/public/scenery/`. */
-const animalUrl = (kind: Exclude<QuaterniusKind, "Ranger">) => {
-  const { wildlifeBundle, wildEntries } = presentationAssets();
-  return new URL(`${bundleUrl(wildlifeBundle)}scenes/${wildEntries.get(kind)}/default.gltf`, window.location.href).href;
+/**
+ * A beast's or monster's scene at `variant` (`imported::Kind::entry_key`, `Kind::bundle`): the `greyhaven-wildlife`
+ * release's beasts (#889) and the `greyhaven-monsters` kit's monsters with their levels of detail (#1704), which
+ * `scripts/fetch-bundles.sh` places in `web/public/`.
+ */
+const animalUrl = (kind: Exclude<QuaterniusKind, "Ranger">, variant = "default") => {
+  const { wildlifeBundle, wildEntries, entryBundles } = presentationAssets();
+  const bundle = entryBundles.get(kind) ?? wildlifeBundle;
+  return new URL(`${bundleUrl(bundle)}scenes/${wildEntries.get(kind)}/${variant}.gltf`, window.location.href).href;
 };
 /**
  * The Ranger figures (`imported::Figure`, `male` and `female`): male and female local player bodies, plus each
@@ -582,8 +589,8 @@ export function mixerPosable(model: THREE.Object3D, sources: ClipSource, dispose
   return posable;
 }
 
-async function loadAnimal(loader: GLTFLoader, kind: Exclude<QuaterniusKind, "Ranger">, rest: string): Promise<Asset> {
-  const gltf = await loader.loadAsync(animalUrl(kind));
+async function loadAnimal(loader: GLTFLoader, kind: Exclude<QuaterniusKind, "Ranger">, rest: string, variant = "default"): Promise<Asset> {
+  const gltf = await loader.loadAsync(animalUrl(kind, variant));
   const sources = new Map<string, THREE.AnimationClip>();
   for (const clip of gltf.animations) {
     // Blender prefixes clips with their armature ("AnimalArmature|Walk").
@@ -591,6 +598,9 @@ async function loadAnimal(loader: GLTFLoader, kind: Exclude<QuaterniusKind, "Ran
   }
   const instantiate = (): Posable => mixerPosable(cloneSkinned(gltf.scene), sources);
   const clips = new Map([...sources].map(([name, clip]) => [name, clip.duration]));
+  // A monster stands on its origin, fitted by its body (#1704): its club or sword reaches past its bounds.
+  const fit = presentationAssets().fitHeightsCm.get(kind);
+  if (fit !== undefined) { return { clips, instantiate, floor: 0, height: fit / 100, centre: [0, 0] }; }
   const probe = instantiate();
   return { clips, instantiate, ...measure(probe, rest) };
 }
@@ -2264,6 +2274,8 @@ export class QuaterniusUnits {
   readonly #rest: RestClip;
   readonly #assets = new Map<QuaterniusKind, Asset | "loading" | "failed">();
   readonly #settled = new Map<QuaterniusKind, Promise<boolean>>();
+  /** The monsters' coarser levels of detail (#1704) by `kind/variant`. */
+  readonly #levels = new Map<string, Asset | "loading" | "failed">();
   readonly #instances = new Map<string, Instance>();
   /**
    * Materials of dropped units, disposed two updates later (#855): a changed look's new figure draws with the same
@@ -2306,6 +2318,29 @@ export class QuaterniusUnits {
    */
   get ktx2Loader(): KTX2Loader {
     return this.#worldTextures;
+  }
+
+  /**
+   * `kind`'s coarser level of detail `level` (#1704, `presentationAssets().lodVariants`), started on first ask; null for
+   * the finest level, and until the level has loaded or when it failed.
+   */
+  #level(kind: Exclude<QuaterniusKind, "Ranger">, level: number): Asset | null {
+    const variant = level > 0 ? presentationAssets().lodVariants[level] : undefined;
+    if (!variant) { return null; }
+    const key = `${kind}/${variant}`;
+    const state = this.#levels.get(key);
+    if (state === undefined) {
+      this.#levels.set(key, "loading");
+      void loadAnimal(this.#loader, kind, this.#rest(kind), variant).then(
+        (asset) => { this.#levels.set(key, asset); },
+        (error: unknown) => {
+          console.warn(`Unit model ${key} failed to load; its finest level stands in.`, error);
+          this.#levels.set(key, "failed");
+        },
+      );
+      return null;
+    }
+    return typeof state === "object" ? state : null;
   }
 
   /** Starts loading `kind`; true once it can be drawn. */
@@ -2494,8 +2529,12 @@ export class QuaterniusUnits {
     const seen = new Set<string>();
     const origins: { entity: EntityRef; point: [number, number, number] }[] = [];
     for (const unit of units) {
-      const asset = this.#assets.get(unit.kind);
-      if (typeof asset !== "object") { continue; }
+      const finest = this.#assets.get(unit.kind);
+      if (typeof finest !== "object") { continue; }
+      // A monster's coarser level (#1704) once it has loaded; its finest until then.
+      const coarser = unit.kind === "Ranger" ? null : this.#level(unit.kind, unit.level ?? 0);
+      const asset = coarser ?? finest;
+      const level = coarser ? unit.level ?? 0 : 0;
       let instance = this.#instances.get(unit.id);
       // Every player wears their own look from the shared resolver (#1371); the selection preview, which has none,
       // the page's look. Only the viewer wears its chosen headwear.
@@ -2533,6 +2572,7 @@ export class QuaterniusUnits {
         variety: !garments && resident !== null && unit.variety !== null && asset.variedReady?.(resident, unit.variety, unit.figure ?? figureKeys().male) ? unit.variety : null,
         // A player's carried load (#1077): lifting or setting it down redresses the figure with its holder.
         load: unit.kind === "Ranger" && !unit.resident && unit.chore?.item.startsWith("equipment.load.") ? unit.chore : null,
+        level,
       };
       const changed = !instance || instance.kind !== unit.kind || instance.dress !== dressKey(dress);
       if (changed && unit.kind === "Ranger" && asset.itemsReady &&

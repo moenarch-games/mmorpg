@@ -122,6 +122,7 @@ pub(super) struct HeldAnimal {
 /// Art needed for a projected body is independent of its camera visibility and clip time.
 pub(super) fn same_art(old: &ImportedUnit, unit: &ImportedUnit) -> bool {
     old.kind == unit.kind
+        && old.level == unit.level
         && old.resident == unit.resident
         && old.variety == unit.variety
         && old.look == unit.look
