@@ -9,9 +9,9 @@
       "glowExponent": [5.0, 8.0],
       "shaftDistance": 70.0,
       "volumes": [
-        { "shape": "box", "min": [-124.0, 10.2, 26.0], "max": [-64.0, 28.0, 68.0], "falloff": 0.5, "edge": 0.0, "density": 0.022 },
+        { "shape": "box", "min": [-124.0, 10.2, 26.0], "max": [-64.0, 28.0, 68.0], "falloff": 0.5, "edge": 0.0, "density": 0.018 },
         { "shape": "sphere", "centre": [-102.5, 3.1, 47.6], "radius": 9.0, "density": 0.35 },
-        { "shape": "sphere", "centre": [-89.5, 2.1, 47.5], "radius": 10.0, "density": 0.25 }
+        { "shape": "sphere", "centre": [-89.5, 2.1, 47.5], "radius": 10.0, "density": 0.15 }
       ]
     },
     {
