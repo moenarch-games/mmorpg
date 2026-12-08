@@ -4,7 +4,7 @@
     {
       "id": 24,
       "name": "Cave Bat",
-      "note": "The Greyfang cave bat (#995): the cave mouth's level, a frail body and a warned dive. Body: The wildlife release's cave bat (#995) hovering: 0.38 m tall, its body a little wider.",
+      "note": "The Greyfang cave bat (#995): the cave mouth's level, a frail body and a warned dive. Body: The wildlife release's cave bat (#995) hovering: 0.38 m tall, its body a little wider. It collides at its body's width without its wings (#1692 slice 6, owner decision 2026-12-08); the wings overhang.",
       "behaviour": "aggressive",
       "levels": [3, 4],
       "elite": false,
@@ -14,7 +14,7 @@
       "damage_per_level": 1,
       "swing_ms": 2600,
       "respawn_ms": 60000,
-      "half_extents_cm": [30, 19, 30]
+      "height_cm": 38
     }
   ]
 }

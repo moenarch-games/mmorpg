@@ -44,31 +44,47 @@ pub fn prepare_terrain(terrain: &crate::Terrain) {
 /// coordinates.
 const CONTACT_OFFSET_UNITS: f32 = 0.25;
 
-/// A unit's upright capsule as `(half segment, radius)` in units: as wide and tall as its
-/// `half_extents` box, and never reaching out of it. A squat body (half height below its half
-/// width, the rats) is a sphere as tall as its box, so its feet are the box's bottom like every
-/// other unit's and it is never authored into the floor (#534).
+/// A unit's upright capsule as `(half segment, radius)` in units: as wide as its `half_extents`
+/// box and as tall. A body wider than it is tall (#1692: the spider, lurker, adder,
+/// crayfish, badger and toad) is a ball as wide as its box, standing on the box's bottom and
+/// reaching above its top ([`capsule_lift`]), so its feet are the box's bottom like every other
+/// unit's and it is never authored into the floor (#534).
 #[must_use]
 #[allow(clippy::cast_precision_loss)]
 pub fn capsule_dimensions(half_extents: Vec3i) -> (f32, f32) {
     let half_height = half_extents.y as f32;
-    let radius = (half_extents.x.max(half_extents.z) as f32).min(half_height);
-    (half_height - radius, radius)
+    let radius = half_extents.x.max(half_extents.z) as f32;
+    ((half_height - radius).max(0.0), radius)
+}
+
+/// How far a unit's capsule sits above its box's centre, in units: a ball wider than its box
+/// is tall ([`capsule_dimensions`]) stands on the box's bottom; any other capsule is centred.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn capsule_lift(half_extents: Vec3i) -> f32 {
+    (half_extents.x.max(half_extents.z) - half_extents.y).max(0) as f32
 }
 
 /// How much of a moving unit's box its capsule leaves out, in whole units (#1605): `bottom`
-/// below it (legs tucked in a jump) and `top` above it (a body kept low). The body's centre and
-/// box stay its full-height ones, so its feet, projections and every gameplay rule read the same
-/// body; only collision meets the shorter capsule, which keeps at least its radius of segment.
+/// below it (legs tucked in a jump), `top` above it (a body kept low) and `side` all round (a
+/// narrower body in the same box, #1692: a Druid in wolf form keeps the player's box and
+/// collides as the wolf). The body's centre and box stay its full-height ones, so its feet,
+/// projections and every gameplay rule read the same body; only collision meets the smaller
+/// capsule, which keeps a segment and a radius.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct Trim {
     pub bottom: u16,
     pub top: u16,
+    pub side: u16,
 }
 
 impl Trim {
     /// The whole box.
-    pub const NONE: Self = Self { bottom: 0, top: 0 };
+    pub const NONE: Self = Self {
+        bottom: 0,
+        top: 0,
+        side: 0,
+    };
 
     /// How far the capsule's centre sits above the box's, in units.
     #[must_use]
@@ -76,11 +92,25 @@ impl Trim {
         (f32::from(self.bottom) - f32::from(self.top)) / 2.0
     }
 
-    /// Whether a capsule trimmed so keeps a segment inside a box of `half_extents`.
+    /// Whether a capsule trimmed so keeps a segment and a radius inside a box of `half_extents`.
     #[must_use]
     pub fn fits(self, half_extents: Vec3i) -> bool {
-        let radius = half_extents.x.max(half_extents.z).min(half_extents.y);
-        i32::from(self.bottom) + i32::from(self.top) <= 2 * (half_extents.y - radius)
+        let radius = half_extents.x.max(half_extents.z);
+        let side = i32::from(self.side);
+        side < radius
+            && i32::from(self.bottom) + i32::from(self.top)
+                <= 2 * (half_extents.y - radius + side).max(0)
+    }
+
+    /// The capsule a box of `half_extents` trimmed so meets as `(half segment, radius)` in
+    /// units: [`capsule_dimensions`] shortened by the bottom and top, and narrowed by the side
+    /// with its segment as much longer, so it stays as tall.
+    #[must_use]
+    pub fn capsule(self, half_extents: Vec3i) -> (f32, f32) {
+        let (half_segment, radius) = capsule_dimensions(half_extents);
+        let side = f32::from(self.side);
+        let cut = (f32::from(self.bottom) + f32::from(self.top)) / 2.0;
+        ((half_segment - cut + side).max(0.0), radius - side)
     }
 }
 
@@ -527,21 +557,26 @@ impl RigidBody {
         self.trim
     }
 
+    /// How far the capsule collision meets sits above the body's centre, in units: its
+    /// trim's [`Trim::rise`], and for a ball wider than its box is tall its [`capsule_lift`].
+    #[must_use]
+    pub fn rise(&self) -> f32 {
+        self.trim.rise() + capsule_lift(self.half_extents)
+    }
+
     /// The centre of the capsule collision meets, in units: the body's centre raised by its
-    /// trim's [`Trim::rise`].
+    /// [`RigidBody::rise`].
     #[must_use]
     pub fn collider_centre(&self) -> [f32; 3] {
         let [x, y, z] = self.position;
-        [x, y + self.trim.rise(), z]
+        [x, y + self.rise(), z]
     }
 
     /// The capsule collision meets as `(half segment, radius)` in units: [`capsule_dimensions`]
-    /// of its box, shortened by its trim (#1605).
+    /// of its box, shortened and narrowed by its trim (#1605, #1692).
     #[must_use]
     pub fn capsule(&self) -> (f32, f32) {
-        let (half_segment, radius) = capsule_dimensions(self.half_extents);
-        let cut = (f32::from(self.trim.bottom) + f32::from(self.trim.top)) / 2.0;
-        ((half_segment - cut).max(0.0), radius)
+        self.trim.capsule(self.half_extents)
     }
 
     pub const fn is_moving(&self) -> bool {
@@ -1189,7 +1224,8 @@ impl World {
     }
 
     /// Every body intersecting an upright unit capsule, in ID order. Navigation and
-    /// summon placement use the actual character shape, including against authored geometry.
+    /// summon placement use the actual character shape, including against authored geometry;
+    /// a box wider than tall is a ball standing on its bottom ([`capsule_lift`], #1692).
     pub fn overlap_capsule(
         &self,
         centre: [f32; 3],
@@ -1222,7 +1258,8 @@ impl World {
     }
 
     /// The first body accepted by `hits` that an upright capsule as wide and tall as
-    /// `half_extents`, centred on `origin`, meets when swept along `translation` (units), with
+    /// `half_extents` (a box wider than tall a ball on its bottom, #1692), centred on `origin`,
+    /// meets when swept along `translation` (units), with
     /// the fraction of the sweep and the contact normal (#57). A body it starts overlapping is
     /// met at fraction 0. Equally near bodies are ordered by ID.
     pub fn cast_shape(
@@ -1312,6 +1349,48 @@ mod tests {
         let failure = world.take_query_failure().unwrap_err();
         assert!(failure.to_string().contains("ray query"), "{failure}");
         world.take_query_failure().unwrap();
+    }
+
+    /// A body wider than it is tall (#1692, a spider's box 92 cm across and 46 cm tall) collides
+    /// as a ball as wide as it, standing on the box's bottom and reaching above its top.
+    #[test]
+    fn a_wide_body_is_a_ball_on_its_feet() {
+        let half = Vec3i::new(46, 23, 46);
+        assert_eq!(capsule_dimensions(half), (0.0, 46.0));
+        assert_eq!(capsule_lift(half), 23.0);
+        let mut world = World::new(Vec3i::new(0, -64, 0));
+        world.add_body(RigidBody::floor(BodyId(1), 0)).unwrap();
+        let id = BodyId(40);
+        world
+            .add_body(RigidBody::dynamic(
+                id,
+                Vec3i::new(0, 23, 0),
+                Vec3i::ZERO,
+                half,
+            ))
+            .unwrap();
+        for _ in 0..30 {
+            world.step().unwrap();
+        }
+        let body = world.body(id).unwrap();
+        let [_, y, _] = body.exact_position();
+        assert!((y - 23.0).abs() < 1.0, "the box stands on the floor: {y}");
+        assert_eq!(body.collider_centre()[1], y + 23.0);
+        let top = |x: f32| {
+            world
+                .cast_ray([x, 300.0, 0.0], [0.0, -300.0, 0.0], |other| other == id)
+                .map(|hit| 300.0 - hit.fraction * 300.0)
+        };
+        let crown = top(0.0).unwrap();
+        assert!(
+            (crown - (y + 69.0)).abs() < 1.0,
+            "its crown 92 cm up: {crown}"
+        );
+        assert!(
+            top(40.0).is_some(),
+            "as wide as the body, past half its height"
+        );
+        assert_eq!(top(50.0), None);
     }
 
     #[test]

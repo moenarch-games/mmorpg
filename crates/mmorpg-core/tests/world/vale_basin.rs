@@ -455,6 +455,24 @@ fn a_player_walks_from_the_hollow_into_the_greyfang_cave() {
     let mut state = zone.snapshot().unwrap();
     state.players[0].combat.level = 10;
     state.players[0].combat.health = mmorpg_core::unit::player_max_health(10);
+    // The three spiders holding the cave's mouth collide as balls as wide as their legs span
+    // (92 cm, #1692 slice 6), and closing on a walker they fill the passage between its rocks:
+    // a player fights them there. The walk tests the way in, so they are dead and gone for it
+    // (they respawn after a minute; the walk takes about twenty seconds).
+    let tick = state.tick;
+    for creature in &mut state.creatures {
+        if (656..=658).contains(&creature.creature_id.get()) {
+            creature.life = mmorpg_core::CreatureLife::Despawned { died_at: tick };
+            creature.health = 0;
+            creature.position = [0.0; 3];
+            creature.velocity = [0.0; 3];
+            creature.ai = mmorpg_core::CreatureAi::Idle {
+                timer: 0,
+                destination: None,
+            };
+            creature.threat.clear();
+        }
+    }
     let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
     settle(&mut zone);
     walk(

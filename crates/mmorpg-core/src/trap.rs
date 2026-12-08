@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::entity::{EntityRef, body_id};
-use crate::physics::{RigidBody, capsule_dimensions};
+use crate::physics::{RigidBody, capsule_dimensions, capsule_lift};
 use crate::{ZoneError, ZoneEvent, ZoneSimulation, trig};
 
 /// Fired traps one player's projection names, nearest first.
@@ -579,9 +579,11 @@ impl ZoneSimulation {
     fn trap_target(unit: EntityRef, body: &RigidBody) -> TrapTarget {
         let half_extents = body.half_extents();
         let (half_segment, radius) = capsule_dimensions(half_extents);
-        let centre = body.exact_position();
+        let [x, y, z] = body.exact_position();
+        // A wide body's ball stands on its feet (#1692).
+        let centre = [x, y + capsule_lift(half_extents), z];
         #[allow(clippy::cast_precision_loss)]
-        let feet = [centre[0], centre[1] - half_extents.y as f32, centre[2]];
+        let feet = [x, y - half_extents.y as f32, z];
         TrapTarget {
             unit,
             centre,

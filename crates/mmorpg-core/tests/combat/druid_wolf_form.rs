@@ -142,6 +142,18 @@ impl Fight {
         aura
     }
 
+    /// How much of the player's box the Druid's collision capsule leaves out below, above and
+    /// all round (#1692).
+    fn trim(&self) -> [i32; 3] {
+        let debug = self.zone.hitbox_debug();
+        debug
+            .bodies
+            .iter()
+            .find(|body| body.entity == DRUID)
+            .unwrap()
+            .trim
+    }
+
     /// The error events of the last tick.
     fn refused(&self) -> Vec<ErrorCode> {
         let now = self.zone.current_tick();
@@ -197,6 +209,12 @@ fn journey() -> Fight {
     // The wolf's shape: 40% faster over the same quarter second.
     fight.cast(ids::WOLF_FORM, None);
     assert!(fight.shifted(), "the Druid is the wolf");
+    // It collides as the wolf it is drawn and struck as (#1692): 90 cm tall, 18 cm across.
+    assert_eq!(
+        fight.trim(),
+        [0, 90, 12],
+        "the wolf's capsule in the player's box"
+    );
     let ran = fight.run_at(BITTEN, second / 2, second / 4);
     let ratio = ran / walked;
     assert!(
@@ -251,6 +269,11 @@ fn journey() -> Fight {
             ability: ids::WOLF_FORM,
         }
     )));
+    assert_eq!(
+        fight.trim(),
+        [0, 0, 0],
+        "the player's whole capsule again, in the open"
+    );
     fight.ticks(second * 3 / 2);
     fight.cast(ids::WRATH, Some(BITTEN));
     assert!(

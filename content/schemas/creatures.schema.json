@@ -42,13 +42,18 @@
           "type": "boolean"
         },
         "half_extents_cm": {
+          "default": null,
+          "description": "The collision box's half extents, for a body whose width is not derived: humanoids,\nprops, and beasts wider than they are tall.",
           "items": {
             "format": "int32",
             "type": "integer"
           },
           "maxItems": 3,
           "minItems": 3,
-          "type": "array"
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "health": {
           "format": "uint32",
@@ -59,6 +64,15 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "height_cm": {
+          "default": null,
+          "description": "The body's one height (#1692) for a beast whose capsule takes its radius from its width\n(`hurt::body::collision_half_width`): its box is that height and that width.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "id": {
           "format": "uint32",
@@ -111,8 +125,7 @@
         "damage",
         "damage_per_level",
         "swing_ms",
-        "respawn_ms",
-        "half_extents_cm"
+        "respawn_ms"
       ],
       "type": "object"
     }

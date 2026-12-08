@@ -14,7 +14,7 @@
       "damage_per_level": 1,
       "swing_ms": 3000,
       "respawn_ms": 60000,
-      "half_extents_cm": [50, 65, 50]
+      "height_cm": 130
     },
     {
       "id": 21,
@@ -29,7 +29,7 @@
       "damage_per_level": 0,
       "swing_ms": 3000,
       "respawn_ms": 120000,
-      "half_extents_cm": [60, 78, 60]
+      "height_cm": 156
     }
   ]
 }

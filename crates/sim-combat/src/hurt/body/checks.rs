@@ -30,6 +30,11 @@ const OVERHANG_PERCENT: i32 = 5;
 /// The air beside the idle body, inside the capsule (percent of the height).
 const AIR_PERCENT: i32 = 10;
 
+/// The bodies wider than they are tall, which collide as a ball as wide as they are and taller
+/// than they are (owner decision 2026-12-08 on #1692): their capsule's extra height is
+/// accepted, and no other body's. A bat collides at its body's width without its wings.
+const BALLS: &[&str] = &["Spider", "Lurker", "Adder", "Crayfish", "Toad", "Badger"];
+
 /// Known failures, by body, clip and check. Only shrinks (#1692 slices 2–7 fix them).
 #[rustfmt::skip]
 const KNOWN: &[(&str, &str, &str)] = &[
@@ -39,7 +44,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Wolf", "react-Shove", "hurt.max"),
     ("Druid companion wolf", "react-Knockback", "hurt.max"),
     ("Druid companion wolf", "react-Shove", "hurt.max"),
-    ("Druid wolf form", "-", "height"),
     // #1718 makes the humanoid a joint-chain skeleton: its forearm and hand are two thin
     // segments (5 cm) where one fitted capsule held both, so a strike key three ticks from
     // the drawn arm leaves more of them outside the mesh (the strikes' existing exceptions).
@@ -253,32 +257,19 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Toad", "bite-heavy", "hurt.p95"),
     ("Toad", "bite-heavy", "hurt.max"),
     ("Druid wolf form", "idle", "hurt.p95"),
-    ("Druid wolf form", "idle", "hurt.max"),
-    ("Druid wolf form", "idle", "hurt.outside"),
     ("Druid wolf form", "walk", "hurt.p95"),
-    ("Druid wolf form", "walk", "hurt.outside"),
     ("Druid wolf form", "run", "hurt.p95"),
-    ("Druid wolf form", "run", "hurt.max"),
-    ("Druid wolf form", "run", "hurt.outside"),
     ("Druid wolf form", "bite-quick", "hurt.p95"),
     ("Druid wolf form", "bite-quick", "hurt.max"),
-    ("Druid wolf form", "bite-quick", "hurt.outside"),
     ("Druid wolf form", "bite-heavy", "hurt.p95"),
     ("Druid wolf form", "bite-heavy", "hurt.max"),
-    ("Druid wolf form", "bite-heavy", "hurt.outside"),
     ("Druid wolf form", "react-FlinchLeft", "hurt.p95"),
-    ("Druid wolf form", "react-FlinchLeft", "hurt.outside"),
     ("Druid wolf form", "react-FlinchRight", "hurt.p95"),
-    ("Druid wolf form", "react-FlinchRight", "hurt.outside"),
     ("Druid wolf form", "react-Stagger", "hurt.p95"),
-    ("Druid wolf form", "react-Stagger", "hurt.max"),
-    ("Druid wolf form", "react-Stagger", "hurt.outside"),
     ("Druid wolf form", "react-Knockback", "hurt.p95"),
     ("Druid wolf form", "react-Knockback", "hurt.max"),
-    ("Druid wolf form", "react-Knockback", "hurt.outside"),
     ("Druid wolf form", "react-Shove", "hurt.p95"),
     ("Druid wolf form", "react-Shove", "hurt.max"),
-    ("Druid wolf form", "react-Shove", "hurt.outside"),
     ("Druid companion wolf", "idle", "hurt.p95"),
     ("Druid companion wolf", "walk", "hurt.p95"),
     ("Druid companion wolf", "run", "hurt.p95"),
@@ -306,28 +297,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Bat", "bite-heavy", "bite.peak"),
     ("Badger", "bite-heavy", "bite.peak"),
     ("Humanoid holding TwoHanded", "idle", "collision.overhang"),
-    ("Wolf", "idle", "collision.air"),
-    ("Wolf", "idle", "collision.overhang"),
-    ("Rat", "idle", "collision.air"),
-    ("Rat", "idle", "collision.overhang"),
-    ("Boar", "idle", "collision.air"),
-    ("Boar", "idle", "collision.overhang"),
-    ("Bear", "idle", "collision.overhang"),
-    ("Spider", "idle", "collision.overhang"),
-    ("Lurker", "idle", "collision.overhang"),
-    ("Lynx", "idle", "collision.air"),
-    ("Lynx", "idle", "collision.overhang"),
-    ("Adder", "idle", "collision.overhang"),
-    ("Bat", "idle", "collision.overhang"),
-    ("Crayfish", "idle", "collision.overhang"),
-    ("Ram", "idle", "collision.air"),
-    ("Ram", "idle", "collision.overhang"),
-    ("Toad", "idle", "collision.overhang"),
-    ("Druid wolf form", "idle", "collision.top"),
-    ("Druid wolf form", "idle", "collision.air"),
-    ("Druid wolf form", "idle", "collision.overhang"),
-    ("Druid companion wolf", "idle", "collision.air"),
-    ("Druid companion wolf", "idle", "collision.overhang"),
     // The monsters (#1704) enter with the beasts' fixed move pose and their own weapons: the
     // ogre's club over its head and down 1.3 m past its arm, the skeleton's sword ahead.
     ("Mirefin", "idle", "hurt.outside"),
@@ -565,7 +534,23 @@ fn failures() -> Vec<Failure> {
         let [radius, top] = body.capsule.map(i32::from);
         let [mesh_top, half_width, half_length] = body.idle.map(i32::from);
         let limit = percent(h, COLLISION_TOP_PERCENT);
-        if (top - mesh_top).abs() as f32 > limit {
+        // A body wider than tall collides as a ball as wide as it (owner decision 2026-12-08):
+        // its top is the ball's, above the body, for exactly the bodies `BALLS` names.
+        let ball = 2 * radius > i32::from(h);
+        if ball != BALLS.contains(&body.body) {
+            let what = if ball {
+                format!("a {radius} cm ball on a {h} cm body, not named in BALLS")
+            } else {
+                format!("named in BALLS, but its {radius} cm radius fits its {h} cm height")
+            };
+            fail(body.body, "idle", "collision.ball", what);
+        }
+        if ball {
+            if top != 2 * radius {
+                let what = format!("ball top {top} cm, its diameter {} cm", 2 * radius);
+                fail(body.body, "idle", "collision.top", what);
+            }
+        } else if (top - mesh_top).abs() as f32 > limit {
             let what = format!("capsule top {top} cm, idle mesh top {mesh_top} cm (±{limit})");
             fail(body.body, "idle", "collision.top", what);
         }

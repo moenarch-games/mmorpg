@@ -188,7 +188,57 @@ struct TemplateSource {
     damage_per_level: u16,
     swing_ms: u32,
     respawn_ms: u32,
-    half_extents_cm: [i32; 3],
+    /// The collision box's half extents, for a body whose width is not derived: humanoids,
+    /// props, and beasts wider than they are tall.
+    #[serde(default)]
+    half_extents_cm: Option<[i32; 3]>,
+    /// The body's one height (#1692) for a beast whose capsule takes its radius from its width
+    /// (`hurt::body::collision_half_width`): its box is that height and that width.
+    #[serde(default)]
+    height_cm: Option<i32>,
+}
+
+/// A template's collision box: authored, or for a beast whose radius comes from its width
+/// (owner decision, Atlas 5.2.i1692) its height and the width its body description derives.
+fn template_half_extents(
+    row: &TemplateSource,
+    family: CreatureFamily,
+    prop: bool,
+) -> Result<[i32; 3], String> {
+    let derived = |height: i32| {
+        crate::hurt_volume::family_plan(family)
+            .filter(|_| !prop)
+            .and_then(|plan| crate::hurt::body::collision_half_width(plan, height))
+    };
+    match (row.half_extents_cm, row.height_cm) {
+        (Some(half), None) => match derived(2 * half[1]) {
+            Some(width) => Err(format!(
+                "template {} ({}): a {family:?} collides at its width ({width} cm across at \
+                 {} cm, #1692); give its `height_cm` instead of `half_extents_cm`",
+                row.id,
+                row.name,
+                2 * half[1]
+            )),
+            None => Ok(half),
+        },
+        (None, Some(height)) if height > 0 && height % 2 == 0 => derived(height)
+            .map(|width| [width, height / 2, width])
+            .ok_or_else(|| {
+                format!(
+                    "template {} ({}): a {family:?} {height} cm tall has no width derived from its \
+                     body; give its `half_extents_cm`",
+                    row.id, row.name
+                )
+            }),
+        (None, Some(height)) => Err(format!(
+            "template {} ({}): height_cm {height} is not a positive even number",
+            row.id, row.name
+        )),
+        _ => Err(format!(
+            "template {} ({}): give exactly one of `height_cm` and `half_extents_cm`",
+            row.id, row.name
+        )),
+    }
 }
 
 /// Every family file's templates, ordered by ID.
@@ -255,6 +305,11 @@ fn parse_template(
     };
     let swing_ticks = u16::try_from(crate::long_ticks_from_ms(row.swing_ms))
         .map_err(|_| format!("template {}: swing too long", row.id))?;
+    let half_extents = template_half_extents(
+        &row,
+        family,
+        matches!(behaviour, CreatureBehaviour::Prop(_)),
+    )?;
     Ok(CreatureTemplate {
         id,
         name: row.name,
@@ -269,7 +324,7 @@ fn parse_template(
         damage_per_level: row.damage_per_level,
         swing_ticks,
         respawn_ticks: crate::long_ticks_from_ms(row.respawn_ms),
-        half_extents: row.half_extents_cm,
+        half_extents,
     })
 }
 

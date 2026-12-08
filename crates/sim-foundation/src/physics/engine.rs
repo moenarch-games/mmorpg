@@ -1005,9 +1005,10 @@ impl World {
                     continue;
                 };
                 if result.translation != Vector::ZERO || result.depenetration != Vector::ZERO {
-                    // A trimmed capsule (#1605) sits its rise above the body's centre; an
-                    // untrimmed one's rise is zero, which leaves its position exact.
-                    let rise = body.trim.rise();
+                    // A trimmed capsule (#1605) or a wide body's ball (#1692) sits its rise
+                    // above the body's centre; any other one's rise is zero, which leaves its
+                    // position exact.
+                    let rise = body.rise();
                     body.position = self
                         .engine
                         .body(result.body)
@@ -1367,8 +1368,9 @@ impl World {
     /// Whether a static face too steep to stand on lies just ahead of `body` along its
     /// horizontal velocity and facing it within 45° (#1640): a riser a walk heads into. One short
     /// sweep of the sphere at the foot of its capsule, as far as the contact offset and
-    /// [`RISER_REACH_UNITS`]: the feet alone, whatever its capsule's trim (a restored world
-    /// grows capsules back from low, so the trim is no canonical state).
+    /// [`RISER_REACH_UNITS`]: the feet alone, whatever its capsule's top and bottom trim (a restored
+    /// world grows capsules back from low, so they are no canonical state), as narrow as its side
+    /// trim (#1692).
     fn riser_ahead(&self, body: &RigidBody) -> Result<bool, PhysicsError> {
         let [x, _, z] = body.velocity;
         let length = libm::hypotf(x, z);
@@ -1377,7 +1379,7 @@ impl World {
         }
         let reach = self.settings.offset + RISER_REACH_UNITS;
         let ahead = Vector(x / length * reach, 0.0, z / length * reach);
-        let radius = super::capsule_dimensions(body.half_extents).1;
+        let radius = body.capsule().1;
         #[allow(clippy::cast_precision_loss)]
         let feet = body.position[1] - body.half_extents.y as f32 + radius;
         let cast = ShapeCast::new(
@@ -1432,11 +1434,14 @@ impl World {
         centre: [f32; 3],
         half_extents: [f32; 3],
     ) -> Result<Vec<BodyId>, PhysicsError> {
-        let radius = half_extents[0].max(half_extents[2]).min(half_extents[1]);
+        // As `capsule_dimensions` and `capsule_lift`: a wide body is a ball on its feet (#1692).
+        let radius = half_extents[0].max(half_extents[2]);
         let half_height = (half_extents[1] - radius).max(0.0);
+        let lift = (radius - half_extents[1]).max(0.0);
+        let [x, y, z] = centre;
         self.overlap_pose(QueryPose::new(
             Shape::capsule(half_height, radius),
-            vector(centre),
+            vector([x, y + lift, z]),
         ))
     }
 
@@ -1548,7 +1553,9 @@ impl World {
         if translation == [0.0; 3] {
             return None;
         }
-        let pose = QueryPose::new(capsule(half_extents), vector(origin));
+        let [x, y, z] = origin;
+        let lift = super::capsule_lift(half_extents);
+        let pose = QueryPose::new(capsule(half_extents), vector([x, y + lift, z]));
         self.cast_pose(pose, translation, QueryFilter::default(), accept)
     }
 

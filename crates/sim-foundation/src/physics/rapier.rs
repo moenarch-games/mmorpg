@@ -150,10 +150,11 @@ fn lifted(value: [f32; 3]) -> Vector {
     metres(value) + Vector::new(0.0, CONTACT_OFFSET, 0.0)
 }
 
-/// Where moving `body`'s trimmed capsule (#1605) sits in Rapier with its centre at `position`.
+/// Where moving `body`'s trimmed capsule (#1605) or wide body's ball (#1692) sits in Rapier
+/// with its centre at `position`.
 fn raised(body: &RigidBody, position: [f32; 3]) -> Vector {
     let [x, y, z] = position;
-    lifted([x, y + body.trim.rise(), z])
+    lifted([x, y + body.rise(), z])
 }
 
 /// Moving `body`'s capsule, trimmed as it is (#1605), in metres.
@@ -1152,8 +1153,9 @@ impl World {
         if length == 0.0 {
             return false;
         }
-        // The sphere at the foot of its capsule, whatever the trim, as on the Physics Engine arm.
-        let radius = super::capsule_dimensions(body.half_extents).1;
+        // The sphere at the foot of its capsule, whatever its top and bottom trim and as narrow as
+        // its side trim (#1692), as on the Physics Engine arm.
+        let radius = body.capsule().1;
         #[allow(clippy::cast_precision_loss)]
         let feet = body.position[1] - body.half_extents.y as f32 + radius;
         let queries = self.world.broad_phase.as_query_pipeline(
@@ -1282,13 +1284,16 @@ impl World {
             &self.world.colliders,
             QueryFilter::default(),
         );
-        let radius = half_extents[0].max(half_extents[2]).min(half_extents[1]);
+        // As `capsule_dimensions` and `capsule_lift`: a wide body is a ball on its feet (#1692).
+        let radius = half_extents[0].max(half_extents[2]);
         let shape = Capsule::new_y(
             (half_extents[1] - radius).max(0.0) / UNITS_PER_METRE,
             radius / UNITS_PER_METRE,
         );
+        let lift = (radius - half_extents[1]).max(0.0);
+        let [x, y, z] = centre;
         let mut hits: Vec<_> = queries
-            .intersect_shape(Pose::from_translation(metres(centre)), &shape)
+            .intersect_shape(Pose::from_translation(metres([x, y + lift, z])), &shape)
             .map(|(_, collider)| BodyId(u64::try_from(collider.user_data).unwrap_or(u64::MAX)))
             .collect();
         hits.sort_unstable();
@@ -1420,7 +1425,9 @@ impl World {
         if translation == [0.0; 3] {
             return None;
         }
-        let pose = Pose::from_translation(metres(origin));
+        let [x, y, z] = origin;
+        let lift = super::capsule_lift(half_extents);
+        let pose = Pose::from_translation(metres([x, y + lift, z]));
         self.cast_capsule(&capsule(half_extents), &pose, translation, hits)
     }
 

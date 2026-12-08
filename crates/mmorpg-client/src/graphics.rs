@@ -3214,7 +3214,9 @@ mod tests {
     /// Greyhaven wolf; the cameras follow a jumper or roller. The #1672 cases strike a Greyhaven
     /// wolf and bear (an ordinary hit, a critical one and Shield Bash), the cameras on the beast
     /// through its own reaction. The #1692 case pulls a Greyhaven wolf with a Ranger's Aimed Shot
-    /// from 15 m, the cameras on the wolf running in. Each clip is an H.264
+    /// from 15 m, the cameras on the wolf running in. The #1692 slice 6 cases draw every body's
+    /// collision capsule: a Druid shifting to the wolf and back (`wolf-form`), a Warden in a wolf
+    /// pack (`wolf-pack`) and a cave spider's ball (`spider-ball`). Each clip is an H.264
     /// MP4 `<case>.mp4` in `MMORPG_COMBAT_VIDEOS`, with its first contact frame `<case>.png`;
     /// `MMORPG_COMBAT_ONLY` keeps the cases whose name contains it. Needs `ffmpeg`.
     #[test]
@@ -3286,11 +3288,17 @@ mod tests {
             // Necromancer raises a skeleton and sends it at a field rat.
             Monster(mmorpg_core::CreatureFamily),
             Raise,
+            // #1692 slice 6, every body's collision capsule drawn: a Druid takes the wolf's
+            // shape, runs at a standing Cleric, backs off and returns to caster form; a
+            // Warden among a Greyhaven wolf pack; a cave spider's ball engaging a Warden.
+            Shift,
+            Pack,
+            Ball,
         }
         use Act::{
-            Beast, Cast, Chain, Chase, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle, Jump,
-            Kerb, Knock, Land, Ledge, Light, Monster, Over, Raise, Recover, Roll, Run, Running,
-            Shot, Staggered, Struck, Under, Walk,
+            Ball, Beast, Cast, Chain, Chase, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle,
+            Jump, Kerb, Knock, Land, Ledge, Light, Monster, Over, Pack, Raise, Recover, Roll, Run,
+            Running, Shift, Shot, Staggered, Struck, Under, Walk,
         };
         // The commands a step case's walker sends on `frame` (#1640): up (+Z) and back down.
         let step_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -3523,6 +3531,9 @@ mod tests {
         ];
         let mut cases = cases;
         cases.push((PlayerClass::Ranger, None, "bow", Chase));
+        cases.push((PlayerClass::Druid, None, "staff", Shift));
+        cases.push((PlayerClass::Warden, None, "sword", Pack));
+        cases.push((PlayerClass::Warden, None, "sword", Ball));
         for family in [
             mmorpg_core::CreatureFamily::Wolf,
             mmorpg_core::CreatureFamily::Bear,
@@ -3581,6 +3592,9 @@ mod tests {
                     Struck(mmorpg_core::CreatureFamily::Bear, _) => "bear-knockback",
                     Struck(..) => "beast-hit",
                     Chase => "wolf-chase",
+                    Shift => "wolf-form",
+                    Pack => "wolf-pack",
+                    Ball => "spider-ball",
                 };
                 let name = format!("{}-{label}-{act_name}", class.name().to_lowercase());
                 if !name.contains(&only) {
@@ -3792,10 +3806,26 @@ mod tests {
                 // beast's case (#1672) stands as far before its family's spawn nearest the green
                 // as its body is deep, plus 0.6 m.
                 let mut beast = None;
-                let feet = if matches!(act, Beast | Chase | Struck(..) | Monster(_) | Raise) {
+                let feet = if matches!(
+                    act,
+                    Beast | Chase | Struck(..) | Monster(_) | Raise | Pack | Ball
+                ) {
                     let family = match act {
                         Struck(family, _) | Monster(family) => family,
+                        Ball => mmorpg_core::CreatureFamily::Spider,
                         _ => mmorpg_core::CreatureFamily::Wolf,
+                    };
+                    // A pack's case (#1692) stands at the wolf with the most wolves spawned
+                    // within 8 m of it.
+                    let crowd = |at: [i32; 2], spawns: &[&mmorpg_core::CreatureSpawn]| {
+                        spawns
+                            .iter()
+                            .filter(|other| {
+                                (i64::from(other.position[0] - at[0])).pow(2)
+                                    + (i64::from(other.position[1] - at[1])).pow(2)
+                                    <= 800 * 800
+                            })
+                            .count()
                     };
                     // The aggressive wolf spawned nearest the green, where its body stands.
                     let wolves: Vec<_> = content
@@ -3840,17 +3870,34 @@ mod tests {
                     let chosen = std::env::var("MMORPG_COMBAT_SPAWN")
                         .ok()
                         .and_then(|id| id.parse::<u32>().ok());
-                    let spawn = content
+                    let family_spawns: Vec<_> = content
                         .creature_spawns()
                         .iter()
                         .filter(|spawn| wolves.contains(&spawn.template))
                         .filter(dry)
                         .filter(|spawn| chosen.is_none_or(|id| spawn.id.get() == id))
-                        .min_by_key(|spawn| {
-                            (i64::from(spawn.position[0]) + 1_550).pow(2)
-                                + (i64::from(spawn.position[1]) - 1_250).pow(2)
-                        })
-                        .unwrap();
+                        .collect();
+                    let spawn = if act == Pack {
+                        family_spawns
+                            .iter()
+                            .copied()
+                            .max_by_key(|spawn| {
+                                (
+                                    crowd(spawn.position, &family_spawns),
+                                    std::cmp::Reverse(spawn.id),
+                                )
+                            })
+                            .unwrap()
+                    } else {
+                        family_spawns
+                            .iter()
+                            .copied()
+                            .min_by_key(|spawn| {
+                                (i64::from(spawn.position[0]) + 1_550).pow(2)
+                                    + (i64::from(spawn.position[1]) - 1_250).pow(2)
+                            })
+                            .unwrap()
+                    };
                     let body = zone
                         .hitbox_debug()
                         .bodies
@@ -3866,6 +3913,8 @@ mod tests {
                         Chase => 1_500,
                         Monster(family) => mmorpg_core::attack_reach(family) + 80,
                         Raise => 300,
+                        Pack => 150,
+                        Ball => body.half[0].max(body.half[2]) + 150,
                         _ => body.half[0].max(body.half[2]) + 60,
                     };
                     [
@@ -3885,7 +3934,8 @@ mod tests {
                     Shot => 600,
                     Jump | Roll | Land | Recover | Death | Beast | Monster(_) | Raise | Over
                     | Under | Flight | FlightWalk | Kerb | Ledge | Light | Heavy | Knock | Down
-                    | Staggered | Struck(..) | Chase => 130,
+                    | Staggered | Struck(..) | Chase | Pack | Ball => 130,
+                    Shift => 300,
                     Guard => 120,
                     Idle => 300,
                     Walk | Run => 3_000,
@@ -3935,6 +3985,11 @@ mod tests {
                         .taught
                         .insert(mmorpg_core::ability::ids::RAISE_SKELETON);
                 }
+                // A pack's Warden (#1692) is the wolves' level, so the whole pack takes it on
+                // (its fresh record's health is a level-1 body's, within that level's).
+                if act == Pack {
+                    striker.level = 2;
+                }
                 zone.admit_character(1, &striker).unwrap();
                 let target_at = [feet[0], feet[1], feet[2] + gap];
                 if !matches!(
@@ -3950,6 +4005,8 @@ mod tests {
                         | Kerb
                         | Ledge
                         | Struck(..)
+                        | Pack
+                        | Ball
                 ) {
                     // A walker's snare is the target Ranger's Concussive Shot.
                     let class = if act == Walk {
@@ -4223,6 +4280,9 @@ mod tests {
                     Knock => (130, &[]),
                     Struck(..) => (150, &[]),
                     Chase => (330, &[]),
+                    Shift => (260, &[]),
+                    Pack => (360, &[]),
+                    Ball => (240, &[]),
                     Down => (160, &[]),
                     Staggered => (120, &[]),
                 };
@@ -4424,6 +4484,42 @@ mod tests {
                             commands.extend(reaction_script(act, frame_index));
                             target_commands.extend(target_script(act, frame_index));
                         }
+                        // The Druid shifts, runs at the Cleric 3 m ahead (sliding round it), backs
+                        // off and shifts back (#1692 slice 6).
+                        Shift => {
+                            let wolf_form = ZoneCommand::UseAbility {
+                                ability: mmorpg_core::ability::ids::WOLF_FORM.get(),
+                                target: None,
+                                facing: Some(0),
+                            };
+                            let back = ZoneCommand::Move {
+                                forward: -1,
+                                strafe: 0,
+                                facing: 0,
+                            };
+                            match frame_index {
+                                0 | 100 | 135 => commands.push(stop),
+                                10 | 160 => commands.push(wolf_form),
+                                40 => commands.push(run),
+                                115 => commands.push(back),
+                                _ => {}
+                            }
+                            if frame_index == 30 {
+                                let trim = zone
+                                    .hitbox_debug()
+                                    .bodies
+                                    .into_iter()
+                                    .find(|body| body.entity == EntityRef::Player(1))
+                                    .map(|body| body.trim);
+                                assert_eq!(trim, Some([0, 90, 12]), "the Druid is the wolf");
+                            }
+                        }
+                        // The pack and the spider come to the Warden, which stands.
+                        Pack | Ball => {
+                            if frame_index == 0 {
+                                commands.push(stop);
+                            }
+                        }
                         // The Ranger pulls the wolf, then stands while it runs in.
                         Chase => {
                             if frame_index == 0
@@ -4499,7 +4595,7 @@ mod tests {
                     // A jump or roll carries the striker away: the cameras follow its body.
                     if matches!(
                         act,
-                        Jump | Roll | Land | Recover | Over | Under | Walk | Run
+                        Jump | Roll | Land | Recover | Over | Under | Walk | Run | Shift
                     ) && let Some(body) = debug
                         .bodies
                         .iter()
@@ -4687,13 +4783,19 @@ mod tests {
                                 );
                             }
                             // The striker's collision capsule (#1605), trimmed by its posture, where
-                            // the zone holds it now: green standing, yellow trimmed.
-                            if body.entity == EntityRef::Player(1) {
+                            // the zone holds it now: green standing, yellow trimmed. A collision
+                            // case (#1692 slice 6) draws every body's, others in blue, a wide body
+                            // as the ball on its feet.
+                            let striker = body.entity == EntityRef::Player(1);
+                            if striker || matches!(act, Shift | Pack | Ball) {
                                 let [x, y, z] = body.centre;
-                                let radius = body.half[0];
+                                let radius = body.half[0].max(body.half[2]) - body.trim[2];
                                 let bottom = y - body.half[1] + body.trim[0];
-                                let top = y + body.half[1] - body.trim[1];
-                                let colour = if body.trim == [0, 0] {
+                                let top =
+                                    (y + body.half[1] - body.trim[1]).max(bottom + 2 * radius);
+                                let colour = if !striker {
+                                    [70, 150, 255]
+                                } else if body.trim == [0, 0, 0] {
                                     [60, 255, 90]
                                 } else {
                                     [255, 230, 40]

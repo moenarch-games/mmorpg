@@ -223,7 +223,11 @@ mod tests {
             ramp(2, 100, 173, RampRise::PosZ),
         ]);
         drop_in(&mut world, [0, 300, 0], 0);
-        let low = sim_foundation::physics::Trim { bottom: 0, top: 60 };
+        let low = sim_foundation::physics::Trim {
+            bottom: 0,
+            top: 60,
+            side: 0,
+        };
         world.set_trim(BODY, low).unwrap();
         for _ in 0..120 {
             world.step().unwrap();

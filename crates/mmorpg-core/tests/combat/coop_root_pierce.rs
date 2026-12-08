@@ -239,6 +239,23 @@ fn play() -> Fight {
             continue;
         };
         loosed = matches!(command, ZoneCommand::UseAbility { .. });
+        if loosed {
+            // The arrow arcs through its selection's centre (#884): the far wolf's, so it
+            // passes the near one on its way and is still high enough at the far one. Arcing
+            // through the near one, it can fall under the far one's belly between its legs: the
+            // wolves' narrower bodies (#1692 slice 6) line them up 21 m out, where it did.
+            let distance = |wolf| offset(&view, RANGER, creature(wolf)).map_or(0.0, length);
+            let far = if distance(fen_pack::LEAD) >= distance(fen_pack::FOLLOWER) {
+                fen_pack::LEAD
+            } else {
+                fen_pack::FOLLOWER
+            };
+            send(
+                &mut zone,
+                RANGER,
+                ZoneCommand::SelectTarget(Some(creature(far))),
+            );
+        }
         send(&mut zone, RANGER, command);
     }
     assert!(rooted, "the lead wolf charged");

@@ -291,7 +291,9 @@ fn check_invariants(
         for unit in units {
             let [x, y, z] = unit.body.exact_position();
             let shape = capsule(unit);
-            let centre = [x, y + CONTACT_OFFSET_UNITS, z];
+            // A wide body's ball stands on its feet, above its box's centre (#1692).
+            let lift = mmorpg_core::physics::capsule_lift(unit.body.half_extents());
+            let centre = [x, y + lift + CONTACT_OFFSET_UNITS, z];
             let mut deepest = None;
             let mut closest = f32::INFINITY;
             let open = open_floor(zone, unit);
@@ -376,7 +378,9 @@ fn check_invariants(
 fn capsule_gap(a: &UnitBody, b: &UnitBody) -> f32 {
     let ((sa, ra), (sb, rb)) = (capsule(a), capsule(b));
     let (p, q) = (a.body.exact_position(), b.body.exact_position());
-    let vertical = ((p[1] - q[1]).abs() - sa - sb).max(0.0);
+    // A wide body's ball stands on its feet (#1692).
+    let lift = |unit: &UnitBody| mmorpg_core::physics::capsule_lift(unit.body.half_extents());
+    let vertical = ((p[1] + lift(a) - q[1] - lift(b)).abs() - sa - sb).max(0.0);
     (p[0] - q[0]).hypot(p[2] - q[2]).hypot(vertical) - ra - rb
 }
 

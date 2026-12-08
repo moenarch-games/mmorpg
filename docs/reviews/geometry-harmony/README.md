@@ -218,7 +218,7 @@ The audit now also generates each body plan's **body description** (Atlas 5.2.i1
 approved thresholds; each failure names its body, clip, check and frame. Today's failures are
 listed there in `KNOWN`, which only shrinks: a fixed one fails the test until it leaves the list.
 `body_description_is_current` fails when the models, the zone's hurt or trace tables, the
-manifest or the templates' heights move without the description being measured again:
+manifest or the templates' heights or collision boxes move without the description being measured again:
 
 ```sh
 scripts/fetch-bundles.sh
@@ -439,3 +439,86 @@ joint-chain skeleton, at the drawn body's place.*
 
 The monsters kit's upright bodies (#1704: the Mirefin, the ogre and the raised skeleton) have a
 rig of their own and keep their fitted capsules in this slice.
+
+## One size per body (slice 6)
+
+**Beasts collide at their width** (owner decision (a), Atlas 5.2.i1692). A beast template now
+gives only its one height (`height_cm` in `content/greyhaven/creatures/*.json`); its box is that
+height and as wide as its body description's idle footprint at that height
+(`hurt::body::collision_half_width`, half the idle width), so its muzzle and tail overhang the
+capsule by half its length less its width, which `bodies_agree_with_their_shapes` checks per body
+(`collision.overhang`, named with the overhang and the accepted amount). The loader refuses an
+authored width for a body whose width is derived, and a height for one that has none.
+
+| Template (height) | Capsule radius before → after | Overhang fore and aft (accepted) |
+| --- | --- | --- |
+| Timber Wolf (90) | 40 → 18 | 71 |
+| Grain Rat (30) | 15 (box 25) → 10 | 35 |
+| Young Boar (90) ⚠ #961 | 45 → 21 | 50 |
+| Ironback (120) ⚠ #961 | 60 → 28 | |
+| Brown Bear (130) ⚠ #961 | 50 → 38 | 60 |
+| Old Scarback (156) ⚠ #961 | 60 → 45 | |
+| Forest Lynx (80) | 30 → 15 | 28 |
+| Highland Ram (100) | 49 → 33 | 32 |
+| Southwood Stag (200) | 45 → 45 | 40 |
+| Druid companion wolf (80) | 25 → 16 | 64 |
+
+Centimetres; the overhang is the first template of each plan's idle body, as the agreement
+measures it. Every capsule is its body's height, as before.
+
+**The Druid's wolf form is one size.** It was drawn 80 cm tall (the companion's height), struck
+at 90 cm and collided as the 180 cm player. It is now drawn, struck and collides at the Timber
+Wolf's 90 cm and the wolf's width (`WOLF_FORM_HALF_EXTENTS_UNITS`, [18, 45, 18]). Its box stays
+the player's, so its feet, projections and every rule read the same body; its capsule is trimmed
+inside it (`WOLF_FORM_TRIM`: 90 off the top and 12 all round), a new `side` of the physics
+`Trim` of #1605 that narrows the capsule as tall as before. Shifting shrinks the capsule at once;
+shifting back grows its top only into room a cast finds clear, as a roll's does, then its width
+only where the wider capsule overlaps no other body, players and creatures included (a Druid
+that returns to caster form in a gap narrower than 60 cm, or pressed against another body, stays
+narrow until it is clear), raised the little a slope needs
+(`sim_movement::posture::settle_to`). The companion is drawn, struck and collides at its own
+80 cm and the wolf's width there.
+
+**Wider than tall: a ball as wide as the body** (owner decision 2026-12-08 on #1692). Six bodies
+are wider than they are tall, so a radius from their width would pass half their height. They
+take the same derived radius, and their capsule is a ball as wide as the body, standing on the
+box's feet and taller than the body (`physics::capsule_dimensions` no longer clamps the radius to
+half the height; `capsule_lift` raises the ball so its bottom is the box's). Their box, feet,
+drawn and struck height stay the body's. The checks accept the ball's height for exactly these
+bodies (`BALLS` in `checks.rs`; any other body whose capsule rises above it fails
+`collision.ball`).
+
+| Template (height) | Before: box half extents, capsule | After: box half extents, ball radius (top) | Half length |
+| --- | --- | --- | --- |
+| Cave Spider (46) | [40, 23, 40], 23 sphere | [46, 23, 46], 46 (92) | 71 |
+| Marsh Lurker (30) | [38, 15, 38], 15 sphere | [38, 15, 38], 38 (76) | 76 |
+| Marsh Adder (20) | [22, 10, 22], 10 sphere | [21, 10, 21], 21 (42) | 22 |
+| River Crayfish (32) | [50, 16, 50], 16 sphere | [34, 16, 34], 34 (68) | 69 |
+| Bog Toad (36) | [34, 18, 34], 18 sphere | [28, 18, 28], 28 (56) | 42 |
+| Millbrook Badger (36) | [34, 18, 34], 18 sphere | [19, 18, 19], 19 (38) | 51 |
+
+**The cave bat collides at its body's width, its wings overhanging** (owner decision 2026-12-08
+on #1692, after a ball as wide as its 99 cm wingspan kept its dive from biting: 8 dives, 0 hits).
+The generator measures every body's idle width and length without the joints of its wing
+volumes, so the bat's footprint is its body: 510‰ of its 38 cm, a 10 cm radius (it collided as
+a 19 cm sphere before), a capsule as tall as the bat. Its wings overhang that capsule by about
+40 cm each side, like a wolf's muzzle, accepted; the measured overhang across is in the audit's
+report (`capsule.across`). It dives, bites and recovers as before (`cave_bat`), and its
+`collision.overhang` exception left `KNOWN`.
+
+Exceptions: 321 → 285 (main's count includes the #1704 monsters' and #1718's). Every collision
+exception of the wolf, rat, boar, bear, lynx, ram, bat, wolf form, companion, spider, lurker,
+adder, crayfish and toad left `KNOWN` (the badger already passed), and so did the wolf form's
+height and its hurt exceptions, which came from drawing an 80 cm wolf over its 90 cm volumes.
+Hits still land on the volumes; collision only moves bodies, and the tests where it moved an
+outcome say why:
+
+- `vale-wolf-hunt`: a pack crowds the player less; the hunter steps in to its second wolf from
+  27 cm further along and falls there (`corpse-loot-resume`: a swing faces a wolf 0.26° apart).
+- `weapon_family_group`: the narrow wolves stand in line along a spear's thrust as often as two
+  stand in a sword's sweep, so the spear's multi-hits no longer trail the sword's.
+- `coop_root_pierce`: the wolves line up 21 m out, where an arrow arced through the near wolf
+  falls under the rooted one's belly; the Ranger now selects the far wolf, so the arc meets it.
+- `vale_basin`'s cave walk: the three cave spiders' balls fill the cavern mouth's passage when
+  they close on a walker, so the walk, which tests the way in, finds them dead.
+- The Greyfang bats stand 80 cm apart: their wingless 10 cm capsules leave them clear.

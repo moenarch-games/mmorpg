@@ -2607,9 +2607,10 @@ impl UnitPresenter {
                     id: id.clone(),
                     kind,
                     root: swim::lean(root, animation.attitude, f64::from(half[1]) * 2.),
-                    // The shifted Druid stands as tall as the companion wolf, on its own feet.
+                    // The shifted Druid is drawn at the wolf form's one height (#1692), the
+                    // height it is struck and collides at, on its own feet.
                     height: if shifted {
-                        f64::from(position_f32(mmorpg_core::COMPANION_HALF_EXTENTS_UNITS)[1]) * 2.
+                        f64::from(position_f32(mmorpg_core::WOLF_FORM_HALF_EXTENTS_UNITS)[1]) * 2.
                     } else {
                         f64::from(half[1]) * 2.
                     },

@@ -754,7 +754,8 @@ mod tests {
                 "minLevel": 1,
                 "maxLevel": 2,
                 "elite": false,
-                "halfExtents": [40, 45, 40],
+                // 0.9 m tall and as wide as its body (#1692 slice 6).
+                "halfExtents": [18, 45, 18],
                 "prop": null,
             })
         );

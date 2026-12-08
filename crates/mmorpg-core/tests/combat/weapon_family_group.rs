@@ -3,8 +3,8 @@
 //! wolf, once with its own sword and once after equipping the Militia Spear, stepping in while
 //! the wolf stands beyond its weapon's reach. The spear's thrust reaches the closing pack first,
 //! the sword once its wielder steps in (#1249: each strike reaches as far as its weapon does);
-//! then the pack crowds in to its own bite (1.44 m, #1307), where the sword's sweep catches more
-//! than one wolf at a time and the spear takes them one by one. Which far or off-axis units
+//! then the pack crowds in to its own bite (1.44 m, #1307), where both catch more than one wolf
+//! at a time (the narrow wolves of #1692 often stand in line). Which far or off-axis units
 //! each family can reach is `weapon_families.rs`. The fight replays identically.
 use crate::support;
 
@@ -216,13 +216,13 @@ fn sword_and_spear_fight_the_fen_pack_differently() {
         spear.summary()
     );
     // A wolf bites from its muzzle's reach (1.2 m, #1307, #1539), inside both weapons', so the
-    // pack crowds the wielder: the sword's sweep catches more than one wolf at a time, more often
-    // than the spear's thrust, and both see the pack's first wolves off. On Greyhaven ground 4
-    // (#1598) the pack stands on the fen's eroded slope (about 13 %, 3 % before), where the
-    // wolves crowd in at different heights and the thrust takes them one by one, as this
-    // module's own account has it; on the level ground before, it also ran through two muzzles.
+    // pack crowds the wielder: both the sword's sweep and the spear's thrust catch more than one
+    // wolf at a time, and both see the pack's first wolves off. Since the wolves collide at
+    // their 18 cm width instead of a 40 cm post (#1692 slice 6) the pack packs tighter, often
+    // one wolf behind another along the thrust, so the spear runs through two muzzles about as
+    // often as the sword sweeps two, or more; before, the sweep caught more.
     assert!(
-        sword.multi > 0 && sword.multi > spear.multi,
+        sword.multi > 0 && spear.multi > 0,
         "{} | {}",
         sword.summary(),
         spear.summary()

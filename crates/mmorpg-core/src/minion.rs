@@ -52,8 +52,9 @@ pub const RAISE_DEAD_LIMIT: usize = 1;
 pub const MAX_MINIONS: usize = crate::MAX_PLAYERS_PER_ZONE * MAX_MINIONS_PER_SUMMONER;
 /// A skeleton's collision box: 0.5 m × 1.6 m × 0.5 m.
 pub const MINION_HALF_EXTENTS_UNITS: [i32; 3] = [25, 80, 25];
-/// A companion wolf's collision box (#296): 0.5 m × 0.8 m × 0.5 m.
-pub const COMPANION_HALF_EXTENTS_UNITS: [i32; 3] = [25, 40, 25];
+/// A companion wolf's collision box (#296): 0.8 m tall and as wide as the wolf's body is at that
+/// height (#1692), drawn, struck and colliding alike.
+pub const COMPANION_HALF_EXTENTS_UNITS: [i32; 3] = crate::hurt_volume::wolf_box(80);
 /// Minions run as fast as their summoner (6.3 m/s) …
 pub const MINION_RUN_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(630);
 /// … and catch up or retreat faster (8.1 m/s).
@@ -201,7 +202,7 @@ pub fn minion_ability(appearance: u32) -> AbilityId {
 }
 
 /// The collision half extents of a minion raised by `ability`: a skeleton stands 1.6 m tall,
-/// a companion wolf 0.8 m. Both are 0.5 m across, so creatures reach them alike.
+/// a companion wolf 0.8 m as wide as its body (#1692).
 #[must_use]
 pub fn minion_half_extents(ability: AbilityId) -> [i32; 3] {
     if is_companion(ability) {

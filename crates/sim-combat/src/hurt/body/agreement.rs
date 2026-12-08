@@ -8,7 +8,7 @@ use super::{BodyAgreement, ClipFit, StrikeAgreement, Worst};
 use crate::melee::{StrikeVariant, WeaponFamily};
 
 /// The fingerprint of the models, clips, tables, manifest and heights this was measured from.
-pub const INPUTS: &str = "b3c908d51b160f0d81cfcf6b";
+pub const INPUTS: &str = "afbc8d2091729bd983e73c62";
 
 /// Every beast template: its plan, name and box height (cm).
 #[rustfmt::skip]
@@ -211,7 +211,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 90,
         hurt_cm: 90,
         box_cm: 90,
-        capsule: [40, 90],
+        capsule: [18, 90],
         idle: [90, 18, 89],
         bound_margin_cm: Some(-5),
         fits: &[
@@ -234,7 +234,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 30,
         hurt_cm: 30,
         box_cm: 30,
-        capsule: [15, 30],
+        capsule: [10, 30],
         idle: [30, 10, 45],
         bound_margin_cm: Some(-1),
         fits: &[
@@ -257,7 +257,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 90,
         hurt_cm: 90,
         box_cm: 90,
-        capsule: [45, 90],
+        capsule: [21, 90],
         idle: [90, 21, 71],
         bound_margin_cm: Some(-2),
         fits: &[
@@ -280,7 +280,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 130,
         hurt_cm: 130,
         box_cm: 130,
-        capsule: [50, 130],
+        capsule: [38, 130],
         idle: [130, 38, 98],
         bound_margin_cm: Some(-1),
         fits: &[
@@ -303,7 +303,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 46,
         hurt_cm: 46,
         box_cm: 46,
-        capsule: [23, 46],
+        capsule: [46, 92],
         idle: [46, 46, 71],
         bound_margin_cm: Some(0),
         fits: &[
@@ -326,7 +326,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 30,
         hurt_cm: 30,
         box_cm: 30,
-        capsule: [15, 30],
+        capsule: [38, 76],
         idle: [30, 38, 76],
         bound_margin_cm: Some(-3),
         fits: &[
@@ -349,7 +349,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 80,
         hurt_cm: 80,
         box_cm: 80,
-        capsule: [30, 80],
+        capsule: [15, 80],
         idle: [80, 15, 43],
         bound_margin_cm: Some(0),
         fits: &[
@@ -367,7 +367,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 20,
         hurt_cm: 20,
         box_cm: 20,
-        capsule: [10, 20],
+        capsule: [21, 42],
         idle: [20, 21, 22],
         bound_margin_cm: Some(0),
         fits: &[
@@ -384,8 +384,8 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 38,
         hurt_cm: 38,
         box_cm: 38,
-        capsule: [19, 38],
-        idle: [38, 50, 22],
+        capsule: [10, 38],
+        idle: [38, 10, 22],
         bound_margin_cm: Some(-1),
         fits: &[
         ClipFit { clip: "idle", p95: Worst { value: 24, at: "t14" }, max: Worst { value: 43, at: "t14" }, outside: Worst { value: 97, at: "t20" }, part: BodyPart::Wing },
@@ -401,7 +401,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 32,
         hurt_cm: 32,
         box_cm: 32,
-        capsule: [16, 32],
+        capsule: [34, 68],
         idle: [32, 34, 69],
         bound_margin_cm: Some(-4),
         fits: &[
@@ -437,7 +437,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 36,
         hurt_cm: 36,
         box_cm: 36,
-        capsule: [18, 36],
+        capsule: [19, 38],
         idle: [36, 19, 51],
         bound_margin_cm: Some(-1),
         fits: &[
@@ -455,7 +455,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 100,
         hurt_cm: 100,
         box_cm: 100,
-        capsule: [49, 100],
+        capsule: [33, 100],
         idle: [100, 33, 65],
         bound_margin_cm: Some(-2),
         fits: &[
@@ -473,7 +473,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 36,
         hurt_cm: 36,
         box_cm: 36,
-        capsule: [18, 36],
+        capsule: [28, 56],
         idle: [36, 28, 42],
         bound_margin_cm: Some(0),
         fits: &[
@@ -534,23 +534,23 @@ pub const BODIES: &[BodyAgreement] = &[
         body: "Druid wolf form",
         plan: BodyPlan::Wolf,
         height_of: "Druid wolf form",
-        drawn_cm: 80,
+        drawn_cm: 90,
         hurt_cm: 90,
-        box_cm: 180,
-        capsule: [30, 180],
-        idle: [80, 16, 80],
-        bound_margin_cm: Some(8),
+        box_cm: 90,
+        capsule: [18, 90],
+        idle: [90, 18, 89],
+        bound_margin_cm: Some(-5),
         fits: &[
-        ClipFit { clip: "idle", p95: Worst { value: 6, at: "t109" }, max: Worst { value: 10, at: "t82" }, outside: Worst { value: 61, at: "t125" }, part: BodyPart::Head },
-        ClipFit { clip: "walk", p95: Worst { value: 6, at: "t12" }, max: Worst { value: 9, at: "t10" }, outside: Worst { value: 79, at: "t39" }, part: BodyPart::Leg },
-        ClipFit { clip: "run", p95: Worst { value: 7, at: "t1" }, max: Worst { value: 14, at: "t1" }, outside: Worst { value: 92, at: "t2" }, part: BodyPart::Leg },
-        ClipFit { clip: "bite-quick", p95: Worst { value: 6, at: "t3" }, max: Worst { value: 13, at: "t11" }, outside: Worst { value: 80, at: "t18" }, part: BodyPart::Leg },
-        ClipFit { clip: "bite-heavy", p95: Worst { value: 7, at: "t29" }, max: Worst { value: 13, at: "t23" }, outside: Worst { value: 81, at: "t26" }, part: BodyPart::Leg },
-        ClipFit { clip: "react-FlinchLeft", p95: Worst { value: 6, at: "t33" }, max: Worst { value: 9, at: "t30" }, outside: Worst { value: 60, at: "t26" }, part: BodyPart::Head },
-        ClipFit { clip: "react-FlinchRight", p95: Worst { value: 6, at: "t33" }, max: Worst { value: 9, at: "t30" }, outside: Worst { value: 61, at: "t25" }, part: BodyPart::Head },
-        ClipFit { clip: "react-Stagger", p95: Worst { value: 6, at: "t1" }, max: Worst { value: 10, at: "t8" }, outside: Worst { value: 73, at: "t23" }, part: BodyPart::Leg },
-        ClipFit { clip: "react-Knockback", p95: Worst { value: 6, at: "t71" }, max: Worst { value: 10, at: "t3" }, outside: Worst { value: 63, at: "t19" }, part: BodyPart::Leg },
-        ClipFit { clip: "react-Shove", p95: Worst { value: 6, at: "t71" }, max: Worst { value: 10, at: "t3" }, outside: Worst { value: 63, at: "t19" }, part: BodyPart::Leg },
+        ClipFit { clip: "idle", p95: Worst { value: 5, at: "t0" }, max: Worst { value: 10, at: "t0" }, outside: Worst { value: 36, at: "t18" }, part: BodyPart::Leg },
+        ClipFit { clip: "walk", p95: Worst { value: 6, at: "t17" }, max: Worst { value: 9, at: "t35" }, outside: Worst { value: 39, at: "t16" }, part: BodyPart::Leg },
+        ClipFit { clip: "run", p95: Worst { value: 6, at: "t1" }, max: Worst { value: 10, at: "t1" }, outside: Worst { value: 34, at: "t8" }, part: BodyPart::Leg },
+        ClipFit { clip: "bite-quick", p95: Worst { value: 6, at: "t11" }, max: Worst { value: 12, at: "t11" }, outside: Worst { value: 33, at: "t5" }, part: BodyPart::Leg },
+        ClipFit { clip: "bite-heavy", p95: Worst { value: 6, at: "t22" }, max: Worst { value: 12, at: "t19" }, outside: Worst { value: 34, at: "t5" }, part: BodyPart::Leg },
+        ClipFit { clip: "react-FlinchLeft", p95: Worst { value: 6, at: "t18" }, max: Worst { value: 10, at: "t29" }, outside: Worst { value: 37, at: "t18" }, part: BodyPart::Leg },
+        ClipFit { clip: "react-FlinchRight", p95: Worst { value: 6, at: "t22" }, max: Worst { value: 10, at: "t34" }, outside: Worst { value: 36, at: "t19" }, part: BodyPart::Leg },
+        ClipFit { clip: "react-Stagger", p95: Worst { value: 6, at: "t5" }, max: Worst { value: 10, at: "t50" }, outside: Worst { value: 33, at: "t40" }, part: BodyPart::Leg },
+        ClipFit { clip: "react-Knockback", p95: Worst { value: 6, at: "t3" }, max: Worst { value: 11, at: "t62" }, outside: Worst { value: 36, at: "t54" }, part: BodyPart::Leg },
+        ClipFit { clip: "react-Shove", p95: Worst { value: 6, at: "t3" }, max: Worst { value: 11, at: "t62" }, outside: Worst { value: 36, at: "t54" }, part: BodyPart::Leg },
         ],
     },
     BodyAgreement {
@@ -560,7 +560,7 @@ pub const BODIES: &[BodyAgreement] = &[
         drawn_cm: 80,
         hurt_cm: 80,
         box_cm: 80,
-        capsule: [25, 80],
+        capsule: [16, 80],
         idle: [80, 16, 80],
         bound_margin_cm: Some(-4),
         fits: &[

@@ -313,8 +313,10 @@ bot = "hunter"
 tick = 5523
 # Where the hunter fell: on Greyhaven ground 4 (#1598), with smooth steps (#1640), 16 cm from
 # where it fell before; 3 cm further since its fists step in 1 cm nearer, their hook measured
-# at the rate it is played (#1692).
-position = [-9381, 1190, -1344]
+# at the rate it is played (#1692). 27 cm further since the wolves collide at their 18 cm width,
+# not a 40 cm post (#1692 slice 6): after the first kill the pack crowds it less, so it steps in
+# from a little further along.
+position = [-9403, 1190, -1360]
 
 [[expect]]
 kind = "position"
