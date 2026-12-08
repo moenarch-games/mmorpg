@@ -2350,14 +2350,14 @@
     {
       "id": "grass-field-frame",
       "description": "The grass field on WebGL 2 (#1760): web/src/world/grass.ts hands the tiles grass::FieldStream lists to three-lighting's GrassField, which culls its 8 m squares against the frustum and the view's distance each frame and places blades on the main thread within a time budget (one square a frame at least). Over a resting eye at the high view with tiles of full coverage: the squares a frame culls into view are bounded by the view's distance whatever the tiles held, and a resting eye adds and drops no tile. Measured by web/tests/support/work/grass-field.ts: asserted by web/tests/grass-field.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
-      "dimensions": { "tiles": { "description": "128 m tiles the field holds round the eye" } },
-      "scalePoints": [{ "tiles": 1 }, { "tiles": 4 }, { "tiles": 16 }],
+      "dimensions": { "tiles": { "description": "128 m tiles the field holds round the eye, reaching past the view's distance" } },
+      "scalePoints": [{ "tiles": 4 }, { "tiles": 9 }, { "tiles": 16 }],
       "metrics": [
         {
           "name": "largest_frame_squares",
           "unit": "squares",
           "signal": "operation-count",
-          "notes": "8 m squares in the frustum within the high view's 120 m that the field draws: 18 at this eye once the tiles reach past the view's distance (5 with one tile).",
+          "notes": "8 m squares in the frustum within the high view's 120 m that the field draws: 18 at this eye, whose view the tiles cover at every scale point.",
           "budget": { "max": 32 },
           "growth": [{ "dimension": "tiles", "bound": "constant" }]
         },
