@@ -121,6 +121,8 @@ pub fn exhaustive_projection(
             // Only Clerics store harm (#936).
             reckoning: 0,
             mastery: observer.mastery,
+            footing: combat.footing,
+            velocity: [0; 3],
             waystones: observer.waystones.clone(),
             discoveries: observer.discoveries.clone(),
             rares: observer.rares.clone(),

@@ -17,6 +17,7 @@ mod crossings;
 mod delving_heights;
 mod doors;
 mod environmental_damage;
+mod feel;
 mod hills;
 mod large_creatures;
 mod line_of_sight;

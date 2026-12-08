@@ -2727,6 +2727,8 @@ fn content_with_spawns(
                     .collect(),
             )?
             .with_depths_threshold(cave::depths_threshold())
+            // Players move by the tuning file's feel (#1763).
+            .with_movement_feel(crate::movement_feel().walk)
             .with_gather_nodes(ore::veins())?
             .with_training_yard(practice_yard::practice_yard())?,
     ))

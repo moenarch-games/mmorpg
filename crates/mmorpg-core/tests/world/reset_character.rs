@@ -52,7 +52,8 @@ impl Driver {
         self.send(arena::walk(SOUTH));
         self.run(30);
         self.send(arena::stand(SOUTH));
-        self.run(1);
+        // The stop ramp (#1763) settles the body before it is measured.
+        self.run(10);
         let [x1, z1] = self.xz();
         (x1 - x).hypot(z1 - z)
     }

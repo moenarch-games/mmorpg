@@ -5,10 +5,10 @@ t=2 alice accept_quest -> applied seq=1 epoch=1 npc=1 quest=1
 t=3 expect alice event error:out_of_range ok events[error:out_of_range]
 t=3 alice p1 e1 ack1 (-1550,90,1250) sees[] events[error:out_of_range]
 t=4 alice move -> applied seq=2 epoch=1 forward=1 strafe=0 facing=40960
-t=5 alice p1 e1 ack2 (-1557,90,1243) sees[]
+t=5 alice p1 e1 ack2 (-1551,90,1249) sees[]
 t=20 expect alice marker npc:1 ok npc=1 marker=available
 t=20 expect alice marker npc:2 ok npc=2 marker=none
-t=20 alice p1 e1 ack2 (-1669,90,1131) sees[]
+t=20 alice p1 e1 ack2 (-1650,90,1150) sees[]
 t=40 alice p1 e1 ack2 (-1759,90,1041) sees[]
 t=64 alice move -> applied seq=3 epoch=1 forward=0 strafe=0 facing=40960
 t=65 alice p1 e1 ack3 (-1759,90,1041) sees[]

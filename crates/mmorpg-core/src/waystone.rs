@@ -269,6 +269,7 @@ impl ZoneSimulation {
             player.swing_queued = false;
             player.melee = crate::MeleeState::default();
             player.repairing = None;
+            player.footing = sim_movement::Footing::STILL;
         });
         self.place_in_interest(crate::EntityRef::Player(player_id), position.x, position.z);
         Ok(())

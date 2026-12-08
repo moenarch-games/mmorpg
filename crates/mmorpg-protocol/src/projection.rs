@@ -235,6 +235,7 @@ fn pack(
         viewer.claimed_encounter.is_some(),
         viewer.reset_cooldown > 0,
         viewer.hold.is_some(),
+        moving(viewer),
     ]));
     if viewer.trainer_access != [0, 0] {
         payload.extend_from_slice(&viewer.trainer_access);
@@ -299,6 +300,13 @@ fn pack(
     payload.extend_from_slice(&viewer.breath.to_be_bytes());
     payload.extend_from_slice(&viewer.reckoning.to_be_bytes());
     encode_viewer_mastery(&mut payload, viewer.mastery);
+    // The viewer's motion (#1763): its walk's footing and exact velocity, while either is set.
+    if moving(viewer) {
+        encode_footing(&mut payload, viewer.footing);
+        for axis in viewer.velocity {
+            payload.extend_from_slice(&axis.to_be_bytes());
+        }
+    }
     encode_entity_ref(&mut payload, snapshot.target_of_target);
     snapshot.target_detail.cast.encode(&mut payload)?;
 
@@ -615,6 +623,7 @@ fn decode_projection(
         has_claim,
         has_reset_cooldown,
         has_hold,
+        has_footing,
     ] = read_flags(read_u8(payload, &mut offset)?)?;
     let trainer_access = if has_trainer {
         take(payload, &mut offset)?
@@ -725,6 +734,14 @@ fn decode_projection(
     let reckoning = u16::from_be_bytes(take(payload, &mut offset)?);
     // The viewer's sword and spear mastery (#915).
     let mastery = decode_viewer_mastery(payload, &mut offset)?;
+    let (footing, velocity) = if has_footing {
+        let footing = decode_footing(payload, &mut offset)?;
+        let velocity = [(); 3].map(|()| take(payload, &mut offset).map(i32::from_be_bytes));
+        let [x, y, z] = velocity;
+        (footing, [x?, y?, z?])
+    } else {
+        (mmorpg_core::Footing::STILL, [0; 3])
+    };
     let resource = match (class, resource_kind) {
         (None, 0) if resource_value == 0 && resource_max == 0 => None,
         (Some(choice), code) if code == resource_code(choice.class.resource()) => {
@@ -971,6 +988,8 @@ fn decode_projection(
             breath,
             reckoning,
             mastery,
+            footing,
+            velocity,
             waystones,
             discoveries,
             rares,
@@ -1047,6 +1066,40 @@ fn encode_viewer_mastery(payload: &mut Vec<u8>, mastery: mmorpg_core::WeaponMast
     for family in [mastery.sword, mastery.spear] {
         payload.push(u8::try_from(family.progress).unwrap_or(u8::MAX));
     }
+}
+
+/// Whether the viewer's motion travels (#1763): its footing or its exact velocity is set.
+fn moving(viewer: &mmorpg_core::ViewerState) -> bool {
+    viewer.footing != mmorpg_core::Footing::STILL || viewer.velocity != [0; 3]
+}
+
+/// The viewer's footing (#1763): its drive's `x` and `z` (`i32` subunits per tick), its ticks
+/// off the ground (`u8`) and its buffered jump's ticks (`u8`).
+pub(crate) fn encode_footing(payload: &mut Vec<u8>, footing: mmorpg_core::Footing) {
+    for axis in footing.drive {
+        payload.extend_from_slice(&axis.to_be_bytes());
+    }
+    payload.push(footing.air);
+    payload.push(footing.jump_buffer);
+}
+
+/// The footing [`encode_footing`] wrote; a buffered jump waits less than a second.
+pub(crate) fn decode_footing(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<mmorpg_core::Footing, ProtocolError> {
+    let x = i32::from_be_bytes(take(payload, offset)?);
+    let z = i32::from_be_bytes(take(payload, offset)?);
+    let air = read_u8(payload, offset)?;
+    let jump_buffer = read_u8(payload, offset)?;
+    if u16::from(jump_buffer) >= mmorpg_core::TICK_HZ {
+        return Err(ProtocolError::new("buffered jump is out of range"));
+    }
+    Ok(mmorpg_core::Footing {
+        drive: [x, z],
+        air,
+        jump_buffer,
+    })
 }
 
 fn decode_viewer_mastery(
@@ -1416,6 +1469,9 @@ pub(crate) mod tests {
                         progress: 3,
                     },
                 },
+                // A still walk travels as one flag bit; `the_viewer_footing_travels_when_set`.
+                footing: mmorpg_core::Footing::STILL,
+                velocity: [0; 3],
                 waystones: mmorpg_core::WaystoneSet::EMPTY,
                 discoveries: std::collections::BTreeSet::new(),
                 rares: std::collections::BTreeSet::new(),
@@ -1880,6 +1936,28 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(decoded.viewer.target, snapshot.viewer.target);
         assert!(decoded.viewer.claimed_encounter.is_none());
+    }
+
+    /// The viewer's motion (#1763) travels only while it moves: its footing and exact velocity
+    /// after its flag, which its predictor restarts from.
+    #[test]
+    fn the_viewer_footing_travels_when_set() {
+        let mut snapshot = fixture_snapshot();
+        let still = encode_snapshot(&snapshot).unwrap();
+        snapshot.viewer.footing = mmorpg_core::Footing {
+            drive: [-896, 2_688],
+            air: mmorpg_core::Footing::SPENT,
+            jump_buffer: 7,
+        };
+        snapshot.viewer.velocity = [-896, -1_024, 2_688];
+        let moving = encode_snapshot(&snapshot).unwrap();
+        // The footing's ten bytes and the exact velocity's twelve.
+        assert_eq!(moving.len(), still.len() + 22);
+        let decoded = decode_snapshot(&moving).unwrap().viewer;
+        assert_eq!(decoded.footing, snapshot.viewer.footing);
+        assert_eq!(decoded.velocity, snapshot.viewer.velocity);
+        snapshot.viewer.footing.jump_buffer = 60;
+        assert!(decode_snapshot(&encode_snapshot(&snapshot).unwrap()).is_err());
     }
 
     #[test]
@@ -2828,6 +2906,8 @@ pub(crate) mod tests {
                 breath: mmorpg_core::water::BREATH_MAX_TICKS,
                 reckoning: 0,
                 mastery: mmorpg_core::WeaponMastery::default(),
+                footing: mmorpg_core::Footing::STILL,
+                velocity: [0; 3],
                 waystones: mmorpg_core::WaystoneSet::EMPTY,
                 discoveries: std::collections::BTreeSet::new(),
                 rares: std::collections::BTreeSet::new(),

@@ -1301,11 +1301,10 @@ impl ZoneSimulation {
             return Ok(());
         }
         let target = EntityRef::Player(player_id);
-        if !self
-            .players
-            .get(&player_id)
-            .is_some_and(|player| player.is_alive())
-            || self.combat_blocked(source, target)
+        // A dodge roll inside the feel's invulnerable window evades the blow (#1763).
+        if !self.players.get(&player_id).is_some_and(|player| {
+            player.is_alive() && !player.roll.invulnerable(self.content.movement_feel())
+        }) || self.combat_blocked(source, target)
         {
             return Ok(());
         }
@@ -2025,6 +2024,7 @@ impl ZoneSimulation {
             player.jump_pending = false;
             player.roll = crate::Roll::Ready;
             player.tail = None;
+            player.footing = sim_movement::Footing::STILL;
             player.guard = crate::GuardState::default();
         });
         self.notify(player_id, ZoneEvent::Died { entity, killer });

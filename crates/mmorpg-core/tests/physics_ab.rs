@@ -78,8 +78,8 @@ const SLOPE_DIVERGENCE_PER_UNIT: f32 = 0.002;
 const SLOPE_STEP_UNITS: f32 = 0.5;
 /// Scripted walks over slopes, by workload, bounded with [`SLOPE_DIVERGENCE_PER_UNIT`] up to
 /// the tick their fight can begin: `vale-wolf-hunt` up the Wolfrun Climb (#423) and through
-/// Wolfrun Woods until it turns toward the den wolf.
-const CLIMBS: [(&str, usize); 1] = [("vale-wolf-hunt", 1_492)];
+/// Wolfrun Woods until it turns toward the den wolf (9 ticks later since #1763's start ramp).
+const CLIMBS: [(&str, usize); 1] = [("vale-wolf-hunt", 1_501)];
 /// Scripted players bounded with [`SCRIPTED_POSITION_TOLERANCE_UNITS`] only up to a tick, by
 /// workload, player and tick (#1660): `vale-roll`'s crag roller rolls in under the buttress's
 /// overhang on its low capsule (#1605) and presses on into it, where Rapier's controller

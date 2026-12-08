@@ -26,6 +26,18 @@ the path starts at `content/`:
 | `archetypes.json` | `archetypes` | `greyhaven_vale/settlement_model.rs` |
 | `settlements/<settlement>.json` | `settlement` | `greyhaven_vale/settlement_model.rs` |
 | `content/abilities/<class>.json`, `abilities/creatures.json` | `abilities` | `ability/catalog.rs` |
+| `content/feel/movement.json` | `movement-feel` | `content/feel.rs` |
+
+### Movement feel (#1763)
+
+`content/feel/movement.json` holds the walk's start and stop ramps, the backpedal and strafe speeds, the
+air control, the jump buffer and coyote windows, the dodge roll's invulnerable and cancel windows, the drawn
+body's turn and the shoulder camera's follow, in milliseconds rounded to whole ticks. The walk, jump and roll
+values are authoritative and part of the content revision; the turn and camera are presentation only. Greyhaven,
+the Redbrand Depths and the seam zones move players by it, while content built in code (test arenas, tools)
+keeps the instant walk unless it names a feel (`ZoneContent::with_movement_feel`). After an edit, rerun the feel
+report (`cargo run -p mmorpg-client-model --example feel-report`, [reviews/game-feel](reviews/game-feel/README.md))
+to see what it changes.
 
 Geometry, layout and art files (`design.json`, `terrain.json`, `areas.json`, `landscape.json`, `dressing/`,
 `paint/`, collision, …) are not part of the loop: they feed terrain, colliders and the scenery other modules derive,

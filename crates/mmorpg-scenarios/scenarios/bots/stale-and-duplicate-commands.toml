@@ -83,4 +83,4 @@ sequence = 5
 kind = "position"
 bot = "alice"
 tick = 12
-position = [-1424, 90, 1250]
+position = [-1450, 90, 1250]

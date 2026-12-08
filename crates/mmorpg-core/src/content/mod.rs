@@ -5,6 +5,7 @@
 //! lives here; each authored zone is its own submodule.
 
 pub(crate) mod entries;
+pub mod feel;
 pub mod greyhaven_vale;
 pub mod incidents;
 pub mod redbrand_depths;

@@ -18,7 +18,8 @@ use crate::unit::{PLAYER_START_LEVEL, player_max_health};
 use crate::{
     CreatureId, EntityRef, InterestMaintenanceStats, JUMP_VELOCITY_SUBUNITS_PER_TICK,
     MAX_CONTENT_COORDINATE_UNITS, MAX_PLAYERS_PER_ZONE, PLAYER_HALF_EXTENTS_UNITS, PlayerId,
-    ZoneCommand, ZoneContent, ZoneDefinition, ZoneError, ZoneEvent, ZoneId,
+    RUN_SPEED_SUBUNITS_PER_TICK, ZoneCommand, ZoneContent, ZoneDefinition, ZoneError, ZoneEvent,
+    ZoneId,
 };
 
 /// Discrete intents (targeting, attacking, releasing) a player may queue
@@ -104,6 +105,9 @@ pub(crate) struct PlayerState {
     /// The roll or landing the zone has ended while the clients still draw the body finishing
     /// it (#1692), whose tail its volumes follow; canonical.
     pub(crate) tail: Option<crate::hurt_volume::TrackTail>,
+    /// The walk's drive, time off the ground and buffered jump (#1763,
+    /// `sim_movement::feel`); canonical.
+    pub(crate) footing: sim_movement::Footing,
     /// The `[forward, up]` launch (cm/s) of an edge's follow-up resolved this
     /// tick (#413). Set by intents and spent by the same tick's movement, so
     /// never present between ticks and not canonical.
@@ -253,6 +257,7 @@ impl PlayerState {
             sitting: crate::Sitting::No,
             roll: crate::Roll::Ready,
             tail: None,
+            footing: sim_movement::Footing::STILL,
             impulse: None,
             authored: None,
             holds: crate::action::authored::Holds::default(),
@@ -763,6 +768,12 @@ impl ZoneSimulation {
     #[must_use]
     pub const fn current_tick(&self) -> u64 {
         self.tick
+    }
+
+    /// The walk, jump and roll feel this zone moves players by (#1763).
+    #[must_use]
+    pub fn movement_feel(&self) -> sim_movement::Feel {
+        self.content.movement_feel()
     }
 
     #[must_use]
@@ -1295,6 +1306,7 @@ impl ZoneSimulation {
         let probe_ground = self.ground_body();
         let mut traversals = Vec::with_capacity(self.players.len());
         let mut rolls = Vec::with_capacity(self.players.len());
+        let mut footings = Vec::with_capacity(self.players.len());
         // Carriers who pressed a dodge roll or jumped at a face (#1077).
         let mut laden = Vec::new();
         for (&player_id, state) in &self.players {
@@ -1341,7 +1353,12 @@ impl ZoneSimulation {
             // unstunned; a stun or deep water ends it early, and death outright.
             let roll = if alive {
                 let mut roll = state.roll.advanced();
-                if stunned || swim_depth.is_some() {
+                // Past the feel's cancel tick a jump press ends the roll and jumps (#1763).
+                let cancelled = state.jump_pending
+                    && !stunned
+                    && !held
+                    && state.roll.cancellable(self.content.movement_feel());
+                if stunned || swim_depth.is_some() || cancelled {
                     roll = roll.ended();
                 }
                 // Both arms round a load, nobody rolls (#1077).
@@ -1420,9 +1437,24 @@ impl ZoneSimulation {
                 self.world
                     .set_weightless(body_id, false)
                     .map_err(physics_error)?;
+                // The run out of a roll keeps its way, at most the run speed (#1763).
+                footings.push((
+                    player_id,
+                    sim_movement::Footing {
+                        drive: carried(state, [x, z]),
+                        air: if supported {
+                            0
+                        } else {
+                            sim_movement::Footing::SPENT
+                        },
+                        jump_buffer: 0,
+                    },
+                ));
                 continue;
             }
             if let Some(velocity) = step.velocity {
+                // A face or ledge holds the body: nothing carries on from the walk.
+                footings.push((player_id, sim_movement::Footing::ALOFT));
                 self.world
                     .set_velocity(body_id, velocity)
                     .map_err(physics_error)?;
@@ -1431,15 +1463,32 @@ impl ZoneSimulation {
                     .map_err(physics_error)?;
                 continue;
             }
+            // The jump with the feel's forgiveness (#1763): a buffered press fires on landing, and
+            // one just after walking off an edge still fires. A swimmer rises instead.
+            let jump = if swim_depth.is_some() || !alive {
+                sim_movement::feel::Jump {
+                    fires: false,
+                    footing: sim_movement::Footing {
+                        air: sim_movement::Footing::SPENT,
+                        jump_buffer: 0,
+                        ..state.footing
+                    },
+                }
+            } else {
+                sim_movement::feel::jump(
+                    self.content.movement_feel(),
+                    state.footing,
+                    supported,
+                    body.velocity().y > 0,
+                    state.jump_pending,
+                    !stunned && !held,
+                )
+            };
             let vertical_velocity = if let Some(depth) = swim_depth {
                 let rise = if stunned { 0 } else { state.rise.get() };
                 crate::water::swim_vertical_velocity(depth, rise)
-            } else if let Some(jump) = walk::jump_velocity(
-                supported,
-                alive && !stunned && !held && state.jump_pending,
-                JUMP_VELOCITY_SUBUNITS_PER_TICK,
-            ) {
-                jump
+            } else if jump.fires {
+                JUMP_VELOCITY_SUBUNITS_PER_TICK
             } else if cradled {
                 0
             } else if state.traversal.holds() {
@@ -1455,12 +1504,17 @@ impl ZoneSimulation {
             // (an action's own, else the steered intent), then the running action phases'
             // authored movement, then the surface's grip; the current and a follow-up's
             // launch add to it below, and physics resolves every contact.
+            let mut drive = [0, 0];
             let mut velocity = if alive {
                 let mut steered = match self.lunge_velocity(player_id, state)? {
-                    // A running strike's lunge (#885) drives the body along its facing.
-                    Some(lunge) => lunge,
+                    // A running strike's lunge (#885) drives the body along its facing, and the
+                    // run out of it keeps its way (#1763).
+                    Some(lunge) => {
+                        drive = carried(state, lunge);
+                        lunge
+                    }
                     None => {
-                        let free = movement_velocity(state)?;
+                        let free = movement_velocity(state, self.content.movement_feel().speeds())?;
                         let mut percent = crate::aura::movement_percent(&state.auras, surface);
                         // A fall (#1627) holds the body until it is up, as a stun does.
                         if hold.is_some_and(|hold| hold.movement) {
@@ -1477,7 +1531,24 @@ impl ZoneSimulation {
                         if swim_depth.is_some() {
                             percent = percent * crate::water::SWIM_SPEED_PERCENT / 100;
                         }
-                        crate::aura::scale_velocity([free.x, free.z], percent)
+                        let target = crate::aura::scale_velocity([free.x, free.z], percent);
+                        // The drive eases toward the intent (#1763); a root, stun or fall
+                        // stops it dead, and a swimmer's water carries it like ground.
+                        drive = if percent == 0 {
+                            [0, 0]
+                        } else if state.traversal.holds() {
+                            // Off a face or out of a mantle the walk goes on at once.
+                            target
+                        } else {
+                            sim_movement::feel::drive(
+                                self.content.movement_feel(),
+                                RUN_SPEED_SUBUNITS_PER_TICK,
+                                state.footing.drive,
+                                target,
+                                supported || swim_depth.is_some(),
+                            )
+                        };
+                        drive
                     }
                 };
                 // The running action phases' authored movement (#413), a lunge's strike
@@ -1497,6 +1568,17 @@ impl ZoneSimulation {
             } else {
                 Vec3i::ZERO
             };
+            footings.push((
+                player_id,
+                if alive {
+                    sim_movement::Footing {
+                        drive,
+                        ..jump.footing
+                    }
+                } else {
+                    sim_movement::Footing::STILL
+                },
+            ));
             velocity.y = vertical_velocity;
             // A channel's current carries a swimmer, and a wader by depth (#667, Decision 17).
             if alive {
@@ -1532,6 +1614,11 @@ impl ZoneSimulation {
                     target: None,
                 },
             );
+        }
+        for (player_id, footing) in footings {
+            if let Some(player) = self.players.get_mut(&player_id) {
+                player.footing = footing;
+            }
         }
         for (player_id, traversal) in traversals {
             if let Some(player) = self.players.get_mut(&player_id) {
@@ -1930,12 +2017,21 @@ fn walk_intent(state: &PlayerState) -> walk::Intent {
     }
 }
 
-/// Horizontal controller velocity: run or backpedal speed along [`movement_yaw`]
-/// (`sim_movement::walk`, #749). Zero intent yields zero horizontal velocity.
-fn movement_velocity(state: &PlayerState) -> Result<Vec3i, ZoneError> {
-    let [x, z] = walk::walk_velocity(walk_intent(state), walk::Speeds::RUN)
+/// The intent's target velocity: run, backpedal or strafe speed along [`movement_yaw`]
+/// (`sim_movement::walk`, #749) at the feel's `speeds` (#1763). Zero intent yields zero.
+fn movement_velocity(state: &PlayerState, speeds: walk::Speeds) -> Result<Vec3i, ZoneError> {
+    let [x, z] = walk::walk_velocity(walk_intent(state), speeds)
         .ok_or_else(|| ZoneError::new("movement velocity overflow"))?;
     Ok(Vec3i::new(x, 0, z))
+}
+
+/// The drive a roll or lunge leaves the walk (#1763): its velocity cut to the run speed while
+/// movement is held, so the run carries on from it; none without intent, so it stops dead.
+fn carried(state: &PlayerState, velocity: [i32; 2]) -> [i32; 2] {
+    if movement_yaw(state).is_none() {
+        return [0, 0];
+    }
+    sim_movement::feel::approach([0, 0], velocity, RUN_SPEED_SUBUNITS_PER_TICK, 1)
 }
 
 /// The yaw held movement intent moves along: `facing` plus one of eight multiples of 45°, or

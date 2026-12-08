@@ -58,6 +58,7 @@ impl ZoneSimulation {
             player.strafe = Axis::Zero;
             player.rise = Axis::Zero;
             player.jump_pending = false;
+            player.footing = sim_movement::Footing::STILL;
             // A roll under way ends into its cooldown; a running cooldown keeps running.
             player.roll = match player.roll {
                 crate::Roll::Rolling { .. } => crate::Roll::Recovering { ticks: 0 },

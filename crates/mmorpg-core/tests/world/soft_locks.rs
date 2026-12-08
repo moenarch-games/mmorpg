@@ -217,8 +217,12 @@ fn a_character_saved_in_the_wolfrun_notch_enters_and_walks_off() {
 #[test]
 fn a_running_jump_into_the_wolfrun_rim_face_does_not_hang_on_it() {
     const WEST: u16 = 49_152;
+    // The jump leaves at a run from a standstill: the instant walk's, before #1763's ramps.
+    let content = (*greyhaven_vale::content())
+        .clone()
+        .with_movement_feel(mmorpg_core::WalkFeel::INSTANT);
     let mut driver = Driver {
-        zone: placed(greyhaven_vale::content(), [-4_784.0, 90.0, -2_808.0]),
+        zone: placed(Arc::new(content), [-4_784.0, 90.0, -2_808.0]),
         sequence: 0,
     };
     driver.run(30);

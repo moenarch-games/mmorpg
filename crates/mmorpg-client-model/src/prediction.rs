@@ -203,7 +203,8 @@ impl PredictedMovement {
     }
 
     /// Restarts the prediction from the zone's own body at zone tick `tick` (centre in
-    /// units, velocity in whole units per tick, facing) and returns the number of replayed ticks.
+    /// units, velocity in subunits per tick, facing, and the viewer's footing, #1763) and returns
+    /// the number of replayed ticks.
     ///
     /// # Errors
     /// Fails when the private zone does.
@@ -213,8 +214,10 @@ impl PredictedMovement {
         centre: [i32; 3],
         velocity: [i32; 3],
         facing: u16,
+        footing: mmorpg_core::Footing,
     ) -> Result<u64, ZoneError> {
-        self.predictor.reset(tick, centre, velocity, facing)?;
+        self.predictor
+            .reset(tick, centre, velocity, facing, footing)?;
         self.predictor.stop();
         for command in self.held.into_iter().flatten() {
             self.predictor.apply(command)?;
@@ -262,8 +265,10 @@ impl PredictedMovement {
         self.reconcile(
             snapshot.tick,
             own.position,
-            own.velocity.map(i32::from),
+            // The viewer's exact velocity (#1763), not the entity record's rounded one.
+            snapshot.viewer.velocity,
             own.facing,
+            snapshot.viewer.footing,
         )
         .map(|_| ())
     }

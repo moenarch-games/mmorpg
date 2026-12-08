@@ -157,6 +157,7 @@ pub use construction::{
     ConstructionSite, ConstructionState, MAX_CONSTRUCTION_MATERIALS, MAX_CONSTRUCTION_SITES,
     STAND_TICKS as CONSTRUCTION_STAND_TICKS,
 };
+pub use content::feel::{CameraFeel, MovementFeel, movement as movement_feel, parse_movement_feel};
 pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
 pub use content::greyhaven_vale::economy::{
     fenford_trader_stock, loot_table, smith_stock, starter_vendor_stock,
@@ -380,10 +381,10 @@ pub use sim_foundation::{
 };
 use sim_foundation::{entity, ramp, rock};
 pub use sim_movement::{
-    BACKPEDAL_SPEED_SUBUNITS_PER_TICK, BACKPEDAL_SPEED_UNITS_PER_SECOND,
+    BACKPEDAL_SPEED_SUBUNITS_PER_TICK, BACKPEDAL_SPEED_UNITS_PER_SECOND, Feel as WalkFeel, Footing,
     JUMP_VELOCITY_SUBUNITS_PER_TICK, JUMP_VELOCITY_UNITS_PER_SECOND, PLAYER_HALF_EXTENTS_UNITS,
     RUN_SPEED_SUBUNITS_PER_TICK, RUN_SPEED_UNITS_PER_SECOND, STEP_UP_HEIGHT_UNITS, approach, climb,
-    roll, surface,
+    feel, roll, surface,
 };
 pub use smoke::{MAX_SMOKE_CLOUDS, MAX_SMOKE_RELEASED, SmokeCloud};
 pub use snapshot::{

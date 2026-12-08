@@ -2,51 +2,51 @@ scenario warden-guard zone=1 bots=1 ticks=2150 grace=120
 t=0 warden join -> joined player=1 epoch=1
 t=0 warden choose_class -> applied seq=1 epoch=1 class=warden sex=male
 t=0 warden move -> applied seq=2 epoch=1 forward=1 strafe=0 facing=0
-t=1 warden p1 e1 ack2 (-1550,90,1261) sees[] rage0/100
+t=1 warden p1 e1 ack2 (-1550,90,1252) sees[] rage0/100
 t=85 warden move -> applied seq=3 epoch=1 forward=1 strafe=0 facing=49152
-t=86 warden p1 e1 ack3 (-1561,90,2143) sees[] rage0/100
-t=200 warden p1 e1 ack3 (-2748,72,2143) sees[] rage0/100
+t=86 warden p1 e1 ack3 (-1561,90,2116) sees[] rage0/100
+t=200 warden p1 e1 ack3 (-2755,74,2117) sees[] rage0/100
 t=337 warden move -> applied seq=4 epoch=1 forward=1 strafe=0 facing=32768
-t=338 warden p1 e1 ack4 (-4175,71,2133) sees[] rage0/100
-t=400 warden p1 e1 ack4 (-4173,179,1504) sees[] rage0/100
-t=600 warden p1 e1 ack4 (-4173,541,-532) sees[] rage0/100
+t=338 warden p1 e1 ack4 (-4183,72,2107) sees[] rage0/100
+t=400 warden p1 e1 ack4 (-4182,184,1479) sees[] rage0/100
+t=600 warden p1 e1 ack4 (-4182,545,-557) sees[] rage0/100
 t=712 warden move -> applied seq=5 epoch=1 forward=1 strafe=0 facing=49152
-t=713 warden p1 e1 ack5 (-4184,730,-1674) sees[] rage0/100
-t=800 warden p1 e1 ack5 (-5097,730,-1674) sees[] rage0/100
+t=713 warden p1 e1 ack5 (-4192,730,-1700) sees[] rage0/100
+t=800 warden p1 e1 ack5 (-5106,730,-1700) sees[] rage0/100
 t=826 warden move -> applied seq=6 epoch=1 forward=1 strafe=0 facing=0
-t=827 warden p1 e1 ack6 (-5370,730,-1663) sees[] rage0/100
-t=1000 warden p1 e1 ack6 (-5370,1010,107) sees[] rage0/100
+t=827 warden p1 e1 ack6 (-5379,730,-1689) sees[] rage0/100
+t=1000 warden p1 e1 ack6 (-5379,1006,82) sees[] rage0/100
 t=1168 warden move -> applied seq=7 epoch=1 forward=1 strafe=0 facing=49152
-t=1169 warden p1 e1 ack7 (-5380,1182,1836) sees[] rage0/100
-t=1200 warden p1 e1 ack7 (-5697,1144,1833) sees[] rage0/100
-t=1400 warden p1 e1 ack7 (-7732,1190,1836) sees[] rage0/100
+t=1169 warden p1 e1 ack7 (-5390,1179,1812) sees[] rage0/100
+t=1200 warden p1 e1 ack7 (-5706,1138,1810) sees[] rage0/100
+t=1400 warden p1 e1 ack7 (-7739,1190,1813) sees[] rage0/100
 t=1460 warden move -> applied seq=8 epoch=1 forward=1 strafe=0 facing=32768
-t=1461 warden p1 e1 ack8 (-8362,1190,1826) sees[] rage0/100
+t=1461 warden p1 e1 ack8 (-8369,1190,1803) sees[] rage0/100
 t=1470 warden select_target -> applied seq=9 epoch=1 entity=creature:108
-t=1471 warden p1 e1 ack9 (-8362,1190,1721) sees[] target=creature:108 rage0/100
-t=1493 warden p1 e1 ack9 (-8362,1190,1490) sees[] target=creature:108 in_combat rage0/100
-t=1540 warden p1 e1 ack9 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100 events[bite:creature:108:0+23]
+t=1471 warden p1 e1 ack9 (-8369,1190,1698) sees[] target=creature:108 rage0/100
+t=1493 warden p1 e1 ack9 (-8369,1190,1467) sees[] target=creature:108 in_combat rage0/100
+t=1539 warden p1 e1 ack9 (-8369,1190,984) sees[] target=creature:108 in_combat rage0/100 events[bite:creature:108:0+23]
 t=1540 warden move -> applied seq=10 epoch=1 forward=0 strafe=0 facing=49152
 t=1540 warden guard -> applied seq=11 epoch=1 lane=middle
-t=1541 warden p1 e1 ack11 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100
-t=1563 expect warden event blocked creature:108 by t=1850 ok events[blocked:creature:108>warden:1:2]
-t=1563 warden p1 e1 ack11 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100 events[blocked:creature:108>warden:1:2]
-t=1600 warden p1 e1 ack11 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100
-t=1660 warden p1 e1 ack11 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100 events[bite:creature:108:0+23]
-t=1683 warden p1 e1 ack11 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100 events[blocked:creature:108>warden:1:3]
-t=1780 warden p1 e1 ack11 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100 events[bite:creature:108:0+23]
-t=1800 warden p1 e1 ack11 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100
-t=1803 warden p1 e1 ack11 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100 events[blocked:creature:108>warden:1:2]
+t=1541 warden p1 e1 ack11 (-8369,1190,966) sees[] target=creature:108 in_combat rage0/100
+t=1562 expect warden event blocked creature:108 by t=1850 ok events[blocked:creature:108>warden:1:2]
+t=1562 warden p1 e1 ack11 (-8369,1190,958) sees[] target=creature:108 in_combat rage0/100 events[blocked:creature:108>warden:1:2]
+t=1600 warden p1 e1 ack11 (-8369,1190,958) sees[] target=creature:108 in_combat rage0/100
+t=1659 warden p1 e1 ack11 (-8369,1190,958) sees[] target=creature:108 in_combat rage0/100 events[bite:creature:108:0+23]
+t=1682 warden p1 e1 ack11 (-8369,1190,958) sees[] target=creature:108 in_combat rage0/100 events[blocked:creature:108>warden:1:3]
+t=1779 warden p1 e1 ack11 (-8369,1190,958) sees[] target=creature:108 in_combat rage0/100 events[bite:creature:108:0+23]
+t=1800 warden p1 e1 ack11 (-8369,1190,958) sees[] target=creature:108 in_combat rage0/100
+t=1802 warden p1 e1 ack11 (-8369,1190,958) sees[] target=creature:108 in_combat rage0/100 events[blocked:creature:108>warden:1:2]
 t=1850 warden guard -> applied seq=12 epoch=1 lane=high
-t=1851 warden p1 e1 ack12 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100
-t=1900 warden p1 e1 ack12 (-8362,1190,996) sees[] target=creature:108 in_combat rage0/100 events[bite:creature:108:0+23]
-t=1923 expect warden event damage_taken creature:108 within t=1828..=2050 ok events[taken:creature:108:1]
-t=1923 warden p1 e1 ack12 (-8362,1190,996) sees[] hp49/50 target=creature:108 in_combat rage4/100 events[taken:creature:108:1]
-t=2000 warden p1 e1 ack12 (-8362,1190,996) sees[] hp49/50 target=creature:108 in_combat rage4/100
-t=2020 warden p1 e1 ack12 (-8362,1190,996) sees[] hp49/50 target=creature:108 in_combat rage4/100 events[bite:creature:108:1+35]
+t=1851 warden p1 e1 ack12 (-8369,1190,958) sees[] target=creature:108 in_combat rage0/100
+t=1899 warden p1 e1 ack12 (-8369,1190,958) sees[] target=creature:108 in_combat rage0/100 events[bite:creature:108:0+23]
+t=1922 expect warden event damage_taken creature:108 within t=1828..=2050 ok events[taken:creature:108:1]
+t=1922 warden p1 e1 ack12 (-8369,1190,958) sees[] hp49/50 target=creature:108 in_combat rage4/100 events[taken:creature:108:1]
+t=2000 warden p1 e1 ack12 (-8369,1190,958) sees[] hp49/50 target=creature:108 in_combat rage4/100
+t=2019 warden p1 e1 ack12 (-8369,1190,958) sees[] hp49/50 target=creature:108 in_combat rage4/100 events[bite:creature:108:1+35]
 t=2050 warden guard -> applied seq=13 epoch=1 lane=none
-t=2051 warden p1 e1 ack13 (-8362,1190,996) sees[] hp49/50 target=creature:108 in_combat rage4/100
-t=2055 warden p1 e1 ack13 (-8362,1190,996) sees[] hp46/50 target=creature:108 in_combat rage8/100 events[taken:creature:108:3]
-t=2140 warden p1 e1 ack13 (-8362,1190,996) sees[] hp46/50 target=creature:108 in_combat rage8/100 events[bite:creature:108:0+23]
-t=2150 warden p1 e1 ack13 (-8362,1190,996) sees[] hp46/50 target=creature:108 in_combat rage8/100
+t=2051 warden p1 e1 ack13 (-8369,1190,958) sees[] hp49/50 target=creature:108 in_combat rage4/100
+t=2054 warden p1 e1 ack13 (-8369,1190,958) sees[] hp46/50 target=creature:108 in_combat rage8/100 events[taken:creature:108:3]
+t=2139 warden p1 e1 ack13 (-8369,1190,958) sees[] hp46/50 target=creature:108 in_combat rage8/100 events[bite:creature:108:0+23]
+t=2150 warden p1 e1 ack13 (-8369,1190,958) sees[] hp46/50 target=creature:108 in_combat rage8/100
 PASS warden-guard ticks=2150 steps=14 expectations=2 failures=0

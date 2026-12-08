@@ -454,7 +454,9 @@ fn build() -> Result<Arc<ZoneContent>, crate::ZoneError> {
             .with_bosses(vec![thorn_rules()])?
             .with_carried_quests(quests::quests())
             .with_handoff_corridors(vec![exit_corridor()])?
-            .with_depths_site(site())?,
+            .with_depths_site(site())?
+            // Players move by the tuning file's feel (#1763).
+            .with_movement_feel(crate::movement_feel().walk),
     ))
 }
 

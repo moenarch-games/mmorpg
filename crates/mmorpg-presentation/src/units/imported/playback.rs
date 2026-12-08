@@ -881,6 +881,9 @@ pub struct Playback {
     /// The pose was broken and stays off until its cue goes away (#619).
     posture_broken: bool,
     attitude: Attitude,
+    /// How far the drawn body trails a turn of its facing (#1763), radians, positive left: it
+    /// closes over the movement feel's body turn; presentation only, hits follow the facing.
+    turn_lag: f64,
     /// Pelvis and legs: locomotion, flight and death.
     base: Track,
     /// Over the legs' locomotion: a landing or a grounded whole-body strike.
@@ -1514,7 +1517,10 @@ impl Playback {
             layers,
             lower,
             upper,
-            attitude: self.attitude,
+            attitude: Attitude {
+                heading: self.attitude.heading + self.turn_lag,
+                ..self.attitude
+            },
             carry,
             channel,
         }
@@ -2404,6 +2410,7 @@ impl Playback {
                 self.attitude.heading
             };
             self.attitude = Attitude { pitch: 0., heading };
+            self.turn_lag = 0.;
         } else {
             let attitude = Attitude::target(
                 if dead { WaterMode::Dry } else { cues.water },
@@ -2416,6 +2423,7 @@ impl Playback {
                 ..attitude
             };
             self.attitude = self.attitude.settle(attitude, cues.dt, reduced || first);
+            self.turn_lag = turn_lag(self.turn_lag, cues.turn, cues.dt, reduced || first || dead);
         }
     }
 
@@ -2950,6 +2958,24 @@ struct Shown {
     prepared: Option<Want>,
     /// The strike shown leaves the legs mid-swing.
     split: bool,
+}
+
+/// The drawn body's lag behind its facing one frame on (#1763): a turn of `turn` radians a
+/// second over `dt` seconds leaves the body where it was, and the lag then closes with the
+/// movement feel's body-turn time constant, never past a quarter turn. `snap` (reduced motion,
+/// a first frame, death) draws the facing itself.
+fn turn_lag(lag: f64, turn: f64, dt: f64, snap: bool) -> f64 {
+    let seconds = mmorpg_core::movement_feel().body_turn_seconds;
+    if snap || seconds <= 0. || !turn.is_finite() || !dt.is_finite() {
+        return 0.;
+    }
+    let lag = (lag - turn * dt) * (-dt.max(0.) / seconds).exp();
+    let quarter = std::f64::consts::FRAC_PI_2;
+    if lag.abs() < 1e-4 {
+        0.
+    } else {
+        lag.clamp(-quarter, quarter)
+    }
 }
 
 #[cfg(test)]
