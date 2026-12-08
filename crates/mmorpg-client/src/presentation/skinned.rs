@@ -3,8 +3,8 @@
 //! palette, which the renderer skins on the GPU (#595); picking poses a clicked body itself.
 //! Presentation only; the authoritative body box still comes from content.
 use crate::world::{
-    DrawKey, DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture, ResourceKey,
-    SceneDraw, keys::Part,
+    AuthoredShadows, DrawKey, DrawMaterial, DrawSkin, DrawTexture, Influences, NormalTexture,
+    ResourceKey, SceneDraw, keys::Part,
 };
 use mmorpg_presentation::units::{
     appearance::PlayerLook,
@@ -599,6 +599,12 @@ struct Primitive {
     /// Per-vertex tangents (xyz, w the bitangent sign) for the texture's normal map: a merged
     /// garment's (#1338); empty otherwise.
     tangents: Arc<[[f32; 4]]>,
+    /// Its glTF primitive's index in its node's mesh, which a level of detail names it by.
+    source: usize,
+    /// Its index at each authored level of detail after lod0 (asset-tooling #995, #1735), finest
+    /// first, over the same vertices: empty where a level leaves it out. None authored: it draws
+    /// `indices` at every level.
+    levels: Arc<[Vec<u32>]>,
 }
 
 /// One named morph target of a primitive: per-vertex position and normal offsets.
@@ -643,6 +649,12 @@ pub(super) struct Model {
     /// The extra root scale of a player body lifted to the one player stature (#1370, #1371):
     /// one over its `stature.ofMale` on the woman's body, 1 otherwise.
     pub(super) lift: f32,
+    /// A dressed figure's levels of detail (#1735): the chain its primitives' `levels` switch by,
+    /// as a whole. None draws every primitive at lod0.
+    lods: Option<&'static FigureLods>,
+    /// Per level after lod0, each primitive's bind-pose upload at that level, built on its first
+    /// draw: None where the level leaves it out or it has no levels.
+    level_binds: Arc<[OnceLock<Arc<[Option<Baked>]>>]>,
 }
 
 /// A declared sway chain (`sway::Chain`) this model has: the nodes of its joints from the root
@@ -709,6 +721,118 @@ struct Bind {
 
 /// A primitive baked in a fixed pose: its resource key and mesh.
 type Baked = (ResourceKey, Arc<Mesh>);
+
+/// The level of detail a dressed figure's nearest sun cascade casts at the least (#1735):
+/// lod2, about a quarter of lod0's triangles, as the simplified proxy it replaces cast about
+/// a third (#1335); the farther cascades cast its coarsest.
+const SHADOW_NEAR_LEVEL: usize = 2;
+
+/// `p`'s bind-pose mesh drawing `indices` over its vertices; None when its geometry is invalid.
+fn bind_mesh(p: &Primitive, indices: Vec<u32>) -> Option<Mesh> {
+    let to_vec3 = |v: &[f32; 3]| Vec3::new(v[0], v[1], v[2]);
+    Mesh::with_attributes(
+        p.positions.iter().map(to_vec3).collect(),
+        indices,
+        VertexAttributes {
+            normals: Some(p.normals.iter().map(to_vec3).collect()),
+            colors: Some(p.colors.clone()),
+            uvs: p
+                .texture
+                .as_ref()
+                .map(|_| p.uvs.iter().map(|uv| Vec2::new(uv[0], uv[1])).collect()),
+            // A normal-mapped texture's frame (a merged garment's, #1338).
+            tangents: (p.texture.as_ref().is_some_and(|t| t.normal.is_some())
+                && p.tangents.len() == p.positions.len())
+            .then(|| {
+                p.tangents
+                    .iter()
+                    .map(|t| Tangent4::new(t[0], t[1], t[2], t[3]))
+                    .collect()
+            }),
+        },
+    )
+    .ok()
+}
+
+/// A generic body's chain of levels of detail (asset-tooling #995, #1735): the dressed figure
+/// switches as a whole by the body's bounding sphere and the levels' `minScreenSize` and tiers,
+/// all read from its descriptor, so a republished chain moves the switches without a change
+/// here.
+#[derive(Debug)]
+pub(super) struct FigureLods {
+    pub chain: mmorpg_presentation::lod::EntryLods,
+}
+
+/// A piece's authored levels of detail (asset-tooling #995, #1735) from its levels' glTF
+/// (`<variant>.lods`): one scene per level after lod0, finest first, whose meshes draw lod0's
+/// vertices with their own indices; a level's node is `<lod0 node>.<level>`, and its mesh's
+/// `extras.lod0Primitives` names the lod0 primitive each of its primitives stands for.
+#[derive(Debug, Default)]
+pub(super) struct LevelIndices {
+    /// The levels after lod0.
+    pub levels: usize,
+    /// Per lod0 node and glTF primitive, its index at each level; absent from a level: empty.
+    by_primitive: HashMap<(String, usize), Vec<Vec<u32>>>,
+}
+
+impl LevelIndices {
+    /// The levels in the GLB `bytes`; None when it is not one.
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        let gltf = gltf::Gltf::from_slice(bytes).ok()?;
+        let buffers = gltf::import_buffers(&gltf.document, None, gltf.blob).ok()?;
+        let scenes: Vec<String> = gltf
+            .document
+            .scenes()
+            .map(|scene| scene.name().unwrap_or_default().to_owned())
+            .collect();
+        let mut by_primitive: HashMap<(String, usize), Vec<Vec<u32>>> = HashMap::new();
+        for node in gltf.document.nodes() {
+            let (Some(name), Some(mesh)) = (node.name(), node.mesh()) else {
+                continue;
+            };
+            let Some((level, node)) = scenes.iter().enumerate().find_map(|(level, scene)| {
+                Some((level, name.strip_suffix(scene)?.strip_suffix('.')?))
+            }) else {
+                continue;
+            };
+            let sources: Vec<usize> = mesh
+                .extras()
+                .as_ref()
+                .and_then(|extras| serde_json::from_str::<serde_json::Value>(extras.get()).ok())
+                .and_then(|extras| {
+                    extras["lod0Primitives"].as_array().map(|list| {
+                        list.iter()
+                            .filter_map(|p| usize::try_from(p.as_u64()?).ok())
+                            .collect()
+                    })
+                })
+                .unwrap_or_default();
+            for (primitive, &source) in mesh.primitives().zip(&sources) {
+                let reader = primitive.reader(|b| Some(&buffers[b.index()]));
+                let Some(indices) = reader.read_indices() else {
+                    continue;
+                };
+                let levels = by_primitive
+                    .entry((node.to_owned(), source))
+                    .or_insert_with(|| vec![Vec::new(); scenes.len()]);
+                levels[level].extend(indices.into_u32());
+            }
+        }
+        Some(Self {
+            levels: scenes.len(),
+            by_primitive,
+        })
+    }
+
+    /// The indices of glTF primitive `primitive` of lod0 node `node` at each level: empty at
+    /// every level that leaves it out.
+    pub fn of(&self, node: &str, primitive: usize) -> Vec<Vec<u32>> {
+        self.by_primitive
+            .get(&(node.to_owned(), primitive))
+            .cloned()
+            .unwrap_or_else(|| vec![Vec::new(); self.levels])
+    }
+}
 
 impl Model {
     pub fn parse(bytes: &[u8], rest_clip: &'static str) -> Result<Self, gltf::Error> {
@@ -920,6 +1044,8 @@ impl Model {
                     targets,
                     texture: sampled,
                     tangents,
+                    source: primitive.index(),
+                    levels: Arc::from([]),
                 });
             }
         }
@@ -989,6 +1115,8 @@ impl Model {
             head: None,
             figure: library.is_some(),
             lift: 1.,
+            lods: None,
+            level_binds: Arc::from([]),
         };
         let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
         let rest_pose = model.globals(&[Layer::single(rest_clip, 0.)]);
@@ -1439,30 +1567,7 @@ impl Model {
             self.primitives
                 .iter()
                 .map(|p| {
-                    let to_vec3 = |v: &[f32; 3]| Vec3::new(v[0], v[1], v[2]);
-                    let mesh = Mesh::with_attributes(
-                        p.positions.iter().map(to_vec3).collect(),
-                        p.indices.clone(),
-                        VertexAttributes {
-                            normals: Some(p.normals.iter().map(to_vec3).collect()),
-                            colors: Some(p.colors.clone()),
-                            uvs: p
-                                .texture
-                                .as_ref()
-                                .map(|_| p.uvs.iter().map(|uv| Vec2::new(uv[0], uv[1])).collect()),
-                            // A normal-mapped texture's frame (a merged garment's, #1338).
-                            tangents: (p.texture.as_ref().is_some_and(|t| t.normal.is_some())
-                                && p.tangents.len() == p.positions.len())
-                            .then(|| {
-                                p.tangents
-                                    .iter()
-                                    .map(|t| Tangent4::new(t[0], t[1], t[2], t[3]))
-                                    .collect()
-                            }),
-                        },
-                    )
-                    .ok()?;
-                    let mesh = Arc::new(mesh);
+                    let mesh = Arc::new(bind_mesh(p, p.indices.clone())?);
                     Some(Bind {
                         key: ResourceKey::baked(),
                         mesh,
@@ -1474,6 +1579,61 @@ impl Model {
                 })
                 .collect()
         })
+    }
+
+    /// Each primitive's bind-pose upload at level of detail `level` past lod0 (#1735), built on
+    /// its first draw: None where the level leaves the primitive out or it has no levels.
+    fn level_binds(&self, level: usize) -> Option<&[Option<Baked>]> {
+        let slot = self.level_binds.get(level.checked_sub(1)?)?;
+        Some(slot.get_or_init(|| {
+            self.primitives
+                .iter()
+                .map(|p| {
+                    // A piece that authored fewer levels draws its coarsest past them.
+                    let indices = p
+                        .levels
+                        .get(level - 1)
+                        .or(p.levels.last())
+                        .filter(|i| !i.is_empty())?;
+                    Some((
+                        ResourceKey::baked(),
+                        Arc::new(bind_mesh(p, indices.clone())?),
+                    ))
+                })
+                .collect()
+        }))
+    }
+
+    /// The level of detail the figure placed at `placement` is drawn at (#1735): its chain's
+    /// level at the detail this thread draws at ([`with_item_detail`]), within the levels it
+    /// has; 0 (lod0) without a chain or a detail.
+    fn drawn_level(&self, placement: &three_d_animation::Mat4) -> usize {
+        let (Some(lods), Some(detail)) = (self.lods, ITEM_DETAIL.get()) else {
+            return 0;
+        };
+        let m = &placement.elements;
+        let scale = f64::from(m[0].hypot(m[1]).hypot(m[2]));
+        lods.chain
+            .level(lods.chain.radius * scale * detail.per_metre, detail.bias)
+            .min(self.level_binds.len())
+    }
+
+    /// Gives the figure the levels of detail `lods` (#1735), its primitives' authored indices
+    /// read from `levels` by their node and glTF primitive.
+    pub(super) fn with_levels(mut self, lods: &'static FigureLods, levels: &LevelIndices) -> Self {
+        for p in &mut self.primitives {
+            if let Some(node) = &p.node {
+                p.levels = levels.of(node, p.source).into();
+            }
+        }
+        self.set_lods(lods, levels.levels);
+        self
+    }
+
+    /// Makes `count` levels after lod0 drawable by the chain `lods`.
+    pub(super) fn set_lods(&mut self, lods: &'static FigureLods, count: usize) {
+        self.lods = Some(lods);
+        self.level_binds = (0..count).map(|_| OnceLock::new()).collect();
     }
 
     /// Each primitive posed on the CPU for joint transforms `globals`: load-time measurements
@@ -1489,6 +1649,7 @@ impl Model {
                         figure: "".into(),
                         influences: Arc::clone(&bind.influences),
                         palette: Arc::clone(&palette),
+                        authored: None,
                     }
                     .pose(&bind.mesh),
                 )
@@ -1513,6 +1674,9 @@ impl Model {
     fn changed(&mut self) {
         self.binds = OnceLock::new();
         self.rests = OnceLock::new();
+        self.level_binds = (0..self.level_binds.len())
+            .map(|_| OnceLock::new())
+            .collect();
     }
 
     /// The model-space transform of the named joint in the posed clip.
@@ -1766,6 +1930,8 @@ impl Model {
             head: None,
             figure: false,
             lift: 1.,
+            lods: None,
+            level_binds: Arc::from([]),
         }
     }
 
@@ -1794,6 +1960,8 @@ impl Model {
             head: None,
             figure: false,
             lift: 1.,
+            lods: None,
+            level_binds: Arc::from([]),
         }
     }
 
@@ -1910,7 +2078,10 @@ impl Model {
     }
 
     /// Draws of the figure `id` posed by `palette` on the GPU (#595): every primitive's shared
-    /// bind pose, without the primitives of the `hidden` glTF nodes.
+    /// bind pose, without the primitives of the `hidden` glTF nodes. A dressed figure draws
+    /// every primitive at the one level of detail it is seen at (#1735), and its sun cascades
+    /// cast coarser levels ([`SHADOW_NEAR_LEVEL`], then its coarsest); a primitive without
+    /// authored levels draws its full mesh.
     fn skinned_draws(
         &self,
         id: &DrawKey,
@@ -1919,6 +2090,11 @@ impl Model {
         tint: Option<[f32; 3]>,
         hidden: &[String],
     ) -> Vec<SceneDraw> {
+        let level = self.drawn_level(&placement);
+        let coarsest = self.level_binds.len();
+        let near_level = SHADOW_NEAR_LEVEL.min(coarsest).max(level);
+        let [drawn, near, far] =
+            [level, near_level, coarsest].map(|level| self.level_binds(level).unwrap_or(&[]));
         self.binds()
             .iter()
             .zip(&self.primitives)
@@ -1926,16 +2102,31 @@ impl Model {
             .filter(|(_, (_, p))| p.node.as_ref().is_none_or(|node| !hidden.contains(node)))
             .filter_map(|(index, (bind, p))| {
                 let bind = bind.as_ref()?;
+                let authored = !p.levels.is_empty() && coarsest > 0;
+                let (key, mesh) = if authored && level > 0 {
+                    drawn.get(index)?.as_ref()?.clone()
+                } else {
+                    (bind.key.clone(), Arc::clone(&bind.mesh))
+                };
+                let cast = |levels: &[Option<Baked>], at: usize| {
+                    (at != level)
+                        .then(|| levels.get(index).cloned().flatten())
+                        .flatten()
+                };
                 Some(SceneDraw {
                     id: id.part(Part::Mesh(index)),
-                    resource_key: bind.key.clone(),
-                    mesh: Arc::clone(&bind.mesh),
+                    resource_key: key,
+                    mesh,
                     model: placement,
                     material: Self::material(p, tint),
                     skin: Some(DrawSkin {
                         figure: id.clone(),
                         influences: Arc::clone(&bind.influences),
                         palette: Arc::clone(&palette),
+                        authored: authored.then(|| AuthoredShadows {
+                            near: cast(near, near_level),
+                            far: cast(far, coarsest),
+                        }),
                     }),
                 })
             })

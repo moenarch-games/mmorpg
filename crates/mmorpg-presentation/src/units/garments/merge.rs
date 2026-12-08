@@ -39,6 +39,10 @@ pub struct SourcePrimitive {
     pub targets: Vec<SourceTarget>,
     /// Its skin's joints, by name.
     pub joint_names: Vec<String>,
+    /// Its index at each authored level of detail after lod0 (asset-tooling #995, #1735),
+    /// finest first, over the same vertices: empty where a level leaves it out. No levels: it
+    /// has none authored and draws `indices` at every level.
+    pub levels: Vec<Vec<u32>>,
 }
 
 /// A decoded scene: its primitives.
@@ -77,6 +81,10 @@ pub struct MergedPart {
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
+    /// Its index at each level of detail after lod0 (#1735), finest first, over the same
+    /// vertices: every merged primitive's authored level, or its `indices` where it has none.
+    /// Empty when no merged primitive has authored levels.
+    pub levels: Vec<Vec<u32>>,
 }
 
 /// The deterministic work one merge did (`.performance/contract.json` `garment-merge`).
@@ -124,6 +132,21 @@ pub fn merge<'a>(
         .map(|(name, weight)| (name.as_str(), *weight))
         .collect();
     let mut work = MergeWork::default();
+    // Every merged part draws as many levels as the most any of its pieces authored (#1735).
+    let levels = body
+        .into_iter()
+        .flat_map(|body| body.primitives.iter())
+        .filter(|primitive| !resolved.hidden.contains(&primitive.node))
+        .chain(
+            resolved
+                .garments
+                .iter()
+                .filter_map(|garment| scene(&garment.entry, &garment.variant))
+                .flat_map(|source| source.primitives.iter()),
+        )
+        .map(|primitive| primitive.levels.len())
+        .max()
+        .unwrap_or(0);
     let mut parts: BTreeMap<(String, Option<u32>), MergedPart> = BTreeMap::new();
     let mut skin: Option<MergedPart> = None;
     if let Some(body) = body {
@@ -133,7 +156,7 @@ pub fn merge<'a>(
             .iter()
             .filter(|primitive| !resolved.hidden.contains(&primitive.node))
         {
-            append(&mut part, primitive, &rig, &morphs, None, &mut work)?;
+            append(&mut part, primitive, &rig, &morphs, None, levels, &mut work)?;
         }
         skin = Some(part);
     }
@@ -155,7 +178,15 @@ pub fn merge<'a>(
                 .iter()
                 .filter(|primitive| primitive.material == zone.material)
             {
-                append(&mut *part, primitive, &rig, &morphs, Some(zone), &mut work)?;
+                append(
+                    &mut *part,
+                    primitive,
+                    &rig,
+                    &morphs,
+                    Some(zone),
+                    levels,
+                    &mut work,
+                )?;
             }
         }
     }
@@ -176,6 +207,7 @@ fn append(
     rig: &HashMap<&str, u16>,
     morphs: &BTreeMap<&str, f32>,
     zone: Option<&super::resolve::ResolvedZone>,
+    levels: usize,
     work: &mut MergeWork,
 ) -> Result<(), GarmentError> {
     let count = primitive.positions.len();
@@ -272,6 +304,17 @@ fn append(
     }
     part.indices
         .extend(primitive.indices.iter().map(|index| base + index));
+    // Each level: the primitive's own, its coarsest where it authored fewer, its full index
+    // where it authored none.
+    part.levels.resize_with(levels, Vec::new);
+    for (level, indices) in part.levels.iter_mut().enumerate() {
+        let own = primitive
+            .levels
+            .get(level)
+            .or(primitive.levels.last())
+            .unwrap_or(&primitive.indices);
+        indices.extend(own.iter().map(|index| base + index));
+    }
     work.primitives += 1;
     work.vertices += count;
     work.triangles += primitive.indices.len() / 3;

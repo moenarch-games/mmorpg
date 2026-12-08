@@ -184,6 +184,39 @@ pub fn descriptor_lods(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
 ///
 /// When the descriptor lists no assets or an asset lacks a key or bounds.
 pub fn single_level_lods(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
+    single_level(descriptor)
+}
+
+/// A generic humanoid body's levels of detail (asset-tooling #995, #1735): `variant`'s
+/// `lodChain` in its `humanoid-body-lods-v1` descriptor under the descriptor's `lodPolicy`, so
+/// a dressed figure switches as a whole at the distances the descriptor states. Each level's
+/// name (`lod0`, `lod1`, …) stands as its variant.
+///
+/// # Errors
+///
+/// For an unknown metric, a missing variant or a chain without sphere or levels.
+pub fn body_lods(descriptor: &Value, variant: &str) -> Result<EntryLods, String> {
+    let policy = &descriptor["lodPolicy"];
+    let chain = &descriptor["variants"][variant]["lodChain"];
+    if chain.is_null() {
+        return Err(format!("the body descriptor has no {variant} chain"));
+    }
+    // The level names stand as the variants: a body's level is a scene, not a kit entry.
+    let mut chain = chain.clone();
+    for level in chain["levels"].as_array_mut().into_iter().flatten() {
+        level["variant"] = level["level"].clone();
+    }
+    let key = descriptor["key"].as_str().unwrap_or("humanoid.body");
+    descriptor_lods(&serde_json::json!({
+        "lodSelection": {"metric": policy["metric"]},
+        "lodPolicy": policy,
+        "assets": [{"key": key, "lodChain": chain}],
+    }))?
+    .pop()
+    .ok_or_else(|| format!("{key} has no chain"))
+}
+
+fn single_level(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
     descriptor["assets"]
         .as_array()
         .ok_or("the descriptor lists no assets")?

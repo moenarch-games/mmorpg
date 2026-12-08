@@ -106,6 +106,19 @@ pub struct DrawSkin {
     /// Per joint, the column-major mesh-local matrix that moves a bind-pose vertex with it:
     /// the joint's model-space transform times its inverse bind matrix.
     pub palette: Arc<[[f32; 16]]>,
+    /// A primitive drawn at its authored levels of detail (#1735): `mesh` is the level its
+    /// figure chose, so the renderer neither simplifies it nor swaps it far away
+    /// (`shadow::unit_proxies`), and its sun cascades cast these coarser levels of it. None:
+    /// a primitive without authored levels.
+    pub authored: Option<AuthoredShadows>,
+}
+
+/// The coarser authored levels a primitive's sun cascades cast (#1735): the near cascade's
+/// and the farther ones', each `None` where it casts the drawn mesh itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuthoredShadows {
+    pub near: Option<(ResourceKey, Arc<three_d_core::Mesh>)>,
+    pub far: Option<(ResourceKey, Arc<three_d_core::Mesh>)>,
 }
 
 #[derive(Debug, PartialEq)]

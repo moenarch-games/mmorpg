@@ -9,8 +9,9 @@
 //! draw from its texture array. Without the body or the kit, players keep the Ranger figure.
 
 use super::{
-    Color3, DrawTexture, Kind, M4, Model, NormalTexture, Primitive, bundle_glb, decode_glb_image,
-    linear_texture_data, next_texture_id, ranger_clips, ranger_secondary, srgb, texture_data,
+    Color3, DrawTexture, FigureLods, Kind, LevelIndices, M4, Model, NormalTexture, Primitive,
+    bundle_glb, decode_glb_image, linear_texture_data, next_texture_id, ranger_clips,
+    ranger_secondary, srgb, texture_data,
 };
 use mmorpg_core::ItemId;
 use mmorpg_presentation::units::appearance::PlayerLook;
@@ -73,6 +74,9 @@ struct Bundle {
     head_skin: &'static str,
     /// The complexion's glTF path (#1372: irises and overlays), empty without it.
     complexion: &'static str,
+    /// Its levels of detail's glTF path and chain (asset-tooling #995, #1735), empty without them.
+    lods: &'static str,
+    lod_chain: &'static str,
     files: fn() -> crate::bundled::Files,
 }
 
@@ -85,6 +89,8 @@ const fn bundle(figure: Figure) -> Bundle {
             hair: body_bundle::HAIR,
             head_skin: body_bundle::HEAD_SKIN,
             complexion: body_bundle::COMPLEXION,
+            lods: body_bundle::LODS,
+            lod_chain: body_bundle::LOD_CHAIN,
             files: body_bundle::files,
         },
         Figure::Female => Bundle {
@@ -94,6 +100,8 @@ const fn bundle(figure: Figure) -> Bundle {
             hair: female_body_bundle::HAIR,
             head_skin: female_body_bundle::HEAD_SKIN,
             complexion: female_body_bundle::COMPLEXION,
+            lods: female_body_bundle::LODS,
+            lod_chain: female_body_bundle::LOD_CHAIN,
             files: female_body_bundle::files,
         },
     }
@@ -155,7 +163,8 @@ fn body(figure: Figure) -> Option<&'static Model> {
     // A page fetches a body once a player needs it (#1470): until then there is none to wear.
     if BODIES[figure_index(figure)].get().is_none()
         && !bundle(figure).body.is_empty()
-        && !body_files(figure).ready(bundle(figure).body)
+        && !(body_files(figure).ready(bundle(figure).body)
+            & (bundle(figure).lods.is_empty() || body_files(figure).ready(bundle(figure).lods)))
     {
         return None;
     }
@@ -183,9 +192,33 @@ fn body(figure: Figure) -> Option<&'static Model> {
             // Both player bodies stand at the one player stature (#1370): the woman's is lifted by one
             // over her `ofMale`, and her held items take it back ([`held_scale`]).
             body.lift = 1. / held_scale(figure);
-            Some(body)
+            Some(match figure_lods(&bundle) {
+                Some((lods, levels)) => body.with_levels(lods, &levels),
+                None => body,
+            })
         })
         .as_ref()
+}
+
+/// A body's levels of detail (asset-tooling #995, #1735): its chain, from its default variant's
+/// `lodChain`, and its levels' indices; None (logged) without them, when every figure on it
+/// draws at lod0.
+fn figure_lods(bundle: &Bundle) -> Option<(&'static FigureLods, LevelIndices)> {
+    if bundle.lods.is_empty() {
+        return None;
+    }
+    let chain = serde_json::from_str::<serde_json::Value>(bundle.lod_chain)
+        .map_err(|error| error.to_string())
+        .and_then(|descriptor| mmorpg_presentation::lod::body_lods(&descriptor, "default"));
+    let chain = match chain {
+        Ok(chain) => chain,
+        Err(error) => {
+            eprintln!("The body's levels of detail are not drawn: {error}");
+            return None;
+        }
+    };
+    let levels = LevelIndices::parse(&bundle_glb(bundle.lods, (bundle.files)()))?;
+    Some((Box::leak(Box::new(FigureLods { chain })), levels))
 }
 
 /// The linear colour of `figure`'s hair tint `tint` (`tint.brown`).
@@ -361,6 +394,9 @@ struct Garment {
 /// Decodes the garment scene `key/variant` into the shared merge's source primitives.
 fn decode(key: &str, variant: &str) -> Option<Garment> {
     let bytes = kit_glb(key, variant)?;
+    // Its levels of detail (asset-tooling #995, #1735), when the kit publishes them.
+    let levels =
+        kit_glb(key, &format!("{variant}.lods")).and_then(|bytes| LevelIndices::parse(&bytes));
     let (document, buffers, _) = super::import_glb(&bytes).ok()?;
     let mut garment = Garment {
         scene: SourceScene::default(),
@@ -428,6 +464,9 @@ fn decode(key: &str, variant: &str) -> Option<Garment> {
                     })
                     .collect(),
                 joint_names: joint_names.clone(),
+                levels: levels.as_ref().map_or_else(Vec::new, |levels| {
+                    levels.of(node.name().unwrap_or_default(), primitive.index())
+                }),
                 positions,
             });
         }
@@ -604,10 +643,14 @@ fn garment_ready(key: &str, variant: &str) -> bool {
     } else {
         format!("{key}/{variant}")
     };
-    clothing_bundle::ENTRIES
-        .iter()
-        .find(|(entry, _)| *entry == id)
-        .is_none_or(|(_, path)| clothing_bundle::files().ready(path))
+    let ready = |id: &str| {
+        clothing_bundle::ENTRIES
+            .iter()
+            .find(|(entry, _)| *entry == id)
+            .is_none_or(|(_, path)| clothing_bundle::files().ready(path))
+    };
+    // With its levels of detail (#1735), asked for at once.
+    ready(&id) & ready(&format!("{key}/{variant}.lods"))
 }
 
 /// A reusable component of the viewer's outfit, decoded into the ordinary model cache in
@@ -654,6 +697,9 @@ pub(in crate::presentation) fn request(
     let figure = bundle(look.figure);
     let files = (figure.files)();
     let _ = files.ready(figure.body);
+    if !figure.lods.is_empty() {
+        let _ = files.ready(figure.lods);
+    }
     pieces.push_back(ViewerPiece::Body(look.figure));
     let descriptor = descriptor(look.figure);
     if head_material(look).is_some() {
@@ -826,6 +872,8 @@ fn dress(
                     positions: part.positions.into_iter().map(|p| shape.point(p)).collect(),
                     normals: part.normals,
                     indices: part.indices,
+                    source: 0,
+                    levels: part.levels.into(),
                 });
             }
             model.changed();
@@ -1237,6 +1285,94 @@ mod tests {
                 .all(|p| p.node.as_deref() != Some("body.torso")),
             "the tunic covers the torso"
         );
+    }
+
+    /// A dressed figure switches as a whole between its body's authored levels of detail
+    /// (asset-tooling #995, #1735) at the screen sizes its descriptor states: fewer triangles
+    /// farther off, never lod0 on the low preset, the same joint palette (so sockets, held items
+    /// and grips) at every level, and authored coarser levels for its shadows instead of
+    /// simplified proxies.
+    #[test]
+    fn a_dressed_figure_draws_its_authored_levels_of_detail() {
+        if library().is_none() || body(Figure::Male).is_none_or(|body| body.lods.is_none()) {
+            assert_eq!(
+                std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+                Ok("1"),
+                "the body's levels of detail are not fetched: run scripts/fetch-bundles.sh"
+            );
+            eprintln!("SKIPPED: the body's levels of detail are not fetched");
+            return;
+        }
+        let pose = [mmorpg_presentation::units::imported::Layer::single(
+            Kind::Ranger.clips().idle,
+            0.,
+        )];
+        let id: crate::world::DrawKey = "lod-figure".into();
+        let placement = three_d_animation::Mat4::IDENTITY;
+        let fov: f32 = 60.;
+        let farmer = mmorpg_presentation::units::imported::Resident::Farmer;
+        for (name, dressed) in [
+            (
+                "Ranger",
+                dressed(Some(PlayerClass::Ranger), NO_DROPS, None, man()),
+            ),
+            (
+                "Warden in plate",
+                dressed(Some(PlayerClass::Warden), NO_DROPS, None, man()),
+            ),
+            (
+                "farmer",
+                dressed(
+                    farmer,
+                    NO_DROPS,
+                    None,
+                    mmorpg_presentation::units::resident_look::resident_look(farmer, Some(1)),
+                ),
+            ),
+        ] {
+            let model = dressed.expect("the composition is dressed").model;
+            let chain = &model.lods.expect("the body's chain").chain;
+            assert_eq!(model.level_binds.len(), chain.levels.len() - 1, "{name}");
+            // A distance at which the high preset draws level `level`: mid-band by screen size.
+            let tan = (f64::from(fov).to_radians() / 2.).tan();
+            let at = |level: usize| {
+                let size = match level.checked_sub(1).map(|finer| chain.levels[finer].1) {
+                    None => chain.levels[0].1 * 2.,
+                    Some(finer) if chain.levels[level].1 > 0. => {
+                        (finer * chain.levels[level].1).sqrt()
+                    }
+                    Some(finer) => finer / 2.,
+                };
+                (chain.radius / (size * tan)) as f32
+            };
+            let draw = |distance: f32, bias: f64| {
+                let detail =
+                    super::super::ItemDetail::seen([0., 1., distance], [0., 1., 0.], fov, bias);
+                super::super::with_item_detail(Some(detail), || {
+                    model.draws_placed(&id, placement, &pose, None)
+                })
+            };
+            let triangles = |draws: &[crate::world::SceneDraw]| {
+                draws.iter().map(|d| d.mesh.indices().len() / 3).sum()
+            };
+            let counts: Vec<usize> = (0..chain.levels.len())
+                .map(|level| triangles(&draw(at(level), 1.)))
+                .collect();
+            eprintln!("{name}: {counts:?} triangles at levels 0..");
+            assert!(counts.windows(2).all(|w| w[1] < w[0]), "{name}: {counts:?}");
+            // The low preset never draws lod0 (its tiers leave it out), even close by.
+            assert_eq!(triangles(&draw(1., 2.)), counts[1], "{name} on low");
+            // Every level poses the same joints, and casts authored levels.
+            let (near, far) = (draw(at(0), 1.), draw(at(chain.levels.len() - 1), 1.));
+            let palette =
+                |draws: &[crate::world::SceneDraw]| draws[0].skin.as_ref().unwrap().palette.clone();
+            assert_eq!(palette(&near), palette(&far), "{name}");
+            assert!(
+                near.iter()
+                    .all(|d| d.skin.as_ref().is_some_and(|s| s.authored.is_some())),
+                "{name}"
+            );
+        }
     }
 
     /// Every class, on both bodies, under every headwear choice and with every armour drop, is

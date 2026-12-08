@@ -157,19 +157,27 @@ fn linear3(c: [f32; 3]) -> Vec3 {
 /// cast their simplified bind pose and draw it far away ([`shadow::unit_proxies`]). Every other
 /// draw casts and draws its own mesh.
 fn proxies(world: &mut World, draw: &SceneDraw, data: &MeshData) -> shadow::UnitLevels {
-    if draw.skin.is_none() || draw.material.opacity < 1. {
+    // A primitive drawn at its authored levels of detail (#1735) is neither simplified here nor
+    // swapped far away: its figure chose the level, and it casts its authored coarser ones.
+    if draw
+        .skin
+        .as_ref()
+        .is_none_or(|skin| skin.authored.is_some())
+        || draw.material.opacity < 1.
+    {
         return shadow::UnitLevels::default();
     }
     shadow::unit_proxies(world, data)
 }
 
-/// render-engine's mesh for a draw's mesh: a skinned draw's bind pose with its joints and
-/// weights, every other mesh as it is; meshes without normals are flat shaded.
-fn draw_mesh_data(draw: &SceneDraw) -> MeshData {
-    let mut data = mesh_data(&draw.mesh);
+/// render-engine's mesh for `mesh`, `draw`'s own or one of its levels of detail over its
+/// vertices (#1735): a skinned draw's bind pose with its joints and weights, every other mesh
+/// as it is; meshes without normals are flat shaded.
+fn mesh_data_of(mesh: &Mesh, draw: &SceneDraw) -> MeshData {
+    let mut data = mesh_data(mesh);
     if let Some(skin) = &draw.skin {
         assert!(
-            draw.mesh.attributes().normals.is_some()
+            mesh.attributes().normals.is_some()
                 && skin.influences.joints.len() == data.positions.len(),
             "a skinned mesh has normals and one influence per vertex"
         );
@@ -1865,8 +1873,19 @@ impl FrameRenderer {
     /// With it the mesh's simplified levels: a skinned draw's simplified bind pose (#1335,
     /// #1709), made with the mesh.
     fn mesh(&mut self, draw: &SceneDraw) -> (MeshId, shadow::UnitLevels) {
-        let source = Arc::downgrade(&draw.mesh);
-        if let Some(cached) = self.meshes.get_mut(&draw.resource_key) {
+        self.mesh_of(&draw.resource_key, &draw.mesh, draw)
+    }
+
+    /// [`Self::mesh`] for `mesh` under `key`: `draw`'s own, or one of its authored levels of
+    /// detail over its vertices (#1735).
+    fn mesh_of(
+        &mut self,
+        key: &crate::world::ResourceKey,
+        mesh: &Arc<Mesh>,
+        draw: &SceneDraw,
+    ) -> (MeshId, shadow::UnitLevels) {
+        let source = Arc::downgrade(mesh);
+        if let Some(cached) = self.meshes.get_mut(key) {
             cached.used = true;
             if cached.source.ptr_eq(&source) {
                 #[cfg(test)]
@@ -1876,7 +1895,7 @@ impl FrameRenderer {
                 return (cached.id, cached.levels);
             }
             cached.source = source;
-            let data = draw_mesh_data(draw);
+            let data = mesh_data_of(mesh, draw);
             #[cfg(test)]
             {
                 self.observation[0] += 1;
@@ -1887,7 +1906,7 @@ impl FrameRenderer {
             cached.levels = proxies(&mut self.world, draw, &data);
             return (cached.id, cached.levels);
         }
-        let data = draw_mesh_data(draw);
+        let data = mesh_data_of(mesh, draw);
         #[cfg(test)]
         {
             self.observation[0] += 1;
@@ -1896,7 +1915,7 @@ impl FrameRenderer {
         let id = self.world.add_mesh(&data);
         let levels = proxies(&mut self.world, draw, &data);
         self.meshes.insert(
-            draw.resource_key.clone(),
+            key.clone(),
             CachedMesh {
                 id,
                 levels,
@@ -2018,7 +2037,19 @@ impl FrameRenderer {
             let distance = Vec3::new(m[12], m[13], m[14]).distance(Vec3::from(eye));
             levels.camera_mesh(mesh, distance, pixel)
         });
-        let proxies = levels.proxies;
+        let mut proxies = levels.proxies;
+        // A primitive drawn at its authored levels (#1735) casts its authored coarser ones: the
+        // near cascade one level, the farther ones another.
+        if let Some(authored) = draw.skin.as_ref().and_then(|skin| skin.authored.as_ref()) {
+            let mut cast = |level: &Option<(crate::world::ResourceKey, Arc<Mesh>)>| {
+                level
+                    .as_ref()
+                    .map(|(key, level)| self.mesh_of(key, level, draw).0)
+            };
+            let far = cast(&authored.far);
+            proxies = [far; MAX_CASCADES];
+            proxies[0] = cast(&authored.near);
+        }
         Instance {
             mesh,
             material: self.material(&draw.material),
@@ -2609,9 +2640,10 @@ mod tests {
                     weights: vec![[1., 0., 0., 0.]; count],
                 }),
                 palette: Arc::from([Mat4::IDENTITY.to_cols_array(); 2]),
+                authored: None,
             }),
         };
-        let data = draw_mesh_data(&draw);
+        let data = mesh_data_of(&draw.mesh, &draw);
         assert_eq!(data.positions[0].x, cube.vertices()[0].x, "the bind pose");
         assert_eq!(data.joints, vec![[1, 0, 0, 0]; count]);
         assert_eq!(data.weights, vec![Vec4::X; count]);

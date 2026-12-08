@@ -129,6 +129,7 @@ impl GarmentWardrobe {
                 indices: indices.to_vec(),
                 targets,
                 joint_names,
+                levels: Vec::new(),
             });
     }
 
