@@ -178,6 +178,8 @@ pub fn content_for_zone(zone: ZoneId) -> Arc<ZoneContent> {
         depths if crate::redbrand_depths::is_depths_zone(depths) => {
             crate::redbrand_depths::content()
         }
+        // A sandbox's own fight is the host's; clients present its empty floor (#1783).
+        crate::sandbox::ZONE_ID => crate::sandbox::empty(),
         _ => crate::greyhaven_vale::content(),
     }
 }

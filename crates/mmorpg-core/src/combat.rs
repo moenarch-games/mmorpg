@@ -180,6 +180,13 @@ impl ZoneSimulation {
             let mut waiting = Vec::new();
             let mut trigger_seen = false;
             for queued in intents {
+                // The authoritative zone answers the sandbox controls (#1783).
+                if !self.practice_only
+                    && let PlayerIntent::Training(control) = queued.intent
+                    && self.sandbox_control(player_id, control)
+                {
+                    continue;
+                }
                 if !self.practice_only {
                     let explicit = match queued.intent {
                         PlayerIntent::UseAbility { target, .. }
