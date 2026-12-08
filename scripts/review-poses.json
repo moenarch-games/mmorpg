@@ -176,6 +176,34 @@
       "eye": [36, 17, 60],
       "target": [-6, 0, 15],
       "hour": 17.2
+    },
+    {
+      "name": "stillwater-shore",
+      "note": "Stillwater from its north-east shore by day: the bank's cover, the far shore and its trees in the water (#1750)",
+      "eye": [-70, 13.1, -70],
+      "target": [-95, 11.3, -55],
+      "hour": 10
+    },
+    {
+      "name": "stillwater-reeds-dusk",
+      "note": "Stillwater's north-west reed bed at dusk: reeds in the mist, fireflies on the bank (#1750)",
+      "eye": [-105, 13.1, -72.5],
+      "target": [-98, 11.3, -63],
+      "hour": 18.9
+    },
+    {
+      "name": "stillwater-dock-morning",
+      "note": "From Stillwater's dock in the morning: haze lying on the water, the south shore in the reflection (#1750)",
+      "eye": [-87, 12.95, -69],
+      "target": [-86, 11.3, -45],
+      "hour": 7.3
+    },
+    {
+      "name": "stillwater-overview",
+      "note": "Stillwater from above its south-east shore at golden hour: the whole lake, its banks and the west cliffs (#1750)",
+      "eye": [-58, 24, -28],
+      "target": [-90, 11, -58],
+      "hour": 17.2
     }
   ]
 }

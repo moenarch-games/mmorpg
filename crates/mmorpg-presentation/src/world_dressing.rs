@@ -66,7 +66,7 @@ const BEFORE_NATURE: [&str; 7] = [
 ];
 
 /// The remaining dressing files, after the nature placements in placement order.
-const AFTER_NATURE: [&str; 15] = [
+const AFTER_NATURE: [&str; 16] = [
     // The remaining procedural barrels, crates, carts, signposts, lamps, waystones and fences
     // as settlement props over their colliders, composed offline by
     // `examples/export-prop-dressing.rs`.
@@ -156,6 +156,13 @@ const AFTER_NATURE: [&str; 15] = [
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/outpost-ground.json"
+    )),
+    // Stillwater Lake's banks in the art direction (#1750): the meadow kit's wet fringe and bank
+    // grass and small flower drifts, the old-growth kit's ferns in the bank trees' shade and
+    // mossy stones at the water, composed by `content/greyhaven/authoring/stillwater_shore.py`.
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/greyhaven/dressing/stillwater-shore.json"
     )),
 ];
 
