@@ -8,7 +8,7 @@ use super::{BodyAgreement, ClipFit, StrikeAgreement, Worst};
 use crate::melee::{StrikeVariant, WeaponFamily};
 
 /// The fingerprint of the models, clips, tables, manifest and heights this was measured from.
-pub const INPUTS: &str = "944bced54b65c74a6d595133";
+pub const INPUTS: &str = "e05b214c9abbe5dfe068e691";
 
 /// Every beast template: its plan, name and box height (cm).
 #[rustfmt::skip]
