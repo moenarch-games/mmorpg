@@ -359,6 +359,7 @@ pub fn catalog(content: &ZoneContent) -> CatalogExport {
                 user: match ability.user {
                     mmorpg_core::AbilityUser::Class(class) => class.name(),
                     mmorpg_core::AbilityUser::Creature => "creature",
+                    mmorpg_core::AbilityUser::Status => "status",
                 },
                 level: ability.level,
                 cost: ability.cost,

@@ -133,7 +133,10 @@ mirror!(
         Stun,
         Haste,
         Corpse,
-        Shapeshift
+        Shapeshift,
+        Chilled,
+        Exposed,
+        Judged
     }
 );
 mirror!(

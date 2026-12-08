@@ -122,7 +122,7 @@ mod zone_views;
 
 pub use ability::{
     ABILITY_CATALOG, Ability, AbilityEffect, AbilityId, AbilityRange, AbilityUser, AuraKind,
-    AuraSpec, CORPSE_WINDOW_TICKS, CastTime, GLOBAL_COOLDOWN_TICKS, MAX_AURAS, MAX_COOLDOWNS, Shot,
+    AuraSpec, CORPSE_WINDOW_TICKS, CastTime, Combo, ComboCondition, GLOBAL_COOLDOWN_TICKS, MAX_AURAS, MAX_COOLDOWNS, Shot,
     ability_by_id,
 };
 pub use appearance::{
