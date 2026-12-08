@@ -386,7 +386,7 @@ impl BlowClock {
 
     /// Reads a newer projection's attack and cast starts; one already read changes nothing.
     pub fn observe(&mut self, snapshot: ProjectionArg) -> Result<(), JsError> {
-        self.clock.observe(&core_snapshot(&snapshot)?);
+        self.clock.observe(core_snapshot(&snapshot)?.as_ref());
         Ok(())
     }
 
@@ -396,7 +396,7 @@ impl BlowClock {
         use mmorpg_client_model::blow_clock::CastTiming as Timing;
         let timing = self
             .clock
-            .timing(&core_snapshot(&snapshot)?)
+            .timing(core_snapshot(&snapshot)?.as_ref())
             .map(|timing| match timing {
                 Timing::Safe => CastTiming::Safe,
                 Timing::Blow(at) => CastTiming::Blow { at },

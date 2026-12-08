@@ -1862,3 +1862,111 @@ impl Effects {
         out
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmorpg_core::{
+        CreatureId, EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSimulation, greyhaven_vale,
+    };
+    use std::sync::LazyLock;
+
+    const BRUTE: EntityRef = EntityRef::Creature(CreatureId::new(4));
+    const OVERHEAD_SMASH: u32 = 25;
+
+    /// One real projection with a creature in view, the fields each case sets changed.
+    static BASE: LazyLock<ZoneSnapshot> = LazyLock::new(|| {
+        let mut zone =
+            ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
+        zone.add_player(1).unwrap();
+        zone.advance_tick().unwrap();
+        let mut s = zone.snapshot_for_player(1).unwrap();
+        s.entities.push(EntitySnapshot {
+            kind: EntityKind::Creature,
+            id: 4,
+            appearance: 15,
+            position: [0, 0, 0],
+            velocity: [0; 3],
+            facing: 0,
+            level: 4,
+            health_percent: 100,
+            flags: EntityFlags::default(),
+        });
+        s
+    });
+
+    fn projection(tick: u64, events: Vec<ZoneEvent>) -> ZoneSnapshot {
+        let mut s = BASE.clone();
+        s.tick = tick;
+        s.events = events;
+        s
+    }
+
+    /// The footprint draws of `effects` at `now`, by kind: the edge's and the fill's.
+    fn footprint(effects: &mut Effects, now: f64) -> (usize, usize) {
+        let anchors = BTreeMap::from([(
+            BRUTE,
+            Anchor {
+                feet: [0., 0., 0.],
+                centre: 1.,
+                yaw: 0.,
+                channel: None,
+            },
+        )]);
+        let draws = effects.nodes(&mut Resources::default(), now, &anchors, None);
+        let count = |part: &str| draws.iter().filter(|d| d.id.contains(part)).count();
+        (count("-danger-"), count("-fill-"))
+    }
+
+    fn push(effects: &mut Effects, s: &ZoneSnapshot, now: f64) {
+        effects.push(s, now, &BTreeMap::new(), &[], |_| None);
+    }
+
+    #[test]
+    fn every_creature_special_shows_its_catalog_footprint() {
+        assert_eq!(Footprint::of(18), Some(Footprint::Ring { radius: 3.5 }));
+        assert_eq!(Footprint::of(24), Some(Footprint::Ring { radius: 4. }));
+        assert_eq!(
+            Footprint::of(OVERHEAD_SMASH),
+            Some(Footprint::Arc {
+                range: 3.5,
+                half_angle: 50_f64.to_radians(),
+            })
+        );
+        assert_eq!(Footprint::of(47), Some(Footprint::Ring { radius: 4.5 }));
+        assert_eq!(Footprint::of(48), Some(Footprint::Ring { radius: 7. }));
+        // A class spell is no creature special.
+        assert_eq!(Footprint::of(FROST_NOVA), None);
+        // The smash's arc lies ahead of its facing, within its reach and half angle.
+        let arc = Footprint::of(OVERHEAD_SMASH).unwrap();
+        for (at, _) in arc.edge([0., 0., 0.], 0., 1., 0.5) {
+            let reach = at[0].hypot(at[2]);
+            assert!(reach <= 3.5 + 1e-9 && at[2] >= 0., "{at:?}");
+            assert!(at[0].atan2(at[2]).abs() <= 50_f64.to_radians() + 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_footprint_fills_over_the_wind_up_and_ends_on_an_interrupt() {
+        let mut effects = Effects::default();
+        let started = ZoneEvent::CastStarted {
+            source: BRUTE,
+            target: None,
+            ability: AbilityId::new(OVERHEAD_SMASH),
+            ticks: 120,
+        };
+        push(&mut effects, &projection(10, vec![started]), 0.);
+        let (edge, fill) = footprint(&mut effects, 0.1);
+        assert!(edge > 10 && fill > 0, "{edge} edge, {fill} fill");
+        // Later projections without events keep it through the wind-up.
+        push(&mut effects, &projection(11, vec![]), 1.);
+        assert!(footprint(&mut effects, 1.).0 > 0, "held through the wind-up");
+        let interrupted = ZoneEvent::Interrupted {
+            source: None,
+            target: BRUTE,
+            ability: AbilityId::new(OVERHEAD_SMASH),
+        };
+        push(&mut effects, &projection(12, vec![interrupted]), 1.1);
+        assert_eq!(footprint(&mut effects, 1.1), (0, 0), "an interrupt takes it away");
+    }
+}
