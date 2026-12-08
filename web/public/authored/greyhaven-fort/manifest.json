@@ -1,34 +1,17 @@
 {
   "assets": [
     {
-      "key": "greyhaven.fort.settlement",
+      "key": "greyhaven.fort.keep",
       "variant": "default",
-      "path": "settlement.gltf",
+      "path": "keep.gltf",
+      "observations": {
+        "triangles": 19456
+      },
       "resources": [
         {
-          "path": "barn-oxblood-color.png",
-          "byteLength": 341892,
-          "sha256": "710c94081bb3e003ca5549b6fde5bb21f481625ab79101296f89fc7e4629f77f"
-        },
-        {
-          "path": "barn-oxblood-normal.png",
-          "byteLength": 542491,
-          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
-        },
-        {
-          "path": "lime-plaster-color.png",
-          "byteLength": 359203,
-          "sha256": "8bd9c286d21f13ff1f3f28631f37cafcb701a655d189edfb800b3f31d7b9d738"
-        },
-        {
-          "path": "lime-plaster-normal.png",
-          "byteLength": 476860,
-          "sha256": "8e4bb441c6cfa6420ce12fdad8cdebc3dc5b56fcb7c824740e40376968cd9510"
-        },
-        {
-          "path": "settlement.bin",
-          "byteLength": 7296896,
-          "sha256": "a4e7e425fda0fb6c2b80e5bdb3a36c41cd48024fd24b6d7eed772c82a0b4e530"
+          "path": "keep.bin",
+          "byteLength": 1352496,
+          "sha256": "ae32c96050738eb7916376705c6be5d03f419aaabb50aeedf35eacfb9be6cf66"
         },
         {
           "path": "slate-color.png",
@@ -41,14 +24,58 @@
           "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
         },
         {
-          "path": "weathered-canvas-color.png",
-          "byteLength": 373052,
-          "sha256": "a76c8910c7843e88a47624223888641da9384342b803d6f99cc14c89ca564e73"
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
         },
         {
-          "path": "weathered-canvas-normal.png",
-          "byteLength": 430717,
-          "sha256": "687d358232e8c30f4726a061eb1af9c6e6be87c13b5e75743b1661f6c20c4677"
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ],
+      "attachments": [
+        {
+          "name": "greyhaven-fort-descriptor",
+          "path": "descriptor.json",
+          "mediaType": "application/json",
+          "byteLength": 14773,
+          "sha256": "22ebce3c1f7b75da18b8d067ebcd3e29017673b4c0e5798faf1c1d3a19309bfc"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.keep",
+      "variant": "lod1",
+      "path": "keep-lod1.gltf",
+      "observations": {
+        "triangles": 3376
+      },
+      "resources": [
+        {
+          "path": "keep-lod1.bin",
+          "byteLength": 229968,
+          "sha256": "25ca74b0c719089a2d2e3d55bb111566023babc7a3146bb2fda28beb3691a864"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
         },
         {
           "path": "weathered-masonry-color.png",
@@ -59,6 +86,1906 @@
           "path": "weathered-masonry-normal.png",
           "byteLength": 567608,
           "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.keep",
+      "variant": "lod2",
+      "path": "keep-lod2.gltf",
+      "observations": {
+        "triangles": 1072
+      },
+      "resources": [
+        {
+          "path": "keep-lod2.bin",
+          "byteLength": 71904,
+          "sha256": "4d25cd01218b0a281e94a7d5cc65bcba92e3311c0c9709886e41dd95ee01a634"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.keep",
+      "variant": "lod3",
+      "path": "keep-lod3.gltf",
+      "observations": {
+        "triangles": 204
+      },
+      "resources": [
+        {
+          "path": "keep-lod3.bin",
+          "byteLength": 13704,
+          "sha256": "5e0446e30187461bbad2b45c902047cd96094cb5da4158a2490378e3af3a5f0b"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-north",
+      "variant": "default",
+      "path": "palisade-north.gltf",
+      "observations": {
+        "triangles": 9276
+      },
+      "resources": [
+        {
+          "path": "palisade-north.bin",
+          "byteLength": 595240,
+          "sha256": "cd590a5faed5e2b5065ca86af4edcb21c8f8bcad759f72bec7cecce6871ce633"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-north",
+      "variant": "lod1",
+      "path": "palisade-north-lod1.gltf",
+      "observations": {
+        "triangles": 2976
+      },
+      "resources": [
+        {
+          "path": "palisade-north-lod1.bin",
+          "byteLength": 230912,
+          "sha256": "dc3d53e0e8887d3009d75f5f7cccaba3c5d17faaa2b7dc6f9cc394bcdb5a2bc7"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-north",
+      "variant": "lod2",
+      "path": "palisade-north-lod2.gltf",
+      "observations": {
+        "triangles": 984
+      },
+      "resources": [
+        {
+          "path": "palisade-north-lod2.bin",
+          "byteLength": 86992,
+          "sha256": "b5a71ff0702293a15b68cddf2af6100eb3823dcd2fbdb0d31a313f821fa52111"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-north",
+      "variant": "lod3",
+      "path": "palisade-north-lod3.gltf",
+      "observations": {
+        "triangles": 364
+      },
+      "resources": [
+        {
+          "path": "palisade-north-lod3.bin",
+          "byteLength": 31816,
+          "sha256": "fe6b8570cd01d2256be34454374a68fa0252aead866b604f8f8c2db1f7e2652a"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-south",
+      "variant": "default",
+      "path": "palisade-south.gltf",
+      "observations": {
+        "triangles": 10152
+      },
+      "resources": [
+        {
+          "path": "palisade-south.bin",
+          "byteLength": 650544,
+          "sha256": "a38cb2df6bd8532dd19859f6824ef98345301eb171525d36bc7ff35a7abd5a50"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-south",
+      "variant": "lod1",
+      "path": "palisade-south-lod1.gltf",
+      "observations": {
+        "triangles": 3291
+      },
+      "resources": [
+        {
+          "path": "palisade-south-lod1.bin",
+          "byteLength": 255684,
+          "sha256": "425b047521e46bbfdfb98c133a507d55047dcc1011a49d1c97f0237dd96a8552"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-south",
+      "variant": "lod2",
+      "path": "palisade-south-lod2.gltf",
+      "observations": {
+        "triangles": 1052
+      },
+      "resources": [
+        {
+          "path": "palisade-south-lod2.bin",
+          "byteLength": 93928,
+          "sha256": "474f52e2ab9aa05b207b60c29c29115e6183e3c6ae8ec47b4c81ace7ed0e1de9"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-south",
+      "variant": "lod3",
+      "path": "palisade-south-lod3.gltf",
+      "observations": {
+        "triangles": 388
+      },
+      "resources": [
+        {
+          "path": "palisade-south-lod3.bin",
+          "byteLength": 34264,
+          "sha256": "69c4f56fcdeb9b5f0bcd48ce8c83e434924ab03e7356d25b8d3f825ab361cfcd"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-west",
+      "variant": "default",
+      "path": "palisade-west.gltf",
+      "observations": {
+        "triangles": 4908
+      },
+      "resources": [
+        {
+          "path": "palisade-west.bin",
+          "byteLength": 306312,
+          "sha256": "4e6968cd1139d95ba5a8ff667e3a46649901d964c6447d4d577bfb682741adcc"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-west",
+      "variant": "lod1",
+      "path": "palisade-west-lod1.gltf",
+      "observations": {
+        "triangles": 1707
+      },
+      "resources": [
+        {
+          "path": "palisade-west-lod1.bin",
+          "byteLength": 135012,
+          "sha256": "f40babd103ffd5be9676e39b81063ee38ab2e41c065e938d2fc6a21d9b503cc5"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-west",
+      "variant": "lod2",
+      "path": "palisade-west-lod2.gltf",
+      "observations": {
+        "triangles": 558
+      },
+      "resources": [
+        {
+          "path": "palisade-west-lod2.bin",
+          "byteLength": 51476,
+          "sha256": "41f7b71017c0805150110719da124a869563afcd1a1087d5bd05630d5aa3a1e6"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-west",
+      "variant": "lod3",
+      "path": "palisade-west-lod3.gltf",
+      "observations": {
+        "triangles": 186
+      },
+      "resources": [
+        {
+          "path": "palisade-west-lod3.bin",
+          "byteLength": 17372,
+          "sha256": "66a2fb7554b1932492ffb078b46b85a208ddd975e6c71caf4924cafa8ff979c0"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-east",
+      "variant": "default",
+      "path": "palisade-east.gltf",
+      "observations": {
+        "triangles": 6836
+      },
+      "resources": [
+        {
+          "path": "palisade-east.bin",
+          "byteLength": 439032,
+          "sha256": "b575a739ce60fcc27f3390f5b8dc586b0b111b6c512e3537674cb99be86b7fc0"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-east",
+      "variant": "lod1",
+      "path": "palisade-east-lod1.gltf",
+      "observations": {
+        "triangles": 1949
+      },
+      "resources": [
+        {
+          "path": "palisade-east-lod1.bin",
+          "byteLength": 152904,
+          "sha256": "ebcc29d72177b4ef42d3ebc7d9fc2ed034c198d5712b466768775a2eb0b9b9c4"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-east",
+      "variant": "lod2",
+      "path": "palisade-east-lod2.gltf",
+      "observations": {
+        "triangles": 662
+      },
+      "resources": [
+        {
+          "path": "palisade-east-lod2.bin",
+          "byteLength": 59588,
+          "sha256": "201c508de22c454e85f4efe574b7c696994d7c29f6c21817a2d98e28f84ed9bf"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.palisade-east",
+      "variant": "lod3",
+      "path": "palisade-east-lod3.gltf",
+      "observations": {
+        "triangles": 262
+      },
+      "resources": [
+        {
+          "path": "palisade-east-lod3.bin",
+          "byteLength": 23012,
+          "sha256": "c6d7df8a05f852852cb3ff9789bde3ab6bae95337e6746343896980cf62e6493"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.mill",
+      "variant": "default",
+      "path": "mill.gltf",
+      "observations": {
+        "triangles": 4768
+      },
+      "resources": [
+        {
+          "path": "mill.bin",
+          "byteLength": 325632,
+          "sha256": "174ce21858751b9bf7d4358c4d1bb266af313d5bd98fda75aec648f23f40ea2a"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.mill",
+      "variant": "lod1",
+      "path": "mill-lod1.gltf",
+      "observations": {
+        "triangles": 1280
+      },
+      "resources": [
+        {
+          "path": "mill-lod1.bin",
+          "byteLength": 83520,
+          "sha256": "f2eab787097e3a97c3e5c1a2870db1ac0a4480b66554f109c652e15ea695b157"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.mill",
+      "variant": "lod2",
+      "path": "mill-lod2.gltf",
+      "observations": {
+        "triangles": 240
+      },
+      "resources": [
+        {
+          "path": "mill-lod2.bin",
+          "byteLength": 16464,
+          "sha256": "89099ac193c53aab2ed6073c0507e32610db9c8849f48268e48f5ebbb33be16a"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.mill",
+      "variant": "lod3",
+      "path": "mill-lod3.gltf",
+      "observations": {
+        "triangles": 120
+      },
+      "resources": [
+        {
+          "path": "mill-lod3.bin",
+          "byteLength": 8400,
+          "sha256": "3d7bc3b9cd4e63c761aac6975ef31e9406d7478725f20670613277a9f40acf75"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.well",
+      "variant": "default",
+      "path": "well.gltf",
+      "observations": {
+        "triangles": 536
+      },
+      "resources": [
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "well.bin",
+          "byteLength": 35600,
+          "sha256": "def999b368f4932f8c9721229554be3f797497de4546524716b89f541244c575"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.well",
+      "variant": "lod1",
+      "path": "well-lod1.gltf",
+      "observations": {
+        "triangles": 248
+      },
+      "resources": [
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "well-lod1.bin",
+          "byteLength": 16080,
+          "sha256": "97c30bb5c2be5f1fa4b9d605930c34179256fbdc13d2595557cfe902f6942919"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.well",
+      "variant": "lod2",
+      "path": "well-lod2.gltf",
+      "observations": {
+        "triangles": 92
+      },
+      "resources": [
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "well-lod2.bin",
+          "byteLength": 5992,
+          "sha256": "832392646a0f31c7c35ddc72c19f6bf78236d41cce0e04c95b3d31585852f233"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.well",
+      "variant": "lod3",
+      "path": "well-lod3.gltf",
+      "observations": {
+        "triangles": 62
+      },
+      "resources": [
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "well-lod3.bin",
+          "byteLength": 4084,
+          "sha256": "a4525a6fe30b6b6ca91ab4258198810144f2db428515e90db5cb044960defa17"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.bridge",
+      "variant": "default",
+      "path": "bridge.gltf",
+      "observations": {
+        "triangles": 9280
+      },
+      "resources": [
+        {
+          "path": "bridge.bin",
+          "byteLength": 639488,
+          "sha256": "b0e72542b9399c489f3b30650174d5b449bc8b4f81cab63f850b15cee1075da5"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.bridge",
+      "variant": "lod1",
+      "path": "bridge-lod1.gltf",
+      "observations": {
+        "triangles": 1344
+      },
+      "resources": [
+        {
+          "path": "bridge-lod1.bin",
+          "byteLength": 94208,
+          "sha256": "6ca17060ce8ccc33cf5cd9fb7e123dd8ad2e63d9124507733fb49f5bc3debb6c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.bridge",
+      "variant": "lod2",
+      "path": "bridge-lod2.gltf",
+      "observations": {
+        "triangles": 216
+      },
+      "resources": [
+        {
+          "path": "bridge-lod2.bin",
+          "byteLength": 15248,
+          "sha256": "e5e1594ef9515fd3112aa4002f56f5e89df6ca186f7c3be2c5f20f191783aea3"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.bridge",
+      "variant": "lod3",
+      "path": "bridge-lod3.gltf",
+      "observations": {
+        "triangles": 72
+      },
+      "resources": [
+        {
+          "path": "bridge-lod3.bin",
+          "byteLength": 5168,
+          "sha256": "cc18e10f467abb4790a6de49fd5082e3f90c4060f31cf311a3af39adbc0a990d"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.barn",
+      "variant": "default",
+      "path": "barn.gltf",
+      "observations": {
+        "triangles": 680
+      },
+      "resources": [
+        {
+          "path": "barn-oxblood-color.png",
+          "byteLength": 341892,
+          "sha256": "710c94081bb3e003ca5549b6fde5bb21f481625ab79101296f89fc7e4629f77f"
+        },
+        {
+          "path": "barn-oxblood-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "barn.bin",
+          "byteLength": 47664,
+          "sha256": "b218598330af3fde5587652ce7b6dd7c7d95f7c33a72ace6a2a92b8ab007d3b8"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.barn",
+      "variant": "lod1",
+      "path": "barn-lod1.gltf",
+      "observations": {
+        "triangles": 440
+      },
+      "resources": [
+        {
+          "path": "barn-lod1.bin",
+          "byteLength": 30864,
+          "sha256": "23cd07883660ba5e48e719cf8eda0551cb50d09147a14065d9a82f1efc27858f"
+        },
+        {
+          "path": "barn-oxblood-color.png",
+          "byteLength": 341892,
+          "sha256": "710c94081bb3e003ca5549b6fde5bb21f481625ab79101296f89fc7e4629f77f"
+        },
+        {
+          "path": "barn-oxblood-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.barn",
+      "variant": "lod2",
+      "path": "barn-lod2.gltf",
+      "observations": {
+        "triangles": 116
+      },
+      "resources": [
+        {
+          "path": "barn-lod2.bin",
+          "byteLength": 8184,
+          "sha256": "dbe7606b6d05a230ddd2b55161398950b50f6ce3df98372242733f7d6366e41f"
+        },
+        {
+          "path": "barn-oxblood-color.png",
+          "byteLength": 341892,
+          "sha256": "710c94081bb3e003ca5549b6fde5bb21f481625ab79101296f89fc7e4629f77f"
+        },
+        {
+          "path": "barn-oxblood-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.barn",
+      "variant": "lod3",
+      "path": "barn-lod3.gltf",
+      "observations": {
+        "triangles": 32
+      },
+      "resources": [
+        {
+          "path": "barn-lod3.bin",
+          "byteLength": 2304,
+          "sha256": "538330630b3b3a24e87aed6025e907189d22c6ce0635ca962cd939cd0224f6dd"
+        },
+        {
+          "path": "barn-oxblood-color.png",
+          "byteLength": 341892,
+          "sha256": "710c94081bb3e003ca5549b6fde5bb21f481625ab79101296f89fc7e4629f77f"
+        },
+        {
+          "path": "barn-oxblood-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.windmill",
+      "variant": "default",
+      "path": "windmill.gltf",
+      "observations": {
+        "triangles": 2456
+      },
+      "resources": [
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "windmill.bin",
+          "byteLength": 166608,
+          "sha256": "f70f39a526bbb3aecf0aafb83ff4be9e88a5149d3afd2bb2bf0444ddfbe3bdd3"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.windmill",
+      "variant": "lod1",
+      "path": "windmill-lod1.gltf",
+      "observations": {
+        "triangles": 532
+      },
+      "resources": [
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "windmill-lod1.bin",
+          "byteLength": 33648,
+          "sha256": "747134ff68aff50f3ce495ca5c72efd96b76387c90ac3acd60ea9375bc16e3e0"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.windmill",
+      "variant": "lod2",
+      "path": "windmill-lod2.gltf",
+      "observations": {
+        "triangles": 156
+      },
+      "resources": [
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        },
+        {
+          "path": "windmill-lod2.bin",
+          "byteLength": 10152,
+          "sha256": "fc4e094c15f2565189dff05e3caba41dbf573c53307a5e9372c949680d3e39cb"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.windmill",
+      "variant": "lod3",
+      "path": "windmill-lod3.gltf",
+      "observations": {
+        "triangles": 48
+      },
+      "resources": [
+        {
+          "path": "slate-color.png",
+          "byteLength": 359829,
+          "sha256": "1574081b5340ac9811a429cefe13dd15768a0a350a15a7312d18f226fd3f224f"
+        },
+        {
+          "path": "slate-normal.png",
+          "byteLength": 639516,
+          "sha256": "10fbecc449d6489baa88cd1cb1b31d86107dcd4fdfb577f993099635e4bc9e1c"
+        },
+        {
+          "path": "weathered-masonry-color.png",
+          "byteLength": 385896,
+          "sha256": "8fafedaf6dfda5af67ece6c396a683de46ee64de18601f26c838912ec33ed462"
+        },
+        {
+          "path": "weathered-masonry-normal.png",
+          "byteLength": 567608,
+          "sha256": "5527dcaee21deb1a46ca8517e2dfd2bfb927b08b9d4c712ff84dc618d9dd5e78"
+        },
+        {
+          "path": "windmill-lod3.bin",
+          "byteLength": 2976,
+          "sha256": "248805e12587775f084e14cbcbaaaa71f3bd1ea1f6b67da9ebd7ed2f9f9774e0"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.hollow",
+      "variant": "default",
+      "path": "hollow.gltf",
+      "observations": {
+        "triangles": 4020
+      },
+      "resources": [
+        {
+          "path": "hollow.bin",
+          "byteLength": 280440,
+          "sha256": "9f7e76615ba1c0d2adf3e2a0021e46cbfe54dc40c9b6aed181cbe6b7f22cf39a"
+        },
+        {
+          "path": "weathered-canvas-color.png",
+          "byteLength": 373052,
+          "sha256": "a76c8910c7843e88a47624223888641da9384342b803d6f99cc14c89ca564e73"
+        },
+        {
+          "path": "weathered-canvas-normal.png",
+          "byteLength": 430717,
+          "sha256": "687d358232e8c30f4726a061eb1af9c6e6be87c13b5e75743b1661f6c20c4677"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.hollow",
+      "variant": "lod1",
+      "path": "hollow-lod1.gltf",
+      "observations": {
+        "triangles": 588
+      },
+      "resources": [
+        {
+          "path": "hollow-lod1.bin",
+          "byteLength": 40200,
+          "sha256": "0b2cc7400913ccdde8281953ac188f03c2ebf41f0688996749f1385109a7ff58"
+        },
+        {
+          "path": "weathered-canvas-color.png",
+          "byteLength": 373052,
+          "sha256": "a76c8910c7843e88a47624223888641da9384342b803d6f99cc14c89ca564e73"
+        },
+        {
+          "path": "weathered-canvas-normal.png",
+          "byteLength": 430717,
+          "sha256": "687d358232e8c30f4726a061eb1af9c6e6be87c13b5e75743b1661f6c20c4677"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.hollow",
+      "variant": "lod2",
+      "path": "hollow-lod2.gltf",
+      "observations": {
+        "triangles": 96
+      },
+      "resources": [
+        {
+          "path": "hollow-lod2.bin",
+          "byteLength": 6528,
+          "sha256": "b04da2b180252e6a5ff74035e390d03f8e0c840c5cc2ab6b9d1d7ede6b44dd46"
+        },
+        {
+          "path": "weathered-canvas-color.png",
+          "byteLength": 373052,
+          "sha256": "a76c8910c7843e88a47624223888641da9384342b803d6f99cc14c89ca564e73"
+        },
+        {
+          "path": "weathered-canvas-normal.png",
+          "byteLength": 430717,
+          "sha256": "687d358232e8c30f4726a061eb1af9c6e6be87c13b5e75743b1661f6c20c4677"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.hollow",
+      "variant": "lod3",
+      "path": "hollow-lod3.gltf",
+      "observations": {
+        "triangles": 48
+      },
+      "resources": [
+        {
+          "path": "hollow-lod3.bin",
+          "byteLength": 3168,
+          "sha256": "43c037bd995bcb33bc444a5b94abe6acf9ba611a1f96bee239d423fa9da70a9f"
+        },
+        {
+          "path": "weathered-canvas-color.png",
+          "byteLength": 373052,
+          "sha256": "a76c8910c7843e88a47624223888641da9384342b803d6f99cc14c89ca564e73"
+        },
+        {
+          "path": "weathered-canvas-normal.png",
+          "byteLength": 430717,
+          "sha256": "687d358232e8c30f4726a061eb1af9c6e6be87c13b5e75743b1661f6c20c4677"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.redbrand",
+      "variant": "default",
+      "path": "redbrand.gltf",
+      "observations": {
+        "triangles": 7524
+      },
+      "resources": [
+        {
+          "path": "redbrand.bin",
+          "byteLength": 475160,
+          "sha256": "5168f0185ca7524e6d3dbbcaaf597a196bc5fb666e03a62c41cbea942d2dd0bd"
+        },
+        {
+          "path": "weathered-canvas-color.png",
+          "byteLength": 373052,
+          "sha256": "a76c8910c7843e88a47624223888641da9384342b803d6f99cc14c89ca564e73"
+        },
+        {
+          "path": "weathered-canvas-normal.png",
+          "byteLength": 430717,
+          "sha256": "687d358232e8c30f4726a061eb1af9c6e6be87c13b5e75743b1661f6c20c4677"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.redbrand",
+      "variant": "lod1",
+      "path": "redbrand-lod1.gltf",
+      "observations": {
+        "triangles": 2391
+      },
+      "resources": [
+        {
+          "path": "redbrand-lod1.bin",
+          "byteLength": 187692,
+          "sha256": "c02cd859e0710fcda65b158fcfe9ce18c8d9bb61290be27605768190c3eb6277"
+        },
+        {
+          "path": "weathered-canvas-color.png",
+          "byteLength": 373052,
+          "sha256": "a76c8910c7843e88a47624223888641da9384342b803d6f99cc14c89ca564e73"
+        },
+        {
+          "path": "weathered-canvas-normal.png",
+          "byteLength": 430717,
+          "sha256": "687d358232e8c30f4726a061eb1af9c6e6be87c13b5e75743b1661f6c20c4677"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.redbrand",
+      "variant": "lod2",
+      "path": "redbrand-lod2.gltf",
+      "observations": {
+        "triangles": 784
+      },
+      "resources": [
+        {
+          "path": "redbrand-lod2.bin",
+          "byteLength": 71712,
+          "sha256": "5616bc62d111202b09b11431b273f1e0ad410926ba79ca73721351d7742b2bc9"
+        },
+        {
+          "path": "weathered-canvas-color.png",
+          "byteLength": 373052,
+          "sha256": "a76c8910c7843e88a47624223888641da9384342b803d6f99cc14c89ca564e73"
+        },
+        {
+          "path": "weathered-canvas-normal.png",
+          "byteLength": 430717,
+          "sha256": "687d358232e8c30f4726a061eb1af9c6e6be87c13b5e75743b1661f6c20c4677"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.redbrand",
+      "variant": "lod3",
+      "path": "redbrand-lod3.gltf",
+      "observations": {
+        "triangles": 292
+      },
+      "resources": [
+        {
+          "path": "redbrand-lod3.bin",
+          "byteLength": 26136,
+          "sha256": "02ced7c7376b603ba30533b46237832e56c741b9ad34ac15b97ee7b0d92ee989"
+        },
+        {
+          "path": "weathered-canvas-color.png",
+          "byteLength": 373052,
+          "sha256": "a76c8910c7843e88a47624223888641da9384342b803d6f99cc14c89ca564e73"
+        },
+        {
+          "path": "weathered-canvas-normal.png",
+          "byteLength": 430717,
+          "sha256": "687d358232e8c30f4726a061eb1af9c6e6be87c13b5e75743b1661f6c20c4677"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.threshold",
+      "variant": "default",
+      "path": "threshold.gltf",
+      "observations": {
+        "triangles": 216
+      },
+      "resources": [
+        {
+          "path": "threshold.bin",
+          "byteLength": 15120,
+          "sha256": "3a3e799b26167a5c5eab3fe06f4ec4337ef2deb184ffc31a1c6b76e1f9f9b6ad"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.threshold",
+      "variant": "lod1",
+      "path": "threshold-lod1.gltf",
+      "observations": {
+        "triangles": 120
+      },
+      "resources": [
+        {
+          "path": "threshold-lod1.bin",
+          "byteLength": 8400,
+          "sha256": "e9b85c76110d45332658111a21ff05e361ea63c1532d2726e04bc220cc0b4d03"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.threshold",
+      "variant": "lod2",
+      "path": "threshold-lod2.gltf",
+      "observations": {
+        "triangles": 60
+      },
+      "resources": [
+        {
+          "path": "threshold-lod2.bin",
+          "byteLength": 4200,
+          "sha256": "7937a5c6d4eb59aa5b1828b54938cbf1bf21b241bd684fb1a4c344532f6353ff"
+        },
+        {
+          "path": "weathered-oak-color.png",
+          "byteLength": 340367,
+          "sha256": "d637b331d4da18ce3b360f99bb12d427deb2624a45122027cda5c010d6e507ba"
+        },
+        {
+          "path": "weathered-oak-normal.png",
+          "byteLength": 542491,
+          "sha256": "1c47ab0afb9b9b653e8cb62061f5c547185c6ead2978e97438aa65c8a2bd5b14"
+        }
+      ]
+    },
+    {
+      "key": "greyhaven.fort.threshold",
+      "variant": "lod3",
+      "path": "threshold-lod3.gltf",
+      "observations": {
+        "triangles": 12
+      },
+      "resources": [
+        {
+          "path": "threshold-lod3.bin",
+          "byteLength": 840,
+          "sha256": "a78ca046255519f2d9c74ff8c93dc7a82ccd0f694514b549c574055939bf786c"
         },
         {
           "path": "weathered-oak-color.png",

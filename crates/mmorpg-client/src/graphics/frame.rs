@@ -299,17 +299,24 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
 /// defaults on high (half size, the two nearest planes, every frame); on medium a quarter of
 /// the size and the nearest plane only, since each plane redraws the opaque scene (about
 /// 2–5 ms of GPU time on high at 1280×720 on an RTX 3060 Ti); none on low, which keeps the
-/// environment-only reflection. Both draw nature one level coarser than the camera (#1713,
-/// render-engine #294: `lod_bias` 1, over the links [`NatureGpu::link`] declares).
+/// environment-only reflection. Both draw nature and the fort two levels coarser than the camera
+/// (render-engine #294, over the links [`NatureGpu::link`] declares): one level since #1713, two
+/// since #1750 (owner decision: 2.5–4 ms less on high at Stillwater, medium within 60 fps there,
+/// and the shore still reads in the reflection).
 fn water_reflections(profile: QualityProfile) -> Option<WaterReflections> {
+    const LOD_BIAS: u32 = 2;
     match profile {
         QualityProfile::Low => None,
         QualityProfile::Medium => Some(WaterReflections {
             scale: 0.25,
             max_planes: 1,
+            lod_bias: LOD_BIAS,
             ..WaterReflections::default()
         }),
-        QualityProfile::High => Some(WaterReflections::default()),
+        QualityProfile::High => Some(WaterReflections {
+            lod_bias: LOD_BIAS,
+            ..WaterReflections::default()
+        }),
     }
 }
 
@@ -648,11 +655,12 @@ impl Post {
 /// render-engine's height fog for one frame seen from `view` (#1713): Greyhaven's authored
 /// ground mist ([`mmorpg_presentation::mist`]) round the camera in the distance fog's colour,
 /// glowing towards the sun; `None` elsewhere, off the world's sky and in other scenes. No
-/// zone-wide layer: the mist volumes only.
+/// zone-wide layer: the mist volumes only. `areas` are Greyhaven's, or a review's.
 fn height_fog(
     lighting: &Lighting,
     view: CameraView,
     look: &mmorpg_presentation::look::Look,
+    areas: &[mmorpg_presentation::mist::Area],
 ) -> Option<HeightFog> {
     if !(lighting.sky && lighting.mist) {
         return None;
@@ -661,7 +669,8 @@ fn height_fog(
     let mut fog = lighting.fog.clone();
     look.fog(&mut fog);
     let elevation = lighting::sun_elevation(DAY_CYCLE.to_sun(lighting.hour).y);
-    let mut mist = mmorpg_presentation::mist::greyhaven_fog(
+    let mut mist = mmorpg_presentation::mist::fog_at(
+        areas,
         f64::from(view.eye[0]),
         f64::from(view.eye[2]),
         fog.color,
@@ -751,6 +760,12 @@ pub(super) struct Review {
     /// Dressed figures draw their authored levels of detail (#1735); off draws them at lod0 with
     /// the runtime levels (#1709), the frame before.
     pub figure_lods: bool,
+    /// The meadow and old-growth kits' placements in this x, z rectangle (metres: min x, min z,
+    /// max x, max z) are left out: an area's ground cover before its art pass (#1750).
+    pub hidden: Option<[f32; 4]>,
+    /// These mist areas instead of Greyhaven's (`content/greyhaven/mist.json`): an area's mist
+    /// before its art pass (#1750).
+    pub mist: Option<&'static [mmorpg_presentation::mist::Area]>,
 }
 
 impl Review {
@@ -763,6 +778,8 @@ impl Review {
         reflections: None,
         backlight: None,
         figure_lods: true,
+        hidden: None,
+        mist: None,
     };
 }
 
@@ -986,7 +1003,15 @@ impl NatureGpu {
                 }
             }
         }
-        for levels in &self.levels {
+        for (entry, levels) in self.levels.iter().enumerate() {
+            if crate::nature::is_fort(entry) {
+                if let Some((coarsest, finer)) = levels.split_last() {
+                    for fine in finer {
+                        Self::link_to_proxy(world, fine, coarsest);
+                    }
+                }
+                continue;
+            }
             for pair in levels.windows(2) {
                 Self::link(world, &pair[0], &pair[1]);
             }
@@ -1011,6 +1036,28 @@ impl NatureGpu {
             };
             world.set_coarser_level(part.mesh, Some(link));
         }
+    }
+
+    /// The authored fort's pieces (#1742) reflect as their coarsest level, their shadow and
+    /// reflection proxy, whatever level the camera draws: each part of a finer level links to
+    /// the proxy's part of the same material ([`Self::stand_in`]), and a detail the proxy lacks
+    /// (iron, glass, banners) is dropped there.
+    fn link_to_proxy(world: &mut World, fine: &[NaturePart], proxy: &[NaturePart]) {
+        for part in fine {
+            let link = Self::stand_in(part, proxy).map_or(CoarserLevel::Dropped, |stand_in| {
+                CoarserLevel::Mesh(stand_in.mesh)
+            });
+            world.set_coarser_level(part.mesh, Some(link));
+        }
+    }
+
+    /// The part of a fort piece's `proxy` level drawn with `part`'s material (its base colour
+    /// and texture): each level joins the piece's objects by material, in one order.
+    fn stand_in<'a>(part: &NaturePart, proxy: &'a [NaturePart]) -> Option<&'a NaturePart> {
+        proxy.iter().find(|p| {
+            p.base.base_color_texture == part.base.base_color_texture
+                && p.base.base_color == part.base.base_color
+        })
     }
 
     /// An entry level's uploaded parts, bundled or streamed.
@@ -1126,8 +1173,18 @@ impl NatureGpu {
                         .collect(),
                 );
                 self.waiting.remove(&key);
-                // Link it with its streamed neighbours for the reflections (#1713).
+                // Link it with its streamed neighbours for the reflections (#1713), a fort
+                // piece's levels with their proxy (#1742).
                 let (entry, level) = key;
+                if crate::nature::is_fort(entry) {
+                    let last = crate::nature::level_count(entry) - 1;
+                    if let Some(proxy) = self.level(entry, last) {
+                        for fine in (0..last).filter_map(|fine| self.level(entry, fine)) {
+                            Self::link_to_proxy(world, fine, proxy);
+                        }
+                    }
+                    break;
+                }
                 for (fine, coarse) in [
                     (level.checked_sub(1), Some(level)),
                     (Some(level), Some(level + 1)),
@@ -1153,6 +1210,8 @@ impl NatureGpu {
     /// How part `index` of a settled `draw` casts (#1709): into each cascade whose
     /// [`SHADOW_LEVEL_FLOORS`] is coarser than the drawn level, the same part of that level,
     /// when resident. A masked part that level lacks casts only into the cascades before it.
+    /// A fort piece (#1742) casts its coarsest level, its proxy, there instead, by material, and
+    /// a detail the proxy lacks casts only into the cascades before it.
     fn shadow(
         &self,
         draw: &crate::world::NatureDraw,
@@ -1161,6 +1220,26 @@ impl NatureGpu {
         floors: [usize; MAX_CASCADES],
     ) -> ShadowCasting {
         let part = &parts[index];
+        if crate::nature::is_fort(draw.entry) {
+            let mut shadow = ShadowCasting::ALL;
+            let proxy = crate::nature::level_count(draw.entry).saturating_sub(1);
+            let Some(coarse) = self.level(draw.entry, proxy).filter(|_| draw.level < proxy) else {
+                return shadow;
+            };
+            for (cascade, floor) in floors.into_iter().enumerate() {
+                if floor <= draw.level {
+                    continue;
+                }
+                match Self::stand_in(part, coarse) {
+                    Some(stand_in) => shadow.proxies[cascade] = Some(stand_in.mesh),
+                    None => {
+                        shadow.sun_cascades = cascade as u8;
+                        break;
+                    }
+                }
+            }
+            return shadow;
+        }
         let same = |p: &&NaturePart| p.kind == part.kind && p.overlay == part.overlay;
         let mut shadow = ShadowCasting::ALL;
         let last = crate::nature::level_count(draw.entry).saturating_sub(1);
@@ -2132,6 +2211,15 @@ impl FrameRenderer {
             if !review.grass && crate::nature::is_grass(draw.entry) {
                 continue;
             }
+            if let Some([x0, z0, x1, z1]) = review.hidden {
+                let [x, z] = [draw.model[12], draw.model[14]];
+                if (x0..=x1).contains(&x)
+                    && (z0..=z1).contains(&z)
+                    && crate::nature::is_ground_cover(draw.entry)
+                {
+                    continue;
+                }
+            }
             let mut shown = *draw;
             if !nature.complete && !nature.streamed.contains_key(&(shown.entry, shown.level)) {
                 shown.level = crate::nature::level_count(shown.entry).saturating_sub(1);
@@ -2482,7 +2570,11 @@ impl FrameRenderer {
         }));
         // The authored ground mist round the camera (#1713), set again only when it changed.
         let mist = if self.phase3 {
-            height_fog(&frame.lighting, view, &self.look)
+            let areas = self
+                .review
+                .mist
+                .unwrap_or_else(mmorpg_presentation::mist::greyhaven);
+            height_fog(&frame.lighting, view, &self.look, areas)
         } else {
             None
         };

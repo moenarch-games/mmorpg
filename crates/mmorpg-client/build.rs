@@ -462,12 +462,11 @@ fn main() {
     );
     // Every module and roof variant of the Outpost building kit (#420).
     streamed_bundle("outpost_bundle.rs", &bundles.dir("outpost.kit"), None, true);
-    streamed_bundle(
-        "fort_bundle.rs",
-        &manifest_dir.join("../../web/public/authored/greyhaven-fort"),
-        None,
-        false,
-    );
+    // Greyhaven's authored fort (`content/greyhaven/authoring/fortifications.py`), each piece
+    // with its levels of detail (#1742), and their descriptor.
+    let fort = manifest_dir.join("../../web/public/authored/greyhaven-fort");
+    streamed_bundle("fort_bundle.rs", &fort, None, true);
+    descriptor(&fort, "greyhaven-fort-descriptor", "fort_descriptor.rs");
     // Every prop of the settlement props (#421) and their descriptor, for the placed-kit library.
     let settlement = bundles.dir("settlement.props");
     streamed_bundle("settlement_bundle.rs", &settlement, None, false);

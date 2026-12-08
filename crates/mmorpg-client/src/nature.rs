@@ -70,26 +70,27 @@ pub(crate) mod outpost_bundle {
     include!(concat!(env!("OUT_DIR"), "/outpost_bundle.rs"));
 }
 
-/// Greyhaven's authored keep and timber defences, embedded by `build.rs`.
+/// Greyhaven's authored fort, each piece with its levels of detail (#1742), embedded by
+/// `build.rs`, and their descriptor.
 pub(crate) mod fort_bundle {
     include!(concat!(env!("OUT_DIR"), "/fort_bundle.rs"));
+}
+mod fort_descriptor {
+    include!(concat!(env!("OUT_DIR"), "/fort_descriptor.rs"));
 }
 
 /// The Outpost kit's wear masks entry, which no placement draws.
 const OUTPOST_WEAR_MASKS: &str = "outpost.kit.wear-masks";
 
 /// The kits drawn at one level with their textures (#753), after the bundles' entries in the
-/// library: the Outpost kit's modules (`mmorpg_presentation::outpost_kit::parts`) and the fort.
-/// The browser draws them textured; baked into vertex colours their stone walls read flat.
+/// library: the Outpost kit's modules (`mmorpg_presentation::outpost_kit::parts`). The browser
+/// draws them textured; baked into vertex colours their stone walls read flat. The authored
+/// fort's pieces are a [`Source`] with levels of detail instead (#1742).
 fn kit_entries() -> impl Iterator<Item = (&'static str, &'static str, Files)> {
-    let outpost = outpost_bundle::ENTRIES
+    outpost_bundle::ENTRIES
         .iter()
         .filter(|(key, _)| *key != OUTPOST_WEAR_MASKS)
-        .map(|&(key, path)| (key, path, outpost_bundle::files()));
-    let fort = fort_bundle::ENTRIES
-        .iter()
-        .map(|&(key, path)| (key, path, fort_bundle::files()));
-    outpost.chain(fort)
+        .map(|&(key, path)| (key, path, outpost_bundle::files()))
 }
 
 mod gatherables_bundle {
@@ -127,7 +128,7 @@ impl Source {
 }
 
 /// The bundles with entries of their own, then every ordinary placed kit ([`sources`]).
-const SOURCES: [Source; 5] = [
+const SOURCES: [Source; 6] = [
     Source {
         keys: &mmorpg_presentation::world_dressing::GATHERABLE_ENTRIES,
         entries: gatherables_bundle::ENTRIES,
@@ -157,6 +158,13 @@ const SOURCES: [Source; 5] = [
         entries: settlement_bundle::ENTRIES,
         files: settlement_bundle::files,
         descriptor: settlement_descriptor::DESCRIPTOR,
+    },
+    // The authored fort's pieces (#1742), each drawn where it stands.
+    Source {
+        keys: &mmorpg_presentation::outpost_kit::FORT_ENTRIES,
+        entries: fort_bundle::ENTRIES,
+        files: fort_bundle::files,
+        descriptor: fort_descriptor::DESCRIPTOR,
     },
 ];
 
@@ -229,6 +237,10 @@ pub fn lods() -> Vec<EntryLods> {
     lods.extend(
         mmorpg_presentation::nature::descriptor_lods(gatherables_descriptor::DESCRIPTOR)
             .expect("the embedded gatherables descriptor is valid"),
+    );
+    lods.extend(
+        mmorpg_presentation::nature::descriptor_lods(fort_descriptor::DESCRIPTOR)
+            .expect("the embedded fort descriptor is valid"),
     );
     for (kit, embedded) in mmorpg_presentation::world_dressing::placed_kits()
         .iter()
@@ -428,6 +440,22 @@ pub(crate) fn is_training_part(entry: usize, level: usize) -> bool {
     catalog().levels[entry][level].training_part
 }
 
+/// Whether library entry `entry` is one of the authored fort's pieces (#1742,
+/// `mmorpg_presentation::outpost_kit::FORT_ENTRIES`), whose coarsest level is their shadow and
+/// reflection proxy.
+pub(crate) fn is_fort(entry: usize) -> bool {
+    static FORT: OnceLock<Vec<bool>> = OnceLock::new();
+    FORT.get_or_init(|| {
+        entries()
+            .into_iter()
+            .map(mmorpg_presentation::outpost_kit::is_fort)
+            .collect()
+    })
+    .get(entry)
+    .copied()
+    .unwrap_or(false)
+}
+
 /// Whether library entry `entry` is the meadow kit's grass or flower cards
 /// (`mmorpg_presentation::foliage::PlantKind::Grass`), which review can leave out (#1719).
 pub(crate) fn is_grass(entry: usize) -> bool {
@@ -439,6 +467,25 @@ pub(crate) fn is_grass(entry: usize) -> bool {
                 .map(|key| {
                     mmorpg_presentation::foliage::plant_kind(key)
                         == Some(mmorpg_presentation::foliage::PlantKind::Grass)
+                })
+                .collect()
+        })
+        .get(entry)
+        .copied()
+        .unwrap_or(false)
+}
+
+/// Whether library entry `entry` is a meadow or old-growth kit piece, the ground cover an area's
+/// art pass places (#1737, #1750), which review can leave out in a rectangle.
+pub(crate) fn is_ground_cover(entry: usize) -> bool {
+    static COVER: OnceLock<Vec<bool>> = OnceLock::new();
+    COVER
+        .get_or_init(|| {
+            entries()
+                .into_iter()
+                .map(|key| {
+                    key.starts_with("greyhaven-meadow.kit.")
+                        || key.starts_with("greyhaven-old-growth.kit.")
                 })
                 .collect()
         })

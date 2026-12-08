@@ -566,7 +566,10 @@ view without then with them) for before/after timings and shots (`docs/reviews/r
 out the meadow kit's grass and flower cards (review only, no player setting), `floors=<four
 digits>` the coarsest level settled nature casts per sun cascade, `shafts=off|half|full`,
 `ssao=off|low|medium|high`, `refl=<scale>/<planes>/<level bias>`, `backlight=off` and
-`phase3=off`; an empty variant is the shipped frame. Settled trees, rocks and ruins cast their
+`phase3=off`, and for an area's art pass before it (#1750) `hide=<x0>/<z0>/<x1>/<z1>` (the
+meadow and old-growth kits' placements in that rectangle, metres, left out), `mist=<path>` (that
+`mist.json`'s mist instead) and `animals=off` (no ambient animals); an empty variant is the
+shipped frame. Settled trees, rocks and ruins cast their
 drawn level into the nearest sun cascade and their second level (a tree's bark and opaque canopy
 core, no leaf cards) into the others (`SHADOW_LEVEL_FLOORS`, #1709, #1719).
 
@@ -589,7 +592,7 @@ one process, reading the files at run time so they can be tuned between runs
 woods (40 m cells: dust and fireflies where at least eight trees stand, leaves under four
 broadleaves, butterflies in clearings and at the wood's edge) and the still water
 (fireflies), plus the authored sites in `content/greyhaven/ambient-life.json`; area art adds
-its own sites there (the Wolfrun ruins' glade, #1693; Greyhaven Outpost's market, yards and brook, #1737). The twelve nearest sites within 60 m run one cosmetic render-engine
+its own sites there (the Wolfrun ruins' glade, #1693; Greyhaven Outpost's market, yards and brook, #1737; Stillwater Lake's banks and reed beds, #1750). The twelve nearest sites within 60 m run one cosmetic render-engine
 emitter each (chosen again after 4 m), spawning in their kind's hours of the zone clock:
 fireflies 18.6–5.5 h (HDR colour, so they bloom), butterflies 7–18.2 h, dust 6.5–19 h and leaves
 6–20 h, all unlit until render-engine #285 fixes lit alpha-blended particles. The quality profile's

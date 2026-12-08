@@ -26,6 +26,34 @@ pub struct Part {
     pub wear: f32,
 }
 
+/// The authored fort's pieces (#1742, `content/greyhaven/authoring/fortifications.py`): the
+/// keep, each side of the palisade with its gates and towers, the brook mill, the well, the
+/// bridge, Millbrook's barn and windmill, the Hollow's tents, the Redbrand camp and the Greyfang
+/// threshold, each drawn where it stands (its frame is the world's) with four levels of detail.
+/// The browser draws their full level among the Outpost's [`parts`]; the native client selects
+/// their levels as it does a placed kit's.
+pub const FORT_ENTRIES: [&str; 13] = [
+    "greyhaven.fort.keep",
+    "greyhaven.fort.palisade-north",
+    "greyhaven.fort.palisade-south",
+    "greyhaven.fort.palisade-west",
+    "greyhaven.fort.palisade-east",
+    "greyhaven.fort.mill",
+    "greyhaven.fort.well",
+    "greyhaven.fort.bridge",
+    "greyhaven.fort.barn",
+    "greyhaven.fort.windmill",
+    "greyhaven.fort.hollow",
+    "greyhaven.fort.redbrand",
+    "greyhaven.fort.threshold",
+];
+
+/// Whether kit entry `entry` is one of the authored fort's pieces ([`FORT_ENTRIES`]).
+#[must_use]
+pub fn is_fort(entry: &str) -> bool {
+    entry.starts_with("greyhaven.fort.")
+}
+
 /// The kit entries the clients load, sorted and once each.
 #[must_use]
 pub fn entries(scenery: &Scenery) -> Vec<&'static str> {

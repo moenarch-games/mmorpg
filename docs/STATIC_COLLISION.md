@@ -79,8 +79,10 @@ descriptor, bundle and art digests it came from.
   - The authored fort bundle (`web/public/authored/greyhaven-fort`, from `fortifications.py`)
     draws the Outpost's keep, palisade, towers and gates, Millbrook's barn and windmill, the
     brook mill, the Hollow camp and the village brook's timber crossing (its deck, sloped
-    approaches and abutments as 680, each side's posts and rails as 681 and 682). The generator
-    splits the art into its separate objects and hulls each one. Each object goes to the body
+    approaches and abutments as 680, each side's posts and rails as 681 and 682), one entry per
+    piece with four levels of detail (#1742). The generator reads every piece's full level
+    (`default`; the coarser levels never collide), splits the art into its separate objects and
+    hulls each one. Each object goes to the body
     whose region in `content/greyhaven/fort-bodies.json` holds it, which keeps the bodies' IDs.
   - The procedural models (keeps and towers, barns, windmills, wells, tents, campfires,
     palisades, gate posts, gravestones, ruins, the mine entrances, the Lakeshore dock, the

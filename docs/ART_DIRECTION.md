@@ -170,6 +170,11 @@ an authoring script under `content/greyhaven/authoring/`.
 | --- | --- | --- | --- |
 | Wolfrun ruins (the testbed, #1693, #1706, #1713) | 3 | `wolfrun_ruins.py` | [ruins atmosphere](reviews/ruins-atmosphere/README.md) |
 | Greyhaven Outpost (#1737) | 3 | `outpost_ground.py` | [Outpost in the look](reviews/outpost-style/README.md) |
+| Stillwater Lake (#1750) | 3 | `stillwater_shore.py` | [Stillwater in the look](reviews/stillwater-style/README.md) |
+
+By water the banks are lush and wet at the waterline in broken patches, never a ring, so stones and
+open water meet the bank between them and the shore keeps its line in the reflection; haze lies on
+the water and stops short of the banks.
 
 In a settlement the lanes stay trodden bare, the backs of the houses, the walls' feet and the banks
 are lush, flowers are small drifts at the house fronts, and only short grass grows round the posts

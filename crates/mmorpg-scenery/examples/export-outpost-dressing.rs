@@ -32,6 +32,23 @@ struct Compositions {
     buildings: Vec<Building>,
 }
 
+/// The authored fort's pieces (`mmorpg_presentation::outpost_kit::FORT_ENTRIES`, #1742).
+const FORT_PIECES: [&str; 13] = [
+    "keep",
+    "palisade-north",
+    "palisade-south",
+    "palisade-west",
+    "palisade-east",
+    "mill",
+    "well",
+    "bridge",
+    "barn",
+    "windmill",
+    "hollow",
+    "redbrand",
+    "threshold",
+];
+
 fn turn([x, z]: [i32; 2], quarters: u8) -> [i32; 2] {
     match quarters % 4 {
         0 => [x, z],
@@ -111,10 +128,47 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }));
         }
     }
-    placements.push(json!({
-        "id": "outpost-authored-settlement", "asset": "greyhaven.fort.settlement",
-        "position": [0, 0, 0], "yaw": 0, "scale": [1000, 1000, 1000]
-    }));
+    // The authored fort's pieces (#1742), each in the world's frame.
+    for piece in FORT_PIECES {
+        placements.push(json!({
+            "id": format!("outpost-authored-{piece}"), "asset": format!("greyhaven.fort.{piece}"),
+            "position": [0, 0, 0], "yaw": 0, "scale": [1000, 1000, 1000]
+        }));
+    }
+    // The fern bed north of the north wall (#1742): the old-growth kit's ferns where the fort
+    // bundle's own leaf-card ferns stood, four patches of five on the level ground.
+    const FERNS: [&str; 3] = [
+        "fern-hartstongue",
+        "fern-polypody",
+        "fern-hartstongue-small",
+    ];
+    for (patch, [x, z]) in [
+        [-3200, -3700],
+        [-1700, -3100],
+        [-700, -3200],
+        [-2800, -5000],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let plants = [
+            (0, 0, 1250),
+            (-70, 45, 900),
+            (65, 55, 1050),
+            (-35, -65, 950),
+            (65, -55, 800),
+        ];
+        for (plant, (dx, dz, size)) in plants.into_iter().enumerate() {
+            placements.push(json!({
+                "id": format!("outpost-fern-bed-{patch}-{plant}"),
+                "asset": format!("greyhaven-old-growth.kit.{}", FERNS[(patch + plant) % 3]),
+                "position": [x + dx, 0, z + dz],
+                "yaw": (patch * 13_107 + plant * 28_399) % 65_536,
+                "scale": [size, size, size],
+                "cull": "Scatter"
+            }));
+        }
+    }
     println!(
         "{}",
         mmorpg_scenery::layout::dressing_json("outpost", &placements)?
