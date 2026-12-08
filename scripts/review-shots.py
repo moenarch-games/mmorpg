@@ -30,7 +30,7 @@ import sys
 import time
 from pathlib import Path
 
-from playwright.sync_api import expect, sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, expect, sync_playwright
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from harness import DIST, GPU_FLAGS, ROOT, SOFTWARE_GL_FLAGS, WEBGPU_FLAGS, DistHandler, serve_dist
@@ -242,13 +242,18 @@ def main():
                 used = pose_camera(page, pose)
                 frames(page, SETTLE_FRAMES)
                 # WebGL 2's grass field places its blades on the main thread within a budget a
-                # frame (#1760): the shot waits until every square in view is placed.
-                page.wait_for_function("() => (window.__valeDebug.grass()?.pending ?? 0) === 0", timeout=120_000)
+                # frame (#1760, render-engine#333): the shot waits up to a minute for every square
+                # in view and records what was still pending.
+                try:
+                    page.wait_for_function("() => (window.__valeDebug.grass()?.pending ?? 0) === 0", timeout=60_000)
+                except PlaywrightTimeoutError:
+                    pass
+                grass = page.evaluate("window.__valeDebug.grass()")
                 frames(page, 2)
                 path = args.out / f"{pose['name']}.png"
                 page.screenshot(path=str(path))
                 report["poses"].append({"name": pose["name"], "note": pose.get("note"), "camera": used,
-                                        "file": path.name})
+                                        "file": path.name, "grass": grass})
                 print(f"saved {path}")
             page.evaluate("window.__valeDebug.follow()")
             frames(page, 2)
