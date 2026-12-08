@@ -109,3 +109,47 @@ cargo test --release -p mmorpg-client --lib outpost_frame_time -- --ignored --no
 Not covered: the browser (the WebGL 2 and WebGPU pages draw Greyhaven's look only), medium and low
 presets, characters' own materials (deliberately unshifted, so they keep reading against the world)
 and the monuments kit's stone and other props, which take only the light and grade.
+
+## Blends between painterly and grounded (#1727)
+
+The owner's answer to 6.3.i1722: **something between A and B.** Two blend candidates, each a look
+file beside the others (`MMORPG_LOOK=blend-painterly|blend-grounded`), art-directed rather than
+averaged: both keep painterly's warm sun against cool sky and blue bounce and its backlit leaves,
+and take grounded's restraint in saturation, its deeper shade and its atmospheric depth; neither
+boosts the shade's saturation or tints the ground and rock away from their own colour, which is
+what made the textures' speckle loud in A. Characters' own materials stay unshifted, as before.
+
+Each sheet: A painterly | blend painterly-leaning | blend grounded-leaning | B grounded; native
+client, preset high, 1920×1080 per frame, one process for all four looks (the JPGs are half
+size).
+
+| Pose (hour) | Sheet |
+| --- | --- |
+| Arch (17.6) | ![arch](blend-arch.jpg) |
+| Glade (12.5) | ![glade](blend-glade.jpg) |
+| Path (15.5) | ![path](blend-path.jpg) |
+| Dusk (18.75) | ![dusk](blend-dusk.jpg) |
+
+**Blend, painterly-leaning** (`blend-painterly.json`, about ⅔ A). *From A:* the amber sun
+(`sunTint` 1, 0.86, 0.66) against 1.5× sky and a strong blue bounce, so shade is a cool colour
+mass; matte, sap-green leaves glowing when backlit (2×); the wide sun halo; broad, soft value
+planes (wide occlusion, gentle midtone contrast). *From B:* Greyhaven's hue-stable tone mapping
+instead of ACES, saturation only a little above neutral and none added in the shade, no lifted
+blacks, a thinner ground mist so the cool haze sits in the distance, leaves sap green rather than
+lime, neutral ground and stone. Reads as a painted scene with photographic restraint.
+
+**Blend, grounded-leaning** (`blend-grounded.json`, about ⅓ A). *From B:* AgX's natural roll-off,
+saturation below neutral, olive greens, grey bark and stone, most of B's distance fog, shade that
+falls off deep, bloom only on the brightest light. *From A:* a warm sun (1, 0.91, 0.78) against a
+cool blue sky and bounce, so the shade reads cool rather than green-brown murk, and leaves that
+glow when backlit (1.6×). Fill and exposure sit a little above B's, so animals and characters in
+shade stay readable (B's weakest point, at the glade and dusk most). Reads as a naturalistic forest
+with a painter's light.
+
+Speckle: at the glade's ground, A's red-yellow flecks under the shade-saturation boost are gone in
+both blends; the grounded-leaning blend's ground shows the textures' pale flecks about as B does.
+Frame time is unchanged by construction (the looks change no pass or draw, see above); this run
+shared the GPU with another process, so its timings are not reported.
+
+Reproduce: the command above with
+`MMORPG_PROFILE_LOOKS=painterly,blend-painterly,blend-grounded,grounded`.
