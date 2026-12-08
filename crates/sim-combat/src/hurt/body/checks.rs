@@ -69,8 +69,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Rat", "walk", "hurt.outside"),
     ("Rat", "run", "hurt.max"),
     ("Rat", "run", "hurt.outside"),
-    ("Boar", "idle", "hurt.p95"),
-    ("Spider", "idle", "hurt.p95"),
     ("Spider", "idle", "hurt.max"),
     ("Spider", "idle", "hurt.outside"),
     ("Spider", "walk", "hurt.max"),
@@ -123,7 +121,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Lurker", "react-Shove", "hurt.outside"),
     ("Lynx", "bite-quick", "hurt.max"),
     ("Lynx", "bite-heavy", "hurt.max"),
-    ("Adder", "idle", "hurt.p95"),
     ("Adder", "idle", "hurt.max"),
     ("Adder", "idle", "hurt.outside"),
     ("Adder", "run", "hurt.p95"),
@@ -137,7 +134,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Adder", "bite-heavy", "hurt.outside"),
     ("Bat", "idle", "hurt.p95"),
     ("Bat", "idle", "hurt.max"),
-    ("Bat", "idle", "hurt.outside"),
     ("Bat", "run", "hurt.p95"),
     ("Bat", "run", "hurt.max"),
     ("Bat", "run", "hurt.outside"),
@@ -193,12 +189,19 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Rat", "bite-heavy", "bite.peak"),
     ("Lurker", "bite-heavy", "bite.peak"),
     ("Badger", "bite-heavy", "bite.peak"),
-    // The zone holds a monster's one standing pose through its idle loop (#1724), whose arms
-    // sway: the Mirefin's clawed right hand and the skeleton's left forearm fit standing (16 %,
-    // 7 % outside the mesh) and drift past half outside at the sway's peak. An idle loop phased
-    // like the gait loops (zone and both clients, with the fight's `Alert` idle) resolves them.
-    ("Mirefin", "idle", "hurt.outside"),
-    ("Raised skeleton", "idle", "hurt.outside"),
+    // #1762 measures the rest loops a beast stands in out of a fight (new checks): the same
+    // thin parts as their idle's, the bat's folded wings at its roost, the grazing stag's
+    // lowered antlers, the badger's and toad's flat feet.
+    ("Bat", "rest", "hurt.p95"),
+    ("Bat", "rest", "hurt.max"),
+    ("Bat", "rest", "hurt.outside"),
+    ("Stag", "rest", "hurt.p95"),
+    ("Stag", "rest", "hurt.max"),
+    ("Stag", "rest", "hurt.outside"),
+    ("Badger", "rest", "hurt.p95"),
+    ("Badger", "rest", "hurt.max"),
+    ("Toad", "rest", "hurt.p95"),
+    ("Toad", "rest", "hurt.max"),
     // #1718 slice 3 chains the quadrupeds from their own bones, each segment as thick as the
     // skin weighted to it along it. The wolf's thigh skin is weighted to the bone below its
     // knee, so that long hind segment swells past the thin drawn shank; the rat's legs are
@@ -257,7 +260,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Wolf", "react-Stagger", "hurt.p95"),
     ("Wolf", "react-Knockback", "hurt.p95"),
     ("Wolf", "react-Shove", "hurt.p95"),
-    ("Boar", "idle", "hurt.max"),
     ("Stag", "idle", "hurt.p95"),
     ("Stag", "idle", "hurt.max"),
     ("Stag", "walk", "hurt.p95"),
@@ -270,7 +272,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Stag", "bite-heavy", "hurt.max"),
     ("Badger", "walk", "hurt.p95"),
     ("Badger", "run", "hurt.p95"),
-    ("Ram", "idle", "hurt.p95"),
     ("Druid wolf form", "idle", "hurt.p95"),
     ("Druid wolf form", "walk", "hurt.p95"),
     ("Druid wolf form", "run", "hurt.p95"),

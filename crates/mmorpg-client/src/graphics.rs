@@ -3370,6 +3370,9 @@ mod tests {
             // #1692: a Greyhaven wolf the Ranger pulls with Aimed Shot from 15 m, running in at
             // it, the cameras on the wolf: its volumes follow its drawn run.
             Chase,
+            // #1762: the same wolf left alone, the Ranger 15 m off: its volumes follow its
+            // drawn idle loop by its gait clock.
+            Calm,
             // #1704: a monster of this family fights the Warden, who only stands guard; and a
             // Necromancer raises a skeleton and sends it at a field rat.
             Monster(mmorpg_core::CreatureFamily),
@@ -3385,9 +3388,9 @@ mod tests {
             Ball,
         }
         use Act::{
-            Ball, Beast, Cast, Chain, Chase, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle,
-            Jump, Kerb, Knock, Land, Ledge, Light, Monster, Over, Pack, Raise, Recover, Rim, Roll,
-            Run, Running, Shift, Shot, Staggered, Struck, Under, Walk,
+            Ball, Beast, Calm, Cast, Chain, Chase, Death, Down, Flight, FlightWalk, Guard, Heavy,
+            Idle, Jump, Kerb, Knock, Land, Ledge, Light, Monster, Over, Pack, Raise, Recover, Rim,
+            Roll, Run, Running, Shift, Shot, Staggered, Struck, Under, Walk,
         };
         // The commands a step case's walker sends on `frame` (#1640): up (+Z) and back down.
         let step_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -3634,6 +3637,7 @@ mod tests {
         ];
         let mut cases = cases;
         cases.push((PlayerClass::Ranger, None, "bow", Chase));
+        cases.push((PlayerClass::Ranger, None, "bow", Calm));
         cases.push((PlayerClass::Druid, None, "staff", Shift));
         cases.push((PlayerClass::Warden, None, "sword", Pack));
         cases.push((PlayerClass::Warden, None, "sword", Ball));
@@ -3698,6 +3702,7 @@ mod tests {
                     Struck(mmorpg_core::CreatureFamily::Bear, _) => "bear-knockback",
                     Struck(..) => "beast-hit",
                     Chase => "wolf-chase",
+                    Calm => "wolf-idle",
                     Shift => "wolf-form",
                     Pack => "wolf-pack",
                     Ball => "spider-ball",
@@ -3914,7 +3919,7 @@ mod tests {
                 let mut beast = None;
                 let feet = if matches!(
                     act,
-                    Beast | Chase | Struck(..) | Monster(_) | Raise | Pack | Ball
+                    Beast | Chase | Calm | Struck(..) | Monster(_) | Raise | Pack | Ball
                 ) {
                     let family = match act {
                         Struck(family, _) | Monster(family) => family,
@@ -4016,7 +4021,7 @@ mod tests {
                     // her skeleton attacks.
                     let gap = match act {
                         Beast => 130,
-                        Chase => 1_500,
+                        Chase | Calm => 1_500,
                         Monster(family) => mmorpg_core::attack_reach(family) + 80,
                         Raise => 300,
                         Pack => 150,
@@ -4055,7 +4060,7 @@ mod tests {
                     Shot => 600,
                     Jump | Roll | Land | Recover | Death | Beast | Monster(_) | Raise | Rim
                     | Over | Under | Flight | FlightWalk | Kerb | Ledge | Light | Heavy | Knock
-                    | Down | Staggered | Struck(..) | Chase | Pack | Ball => 130,
+                    | Down | Staggered | Struck(..) | Chase | Calm | Pack | Ball => 130,
                     Shift => 300,
                     Guard => 120,
                     Idle => 300,
@@ -4119,6 +4124,7 @@ mod tests {
                     act,
                     Beast
                         | Chase
+                        | Calm
                         | Monster(_)
                         | Raise
                         | Rim
@@ -4405,6 +4411,7 @@ mod tests {
                     Knock => (130, &[]),
                     Struck(..) => (150, &[]),
                     Chase => (330, &[]),
+                    Calm => (240, &[]),
                     Shift => (260, &[]),
                     Pack => (360, &[]),
                     Ball => (240, &[]),
@@ -4665,8 +4672,9 @@ mod tests {
                                 assert_eq!(trim, Some([0, 90, 12]), "the Druid is the wolf");
                             }
                         }
-                        // The pack and the spider come to the Warden, which stands.
-                        Pack | Ball => {
+                        // The pack and the spider come to the Warden, which stands; the
+                        // Ranger leaves the calm wolf be.
+                        Pack | Ball | Calm => {
                             if frame_index == 0 {
                                 commands.push(stop);
                             }
@@ -4787,7 +4795,7 @@ mod tests {
                         ];
                     }
                     // A chase's cameras (#1692) follow the running wolf.
-                    if act == Chase
+                    if matches!(act, Chase | Calm)
                         && let Some(body) =
                             debug.bodies.iter().find(|body| Some(body.entity) == beast)
                     {

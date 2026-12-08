@@ -21,10 +21,10 @@
 //!   timed swing leans into its family's first strike, and a creature's attack follows its
 //!   measured clip from the wind-up to its contact (#1645), so a bite's head reaches out as it
 //!   lands. A beast creature or raised skeleton (#1692, #1724) walking or running follows its
-//!   gait's measured loop, keyed by its gait clock ([`hurt::gait_clock`]: the zone tick offset
-//!   by its id), which both clients phase the drawn gait by too. Other moving bodies take the
-//!   run's stride; the rest
-//!   stand. A dead body has none: no attack reaches a corpse. A hit reaction's flinch, stagger
+//!   gait's measured loop, and standing still its idle loop, or out of a fight its rest loop
+//!   where its model has one (#1762), keyed by its gait clock ([`hurt::gait_clock`]: the zone
+//!   tick offset by its id), which both clients phase the drawn loop by too. Other moving
+//!   bodies take the run's stride; the rest stand. A dead body has none: no attack reaches a corpse. A hit reaction's flinch, stagger
 //!   or throw (#1627) follows its own measured track on any humanoid, over a loop, and a stagger
 //!   or throw over the action it cut short; on the wolf, rat, boar, bear, spider and marsh
 //!   lurker (#1672) its own beast's, whose clip both clients play on the whole body, standing
@@ -566,30 +566,41 @@ impl ZoneSimulation {
 
     /// A beast creature's walk or run (#1692) while it travels and no attack of its own winds
     /// up, or a raised skeleton's (#1724) while it travels: its gait from the projected
-    /// velocity, as both clients pick its clip, keyed by its
-    /// gait clock ([`hurt::gait_clock`]), which both clients phase the drawn gait by. `None` for
-    /// any other body, standing, or a plan whose gait was not measured.
+    /// velocity, as both clients pick its clip; standing still (#1762), its idle loop, or out
+    /// of a fight its rest loop where its model has one, as both clients draw it. Keyed by its
+    /// gait clock ([`hurt::gait_clock`]), which both clients phase the drawn loop by. `None` for
+    /// any other body or a plan whose loop was not measured.
     fn gait_track(
         &self,
         unit: EntityRef,
         plan: BodyPlan,
         facing: u16,
     ) -> Option<(HurtTrack, u64, u16)> {
-        match unit {
+        let fighting = match unit {
             EntityRef::Creature(id) => {
-                if plan == BodyPlan::Dummy || self.creatures.get(&id)?.attack.is_some() {
+                let creature = self.creatures.get(&id)?;
+                if plan == BodyPlan::Dummy || creature.attack.is_some() {
                     return None;
                 }
+                // As projected (`EntityFlags::in_combat`), which the clients draw the rest by.
+                creature.ai == crate::CreatureAi::Engaged || creature.combat_timer > 0
             }
-            // A raised skeleton (#1724); a companion wolf keeps the run's stride.
-            EntityRef::Minion(_) if plan == BodyPlan::Skeleton => {}
+            // A raised skeleton (#1724); a companion wolf keeps the run's stride and stands.
+            EntityRef::Minion(_) if plan == BodyPlan::Skeleton => true,
             _ => return None,
-        }
+        };
         let velocity = self.world.body(body_id(unit))?.velocity_units();
-        let gait = beast_gait(velocity, facing)?;
-        let track = HurtTrack::Gait(plan, gait);
+        let gait = match beast_gait(velocity, facing) {
+            Some(gait) => gait,
+            None if !fighting && hurt::gait_track(plan, Gait::Rest).is_some() => Gait::Rest,
+            None => Gait::Idle,
+        };
         hurt::gait_track(plan, gait)?;
-        Some((track, hurt::gait_clock(self.tick, unit.id()), facing))
+        Some((
+            HurtTrack::Gait(plan, gait),
+            hurt::gait_clock(self.tick, unit.id()),
+            facing,
+        ))
     }
 
     /// A basic strike's recovery: its track from the press while the swing timer or the chain

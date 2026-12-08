@@ -17,8 +17,8 @@
 //!   body the shared presenter draws at that tick of the zone's action (the strike fitted to the
 //!   zone's contact, its recovery, a roll's tumble). [`PoseBlend::along`] blends the two keys
 //!   either side of a tick, so the volumes follow the drawn body tick by tick.
-//! - **The loops (#1645, #1692).** A humanoid's idle, walk and run, and a beast's walk and
-//!   run, are measured evenly over their clip's cycle and keyed by the zone's clock (a beast's
+//! - **The loops (#1645, #1692, #1762).** A humanoid's idle, walk and run, and a beast's walk,
+//!   run, idle and rest, are measured evenly over their clip's cycle and keyed by the zone's clock (a beast's
 //!   offset by its id, [`gait_clock`]), which both clients phase the drawn clip by, so the
 //!   volumes swing with the drawn legs. A beast's two-joint legs are two volumes each.
 //! - **The tests.** A placed body ([`PlacedHurt`]) answers whether a weapon's slash, a creature's
@@ -219,21 +219,28 @@ pub enum HurtTrack {
     /// A `plan` body's hit reaction (#1627; a beast's, #1672), from the tick of the blow, in
     /// the frame of its facing.
     Reaction(BodyPlan, crate::reaction::HitReaction),
-    /// A `plan` beast's walk or run (#1692): a loop like a humanoid's, its key the beast's
-    /// gait clock ([`gait_clock`]), which both clients phase the drawn gait by too.
+    /// A `plan` beast's walk or run (#1692), or its idle or rest standing still (#1762): a loop
+    /// like a humanoid's, its key the beast's gait clock ([`gait_clock`]), which both clients
+    /// phase the drawn clip by too.
     Gait(BodyPlan, Gait),
 }
 
 /// How a beast travels (#1692), as both clients pick its gait clip from the projected motion:
 /// faster than [`RUN_GAIT_UNITS_PER_SECOND`] and not backing away it runs, else it walks.
+/// Standing still it loops its idle, or out of a fight its rest where its model has one (the
+/// bat's roost, a grazing stag), as both clients draw it (#1762).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum Gait {
     Walk,
     Run,
+    /// Standing in its idle loop: in a fight, or out of one without a rest clip.
+    Idle,
+    /// Standing out of a fight in its rest loop, for a plan whose model has one.
+    Rest,
 }
 
 impl Gait {
-    pub const ALL: [Self; 2] = [Self::Walk, Self::Run];
+    pub const ALL: [Self; 4] = [Self::Walk, Self::Run, Self::Idle, Self::Rest];
 
     /// The gait of a body travelling `x` and `z` whole units a tick (as projected), `backing`
     /// away from its facing or not; `None` standing still.
@@ -253,9 +260,9 @@ impl Gait {
     }
 }
 
-/// The clock a beast's gait loop is phased by (#1692): the zone tick, offset by a spread of
-/// its `unit` id, so a pack does not stride in lockstep. The zone keys the beast's volumes and
-/// both clients the drawn gait by it.
+/// The clock a beast's gait, idle and rest loops are phased by (#1692, #1762): the zone tick,
+/// offset by a spread of its `unit` id, so a pack does not stride or sway in lockstep. The
+/// zone keys the beast's volumes and both clients the drawn loop by it.
 #[must_use]
 pub const fn gait_clock(tick: u64, unit: u32) -> u64 {
     tick.wrapping_add((unit as u64).wrapping_mul(2_654_435_761) % 65_536)

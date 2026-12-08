@@ -2138,10 +2138,11 @@ fn measure_loops() -> BTreeMap<HurtLoop, MeasuredLoop> {
     loops
 }
 
-/// Every beast plan's walk and run (#1692), and the raised skeleton's (#1724): the clip and rate
-/// the presenter plays a beast creature's or a skeleton minion's gait at ([`creature_gait`]), its
-/// keys evenly over the clip's cycle, each the model posed at that phase, which the presenter
-/// pins the drawn gait to by the body's gait clock.
+/// Every beast plan's walk and run (#1692), and the raised skeleton's (#1724), and their idle
+/// and rest standing still (#1762): the clip and rate the presenter plays a beast creature's or
+/// a skeleton minion's loop at ([`creature_gait`]), its keys evenly over the clip's cycle, each
+/// the model posed at that phase, which the presenter pins the drawn loop to by the body's gait
+/// clock.
 fn measure_gaits() -> BTreeMap<(BodyPlan, Gait), MeasuredLoop> {
     let mut gaits = BTreeMap::new();
     for &kind in Kind::VARIANTS {
@@ -2162,7 +2163,8 @@ fn measure_gaits() -> BTreeMap<(BodyPlan, Gait), MeasuredLoop> {
                 gait,
                 GaitPace::of_phased(plan),
             );
-            if duration(clip) <= 0. {
+            // A model without a rest of its own rests in its idle, the idle's loop (#1762).
+            if duration(clip) <= 0. || (gait == Gait::Rest && clip == kind.clips().idle) {
                 continue;
             }
             let cycle = mmorpg_core::hurt::loop_cycle(duration(clip));
@@ -2421,8 +2423,8 @@ fn track_table() -> String {
 //! press, its jump from take-off, its landing and each class cast and channel from its first
 //! tick, the roll and the landing on through the tail the clients still draw after the zone
 //! has ended them (#1692); evenly over the cycle of each loop a humanoid stands, walks or runs
-//! in, phased by the zone tick, and of each beast's walk and run, phased by its gait clock
-//! (#1692); every tick of each creature's attack from its wind-up to its contact (#1692) and of
+//! in, phased by the zone tick, and of each beast's walk, run, idle and rest, phased by its gait clock
+//! (#1692, #1762); every tick of each creature's attack from its wind-up to its contact (#1692) and of
 //! each hit reaction from its blow, the humanoid's and each fighting beast's own (#1672),
 //! with how long it runs and when its body is back up
 //! (#1627). A list alike to one before it within a few thousandths reuses it. Generated: `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client hurt_volumes` measures
@@ -2467,8 +2469,8 @@ pub const fn loop_track(track: HurtLoop) -> Option<LoopTrack> {{
     Some(LoopTrack {{ keys, cycle, rate }})
 }}
 
-/// The measured walk or run of a `plan` beast (#1692), if any: its keys, cycle (thousandths of
-/// a tick) and rate (thousandths), phased by its gait clock.
+/// The measured walk or run of a `plan` beast (#1692), or its idle or rest (#1762), if any: its
+/// keys, cycle (thousandths of a tick) and rate (thousandths), phased by its gait clock.
 #[must_use]
 #[rustfmt::skip]
 pub const fn gait_track(plan: BodyPlan, gait: Gait) -> Option<LoopTrack> {{

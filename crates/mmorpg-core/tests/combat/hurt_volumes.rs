@@ -314,13 +314,22 @@ fn a_roll_and_a_landing_keep_their_tails_until_the_body_moves() {
 }
 
 /// A beast on the move follows its measured gait loop (#1692), keyed by its gait clock, which
-/// both clients phase the drawn gait by: a wolf chasing runs, one standing has no loop.
+/// both clients phase the drawn gait by: a wolf chasing runs, one standing loops its idle
+/// (#1762).
 #[test]
 fn a_chasing_wolf_follows_its_run_loop_by_its_gait_clock() {
-    use mmorpg_core::hurt::{Gait, HurtTrack, gait_clock};
+    use mmorpg_core::hurt::{BodyPlan, Gait, HurtTrack, gait_clock};
     let mut zone = zone(content([-900, 0], EAST, true));
     zone.apply_command(1, 1, arena::stand(NORTH)).unwrap();
-    assert_eq!(zone.hurt_track(BEAST), None, "standing at its spawn");
+    assert_eq!(
+        zone.hurt_track(BEAST),
+        Some((
+            HurtTrack::Gait(BodyPlan::Wolf, Gait::Idle),
+            gait_clock(zone.current_tick(), 1),
+            EAST
+        )),
+        "standing at its spawn"
+    );
     let mut ran = 0;
     for _ in 0..120 {
         zone.advance_tick().unwrap();
@@ -332,4 +341,72 @@ fn a_chasing_wolf_follows_its_run_loop_by_its_gait_clock() {
         }
     }
     assert!(ran > 10, "the wolf ran its loop {ran} ticks");
+}
+
+/// A beast standing out of a fight loops its rest where its model has one, as both clients draw
+/// it (#1762): a stag grazes, keyed by its gait clock; once it fights it stands in its idle.
+#[test]
+fn a_calm_stag_grazes_and_a_fighting_one_stands_in_its_idle() {
+    use mmorpg_core::hurt::{BodyPlan, Gait, HurtTrack, gait_clock};
+    let stag = |at: [i32; 2], behaviour| {
+        let template = CreatureTemplate {
+            family: mmorpg_core::CreatureFamily::Stag,
+            behaviour,
+            ..arena::wolf(50_000, [1, 1])
+        };
+        let spawn = CreatureSpawn {
+            facing: SOUTH,
+            ..arena::spawn(1, WOLF, at)
+        };
+        Arc::new(
+            ZoneContent::new(
+                arena::ground(),
+                Default::default(),
+                vec![template],
+                vec![spawn],
+                vec![],
+                arena::GRAVEYARD,
+            )
+            .unwrap()
+            .with_creature_abilities(Default::default())
+            .unwrap(),
+        )
+    };
+    let mut calm = zone(stag([-900, 0], CreatureBehaviour::Neutral));
+    calm.apply_command(1, 1, arena::stand(NORTH)).unwrap();
+    for _ in 0..30 {
+        calm.advance_tick().unwrap();
+        assert_eq!(
+            calm.hurt_track(BEAST),
+            Some((
+                HurtTrack::Gait(BodyPlan::Stag, Gait::Rest),
+                gait_clock(calm.current_tick(), 1),
+                SOUTH
+            ))
+        );
+    }
+    let mut fight = zone(stag([0, -110], CreatureBehaviour::Aggressive));
+    fight.apply_command(1, 1, arena::stand(SOUTH)).unwrap();
+    let mut idle = 0;
+    for _ in 0..240 {
+        fight.advance_tick().unwrap();
+        // The clients draw the rest by the projected flag.
+        let fighting = fight
+            .snapshot_for_player(1)
+            .unwrap()
+            .entities
+            .iter()
+            .any(|record| record.entity() == BEAST && record.flags.in_combat);
+        match fight.hurt_track(BEAST) {
+            Some((HurtTrack::Gait(_, Gait::Rest), ..)) => {
+                assert!(!fighting, "a fighting stag never grazes");
+            }
+            Some((HurtTrack::Gait(_, Gait::Idle), ..)) => {
+                assert!(fighting, "a calm stag grazes");
+                idle += 1;
+            }
+            _ => {}
+        }
+    }
+    assert!(idle > 0, "the fighting stag stood in its idle");
 }
