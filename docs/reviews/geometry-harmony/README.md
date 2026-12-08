@@ -505,7 +505,7 @@ meet, it stoops to chest height but its blow does not reach (`cave_bat`: 8 dives
 way). It keeps the 19 cm sphere it always collided as (`half_extents_cm` [19, 19, 19], manifest
 `CollisionShape::Authored`), and its `collision.overhang` stays a known exception.
 
-Exceptions: 291 → 256. Every collision exception of the wolf, rat, boar, bear, lynx, ram, wolf
+Exceptions: 322 → 287 (main counts the #1704 monsters' too). Every collision exception of the wolf, rat, boar, bear, lynx, ram, wolf
 form, companion, spider, lurker, adder, crayfish and toad left `KNOWN` (the badger already
 passed), and so did the wolf form's height and its hurt exceptions, which came from drawing an
 80 cm wolf over its 90 cm volumes. Hits still land on the volumes; collision only moves bodies.

@@ -1818,7 +1818,7 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
         Sizes {
             drawn_cm: minion_cm,
             hurt_cm: minion_cm,
-            collider: Collider::of(minion, [0, 0]),
+            collider: Collider::of(minion, [0, 0, 0]),
         },
         vec![format!("box {minion:?} units")],
         out,
