@@ -199,6 +199,12 @@
       "about": "English ivy for walls, columns and ground (asset-tooling#552), walk-through. The Wolfrun ruins place it (#1693)."
     },
     {
+      "dest": "scenery/greyhaven-old-growth.kit",
+      "release": "greyhaven-old-growth",
+      "archive": "greyhaven-old-growth.kit",
+      "about": "Old growth for the forest floor (asset-tooling#974): ancient oak, beech and yew with trunk collision and impostor LOD chains, a mossy boulder with a hull collider, roots, mossy stones, pebbles, branches and ferns. The Wolfrun ruins place it (#1706)."
+    },
+    {
       "dest": "scenery/greyhaven.nature",
       "release": "greyhaven-nature",
       "archive": "greyhaven.nature",
