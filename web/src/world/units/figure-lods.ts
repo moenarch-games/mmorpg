@@ -40,25 +40,45 @@ export function primitiveOf(gltf: GLTF, object: THREE.Object3D): { node: string;
   return node === undefined ? null : { node, primitive: association.primitives };
 }
 
-/** The levels in a piece's loaded `<variant>.lods` glTF (#1735). */
-export function levelIndices(lods: GLTF): LevelIndices {
-  const names = lods.scenes.map((scene) => scene.name);
-  const meshes = (lods.parser.json as { meshes?: { extras?: { lod0Primitives?: number[] } }[] }).meshes ?? [];
+/**
+ * The levels in a piece's loaded `<variant>.lods` glTF (#1735), read from its JSON as the Rust clients read them
+ * (`skinned::LevelIndices::parse`): each node named `<lod0 node>.<scene>` draws that scene's level, and its mesh's
+ * primitives give their index accessors to the lod0 primitives `extras.lod0Primitives` names. Not through the
+ * loader's `associations`: three's GLTFLoader keeps those only for the objects of the last scene it loaded, so in a
+ * file of several scenes no level primitive was found and every figure drew nothing past lod0 (#1778).
+ */
+export async function levelIndices(lods: GLTF): Promise<LevelIndices> {
+  type Json = {
+    scenes?: { name?: string }[];
+    nodes?: { name?: string; mesh?: number }[];
+    meshes?: { extras?: { lod0Primitives?: number[] }; primitives?: { indices?: number }[] }[];
+  };
+  const json = lods.parser.json as Json;
+  const names = (json.scenes ?? []).map((scene) => scene.name ?? "");
   const found = new Map<string, Uint32Array[]>();
-  lods.scenes.forEach((scene, level) => {
-    scene.traverse((object) => {
-      if (!(object instanceof THREE.Mesh) || !object.geometry.index) { return; }
-      const at = primitiveOf(lods, object);
-      const mesh = (lods.parser.associations.get(object) as { meshes?: number } | undefined)?.meshes;
-      const node = at?.node.endsWith(`.${names[level]}`) ? at.node.slice(0, -names[level]!.length - 1) : null;
-      const source = mesh === undefined || !at ? undefined : meshes[mesh]?.extras?.lod0Primitives?.[at.primitive];
-      if (node === null || source === undefined) { return; }
+  for (const { name, mesh } of json.nodes ?? []) {
+    if (name === undefined || mesh === undefined) { continue; }
+    const level = names.findIndex((scene) => scene !== "" && name.endsWith(`.${scene}`));
+    const definition = json.meshes?.[mesh];
+    if (level < 0 || !definition) { continue; }
+    const node = name.slice(0, -names[level]!.length - 1);
+    const sources = definition.extras?.lod0Primitives ?? [];
+    for (const [primitive, { indices }] of (definition.primitives ?? []).entries()) {
+      const source = sources[primitive];
+      if (source === undefined || indices === undefined) { continue; }
+      const accessor = await lods.parser.getDependency("accessor", indices) as THREE.BufferAttribute;
       const key = `${node}#${source}`;
       let levels = found.get(key);
       if (!levels) { found.set(key, levels = names.map(() => new Uint32Array(0))); }
-      levels[level] = Uint32Array.from(object.geometry.index.array as ArrayLike<number>);
-    });
-  });
+      // Several primitives standing for one lod0 primitive draw together, as the Rust clients extend them.
+      const own = Uint32Array.from(accessor.array as ArrayLike<number>);
+      const before = levels[level]!;
+      const joined = new Uint32Array(before.length + own.length);
+      joined.set(before);
+      joined.set(own, before.length);
+      levels[level] = joined;
+    }
+  }
   return {
     levels: names.length,
     of: (node, primitive) => found.get(`${node}#${primitive}`) ?? names.map(() => new Uint32Array(0)),
