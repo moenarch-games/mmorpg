@@ -738,4 +738,42 @@ Gameplay moves on purpose: a beast is struck where its chained parts stand. `coo
 now arcs its Piercing Shot through the near wolf, since an arrow aimed through the far wolf's
 centre misses the running near wolf's thinner chained body, and `firing_line` lines its two
 wolves up to 10 cm rather than 20; one warden hit in `class-abilities`
-lands a tick later. Spider, adder, bat, crayfish and toad follow in slice 3b.
+lands a tick later. Spider, adder, bat, crayfish and toad follow in slice 3b (below).
+
+## The other beasts as joint-chain skeletons (#1718, slice 3b)
+
+The cave spider, adder, cave bat, crayfish and marsh toad take slice 3a's skeletons too
+(`hurt_volumes/manifest.rs`), so every beast plan's hurt volumes are now a joint chain; only the
+monsters kit's Mirefin, ogre and raised skeleton keep fitted capsules on their own rig.
+
+| Plan | Segments | Chain |
+| --- | --- | --- |
+| Spider | 20 | body → abdomen → its tip; each fang root → point; each of eight legs hip → knee → tip |
+| Adder | 8 | head → its tip; the spine in two-bone segments from the neck to the tail's tip |
+| Bat | 15 | body → head → its tip; each leg and the tail from the body; each wing shoulder → elbow → wrist tip and its three fingers |
+| Crayfish | 18 | body → tail root; each antenna; each claw shoulder → wrist → pincer; each leg hip → tip in one segment; tail 1 → 2 → 3 → fan tip |
+| Toad | 12 | body → head → its tip; each foreleg shoulder → wrist → tip; each hind leg hip → knee → ankle → tip |
+
+The crayfish's legs are one segment each: their two bones are 3 cm, and two segments a leg would
+take it past 20 volumes. The parts stay as fitted (the bat's legs and tail its torso's, its wings
+`Wing`), so blows land on the same parts; #1692's decisions hold unchanged, since collision (the
+flat bodies' balls, the bat's wingless capsule) and the declared striking parts are measured
+apart from the hurt volumes.
+
+Against the drawn body (p95 / max outside every volume in cm, the volume most outside the
+silhouette in percent), main → skeleton:
+
+| Beast | Idle | Run | Quick bite |
+| --- | --- | --- | --- |
+| Spider | 5 / 15 / 84 → 3 / 13 / 62 | 4 / 13 / 79 → 1 / 11 / 59 | 4 / 13 / 82 → 1 / 11 / 62 |
+| Adder | 3 / 6 / 76 → 2 / 4 / 62 | 6 / 10 / 80 → 2 / 3 / 68 | 2 / 4 / 56 → 3 / 6 / 59 |
+| Bat | 24 / 43 / 97 → 31 / 50 / 100 | 9 / 24 / 93 → 4 / 10 / 100 | 4 / 12 / 90 → 4 / 12 / 64 |
+| Crayfish | 5 / 18 / 65 → 4 / 13 / 72 | 5 / 19 / 67 → 2 / 9 / 70 | 6 / 30 / 81 → 4 / 10 / 80 |
+| Toad | 5 / 10 / 36 → 2 / 6 / 38 | 6 / 14 / 64 → 3 / 6 / 51 | 5 / 11 / 37 → 3 / 9 / 39 |
+
+The hanging bat's folded wing membranes lie between its finger segments (idle); flying, its
+wings are now covered. `KNOWN` 259 → 250: nine of the spider's exceptions pass and none were
+added. No `mmorpg-core` test, bot scenario or `hurt-test` work count moved.
+
+Video: `MMORPG_COMBAT_ONLY=spider cargo test -p mmorpg-client --lib combat_congruence_videos --
+--ignored` records the cave spider biting a Warden and its collision ball, with the overlay.
