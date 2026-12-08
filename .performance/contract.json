@@ -1776,19 +1776,12 @@
           "growth": [{ "dimension": "players", "bound": "linear" }]
         },
         {
-          "name": "camera_triangles",
+          "name": "far_largest_figure_triangles",
           "unit": "triangles",
           "signal": "operation-count",
-          "notes": "Skinned triangles the warm frame draws at the crowd view (#1735): dressed figures within about 12 m at lod0, farther ones at their authored levels (492,458 to 1,118,953 across the four scale points at asset-tooling #995's levels).",
-          "growth": [{ "dimension": "players", "bound": "linear" }]
-        },
-        {
-          "name": "far_camera_triangles",
-          "unit": "triangles",
-          "signal": "operation-count",
-          "notes": "Skinned triangles a frame draws of the same crowd seen from about 120 m (#1735), where every dressed figure draws its coarsest authored level: 156,503 to 268,006 at #995's levels, about a quarter of the crowd view's. A figure falling back to lod0 there crosses the budget.",
-          "budget": { "max": 400000 },
-          "growth": [{ "dimension": "players", "bound": "linear" }]
+          "notes": "The most skinned triangles one posed figure (the draws sharing its palette) draws in a frame of the same crowd seen from about 120 m (#1735), where every dressed figure draws its coarsest authored level: the Warden in plate's 4,467 at asset-tooling #995's levels, whatever the crowd's size. A figure falling back to lod1 (23,542) or lod0 (48,427) there crosses the budget.",
+          "budget": { "max": 6000 },
+          "growth": [{ "dimension": "players", "bound": "constant" }]
         }
       ]
     },
