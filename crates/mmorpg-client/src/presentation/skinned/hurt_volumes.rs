@@ -12,13 +12,13 @@
 //! A creature's blow strikes from the end of the volume that reaches furthest ahead at its
 //! attack's contact frame: the muzzle of a biter, a crayfish's claw, a stag's antlers.
 use super::*;
-use mmorpg_core::hurt::{BodyPart, BodyPlan, HurtLoop, HurtPose, HurtTrack, LoopMotion};
+use mmorpg_core::hurt::{BodyPart, BodyPlan, Gait, HurtLoop, HurtPose, HurtTrack, LoopMotion};
 use mmorpg_core::{
     CreatureAttack, CreatureFamily, EntityRef, Equipment, GreatWeapon, HitReaction, ItemId,
     PlayerClass, PlayerCombatPolicy, SpawnGrid, StaticCollider, StrikeVariant, WeaponFamily,
     ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
 };
-use mmorpg_presentation::units::imported::melee_clips;
+use mmorpg_presentation::units::imported::{creature_gait, melee_clips};
 use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer};
 use strum::VariantArray;
 
@@ -43,7 +43,7 @@ fn family(kind: Kind) -> Option<CreatureFamily> {
 /// Each plan's authored manifest (#1692): its volumes' joints, striking parts, collision shape
 /// kind and heights.
 mod manifest;
-use manifest::{Group, groups};
+use manifest::{Group, groups, whole_legs};
 
 /// A pose's frame: its clip and seconds in, or `None` where the model has no such pose.
 fn frame(kind: Kind, character: &Model, pose: HurtPose) -> Option<(&'static str, f32)> {
@@ -271,12 +271,22 @@ fn volumes_at(kind: Kind, character: &Model, clip: &'static str, time: f32) -> V
 
 /// `kind`'s volumes fitted to its posed `points`; `label` names the pose in a failure.
 fn fitted(kind: Kind, points: &[([f32; 3], String)], label: &str) -> Vec<Volume> {
-    groups(kind)
+    fitted_to(kind, points, label, groups(kind))
+}
+
+/// `kind`'s volumes of `groups` fitted to its posed `points`.
+fn fitted_to<J: AsRef<[&'static str]> + std::fmt::Debug>(
+    kind: Kind,
+    points: &[([f32; 3], String)],
+    label: &str,
+    groups: Vec<(BodyPart, J)>,
+) -> Vec<Volume> {
+    groups
         .into_iter()
         .map(|(part, joints)| {
             let mine: Vec<[f32; 3]> = points
                 .iter()
-                .filter(|(_, joint)| joints.contains(&joint.as_str()))
+                .filter(|(_, joint)| joints.as_ref().contains(&joint.as_str()))
                 .map(|(p, _)| *p)
                 .collect();
             assert!(
@@ -326,6 +336,19 @@ fn measure(kind: Kind, pose: HurtPose) -> Option<(String, Vec<Volume>)> {
     Some((format!("{clip} at {time:.3} s"), volumes))
 }
 
+/// `kind`'s volumes in `pose` with each two-joint leg one volume ([`whole_legs`]), as before
+/// the legs were split (#1692).
+fn whole_legs_at(kind: Kind, pose: HurtPose) -> Vec<Volume> {
+    let character = &asset(kind).model;
+    let (clip, time) = frame(kind, character, pose).expect("a measured pose");
+    fitted_to(
+        kind,
+        &posed(kind, character, clip, time),
+        clip,
+        whole_legs(kind),
+    )
+}
+
 /// The end of the volume reaching furthest ahead, with its radius.
 fn blow(volumes: &[Volume]) -> (BodyPart, [i32; 3], i32) {
     volumes
@@ -373,7 +396,9 @@ fn table() -> String {
                 pose_source(pose)
             );
             if let HurtPose::Attack { heavy } = pose {
-                let (part, [x, y, z], radius) = blow(&volumes);
+                // Bites keep the blow of whole legs until they strike from their declared
+                // part (#1692).
+                let (part, [x, y, z], radius) = blow(&whole_legs_at(kind, pose));
                 blows += &format!(
                     "        ({plan:?}, {heavy}) => BlowPoint {{ part: {part:?}, at: [{x}, {y}, {z}], radius: {radius} }},\n"
                 );
@@ -1202,7 +1227,7 @@ fn measure_bites() -> Vec<(HurtTrack, &'static str, Vec<Vec<Volume>>)> {
                 continue;
             }
             let next = bites.follow.map(|(next, _)| next);
-            let step = TRACK_STEP_TICKS;
+            let step = mmorpg_core::hurt::track_step(HurtTrack::Bite(plan(kind), heavy));
             let keys = (0..=contact / step + 1)
                 .map(|key| {
                     let seconds =
@@ -1370,6 +1395,53 @@ fn measure_loops() -> BTreeMap<HurtLoop, MeasuredLoop> {
     loops
 }
 
+/// Every beast plan's walk and run (#1692): the clip and rate the presenter plays a beast
+/// creature's gait at ([`creature_gait`]), its keys evenly over the clip's cycle, each the model
+/// posed at that phase, which the presenter pins the drawn gait to by the beast's gait clock.
+fn measure_gaits() -> BTreeMap<(BodyPlan, Gait), MeasuredLoop> {
+    let mut gaits = BTreeMap::new();
+    for &kind in Kind::VARIANTS {
+        let plan = plan(kind);
+        if family(kind).is_none() || plan == BodyPlan::Humanoid {
+            continue;
+        }
+        let character = &asset(kind).model;
+        let duration = |clip: &str| character.clips.get(clip).map_or(0., |clip| clip.duration);
+        for gait in Gait::ALL {
+            if gaits.contains_key(&(plan, gait)) {
+                continue;
+            }
+            let (clip, rate) = creature_gait(kind.clips(), &|clip| duration(clip) > 0., gait);
+            if duration(clip) <= 0. {
+                continue;
+            }
+            let cycle = mmorpg_core::hurt::loop_cycle(duration(clip));
+            // Keys about every 2 ticks of play, at least 6 and at most 24 over the cycle.
+            let ticks = f64::from(cycle) / f64::from(rate);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let count = ((ticks / 2.).round() as u32).clamp(6, 24);
+            let keys = (0..count)
+                .map(|key| {
+                    let phase = u64::from(cycle) * u64::from(key) / u64::from(count);
+                    #[allow(clippy::cast_precision_loss)]
+                    let seconds = phase as f32 / 1_000. / f32::from(mmorpg_core::TICK_HZ);
+                    volumes_at(kind, character, clip, seconds)
+                })
+                .collect();
+            gaits.insert(
+                (plan, gait),
+                MeasuredLoop {
+                    clip,
+                    keys,
+                    cycle,
+                    rate,
+                },
+            );
+        }
+    }
+    gaits
+}
+
 /// Every strike and roll track the zone follows.
 fn tracks() -> Vec<HurtTrack> {
     let mut tracks = Vec::new();
@@ -1404,6 +1476,7 @@ fn track_source(track: HurtTrack) -> String {
         }
         HurtTrack::Bite(plan, heavy) => format!("HurtTrack::Bite(BodyPlan::{plan:?}, {heavy})"),
         HurtTrack::Loop(_) => unreachable!("a loop is listed by loop_track"),
+        HurtTrack::Gait(..) => unreachable!("a gait is listed by gait_track"),
         HurtTrack::Reaction(plan, reaction) => {
             format!("HurtTrack::Reaction(BodyPlan::{plan:?}, HitReaction::{reaction:?})")
         }
@@ -1575,6 +1648,15 @@ fn track_table() -> String {
             measured.cycle, measured.rate
         );
     }
+    let mut gaits = String::new();
+    for ((plan, gait), measured) in measure_gaits() {
+        let pattern = format!("(BodyPlan::{plan:?}, Gait::{gait:?})");
+        let name = lists.name(measured.keys, format!("{pattern}: {}", measured.clip));
+        gaits += &format!(
+            "        {pattern} => ({name}, {}, {}),\n",
+            measured.cycle, measured.rate
+        );
+    }
     let parts = lists.parts();
     let lists = lists.source();
     let roll_turn = roll_turn
@@ -1588,16 +1670,16 @@ fn track_table() -> String {
 //! every [`TRACK_STEP_TICKS`] ticks of a humanoid's dodge roll, each basic strike from its
 //! press, its jump from take-off, its landing and each class cast and channel from its first
 //! tick, the roll and the landing on through the tail the clients still draw after the zone
-//! has ended them (#1692), and of each creature's attack from its wind-up to its contact; and
-//! evenly over the
-//! cycle of each loop a humanoid stands, walks or runs in, phased by the zone tick; every tick
-//! of each hit reaction from its blow, the humanoid's and each fighting beast's own (#1672),
+//! has ended them (#1692); evenly over the cycle of each loop a humanoid stands, walks or runs
+//! in, phased by the zone tick, and of each beast's walk and run, phased by its gait clock
+//! (#1692); every tick of each creature's attack from its wind-up to its contact (#1692) and of
+//! each hit reaction from its blow, the humanoid's and each fighting beast's own (#1672),
 //! with how long it runs and when its body is back up
 //! (#1627). A list alike to one before it within a few thousandths reuses it. Generated: `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client hurt_volumes` measures
 //! them again; do not edit by hand.
 
 use super::BodyPart::{{self, {parts}}};
-use super::{{BodyPlan, Heading, HurtLoop, HurtTrack, HurtVolume, LoopMotion, LoopTrack}};
+use super::{{BodyPlan, Gait, Heading, HurtLoop, HurtTrack, HurtVolume, LoopMotion, LoopTrack}};
 use crate::melee::{{StrikeVariant, WeaponFamily}};
 use crate::reaction::HitReaction;
 
@@ -1631,6 +1713,17 @@ pub const fn track_keys(track: HurtTrack) -> &'static [&'static [HurtVolume]] {{
 pub const fn loop_track(track: HurtLoop) -> Option<LoopTrack> {{
     let (keys, cycle, rate) = match (track.motion, track.family, track.drawn) {{
 {loops}        _ => return None,
+    }};
+    Some(LoopTrack {{ keys, cycle, rate }})
+}}
+
+/// The measured walk or run of a `plan` beast (#1692), if any: its keys, cycle (thousandths of
+/// a tick) and rate (thousandths), phased by its gait clock.
+#[must_use]
+#[rustfmt::skip]
+pub const fn gait_track(plan: BodyPlan, gait: Gait) -> Option<LoopTrack> {{
+    let (keys, cycle, rate) = match (plan, gait) {{
+{gaits}        _ => return None,
     }};
     Some(LoopTrack {{ keys, cycle, rate }})
 }}

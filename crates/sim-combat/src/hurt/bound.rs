@@ -19,8 +19,8 @@ use sim_foundation::trig;
 use strum::VariantArray;
 
 use super::{
-    BodyPlan, Heading, HurtLoop, HurtPose, HurtTrack, HurtVolume, LoopMotion, PlacedHurt,
-    hurt_volumes, loop_track, track_keys,
+    BodyPlan, Gait, Heading, HurtLoop, HurtPose, HurtTrack, HurtVolume, LoopMotion, PlacedHurt,
+    gait_track, hurt_volumes, loop_track, track_keys,
 };
 use crate::melee::{StrikeVariant, WeaponFamily};
 use crate::reaction::HitReaction;
@@ -67,7 +67,8 @@ impl PlanBound {
 }
 
 /// Every volume list `plan` may be placed from: its poses, its creature attack and hit reaction
-/// tracks (#1672) and, for the humanoid, its strikes, roll, jump, landing, casts and loops.
+/// tracks (#1672), a beast's walk and run (#1692) and, for the humanoid, its strikes, roll,
+/// jump, landing, casts and loops.
 fn each_list(plan: BodyPlan, mut each: impl FnMut(&'static [HurtVolume])) {
     let mut track = |track: HurtTrack| track_keys(track).iter().for_each(|&key| each(key));
     for heavy in [false, true] {
@@ -91,6 +92,11 @@ fn each_list(plan: BodyPlan, mut each: impl FnMut(&'static [HurtVolume])) {
     }
     for pose in HurtPose::ALL {
         each(hurt_volumes(plan, pose));
+    }
+    for gait in Gait::ALL {
+        if let Some(measured) = gait_track(plan, gait) {
+            measured.keys.iter().for_each(|&key| each(key));
+        }
     }
     if plan != BodyPlan::Humanoid {
         return;

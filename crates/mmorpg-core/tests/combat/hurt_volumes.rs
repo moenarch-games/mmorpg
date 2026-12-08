@@ -310,3 +310,24 @@ fn a_roll_and_a_landing_keep_their_tails_until_the_body_moves() {
         );
     }
 }
+
+/// A beast on the move follows its measured gait loop (#1692), keyed by its gait clock, which
+/// both clients phase the drawn gait by: a wolf chasing runs, one standing has no loop.
+#[test]
+fn a_chasing_wolf_follows_its_run_loop_by_its_gait_clock() {
+    use mmorpg_core::hurt::{Gait, HurtTrack, gait_clock};
+    let mut zone = zone(content([-900, 0], EAST, true));
+    zone.apply_command(1, 1, arena::stand(NORTH)).unwrap();
+    assert_eq!(zone.hurt_track(BEAST), None, "standing at its spawn");
+    let mut ran = 0;
+    for _ in 0..120 {
+        zone.advance_tick().unwrap();
+        if let Some((HurtTrack::Gait(_, gait), clock, _)) = zone.hurt_track(BEAST) {
+            assert_eq!(clock, gait_clock(zone.current_tick(), 1));
+            if gait == Gait::Run {
+                ran += 1;
+            }
+        }
+    }
+    assert!(ran > 10, "the wolf ran its loop {ran} ticks");
+}

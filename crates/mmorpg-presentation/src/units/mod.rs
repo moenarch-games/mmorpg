@@ -2329,6 +2329,12 @@ impl UnitPresenter {
                 };
                 // A Druid in wolf form (#957) is the wolf: no weapons, outfit or headwear.
                 let shifted = matches!(entity, EntityRef::Player(_)) && kind == Kind::Wolf;
+                // A beast creature's gait keeps its gait clock (#1692), as the zone's volumes do.
+                let beast = matches!(entity, EntityRef::Creature(_))
+                    && !matches!(
+                        kind.body_plan(),
+                        mmorpg_core::hurt::BodyPlan::Humanoid | mmorpg_core::hurt::BodyPlan::Dummy
+                    );
                 let loadout =
                     carried(entity, resident, class, &unit.record.flags).filter(|_| !shifted);
                 if viewer {
@@ -2465,10 +2471,26 @@ impl UnitPresenter {
                         footwork: resident == Some(Resident::RedbrandBandit)
                             && unit.record.flags.in_combat,
                         shield_guard: shield_guards(resident, &unit.record) && !stunned,
-                        // A player's loops keep the zone's phase (#1645).
-                        tick: (unit.record.kind == EntityKind::Player)
-                            .then(|| self.tick_clock.at(seconds))
-                            .flatten(),
+                        // A player's loops keep the zone's phase (#1645), a beast's its gait
+                        // clock's (#1692).
+                        tick: match entity {
+                            _ if unit.record.kind == EntityKind::Player => {
+                                self.tick_clock.at(seconds)
+                            }
+                            EntityRef::Creature(id) if beast => {
+                                #[allow(clippy::cast_precision_loss)]
+                                let offset = mmorpg_core::hurt::gait_clock(0, id.get()) as f64;
+                                self.tick_clock.at(seconds).map(|tick| tick + offset)
+                            }
+                            _ => None,
+                        },
+                        pace: match entity {
+                            _ if unit.record.kind == EntityKind::Player => {
+                                imported::GaitPace::Player
+                            }
+                            EntityRef::Creature(_) if beast => imported::GaitPace::Creature,
+                            _ => imported::GaitPace::Travel,
+                        },
                         now: seconds,
                         dt: input.dt,
                         reduced,

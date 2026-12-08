@@ -184,10 +184,14 @@ pub struct Cues<'a> {
     /// pivots with the guard turns, takes a blocked blow on the shield and staggers when one
     /// gets past it.
     pub shield_guard: bool,
-    /// The zone tick this frame shows, fractional between ticks, for a player (#1645): its
-    /// idle, walk and run loops are phased by it, as the zone phases the loops of its hurt
-    /// volumes. `None` for any other unit, whose loops keep their own clocks.
+    /// The zone tick this frame shows, fractional between ticks, for a player (#1645), and a
+    /// beast creature's gait clock (`hurt::gait_clock`, #1692): its idle, walk and run loops
+    /// are phased by it, as the zone phases the loops of its hurt volumes. `None` for any other
+    /// unit, whose loops keep their own clocks.
     pub tick: Option<f64>,
+    /// What its gait keeps pace with: a player's or beast's nominal speed, whose phased loops
+    /// must not change rate with the projected speed's rounding.
+    pub pace: GaitPace,
     /// Presentation clock and the step since the previous frame, in seconds.
     pub now: f64,
     pub dt: f64,
@@ -378,6 +382,59 @@ pub fn player_gait_speed(speed: f64, direction: f64) -> f64 {
     } else {
         run
     }
+}
+
+/// What a unit's gait clip keeps pace with (#1645, #1692).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum GaitPace {
+    /// Its projected travel: a unit whose loops keep their own clocks.
+    #[default]
+    Travel,
+    /// A player's nominal speed ([`player_gait_speed`]).
+    Player,
+    /// A beast creature's nominal speed ([`creature_gait_speed`]).
+    Creature,
+}
+
+/// The speed in metres per second a beast creature's gait clip keeps pace with (#1692): the
+/// creatures' chase when it runs, their walk when it walks, whatever the projected speed's
+/// rounding. A beast's gait is phased by its gait clock, so its rate must not change with
+/// every rounding of the projected velocity.
+#[must_use]
+pub fn creature_gait_speed(travel: f64, direction: f64) -> f64 {
+    let units = if travel > RUN_CLIP_SPEED && direction.abs() <= FRAC_PI_2 {
+        mmorpg_core::CREATURE_RUN_SPEED_UNITS_PER_SECOND
+    } else {
+        mmorpg_core::CREATURE_WALK_SPEED_UNITS_PER_SECOND
+    };
+    f64::from(units) / 100.
+}
+
+/// The clip and rate (thousandths) a beast creature with `clips` plays walking or running
+/// forward (#1692), as [`Playback::advance`] picks and paces them: what the zone's gait tables
+/// are measured at.
+#[must_use]
+pub fn creature_gait(
+    clips: Clips,
+    available: &impl Fn(&str) -> bool,
+    gait: mmorpg_core::hurt::Gait,
+) -> (&'static str, u16) {
+    let speed = creature_gait_speed(
+        match gait {
+            mmorpg_core::hurt::Gait::Walk => 0.,
+            mmorpg_core::hurt::Gait::Run => f64::INFINITY,
+        },
+        0.,
+    );
+    let want = Playback::default().gait(
+        clips,
+        available,
+        None,
+        (speed, 0.),
+        None,
+        GaitPace::Creature,
+    );
+    (want.clip, loop_rate(want.rate))
 }
 
 /// About how fast the sword footwork's recorded travel goes (asset-tooling#757): a 0.52 m
@@ -1261,8 +1318,8 @@ impl Playback {
     /// backpedalling at walk or run speed, sprinting beyond [`SPRINT_CLIP_SPEED`]. A gait the
     /// model lacks keeps the earlier choice: the forward run for strafes at run speed, the walk
     /// otherwise. Each plays at [`gait_rate`], so its planted foot keeps pace with the ground.
-    /// A `great` weapon's carrying run (#1073) takes the forward run and sprint. A player's
-    /// gait keeps pace with its nominal speed ([`player_gait_speed`], #1645) when `nominal`.
+    /// A `great` weapon's carrying run (#1073) takes the forward run and sprint. A player's or
+    /// beast creature's gait keeps pace with its nominal speed (`pace`, #1645, #1692).
     fn gait(
         &self,
         clips: Clips,
@@ -1270,13 +1327,13 @@ impl Playback {
         motions: Option<&Motions>,
         (travel, direction): (f64, f64),
         great: Option<GreatWeapon>,
-        nominal: bool,
+        pace: GaitPace,
     ) -> Want {
         // The clip is picked by the travel, its rate by the pace.
-        let speed = if nominal {
-            player_gait_speed(travel, direction)
-        } else {
-            travel
+        let speed = match pace {
+            GaitPace::Player => player_gait_speed(travel, direction),
+            GaitPace::Creature => creature_gait_speed(travel, direction),
+            GaitPace::Travel => travel,
         };
         let gait = |pick: fn(GaitClips) -> &'static str| {
             clips.gaits.map(pick).filter(|clip| available(clip))
@@ -1998,7 +2055,7 @@ impl Playback {
                             cues.motions,
                             (speed, cues.direction),
                             great,
-                            cues.tick.is_some(),
+                            cues.pace,
                         ))
                     }),
             }
@@ -2784,9 +2841,10 @@ struct Frame<'a, D> {
 
 impl<D: Fn(&str) -> f32> Frame<'_, D> {
     /// `want`, a loop, pinned to the zone's clock (#1645): for a player the clients and the
-    /// zone phase its idle, walk and run loops by the zone tick (`hurt::loop_seconds`), at the
-    /// rate rounded to thousandths, so the hurt volumes the zone measured at that phase stand
-    /// on the drawn limbs. Without the zone's clock (any other unit) it plays on its own.
+    /// zone phase its idle, walk and run loops by the zone tick (`hurt::loop_seconds`), for a
+    /// beast creature by its gait clock (#1692), at the rate rounded to thousandths, so the hurt
+    /// volumes the zone measured at that phase stand on the drawn limbs. Without the zone's
+    /// clock (any other unit) it plays on its own.
     fn phased(&self, want: Want) -> Want {
         // Reduced motion holds every clip still, phased or not.
         let Some(tick) = self.cues.tick.filter(|_| !want.once && !self.cues.reduced) else {
@@ -2957,7 +3015,7 @@ mod tests {
                 motions,
                 (speed, direction),
                 None,
-                false,
+                GaitPace::Travel,
             )
         };
         let run = metres(mmorpg_core::RUN_SPEED_UNITS_PER_SECOND);
@@ -3035,7 +3093,7 @@ mod tests {
                     Some(&motions),
                     (speed, direction),
                     None,
-                    false,
+                    GaitPace::Travel,
                 );
                 assert!(
                     (0.5..=1.5).contains(&want.rate),
@@ -5496,6 +5554,53 @@ mod tests {
                     (0.55..0.65).contains(&contact),
                     "{} at {contact}",
                     great.run_strike()
+                );
+            }
+        }
+    }
+
+    /// A beast creature's walk and run keep its gait clock (#1692): the drawn clip stands at the
+    /// phase the zone keys its hurt volumes by, at the nominal pace whatever the projected speed's
+    /// rounding, so a chase's slowing or a rounding step never jumps the legs.
+    #[test]
+    fn a_beasts_gait_keeps_its_gait_clock() {
+        let clips = Kind::Wolf.clips();
+        let duration = |clip: &str| match clip {
+            "Walk" => 1.05,
+            "Run" => 0.55,
+            _ => 1.,
+        };
+        for (travel, gait, clip) in [
+            (2.4, mmorpg_core::hurt::Gait::Walk, "Walk"),
+            (1.2, mmorpg_core::hurt::Gait::Walk, "Walk"),
+            (5.7, mmorpg_core::hurt::Gait::Run, "Run"),
+            (4.2, mmorpg_core::hurt::Gait::Run, "Run"),
+        ] {
+            let (picked, rate) = creature_gait(clips, &|clip| duration(clip) > 0., gait);
+            assert_eq!(picked, clip);
+            let cycle = mmorpg_core::hurt::loop_cycle(duration(clip));
+            let mut playback = Playback::default();
+            for tick in [1_000., 1_000.5, 1_003.25] {
+                let animation = playback.advance(
+                    clips,
+                    duration,
+                    Cues {
+                        speed: travel,
+                        tick: Some(tick),
+                        pace: GaitPace::Creature,
+                        now: tick / 60.,
+                        dt: 1. / 60.,
+                        ..Cues::default()
+                    },
+                    Blend::default(),
+                );
+                assert_eq!(animation.lower.0, clip, "{travel} m/s");
+                #[allow(clippy::cast_possible_truncation)]
+                let zone = mmorpg_core::hurt::loop_seconds(tick, rate, cycle) as f32;
+                assert!(
+                    (animation.lower.1 - zone).abs() < 1e-4,
+                    "{travel} m/s at {tick}: drawn {}, the zone's {zone}",
+                    animation.lower.1
                 );
             }
         }
