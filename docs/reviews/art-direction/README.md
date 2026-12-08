@@ -153,3 +153,37 @@ shared the GPU with another process, so its timings are not reported.
 
 Reproduce: the command above with
 `MMORPG_PROFILE_LOOKS=painterly,blend-painterly,blend-grounded,grounded`.
+
+## Shipped: half painterly, half grounded (#1727)
+
+The owner, after the two blends: "I think we can really go half half between the styles. I'm torn
+between the leaning styles, so I think that going 50:50 is the solution." Greyhaven's look is now
+`greyhaven.json`, between the two blends: Greyhaven's tone mapping (which the WebGL 2 page draws
+too), the warm sun and cool fill of both, matte leaves backlit at 1.8×, saturation at about neutral
+and none added in the shade, deeper shade without lift, a cool distance fog a little thicker than
+before and a thinner ground mist. Every backend and preset draws it by default
+([`docs/ART_DIRECTION.md`](../../ART_DIRECTION.md) is the style guide); `MMORPG_LOOK=base` draws
+the look before.
+
+Each sheet: blend painterly-leaning | Greyhaven 50:50 (shipped) | blend grounded-leaning; native,
+preset high, 1920×1080 per frame, one process (JPGs half size).
+
+| Pose (hour) | Sheet |
+| --- | --- |
+| Arch (17.6) | ![arch](final-arch.jpg) |
+| Glade (12.5) | ![glade](final-glade.jpg) |
+| Path (15.5) | ![path](final-path.jpg) |
+| Dusk (18.75) | ![dusk](final-dusk.jpg) |
+
+Frame time before (`base`) and after (`default`), `outpost_frame_time` (release), RTX 3060 Ti,
+Vulkan, 1920×1080, preset high, median GPU ms over frames 41–120, in the same process as the two
+blends (`MMORPG_PROFILE_LOOKS=base,blend-painterly,default,blend-grounded`):
+
+| Pose | Before | After | Blend painterly | Blend grounded |
+| --- | ---: | ---: | ---: | ---: |
+| Arch | 19.80 | 19.75 | 19.76 | 19.87 |
+| Glade | 23.28 | 23.32 | 23.32 | 23.30 |
+| Path | 16.65 | 16.68 | 16.65 | 16.71 |
+| Dusk | 11.94 | 11.89 | 11.91 | 11.90 |
+
+As in #1722, a look changes no pass or draw: within 0.06 ms per pose, run-to-run noise.

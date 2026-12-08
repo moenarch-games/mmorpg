@@ -568,15 +568,20 @@ digits>` the coarsest level settled nature casts per sun cascade, `shafts=off|ha
 drawn level into the nearest sun cascade and their second level (a tree's bark and opaque canopy
 core, no leaf cards) into the others (`SHADOW_LEVEL_FLOORS`, #1709, #1719).
 
-**Art-direction looks (#1722, review only).** `mmorpg_presentation::look` reads whole-frame
-presets from `content/greyhaven/looks/` (`painterly`, `grounded`, `storybook`): tone mapping, an
-exposure offset, the grade at day, golden hour and night, scales and tints of the sun, sky, bounce
-and moon, of the distance fog, the mist and their sun glow, bloom terms, the occlusion's reach and
-colour shifts of the nature library's leaves, wood and rock and of the ground. `MMORPG_LOOK=<name>`
-draws one in the native client; nothing else selects one, so the shipped look and the player's
-settings are unchanged. `outpost_frame_time` takes `MMORPG_PROFILE_LOOKS=default,painterly,...`
-to time and shoot each view under each look in one process, reading the files at run time so
-they can be tuned between runs (`docs/reviews/art-direction/`).
+**Art-direction looks (#1722, #1727).** `mmorpg_presentation::look` reads whole-frame presets
+from `content/greyhaven/looks/`: tone mapping, an exposure offset, the grade at day, golden hour
+and night, scales and tints of the sun, sky, bounce and moon, of the distance fog, the mist and
+their sun glow, bloom terms, the occlusion's reach and colour shifts of the nature library's
+leaves, wood and rock and of the ground, over Greyhaven's hour curves. Greyhaven's own look is
+`greyhaven.json` (`Look::greyhaven`, half painterly, half grounded; [`ART_DIRECTION.md`](ART_DIRECTION.md)):
+the frame renderer draws it on every preset, natively and on the WebGPU page, and `mmorpg-wasm`'s
+`sceneLight`, `plantFoliage` and `lookMaterials` give the WebGL 2 page the same light, fog, mist,
+grade, backlight and colour shifts. `MMORPG_LOOK=<name>` (`painterly`, `grounded`, `storybook`,
+`blend-painterly`, `blend-grounded`, or `base`, the look before #1727) draws a review look instead
+in the native client; it is never a setting. `outpost_frame_time` takes
+`MMORPG_PROFILE_LOOKS=default,base,painterly,...` to time and shoot each view under each look in
+one process, reading the files at run time so they can be tuned between runs
+(`docs/reviews/art-direction/`).
 
 **Ambient life (#1698).** `mmorpg_presentation::ambient_life` derives sites from the placed
 woods (40 m cells: dust and fireflies where at least eight trees stand, leaves under four
