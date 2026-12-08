@@ -632,7 +632,8 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
             characters,
             "pub const BODY: &str = \"\";\npub const APPEARANCE: &str = \"\";\n\
              pub const SOCKETS: &str = \"\";\npub const HAIR: &[(&str, &str)] = &[];\n\
-             pub const HEAD_SKIN: &str = \"\";\npub const COMPLEXION: &str = \"\";\n"
+             pub const HEAD_SKIN: &str = \"\";\npub const COMPLEXION: &str = \"\";\n\
+             pub const LODS: &str = \"\";\npub const LOD_CHAIN: &str = \"\";\n"
                 .into(),
             Vec::new(),
             Art::Optional {
@@ -675,6 +676,44 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
             (body.file(entry, ".gltf"), paths)
         })
         .collect();
+    // Its levels of detail (asset-tooling #995, #1735), when the body publishes them: the
+    // levels' glTF over the default entry's buffer and its own indices, and the chain.
+    let lods_name = format!("{key}.default.lods.gltf");
+    let chain = directory.join(format!("{}.lods.json", key.replace('.', "-")));
+    let lods = (directory.join(&lods_name).is_file() && chain.is_file()).then(|| {
+        let gltf: serde_json::Value = serde_json::from_slice(
+            &fs::read(directory.join(&lods_name)).expect("the levels' glTF reads"),
+        )
+        .expect("the levels' glTF is JSON");
+        let paths: Vec<String> = std::iter::once(lods_name.clone())
+            .chain(
+                ["buffers", "images"]
+                    .iter()
+                    .flat_map(|list| gltf[*list].as_array().into_iter().flatten())
+                    .filter_map(|item| item["uri"].as_str().map(str::to_owned)),
+            )
+            .map(|name| format!("{key}/{name}"))
+            .collect();
+        (format!("{key}/{lods_name}"), paths)
+    });
+    let lods_path = lods
+        .as_ref()
+        .map(|(path, _)| path.clone())
+        .unwrap_or_default();
+    let lod_chain = lods.as_ref().map_or_else(
+        || "\"\"".to_owned(),
+        |_| {
+            format!(
+                "include_str!({:?})",
+                chain
+                    .canonicalize()
+                    .expect("the chain is a file")
+                    .display()
+                    .to_string()
+            )
+        },
+    );
+    let closures: Vec<_> = closures.into_iter().chain(lods).collect();
     let files = closures
         .iter()
         .flat_map(|(_, paths)| paths.iter().cloned())
@@ -706,7 +745,8 @@ fn generic_body(characters: &Path, key: &str, name: &str) {
         format!(
             "pub const BODY: &str = {path:?};\npub const APPEARANCE: &str = include_str!({:?});\n\
              pub const SOCKETS: &str = include_str!({:?});\npub const HAIR: &[(&str, &str)] = &[{hair}];\n\
-             pub const HEAD_SKIN: &str = {:?};\npub const COMPLEXION: &str = {:?};\n",
+             pub const HEAD_SKIN: &str = {:?};\npub const COMPLEXION: &str = {:?};\n\
+             pub const LODS: &str = {lods_path:?};\npub const LOD_CHAIN: &str = {lod_chain};\n",
             descriptor("humanoid-appearance"),
             descriptor("humanoid-sockets"),
             head_skin.map_or_else(String::new, |_| body.gltf("skin.head", "default")),

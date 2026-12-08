@@ -1533,6 +1533,8 @@ export class WorldView {
     this.#zone?.gather.update(this.#camera, deltaSeconds, animate, sun);
     for (const kit of this.#zone?.kits ?? []) { kit.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias); }
     this.#zone?.fortress?.update(this.#camera, deltaSeconds, animate, this.#lodBias);
+    // Dressed figures at their body's level of detail for this view (#1735), in the camera and the reflections alike.
+    this.#models.levelFigures(this.#camera, this.#lodBias);
     this.#lastSceneryNodes = sceneFrame.nodes;
     this.#barYaw = Math.atan2(view.target[0] - view.eye[0], view.target[2] - view.eye[2]);
     // The batches draw the static groups and animated parts; the renderer only the water.

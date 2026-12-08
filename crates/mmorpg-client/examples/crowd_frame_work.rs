@@ -65,6 +65,7 @@ struct CrowdWork {
     largest_palette: usize,
     skeleton_walks: u64,
     allocations: u64,
+    far_largest_figure_triangles: usize,
     page: serde_json::Value,
 }
 
@@ -100,6 +101,23 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
         .iter()
         .filter_map(|draw| draw.skin.as_ref())
         .collect();
+    // The most skinned triangles one posed figure draws (#1735): its draws share its palette.
+    let heaviest = |draws: &[mmorpg_client::world::SceneDraw]| {
+        let mut figures: std::collections::BTreeMap<usize, usize> =
+            std::collections::BTreeMap::new();
+        for draw in draws {
+            if let Some(skin) = &draw.skin {
+                *figures
+                    .entry(Arc::as_ptr(&skin.palette).cast::<f32>() as usize)
+                    .or_default() += draw.mesh.indices().len() / 3;
+            }
+        }
+        figures.into_values().max().unwrap_or(0)
+    };
+    eprintln!(
+        "{players} players: the heaviest figure draws {} triangles at the crowd view",
+        heaviest(&frame.draws)
+    );
     let mut palettes = BTreeSet::new();
     let (mut palette_matrices, mut largest_palette) = (0, 0);
     for skin in &skinned {
@@ -108,6 +126,13 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
             largest_palette = largest_palette.max(skin.palette.len());
         }
     }
+    let distant = CameraView {
+        eye: [0., 40., 140.],
+        ..CROWD_VIEW
+    };
+    // From above the Outpost every dressed figure draws its coarsest level.
+    let far_largest_figure_triangles =
+        heaviest(&presentation.frame(world, at(WARM_FRAMES), distant).draws);
     let viewport = [1280, 720];
     let now = at(WARM_FRAMES + 1);
     presentation.set_reduced_motion(true);
@@ -166,6 +191,7 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
         largest_palette,
         skeleton_walks,
         allocations,
+        far_largest_figure_triangles,
     }
 }
 
@@ -179,7 +205,7 @@ fn main() {
             let work = crowd(players, &world);
             page.push(work.page);
             format!(
-                "{{\"dimensions\":{{\"players\":{players}}},\"metrics\":{{\"skins\":{},\"skinned_draws\":{},\"skeleton_walks\":{},\"extra_skeleton_walks\":{},\"palette_matrices\":{},\"largest_palette\":{},\"warm_frame_allocations\":{}}}}}",
+                "{{\"dimensions\":{{\"players\":{players}}},\"metrics\":{{\"skins\":{},\"skinned_draws\":{},\"skeleton_walks\":{},\"extra_skeleton_walks\":{},\"palette_matrices\":{},\"largest_palette\":{},\"warm_frame_allocations\":{},\"far_largest_figure_triangles\":{}}}}}",
                 work.skins,
                 work.unit_draws,
                 work.skeleton_walks,
@@ -187,6 +213,7 @@ fn main() {
                 work.palette_matrices,
                 work.largest_palette,
                 work.allocations,
+                work.far_largest_figure_triangles,
             )
         })
         .collect();

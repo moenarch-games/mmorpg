@@ -19,6 +19,8 @@ pub fn skeleton_walks() -> u64 {
 
 #[cfg(target_arch = "wasm32")]
 pub(crate) use skinned::garments::ViewerPiece;
+#[cfg(test)]
+pub(crate) use skinned::review_figure_lods;
 #[cfg(target_arch = "wasm32")]
 
 /// Ask for the viewer's figure and worn entries while the page is fetching its static world.

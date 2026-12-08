@@ -8,6 +8,7 @@ import { ScenarioSource, type ScenarioChoice, type ScenarioZoneHandle } from "./
 import { markStartup } from "../startup-marks";
 import { deriveWorld, shareSceneSkeleton, shareTerrainGrids } from "./derived-world";
 import type { ActionGraph, LabOptions, LabSetup } from "./action-lab";
+import type { FigureChain } from "./units/figure-lods";
 import type { EntryPreview } from "./entry-prebuild";
 import type { ConfigCheck, LabComparison, LabConfig, LabNetwork, LabRun, LabScenario } from "./lab-experiment";
 import type { ZoneWorld } from "./world-source";
@@ -249,6 +250,14 @@ export type GarmentWardrobeHandle = generated.GarmentWardrobe;
  */
 export function garmentWardrobe(descriptor: string): GarmentWardrobeHandle {
   return new generated.GarmentWardrobe(descriptor);
+}
+
+/**
+ * A generic body's levels of detail (#1735) from its `humanoid-body-lods-v1` descriptor, as the shared
+ * `lod::body_lods` reads them (`mmorpg_wasm::garments::body_lod_chain`).
+ */
+export function bodyLodChain(descriptor: string): FigureChain {
+  return JSON.parse(generated.bodyLodChain(descriptor)) as FigureChain;
 }
 
 /** The model scale every humanoid figure is drawn at for a collision height (#1332): one factor for all figures. */

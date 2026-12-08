@@ -72,7 +72,9 @@ impl GarmentWardrobe {
 
     /// Adds one decoded primitive of scene `entry`/`variant`: rest-space attributes as flat
     /// arrays, its skin's joint names, and its morph targets' names with their position (and,
-    /// when given, normal) offsets concatenated in that order.
+    /// when given, normal) offsets concatenated in that order, and its authored levels of
+    /// detail after lod0 (#1735): their indices concatenated, `level_counts` long each (empty where
+    /// a level leaves it out, none without levels).
     #[wasm_bindgen(js_name = addPrimitive)]
     #[expect(
         clippy::too_many_arguments,
@@ -94,6 +96,8 @@ impl GarmentWardrobe {
         target_names: Vec<String>,
         target_positions: &[f32],
         target_normals: &[f32],
+        level_indices: &[u32],
+        level_counts: &[u32],
     ) {
         let count = positions.len() / 3;
         let targets = target_names
@@ -129,6 +133,14 @@ impl GarmentWardrobe {
                 indices: indices.to_vec(),
                 targets,
                 joint_names,
+                levels: level_counts
+                    .iter()
+                    .scan(0, |at, &count| {
+                        let start = *at;
+                        *at += count as usize;
+                        Some(level_indices.get(start..*at).unwrap_or_default().to_vec())
+                    })
+                    .collect(),
             });
     }
 
@@ -282,6 +294,34 @@ impl GarmentWardrobe {
         Ok(self.part(key, part)?.indices.clone())
     }
 
+    /// Part `part`'s levels of detail after lod0 (#1735): how many it has.
+    ///
+    /// # Errors
+    /// When the merge is not held or has no such part.
+    #[wasm_bindgen(js_name = partLevels)]
+    pub fn part_levels(&self, key: &str, part: usize) -> Result<usize, JsError> {
+        Ok(self.part(key, part)?.levels.len())
+    }
+
+    /// Part `part`'s triangle indices at level of detail `level` past lod0 (1 for lod1, #1735)
+    /// over its vertices; empty where the level leaves it out.
+    ///
+    /// # Errors
+    /// When the merge is not held or has no such part or level.
+    #[wasm_bindgen(js_name = partLevelIndices)]
+    pub fn part_level_indices(
+        &self,
+        key: &str,
+        part: usize,
+        level: usize,
+    ) -> Result<Vec<u32>, JsError> {
+        self.part(key, part)?
+            .levels
+            .get(level.wrapping_sub(1))
+            .cloned()
+            .ok_or_else(|| JsError::new(&format!("merge {key} part {part} has no level {level}")))
+    }
+
     /// Lets the cache drop merge `key` once nothing else holds it (no character wears it).
     ///
     /// # Errors
@@ -331,4 +371,27 @@ fn worn(wearer: &str, drops: &[u32], hat: Option<&str>) -> Option<Vec<garments::
 #[must_use]
 pub fn figure_scale(height: f64) -> f64 {
     garments::figure_scale(height)
+}
+
+/// A generic body's levels of detail (asset-tooling #995, #1735), its descriptor's default
+/// `lodChain` as the shared [`mmorpg_presentation::lod::body_lods`] reads it, for the page to
+/// switch a dressed figure as a whole: JSON `{"radius", "centre", "minScreenSize", "maxBias"}`, per level
+/// finest first its smallest projected size (before the preset's bias) and the largest bias
+/// that draws it (null: every bias).
+///
+/// # Errors
+/// When the descriptor is not JSON or has no default chain.
+#[wasm_bindgen(js_name = bodyLodChain)]
+pub fn body_lod_chain(descriptor: &str) -> Result<String, JsError> {
+    let descriptor: serde_json::Value =
+        serde_json::from_str(descriptor).map_err(|error| JsError::new(&error.to_string()))?;
+    let chain = mmorpg_presentation::lod::body_lods(&descriptor, "default")
+        .map_err(|error| JsError::new(&error))?;
+    Ok(serde_json::json!({
+        "radius": chain.radius,
+        "centre": chain.centre,
+        "minScreenSize": chain.levels.iter().map(|(_, min)| min).collect::<Vec<_>>(),
+        "maxBias": (0..chain.levels.len()).map(|level| chain.max_bias.get(level)).collect::<Vec<_>>(),
+    })
+    .to_string())
 }

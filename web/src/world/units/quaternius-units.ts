@@ -6,10 +6,11 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { LitMaterial } from "@moritzbrantner/three-lighting";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { mergeUnitMeshes, releaseUnit, type MergedUnit } from "./merged-unit";
+import { attachLevels, FigureLevels, loadLevels, type FigureChain } from "./figure-lods";
 import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
 import {
-  carriedPlacements, clearArmPose, declaredChains, equipmentTables, figureAppearance, figureScale, garmentShell, loadoutAttachments,
+  bodyLodChain, carriedPlacements, clearArmPose, declaredChains, equipmentTables, figureAppearance, figureScale, garmentShell, loadoutAttachments,
   offhandArmPose, offhandSocket, onBodySurface, seatPlace, surfaceJoints, swordArmPose, varyPreset,
 } from "../wasm-runtime";
 import { faceEditorOptions, faceLook, randomAppearance, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../character-picker";
@@ -274,6 +275,8 @@ type Posable = {
   scale?: number;
   /** The rest bounds of a look on another figure than the asset's (#493); the asset's otherwise. */
   bounds?: Pick<Asset, "floor" | "height" | "centre">;
+  /** A dressed figure's body chain (#1735): its meshes with levels switch together by it. */
+  lodChain?: FigureChain | null;
 };
 
 type Asset = {
@@ -370,6 +373,8 @@ type Instance = {
   book: BookArm | null;
   /** Its off-hand arm on a two-handed item (#1718), resolved when it is created. */
   grip: OffhandArm | null;
+  /** A dressed figure's levels of detail (#1735); null for any other. */
+  lods: FigureLevels | null;
   spine: THREE.Object3D | null;
   /** The request it was last posed by: a frame asking the same pose poses nothing (#1089). */
   posed: ImportedRequest | null;
@@ -1486,6 +1491,8 @@ export function applyFace(model: THREE.Object3D, look: FaceLook, choice: FaceCho
 type FigureBundle = {
   character: string;
   gltf: GLTF;
+  /** A generic body's levels of detail (#1735), its geometries carrying their levels' indices; null without them. */
+  lodChain(): FigureChain | null;
   /** Its clips: the base family loaded, the others on first use (#898). */
   sources: FamilyClips<THREE.AnimationClip>;
   sockets: ReadonlyMap<string, Socket>;
@@ -1646,13 +1653,26 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const base = families.find((family) => family.family === BASE_FAMILY);
   const library = base?.file ?? entry.clips;
   if (!library) { throw new Error(`The ${character} download index has no shared clips.`); }
-  const [gltf, animationLibrary, sockets, descriptor, ownAppearance, [kit, hairKit, texturedKit]] = await Promise.all([
+  // A generic body's levels of detail (#1735): its default entry's levels and the chain its dressed figures switch by.
+  const generic = character === figureKeys().bodyMale || character === figureKeys().bodyFemale;
+  const lods = generic ? Promise.all([
+    loadLevels(loader, url(`${character}.default.lods.gltf`)),
+    fetch(url(`${character.replaceAll(".", "-")}.lods.json`)).then((response) => {
+      if (!response.ok) { throw new Error(`lods.json ${response.status}`); }
+      return response.text();
+    }),
+  ]).catch((error: unknown) => {
+    console.info(`The ${character} body has no levels of detail; its figures draw in full.`, error);
+    return null;
+  }) : Promise.resolve(null);
+  const [gltf, animationLibrary, sockets, descriptor, ownAppearance, [kit, hairKit, texturedKit], levels] = await Promise.all([
     loader.loadAsync(url(entryFile(entry, ".gltf"))),
     loader.loadAsync(url(library)),
     json(entryFile(entry, ".humanoid-sockets.json")).then(socketsOf),
     json(entryFile(entry, ".humanoid-clips.json")),
     json(entryFile(entry, ".humanoid-appearance.json")),
     kits,
+    lods,
   ]);
   const motions = clipMotionsOf(descriptor);
   const kitScene = (id: string) => kit?.scenes.get(id) ?? hairKit?.scenes.get(id) ?? texturedKit?.scenes.get(id);
@@ -1878,7 +1898,20 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     });
     return map;
   };
-  return { character, gltf, sources, sockets, motions, descriptor: JSON.stringify(descriptor), appearance, appearanceText: JSON.stringify(appearance), look, face, options, physique: physiqueSupport(appearance, entry.variant, gltf.scene), scene, wear, carryChores, itemsReady, loadItems, complexionMap, bounds };
+  if (levels) { attachLevels(gltf, levels[0]); }
+  let chain: FigureChain | null | undefined;
+  const lodChain = (): FigureChain | null => {
+    if (chain === undefined && levels) {
+      try {
+        chain = bodyLodChain(levels[1]);
+      } catch (error) {
+        console.info(`The ${character} body's levels of detail are not drawn.`, error);
+        chain = null;
+      }
+    }
+    return chain ?? null;
+  };
+  return { character, gltf, lodChain, sources, sockets, motions, descriptor: JSON.stringify(descriptor), appearance, appearanceText: JSON.stringify(appearance), look, face, options, physique: physiqueSupport(appearance, entry.variant, gltf.scene), scene, wear, carryChores, itemsReady, loadItems, complexionMap, bounds };
 }
 
 /**
@@ -2158,6 +2191,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     // Both player bodies stand at the one ordinary player stature (#1370).
     posable.scale = body.physique.stature;
     posable.bounds = body.bounds;
+    posable.lodChain = body.lodChain();
     return posable;
   };
   /**
@@ -2957,6 +2991,14 @@ export class QuaterniusUnits {
       };
       object.material = Array.isArray(object.material) ? object.material.map(own) : own(object.material);
     });
+    // A dressed figure switches its body and garments between their levels of detail together (#1735).
+    const leveled: THREE.Mesh[] = [];
+    if (posable.lodChain) {
+      model.traverse((object) => {
+        if (object instanceof THREE.Mesh && object.userData.shadowOnly !== true && FigureLevels.carries(object)) { leveled.push(object); }
+      });
+    }
+    const lods = posable.lodChain && leveled.length > 0 ? new FigureLevels(posable.lodChain, leveled) : null;
     const bounds = posable.bounds ?? asset;
     model.position.set(-bounds.centre[0], -bounds.floor, -bounds.centre[1]);
     const root = new THREE.Group();
@@ -2965,7 +3007,7 @@ export class QuaterniusUnits {
     const instance: Instance = {
       kind: unit.kind, dress: dressKey(dress), root, posable,
       clip: "", time: 0, layers: [], materials, tint: undefined, head: model.getObjectByName("Head") ?? null, chains: ChainSway.of(model), entity: unit.entity, merged,
-      held, joints: held?.joints ?? new Map(), arm: swordArmOf(model, held?.sockets), grip: offhandArmOf(model, held), book: bookArmOf(model, held), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null,
+      held, joints: held?.joints ?? new Map(), arm: swordArmOf(model, held?.sockets), grip: offhandArmOf(model, held), book: bookArmOf(model, held), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null, lods,
     };
     this.#instances.set(unit.id, instance);
     this.#rootsChanged = true;
@@ -3012,12 +3054,22 @@ export class QuaterniusUnits {
   }
 
   #drop(id: string, instance: Instance): void {
+    // Back on lod0, which the look and the merge free.
+    instance.lods?.reset();
     instance.posable.dispose();
     this.#retired.push({ materials: instance.materials.map(({ material }) => material), update: this.#updates });
     releaseUnit(instance.posable.model, instance.merged);
     this.#instances.delete(id);
     this.#rootsChanged = true;
     this.#rootsRevision += 1;
+  }
+
+  /**
+   * Draws each dressed figure at the level of detail its body's chain picks as `camera` sees it under the preset's
+   * `bias` (#1735), its body and garments together; a figure whose level holds costs one distance.
+   */
+  levelFigures(camera: THREE.PerspectiveCamera, bias: number): void {
+    for (const instance of this.#instances.values()) { instance.lods?.update(instance.root, camera, bias); }
   }
 
   /** The length in seconds of a loaded model's clip, or null before it loaded. */

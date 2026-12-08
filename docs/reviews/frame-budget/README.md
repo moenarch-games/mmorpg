@@ -73,6 +73,29 @@ same frame off.
   `prepare` does about 15,000 more bounds tests per frame where trees cast, 0.0–0.6 ms on this
   shared machine.
 
+## Follow-up: recommendation 5 with the authored levels (#1735)
+
+Dressed figures now draw asset-tooling #995's body and garment levels (lod1–lod3, switched as a
+whole by the body's `lodChain`; 12 / 28 / 56 m at the policy's reference) and cast lod2 and their
+coarsest into the sun cascades, instead of #1709's runtime levels. One GPU process per preset
+(`MMORPG_PROFILE_VARIANTS='before:figlods=off;after:'`, the frame before as `@before`), RTX 3060
+Ti, 1920×1080, 120 frames, medians; triangles are camera plus reflections, then shadows.
+
+| Preset, pose | camera + reflection tris | shadow tris | GPU ms |
+| --- | --- | --- | --- |
+| high, crowd | 2.31M → 1.64M | 3.16M → 2.93M | 8.43 → 8.07 |
+| high, hub | 2.10M → 1.99M | 3.83M → 3.65M | 12.38 → 12.18 |
+| high, ruins-glade | 2.24M → 2.15M | 2.83M → 2.80M | 20.12 → 20.09 |
+| medium, crowd | 2.26M → 1.54M | 1.62M → 1.45M | 7.47 → 7.09 |
+| medium, hub | 1.65M → 1.52M | 1.97M → 1.80M | 8.98 → 8.77 |
+| medium, ruins-glade | 1.88M → 1.78M | 1.79M → 1.77M | 15.97 → 16.01 |
+
+ruins-glade's figures mostly stood beyond #1709's quarter-pixel distances already; the crowd's
+nearer rows gain most. asset-tooling #1002 moves the switches to about 5 / 10 / 20 m (and adds a
+lod4 and an impostor) in the descriptors alone. `figure_lod_shots` draws the Ranger, the Warden
+in plate and a farmer near, just past the first switch and past the last, at their levels and at
+lod0: the pairs match.
+
 ## Setup
 
 - `main` at `158c384d` (with #1703: bloom on medium/high, sun inscattering, ambient life,

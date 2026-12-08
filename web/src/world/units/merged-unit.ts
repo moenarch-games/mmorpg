@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { SHADOW_ONLY } from "../static-batches";
 import { bakeShadowLevels } from "../shadow-bake";
 import { closedSurface, UNIT_SHADOW_LEVELS } from "../shadow-lod";
+import { boundLevels, mergedLevels } from "./figure-lods";
 
 /**
  * Merges a unit model's meshes into one `SkinnedMesh` per material class (#615): a Quaternius or Ranger unit is 10–23
@@ -102,6 +103,9 @@ export function mergeUnitMeshes(model: THREE.Object3D, keep: ReadonlySet<THREE.O
       return bindGeometry(source, source.matrixWorld, null, at, textured, tangents, uvOf);
     });
     const geometry = mergeGeometries(geometries);
+    // The merged levels of detail (#1735): each source's, offset by the vertices before it.
+    const lodLevels = geometry ? mergedLevels(geometries) : [];
+    if (geometry && lodLevels.length > 0) { geometry.userData.lodLevels = lodLevels; }
     if (shadow) { shadows[shadow].push(...geometries.map(shadowShape)); }
     for (const part of geometries) { part.dispose(); }
     if (!geometry) { throw new Error("A unit's meshes failed to merge."); }
@@ -449,6 +453,9 @@ function bindGeometry(mesh: THREE.Mesh, bind: THREE.Matrix4, joints: number[] | 
     for (let i = 0; i + 2 < order.length; i += 3) { [order[i + 1], order[i + 2]] = [order[i + 2]!, order[i + 1]!]; }
   }
   geometry.setIndex(order);
+  // Its levels of detail (#1735) over the same vertices, wound the same way.
+  const levels = source.userData.lodLevels as Uint32Array[] | undefined;
+  if (levels && levels.length > 0) { geometry.userData.lodLevels = boundLevels(levels, bind.determinant() < 0); }
   return geometry;
 }
 

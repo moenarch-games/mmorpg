@@ -119,7 +119,8 @@ albedo; let normal maps carry fine relief. Detail normals and moss or wetness ma
 
 | Asset class | LOD0 triangles | Texture | Notes |
 | --- | --- | --- | --- |
-| Character (humanoid, with garments) | as the humanoid LOD review sets it (#1468) | shared garment library | one rig and shared clips; garments are data |
+| Character, player (humanoid, with garments) | about 15,000 at full detail (owner, 2026-12-08; asset-tooling #1003) | shared garment library | one rig and shared clips; garments are data; the dressed figure (body and worn garments) switches levels as a whole (#1735) |
+| Character, townsfolk (resident) | about 8,000 at full detail (owner, 2026-12-08; asset-tooling #1003) | shared garment library | as players; drawn in crowds |
 | Creature | about 500–3,700 (the wildlife kit: crow 536, stag 3,667) | plain colour or a small atlas | silhouette from geometry, readable gait |
 | Tree | up to about 7,200 (the broadleaf); other species below | shared bark and leaf atlases | cards over a canopy shell; card-free hull far |
 | Bush | about 700 | shared leaf atlas | cut-out cards over a core |
@@ -137,6 +138,15 @@ screen-size switch and its intended tiers: high = RTX 3060 Ti at 1080p/60, mid =
 1080p/60, low = Radeon 680M class at 720p/30. The silhouette must hold at each switch distance;
 skinned assets keep their weights, sockets and clips on every level; no level changes gameplay
 geometry (collision, hurt or strike volumes).
+
+**Characters switch early** (owner decision 2026-12-08, asset-tooling #1002): lod1 at about 5 m,
+lod2 at about 10 m, lod3 at about 20 m, a lod4 of about 600 triangles at about 40 m and a far
+impostor beyond about 80 m. Both clients read the switches from the body's `lodChain`
+(`humanoid-body-lods-v1`) and every piece's levels from its `<variant>.lods` glTF, so a
+republished chain moves them without a code change (#1735). The levels #995 published first
+switch at 12 / 28 / 56 m at the policy's 60° reference: the Ranger 30,750 → 14,960 / 7,328 /
+2,419 triangles, the Warden in plate 48,427 → 23,542 / 11,300 / 4,467, a farmer 26,588 → 12,928 /
+6,176 / 2,184.
 
 ## Readability
 
