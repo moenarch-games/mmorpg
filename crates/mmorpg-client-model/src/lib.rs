@@ -23,6 +23,7 @@ pub mod account;
 pub mod camera;
 pub mod character_name;
 pub mod chat;
+pub mod blow_clock;
 pub mod combat_text;
 pub mod creator;
 pub mod exploration;

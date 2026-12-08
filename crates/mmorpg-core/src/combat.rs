@@ -1598,27 +1598,17 @@ impl ZoneSimulation {
         self.creature_blow(creature_id, template, (target, victim), pending.attack)
     }
 
-    /// A beast's `attack` missed (#1770): a set-piece attacker's charge, pounce or dive, or an
-    /// ordinary beast's heavy attack, leaves it winded for the punish window. A flurry's first
-    /// blow does not (#998), since its next one still follows.
+    /// A beast's `attack` missed (#1770): [`crate::winded_ticks`] leave it winded for the punish
+    /// window.
     fn wind(
         &mut self,
         creature_id: CreatureId,
         family: crate::CreatureFamily,
         attack: crate::CreatureAttack,
     ) {
-        if crate::follow_up(family, attack).is_some() {
-            return;
-        }
-        let tuning = crate::content::greyhaven_vale::combat_tuning::winded();
-        let ticks = if crate::lunge(family).is_some() {
-            tuning.charge_ticks
-        } else if attack == crate::CreatureAttack::Heavy {
-            tuning.heavy_ticks
-        } else {
-            return;
-        };
-        if let Some(creature) = self.creatures.get_mut(&creature_id) {
+        if let Some(ticks) = crate::winded_ticks(family, attack)
+            && let Some(creature) = self.creatures.get_mut(&creature_id)
+        {
             creature.winded = ticks;
         }
     }
@@ -1652,6 +1642,10 @@ impl ZoneSimulation {
         };
         if let Some(creature) = self.creatures.get_mut(&creature_id) {
             creature.combat_timer = COMBAT_LINGER_TICKS;
+        }
+        // A charge or heavy attack the hit table turns aside misses like a dodged one (#1770).
+        if matches!(swing, Swing::Miss) {
+            self.wind(creature_id, template.family, attack);
         }
         let player_id = match victim {
             Ok(player_id) => player_id,

@@ -402,6 +402,27 @@ pub const fn follow_up(
     }
 }
 
+/// How long a `family` beast stands winded after its `attack` missed (#1770, Atlas 5.2.i1770),
+/// dodged or missed by the hit table: a set-piece attacker's charge, pounce or dive for the
+/// combat tuning's `charge_ms`, an ordinary beast's heavy attack for its `heavy_ms`. A quick
+/// bite and a flurry's first blow (#998), whose next one still follows, wind nothing. Both
+/// clients read it to show the window the zone opened.
+#[must_use]
+pub fn winded_ticks(family: CreatureFamily, attack: CreatureAttack) -> Option<u16> {
+    if follow_up(family, attack).is_some() {
+        return None;
+    }
+    let tuning = crate::content::greyhaven_vale::combat_tuning::winded();
+    let ticks = if lunge(family).is_some() {
+        tuning.charge_ticks
+    } else if attack == CreatureAttack::Heavy && contact_ticks(family, attack).is_some() {
+        tuning.heavy_ticks
+    } else {
+        return None;
+    };
+    (ticks > 0).then_some(ticks)
+}
+
 /// Ticks from the start of `family`'s set-piece attack to its last contact: a flurry's last
 /// blow (#998), else its one attack's.
 #[must_use]

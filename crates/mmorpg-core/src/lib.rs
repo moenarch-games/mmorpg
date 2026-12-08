@@ -205,7 +205,7 @@ pub use creature_attack::{
     BOAR_RUSH_UNITS, STAG_ALERT_TICKS, STAG_CHARGE_SPEED_SUBUNITS_PER_TICK, STAG_CHARGE_TICKS, STAG_CHARGE_UNITS,
     STAG_RECOVER_TICKS, TOAD_CRAWL_SPEED_SUBUNITS_PER_TICK, TOAD_HOP_SPEED_SUBUNITS_PER_TICK,
     TOAD_HOP_TICKS, TOAD_HOP_UNITS, TOAD_RECOVER_TICKS, attack_reach, attack_reach_at,
-    contact_ticks, family_height, follow_up, last_contact_ticks, lunge,
+    contact_ticks, family_height, follow_up, last_contact_ticks, lunge, winded_ticks,
 };
 pub use crossing::{
     CrossingRaider, CrossingRun, MAX_CROSSING_RAIDERS, MAX_CROSSING_ROUTE_POINTS, MAX_CROSSINGS,

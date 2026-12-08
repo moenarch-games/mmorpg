@@ -796,7 +796,20 @@ impl UnitPresenter {
             );
         }
         let contacts = &self.combat_marks.confirmed;
-        self.effects.push(snapshot, seconds, &anchors, contacts);
+        let content = &self.content;
+        let family = |entity: EntityRef| match entity {
+            EntityRef::Creature(_) => snapshot
+                .entities
+                .iter()
+                .find(|unit| unit.entity() == entity)
+                .and_then(|unit| {
+                    content.creature_template(CreatureTemplateId::new(unit.appearance))
+                })
+                .map(|template| template.family),
+            _ => None,
+        };
+        self.effects
+            .push(snapshot, seconds, &anchors, contacts, family);
         let scenery = &self.scenery;
         self.kit_effects
             .push(snapshot, seconds, &anchors, contacts, |position| {
