@@ -173,7 +173,14 @@ impl Default for Look {
 }
 
 /// The looks in `content/greyhaven/looks/`, by name.
-pub const NAMES: [&str; 3] = ["painterly", "grounded", "storybook"];
+/// `blend-painterly` and `blend-grounded` lie between painterly and grounded (#1727).
+pub const NAMES: [&str; 5] = [
+    "painterly",
+    "grounded",
+    "storybook",
+    "blend-painterly",
+    "blend-grounded",
+];
 
 impl Look {
     /// A look file.
@@ -192,6 +199,12 @@ impl Look {
             "painterly" => include_str!("../../../content/greyhaven/looks/painterly.json"),
             "grounded" => include_str!("../../../content/greyhaven/looks/grounded.json"),
             "storybook" => include_str!("../../../content/greyhaven/looks/storybook.json"),
+            "blend-painterly" => {
+                include_str!("../../../content/greyhaven/looks/blend-painterly.json")
+            }
+            "blend-grounded" => {
+                include_str!("../../../content/greyhaven/looks/blend-grounded.json")
+            }
             _ => return None,
         };
         Some(Self::from_json(json).expect("a shipped look parses"))

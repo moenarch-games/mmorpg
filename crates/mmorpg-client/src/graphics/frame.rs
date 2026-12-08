@@ -1449,8 +1449,9 @@ impl FrameRenderer {
             #[cfg(target_arch = "wasm32")]
             stages: [0.0; 4],
         };
-        // Review only (#1722): `MMORPG_LOOK=painterly|grounded|storybook` draws that art-direction
-        // look instead of Greyhaven's; never a setting, and without it nothing changes.
+        // Review only (#1722, #1727): `MMORPG_LOOK=<name>` of `look::NAMES` (painterly, grounded,
+        // storybook, blend-painterly, blend-grounded) draws that art-direction look instead of
+        // Greyhaven's; never a setting, and without it nothing changes.
         if let Some(name) = std::env::var("MMORPG_LOOK")
             .ok()
             .filter(|name| !name.is_empty())
