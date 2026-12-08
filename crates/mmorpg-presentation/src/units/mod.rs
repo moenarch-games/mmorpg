@@ -2386,12 +2386,18 @@ impl UnitPresenter {
                 };
                 // A Druid in wolf form (#957) is the wolf: no weapons, outfit or headwear.
                 let shifted = matches!(entity, EntityRef::Player(_)) && kind == Kind::Wolf;
-                // A beast creature's gait keeps its gait clock (#1692), as the zone's volumes do.
-                let beast = matches!(entity, EntityRef::Creature(_))
-                    && !matches!(
+                // A beast creature's gait keeps its gait clock (#1692), as the zone's volumes do,
+                // and so does a raised skeleton's (#1724).
+                let beast = match entity {
+                    EntityRef::Creature(_) => !matches!(
                         kind.body_plan(),
                         mmorpg_core::hurt::BodyPlan::Humanoid | mmorpg_core::hurt::BodyPlan::Dummy
-                    );
+                    ),
+                    EntityRef::Minion(_) => {
+                        kind.body_plan() == mmorpg_core::hurt::BodyPlan::Skeleton
+                    }
+                    _ => false,
+                };
                 let loadout =
                     carried(entity, resident, class, &unit.record.flags).filter(|_| !shifted);
                 if viewer {
@@ -2528,15 +2534,15 @@ impl UnitPresenter {
                         footwork: resident == Some(Resident::RedbrandBandit)
                             && unit.record.flags.in_combat,
                         shield_guard: shield_guards(resident, &unit.record) && !stunned,
-                        // A player's loops keep the zone's phase (#1645), a beast's its gait
-                        // clock's (#1692).
+                        // A player's loops keep the zone's phase (#1645), a beast's or raised
+                        // skeleton's its gait clock's (#1692, #1724).
                         tick: match entity {
                             _ if unit.record.kind == EntityKind::Player => {
                                 self.tick_clock.at(seconds)
                             }
-                            EntityRef::Creature(id) if beast => {
+                            EntityRef::Creature(_) | EntityRef::Minion(_) if beast => {
                                 #[allow(clippy::cast_precision_loss)]
-                                let offset = mmorpg_core::hurt::gait_clock(0, id.get()) as f64;
+                                let offset = mmorpg_core::hurt::gait_clock(0, entity.id()) as f64;
                                 self.tick_clock.at(seconds).map(|tick| tick + offset)
                             }
                             _ => None,
@@ -2545,7 +2551,7 @@ impl UnitPresenter {
                             _ if unit.record.kind == EntityKind::Player => {
                                 imported::GaitPace::Player
                             }
-                            EntityRef::Creature(_) if beast => imported::GaitPace::Creature,
+                            _ if beast => imported::GaitPace::of_phased(kind.body_plan()),
                             _ => imported::GaitPace::Travel,
                         },
                         now: seconds,

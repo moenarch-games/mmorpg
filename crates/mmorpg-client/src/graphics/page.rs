@@ -269,6 +269,8 @@ pub struct PageStatus {
     pub shadows: &'static str,
     pub degradations: Vec<String>,
     pub render_scale: f32,
+    /// Pipelines still compiling in the background (#1758): the world is not shown until 0.
+    pub pipelines_compiling: usize,
     /// Where entering the zone spent the main thread.
     pub entry: EntryTimes,
     /// The warm-up before it.
@@ -960,6 +962,7 @@ impl App for PageWorld {
         state.frame.show_phase1(!self.phase1_hidden);
         let (resolved, render_scale) = state.frame.quality();
         self.status.render_scale = render_scale;
+        self.status.pipelines_compiling = state.frame.pipelines_compiling();
         if self.status.shadows != resolved.profile.name() {
             self.status.shadows = resolved.profile.name();
             self.status.degradations = resolved
@@ -1013,8 +1016,9 @@ impl App for PageWorld {
                     stage.camera,
                 ) {
                     Ok(()) => {
-                        self.preview_ready =
-                            stage.pieces.is_empty() && !stage.presentation.viewer_awaits_art()
+                        self.preview_ready = stage.pieces.is_empty()
+                            && !stage.presentation.viewer_awaits_art()
+                            && state.frame.pipelines_compiling() == 0
                     }
                     Err(error) => self.status.failed = Some(error.to_string()),
                 }
@@ -1038,8 +1042,11 @@ impl App for PageWorld {
         if !state.resident {
             // Uploaded, and the viewer's own figure with it: its art is asked for by these
             // frames and uploaded as it arrives.
-            state.resident =
-                state.frame.preload(&frame, built + UPLOAD_SLICE) && !zone.waits_for_viewer(built);
+            state.resident = state.frame.preload(&frame, built + UPLOAD_SLICE)
+                && !zone.waits_for_viewer(built)
+                // The kits' pipelines compiled in the background (#1758): no frame skips a
+                // draw for one, nor stalls compiling it.
+                && state.frame.pipelines_compiling() == 0;
             self.status.resident = state.resident;
             let entry = &mut self.status.entry;
             entry.upload_build_ms += (built - begin).as_secs_f64() * 1e3;

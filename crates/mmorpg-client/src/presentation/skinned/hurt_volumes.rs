@@ -24,7 +24,7 @@ use mmorpg_core::{
     PlayerClass, PlayerCombatPolicy, SpawnGrid, StaticCollider, StrikeVariant, WeaponFamily,
     ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
 };
-use mmorpg_presentation::units::imported::{creature_gait, melee_clips};
+use mmorpg_presentation::units::imported::{GaitPace, creature_gait, melee_clips};
 use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer};
 use strum::VariantArray;
 
@@ -968,23 +968,77 @@ fn blow(volumes: &[Volume]) -> (BodyPart, [i32; 3], i32) {
         .expect("a volume")
 }
 
-/// Where a monster's attack `clip` strikes (#1704): the monsters descriptor's
-/// `strikeAtContact`, the tip of its striking joint (a claw, the jaw, a hand, the club's head)
-/// at the clip's contact, in the body's frame and thousandths of its height. The monsters stand
-/// on their origin, fitted by their body ([`Kind::fit_height`]).
-fn recorded_strike(kind: Kind, clip: &str) -> Option<[f32; 3]> {
+/// The monsters descriptor's (#1704) record of `kind`'s attack `clip`, for a monster.
+fn monster_clip(kind: Kind, clip: &str) -> Option<serde_json::Value> {
     use mmorpg_presentation::units::imported::MONSTERS_BUNDLE;
     let key = kind
         .entry_key()
         .filter(|_| kind.bundle() == Some(MONSTERS_BUNDLE))?;
-    let height = kind.fit_height()?;
     let descriptor: serde_json::Value =
         serde_json::from_str(super::monster_descriptor::DESCRIPTOR).ok()?;
     let entry = descriptor["assets"]
         .as_array()?
         .iter()
         .find(|entry| entry["key"] == key)?;
-    let at = entry["clips"][clip]["strikeAtContact"].as_array()?;
+    Some(entry["clips"][clip].clone()).filter(|record| !record.is_null())
+}
+
+/// The joint a monster's attack `clip` strikes with (#1724): the monsters descriptor's
+/// `strike`, a claw, the jaw, a hand or the club's head.
+fn strike_joint(kind: Kind, clip: &str) -> Option<String> {
+    monster_clip(kind, clip)?["strike"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// Where the point a monster's attack `struck` records its strike at (`strikeAtContact`, the
+/// tip of its striking joint) is when `clip` poses the model at `time` (#1724): carried by that
+/// joint from the clip's recorded contact, in the body's frame and thousandths of its height, as
+/// [`posed`] carries a monster's vertices.
+fn strike_tip_at(
+    kind: Kind,
+    character: &Model,
+    struck: &'static str,
+    clip: &'static str,
+    time: f32,
+) -> Option<[f32; 3]> {
+    let record = monster_clip(kind, struck)?;
+    let joint = record["strike"].as_str()?;
+    let node = character
+        .node(joint)
+        .unwrap_or_else(|| panic!("{kind:?} has no {joint}"));
+    let mut tip = [0f32; 3];
+    for (axis, value) in tip.iter_mut().zip(record["strikeAtContact"].as_array()?) {
+        *axis = value.as_f64()? as f32;
+    }
+    let contact = record["contactSeconds"].as_f64()? as f32;
+    let apply = |m: &M4, p: [f32; 3]| -> [f32; 3] {
+        std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
+    };
+    // The tip in the joint's own frame at the recorded contact, then where the joint is now.
+    let mut at_contact = three_d_animation::Mat4::IDENTITY;
+    at_contact.elements = character.globals(&[Layer::single(struck, contact)])[node];
+    let local = apply(&at_contact.inverse()?.elements, tip);
+    let now = apply(
+        &character.globals(&[Layer::single(clip, time)])[node],
+        local,
+    );
+    let scale = 1_000. / character.height;
+    Some([
+        (now[0] - character.centre[0]) * scale,
+        (now[1] - character.floor) * scale,
+        (now[2] - character.centre[1]) * scale,
+    ])
+}
+
+/// Where a monster's attack `clip` strikes (#1704): the monsters descriptor's
+/// `strikeAtContact`, the tip of its striking joint (a claw, the jaw, a hand, the club's head)
+/// at the clip's contact, in the body's frame and thousandths of its height. The monsters stand
+/// on their origin, fitted by their body ([`Kind::fit_height`]).
+fn recorded_strike(kind: Kind, clip: &str) -> Option<[f32; 3]> {
+    let height = kind.fit_height()?;
+    let record = monster_clip(kind, clip)?;
+    let at = record["strikeAtContact"].as_array()?;
     let mut point = [0.; 3];
     for (axis, value) in point.iter_mut().zip(at) {
         *axis = (value.as_f64()? * 1_000. / height) as f32;
@@ -2084,14 +2138,16 @@ fn measure_loops() -> BTreeMap<HurtLoop, MeasuredLoop> {
     loops
 }
 
-/// Every beast plan's walk and run (#1692): the clip and rate the presenter plays a beast
-/// creature's gait at ([`creature_gait`]), its keys evenly over the clip's cycle, each the model
-/// posed at that phase, which the presenter pins the drawn gait to by the beast's gait clock.
+/// Every beast plan's walk and run (#1692), and the raised skeleton's (#1724): the clip and rate
+/// the presenter plays a beast creature's or a skeleton minion's gait at ([`creature_gait`]), its
+/// keys evenly over the clip's cycle, each the model posed at that phase, which the presenter
+/// pins the drawn gait to by the body's gait clock.
 fn measure_gaits() -> BTreeMap<(BodyPlan, Gait), MeasuredLoop> {
     let mut gaits = BTreeMap::new();
     for &kind in Kind::VARIANTS {
         let plan = plan(kind);
-        if family(kind).is_none() || plan == BodyPlan::Humanoid {
+        let phased = family(kind).is_some() || plan == BodyPlan::Skeleton;
+        if !phased || plan == BodyPlan::Humanoid {
             continue;
         }
         let character = &asset(kind).model;
@@ -2100,7 +2156,12 @@ fn measure_gaits() -> BTreeMap<(BodyPlan, Gait), MeasuredLoop> {
             if gaits.contains_key(&(plan, gait)) {
                 continue;
             }
-            let (clip, rate) = creature_gait(kind.clips(), &|clip| duration(clip) > 0., gait);
+            let (clip, rate) = creature_gait(
+                kind.clips(),
+                &|clip| duration(clip) > 0.,
+                gait,
+                GaitPace::of_phased(plan),
+            );
             if duration(clip) <= 0. {
                 continue;
             }

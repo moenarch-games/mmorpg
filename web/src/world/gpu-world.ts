@@ -49,6 +49,8 @@ export type GpuWorldReport = {
   /** Unit art still to come (#1470): the kinds the projection shows that are not decoded, and the units not drawn yet. */
   pendingArt: number;
   trainingGeometry: boolean;
+  /** Kit pipelines still compiling in the background (#1758); the world shows once none is. */
+  pipelinesCompiling: number;
   /** Main-thread milliseconds of entering the zone, by step, and of the warm-up before it (#1455). */
   entry: {
     sceneryMs: number; sceneMs: number; presentationMs: number; uploadBuildMs: number; uploadMs: number; uploadFrames: number;

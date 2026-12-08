@@ -32,7 +32,7 @@ use render_engine::{
     render_scale::{GpuFrameTimer, RenderScaleConfig, RenderScaleController},
     renderer::{
         AmbientOcclusion, AmbientOcclusionDepth, AmbientOcclusionQuality, Bloom, BloomComposite,
-        Renderer, Viewport,
+        Renderer, Viewport, Warmup,
     },
     scene::{
         Ambient, Camera, DayCycle, Fog, FogFalloff, MAX_CASCADES, Moon, PointLight, RAW_SUNLIGHT,
@@ -985,6 +985,54 @@ fn foliage_material(
     material
 }
 
+/// One material of each kind Greyhaven's kits draw with (#1758, render-engine #322), for the
+/// warm-up before the first frame. A pipeline is chosen by a material's alpha mode,
+/// double-sidedness and wind, not by its textures or surface detail (detail normals, moss and
+/// wetness are branches of one lit shader), so one stands for each kind: kit stone (the ruins'
+/// and the shrine's, with their detail) and the opaque ground, the ground's masked overlays,
+/// translucent surfaces, double-sided cards, the nature kits' wood and leaves in the preset's
+/// foliage `look`, and the garments and monsters' textured layers. Water and the skinned figures
+/// are [`FrameRenderer::kit_warmup`]'s flags.
+fn kit_materials(look: FoliageLook) -> [StandardMaterial; 7] {
+    use crate::nature::Plant;
+    use mmorpg_presentation::foliage::PlantKind;
+    let draw = |opacity: f32, double_sided: bool| DrawMaterial {
+        color: [0.5; 3],
+        emissive: [0.; 3],
+        opacity,
+        unlit: false,
+        double_sided,
+        ground: None,
+        texture: None,
+        water: None,
+    };
+    let stone = standard_material(&draw(1., false));
+    let overlay = StandardMaterial {
+        alpha_mode: AlphaMode::Mask(mmorpg_presentation::ground::MASK_CUTOFF),
+        ..stone
+    };
+    let leaf = StandardMaterial {
+        alpha_mode: AlphaMode::Mask(mmorpg_presentation::ground::MASK_CUTOFF),
+        double_sided: true,
+        ..stone
+    };
+    let plant = |leaves: bool| Plant {
+        kind: PlantKind::Tree,
+        height: 8.,
+        leaves,
+        bent_normals: leaves,
+        vertex_weights: false,
+    };
+    [
+        stone,
+        overlay,
+        standard_material(&draw(0.5, false)),
+        standard_material(&draw(1., true)),
+        foliage_material(&stone, Some(plant(false)), look),
+        foliage_material(&leaf, Some(plant(true)), look),
+        foliage_material(&leaf, None, look),
+    ]
+}
 /// A drawn tree or rock level's identity among the frame's nature draws (#728): its entry,
 /// level, placement, dissolve state and colour variation.
 type NatureKey = (usize, usize, [u32; 16], u32, i8);
@@ -1441,6 +1489,9 @@ pub(super) struct FrameRenderer {
     grass: FxHashMap<usize, (Arc<mmorpg_presentation::grass::FieldTile>, GrassTileId)>,
     /// ... and the preset's view of it.
     grass_view: GrassView,
+    /// What the last kit warm-up compiled for (#1758): the foliage look, post effects and water
+    /// reflections it saw. Another warms up again.
+    warmed: Option<(FoliageLook, Option<Post>, Option<WaterReflections>)>,
     /// The dynamic render scale's controller and GPU timer while the player asks for it.
     auto_scale: Option<(RenderScaleController, Option<GpuFrameTimer>)>,
     meshes: FxHashMap<crate::world::ResourceKey, CachedMesh>,
@@ -1486,6 +1537,11 @@ impl FrameRenderer {
         [width, height]: [u32; 2],
     ) -> Self {
         let renderer = Renderer::new(device, queue, format);
+        // In the browser the kits' pipelines compile in the background (render-engine #322,
+        // #1758): a draw whose pipeline is not ready yet is skipped, and the page holds its
+        // loading state until none is compiling ([`Self::pipelines_compiling`]). Natively this
+        // changes nothing.
+        renderer.set_async_pipelines(cfg!(target_arch = "wasm32"));
         let mut world = World::new(&renderer);
         // Greyhaven's grass (#1760): its tiles come and go with the frames' `grass`.
         world.set_grass_species(&grass_species());
@@ -1539,16 +1595,6 @@ impl FrameRenderer {
             multiview_mask: None,
             cache: None,
         });
-        // The grass field's placement and blade pipelines (#1760) now, before the first frame
-        // that draws it: with a cold shader cache the WebGPU page's first grass frame would
-        // otherwise stall for seconds.
-        renderer.warm_up(
-            &viewport,
-            &render_engine::renderer::Warmup {
-                grass: true,
-                ..Default::default()
-            },
-        );
         let quality = QualityProfile::High.resolve(&renderer.capabilities());
         // High's local reflections on water (#1530); `set_quality` keeps them to the profile.
         viewport.set_water_reflections(&renderer, water_reflections(QualityProfile::High));
@@ -1582,6 +1628,7 @@ impl FrameRenderer {
             water_reflections: water_reflections(QualityProfile::High),
             grass: FxHashMap::default(),
             grass_view: GrassView::HIGH,
+            warmed: None,
             auto_scale: None,
             meshes: FxHashMap::default(),
             materials: FxHashMap::default(),
@@ -1628,7 +1675,49 @@ impl FrameRenderer {
         // Until a preset is applied it draws as `high` does, its ambient occlusion and bloom too.
         frame.apply_post();
         frame.apply_foliage();
+        frame.warm_up();
         frame
+    }
+
+    /// The pipeline variants the zone draws with (#1758): what the world holds, the kits'
+    /// materials ([`kit_materials`]) in the preset's foliage look, the skinned figures
+    /// (garments, residents, monsters), the water and the grass field (#1760); natively also the
+    /// sky. In the browser
+    /// these all compile in the background; the sky, the particle variants and the underwater
+    /// part would compile synchronously, holding up the GPU process, so they stay with the frame
+    /// that first needs them, as do natively the particles (the first effect) and the underwater
+    /// part (the first dive): on a cold driver cache, compiling all of them up front cost more
+    /// than the frames it spared.
+    fn kit_warmup(&self) -> Warmup {
+        Warmup {
+            skinned: true,
+            water: true,
+            sky: cfg!(not(target_arch = "wasm32")),
+            // The grass field (#1760) draws at every preset, before its first tile arrives: with
+            // a cold shader cache the WebGPU page's first grass frame stalled for seconds.
+            grass: true,
+            ..Warmup::of(&self.world)
+        }
+        .materials(&kit_materials(self.foliage))
+    }
+
+    /// Compiles the zone's pipeline variants ([`Self::kit_warmup`]) for the viewport's post
+    /// effects and water reflections, before a frame draws with them (#1758): natively here,
+    /// in the browser started in the background. Again only once the foliage look, post
+    /// effects or reflections changed; render-engine skips what is compiled already.
+    fn warm_up(&mut self) {
+        let key = (self.foliage, self.post_applied, self.water_reflections);
+        if self.warmed == Some(key) {
+            return;
+        }
+        self.warmed = Some(key);
+        self.renderer.warm_up(&self.viewport, &self.kit_warmup());
+    }
+
+    /// Pipelines still compiling in the background (#1758); always 0 natively.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(super) fn pipelines_compiling(&self) -> usize {
+        self.renderer.pipelines_compiling()
     }
 
     /// How the viewport assigns point lights to fragments: clustered, or per fragment on a
@@ -1799,6 +1888,8 @@ impl FrameRenderer {
                 }
             }
         }
+        // A preset with other post effects, reflections or foliage draws with other variants.
+        self.warm_up();
     }
 
     /// Review only (#1698): draws without ambient occlusion, bloom, the fog's sun glow and the

@@ -290,6 +290,30 @@ export function foliageMaterial(material: THREE.Material, plant: ArrayLike<numbe
   return lit;
 }
 
+/**
+ * The lit materials meshes under `roots` draw with (#1758), each once per kind of mesh: `{ material, instanced: true }`
+ * for an `InstancedMesh` (three-lighting `prepareMaterials`). Skinned and batched meshes are left out: their programs
+ * differ from the stand-in's.
+ */
+export function kitMaterials(roots: readonly THREE.Object3D[]): { material: THREE.Material; instanced: boolean }[] {
+  const seen = new Set<string>();
+  const materials: { material: THREE.Material; instanced: boolean }[] = [];
+  for (const root of roots) {
+    root.traverse((object) => {
+      if (!(object instanceof THREE.Mesh) || object instanceof THREE.SkinnedMesh || object instanceof THREE.BatchedMesh) { return; }
+      const instanced = object instanceof THREE.InstancedMesh;
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        if (!(material as Partial<LitMaterial>).isLitMaterial) { continue; }
+        const key = `${material.uuid}:${instanced}`;
+        if (seen.has(key)) { continue; }
+        seen.add(key);
+        materials.push({ material, instanced });
+      }
+    });
+  }
+  return materials;
+}
+
 /** Gives every mesh under `root` the `LitMaterial` of its material (shared sources stay shared). */
 export function litObject<T extends THREE.Object3D>(root: T): T {
   root.traverse((object) => {
@@ -531,6 +555,7 @@ export class GreyhavenLighting {
 
   /** The renderer's `draw` hook: the whole frame through `Lighting.render`, or nothing until it loaded. */
   draw(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
+    this.#renderer = renderer;
     this.#resolveQuality(renderer);
     const lighting = this.#lighting;
     const dayCycle = this.#dayCycle;
@@ -565,6 +590,27 @@ export class GreyhavenLighting {
     // for it. Waiting here would only put that wait in front of the first frame, plus a timer yield per program; once
     // the programs exist the GPU process links them while the page goes on to that frame.
     linked.catch((error: unknown) => console.warn("Preparing the lighting's programs failed.", error));
+    return Promise.resolve();
+  }
+
+  /** The renderer `draw` last drew with: the one `prepareRoots` compiles for. */
+  #renderer: THREE.WebGLRenderer | null = null;
+
+  /**
+   * Compiles the programs of `roots`' kit materials before they first draw (#1758, render-engine #322): three-lighting's
+   * `prepareMaterials` for each mesh's material, instanced for an `InstancedMesh`, in every pass the last drawn frame
+   * had. With `KHR_parallel_shader_compile` it resolves once they linked; without, at once, as `prepare` does. Skinned
+   * and batched meshes are left to their first frame: the stand-ins draw neither. Nothing before the first draw.
+   */
+  prepareRoots(roots: readonly THREE.Object3D[], camera: THREE.PerspectiveCamera): Promise<unknown> {
+    const renderer = this.#renderer;
+    const lighting = this.#lighting;
+    if (!renderer || !lighting) { return Promise.resolve(); }
+    const materials = kitMaterials(roots);
+    if (materials.length === 0) { return Promise.resolve(); }
+    const linked = lighting.prepareMaterials(renderer, materials, camera);
+    if (renderer.extensions.has("KHR_parallel_shader_compile")) { return linked; }
+    linked.catch((error: unknown) => console.warn("Preparing the kit materials' programs failed.", error));
     return Promise.resolve();
   }
 

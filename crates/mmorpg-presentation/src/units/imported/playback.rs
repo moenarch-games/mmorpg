@@ -394,6 +394,20 @@ pub enum GaitPace {
     Player,
     /// A beast creature's nominal speed ([`creature_gait_speed`]).
     Creature,
+    /// A raised skeleton's (#1724): the minions' nominal speed ([`minion_gait_speed`]).
+    Minion,
+}
+
+impl GaitPace {
+    /// The pace a body of `plan` phased by its gait clock keeps (#1692, #1724): a raised
+    /// skeleton's, a minion's, every other's a creature's.
+    #[must_use]
+    pub const fn of_phased(plan: mmorpg_core::hurt::BodyPlan) -> Self {
+        match plan {
+            mmorpg_core::hurt::BodyPlan::Skeleton => Self::Minion,
+            _ => Self::Creature,
+        }
+    }
 }
 
 /// The speed in metres per second a beast creature's gait clip keeps pace with (#1692): the
@@ -410,30 +424,38 @@ pub fn creature_gait_speed(travel: f64, direction: f64) -> f64 {
     f64::from(units) / 100.
 }
 
-/// The clip and rate (thousandths) a beast creature with `clips` plays walking or running
-/// forward (#1692), as [`Playback::advance`] picks and paces them: what the zone's gait tables
-/// are measured at.
+/// The speed in metres per second a raised skeleton's gait clip keeps pace with (#1724): the
+/// minions' run when it runs (their rush to catch up plays the run at that pace too), the
+/// creatures' walk when it walks, so its phased loops do not change rate with the projected
+/// speed's rounding.
+#[must_use]
+pub fn minion_gait_speed(travel: f64, direction: f64) -> f64 {
+    if travel > RUN_CLIP_SPEED && direction.abs() <= FRAC_PI_2 {
+        f64::from(mmorpg_core::MINION_RUN_SPEED_UNITS_PER_SECOND) / 100.
+    } else {
+        creature_gait_speed(travel, direction)
+    }
+}
+
+/// The clip and rate (thousandths) a body with `clips` phased by its gait clock plays walking or
+/// running forward at `pace` (#1692: a beast creature's, #1724: a raised skeleton's), as
+/// [`Playback::advance`] picks and paces them: what the zone's gait tables are measured at.
 #[must_use]
 pub fn creature_gait(
     clips: Clips,
     available: &impl Fn(&str) -> bool,
     gait: mmorpg_core::hurt::Gait,
+    pace: GaitPace,
 ) -> (&'static str, u16) {
-    let speed = creature_gait_speed(
-        match gait {
-            mmorpg_core::hurt::Gait::Walk => 0.,
-            mmorpg_core::hurt::Gait::Run => f64::INFINITY,
-        },
-        0.,
-    );
-    let want = Playback::default().gait(
-        clips,
-        available,
-        None,
-        (speed, 0.),
-        None,
-        GaitPace::Creature,
-    );
+    let travel = match gait {
+        mmorpg_core::hurt::Gait::Walk => 0.,
+        mmorpg_core::hurt::Gait::Run => f64::INFINITY,
+    };
+    let speed = match pace {
+        GaitPace::Minion => minion_gait_speed(travel, 0.),
+        _ => creature_gait_speed(travel, 0.),
+    };
+    let want = Playback::default().gait(clips, available, None, (speed, 0.), None, pace);
     (want.clip, loop_rate(want.rate))
 }
 
@@ -1333,6 +1355,7 @@ impl Playback {
         let speed = match pace {
             GaitPace::Player => player_gait_speed(travel, direction),
             GaitPace::Creature => creature_gait_speed(travel, direction),
+            GaitPace::Minion => minion_gait_speed(travel, direction),
             GaitPace::Travel => travel,
         };
         let gait = |pick: fn(GaitClips) -> &'static str| {
@@ -5576,7 +5599,8 @@ mod tests {
             (5.7, mmorpg_core::hurt::Gait::Run, "Run"),
             (4.2, mmorpg_core::hurt::Gait::Run, "Run"),
         ] {
-            let (picked, rate) = creature_gait(clips, &|clip| duration(clip) > 0., gait);
+            let (picked, rate) =
+                creature_gait(clips, &|clip| duration(clip) > 0., gait, GaitPace::Creature);
             assert_eq!(picked, clip);
             let cycle = mmorpg_core::hurt::loop_cycle(duration(clip));
             let mut playback = Playback::default();
