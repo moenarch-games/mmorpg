@@ -312,7 +312,7 @@ The signs are world dressing without colliders (`content/greyhaven/dressing/rare
 
 Grass grows as blades, not tufts or cards (#832, #1760): render-engine's procedural grass field
 (render-engine#298) natively and in the WebGPU world, three-lighting's `GrassField`, the same
-blades placed on the main thread, on WebGL 2. `mmorpg_presentation::grass` decides where, per
+blades placed in module workers (render-engine#338), on WebGL 2. `mmorpg_presentation::grass` decides where, per
 terrain tile (128 m) on a lattice a metre apart split along the terrain's own diagonal, so every
 blade roots on the drawn ground: thickly on meadow and foothills, thinner on the hub, hollows and
 highland, sparse under woods, and nowhere on roads, fields, the plaza, in water or river beds, in
@@ -336,7 +336,8 @@ to 90 m, 70 % of them within 9 m; **low** to 60 m, 45 % within 6 m. On WebGL 2 t
 detail** setting (`graphics.world_detail`, by default the preset's, #1383) picks the view of the
 preset it names, and low there leaves out the ambient creatures and the light of lamps and fires.
 The tiles stream round the eye (`grass::FieldStream`): every tile within 136 m at once after a
-jump, then one a frame, 16 m before it is needed (about 1 ms natively). Under the woods, heart and designed forests alike, the ground is
+jump, then one a frame, 16 m before it is needed (about 1 ms natively). Before and after:
+[the grass field review](reviews/grass-field/README.md). Under the woods, heart and designed forests alike, the ground is
 the forest floor's leaf litter, its texture turned about 35° off the grid and repeating every 4.5 m
 so it does not read as stripes. The old procedural tufts draw nothing.
 
