@@ -948,7 +948,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
                             .iter()
                             .map(|volume| volume.part.name())
                             .collect::<Vec<_>>(),
-                        "source": "sim-combat hurt::hurt_volumes and hurt::track_keys: the head, torso and two capsules a limb measured from the humanoid rig's clips per pose, and every 3 ticks of a strike, dodge roll, cast, jump or landing and over the cycle of each idle, walk or run loop from the body the shared presenter draws (#1604, #1645), placed by mmorpg-core's hurt_volume from the zone's pose, track tick and facing; every attack tests them (hitbox_debug, #1539)",
+                        "source": "sim-combat hurt::hurt_volumes and hurt::track_keys: the joint-chain skeleton (#1718), a capsule per segment between two rig joints (trunk, neck, head ball, collarbones, upper arms, forearms, hands, thighs, shins, feet), posed from the humanoid rig's clips per pose, and every 3 ticks of a strike, dodge roll, cast, jump or landing and over the cycle of each idle, walk or run loop from the body the shared presenter draws (#1604, #1645), placed by mmorpg-core's hurt_volume from the zone's pose, track tick and facing; every attack tests them (hitbox_debug, #1539)",
                     },
                     "perBoneHitboxes": true,
                     "strikeRules": strike_rules(family, WeaponLook::of_item(main_hand)),
@@ -1189,7 +1189,11 @@ mod tests {
             let volumes = sample["simulation"]["hurtVolume"]["volumes"]
                 .as_array()
                 .expect("the sample's volumes");
-            assert_eq!(volumes.len(), 10, "head, torso and two parts a limb");
+            assert_eq!(
+                volumes.len(),
+                18,
+                "the joint-chain skeleton's segments (#1718)"
+            );
         }
 
         // Idle stands, walk is the snared run under the clients' walk threshold, run is the

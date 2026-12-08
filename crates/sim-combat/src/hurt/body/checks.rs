@@ -1,9 +1,16 @@
 //! The geometry-harmony checks (#1692): the generated body description and agreement held to the
 //! thresholds the owner approved. Each failure names its body, clip and frame. Failures known
 //! today are listed in [`KNOWN`]; that list only shrinks, so a fixed one has to leave it.
+//!
+//! A plan whose volumes are a joint-chain skeleton (the humanoid, #1718) is also checked in every
+//! pose, track and loop key it may be placed from: the segments meeting at a joint share that
+//! end exactly, and each segment keeps its standing radius. These have no known exceptions.
 
-use super::super::{BodyPlan, blow_point};
-use super::{BODIES, CollisionShape, HEIGHTS, STRIKES, TEMPLATES, collision_shape, strike_path};
+use super::super::bound::each_named_list;
+use super::super::{BodyPlan, HurtPose, blow_point, hurt_volumes};
+use super::{
+    BODIES, CollisionShape, HEIGHTS, STRIKES, TEMPLATES, collision_shape, skeleton, strike_path,
+};
 
 /// The mesh outside every volume: its 95th percentile and its largest, percent of the height.
 const HURT_P95_PERCENT: i32 = 5;
@@ -33,22 +40,24 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Druid companion wolf", "react-Knockback", "hurt.max"),
     ("Druid companion wolf", "react-Shove", "hurt.max"),
     ("Druid wolf form", "-", "height"),
-    ("Humanoid holding Unarmed", "strike-First", "hurt.p95"),
+    // #1718 makes the humanoid a joint-chain skeleton: its forearm and hand are two thin
+    // segments (5 cm) where one fitted capsule held both, so a strike key three ticks from
+    // the drawn arm leaves more of them outside the mesh (the strikes' existing exceptions).
+    ("Humanoid holding Mace", "strike-First", "hurt.outside"),
+    ("Humanoid holding Staff", "strike-First", "hurt.outside"),
+    ("Humanoid holding Spear", "strike-First", "hurt.outside"),
+    ("Humanoid holding Spear", "strike-Second", "hurt.outside"),
+    ("Humanoid holding TwoHanded", "strike-First", "hurt.p95"),
+    ("Humanoid holding TwoHanded", "strike-First", "hurt.outside"),
     ("Humanoid holding Unarmed", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Sword", "strike-First", "hurt.outside"),
     ("Humanoid holding Sword", "strike-Finisher", "hurt.p95"),
-    ("Humanoid holding Sword", "strike-Finisher", "hurt.max"),
     ("Humanoid holding Sword", "strike-Finisher", "hurt.outside"),
-    ("Humanoid holding Mace", "strike-Second", "hurt.p95"),
     ("Humanoid holding Mace", "strike-Second", "hurt.outside"),
     ("Humanoid holding Dagger", "strike-First", "hurt.outside"),
     ("Humanoid holding Dagger", "strike-Second", "hurt.outside"),
     ("Humanoid holding Staff", "strike-Finisher", "hurt.p95"),
     ("Humanoid holding Staff", "strike-Finisher", "hurt.outside"),
-    ("Humanoid holding Spear", "strike-First", "hurt.p95"),
-    ("Humanoid holding Spear", "strike-First", "hurt.max"),
-    ("Humanoid holding Spear", "strike-Second", "hurt.p95"),
-    ("Humanoid holding Spear", "strike-Second", "hurt.max"),
     ("Humanoid holding Bow", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding TwoHanded", "strike-Second", "hurt.p95"),
     ("Humanoid holding TwoHanded", "strike-Second", "hurt.outside"),
@@ -495,6 +504,60 @@ fn failures() -> Vec<Failure> {
                 fail(&name, clip, "bite.peak", what);
             }
         }
+    }
+    // The skeleton (#1718): in every list a plan may be placed from, the segments meeting at a
+    // joint share that end exactly, and each segment keeps its standing radius.
+    for &plan in <BodyPlan as strum::VariantArray>::VARIANTS {
+        let Some(skeleton) = skeleton(plan) else {
+            continue;
+        };
+        let name = format!("{plan:?}");
+        let standing = hurt_volumes(plan, HurtPose::Stand);
+        let mut failed: Vec<(String, &'static str)> = Vec::new();
+        each_named_list(plan, |of, key, volumes| {
+            let clip = format!("{of:?}");
+            let mut once = |check: &'static str, what: String| {
+                if !failed.iter().any(|(c, k)| *c == clip && *k == check) {
+                    failed.push((clip.clone(), check));
+                    fail(&name, &clip, check, what);
+                }
+            };
+            if volumes.len() != skeleton.segments.len() {
+                let what = format!(
+                    "{} volumes at key {key}, the skeleton has {} segments",
+                    volumes.len(),
+                    skeleton.segments.len()
+                );
+                once("skeleton.segments", what);
+                return;
+            }
+            for (joint, joint_name) in skeleton.joints.iter().enumerate() {
+                let mut ends = volumes
+                    .iter()
+                    .zip(skeleton.segments)
+                    .flat_map(|(volume, segment)| volume.ends.iter().zip(segment))
+                    .filter(|&(_, &of_joint)| usize::from(of_joint) == joint)
+                    .map(|(end, _)| *end);
+                let first = ends.next();
+                if let Some(apart) = ends.find(|end| Some(*end) != first) {
+                    let what =
+                        format!("its {joint_name} is at {first:?} and {apart:?} at key {key}");
+                    once("skeleton.joint", what);
+                }
+            }
+            for ((volume, still), segment) in volumes.iter().zip(standing).zip(skeleton.segments) {
+                if volume.radius != still.radius {
+                    let what = format!(
+                        "its {}–{} segment is {} thick at key {key}, {} standing",
+                        skeleton.joints[usize::from(segment[0])],
+                        skeleton.joints[usize::from(segment[1])],
+                        volume.radius,
+                        still.radius
+                    );
+                    once("skeleton.radius", what);
+                }
+            }
+        });
     }
     // Collision at idle.
     for body in BODIES {

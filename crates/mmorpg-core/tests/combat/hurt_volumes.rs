@@ -223,8 +223,9 @@ fn volumes_turn_with_the_facing_and_a_roll_tucks_the_head_low() {
         .unwrap();
     assert_eq!(
         body.volumes.len(),
-        10,
-        "head, torso and two parts of each limb"
+        18,
+        "the joint-chain skeleton (#1718): two trunk segments, the neck, the head's ball, and \
+         each arm's collarbone, upper arm, forearm and hand and each leg's thigh, shin and foot"
     );
 }
 

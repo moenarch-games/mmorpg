@@ -9,6 +9,8 @@
 //!   capsule radius comes from its width and its muzzle and tail overhang by an accepted amount.
 //! - Each body's one height ([`HEIGHTS`]): a creature template's, the player's and the Druid's
 //!   wolf bodies'.
+//! - The humanoid's joint-chain skeleton ([`HUMANOID`], #1718): which rig joints its segments
+//!   run between. Its volumes are those segments, not capsules fitted part by part.
 use super::*;
 use mmorpg_core::hurt::body::{CollisionShape, StrikingPart};
 
@@ -79,6 +81,138 @@ pub(super) const HEIGHTS: &[(BodyPlan, &str, u16)] = &[
 
 /// One volume: its part and the joints whose vertices it fits.
 pub(super) type Group = (BodyPart, &'static [&'static str]);
+
+/// A joint of a body's skeleton (#1718).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Joint {
+    /// A rig bone's origin.
+    Bone(&'static str),
+    /// The middle of a bone's vertices, carried with the bone: the head's ball.
+    Centre(&'static str),
+}
+
+impl Joint {
+    /// Its name in the generated description.
+    pub(super) fn name(self) -> String {
+        match self {
+            Self::Bone(bone) => bone.to_owned(),
+            Self::Centre(bone) => format!("{bone} centre"),
+        }
+    }
+}
+
+/// One segment of a joint-chain skeleton (#1718): a capsule from one joint to the next, so two
+/// segments meeting at a joint share that end exactly, as thick as most vertices of its bones
+/// lie from it.
+pub(super) struct Segment {
+    pub part: BodyPart,
+    pub ends: [Joint; 2],
+    /// The bones whose vertices it covers.
+    pub joints: &'static [&'static str],
+}
+
+/// The humanoid's skeleton (#1718, owner decision 2026-12-08: a pictogram stick figure, hidden
+/// behind the drawn art), in the order of its volumes: the trunk from the pelvis to the chest
+/// and on to the neck, the neck up to the head's ball, then each arm from the neck across the
+/// collarbone to the shoulder, elbow, wrist and fingers, and each leg from the hip to the knee,
+/// ankle and toes. Each limb segment runs joint to joint; the hips sit inside the pelvis's end.
+pub(super) const HUMANOID: [Segment; 18] = {
+    use BodyPart::{Arm, Head, Leg, Torso};
+    use Joint::{Bone, Centre};
+    const NECK: Joint = Bone("neck_01");
+    [
+        Segment {
+            part: Torso,
+            ends: [Bone("pelvis"), Bone("spine_03")],
+            joints: &["pelvis", "spine_01", "spine_02"],
+        },
+        Segment {
+            part: Torso,
+            ends: [Bone("spine_03"), NECK],
+            joints: &["spine_03"],
+        },
+        Segment {
+            part: Head,
+            ends: [NECK, Centre("Head")],
+            joints: &["neck_01"],
+        },
+        Segment {
+            part: Head,
+            ends: [Centre("Head"), Centre("Head")],
+            joints: &["Head"],
+        },
+        Segment {
+            part: Torso,
+            ends: [NECK, Bone("upperarm_l")],
+            joints: &["clavicle_l"],
+        },
+        Segment {
+            part: Arm,
+            ends: [Bone("upperarm_l"), Bone("lowerarm_l")],
+            joints: &["upperarm_l"],
+        },
+        Segment {
+            part: Arm,
+            ends: [Bone("lowerarm_l"), Bone("hand_l")],
+            joints: &["lowerarm_l"],
+        },
+        Segment {
+            part: Arm,
+            ends: [Bone("hand_l"), Bone("middle_03_l")],
+            joints: &HAND_L,
+        },
+        Segment {
+            part: Torso,
+            ends: [NECK, Bone("upperarm_r")],
+            joints: &["clavicle_r"],
+        },
+        Segment {
+            part: Arm,
+            ends: [Bone("upperarm_r"), Bone("lowerarm_r")],
+            joints: &["upperarm_r"],
+        },
+        Segment {
+            part: Arm,
+            ends: [Bone("lowerarm_r"), Bone("hand_r")],
+            joints: &["lowerarm_r"],
+        },
+        Segment {
+            part: Arm,
+            ends: [Bone("hand_r"), Bone("middle_03_r")],
+            joints: &HAND_R,
+        },
+        Segment {
+            part: Leg,
+            ends: [Bone("thigh_l"), Bone("calf_l")],
+            joints: &["thigh_l"],
+        },
+        Segment {
+            part: Leg,
+            ends: [Bone("calf_l"), Bone("foot_l")],
+            joints: &["calf_l"],
+        },
+        Segment {
+            part: Leg,
+            ends: [Bone("foot_l"), Bone("ball_leaf_l")],
+            joints: &["foot_l", "ball_l", "ball_leaf_l"],
+        },
+        Segment {
+            part: Leg,
+            ends: [Bone("thigh_r"), Bone("calf_r")],
+            joints: &["thigh_r"],
+        },
+        Segment {
+            part: Leg,
+            ends: [Bone("calf_r"), Bone("foot_r")],
+            joints: &["calf_r"],
+        },
+        Segment {
+            part: Leg,
+            ends: [Bone("foot_r"), Bone("ball_leaf_r")],
+            joints: &["foot_r", "ball_r", "ball_leaf_r"],
+        },
+    ]
+};
 
 /// Whether `kind`'s legs are split in two (#1692): each leg two [`groups`] in a row, its upper
 /// leg then its lower.
@@ -180,30 +314,10 @@ pub(super) fn groups(kind: Kind) -> Vec<Group> {
         (Leg, &["BackLowerLeg.R"]),
     ];
     match kind {
-        Kind::Ranger => {
-            vec![
-                (Head, &["Head", "neck_01"]),
-                (
-                    Torso,
-                    &[
-                        "pelvis",
-                        "spine_01",
-                        "spine_02",
-                        "spine_03",
-                        "clavicle_l",
-                        "clavicle_r",
-                    ],
-                ),
-                (Arm, &["upperarm_l"]),
-                (Arm, &LOWER_ARM_L),
-                (Arm, &["upperarm_r"]),
-                (Arm, &LOWER_ARM_R),
-                (Leg, &["thigh_l"]),
-                (Leg, &["calf_l", "foot_l", "ball_l", "ball_leaf_l"]),
-                (Leg, &["thigh_r"]),
-                (Leg, &["calf_r", "foot_r", "ball_r", "ball_leaf_r"]),
-            ]
-        }
+        Kind::Ranger => HUMANOID
+            .iter()
+            .map(|segment| (segment.part, segment.joints))
+            .collect(),
         Kind::Wolf | Kind::Stag => RUNNER.to_vec(),
         Kind::Rat => vec![
             (Head, &["Neck", "Head"]),
@@ -353,22 +467,20 @@ const FINGERS_R: [&str; 20] = [
     "thumb_03_r",
     "thumb_04_leaf_r",
 ];
-const LOWER_ARM_L: [&str; 22] = {
-    let mut joints = ["lowerarm_l"; 22];
-    joints[1] = "hand_l";
+const HAND_L: [&str; 21] = {
+    let mut joints = ["hand_l"; 21];
     let mut i = 0;
     while i < 20 {
-        joints[i + 2] = FINGERS_L[i];
+        joints[i + 1] = FINGERS_L[i];
         i += 1;
     }
     joints
 };
-const LOWER_ARM_R: [&str; 22] = {
-    let mut joints = ["lowerarm_r"; 22];
-    joints[1] = "hand_r";
+const HAND_R: [&str; 21] = {
+    let mut joints = ["hand_r"; 21];
     let mut i = 0;
     while i < 20 {
-        joints[i + 2] = FINGERS_R[i];
+        joints[i + 1] = FINGERS_R[i];
         i += 1;
     }
     joints
