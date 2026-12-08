@@ -60,8 +60,8 @@ export type ClassRecord = { id: number; name: ClassName; resource: "rage" | "foc
 export type AbilityRecord = {
   id: number;
   name: string;
-  /** A class name, or `creature`. */
-  user: ClassName | "creature";
+  /** A class name, `creature`, or `status` for a combo's shared aura (#1771). */
+  user: ClassName | "creature" | "status";
   /** Unlock level for classes. */
   level: number;
   cost: number;
@@ -71,7 +71,7 @@ export type AbilityRecord = {
   cooldown: number;
   /** The tooltip range line from the authoritative range (#1013), e.g. `30 m range, friendly or self`. */
   rangeLabel: string;
-  /** Aura kind wire code (1 damage over time … 7 haste), or null. */
+  /** Aura kind wire code (1 damage over time … 12 judged), or null. */
   aura: number | null;
 };
 
@@ -202,7 +202,7 @@ const OBJECTIVE_KINDS = [
 ] as const;
 const CLASS_NAMES: readonly ClassName[] = ["warden", "ranger", "arcanist", "necromancer", "rogue", "cleric", "druid"];
 const RESOURCES = ["rage", "focus", "mana", "faith"] as const;
-const USERS: readonly (ClassName | "creature")[] = [...CLASS_NAMES, "creature"];
+const USERS: readonly (ClassName | "creature" | "status")[] = [...CLASS_NAMES, "creature", "status"];
 const FAMILIES: readonly CreatureFamily[] = ["wolf", "boar", "vermin", "marauder", "mirefin", "redbrand", "prop", "ogre", "bear", "spider", "lurker", "lynx", "adder", "bat", "crayfish", "stag", "badger", "ram", "toad"];
 const BEHAVIOURS: readonly CreatureBehaviour[] = ["aggressive", "neutral", "prop"];
 const PROPS: readonly PropKind[] = ["crate", "barrel", "explosive_barrel", "fence", "heavy_crate", "boulder", "training_dummy"];
@@ -428,7 +428,7 @@ export function decodeCatalog(json: string): ContentCatalog {
       channel: record.channel,
       cooldown: int(record.cooldown, `${name} cooldown`, 0, 0xffff),
       rangeLabel: text(record.rangeLabel, `${name} range label`),
-      aura: record.aura === null ? null : int(record.aura, `${name} aura`, 1, 9),
+      aura: record.aura === null ? null : int(record.aura, `${name} aura`, 1, 12),
     };
   });
   const npcsById = byId(npcs, "npc");

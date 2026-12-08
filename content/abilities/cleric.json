@@ -10,7 +10,8 @@
       "cast_ms": 2000,
       "range": { "hostile": 3000 },
       "projectile": "holy",
-      "effect": { "kind": "bolt", "damage": [10, 14], "per_level": 3 }
+      "effect": { "kind": "bolt", "damage": [10, 14], "per_level": 3 },
+      "combos": [{ "apply": "judged" }]
     },
     "renew": {
       "id": 35,
@@ -28,7 +29,8 @@
       "channel_ms": 2000,
       "cooldown_ms": 20000,
       "range": "self",
-      "effect": { "kind": "beam", "damage": [4, 6], "per_level": 1, "length": 2000, "period_ms": 500 }
+      "effect": { "kind": "beam", "damage": [4, 6], "per_level": 1, "length": 2000, "period_ms": 500 },
+      "combos": [{ "name": "Verdict", "when": { "status": "judged" }, "damage_percent": 140, "leech_percent": 30 }]
     },
     "divine-shield": {
       "id": 37,

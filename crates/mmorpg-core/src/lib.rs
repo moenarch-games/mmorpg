@@ -106,6 +106,7 @@ mod structure;
 mod summoned;
 pub mod supply;
 mod swing;
+mod synergy;
 mod threat_cache;
 pub mod training;
 pub use forced::PatrolImpact;
@@ -121,8 +122,8 @@ mod zone_views;
 
 pub use ability::{
     ABILITY_CATALOG, Ability, AbilityEffect, AbilityId, AbilityRange, AbilityUser, AuraKind,
-    AuraSpec, CORPSE_WINDOW_TICKS, CastTime, GLOBAL_COOLDOWN_TICKS, MAX_AURAS, MAX_COOLDOWNS, Shot,
-    ability_by_id,
+    AuraSpec, CORPSE_WINDOW_TICKS, CastTime, Combo, ComboCondition, GLOBAL_COOLDOWN_TICKS,
+    MAX_AURAS, MAX_COOLDOWNS, Shot, ability_by_id,
 };
 pub use appearance::{
     Age, Appearance, AppearanceView, DEFAULT_SKIN_TONE, FACE_CONTROLS, FACE_FEATURES, Face,

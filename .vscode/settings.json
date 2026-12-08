@@ -202,7 +202,8 @@
         "content/abilities/rogue.json",
         "content/abilities/cleric.json",
         "content/abilities/druid.json",
-        "content/greyhaven/abilities/creatures.json"
+        "content/greyhaven/abilities/creatures.json",
+        "content/abilities/statuses.json"
       ],
       "url": "./content/schemas/abilities.schema.json"
     },

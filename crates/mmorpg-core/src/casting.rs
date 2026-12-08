@@ -691,14 +691,18 @@ impl ZoneSimulation {
                     } else {
                         percent
                     };
+                    // Its combos (#1771) answer the unit it lands on.
+                    let payoff = self.combo_hit(player_id, ability, victim, now)?;
                     let amount = self.weapon_strike_amount(player_id, victim, ability.effect)
                         * percent
                         / 100;
-                    let amount = self.stance_damage(player_id, target, amount)?;
+                    let amount = self.stance_damage(player_id, target, payoff.scale(amount))?;
                     let before = self.struck_health(victim);
                     self.player_melee_hits(player_id, victim, amount, false, now)?;
+                    let taken = before.saturating_sub(self.struck_health(victim));
+                    self.combo_leech(player_id, ability, payoff, taken);
                     if let Some(bearing) = flank
-                        && self.struck_health(victim) < before
+                        && taken > 0
                     {
                         self.flank_landed(player_id, victim, bearing);
                     }
@@ -728,6 +732,8 @@ impl ZoneSimulation {
                     if let Some(stun) = aura(0) {
                         self.hostile_aura(player_id, victim, stun)?;
                     }
+                    // Shield Bash and Gouge leave the target Exposed (#1771).
+                    self.combo_hit(player_id, ability, victim, now)?;
                     let from = self.player_position(player_id)?;
                     self.knock_away(
                         victim,
@@ -795,17 +801,19 @@ impl ZoneSimulation {
                     // on top of the damage over time.
                     let pulses = duration.checked_div(period).unwrap_or(1);
                     let opener = u32::from(total / pulses.max(1)) + bonus;
-                    self.player_damages_unit(player_id, victim, opener, false, now)?;
+                    self.combo_damage(player_id, ability, victim, opener, now)?;
                 }
             }
             AbilityEffect::Snare { percent, .. } => {
                 if let (Some(victim), Some(aura)) = (target, aura(percent)) {
                     self.hostile_aura(player_id, victim, aura)?;
+                    self.combo_hit(player_id, ability, victim, now)?;
                 }
             }
             AbilityEffect::Root { .. } => {
                 if let (Some(victim), Some(root)) = (target, aura(0)) {
                     self.hostile_aura(player_id, victim, root)?;
+                    self.combo_hit(player_id, ability, victim, now)?;
                 }
             }
             AbilityEffect::Haste { percent, .. } => {
@@ -842,7 +850,7 @@ impl ZoneSimulation {
                         .inclusive(u32::from(damage[0]), u32::from(damage[1]))
                         + u32::from(scaled(0, per_level, level))
                         + bonus;
-                    self.player_damages_unit(player_id, victim, amount, false, now)?;
+                    self.combo_damage(player_id, ability, victim, amount, now)?;
                 }
             }
             AbilityEffect::Nova {
@@ -858,7 +866,7 @@ impl ZoneSimulation {
                         .inclusive(u32::from(damage[0]), u32::from(damage[1]))
                         + u32::from(scaled(0, per_level, level))
                         + bonus;
-                    self.player_damages_unit(player_id, victim, amount, false, now)?;
+                    self.combo_damage(player_id, ability, victim, amount, now)?;
                     if let Some(root) = aura(0) {
                         self.hostile_aura(player_id, victim, root)?;
                     }
@@ -883,14 +891,18 @@ impl ZoneSimulation {
             } => {
                 if let Some(target) = target {
                     let centre = self.unit_position(target)?;
+                    // A combo on the unit it is aimed at (Shatter, #1771) scales the whole blast.
+                    let payoff = self.combo_hit(player_id, ability, target, now)?;
                     self.detonate(
                         Detonation {
                             attacker: player_id,
                             source: None,
                             centre,
                             radius,
-                            damage,
-                            bonus: u32::from(scaled(0, per_level, level)) + bonus,
+                            damage: damage.map(|amount| {
+                                u16::try_from(payoff.scale(amount.into())).unwrap_or(u16::MAX)
+                            }),
+                            bonus: payoff.scale(u32::from(scaled(0, per_level, level)) + bonus),
                             knockback,
                             fallback,
                         },
@@ -917,7 +929,7 @@ impl ZoneSimulation {
                         .inclusive(u32::from(damage[0]), u32::from(damage[1]))
                         + u32::from(scaled(0, per_level, level))
                         + bonus;
-                    self.player_damages_unit(player_id, victim, amount, false, now)?;
+                    self.combo_damage(player_id, ability, victim, amount, now)?;
                     if let Some(snare) = aura(percent) {
                         self.hostile_aura(player_id, victim, snare)?;
                     }
@@ -930,12 +942,20 @@ impl ZoneSimulation {
                 radius,
             } => {
                 if let Some(first) = target {
+                    // Its combos read the first unit (#1771): a rooted one conducts a jump more.
+                    let payoff = self.combo_hit(player_id, ability, first, now)?;
+                    let jumps = jumps.saturating_add(payoff.extra_jumps);
                     for victim in self.chain_victims(player_id, first, jumps, radius)? {
                         let amount = self
                             .stream(victim)
                             .inclusive(u32::from(damage[0]), u32::from(damage[1]))
                             + u32::from(scaled(0, per_level, level))
                             + bonus;
+                        let amount = if victim == first {
+                            payoff.scale(amount)
+                        } else {
+                            amount
+                        };
                         self.player_damages_unit(player_id, victim, amount, false, now)?;
                     }
                 }
@@ -1011,7 +1031,8 @@ impl ZoneSimulation {
             | AbilityEffect::Smash { .. }
             | AbilityEffect::Splash { .. }
             | AbilityEffect::Smoke { .. }
-            | AbilityEffect::SignalCall => {}
+            | AbilityEffect::SignalCall
+            | AbilityEffect::Status { .. } => {}
         }
         Ok(())
     }
@@ -1079,6 +1100,8 @@ impl ZoneSimulation {
                     {
                         continue;
                     }
+                    // Venom Flask detonates the thrower's own Poisoned Blade (#1771).
+                    self.combo_hit(player_id, ability, victim, now)?;
                     let aura = Aura {
                         ability: ability.id,
                         caster: EntityRef::Player(player_id),
@@ -1373,7 +1396,7 @@ impl ZoneSimulation {
 
     /// Puts a player's aura on a creature: evading creatures ignore it,
     /// others engage the caster.
-    fn hostile_aura(
+    pub(crate) fn hostile_aura(
         &mut self,
         player_id: PlayerId,
         target: EntityRef,
@@ -1628,19 +1651,11 @@ impl ZoneSimulation {
                                     .inclusive(u32::from(damage[0]), u32::from(damage[1]))
                                     + u32::from(scaled(0, per_level, level))
                                     + bonus;
-                                zone.player_damages_unit(player_id, victim, amount, false, now)?;
+                                zone.combo_damage(player_id, ability, victim, amount, now)?;
                             }
                         }
                     }
-                    (
-                        AbilityEffect::Beam {
-                            damage,
-                            per_level,
-                            length,
-                            period,
-                        },
-                        Some(_),
-                    ) => {
+                    (AbilityEffect::Beam { length, period, .. }, Some(_)) => {
                         // The beam follows the caster's facing every tick; its point is where it ends.
                         let trace = zone.trace_beam(player_id, length)?;
                         if !done {
@@ -1651,7 +1666,7 @@ impl ZoneSimulation {
                             });
                         }
                         if period > 0 && cast.elapsed % period == 0 {
-                            zone.beam_pulse(player_id, &trace, damage, per_level, level, now)?;
+                            zone.beam_pulse(player_id, ability, &trace, level, now)?;
                         }
                     }
                     (
@@ -1725,10 +1740,13 @@ impl ZoneSimulation {
             .stream(target)
             .inclusive(u32::from(damage[0]), u32::from(damage[1]))
             + bonus;
-        self.player_damages_unit(player_id, target, amount, false, now)?;
+        // A combo's leech (Drain Life on its own Corruption, #1771) heals on top of the drain.
+        let payoff = self.combo_hit(player_id, ability, target, now)?;
+        self.player_damages_unit(player_id, target, payoff.scale(amount), false, now)?;
         let drained = before.saturating_sub(self.unit_health(target));
-        if drained > 0 {
-            self.heal_player(player_id, source, ability.id, drained);
+        let healed = drained + drained * payoff.leech_percent / 100;
+        if healed > 0 {
+            self.heal_player(player_id, source, ability.id, healed);
         }
         Ok(())
     }
