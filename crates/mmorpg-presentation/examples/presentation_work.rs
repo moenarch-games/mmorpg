@@ -570,6 +570,64 @@ fn offhand_grips() -> Vec<String> {
         .collect()
 }
 
+/// The book clearing (#1718 slice 2b) of `holders` figures each resting a book on a relaxed
+/// left hand that hangs into its hip, in one frame: each holder's arm is cleared once, the book
+/// its 48 sampled vertices.
+fn book_clears() -> Vec<String> {
+    use mmorpg_presentation::units::kit::{Frame, IQ};
+    use mmorpg_presentation::units::surface::{body, clear_fit_counted};
+    [1, 8, 32]
+        .into_iter()
+        .map(|holders| {
+            let (mut most, mut all) = (0, 0);
+            for holder in 0..holders {
+                let hand_x = 0.18 + f64::from(holder as u32) * 0.001;
+                let frames = [
+                    Frame {
+                        p: [0.05, 1.45, 0.],
+                        q: IQ,
+                    },
+                    Frame {
+                        p: [0.19, 1.41, 0.],
+                        q: IQ,
+                    },
+                    Frame {
+                        p: [hand_x - 0.02, 1.15, 0.],
+                        q: IQ,
+                    },
+                    Frame {
+                        p: [hand_x, 0.92, 0.],
+                        q: IQ,
+                    },
+                ];
+                let book: Vec<[f64; 3]> = (0..48)
+                    .map(|i| {
+                        let (u, v) = (f64::from(i % 8) / 7., f64::from(i / 8) / 5.);
+                        [hand_x - 0.03 + 0.05 * u, 0.92 - 0.2 * v, -0.1 + 0.2 * u]
+                    })
+                    .collect();
+                let surface = body([
+                    [0., 0.9, 0.],
+                    [0., 1.25, 0.],
+                    [0., 1.45, 0.],
+                    [0.09, 0.9, 0.],
+                    [0.09, 0.5, 0.],
+                    [-0.09, 0.9, 0.],
+                    [-0.09, 0.5, 0.],
+                ]);
+                let mut tests = 0;
+                let _ = clear_fit_counted(frames, &book, &surface, 1., &mut tests);
+                most = most.max(tests);
+                all += tests;
+            }
+            sample(
+                &[("holders", holders)],
+                &[("largest_fit_vertex_tests", most), ("vertex_tests", all)],
+            )
+        })
+        .collect()
+}
+
 fn main() {
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     if std::env::args().any(|arg| arg == "--report") {
@@ -656,6 +714,7 @@ fn main() {
         ("draw-training-guides", training_guides()),
         ("combat-mark-frame", combat_marks()),
         ("offhand-grip-fit", offhand_grips()),
+        ("book-clear-fit", book_clears()),
     ]
     .into_iter()
     .map(|(id, samples)| format!("{{\"id\":\"{id}\",\"samples\":[{}]}}", samples.join(",")))

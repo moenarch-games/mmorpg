@@ -141,7 +141,7 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "strike-First", p95: Worst { value: 5, at: "t+19 strike First @19" }, max: Worst { value: 12, at: "t+31 strike First @31" }, outside: Worst { value: 63, at: "t+46 strike First @46" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Second", p95: Worst { value: 4, at: "t+56 strike Second @56" }, max: Worst { value: 12, at: "t+56 strike Second @56" }, outside: Worst { value: 42, at: "t+56 strike Second @56" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Finisher", p95: Worst { value: 12, at: "t+59 strike Finisher @59" }, max: Worst { value: 17, at: "t+59 strike Finisher @59" }, outside: Worst { value: 100, at: "t+59 strike Finisher @59" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+42 strike Running @42" }, max: Worst { value: 11, at: "t+52 strike Running @52" }, outside: Worst { value: 30, at: "t+41 strike Running @41" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-Running", p95: Worst { value: 4, at: "t+4 strike Running @4" }, max: Worst { value: 11, at: "t+52 strike Running @52" }, outside: Worst { value: 30, at: "t+41 strike Running @41" }, part: BodyPart::Arm },
         ],
     },
     BodyAgreement {

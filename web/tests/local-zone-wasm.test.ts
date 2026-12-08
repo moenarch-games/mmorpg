@@ -603,6 +603,7 @@ describe("WASM local zone host", () => {
     expect(ambient.anchors.slice(0, 3).map(([x, z]) => scenery.areaAt(x, z)?.name)).toEqual(["Greyhaven Outpost", "Millbrook Farm", "Millbrook Farm"]);
     // More pets, the farm animals (#849) and the wildlife (#857) follow the first three; the
     // Wolfrun ruins' animals (#1693) graze apart from them in Wolfrun Woods.
+    // The Outpost adds two hens, a crow and two sparrows to its yards and market (#1737).
     const counts: Record<string, number> = {};
     const ruins: Record<string, number> = {};
     ambient.entries.forEach((entry, index) => {
@@ -615,8 +616,8 @@ describe("WASM local zone host", () => {
     });
     expect(counts).toEqual({
       "greyhaven.ambient.cat": 3, "greyhaven.ambient.dog": 3, "greyhaven.ambient.rodent": 2,
-      "greyhaven.farm.cow": 3, "greyhaven.farm.horse": 3, "greyhaven.farm.pig": 2, "greyhaven.farm.chicken": 7, "greyhaven.farm.sheep": 3, "greyhaven.farm.goat": 2, "greyhaven.farm.donkey": 2,
-      "greyhaven.wild.stag": 2, "greyhaven.wild.doe": 5, "greyhaven.wild.boar": 3, "greyhaven.wild.fox": 3, "greyhaven.wild.rabbit": 5, "greyhaven.wild.crow": 3, "greyhaven.wild.songbird": 1,
+      "greyhaven.farm.cow": 3, "greyhaven.farm.horse": 3, "greyhaven.farm.pig": 2, "greyhaven.farm.chicken": 9, "greyhaven.farm.sheep": 3, "greyhaven.farm.goat": 2, "greyhaven.farm.donkey": 2,
+      "greyhaven.wild.stag": 2, "greyhaven.wild.doe": 5, "greyhaven.wild.boar": 3, "greyhaven.wild.fox": 3, "greyhaven.wild.rabbit": 5, "greyhaven.wild.crow": 4, "greyhaven.wild.songbird": 3,
     });
     expect(ambient.anchors).toHaveLength(ambient.entries.length);
     const frame = ambient.frame(12, true);

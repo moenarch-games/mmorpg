@@ -7,7 +7,8 @@
 //! (#857) roams the wilder ground: deer by the hunters' camp, Westmere and the Delving Workings,
 //! boar in the hunters' woods, foxes by the farmland and Greyfang Watch, rabbits on the meadows,
 //! crows by the fields and a songbird by Barrowdown, and deer, a fox, a rabbit and birds round
-//! the Wolfrun ruins (#1693). Each stands on the drawn surface.
+//! the Wolfrun ruins (#1693), and sparrows, a crow and hens in Greyhaven Outpost (#1737). Each
+//! stands on the drawn surface.
 //!
 //! Each animal rests (`Idle`, turning toward its next waypoint, then `Eat` once a grazer has
 //! turned; a client whose model has no `Eat` keeps `Idle`) and walks (`Walk`, in place) round
@@ -128,7 +129,7 @@ const fn quarter([x, z]: [i32; 2], q: u8) -> [i32; 2] {
 }
 
 #[rustfmt::skip]
-const BEATS: [Beat; 59] = [
+const BEATS: [Beat; 64] = [
     // East of the inn door, between the front wall and the square.
     roam("greyhaven.ambient.cat", [[1_800, 600], [2_080, 640], [1_950, 820]], CAT_PACE, 4.5, 0.),
     // Before the Millbrook farmhouse, inside the field fence.
@@ -198,6 +199,14 @@ const BEATS: [Beat; 59] = [
     graze("greyhaven.wild.crow", [-8_800, 4_400], 50, 0.5, 3., 0.),
     graze("greyhaven.wild.songbird", [-9_750, 5_330], 50, 0.4, 3., 1.5),
     graze("greyhaven.wild.fox", [-10_780, 4_950], 100, 0.9, 5., 2.),
+    // Greyhaven Outpost in the art direction (#1737): sparrows pecking in the market square and
+    // by the well, a crow in the yard behind the north-east houses and two hens behind the
+    // south-east ones, each clear of the posts, the lanes' middles and the walls.
+    graze("greyhaven.wild.songbird", [2_600, 2_700], 50, 0.4, 3., 0.8),
+    graze("greyhaven.wild.songbird", [1_250, 2_500], 50, 0.4, 3.5, 2.2),
+    graze("greyhaven.wild.crow", [600, 900], 50, 0.5, 3.5, 1.),
+    graze("greyhaven.farm.chicken", [2_000, 4_650], 70, 0.4, 3., 0.),
+    graze("greyhaven.farm.chicken", [2_250, 4_600], 60, 0.4, 3.5, 1.7),
 ];
 
 /// One posed animal.

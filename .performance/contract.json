@@ -63,6 +63,16 @@
       ]
     },
     {
+      "id": "book-clear-fit",
+      "description": "A book on a relaxed hand (#1718 slice 2b): each figure resting a book on its left hand has the hand kept off its dressed body once a frame after the clip mix (units::surface::clear_fit, native and browser alike): the book's sampled vertices are tested against the skeleton's trunk and thighs widened to the measured clothes, stepping out at most eight times. Back, hip and belt items are seated once per figure, not per frame. Measured by mmorpg-presentation's presentation_work example over a book hanging into the hip.",
+      "dimensions": { "holders": { "description": "figures resting a book on a relaxed hand in one frame" } },
+      "scalePoints": [{ "holders": 1 }, { "holders": 8 }, { "holders": 32 }],
+      "metrics": [
+        { "name": "largest_fit_vertex_tests", "unit": "tests", "signal": "operation-count", "budget": { "max": 480 }, "growth": [{ "dimension": "holders", "bound": "constant" }] },
+        { "name": "vertex_tests", "unit": "tests", "signal": "operation-count", "budget": { "max": 15360 }, "growth": [{ "dimension": "holders", "bound": "linear" }] }
+      ]
+    },
+    {
       "id": "draw-training-guides",
       "description": "Draw the visible training guides before and during a basic strike, reusing unchanged projection geometry across frames.",
       "dimensions": { "frames": { "description": "rendered frames split between the standing and winding projections" } },

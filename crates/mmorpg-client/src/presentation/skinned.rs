@@ -21,7 +21,7 @@ use mmorpg_presentation::units::{
     },
     kit::{self, Frame, model},
     player::Hat,
-    sway, sword,
+    surface, sway, sword,
     traversal::{self, Motions, SecondaryPose},
 };
 use std::{
@@ -1249,12 +1249,25 @@ impl Model {
     /// [`grip::offhand_fit`]) by as much as the pose's grips hold the shaft
     /// ([`grip::offhand_weight`]); a pose without both grips keeps the clip's arm.
     fn fit_offhand(&self, local: &mut [Rest], pose: &[Layer], hold: &Hold) {
+        let (joint, socket, point, offhand) = match *hold {
+            Hold::TwoHanded {
+                joint,
+                socket,
+                point,
+                offhand,
+            } => (joint, socket, point, offhand),
+            Hold::Clear { socket, points } => {
+                self.fit_clear(local, pose, &socket, points);
+                return;
+            }
+        };
+        let hold = (joint, socket, point, offhand);
         let weight = grip::offhand_weight(pose);
         if weight <= 0. {
             return;
         }
         let (Some(main), Some(upper), Some(lower), Some(hand)) = (
-            self.node(hold.joint),
+            self.node(hold.0),
             self.node("upperarm_l"),
             self.node("lowerarm_l"),
             self.node("hand_l"),
@@ -1269,7 +1282,7 @@ impl Model {
             q: rotation_of(m).map(f64::from),
         };
         let globals = self.globals_of(local);
-        let held = frame(&mul(&globals[main], &hold.socket));
+        let held = frame(&mul(&globals[main], &hold.1));
         let frames = [parent, upper, lower, hand].map(|i| frame(&globals[i]));
         let at = |name: &str| self.node(name).map(|node| frame(&globals[node]).p);
         let trunk = match (at("pelvis"), at("spine_03"), at("neck_01")) {
@@ -1279,8 +1292,8 @@ impl Model {
         if let Some(rotations) = grip::offhand_fit(
             frames,
             held,
-            hold.point.map(f64::from),
-            frame(&hold.offhand),
+            hold.2.map(f64::from),
+            frame(&hold.3),
             &trunk,
             weight,
         ) {
@@ -1288,6 +1301,199 @@ impl Model {
                 local[node].r = q.map(|v| v as f32);
             }
         }
+    }
+
+    /// The body's surface (#1718 slice 2b, `surface::body`) in the pose `globals`, model space;
+    /// `None` for a figure without the skeleton's joints.
+    fn surface_of(&self, globals: &[M4]) -> Option<surface::Body> {
+        let joints = self.body_joints(globals)?;
+        Some(surface::body(joints).dressed(&self.shell()?))
+    }
+
+    /// The skeleton's [`surface::BODY_JOINTS`] in the pose `globals`, model space.
+    fn body_joints(&self, globals: &[M4]) -> Option<[[f64; 3]; 7]> {
+        let mut joints = [[0.; 3]; 7];
+        for (at, name) in joints.iter_mut().zip(surface::BODY_JOINTS) {
+            let g = &globals[self.node(name)?];
+            *at = [g[12], g[13], g[14]].map(f64::from);
+        }
+        Some(joints)
+    }
+
+    /// How far this figure's clothes reach over its body (#1718 slice 2b, `surface::shell`).
+    fn shell(&self) -> Option<[[f64; surface::SHELL_BINS]; 4]> {
+        self.rest_body().map(|rest| rest.shell)
+    }
+
+    /// This figure's trunk and thigh vertices in its rest pose (#1718 slice 2b), the clothes and
+    /// plates its trunk and thighs carry, and how far they reach over its body
+    /// (`surface::shell`): measured once.
+    fn rest_body(&self) -> Option<&'static RestBody> {
+        type Bodies = HashMap<usize, Option<&'static RestBody>>;
+        static BODIES: OnceLock<Mutex<Bodies>> = OnceLock::new();
+        let key = std::ptr::from_ref(self) as usize;
+        let bodies = BODIES.get_or_init(Mutex::default);
+        if let Some(&known) = bodies
+            .lock()
+            .expect("the rest bodies are not poisoned")
+            .get(&key)
+        {
+            return known;
+        }
+        let rest = self.globals(&[]);
+        let measured = self.body_joints(&rest).map(|joints| {
+            let bare = surface::body(joints);
+            let slots: Vec<usize> = surface::SHELL_JOINTS
+                .iter()
+                .filter_map(|name| {
+                    let node = self.node(name)?;
+                    self.slots.iter().position(|&(of, _)| of == node)
+                })
+                .collect();
+            let palette = self.palette(&rest);
+            let all: Vec<[f64; 3]> = self
+                .primitives
+                .iter()
+                .flat_map(|primitive| primitive.positions.iter().zip(&primitive.influences))
+                .filter_map(|(position, influences)| {
+                    let &(slot, _) = influences
+                        .iter()
+                        .filter(|(_, weight)| *weight > 0.)
+                        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+                    slots.contains(&usize::from(slot)).then(|| {
+                        let m = &palette[usize::from(slot)];
+                        std::array::from_fn(|r| {
+                            f64::from(
+                                m[r] * position[0]
+                                    + m[4 + r] * position[1]
+                                    + m[8 + r] * position[2]
+                                    + m[12 + r],
+                            )
+                        })
+                    })
+                })
+                .collect();
+            let step = all.len().div_ceil(CONTACT_POINTS).max(1);
+            let points: Vec<[f64; 3]> = all.iter().copied().step_by(step).collect();
+            &*Box::leak(Box::new(RestBody {
+                shell: surface::shell(&bare, &all),
+                points,
+            }))
+        });
+        bodies
+            .lock()
+            .expect("the rest bodies are not poisoned")
+            .insert(key, measured);
+        measured
+    }
+    /// Keeps a book resting on the left hand out of the body (#1718 slice 2b,
+    /// `surface::clear_fit`), by as much as the hand holds it.
+    fn fit_clear(&self, local: &mut [Rest], pose: &[Layer], socket: &M4, points: &[[f32; 3]]) {
+        let weight = surface::book_weight(pose);
+        if weight <= 0. {
+            return;
+        }
+        let (Some(upper), Some(lower), Some(hand)) = (
+            self.node("upperarm_l"),
+            self.node("lowerarm_l"),
+            self.node("hand_l"),
+        ) else {
+            return;
+        };
+        let Some(parent) = self.parents[upper] else {
+            return;
+        };
+        let frame = |m: &M4| Frame {
+            p: [m[12], m[13], m[14]].map(f64::from),
+            q: rotation_of(m).map(f64::from),
+        };
+        let globals = self.globals_of(local);
+        let Some(body) = self.surface_of(&globals) else {
+            return;
+        };
+        let held = mul(&globals[hand], socket);
+        let world: Vec<[f64; 3]> = points
+            .iter()
+            .map(|p| {
+                std::array::from_fn(|r| {
+                    f64::from(
+                        held[r] * p[0] + held[4 + r] * p[1] + held[8 + r] * p[2] + held[12 + r],
+                    )
+                })
+            })
+            .collect();
+        let frames = [parent, upper, lower, hand].map(|i| frame(&globals[i]));
+        if let Some(rotations) = surface::clear_fit(frames, &world, &body, weight) {
+            for (node, q) in [upper, lower, hand].into_iter().zip(rotations) {
+                local[node].r = q.map(|v| v as f32);
+            }
+        }
+    }
+
+    /// `socket`, an item's place on `joint`, seated on this figure's body in its rest pose
+    /// (#1718 slice 2b, `surface::seat_place`): touching the body where it lies, and, `across` the
+    /// back, a long haft or blade first laid from the right hip to the left shoulder. `points`
+    /// are the item's vertices in its own frame; the socket as it is for a figure without the
+    /// skeleton's joints.
+    fn seat(&self, joint: &str, socket: &M4, points: &[[f32; 3]], across: bool) -> M4 {
+        let rest = self.globals(&[]);
+        let (Some(node), Some(body), Some(rest_body)) =
+            (self.node(joint), self.surface_of(&rest), self.rest_body())
+        else {
+            return *socket;
+        };
+        let at = |name: &str| {
+            self.node(name)
+                .map(|node| [rest[node][12], rest[node][13], rest[node][14]].map(f64::from))
+        };
+        let diagonal = across
+            .then(|| Some((at("thigh_r")?, at("upperarm_l")?)))
+            .flatten();
+        let seating = surface::Seating {
+            body: &body,
+            contact: &rest_body.points,
+            diagonal,
+        };
+        let points: Vec<[f64; 3]> = points.iter().map(|p| p.map(f64::from)).collect();
+        surface::seat_place(
+            &socket.map(f64::from),
+            &rest[node].map(f64::from),
+            &points,
+            &seating,
+        )
+        .map(|value| value as f32)
+    }
+
+    /// Up to `most` of this model's vertices in its rest pose, sampled evenly: an item's shape
+    /// in its own frame (its origin its grip).
+    fn rest_points(&self, most: usize) -> Vec<[f32; 3]> {
+        let palette = self.palette(&self.globals(&[]));
+        let all: Vec<[f32; 3]> = self
+            .primitives
+            .iter()
+            .flat_map(|primitive| primitive.positions.iter().zip(&primitive.influences))
+            .filter_map(|(position, influences)| {
+                let mut at = [0.; 3];
+                let mut total = 0.;
+                for &(slot, weight) in influences {
+                    if weight <= 0. {
+                        continue;
+                    }
+                    let m = &palette[usize::from(slot)];
+                    for (r, axis) in at.iter_mut().enumerate() {
+                        *axis += weight
+                            * (m[r] * position[0]
+                                + m[4 + r] * position[1]
+                                + m[8 + r] * position[2]
+                                + m[12 + r]);
+                    }
+                    total += weight;
+                }
+                (total > 0.).then(|| at.map(|axis| axis / total))
+            })
+            .collect();
+        let step = all.len().div_ceil(most.max(1)).max(1);
+        all.into_iter().step_by(step).collect()
     }
 
     /// The chains the model's joints form (Atlas 6.6.39), as declared: resolved once per model,
@@ -2742,33 +2948,105 @@ pub(super) struct Equipment {
     /// The item the main hand holds in both hands (#1718): its index, its `grip.offhand` point
     /// in its frame and the off hand's socket ([`grip::offhand_socket`]).
     pub offhand: Option<(usize, [f32; 3], three_d_animation::Mat4)>,
+    /// Per item, whether its own socket rides the body's surface (#1718 slice 2b,
+    /// `surface::on_surface`): across the back, at the hips or on the belt.
+    pub surface: Vec<bool>,
+    /// The book resting on the left hand (#1718 slice 2b): its index and a sample of its
+    /// vertices in its own frame, which the hand keeps out of the body.
+    pub book: Option<(usize, Vec<[f32; 3]>)>,
+    /// Each item's socket seated on a figure's body surface ([`Self::seated`]), by the figure's
+    /// model, the item and whether it rides stowed.
+    seats: Mutex<HashMap<(usize, usize, bool), M4>>,
 }
 
-/// A two-handed hold (#1718): the main hand's joint and the item's grip frame in that joint's
-/// frame, the point where the off hand holds it (in the item's frame, at its held size) and the
-/// off hand's socket in the left hand's frame.
+/// The vertices of a book a hand keeps out of the body, sampled evenly.
+const BOOK_POINTS: usize = 48;
+/// The vertices of an item seated on the body, sampled evenly.
+const SEAT_POINTS: usize = 256;
+/// The trunk and thigh vertices of a figure an item is seated against, sampled evenly.
+const CONTACT_POINTS: usize = 12_000;
+
+/// A figure's trunk and thigh vertices in its rest pose and how far its clothes reach over its
+/// body (#1718 slice 2b).
+struct RestBody {
+    shell: [[f64; surface::SHELL_BINS]; 4],
+    points: Vec<[f64; 3]>,
+}
+
+/// What a hand does with an item (#1718): holds a two-handed item with the off hand too, or
+/// keeps a book on the relaxed left hand out of the body.
 #[derive(Clone, Copy, Debug)]
-pub struct Hold {
-    pub joint: &'static str,
-    pub socket: M4,
-    pub point: [f32; 3],
-    pub offhand: M4,
+pub enum Hold {
+    /// The main hand's joint and the item's grip frame in that joint's frame, the point where
+    /// the off hand holds it (in the item's frame, at its held size) and the off hand's socket
+    /// in the left hand's frame.
+    TwoHanded {
+        joint: &'static str,
+        socket: M4,
+        point: [f32; 3],
+        offhand: M4,
+    },
+    /// The book's place in the left hand's frame and its vertices in its own frame.
+    Clear {
+        socket: M4,
+        points: &'static [[f32; 3]],
+    },
 }
 
 impl Equipment {
-    /// The two-handed hold of the item its main hand holds in both hands, if any (#1718).
-    pub fn hold(&self) -> Option<Hold> {
-        let (index, point, offhand) = self.offhand.as_ref()?;
-        let (_, joint, matrix) = self.items.get(*index)?;
-        let m = &matrix.elements;
-        // The item is held at its size (#1371): its point scales with it.
-        let scale = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt();
-        Some(Hold {
-            joint,
+    /// How the hands hold this equipment's items, if they do anything past the clip (#1718):
+    /// the two-handed hold of the item its main hand holds in both hands, or the book resting on
+    /// the left hand.
+    pub fn hold(&'static self) -> Option<Hold> {
+        if let Some((index, point, offhand)) = self.offhand.as_ref() {
+            let (_, joint, matrix) = self.items.get(*index)?;
+            let m = &matrix.elements;
+            // The item is held at its size (#1371): its point scales with it.
+            let scale = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt();
+            return Some(Hold::TwoHanded {
+                joint,
+                socket: matrix.elements,
+                point: point.map(|axis| axis * scale),
+                offhand: offhand.elements,
+            });
+        }
+        let (index, points) = self.book.as_ref()?;
+        let (_, _, matrix) = self.items.get(*index)?;
+        Some(Hold::Clear {
             socket: matrix.elements,
-            point: point.map(|axis| axis * scale),
-            offhand: offhand.elements,
+            points,
         })
+    }
+
+    /// `matrix`, item `index`'s socket on `joint` (stowed or its own), seated on the body surface
+    /// of `character` (#1718 slice 2b): measured once per figure from its rest pose, as the
+    /// socket's joint carries the trunk next to it. A socket off the body (a hand's) is as it is.
+    fn seated(
+        &self,
+        character: &Model,
+        index: usize,
+        stowed: bool,
+        joint: &str,
+        matrix: &three_d_animation::Mat4,
+    ) -> three_d_animation::Mat4 {
+        if !stowed && !self.surface.get(index).copied().unwrap_or(false) {
+            return *matrix;
+        }
+        let key = (std::ptr::from_ref(character) as usize, index, stowed);
+        let mut seats = self.seats.lock().expect("the seats are not poisoned");
+        let seated = *seats.entry(key).or_insert_with(|| {
+            let Some(item) = self.items.get(index).map(|(model, ..)| model) else {
+                return matrix.elements;
+            };
+            let across = stowed && joint == "spine_03";
+            character.seat(
+                joint,
+                &matrix.elements,
+                &item.rest_points(SEAT_POINTS),
+                across,
+            )
+        });
+        three_d_animation::Mat4 { elements: seated }
     }
 }
 
@@ -3171,6 +3449,19 @@ impl Equipment {
             });
         Self {
             offhand,
+            surface: items
+                .iter()
+                .map(|&(_, socket_id)| surface::on_surface(socket_id))
+                .collect(),
+            book: items
+                .iter()
+                .zip(&items_of)
+                .enumerate()
+                .find(|&(_, (&(entry, socket_id), _))| {
+                    socket_id == "hand_l.shield" && entry.contains("equipment.book.")
+                })
+                .map(|(index, (_, (model, ..)))| (index, model.rest_points(BOOK_POINTS))),
+            seats: Mutex::default(),
             items: items_of,
             stowed: items
                 .iter()
@@ -3388,6 +3679,9 @@ impl Equipment {
         let (joint, matrix) = socket(&descriptor, HAIR_SOCKET);
         Self {
             offhand: None,
+            surface: Vec::new(),
+            book: None,
+            seats: Mutex::default(),
             items: vec![(model, joint, matrix)],
             stowed: vec![None],
             hanging: vec![false],
@@ -3578,6 +3872,9 @@ impl Equipment {
     fn single(model: Model, joint: &'static str, matrix: three_d_animation::Mat4) -> Self {
         Self {
             offhand: None,
+            surface: Vec::new(),
+            book: None,
+            seats: Mutex::default(),
             items: vec![(model, joint, matrix)],
             stowed: vec![None],
             hanging: vec![false],
@@ -3972,13 +4269,12 @@ impl Equipment {
                 let socket = match left {
                     Some((offset, hand)) => mul(&hand.elements, &offset),
                     None => {
-                        let (joint, matrix) = if carry.weapon_drawn == Some(false) {
-                            self.stowed[index]
-                                .as_ref()
-                                .map(|(joint, matrix)| (*joint, matrix))
-                                .unwrap_or((*joint, matrix))
-                        } else {
-                            (*joint, matrix)
+                        // Stowed, it sits on the back's surface (#1718 slice 2b).
+                        let (joint, matrix) = match self.stowed[index].as_ref() {
+                            Some((stowed, at)) if carry.weapon_drawn == Some(false) => {
+                                (*stowed, self.seated(character, index, true, stowed, at))
+                            }
+                            _ => (*joint, *matrix),
                         };
                         let Some(at) = character.joint_posed(joint, posed) else {
                             continue;
@@ -4026,12 +4322,16 @@ impl Equipment {
             let stowed = (carry.weapon_drawn == Some(false) || shooting_beside)
                 .then(|| self.stowed.get(index).and_then(Option::as_ref))
                 .flatten();
-            let (joint, matrix) = match (in_hand, &sheath, stowed) {
-                (Some((bow, _)), _, _) => (bow.hand.0, &bow.hand.1),
-                (None, Some((joint, matrix)), _) => (*joint, matrix),
-                (None, None, Some((joint, matrix))) => (*joint, matrix),
-                (None, None, None) => (*joint, matrix),
+            let (joint, matrix, stowed_on) = match (in_hand, &sheath, stowed) {
+                (Some((bow, _)), _, _) => (bow.hand.0, bow.hand.1, None),
+                (None, Some((joint, matrix)), _) => (*joint, *matrix, Some(true)),
+                (None, None, Some((joint, matrix))) => (*joint, *matrix, Some(true)),
+                (None, None, None) => (*joint, *matrix, Some(false)),
             };
+            // A back, hip or belt item sits on the body's surface (#1718 slice 2b).
+            let matrix = &stowed_on.map_or(matrix, |stowed| {
+                self.seated(character, index, stowed, joint, &matrix)
+            });
             let Some(at) = character.joint_posed(joint, posed) else {
                 continue;
             };
