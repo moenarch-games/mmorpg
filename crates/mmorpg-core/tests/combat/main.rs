@@ -52,6 +52,7 @@ mod rogue_redbrands;
 mod shapes;
 mod shield_guard;
 mod signal_call;
+mod synergies;
 mod thrown_weapons;
 mod timed_swing;
 mod tinker_setup;
