@@ -356,6 +356,55 @@ pub fn cast_bar(cast: Ts<CastState>) -> Result<Ts<CastBar>, JsError> {
     .into_ts()?)
 }
 
+/// How the viewer's cast meets its target's pending blow (#1770, `mmorpg-client-model`'s
+/// `blow_clock`): it finishes with time to dodge, or the blow lands at `at` (0–1) of the bar.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CastTiming {
+    Safe,
+    Blow { at: f32 },
+}
+
+/// When the viewer's target strikes next, read from each projection once (#1770).
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct BlowClock {
+    clock: mmorpg_client_model::blow_clock::BlowClock,
+}
+
+#[wasm_bindgen]
+impl BlowClock {
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn reset(&mut self) {
+        self.clock.reset();
+    }
+
+    /// Reads a newer projection's attack and cast starts; one already read changes nothing.
+    pub fn observe(&mut self, snapshot: ProjectionArg) -> Result<(), JsError> {
+        self.clock.observe(&core_snapshot(&snapshot)?);
+        Ok(())
+    }
+
+    /// The viewer's cast timing against its target's pending blow; `null` when there is none.
+    #[wasm_bindgen(unchecked_return_type = "CastTiming | null")]
+    pub fn timing(&self, snapshot: ProjectionArg) -> Result<JsValue, JsError> {
+        use mmorpg_client_model::blow_clock::CastTiming as Timing;
+        let timing = self
+            .clock
+            .timing(&core_snapshot(&snapshot)?)
+            .map(|timing| match timing {
+                Timing::Safe => CastTiming::Safe,
+                Timing::Blow(at) => CastTiming::Blow { at },
+            });
+        to_js(&timing)
+    }
+}
+
 /// A typed chat line: the command to send, or why it cannot be sent.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(untagged)]

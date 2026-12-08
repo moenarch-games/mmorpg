@@ -470,3 +470,18 @@
 .interact-prompt[data-blocked="true"] {
   color: #bfc1c6;
 }
+
+/* The cast bar's timing mark (#1770, mmorpg-client-model's blow_clock): a red notch where the
+   target's pending blow lands before the cast is done, or a green notch at the end when the cast
+   finishes with time to dodge. The native cast bar shows the same. */
+.cast-mark {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: var(--at, 100%);
+  width: 3px;
+  margin-left: -1.5px;
+  background: var(--ui-color-danger, #e0483a);
+  box-shadow: 0 0 2px #000;
+}
+.cast-mark[data-timing="safe"] { width: 2px; background: #78dc82; }

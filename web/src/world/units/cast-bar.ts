@@ -21,3 +21,7 @@ export function castBarView(cast: CastState, catalog: ContentCatalog): CastBarVi
     channel: bar.channel,
   };
 }
+
+/** When the viewer's target strikes next (#1770): the shared client model's `blow_clock`, fed each projection once. */
+export const BlowClock = wasm.BlowClock;
+export type BlowClock = InstanceType<typeof wasm.BlowClock>;
