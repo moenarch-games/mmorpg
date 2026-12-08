@@ -29,7 +29,10 @@
 //!   point; attacking ones their ordered target until it dies or escapes, then they follow
 //!   again; retreating ones ignore every enemy and run to the summoner, then follow. Idle
 //!   minions form up in an arc behind the summoner (a ring round a defended point) and keep a
-//!   little apart from one another; physics resolves walls and contact.
+//!   little apart from one another; physics resolves walls and contact. Out of a fight a minion
+//!   steps only onto ground it could rise on (#1753): walkable, and no more than
+//!   [`RAISE_HEIGHT_BAND_UNITS`] below its feet just past its body in the way it goes. At a
+//!   drop or a steep face it holds where it stands, short of a slot that lies over the edge.
 //! - **Swings** (step 6, after the creatures): a minion inside reach of its target swings on
 //!   its own timer. Creatures put the minion on their threat table and fight it; the summoner
 //!   taps the creature and earns the kill.
@@ -98,6 +101,8 @@ const RAISE_TURNS: [u16; 8] = [
 ];
 /// A raised body stands a hair above the ground it rises on, as a blink's landing does.
 const RAISE_LIFT_UNITS: i32 = 1;
+/// A formation step (#1753) looks for ground this far past the edge of the minion's body.
+const FOOTING_LOOKAHEAD_UNITS: i32 = 20;
 
 /// What a summoner last ordered its minions to do.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -720,6 +725,12 @@ impl ZoneSimulation {
         }
         let velocity = [velocity[0] + push[0], velocity[1] + push[1]];
         let velocity = self.keep_out_of_deep_water(here, velocity);
+        // Out of a fight it keeps its footing (#1753); a chase follows its enemy down.
+        let velocity = if target.is_none() {
+            self.keep_footing(position, half, velocity)
+        } else {
+            velocity
+        };
         if let Some(minion) = self.minions.get_mut(&id) {
             minion.order = order;
             minion.target = target;
@@ -730,6 +741,38 @@ impl ZoneSimulation {
         self.world
             .set_velocity(body, Vec3i::new(velocity[0], vertical, velocity[1]))
             .map_err(physics_error)
+    }
+
+    /// `velocity` (per tick, XZ) for a minion of `half` extents centred on `centre`, unless the
+    /// ground [`FOOTING_LOOKAHEAD_UNITS`] past its body's edge in that direction would not hold
+    /// a raised minion (#1753): a drop deeper than [`RAISE_HEIGHT_BAND_UNITS`] below its feet,
+    /// or ground steeper than walkable. Then it holds. Higher ground or a wall there is no drop;
+    /// physics stops the body against it.
+    fn keep_footing(&self, centre: Vec3i, half: Vec3i, velocity: [i32; 2]) -> [i32; 2] {
+        if velocity == [0, 0] {
+            return velocity;
+        }
+        let reach = half.x.max(half.z) + FOOTING_LOOKAHEAD_UNITS;
+        let ahead = steer(velocity[0], velocity[1], reach * crate::physics::SUBUNITS_PER_UNIT)
+            .map(|delta| delta / crate::physics::SUBUNITS_PER_UNIT);
+        let top = centre.y - half.y + RAISE_HEIGHT_BAND_UNITS;
+        let depth = 2 * RAISE_HEIGHT_BAND_UNITS;
+        #[allow(clippy::cast_precision_loss)]
+        let hit = self.world.cast_ray(
+            [
+                (centre.x + ahead[0]) as f32,
+                top as f32,
+                (centre.z + ahead[1]) as f32,
+            ],
+            [0.0, -(depth as f32), 0.0],
+            Self::terrain_ground,
+        );
+        match hit {
+            Some(hit) if hit.fraction <= 0.0 || hit.normal[1] >= RAISE_WALKABLE_NORMAL_Y => {
+                velocity
+            }
+            _ => [0, 0],
+        }
     }
 
     /// How close `minion` must get to hit `unit`: as far as its blow reaches (#1539) plus the
