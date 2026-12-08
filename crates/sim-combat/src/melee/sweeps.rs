@@ -56,19 +56,19 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // Staff_Strike_B
         (Staff, Second) => BladeSweep::new(80, 87, 24, 206),
         // Staff_Strike_C
-        (Staff, Finisher) => BladeSweep::new(155, 10, 30, 238),
+        (Staff, Finisher) => BladeSweep::new(154, 12, 30, 238),
         // Staff_Run_Strike
         (Staff, Running) => BladeSweep::new(157, 83, 115, 208),
         // Staff_Jump_Strike
         (Staff, Jumping) => BladeSweep::new(156, 64, -6, 243),
         // Spear_Thrust_A
-        (Spear, First) => BladeSweep::new(192, 4, 112, 125),
+        (Spear, First) => BladeSweep::new(192, 3, 122, 125),
         // Spear_Thrust_A
-        (Spear, Second) => BladeSweep::new(192, 4, 112, 125),
+        (Spear, Second) => BladeSweep::new(192, 3, 122, 125),
         // Spear_Thrust_B
         (Spear, Finisher) => BladeSweep::new(212, 8, 62, 154),
         // Spear_Run_Strike
-        (Spear, Running) => BladeSweep::new(176, 8, 124, 150),
+        (Spear, Running) => BladeSweep::new(176, 8, 123, 150),
         // Spear_Jump_Strike
         (Spear, Jumping) => BladeSweep::new(122, 7, -17, 94),
         // Bow_Bash_A
@@ -82,13 +82,13 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // Bow_Jump_Strike
         (Bow, Jumping) => BladeSweep::new(86, 18, 31, 101),
         // TwoHand_Swing_A
-        (TwoHanded, First) => BladeSweep::new(155, 29, 3, 256),
+        (TwoHanded, First) => BladeSweep::new(157, 30, 4, 256),
         // TwoHand_Swing_B
-        (TwoHanded, Second) => BladeSweep::new(163, 81, 103, 143),
+        (TwoHanded, Second) => BladeSweep::new(166, 81, 102, 141),
         // TwoHand_Swing_C
-        (TwoHanded, Finisher) => BladeSweep::new(170, 14, -4, 282),
+        (TwoHanded, Finisher) => BladeSweep::new(170, 15, -4, 282),
         // TwoHand_Sword_Run_Strike
-        (TwoHanded, Running) => BladeSweep::new(188, 86, 91, 218),
+        (TwoHanded, Running) => BladeSweep::new(187, 86, 91, 218),
         // TwoHand_Jump_Strike
         (TwoHanded, Jumping) => BladeSweep::new(156, 18, -18, 279),
     }
