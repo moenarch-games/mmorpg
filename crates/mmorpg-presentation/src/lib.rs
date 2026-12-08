@@ -39,6 +39,7 @@ pub mod lighting;
 pub mod lights;
 pub mod livestock;
 pub mod lod;
+pub mod look;
 pub mod minimap;
 pub mod mist;
 pub mod nature;

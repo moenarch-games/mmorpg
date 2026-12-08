@@ -1,0 +1,61 @@
+{
+  "note": "Grounded / naturalistic (#1722): a restrained, photographic forest. AgX's natural highlight roll-off; near-neutral daylight with only a little warmth at golden hour; a weaker sky and bounce fill so shade falls off into deep, slightly green-brown shadow and the sunlit patches carry the frame; muted, olive greens and greyer bark and stone; thicker distance fog for atmospheric depth; a tight, realistic sun glow; contact occlusion a little wider. Bloom only on what is truly bright.",
+  "tonemapping": "agx",
+  "exposure": 0.45,
+  "grade": {
+    "day": {
+      "temperature": 0.0,
+      "tint": 0.005,
+      "postSaturation": 0.84,
+      "shadows": { "saturation": 0.8, "contrast": 1.05, "gamma": 0.97 },
+      "midtones": { "saturation": 0.86, "contrast": 1.12 },
+      "highlights": { "saturation": 0.82, "gain": 1.02 }
+    },
+    "golden": {
+      "temperature": 0.016,
+      "tint": 0.003,
+      "postSaturation": 0.9,
+      "shadows": { "saturation": 0.85, "contrast": 1.05, "gamma": 0.97 },
+      "midtones": { "saturation": 0.92, "contrast": 1.12 },
+      "highlights": { "saturation": 0.86, "gain": 1.02 }
+    },
+    "night": {
+      "temperature": -0.025,
+      "postSaturation": 0.7,
+      "shadows": { "gamma": 0.97 }
+    }
+  },
+  "forestInterior": 1.0,
+  "light": {
+    "sunTint": [1.0, 0.97, 0.92],
+    "sun": 1.0,
+    "sky": 0.9,
+    "bounce": 0.7,
+    "bounceTint": [0.9, 0.96, 0.82],
+    "moon": 0.9
+  },
+  "fog": {
+    "tint": [0.92, 0.97, 1.04],
+    "amount": 0.6,
+    "glow": 0.8,
+    "glowExponent": 1.3,
+    "glowTint": [1.0, 0.97, 0.92]
+  },
+  "mist": {
+    "tint": [0.95, 0.98, 1.0],
+    "amount": 1.0,
+    "glow": 0.85,
+    "glowExponent": 1.2
+  },
+  "bloom": {
+    "intensity": 0.08,
+    "lowFrequencyBoost": 0.6,
+    "threshold": 1.2,
+    "thresholdSoftness": 0.4,
+    "energyConserving": false
+  },
+  "occlusion": { "radius": 1.25, "thickness": 1.0 },
+  "foliage": { "tint": [0.92, 0.84, 0.72], "backlight": 0.9 },
+  "woodAndRock": { "tint": [0.9, 0.89, 0.87] },
+  "ground": { "tint": [0.94, 0.9, 0.84] }
+}

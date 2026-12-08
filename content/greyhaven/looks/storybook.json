@@ -1,0 +1,65 @@
+{
+  "note": "Storybook / whimsical (#1722): a bright picture-book glade. High key by exposure and fill, not by lifted blacks: most of a stop brighter, a much brighter sky and a strong, rosy-lavender bounce so shade reads as pastel colour rather than grey; gentle contrast; clean, candy-bright greens and warm, light wood, stone and earth; a light energy-conserving bloom over the whole frame and a wide, peachy sun halo; thin, rosy mist; shallow occlusion. Fireflies and emissive accents glow through the bloom. Nights stay readable, violet-blue.",
+  "tonemapping": "tonyMcMapface",
+  "exposure": 0.85,
+  "grade": {
+    "day": {
+      "temperature": 0.006,
+      "tint": 0.006,
+      "postSaturation": 1.2,
+      "shadows": { "saturation": 1.25, "contrast": 0.95, "gamma": 1.05, "lift": 0.006 },
+      "midtones": { "saturation": 1.18, "contrast": 0.95 },
+      "highlights": { "saturation": 0.9, "gain": 1.0 }
+    },
+    "golden": {
+      "temperature": 0.02,
+      "tint": 0.012,
+      "postSaturation": 1.2,
+      "shadows": { "saturation": 1.25, "contrast": 0.95, "gamma": 1.05, "lift": 0.006 },
+      "midtones": { "saturation": 1.18, "contrast": 0.95 },
+      "highlights": { "saturation": 0.92 }
+    },
+    "night": {
+      "exposure": 0.5,
+      "temperature": -0.02,
+      "tint": 0.02,
+      "postSaturation": 1.05,
+      "shadows": { "saturation": 1.15, "lift": 0.01, "gamma": 1.06 },
+      "midtones": { "contrast": 0.95 }
+    }
+  },
+  "forestInterior": 0.3,
+  "light": {
+    "sunTint": [1.0, 0.93, 0.86],
+    "sun": 0.95,
+    "sky": 1.7,
+    "bounce": 2.0,
+    "bounceTint": [1.1, 0.86, 1.2],
+    "moon": 1.6
+  },
+  "fog": {
+    "tint": [1.08, 0.98, 1.08],
+    "amount": 1.0,
+    "glow": 1.5,
+    "glowExponent": 0.55,
+    "glowTint": [1.0, 0.86, 0.8]
+  },
+  "mist": {
+    "tint": [1.1, 1.0, 1.1],
+    "amount": 0.45,
+    "glow": 1.4,
+    "glowExponent": 0.7,
+    "glowTint": [1.0, 0.86, 0.85]
+  },
+  "bloom": {
+    "intensity": 0.06,
+    "lowFrequencyBoost": 0.8,
+    "threshold": 0.0,
+    "thresholdSoftness": 0.0,
+    "energyConserving": true
+  },
+  "occlusion": { "radius": 0.7, "thickness": 0.8 },
+  "foliage": { "tint": [1.12, 1.2, 0.68], "roughness": 1.0, "backlight": 1.6 },
+  "woodAndRock": { "tint": [1.18, 1.06, 0.96] },
+  "ground": { "tint": [1.15, 1.12, 0.82] }
+}
