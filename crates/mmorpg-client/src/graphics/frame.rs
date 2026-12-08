@@ -29,7 +29,9 @@ use render_engine::{
     mesh::MeshData,
     quality::{QualityProfile, ResolvedQuality},
     render_scale::{GpuFrameTimer, RenderScaleConfig, RenderScaleController},
-    renderer::{AmbientOcclusion, AmbientOcclusionQuality, Bloom, Renderer, Viewport},
+    renderer::{
+        AmbientOcclusion, AmbientOcclusionQuality, Bloom, BloomComposite, Renderer, Viewport,
+    },
     scene::{
         Ambient, Camera, DayCycle, Fog, FogFalloff, MAX_CASCADES, Moon, PointLight, RAW_SUNLIGHT,
         Scene, ShadowFilter, ShadowMapSizes, Sky, Sun, SunShadows, Tonemapping,
@@ -107,6 +109,8 @@ struct CachedMaterial {
     used: bool,
     /// Live cached batches whose instances use this material.
     batches: u32,
+    /// A ground material before a review look's colour shift (#1722).
+    ground: Option<StandardMaterial>,
 }
 
 /// A material's exact field bits.
@@ -583,6 +587,47 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
     }
 }
 
+/// A review look's light on `scene` (#1722, `mmorpg_presentation::look`): its tone mapping and
+/// exposure, the sun, moon, sky and bounce scaled and tinted, the distance fog tinted and
+/// thickened and its sun glow reshaped. Greyhaven's curves stay underneath, so every hour keeps
+/// its shape.
+fn look_scene(scene: &mut Scene, look: &mmorpg_presentation::look::Look, lighting: &Lighting) {
+    use mmorpg_presentation::look::{Tonemapping as Display, tinted};
+    let tint = |colour: Vec3, [r, g, b]: [f32; 3]| colour * Vec3::new(r, g, b);
+    scene.camera.tonemapping = match look.tonemapping {
+        Display::TonyMcMapface => Tonemapping::TonyMcMapface,
+        Display::Agx => Tonemapping::AgX,
+        Display::AcesFitted => Tonemapping::AcesFitted,
+    };
+    scene.camera.ev100 -= look.exposure;
+    let light = &look.light;
+    if let Some(sun) = &mut scene.sun {
+        sun.color = tint(sun.color, light.sun_tint);
+        sun.illuminance *= light.sun;
+    }
+    if let Some(moon) = &mut scene.moon {
+        moon.illuminance *= light.moon;
+    }
+    if let Some(sky) = &mut scene.sky {
+        sky.environment_intensity = sky.environment_intensity.map(|i| i * light.sky);
+    }
+    scene.ambient.color = tint(scene.ambient.color, light.bounce_tint);
+    scene.ambient.brightness *= light.bounce;
+    if let Some(fog) = &mut scene.fog {
+        let haze = &look.fog;
+        fog.color = linear3(tinted(lighting.fog.color, haze.tint)).extend(1.);
+        let [r, g, b] = haze.glow_tint;
+        fog.directional_light_color *= Vec4::new(r, g, b, haze.glow);
+        fog.directional_light_exponent *= haze.glow_exponent;
+        let (extinction, inscattering) =
+            lighting::fog_coefficients(lighting.fog.visibility * haze.amount);
+        fog.falloff = FogFalloff::Atmospheric {
+            extinction: Vec3::from(extinction),
+            inscattering: Vec3::from(inscattering),
+        };
+    }
+}
+
 /// A preset's screen-space post effects on render-engine (#1698): ambient occlusion at its
 /// quality, emissive bloom, and the light shafts through the ground mist (#1713).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -620,24 +665,34 @@ impl Post {
 /// ground mist ([`mmorpg_presentation::mist`]) round the camera in the distance fog's colour,
 /// glowing towards the sun; `None` elsewhere, off the world's sky and in other scenes. No
 /// zone-wide layer: the mist volumes only.
-fn height_fog(lighting: &Lighting, view: CameraView) -> Option<HeightFog> {
+fn height_fog(
+    lighting: &Lighting,
+    view: CameraView,
+    look: Option<&mmorpg_presentation::look::Look>,
+) -> Option<HeightFog> {
     if !(lighting.sky && lighting.mist) {
         return None;
     }
+    use mmorpg_presentation::look::{Haze, tinted};
+    // A review look's haze (#1722): the distance fog's tint, then the mist's own.
+    let (fog, haze) = look.map_or((Haze::default(), Haze::default()), |look| {
+        (look.fog, look.mist)
+    });
     let elevation = lighting::sun_elevation(DAY_CYCLE.to_sun(lighting.hour).y);
     let mist = mmorpg_presentation::mist::greyhaven_fog(
         f64::from(view.eye[0]),
         f64::from(view.eye[2]),
-        lighting.fog.color,
+        tinted(lighting.fog.color, fog.tint),
         elevation,
     )?;
+    let [r, g, b] = haze.glow_tint;
     Some(HeightFog {
-        color: linear3(mist.color),
+        color: linear3(tinted(mist.color, haze.tint)),
         density: 0.,
         base_height: 0.,
         falloff: 0.,
-        directional_light_color: Vec4::from(mist.glow),
-        directional_light_exponent: mist.glow_exponent,
+        directional_light_color: Vec4::from(mist.glow) * Vec4::new(r, g, b, haze.glow),
+        directional_light_exponent: mist.glow_exponent * haze.glow_exponent,
         volumes: mist
             .volumes
             .iter()
@@ -659,7 +714,7 @@ fn height_fog(lighting: &Lighting, view: CameraView) -> Option<HeightFog> {
                         radius,
                     },
                 },
-                density: volume.density,
+                density: volume.density * haze.amount,
             })
             .collect(),
         shaft_distance: mist.shaft_distance,
@@ -710,7 +765,8 @@ struct NatureGpu {
 
 /// What the graphics preset turns on for foliage (#1705): wind, backlit leaves and
 /// alpha-to-coverage edges.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A review look (#1722) adds its colour shifts.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct FoliageLook {
     wind: bool,
     backlight: bool,
@@ -718,6 +774,9 @@ struct FoliageLook {
     /// Leaf cards with bent normals keep them on their back faces; off only for review's
     /// before shots.
     normals: bool,
+    /// The review look's leaves, then its wood and rock (#1722); Greyhaven's are identity.
+    leaves: mmorpg_presentation::look::Material,
+    wood_and_rock: mmorpg_presentation::look::Material,
 }
 
 impl Default for FoliageLook {
@@ -734,6 +793,8 @@ impl FoliageLook {
         backlight: false,
         coverage: false,
         normals: false,
+        leaves: NO_SHIFT,
+        wood_and_rock: NO_SHIFT,
     };
 
     fn of(preset: &mmorpg_presentation::quality::QualityPreset) -> Self {
@@ -742,14 +803,38 @@ impl FoliageLook {
             backlight: preset.backlit_leaves,
             coverage: preset.alpha_to_coverage,
             normals: true,
+            leaves: NO_SHIFT,
+            wood_and_rock: NO_SHIFT,
         }
+    }
+}
+
+/// No colour shift: Greyhaven's own materials.
+const NO_SHIFT: mmorpg_presentation::look::Material = mmorpg_presentation::look::Material {
+    tint: [1.; 3],
+    roughness: None,
+    backlight: 1.,
+};
+
+/// `base` with a review look's colour `shift` (#1722): its linear base colour tinted, its
+/// roughness replaced.
+fn shifted(
+    base: &StandardMaterial,
+    shift: &mmorpg_presentation::look::Material,
+) -> StandardMaterial {
+    let [r, g, b] = shift.tint;
+    StandardMaterial {
+        base_color: base.base_color * Vec4::new(r, g, b, 1.),
+        perceptual_roughness: shift.roughness.unwrap_or(base.perceptual_roughness),
+        ..*base
     }
 }
 
 /// A plant part's material in a foliage `look` (#1705, `mmorpg_presentation::foliage`): the
 /// whole plant bends in the wind from its origin, its leaves flutter, let the light through,
 /// keep their authored normals on back faces and anti-alias their masked edges by coverage.
-/// Every other part keeps `base`.
+/// A review look (#1722) shifts the leaves' colour, roughness and light through and the other
+/// parts' colour (trunks, roots, rocks); every other part keeps `base`.
 fn foliage_material(
     base: &StandardMaterial,
     plant: Option<crate::nature::Plant>,
@@ -761,9 +846,16 @@ fn foliage_material(
         wind::{FoliageWind, WindWeights},
     };
     let Some(plant) = plant else {
-        return *base;
+        return shifted(base, &look.wood_and_rock);
     };
-    let mut material = *base;
+    let mut material = shifted(
+        base,
+        if plant.leaves {
+            &look.leaves
+        } else {
+            &look.wood_and_rock
+        },
+    );
     if look.wind {
         let wind = foliage::plant_wind(plant.kind, plant.height, plant.leaves);
         material.wind = Some(FoliageWind {
@@ -786,9 +878,9 @@ fn foliage_material(
             && let Some(light) = foliage::backlight(plant.kind)
         {
             material.translucency = Some(Translucency {
-                diffuse_transmission: light.diffuse_transmission,
+                diffuse_transmission: (light.diffuse_transmission * look.leaves.backlight).min(1.),
                 thickness: light.thickness,
-                forward_scatter: light.forward_scatter,
+                forward_scatter: light.forward_scatter * look.leaves.backlight,
                 forward_scatter_exponent: light.forward_scatter_exponent,
             });
         }
@@ -1110,6 +1202,8 @@ impl NatureGpu {
         if look == self.look {
             return;
         }
+        // Rocks change only with a review look's wood and rock shift (#1722).
+        let rocks = look.wood_and_rock != self.look.wood_and_rock;
         self.look = look;
         let parts = self
             .levels
@@ -1117,7 +1211,7 @@ impl NatureGpu {
             .flatten()
             .flatten()
             .chain(self.streamed.values().flatten());
-        for part in parts.filter(|part| part.plant.is_some()) {
+        for part in parts.filter(|part| rocks || part.plant.is_some()) {
             world.set_material(
                 part.material,
                 &foliage_material(&part.base, part.plant, look),
@@ -1161,6 +1255,8 @@ pub(super) struct FrameRenderer {
     color_grading: bool,
     /// ... drawn; off only for review's before shots.
     phase1: bool,
+    /// The review look drawn instead of Greyhaven's (#1722); never the player's settings.
+    look: Option<mmorpg_presentation::look::Look>,
     /// The viewport draws local reflections on water (render-engine#228).
     water_reflections: Option<WaterReflections>,
     /// The dynamic render scale's controller and GPU timer while the player asks for it.
@@ -1280,6 +1376,7 @@ impl FrameRenderer {
             foliage: FoliageLook::default(),
             color_grading: true,
             phase1: true,
+            look: None,
             water_reflections: water_reflections(QualityProfile::High),
             auto_scale: None,
             meshes: FxHashMap::default(),
@@ -1311,6 +1408,18 @@ impl FrameRenderer {
             #[cfg(target_arch = "wasm32")]
             stages: [0.0; 4],
         };
+        // Review only (#1722): `MMORPG_LOOK=painterly|grounded|storybook` draws that art-direction
+        // look instead of Greyhaven's; never a setting, and without it nothing changes.
+        if let Some(name) = std::env::var("MMORPG_LOOK")
+            .ok()
+            .filter(|name| !name.is_empty())
+        {
+            let look = mmorpg_presentation::look::Look::named(&name);
+            if look.is_none() {
+                eprintln!("MMORPG_LOOK: no look {name:?}");
+            }
+            frame.set_look(look);
+        }
         // Until a preset is applied it draws as `high` does, its ambient occlusion and bloom too.
         frame.apply_post();
         frame
@@ -1458,7 +1567,11 @@ impl FrameRenderer {
         self.ambient_particles = preset.ambient_particles;
         self.post = Post::of(preset);
         self.apply_post();
-        self.foliage = FoliageLook::of(preset);
+        self.foliage = FoliageLook {
+            leaves: self.foliage.leaves,
+            wood_and_rock: self.foliage.wood_and_rock,
+            ..FoliageLook::of(preset)
+        };
         self.color_grading = preset.color_grading;
         self.apply_foliage();
         match scale {
@@ -1501,6 +1614,30 @@ impl FrameRenderer {
         }
     }
 
+    /// Review only (#1722): draws the art-direction `look` (`mmorpg_presentation::look`)
+    /// instead of Greyhaven's, or Greyhaven's again with `None`. Restyles the nature library's
+    /// and the ground's materials, so call it on a change, not every frame.
+    pub(super) fn set_look(&mut self, look: Option<mmorpg_presentation::look::Look>) {
+        if look == self.look {
+            return;
+        }
+        let shift =
+            |pick: fn(&mmorpg_presentation::look::Look) -> mmorpg_presentation::look::Material| {
+                look.as_ref().map_or(NO_SHIFT, pick)
+            };
+        self.foliage.leaves = shift(|look| look.foliage);
+        self.foliage.wood_and_rock = shift(|look| look.wood_and_rock);
+        let ground = shift(|look| look.ground);
+        for cached in self.materials.values() {
+            if let Some(base) = &cached.ground {
+                self.world.set_material(cached.id, &shifted(base, &ground));
+            }
+        }
+        self.look = look;
+        self.apply_foliage();
+        self.apply_post();
+    }
+
     /// Review only (#1705): draws without phase 1's foliage wind, backlit leaves,
     /// alpha-to-coverage, kept back-face normals and colour grade, for before/after shots in
     /// one build. Cheap every frame.
@@ -1541,7 +1678,10 @@ impl FrameRenderer {
         self.viewport.set_wind(wind);
         let grade = (self.phase1 && self.color_grading && lighting.sky).then(|| {
             let elevation = lighting::sun_elevation(DAY_CYCLE.to_sun(lighting.hour).y);
-            grading::greyhaven(elevation, lighting.forest, lighting.interior)
+            self.look.as_ref().map_or_else(
+                || grading::greyhaven(elevation, lighting.forest, lighting.interior),
+                |look| look.grade(elevation, lighting.forest, lighting.interior),
+            )
         });
         let section = |s: grading::Section| ColorGradingSection {
             saturation: s.saturation,
@@ -1579,6 +1719,27 @@ impl FrameRenderer {
         };
         if !self.phase3 || !self.renderer.capabilities().light_shafts {
             post.shafts = LightShafts::Off;
+        }
+        // A review look's bloom and occlusion reach (#1722), where the preset draws them.
+        if let Some(look) = &self.look {
+            if let (Some(bloom), Some(terms)) = (&mut post.bloom, look.bloom) {
+                *bloom = Bloom {
+                    intensity: terms.intensity,
+                    low_frequency_boost: terms.low_frequency_boost,
+                    threshold: terms.threshold,
+                    threshold_softness: terms.threshold_softness,
+                    composite: if terms.energy_conserving {
+                        BloomComposite::EnergyConserving
+                    } else {
+                        BloomComposite::Additive
+                    },
+                    ..*bloom
+                };
+            }
+            if let Some(occlusion) = &mut post.occlusion {
+                occlusion.radius *= look.occlusion.radius;
+                occlusion.thickness *= look.occlusion.thickness;
+            }
         }
         if self.post_applied == Some(post) {
             return;
@@ -1735,6 +1896,7 @@ impl FrameRenderer {
             ground,
             textures,
             materials,
+            look,
             ..
         } = self;
         let entry = materials.entry(key).or_insert_with(|| {
@@ -1743,6 +1905,7 @@ impl FrameRenderer {
                     id: world.add_water_material(&water_material(material, water)),
                     used: true,
                     batches: 0,
+                    ground: None,
                 };
             }
             let standard = match &material.ground {
@@ -1767,10 +1930,16 @@ impl FrameRenderer {
                     None => standard_material(material),
                 },
             };
+            let ground = material.ground.is_some().then_some(standard);
+            let shift = look.as_ref().map_or(NO_SHIFT, |look| look.ground);
             CachedMaterial {
-                id: world.add_material(&standard),
+                id: world.add_material(&match ground {
+                    Some(base) => shifted(&base, &shift),
+                    None => standard,
+                }),
                 used: true,
                 batches: 0,
+                ground,
             }
         });
         entry.used = true;
@@ -2175,6 +2344,9 @@ impl FrameRenderer {
             self.profile.particle_step = particle_started.elapsed();
         }
         let mut scene = scene(&frame.lighting, view);
+        if let Some(look) = &self.look {
+            look_scene(&mut scene, look, &frame.lighting);
+        }
         self.apply_atmosphere(&frame.lighting);
         // Water ripples move with the presentation clock; reduced motion holds them still.
         if frame.particles_animated {
@@ -2201,7 +2373,7 @@ impl FrameRenderer {
         }));
         // The authored ground mist round the camera (#1713), set again only when it changed.
         let mist = if self.phase3 {
-            height_fog(&frame.lighting, view)
+            height_fog(&frame.lighting, view, self.look.as_ref())
         } else {
             None
         };
