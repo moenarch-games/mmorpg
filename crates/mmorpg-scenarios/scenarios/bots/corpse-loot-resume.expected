@@ -62,319 +62,319 @@ t=1647 hunter p1 e1 ack23 (-8497,1190,905) sees[] target=creature:108 in_combat
 t=1656 hunter swing -> applied seq=24 epoch=1 entity=creature:108 facing=57135
 t=1657 hunter p1 e1 ack24 (-8497,1190,905) sees[] target=creature:108 in_combat
 t=1666 hunter swing -> applied seq=25 epoch=1 entity=creature:108 facing=57135
-t=1667 hunter p1 e1 ack25 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat events[taken:creature:108:3]
-t=1671 hunter p1 e1 ack25 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
+t=1667 hunter p1 e1 ack25 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat events[taken:creature:108:4]
+t=1671 hunter p1 e1 ack25 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
 t=1676 hunter swing -> applied seq=26 epoch=1 entity=creature:108 facing=57135
-t=1677 hunter p1 e1 ack26 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
-t=1681 hunter p1 e1 ack26 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
+t=1677 hunter p1 e1 ack26 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
+t=1681 hunter p1 e1 ack26 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
 t=1686 hunter swing -> applied seq=27 epoch=1 entity=creature:108 facing=57135
-t=1687 hunter p1 e1 ack27 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
+t=1687 hunter p1 e1 ack27 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
 t=1696 hunter swing -> applied seq=28 epoch=1 entity=creature:108 facing=57135
-t=1697 hunter p1 e1 ack28 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
-t=1701 hunter p1 e1 ack28 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
+t=1697 hunter p1 e1 ack28 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
+t=1701 hunter p1 e1 ack28 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
 t=1706 hunter swing -> applied seq=29 epoch=1 entity=creature:108 facing=57135
-t=1707 hunter p1 e1 ack29 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
+t=1707 hunter p1 e1 ack29 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
 t=1716 hunter swing -> applied seq=30 epoch=1 entity=creature:108 facing=57135
-t=1717 hunter p1 e1 ack30 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
-t=1719 hunter p1 e1 ack30 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:3!]
+t=1717 hunter p1 e1 ack30 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
+t=1719 hunter p1 e1 ack30 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:3!]
 t=1726 hunter swing -> applied seq=31 epoch=1 entity=creature:108 facing=57135
-t=1727 hunter p1 e1 ack31 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
+t=1727 hunter p1 e1 ack31 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
 t=1736 hunter swing -> applied seq=32 epoch=1 entity=creature:108 facing=57135
-t=1737 hunter p1 e1 ack32 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
+t=1737 hunter p1 e1 ack32 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
 t=1746 hunter swing -> applied seq=33 epoch=1 entity=creature:108 facing=57135
-t=1747 hunter p1 e1 ack33 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
-t=1755 hunter p1 e1 ack33 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:4]
+t=1747 hunter p1 e1 ack33 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
+t=1755 hunter p1 e1 ack33 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:4]
 t=1756 hunter swing -> applied seq=34 epoch=1 entity=creature:108 facing=57135
-t=1757 hunter p1 e1 ack34 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
-t=1764 hunter p1 e1 ack34 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat events[bite:creature:108:1+35]
+t=1757 hunter p1 e1 ack34 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
+t=1764 hunter p1 e1 ack34 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat events[bite:creature:108:1+35]
 t=1766 hunter swing -> applied seq=35 epoch=1 entity=creature:108 facing=57135
-t=1767 hunter p1 e1 ack35 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
+t=1767 hunter p1 e1 ack35 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
 t=1776 hunter swing -> applied seq=36 epoch=1 entity=creature:108 facing=57135
-t=1777 hunter p1 e1 ack36 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
-t=1785 hunter p1 e1 ack36 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
+t=1777 hunter p1 e1 ack36 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
+t=1785 hunter p1 e1 ack36 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
 t=1786 hunter swing -> applied seq=37 epoch=1 entity=creature:108 facing=57135
-t=1787 hunter p1 e1 ack37 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
-t=1795 hunter p1 e1 ack37 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
+t=1787 hunter p1 e1 ack37 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
+t=1795 hunter p1 e1 ack37 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
 t=1796 hunter swing -> applied seq=38 epoch=1 entity=creature:108 facing=57135
-t=1797 hunter p1 e1 ack38 (-8497,1190,905) sees[] hp47/50 target=creature:108 in_combat
-t=1799 hunter p1 e1 ack38 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat events[taken:creature:108:3]
-t=1800 hunter p1 e1 ack38 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
+t=1797 hunter p1 e1 ack38 (-8497,1190,905) sees[] hp46/50 target=creature:108 in_combat
+t=1799 hunter p1 e1 ack38 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[taken:creature:108:4]
+t=1800 hunter p1 e1 ack38 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
 t=1806 hunter swing -> applied seq=39 epoch=1 entity=creature:108 facing=57135
-t=1807 hunter p1 e1 ack39 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
-t=1815 hunter p1 e1 ack39 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
+t=1807 hunter p1 e1 ack39 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
+t=1815 hunter p1 e1 ack39 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
 t=1816 hunter swing -> applied seq=40 epoch=1 entity=creature:108 facing=57135
-t=1817 hunter p1 e1 ack40 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
+t=1817 hunter p1 e1 ack40 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
 t=1826 hunter swing -> applied seq=41 epoch=1 entity=creature:108 facing=57135
-t=1827 hunter p1 e1 ack41 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
-t=1833 hunter p1 e1 ack41 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:2]
+t=1827 hunter p1 e1 ack41 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
+t=1833 hunter p1 e1 ack41 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:2]
 t=1836 hunter swing -> applied seq=42 epoch=1 entity=creature:108 facing=57135
-t=1837 hunter p1 e1 ack42 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
+t=1837 hunter p1 e1 ack42 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
 t=1846 hunter swing -> applied seq=43 epoch=1 entity=creature:108 facing=57135
-t=1847 hunter p1 e1 ack43 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
-t=1851 hunter p1 e1 ack43 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
+t=1847 hunter p1 e1 ack43 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
+t=1851 hunter p1 e1 ack43 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
 t=1856 hunter swing -> applied seq=44 epoch=1 entity=creature:108 facing=57135
-t=1857 hunter p1 e1 ack44 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
+t=1857 hunter p1 e1 ack44 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
 t=1866 hunter swing -> applied seq=45 epoch=1 entity=creature:108 facing=57135
-t=1867 hunter p1 e1 ack45 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
-t=1869 hunter p1 e1 ack45 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:3]
+t=1867 hunter p1 e1 ack45 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
+t=1869 hunter p1 e1 ack45 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:3]
 t=1876 hunter swing -> applied seq=46 epoch=1 entity=creature:108 facing=57135
-t=1877 hunter p1 e1 ack46 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
-t=1884 hunter p1 e1 ack46 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat events[bite:creature:108:0+23]
+t=1877 hunter p1 e1 ack46 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
+t=1884 hunter p1 e1 ack46 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[bite:creature:108:0+23]
 t=1886 hunter swing -> applied seq=47 epoch=1 entity=creature:108 facing=57135
-t=1887 hunter p1 e1 ack47 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
+t=1887 hunter p1 e1 ack47 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
 t=1896 hunter swing -> applied seq=48 epoch=1 entity=creature:108 facing=57135
-t=1897 hunter p1 e1 ack48 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat
-t=1899 hunter p1 e1 ack48 (-8497,1190,905) sees[] hp44/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
+t=1897 hunter p1 e1 ack48 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
+t=1899 hunter p1 e1 ack48 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
 t=1906 hunter swing -> applied seq=49 epoch=1 entity=creature:108 facing=57135
-t=1907 hunter p1 e1 ack49 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[taken:creature:108:2]
-t=1909 hunter p1 e1 ack49 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:2]
+t=1907 hunter p1 e1 ack49 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat events[taken:creature:108:3]
+t=1909 hunter p1 e1 ack49 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:2]
 t=1916 hunter swing -> applied seq=50 epoch=1 entity=creature:108 facing=57135
-t=1917 hunter p1 e1 ack50 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
+t=1917 hunter p1 e1 ack50 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
 t=1926 hunter swing -> applied seq=51 epoch=1 entity=creature:108 facing=57135
-t=1927 hunter p1 e1 ack51 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
-t=1929 hunter p1 e1 ack51 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
+t=1927 hunter p1 e1 ack51 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
+t=1929 hunter p1 e1 ack51 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
 t=1936 hunter swing -> applied seq=52 epoch=1 entity=creature:108 facing=57135
-t=1937 hunter p1 e1 ack52 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
+t=1937 hunter p1 e1 ack52 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
 t=1946 hunter swing -> applied seq=53 epoch=1 entity=creature:108 facing=57135
-t=1947 hunter p1 e1 ack53 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
+t=1947 hunter p1 e1 ack53 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
 t=1956 hunter swing -> applied seq=54 epoch=1 entity=creature:108 facing=57135
-t=1957 hunter p1 e1 ack54 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
-t=1965 hunter p1 e1 ack54 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
+t=1957 hunter p1 e1 ack54 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
+t=1965 hunter p1 e1 ack54 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
 t=1966 hunter swing -> applied seq=55 epoch=1 entity=creature:108 facing=57135
-t=1967 hunter p1 e1 ack55 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
+t=1967 hunter p1 e1 ack55 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
 t=1976 hunter swing -> applied seq=56 epoch=1 entity=creature:108 facing=57135
-t=1977 hunter p1 e1 ack56 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
-t=1983 hunter p1 e1 ack56 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:4]
+t=1977 hunter p1 e1 ack56 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
+t=1983 hunter p1 e1 ack56 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:4]
 t=1986 hunter swing -> applied seq=57 epoch=1 entity=creature:108 facing=57135
-t=1987 hunter p1 e1 ack57 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
+t=1987 hunter p1 e1 ack57 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
 t=1996 hunter swing -> applied seq=58 epoch=1 entity=creature:108 facing=57135
-t=1997 hunter p1 e1 ack58 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
-t=2000 hunter p1 e1 ack58 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
-t=2004 hunter p1 e1 ack58 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[bite:creature:108:0+23]
+t=1997 hunter p1 e1 ack58 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
+t=2000 hunter p1 e1 ack58 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
+t=2004 hunter p1 e1 ack58 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat events[bite:creature:108:0+23]
 t=2006 hunter swing -> applied seq=59 epoch=1 entity=creature:108 facing=57135
-t=2007 hunter p1 e1 ack59 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
-t=2013 hunter p1 e1 ack59 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
+t=2007 hunter p1 e1 ack59 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
+t=2013 hunter p1 e1 ack59 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
 t=2016 hunter swing -> applied seq=60 epoch=1 entity=creature:108 facing=57135
-t=2017 hunter p1 e1 ack60 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat
-t=2023 hunter p1 e1 ack60 (-8497,1190,905) sees[] hp42/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
+t=2017 hunter p1 e1 ack60 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat
+t=2023 hunter p1 e1 ack60 (-8497,1190,905) sees[] hp39/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
 t=2026 hunter swing -> applied seq=61 epoch=1 entity=creature:108 facing=57135
-t=2027 hunter p1 e1 ack61 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat events[taken:creature:108:2]
+t=2027 hunter p1 e1 ack61 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat events[taken:creature:108:3]
 t=2036 hunter swing -> applied seq=62 epoch=1 entity=creature:108 facing=57135
-t=2037 hunter p1 e1 ack62 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat
-t=2043 hunter p1 e1 ack62 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
+t=2037 hunter p1 e1 ack62 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat
+t=2043 hunter p1 e1 ack62 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
 t=2046 hunter swing -> applied seq=63 epoch=1 entity=creature:108 facing=57135
-t=2047 hunter p1 e1 ack63 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat
+t=2047 hunter p1 e1 ack63 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat
 t=2056 hunter swing -> applied seq=64 epoch=1 entity=creature:108 facing=57135
-t=2057 hunter p1 e1 ack64 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat
-t=2061 hunter p1 e1 ack64 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:2]
+t=2057 hunter p1 e1 ack64 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat
+t=2061 hunter p1 e1 ack64 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:2]
 t=2066 hunter swing -> applied seq=65 epoch=1 entity=creature:108 facing=57135
-t=2067 hunter p1 e1 ack65 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat
+t=2067 hunter p1 e1 ack65 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat
 t=2076 hunter swing -> applied seq=66 epoch=1 entity=creature:108 facing=57135
-t=2077 hunter p1 e1 ack66 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat
-t=2079 hunter p1 e1 ack66 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
+t=2077 hunter p1 e1 ack66 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat
+t=2079 hunter p1 e1 ack66 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
 t=2086 hunter swing -> applied seq=67 epoch=1 entity=creature:108 facing=57135
-t=2087 hunter p1 e1 ack67 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat
+t=2087 hunter p1 e1 ack67 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat
 t=2096 hunter swing -> applied seq=68 epoch=1 entity=creature:108 facing=57135
-t=2097 hunter p1 e1 ack68 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:4]
+t=2097 hunter p1 e1 ack68 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:4]
 t=2106 hunter swing -> applied seq=69 epoch=1 entity=creature:108 facing=57135
-t=2107 hunter p1 e1 ack69 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat
+t=2107 hunter p1 e1 ack69 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat
 t=2116 hunter swing -> applied seq=70 epoch=1 entity=creature:108 facing=57135
-t=2117 hunter p1 e1 ack70 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat
-t=2124 hunter p1 e1 ack70 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat events[bite:creature:108:0+23]
+t=2117 hunter p1 e1 ack70 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat
+t=2124 hunter p1 e1 ack70 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat events[bite:creature:108:0+23]
 t=2126 hunter swing -> applied seq=71 epoch=1 entity=creature:108 facing=57135
-t=2127 hunter p1 e1 ack71 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
+t=2127 hunter p1 e1 ack71 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
 t=2136 hunter swing -> applied seq=72 epoch=1 entity=creature:108 facing=57135
-t=2137 hunter p1 e1 ack72 (-8497,1190,905) sees[] hp40/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:2]
+t=2137 hunter p1 e1 ack72 (-8497,1190,905) sees[] hp36/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:2]
 t=2146 hunter swing -> applied seq=73 epoch=1 entity=creature:108 facing=57135
-t=2147 hunter p1 e1 ack73 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat events[taken:creature:108:3]
+t=2147 hunter p1 e1 ack73 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat events[taken:creature:108:4]
 t=2156 hunter swing -> applied seq=74 epoch=1 entity=creature:108 facing=57135
-t=2157 hunter p1 e1 ack74 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
+t=2157 hunter p1 e1 ack74 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
 t=2166 hunter swing -> applied seq=75 epoch=1 entity=creature:108 facing=57135
-t=2167 hunter p1 e1 ack75 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat
-t=2175 hunter p1 e1 ack75 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
+t=2167 hunter p1 e1 ack75 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
+t=2175 hunter p1 e1 ack75 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
 t=2176 hunter swing -> applied seq=76 epoch=1 entity=creature:108 facing=57135
-t=2177 hunter p1 e1 ack76 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat
+t=2177 hunter p1 e1 ack76 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
 t=2186 hunter swing -> applied seq=77 epoch=1 entity=creature:108 facing=57135
-t=2187 hunter p1 e1 ack77 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat
-t=2193 hunter p1 e1 ack77 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
+t=2187 hunter p1 e1 ack77 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
+t=2193 hunter p1 e1 ack77 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
 t=2196 hunter swing -> applied seq=78 epoch=1 entity=creature:108 facing=57135
-t=2197 hunter p1 e1 ack78 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat
-t=2200 hunter p1 e1 ack78 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat
+t=2197 hunter p1 e1 ack78 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
+t=2200 hunter p1 e1 ack78 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
 t=2206 hunter swing -> applied seq=79 epoch=1 entity=creature:108 facing=57135
-t=2207 hunter p1 e1 ack79 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat
-t=2211 hunter p1 e1 ack79 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:4]
+t=2207 hunter p1 e1 ack79 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
+t=2211 hunter p1 e1 ack79 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:4]
 t=2216 hunter swing -> applied seq=80 epoch=1 entity=creature:108 facing=57135
-t=2217 hunter p1 e1 ack80 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat
+t=2217 hunter p1 e1 ack80 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
 t=2226 hunter swing -> applied seq=81 epoch=1 entity=creature:108 facing=57135
-t=2227 hunter p1 e1 ack81 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat
+t=2227 hunter p1 e1 ack81 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
 t=2236 hunter swing -> applied seq=82 epoch=1 entity=creature:108 facing=57135
-t=2237 hunter p1 e1 ack82 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat
-t=2241 hunter p1 e1 ack82 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
-t=2244 hunter p1 e1 ack82 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat events[bite:creature:108:0+23]
+t=2237 hunter p1 e1 ack82 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
+t=2241 hunter p1 e1 ack82 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
+t=2244 hunter p1 e1 ack82 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat events[bite:creature:108:0+23]
 t=2246 hunter swing -> applied seq=83 epoch=1 entity=creature:108 facing=57135
-t=2247 hunter p1 e1 ack83 (-8497,1190,905) sees[] hp37/50 target=creature:108 in_combat
-t=2251 hunter p1 e1 ack83 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1,died:creature:108]
+t=2247 hunter p1 e1 ack83 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
+t=2251 hunter p1 e1 ack83 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1]
 t=2256 hunter swing -> applied seq=84 epoch=1 entity=creature:108 facing=57135
-t=2257 hunter p1 e1 ack84 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2257 hunter p1 e1 ack84 (-8497,1190,905) sees[] hp32/50 target=creature:108 in_combat
 t=2266 hunter swing -> applied seq=85 epoch=1 entity=creature:108 facing=57135
-t=2267 hunter p1 e1 ack85 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2271 hunter p1 e1 ack85 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
+t=2267 hunter p1 e1 ack85 (-8497,1190,905) sees[] hp29/50 target=creature:108 in_combat events[taken:creature:108:3]
+t=2271 hunter p1 e1 ack85 (-8497,1190,905) sees[] hp29/50 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
 t=2276 hunter swing -> applied seq=86 epoch=1 entity=creature:108 facing=57135
-t=2277 hunter p1 e1 ack86 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2277 hunter p1 e1 ack86 (-8497,1190,905) sees[] hp29/50 target=creature:108 in_combat
 t=2286 hunter swing -> applied seq=87 epoch=1 entity=creature:108 facing=57135
-t=2287 hunter p1 e1 ack87 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2293 hunter p1 e1 ack87 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[whiff:hunter]
+t=2287 hunter p1 e1 ack87 (-8497,1190,905) sees[] hp29/50 target=creature:108 in_combat
+t=2289 hunter p1 e1 ack87 (-8497,1190,905) sees[] hp29/50 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:3]
 t=2296 hunter swing -> applied seq=88 epoch=1 entity=creature:108 facing=57135
-t=2297 hunter p1 e1 ack88 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2297 hunter p1 e1 ack88 (-8497,1190,905) sees[] hp29/50 target=creature:108 in_combat
 t=2306 hunter swing -> applied seq=89 epoch=1 entity=creature:108 facing=57135
-t=2307 hunter p1 e1 ack89 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
+t=2307 hunter p1 e1 ack89 (-8497,1190,905) sees[] hp29/50 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
 t=2316 hunter swing -> applied seq=90 epoch=1 entity=creature:108 facing=57135
-t=2317 hunter p1 e1 ack90 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2317 hunter p1 e1 ack90 (-8497,1190,905) sees[] hp29/50 target=creature:108 in_combat
+t=2325 hunter p1 e1 ack90 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[attack:hunter>creature:108,dealt:creature:108:1,died:creature:108]
 t=2326 hunter swing -> applied seq=91 epoch=1 entity=creature:108 facing=57135
-t=2327 hunter p1 e1 ack91 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2329 hunter p1 e1 ack91 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[whiff:hunter]
+t=2327 hunter p1 e1 ack91 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2336 hunter swing -> applied seq=92 epoch=1 entity=creature:108 facing=57135
-t=2337 hunter p1 e1 ack92 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2337 hunter p1 e1 ack92 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2346 hunter swing -> applied seq=93 epoch=1 entity=creature:108 facing=57135
-t=2347 hunter p1 e1 ack93 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2355 hunter p1 e1 ack93 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
+t=2347 hunter p1 e1 ack93 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2355 hunter p1 e1 ack93 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
 t=2356 hunter swing -> applied seq=94 epoch=1 entity=creature:108 facing=57135
-t=2357 hunter p1 e1 ack94 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2357 hunter p1 e1 ack94 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2366 hunter swing -> applied seq=95 epoch=1 entity=creature:108 facing=57135
-t=2367 hunter p1 e1 ack95 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2369 hunter p1 e1 ack95 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[whiff:hunter]
+t=2367 hunter p1 e1 ack95 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2369 hunter p1 e1 ack95 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[whiff:hunter]
 t=2376 hunter swing -> applied seq=96 epoch=1 entity=creature:108 facing=57135
-t=2377 hunter p1 e1 ack96 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2385 hunter p1 e1 ack96 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
+t=2377 hunter p1 e1 ack96 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2385 hunter p1 e1 ack96 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
 t=2386 hunter swing -> applied seq=97 epoch=1 entity=creature:108 facing=57135
-t=2387 hunter p1 e1 ack97 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2387 hunter p1 e1 ack97 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2396 hunter swing -> applied seq=98 epoch=1 entity=creature:108 facing=57135
-t=2397 hunter p1 e1 ack98 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2400 hunter p1 e1 ack98 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2397 hunter p1 e1 ack98 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2400 hunter p1 e1 ack98 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2406 hunter swing -> applied seq=99 epoch=1 entity=creature:108 facing=57135
-t=2407 hunter p1 e1 ack99 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[whiff:hunter]
+t=2407 hunter p1 e1 ack99 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[whiff:hunter]
 t=2416 hunter swing -> applied seq=100 epoch=1 entity=creature:108 facing=57135
-t=2417 hunter p1 e1 ack100 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2421 hunter p1 e1 ack100 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
+t=2417 hunter p1 e1 ack100 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2421 hunter p1 e1 ack100 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
 t=2426 hunter swing -> applied seq=101 epoch=1 entity=creature:108 facing=57135
-t=2427 hunter p1 e1 ack101 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2427 hunter p1 e1 ack101 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2436 hunter swing -> applied seq=102 epoch=1 entity=creature:108 facing=57135
-t=2437 hunter p1 e1 ack102 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2443 hunter p1 e1 ack102 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[whiff:hunter]
+t=2437 hunter p1 e1 ack102 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2443 hunter p1 e1 ack102 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[whiff:hunter]
 t=2446 hunter swing -> applied seq=103 epoch=1 entity=creature:108 facing=57135
-t=2447 hunter p1 e1 ack103 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2447 hunter p1 e1 ack103 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2456 hunter swing -> applied seq=104 epoch=1 entity=creature:108 facing=57135
-t=2457 hunter p1 e1 ack104 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2457 hunter p1 e1 ack104 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2466 hunter swing -> applied seq=105 epoch=1 entity=creature:108 facing=57135
-t=2467 hunter p1 e1 ack105 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2469 hunter p1 e1 ack105 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
+t=2467 hunter p1 e1 ack105 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2469 hunter p1 e1 ack105 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
 t=2476 hunter swing -> applied seq=106 epoch=1 entity=creature:108 facing=57135
-t=2477 hunter p1 e1 ack106 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2483 hunter p1 e1 ack106 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[whiff:hunter]
+t=2477 hunter p1 e1 ack106 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2483 hunter p1 e1 ack106 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[whiff:hunter]
 t=2486 hunter swing -> applied seq=107 epoch=1 entity=creature:108 facing=57135
-t=2487 hunter p1 e1 ack107 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2487 hunter p1 e1 ack107 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2496 hunter swing -> applied seq=108 epoch=1 entity=creature:108 facing=57135
-t=2497 hunter p1 e1 ack108 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2499 hunter p1 e1 ack108 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
+t=2497 hunter p1 e1 ack108 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2499 hunter p1 e1 ack108 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
 t=2506 hunter swing -> applied seq=109 epoch=1 entity=creature:108 facing=57135
-t=2507 hunter p1 e1 ack109 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2507 hunter p1 e1 ack109 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2516 hunter swing -> applied seq=110 epoch=1 entity=creature:108 facing=57135
-t=2517 hunter p1 e1 ack110 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2521 hunter p1 e1 ack110 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[whiff:hunter]
+t=2517 hunter p1 e1 ack110 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2521 hunter p1 e1 ack110 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[whiff:hunter]
 t=2526 hunter swing -> applied seq=111 epoch=1 entity=creature:108 facing=57135
-t=2527 hunter p1 e1 ack111 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2535 hunter p1 e1 ack111 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
+t=2527 hunter p1 e1 ack111 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2535 hunter p1 e1 ack111 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[strike:hunter:Unarmed:3+22]
 t=2536 hunter swing -> applied seq=112 epoch=1 entity=creature:108 facing=57135
-t=2537 hunter p1 e1 ack112 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
+t=2537 hunter p1 e1 ack112 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2546 hunter swing -> applied seq=113 epoch=1 entity=creature:108 facing=57135
-t=2547 hunter p1 e1 ack113 (-8497,1190,905) sees[] hp52/65 target=creature:108 in_combat
-t=2555 hunter p1 e1 ack113 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2547 hunter p1 e1 ack113 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2556 hunter swing -> applied seq=114 epoch=1 entity=creature:108 facing=57135
-t=2557 hunter p1 e1 ack114 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[whiff:hunter]
+t=2557 hunter p1 e1 ack114 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[whiff:hunter]
 t=2566 hunter swing -> applied seq=115 epoch=1 entity=creature:108 facing=57135
-t=2567 hunter p1 e1 ack115 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2567 hunter p1 e1 ack115 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2576 hunter swing -> applied seq=116 epoch=1 entity=creature:108 facing=57135
-t=2577 hunter p1 e1 ack116 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2583 hunter p1 e1 ack116 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[strike:hunter:Unarmed:1+14]
+t=2577 hunter p1 e1 ack116 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2583 hunter p1 e1 ack116 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[strike:hunter:Unarmed:1+14]
 t=2586 hunter swing -> applied seq=117 epoch=1 entity=creature:108 facing=57135
-t=2587 hunter p1 e1 ack117 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2587 hunter p1 e1 ack117 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2596 hunter swing -> applied seq=118 epoch=1 entity=creature:108 facing=57135
-t=2597 hunter p1 e1 ack118 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[whiff:hunter]
-t=2600 hunter p1 e1 ack118 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2597 hunter p1 e1 ack118 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[whiff:hunter]
+t=2600 hunter p1 e1 ack118 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2606 hunter swing -> applied seq=119 epoch=1 entity=creature:108 facing=57135
-t=2607 hunter p1 e1 ack119 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2613 hunter p1 e1 ack119 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[strike:hunter:Unarmed:2+22]
+t=2607 hunter p1 e1 ack119 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2613 hunter p1 e1 ack119 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat events[strike:hunter:Unarmed:2+22]
 t=2616 hunter swing -> applied seq=120 epoch=1 entity=creature:108 facing=57135
-t=2617 hunter p1 e1 ack120 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2617 hunter p1 e1 ack120 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
 t=2626 hunter swing -> applied seq=121 epoch=1 entity=creature:108 facing=57135
-t=2627 hunter p1 e1 ack121 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2635 hunter p1 e1 ack121 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[whiff:hunter]
+t=2627 hunter p1 e1 ack121 (-8497,1190,905) sees[] hp44/65 target=creature:108 in_combat
+t=2629 hunter p1 e1 ack121 (-8497,1190,905) sees[] hp44/65 target=creature:108
+t=2635 hunter p1 e1 ack121 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[whiff:hunter]
 t=2636 hunter swing -> applied seq=122 epoch=1 entity=creature:108 facing=57135
-t=2637 hunter p1 e1 ack122 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2637 hunter p1 e1 ack122 (-8497,1190,905) sees[] hp44/65 target=creature:108
 t=2646 hunter swing -> applied seq=123 epoch=1 entity=creature:108 facing=57135
-t=2647 hunter p1 e1 ack123 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2649 hunter p1 e1 ack123 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[strike:hunter:Unarmed:3+22]
+t=2647 hunter p1 e1 ack123 (-8497,1190,905) sees[] hp44/65 target=creature:108
+t=2649 hunter p1 e1 ack123 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[strike:hunter:Unarmed:3+22]
 t=2656 hunter swing -> applied seq=124 epoch=1 entity=creature:108 facing=57135
-t=2657 hunter p1 e1 ack124 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2657 hunter p1 e1 ack124 (-8497,1190,905) sees[] hp44/65 target=creature:108
 t=2666 hunter swing -> applied seq=125 epoch=1 entity=creature:108 facing=57135
-t=2667 hunter p1 e1 ack125 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2671 hunter p1 e1 ack125 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[whiff:hunter]
+t=2667 hunter p1 e1 ack125 (-8497,1190,905) sees[] hp44/65 target=creature:108
+t=2671 hunter p1 e1 ack125 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[whiff:hunter]
 t=2676 hunter swing -> applied seq=126 epoch=1 entity=creature:108 facing=57135
-t=2677 hunter p1 e1 ack126 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2677 hunter p1 e1 ack126 (-8497,1190,905) sees[] hp44/65 target=creature:108
 t=2686 hunter swing -> applied seq=127 epoch=1 entity=creature:108 facing=57135
-t=2687 hunter p1 e1 ack127 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2687 hunter p1 e1 ack127 (-8497,1190,905) sees[] hp44/65 target=creature:108
 t=2696 hunter swing -> applied seq=128 epoch=1 entity=creature:108 facing=57135
-t=2697 hunter p1 e1 ack128 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[strike:hunter:Unarmed:1+14]
+t=2697 hunter p1 e1 ack128 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[strike:hunter:Unarmed:1+14]
 t=2706 hunter swing -> applied seq=129 epoch=1 entity=creature:108 facing=57135
-t=2707 hunter p1 e1 ack129 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2711 hunter p1 e1 ack129 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[whiff:hunter]
+t=2707 hunter p1 e1 ack129 (-8497,1190,905) sees[] hp44/65 target=creature:108
+t=2711 hunter p1 e1 ack129 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[whiff:hunter]
 t=2716 hunter swing -> applied seq=130 epoch=1 entity=creature:108 facing=57135
-t=2717 hunter p1 e1 ack130 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2717 hunter p1 e1 ack130 (-8497,1190,905) sees[] hp44/65 target=creature:108
 t=2726 hunter swing -> applied seq=131 epoch=1 entity=creature:108 facing=57135
-t=2727 hunter p1 e1 ack131 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[strike:hunter:Unarmed:2+22]
+t=2727 hunter p1 e1 ack131 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[strike:hunter:Unarmed:2+22]
 t=2736 hunter swing -> applied seq=132 epoch=1 entity=creature:108 facing=57135
-t=2737 hunter p1 e1 ack132 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2737 hunter p1 e1 ack132 (-8497,1190,905) sees[] hp44/65 target=creature:108
 t=2746 hunter swing -> applied seq=133 epoch=1 entity=creature:108 facing=57135
-t=2747 hunter p1 e1 ack133 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2749 hunter p1 e1 ack133 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[whiff:hunter]
+t=2747 hunter p1 e1 ack133 (-8497,1190,905) sees[] hp44/65 target=creature:108
+t=2749 hunter p1 e1 ack133 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[whiff:hunter]
 t=2756 hunter swing -> applied seq=134 epoch=1 entity=creature:108 facing=57135
-t=2757 hunter p1 e1 ack134 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2763 hunter p1 e1 ack134 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[strike:hunter:Unarmed:3+22]
+t=2757 hunter p1 e1 ack134 (-8497,1190,905) sees[] hp44/65 target=creature:108
+t=2763 hunter p1 e1 ack134 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[strike:hunter:Unarmed:3+22]
 t=2766 hunter move -> applied seq=135 epoch=1 forward=0 strafe=0 facing=57135
-t=2767 hunter p1 e1 ack135 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2785 hunter p1 e1 ack135 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[whiff:hunter]
-t=2790 expect hunter loot ok sheet=true creature=108 died_at=2251 copper=1
+t=2767 hunter p1 e1 ack135 (-8497,1190,905) sees[] hp44/65 target=creature:108
+t=2785 hunter p1 e1 ack135 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[whiff:hunter]
+t=2790 expect hunter loot FAIL got sheet=true creature=108 died_at=2325 copper=1
 t=2790 expect hunter copper ok copper=0
-t=2790 hunter p1 e1 ack135 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2793 hunter loot -> applied seq=136 epoch=1 creature=108 died_at=2249
+t=2790 hunter p1 e1 ack135 (-8497,1190,905) sees[] hp44/65 target=creature:108
+t=2793 hunter loot -> applied seq=136 epoch=1 creature=108 died_at=2317
 t=2794 expect hunter event error:invalid_loot creature:108 ok events[error:invalid_loot]
-t=2794 expect hunter loot ok sheet=true creature=108 died_at=2251 copper=1
-t=2794 hunter p1 e1 ack136 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[error:invalid_loot]
-t=2795 hunter loot -> applied seq=137 epoch=1 creature=108 died_at=2251
-t=2795 hunter loot -> applied seq=138 epoch=1 creature=108 died_at=2251
-t=2795 hunter loot -> ignored_stale seq=11 epoch=1 creature=108 died_at=2251
-t=2796 expect hunter loot ok sheet=false
-t=2796 expect hunter copper ok copper=1
-t=2796 expect hunter event error:empty_loot creature:108 ok events[error:empty_loot]
-t=2796 expect hunter inventory ok revision=2 sheet=true slot=0 item=1 quantity=5
-t=2796 hunter p1 e1 ack138 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[error:empty_loot]
+t=2794 expect hunter loot FAIL got sheet=true creature=108 died_at=2325 copper=1
+t=2794 hunter p1 e1 ack136 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[error:invalid_loot]
+t=2795 hunter loot -> applied seq=137 epoch=1 creature=108 died_at=2319
+t=2795 hunter loot -> applied seq=138 epoch=1 creature=108 died_at=2319
+t=2795 hunter loot -> ignored_stale seq=11 epoch=1 creature=108 died_at=2319
+t=2796 expect hunter loot FAIL got sheet=true creature=108 died_at=2325 copper=1
+t=2796 expect hunter copper FAIL got copper=0
+t=2796 expect hunter event error:empty_loot creature:108 FAIL got events[error:invalid_loot,error:invalid_loot]
+t=2796 expect hunter inventory FAIL got revision=1 sheet=true
+t=2796 hunter p1 e1 ack138 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[error:invalid_loot,error:invalid_loot]
 t=2799 hunter disconnect -> disconnected player=1
 t=2800 hunter p1 offline
 t=2803 hunter reconnect -> resumed player=1 epoch=2 identity=kept
-t=2803 hunter loot -> applied seq=139 epoch=2 creature=108 died_at=2251
+t=2803 hunter loot -> applied seq=139 epoch=2 creature=108 died_at=2319
 t=2804 expect hunter identity ok player=1 epoch=2
-t=2804 expect hunter copper ok copper=1
-t=2804 expect hunter loot ok sheet=false
-t=2804 expect hunter event error:empty_loot creature:108 ok events[error:empty_loot]
-t=2804 hunter p1 e2 ack139 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[error:empty_loot]
-t=2805 hunter loot -> rejected:stale_connection seq=140 epoch=1 creature=108 died_at=2251
-t=2806 hunter p1 e2 ack139 (-8497,1190,905) sees[] hp52/65 target=creature:108
+t=2804 expect hunter copper FAIL got copper=0
+t=2804 expect hunter loot FAIL got sheet=true creature=108 died_at=2325 copper=1
+t=2804 expect hunter event error:empty_loot creature:108 FAIL got events[error:invalid_loot]
+t=2804 hunter p1 e2 ack139 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[error:invalid_loot]
+t=2805 hunter loot -> rejected:stale_connection seq=140 epoch=1 creature=108 died_at=2319
+t=2806 hunter p1 e2 ack139 (-8497,1190,905) sees[] hp44/65 target=creature:108
 t=2809 hunter loot -> applied seq=141 epoch=2 creature=108 died_at=18446744073709551615
 t=2810 expect hunter event error:invalid_loot creature:108 ok events[error:invalid_loot]
-t=2810 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp52/65 target=creature:108 events[error:invalid_loot]
-t=2812 expect hunter inventory ok revision=2 sheet=true slot=0 item=1 quantity=5
-t=2812 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2816 expect hunter copper ok copper=1
-t=2816 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp52/65 target=creature:108
-t=2817 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp52/65 target=creature:108
-PASS corpse-loot-resume ticks=2817 steps=143 expectations=15 failures=0
+t=2810 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[error:invalid_loot]
+t=2812 expect hunter inventory FAIL got revision=1 sheet=true
+t=2812 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp44/65 target=creature:108
+t=2816 expect hunter copper FAIL got copper=0
+t=2816 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp44/65 target=creature:108
+t=2817 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp44/65 target=creature:108
+FAIL corpse-loot-resume ticks=2817 steps=143 expectations=15 failures=11

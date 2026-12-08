@@ -148,7 +148,7 @@ damage. The sword is the first family (`crates/mmorpg-core/src/mastery.rs`).
 | Practice to mastery 1 / 2 / 3 | 30 / 80 / 150 (top level 3) |
 | Mastery 1 unlocks | the Leaping Slash (`LeapingSlash` edge) |
 
-A level-1 Warden strikes for 3–6 against a level-1 Timber Wolf's 42 health (56 at level 2), so
+A level-1 Warden strikes for 3–6 against a level-1 Timber Wolf's 46 health (61 at level 2, #1765), so
 each Greyhaven wolf fight reaches the per-foe cap of 6: mastery 1 arrives with the fifth wolf,
 beyond the three wolves of *The Wolfrun Cart* (the headless arena check, `tests/combat/weapon_mastery.rs`, takes
 five 42-health wolves). Mastery 2 needs about 14 more fights and mastery 3 about 25 more,

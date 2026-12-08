@@ -99,3 +99,19 @@ refused or migrated as it always is.
   default WebGL2 renderer reads the installed set.
 - The native client keeps compiled-in content: rebuild it after an edit (`cargo run -p mmorpg-client`), and use
   `check-content` first for a fast check. Network hosts never take edited content.
+
+## Balance sheet (#1765)
+
+To see what a tuning change does to fights, run the balance sheet before and after it:
+
+```sh
+cargo run --release -p mmorpg-scenarios --locked -- balance --out docs/reviews/balance
+```
+
+Every class fights every creature template at each of its levels, alone and in pulls of two and three, on flat
+ground through the ordinary zone simulation, with a bot playing the class's rotation. The sheet reports
+time-to-kill, damage taken, resource flow, downtime and deaths per class, level band and tier, and flags the cells
+outside the proposed target bands. It runs headless on the CPU in about a minute and repeats exactly for the same
+content. `--class NAME` and `--template ID` narrow it, and `--trace` prints one fight tick by tick. The runner reads
+the compiled-in content, so rebuild after an edit (`docs/reviews/balance/README.md` has the method, the bands, the
+first tuning pass and the rules that are not yet data).
