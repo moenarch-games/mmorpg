@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { foliageMaterial, litMaterial, type FoliageLook } from "./lighting";
+import { foliageMaterial, litMaterial, lookMaterials, shiftedMaterial, type FoliageLook } from "./lighting";
 import { KIT_FAR_SHADOW, simplifiedShadow } from "./shadow-lod";
 
 /** Uploads only the first `count` items of `attribute` (the drawn instances), not its whole capacity. */
@@ -125,6 +125,9 @@ type Part = {
 /** A part's materials: settled (the masked lit pass), its masked depth pass, and the cross-fading copy. */
 type PartMaterials = { settled: THREE.Material; depth: THREE.Material | null; fading: THREE.Material };
 
+/** The `greyhaven-nature` library's kit label (`placed-kit`'s `nature`), whose materials Greyhaven's look shifts (#1727). */
+const NATURE_KIT = "greyhaven.nature";
+
 /** A plant entry's foliage for its height (#1705, `mmorpg-wasm`'s `plantFoliage`): its leaves' wind and backlight, or empty. */
 export type PlantFoliage = (key: string, height: number) => ArrayLike<number>;
 let plantFoliage: PlantFoliage | null = null;
@@ -248,9 +251,13 @@ export class InstancedLevels {
         if (!(object instanceof THREE.Mesh)) { return; }
         // The entry frame is the bundle's: bake the node transforms into the shared geometry.
         const geometry = (object.geometry as THREE.BufferGeometry).clone().applyMatrix4(object.matrixWorld);
-        const gltf = object.material as THREE.Material;
+        const source = object.material as THREE.Material;
         // A plant's leaves and bark (#1705): its foliage materials per look, built as a look first asks for them.
-        const leaves = gltf.side === THREE.DoubleSide || gltf.alphaTest > 0 || gltf.transparent;
+        const leaves = source.side === THREE.DoubleSide || source.alphaTest > 0 || source.transparent;
+        // Greyhaven's look (#1727) shifts the nature library's leaves, and its trunks, roots and rocks, as natively.
+        const gltf = name === NATURE_KIT
+          ? shiftedMaterial(source, plant && leaves ? lookMaterials().leaves : lookMaterials().woodAndRock)
+          : source;
         const keep = leaves && gltf.side === THREE.DoubleSide && bentNormals(geometry);
         const looks = plant ? (look: FoliageLook): PartMaterials => {
           const key = `${gltf.uuid}|${keep && look.keep}|${look.backlight}|${look.coverage}`;

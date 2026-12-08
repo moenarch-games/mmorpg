@@ -4,7 +4,9 @@
 //! browser keeps only its three.js bindings.
 
 use mmorpg_presentation::{
-    clock, lighting, mist,
+    clock, lighting,
+    look::Look,
+    mist,
     quality::Host,
     units::{
         chores::Chores,
@@ -285,13 +287,17 @@ pub fn plant_foliage(key: &str, height: f32) -> Vec<f32> {
         return Vec::new();
     };
     let wind = foliage::plant_wind(kind, height, true);
-    // No backlight (zero transmission) for the meadow's cards.
-    let light = foliage::backlight(kind).unwrap_or(foliage::Backlight {
-        diffuse_transmission: 0.,
-        thickness: 0.,
-        forward_scatter: 0.,
-        forward_scatter_exponent: 1.,
-    });
+    // No backlight (zero transmission) for the meadow's cards; Greyhaven's look's otherwise
+    // (#1727), as the native `frame::foliage_material`.
+    let light = foliage::backlight(kind).map_or(
+        foliage::Backlight {
+            diffuse_transmission: 0.,
+            thickness: 0.,
+            forward_scatter: 0.,
+            forward_scatter_exponent: 1.,
+        },
+        |light| Look::greyhaven().backlight(light),
+    );
     vec![
         wind.sway,
         wind.height,
@@ -304,7 +310,23 @@ pub fn plant_foliage(key: &str, height: f32) -> Vec<f32> {
     ]
 }
 
-/// One frame's shared lighting and fog, packed as scalars and RGB triples for the
+/// The colour shifts of Greyhaven's look (#1727, `mmorpg_presentation::look`), as the native
+/// client draws them: the nature library's leaves (linear tint, then their roughness or -1 to
+/// keep the material's), its trunks, roots and rocks (tint), and the ground's layers (tint).
+#[wasm_bindgen(js_name = lookMaterials)]
+#[must_use]
+pub fn look_materials() -> Vec<f32> {
+    let look = Look::greyhaven();
+    let mut out = Vec::with_capacity(10);
+    out.extend(look.foliage.tint);
+    out.push(look.foliage.roughness.unwrap_or(-1.));
+    out.extend(look.wood_and_rock.tint);
+    out.extend(look.ground.tint);
+    out
+}
+
+/// One frame's shared lighting and fog in Greyhaven's look (#1727, `Look::greyhaven`, as the
+/// native `frame::scene`), packed as scalars and RGB triples for the
 /// Three.js binding. The Outpost grade follows the projected player in Greyhaven, the forest
 /// interior's grade the camera's eye (`eye_x`, `eye_z`, #1705), and so does the ground mist
 /// (#1713, `mmorpg_presentation::mist`): after the grade its volume count (0 without mist),
@@ -335,11 +357,18 @@ pub fn scene_light(
     } else {
         0.
     };
-    let light = lighting::SceneLight::new(to_sun_up, interior, sky, raw_sunlight, outpost);
-    let fog = lighting::Fog::at(hour, outpost);
+    let look = Look::greyhaven();
+    let mut light = lighting::SceneLight::new(to_sun_up, interior, sky, raw_sunlight, outpost);
+    look.light(&mut light);
+    let mut fog = lighting::Fog::at(hour, outpost);
+    look.fog(&mut fog);
     let mist = (greyhaven && sky)
         .then(|| mist::greyhaven_fog(eye_x, eye_z, fog.color, light.elevation))
-        .flatten();
+        .flatten()
+        .map(|mut mist| {
+            look.mist(&mut mist);
+            mist
+        });
     let volumes = mist.as_ref().map_or(0, |mist| mist.volumes.len());
     let mut out = Vec::with_capacity(SCENE_LIGHT_FLOATS + volumes * MIST_VOLUME_FLOATS);
     out.extend([
@@ -371,10 +400,8 @@ pub fn scene_light(
         wind.gust_spacing,
         wind.gust_speed,
     ]);
-    // ... and Greyhaven's grade (`grading::Grade::to_array`).
-    out.extend(
-        mmorpg_presentation::grading::greyhaven(light.elevation, forest, interior).to_array(),
-    );
+    // ... and Greyhaven's grade (`grading::Grade::to_array`) in its look.
+    out.extend(look.grade(light.elevation, forest, interior).to_array());
     // The ground mist (#1713): three-lighting's `heightFog` without a layer.
     out.push(volumes as f32);
     match &mist {
@@ -440,6 +467,36 @@ mod tests {
             json!(["dagger", "dagger.twin", "bow-and-quiver.dagger.twin"])
         );
         assert_eq!(tables["upperBodyRoot"], "spine_01");
+    }
+
+    /// The WebGL 2 page draws Greyhaven's look (#1727) as the native frame does: the scene
+    /// light, fog and grade it reads, and its leaves' backlight, are the look's.
+    #[test]
+    fn the_browser_draws_greyhavens_look() {
+        let look = Look::greyhaven();
+        let to_sun_up = 0.5;
+        let v = scene_light(to_sun_up, 0., true, 1., 15., None, None, 600., 0.);
+        let mut light = lighting::SceneLight::new(to_sun_up, 0., true, 1., 0.);
+        look.light(&mut light);
+        let mut fog = lighting::Fog::at(15., 0.);
+        look.fog(&mut fog);
+        assert_eq!(v[0], light.ev100);
+        assert_eq!(v[3], light.bounce_nits);
+        assert_eq!(v[15..18], light.sun_color);
+        assert_eq!(v[24..27], fog.color);
+        assert_eq!(v[8], lighting::FOG_VISIBILITY_METRES / fog.visibility);
+        assert_eq!(
+            v[38..38 + mmorpg_presentation::grading::PACKED],
+            look.grade(light.elevation, 0., 0.).to_array()
+        );
+        let base = lighting::SceneLight::new(to_sun_up, 0., true, 1., 0.);
+        assert!(v[0] < base.ev100, "brighter than the hour curve alone");
+        let leaves = plant_foliage("greyhaven.nature.tree.broadleaf", 8.);
+        let own =
+            mmorpg_presentation::foliage::backlight(mmorpg_presentation::foliage::PlantKind::Tree)
+                .unwrap();
+        assert_eq!(leaves[6], own.forward_scatter * look.foliage.backlight);
+        assert_eq!(look_materials()[..3], look.foliage.tint);
     }
 
     #[test]
