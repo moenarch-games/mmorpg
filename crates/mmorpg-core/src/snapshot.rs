@@ -1567,10 +1567,12 @@ impl ZoneSimulation {
             let EntityRef::Player(caster_id) = aura.caster else {
                 return false;
             };
+            // A status (#1771) came from a learned ability whose combo applies it.
             let learned = self.players.get(&caster_id).is_some_and(|caster| {
                 caster.is_alive()
                     && caster.class.is_some_and(|choice| {
                         learned(choice.class, caster.level, aura.ability).is_some()
+                            || crate::ability::applied_by(choice.class, caster.level, aura.ability)
                     })
             });
             let ability = ability_by_id(aura.ability);

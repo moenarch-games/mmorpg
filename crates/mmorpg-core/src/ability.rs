@@ -633,6 +633,14 @@ pub(crate) fn learned(class: PlayerClass, level: u8, id: AbilityId) -> Option<&'
         .filter(|ability| ability.user == AbilityUser::Class(class) && ability.level <= level)
 }
 
+/// Whether `class` at `level` has learned an ability whose combo applies status `status` (#1771).
+pub(crate) fn applied_by(class: PlayerClass, level: u8, status: AbilityId) -> bool {
+    ABILITY_CATALOG.iter().any(|ability| {
+        ability.combos.iter().any(|combo| combo.apply == Some(status))
+            && learned(class, level, ability.id).is_some()
+    })
+}
+
 /// `value` + `per_level` × (level − 1), saturating.
 pub(crate) const fn scaled(value: u16, per_level: u16, level: u8) -> u16 {
     value.saturating_add(per_level.saturating_mul(level.saturating_sub(1) as u16))

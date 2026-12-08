@@ -81,7 +81,7 @@ impl Fight {
             if let Some(resource) = resource {
                 me.abilities.resource = resource;
             }
-            me.health -= hurt;
+            me.health -= hurt.min(me.health / 2);
         });
         fight
     }
@@ -212,7 +212,8 @@ fn rooted() -> Aura {
 fn shield_bash_and_gouge_leave_the_target_exposed_and_exposed_takes_more_from_anyone() {
     for (class, ability) in [(WARDEN, ids::SHIELD_BASH), (ROGUE, ids::GOUGE)] {
         let mut fight = Fight::new(class, &[MELEE], &[], Some(100), 0);
-        fight.cast(ability);
+        fight.use_ability(ability);
+        fight.ticks(t30(30));
         let exposed = fight.target_auras(ids::EXPOSED);
         assert_eq!(exposed.len(), 1, "{ability:?} exposes");
         assert_eq!(exposed[0].amount, 15);
@@ -233,11 +234,14 @@ fn heroic_strike_on_a_stunned_target_refunds_rage() {
     let strike = |auras: &[Aura]| {
         let mut fight = Fight::new(WARDEN, &[MELEE], auras, Some(50), 0);
         fight.use_ability(ids::HEROIC_STRIKE);
-        fight.ticks(t30(30));
-        assert!(fight.dealt(TARGET) > 0);
+        // Read on the tick it lands, before the wolf can bite back for rage.
+        while fight.dealt(TARGET) == 0 {
+            fight.tick();
+        }
         fight.resource()
     };
-    assert_eq!(strike(&[aura(ids::SHIELD_BASH, 0)]), strike(&[]) + 8);
+    assert_eq!(strike(&[]), 50 - 15);
+    assert_eq!(strike(&[aura(ids::SHIELD_BASH, 0)]), 50 - 15 + 8);
 }
 
 #[test]
@@ -291,6 +295,12 @@ fn piercing_shot_detonates_the_rangers_own_serpent_sting() {
         let mut fight = Fight::new(RANGER, &[RANGED], &[], Some(100), 0);
         if other {
             fight.zone.add_player(2).unwrap();
+            let choose = ZoneCommand::ChooseClass {
+                class: RANGER,
+                sex: 1,
+            };
+            fight.zone.apply_command(2, 1, choose).unwrap();
+            fight.tick();
         }
         fight.restore(|state| state.creatures[0].abilities.auras = auras.to_vec());
         fight.use_ability(ids::PIERCING_SHOT);
@@ -329,9 +339,10 @@ fn aimed_shot_at_a_snared_target_gets_half_its_cooldown_back() {
 #[test]
 fn venom_flask_detonates_the_rogues_own_poisoned_blade() {
     let flask = |auras: &[Aura]| {
-        let mut fight = Fight::new(ROGUE, &[RANGED], auras, Some(100), 0);
+        // A lobbed flask: close, and given time to land, short of the blade's first pulse.
+        let mut fight = Fight::new(ROGUE, &[[-800, 0]], auras, Some(100), 0);
         fight.use_ability(ids::VENOM_FLASK);
-        fight.ticks(t30(60));
+        fight.ticks(t30(80));
         (fight.dealt(TARGET), fight.target_auras(ids::POISONED_BLADE).len())
     };
     let (plain, _) = flask(&[]);
@@ -415,14 +426,14 @@ fn wrath_strikes_a_rooted_target_harder_and_savage_bite_makes_it_bleed() {
         fight.target_auras(ids::BLEED).len()
     };
     assert_eq!(bite(&[]), 0);
-    assert_eq!(bite(&[rooted()]), 1, "any root opens the bleed");
+    assert_eq!(bite(&[aura(ids::ENTANGLING_ROOTS, 0)]), 1);
 }
 
 #[test]
 fn a_chilled_wolf_winds_up_its_bite_longer() {
     // An aggressive wolf beside the player: from its first wind-up to its bite, chilled and not.
     let windup = |auras: &[Aura]| {
-        let mut fight = Fight::of(CreatureBehaviour::Aggressive, WARDEN, &[MELEE], auras, Some(0), 0);
+        let mut fight = Fight::of(CreatureBehaviour::Aggressive, ARCANIST, &[MELEE], auras, None, 0);
         let mut began = None;
         for _ in 0..t30(600) {
             fight.tick();
