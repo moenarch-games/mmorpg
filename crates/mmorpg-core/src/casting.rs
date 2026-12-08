@@ -288,6 +288,14 @@ impl ZoneSimulation {
                     return Ok(Some((ErrorCode::NoLanding, None)));
                 }
             }
+            // A minion (#1723) needs a spot near its summoner to rise on; nothing is paid.
+            AbilityEffect::Summon { .. }
+            | AbilityEffect::Companion { .. }
+            | AbilityEffect::RaiseDead { .. } => {
+                if self.raise_spot(player_id, ability.id)?.is_none() {
+                    return Ok(Some((ErrorCode::NoRoom, None)));
+                }
+            }
             // Divine Reckoning (#936) needs harm stored against its target; nothing is paid.
             AbilityEffect::Reckoning { .. } if self.harm_against(player_id, target) == 0 => {
                 return Ok(Some((ErrorCode::InvalidTarget, target)));
@@ -1779,6 +1787,22 @@ impl ZoneSimulation {
                 ZoneEvent::Error {
                     code: ErrorCode::NotEnoughResource,
                     target: cast.target,
+                },
+            );
+            return Ok(());
+        }
+        // A minion whose spot was taken or left behind while it was cast (#1723) does not rise,
+        // and nothing is paid.
+        if matches!(
+            ability.effect,
+            AbilityEffect::Summon { .. } | AbilityEffect::Companion { .. }
+        ) && self.raise_spot(player_id, ability.id)?.is_none()
+        {
+            self.notify(
+                player_id,
+                ZoneEvent::Error {
+                    code: ErrorCode::NoRoom,
+                    target: None,
                 },
             );
             return Ok(());

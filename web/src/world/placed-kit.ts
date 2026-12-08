@@ -4,6 +4,7 @@ import type { DrawnKits } from "./scenery-nodes";
 import { applyLayeredSurface, layeredSurfaceMaterial, type LayeredSurface } from "./layered-surface";
 import { bundleUrl, presentationAssets } from "./presentation-assets";
 import { drawnResources, generateMissingTangents, loadBundleGltfs, shareMaterials } from "./static-bundle";
+import { applySurfaceDetail, type KitSurfaceDetail } from "./surface-detail";
 import { freeHandle, retainedBundle } from "./zone-lifecycle";
 
 /** A bundle the shared Rust presentation places at fixed placements. */
@@ -68,6 +69,8 @@ export type PlacedKitSource = {
   lods(descriptor: string): KitLodsHandle;
   /** The layered surface the descriptor JSON declares (#732), or null for a baked kit. */
   surface?(descriptor: string): LayeredSurface | null;
+  /** The surface detail the descriptor JSON declares (#1745), or null without a `surfaceDetail` block. */
+  surfaceDetail?(descriptor: string): KitSurfaceDetail | null;
 };
 
 /** The descriptor JSON of `kit`, from its manifest's attachment. */
@@ -85,15 +88,19 @@ async function kitDescriptor(kit: KitBundle): Promise<string> {
 
 /**
  * The scenes of `keys` in `kit`'s bundle, prepared once for every zone (#1005): one texture per image and one material
- * per name across every entry and level (#53), a layered kit's surface (#732) and the tangents normal maps need.
+ * per name across every entry and level (#53), a layered kit's surface (#732), a kit's surface detail (#1745) and the
+ * tangents normal maps need.
  */
-async function preparedKitScenes(kit: KitBundle, keys: readonly string[], surface: LayeredSurface | null): Promise<THREE.Object3D[]> {
+async function preparedKitScenes(kit: KitBundle, keys: readonly string[], surface: LayeredSurface | null, detail: KitSurfaceDetail | null): Promise<THREE.Object3D[]> {
   // A layered kit (#732) loads its shared surface library too, last.
   const gltfs = await loadBundleGltfs(kit.bundle, surface ? [...keys, surface.library] : keys);
   const library = surface ? gltfs.pop()!.scene : null;
   shareMaterials(gltfs);
   if (surface && library) {
     applyLayeredSurface(gltfs.map((gltf) => gltf.scene), surface, layeredSurfaceMaterial(surface, library));
+  }
+  if (detail) {
+    await applySurfaceDetail(gltfs.map((gltf) => gltf.scene), keys, detail);
   }
   // Without tangents the normal maps are not applied, but the bundle's art still draws.
   await generateMissingTangents(gltfs).catch((error: unknown) => {
@@ -157,7 +164,7 @@ export class PlacedKit {
       const variants = entries.map((entry) => lods.variants(entry));
       const keys = variants.flat();
       const scenes = await retainedBundle(`placed-kit:scenes:${kit.bundle}:${keys.join(",")}`,
-        () => preparedKitScenes(kit, keys, this.#source.surface?.(text) ?? null));
+        () => preparedKitScenes(kit, keys, this.#source.surface?.(text) ?? null, this.#source.surfaceDetail?.(text) ?? null));
       // A zone replaced while the bundle loaded keeps nothing (#1005).
       if (this.#disposed) { freeHandle(lods); return; }
       let next = 0;

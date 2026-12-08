@@ -39,6 +39,7 @@ mod hit_rewind;
 mod hurt_bounds;
 mod hurt_volumes;
 mod magic_missiles;
+mod minion_spawn;
 mod minions;
 mod movement_melee;
 mod movement_spells;

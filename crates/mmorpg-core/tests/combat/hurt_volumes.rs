@@ -166,7 +166,8 @@ fn a_blade_reaches_a_head_turned_toward_it_where_the_same_body_broadside_is_out_
     assert!(struck([0, -120], EAST), "broadside, closer");
 }
 
-/// The centre of the first volume of `part` the debug view lists for `unit`.
+/// The centre of the last volume of `part` the debug view lists for `unit`: a joint chain's
+/// tip, the head itself past the neck (#1718).
 fn part_centre(zone: &ZoneSimulation, unit: EntityRef, part: BodyPart) -> [i32; 3] {
     let debug = zone.hitbox_debug();
     let body = debug
@@ -177,7 +178,7 @@ fn part_centre(zone: &ZoneSimulation, unit: EntityRef, part: BodyPart) -> [i32; 
     let volume = body
         .volumes
         .iter()
-        .find(|volume| volume.part == part)
+        .rfind(|volume| volume.part == part)
         .expect("the part");
     let [a, b] = volume.ends;
     [0, 1, 2].map(|axis| (a[axis] + b[axis]) / 2)
