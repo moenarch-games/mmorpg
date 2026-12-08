@@ -145,6 +145,8 @@ mod tests {
                 .unwrap();
         let lods = descriptor_lods(&json).unwrap();
         assert_eq!(lods.len(), KIT_ENTRIES.len());
-        assert!(lods.iter().all(|l| l.levels.len() == 3));
+        // Three levels before asset-tooling #1000 added a declared `lodChain` with a fourth
+        // (and a lower LOD0); either chain draws, coarsest last.
+        assert!(lods.iter().all(|l| l.levels.len() >= 3));
     }
 }
