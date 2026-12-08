@@ -266,6 +266,8 @@ struct Collider {
     r: f32,
     bottom: f32,
     top: f32,
+    /// The trimmed box's top: the capsule's, but for a ball above its box (#1692).
+    box_top: f32,
 }
 
 impl Collider {
@@ -277,11 +279,13 @@ impl Collider {
             .capsule(Vec3i::new(half[0], half[1], half[2]));
         let height = 2. * half[1] as f32;
         let bottom = trim[0] as f32;
+        let box_top = height - trim[1] as f32;
         Self {
             r: r * CM_PER_UNIT,
             bottom: bottom * CM_PER_UNIT,
             // A body wider than tall is a ball on its feet, above its box (#1692).
-            top: (height - trim[1] as f32).max(bottom + 2. * r) * CM_PER_UNIT,
+            top: box_top.max(bottom + 2. * r) * CM_PER_UNIT,
+            box_top: box_top * CM_PER_UNIT,
         }
     }
 
@@ -757,7 +761,7 @@ fn audit_sized(
         body,
         plan,
         height_of,
-        sizes: [drawn_cm, hurt_cm, collider.top - collider.bottom],
+        sizes: [drawn_cm, hurt_cm, collider.box_top - collider.bottom],
     }
 }
 
@@ -1740,7 +1744,7 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
             body: format!("Humanoid holding {family:?}"),
             plan: BodyPlan::Humanoid,
             height_of: "Player".into(),
-            sizes: [drawn_cm, PLAYER_CM, player.top - player.bottom],
+            sizes: [drawn_cm, PLAYER_CM, player.box_top - player.bottom],
         };
         report_body(&mut all.report, &audited);
         if family == WeaponFamily::Sword {
