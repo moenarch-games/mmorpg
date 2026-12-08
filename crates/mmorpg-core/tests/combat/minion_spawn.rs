@@ -23,6 +23,8 @@ const WEST: u16 = 49_152;
 const HIGH: i32 = 400;
 /// A skeleton's half height.
 const SKELETON_HALF: f32 = 80.0;
+const NECROMANCER: u8 = 3;
+const DRUID: u8 = 6;
 
 /// A box collider with its top at `top`, centred at `(x, z)`.
 fn slab(id: u32, [x, z]: [i32; 2], top: i32, half: [i32; 3]) -> StaticCollider {
@@ -71,6 +73,11 @@ struct Summoner {
 impl Summoner {
     /// A level-6 Necromancer at the spawn, or with its feet at `feet`, facing `facing`.
     fn new(content: Arc<ZoneContent>, feet: Option<[i32; 3]>, facing: u16) -> Self {
+        Self::of_class(NECROMANCER, content, feet, facing)
+    }
+
+    /// A level-6 character of `class`, as [`Self::new`].
+    fn of_class(class: u8, content: Arc<ZoneContent>, feet: Option<[i32; 3]>, facing: u16) -> Self {
         let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
         zone.add_player(1).unwrap();
         let mut zone = classes::at_level(zone, 1, 6);
@@ -82,7 +89,7 @@ impl Summoner {
             sequence: 0,
             events: Vec::new(),
         };
-        summoner.send(ZoneCommand::ChooseClass { class: 3, sex: 1 });
+        summoner.send(ZoneCommand::ChooseClass { class, sex: 1 });
         summoner.send(arena::stand(facing));
         summoner.ticks(t30(30));
         summoner
@@ -186,6 +193,46 @@ fn a_skeleton_raised_with_its_back_to_a_ledge_rises_on_the_ledge() {
         skeleton.position
     );
     assert!(skeleton.position[2] > -50.0, "{:?}", skeleton.position);
+
+    // Its formation slot still hangs in the air: it walks toward the slot and holds at the
+    // edge (#1753) instead of stepping off.
+    summoner.ticks(t30(180));
+    let minions = summoner.minions();
+    let [skeleton] = minions.as_slice() else {
+        panic!("one skeleton: {minions:?}");
+    };
+    let at = skeleton.position;
+    assert!(
+        rise(&summoner, skeleton).abs() < 10.0,
+        "still on the plateau: {at:?}"
+    );
+    assert!(
+        at[2] > -50.0 && at[2] < 0.0,
+        "at the edge behind its summoner: {at:?}"
+    );
+}
+
+#[test]
+fn a_companion_called_at_a_ledge_keeps_to_the_ledge() {
+    // The same plateau for a Druid's wolf (#1753): it rises beside its owner and never follows
+    // its slot down.
+    let plateau = slab(2, [0, 2_000], HIGH, [3_000, 50, 2_050]);
+    let mut summoner = Summoner::of_class(DRUID, content(vec![plateau]), Some([0, HIGH, 0]), NORTH);
+    summoner.send(ZoneCommand::UseAbility {
+        ability: ids::CALL_COMPANION.get(),
+        target: None,
+        facing: None,
+    });
+    summoner.ticks(t30(300));
+    let minions = summoner.minions();
+    let [wolf] = minions.as_slice() else {
+        panic!("one companion: {minions:?} {:?}", summoner.errors());
+    };
+    let feet = summoner.position()[1] - mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1] as f32;
+    let half = mmorpg_core::COMPANION_HALF_EXTENTS_UNITS[1] as f32;
+    let at = wolf.position;
+    assert!((at[1] - half - feet).abs() < 10.0, "on the plateau: {at:?}");
+    assert!(at[2] > -50.0, "{at:?}");
 }
 
 #[test]
