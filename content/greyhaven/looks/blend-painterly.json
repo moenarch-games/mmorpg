@@ -1,0 +1,65 @@
+{
+  "note": "Blend leaning painterly (#1727, about two thirds painterly, one third grounded): the painterly look's warm sun against cool sky fill and blue bounce, its backlit, matte leaves and wide sun halo, its broad, simplified value planes; but grounded's restraint: Greyhaven's hue-stable tone mapping instead of ACES's punch, saturation near neutral (the shade's saturation boost, which exaggerated the ground's and rock's speckle, mostly gone), shade that falls a step deeper than painterly's lifted masses (no lift, gamma near neutral), and thinner ground mist so the cool aerial haze sits in the distance instead of veiling the foreground. Leaves sap green rather than lime; earth and stone close to their own colour.",
+  "tonemapping": "tonyMcMapface",
+  "exposure": 0.55,
+  "grade": {
+    "day": {
+      "temperature": 0.0,
+      "tint": 0.0,
+      "postSaturation": 1.12,
+      "shadows": { "saturation": 1.08, "contrast": 1.0, "gamma": 1.02 },
+      "midtones": { "saturation": 1.14, "contrast": 1.04 },
+      "highlights": { "saturation": 0.97, "gain": 0.98 }
+    },
+    "golden": {
+      "temperature": 0.016,
+      "tint": 0.001,
+      "postSaturation": 1.14,
+      "shadows": { "saturation": 1.1, "contrast": 1.0, "gamma": 1.02 },
+      "midtones": { "saturation": 1.18, "contrast": 1.04 },
+      "highlights": { "saturation": 1.0, "gain": 0.99 }
+    },
+    "night": {
+      "exposure": 0.05,
+      "temperature": -0.04,
+      "tint": 0.006,
+      "postSaturation": 0.95,
+      "shadows": { "saturation": 1.08, "lift": 0.002, "gamma": 1.0 },
+      "midtones": { "saturation": 1.02, "contrast": 1.0 }
+    }
+  },
+  "forestInterior": 0.8,
+  "light": {
+    "sunTint": [1.0, 0.86, 0.66],
+    "sun": 1.0,
+    "sky": 1.5,
+    "bounce": 1.6,
+    "bounceTint": [0.62, 0.78, 1.25],
+    "moon": 1.05
+  },
+  "fog": {
+    "tint": [0.85, 0.95, 1.13],
+    "amount": 0.72,
+    "glow": 1.5,
+    "glowExponent": 0.8,
+    "glowTint": [1.0, 0.91, 0.78]
+  },
+  "mist": {
+    "tint": [1.06, 1.0, 0.92],
+    "amount": 0.65,
+    "glow": 1.3,
+    "glowExponent": 0.9,
+    "glowTint": [1.0, 0.9, 0.74]
+  },
+  "bloom": {
+    "intensity": 0.14,
+    "lowFrequencyBoost": 0.75,
+    "threshold": 0.85,
+    "thresholdSoftness": 0.55,
+    "energyConserving": false
+  },
+  "occlusion": { "radius": 1.45, "thickness": 1.3 },
+  "foliage": { "tint": [0.9, 1.06, 0.68], "roughness": 1.0, "backlight": 2.0 },
+  "woodAndRock": { "tint": [0.96, 0.95, 0.91] },
+  "ground": { "tint": [0.92, 0.92, 0.86] }
+}

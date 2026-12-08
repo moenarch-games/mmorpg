@@ -1,0 +1,65 @@
+{
+  "note": "Blend leaning grounded (#1727, about one third painterly, two thirds grounded): grounded's restraint (AgX's natural roll-off, saturation below neutral, olive greens, greyer bark and stone, most of its distance fog for depth, shade that falls off deep), warmed by the painterly look's light: an amber-tinted sun against a cool, blue sky and bounce fill, so shadows read as cool colour rather than green-brown murk, and leaves that glow when backlit. Fill and exposure a little above grounded's so characters in shade stay readable; ground and rock tints neutral so their speckle stays quiet.",
+  "tonemapping": "agx",
+  "exposure": 0.5,
+  "grade": {
+    "day": {
+      "temperature": 0.0,
+      "tint": 0.002,
+      "postSaturation": 0.95,
+      "shadows": { "saturation": 0.9, "contrast": 1.05, "gamma": 0.98 },
+      "midtones": { "saturation": 0.97, "contrast": 1.1 },
+      "highlights": { "saturation": 0.9, "gain": 1.0 }
+    },
+    "golden": {
+      "temperature": 0.016,
+      "tint": 0.002,
+      "postSaturation": 1.0,
+      "shadows": { "saturation": 0.93, "contrast": 1.05, "gamma": 0.98 },
+      "midtones": { "saturation": 1.02, "contrast": 1.1 },
+      "highlights": { "saturation": 0.94, "gain": 1.0 }
+    },
+    "night": {
+      "exposure": 0.15,
+      "temperature": -0.035,
+      "tint": 0.003,
+      "postSaturation": 0.8,
+      "shadows": { "saturation": 0.95, "lift": 0.003, "gamma": 1.0 },
+      "midtones": { "contrast": 1.0 }
+    }
+  },
+  "forestInterior": 0.9,
+  "light": {
+    "sunTint": [1.0, 0.91, 0.78],
+    "sun": 1.0,
+    "sky": 1.1,
+    "bounce": 1.15,
+    "bounceTint": [0.74, 0.86, 1.12],
+    "moon": 1.0
+  },
+  "fog": {
+    "tint": [0.9, 0.96, 1.05],
+    "amount": 0.66,
+    "glow": 1.05,
+    "glowExponent": 1.0,
+    "glowTint": [1.0, 0.93, 0.82]
+  },
+  "mist": {
+    "tint": [1.0, 0.99, 0.96],
+    "amount": 0.85,
+    "glow": 1.05,
+    "glowExponent": 1.05,
+    "glowTint": [1.0, 0.92, 0.8]
+  },
+  "bloom": {
+    "intensity": 0.11,
+    "lowFrequencyBoost": 0.65,
+    "threshold": 1.0,
+    "thresholdSoftness": 0.5,
+    "energyConserving": false
+  },
+  "occlusion": { "radius": 1.35, "thickness": 1.15 },
+  "foliage": { "tint": [0.9, 0.93, 0.72], "backlight": 1.6 },
+  "woodAndRock": { "tint": [0.92, 0.91, 0.88] },
+  "ground": { "tint": [0.92, 0.9, 0.85] }
+}
