@@ -152,6 +152,12 @@ pub enum Scenario {
     /// A level 3 Warden 17 m south of a Bog Toad on the Heron Pool's rim (#1000), facing it:
     /// its spit at range, its hop up close.
     BogToad,
+    /// A level 4 Warden 12 m west of a Mirefin Lurker on Eastwater Fen's wet ground (#1704),
+    /// facing it: its claw rake and its bite.
+    MirefinFen,
+    /// A level 6 Necromancer 3 m south of a Grain Rat on Millbrook Farm's flat yard (#1704),
+    /// facing it: raise a skeleton and send it at the rat.
+    RaisedSkeleton,
     /// A level 10 Warden on the Greyfang cave's north approach, where the Redbrand cavern review
     /// starts, facing in: strong enough to fight through the mouth's spiders and its Redbrand camp
     /// and walk the whole authored mouth (#1307).
@@ -237,6 +243,8 @@ impl Scenario {
             Self::BadgerSett => "badger-sett",
             Self::HighlandRam => "highland-ram",
             Self::BogToad => "bog-toad",
+            Self::MirefinFen => "mirefin-fen",
+            Self::RaisedSkeleton => "raised-skeleton",
             Self::GreyfangMouth => "greyfang-mouth",
             Self::RogueRedbrands => "rogue-redbrands",
             Self::Ironback => "ironback",
@@ -260,6 +268,7 @@ impl Scenario {
             | Self::BadgerSett
             | Self::HighlandRam
             | Self::BogToad
+            | Self::MirefinFen
             | Self::GreyfangMouth
             | Self::Ironback
             | Self::RedbrandDeserter
@@ -319,7 +328,7 @@ impl Scenario {
                 class: PlayerClass::Arcanist,
                 sex: Sex::Female,
             },
-            Self::NecromancerDrain => ClassChoice {
+            Self::NecromancerDrain | Self::RaisedSkeleton => ClassChoice {
                 class: PlayerClass::Necromancer,
                 sex: Sex::Male,
             },
@@ -379,6 +388,7 @@ impl Scenario {
             | Self::RangerRapidFire
             | Self::RangerPowerDraw
             | Self::NecromancerCasts
+            | Self::RaisedSkeleton
             | Self::ClericCasts
             | Self::DruidCasts
             | Self::WardenWarcry => 6,
@@ -395,7 +405,7 @@ impl Scenario {
             // The wildlife reviews (#998-#1000): about the creature's own level.
             Self::BadgerSett => 2,
             Self::BogToad | Self::WolfrunNotch => 3,
-            Self::HighlandRam => 4,
+            Self::HighlandRam | Self::MirefinFen => 4,
             Self::MantleLow
             | Self::MantleMid
             | Self::MantleHigh
@@ -481,6 +491,10 @@ impl Scenario {
             // On the Heron Pool's level rim 17.6 m south of Bog Toad 3240 at (54 124, 14 880);
             // facing north at it.
             Self::BogToad => ([54_124, 13_120], 0),
+            // 12 m west of Mirefin Lurker 800 at (14 850, -7 100); facing east at it.
+            Self::MirefinFen => ([13_650, -7_100], 16_384),
+            // 3 m south of Grain Rat 203 at (6 900, 4 700); facing north at it.
+            Self::RaisedSkeleton => ([6_900, 4_400], 0),
             // On the quarry gateway's floor along its north side, 14 m west-south-west of Redbrand
             // Bandit 401 at (-1 600, -10 300), the first bandit a Rogue walking east comes near;
             // its neighbours 403 and 411 stand within its assist radius and no other bandit does.
