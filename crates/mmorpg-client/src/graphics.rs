@@ -2648,6 +2648,17 @@ mod tests {
                     false,
                     true,
                 ),
+                // A sword stowed at the right hip.
+                (
+                    "sword-hip",
+                    PlayerClass::Warden,
+                    None,
+                    -1.,
+                    0.7,
+                    -0.05,
+                    false,
+                    false,
+                ),
             ] {
                 let mut zone =
                     ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();

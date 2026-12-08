@@ -759,7 +759,7 @@ function poseOffhand(model: THREE.Object3D, arm: OffhandArm | null, layers: read
  * A figure's body surface at rest (#1718 slice 2b, `units::surface`): its body joints' positions, its clothes' reach and
  * each body joint's rest matrix in the model's frame, measured once when the unit is created.
  */
-type Surface = { joints: Float64Array; shell: Float64Array; rest: Map<string, Float64Array> };
+type Surface = { joints: Float64Array; shell: Float64Array; rest: Map<string, Float64Array>; contact: Float64Array; diagonal: Float64Array };
 const surfaces = new WeakMap<THREE.Object3D, Surface | null>();
 const restInverse = new THREE.Matrix4();
 const restMatrix = new THREE.Matrix4();
@@ -823,22 +823,31 @@ function surfaceAtRest(model: THREE.Object3D): Surface | null {
     }
     return shellJoints.has(mesh.skeleton.bones[best]?.name ?? "");
   };
-  const surface = { joints, shell: garmentShell(joints, pointsIn(model, 16_000, carried)), rest };
+  const contact = pointsIn(model, 12_000, carried);
+  // A long item stowed across the back lies from the right hip to the left shoulder.
+  const diagonal = new Float64Array(6);
+  for (const [index, name] of ["thigh_r", "upperarm_l"].entries()) {
+    const joint = model.getObjectByName(name);
+    if (joint) { restPoint.setFromMatrixPosition(restMatrix.multiplyMatrices(restInverse, joint.matrixWorld)).toArray(diagonal, index * 3); }
+  }
+  const surface = { joints, shell: garmentShell(joints, contact), rest, contact, diagonal };
   surfaces.set(model, surface);
   return surface;
 }
 
 const seatScratch = new Float64Array(16);
+const NO_DIAGONAL = new Float64Array(0);
 
 /**
  * `place` of an item on a body-surface socket (`onBodySurface`) seated on the body's surface at rest (#1718 slice 2b,
  * `surface::seat_shift`), for the item whose vertices are `points` in the place's frame; the place itself off the body.
  */
-function seated(surface: Surface | null, place: Place, points: Float64Array): Place {
+function seated(surface: Surface | null, place: Place, points: Float64Array, across = false): Place {
   const joint = surface?.rest.get(place.joint.name);
   if (!surface || !joint || points.length === 0) { return place; }
   seatScratch.set(place.matrix.elements);
-  const matrix = new THREE.Matrix4().fromArray(seatPlace(seatScratch, joint, points, surface.joints, surface.shell));
+  const matrix = new THREE.Matrix4().fromArray(seatPlace(seatScratch, joint, points, surface.joints, surface.shell, surface.contact,
+    across ? surface.diagonal : NO_DIAGONAL));
   return { joint: place.joint, matrix };
 }
 
@@ -856,7 +865,7 @@ function seatWorn(model: THREE.Object3D, held: HeldItems | null): void {
   const surface = surfaceAtRest(model);
   for (const item of held.items) {
     if (!onBodySurface(item.socket)) { continue; }
-    item.home = seated(surface, item.home, pointsOfItem(item, 512));
+    item.home = seated(surface, item.home, pointsOfItem(item, 256));
     item.holder.matrix.copy(item.home.matrix);
   }
 }
@@ -1152,7 +1161,8 @@ function socketPlace(model: THREE.Object3D, held: HeldItems, item: HeldItem, id:
     const joint = socket ? jointOf(model, held.joints, socket.joint) : null;
     place = socket && joint ? { joint, matrix: gripPlace(socket.matrix, item.scale, item.gripInverse) } : null;
     // A back, hip or belt place sits on the body's surface (#1718 slice 2b).
-    if (place && onBodySurface(id)) { place = seated(surfaces.get(model) ?? null, place, pointsOfItem(item, 512)); }
+    // Stowed across the back (on the chest's joint), a long haft or blade lies diagonally.
+    if (place && onBodySurface(id)) { place = seated(surfaces.get(model) ?? null, place, pointsOfItem(item, 256), place.joint.name === "spine_03"); }
     item.places.set(id, place);
   }
   return place;

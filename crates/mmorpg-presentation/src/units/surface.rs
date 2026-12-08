@@ -229,6 +229,220 @@ fn seat_shift_counted(points: &[V], body: &Body, tests: &mut usize) -> Option<V>
 /// Steps [`seat_shift`] takes at most toward the surface.
 const SEAT_STEPS: u8 = 8;
 
+/// How far sideways (metres) a body vertex may lie from an item vertex's line along the normal
+/// and still meet it ([`contact_shift`]).
+pub const CONTACT_REACH: f64 = 0.015;
+
+/// The outward normal of the body at the item whose vertices are at `points`: from the nearest
+/// segment's axis through the item's middle, square to the segment (so a weapon at the hip is
+/// pushed out sideways, not up the leg). `None` for an item on the axis.
+#[must_use]
+pub fn normal_at(points: &[V], body: &Body) -> Option<V> {
+    if points.is_empty() {
+        return None;
+    }
+    let count = points.len() as f64;
+    let middle = points
+        .iter()
+        .fold([0.; 3], |sum, &p| add(sum, p))
+        .map(|v| v / count);
+    let ((a, b), at) = body
+        .segments
+        .iter()
+        .zip(&body.reach)
+        .map(|(&(a, b), reach)| {
+            let (at, t) = nearest_on(middle, a, b);
+            ((a, b), (at, length(sub(middle, at)) - reach_at(reach, t)))
+        })
+        .min_by(|x, y| x.1.1.total_cmp(&y.1.1))
+        .map(|(ends, (at, _))| (ends, at))?;
+    let out = sub(middle, at);
+    let along = norm(sub(b, a));
+    let square = sub(out, along.map(|v| v * dot(out, along)));
+    (length(square) > 1e-6).then(|| norm(square))
+}
+
+/// How far along `normal` the item whose vertices are at `points` moves to touch the body whose
+/// vertices are at `body`: until no body vertex in line with an item vertex (within
+/// [`CONTACT_REACH`] of its line along the normal) lies further out than it, one of them just
+/// touching. Negative pulls a floating item in. `None` where no body vertex is in line with the
+/// item.
+#[must_use]
+pub fn contact_shift(points: &[V], body: &[V], normal: V) -> Option<f64> {
+    let reach2 = CONTACT_REACH * CONTACT_REACH;
+    let mut shift: Option<f64> = None;
+    for &p in points {
+        for &q in body {
+            let d = sub(q, p);
+            let along = dot(d, normal);
+            let side = dot(d, d) - along * along;
+            if side <= reach2 {
+                shift = Some(shift.map_or(along, |known: f64| known.max(along)));
+            }
+        }
+    }
+    shift
+}
+
+/// A column-major affine matrix applied to `p`.
+fn apply(m: &[f64; 16], p: V) -> V {
+    std::array::from_fn(|r| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
+}
+
+/// The product `a × b` of column-major matrices.
+fn product(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
+    std::array::from_fn(|i| {
+        let (row, column) = (i % 4, i / 4);
+        (0..4).map(|k| a[k * 4 + row] * b[column * 4 + k]).sum()
+    })
+}
+
+/// The inverse of a column-major affine matrix.
+fn inverse(m: &[f64; 16]) -> [f64; 16] {
+    let a = |r: usize, c: usize| m[c * 4 + r];
+    let det = a(0, 0) * (a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1))
+        - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0))
+        + a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0));
+    let det = if det.abs() < 1e-12 { 1e-12 } else { det };
+    let inv = |r: usize, c: usize| {
+        let (r1, r2) = ((c + 1) % 3, (c + 2) % 3);
+        let (c1, c2) = ((r + 1) % 3, (r + 2) % 3);
+        (a(r1, c1) * a(r2, c2) - a(r1, c2) * a(r2, c1)) / det
+    };
+    let mut out = [0.; 16];
+    for r in 0..3 {
+        for c in 0..3 {
+            out[c * 4 + r] = inv(r, c);
+        }
+        out[12 + r] = -(0..3).map(|c| inv(r, c) * m[12 + c]).sum::<f64>();
+    }
+    out[15] = 1.;
+    out
+}
+
+/// How far the item whose vertices are at `points` (model space) stands off the body it rests
+/// on (metres, negative into it), as [`seat_place`] seats it: along the normal behind its `grip`
+/// for an item across the back, else through its middle, against the body's vertices in line
+/// with it, else against the skeleton's surface.
+#[must_use]
+pub fn touch(points: &[V], seating: &Seating<'_>, grip: Option<V>) -> f64 {
+    grip.map_or_else(
+        || normal_at(points, seating.body),
+        |grip| normal_at(&[grip], seating.body),
+    )
+    .and_then(|out| contact_shift(points, seating.contact, out))
+    .map_or_else(|| gap(points, seating.body), |shift| -shift)
+}
+
+/// Whether an item whose vertices are at `points` (its own frame, its length along +Y) is long
+/// and narrow: a haft or blade a body carries diagonally across its back, not a shield.
+#[must_use]
+pub fn long_and_narrow(points: &[V]) -> bool {
+    let extent = |axis: usize| {
+        let low = points.iter().map(|p| p[axis]).fold(f64::MAX, f64::min);
+        let high = points.iter().map(|p| p[axis]).fold(f64::MIN, f64::max);
+        (high - low).max(0.)
+    };
+    let (x, y, z) = (extent(0), extent(1), extent(2));
+    y > LONG_ITEM && x.max(z) < NARROW_SHARE * y
+}
+
+/// Longer than this (metres) an item carried on the back lies diagonally across it.
+const LONG_ITEM: f64 = 0.8;
+/// Narrower than this share of its length, an item is a haft or a blade, not a shield.
+const NARROW_SHARE: f64 = 0.45;
+/// Passes [`seat_place`] takes at most to settle an item where it touches.
+const SEAT_PASSES: u8 = 4;
+
+/// How an item comes to rest on a figure's body (#1718 slice 2b): its body's surface (for the
+/// outward normal), its trunk and thigh vertices at rest (for the contact) and, for a long item
+/// stowed across the back, the line from the hip to the opposite shoulder it lies along.
+pub struct Seating<'a> {
+    pub body: &'a Body,
+    pub contact: &'a [V],
+    pub diagonal: Option<(V, V)>,
+}
+
+/// An item's `place` (column-major, in its joint's frame) seated on the body (#1718 slice 2b):
+/// a long, narrow item stowed across the back first turned about its grip to lie along the
+/// diagonal, its narrowest side to the back; then moved along the body's outward normal until it
+/// touches the body ([`contact_shift`]), or onto the skeleton's surface where no body vertex is
+/// in line with it ([`seat_shift`]). `joint` is the joint's model-space matrix at rest and
+/// `points` the item's vertices in the place's frame. The place as it is with nothing to seat.
+#[must_use]
+pub fn seat_place(
+    place: &[f64; 16],
+    joint: &[f64; 16],
+    points: &[V],
+    seating: &Seating<'_>,
+) -> [f64; 16] {
+    let mut world = product(joint, place);
+    let mut across: Option<V> = None;
+    if let Some((from, to)) = seating.diagonal.filter(|_| long_and_narrow(points)) {
+        let column = |c: usize| [world[c * 4], world[c * 4 + 1], world[c * 4 + 2]];
+        let scale = length(column(1)).max(1e-9);
+        let grip = [world[12], world[13], world[14]];
+        // Along the diagonal the way the item already points, up or down.
+        let mut along = norm(sub(to, from));
+        if dot(along, column(1)) < 0. {
+            along = along.map(|v| -v);
+        }
+        // Square to the back behind the grip, which sits behind the spine: held for the passes
+        // below, so the item stays across the back and is not pushed off sideways.
+        let out = normal_at(&[grip], seating.body).unwrap_or([0., 0., -1.]);
+        across = Some(out);
+        // Along the back's own plane, so the whole haft lies against it, not only where it touches.
+        let along = norm(sub(along, out.map(|v| v * dot(along, out))));
+        // Its narrowest side against the back.
+        let extent = |axis: usize| {
+            let low = points.iter().map(|p| p[axis]).fold(f64::MAX, f64::min);
+            let high = points.iter().map(|p| p[axis]).fold(f64::MIN, f64::max);
+            high - low
+        };
+        let (flat, side) = if extent(2) <= extent(0) {
+            (2, 0)
+        } else {
+            (0, 2)
+        };
+        let mut axes = [[0.; 3]; 3];
+        axes[1] = along;
+        axes[flat] = out;
+        // Right-handed: x = y × z.
+        axes[side] = if side == 0 {
+            crate::geometry::cross(axes[1], axes[2])
+        } else {
+            crate::geometry::cross(axes[0], axes[1])
+        };
+        for (c, axis) in axes.iter().enumerate() {
+            for r in 0..3 {
+                world[c * 4 + r] = axis[r] * scale;
+            }
+        }
+        world[12..15].copy_from_slice(&grip);
+    }
+    // A few passes: the normal at the item moves with it, so settle where it touches.
+    for _ in 0..SEAT_PASSES {
+        let placed: Vec<V> = points.iter().map(|&p| apply(&world, p)).collect();
+        let shift = across
+            .or_else(|| normal_at(&placed, seating.body))
+            .and_then(|out| {
+                let by = contact_shift(&placed, seating.contact, out)?;
+                Some(out.map(|v| v * by))
+            })
+            .or_else(|| seat_shift(&placed, seating.body));
+        let Some(shift) = shift else {
+            break;
+        };
+        for (axis, value) in shift.iter().enumerate() {
+            world[12 + axis] += value;
+        }
+        if length(shift) < 1e-3 {
+            break;
+        }
+    }
+    product(&inverse(joint), &world)
+}
+
 /// `socket` (an item's place in its `joint`'s frame) moved so the item, whose vertices are at
 /// `points` in its own frame, sits on the body's surface ([`seat_shift`]), the joint at `joint`
 /// in model space; the socket as it is without a shift.

@@ -2575,47 +2575,78 @@ mod surface_items {
             .collect()
     }
 
-    /// Each loadout's back, hip and belt items, their gap to the body before and after (cm).
+    /// How far each loadout's back, hip and belt items stand off the body they touch (cm,
+    /// negative into it) before and after seating, on the Ranger figure and the Warden dressed
+    /// in his class outfit: along the body's outward normal at the item, against the body's own
+    /// vertices in line with it (`surface::contact_shift`), else against the skeleton's surface.
     fn seats() -> Vec<(String, f64, f64)> {
-        let character = &asset(Kind::Ranger).model;
-        let rest = character.globals(&[]);
-        let body = character.surface_of(&rest).expect("the Ranger's body");
+        use mmorpg_presentation::units::{appearance::PlayerLook, garments::items::Wearer};
+        let warden = super::super::garments::dressed(
+            Wearer::Class(Some(PlayerClass::Warden)),
+            [None; 4],
+            None,
+            PlayerLook::resolve(mmorpg_core::Sex::Male, None),
+        )
+        .expect("the Warden's look (scripts/fetch-bundles.sh)")
+        .model;
         let mut rows = Vec::new();
-        for &loadout in Loadout::VARIANTS {
-            let equipment = super::super::Equipment::loadout(loadout);
-            for (index, (model, joint, matrix)) in equipment.items.iter().enumerate() {
-                let points = model.rest_points(SEAT_POINTS);
-                let mut places = Vec::new();
-                if equipment.surface.get(index).copied().unwrap_or(false) {
-                    places.push((false, *joint, *matrix));
-                }
-                if let Some(Some((stowed, at))) = equipment.stowed.get(index) {
-                    places.push((true, *stowed, *at));
-                }
-                for (stowed, joint, matrix) in places {
-                    let node = character.node(joint).expect("a socket joint");
-                    let before =
-                        surface::gap(&placed(&rest, node, &matrix.elements, &points), &body);
-                    let seated = equipment.seated(character, index, stowed, joint, &matrix);
-                    let after =
-                        surface::gap(&placed(&rest, node, &seated.elements, &points), &body);
-                    let place = if stowed { "stowed" } else { "worn" };
-                    rows.push((
-                        format!("{loadout:?} item {index} {place} on {joint}"),
-                        before * 100.,
-                        after * 100.,
-                    ));
+        for (figure, character) in [("Ranger", &asset(Kind::Ranger).model), ("Warden", warden)] {
+            let rest = character.globals(&[]);
+            let body = character.surface_of(&rest).expect("a body");
+            let contact = &character.rest_body().expect("a rest body").points;
+            let seating = surface::Seating {
+                body: &body,
+                contact,
+                diagonal: None,
+            };
+            for &loadout in Loadout::VARIANTS {
+                let equipment = super::super::Equipment::loadout(loadout);
+                for (index, (model, joint, matrix)) in equipment.items.iter().enumerate() {
+                    let points = model.rest_points(SEAT_POINTS);
+                    let mut places = Vec::new();
+                    if equipment.surface.get(index).copied().unwrap_or(false) {
+                        places.push((false, *joint, *matrix));
+                    }
+                    if let Some(Some((stowed, at))) = equipment.stowed.get(index) {
+                        places.push((true, *stowed, *at));
+                    }
+                    for (stowed, joint, matrix) in places {
+                        let node = character.node(joint).expect("a socket joint");
+                        let before = surface::touch(
+                            &placed(&rest, node, &matrix.elements, &points),
+                            &seating,
+                            None,
+                        );
+                        let seated = equipment.seated(character, index, stowed, joint, &matrix);
+                        // An item across the back touches behind its grip.
+                        let item: Vec<[f64; 3]> = points.iter().map(|p| p.map(f64::from)).collect();
+                        let grip =
+                            (stowed && joint == "spine_03" && surface::long_and_narrow(&item))
+                                .then(|| placed(&rest, node, &seated.elements, &[[0.; 3]])[0]);
+                        let after = surface::touch(
+                            &placed(&rest, node, &seated.elements, &points),
+                            &seating,
+                            grip,
+                        );
+                        let place = if stowed { "stowed" } else { "worn" };
+                        rows.push((
+                            format!("{figure} {loadout:?} item {index} {place} on {joint}"),
+                            before * 100.,
+                            after * 100.,
+                        ));
+                    }
                 }
             }
         }
         rows
     }
 
+    /// Every back, hip and belt item touches the body (#1718 slice 2b): its contact within 1 cm.
     #[test]
     fn back_hip_and_belt_items_rest_on_the_body() {
         for (name, before, after) in seats() {
             assert!(
-                after.abs() < 0.3,
+                after.abs() < 1.,
                 "{name}: {after:.1} cm off the body after seating ({before:.1} cm before)"
             );
         }

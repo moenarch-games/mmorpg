@@ -202,10 +202,12 @@ pub fn garment_shell(joints: &[f64], points: &[f64]) -> Result<Vec<f64>, JsError
     )
 }
 
-/// An item's place (column-major matrix in its joint's frame) seated on the body's surface
-/// (#1718 slice 2b, `surface::seat_shift`): the joint's model-space matrix at rest, the item's
-/// vertices in the place's frame, the figure's body joints at rest and its clothes' reach. The
-/// place as it is when nothing seats it.
+/// An item's place (column-major matrix in its joint's frame) seated on the body (#1718 slice
+/// 2b, `surface::seat_place`): the joint's model-space matrix at rest, the item's vertices in the
+/// place's frame, the figure's body joints at rest, its clothes' reach, its trunk and thigh
+/// vertices at rest (`surfaceJoints().shell`, flat) and, for a long item stowed across the back,
+/// the right hip's and left shoulder's positions at rest (six values, else none). The place as
+/// it is when nothing seats it.
 #[wasm_bindgen(js_name = seatPlace)]
 pub fn seat_place(
     place: &[f64],
@@ -213,46 +215,28 @@ pub fn seat_place(
     points: &[f64],
     joints: &[f64],
     shell: &[f64],
+    contact: &[f64],
+    diagonal: &[f64],
 ) -> Result<Vec<f64>, JsError> {
-    if place.len() != 16 || joint.len() != 16 {
+    use mmorpg_presentation::units::surface;
+    let (Ok(place), Ok(joint)) = (<[f64; 16]>::try_from(place), <[f64; 16]>::try_from(joint))
+    else {
         return Err(JsError::new("a place and a joint are 4×4 matrices"));
-    }
+    };
     let body = surface_body(joints, shell)?;
-    let both: Vec<f64> = (0..16)
-        .map(|i| {
-            let (row, column) = (i % 4, i / 4);
-            (0..4)
-                .map(|k| joint[k * 4 + row] * place[column * 4 + k])
-                .sum()
-        })
-        .collect();
-    let world: Vec<[f64; 3]> = points_of(points)
-        .into_iter()
-        .map(|p| {
-            std::array::from_fn(|r| {
-                both[r] * p[0] + both[4 + r] * p[1] + both[8 + r] * p[2] + both[12 + r]
-            })
-        })
-        .collect();
-    let mut seated = place.to_vec();
-    if let Some(shift) = mmorpg_presentation::units::surface::seat_shift(&world, &body) {
-        // The shift into the joint's frame, through the inverse of its linear part.
-        let m = |r: usize, c: usize| joint[c * 4 + r];
-        let det = m(0, 0) * (m(1, 1) * m(2, 2) - m(1, 2) * m(2, 1))
-            - m(0, 1) * (m(1, 0) * m(2, 2) - m(1, 2) * m(2, 0))
-            + m(0, 2) * (m(1, 0) * m(2, 1) - m(1, 1) * m(2, 0));
-        if det.abs() > 1e-12 {
-            let inverse = |r: usize, c: usize| {
-                let (r1, r2) = ((c + 1) % 3, (c + 2) % 3);
-                let (c1, c2) = ((r + 1) % 3, (r + 2) % 3);
-                (m(r1, c1) * m(r2, c2) - m(r1, c2) * m(r2, c1)) / det
-            };
-            for r in 0..3 {
-                seated[12 + r] += (0..3).map(|c| inverse(r, c) * shift[c]).sum::<f64>();
-            }
-        }
-    }
-    Ok(seated)
+    let contact = points_of(contact);
+    let seating = surface::Seating {
+        body: &body,
+        contact: &contact,
+        diagonal: (diagonal.len() == 6).then(|| {
+            (
+                [diagonal[0], diagonal[1], diagonal[2]],
+                [diagonal[3], diagonal[4], diagonal[5]],
+            )
+        }),
+    };
+    let seated = surface::seat_place(&place, &joint, &points_of(points), &seating);
+    Ok(seated.to_vec())
 }
 
 /// The shared clearing of a book on the relaxed left hand (#1718 slice 2b,

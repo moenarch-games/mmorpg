@@ -230,8 +230,9 @@ export function garmentShell(joints: Float64Array, points: Float64Array): Float6
 }
 
 /** An item's place (a matrix in its joint's frame) seated on the body's surface at rest (#1718 slice 2b). */
-export function seatPlace(place: Float64Array, joint: Float64Array, points: Float64Array, joints: Float64Array, shell: Float64Array): Float64Array {
-  return generated.seatPlace(place, joint, points, joints, shell);
+export function seatPlace(place: Float64Array, joint: Float64Array, points: Float64Array, joints: Float64Array, shell: Float64Array,
+  contact: Float64Array, diagonal: Float64Array): Float64Array {
+  return generated.seatPlace(place, joint, points, joints, shell, contact, diagonal);
 }
 
 /** Shared clearing of a book on the relaxed left hand (#1718 slice 2b) after the provider mixes the clips. */

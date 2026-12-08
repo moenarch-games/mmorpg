@@ -1178,16 +1178,22 @@ impl Model {
         Some(joints)
     }
 
-    /// How far this figure's clothes reach over its body (#1718 slice 2b, `surface::shell`),
-    /// measured once from its trunk and thigh vertices in its rest pose.
+    /// How far this figure's clothes reach over its body (#1718 slice 2b, `surface::shell`).
     fn shell(&self) -> Option<[[f64; surface::SHELL_BINS]; 4]> {
-        type Shells = HashMap<usize, Option<[[f64; surface::SHELL_BINS]; 4]>>;
-        static SHELLS: OnceLock<Mutex<Shells>> = OnceLock::new();
+        self.rest_body().map(|rest| rest.shell)
+    }
+
+    /// This figure's trunk and thigh vertices in its rest pose (#1718 slice 2b), the clothes and
+    /// plates its trunk and thighs carry, and how far they reach over its body
+    /// (`surface::shell`): measured once.
+    fn rest_body(&self) -> Option<&'static RestBody> {
+        type Bodies = HashMap<usize, Option<&'static RestBody>>;
+        static BODIES: OnceLock<Mutex<Bodies>> = OnceLock::new();
         let key = std::ptr::from_ref(self) as usize;
-        let shells = SHELLS.get_or_init(Mutex::default);
-        if let Some(&known) = shells
+        let bodies = BODIES.get_or_init(Mutex::default);
+        if let Some(&known) = bodies
             .lock()
-            .expect("the shells are not poisoned")
+            .expect("the rest bodies are not poisoned")
             .get(&key)
         {
             return known;
@@ -1203,7 +1209,7 @@ impl Model {
                 })
                 .collect();
             let palette = self.palette(&rest);
-            let points: Vec<[f64; 3]> = self
+            let all: Vec<[f64; 3]> = self
                 .primitives
                 .iter()
                 .flat_map(|primitive| primitive.positions.iter().zip(&primitive.influences))
@@ -1225,15 +1231,19 @@ impl Model {
                     })
                 })
                 .collect();
-            surface::shell(&bare, &points)
+            let step = all.len().div_ceil(CONTACT_POINTS).max(1);
+            let points: Vec<[f64; 3]> = all.iter().copied().step_by(step).collect();
+            &*Box::leak(Box::new(RestBody {
+                shell: surface::shell(&bare, &all),
+                points,
+            }))
         });
-        shells
+        bodies
             .lock()
-            .expect("the shells are not poisoned")
+            .expect("the rest bodies are not poisoned")
             .insert(key, measured);
         measured
     }
-
     /// Keeps a book resting on the left hand out of the body (#1718 slice 2b,
     /// `surface::clear_fit`), by as much as the hand holds it.
     fn fit_clear(&self, local: &mut [Rest], pose: &[Layer], socket: &M4, points: &[[f32; 3]]) {
@@ -1278,41 +1288,38 @@ impl Model {
         }
     }
 
-    /// `socket`, an item's place on `joint`, seated on this figure's body surface in its rest
-    /// pose (#1718 slice 2b, `surface::seat`), for the item whose vertices are `points` in its
-    /// own frame; the socket as it is for a figure without the skeleton's joints.
-    fn seat(&self, joint: &str, socket: &M4, points: &[[f32; 3]]) -> M4 {
+    /// `socket`, an item's place on `joint`, seated on this figure's body in its rest pose
+    /// (#1718 slice 2b, `surface::seat_place`): touching the body where it lies, and, `across` the
+    /// back, a long haft or blade first laid from the right hip to the left shoulder. `points`
+    /// are the item's vertices in its own frame; the socket as it is for a figure without the
+    /// skeleton's joints.
+    fn seat(&self, joint: &str, socket: &M4, points: &[[f32; 3]], across: bool) -> M4 {
         let rest = self.globals(&[]);
-        let (Some(node), Some(body)) = (self.node(joint), self.surface_of(&rest)) else {
+        let (Some(node), Some(body), Some(rest_body)) =
+            (self.node(joint), self.surface_of(&rest), self.rest_body())
+        else {
             return *socket;
         };
-        let placed = mul(&rest[node], socket);
-        let world: Vec<[f64; 3]> = points
-            .iter()
-            .map(|p| {
-                std::array::from_fn(|r| {
-                    f64::from(
-                        placed[r] * p[0]
-                            + placed[4 + r] * p[1]
-                            + placed[8 + r] * p[2]
-                            + placed[12 + r],
-                    )
-                })
-            })
-            .collect();
-        let Some(shift) = surface::seat_shift(&world, &body) else {
-            return *socket;
+        let at = |name: &str| {
+            self.node(name)
+                .map(|node| [rest[node][12], rest[node][13], rest[node][14]].map(f64::from))
         };
-        // The shift into the joint's frame: through its rotation and scale.
-        let j = &rest[node];
-        let scale = (j[0] * j[0] + j[1] * j[1] + j[2] * j[2]).sqrt().max(1e-6);
-        let q = rotation_of(j).map(f64::from);
-        let local = kit::qr([-q[0], -q[1], -q[2], q[3]], shift).map(|v| v / f64::from(scale));
-        let mut seated = *socket;
-        for (axis, delta) in local.iter().enumerate() {
-            seated[12 + axis] += *delta as f32;
-        }
-        seated
+        let diagonal = across
+            .then(|| Some((at("thigh_r")?, at("upperarm_l")?)))
+            .flatten();
+        let seating = surface::Seating {
+            body: &body,
+            contact: &rest_body.points,
+            diagonal,
+        };
+        let points: Vec<[f64; 3]> = points.iter().map(|p| p.map(f64::from)).collect();
+        surface::seat_place(
+            &socket.map(f64::from),
+            &rest[node].map(f64::from),
+            &points,
+            &seating,
+        )
+        .map(|value| value as f32)
     }
 
     /// Up to `most` of this model's vertices in its rest pose, sampled evenly: an item's shape
@@ -2739,7 +2746,16 @@ pub(super) struct Equipment {
 /// The vertices of a book a hand keeps out of the body, sampled evenly.
 const BOOK_POINTS: usize = 48;
 /// The vertices of an item seated on the body, sampled evenly.
-const SEAT_POINTS: usize = 512;
+const SEAT_POINTS: usize = 256;
+/// The trunk and thigh vertices of a figure an item is seated against, sampled evenly.
+const CONTACT_POINTS: usize = 12_000;
+
+/// A figure's trunk and thigh vertices in its rest pose and how far its clothes reach over its
+/// body (#1718 slice 2b).
+struct RestBody {
+    shell: [[f64; surface::SHELL_BINS]; 4],
+    points: Vec<[f64; 3]>,
+}
 
 /// What a hand does with an item (#1718): holds a two-handed item with the off hand too, or
 /// keeps a book on the relaxed left hand out of the body.
@@ -2806,7 +2822,13 @@ impl Equipment {
             let Some(item) = self.items.get(index).map(|(model, ..)| model) else {
                 return matrix.elements;
             };
-            character.seat(joint, &matrix.elements, &item.rest_points(SEAT_POINTS))
+            let across = stowed && joint == "spine_03";
+            character.seat(
+                joint,
+                &matrix.elements,
+                &item.rest_points(SEAT_POINTS),
+                across,
+            )
         });
         three_d_animation::Mat4 { elements: seated }
     }

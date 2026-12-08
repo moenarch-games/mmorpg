@@ -625,19 +625,28 @@ apply the same rules: the native posing and draws, and the browser through `mmor
 (`garmentShell`, `seatPlace`, `clearArmPose`).
 
 - **Back, hip and belt items** (the quiver and bow worn on the back, a weapon stowed across the
-  back or at a hip, the belt's throwables, the stowed crossbow) move along the line from the
-  nearest segment's axis through their middle until their nearest vertex rests on the surface.
-  This is measured once per figure in its rest pose, and the socket's joint carries the item
-  with the trunk after that. The bundle's socket orientations stay as authored.
+  back or at a hip, the belt's throwables, the stowed crossbow) touch the body where they lie.
+  Each moves along the body's outward normal (square to the nearest segment) until its vertices
+  meet the figure's own trunk and thigh vertices in line with them (within 1.5 cm), clothes and
+  plate included, one of them just touching. A first cut seated them on the skeleton's surface
+  widened to the clothes' furthest reach all round; on the Warden that reach is his cuirass's
+  width, and the owner saw the great axe floating off his back. A long haft or blade stowed
+  across the back (great axe, greatsword, maul, great hammer, spear, staff) is first turned about
+  its grip, which the draw clip reaches for, to lie from the right hip to the left shoulder in the
+  back's plane, its narrowest side to the back; a shield keeps its authored turn. This is measured
+  once per figure in its rest pose, and the socket's joint carries the item with the trunk after
+  that. No strap or harness holds them yet: the equipment library has none (asset-tooling).
 - **The tome** resting on the Arcanist's relaxed left hand is kept off his robe while the book
   grip holds: the left arm moves out by as far as the tome's deepest vertex lies in the clothes,
   the hand keeping its turn and the elbow its bend.
 
-On the Ranger figure, the deepest vertex of each item (cm, negative inside the surface), before
-→ after: the quiver −3.2 → 0, the bow worn on the back −6.5 → 0, a sword stowed at the hip
-−1.8 → 0, the great weapons across the back −3.5 to −4.0 → 0, the staffs −3.1 to −5.0 → 0, the
-stowed crossbow −14.8 → 0, and the shields +0.1 to +0.2 (resting on it already) → 0
-(`back_hip_and_belt_items_rest_on_the_body`). The tome on the Arcanist's robe: −1.5 → 0 standing,
+How far each item stands off the body it rests on (cm, negative into it), as authored → seated
+(`back_hip_and_belt_items_rest_on_the_body`, every item of every loadout within 1 cm): on the
+Warden in his class outfit the stowed great axe −6.7 → 0, the other great weapons −5.0 to −6.1,
+the staffs −5.4 to −7.2, the spears −1.2, a sword at the hip −5.4, the quiver −6.2 and the bow
+−8.2 → 0; on the Ranger figure the quiver +1.7 and the bow −1.2, a sword at the hip +2.7 and the
+mace +10.8 (both floating as authored), the great axe +5.9 → 0, and the stowed crossbow −29.8 → 0.
+The tome on the Arcanist's robe: −1.5 → 0 standing,
 −1.0 → 0 running (`the_tome_on_a_relaxed_hand_stays_out_of_the_body`). What still covers the
 tome's top edge in the close-up is the robe's own sleeve cuff, which hangs over the same hand.
 That is the book's socket on the hand (`hand_l.shield`), not the body.
@@ -670,7 +679,7 @@ forearm's axis reaches into the skeleton's trunk capsules, and where in the clip
 The rest (`TwoHand_Guard_Loop`, `_Run_Loop`, `_Swing_A`, `_Jump_Strike`, the running strikes,
 `Spear_Idle_Loop`, `Spear_Run_Strike`) keep the right arm out of the trunk.
 
-<img src="back-items.jpg" width="960" alt="A Ranger's quiver and bow and a Warden's sheathed great axe from behind, before and after: the items move to rest on the back">
+<img src="back-items.jpg" width="960" alt="The Warden's great axe stowed on his back from behind and the side, and the Ranger's quiver and bow, before and after: the axe floated off the back and now lies diagonally across it, the quiver rests on the back">
 
 *Before (left) and after (right): the Ranger's quiver and bow, and the Warden's great axe stowed
 across his back (`MMORPG_HELD_SHOTS=DIR cargo test -p mmorpg-client --lib held_item_shots --
