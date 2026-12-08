@@ -687,11 +687,43 @@ struct NaturePart {
 /// The coarsest level a settled tree, bush or rock casts into each sun cascade at least, nearest
 /// first (#1709, `docs/reviews/frame-budget/`): a part casts the same part (by
 /// [`NaturePart::kind`]) of that level instead, a masked part that level lacks casts no
-/// further, and any other casts itself. The two far cascades' receivers are 23 m and more away:
-/// there a tree the camera draws whole casts its first level, leaf cards and all. The second
-/// level's canopy shell without cards would change the canopies' self-shadowing at sunset
-/// (compared shots).
-const SHADOW_LEVEL_FLOORS: [usize; MAX_CASCADES] = [0, 0, 1, 1];
+/// further, and any other casts itself. The nearest cascade keeps the drawn level, leaf cards
+/// and all, for the dappled light round the viewer and the light shafts through the canopy; the
+/// others take the second level (#1719): a tree's bark and opaque canopy core without its leaf
+/// cards, a rock's or ruin's third mesh. Mid-distance canopies self-shadow a little more softly
+/// (the owner accepts it, #1719, after #1709 kept the first level), and the Wolfrun ruins' shadow
+/// passes take 1.0–1.2 ms less on high (`docs/reviews/ruins-atmosphere/`).
+const SHADOW_LEVEL_FLOORS: [usize; MAX_CASCADES] = [0, 2, 2, 2];
+
+/// Review knobs for timing and shots in one build (#1719): what the shipped frame draws unless a
+/// review asks otherwise ([`FrameRenderer::review`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Review {
+    /// The meadow kit's grass and flower cards are drawn ([`crate::nature::is_grass`]).
+    pub grass: bool,
+    /// The coarsest level settled nature casts into each sun cascade ([`SHADOW_LEVEL_FLOORS`]).
+    pub shadow_floors: [usize; MAX_CASCADES],
+    /// Light shafts at this resolution instead of the preset's.
+    pub shafts: Option<LightShafts>,
+    /// Ambient occlusion at this quality (`Some(None)` off) instead of the preset's.
+    pub occlusion: Option<Option<AmbientOcclusionQuality>>,
+    /// Water reflections at this scale, plane count and level bias instead of the preset's.
+    pub reflections: Option<(f32, u32, u32)>,
+    /// Leaves lit through from behind instead of as the preset says.
+    pub backlight: Option<bool>,
+}
+
+impl Review {
+    /// The shipped frame.
+    pub const SHIPPED: Self = Self {
+        grass: true,
+        shadow_floors: SHADOW_LEVEL_FLOORS,
+        shafts: None,
+        occlusion: None,
+        reflections: None,
+        backlight: None,
+    };
+}
 
 /// The `greyhaven-nature` library, uploaded once: its textures, then per entry, per level, its
 /// primitives. It fills in library order, all at once or a few items per frame
@@ -1048,6 +1080,7 @@ impl NatureGpu {
         draw: &crate::world::NatureDraw,
         parts: &[NaturePart],
         index: usize,
+        floors: [usize; MAX_CASCADES],
     ) -> ShadowCasting {
         let part = &parts[index];
         let same = |p: &&NaturePart| p.kind == part.kind && p.overlay == part.overlay;
@@ -1055,7 +1088,7 @@ impl NatureGpu {
         let last = crate::nature::level_count(draw.entry).saturating_sub(1);
         // The same kind's rank among the drawn level's parts, to pair repeated kinds in order.
         let rank = parts[..index].iter().filter(same).count();
-        for (cascade, floor) in SHADOW_LEVEL_FLOORS.into_iter().enumerate() {
+        for (cascade, floor) in floors.into_iter().enumerate() {
             let floor = floor.min(last);
             if floor <= draw.level {
                 continue;
@@ -1078,7 +1111,12 @@ impl NatureGpu {
     /// The instances of one drawn tree or rock level, tinted and, while it cross-fades,
     /// dithered ([`nature_appearance`]). A settled level casts its coarser stand-ins
     /// ([`Self::shadow`]).
-    fn instances(&self, draw: &crate::world::NatureDraw, out: &mut Vec<Instance>) {
+    fn instances(
+        &self,
+        draw: &crate::world::NatureDraw,
+        floors: [usize; MAX_CASCADES],
+        out: &mut Vec<Instance>,
+    ) {
         let Some(parts) = self.parts(draw) else {
             return;
         };
@@ -1090,7 +1128,7 @@ impl NatureGpu {
                 continue;
             }
             let shadow = if draw.fade >= 1. {
-                self.shadow(draw, parts, index)
+                self.shadow(draw, parts, index, floors)
             } else {
                 ShadowCasting::ALL
             };
@@ -1156,6 +1194,8 @@ pub(super) struct FrameRenderer {
     phase3: bool,
     /// Water v2 is drawn (#1530); off only for review's before shots.
     water_v2: bool,
+    /// Review knobs (#1719); [`Review::SHIPPED`] but for review timings and shots.
+    review: Review,
     /// The preset's foliage look, wind and colour grade (#1705) ...
     foliage: FoliageLook,
     color_grading: bool,
@@ -1277,6 +1317,7 @@ impl FrameRenderer {
             phase0: true,
             phase3: true,
             water_v2: true,
+            review: Review::SHIPPED,
             foliage: FoliageLook::default(),
             color_grading: true,
             phase1: true,
@@ -1501,6 +1542,26 @@ impl FrameRenderer {
         }
     }
 
+    /// Review only (#1719): draws with other [`Review`] knobs, for timings and shots in one
+    /// build. A change of shadow floors re-creates the drawn nature's instances.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn review(&mut self, review: Review) {
+        if review == self.review {
+            return;
+        }
+        if review.shadow_floors != self.review.shadow_floors {
+            for retained in mem::take(&mut self.nature_drawn).into_values() {
+                for id in retained.groups.into_iter().flatten() {
+                    self.world.remove_instance(id);
+                }
+            }
+        }
+        self.review = review;
+        self.apply_post();
+        self.apply_water();
+        self.apply_foliage();
+    }
+
     /// Review only (#1705): draws without phase 1's foliage wind, backlit leaves,
     /// alpha-to-coverage, kept back-face normals and colour grade, for before/after shots in
     /// one build. Cheap every frame.
@@ -1514,11 +1575,14 @@ impl FrameRenderer {
 
     /// The preset's foliage look on the nature library's plants, once per change.
     fn apply_foliage(&mut self) {
-        let look = if self.phase1 {
+        let mut look = if self.phase1 {
             self.foliage
         } else {
             FoliageLook::NONE
         };
+        if let Some(backlight) = self.review.backlight {
+            look.backlight = backlight;
+        }
         self.nature.restyle(&mut self.world, look);
     }
 
@@ -1577,6 +1641,15 @@ impl FrameRenderer {
         } else {
             Post::default()
         };
+        if let Some(shafts) = self.review.shafts {
+            post.shafts = shafts;
+        }
+        if let Some(quality) = self.review.occlusion {
+            post.occlusion = quality.map(|quality| AmbientOcclusion {
+                quality,
+                ..AmbientOcclusion::DEFAULT
+            });
+        }
         if !self.phase3 || !self.renderer.capabilities().light_shafts {
             post.shafts = LightShafts::Off;
         }
@@ -1610,10 +1683,20 @@ impl FrameRenderer {
     /// draw nature one level coarser (#1713) unless phase 3 is hidden for review.
     fn apply_water(&mut self) {
         let reflections = if self.water_v2 {
-            water_reflections(self.quality.profile).map(|reflections| WaterReflections {
-                lod_bias: if self.phase3 { reflections.lod_bias } else { 0 },
-                ..reflections
-            })
+            water_reflections(self.quality.profile)
+                .map(|reflections| WaterReflections {
+                    lod_bias: if self.phase3 { reflections.lod_bias } else { 0 },
+                    ..reflections
+                })
+                .map(|reflections| match self.review.reflections {
+                    Some((scale, max_planes, lod_bias)) => WaterReflections {
+                        scale,
+                        max_planes,
+                        lod_bias,
+                        ..reflections
+                    },
+                    None => reflections,
+                })
         } else {
             None
         };
@@ -1840,6 +1923,7 @@ impl FrameRenderer {
             nature_drawn,
             nature_scratch,
             training_drawn,
+            review,
             ..
         } = self;
         training_drawn.clear();
@@ -1851,6 +1935,9 @@ impl FrameRenderer {
             }
         }
         for draw in &frame.nature {
+            if !review.grass && crate::nature::is_grass(draw.entry) {
+                continue;
+            }
             let mut shown = *draw;
             if !nature.complete && !nature.streamed.contains_key(&(shown.entry, shown.level)) {
                 shown.level = crate::nature::level_count(shown.entry).saturating_sub(1);
@@ -1866,7 +1953,7 @@ impl FrameRenderer {
             let retained = nature_drawn.entry(nature_key(draw)).or_default();
             if retained.used == retained.groups.len() {
                 nature_scratch.clear();
-                nature.instances(draw, nature_scratch);
+                nature.instances(draw, review.shadow_floors, nature_scratch);
                 retained.groups.push(
                     nature_scratch
                         .iter()
