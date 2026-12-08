@@ -522,3 +522,57 @@ outcome say why:
 - `vale_basin`'s cave walk: the three cave spiders' balls fill the cavern mouth's passage when
   they close on a walker, so the walk, which tests the way in, finds them dead.
 - The Greyfang bats stand 80 cm apart: their wingless 10 cm capsules leave them clear.
+
+## Two-handed grips on the skeleton (#1718, slice 2a)
+
+A great weapon (maul, great hammer, great axe, greatsword) or a spear held in the right hand is
+now held by the left at the item's own `grip.offhand` frame (asset-tooling's `humanoid-item`
+descriptor), where the clips alone left the off hand up to 32 cm off the haft (84 to 110 cm
+through a draw or sheathe). `mmorpg-presentation`'s `units::grip` fits the left arm after the
+clip mix by two-bone IK, in both clients: the native posing (so the drawn arm, the zone's hurt
+tracks and this audit see one arm) and the browser through `mmorpg-wasm`'s `offhandArmPose`.
+
+- **On the haft.** The hand goes to the off-hand point, or, where the clip holds the arm too far
+  for it, as far along the haft toward the main hand as the arm needs (never nearer than a hand's
+  width). It closes round the haft at the turn that puts its wrist nearest the clip's, and the
+  elbow bends in the clip's plane, pushed out of the skeleton's trunk capsules. Each choice moves
+  smoothly with the clip, so nothing pops between frames: the elbow's largest step over the
+  great-axe idle is 4.1 cm and over the first swing 11.7 cm (the clip's own 7.4 cm).
+- **When.** While both hands' shaft grips hold, as the presenter eases them in and out. The fit
+  lets go while the great weapon is drawn or sheathed, or while a cast frees the left hand.
+- **Joint limits** (owner, 2026-12-08) are data in the body description (`Skeleton::limits`),
+  measured over every frame of every humanoid clip plus 5°, never chosen by hand. Shoulders,
+  hips and wrists are balls (swing cone and twist arc); elbows and knees are hinges (axis, its
+  wobble, signed bend range). The elbow bends −7° to 159°, the knee −3° to 168°, and the wrist
+  stays within a 96° cone and about ±50° of twist. The shoulders and hips use nearly their
+  whole sphere in the clips, so their cones barely limit anything. The fit clamps the elbow's
+  bend to its range. The other limits are reported, not enforced: a clip frame never exceeds
+  them by construction, and the fitted frames that do are listed by `print_two_handed_holds`
+  (info, not a failure).
+
+Fitted against the clips' own arm, worst over each clip (cm, and degrees past a limit):
+
+| Clip | Off hand off the haft | Arm into the trunk | Past a joint limit |
+| --- | --- | --- | --- |
+| Great axe idle | 17.3 → 1.6 | 8.1 → 8.1 (the right arm, the clip's) | 0 → 37 |
+| Great axe guard | 3.3 → 0.0 | 0.0 → 0.6 | 0 → 32 |
+| Great axe swing A / B / C | 9.0 / 13.3 / 18.4 → 0.0 / 2.4 / 1.1 | 5.0 / 8.5 / 7.2 → 6.0 / 8.5 / 13.6 | 0 → 31 / 44 / 43 |
+| Great axe run, running strike | 4.2 / 10.5 → 0.0 / 5.8 | 8.2 / 9.1 → 7.6 / 8.9 | 0 → 0 / 29 |
+| Spear idle, guard | 15.4 / 11.5 → 0.0 / 0.0 | 0.0 / 0.9 → unchanged | 0 → 12 / 29 |
+| Spear thrust A / B | 32.5 / 40.2 → 0.2 / 5.7 | 3.8 / 4.1 → unchanged | 0 → 1 / 14 |
+
+`two_handed_holds_keep_the_off_hand_on_the_haft` holds the stances and basic strikes within
+3 cm. Where the haft passes close to the body (the great axe's third swing) the fitted forearm
+still reaches into the trunk capsule; the right arm is the clips' own and not refitted.
+
+The zone's hurt tracks for these weapons were measured again with the fitted arm. Agreement:
+the two-handed idle no longer overhangs its capsule (one known exception fewer). The spear
+finisher's recovery is one more: there the fitted forearm moves faster than the track's keys,
+three ticks apart, follow. `KNOWN` holds at its count. Blade sweeps and strike timing are
+unchanged (the right hand holds the item as before), and no bot scenario or `mmorpg-core` combat
+or zone test moved.
+
+<img src="great-axe-grip.jpg" width="960" alt="A Warden holding the great axe from the front and the side, before and after: before, the left hand hangs below the haft's end; after, it closes round the haft below the right hand">
+
+*Before (left) and after (right): the Warden's great axe in its idle stance, front and side
+(`MMORPG_HELD_SHOTS=DIR cargo test -p mmorpg-client --lib held_item_shots -- --ignored`).*

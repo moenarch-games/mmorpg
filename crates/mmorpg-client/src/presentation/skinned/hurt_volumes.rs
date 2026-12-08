@@ -280,6 +280,7 @@ fn volumes_at(kind: Kind, character: &Model, clip: &'static str, time: f32) -> V
         return skeleton_by(
             character,
             &[Layer::single(clip, time)],
+            None,
             figure_frame(character, rest, PLAYER_HEIGHT_METRES, [0.; 3], 0),
         );
     }
@@ -385,9 +386,10 @@ fn joints_by(
     character: &Model,
     centres: &[(&'static str, usize, [f32; 3])],
     layers: &[Layer],
+    hold: Option<&Hold>,
     to_body: impl Fn([f32; 3]) -> [f32; 3],
 ) -> Vec<(Joint, [f32; 3])> {
-    let globals = character.globals(layers);
+    let globals = character.globals_holding(layers, hold);
     let palette = character.palette(&globals);
     skeleton_joints()
         .into_iter()
@@ -457,6 +459,7 @@ fn rig() -> &'static Rig {
             character,
             &centres,
             &[Layer::single(clip, 0.)],
+            None,
             figure_frame(character, rest, PLAYER_HEIGHT_METRES, [0.; 3], 0),
         );
         let at = |joint: Joint| {
@@ -494,10 +497,11 @@ fn rig() -> &'static Rig {
 fn skeleton_by(
     character: &Model,
     layers: &[Layer],
+    hold: Option<&Hold>,
     to_body: impl Fn([f32; 3]) -> [f32; 3],
 ) -> Vec<Volume> {
     let rig = rig();
-    let joints: Vec<(Joint, [i32; 3])> = joints_by(character, &rig.centres, layers, to_body)
+    let joints: Vec<(Joint, [i32; 3])> = joints_by(character, &rig.centres, layers, hold, to_body)
         .into_iter()
         .map(|(joint, at)| (joint, at.map(|axis| axis.round() as i32)))
         .collect();
@@ -517,6 +521,204 @@ fn skeleton_by(
             radius,
         })
         .collect()
+}
+
+// ---- The skeleton's joint limits (#1718) ----
+
+/// The joints whose limits the skeleton measures: each bone, the child joint its own axis points
+/// to, and, for a hinge, the bone before it. Shoulders, hips and wrists are balls; elbows and
+/// knees hinges.
+const LIMITED: [(&str, &str, Option<&str>); 10] = [
+    ("upperarm_l", "lowerarm_l", None),
+    ("lowerarm_l", "hand_l", Some("upperarm_l")),
+    ("hand_l", "middle_01_l", None),
+    ("upperarm_r", "lowerarm_r", None),
+    ("lowerarm_r", "hand_r", Some("upperarm_r")),
+    ("hand_r", "middle_01_r", None),
+    ("thigh_l", "calf_l", None),
+    ("calf_l", "foot_l", Some("thigh_l")),
+    ("thigh_r", "calf_r", None),
+    ("calf_r", "foot_r", Some("thigh_r")),
+];
+
+/// How far past the clips' extremes a joint may turn (radians): 5°.
+const LIMIT_MARGIN: f64 = 0.087;
+
+/// Frames a second each clip is sampled at for the limits.
+const LIMIT_SAMPLES_PER_SECOND: f32 = 30.;
+
+/// A model-space joint transform as a frame.
+fn frame_of(m: &M4) -> Frame {
+    Frame {
+        p: [m[12], m[13], m[14]].map(f64::from),
+        q: rotation_of(m).map(f64::from),
+    }
+}
+
+/// `v` in thousandths.
+fn thousandths_of(v: [f64; 3]) -> [i32; 3] {
+    v.map(|axis| (axis * 1_000.).round() as i32)
+}
+
+/// Milliradians.
+fn milli(radians: f64) -> i32 {
+    (radians * 1_000.).round() as i32
+}
+
+/// The humanoid's joint limits (#1718), as the body description's source: over every frame of
+/// every clip of the rig, each ball's directions and twists and each hinge's bends and axes,
+/// widened by [`LIMIT_MARGIN`].
+pub(super) fn joint_limits_source() -> String {
+    use mmorpg_presentation::units::grip::{ball_turn, hinge_bend, hinge_turn};
+    use mmorpg_presentation::units::kit::{qm, qr};
+    let character = &asset(Kind::Ranger).model;
+    let node = |name: &str| character.node(name).unwrap_or_else(|| panic!("no {name}"));
+    let conj = |q: [f64; 4]| [-q[0], -q[1], -q[2], q[3]];
+    let norm = |v: [f64; 3]| {
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-12);
+        v.map(|x| x / l)
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let angle = |a: [f64; 3], b: [f64; 3]| dot(norm(a), norm(b)).clamp(-1., 1.).acos();
+    let pi = std::f64::consts::PI;
+    let wrapped = |a: f64| (a + pi).rem_euclid(2. * pi) - pi;
+    // Each bone's own axis, from the rig standing.
+    let rest = character.globals(&[Layer::single(Kind::Ranger.clips().idle, 0.)]);
+    let axis_of = |bone: &str, child: &str| {
+        let (b, c) = (frame_of(&rest[node(bone)]), frame_of(&rest[node(child)]));
+        norm(qr(
+            conj(b.q),
+            [c.p[0] - b.p[0], c.p[1] - b.p[1], c.p[2] - b.p[2]],
+        ))
+    };
+    let axes: Vec<[f64; 3]> = LIMITED
+        .iter()
+        .map(|&(bone, child, _)| axis_of(bone, child))
+        .collect();
+    let index_of = |bone: &str| {
+        LIMITED
+            .iter()
+            .position(|&(of, ..)| of == bone)
+            .expect("a limited bone")
+    };
+    // Every frame's local rotation of each limited bone, in its parent bone's frame.
+    let mut locals: Vec<Vec<[f64; 4]>> = vec![Vec::new(); LIMITED.len()];
+    let mut clips: Vec<(String, f32)> = character.clip_durations().collect();
+    clips.sort_by(|a, b| a.0.cmp(&b.0));
+    for (clip, duration) in clips {
+        let samples = (duration * LIMIT_SAMPLES_PER_SECOND).ceil().max(1.) as u32;
+        let clip: &'static str = Box::leak(clip.into_boxed_str());
+        for sample in 0..=samples {
+            let time = duration * sample as f32 / samples as f32;
+            let globals = character.globals(&[Layer::single(clip, time)]);
+            for (index, &(bone, ..)) in LIMITED.iter().enumerate() {
+                let n = node(bone);
+                let parent = character.parents[n].expect("a limited bone has a parent");
+                locals[index].push(qm(
+                    conj(frame_of(&globals[parent]).q),
+                    frame_of(&globals[n]).q,
+                ));
+            }
+        }
+    }
+    let point = |v: [f64; 3]| {
+        let [x, y, z] = thousandths_of(v);
+        format!("[{x}, {y}, {z}]")
+    };
+    let span = |values: &[f64]| {
+        let low = values.iter().copied().fold(f64::MAX, f64::min);
+        let high = values.iter().copied().fold(f64::MIN, f64::max);
+        (low, high)
+    };
+    let mean = |vectors: &[[f64; 3]]| {
+        let mut sum = [0f64; 3];
+        for v in vectors {
+            for (s, x) in sum.iter_mut().zip(v) {
+                *s += x;
+            }
+        }
+        norm(sum)
+    };
+    let mut source = String::new();
+    for (index, &(bone, _, before)) in LIMITED.iter().enumerate() {
+        let axis = axes[index];
+        let kind = match before {
+            None => {
+                let turns: Vec<([f64; 3], f64)> = locals[index]
+                    .iter()
+                    .map(|&local| ball_turn(local, axis))
+                    .collect();
+                let directions: Vec<[f64; 3]> = turns.iter().map(|t| t.0).collect();
+                let centre = mean(&directions);
+                let cone = directions
+                    .iter()
+                    .map(|&v| angle(v, centre))
+                    .fold(0., f64::max);
+                // The twist as an arc about its circular mean, which may run past ±π.
+                let (s, c) = turns
+                    .iter()
+                    .fold((0., 0.), |(s, c), t| (s + t.1.sin(), c + t.1.cos()));
+                let middle = f64::atan2(s, c);
+                let offs: Vec<f64> = turns.iter().map(|t| wrapped(t.1 - middle)).collect();
+                let (low, high) = span(&offs);
+                let (low, high) = if high - low + 2. * LIMIT_MARGIN >= 2. * pi {
+                    (-pi, pi)
+                } else {
+                    (middle + low - LIMIT_MARGIN, middle + high + LIMIT_MARGIN)
+                };
+                format!(
+                    "JointKind::Ball {{ centre: {}, cone: {}, twist: [{}, {}] }}",
+                    point(centre),
+                    milli((cone + LIMIT_MARGIN).min(pi)),
+                    milli(low),
+                    milli(high),
+                )
+            }
+            Some(before) => {
+                let from = axes[index_of(before)];
+                // The hinge's axis from its bent frames, each turned to agree with the first.
+                let bent: Vec<[f64; 3]> = locals[index]
+                    .iter()
+                    .filter_map(|&local| hinge_turn(from, local, axis).1)
+                    .collect();
+                let first = bent.first().copied().unwrap_or([1., 0., 0.]);
+                let aligned: Vec<[f64; 3]> = bent
+                    .iter()
+                    .map(|&v| if dot(v, first) < 0. { v.map(|x| -x) } else { v })
+                    .collect();
+                let hinge = mean(&aligned);
+                let turns: Vec<(f64, Option<f64>)> = locals[index]
+                    .iter()
+                    .map(|&local| hinge_bend(from, local, axis, hinge))
+                    .collect();
+                let bends: Vec<f64> = turns.iter().map(|t| t.0).collect();
+                let (low, high) = span(&bends);
+                let wobble = turns.iter().filter_map(|t| t.1).fold(0., f64::max);
+                format!(
+                    "JointKind::Hinge {{ from: {}, axis: {}, wobble: {}, bend: [{}, {}] }}",
+                    point(from),
+                    point(hinge),
+                    milli((wobble + LIMIT_MARGIN).min(pi)),
+                    milli((low - LIMIT_MARGIN).max(-pi)),
+                    milli((high + LIMIT_MARGIN).min(pi)),
+                )
+            }
+        };
+        source += &format!(
+            "JointLimit {{ bone: {bone:?}, axis: {}, kind: {kind} }}, ",
+            point(axis)
+        );
+    }
+    source
+}
+
+/// Prints the humanoid's measured joint limits (#1718), for review.
+#[test]
+#[ignore = "a review print"]
+fn print_joint_limits() {
+    for limit in joint_limits_source().split("JointLimit ").skip(1) {
+        println!("{limit}");
+    }
 }
 
 /// How far a pose's legs reach fore and aft of the body's centre.
@@ -1049,7 +1251,11 @@ impl Driver {
             };
             let character = &asset(Kind::Ranger).model;
             let to_body = figure_frame(character, unit.root, unit.height, feet, yaw);
-            skeleton_by(character, &unit.animation.layers, to_body)
+            // The off hand on a two-handed haft, as the clients draw it (#1718).
+            let hold = unit
+                .loadout
+                .and_then(|loadout| super::Equipment::loadout(loadout).hold());
+            skeleton_by(character, &unit.animation.layers, hold.as_ref(), to_body)
         });
         let clips = unit
             .animation
@@ -2106,3 +2312,172 @@ fn print_hurt_volumes() {
 
 /// The gameplay-geometry harmony audit (#1692), for review.
 mod harmony;
+
+/// Two-handed holds on the skeleton (#1718 slice 2): the off hand on the haft and no arm through
+/// the trunk, through every two-handed clip, each item held with both hands' grips.
+#[cfg(test)]
+mod two_handed {
+    use super::*;
+    use mmorpg_presentation::units::imported::{Hand, Held, Mask};
+
+    /// Distance between segments `a`–`b` and `c`–`d` (sampled along the first).
+    fn segments(a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3]) -> f32 {
+        (0..=16)
+            .map(|step| {
+                let t = step as f32 / 16.;
+                let p = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+                segment_distance(p, c, d)
+            })
+            .fold(f32::MAX, f32::min)
+    }
+
+    /// For each two-handed loadout and clip frame: how far the off hand's grip is from the item's
+    /// off-hand point (cm), and how deep the deepest arm segment's axis reaches into a trunk
+    /// capsule (cm, 0 outside), with and without the fit.
+    fn measure(fit: bool) -> Vec<(String, f32, f32, f32)> {
+        let character = &asset(Kind::Ranger).model;
+        let rest = Frame {
+            p: [0.; 3],
+            q: [0., 0., 0., 1.],
+        };
+        let to_body = figure_frame(character, rest, PLAYER_HEIGHT_METRES, [0.; 3], 0);
+        let cm = PLAYER_HEIGHT_METRES as f32 * 100. / 1_000.;
+        let mut rows = Vec::new();
+        for loadout in [
+            Loadout::GreatAxe,
+            Loadout::Maul,
+            Loadout::Greatsword,
+            Loadout::Spear,
+        ] {
+            let hold = hold_of(loadout);
+            let prefixes: &[&str] = if loadout == Loadout::Spear {
+                &["Spear_"]
+            } else {
+                &["TwoHand_"]
+            };
+            let mut clips: Vec<(String, f32)> = character
+                .clip_durations()
+                .filter(|(clip, _)| prefixes.iter().any(|prefix| clip.starts_with(prefix)))
+                .collect();
+            clips.sort_by(|a, b| a.0.cmp(&b.0));
+            for (clip, duration) in clips {
+                let clip: &'static str = Box::leak(clip.into_boxed_str());
+                let (mut grip_off, mut deepest, mut which, mut over) = (0f32, 0f32, 0usize, 0f32);
+                for step in 0..=12u8 {
+                    let time = duration * f32::from(step) / 12.;
+                    let mut pose = vec![Layer::single(clip, time)];
+                    for hand in Hand::BOTH {
+                        pose.push(Layer {
+                            clip: Held::Staff.grip(hand),
+                            time: 0.,
+                            weight: 1.,
+                            mask: Mask::Fingers(hand),
+                        });
+                    }
+                    let hold = fit.then_some(&hold);
+                    let globals = character.globals_holding(&pose, hold);
+                    let node = |name: &str| character.node(name).expect("a Ranger joint");
+                    let origin = |m: &M4| to_body([m[12], m[13], m[14]]);
+                    let main = mul(&globals[node("hand_r")], &hold_of(loadout).socket);
+                    let target = mul(
+                        &main,
+                        &trs(hold_of(loadout).point, [0., 0., 0., 1.], [1.; 3]),
+                    );
+                    let grip = mul(&globals[node("hand_l")], &hold_of(loadout).offhand);
+                    let (g, t) = (origin(&grip), origin(&target));
+                    let on_haft = segment_distance(g, origin(&main), t) * cm;
+                    let off = if fit {
+                        on_haft
+                    } else {
+                        (0..3).map(|i| (g[i] - t[i]).powi(2)).sum::<f32>().sqrt() * cm
+                    };
+                    grip_off = grip_off.max(off);
+                    over = over.max(limit_excess(character, &globals));
+                    let volumes = skeleton_by(character, &pose, hold, &to_body);
+                    let trunk = &volumes[..2];
+                    for arm in [5, 6, 9, 10] {
+                        let [a, b] = volumes[arm].ends.map(|end| end.map(|v| v as f32));
+                        for capsule in trunk {
+                            let [c, d] = capsule.ends.map(|end| end.map(|v| v as f32));
+                            let depth = capsule.radius as f32 - segments(a, b, c, d);
+                            if depth * cm > deepest {
+                                (deepest, which) = (depth * cm, arm);
+                            }
+                        }
+                    }
+                }
+                rows.push((
+                    format!("{loadout:?} {clip} [{which}]"),
+                    grip_off,
+                    deepest,
+                    over,
+                ));
+            }
+        }
+        rows
+    }
+
+    /// How far the pose `globals` turns any measured joint past its limit (#1718), degrees: the
+    /// info check of the skeleton's joint limits.
+    fn limit_excess(character: &Model, globals: &[M4]) -> f32 {
+        use mmorpg_core::hurt::{BodyPlan, body::skeleton};
+        use mmorpg_presentation::units::grip::excess;
+        use mmorpg_presentation::units::kit::qm;
+        let limits = skeleton(BodyPlan::Humanoid).map_or(&[][..], |skeleton| skeleton.limits);
+        limits
+            .iter()
+            .filter_map(|limit| {
+                let node = character.node(limit.bone)?;
+                let parent = character.parents[node]?;
+                let q = frame_of(&globals[parent]).q;
+                let local = qm([-q[0], -q[1], -q[2], q[3]], frame_of(&globals[node]).q);
+                Some(excess(limit, local).to_degrees() as f32)
+            })
+            .fold(0., f32::max)
+    }
+
+    fn hold_of(loadout: Loadout) -> Hold {
+        super::super::Equipment::loadout(loadout)
+            .hold()
+            .expect("a two-handed hold")
+    }
+
+    /// The off hand holds the haft within 3 cm through the two-handed stances and strikes the
+    /// zone plays (#1718), where the clips alone held it up to 32 cm off.
+    #[test]
+    fn two_handed_holds_keep_the_off_hand_on_the_haft() {
+        const HELD: [&str; 9] = [
+            "TwoHand_Idle_Loop",
+            "TwoHand_Guard_Loop",
+            "TwoHand_Run_Loop",
+            "TwoHand_Swing_A",
+            "TwoHand_Swing_B",
+            "TwoHand_Swing_C",
+            "Spear_Idle_Loop",
+            "Spear_Guard_Loop",
+            "Spear_Thrust_A",
+        ];
+        for (name, off, ..) in measure(true) {
+            if HELD.iter().any(|clip| name.contains(&format!(" {clip} "))) {
+                assert!(
+                    off <= 3.,
+                    "{name}: the off hand is {off:.1} cm off the haft"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "a review print"]
+    fn print_two_handed_holds() {
+        for (
+            (name, before_off, before_deep, before_over),
+            (_, after_off, after_deep, after_over),
+        ) in measure(false).into_iter().zip(measure(true))
+        {
+            println!(
+                "{name:<40} grip off {before_off:5.1} -> {after_off:5.1} cm, arm into trunk {before_deep:5.1} -> {after_deep:5.1} cm, past a joint limit {before_over:4.0} -> {after_over:4.0}°"
+            );
+        }
+    }
+}

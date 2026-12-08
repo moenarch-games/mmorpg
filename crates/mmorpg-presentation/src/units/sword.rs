@@ -171,11 +171,11 @@ pub fn angle(aim: StrikeAim, progress: f64) -> f64 {
     centre + direction * (2. * progress.clamp(0., 1.) - 1.) * half
 }
 
-fn conjugate([x, y, z, w]: Q) -> Q {
+pub(super) fn conjugate([x, y, z, w]: Q) -> Q {
     [-x, -y, -z, w]
 }
 
-fn between(a: V, b: V) -> Q {
+pub(super) fn between(a: V, b: V) -> Q {
     let (a, b) = (norm(a), norm(b));
     let q = [
         a[1] * b[2] - a[2] * b[1],
@@ -196,7 +196,7 @@ fn between(a: V, b: V) -> Q {
     q.map(|v| v / n.sqrt())
 }
 
-fn blend(a: Q, b: Q, weight: f64) -> Q {
+pub(super) fn blend(a: Q, b: Q, weight: f64) -> Q {
     let sign = if a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>() < 0. {
         -1.
     } else {

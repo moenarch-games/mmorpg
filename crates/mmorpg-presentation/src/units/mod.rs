@@ -19,6 +19,7 @@ pub mod creatures;
 pub mod effects;
 pub mod face;
 pub mod garments;
+pub mod grip;
 pub mod hair;
 pub mod imported;
 mod interaction_cue;

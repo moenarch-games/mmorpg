@@ -91,6 +91,61 @@ pub fn tick_hz() -> u16 {
     mmorpg_core::TICK_HZ
 }
 
+/// The off hand's socket for an item the main hand holds on `socket` (#1718,
+/// `units::grip::offhand_socket`), or undefined for a one-handed socket.
+#[wasm_bindgen(js_name = offhandSocket)]
+#[must_use]
+pub fn offhand_socket(socket: &str) -> Option<String> {
+    mmorpg_presentation::units::grip::offhand_socket(socket).map(str::to_owned)
+}
+
+/// The shared two-handed grip fit (#1718, `units::grip::offhand_fit`), over the browser
+/// provider's already mixed pose: six frames (the left arm's parent, upper arm, forearm and
+/// hand, the held item's grip frame in model space and the off hand's socket in the hand's
+/// frame), each position + quaternion; the item's off-hand point; the pelvis, chest and neck
+/// positions; and how firmly the off hand holds. The left upper arm's, forearm's and hand's
+/// local quaternions, or none.
+#[wasm_bindgen(js_name = offhandArmPose)]
+pub fn offhand_arm_pose(
+    frames: &[f64],
+    point: &[f64],
+    trunk: &[f64],
+    weight: f32,
+) -> Result<Vec<f64>, JsError> {
+    use mmorpg_presentation::units::{grip, kit::Frame};
+    if frames.len() != 42
+        || point.len() != 3
+        || trunk.len() != 9
+        || frames
+            .iter()
+            .chain(point)
+            .chain(trunk)
+            .any(|value| !value.is_finite())
+        || !weight.is_finite()
+    {
+        return Err(JsError::new(
+            "a grip needs six finite frames, a point and the trunk's three joints",
+        ));
+    }
+    let frame = |i: usize| Frame {
+        p: [frames[i], frames[i + 1], frames[i + 2]],
+        q: [frames[i + 3], frames[i + 4], frames[i + 5], frames[i + 6]],
+    };
+    let joint = |i: usize| [trunk[i], trunk[i + 1], trunk[i + 2]];
+    let trunk = grip::trunk([joint(0), joint(3), joint(6)]);
+    Ok(grip::offhand_fit(
+        [frame(0), frame(7), frame(14), frame(21)],
+        frame(28),
+        [point[0], point[1], point[2]],
+        frame(35),
+        &trunk,
+        weight,
+    )
+    .map_or_else(Vec::new, |rotations| {
+        rotations.into_iter().flatten().collect()
+    }))
+}
+
 /// The shared timed-sword arm fit, over the browser provider's already mixed pose. Five
 /// frames (parent, upper arm, forearm, hand, weapon socket), each position + quaternion.
 #[wasm_bindgen(js_name = swordArmPose)]

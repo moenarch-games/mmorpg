@@ -9,6 +9,7 @@ use crate::world::{
 use mmorpg_presentation::units::{
     appearance::PlayerLook,
     chores::Chore,
+    grip,
     hair::{self as hair_catalogue, HairKit},
     imported::{
         BEND_CLIP, BOLT_GROOVE, BOLT_HAND_SOCKET, BOLT_SCALE, BOW_DRAW_AXIS, BOW_HAND_SOCKET,
@@ -1092,6 +1093,61 @@ impl Model {
         self.globals_of(&self.locals(pose))
     }
 
+    /// [`Self::globals`] with the off hand on a two-handed `hold`'s haft (#1718).
+    #[cfg(test)]
+    fn globals_holding(&self, pose: &[Layer], hold: Option<&Hold>) -> Vec<M4> {
+        let mut local = self.locals(pose);
+        if let Some(hold) = hold {
+            self.fit_offhand(&mut local, pose, hold);
+        }
+        self.globals_of(&local)
+    }
+
+    /// Fits the left arm of the local transforms `local` to a two-handed `hold` (#1718,
+    /// [`grip::offhand_fit`]) by as much as the pose's grips hold the shaft
+    /// ([`grip::offhand_weight`]); a pose without both grips keeps the clip's arm.
+    fn fit_offhand(&self, local: &mut [Rest], pose: &[Layer], hold: &Hold) {
+        let weight = grip::offhand_weight(pose);
+        if weight <= 0. {
+            return;
+        }
+        let (Some(main), Some(upper), Some(lower), Some(hand)) = (
+            self.node(hold.joint),
+            self.node("upperarm_l"),
+            self.node("lowerarm_l"),
+            self.node("hand_l"),
+        ) else {
+            return;
+        };
+        let Some(parent) = self.parents[upper] else {
+            return;
+        };
+        let frame = |m: &M4| Frame {
+            p: [m[12], m[13], m[14]].map(f64::from),
+            q: rotation_of(m).map(f64::from),
+        };
+        let globals = self.globals_of(local);
+        let held = frame(&mul(&globals[main], &hold.socket));
+        let frames = [parent, upper, lower, hand].map(|i| frame(&globals[i]));
+        let at = |name: &str| self.node(name).map(|node| frame(&globals[node]).p);
+        let trunk = match (at("pelvis"), at("spine_03"), at("neck_01")) {
+            (Some(pelvis), Some(chest), Some(neck)) => grip::trunk([pelvis, chest, neck]).to_vec(),
+            _ => Vec::new(),
+        };
+        if let Some(rotations) = grip::offhand_fit(
+            frames,
+            held,
+            hold.point.map(f64::from),
+            frame(&hold.offhand),
+            &trunk,
+            weight,
+        ) {
+            for (node, q) in [upper, lower, hand].into_iter().zip(rotations) {
+                local[node].r = q.map(|v| v as f32);
+            }
+        }
+    }
+
     /// The chains the model's joints form (Atlas 6.6.39), as declared: resolved once per model,
     /// empty for a model with none.
     fn chains(&self) -> &[ModelChain] {
@@ -1164,7 +1220,20 @@ impl Model {
     /// own draws share (chains swung by `swing`). Every item, plate and label of the figure reads
     /// this one pose instead of posing the figure again.
     pub fn frame_pose(&self, pose: &[Layer], swing: sway::Swing) -> Posed {
+        self.frame_pose_holding(pose, swing, None)
+    }
+
+    /// [`Self::frame_pose`] with the off hand on a two-handed `hold`'s haft (#1718).
+    pub fn frame_pose_holding(
+        &self,
+        pose: &[Layer],
+        swing: sway::Swing,
+        hold: Option<&Hold>,
+    ) -> Posed {
         let mut local = self.locals(pose);
+        if let Some(hold) = hold {
+            self.fit_offhand(&mut local, pose, hold);
+        }
         let globals = self.globals_of(&local);
         let palette = match self.swing_locals(&mut local, swing, [0., 0., 0., 1.]) {
             Some(swung) => self.palette(&swung),
@@ -2454,6 +2523,57 @@ pub(super) struct Equipment {
     /// Per item, its finest glTF, by whose level-of-detail chain ([`ItemLods::of`], #1699) it is
     /// drawn; the finest level alone past the list's end.
     pub chains: Vec<&'static str>,
+    /// The item the main hand holds in both hands (#1718): its index, its `grip.offhand` point
+    /// in its frame and the off hand's socket ([`grip::offhand_socket`]).
+    pub offhand: Option<(usize, [f32; 3], three_d_animation::Mat4)>,
+}
+
+/// A two-handed hold (#1718): the main hand's joint and the item's grip frame in that joint's
+/// frame, the point where the off hand holds it (in the item's frame, at its held size) and the
+/// off hand's socket in the left hand's frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Hold {
+    pub joint: &'static str,
+    pub socket: M4,
+    pub point: [f32; 3],
+    pub offhand: M4,
+}
+
+impl Equipment {
+    /// The two-handed hold of the item its main hand holds in both hands, if any (#1718).
+    pub fn hold(&self) -> Option<Hold> {
+        let (index, point, offhand) = self.offhand.as_ref()?;
+        let (_, joint, matrix) = self.items.get(*index)?;
+        let m = &matrix.elements;
+        // The item is held at its size (#1371): its point scales with it.
+        let scale = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt();
+        Some(Hold {
+            joint,
+            socket: matrix.elements,
+            point: point.map(|axis| axis * scale),
+            offhand: offhand.elements,
+        })
+    }
+}
+
+/// The `grip.offhand` frame (#1718) of the bundle item drawn from glTF `entry`, in its frame;
+/// `None` for an item held in one hand, or while its descriptor is not at hand.
+fn offhand_point(entry: &str) -> Option<[f32; 3]> {
+    let stem = entry.strip_suffix(".gltf")?;
+    let path = format!("{stem}.humanoid-item.json");
+    let files = ranger_bundle::files();
+    crate::bundled::aside(|| files.ready(&path))?;
+    let item: serde_json::Value = serde_json::from_slice(files.get(&path)?).ok()?;
+    let frame = item["frames"]
+        .as_array()?
+        .iter()
+        .find(|frame| frame["name"] == grip::OFFHAND_FRAME)?;
+    let at = frame["translation"].as_array()?;
+    Some(std::array::from_fn(|axis| {
+        at.get(axis)
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.) as f32
+    }))
 }
 
 /// A held item's level-of-detail chain (`humanoid-item` `lods`, asset-tooling #960 tiers): its
@@ -2823,7 +2943,18 @@ impl Equipment {
                 hand: socket(descriptor, THROWABLE_SOCKET),
                 belt: socket_of(descriptor, THROWABLE_BELT_SOCKET),
             });
+        // A two-handed item: the main hand's, whose descriptor says where the off hand holds it
+        // (#1718).
+        let offhand = items
+            .iter()
+            .enumerate()
+            .find_map(|(index, &(entry, socket_id))| {
+                let left = grip::offhand_socket(socket_id)?;
+                let point = offhand_point(entry)?;
+                Some((index, point, socket_of(descriptor, left)?.1))
+            });
         Self {
+            offhand,
             items: items_of,
             stowed: items
                 .iter()
@@ -3040,6 +3171,7 @@ impl Equipment {
                 .expect("the sockets descriptor is JSON");
         let (joint, matrix) = socket(&descriptor, HAIR_SOCKET);
         Self {
+            offhand: None,
             items: vec![(model, joint, matrix)],
             stowed: vec![None],
             hanging: vec![false],
@@ -3229,6 +3361,7 @@ impl Equipment {
     /// `model` alone on `joint` at `matrix`.
     fn single(model: Model, joint: &'static str, matrix: three_d_animation::Mat4) -> Self {
         Self {
+            offhand: None,
             items: vec![(model, joint, matrix)],
             stowed: vec![None],
             hanging: vec![false],
