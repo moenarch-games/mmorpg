@@ -66,7 +66,7 @@ const BEFORE_NATURE: [&str; 7] = [
 ];
 
 /// The remaining dressing files, after the nature placements in placement order.
-const AFTER_NATURE: [&str; 14] = [
+const AFTER_NATURE: [&str; 15] = [
     // The remaining procedural barrels, crates, carts, signposts, lamps, waystones and fences
     // as settlement props over their colliders, composed offline by
     // `examples/export-prop-dressing.rs`.
@@ -149,6 +149,13 @@ const AFTER_NATURE: [&str; 14] = [
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/wolfrun-ruins.json"
+    )),
+    // Greyhaven Outpost's ground in the art direction (#1737): the meadow kit's grass and flower
+    // drifts at the walls' feet, the verges, the yards and the brook's banks, the old-growth
+    // kit's ferns in the shade, composed by `content/greyhaven/authoring/outpost_ground.py`.
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/greyhaven/dressing/outpost-ground.json"
     )),
 ];
 

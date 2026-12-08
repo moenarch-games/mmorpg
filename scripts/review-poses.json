@@ -148,6 +148,34 @@
       "eye": [-84, 13, 51],
       "target": [-99, 12, 46],
       "hour": 23
+    },
+    {
+      "name": "outpost-gate",
+      "note": "Greyhaven Outpost from outside its south gate, morning: the lane over the brook bridge to the plaza (#1737)",
+      "eye": [1.5, 2.4, 62],
+      "target": [-0.5, 1.6, 38],
+      "hour": 8.5
+    },
+    {
+      "name": "outpost-market",
+      "note": "The Outpost's market square, afternoon: stalls, the baker and the miller, the herbalist (#1737)",
+      "eye": [11, 2.6, 20],
+      "target": [25, 1.2, 28],
+      "hour": 15.5
+    },
+    {
+      "name": "outpost-lanes-dusk",
+      "note": "The Outpost's west lane at dusk toward the west gate: lamps and lit windows against the afterglow (#1737)",
+      "eye": [2, 2.4, 22.5],
+      "target": [-24, 1.6, 19.5],
+      "hour": 18.9
+    },
+    {
+      "name": "outpost-overview",
+      "note": "The Outpost from above its south-east corner at golden hour: palisade, keep, lanes and brook (#1737)",
+      "eye": [36, 17, 60],
+      "target": [-6, 0, 15],
+      "hour": 17.2
     }
   ]
 }

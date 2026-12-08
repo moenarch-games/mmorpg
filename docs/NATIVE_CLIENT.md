@@ -545,7 +545,7 @@ retained instances). `greyhaven_phase1_shots` (`MMORPG_PHASE1_SHOTS=<dir>`, `--i
 steps) shoots the ruins' key-art poses and the woods before and after.
 
 **Ground mist, light shafts and reflection levels (#1713).** `mmorpg_presentation::mist` reads
-the authored mist in `content/greyhaven/mist.json` (the Wolfrun ruins and Stillwater Lake) and,
+the authored mist in `content/greyhaven/mist.json` (the Wolfrun ruins, Stillwater Lake and Greyhaven Outpost, #1737) and,
 like the ambient life, draws an area's volumes while the camera is within its reach, faded out
 over the outer metres; there is no zone-wide fog layer. The frame renderer hands them to
 render-engine's height fog (`Viewport::set_height_fog`, render-engine #295) in the distance fog's
@@ -589,7 +589,7 @@ one process, reading the files at run time so they can be tuned between runs
 woods (40 m cells: dust and fireflies where at least eight trees stand, leaves under four
 broadleaves, butterflies in clearings and at the wood's edge) and the still water
 (fireflies), plus the authored sites in `content/greyhaven/ambient-life.json`; area art adds
-its own sites there (the Wolfrun ruins' glade, #1693). The twelve nearest sites within 60 m run one cosmetic render-engine
+its own sites there (the Wolfrun ruins' glade, #1693; Greyhaven Outpost's market, yards and brook, #1737). The twelve nearest sites within 60 m run one cosmetic render-engine
 emitter each (chosen again after 4 m), spawning in their kind's hours of the zone clock:
 fireflies 18.6–5.5 h (HDR colour, so they bloom), butterflies 7–18.2 h, dust 6.5–19 h and leaves
 6–20 h, all unlit until render-engine #285 fixes lit alpha-blended particles. The quality profile's

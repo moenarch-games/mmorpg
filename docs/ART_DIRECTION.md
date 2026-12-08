@@ -145,7 +145,25 @@ geometry (collision, hurt or strike volumes).
   or warm accent the forest lacks, or a light source, so they stand out by colour and value before
   any UI highlight. Never hide them in foliage of the same value.
 - **Danger and magic** glow (emissive, bloom where drawn) in colours the world doesn't use.
-- Check readability at the four Wolfrun ruins review poses and at dusk, where it is weakest.
+- Check readability at the four Wolfrun ruins review poses, the four Greyhaven Outpost ones
+  (`outpost-*`) and at dusk, where it is weakest.
+
+## Areas in the look
+
+The look itself is global; an area is brought into it through its own data, never a new system:
+authored mist in `content/greyhaven/mist.json` (few volumes: each costs every lit fragment in
+view), ambient-life sites in `content/greyhaven/ambient-life.json`, presentation-only animals
+(`mmorpg_presentation::ambient`) and ground cover and dressing from the existing kits, composed by
+an authoring script under `content/greyhaven/authoring/`.
+
+| Area | Mist volumes | Ground | Review |
+| --- | --- | --- | --- |
+| Wolfrun ruins (the testbed, #1693, #1706, #1713) | 3 | `wolfrun_ruins.py` | [ruins atmosphere](reviews/ruins-atmosphere/README.md) |
+| Greyhaven Outpost (#1737) | 3 | `outpost_ground.py` | [Outpost in the look](reviews/outpost-style/README.md) |
+
+In a settlement the lanes stay trodden bare, the backs of the houses, the walls' feet and the banks
+are lush, flowers are small drifts at the house fronts, and only short grass grows round the posts
+where people stand, so feet and faces read.
 
 ## Techniques the direction would need, in order
 
