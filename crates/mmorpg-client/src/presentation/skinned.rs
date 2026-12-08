@@ -654,7 +654,7 @@ pub(super) struct Model {
     lods: Option<&'static FigureLods>,
     /// Per level after lod0, each primitive's bind-pose upload at that level, built on its first
     /// draw: None where the level leaves it out or it has no levels.
-    level_binds: Arc<[OnceLock<Arc<[Option<Baked>]>>]>,
+    level_binds: Arc<[LevelBinds]>,
 }
 
 /// A declared sway chain (`sway::Chain`) this model has: the nodes of its joints from the root
@@ -722,6 +722,9 @@ struct Bind {
 /// A primitive baked in a fixed pose: its resource key and mesh.
 type Baked = (ResourceKey, Arc<Mesh>);
 
+/// One level of detail's per-primitive bind-pose uploads (#1735), built on first draw.
+type LevelBinds = OnceLock<Arc<[Option<Baked>]>>;
+
 /// The level of detail a dressed figure's nearest sun cascade casts at the least (#1735):
 /// lod2, about a quarter of lod0's triangles, as the simplified proxy it replaces cast about
 /// a third (#1335); the farther cascades cast its coarsest.
@@ -752,6 +755,17 @@ fn bind_mesh(p: &Primitive, indices: Vec<u32>) -> Option<Mesh> {
         },
     )
     .ok()
+}
+
+/// Whether dressed figures draw their authored levels of detail (#1735): always, but for a review
+/// timing the frame before them ([`review_figure_lods`]).
+static AUTHORED_LEVELS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Review only: draws dressed figures at their authored levels of detail, or at lod0 with the
+/// renderer's runtime levels as before them (#1735), for before/after timings in one process.
+#[cfg(test)]
+pub(crate) fn review_figure_lods(on: bool) {
+    AUTHORED_LEVELS.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// A generic body's chain of levels of detail (asset-tooling #995, #1735): the dressed figure
@@ -1616,6 +1630,13 @@ impl Model {
         lods.chain
             .level(lods.chain.radius * scale * detail.per_metre, detail.bias)
             .min(self.level_binds.len())
+            .min(
+                if AUTHORED_LEVELS.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.level_binds.len()
+                } else {
+                    0
+                },
+            )
     }
 
     /// Gives the figure the levels of detail `lods` (#1735), its primitives' authored indices
@@ -2091,7 +2112,11 @@ impl Model {
         hidden: &[String],
     ) -> Vec<SceneDraw> {
         let level = self.drawn_level(&placement);
-        let coarsest = self.level_binds.len();
+        let coarsest = if AUTHORED_LEVELS.load(std::sync::atomic::Ordering::Relaxed) {
+            self.level_binds.len()
+        } else {
+            0
+        };
         let near_level = SHADOW_NEAR_LEVEL.min(coarsest).max(level);
         let [drawn, near, far] =
             [level, near_level, coarsest].map(|level| self.level_binds(level).unwrap_or(&[]));

@@ -1713,7 +1713,7 @@
     },
     {
       "id": "native-crowd-frame",
-      "description": "Native client crowd frame (#1421): Presentation::frame over a crowd of players on the Outpost plaza's spawn rows (outpost_frame_time's crowd view). Each figure is posed once a frame and its held items, plates, hair, beard, head label and channel hand read that pose; a quantized mesh's bind shape is folded into its vertices at load, so a figure's palette holds one slot per joint and bind pose instead of a copy of the rig per mesh. Measured on one warm frame by mmorpg-client's crowd_frame_work example; nothing is timed and no GPU is needed.",
+      "description": "Native client crowd frame (#1421): Presentation::frame over a crowd of players on the Outpost plaza's spawn rows (outpost_frame_time's crowd view). Each figure is posed once a frame and its held items, plates, hair, beard, head label and channel hand read that pose; a quantized mesh's bind shape is folded into its vertices at load, so a figure's palette holds one slot per joint and bind pose instead of a copy of the rig per mesh. A dressed figure draws its body and garments at the one authored level of detail its body's chain picks for its screen size (#1735). Measured on one warm frame by mmorpg-client's crowd_frame_work example; nothing is timed and no GPU is needed.",
       "dimensions": {
         "players": {
           "description": "players standing in the crowd; the projection fills up to 64 units with the hub's residents"
@@ -1773,6 +1773,21 @@
           "signal": "operation-count",
           "notes": "Counting allocator around one warm Presentation::frame. Skinned draws reuse numeric mesh, part and palette keys (#1090). The accepted workload uses 1,698 to 3,861 allocations across the four scale points.",
           "budget": { "max": 5000 },
+          "growth": [{ "dimension": "players", "bound": "linear" }]
+        },
+        {
+          "name": "camera_triangles",
+          "unit": "triangles",
+          "signal": "operation-count",
+          "notes": "Skinned triangles the warm frame draws at the crowd view (#1735): dressed figures within about 12 m at lod0, farther ones at their authored levels (492,458 to 1,118,953 across the four scale points at asset-tooling #995's levels).",
+          "growth": [{ "dimension": "players", "bound": "linear" }]
+        },
+        {
+          "name": "far_camera_triangles",
+          "unit": "triangles",
+          "signal": "operation-count",
+          "notes": "Skinned triangles a frame draws of the same crowd seen from about 120 m (#1735), where every dressed figure draws its coarsest authored level: 156,503 to 268,006 at #995's levels, about a quarter of the crowd view's. A figure falling back to lod0 there crosses the budget.",
+          "budget": { "max": 400000 },
           "growth": [{ "dimension": "players", "bound": "linear" }]
         }
       ]

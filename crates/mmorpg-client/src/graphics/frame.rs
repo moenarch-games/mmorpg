@@ -91,6 +91,8 @@ struct CachedMesh {
     /// (`None` casts `id`) and what the camera draws far away.
     levels: shadow::UnitLevels,
     source: Weak<Mesh>,
+    /// Uploaded for a draw at its authored levels of detail (#1735), without runtime ones.
+    authored: bool,
     used: bool,
     /// Live cached batches whose instances use this mesh.
     batches: u32,
@@ -746,6 +748,9 @@ pub(super) struct Review {
     pub reflections: Option<(f32, u32, u32)>,
     /// Leaves lit through from behind instead of as the preset says.
     pub backlight: Option<bool>,
+    /// Dressed figures draw their authored levels of detail (#1735); off draws them at lod0 with
+    /// the runtime levels (#1709), the frame before.
+    pub figure_lods: bool,
 }
 
 impl Review {
@@ -757,6 +762,7 @@ impl Review {
         occlusion: None,
         reflections: None,
         backlight: None,
+        figure_lods: true,
     };
 }
 
@@ -1885,9 +1891,15 @@ impl FrameRenderer {
         draw: &SceneDraw,
     ) -> (MeshId, shadow::UnitLevels) {
         let source = Arc::downgrade(mesh);
+        let authored = draw
+            .skin
+            .as_ref()
+            .is_some_and(|skin| skin.authored.is_some());
         if let Some(cached) = self.meshes.get_mut(key) {
             cached.used = true;
-            if cached.source.ptr_eq(&source) {
+            // A review drawing figures without their authored levels (#1735) remakes the runtime
+            // ones; a shipped mesh is always drawn the one way.
+            if cached.source.ptr_eq(&source) && cached.authored == authored {
                 #[cfg(test)]
                 {
                     self.observation[1] += 1;
@@ -1895,6 +1907,7 @@ impl FrameRenderer {
                 return (cached.id, cached.levels);
             }
             cached.source = source;
+            cached.authored = authored;
             let data = mesh_data_of(mesh, draw);
             #[cfg(test)]
             {
@@ -1920,6 +1933,7 @@ impl FrameRenderer {
                 id,
                 levels,
                 source,
+                authored,
                 used: true,
                 batches: 0,
             },

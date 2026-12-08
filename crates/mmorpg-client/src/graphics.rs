@@ -973,7 +973,8 @@ mod tests {
             // variant as `<view>@<name>` (#1719), in one process: `nograss` leaves out the
             // meadow grass and flowers, `floors=<four digits>` sets the coarsest level settled
             // nature casts per sun cascade, `shafts=off|half|full`, `ssao=off|low|medium|high`
-            // and `phase3=off` override the preset; an empty variant is the shipped frame.
+            // and `phase3=off` override the preset, `figlods=off` draws dressed figures at lod0
+            // (#1735); an empty variant is the shipped frame.
             let variants: Vec<(String, super::frame::Review, bool)> =
                 std::env::var("MMORPG_PROFILE_VARIANTS")
                     .ok()
@@ -1012,6 +1013,7 @@ mod tests {
                                         }
                                         "phase3" => shown = value != "off",
                                         "backlight" => review.backlight = Some(value != "off"),
+                                        "figlods" => review.figure_lods = value != "off",
                                         "refl" => {
                                             let [scale, planes, bias] = value
                                                 .split('/')
@@ -1146,6 +1148,7 @@ mod tests {
             for (name, view, crowd_view, hour, shown, review, look) in views {
                 renderer.frame.show_phase3(shown);
                 renderer.frame.review(review);
+                crate::presentation::review_figure_lods(review.figure_lods);
                 renderer.frame.set_look(look);
                 let presentation = if crowd_view {
                     &mut crowded
@@ -2799,6 +2802,164 @@ mod tests {
                 serde_json::to_string_pretty(&manifest).unwrap() + "\n",
             )
             .unwrap();
+        });
+    }
+
+    /// Dressed figures at their levels of detail (#1735): the male Ranger, the Warden in plate
+    /// and a farmer on the Outpost plaza, each shot near (lod0), just past the body chain's
+    /// first switch and past its last, at their authored levels and again at lod0, cropped
+    /// round the figure and enlarged without filtering, as
+    /// `<figure>-<near|switch|far>-<lods|lod0>.png` in `MMORPG_FIGURE_LOD_SHOTS`.
+    #[test]
+    #[ignore = "requires a GPU; manual level-of-detail evidence"]
+    fn figure_lod_shots() {
+        use mmorpg_core::{EntityKind, EntitySnapshot, PlayerClass, ZoneCommand};
+        use mmorpg_presentation::units::imported::Resident;
+        let Some(directory) = std::env::var_os("MMORPG_FIGURE_LOD_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let descriptor: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+                "../../web/public/characters/humanoid.body.male/humanoid-body-male.lods.json",
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        let chain = mmorpg_presentation::lod::body_lods(&descriptor, "default").unwrap();
+        let fov: f32 = 50.;
+        let tan = (f64::from(fov).to_radians() / 2.).tan();
+        // Where a level ends on the high preset: its threshold's distance.
+        let ends = |level: usize| chain.radius / (chain.levels[level].1 * tan);
+        let last = chain.levels.len() - 2;
+        let distances = [
+            ("near", 4.),
+            ("switch", ends(0) * 1.12),
+            ("far", ends(last) * 1.25),
+        ];
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let mut zone =
+                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+            for (player, class) in [(1, PlayerClass::Ranger), (2, PlayerClass::Warden)] {
+                zone.add_player(player).unwrap();
+                zone.apply_command(
+                    player,
+                    1,
+                    ZoneCommand::ChooseClass {
+                        class: class.code(),
+                        sex: 0,
+                    },
+                )
+                .unwrap();
+            }
+            zone.advance_tick().unwrap();
+            let mut projection = zone.snapshot_for_player(1).unwrap();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            let farmer = content
+                .npcs()
+                .iter()
+                .find(|npc| Resident::of_name(&npc.name) == Some(Resident::Farmer))
+                .unwrap();
+            let ranger = projection
+                .entities
+                .iter()
+                .find(|unit| unit.kind == EntityKind::Player && unit.id == 1)
+                .cloned()
+                .unwrap();
+            projection
+                .entities
+                .retain(|unit| unit.kind == EntityKind::Player);
+            projection.entities.push(EntitySnapshot {
+                kind: EntityKind::Npc,
+                id: farmer.id.get(),
+                appearance: farmer.id.get(),
+                ..ranger.clone()
+            });
+            // Side by side on the plaza, four metres apart, on the ground.
+            let metre = mmorpg_core::UNITS_PER_METRE;
+            let lift =
+                ranger.position[1] - scenery.ground_at(ranger.position[0], ranger.position[2]);
+            let mut figures = Vec::new();
+            for (index, unit) in projection.entities.iter_mut().enumerate() {
+                let [x, z] = [(index as i32 - 1) * 4 * metre, 8 * metre];
+                unit.position = [x, scenery.ground_at(x, z) + lift, z];
+                unit.facing = 0;
+                let name = match unit.kind {
+                    EntityKind::Npc => "farmer",
+                    _ if unit.id == 1 => "ranger",
+                    _ => "warden",
+                };
+                figures.push((
+                    name,
+                    mmorpg_presentation::geometry::position_f32(unit.position),
+                ));
+            }
+            projection.entities.sort_by_key(|unit| (unit.kind, unit.id));
+            let now = Instant::now();
+            let mut presentation =
+                Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
+            presentation.set_reduced_motion(true);
+            presentation.push(projection, now).unwrap();
+            let size = [1280_u32, 720];
+            let mut index = 0;
+            for (name, at) in figures {
+                for (label, distance) in distances {
+                    let distance = distance as f32;
+                    let centre = [at[0], at[1] + chain.centre[1] as f32, at[2]];
+                    // From the front and a little above, the figure at the frame's centre.
+                    let view = CameraView {
+                        field_of_view_degrees: fov,
+                        eye: [
+                            centre[0],
+                            centre[1] + distance * 0.25,
+                            centre[2] + distance * 0.97,
+                        ],
+                        target: centre,
+                    };
+                    for (levels, drawn) in [(true, "lods"), (false, "lod0")] {
+                        crate::presentation::review_figure_lods(levels);
+                        index += 1;
+                        let now = now + Duration::from_secs(2 * index);
+                        for step in 0..4 {
+                            let _ = presentation.frame(
+                                &world,
+                                now - Duration::from_millis(250 * (4 - step)),
+                                view,
+                            );
+                        }
+                        let frame = presentation.frame(&world, now, view);
+                        let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                        let image = image::RgbaImage::from_raw(size[0], size[1], pixels).unwrap();
+                        // The sphere's projected diameter and a margin, enlarged to 512 px.
+                        let across = (chain.radius / (f64::from(distance) * tan)
+                            * f64::from(size[1])
+                            * 1.1) as u32;
+                        let across = across.clamp(16, size[1]);
+                        let crop = image::imageops::crop_imm(
+                            &image,
+                            (size[0] - across) / 2,
+                            (size[1] - across) / 2,
+                            across,
+                            across,
+                        )
+                        .to_image();
+                        let crop = image::imageops::resize(
+                            &crop,
+                            512,
+                            512,
+                            image::imageops::FilterType::Nearest,
+                        );
+                        let path = directory.join(format!("{name}-{label}-{drawn}.png"));
+                        crop.save(&path).unwrap();
+                        println!("saved {} ({distance:.1} m)", path.display());
+                    }
+                }
+            }
+            crate::presentation::review_figure_lods(true);
         });
     }
 

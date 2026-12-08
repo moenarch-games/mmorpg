@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { LitMaterial } from "@moritzbrantner/three-lighting";
-import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { loadLevels, packedLevels, primitiveOf, type LevelIndices } from "./figure-lods";
 import { garmentWardrobe, type GarmentWardrobeHandle } from "../wasm-runtime";
 
 /**
@@ -129,12 +130,18 @@ export class Wardrobe {
     try {
       const url = this.#scenes.get(id);
       if (!url) { throw new Error(`the kit has no ${id}`); }
-      const scene = (await this.#loader.loadAsync(url)).scene;
       const family = this.#families.find((each) => `${each.entry}/${each.variant}` === id);
+      // A garment's levels of detail (#1735), when the kit publishes them, with it.
+      const lods = family ? undefined : this.#scenes.get(`${id}.lods`);
+      const levels = lods ? loadLevels(this.#loader, lods).catch((error: unknown) => {
+        console.warn(`The garment library's ${id} levels of detail failed to load; it draws its full mesh.`, error);
+        return null;
+      }) : null;
+      const [gltf, ownLevels] = await Promise.all([this.#loader.loadAsync(url), levels]);
       if (family) {
-        this.#looks.set(family.id, familyLook(scene, family));
+        this.#looks.set(family.id, familyLook(gltf.scene, family));
       } else {
-        this.#addScene(id, scene, figure);
+        this.#addScene(id, gltf, figure, ownLevels);
       }
       this.#done.add(id);
     } catch (error) {
@@ -143,9 +150,10 @@ export class Wardrobe {
     }
   }
 
-  /** Hands each skinned primitive of scene `id` to the shared wardrobe, and the garments' skin to the rig. */
-  #addScene(id: string, scene: THREE.Object3D, figure: Sex): void {
+  /** Hands each skinned primitive of scene `id` to the shared wardrobe with its levels of detail (#1735), and the garments' skin to the rig. */
+  #addScene(id: string, gltf: GLTF, figure: Sex, levels: LevelIndices | null): void {
     const [entry, variant] = id.split("/") as [string, string];
+    const scene = gltf.scene;
     scene.updateMatrixWorld(true);
     scene.traverse((object) => {
       if (!(object instanceof THREE.SkinnedMesh)) { return; }
@@ -159,11 +167,14 @@ export class Wardrobe {
       const morphPositions = geometry.morphAttributes.position ?? [];
       const morphNormals = geometry.morphAttributes.normal ?? [];
       const material = Array.isArray(object.material) ? object.material[0]! : object.material;
+      const at = primitiveOf(gltf, object);
+      const own = packedLevels(levels && at ? levels.of(at.node, at.primitive) : []);
       this.#wardrobe.addPrimitive(entry, variant, object.name, material.name,
         joints, floats(geometry.getAttribute("position")), floats(geometry.getAttribute("normal")), floats(geometry.getAttribute("uv")),
         jointIndices(geometry.getAttribute("skinIndex")), floats(geometry.getAttribute("skinWeight")),
         indices(geometry),
-        targets, concat(morphPositions), morphNormals.length === morphPositions.length ? concat(morphNormals) : new Float32Array(0));
+        targets, concat(morphPositions), morphNormals.length === morphPositions.length ? concat(morphNormals) : new Float32Array(0),
+        own.indices, own.counts);
     });
   }
 
@@ -235,6 +246,8 @@ export class Wardrobe {
     geometry.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(wardrobe.partJoints(key, part), 4));
     geometry.setAttribute("skinWeight", new THREE.BufferAttribute(wardrobe.partFloats(key, part, "weight"), 4));
     geometry.setIndex(new THREE.BufferAttribute(wardrobe.partIndices(key, part), 1));
+    // Its levels of detail (#1735), drawn by the figure's level over the same attributes.
+    geometry.userData.lodLevels = Array.from({ length: wardrobe.partLevels(key, part) }, (_, level) => wardrobe.partLevelIndices(key, part, level + 1));
     geometry.computeBoundingSphere();
     geometry.computeBoundingBox();
     return geometry;

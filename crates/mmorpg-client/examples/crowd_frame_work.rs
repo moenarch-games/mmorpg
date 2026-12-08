@@ -65,6 +65,8 @@ struct CrowdWork {
     largest_palette: usize,
     skeleton_walks: u64,
     allocations: u64,
+    camera_triangles: usize,
+    far_camera_triangles: usize,
     page: serde_json::Value,
 }
 
@@ -100,6 +102,16 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
         .iter()
         .filter_map(|draw| draw.skin.as_ref())
         .collect();
+    // The skinned triangles the camera draws (#1735): the crowd at its levels of detail, near and
+    // from above the Outpost, where every dressed figure draws its coarsest.
+    let triangles = |draws: &[mmorpg_client::world::SceneDraw]| {
+        draws
+            .iter()
+            .filter(|draw| draw.skin.is_some())
+            .map(|draw| draw.mesh.indices().len() / 3)
+            .sum::<usize>()
+    };
+    let camera_triangles = triangles(&frame.draws);
     let mut palettes = BTreeSet::new();
     let (mut palette_matrices, mut largest_palette) = (0, 0);
     for skin in &skinned {
@@ -108,6 +120,12 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
             largest_palette = largest_palette.max(skin.palette.len());
         }
     }
+    let distant = CameraView {
+        eye: [0., 40., 140.],
+        ..CROWD_VIEW
+    };
+    let far_camera_triangles =
+        triangles(&presentation.frame(world, at(WARM_FRAMES), distant).draws);
     let viewport = [1280, 720];
     let now = at(WARM_FRAMES + 1);
     presentation.set_reduced_motion(true);
@@ -166,6 +184,8 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
         largest_palette,
         skeleton_walks,
         allocations,
+        camera_triangles,
+        far_camera_triangles,
     }
 }
 
@@ -179,7 +199,7 @@ fn main() {
             let work = crowd(players, &world);
             page.push(work.page);
             format!(
-                "{{\"dimensions\":{{\"players\":{players}}},\"metrics\":{{\"skins\":{},\"skinned_draws\":{},\"skeleton_walks\":{},\"extra_skeleton_walks\":{},\"palette_matrices\":{},\"largest_palette\":{},\"warm_frame_allocations\":{}}}}}",
+                "{{\"dimensions\":{{\"players\":{players}}},\"metrics\":{{\"skins\":{},\"skinned_draws\":{},\"skeleton_walks\":{},\"extra_skeleton_walks\":{},\"palette_matrices\":{},\"largest_palette\":{},\"warm_frame_allocations\":{},\"camera_triangles\":{},\"far_camera_triangles\":{}}}}}",
                 work.skins,
                 work.unit_draws,
                 work.skeleton_walks,
@@ -187,6 +207,8 @@ fn main() {
                 work.palette_matrices,
                 work.largest_palette,
                 work.allocations,
+                work.camera_triangles,
+                work.far_camera_triangles,
             )
         })
         .collect();
