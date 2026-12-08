@@ -42,6 +42,10 @@ Budgets (render plan): high 16.7 ms at 1080p, medium 60 fps. Medium is within at
 high the path and dusk are within, the arch is 0.5 ms over, and the glade was over before this
 change (its water reflections; the frame-budget study covers it).
 
+With #1707 (render plan phase 1: grade, wind, backlit leaves, SSAO on high) merged, the arch on high
+is 20.21 ms before and 21.58 ms after (+1.4 ms: lit pass +1.1, shafts 0.8 + 0.15 composite); the
+overage there is now mostly phase 1's (SSAO prepass about 1.8 ms, backlit leaves).
+
 Where the time goes (high): the lit pass grows by 1.3–2.0 ms (the mist integrated per lit
 fragment: 2.0 at the arch, 1.9 at the glade, 1.7 at the path, 1.3 at dusk), the shafts take
 0.7–0.8 ms plus 0.14 ms composite where the sun is in front (arch, path; skipped at the glade's
