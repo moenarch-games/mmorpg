@@ -3509,6 +3509,19 @@ mod tests {
                 "sword",
                 Monster(mmorpg_core::CreatureFamily::Ogre),
             ),
+            // #1692 slice 5: a cave spider's fangs and a cave bat's jaw bite the Warden.
+            (
+                PlayerClass::Warden,
+                None,
+                "sword",
+                Monster(mmorpg_core::CreatureFamily::Spider),
+            ),
+            (
+                PlayerClass::Warden,
+                None,
+                "sword",
+                Monster(mmorpg_core::CreatureFamily::Bat),
+            ),
             (PlayerClass::Necromancer, None, "staff", Raise),
             (PlayerClass::Warden, None, "sword", Over),
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Over),
@@ -3567,6 +3580,8 @@ mod tests {
                     Beast => "wolf",
                     Monster(mmorpg_core::CreatureFamily::Mirefin) => "mirefin",
                     Monster(mmorpg_core::CreatureFamily::Ogre) => "ogre",
+                    Monster(mmorpg_core::CreatureFamily::Spider) => "spider-bite",
+                    Monster(mmorpg_core::CreatureFamily::Bat) => "bat-bite",
                     Monster(_) => "monster",
                     Raise => "raised-skeleton",
                     Over => "over-wall",
@@ -3917,11 +3932,14 @@ mod tests {
                         Ball => body.half[0].max(body.half[2]) + 150,
                         _ => body.half[0].max(body.half[2]) + 60,
                     };
-                    [
-                        body.centre[0],
-                        body.centre[1] - body.half[1],
-                        body.centre[2] - gap,
-                    ]
+                    let (x, z) = (body.centre[0], body.centre[2] - gap);
+                    // A roosting bat (#995) hangs over the cave floor: the Warden stands on it.
+                    let y = if family == mmorpg_core::CreatureFamily::Bat {
+                        content.definition().ground_at(x, z)
+                    } else {
+                        body.centre[1] - body.half[1]
+                    };
+                    [x, y, z]
                 } else {
                     step_start
                 };
