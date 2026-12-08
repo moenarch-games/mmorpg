@@ -241,6 +241,10 @@ def main():
                 page.evaluate("s => window.__valeDebug.setPresentationTime(s)", seconds)
                 used = pose_camera(page, pose)
                 frames(page, SETTLE_FRAMES)
+                # WebGL 2's grass field places its blades on the main thread within a budget a
+                # frame (#1760): the shot waits until every square in view is placed.
+                page.wait_for_function("() => (window.__valeDebug.grass()?.pending ?? 0) === 0", timeout=120_000)
+                frames(page, 2)
                 path = args.out / f"{pose['name']}.png"
                 page.screenshot(path=str(path))
                 report["poses"].append({"name": pose["name"], "note": pose.get("note"), "camera": used,
