@@ -37,7 +37,7 @@
       "ambientParticles": true,
       "ambientOcclusion": "medium",
       "bloom": true,
-      "lightShafts": "full",
+      "lightShafts": "half",
       "foliageWind": true,
       "backlitLeaves": true,
       "alphaToCoverage": true,

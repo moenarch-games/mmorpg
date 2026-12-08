@@ -968,12 +968,86 @@ mod tests {
             // the reflections' coarser nature (#1713): the same build's before; `both` times
             // each view without them as `<view>@before`, then with them.
             let phase3 = std::env::var("MMORPG_PROFILE_PHASE3").unwrap_or_default();
+            // `MMORPG_PROFILE_VARIANTS=<name>:<knob>,<knob>;<name>:…` times each view once per
+            // variant as `<view>@<name>` (#1719), in one process: `nograss` leaves out the
+            // meadow grass and flowers, `floors=<four digits>` sets the coarsest level settled
+            // nature casts per sun cascade, `shafts=off|half|full`, `ssao=off|low|medium|high`
+            // and `phase3=off` override the preset; an empty variant is the shipped frame.
+            let variants: Vec<(String, super::frame::Review, bool)> =
+                std::env::var("MMORPG_PROFILE_VARIANTS")
+                    .ok()
+                    .map(|spec| {
+                        spec.split(';')
+                            .map(|variant| {
+                                let (name, knobs) = variant.split_once(':').unwrap_or((variant, ""));
+                                let mut review = super::frame::Review::SHIPPED;
+                                let mut shown = true;
+                                for knob in knobs.split(',').filter(|knob| !knob.is_empty()) {
+                                    let (key, value) = knob.split_once('=').unwrap_or((knob, ""));
+                                    match key {
+                                        "nograss" => review.grass = false,
+                                        "floors" => {
+                                            let digits: Vec<usize> = value
+                                                .chars()
+                                                .map(|c| c.to_digit(10).unwrap() as usize)
+                                                .collect();
+                                            review.shadow_floors = digits.try_into().unwrap();
+                                        }
+                                        "shafts" => {
+                                            review.shafts = Some(match value {
+                                                "off" => render_engine::height_fog::LightShafts::Off,
+                                                "half" => render_engine::height_fog::LightShafts::Half,
+                                                _ => render_engine::height_fog::LightShafts::Full,
+                                            });
+                                        }
+                                        "ssao" => {
+                                            use render_engine::renderer::AmbientOcclusionQuality as Q;
+                                            review.occlusion = Some(match value {
+                                                "off" => None,
+                                                "low" => Some(Q::Low),
+                                                "high" => Some(Q::High),
+                                                _ => Some(Q::Medium),
+                                            });
+                                        }
+                                        "phase3" => shown = value != "off",
+                                        "backlight" => review.backlight = Some(value != "off"),
+                                        "refl" => {
+                                            let [scale, planes, bias] = value
+                                                .split('/')
+                                                .collect::<Vec<_>>()
+                                                .try_into()
+                                                .expect("refl=<scale>/<planes>/<lod bias>");
+                                            review.reflections = Some((
+                                                scale.parse().unwrap(),
+                                                planes.parse().unwrap(),
+                                                bias.parse().unwrap(),
+                                            ));
+                                        }
+                                        other => panic!("unknown profile knob {other}"),
+                                    }
+                                }
+                                (name.to_owned(), review, shown)
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
             let views: Vec<_> = views
                 .into_iter()
                 .flat_map(|(name, view, crowd, hour)| {
-                    let before = (format!("{name}@before"), view, crowd, hour, false);
-                    let after = (name, view, crowd, hour, phase3 != "off");
-                    (phase3 == "both").then_some(before).into_iter().chain([after])
+                    let shipped = super::frame::Review::SHIPPED;
+                    let mut timed: Vec<_> = variants
+                        .iter()
+                        .map(|(variant, review, shown)| {
+                            (format!("{name}@{variant}"), view, crowd, hour, *shown, *review)
+                        })
+                        .collect();
+                    if timed.is_empty() {
+                        if phase3 == "both" {
+                            timed.push((format!("{name}@before"), view, crowd, hour, false, shipped));
+                        }
+                        timed.push((name, view, crowd, hour, phase3 != "off", shipped));
+                    }
+                    timed
                 })
                 .collect();
             let info = adapter.get_info();
@@ -1024,8 +1098,9 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join(",")
             };
-            for (name, view, crowd_view, hour, shown) in views {
+            for (name, view, crowd_view, hour, shown, review) in views {
                 renderer.frame.show_phase3(shown);
+                renderer.frame.review(review);
                 let presentation = if crowd_view {
                     &mut crowded
                 } else {

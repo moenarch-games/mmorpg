@@ -428,6 +428,25 @@ pub(crate) fn is_training_part(entry: usize, level: usize) -> bool {
     catalog().levels[entry][level].training_part
 }
 
+/// Whether library entry `entry` is the meadow kit's grass or flower cards
+/// (`mmorpg_presentation::foliage::PlantKind::Grass`), which review can leave out (#1719).
+pub(crate) fn is_grass(entry: usize) -> bool {
+    static GRASS: OnceLock<Vec<bool>> = OnceLock::new();
+    GRASS
+        .get_or_init(|| {
+            entries()
+                .into_iter()
+                .map(|key| {
+                    mmorpg_presentation::foliage::plant_kind(key)
+                        == Some(mmorpg_presentation::foliage::PlantKind::Grass)
+                })
+                .collect()
+        })
+        .get(entry)
+        .copied()
+        .unwrap_or(false)
+}
+
 pub(crate) fn level_count(entry: usize) -> usize {
     catalog().levels.get(entry).map_or(0, Vec::len)
 }

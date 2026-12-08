@@ -292,7 +292,8 @@ mod tests {
         );
         assert_eq!(
             [low, medium, high].map(|preset| preset.light_shafts),
-            [Shafts::Off, Shafts::Half, Shafts::Full]
+            // Half resolution on high too (#1719): no visible change at the ruins, 0.5 ms less.
+            [Shafts::Off, Shafts::Half, Shafts::Half]
         );
         for flag in [
             |p: &QualityPreset| p.foliage_wind,
