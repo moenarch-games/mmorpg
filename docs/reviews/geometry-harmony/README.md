@@ -473,33 +473,42 @@ the player's, so its feet, projections and every rule read the same body; its ca
 inside it (`WOLF_FORM_TRIM`: 90 off the top and 12 all round), a new `side` of the physics
 `Trim` of #1605 that narrows the capsule as tall as before. Shifting shrinks the capsule at once;
 shifting back grows its top only into room a cast finds clear, as a roll's does, then its width
-only where the wider capsule overlaps no fixed body (a Druid that returns to caster form in a gap
-narrower than 60 cm stays narrow until it walks out), raised the little a slope needs
+only where the wider capsule overlaps no other body, players and creatures included (a Druid
+that returns to caster form in a gap narrower than 60 cm, or pressed against another body, stays
+narrow until it is clear), raised the little a slope needs
 (`sim_movement::posture::settle_to`). The companion is drawn, struck and collides at its own
 80 cm and the wolf's width there.
 
-**Wider than tall: no rule yet.** Seven bodies are wider than they are tall, so a radius from
-their width would pass half their height, which an upright capsule cannot hold. They keep their
-authored box (a round capsule as tall as the body, its radius half that height), and their
-`collision.overhang` stays a known exception until the owner decides:
+**Wider than tall: a ball as wide as the body** (owner decision 2026-12-08 on #1692). Six bodies
+are wider than they are tall, so a radius from their width would pass half their height. They
+take the same derived radius, and their capsule is a ball as wide as the body, standing on the
+box's feet and taller than the body (`physics::capsule_dimensions` no longer clamps the radius to
+half the height; `capsule_lift` raises the ball so its bottom is the box's). Their box, feet,
+drawn and struck height stay the body's. The checks accept the ball's height for exactly these
+bodies (`BALLS` in `checks.rs`; any other body whose capsule rises above it fails
+`collision.ball`).
 
-| Template (height) | Box half extents | Capsule radius (half height) | Half width | Half length |
-| --- | --- | --- | --- | --- |
-| Cave Spider (46) | [40, 23, 40] | 23 | 46 | 71 |
-| Marsh Lurker (30) | [38, 15, 38] | 15 | 38 | 76 |
-| Marsh Adder (20) | [22, 10, 22] | 10 | 21 | 22 |
-| Cave Bat (38) | [30, 19, 30] | 19 | 50 | 22 |
-| River Crayfish (32) | [50, 16, 50] | 16 | 34 | 69 |
-| Bog Toad (36) | [34, 18, 34] | 18 | 28 | 42 |
-| Millbrook Badger (36) | [34, 18, 34] | 18 | 19 | 51 |
+| Template (height) | Before: box half extents, capsule | After: box half extents, ball radius (top) | Half length |
+| --- | --- | --- | --- |
+| Cave Spider (46) | [40, 23, 40], 23 sphere | [46, 23, 46], 46 (92) | 71 |
+| Marsh Lurker (30) | [38, 15, 38], 15 sphere | [38, 15, 38], 38 (76) | 76 |
+| Marsh Adder (20) | [22, 10, 22], 10 sphere | [21, 10, 21], 21 (42) | 22 |
+| River Crayfish (32) | [50, 16, 50], 16 sphere | [34, 16, 34], 34 (68) | 69 |
+| Bog Toad (36) | [34, 18, 34], 18 sphere | [28, 18, 28], 28 (56) | 42 |
+| Millbrook Badger (36) | [34, 18, 34], 18 sphere | [19, 18, 19], 19 (38) | 51 |
 
-The badger is 1 cm too wide (37.5 cm at 36 cm tall) and already passes the checks with its
-18 cm capsule; its box stays 34 cm across like the others.
+**The cave bat keeps its sphere, for the owner to decide.** Its idle width is its wingspan, 99 cm
+at 38 cm tall, so its ball would be 50 cm across each way. With that ball its dive cannot bite:
+the dive closes to its bite reach (about 48 cm from the player's axis), where the ball comes to
+rest on the player's head 63 cm above its strike height. Held off at the 80 cm where the bodies
+meet, it stoops to chest height but its blow does not reach (`cave_bat`: 8 dives, 0 hits either
+way). It keeps the 19 cm sphere it always collided as (`half_extents_cm` [19, 19, 19], manifest
+`CollisionShape::Authored`), and its `collision.overhang` stays a known exception.
 
-Exceptions: 291 → 261. Every collision exception of the wolf, rat, boar, bear, lynx, ram, wolf
-form and companion left `KNOWN`, and so did the wolf form's height and its hurt exceptions, which
-came from drawing an 80 cm wolf over its 90 cm volumes. Hits still land on the volumes; collision
-only moves bodies. In the bot scenarios a pack crowds a player less: in `vale-wolf-hunt` the
-hunter steps in to its second wolf from 27 cm further along and falls there, and in
-`corpse-loot-resume` a swing faces a wolf 47 steps (0.26°) differently. Every expectation else
-holds.
+Exceptions: 291 → 256. Every collision exception of the wolf, rat, boar, bear, lynx, ram, wolf
+form, companion, spider, lurker, adder, crayfish and toad left `KNOWN` (the badger already
+passed), and so did the wolf form's height and its hurt exceptions, which came from drawing an
+80 cm wolf over its 90 cm volumes. Hits still land on the volumes; collision only moves bodies.
+In the bot scenarios a pack crowds a player less: in `vale-wolf-hunt` the hunter steps in to its
+second wolf from 27 cm further along and falls there, and in `corpse-loot-resume` a swing faces a
+wolf 47 steps (0.26°) differently. Every expectation else holds.
