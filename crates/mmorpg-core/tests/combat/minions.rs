@@ -254,3 +254,31 @@ fn orders_are_checked_points_are_held_and_skeletons_leave_with_their_summoner() 
     assert!(summoner.zone.remove_player(1));
     assert!(summoner.zone.snapshot().unwrap().minions.is_empty());
 }
+
+/// A raised skeleton on the move follows its measured gait loop (#1724), keyed by its gait
+/// clock as both clients phase its drawn run: sent at a wolf 20 m off, it runs its loop.
+#[test]
+fn a_raised_skeleton_runs_its_loop_by_its_gait_clock() {
+    use mmorpg_core::hurt::{BodyPlan, Gait, HurtTrack, gait_clock};
+    let content = classes::arena(
+        vec![arena::wolf(120, [1, 1])],
+        vec![arena::spawn(1, WOLF, [0, 2_000])],
+    );
+    let mut summoner = Summoner::new(content);
+    summoner.raise();
+    let id = summoner.minions()[0].minion.id;
+    let skeleton = EntityRef::Minion(id);
+    summoner.order(MinionOrder::Attack(WOLF_UNIT));
+    let mut ran = 0;
+    for _ in 0..t30(120) {
+        summoner.tick();
+        if let Some((HurtTrack::Gait(plan, gait), clock, _)) = summoner.zone.hurt_track(skeleton) {
+            assert_eq!(plan, BodyPlan::Skeleton);
+            assert_eq!(clock, gait_clock(summoner.zone.current_tick(), id.get()));
+            if gait == Gait::Run {
+                ran += 1;
+            }
+        }
+    }
+    assert!(ran > 10, "the skeleton ran its loop {ran} ticks");
+}

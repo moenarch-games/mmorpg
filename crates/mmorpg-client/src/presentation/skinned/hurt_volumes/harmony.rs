@@ -358,6 +358,11 @@ fn compare(
             .any(|(part, joints)| *part == BodyPart::Wing && joints.contains(&joint))
     };
     for (p, joint) in mesh.points.iter().zip(&mesh.joints) {
+        // A held weapon is no part of the body (#1724): the ogre's club over its head and the
+        // skeleton's sword ahead overhang the body as a blade overhangs a player's.
+        if super::manifest::HELD.contains(&joint.as_str()) {
+            continue;
+        }
         if collider.outside(*p) > 0.5 {
             out += 1;
         }
@@ -576,7 +581,7 @@ fn beast_clips(kind: Kind, character: &Model) -> Vec<BeastClip> {
     // A gait over one cycle of its loop at the rate the presenter plays it.
     let available = |clip: &str| duration(clip) > 0.;
     for (label, gait) in [("walk", hurt::Gait::Walk), ("run", hurt::Gait::Run)] {
-        let (clip, rate) = creature_gait(clips, &available, gait);
+        let (clip, rate) = creature_gait(clips, &available, gait, GaitPace::of_phased(plan));
         if gait == hurt::Gait::Walk && clips.walk == clips.run {
             continue;
         }
