@@ -475,6 +475,25 @@ pub(crate) fn is_grass(entry: usize) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether library entry `entry` is a meadow or old-growth kit piece, the ground cover an area's
+/// art pass places (#1737, #1750), which review can leave out in a rectangle.
+pub(crate) fn is_ground_cover(entry: usize) -> bool {
+    static COVER: OnceLock<Vec<bool>> = OnceLock::new();
+    COVER
+        .get_or_init(|| {
+            entries()
+                .into_iter()
+                .map(|key| {
+                    key.starts_with("greyhaven-meadow.kit.")
+                        || key.starts_with("greyhaven-old-growth.kit.")
+                })
+                .collect()
+        })
+        .get(entry)
+        .copied()
+        .unwrap_or(false)
+}
+
 pub(crate) fn level_count(entry: usize) -> usize {
     catalog().levels.get(entry).map_or(0, Vec::len)
 }

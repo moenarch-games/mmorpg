@@ -638,11 +638,12 @@ impl Post {
 /// render-engine's height fog for one frame seen from `view` (#1713): Greyhaven's authored
 /// ground mist ([`mmorpg_presentation::mist`]) round the camera in the distance fog's colour,
 /// glowing towards the sun; `None` elsewhere, off the world's sky and in other scenes. No
-/// zone-wide layer: the mist volumes only.
+/// zone-wide layer: the mist volumes only. `areas` are Greyhaven's, or a review's.
 fn height_fog(
     lighting: &Lighting,
     view: CameraView,
     look: &mmorpg_presentation::look::Look,
+    areas: &[mmorpg_presentation::mist::Area],
 ) -> Option<HeightFog> {
     if !(lighting.sky && lighting.mist) {
         return None;
@@ -651,7 +652,8 @@ fn height_fog(
     let mut fog = lighting.fog.clone();
     look.fog(&mut fog);
     let elevation = lighting::sun_elevation(DAY_CYCLE.to_sun(lighting.hour).y);
-    let mut mist = mmorpg_presentation::mist::greyhaven_fog(
+    let mut mist = mmorpg_presentation::mist::fog_at(
+        areas,
         f64::from(view.eye[0]),
         f64::from(view.eye[2]),
         fog.color,
@@ -738,6 +740,12 @@ pub(super) struct Review {
     pub reflections: Option<(f32, u32, u32)>,
     /// Leaves lit through from behind instead of as the preset says.
     pub backlight: Option<bool>,
+    /// The meadow and old-growth kits' placements in this x, z rectangle (metres: min x, min z,
+    /// max x, max z) are left out: an area's ground cover before its art pass (#1750).
+    pub hidden: Option<[f32; 4]>,
+    /// These mist areas instead of Greyhaven's (`content/greyhaven/mist.json`): an area's mist
+    /// before its art pass (#1750).
+    pub mist: Option<&'static [mmorpg_presentation::mist::Area]>,
 }
 
 impl Review {
@@ -749,6 +757,8 @@ impl Review {
         occlusion: None,
         reflections: None,
         backlight: None,
+        hidden: None,
+        mist: None,
     };
 }
 
@@ -2149,6 +2159,15 @@ impl FrameRenderer {
             if !review.grass && crate::nature::is_grass(draw.entry) {
                 continue;
             }
+            if let Some([x0, z0, x1, z1]) = review.hidden {
+                let [x, z] = [draw.model[12], draw.model[14]];
+                if (x0..=x1).contains(&x)
+                    && (z0..=z1).contains(&z)
+                    && crate::nature::is_ground_cover(draw.entry)
+                {
+                    continue;
+                }
+            }
             let mut shown = *draw;
             if !nature.complete && !nature.streamed.contains_key(&(shown.entry, shown.level)) {
                 shown.level = crate::nature::level_count(shown.entry).saturating_sub(1);
@@ -2499,7 +2518,11 @@ impl FrameRenderer {
         }));
         // The authored ground mist round the camera (#1713), set again only when it changed.
         let mist = if self.phase3 {
-            height_fog(&frame.lighting, view, &self.look)
+            let areas = self
+                .review
+                .mist
+                .unwrap_or_else(mmorpg_presentation::mist::greyhaven);
+            height_fog(&frame.lighting, view, &self.look, areas)
         } else {
             None
         };
