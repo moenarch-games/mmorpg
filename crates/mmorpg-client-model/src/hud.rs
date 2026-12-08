@@ -6,9 +6,8 @@
 //! zone answers every `UseAbility` itself.
 use mmorpg_core::{
     ABILITY_CATALOG, Ability, AbilityId, AbilityRange, AbilityUser, AuraKind, AuraView, CastView,
-    ComboCondition,
-    Cooldown, EntityRef, PlayerClass, ResourceKind, ResourceView, TICK_HZ, ViewerState,
-    ZoneContent, ZoneSnapshot, ability_by_id, trig, unit,
+    ComboCondition, Cooldown, EntityRef, PlayerClass, ResourceKind, ResourceView, TICK_HZ,
+    ViewerState, ZoneContent, ZoneSnapshot, ability_by_id, trig, unit,
 };
 
 /// At most this many abilities sit on the action bar: two rows, the second reached with Shift
@@ -549,7 +548,10 @@ pub fn combo_lines(ability: &Ability) -> Vec<String> {
             };
             let mut payoffs = Vec::new();
             if combo.cooldown_percent < 100 {
-                payoffs.push(format!("{}% of its cooldown back", 100 - combo.cooldown_percent));
+                payoffs.push(format!(
+                    "{}% of its cooldown back",
+                    100 - combo.cooldown_percent
+                ));
             }
             match combo.damage_percent {
                 100 => {}
@@ -558,7 +560,10 @@ pub fn combo_lines(ability: &Ability) -> Vec<String> {
             }
             if combo.extra_jumps > 0 {
                 let plural = if combo.extra_jumps == 1 { "" } else { "s" };
-                payoffs.push(format!("jumps to {} more target{plural}", combo.extra_jumps));
+                payoffs.push(format!(
+                    "jumps to {} more target{plural}",
+                    combo.extra_jumps
+                ));
             }
             if combo.refund > 0 {
                 payoffs.push(format!("refunds {} {resource}", combo.refund));
@@ -957,7 +962,10 @@ mod tests {
             combo_lines(row(ids::SHIELD_BASH)),
             ["Opening: leaves the target Exposed"]
         );
-        assert_eq!(combo_lines(row(ids::FROST_NOVA)), ["Leaves the target Chilled"]);
+        assert_eq!(
+            combo_lines(row(ids::FROST_NOVA)),
+            ["Leaves the target Chilled"]
+        );
         assert_eq!(
             combo_lines(row(ids::HEROIC_STRIKE)),
             ["Punish: against a Stunned target, refunds 8 Rage"]
@@ -978,7 +986,10 @@ mod tests {
         assert!(combo_ready(row(ids::FIRE_BLAST), &chilled));
         assert!(!combo_ready(row(ids::FIRE_BLAST), &[]));
         // Any root lights Wrath; an unconditional combo never lights.
-        assert!(combo_ready(row(ids::WRATH), &[view(ids::FROST_NOVA, AuraKind::Root)]));
+        assert!(combo_ready(
+            row(ids::WRATH),
+            &[view(ids::FROST_NOVA, AuraKind::Root)]
+        ));
         assert!(!combo_ready(row(ids::SHIELD_BASH), &chilled));
         assert!(combo_ready(
             row(ids::PIERCING_SHOT),

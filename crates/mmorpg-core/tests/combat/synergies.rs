@@ -42,8 +42,21 @@ impl Fight {
     /// A fight of `class` against neutral wolves at `wolves` (the first is the target, selected),
     /// with `auras` resting on the target, the player's resource set to `resource` and `hurt`
     /// health lost.
-    fn new(class: u8, wolves: &[[i32; 2]], auras: &[Aura], resource: Option<u16>, hurt: u32) -> Self {
-        Self::of(CreatureBehaviour::Neutral, class, wolves, auras, resource, hurt)
+    fn new(
+        class: u8,
+        wolves: &[[i32; 2]],
+        auras: &[Aura],
+        resource: Option<u16>,
+        hurt: u32,
+    ) -> Self {
+        Self::of(
+            CreatureBehaviour::Neutral,
+            class,
+            wolves,
+            auras,
+            resource,
+            hurt,
+        )
     }
 
     fn of(
@@ -134,7 +147,8 @@ impl Fight {
         self.zone.advance_tick().unwrap();
         let tick = self.zone.current_tick();
         let events = self.zone.snapshot_for_player(1).unwrap().events;
-        self.events.extend(events.into_iter().map(|event| (tick, event)));
+        self.events
+            .extend(events.into_iter().map(|event| (tick, event)));
     }
 
     fn ticks(&mut self, count: u64) {
@@ -193,7 +207,10 @@ impl Fight {
     }
 
     fn resource(&self) -> u16 {
-        self.zone.snapshot().unwrap().players[0].combat.abilities.resource
+        self.zone.snapshot().unwrap().players[0]
+            .combat
+            .abilities
+            .resource
     }
 
     /// The player's running cooldown of `ability`.
@@ -269,7 +286,11 @@ fn heroic_strike_on_a_stunned_target_refunds_rage() {
 #[test]
 fn frost_nova_breath_and_blizzard_chill_what_they_hit() {
     for ability in [ids::FROST_NOVA, ids::FROST_BREATH, ids::BLIZZARD] {
-        let at = if ability == ids::BLIZZARD { RANGED } else { NEAR };
+        let at = if ability == ids::BLIZZARD {
+            RANGED
+        } else {
+            NEAR
+        };
         let mut fight = Fight::new(ARCANIST, &[at], &[], None, 0);
         fight.use_ability(ability);
         fight.ticks(t30(40));
@@ -322,7 +343,10 @@ fn piercing_shot_detonates_the_rangers_own_serpent_sting() {
         fight.use_ability(ids::PIERCING_SHOT);
         // Long enough to land, short of the sting's first pulse.
         fight.ticks(t30(40));
-        (fight.dealt(TARGET), fight.target_auras(ids::SERPENT_STING).len())
+        (
+            fight.dealt(TARGET),
+            fight.target_auras(ids::SERPENT_STING).len(),
+        )
     };
     let (plain, _) = shot(&[], false);
     let (mine, left) = shot(&[aura(ids::SERPENT_STING, 50)], false);
@@ -359,7 +383,10 @@ fn venom_flask_detonates_the_rogues_own_poisoned_blade() {
         let mut fight = Fight::new(ROGUE, &[[-800, 0]], auras, Some(100), 0);
         fight.use_ability(ids::VENOM_FLASK);
         fight.ticks(t30(80));
-        (fight.dealt(TARGET), fight.target_auras(ids::POISONED_BLADE).len())
+        (
+            fight.dealt(TARGET),
+            fight.target_auras(ids::POISONED_BLADE).len(),
+        )
     };
     let (plain, _) = flask(&[]);
     let (mine, left) = flask(&[aura(ids::POISONED_BLADE, 40)]);
@@ -387,7 +414,11 @@ fn drain_life_heals_half_again_from_its_own_corruption() {
 
 #[test]
 fn shadow_bolt_refreshes_its_own_corruption() {
-    let duration = ability_by_id(ids::CORRUPTION).unwrap().aura().unwrap().duration;
+    let duration = ability_by_id(ids::CORRUPTION)
+        .unwrap()
+        .aura()
+        .unwrap()
+        .duration;
     let worn = Aura {
         remaining: 200,
         ..aura(ids::CORRUPTION, 50)
@@ -449,7 +480,14 @@ fn wrath_strikes_a_rooted_target_harder_and_savage_bite_makes_it_bleed() {
 fn a_chilled_wolf_winds_up_its_bite_longer() {
     // An aggressive wolf beside the player: from its first wind-up to its bite, chilled and not.
     let windup = |auras: &[Aura]| {
-        let mut fight = Fight::of(CreatureBehaviour::Aggressive, ARCANIST, &[MELEE], auras, None, 0);
+        let mut fight = Fight::of(
+            CreatureBehaviour::Aggressive,
+            ARCANIST,
+            &[MELEE],
+            auras,
+            None,
+            0,
+        );
         let mut began = None;
         for _ in 0..t30(600) {
             fight.tick();

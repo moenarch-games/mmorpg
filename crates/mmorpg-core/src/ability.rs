@@ -636,7 +636,10 @@ pub(crate) fn learned(class: PlayerClass, level: u8, id: AbilityId) -> Option<&'
 /// Whether `class` at `level` has learned an ability whose combo applies status `status` (#1771).
 pub(crate) fn applied_by(class: PlayerClass, level: u8, status: AbilityId) -> bool {
     ABILITY_CATALOG.iter().any(|ability| {
-        ability.combos.iter().any(|combo| combo.apply == Some(status))
+        ability
+            .combos
+            .iter()
+            .any(|combo| combo.apply == Some(status))
             && learned(class, level, ability.id).is_some()
     })
 }

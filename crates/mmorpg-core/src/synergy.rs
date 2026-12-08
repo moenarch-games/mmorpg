@@ -19,9 +19,9 @@
 //! ([`ZoneSimulation::exposed`]), Chilled slows movement like a snare (`aura::speed_percent`) and
 //! holds a creature's wind-up countdown on some ticks ([`windup_held`]).
 
-use crate::ability::{Ability, AbilityEffect, AuraKind, ComboCondition, scaled};
 #[cfg(test)]
 use crate::ability::Combo;
+use crate::ability::{Ability, AbilityEffect, AuraKind, ComboCondition, scaled};
 use crate::aura::Aura;
 use crate::{EntityRef, PlayerId, ZoneError, ZoneEvent, ZoneSimulation};
 
@@ -141,7 +141,10 @@ impl ZoneSimulation {
             return Ok(payoff);
         }
         let caster = EntityRef::Player(player_id);
-        let level = self.players.get(&player_id).map_or(1, |player| player.level);
+        let level = self
+            .players
+            .get(&player_id)
+            .map_or(1, |player| player.level);
         for combo in ability.combos {
             let matched: Vec<Aura> = match combo.condition {
                 None => Vec::new(),
@@ -296,7 +299,10 @@ mod tests {
     fn chilled_holds_its_share_of_a_wind_up() {
         let chilled = [aura(ids::CHILLED, 1, 100, 30)];
         let held = (0..130).filter(|&tick| windup_held(&chilled, tick)).count();
-        assert_eq!(held, 30, "30 of every 130 ticks: a wind-up runs 30 % longer");
+        assert_eq!(
+            held, 30,
+            "30 of every 130 ticks: a wind-up runs 30 % longer"
+        );
         assert!((0..130).all(|tick| !windup_held(&[], tick)));
     }
 
@@ -316,8 +322,16 @@ mod tests {
         let piercing = crate::ability_by_id(ids::PIERCING_SHOT).unwrap();
         let detonate = piercing.combos[0];
         let caster = EntityRef::Player(1);
-        assert!(holds(&detonate, caster, &[aura(ids::SERPENT_STING, 1, 60, 30)]));
-        assert!(!holds(&detonate, caster, &[aura(ids::SERPENT_STING, 2, 60, 30)]));
+        assert!(holds(
+            &detonate,
+            caster,
+            &[aura(ids::SERPENT_STING, 1, 60, 30)]
+        ));
+        assert!(!holds(
+            &detonate,
+            caster,
+            &[aura(ids::SERPENT_STING, 2, 60, 30)]
+        ));
         let wrath = crate::ability_by_id(ids::WRATH).unwrap();
         let rooted = [aura(ids::FROST_NOVA, 7, 60, 0)];
         assert!(holds(&wrath.combos[0], caster, &rooted));

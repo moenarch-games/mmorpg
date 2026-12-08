@@ -1161,9 +1161,7 @@ fn resolve_combos(
             return Err("a combo adds jumps only to a chain".into());
         }
         combos.push(Combo {
-            name: source
-                .name
-                .map(|name| &*Box::leak(name.into_boxed_str())),
+            name: source.name.map(|name| &*Box::leak(name.into_boxed_str())),
             condition,
             damage_percent,
             cooldown_percent,
