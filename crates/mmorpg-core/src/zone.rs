@@ -101,6 +101,9 @@ pub(crate) struct PlayerState {
     pub(crate) sitting: crate::Sitting,
     /// A pending press, a dodge roll in progress or its cooldown (#516); canonical.
     pub(crate) roll: crate::Roll,
+    /// The roll or landing the zone has ended while the clients still draw the body finishing
+    /// it (#1692), whose tail its volumes follow; canonical.
+    pub(crate) tail: Option<crate::hurt_volume::TrackTail>,
     /// The `[forward, up]` launch (cm/s) of an edge's follow-up resolved this
     /// tick (#413). Set by intents and spent by the same tick's movement, so
     /// never present between ticks and not canonical.
@@ -249,6 +252,7 @@ impl PlayerState {
             traversal: crate::Traversal::Free,
             sitting: crate::Sitting::No,
             roll: crate::Roll::Ready,
+            tail: None,
             impulse: None,
             authored: None,
             holds: crate::action::authored::Holds::default(),
@@ -419,6 +423,8 @@ pub struct ZoneTickWork {
     pub posture_casts: usize,
     /// Hit reactions the reaction step advanced or ended (#1627): each running one once.
     pub reactions_advanced: usize,
+    /// Roll and landing tails the tail step advanced or ended (#1692): each running one once.
+    pub tails_advanced: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }
@@ -1177,8 +1183,10 @@ impl ZoneSimulation {
             player.events.clear();
             player.chat.clear();
         }
-        // Hit reactions count their tick and end (#1627).
+        // Hit reactions count their tick and end (#1627), and so do the tails of rolls and
+        // landings the clients still draw (#1692).
         self.advance_reactions();
+        self.advance_tails();
         // Zone payouts that did not fit an earlier tick come first (#1112).
         self.pay_deferred_rewards()?;
         self.consume_intents()?;
@@ -1534,6 +1542,14 @@ impl ZoneSimulation {
         let mut rollers = Vec::new();
         for (player_id, roll) in rolls {
             if let Some(player) = self.players.get_mut(&player_id) {
+                // A roll that ran its full length leaves the body still drawn finishing it
+                // (#1692).
+                if let crate::Roll::Rolling { yaw, ticks } = player.roll
+                    && ticks + 1 == crate::roll::ROLL_TICKS
+                    && roll == (crate::Roll::Recovering { ticks: 0 })
+                {
+                    player.tail = crate::hurt_volume::TrackTail::roll(yaw, player.facing);
+                }
                 player.roll = roll;
                 if roll.rolling().is_some() {
                     player.repairing = None;

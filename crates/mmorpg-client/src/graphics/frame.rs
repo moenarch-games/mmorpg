@@ -82,8 +82,9 @@ struct HudInstance {
 
 struct CachedMesh {
     id: MeshId,
-    /// A skinned draw's simplified shadow proxies (#1335), per sun cascade; `None` casts `id`.
-    proxies: [Option<MeshId>; MAX_CASCADES],
+    /// A skinned draw's simplified levels (#1335, #1709): its shadow proxies per sun cascade
+    /// (`None` casts `id`) and what the camera draws far away.
+    levels: shadow::UnitLevels,
     source: Weak<Mesh>,
     used: bool,
     /// Live cached batches whose instances use this mesh.
@@ -145,11 +146,12 @@ fn linear3(c: [f32; 3]) -> Vec3 {
     Vec3::from(c.map(linear))
 }
 
-/// The shadow proxies of a skinned opaque draw's mesh `data` (#1335), uploaded: units cast
-/// their simplified bind pose ([`shadow::unit_proxies`]). Every other draw casts its own mesh.
-fn proxies(world: &mut World, draw: &SceneDraw, data: &MeshData) -> [Option<MeshId>; MAX_CASCADES] {
+/// The simplified levels of a skinned opaque draw's mesh `data` (#1335, #1709), uploaded: units
+/// cast their simplified bind pose and draw it far away ([`shadow::unit_proxies`]). Every other
+/// draw casts and draws its own mesh.
+fn proxies(world: &mut World, draw: &SceneDraw, data: &MeshData) -> shadow::UnitLevels {
     if draw.skin.is_none() || draw.material.opacity < 1. {
-        return [None; MAX_CASCADES];
+        return shadow::UnitLevels::default();
     }
     shadow::unit_proxies(world, data)
 }
@@ -609,8 +611,21 @@ struct NaturePart {
     plant: Option<crate::nature::Plant>,
     /// A layered surface's overlay (`crate::nature::Part::overlay`).
     overlay: bool,
+    /// What the part is across its entry's levels (#1709): whether it is alpha masked, whether
+    /// it is textured, and a masked part's texture, which a stand-in's UVs must match (bark,
+    /// canopy shell or leaf cards; a rock's levels each bake their own texture).
+    kind: (bool, bool, Option<usize>),
     training_mesh: Option<Box<(Mesh, CullMode)>>,
 }
+
+/// The coarsest level a settled tree, bush or rock casts into each sun cascade at least, nearest
+/// first (#1709, `docs/reviews/frame-budget/`): a part casts the same part (by
+/// [`NaturePart::kind`]) of that level instead, a masked part that level lacks casts no
+/// further, and any other casts itself. The two far cascades' receivers are 23 m and more away:
+/// there a tree the camera draws whole casts its first level, leaf cards and all. The second
+/// level's canopy shell without cards would change the canopies' self-shadowing at sunset
+/// (compared shots).
+const SHADOW_LEVEL_FLOORS: [usize; MAX_CASCADES] = [0, 0, 1, 1];
 
 /// The `greyhaven-nature` library, uploaded once: its textures, then per entry, per level, its
 /// primitives. It fills in library order, all at once or a few items per frame
@@ -823,6 +838,11 @@ impl NatureGpu {
             base,
             plant: part.plant,
             overlay: part.overlay,
+            kind: {
+                let masked = matches!(part.material.alpha_mode, AlphaMode::Mask(_));
+                let texture = part.textures.base_color;
+                (masked, texture.is_some(), texture.filter(|_| masked))
+            },
             training_mesh: training.then(|| {
                 let vertices = part
                     .mesh
@@ -906,32 +926,77 @@ impl NatureGpu {
     }
 
     fn parts(&self, draw: &crate::world::NatureDraw) -> Option<&[NaturePart]> {
+        self.level(draw.entry, draw.level)
+    }
+
+    fn level(&self, entry: usize, level: usize) -> Option<&[NaturePart]> {
         self.levels
-            .get(draw.entry)
-            .and_then(|levels| levels.get(draw.level))
-            .or_else(|| self.streamed.get(&(draw.entry, draw.level)))
+            .get(entry)
+            .and_then(|levels| levels.get(level))
+            .or_else(|| self.streamed.get(&(entry, level)))
             .map(Vec::as_slice)
     }
 
+    /// How part `index` of a settled `draw` casts (#1709): into each cascade whose
+    /// [`SHADOW_LEVEL_FLOORS`] is coarser than the drawn level, the same part of that level,
+    /// when resident. A masked part that level lacks casts only into the cascades before it.
+    fn shadow(
+        &self,
+        draw: &crate::world::NatureDraw,
+        parts: &[NaturePart],
+        index: usize,
+    ) -> ShadowCasting {
+        let part = &parts[index];
+        let same = |p: &&NaturePart| p.kind == part.kind && p.overlay == part.overlay;
+        let mut shadow = ShadowCasting::ALL;
+        let last = crate::nature::level_count(draw.entry).saturating_sub(1);
+        // The same kind's rank among the drawn level's parts, to pair repeated kinds in order.
+        let rank = parts[..index].iter().filter(same).count();
+        for (cascade, floor) in SHADOW_LEVEL_FLOORS.into_iter().enumerate() {
+            let floor = floor.min(last);
+            if floor <= draw.level {
+                continue;
+            }
+            let Some(coarse) = self.level(draw.entry, floor) else {
+                continue;
+            };
+            match coarse.iter().filter(same).nth(rank) {
+                Some(stand_in) => shadow.proxies[cascade] = Some(stand_in.mesh),
+                None if part.kind.0 => {
+                    shadow.sun_cascades = cascade as u8;
+                    break;
+                }
+                None => {}
+            }
+        }
+        shadow
+    }
+
     /// The instances of one drawn tree or rock level, tinted and, while it cross-fades,
-    /// dithered ([`nature_appearance`]).
+    /// dithered ([`nature_appearance`]). A settled level casts its coarser stand-ins
+    /// ([`Self::shadow`]).
     fn instances(&self, draw: &crate::world::NatureDraw, out: &mut Vec<Instance>) {
         let Some(parts) = self.parts(draw) else {
             return;
         };
         let world_from_local = Mat4::from_cols_array(&draw.model);
         let appearance = nature_appearance(draw);
-        for part in parts {
+        for (index, part) in parts.iter().enumerate() {
             // A layered surface's overlay (#732) covers only a settled level.
             if part.overlay && draw.fade < 1. {
                 continue;
             }
+            let shadow = if draw.fade >= 1. {
+                self.shadow(draw, parts, index)
+            } else {
+                ShadowCasting::ALL
+            };
             out.push(Instance {
                 mesh: part.mesh,
                 material: part.material,
                 world_from_local,
                 skin: None,
-                shadow: ShadowCasting::ALL,
+                shadow,
                 appearance,
             });
         }
@@ -1445,9 +1510,9 @@ impl FrameRenderer {
 
     /// The mesh handle for `draw`: uploaded once per resource and rewritten in place when the
     /// resource's geometry changed. Skinned units keep their bind pose; only their palettes move.
-    /// With it the mesh's shadow proxies per sun cascade: a skinned draw's simplified bind pose
-    /// (#1335), made with the mesh.
-    fn mesh(&mut self, draw: &SceneDraw) -> (MeshId, [Option<MeshId>; MAX_CASCADES]) {
+    /// With it the mesh's simplified levels: a skinned draw's simplified bind pose (#1335,
+    /// #1709), made with the mesh.
+    fn mesh(&mut self, draw: &SceneDraw) -> (MeshId, shadow::UnitLevels) {
         let source = Arc::downgrade(&draw.mesh);
         if let Some(cached) = self.meshes.get_mut(&draw.resource_key) {
             cached.used = true;
@@ -1456,7 +1521,7 @@ impl FrameRenderer {
                 {
                     self.observation[1] += 1;
                 }
-                return (cached.id, cached.proxies);
+                return (cached.id, cached.levels);
             }
             cached.source = source;
             let data = draw_mesh_data(draw);
@@ -1466,9 +1531,9 @@ impl FrameRenderer {
                 self.observation[2] += (data.positions.len() * 64 + data.indices.len() * 4) as u64;
             }
             self.world.set_mesh(cached.id, &data);
-            shadow::remove_proxies(&mut self.world, cached.proxies);
-            cached.proxies = proxies(&mut self.world, draw, &data);
-            return (cached.id, cached.proxies);
+            shadow::remove_proxies(&mut self.world, cached.levels.proxies);
+            cached.levels = proxies(&mut self.world, draw, &data);
+            return (cached.id, cached.levels);
         }
         let data = draw_mesh_data(draw);
         #[cfg(test)]
@@ -1477,18 +1542,18 @@ impl FrameRenderer {
             self.observation[2] += (data.positions.len() * 64 + data.indices.len() * 4) as u64;
         }
         let id = self.world.add_mesh(&data);
-        let proxies = proxies(&mut self.world, draw, &data);
+        let levels = proxies(&mut self.world, draw, &data);
         self.meshes.insert(
             draw.resource_key.clone(),
             CachedMesh {
                 id,
-                proxies,
+                levels,
                 source,
                 used: true,
                 batches: 0,
             },
         );
-        (id, proxies)
+        (id, levels)
     }
 
     /// The figure's skin for a skinned draw, its palette uploaded when it changed.
@@ -1579,8 +1644,16 @@ impl FrameRenderer {
         entry.id
     }
 
-    fn instance(&mut self, draw: &SceneDraw) -> Instance {
-        let (mesh, proxies) = self.mesh(draw);
+    /// `draw`'s instance; `seen` (the eye and the metres a pixel spans one metre from it) draws
+    /// a skinned figure's coarser level far away (#1709, [`shadow::UnitLevels::camera_mesh`]).
+    fn instance(&mut self, draw: &SceneDraw, seen: Option<([f32; 3], f32)>) -> Instance {
+        let (mesh, levels) = self.mesh(draw);
+        let mesh = seen.map_or(mesh, |(eye, pixel)| {
+            let m = &draw.model.elements;
+            let distance = Vec3::new(m[12], m[13], m[14]).distance(Vec3::from(eye));
+            levels.camera_mesh(mesh, distance, pixel)
+        });
+        let proxies = levels.proxies;
         Instance {
             mesh,
             material: self.material(&draw.material),
@@ -1777,7 +1850,7 @@ impl FrameRenderer {
             if uploaded && past(Some(deadline)) {
                 return false;
             }
-            self.instance(draw);
+            self.instance(draw, None);
             uploaded = true;
         }
         ground_ready
@@ -1792,7 +1865,7 @@ impl FrameRenderer {
             let mut materials = BTreeSet::new();
             for draw in batch.iter().filter(|draw| drawn(draw)) {
                 debug_assert!(draw.skin.is_none(), "a batch never changes, so never poses");
-                instances.push(self.instance(draw));
+                instances.push(self.instance(draw, None));
                 meshes.insert(draw.resource_key.clone());
                 materials.insert(material_key(&draw.material));
             }
@@ -1868,7 +1941,7 @@ impl FrameRenderer {
             cached.used = false;
             if !keep {
                 world.remove_mesh(cached.id);
-                shadow::remove_proxies(world, cached.proxies);
+                shadow::remove_proxies(world, cached.levels.proxies);
             }
             keep
         });
@@ -1913,11 +1986,15 @@ impl FrameRenderer {
                 self.push_batch(batch);
             }
         }
+        // A pixel's span one metre from the eye, for distant figures' levels (#1709).
+        let rows = self.viewport.size().1.max(1) as f32;
+        let pixel = 2. * (view.field_of_view_degrees.to_radians() / 2.).tan() / rows;
+        let seen = Some((view.eye, pixel));
         for draw in frame.draws.iter().filter(|draw| drawn(draw)) {
             if !self.ground.ready(&mut self.world, draw, &mut budget) {
                 continue;
             }
-            let instance = self.instance(draw);
+            let instance = self.instance(draw, seen);
             self.instances.push(instance);
         }
         self.push_nature(frame);

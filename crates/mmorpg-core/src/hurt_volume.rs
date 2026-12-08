@@ -10,7 +10,10 @@
 //!   [`ZoneSimulation::hurt_track`]): its dodge roll tumbling along its travel (both clients
 //!   draw it turned that way, #516), a basic strike from its press through its contact and
 //!   recovery, a class cast or channel from its first tick, a jump from its take-off and its
-//!   landing from touchdown, and otherwise the loop it stands, walks or runs in, each way from
+//!   landing from touchdown, each on through the tail both clients still draw once the zone has
+//!   ended it while the body stands (#1692, [`TrackTail`]: a roll's clip blending out as its
+//!   heading eases back to the facing, a landing's clip after its recovery, a strike's blend into
+//!   the weapon's stance), and otherwise the loop it stands, walks or runs in, each way from
 //!   its facing, holding its weapon drawn or not. A loop's phase is the zone tick's
 //!   ([`hurt::loop_phase`]), which both clients phase the drawn clip by too, so the volumes
 //!   swing with the drawn legs. A jumping strike reaches its touchdown frame over its wind-up, a
@@ -57,6 +60,113 @@ pub fn jump_ticks(vertical: i32) -> u64 {
     let gravity = i64::from(-crate::STANDARD_GRAVITY[1]).max(1);
     let lost = i64::from(crate::JUMP_VELOCITY_SUBUNITS_PER_TICK) - i64::from(vertical);
     u64::try_from((lost + gravity / 2) / gravity).unwrap_or(0)
+}
+
+/// Which action a [`TrackTail`] finishes.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum TailAction {
+    /// A dodge roll that ran its full length.
+    Roll,
+    /// A landing whose recovery ran out (a plain one; an overhead landing settles into the
+    /// jumping strike's guard instead).
+    Land,
+}
+
+impl TailAction {
+    /// The measured track the tail runs on.
+    #[must_use]
+    pub const fn track(self) -> HurtTrack {
+        match self {
+            Self::Roll => HurtTrack::Roll,
+            Self::Land => HurtTrack::Land,
+        }
+    }
+
+    /// Its track's tick as the zone ends the action: the first the tail shows.
+    #[must_use]
+    pub const fn start(self) -> u16 {
+        match self {
+            Self::Roll => crate::roll::ROLL_TICKS,
+            Self::Land => crate::LANDING_RECOVERY_TICKS,
+        }
+    }
+}
+
+/// A humanoid player's dodge roll or landing the zone has ended while both clients still draw
+/// the body finishing it (#1692): the roll's clip blending out as the drawn heading eases back
+/// to the facing, the landing's clip playing out after its recovery. The body's volumes follow
+/// the action's measured track on through those ticks for as long as the body stands still
+/// and begins nothing else. Canonical, so a restored zone follows it on.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct TrackTail {
+    pub action: TailAction,
+    /// The tick of the action's track the body is at, from [`TailAction::start`] on.
+    pub tick: u16,
+    /// A roll's drawn turn off the facing as it ended (signed yaw units); 0 for a landing.
+    pub turn: i16,
+}
+
+impl TrackTail {
+    /// A dodge roll along `yaw` ending now on a body facing `facing`, if its track measures a
+    /// tail.
+    #[must_use]
+    pub fn roll(yaw: u16, facing: u16) -> Option<Self> {
+        Self {
+            action: TailAction::Roll,
+            tick: TailAction::Roll.start(),
+            turn: yaw.wrapping_sub(facing).cast_signed(),
+        }
+        .running()
+    }
+
+    /// A landing whose recovery ends now, if its track measures a tail.
+    #[must_use]
+    pub fn land() -> Option<Self> {
+        Self {
+            action: TailAction::Land,
+            tick: TailAction::Land.start(),
+            turn: 0,
+        }
+        .running()
+    }
+
+    /// Itself while its track still has keys at its tick.
+    fn running(self) -> Option<Self> {
+        PoseBlend::along(self.action.track(), u64::from(self.tick)).map(|_| self)
+    }
+
+    /// One tick on; `None` once its track has run out.
+    #[must_use]
+    pub fn advanced(self) -> Option<Self> {
+        Self {
+            tick: self.tick.checked_add(1)?,
+            ..self
+        }
+        .running()
+    }
+
+    /// Within range: on its track's tail and keys, a turn only after a roll.
+    #[must_use]
+    pub fn is_valid(self) -> bool {
+        self.tick >= self.action.start()
+            && self.running().is_some()
+            && (self.action == TailAction::Roll || self.turn == 0)
+    }
+
+    /// Its track, tick and the yaw its frame turns to on a body facing `facing`: a roll's
+    /// drawn heading eases back from its turn to the facing ([`hurt::roll_tail_yaw`]).
+    #[must_use]
+    pub fn track_at(self, facing: u16) -> (HurtTrack, u64, u16) {
+        let yaw = match self.action {
+            TailAction::Roll => hurt::roll_tail_yaw(
+                facing,
+                self.turn,
+                u64::from(self.tick.saturating_sub(self.action.start())),
+            ),
+            TailAction::Land => facing,
+        };
+        (self.action.track(), u64::from(self.tick), yaw)
+    }
 }
 
 /// What a humanoid travelling at `velocity` (whole units per tick, as projected) while facing
@@ -279,7 +389,69 @@ impl ZoneSimulation {
         let looping = matches!(action, None | Some((HurtTrack::Loop(_), _, _)));
         match reaction {
             Some(state) if still && (state.reaction.interrupts() || looping) => Some(along(state)),
+            _ => self.tail_over(unit, action),
+        }
+    }
+
+    /// `action`, or over the idle loop the tail of a roll or landing the body is still drawn
+    /// finishing (#1692, [`TrackTail`]).
+    fn tail_over(
+        &self,
+        unit: EntityRef,
+        action: Option<(HurtTrack, u64, u16)>,
+    ) -> Option<(HurtTrack, u64, u16)> {
+        let EntityRef::Player(id) = unit else {
+            return action;
+        };
+        match action {
+            Some((
+                HurtTrack::Loop(HurtLoop {
+                    motion: LoopMotion::Idle,
+                    ..
+                }),
+                _,
+                facing,
+            )) => self
+                .players
+                .get(&id)
+                .and_then(|player| player.tail)
+                .map(|tail| tail.track_at(facing))
+                .or(action),
             _ => action,
+        }
+    }
+
+    /// Every player's [`TrackTail`] one tick on (#1692): it ends once its track runs out, and
+    /// as soon as the body is anything but standing in its idle loop (it moves, acts, reacts to
+    /// a blow or dies), as the clients then draw that instead, and never comes back.
+    pub(crate) fn advance_tails(&mut self) {
+        let ids: Vec<u32> = self
+            .players
+            .iter()
+            .filter(|(_, player)| player.tail.is_some())
+            .map(|(&id, _)| id)
+            .collect();
+        self.tick_work.tails_advanced += ids.len();
+        for id in ids {
+            let unit = EntityRef::Player(id);
+            let idle = self.reaction(unit).is_none()
+                && matches!(
+                    self.action_track(unit),
+                    Some((
+                        HurtTrack::Loop(HurtLoop {
+                            motion: LoopMotion::Idle,
+                            ..
+                        }),
+                        _,
+                        _
+                    ))
+                );
+            if let Some(player) = self.players.get_mut(&id) {
+                player.tail = player
+                    .tail
+                    .filter(|_| idle && player.is_alive())
+                    .and_then(TrackTail::advanced);
+            }
         }
     }
 

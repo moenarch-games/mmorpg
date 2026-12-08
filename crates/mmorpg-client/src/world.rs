@@ -310,6 +310,11 @@ struct Nature {
     models: Vec<[f32; 16]>,
     tints: Vec<i8>,
     training_targets: Vec<Option<mmorpg_core::CreatureId>>,
+    /// The placements enclosed in the Sunken Shrine's cave (#1709,
+    /// `mmorpg_presentation::enclosed`), hidden while the eye cannot see into it ...
+    enclosed: Vec<usize>,
+    /// ... and whether they are shown now.
+    enclosed_shown: bool,
     /// The presentation clock of the last frame.
     seconds: Option<f64>,
     /// The graphics preset's level-of-detail bias (#1383): above 1, coarser levels sooner.
@@ -652,6 +657,19 @@ impl WorldScene {
                     )
                 })
                 .collect(),
+            enclosed: placements
+                .iter()
+                .enumerate()
+                .filter(|(_, placement)| {
+                    let m = placement.model;
+                    mmorpg_presentation::enclosed::is_enclosed(
+                        placement.entry,
+                        [m[12], m[13], m[14]].map(f64::from),
+                    )
+                })
+                .map(|(index, _)| index)
+                .collect(),
+            enclosed_shown: true,
             seconds: None,
             bias: 1.,
         };
@@ -816,9 +834,19 @@ impl WorldScene {
             models,
             tints,
             training_targets,
+            enclosed,
+            enclosed_shown,
             bias,
             ..
         } = &mut *nature;
+        // The shrine's cave interior is drawn only while the eye may see into it (#1709).
+        let shown = mmorpg_presentation::enclosed::cave_in_view(eye.map(f64::from));
+        if shown != *enclosed_shown {
+            *enclosed_shown = shown;
+            for &placement in &*enclosed {
+                lods.set_hidden(placement, !shown);
+            }
+        }
         // The pieces the settlement props' clips turn (#891): mill wheels, sails, signs, vanes;
         // held at their first key under reduced motion.
         let clock = if animate { seconds } else { 0. };

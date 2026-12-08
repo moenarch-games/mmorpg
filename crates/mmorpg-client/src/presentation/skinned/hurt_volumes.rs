@@ -530,6 +530,8 @@ struct Shown {
     lower: (&'static str, f32),
     /// The zone's events for the subject this tick.
     events: Vec<mmorpg_core::ZoneEvent>,
+    /// The drawn heading off the facing (the body's attitude), in the zone's yaw units.
+    heading: i32,
 }
 
 /// One humanoid on the stage, driven through the zone and drawn by the shared presenter at 60
@@ -538,6 +540,9 @@ struct Driver {
     zone: ZoneSimulation,
     presenter: UnitPresenter,
     sequence: u32,
+    /// Fit the drawn body in the frame of its drawn heading (the facing turned by the body's
+    /// attitude, as after a roll) instead of the zone track's yaw.
+    drawn_heading: bool,
 }
 
 impl Driver {
@@ -613,6 +618,7 @@ impl Driver {
             zone,
             presenter,
             sequence,
+            drawn_heading: false,
         };
         if setup.drawn && setup.family != Some(WeaponFamily::Unarmed) {
             driver.command(ZoneCommand::SetWeaponDrawn(true));
@@ -711,6 +717,16 @@ impl Driver {
             .find(|unit| unit.entity == EntityRef::Player(SUBJECT))
             .expect("the presenter draws the subject");
         let track = self.zone.hurt_track(EntityRef::Player(SUBJECT));
+        let facing = projection
+            .entities
+            .iter()
+            .find(|record| record.entity() == EntityRef::Player(SUBJECT))
+            .map_or(0, |record| record.facing);
+        // The drawn heading off the facing, in the zone's yaw units: the presenter turns the
+        // figure by its attitude about the vertical through its feet.
+        #[allow(clippy::cast_possible_truncation)]
+        let heading =
+            (unit.animation.attitude.heading / std::f64::consts::TAU * 65_536.).round() as i32;
         let volumes = skin.then(|| {
             let body = self
                 .zone
@@ -725,7 +741,12 @@ impl Driver {
                 body.centre[2],
             ]
             .map(|axis| f64::from(axis) / 100.);
-            let yaw = track.map_or(0, |(_, _, yaw)| yaw);
+            let yaw = if self.drawn_heading {
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                facing.wrapping_add(heading as u16)
+            } else {
+                track.map_or(0, |(_, _, yaw)| yaw)
+            };
             let character = &asset(Kind::Ranger).model;
             let to_body = figure_frame(character, unit.root, unit.height, feet, yaw);
             let points = posed_by(character, &unit.animation.layers, to_body);
@@ -744,6 +765,7 @@ impl Driver {
             clips,
             lower: unit.animation.lower,
             events: projection.events.clone(),
+            heading,
         }
     }
 }
@@ -769,17 +791,13 @@ fn keys_every(samples: &BTreeMap<u64, Vec<Volume>>, step: u16) -> Vec<Vec<Volume
         .collect()
 }
 
-/// `track`'s keys: the drawn body every [`TRACK_STEP_TICKS`] ticks from the action's first,
-/// while the zone follows the track and the presenter still shows the action's clip; with
-/// the clip it plays.
+/// A strike `track`'s keys: the drawn body every `track_step` ticks from its press for as long
+/// as the zone follows the track, on through the clip's blend out into the weapon's stance
+/// (#1692); with the clip it plays.
 fn measure_track(track: HurtTrack) -> (&'static str, Vec<Vec<Volume>>) {
     let character = &asset(Kind::Ranger).model;
     let has = |clip: &str| character.clips.contains_key(clip);
     let (family, clip) = match track {
-        HurtTrack::Roll => (
-            WeaponFamily::Sword,
-            Kind::Ranger.clips().roll.expect("a roll"),
-        ),
         HurtTrack::Strike(family, variant) => (
             family,
             Kind::Ranger
@@ -801,7 +819,6 @@ fn measure_track(track: HurtTrack) -> (&'static str, Vec<Vec<Volume>>) {
         _ => 0,
     };
     match track {
-        HurtTrack::Roll => driver.command(ZoneCommand::Roll),
         HurtTrack::Strike(_, StrikeVariant::Running) => {
             driver.command(ZoneCommand::Move {
                 forward: 1,
@@ -837,7 +854,7 @@ fn measure_track(track: HurtTrack) -> (&'static str, Vec<Vec<Volume>>) {
             pressed += 1;
         }
         match current {
-            Some((_, tick)) if !started || shown.clips.contains(&clip) => {
+            Some((_, tick)) => {
                 started = true;
                 samples
                     .entry(tick)
@@ -848,7 +865,10 @@ fn measure_track(track: HurtTrack) -> (&'static str, Vec<Vec<Volume>>) {
         }
     }
     assert!(!samples.is_empty(), "{track:?} never ran");
-    (clip, keys_of(&samples))
+    (
+        clip,
+        keys_every(&samples, mmorpg_core::hurt::track_step(track)),
+    )
 }
 
 /// The clip the presenter draws for the zone's `reaction` on a `kind` body (#1627, #1672).
@@ -1000,34 +1020,105 @@ fn beast_get_up(keys: &[Vec<Volume>]) -> usize {
 }
 
 /// The jump and its landing (#1645): a standing Warden jumps and lands, every tick of both
-/// the zone reads from the body's flight and its landing recovery; with the clip each begins.
+/// the zone reads from the body's flight and its landing recovery, then on through the tail
+/// the clients still draw the landing after its recovery (#1692) until its clip has blended
+/// out; with the clip each begins.
 fn measure_jump() -> Vec<(HurtTrack, &'static str, Vec<Vec<Volume>>)> {
+    let land = Kind::Ranger.clips().jump.expect("a jump").land;
+    let recovery = u64::from(mmorpg_core::LANDING_RECOVERY_TICKS);
     let mut driver = Driver::new(Setup::holding(WeaponFamily::Sword, true));
     driver.command(ZoneCommand::Jump);
     let mut samples: BTreeMap<HurtTrack, (&'static str, BTreeMap<u64, Vec<Volume>>)> =
         BTreeMap::new();
     let mut landed = false;
-    for _ in 0..240 {
+    // Ticks of the landing's tail so far, once the zone has ended its recovery.
+    let mut tail = None;
+    for _ in 0..360 {
         let shown = driver.tick(true);
-        match shown.track {
-            Some((track @ (HurtTrack::Jump | HurtTrack::Land), tick)) => {
-                landed |= track == HurtTrack::Land;
-                samples
-                    .entry(track)
-                    .or_insert((shown.lower.0, BTreeMap::new()))
-                    .1
-                    .entry(tick)
-                    .or_insert(shown.volumes.expect("skinned"));
+        let recovering = matches!(shown.track, Some((HurtTrack::Land, tick)) if tick < recovery);
+        if landed && !recovering {
+            if !shown.clips.contains(&land) {
+                break;
             }
-            _ if landed => break,
-            _ => {}
+            let since = tail.map_or(0, |since| since + 1);
+            tail = Some(since);
+            if let Some((_, samples)) = samples.get_mut(&HurtTrack::Land) {
+                samples.insert(recovery + since, shown.volumes.expect("skinned"));
+            }
+            continue;
+        }
+        if let Some((track @ (HurtTrack::Jump | HurtTrack::Land), tick)) = shown.track {
+            landed |= track == HurtTrack::Land;
+            samples
+                .entry(track)
+                .or_insert((shown.lower.0, BTreeMap::new()))
+                .1
+                .entry(tick)
+                .or_insert(shown.volumes.expect("skinned"));
         }
     }
     assert!(landed, "the jump never landed");
+    assert!(tail.is_some(), "the landing outlasts its recovery");
     samples
         .into_iter()
         .map(|(track, (clip, samples))| (track, clip, keys_of(&samples)))
         .collect()
+}
+
+/// How near the facing a roll's drawn heading has to be back before its tail ends: 3°, in the
+/// zone's yaw units.
+const SETTLED_HEADING: i32 = 546;
+
+/// The dodge roll (#516) and its tail (#1692): a standing Warden rolls (straight back), every
+/// tick of the roll in the frame of its travel, as the zone reads it; then, once the zone has
+/// ended the roll, every tick the clients still draw it, in the frame of the drawn heading as
+/// it eases back to the facing, until the roll clip has blended out and the heading is within
+/// [`SETTLED_HEADING`] of the facing. With the clip, and the drawn heading's share of the turn
+/// it had as the roll ended, in thousandths, each tick of the tail.
+fn measure_roll() -> (&'static str, Vec<Vec<Volume>>, Vec<u16>) {
+    let clip = Kind::Ranger.clips().roll.expect("a roll");
+    let rolled = u64::from(mmorpg_core::roll::ROLL_TICKS);
+    let mut driver = Driver::new(Setup::holding(WeaponFamily::Sword, true));
+    driver.command(ZoneCommand::Roll);
+    let mut samples = BTreeMap::new();
+    let mut turn = Vec::new();
+    // The drawn heading as the roll ended.
+    let mut ended = None;
+    for _ in 0..360 {
+        let shown = driver.tick(true);
+        if let Some(end) = ended {
+            if !shown.clips.contains(&clip) && shown.heading.abs() <= SETTLED_HEADING {
+                break;
+            }
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let share = (f64::from(shown.heading) * 1_000. / f64::from(end))
+                .round()
+                .clamp(0., 1_000.) as u16;
+            samples.insert(rolled + turn.len() as u64, shown.volumes.expect("skinned"));
+            turn.push(share);
+            continue;
+        }
+        if let Some((HurtTrack::Roll, tick)) = shown.track
+            && tick < rolled
+        {
+            samples.insert(tick, shown.volumes.expect("skinned"));
+            if tick + 1 == rolled {
+                assert!(
+                    shown.heading.abs() > 16_384,
+                    "a standing roll turns the drawn body round: {}",
+                    shown.heading
+                );
+                ended = Some(shown.heading);
+                driver.drawn_heading = true;
+            }
+        }
+    }
+    assert!(!turn.is_empty(), "the roll never ended");
+    (
+        clip,
+        keys_every(&samples, mmorpg_core::hurt::track_step(HurtTrack::Roll)),
+        turn,
+    )
 }
 
 /// Every cast and channel a class has (#1645): each cast at the foe (or, aimed at no one, along
@@ -1281,7 +1372,7 @@ fn measure_loops() -> BTreeMap<HurtLoop, MeasuredLoop> {
 
 /// Every strike and roll track the zone follows.
 fn tracks() -> Vec<HurtTrack> {
-    let mut tracks = vec![HurtTrack::Roll];
+    let mut tracks = Vec::new();
     for family in WeaponFamily::ALL {
         for variant in [
             StrikeVariant::First,
@@ -1419,6 +1510,8 @@ fn track_table() -> String {
         let name = lists.name(keys, format!("{source}: {clip}"));
         *arms += &format!("        {source} => {name},\n");
     };
+    let (clip, keys, roll_turn) = measure_roll();
+    add(HurtTrack::Roll, clip, keys, &mut arms);
     for track in tracks() {
         let (clip, keys) = measure_track(track);
         add(track, clip, keys, &mut arms);
@@ -1484,12 +1577,19 @@ fn track_table() -> String {
     }
     let parts = lists.parts();
     let lists = lists.source();
+    let roll_turn = roll_turn
+        .iter()
+        .map(u16::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
     format!(
         "//! The hurt tracks (#1604, #1645): a body's volumes through its actions and loops, measured
 //! from the body the shared presenter draws at each tick of the zone's action (`hurt_track`):
 //! every [`TRACK_STEP_TICKS`] ticks of a humanoid's dodge roll, each basic strike from its
 //! press, its jump from take-off, its landing and each class cast and channel from its first
-//! tick, and of each creature's attack from its wind-up to its contact; and evenly over the
+//! tick, the roll and the landing on through the tail the clients still draw after the zone
+//! has ended them (#1692), and of each creature's attack from its wind-up to its contact; and
+//! evenly over the
 //! cycle of each loop a humanoid stands, walks or runs in, phased by the zone tick; every tick
 //! of each hit reaction from its blow, the humanoid's and each fighting beast's own (#1672),
 //! with how long it runs and when its body is back up
@@ -1503,6 +1603,12 @@ use crate::reaction::HitReaction;
 
 /// Ticks between two keys of a track.
 pub const TRACK_STEP_TICKS: u16 = {TRACK_STEP_TICKS};
+
+/// The share of the turn off its facing a dodge roll ended with that the drawn body still
+/// holds, in thousandths, each tick from the roll's end on (#1692): both clients ease the
+/// drawn heading back to the facing after a roll.
+#[rustfmt::skip]
+pub const ROLL_TURN: &[u16] = &[{roll_turn}];
 
 const fn v(part: BodyPart, a: [i16; 3], b: [i16; 3], radius: i16) -> HurtVolume {{
     HurtVolume::new(part, [a, b], radius)

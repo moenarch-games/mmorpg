@@ -769,7 +769,6 @@ struct Seen {
     slash: Option<(u16, Vec<[[f32; 3]; 2]>)>,
     /// The drawn weapon's segment (grip, far end), when it holds one that strikes.
     blade: Option<[[f32; 3]; 2]>,
-    clips: Vec<&'static str>,
     /// The track the zone follows for the body this tick, short.
     track: String,
     /// The winding strike's reach and band (units), as the zone tests it.
@@ -899,20 +898,12 @@ impl Driver {
             .find(|strike| strike.player == SUBJECT)
             .map(|strike| (strike.reach, strike.band));
         let track = track_name(self.zone.hurt_track(EntityRef::Player(SUBJECT)));
-        let clips = unit
-            .animation
-            .layers
-            .iter()
-            .filter(|layer| layer.weight > 0.01)
-            .map(|layer| layer.clip)
-            .collect();
         Seen {
             mesh,
             caps,
             collider,
             slash,
             blade,
-            clips,
             track,
             sector,
             tick: projection.tick,
@@ -1128,7 +1119,7 @@ fn audit_humanoid(
                 pressed += 1;
             }
             let ours = matches!(track, Some((HurtTrack::Strike(f, v), _, _)) if f == family && v == variant);
-            if ours && (seen.clips.contains(&clip) || !started) {
+            if ours {
                 if let Some((ticks, slash)) = &seen.slash {
                     contact_tick.get_or_insert(seen.tick + u64::from(*ticks));
                     segments.clone_from(slash);
@@ -1249,7 +1240,7 @@ fn audit_humanoid(
         let mut driver = Driver::new(Setup::holding(family, true));
         driver.command(command);
         let mut frames = Vec::new();
-        for _ in 0..90 {
+        for _ in 0..160 {
             frames.push(driver.step_seen(None));
         }
         let mut worst = Worst::default();
