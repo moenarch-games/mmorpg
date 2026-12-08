@@ -28,6 +28,7 @@ the path starts at `content/`:
 | `settlements/<settlement>.json` | `settlement` | `greyhaven_vale/settlement_model.rs` |
 | `content/abilities/<class>.json`, `abilities/creatures.json` | `abilities` | `ability/catalog.rs` |
 | `content/feel/movement.json` | `movement-feel` | `content/feel.rs` |
+| `content/feel/combat.json` | `combat-feel` | `content/combat_feel.rs` |
 
 ### Movement feel (#1763)
 
@@ -98,6 +99,10 @@ refused or migrated as it always is.
   the zone and the HUD play the edited ones, but its presentation-only reads (an instant ability's wind-up, a
   knockback's reaction, an aura's look) need a restart of `bun run dev` after an edit that changes them. The
   default WebGL2 renderer reads the installed set.
+- The combat feel (`content/feel/combat.json`, #1764): the queue window and the basic strike's forgiveness are
+  authoritative and bind the authored zones' content revision; the hit-stop, hit feedback and hit sounds' weights
+  are presentation only (the WebGPU world keeps the compiled-in ones, as it keeps the abilities). A feel panel that
+  edits them live follows the movement feel's (#1763). `docs/reviews/game-feel/combat.md` measures them.
 - The native client keeps compiled-in content: rebuild it after an edit (`cargo run -p mmorpg-client`), and use
   `check-content` first for a fast check. Network hosts never take edited content.
 
