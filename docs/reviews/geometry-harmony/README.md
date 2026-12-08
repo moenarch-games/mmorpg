@@ -777,3 +777,47 @@ added. No `mmorpg-core` test, bot scenario or `hurt-test` work count moved.
 
 Video: `MMORPG_COMBAT_ONLY=spider cargo test -p mmorpg-client --lib combat_congruence_videos --
 --ignored` records the cave spider biting a Warden and its collision ball, with the overlay.
+
+## The monsters' exceptions (#1724)
+
+The Mirefin, Hill Ogre and raised skeleton (#1720) entered with 31 known exceptions. Measured on
+main's monsters kit and fixed by cause:
+
+- **Bent limbs.** One capsule per forearm with hand and claws and per shin with foot spanned the
+  wrist and the ankle, so a leg volume stood 64–75 % outside the drawn leg at rest. Each monster
+  arm and leg is now three fitted capsules (upper arm, forearm, clawed hand; thigh, shin, foot).
+- **The skeleton's gait.** A raised skeleton held the run's one stride, its swinging arms up to
+  40 cm off. It now follows walk and run loops measured as the beasts' are (slice 4), keyed by
+  its gait clock; both clients phase its drawn gait by that clock at the minions' run pace
+  (6.3 m/s).
+- **Strikes.** The kit records each attack's strike at the tip of a joint (`strike`,
+  `strikeAtContact`). The striking part's path is now that tip carried by its joint through the
+  clips, so the blow and its path agree at contact within 2 cm (the Mirefin's bite was 12 cm off
+  its head volume's end). The ogre's club smash strikes with its club (`StrikingPart::Weapon`),
+  not its arm, 130 cm before.
+- **Weapons are not body.** The club and the sword (`HELD`) leave the body's footprint, top and
+  reach: the ogre's idle top is its body's 280 cm (the club reached 312 cm), the skeleton is
+  30 cm long fore and aft (its sword made it 98 cm).
+- **The Mirefin's tail.** It overhangs like a beast's tail, so the Mirefin takes its radius from
+  its width (owner decision on #1692): 42 cm across at 160 cm (from 35), Old Tarnjaw 58 cm at
+  220 cm (from 52).
+
+Mesh outside the volumes, centimetres p95 / max, and the volume most outside the silhouette in
+percent, before → after:
+
+| Body | Idle | Walk | Run |
+| --- | --- | --- | --- |
+| Mirefin | 7 / 16 / 64 → 6 / 16 / 54 | 9 / 20 / 65 → 5 / 12 / 43 | 15 / 20 / 64 → 6 / 13 / 42 |
+| Ogre | 14 / 27 / 31 → 14 / 27 / 46 | 10 / 26 / 32 → 9 / 26 / 23 | 13 / 26 / 32 → 11 / 26 / 24 |
+| Raised skeleton | 4 / 9 / 75 → 4 / 9 / 58 | 25 / 38 / 100 → 3 / 11 / 36 | 31 / 40 / 100 → 4 / 12 / 36 |
+
+`KNOWN` loses 29 of the 31. Two remain: at rest the Mirefin's clawed right hand and the
+skeleton's left forearm fit (16 % and 7 % outside) but the idle loop sways them past half
+outside, as the zone holds one standing pose through it. An idle loop phased like the gait
+loops, in the zone and both clients and with the fight's `Alert` clip, resolves them; it would
+apply to every beast too, so it is left out here.
+
+The joint-chain skeleton (#1718) was tried on the monsters' upright rig (spine, neck, head,
+shoulders, three-bone arms and legs, the Mirefin's tail): its short spine bones leave the bulky
+torsos far outside (Mirefin p95 23 cm at rest, 58 failures) and the Mirefin's 25 segments
+exceed the 20 volumes a body may hold, so the monsters keep fitted capsules.
