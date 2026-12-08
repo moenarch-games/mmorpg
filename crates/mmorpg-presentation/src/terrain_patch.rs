@@ -112,12 +112,13 @@ mod tests {
                 assert!(
                     (f64::from(p.model[13]) - crate::terrain::surface(&grid, x, z)).abs() < 0.0001
                 );
-                // The Southmeadow patch's, the Wolfrun ruins' (#1693) or Greyhaven Outpost's
-                // (#1737) ground cover.
+                // The Southmeadow patch's, the Wolfrun ruins' (#1693), Greyhaven Outpost's
+                // (#1737) or Stillwater Lake's banks' (#1750) ground cover.
                 assert!(
                     (80. ..112.).contains(&x) && (164. ..196.).contains(&z)
                         || (-110.5..-76.).contains(&x) && (36. ..59.).contains(&z)
                         || (-35.5..35.5).contains(&x) && (-13.5..53.5).contains(&z)
+                        || (-129.0..-45.0).contains(&x) && (-90.0..-18.0).contains(&z)
                 );
                 assert!(
                     s.road_distance([(x * 100.).round() as i32, (z * 100.).round() as i32]) > 250
@@ -132,6 +133,7 @@ mod tests {
                 p.id.starts_with("southmeadow:")
                     || p.id.starts_with("wolfrun-ruins:cover:")
                     || p.id.starts_with("outpost-ground:cover:")
+                    || p.id.starts_with("stillwater-shore:cover:")
             );
             assert!(p.collider.is_none() && p.fallback_collider.is_none());
         }

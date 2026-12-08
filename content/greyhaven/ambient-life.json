@@ -1,5 +1,5 @@
 {
-  "note": "Authored ambient-life sites (#1698), beside the ones derived from the woods and still water: kind is fireflies, butterflies, dust or leaves; centre on the ground and half extents x, z in metres. mmorpg_presentation::ambient_life reads it for both clients. The Wolfrun ruins' glade (#1693) has butterflies by day and fireflies from dusk. Greyhaven Outpost (#1737) has dust in the sunlit market square and at the crossroads, butterflies over the flower drifts in the yards behind the south houses and at the west houses' fronts, and fireflies along the brook from dusk.",
+  "note": "Authored ambient-life sites (#1698), beside the ones derived from the woods and still water: kind is fireflies, butterflies, dust or leaves; centre on the ground and half extents x, z in metres. mmorpg_presentation::ambient_life reads it for both clients. The Wolfrun ruins' glade (#1693) has butterflies by day and fireflies from dusk. Greyhaven Outpost (#1737) has dust in the sunlit market square and at the crossroads, butterflies over the flower drifts in the yards behind the south houses and at the west houses' fronts, and fireflies along the brook from dusk. Stillwater Lake (#1750), whose water already has the derived fireflies, has butterflies over the flower drifts on its south, east and north-east banks and fireflies gathering in its two reed beds from dusk.",
   "sites": [
     { "kind": "butterflies", "centre": [-95.0, 10.83, 47.5], "half": [13.0, 8.5] },
     { "kind": "fireflies", "centre": [-95.0, 10.83, 47.5], "half": [13.0, 8.5] },
@@ -9,6 +9,11 @@
     { "kind": "butterflies", "centre": [20.0, 0.0, 47.0], "half": [7.0, 3.5] },
     { "kind": "butterflies", "centre": [-22.0, 0.0, 11.0], "half": [6.0, 3.0] },
     { "kind": "fireflies", "centre": [2.0, -1.0, 32.5], "half": [16.0, 3.5] },
-    { "kind": "fireflies", "centre": [-24.0, -0.7, 26.0], "half": [7.0, 5.0] }
+    { "kind": "fireflies", "centre": [-24.0, -0.7, 26.0], "half": [7.0, 5.0] },
+    { "kind": "butterflies", "centre": [-85.5, 11.4, -31.0], "half": [3.5, 1.5] },
+    { "kind": "butterflies", "centre": [-63.0, 11.4, -51.5], "half": [1.8, 1.8] },
+    { "kind": "butterflies", "centre": [-65.0, 11.4, -66.0], "half": [2.5, 2.5] },
+    { "kind": "fireflies", "centre": [-99.5, 11.15, -70.0], "half": [4.0, 3.0] },
+    { "kind": "fireflies", "centre": [-69.0, 11.15, -43.0], "half": [3.5, 3.5] }
   ]
 }

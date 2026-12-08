@@ -974,8 +974,12 @@ mod tests {
             // meadow grass and flowers, `floors=<four digits>` sets the coarsest level settled
             // nature casts per sun cascade, `shafts=off|half|full`, `ssao=off|low|medium|high`
             // and `phase3=off` override the preset, `detail=off` draws kit stone without its
-            // detail normals and moss (#1745); an empty variant is the shipped frame.
-            let variants: Vec<(String, super::frame::Review, bool)> =
+            // detail normals and moss (#1745); an empty variant is the shipped frame. An
+            // area's art pass before it (#1750): `hide=<x0>/<z0>/<x1>/<z1>` leaves out the meadow
+            // and old-growth kits' placements in that rectangle (metres), `mist=<path>` draws the
+            // mist of that file instead of `content/greyhaven/mist.json` and `animals=off` the
+            // ambient animals.
+            let variants: Vec<(String, super::frame::Review, (bool, bool))> =
                 std::env::var("MMORPG_PROFILE_VARIANTS")
                     .ok()
                     .map(|spec| {
@@ -984,6 +988,7 @@ mod tests {
                                 let (name, knobs) = variant.split_once(':').unwrap_or((variant, ""));
                                 let mut review = super::frame::Review::SHIPPED;
                                 let mut shown = true;
+                                let mut animals = true;
                                 for knob in knobs.split(',').filter(|knob| !knob.is_empty()) {
                                     let (key, value) = knob.split_once('=').unwrap_or((knob, ""));
                                     match key {
@@ -1014,6 +1019,24 @@ mod tests {
                                         "phase3" => shown = value != "off",
                                         "backlight" => review.backlight = Some(value != "off"),
                                         "detail" => review.surface_detail = value != "off",
+                                        "animals" => animals = value != "off",
+                                        "hide" => {
+                                            let rect: Vec<f32> = value
+                                                .split('/')
+                                                .map(|v| v.parse().expect("hide=<x0>/<z0>/<x1>/<z1>"))
+                                                .collect();
+                                            review.hidden = Some(
+                                                rect.try_into().expect("hide=<x0>/<z0>/<x1>/<z1>"),
+                                            );
+                                        }
+                                        "mist" => {
+                                            let json = std::fs::read_to_string(value)
+                                                .unwrap_or_else(|error| panic!("{value}: {error}"));
+                                            review.mist = Some(Vec::leak(
+                                                mmorpg_presentation::mist::authored_areas(&json)
+                                                    .unwrap(),
+                                            ));
+                                        }
                                         "refl" => {
                                             let [scale, planes, bias] = value
                                                 .split('/')
@@ -1029,7 +1052,7 @@ mod tests {
                                         other => panic!("unknown profile knob {other}"),
                                     }
                                 }
-                                (name.to_owned(), review, shown)
+                                (name.to_owned(), review, (shown, animals))
                             })
                             .collect()
                     })
@@ -1046,9 +1069,16 @@ mod tests {
                         .collect();
                     if timed.is_empty() {
                         if phase3 == "both" {
-                            timed.push((format!("{name}@before"), view, crowd, hour, false, shipped));
+                            timed.push((
+                                format!("{name}@before"),
+                                view,
+                                crowd,
+                                hour,
+                                (false, true),
+                                shipped,
+                            ));
                         }
-                        timed.push((name, view, crowd, hour, phase3 != "off", shipped));
+                        timed.push((name, view, crowd, hour, (phase3 != "off", true), shipped));
                     }
                     timed
                 })
@@ -1145,7 +1175,7 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join(",")
             };
-            for (name, view, crowd_view, hour, shown, review, look) in views {
+            for (name, view, crowd_view, hour, (shown, animals), review, look) in views {
                 renderer.frame.show_phase3(shown);
                 renderer.frame.review(review);
                 renderer.frame.set_look(look);
@@ -1154,6 +1184,13 @@ mod tests {
                 } else {
                     &mut presentation
                 };
+                presentation.set_ambient(
+                    animals
+                        && quality.is_none_or(|quality| {
+                            quality.preset().world_detail
+                                != mmorpg_presentation::quality::GraphicsQuality::Low
+                        }),
+                );
                 let [mut frames, mut renders, mut prepares, mut encodes, mut gpus] =
                     std::array::from_fn(|_| Vec::new());
                 let [mut presents, mut resolves] = std::array::from_fn(|_| Vec::new());
