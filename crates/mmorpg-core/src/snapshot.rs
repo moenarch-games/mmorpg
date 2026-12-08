@@ -231,6 +231,8 @@ pub struct CanonicalPlayerCombat {
     pub sitting: crate::Sitting,
     /// A pending press, a dodge roll in progress or its cooldown (#516).
     pub roll: crate::Roll,
+    /// The roll or landing the clients still draw the body finishing (#1692).
+    pub tail: Option<crate::hurt_volume::TrackTail>,
     /// A pending sword → Shield Bash follow-up (#157).
     pub combo: Option<crate::ComboOpening>,
     /// Ticks left of a directed strike's committed recovery (#156).
@@ -302,6 +304,7 @@ impl Default for CanonicalPlayerCombat {
             traversal: crate::Traversal::Free,
             sitting: crate::Sitting::No,
             roll: crate::Roll::Ready,
+            tail: None,
             combo: None,
             strike_recovery: 0,
             swing: None,
@@ -669,6 +672,7 @@ impl ZoneSimulation {
                         traversal: state.traversal,
                         sitting: state.sitting,
                         roll: state.roll,
+                        tail: state.tail,
                         combo: state.combo,
                         strike_recovery: state.strike_recovery,
                         swing: state.swing,
@@ -1151,6 +1155,9 @@ impl ZoneSimulation {
         if !combat.roll.is_valid() || (!alive && combat.roll != crate::Roll::Ready) {
             return Err(ZoneError::new("player dodge roll is out of range"));
         }
+        if combat.tail.is_some_and(|tail| !tail.is_valid()) {
+            return Err(ZoneError::new("player action tail is out of range"));
+        }
         let guard = combat.abilities.guard;
         if guard.broken > crate::GUARD_BREAK_TICKS
             || (!alive && guard != crate::GuardState::default())
@@ -1183,6 +1190,7 @@ impl ZoneSimulation {
                 },
                 sitting: combat.sitting,
                 roll: combat.roll,
+                tail: combat.tail,
                 swimming: false,
                 impulse: None,
                 authored: None,

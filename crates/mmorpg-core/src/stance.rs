@@ -243,6 +243,7 @@ impl ZoneSimulation {
                 holds || is_grounded(&self.world, body)? || is_cradled(&self.world, body);
             self.update_player(player_id, |player| {
                 let state = &mut player.landing;
+                let was = state.recovery;
                 // A new airborne phase forgets the last one's attack.
                 if !grounded && !state.airborne {
                     state.attacked_airborne = false;
@@ -258,11 +259,16 @@ impl ZoneSimulation {
                 } else {
                     0
                 };
+                let recovered = grounded && !state.airborne && was == 1 && state.recovery == 0;
                 state.airborne = !grounded;
+                // A plain landing's clip plays on after its recovery (#1692).
+                if recovered && !state.attacked_airborne {
+                    player.tail = crate::hurt_volume::TrackTail::land();
+                }
                 // The airborne attack is remembered through the landing it
                 // lengthened, for the edges out of that landing.
-                if grounded && state.recovery == 0 {
-                    state.attacked_airborne = false;
+                if grounded && player.landing.recovery == 0 {
+                    player.landing.attacked_airborne = false;
                 }
             });
         }

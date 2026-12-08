@@ -278,3 +278,47 @@ test -p mmorpg-client --lib combat_congruence_videos -- --ignored`): yellow the 
 zone has tested, red its contact frame, green plate the tick the zone deals damage. The tested
 frames follow the drawn blade down, and the blow lands as it reaches the cleric; the hitstop then
 holds the blade there.*
+
+## Humanoid track tails (slice 3)
+
+The zone's humanoid tracks used to end with the zone's action, while both clients kept drawing
+the body finishing it: the landing clip playing on after its 0.3 s recovery (head 47 cm off), a
+roll's clip blending out as the drawn heading eases back from the roll's travel to the facing
+(30–35 cm), a strike's clip blending into the weapon's stance after its keys ran out, and a
+running strike's first two ticks blending out of the stride (21–30 cm). The generator now
+measures each through the presenter's own blend:
+
+- **Roll and landing tails.** After a roll that ran its full length, and after a plain landing's
+  recovery, the zone keeps following the action's track (`TrackTail`, canonical) while the body
+  stands still and begins nothing else; a step, an action, a blow's reaction or death ends it
+  for good. The roll's tail turns its frame from the roll's travel back to the facing by the
+  share the drawn heading still holds each tick (`ROLL_TURN`, measured); the roll track is 97
+  keys (36 rolling, 61 tail), the landing's 29 (18 recovery, about 69 tail).
+- **Strike recovery.** Each basic strike is measured for as long as the zone holds its track,
+  through the clip's blend into the stance. (Handing a blended-out strike to the idle loop
+  measured worse: the drawn stance is not the idle loop.)
+- **Per-tick keys.** The roll and the running strikes keep a key every tick, as the hit reactions
+  do, since their tumble and stride blend change faster than a blend of keys 3 ticks apart.
+
+Agreement, worst over the clip (cm, p95 / max / volume outside the silhouette %):
+
+| Body | Clip | Before | After |
+| --- | --- | --- | --- |
+| Humanoid, sword | jump and landing | 41 / 51 / 100 (+82, idle loop) | 7 / 18 / 19 |
+| Humanoid, sword | roll | 30 / 48 / 100 (+48, idle loop) | 6 / 16 / 17 |
+| Humanoid, unarmed | running strike | 21 / 30 / 100 (+1…+2) | 6 / 16 / 17 |
+| Humanoid, sword | running strike | 14 / 30 / 50 (+1…+2) | 6 / 16 / 17 |
+| Humanoid, unarmed | second strike | 13 / 18 / 96 (+53) | 9 / 16 / 16 |
+
+The known exceptions went from 369 to 333: the roll, the jump and landing and every running
+strike pass, and so do several first and second strikes' recoveries. This moves gameplay on
+purpose: during a tail an attack has to reach the crouched or turning body that is drawn, not
+a standing one. Protocol and scenario outputs: the canonical snapshot closes with the tails
+(`docs/PROTOCOL.md`, previous layout `7d0044` with its fixture); no bot scenario output moved.
+
+<img src="warden-landing-tail.jpg" width="960" alt="A Warden 26 ticks after touching down from a plain jump, past its landing recovery, from the side, front three-quarter and game cameras: the cyan hurt volumes crouch with the drawn landing pose instead of standing">
+
+*A plain landing 26 ticks after touchdown, eight ticks past its recovery, in the congruence video
+(`MMORPG_COMBAT_VIDEOS=DIR MMORPG_COMBAT_ONLY=landing-tail cargo test -p mmorpg-client --lib
+combat_congruence_videos -- --ignored`; `roll-recovery` is the standing roll left to settle).
+The cyan volumes crouch with the drawn body where the zone used to stand them up.*
