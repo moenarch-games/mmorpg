@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "note": "Shared statuses (#1771, Atlas 5.2.i1771): the auras class combos apply. No one casts them; a combo's `apply` names one by string ID, and any class's combo may look for them.",
+  "abilities": {
+    "chilled": {
+      "id": 62,
+      "name": "Chilled",
+      "note": "Frost Nova, Frost Breath and Blizzard leave it: slows movement and lengthens a creature's attack wind-ups, so the whole party casts more safely.",
+      "effect": { "kind": "status", "status": "chilled", "percent": 30, "windup_percent": 30, "duration_ms": 6000 }
+    },
+    "exposed": {
+      "id": 63,
+      "name": "Exposed",
+      "note": "Shield Bash and Gouge leave it: the bearer takes more damage from everyone.",
+      "effect": { "kind": "status", "status": "exposed", "percent": 15, "duration_ms": 4000 }
+    },
+    "judged": {
+      "id": 64,
+      "name": "Judged",
+      "note": "Smite leaves it; Holy Beam pays it off.",
+      "effect": { "kind": "status", "status": "judged", "duration_ms": 6000 }
+    },
+    "bleed": {
+      "id": 65,
+      "name": "Bleed",
+      "note": "Savage Bite on a rooted target opens it.",
+      "effect": { "kind": "damage-over-time", "base": 18, "per_level": 3, "duration_ms": 6000, "period_ms": 1500 }
+    }
+  }
+}

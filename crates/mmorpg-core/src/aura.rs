@@ -94,14 +94,14 @@ pub(crate) fn movement_percent(
 }
 
 /// Movement speed in percent: 0 while rooted or stunned, otherwise reduced
-/// by the strongest snare and raised by a wolf form (#957).
+/// by the strongest snare or Chilled (#1771) and raised by a wolf form (#957).
 pub(crate) fn speed_percent(auras: &[Aura]) -> i32 {
     if has_kind(auras, AuraKind::Root) || has_kind(auras, AuraKind::Stun) {
         return 0;
     }
     let snare = auras
         .iter()
-        .filter(|aura| aura.kind() == Some(AuraKind::Snare))
+        .filter(|aura| matches!(aura.kind(), Some(AuraKind::Snare | AuraKind::Chilled)))
         .map(|aura| i32::from(aura.amount))
         .max()
         .unwrap_or(0);

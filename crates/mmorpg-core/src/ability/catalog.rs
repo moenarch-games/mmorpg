@@ -59,6 +59,15 @@ const CREATURES: &str = include_str!(concat!(
     "/../../content/greyhaven/abilities/creatures.json"
 ));
 
+/// The shared statuses combos apply (#1771): Chilled, Exposed, Judged and a bite's bleed.
+const STATUSES: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../content/abilities/statuses.json"
+));
+
+/// The statuses' path under `content/`, beside the class files but no class.
+const STATUSES_PATH: &str = "abilities/statuses.json";
+
 pub mod ids {
     use super::AbilityId;
 
@@ -134,10 +143,15 @@ pub mod ids {
     pub const BOG_SPIT: AbilityId = AbilityId::new(60);
     /// The Rogue's thrown smoke cloud (#949).
     pub const SMOKE_BOMB: AbilityId = AbilityId::new(61);
+    /// The shared statuses class combos apply (#1771).
+    pub const CHILLED: AbilityId = AbilityId::new(62);
+    pub const EXPOSED: AbilityId = AbilityId::new(63);
+    pub const JUDGED: AbilityId = AbilityId::new(64);
+    pub const BLEED: AbilityId = AbilityId::new(65);
 }
 
 /// The abilities code names by handle, with their string IDs; loading checks each pair.
-const HANDLES: [(&str, AbilityId); 61] = [
+const HANDLES: [(&str, AbilityId); 65] = [
     ("heroic-strike", ids::HEROIC_STRIKE),
     ("shield-bash", ids::SHIELD_BASH),
     ("rallying-cry", ids::RALLYING_CRY),
@@ -199,6 +213,10 @@ const HANDLES: [(&str, AbilityId); 61] = [
     ("savage-bite", ids::SAVAGE_BITE),
     ("bog-spit", ids::BOG_SPIT),
     ("smoke-bomb", ids::SMOKE_BOMB),
+    ("chilled", ids::CHILLED),
+    ("exposed", ids::EXPOSED),
+    ("judged", ids::JUDGED),
+    ("bleed", ids::BLEED),
 ];
 
 /// Every ability, ordered by ID (row `i` has ID `i + 1`), with its string ID. It dereferences to
@@ -258,6 +276,12 @@ pub(crate) fn files() -> Vec<File> {
         CREATURES,
         shape::<FileSource>,
     ));
+    files.push(File::new(
+        STATUSES_PATH,
+        "abilities",
+        STATUSES,
+        shape::<FileSource>,
+    ));
     files
 }
 
@@ -271,7 +295,11 @@ pub fn load(sources: Sources) -> Result<AbilityCatalog, String> {
         .iter()
         .map(|&(stem, text)| (stem, sources.text(&class_path(stem), text)))
         .collect();
-    parse_catalog(&classes, sources.text(CREATURES_PATH, CREATURES))
+    parse_catalog(
+        &classes,
+        sources.text(CREATURES_PATH, CREATURES),
+        sources.text(STATUSES_PATH, STATUSES),
+    )
 }
 
 #[cfg(test)]
@@ -290,7 +318,8 @@ struct FileSource {
 }
 
 /// One ability. Durations are milliseconds and lengths game units (centimetres); a class
-/// ability names its learn level and cost, a creature's has neither.
+/// ability names its learn level and cost, a creature's has neither, and a status (#1771) has
+/// no range either.
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -310,10 +339,97 @@ struct AbilitySource {
     channel_ms: Option<u32>,
     #[serde(default)]
     cooldown_ms: u32,
-    range: RangeSource,
+    #[serde(default)]
+    range: Option<RangeSource>,
     #[serde(default)]
     projectile: Option<ProjectileSource>,
     effect: EffectSource,
+    /// Its combos (#1771): "if the unit it lands on bears this, the hit gains that".
+    #[serde(default)]
+    combos: Vec<ComboSource>,
+}
+
+/// One combo (#1771): an optional condition and the payoffs it unlocks. Omitted payoffs are
+/// neutral.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+struct ComboSource {
+    /// The tooltip's name for it: `Shatter`.
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default, rename = "note")]
+    _note: crate::content::sources::Note,
+    /// Without it the payoff always applies.
+    #[serde(default)]
+    when: Option<WhenSource>,
+    #[serde(default)]
+    damage_percent: Option<u16>,
+    #[serde(default)]
+    cooldown_percent: Option<u16>,
+    #[serde(default)]
+    extra_jumps: u8,
+    #[serde(default)]
+    refund: u16,
+    #[serde(default)]
+    leech_percent: u16,
+    #[serde(default)]
+    consume: bool,
+    #[serde(default)]
+    detonate: bool,
+    #[serde(default)]
+    refresh: bool,
+    /// A status's string ID.
+    #[serde(default)]
+    apply: Option<String>,
+}
+
+/// A combo's condition: `{ "status": "root" }` (any caster's) or `{ "aura": "serpent-sting" }`
+/// (the caster's own).
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "kebab-case", deny_unknown_fields)]
+enum WhenSource {
+    Status(StatusSource),
+    Aura(String),
+}
+
+/// An aura kind as content names it.
+#[derive(Clone, Copy, Deserialize)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "kebab-case")]
+enum StatusSource {
+    DamageOverTime,
+    HealOverTime,
+    Absorb,
+    Root,
+    Snare,
+    Stun,
+    Haste,
+    Corpse,
+    Shapeshift,
+    Chilled,
+    Exposed,
+    Judged,
+}
+
+impl StatusSource {
+    const fn kind(self) -> AuraKind {
+        match self {
+            Self::DamageOverTime => AuraKind::DamageOverTime,
+            Self::HealOverTime => AuraKind::HealOverTime,
+            Self::Absorb => AuraKind::Absorb,
+            Self::Root => AuraKind::Root,
+            Self::Snare => AuraKind::Snare,
+            Self::Stun => AuraKind::Stun,
+            Self::Haste => AuraKind::Haste,
+            Self::Corpse => AuraKind::Corpse,
+            Self::Shapeshift => AuraKind::Shapeshift,
+            Self::Chilled => AuraKind::Chilled,
+            Self::Exposed => AuraKind::Exposed,
+            Self::Judged => AuraKind::Judged,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -531,6 +647,15 @@ enum EffectSource {
         duration_ms: u32,
     },
     SignalCall,
+    /// A shared status (#1771): Chilled, Exposed or Judged.
+    Status {
+        status: StatusSource,
+        #[serde(default)]
+        percent: u16,
+        #[serde(default)]
+        windup_percent: u16,
+        duration_ms: u32,
+    },
 }
 
 /// [`ticks_from_ms`] of an authored duration, refusing one it would not compile in code.
@@ -835,22 +960,75 @@ impl EffectSource {
                 duration: ticks(duration_ms)?,
             },
             Self::SignalCall => E::SignalCall,
+            Self::Status {
+                status,
+                percent,
+                windup_percent,
+                duration_ms,
+            } => {
+                let kind = status.kind();
+                if !matches!(
+                    kind,
+                    AuraKind::Chilled | AuraKind::Exposed | AuraKind::Judged
+                ) {
+                    return Err("a status is chilled, exposed or judged".into());
+                }
+                if duration_ms == 0 {
+                    return Err("a status lasts".into());
+                }
+                E::Status {
+                    kind,
+                    percent,
+                    windup_percent,
+                    duration: ticks(duration_ms)?,
+                }
+            }
         })
     }
 }
 
 impl AbilitySource {
-    /// The ability of `user`, refusing what does not fit it.
-    fn ability(self, user: AbilityUser) -> Result<Ability, String> {
+    /// The ability of `user`, refusing what does not fit it, and its combos for
+    /// [`resolve_combos`].
+    fn ability(self, user: AbilityUser) -> Result<(Ability, Vec<ComboSource>), String> {
         let (level, cost) = match (user, self.learn_level, self.cost) {
             (AbilityUser::Class(_), Some(level), Some(cost)) if level >= 1 => (level, cost),
             (AbilityUser::Class(_), ..) => {
                 return Err("a class ability names its learn level (1 or more) and cost".into());
             }
-            (AbilityUser::Creature, None, None) => (1, 0),
-            (AbilityUser::Creature, ..) => {
-                return Err("a creature ability has no learn level or cost".into());
+            (AbilityUser::Creature | AbilityUser::Status, None, None) => (1, 0),
+            (AbilityUser::Creature | AbilityUser::Status, ..) => {
+                return Err("a creature ability or status has no learn level or cost".into());
             }
+        };
+        // A status is an aura a combo applies (#1771): no range, cast or combos of its own.
+        let status_effect = matches!(
+            self.effect,
+            EffectSource::Status { .. } | EffectSource::DamageOverTime { .. }
+        );
+        let range = match (user, self.range) {
+            (AbilityUser::Status, None)
+                if status_effect
+                    && self.cast_ms.is_none()
+                    && self.channel_ms.is_none()
+                    && self.cooldown_ms == 0
+                    && self.projectile.is_none()
+                    && self.combos.is_empty() =>
+            {
+                RangeSource::SelfCentred
+            }
+            (AbilityUser::Status, _) => {
+                return Err(
+                    "a status is a status or damage over time effect, with no range, cast, \
+                     cooldown, projectile or combos"
+                        .into(),
+                );
+            }
+            (_, None) => return Err("an ability names its range".into()),
+            (_, Some(_)) if matches!(self.effect, EffectSource::Status { .. }) => {
+                return Err("only a status file holds a status".into());
+            }
+            (_, Some(range)) => range,
         };
         let cast = match (self.cast_ms, self.channel_ms) {
             (None, None) => CastTime::Instant,
@@ -858,7 +1036,7 @@ impl AbilitySource {
             (None, Some(ms)) if ms > 0 => CastTime::Channel(ticks(ms)?),
             _ => return Err("an ability casts or channels for a nonzero time, not both".into()),
         };
-        let range = match self.range {
+        let range = match range {
             RangeSource::Melee => AbilityRange::Melee,
             RangeSource::SelfCentred => AbilityRange::SelfCentred,
             RangeSource::Hostile(units) if units > 0 => AbilityRange::Units(units),
@@ -882,7 +1060,7 @@ impl AbilitySource {
                 ProjectileSource::Smoke => P::Smoke,
             }
         });
-        Ok(Ability {
+        let ability = Ability {
             id: AbilityId(self.id),
             name: Box::leak(self.name.into_boxed_str()),
             user,
@@ -893,16 +1071,124 @@ impl AbilitySource {
             range,
             effect: self.effect.effect()?,
             projectile,
-        })
+            combos: &[],
+        };
+        Ok((ability, self.combos))
     }
 }
 
+/// The combos of `ability` from `sources` (#1771), naming other abilities by string ID through
+/// `catalog`, refusing a payoff that cannot apply.
+fn resolve_combos(
+    ability: &Ability,
+    sources: Vec<ComboSource>,
+    catalog: &AbilityCatalog,
+) -> Result<&'static [Combo], String> {
+    if sources.is_empty() {
+        return Ok(&[]);
+    }
+    if !matches!(ability.user, AbilityUser::Class(_)) {
+        return Err("only a class ability has combos".into());
+    }
+    // The effects whose landing runs its combos (`synergy.rs`).
+    if !matches!(
+        ability.effect,
+        AbilityEffect::WeaponStrike { .. }
+            | AbilityEffect::Bash { .. }
+            | AbilityEffect::DamageOverTime { .. }
+            | AbilityEffect::Snare { .. }
+            | AbilityEffect::Root { .. }
+            | AbilityEffect::Bolt { .. }
+            | AbilityEffect::Nova { .. }
+            | AbilityEffect::Cone { .. }
+            | AbilityEffect::Blast { .. }
+            | AbilityEffect::Chain { .. }
+            | AbilityEffect::Drain { .. }
+            | AbilityEffect::Beam { .. }
+            | AbilityEffect::Blizzard { .. }
+            | AbilityEffect::Splash { .. }
+    ) {
+        return Err("this effect runs no combos".into());
+    }
+    let mut combos = Vec::with_capacity(sources.len());
+    for source in sources {
+        let named = |key: &str| {
+            catalog
+                .by_key(key)
+                .ok_or_else(|| format!("a combo names no ability {key}"))
+        };
+        let condition = match &source.when {
+            None => None,
+            Some(WhenSource::Status(status)) => Some(ComboCondition::Kind(status.kind())),
+            Some(WhenSource::Aura(key)) => {
+                let aura = named(key)?;
+                if aura.aura().is_none() {
+                    return Err(format!("a combo looks for {key}, which leaves no aura"));
+                }
+                Some(ComboCondition::Own(aura.id))
+            }
+        };
+        let apply = match &source.apply {
+            None => None,
+            Some(key) => {
+                let status = named(key)?;
+                if status.user != AbilityUser::Status {
+                    return Err(format!("a combo applies {key}, which is not a status"));
+                }
+                Some(status.id)
+            }
+        };
+        let own_dot = matches!(condition, Some(ComboCondition::Own(id))
+            if ability_of(catalog, id).and_then(Ability::aura).is_some_and(|spec| spec.kind == AuraKind::DamageOverTime));
+        if (source.consume || source.refresh) && condition.is_none() {
+            return Err("a combo consumes or refreshes only what its condition found".into());
+        }
+        if source.detonate && !own_dot {
+            return Err("a combo detonates only the caster's own damage over time".into());
+        }
+        if source.refresh && !matches!(condition, Some(ComboCondition::Own(_))) {
+            return Err("a combo refreshes only the caster's own aura".into());
+        }
+        let damage_percent = source.damage_percent.unwrap_or(100);
+        if damage_percent == 0 {
+            return Err("a combo's damage percent is positive".into());
+        }
+        let cooldown_percent = source.cooldown_percent.unwrap_or(100);
+        if cooldown_percent > 100 || (cooldown_percent < 100 && ability.cooldown == 0) {
+            return Err("a combo shortens only a cooldown, to 0..=100 percent".into());
+        }
+        if source.extra_jumps > 0 && !matches!(ability.effect, AbilityEffect::Chain { .. }) {
+            return Err("a combo adds jumps only to a chain".into());
+        }
+        combos.push(Combo {
+            name: source.name.map(|name| &*Box::leak(name.into_boxed_str())),
+            condition,
+            damage_percent,
+            cooldown_percent,
+            extra_jumps: source.extra_jumps,
+            refund: source.refund,
+            leech_percent: source.leech_percent,
+            consume: source.consume,
+            detonate: source.detonate,
+            refresh: source.refresh,
+            apply,
+        });
+    }
+    Ok(Box::leak(combos.into_boxed_slice()))
+}
+
+/// Row `id` of a catalogue still being built.
+fn ability_of(catalog: &AbilityCatalog, id: AbilityId) -> Option<&Ability> {
+    catalog
+        .abilities
+        .get(usize::try_from(id.get().checked_sub(1)?).ok()?)
+}
+
+/// One parsed row: its string ID, the ability without combos, and its combos' source.
+type Row = (&'static str, Ability, Vec<ComboSource>);
+
 /// The abilities of one file, each with its string ID.
-fn parse_file(
-    file: &str,
-    text: &str,
-    user: AbilityUser,
-) -> Result<Vec<(&'static str, Ability)>, String> {
+fn parse_file(file: &str, text: &str, user: AbilityUser) -> Result<Vec<Row>, String> {
     let source: FileSource =
         serde_json::from_str(text).map_err(|error| format!("{file}: {error}"))?;
     if source.version != 1 {
@@ -913,17 +1199,21 @@ fn parse_file(
         .0
         .into_iter()
         .map(|(key, ability)| {
-            let ability = ability
+            let (ability, combos) = ability
                 .ability(user)
                 .map_err(|error| format!("{file}: {key}: {error}"))?;
-            Ok((&*Box::leak(key.into_boxed_str()), ability))
+            Ok((&*Box::leak(key.into_boxed_str()), ability, combos))
         })
         .collect()
 }
 
-/// The catalogue of the class files `classes` (`[(class name, contents)]`) and the creature
-/// file `creatures`.
-fn parse_catalog(classes: &[(&str, &str)], creatures: &str) -> Result<AbilityCatalog, String> {
+/// The catalogue of the class files `classes` (`[(class name, contents)]`), the creature
+/// file `creatures` and the status file `statuses`.
+fn parse_catalog(
+    classes: &[(&str, &str)],
+    creatures: &str,
+    statuses: &str,
+) -> Result<AbilityCatalog, String> {
     let mut rows = Vec::new();
     for &(stem, text) in classes {
         let class = PlayerClass::VARIANTS
@@ -942,20 +1232,34 @@ fn parse_catalog(classes: &[(&str, &str)], creatures: &str) -> Result<AbilityCat
         creatures,
         AbilityUser::Creature,
     )?);
-    rows.sort_by_key(|(_, ability)| ability.id);
-    for (index, (key, ability)) in rows.iter().enumerate() {
+    rows.extend(parse_file(STATUSES_PATH, statuses, AbilityUser::Status)?);
+    rows.sort_by_key(|(_, ability, _)| ability.id);
+    for (index, (key, ability, _)) in rows.iter().enumerate() {
         if usize::try_from(ability.id.get()).ok() != Some(index + 1) {
             return Err(format!(
                 "{key}: ability IDs run 1..={} without gaps or repeats",
                 rows.len()
             ));
         }
-        if rows[..index].iter().any(|(other, _)| other == key) {
+        if rows[..index].iter().any(|(other, ..)| other == key) {
             return Err(format!("{key} names two abilities"));
         }
     }
-    let (keys, abilities): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
-    let catalog = AbilityCatalog { abilities, keys };
+    let mut keys = Vec::with_capacity(rows.len());
+    let mut abilities = Vec::with_capacity(rows.len());
+    let mut combos = Vec::with_capacity(rows.len());
+    for (key, ability, sources) in rows {
+        keys.push(key);
+        abilities.push(ability);
+        combos.push(sources);
+    }
+    let mut catalog = AbilityCatalog { abilities, keys };
+    // Combos name other rows (#1771), so they resolve once every row is in place.
+    for (index, sources) in combos.into_iter().enumerate() {
+        let resolved = resolve_combos(&catalog.abilities[index], sources, &catalog)
+            .map_err(|error| format!("{}: {error}", catalog.keys[index]))?;
+        catalog.abilities[index].combos = resolved;
+    }
     for (key, id) in HANDLES {
         if catalog.key(id) != Some(key) {
             return Err(format!("code names ability {} {key}", id.get()));
@@ -976,6 +1280,7 @@ mod tests {
             .map(|entry| entry.unwrap().path())
             .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
             .map(|path| path.file_stem().unwrap().to_string_lossy().into_owned())
+            .filter(|stem| stem != "statuses")
             .collect();
         listed.sort();
         let mut compiled: Vec<String> = CLASSES.iter().map(|(stem, _)| (*stem).into()).collect();
@@ -1005,7 +1310,7 @@ mod tests {
         let refused = |class: &str, creatures: &str| {
             let mut classes = CLASSES;
             classes[0].1 = class;
-            parse_catalog(&classes, creatures).expect_err("refused")
+            parse_catalog(&classes, creatures, STATUSES).expect_err("refused")
         };
         let warden = CLASSES[0].1;
         let swap = |from: &str, to: &str| {

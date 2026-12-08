@@ -276,6 +276,9 @@
 .action-slot[data-range="out"] .slot-key { color: #ff6b6b; background: rgb(60 0 0 / 80%); }
 /* A stagger or a fall holds every action (#1627). */
 .action-slot[data-held="true"] { filter: grayscale(0.8) brightness(0.55); }
+/* A combo whose condition holds on the target (#1771). */
+.action-slot[data-combo="ready"] { border-color: #ffcd50; box-shadow: 0 0 .6em rgb(255 205 80 / 70%); }
+.ability-tooltip .tooltip-combo { color: #ffd77a; }
 
 .ability-tooltip {
   position: absolute;
