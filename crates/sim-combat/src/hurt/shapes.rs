@@ -15,7 +15,7 @@ const fn v(part: BodyPart, a: [i16; 3], b: [i16; 3], radius: i16) -> HurtVolume 
 #[must_use]
 #[rustfmt::skip]
 pub const fn measured_volumes(plan: BodyPlan, pose: HurtPose) -> Option<&'static [HurtVolume]> {
-    use BodyPlan::{Adder, Badger, Bat, Bear, Boar, Crayfish, Humanoid, Lurker, Lynx, Ram, Rat, Spider, Stag, Toad, Wolf};
+    use BodyPlan::{Adder, Badger, Bat, Bear, Boar, Crayfish, Humanoid, Lurker, Lynx, Mirefin, Ogre, Ram, Rat, Skeleton, Spider, Stag, Toad, Wolf};
     use HurtPose::{Air, Attack, JumpStrike, Move, Stand};
     Some(match (plan, pose) {
         // Idle_Loop at 0.000 s
@@ -152,6 +152,26 @@ pub const fn measured_volumes(plan: BodyPlan, pose: HurtPose) -> Option<&'static
         (Toad, Attack { heavy: false }) => { const V: &[HurtVolume] = &[v(Head, [-65, 619, 630], [65, 619, 630], 334), v(Torso, [-39, 810, -557], [12, 795, -32], 400), v(Arm, [480, 39, 594], [411, 377, 227], 97), v(Arm, [-480, 39, 594], [-411, 377, 227], 97), v(Leg, [474, 278, -727], [558, 442, -525], 188), v(Leg, [615, 23, -287], [528, 52, -763], 63), v(Leg, [-475, 284, -727], [-556, 443, -527], 191), v(Leg, [-615, 23, -287], [-519, 52, -762], 63)]; V },
         // Attack_B at 0.583 s
         (Toad, Attack { heavy: true }) => { const V: &[HurtVolume] = &[v(Head, [-65, 619, 630], [65, 619, 630], 334), v(Torso, [-39, 810, -557], [12, 795, -32], 400), v(Arm, [480, 39, 594], [411, 377, 227], 97), v(Arm, [-480, 39, 594], [-411, 377, 227], 97), v(Leg, [474, 278, -727], [558, 442, -525], 188), v(Leg, [615, 23, -287], [528, 52, -763], 63), v(Leg, [-475, 284, -727], [-556, 443, -527], 191), v(Leg, [-615, 23, -287], [-519, 52, -762], 63)]; V },
+        // Idle at 0.000 s
+        (Mirefin, Stand) => { const V: &[HurtVolume] = &[v(Head, [1, 855, 198], [-1, 886, 121], 93), v(Torso, [6, 484, 43], [9, 725, -21], 126), v(Arm, [165, 664, 21], [156, 741, 26], 53), v(Arm, [232, 498, 337], [220, 601, 50], 28), v(Arm, [-162, 688, 24], [-160, 732, 18], 62), v(Arm, [-234, 497, 338], [-223, 600, 48], 28), v(Leg, [82, 331, 19], [88, 446, -54], 72), v(Leg, [109, 62, 36], [102, 159, 4], 84), v(Leg, [-84, 328, 24], [-89, 448, -61], 73), v(Leg, [-112, 51, 38], [-105, 158, -7], 81), v(Tail, [0, 425, -305], [-3, 468, -176], 55)]; V },
+        // Run at 0.444 s
+        (Mirefin, Move) => { const V: &[HurtVolume] = &[v(Head, [-46, 676, 311], [-49, 712, 247], 93), v(Torso, [-28, 428, 31], [-29, 609, 57], 128), v(Arm, [131, 536, 92], [116, 610, 114], 53), v(Arm, [178, 495, 121], [94, 642, 379], 28), v(Arm, [-197, 554, 44], [-197, 582, 89], 60), v(Arm, [-207, 398, 314], [-249, 488, 19], 28), v(Leg, [38, 297, 67], [66, 376, -57], 67), v(Leg, [105, 166, -31], [84, 183, 69], 81), v(Leg, [-119, 296, 38], [-104, 374, -95], 68), v(Leg, [-117, 52, 68], [-125, 147, 29], 84), v(Tail, [41, 418, -317], [6, 417, -187], 54)]; V },
+        // Attack_A at 0.333 s
+        (Mirefin, Attack { heavy: false }) => { const V: &[HurtVolume] = &[v(Head, [153, 746, 293], [132, 800, 251], 95), v(Torso, [35, 438, 108], [36, 680, 85], 119), v(Arm, [144, 672, -38], [153, 707, 2], 60), v(Arm, [383, 411, -76], [175, 632, -120], 28), v(Arm, [-6, 597, 246], [-40, 652, 223], 56), v(Arm, [28, 486, 279], [175, 475, 518], 33), v(Leg, [102, 290, 76], [88, 411, 6], 70), v(Leg, [116, 95, 39], [118, 133, 41], 89), v(Leg, [-60, 304, 139], [-87, 414, 32], 71), v(Leg, [-108, 54, 146], [-90, 144, 113], 84), v(Tail, [11, 414, -227], [-9, 443, -87], 54)]; V },
+        // Attack_B at 0.550 s
+        (Mirefin, Attack { heavy: true }) => { const V: &[HurtVolume] = &[v(Head, [1, 707, 503], [0, 774, 465], 94), v(Torso, [4, 480, 228], [9, 711, 272], 120), v(Arm, [148, 629, 357], [146, 694, 330], 54), v(Arm, [181, 565, 441], [177, 705, 666], 35), v(Arm, [-151, 641, 364], [-147, 701, 314], 56), v(Arm, [-184, 562, 442], [-179, 704, 665], 36), v(Leg, [77, 373, 225], [87, 474, 121], 69), v(Leg, [97, 149, 228], [92, 216, 215], 87), v(Leg, [-81, 328, 159], [-88, 474, 115], 71), v(Leg, [-101, 86, 56], [-97, 189, 62], 82), v(Tail, [-4, 521, -122], [-5, 525, 15], 55)]; V },
+        // Idle at 0.000 s
+        (Ogre, Stand) => { const V: &[HurtVolume] = &[v(Head, [-15, 916, 154], [-7, 928, 86], 75), v(Torso, [-18, 504, 17], [-23, 742, -46], 212), v(Arm, [264, 714, -82], [268, 745, -36], 104), v(Arm, [340, 420, 118], [305, 536, -38], 81), v(Arm, [-287, 716, -89], [-296, 742, -59], 106), v(Arm, [-285, 641, -3], [-243, 713, 39], 91), v(Leg, [112, 349, -15], [119, 366, -76], 117), v(Leg, [118, 63, 7], [118, 134, -45], 81), v(Leg, [-132, 345, -43], [-164, 435, -37], 120), v(Leg, [-145, 68, 11], [-140, 131, -46], 82)]; V },
+        // Run at 0.708 s
+        (Ogre, Move) => { const V: &[HurtVolume] = &[v(Head, [-32, 823, 216], [-26, 831, 152], 75), v(Torso, [-56, 441, -4], [-50, 664, -2], 202), v(Arm, [244, 630, -57], [246, 666, 0], 101), v(Arm, [272, 487, 6], [298, 480, 212], 81), v(Arm, [-305, 643, -65], [-320, 668, -16], 103), v(Arm, [-302, 548, -5], [-268, 601, 60], 93), v(Leg, [69, 311, 15], [101, 315, -58], 104), v(Leg, [113, 173, -40], [106, 176, 36], 75), v(Leg, [-160, 299, -74], [-186, 350, -42], 120), v(Leg, [-149, 74, 15], [-151, 108, -21], 85)]; V },
+        // Attack_B at 0.633 s
+        (Ogre, Attack { heavy: false }) => { const V: &[HurtVolume] = &[v(Head, [-112, 832, 312], [-101, 896, 263], 77), v(Torso, [-47, 498, 95], [-47, 757, 91], 201), v(Arm, [121, 711, 225], [109, 728, 307], 94), v(Arm, [-154, 612, 539], [-2, 640, 350], 84), v(Arm, [-238, 764, -109], [-256, 774, -91], 107), v(Arm, [-282, 660, -68], [-269, 719, 11], 90), v(Leg, [92, 364, 49], [81, 436, 139], 114), v(Leg, [121, 97, 158], [113, 168, 107], 81), v(Leg, [-137, 352, 18], [-159, 447, -27], 114), v(Leg, [-146, 73, 4], [-145, 167, -28], 78)]; V },
+        // Attack_A at 0.917 s
+        (Ogre, Attack { heavy: true }) => { const V: &[HurtVolume] = &[v(Head, [64, 681, 400], [63, 752, 373], 78), v(Torso, [-2, 441, 96], [2, 662, 161], 197), v(Arm, [288, 717, 82], [274, 768, 24], 99), v(Arm, [415, 557, -147], [343, 710, -123], 86), v(Arm, [-260, 638, 246], [-262, 653, 210], 105), v(Arm, [-126, 438, 357], [-223, 500, 262], 92), v(Leg, [101, 318, 59], [149, 379, -59], 103), v(Leg, [118, 95, 155], [120, 165, 108], 80), v(Leg, [-133, 308, 11], [-139, 340, 74], 118), v(Leg, [-142, 78, 14], [-139, 110, -5], 87)]; V },
+        // Idle at 0.000 s
+        (Skeleton, Stand) => { const V: &[HurtVolume] = &[v(Head, [-11, 896, -74], [-16, 911, -106], 60), v(Torso, [-16, 504, -114], [-15, 742, -103], 75), v(Arm, [135, 660, -125], [88, 806, -111], 22), v(Arm, [182, 462, -17], [140, 637, -129], 19), v(Arm, [-160, 668, -55], [-117, 805, -110], 22), v(Arm, [-182, 607, 165], [-165, 655, -44], 19), v(Leg, [55, 293, -72], [37, 507, -116], 25), v(Leg, [60, 55, -78], [57, 242, -78], 53), v(Leg, [-86, 297, -61], [-66, 505, -118], 24), v(Leg, [-89, 47, -57], [-86, 253, -63], 47)]; V },
+        // Run at 0.094 s
+        (Skeleton, Move) => { const V: &[HurtVolume] = &[v(Head, [6, 823, -28], [2, 841, -58], 60), v(Torso, [0, 463, -128], [-1, 679, -88], 75), v(Arm, [150, 635, -178], [104, 739, -75], 22), v(Arm, [181, 440, -72], [154, 615, -189], 19), v(Arm, [-142, 608, -12], [-101, 742, -75], 22), v(Arm, [-145, 603, -1], [-124, 745, 159], 19), v(Leg, [85, 288, -1], [53, 454, -143], 24), v(Leg, [64, 49, 15], [83, 243, 0], 52), v(Leg, [-80, 284, 8], [-49, 449, -130], 24), v(Leg, [-90, 135, -151], [-82, 252, -1], 46)]; V },
         _ => return None,
     })
 }
@@ -160,7 +180,7 @@ pub const fn measured_volumes(plan: BodyPlan, pose: HurtPose) -> Option<&'static
 #[must_use]
 #[rustfmt::skip]
 pub const fn blow_point(plan: BodyPlan, heavy: bool) -> Option<BlowPoint> {
-    use BodyPlan::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Ram, Rat, Spider, Stag, Toad, Wolf};
+    use BodyPlan::{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Mirefin, Ogre, Ram, Rat, Spider, Stag, Toad, Wolf};
     Some(match (plan, heavy) {
         (Wolf, false) => BlowPoint { part: Head, at: [-39, 698, 886], radius: 159 },
         (Wolf, true) => BlowPoint { part: Head, at: [-35, 626, 948], radius: 160 },
@@ -190,6 +210,10 @@ pub const fn blow_point(plan: BodyPlan, heavy: bool) -> Option<BlowPoint> {
         (Ram, true) => BlowPoint { part: Head, at: [83, 540, 492], radius: 146 },
         (Toad, false) => BlowPoint { part: Head, at: [65, 619, 630], radius: 334 },
         (Toad, true) => BlowPoint { part: Head, at: [65, 619, 630], radius: 334 },
+        (Mirefin, false) => BlowPoint { part: Arm, at: [173, 487, 530], radius: 33 },
+        (Mirefin, true) => BlowPoint { part: Head, at: [-1, 628, 512], radius: 94 },
+        (Ogre, false) => BlowPoint { part: Arm, at: [-179, 585, 547], radius: 84 },
+        (Ogre, true) => BlowPoint { part: Arm, at: [-95, 13, 548], radius: 92 },
         _ => return None,
     })
 }

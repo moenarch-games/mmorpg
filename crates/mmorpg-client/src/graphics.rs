@@ -952,6 +952,7 @@ mod tests {
                     render_scale: crate::settings::RenderScale::Fixed(preset.render_scale as f32),
                 });
                 world.set_lod_bias(preset.lod_bias);
+                presentation.set_lod_bias(preset.lod_bias);
                 let ambient = preset.world_detail != mmorpg_presentation::quality::GraphicsQuality::Low;
                 presentation.set_ambient(ambient);
                 crowded.set_ambient(ambient);
@@ -968,12 +969,86 @@ mod tests {
             // the reflections' coarser nature (#1713): the same build's before; `both` times
             // each view without them as `<view>@before`, then with them.
             let phase3 = std::env::var("MMORPG_PROFILE_PHASE3").unwrap_or_default();
+            // `MMORPG_PROFILE_VARIANTS=<name>:<knob>,<knob>;<name>:…` times each view once per
+            // variant as `<view>@<name>` (#1719), in one process: `nograss` leaves out the
+            // meadow grass and flowers, `floors=<four digits>` sets the coarsest level settled
+            // nature casts per sun cascade, `shafts=off|half|full`, `ssao=off|low|medium|high`
+            // and `phase3=off` override the preset; an empty variant is the shipped frame.
+            let variants: Vec<(String, super::frame::Review, bool)> =
+                std::env::var("MMORPG_PROFILE_VARIANTS")
+                    .ok()
+                    .map(|spec| {
+                        spec.split(';')
+                            .map(|variant| {
+                                let (name, knobs) = variant.split_once(':').unwrap_or((variant, ""));
+                                let mut review = super::frame::Review::SHIPPED;
+                                let mut shown = true;
+                                for knob in knobs.split(',').filter(|knob| !knob.is_empty()) {
+                                    let (key, value) = knob.split_once('=').unwrap_or((knob, ""));
+                                    match key {
+                                        "nograss" => review.grass = false,
+                                        "floors" => {
+                                            let digits: Vec<usize> = value
+                                                .chars()
+                                                .map(|c| c.to_digit(10).unwrap() as usize)
+                                                .collect();
+                                            review.shadow_floors = digits.try_into().unwrap();
+                                        }
+                                        "shafts" => {
+                                            review.shafts = Some(match value {
+                                                "off" => render_engine::height_fog::LightShafts::Off,
+                                                "half" => render_engine::height_fog::LightShafts::Half,
+                                                _ => render_engine::height_fog::LightShafts::Full,
+                                            });
+                                        }
+                                        "ssao" => {
+                                            use render_engine::renderer::AmbientOcclusionQuality as Q;
+                                            review.occlusion = Some(match value {
+                                                "off" => None,
+                                                "low" => Some(Q::Low),
+                                                "high" => Some(Q::High),
+                                                _ => Some(Q::Medium),
+                                            });
+                                        }
+                                        "phase3" => shown = value != "off",
+                                        "backlight" => review.backlight = Some(value != "off"),
+                                        "refl" => {
+                                            let [scale, planes, bias] = value
+                                                .split('/')
+                                                .collect::<Vec<_>>()
+                                                .try_into()
+                                                .expect("refl=<scale>/<planes>/<lod bias>");
+                                            review.reflections = Some((
+                                                scale.parse().unwrap(),
+                                                planes.parse().unwrap(),
+                                                bias.parse().unwrap(),
+                                            ));
+                                        }
+                                        other => panic!("unknown profile knob {other}"),
+                                    }
+                                }
+                                (name.to_owned(), review, shown)
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
             let views: Vec<_> = views
                 .into_iter()
                 .flat_map(|(name, view, crowd, hour)| {
-                    let before = (format!("{name}@before"), view, crowd, hour, false);
-                    let after = (name, view, crowd, hour, phase3 != "off");
-                    (phase3 == "both").then_some(before).into_iter().chain([after])
+                    let shipped = super::frame::Review::SHIPPED;
+                    let mut timed: Vec<_> = variants
+                        .iter()
+                        .map(|(variant, review, shown)| {
+                            (format!("{name}@{variant}"), view, crowd, hour, *shown, *review)
+                        })
+                        .collect();
+                    if timed.is_empty() {
+                        if phase3 == "both" {
+                            timed.push((format!("{name}@before"), view, crowd, hour, false, shipped));
+                        }
+                        timed.push((name, view, crowd, hour, phase3 != "off", shipped));
+                    }
+                    timed
                 })
                 .collect();
             // `MMORPG_PROFILE_LOOKS=default,painterly,...` times each view under each art-direction
@@ -1002,9 +1077,17 @@ mod tests {
                 );
             let views: Vec<_> = views
                 .into_iter()
-                .flat_map(|(name, view, crowd, hour, shown)| {
+                .flat_map(|(name, view, crowd, hour, shown, review)| {
                     looks.iter().map(move |(suffix, look)| {
-                        (format!("{name}{suffix}"), view, crowd, hour, shown, look.clone())
+                        (
+                            format!("{name}{suffix}"),
+                            view,
+                            crowd,
+                            hour,
+                            shown,
+                            review,
+                            look.clone(),
+                        )
                     })
                 })
                 .collect();
@@ -1056,8 +1139,9 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join(",")
             };
-            for (name, view, crowd_view, hour, shown, look) in views {
+            for (name, view, crowd_view, hour, shown, review, look) in views {
                 renderer.frame.show_phase3(shown);
+                renderer.frame.review(review);
                 renderer.frame.set_look(look);
                 let presentation = if crowd_view {
                     &mut crowded
@@ -3194,11 +3278,15 @@ mod tests {
             // #1692: a Greyhaven wolf the Ranger pulls with Aimed Shot from 15 m, running in at
             // it, the cameras on the wolf: its volumes follow its drawn run.
             Chase,
+            // #1704: a monster of this family fights the Warden, who only stands guard; and a
+            // Necromancer raises a skeleton and sends it at a field rat.
+            Monster(mmorpg_core::CreatureFamily),
+            Raise,
         }
         use Act::{
             Beast, Cast, Chain, Chase, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle, Jump,
-            Kerb, Knock, Land, Ledge, Light, Over, Recover, Roll, Run, Running, Shot, Staggered,
-            Struck, Under, Walk,
+            Kerb, Knock, Land, Ledge, Light, Monster, Over, Raise, Recover, Roll, Run, Running,
+            Shot, Staggered, Struck, Under, Walk,
         };
         // The commands a step case's walker sends on `frame` (#1640): up (+Z) and back down.
         let step_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -3397,6 +3485,19 @@ mod tests {
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Death),
             (PlayerClass::Warden, None, "sword", Beast),
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Beast),
+            (
+                PlayerClass::Warden,
+                None,
+                "sword",
+                Monster(mmorpg_core::CreatureFamily::Mirefin),
+            ),
+            (
+                PlayerClass::Warden,
+                None,
+                "sword",
+                Monster(mmorpg_core::CreatureFamily::Ogre),
+            ),
+            (PlayerClass::Necromancer, None, "staff", Raise),
             (PlayerClass::Warden, None, "sword", Over),
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Over),
             (PlayerClass::Warden, None, "sword", Under),
@@ -3449,6 +3550,10 @@ mod tests {
                     Guard => "guard",
                     Death => "death",
                     Beast => "wolf",
+                    Monster(mmorpg_core::CreatureFamily::Mirefin) => "mirefin",
+                    Monster(mmorpg_core::CreatureFamily::Ogre) => "ogre",
+                    Monster(_) => "monster",
+                    Raise => "raised-skeleton",
                     Over => "over-wall",
                     Under => "under-slab",
                     Idle => "idle",
@@ -3683,9 +3788,9 @@ mod tests {
                 // beast's case (#1672) stands as far before its family's spawn nearest the green
                 // as its body is deep, plus 0.6 m.
                 let mut beast = None;
-                let feet = if matches!(act, Beast | Chase | Struck(..)) {
+                let feet = if matches!(act, Beast | Chase | Struck(..) | Monster(_) | Raise) {
                     let family = match act {
-                        Struck(family, _) => family,
+                        Struck(family, _) | Monster(family) => family,
                         _ => mmorpg_core::CreatureFamily::Wolf,
                     };
                     // The aggressive wolf spawned nearest the green, where its body stands.
@@ -3693,6 +3798,11 @@ mod tests {
                         .creature_templates()
                         .iter()
                         .filter(|template| {
+                            // The raised skeleton's case (#1704) at a field rat in the open.
+                            if act == Raise {
+                                return template.family == mmorpg_core::CreatureFamily::Vermin
+                                    && template.prop().is_none();
+                            }
                             template.family == family
                                 && template.prop().is_none()
                                 && (matches!(act, Struck(..))
@@ -3703,10 +3813,35 @@ mod tests {
                         })
                         .map(|template| template.id)
                         .collect();
+                    // A monster's case (#1704) on dry ground: most Mirefins swim the lakes.
+                    let bodies = zone.hitbox_debug().bodies;
+                    let dry = |spawn: &&mmorpg_core::CreatureSpawn| {
+                        !matches!(act, Monster(_) | Raise)
+                            || bodies
+                                .iter()
+                                .find(|body| body.entity == EntityRef::Creature(spawn.id))
+                                .is_some_and(|body| {
+                                    mmorpg_core::WaterMode::of_player(
+                                        content.waters(),
+                                        [
+                                            body.centre[0],
+                                            body.centre[1] - body.half[1]
+                                                + mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1],
+                                            body.centre[2],
+                                        ],
+                                    ) == mmorpg_core::WaterMode::Dry
+                                })
+                    };
+                    // `MMORPG_COMBAT_SPAWN` picks the spawn by its ID.
+                    let chosen = std::env::var("MMORPG_COMBAT_SPAWN")
+                        .ok()
+                        .and_then(|id| id.parse::<u32>().ok());
                     let spawn = content
                         .creature_spawns()
                         .iter()
                         .filter(|spawn| wolves.contains(&spawn.template))
+                        .filter(dry)
+                        .filter(|spawn| chosen.is_none_or(|id| spawn.id.get() == id))
                         .min_by_key(|spawn| {
                             (i64::from(spawn.position[0]) + 1_550).pow(2)
                                 + (i64::from(spawn.position[1]) - 1_250).pow(2)
@@ -3719,12 +3854,15 @@ mod tests {
                         .find(|body| body.entity == EntityRef::Creature(spawn.id))
                         .unwrap();
                     beast = Some(EntityRef::Creature(spawn.id));
-                    let gap = if act == Beast {
-                        130
-                    } else if act == Chase {
-                        1_500
-                    } else {
-                        body.half[0].max(body.half[2]) + 60
+                    // A monster's case (#1704) stands just out of its reach, so the monster
+                    // steps in and winds up; the Necromancer 3 m before a field rat, which
+                    // her skeleton attacks.
+                    let gap = match act {
+                        Beast => 130,
+                        Chase => 1_500,
+                        Monster(family) => mmorpg_core::attack_reach(family) + 80,
+                        Raise => 300,
+                        _ => body.half[0].max(body.half[2]) + 60,
                     };
                     [
                         body.centre[0],
@@ -3741,9 +3879,9 @@ mod tests {
                         .unwrap_or(130),
                     Running => 650,
                     Shot => 600,
-                    Jump | Roll | Land | Recover | Death | Beast | Over | Under | Flight
-                    | FlightWalk | Kerb | Ledge | Light | Heavy | Knock | Down | Staggered
-                    | Struck(..) | Chase => 130,
+                    Jump | Roll | Land | Recover | Death | Beast | Monster(_) | Raise | Over
+                    | Under | Flight | FlightWalk | Kerb | Ledge | Light | Heavy | Knock | Down
+                    | Staggered | Struck(..) | Chase => 130,
                     Guard => 120,
                     Idle => 300,
                     Walk | Run => 3_000,
@@ -3786,11 +3924,28 @@ mod tests {
                         .taught
                         .insert(mmorpg_core::ability::ids::SHIELD_BASH);
                 }
+                // The raising Necromancer (#1704) knows Raise Skeleton.
+                if act == Raise {
+                    striker
+                        .quests
+                        .taught
+                        .insert(mmorpg_core::ability::ids::RAISE_SKELETON);
+                }
                 zone.admit_character(1, &striker).unwrap();
                 let target_at = [feet[0], feet[1], feet[2] + gap];
                 if !matches!(
                     act,
-                    Beast | Chase | Over | Under | Flight | FlightWalk | Kerb | Ledge | Struck(..)
+                    Beast
+                        | Chase
+                        | Monster(_)
+                        | Raise
+                        | Over
+                        | Under
+                        | Flight
+                        | FlightWalk
+                        | Kerb
+                        | Ledge
+                        | Struck(..)
                 ) {
                     // A walker's snare is the target Ranger's Concussive Shot.
                     let class = if act == Walk {
@@ -4045,6 +4200,8 @@ mod tests {
                 let (frames, chain_presses): (u32, &[u32]) = match act {
                     Chain => (chain_frames, &[0, 1, 2]),
                     Death | Beast => (chain_frames + 60, &[0, 1, 2]),
+                    Monster(_) => (300, &[]),
+                    Raise => (480, &[]),
                     Running | Shot => (110, &[]),
                     Jump => (150, &[]),
                     Roll => (130, &[]),
@@ -4066,14 +4223,25 @@ mod tests {
                     Staggered => (120, &[]),
                 };
                 let guard = |lane| ZoneCommand::Guard { lane };
+                // A tall monster's case (#1704) frames its whole body: the cameras stand back
+                // by its height over the player's.
+                #[allow(clippy::cast_precision_loss)]
+                let zoom = match act {
+                    Monster(family) => (mmorpg_core::family_height(family) as f32 / 180.).max(1.),
+                    _ => 1.,
+                };
                 let cameras = |feet: [f32; 3]| {
                     let view = |eye: [f32; 3], target: [f32; 3]| CameraView {
                         field_of_view_degrees: 50.,
-                        eye: [feet[0] + eye[0], feet[1] + eye[1], feet[2] + eye[2]],
+                        eye: [
+                            feet[0] + eye[0] * zoom,
+                            feet[1] + eye[1] * zoom,
+                            feet[2] + eye[2] * zoom,
+                        ],
                         target: [
-                            feet[0] + target[0],
-                            feet[1] + target[1],
-                            feet[2] + target[2],
+                            feet[0] + target[0] * zoom,
+                            feet[1] + target[1] * zoom,
+                            feet[2] + target[2] * zoom,
                         ],
                     };
                     [
@@ -4167,6 +4335,25 @@ mod tests {
                                 commands.push(shot);
                             }
                         }
+                        // The monster (#1704) steps in and strikes the Warden, who stands.
+                        Monster(_) => {
+                            if frame_index == 0 {
+                                commands.push(stop);
+                            }
+                        }
+                        // The Necromancer raises her skeleton (#1704), then sends it at the
+                        // rat.
+                        Raise => match (frame_index, beast) {
+                            (0, _) => commands.push(ZoneCommand::UseAbility {
+                                ability: mmorpg_core::ability::ids::RAISE_SKELETON.get(),
+                                target: None,
+                                facing: Some(0),
+                            }),
+                            (120, Some(rat)) => commands.push(ZoneCommand::CommandMinions(
+                                mmorpg_core::MinionOrder::Attack(rat),
+                            )),
+                            _ => {}
+                        },
                         Jump => match frame_index {
                             0 => commands.push(stop),
                             4 | 70 => commands.push(ZoneCommand::Jump),
@@ -4364,7 +4551,7 @@ mod tests {
                     // flank, higher at its other flank and high over the first, as far off
                     // as its body is large.
                     let struck_views = match (act, beast) {
-                        (Struck(..), Some(beast)) => {
+                        (Struck(..) | Monster(_) | Raise, Some(beast)) => {
                             let body = debug.bodies.iter().find(|body| body.entity == beast);
                             let me = debug
                                 .bodies
@@ -4388,7 +4575,15 @@ mod tests {
                                     struck_axis.get_or_insert([dx, dz]);
                                 }
                                 let [px, pz] = [dz, -dx];
-                                let size = (m(body.half[1]) / 0.4).max(1.);
+                                // An upright monster (#1704) is framed by its height, aimed
+                                // at its middle.
+                                let (size, aim) = if matches!(act, Monster(_)) {
+                                    let size = (m(body.half[1]) / 0.9).max(1.);
+                                    (size, m(body.half[1]))
+                                } else {
+                                    let size = (m(body.half[1]) / 0.4).max(1.);
+                                    (size, 0.4 * size)
+                                };
                                 let view = |along: f32, across: f32, up: f32| CameraView {
                                     field_of_view_degrees: 50.,
                                     eye: [
@@ -4396,7 +4591,7 @@ mod tests {
                                         feet[1] + up * size,
                                         feet[2] + (dz * along + pz * across) * size,
                                     ],
-                                    target: [feet[0], feet[1] + 0.4 * size, feet[2]],
+                                    target: [feet[0], feet[1] + aim, feet[2]],
                                 };
                                 [
                                     view(0.2, 2.8, 0.9),

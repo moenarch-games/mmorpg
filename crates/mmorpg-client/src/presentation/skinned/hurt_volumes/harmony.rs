@@ -1685,7 +1685,7 @@ struct All {
 }
 
 /// The beasts audited, in the report's order.
-const BEASTS: [Kind; 14] = [
+const BEASTS: [Kind; 16] = [
     Kind::Wolf,
     Kind::Rat,
     Kind::Boar,
@@ -1700,6 +1700,8 @@ const BEASTS: [Kind; 14] = [
     Kind::Badger,
     Kind::Ram,
     Kind::Toad,
+    Kind::Mirefin,
+    Kind::Ogre,
 ];
 
 fn audit_all(out: Option<&std::path::Path>) -> All {
@@ -1714,7 +1716,7 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
     };
     let _ = writeln!(
         all.report,
-        "## Humanoid (players, humanoid creatures and NPCs, skeleton minions)"
+        "## Humanoid (players, humanoid creatures and NPCs)"
     );
     let player = Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, [0, 0]);
     for family in WeaponFamily::ALL {
@@ -1792,6 +1794,28 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
         report_body(&mut all.report, &audited);
         all.bodies.push(audited);
     }
+    // A Necromancer's raised skeleton (#1704), drawn and struck at its minion box.
+    let minion = mmorpg_core::MINION_HALF_EXTENTS_UNITS;
+    let minion_cm = 2. * minion[1] as f32;
+    let audited = audit_sized(
+        Kind::Skeleton,
+        [
+            "Raised skeleton (Skeleton)".into(),
+            "Raised skeleton".into(),
+            "Raised skeleton".into(),
+        ],
+        Sizes {
+            drawn_cm: minion_cm,
+            hurt_cm: minion_cm,
+            collider: Collider::of(minion, [0, 0]),
+        },
+        vec![format!("box {minion:?} units")],
+        out,
+        true,
+    );
+    report_body(&mut all.report, &audited);
+    report_bound(&mut all.bounds, BodyPlan::Skeleton, minion_cm, &audited);
+    all.bodies.push(audited);
     all
 }
 

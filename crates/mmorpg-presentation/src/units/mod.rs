@@ -62,6 +62,11 @@ use player::Hat;
 
 /// How much a corpse's imported model darkens.
 const CORPSE_TINT: f32 = 0.6;
+/// A summoned skeleton that vanishes this close to the viewer (metres, well inside the zone's
+/// interest radius) crumbled rather than left the viewer's interest (#1704).
+const CRUMBLE_SEEN_METRES: f64 = 30.;
+/// How long a crumbled skeleton lies after its `Death` before it goes (seconds).
+const CRUMBLE_HOLD_SECONDS: f64 = 0.5;
 /// The Druid companion's green tint (#296) on the CC0 wolf model hostile Timber Wolves also use.
 pub const COMPANION_TINT: [f32; 3] = [0.6, 1.0, 0.45];
 /// How long a sent attack's local wind-up (Atlas 6.6.10) waits for the zone's answer before it
@@ -247,6 +252,9 @@ pub struct ImportedUnit {
     /// A basic strike's high or low aim (#1315): how far the upper body bends about
     /// [`imported::UPPER_BODY_ROOT`] this frame, radians up; 0 stands upright.
     pub aim: f64,
+    /// Its level of detail (#1704): an index into [`imported::LOD_VARIANTS`], 0 for a model
+    /// without a chain ([`Kind::lods`]).
+    pub level: u8,
 }
 
 /// What a unit wears, as far as its loose gear goes: a change starts the spring from rest.
@@ -329,6 +337,14 @@ pub struct UnitPresenter {
     resources: Resources,
     animators: BTreeMap<EntityRef, animation::Animator>,
     playbacks: BTreeMap<EntityRef, Playback>,
+    /// The summoned skeletons (#1704) the last frame showed, as sampled then.
+    skeletons: BTreeMap<EntityRef, SampledUnit>,
+    /// Skeletons the zone let crumble, drawn where they stood through their `Death` until then.
+    crumbling: BTreeMap<EntityRef, (SampledUnit, f64)>,
+    /// A frame has been drawn: a skeleton first seen after it was just raised.
+    framed: bool,
+    /// The client's level-of-detail bias, its quality tier's `minScreenSizeScale` (#1704).
+    lod_bias: f64,
     /// Each striking unit's high or low aim (#1315), until it straightens.
     aims: BTreeMap<EntityRef, strike_aim::StrikeAim>,
     /// Each imported unit's loose-gear spring (Atlas 6.6.39) and the dress it swings in: a
@@ -438,6 +454,10 @@ impl UnitPresenter {
             resources: Resources::default(),
             animators: BTreeMap::new(),
             playbacks: BTreeMap::new(),
+            skeletons: BTreeMap::new(),
+            crumbling: BTreeMap::new(),
+            framed: false,
+            lod_bias: 1.,
             aims: BTreeMap::new(),
             sways: BTreeMap::new(),
             deaths: BTreeMap::new(),
@@ -600,6 +620,16 @@ impl UnitPresenter {
         self.residents = true;
     }
 
+    /// The client's level-of-detail bias (#1704): its quality tier's `minScreenSizeScale`, 1 on
+    /// the high tier; a larger bias draws coarser levels nearer.
+    pub fn set_lod_bias(&mut self, bias: f64) {
+        self.lod_bias = if bias.is_finite() && bias > 0. {
+            bias
+        } else {
+            1.
+        };
+    }
+
     /// An imported model is loaded: its clip lengths in seconds. Its units can now appear.
     pub fn model_ready(&mut self, kind: Kind, clips: impl IntoIterator<Item = (String, f32)>) {
         for (clip, seconds) in clips {
@@ -663,6 +693,9 @@ impl UnitPresenter {
         self.interaction_cue = None;
         self.animators.clear();
         self.playbacks.clear();
+        self.skeletons.clear();
+        self.crumbling.clear();
+        self.framed = false;
         self.sways.clear();
         self.aligns.clear();
         self.rung_lifts.clear();
@@ -1992,6 +2025,23 @@ impl UnitPresenter {
             );
             return;
         }
+        // The ogre's stomp (#1704) winds its clip up to the foot's landing and holds it there
+        // until the zone resolves the stomp, which swings on from the hold.
+        if let Some((stomp, landing)) = kind
+            .stomp()
+            .filter(|_| ability == mmorpg_core::ability::ids::STOMP)
+            && let Some((clip, duration)) = self.clip(kind, stomp)
+        {
+            self.playbacks.entry(entity).or_default().wind_up(
+                clip,
+                duration,
+                landing,
+                kind.strike_region(clip),
+                length,
+                seconds,
+            );
+            return;
+        }
         // A cast that resolves into an authored sword strike (the Redbrand whirl and smash,
         // #582) winds that strike up and holds it until the zone resolves it.
         let strike = kind.strike(class, Some(ability), None);
@@ -2195,6 +2245,11 @@ impl UnitPresenter {
 
     /// Every unit draw for one frame, except the imported models' skinned bodies.
     pub fn frame(&mut self, input: &FrameInput<'_>) -> UnitFrame {
+        let units = self.raise_and_crumble(input);
+        let input = &FrameInput {
+            units: &units,
+            ..*input
+        };
         let snapshot = input.snapshot;
         let reduced = input.reduced_motion;
         let seconds = input.seconds;
@@ -2559,8 +2614,11 @@ impl UnitPresenter {
                         f64::from(half[1]) * 2.
                     },
                     animation,
-                    // Only a companion minion has an imported model (`Kind::of`).
-                    tint: imported_tint(dead, entity.kind() == EntityKind::Minion),
+                    // A companion wolf is tinted; a raised skeleton (#1704) is drawn as authored.
+                    tint: imported_tint(
+                        dead,
+                        entity.kind() == EntityKind::Minion && kind == Kind::Wolf,
+                    ),
                     loadout,
                     variety: resident.filter(|r| r.varied()).map(|_| entity.id()),
                     resident,
@@ -2596,7 +2654,16 @@ impl UnitPresenter {
                     swing: sway::Swing::default(),
                     bow: None,
                     aim: self.aims.get(&entity).map_or(0., |aim| aim.at(seconds)),
+                    level: 0,
                 };
+                // A monster's level of detail (#1704) by its distance from the viewer's body,
+                // which the camera follows.
+                if let (Some(lods), Some(eye)) = (kind.lods(), eye) {
+                    let distance = (f64::from(eye[0]) - feet[0])
+                        .hypot(f64::from(eye[2]) - feet[2])
+                        .hypot(f64::from(eye[1]) - feet[1] - imported.height / 2.);
+                    imported.level = lods.level(imported.height, distance, self.lod_bias);
+                }
                 // A dead bat (#995) lies on the ground under its hovering pose's floor.
                 if dead {
                     imported.root.p[1] -= kind.corpse_drop();
@@ -2834,6 +2901,78 @@ impl UnitPresenter {
         }
         out.kick = self.settle_kick(input.seconds, input.reduced_motion);
         out
+    }
+
+    /// The units to draw this frame (#1704): `input`'s, and the summoned skeletons the zone has
+    /// just let crumble. The zone removes a minion the moment it crumbles, so a skeleton that
+    /// vanishes within [`CRUMBLE_SEEN_METRES`] of the viewer (well inside the zone's interest,
+    /// so it did not merely leave it) is drawn dead where it stood through its `Death`. A
+    /// skeleton first seen after the first frame was just raised and plays its `Raise`.
+    fn raise_and_crumble<'a>(
+        &mut self,
+        input: &FrameInput<'a>,
+    ) -> std::borrow::Cow<'a, [SampledUnit]> {
+        let seconds = input.seconds;
+        let eye = input
+            .units
+            .iter()
+            .find(|unit| unit.record.entity() == EntityRef::Player(self.player_id))
+            .map(|unit| unit.centre);
+        let raised = Kind::Skeleton
+            .raise()
+            .and_then(|raise| self.clip(Kind::Skeleton, raise));
+        let death = self.duration(Kind::Skeleton, Kind::Skeleton.clips().death);
+        let before = std::mem::take(&mut self.skeletons);
+        for unit in input.units {
+            let entity = unit.record.entity();
+            if !matches!(entity, EntityRef::Minion(_))
+                || Kind::of(entity, &unit.record, &self.content) != Some(Kind::Skeleton)
+            {
+                continue;
+            }
+            if self.framed
+                && !before.contains_key(&entity)
+                && let Some((raise, length)) = raised
+            {
+                self.playbacks.entry(entity).or_default().strike(
+                    raise,
+                    length,
+                    Region::Whole,
+                    seconds,
+                );
+            }
+            self.skeletons.insert(entity, unit.clone());
+        }
+        for (entity, last) in before {
+            if self.skeletons.contains_key(&entity) || death <= 0. {
+                continue;
+            }
+            let near = eye.is_some_and(|eye| {
+                f64::from(eye[0] - last.centre[0]).hypot(f64::from(eye[2] - last.centre[2]))
+                    <= CRUMBLE_SEEN_METRES
+            });
+            if near {
+                let mut dead = last;
+                dead.record.flags.dead = true;
+                dead.record.velocity = [0; 3];
+                self.crumbling.insert(
+                    entity,
+                    (dead, seconds + f64::from(death) + CRUMBLE_HOLD_SECONDS),
+                );
+            }
+        }
+        self.crumbling
+            .retain(|entity, (_, until)| !self.skeletons.contains_key(entity) && seconds < *until);
+        self.framed = true;
+        if self.crumbling.is_empty() {
+            return std::borrow::Cow::Borrowed(input.units);
+        }
+        input
+            .units
+            .iter()
+            .cloned()
+            .chain(self.crumbling.values().map(|(unit, _)| unit.clone()))
+            .collect()
     }
 
     /// Forgets the per-unit state of units `input` no longer shows, and what has run out.
@@ -3292,19 +3431,7 @@ impl UnitPresenter {
                 f64::from(t.half_extents[1]) / f64::from(UNITS_PER_METRE),
             );
         }
-        // A summoned skeleton (#295): a deliberately plain bone-white placeholder humanoid until
-        // the owner's undead art exists; no final minion art is invented here.
-        if entity.kind() == EntityKind::Minion {
-            return creatures::skeleton(
-                &mut self.resources,
-                id,
-                root,
-                half.map(f64::from),
-                loc,
-                action,
-                life,
-            );
-        }
+        // Minions, Mirefins and ogres have imported models (#1704) and are never drawn here.
         let family = template.map(|t| t.family);
         let accent = family.map_or(0x4f9d5d, |f| creatures::accent(&unit.record, f));
         let half = half.map(f64::from);
@@ -3316,8 +3443,6 @@ impl UnitPresenter {
                 id,
                 root,
                 half,
-                family,
-                accent,
                 loc,
                 // NPCs keep their idle; only creatures act.
                 action.filter(|_| entity.kind() == EntityKind::Creature),
@@ -3490,6 +3615,73 @@ mod tests {
             [player, wolf].map(|unit| presenter.playbacks[&unit].actions_begun()),
             played
         );
+    }
+
+    /// A skeleton seen after the first frame rises in `Raise` (#1704); one that vanishes near the
+    /// viewer, as the zone removes a crumbled minion, lies dead where it stood through `Death`,
+    /// then goes.
+    #[test]
+    fn a_raised_skeleton_rises_and_crumbles_where_it_stood() {
+        use mmorpg_core::{MinionId, PlayerClass, Sex, ZoneId, ZoneSimulation};
+
+        let id = ZoneId::new(1);
+        let content = mmorpg_core::content_for_zone(id);
+        let mut zone = ZoneSimulation::with_content(id, Arc::clone(&content)).unwrap();
+        zone.create_character(
+            1,
+            ClassChoice {
+                class: PlayerClass::Necromancer,
+                sex: Sex::Male,
+            },
+        )
+        .unwrap();
+        zone.advance_tick().unwrap();
+        let snapshot = zone.snapshot_for_player(1).unwrap();
+        let viewer = snapshot.entities[0].clone();
+        let mut skeleton = viewer.clone();
+        skeleton.kind = EntityKind::Minion;
+        skeleton.id = 7;
+        skeleton.appearance = mmorpg_core::ability::ids::RAISE_SKELETON.get();
+        let sample = |record: &EntitySnapshot, x: f32| SampledUnit {
+            record: record.clone(),
+            centre: [x, 1., 0.],
+            yaw: 0.,
+        };
+        let mut presenter =
+            UnitPresenter::new(1, content, Arc::new(mmorpg_scenery::scenery_for_zone(id)));
+        presenter.model_ready(
+            Kind::Skeleton,
+            [("Idle", 3.), ("Raise", 1.5), ("Death", 1.25)].map(|(clip, s)| (clip.to_owned(), s)),
+        );
+        let input = |units, seconds| FrameInput {
+            snapshot: &snapshot,
+            units,
+            viewer: Viewer::default(),
+            seconds,
+            dt: 1. / 60.,
+            reduced_motion: false,
+            bar_yaw: 0.,
+        };
+        let shown = |frame: &UnitFrame| {
+            frame
+                .imported
+                .iter()
+                .find(|unit| unit.entity == EntityRef::Minion(MinionId::new(7)))
+                .map(|unit| (unit.animation.lower.0, unit.tint.is_some()))
+        };
+        let alone = [sample(&viewer, 0.)];
+        let raised = [sample(&viewer, 0.), sample(&skeleton, 2.)];
+        assert_eq!(shown(&presenter.frame(&input(&alone, 0.))), None);
+        assert_eq!(
+            shown(&presenter.frame(&input(&raised, 0.1))),
+            Some(("Raise", false))
+        );
+        // Crumbled: drawn dead (a corpse's shade) in its `Death`, then gone.
+        assert_eq!(
+            shown(&presenter.frame(&input(&alone, 0.5))),
+            Some(("Death", true))
+        );
+        assert_eq!(shown(&presenter.frame(&input(&alone, 2.4))), None);
     }
 
     #[test]

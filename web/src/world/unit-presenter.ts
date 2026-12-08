@@ -24,6 +24,8 @@ export type UnitPresenterHandle = {
   setBlend(lowerSeconds: number, upperSeconds: number, lowerWeight: number, upperWeight: number): void;
   setBodyOverlay(shown: boolean): void;
   setTrainingGeometry(shown: boolean): void;
+  /** The graphics preset's level-of-detail bias (#1704). */
+  setLodBias(bias: number): void;
   setInteraction(lootWindow: boolean, npc: number | undefined): void;
   /** The object the Interact prompt names (#1649), as its cue words; empty hides the ring. */
   setInteractionCue?(words: Int32Array): void;
@@ -69,7 +71,7 @@ export type UnitPresenterHandle = {
   freshStrings(): string;
 };
 
-export type ImportedModelKind = "Ranger" | "Wolf" | "Rat" | "Boar" | "Bear" | "Spider" | "Lurker" | "Lynx" | "Adder" | "Bat" | "Crayfish" | "Stag" | "Badger" | "Ram" | "Toad";
+export type ImportedModelKind = "Ranger" | "Wolf" | "Rat" | "Boar" | "Bear" | "Spider" | "Lurker" | "Lynx" | "Adder" | "Bat" | "Crayfish" | "Stag" | "Badger" | "Ram" | "Toad" | "Mirefin" | "Ogre" | "Skeleton";
 /** A shared presenter's `Loadout::name`; its socket items are `Loadout::attachments` (#1012). */
 export type Loadout = string;
 /** How a placed item rides (`imported::Place::code`): on a socket, on a joint where it was in the world, in the crossbow's groove, or not drawn. */
@@ -165,6 +167,8 @@ export type ImportedRequest = {
   chore?: ChoreCarry | null;
   /** A basic strike's high or low aim (#1315): the upper body's bend about `spine_01`, radians up; absent or 0 upright. */
   aim?: number;
+  /** A monster's level of detail (#1704): an index into `presentationAssets().lodVariants`; absent or 0 the finest. */
+  level?: number;
   /**
    * A player's look (#1371): the shared resolver's body, hair, face and cosmetic morphs, the same in both clients and
    * for every viewer; null or absent for residents, animals, a shifted Druid and the selection preview.
@@ -257,7 +261,7 @@ const NONE = 0xffff_ffff;
 const HEADER = { stringsReset: 0, freshStrings: 1, draws: 2, geometries: 3, units: 4, imported: 5, platforms: 6, effects: 7, words: 8 } as const;
 const DRAW_UNLIT = 1;
 const DRAW_DOUBLE_SIDED = 1 << 1;
-const IMPORTED = { headwear: 1, tint: 1 << 1, swing: 1 << 2, chains: 1 << 3, bow: 1 << 4, channel: 1 << 5, aim: 1 << 6 } as const;
+const IMPORTED = { headwear: 1, tint: 1 << 1, swing: 1 << 2, chains: 1 << 3, bow: 1 << 4, channel: 1 << 5, aim: 1 << 6, level: 1 << 7 } as const;
 /** The directory's buffers, each `[pointer, capacity, length]`. */
 const SLOT = { words: 0, numbers: 1, models: 2, vertices: 3, indices: 4 } as const;
 
@@ -390,6 +394,11 @@ export class SharedUnits {
 
   setTrainingGeometry(shown: boolean): void {
     this.#handle.setTrainingGeometry(shown);
+  }
+
+  /** The graphics preset's level-of-detail bias (#1704): a larger one draws the monsters' coarser levels nearer. */
+  setLodBias(bias: number): void {
+    this.#handle.setLodBias(bias);
   }
 
   /** What the page's windows are open toward this frame (#619): the viewer's loot kneel and the NPC it talks to. */
@@ -771,6 +780,7 @@ export class SharedUnits {
       const bowDraw = has(IMPORTED.bow) ? numbers[n++]! : 0;
       const channelPoint = has(IMPORTED.channel) ? take(3) as [number, number, number] : null;
       const aim = has(IMPORTED.aim) ? numbers[n++]! : 0;
+      const level = has(IMPORTED.level) ? numbers[n++]! : 0;
       const variety = words[w + 10]!;
       const chore = text(w + 13);
       requests.push({
@@ -782,6 +792,7 @@ export class SharedUnits {
         channel: channelPoint ? { joint: text(w + 12) as SpellChannel["joint"], point: channelPoint } : null,
         chore: chore === null ? null : { item: chore, socket: text(w + 14)! },
         aim,
+        level,
         look: words[w + 17] === NONE ? null : this.#look(words[w + 17]!),
         wearer: text(w + 18),
       });

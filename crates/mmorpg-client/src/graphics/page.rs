@@ -809,6 +809,8 @@ impl PageWorld {
         if let Some(zone) = &mut self.zone {
             zone.presentation
                 .set_ambient(quality.world_detail != GraphicsQuality::Low);
+            zone.presentation
+                .set_lod_bias(quality.preset.preset().lod_bias);
         }
     }
 

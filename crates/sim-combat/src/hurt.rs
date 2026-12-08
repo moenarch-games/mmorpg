@@ -94,7 +94,7 @@ impl HurtVolume {
 /// A body plan: the shapes one rig's models share.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, strum::VariantArray)]
 pub enum BodyPlan {
-    /// Players, humanoid enemies and NPCs, ogres and summoned skeletons: the one humanoid rig.
+    /// Players, humanoid enemies and NPCs: the one humanoid rig.
     Humanoid,
     Wolf,
     Boar,
@@ -110,6 +110,12 @@ pub enum BodyPlan {
     Badger,
     Ram,
     Toad,
+    /// The Mirefin Lurker and Old Tarnjaw (#1704): the monsters kit's own upright rig.
+    Mirefin,
+    /// The Hill Ogre and the Shrine Warden (#1704).
+    Ogre,
+    /// A Necromancer's summoned skeleton (#1704).
+    Skeleton,
     /// A practice dummy (Atlas 5.2.i1516): a post, a torso-wide body and a head.
     Dummy,
 }
@@ -133,6 +139,9 @@ impl BodyPlan {
             Self::Badger => "badger",
             Self::Ram => "ram",
             Self::Toad => "toad",
+            Self::Mirefin => "mirefin",
+            Self::Ogre => "ogre",
+            Self::Skeleton => "skeleton",
             Self::Dummy => "dummy",
         }
     }

@@ -435,6 +435,18 @@ fn main() {
         "wildlife-descriptor",
         "wild_descriptor.rs",
     );
+    // Greyhaven's monsters (#1704), each with its levels of detail, and their descriptor.
+    streamed_bundle(
+        "monster_bundle.rs",
+        &bundles.dir("greyhaven.monsters"),
+        None,
+        true,
+    );
+    descriptor(
+        &bundles.dir("greyhaven.monsters"),
+        "monsters-descriptor",
+        "monster_descriptor.rs",
+    );
     // The strike and spell effects (#894), every one.
     static_bundle(
         "strike_effects_bundle.rs",
