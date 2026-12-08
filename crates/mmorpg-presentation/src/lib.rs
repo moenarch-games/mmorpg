@@ -25,6 +25,7 @@ pub mod clock;
 pub mod colour;
 pub mod composition;
 pub mod crag;
+pub mod enclosed;
 #[cfg(test)]
 mod fetched_bundles;
 mod fine;
