@@ -205,6 +205,12 @@
         "content/greyhaven/abilities/creatures.json"
       ],
       "url": "./content/schemas/abilities.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/greyhaven/combat.json"
+      ],
+      "url": "./content/schemas/combat.schema.json"
     }
   ]
 }

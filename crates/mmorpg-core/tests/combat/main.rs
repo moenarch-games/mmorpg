@@ -46,6 +46,7 @@ mod movement_spells;
 mod movement_strikes;
 mod outflank;
 mod powder_watch;
+mod readable_threats;
 mod projectiles;
 mod pvp;
 mod rogue_redbrands;
