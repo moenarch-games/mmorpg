@@ -19,11 +19,14 @@
 //!   swing with the drawn legs. A jumping strike reaches its touchdown frame over its wind-up, a
 //!   timed swing leans into its family's first strike, and a creature's attack follows its
 //!   measured clip from the wind-up to its contact (#1645), so a bite's head reaches out as it
-//!   lands. Other moving bodies take the run's stride; the rest stand. A dead body has none: no
-//!   attack reaches a corpse. A hit reaction's flinch, stagger or throw (#1627) follows its own
-//!   measured track on any humanoid, over a loop, and a stagger or throw over the action it
-//!   cut short; on the wolf, rat, boar, bear, spider and marsh lurker (#1672) its own beast's,
-//!   whose clip both clients play on the whole body, standing or on the move.
+//!   lands. A beast creature walking or running (#1692) follows its gait's measured loop,
+//!   keyed by its gait clock ([`hurt::gait_clock`]: the zone tick offset by its id), which both
+//!   clients phase the drawn gait by too. Other moving bodies take the run's stride; the rest
+//!   stand. A dead body has none: no attack reaches a corpse. A hit reaction's flinch, stagger
+//!   or throw (#1627) follows its own measured track on any humanoid, over a loop, and a stagger
+//!   or throw over the action it cut short; on the wolf, rat, boar, bear, spider and marsh
+//!   lurker (#1672) its own beast's, whose clip both clients play on the whole body, standing
+//!   or on the move.
 //! - **Facing and place.** The volumes turn with the unit's authoritative facing and stand on
 //!   its body's feet, at its position now or, for a rewound swing (#680), where it stood.
 //! - **Held low.** A body its capsule keeps low under a ceiling after a roll (#1605) is pressed
@@ -40,7 +43,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use sim_combat::hurt::{
-    self, BodyPlan, Heading, HurtBound, HurtLoop, HurtPose, HurtTrack, HurtWork, LoopMotion,
+    self, BodyPlan, Gait, Heading, HurtBound, HurtLoop, HurtPose, HurtTrack, HurtWork, LoopMotion,
     PlacedHurt, PoseBlend,
 };
 
@@ -189,6 +192,18 @@ pub fn loop_motion(velocity: Vec3i, facing: u16) -> LoopMotion {
         LoopMotion::Walk(heading)
     }
 }
+
+/// How a beast travelling at `velocity` (whole units per tick, as projected) while facing
+/// `facing` moves (#1692), as both clients pick its gait clip from the projected motion; `None`
+/// standing still.
+#[must_use]
+pub fn beast_gait(velocity: Vec3i, facing: u16) -> Option<Gait> {
+    let (x, z) = (i64::from(velocity.x), i64::from(velocity.z));
+    let (sin, cos) = sim_foundation::trig::direction(facing);
+    // Beyond a right angle from the facing it backs away, which walks.
+    Gait::of(x, z, x * i64::from(sin) + z * i64::from(cos) < 0)
+}
+
 /// A Druid in wolf form (#957) is the wolf's height.
 const WOLF_FORM_HEIGHT_UNITS: i32 = 90;
 /// How far past a unit's centre its volumes may reach (units), for broad queries: a large
@@ -372,7 +387,8 @@ impl ZoneSimulation {
                 .filter(|state| {
                     !hurt::track_keys(HurtTrack::Reaction(plan, state.reaction)).is_empty()
                 })
-                .map(along);
+                .map(along)
+                .or_else(|| self.gait_track(unit, plan, facing));
         }
         if let Some(state) = reaction.filter(|state| state.reaction.throws()) {
             return Some(along(state));
@@ -532,6 +548,29 @@ impl ZoneSimulation {
             drawn: player.weapon_drawn,
         };
         Some((HurtTrack::Loop(track), self.tick, player.facing))
+    }
+
+    /// A beast creature's walk or run (#1692) while it travels and no attack of its own winds
+    /// up: its gait from the projected velocity, as both clients pick its clip, keyed by its
+    /// gait clock ([`hurt::gait_clock`]), which both clients phase the drawn gait by. `None` for
+    /// any other body, standing, or a plan whose gait was not measured.
+    fn gait_track(
+        &self,
+        unit: EntityRef,
+        plan: BodyPlan,
+        facing: u16,
+    ) -> Option<(HurtTrack, u64, u16)> {
+        let EntityRef::Creature(id) = unit else {
+            return None;
+        };
+        if plan == BodyPlan::Dummy || self.creatures.get(&id)?.attack.is_some() {
+            return None;
+        }
+        let velocity = self.world.body(body_id(unit))?.velocity_units();
+        let gait = beast_gait(velocity, facing)?;
+        let track = HurtTrack::Gait(plan, gait);
+        hurt::gait_track(plan, gait)?;
+        Some((track, hurt::gait_clock(self.tick, id.get()), facing))
     }
 
     /// A basic strike's recovery: its track from the press while the swing timer or the chain

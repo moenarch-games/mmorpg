@@ -30,8 +30,9 @@ const CHARGED_UNITS: f64 = 100.0;
 const EAST: u16 = 16_384;
 /// After rooting, the Druid walks east this long.
 const DRUID_WALK_TICKS: u64 = mmorpg_core::ticks_from_ms(3_000) as u64;
-/// The Ranger looses once the line through both wolves passes this close.
-const LINED_UP_UNITS: f64 = 20.0;
+/// The Ranger looses once the line through both wolves passes this close: the arrow passes the
+/// rooted wolf low, between legs drawn as two volumes each (#1692).
+const LINED_UP_UNITS: f64 = 10.0;
 
 fn creature(id: CreatureId) -> EntityRef {
     EntityRef::Creature(id)
