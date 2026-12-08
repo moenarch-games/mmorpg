@@ -1090,6 +1090,26 @@ fn resolve_combos(
     if !matches!(ability.user, AbilityUser::Class(_)) {
         return Err("only a class ability has combos".into());
     }
+    // The effects whose landing runs its combos (`synergy.rs`).
+    if !matches!(
+        ability.effect,
+        AbilityEffect::WeaponStrike { .. }
+            | AbilityEffect::Bash { .. }
+            | AbilityEffect::DamageOverTime { .. }
+            | AbilityEffect::Snare { .. }
+            | AbilityEffect::Root { .. }
+            | AbilityEffect::Bolt { .. }
+            | AbilityEffect::Nova { .. }
+            | AbilityEffect::Cone { .. }
+            | AbilityEffect::Blast { .. }
+            | AbilityEffect::Chain { .. }
+            | AbilityEffect::Drain { .. }
+            | AbilityEffect::Beam { .. }
+            | AbilityEffect::Blizzard { .. }
+            | AbilityEffect::Splash { .. }
+    ) {
+        return Err("this effect runs no combos".into());
+    }
     let mut combos = Vec::with_capacity(sources.len());
     for source in sources {
         let named = |key: &str| {

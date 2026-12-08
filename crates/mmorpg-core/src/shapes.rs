@@ -219,17 +219,23 @@ impl ZoneSimulation {
         })
     }
 
-    /// One beam pulse: the trace's victims take `damage` + `per_level`; a raised shield that
-    /// stopped it reports the block.
+    /// One pulse of the beam `ability`: the trace's victims take its `damage` + `per_level`,
+    /// with its combos (Holy Beam on a Judged unit, #1771); a raised shield that stopped it
+    /// reports the block.
     pub(crate) fn beam_pulse(
         &mut self,
         player_id: PlayerId,
+        ability: &crate::Ability,
         trace: &BeamTrace,
-        damage: [u16; 2],
-        per_level: u16,
         level: u8,
         now: u64,
     ) -> Result<(), ZoneError> {
+        let crate::AbilityEffect::Beam {
+            damage, per_level, ..
+        } = ability.effect
+        else {
+            return Ok(());
+        };
         let bonus = self
             .players
             .get(&player_id)
@@ -240,7 +246,7 @@ impl ZoneSimulation {
                 .inclusive(u32::from(damage[0]), u32::from(damage[1]))
                 + u32::from(scaled(0, per_level, level))
                 + bonus;
-            self.player_damages_unit(player_id, victim, amount, false, now)?;
+            self.combo_damage(player_id, ability, victim, amount, now)?;
         }
         if let Some(defender) = trace.blocked_by {
             let source = EntityRef::Player(player_id);

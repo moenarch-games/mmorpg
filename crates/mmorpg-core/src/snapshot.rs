@@ -1660,7 +1660,8 @@ fn validate_auras(auras: &[Aura]) -> Result<(), ZoneError> {
             Some(
                 crate::AbilityEffect::Snare { percent, .. }
                 | crate::AbilityEffect::Haste { percent, .. }
-                | crate::AbilityEffect::Shapeshift { speed: percent, .. },
+                | crate::AbilityEffect::Shapeshift { speed: percent, .. }
+                | crate::AbilityEffect::Status { percent, .. },
             ) => aura.amount == percent,
             Some(
                 crate::AbilityEffect::DamageOverTime {

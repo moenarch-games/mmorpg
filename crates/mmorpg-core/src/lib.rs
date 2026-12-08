@@ -106,6 +106,7 @@ mod structure;
 mod summoned;
 pub mod supply;
 mod swing;
+mod synergy;
 mod threat_cache;
 pub mod training;
 pub use forced::PatrolImpact;

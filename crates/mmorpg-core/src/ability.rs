@@ -460,23 +460,6 @@ pub struct Combo {
     pub apply: Option<AbilityId>,
 }
 
-impl Combo {
-    /// A combo that does nothing, for the loader to fill in.
-    pub(crate) const NEUTRAL: Self = Self {
-        name: None,
-        condition: None,
-        damage_percent: 100,
-        cast_percent: 100,
-        extra_jumps: 0,
-        refund: 0,
-        leech_percent: 0,
-        consume: false,
-        detonate: false,
-        refresh: false,
-        apply: None,
-    };
-}
-
 /// How long a corrupted victim's corpse stays spendable for its Necromancer (#935): 10 s.
 pub const CORPSE_WINDOW_TICKS: u16 = ticks_from_ms(10_000);
 
