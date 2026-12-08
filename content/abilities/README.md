@@ -40,3 +40,25 @@ them against `content/schemas/abilities.schema.json`, `check-content` runs the l
 
 Code names some abilities by handle (`ability::ids`); loading checks each handle is the ability
 whose string ID matches it, so rename a string ID only together with its handle.
+
+## Combos and shared statuses
+
+A class ability may list `combos` (#1771, Atlas 5.2.i1771): each is one "condition → payoff" rule
+the zone checks on every unit the ability lands on (`crates/mmorpg-core/src/synergy.rs`).
+
+```json
+"combos": [{ "name": "Shatter", "when": { "status": "chilled" }, "damage_percent": 160, "consume": true }]
+```
+
+- `when` (optional; without it the payoff always applies): `{ "status": "<aura kind>" }` from
+  anyone (`root`, `snare`, `stun`, `chilled`, `exposed`, `judged`, …) or `{ "aura": "<string ID>" }`,
+  that ability's aura from the caster itself.
+- Payoffs: `damage_percent`, `refund` (class resource), `cooldown_percent` (its own running cooldown
+  once it lands), `leech_percent` (heals the caster by that share of the health the hit took),
+  `extra_jumps` (a chain), `consume`, `detonate` (a damage over time's undelivered rest at once),
+  `refresh`, and `apply` (a status's string ID).
+- `name`: the tooltip's name for it; both clients word the rest from the data.
+
+`statuses.json` holds the shared statuses combos apply: Chilled (slows movement by `percent`, and a
+creature's attack wind-ups run `windup_percent` longer), Exposed (takes `percent` more damage from
+anyone), Judged and a bleed. No one casts them; they have no learn level, cost or range.
