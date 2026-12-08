@@ -651,6 +651,7 @@ export class WorldView {
     this.#graphics = preferences;
     this.#applyFoliageLook();
     this.#lodBias = quality.lodBias;
+    this.#units?.units.setLodBias(quality.lodBias);
     this.#textureAnisotropy = quality.textureAnisotropy;
     this.#zone?.ground?.setAnisotropy(quality.textureAnisotropy);
     this.#graphics = preferences;
@@ -1344,6 +1345,7 @@ export class WorldView {
       if (this.#blend) { units.setBlend(this.#blend); }
       if (this.#bodyOverlay) { units.setBodyOverlay(true); }
       if (this.#trainingGeometry) { units.setTrainingGeometry(true); }
+      units.setLodBias(this.#lodBias);
       this.#units = { viewerId: projection.viewerId, units, pushed: null, residents: false, kitPlatforms: false, effectKits: false };
     }
     const units = this.#units.units;

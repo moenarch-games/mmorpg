@@ -358,6 +358,66 @@ fn blow(volumes: &[Volume]) -> (BodyPart, [i32; 3], i32) {
         .expect("a volume")
 }
 
+/// Where a monster's attack `clip` strikes (#1704): the monsters descriptor's
+/// `strikeAtContact`, the tip of its striking joint (a claw, the jaw, a hand, the club's head)
+/// at the clip's contact, in the body's frame and thousandths of its height. The monsters stand
+/// on their origin, fitted by their body ([`Kind::fit_height`]).
+fn recorded_strike(kind: Kind, clip: &str) -> Option<[f32; 3]> {
+    use mmorpg_presentation::units::imported::MONSTERS_BUNDLE;
+    let key = kind
+        .entry_key()
+        .filter(|_| kind.bundle() == Some(MONSTERS_BUNDLE))?;
+    let height = kind.fit_height()?;
+    let descriptor: serde_json::Value =
+        serde_json::from_str(super::monster_descriptor::DESCRIPTOR).ok()?;
+    let entry = descriptor["assets"]
+        .as_array()?
+        .iter()
+        .find(|entry| entry["key"] == key)?;
+    let at = entry["clips"][clip]["strikeAtContact"].as_array()?;
+    let mut point = [0.; 3];
+    for (axis, value) in point.iter_mut().zip(at) {
+        *axis = (value.as_f64()? * 1_000. / height) as f32;
+    }
+    Some(point)
+}
+
+/// Where `kind`'s quick or `heavy` attack strikes from: for a monster (#1704) its recorded
+/// strike position, as thick as the volume nearest it; for a beast the end of the volume
+/// reaching furthest ahead ([`blow`]).
+fn blow_of(kind: Kind, heavy: bool, volumes: &[Volume]) -> (BodyPart, [i32; 3], i32) {
+    let character = &asset(kind).model;
+    let struck = frame(kind, character, HurtPose::Attack { heavy })
+        .and_then(|(clip, _)| recorded_strike(kind, clip));
+    let Some(at) = struck else {
+        return blow(volumes);
+    };
+    let gap = |volume: &Volume| {
+        let [a, b] = volume.ends.map(|end| end.map(|axis| axis as f32));
+        let ab: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);
+        let ap: [f32; 3] = std::array::from_fn(|i| at[i] - a[i]);
+        let length = ab.iter().map(|v| v * v).sum::<f32>();
+        let t = if length > 0. {
+            (ab.iter().zip(&ap).map(|(x, y)| x * y).sum::<f32>() / length).clamp(0., 1.)
+        } else {
+            0.
+        };
+        (0..3)
+            .map(|i| (ap[i] - t * ab[i]).powi(2))
+            .sum::<f32>()
+            .sqrt()
+    };
+    let nearest = volumes
+        .iter()
+        .min_by(|a, b| gap(a).total_cmp(&gap(b)))
+        .expect("a volume");
+    (
+        nearest.part,
+        at.map(|axis| axis.round() as i32),
+        nearest.radius,
+    )
+}
+
 fn volume_source(volume: &Volume) -> String {
     let [[ax, ay, az], [bx, by, bz]] = volume.ends;
     format!(
@@ -397,8 +457,8 @@ fn table() -> String {
             );
             if let HurtPose::Attack { heavy } = pose {
                 // Bites keep the blow of whole legs until they strike from their declared
-                // part (#1692).
-                let (part, [x, y, z], radius) = blow(&whole_legs_at(kind, pose));
+                // part (#1692); a monster strikes from its recorded strike position (#1704).
+                let (part, [x, y, z], radius) = blow_of(kind, heavy, &whole_legs_at(kind, pose));
                 blows += &format!(
                     "        ({plan:?}, {heavy}) => BlowPoint {{ part: {part:?}, at: [{x}, {y}, {z}], radius: {radius} }},\n"
                 );
@@ -423,7 +483,7 @@ const fn v(part: BodyPart, a: [i16; 3], b: [i16; 3], radius: i16) -> HurtVolume 
 #[must_use]
 #[rustfmt::skip]
 pub const fn measured_volumes(plan: BodyPlan, pose: HurtPose) -> Option<&'static [HurtVolume]> {{
-    use BodyPlan::{{Adder, Badger, Bat, Bear, Boar, Crayfish, Humanoid, Lurker, Lynx, Ram, Rat, Spider, Stag, Toad, Wolf}};
+    use BodyPlan::{{Adder, Badger, Bat, Bear, Boar, Crayfish, Humanoid, Lurker, Lynx, Mirefin, Ogre, Ram, Rat, Skeleton, Spider, Stag, Toad, Wolf}};
     use HurtPose::{{Air, Attack, JumpStrike, Move, Stand}};
     Some(match (plan, pose) {{
 {arms}        _ => return None,
@@ -434,7 +494,7 @@ pub const fn measured_volumes(plan: BodyPlan, pose: HurtPose) -> Option<&'static
 #[must_use]
 #[rustfmt::skip]
 pub const fn blow_point(plan: BodyPlan, heavy: bool) -> Option<BlowPoint> {{
-    use BodyPlan::{{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Ram, Rat, Spider, Stag, Toad, Wolf}};
+    use BodyPlan::{{Adder, Badger, Bat, Bear, Boar, Crayfish, Lurker, Lynx, Mirefin, Ogre, Ram, Rat, Spider, Stag, Toad, Wolf}};
     Some(match (plan, heavy) {{
 {blows}        _ => return None,
     }})

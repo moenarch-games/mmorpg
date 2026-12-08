@@ -12,6 +12,11 @@ use super::*;
 /// `web/public`: each beast's entry ([`Kind::wild_key`]) is a scene in it.
 pub const WILDLIFE_BUNDLE: &str = "scenery/greyhaven.wildlife";
 
+/// Where `scripts/fetch-bundles.sh` places the `greyhaven-monsters` release (#1704,
+/// asset-tooling #971) under `web/public`: each monster's entry ([`Kind::entry_key`]) is a
+/// scene in it, with its LOD chain (`lod1` to `lod3`, the same vertices and fewer triangles).
+pub const MONSTERS_BUNDLE: &str = "characters/greyhaven.monsters";
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, strum::VariantArray)]
 pub enum Kind {
     Ranger,
@@ -38,6 +43,50 @@ pub enum Kind {
     Ram,
     /// The bog toad (#1000).
     Toad,
+    // The monsters kit's monsters (#1704).
+    /// The Mirefin Lurker, and Old Tarnjaw drawn larger.
+    Mirefin,
+    /// The Hill Ogre and the Shrine Warden, with its studded club.
+    Ogre,
+    /// A Necromancer's summoned skeleton (#295), with its rusted sword.
+    Skeleton,
+}
+
+/// The variants of a level-of-detail chain, finest first: the entry's own glTF, then the
+/// coarser levels sharing its vertices (asset-tooling's index-only LODs).
+pub const LOD_VARIANTS: [&str; 4] = ["default", "lod1", "lod2", "lod3"];
+
+/// The field of view (radians) a chain's `minScreenSize` thresholds are stated at: the
+/// descriptor's `referenceFovYDegrees`, 60°.
+const LOD_REFERENCE_FOV_Y: f64 = std::f64::consts::FRAC_PI_3;
+
+/// A model's levels of detail (#1704, `kit-lod-chain-v1`): a level is drawn while the body's
+/// bounding sphere, projected, is at least its `minScreenSize` (times the client's LOD bias,
+/// its quality tier's `minScreenSizeScale`) of the viewport's height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnitLods {
+    /// The bounding sphere's radius over the model's height.
+    pub radius: f64,
+    /// Each level of [`LOD_VARIANTS`]: its `minScreenSize`, and the largest bias that draws it
+    /// (the `minScreenSizeScale` of the coarsest tier listing it).
+    pub levels: [(f64, f64); 4],
+}
+
+impl UnitLods {
+    /// The level (an index into [`LOD_VARIANTS`]) a body `height` metres tall shows from
+    /// `distance` metres away under `bias`: the first its bias draws whose threshold the
+    /// projected sphere reaches, else the coarsest.
+    #[must_use]
+    pub fn level(&self, height: f64, distance: f64, bias: f64) -> u8 {
+        let screen = self.radius * height / (distance.max(0.01) * (LOD_REFERENCE_FOV_Y / 2.).tan());
+        let coarsest = self.levels.len() - 1;
+        let level = self
+            .levels
+            .iter()
+            .position(|&(min, most)| bias <= most + 1e-9 && min * bias <= screen)
+            .unwrap_or(coarsest);
+        u8::try_from(level).unwrap_or(u8::MAX)
+    }
 }
 
 /// Clip names of one model.
@@ -167,6 +216,31 @@ const BEAST_CLIPS: Clips = Clips {
         rooted: None,
     }),
     ..WILD_CLIPS
+};
+
+/// The monsters kit's Mirefin Lurker (#1704, asset-tooling #971): it fights like the beasts,
+/// with their hit reactions, its quick `Attack_A` a claw rake and its heavy `Attack_B` a bite.
+const MIREFIN_CLIPS: Clips = BEAST_CLIPS;
+
+/// The monsters kit's Hill Ogre (#1704): its quick attack is `Attack_B`, a backhand with its
+/// free hand, and its heavy one `Attack_A`, the club brought down two-handed; its stomp is
+/// `Attack_C` ([`Kind::stomp`]).
+const OGRE_CLIPS: Clips = Clips {
+    attack: "Attack_B",
+    bites: Some(BiteClips {
+        attacks: ["Attack_B", "Attack_A"],
+        alert: "Alert",
+        follow: None,
+    }),
+    ..BEAST_CLIPS
+};
+
+/// The monsters kit's summoned skeleton (#1704): it swings its rusted sword in `Attack_A`,
+/// rises from the ground in `Raise` ([`Kind::raise`]) and crumbles in `Death`. A minion swings
+/// at once, so it has no wind-up attacks.
+const SKELETON_CLIPS: Clips = Clips {
+    bites: None,
+    ..BEAST_CLIPS
 };
 
 /// The wildlife release's lynx (#989, asset-tooling #778): it rests and walks like the other
@@ -1082,6 +1156,9 @@ impl Kind {
             Self::Badger => BodyPlan::Badger,
             Self::Ram => BodyPlan::Ram,
             Self::Toad => BodyPlan::Toad,
+            Self::Mirefin => BodyPlan::Mirefin,
+            Self::Ogre => BodyPlan::Ogre,
+            Self::Skeleton => BodyPlan::Skeleton,
         }
     }
 
@@ -1103,6 +1180,9 @@ impl Kind {
             Self::Badger => "Badger",
             Self::Ram => "Ram",
             Self::Toad => "Toad",
+            Self::Mirefin => "Mirefin",
+            Self::Ogre => "Ogre",
+            Self::Skeleton => "Skeleton",
         }
     }
 
@@ -1113,11 +1193,48 @@ impl Kind {
         matches!(self, Self::Badger)
     }
 
-    /// Its entry in the `greyhaven-wildlife` release (#889), for a beast.
+    /// The bundle its entry ([`Self::entry_key`]) is in: the wildlife release's
+    /// ([`WILDLIFE_BUNDLE`]) for a beast, the monsters kit's ([`MONSTERS_BUNDLE`], #1704) for a
+    /// monster; `None` for the Ranger figures, which have their own bundles.
     #[must_use]
-    pub const fn wild_key(self) -> Option<&'static str> {
+    pub const fn bundle(self) -> Option<&'static str> {
         match self {
             Self::Ranger => None,
+            Self::Mirefin | Self::Ogre | Self::Skeleton => Some(MONSTERS_BUNDLE),
+            _ => Some(WILDLIFE_BUNDLE),
+        }
+    }
+
+    /// Its levels of detail (#1704), for a model whose entry has a chain: the monsters kit's
+    /// `kit-lod-chain-v1` `lodChain`, which a test pins to the fetched descriptor.
+    #[must_use]
+    pub const fn lods(self) -> Option<UnitLods> {
+        Some(match self {
+            Self::Mirefin => UnitLods {
+                radius: 0.983_59 / 1.6,
+                levels: [(0.0177, 1.5), (0.0089, 2.), (0.0059, 2.), (0., 2.)],
+            },
+            Self::Ogre => UnitLods {
+                radius: 2.093_89 / 2.8,
+                levels: [(0.02, 1.5), (0.01, 2.), (0.0067, 2.), (0., 2.)],
+            },
+            Self::Skeleton => UnitLods {
+                radius: 0.915_86 / 1.6,
+                levels: [(0.0164, 1.5), (0.0082, 2.), (0.0055, 2.), (0., 2.)],
+            },
+            _ => return None,
+        })
+    }
+
+    /// Its entry in its [`Self::bundle`]: the `greyhaven-wildlife` release's for a beast (#889),
+    /// the `greyhaven-monsters` kit's for a monster (#1704).
+    #[must_use]
+    pub const fn entry_key(self) -> Option<&'static str> {
+        match self {
+            Self::Ranger => None,
+            Self::Mirefin => Some("greyhaven.monster.mirefin-lurker"),
+            Self::Ogre => Some("greyhaven.monster.hill-ogre"),
+            Self::Skeleton => Some("greyhaven.monster.skeleton"),
             Self::Wolf => Some("greyhaven.wild.wolf"),
             Self::Rat => Some("greyhaven.wild.rat"),
             Self::Boar => Some("greyhaven.wild.boar"),
@@ -1132,6 +1249,42 @@ impl Kind {
             Self::Badger => Some("greyhaven.wild.badger"),
             Self::Ram => Some("greyhaven.wild.highland-ram"),
             Self::Toad => Some("greyhaven.wild.bog-toad"),
+        }
+    }
+
+    /// The body height in metres a model is fitted to its unit's height by, standing on its
+    /// glTF origin, for a model that says where its body is (#1704): the monsters kit's, whose
+    /// origin is the footprint's ground centre and whose club or sword reaches past the body's
+    /// bounds (the descriptor's `origin` and `size.height`, which a test pins). `None` fits a
+    /// model by its rest bounds.
+    #[must_use]
+    pub const fn fit_height(self) -> Option<f64> {
+        match self {
+            Self::Mirefin | Self::Skeleton => Some(1.6),
+            Self::Ogre => Some(2.8),
+            _ => None,
+        }
+    }
+
+    /// The clip a Stomp (#297) plays and how far into it, in seconds, the foot lands (the
+    /// monsters descriptor's `contactSeconds`), for a model that has one: the ogre's `Attack_C`
+    /// (#1704). Its cast winds the clip up to that landing and holds it until the zone
+    /// resolves the stomp.
+    #[must_use]
+    pub const fn stomp(self) -> Option<(&'static str, f32)> {
+        match self {
+            Self::Ogre => Some(("Attack_C", 0.666_67)),
+            _ => None,
+        }
+    }
+
+    /// The clip a newly summoned one rises from the ground in, for a model that has one: the
+    /// skeleton's `Raise` (#1704).
+    #[must_use]
+    pub const fn raise(self) -> Option<&'static str> {
+        match self {
+            Self::Skeleton => Some("Raise"),
+            _ => None,
         }
     }
 
@@ -1377,6 +1530,9 @@ impl Kind {
             Self::Badger => BADGER_CLIPS,
             Self::Ram => RAM_CLIPS,
             Self::Toad => TOAD_CLIPS,
+            Self::Mirefin => MIREFIN_CLIPS,
+            Self::Ogre => OGRE_CLIPS,
+            Self::Skeleton => SKELETON_CLIPS,
         }
     }
 
@@ -1395,6 +1551,10 @@ impl Kind {
     ) -> &'static str {
         use mmorpg_core::ability::ids;
         let clips = self.clips();
+        // The ogre stomps with its own clip (#1704).
+        if let Some((stomp, _)) = self.stomp().filter(|_| ability == Some(ids::STOMP)) {
+            return stomp;
+        }
         // A Druid in wolf form (#957) savages with the wolf's second bite.
         if ability == Some(ids::SAVAGE_BITE)
             && let Some(bites) = clips.bites
@@ -1716,12 +1876,15 @@ impl Kind {
                     .creature_template(CreatureTemplateId::new(record.appearance))?
                     .family,
             ),
-            // A Druid's companion (#296) borrows the CC0 Quaternius wolf as its placeholder;
-            // skeletons (#295) are procedural placeholders until their art exists.
-            EntityRef::Minion(_) => {
-                mmorpg_core::is_companion(mmorpg_core::minion_ability(record.appearance))
-                    .then_some(Self::Wolf)
-            }
+            // A Druid's companion (#296) is the wildlife wolf; a raised skeleton (#295) the
+            // monsters kit's (#1704).
+            EntityRef::Minion(_) => Some(
+                if mmorpg_core::is_companion(mmorpg_core::minion_ability(record.appearance)) {
+                    Self::Wolf
+                } else {
+                    Self::Skeleton
+                },
+            ),
             EntityRef::Npc(_) => None,
         }
     }
@@ -1744,11 +1907,9 @@ impl Kind {
             CreatureFamily::Badger => Some(Self::Badger),
             CreatureFamily::Ram => Some(Self::Ram),
             CreatureFamily::Toad => Some(Self::Toad),
-            CreatureFamily::Marauder
-            | CreatureFamily::Mirefin
-            | CreatureFamily::Redbrand
-            | CreatureFamily::Ogre
-            | CreatureFamily::Prop => None,
+            CreatureFamily::Mirefin => Some(Self::Mirefin),
+            CreatureFamily::Ogre => Some(Self::Ogre),
+            CreatureFamily::Marauder | CreatureFamily::Redbrand | CreatureFamily::Prop => None,
         }
     }
 }
@@ -1889,54 +2050,148 @@ mod tests {
         assert!(draw_meters(&[], 30., 0.5).abs() < f32::EPSILON);
     }
 
-    /// Each beast rests and walks in the clips the fetched wildlife descriptor names
-    /// (`restClip`, `moveClip`), and every attack clip its table plays is in the descriptor.
-    #[test]
-    fn the_beasts_clip_tables_follow_the_fetched_wildlife_descriptor() {
-        let bundle = format!(
-            "{}/../../web/public/scenery/greyhaven.wildlife",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let Some(manifest) =
-            crate::fetched_bundles::read(&format!("{WILDLIFE_BUNDLE}/manifest.json"))
-        else {
-            return;
-        };
+    /// The fetched descriptor of `bundle` (its manifest's attachment `name`), or `None` when
+    /// the bundles are not fetched and the tests may skip.
+    fn fetched_descriptor(bundle: &str, name: &str) -> Option<serde_json::Value> {
+        let manifest = crate::fetched_bundles::read(&format!("{bundle}/manifest.json"))?;
         let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
         let path = manifest["assets"]
             .as_array()
             .unwrap()
             .iter()
             .flat_map(|asset| asset["attachments"].as_array().unwrap())
-            .find(|attachment| attachment["name"] == "wildlife-descriptor")
+            .find(|attachment| attachment["name"] == name)
             .and_then(|attachment| attachment["path"].as_str())
             .unwrap();
-        let descriptor: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(format!("{bundle}/{path}")).unwrap())
-                .unwrap();
+        Some(
+            serde_json::from_str(&crate::fetched_bundles::read(&format!("{bundle}/{path}"))?)
+                .unwrap(),
+        )
+    }
+
+    /// The fetched descriptors' entries of every beast and monster by their keys (#1704).
+    fn descriptor_entries() -> Option<std::collections::BTreeMap<String, serde_json::Value>> {
+        let wild = fetched_descriptor(WILDLIFE_BUNDLE, "wildlife-descriptor")?;
+        let monsters = fetched_descriptor(MONSTERS_BUNDLE, "monsters-descriptor")?;
+        Some(
+            [wild, monsters]
+                .iter()
+                .flat_map(|descriptor| descriptor["assets"].as_array().unwrap().iter())
+                .map(|entry| (entry["key"].as_str().unwrap().to_owned(), entry.clone()))
+                .collect(),
+        )
+    }
+
+    /// Each beast and monster rests and walks in the clips its fetched descriptor names
+    /// (`restClip`, `moveClip`), and every attack, stomp and raise clip its table plays is in
+    /// the descriptor.
+    #[test]
+    fn the_beasts_clip_tables_follow_the_fetched_wildlife_descriptor() {
+        let Some(entries) = descriptor_entries() else {
+            return;
+        };
         for &kind in Kind::VARIANTS {
-            let Some(key) = kind.wild_key() else {
+            let Some(key) = kind.entry_key() else {
                 continue;
             };
-            let entry = descriptor["assets"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|entry| entry["key"] == key)
+            let entry = entries
+                .get(key)
                 .unwrap_or_else(|| panic!("the descriptor lists {key}"));
             let clips = kind.clips();
             assert_eq!(entry["restClip"], clips.idle, "{key} rests");
             assert_eq!(entry["moveClip"], clips.walk, "{key} walks");
-            let bites = clips.bites.unwrap();
-            for clip in bites.attacks.into_iter().chain(
+            let bites = clips.bites.map_or(Vec::new(), |bites| {
                 bites
-                    .follow
+                    .attacks
                     .into_iter()
-                    .flat_map(|(then, last)| std::iter::once(then).chain(last)),
-            ) {
+                    .chain(
+                        bites
+                            .follow
+                            .into_iter()
+                            .flat_map(|(then, last)| std::iter::once(then).chain(last)),
+                    )
+                    .collect()
+            });
+            let stomp = kind.stomp().map(|(clip, _)| clip);
+            for clip in bites
+                .into_iter()
+                .chain([clips.attack, clips.death])
+                .chain(stomp)
+                .chain(kind.raise())
+            {
                 assert!(entry["clips"][clip].is_object(), "{key} has {clip}");
             }
+            if let Some(height) = kind.fit_height() {
+                assert_eq!(
+                    entry["size"]["height"].as_f64(),
+                    Some(height),
+                    "{key} is fitted by its body"
+                );
+            }
+            if let Some((clip, landing)) = kind.stomp() {
+                let recorded = entry["clips"][clip]["contactSeconds"].as_f64().unwrap();
+                assert!((f64::from(landing) - recorded).abs() < 1e-3, "{key} stomps");
+            }
         }
+    }
+
+    /// A monster's levels of detail are its descriptor's `lodChain` (#1704): the sphere over
+    /// the model's height, each level's `minScreenSize` and the coarsest tier listing it; and
+    /// its bundle carries every level's scene.
+    #[test]
+    fn the_monsters_levels_of_detail_follow_the_fetched_descriptor() {
+        let Some(monsters) = fetched_descriptor(MONSTERS_BUNDLE, "monsters-descriptor") else {
+            return;
+        };
+        let scales = &monsters["lodPolicy"]["tiers"];
+        let mut checked = 0;
+        for &kind in Kind::VARIANTS {
+            let Some(lods) = kind.lods() else {
+                continue;
+            };
+            let key = kind.entry_key().unwrap();
+            let entry = monsters["assets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["key"] == key)
+                .unwrap();
+            let chain = &entry["lodChain"];
+            let radius = chain["boundingSphere"]["radius"].as_f64().unwrap()
+                / entry["size"]["height"].as_f64().unwrap();
+            assert!((lods.radius - radius).abs() < 1e-4, "{key}: {radius}");
+            let levels = chain["levels"].as_array().unwrap();
+            assert_eq!(levels.len(), LOD_VARIANTS.len(), "{key}");
+            for ((level, &(min, most)), variant) in
+                levels.iter().zip(&lods.levels).zip(LOD_VARIANTS)
+            {
+                assert_eq!(level["variant"], variant, "{key}");
+                assert!(
+                    (level["minScreenSize"].as_f64().unwrap() - min).abs() < 1e-6,
+                    "{key}"
+                );
+                let coarsest = level["tiers"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|tier| {
+                        scales[tier.as_str().unwrap()]["minScreenSizeScale"]
+                            .as_f64()
+                            .unwrap()
+                    })
+                    .fold(f64::NEG_INFINITY, f64::max);
+                assert!((coarsest - most).abs() < 1e-6, "{key} {variant}");
+                let scene = format!("{MONSTERS_BUNDLE}/scenes/{key}/{variant}.gltf");
+                assert!(crate::fetched_bundles::read(&scene).is_some(), "{scene}");
+            }
+            // The high tier draws the finest level up close and coarser ones far off; the low
+            // tier never draws the finest.
+            assert_eq!(lods.level(1.6, 5., 1.), 0);
+            assert_eq!(lods.level(1.6, 5., 2.), 1);
+            assert_eq!(lods.level(1.6, 2_000., 1.), 3);
+            checked += 1;
+        }
+        assert_eq!(checked, 3);
     }
 
     /// Every blow a beast's clips show lands on the zone's contact (#998): each attack it may
@@ -1945,41 +2200,21 @@ mod tests {
     /// [`mmorpg_core::contact_ticks`], then any flurry blow [`mmorpg_core::follow_up`] adds.
     #[test]
     fn the_beasts_clips_land_on_the_zones_contacts() {
-        let bundle = format!(
-            "{}/../../web/public/scenery/greyhaven.wildlife",
-            env!("CARGO_MANIFEST_DIR")
-        );
-        let Some(manifest) =
-            crate::fetched_bundles::read("scenery/greyhaven.wildlife/manifest.json")
-        else {
+        let Some(entries) = descriptor_entries() else {
             return;
         };
-        let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
-        let path = manifest["assets"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .flat_map(|asset| asset["attachments"].as_array().unwrap())
-            .find(|attachment| attachment["name"] == "wildlife-descriptor")
-            .and_then(|attachment| attachment["path"].as_str())
-            .unwrap();
-        let descriptor: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(format!("{bundle}/{path}")).unwrap())
-                .unwrap();
+        let Some(descriptor) = fetched_descriptor(WILDLIFE_BUNDLE, "wildlife-descriptor") else {
+            return;
+        };
         let mut checked = 0;
         for &family in CreatureFamily::VARIANTS {
             let Some(kind) = Kind::of_family(family) else {
                 continue;
             };
-            let Some(key) = kind.wild_key() else {
+            let Some(key) = kind.entry_key() else {
                 continue;
             };
-            let entry = descriptor["assets"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|entry| entry["key"] == key)
-                .unwrap();
+            let entry = &entries[key];
             let bites = kind.clips().bites.unwrap();
             // A set-piece attacker begins only its one attack.
             let begun: &[CreatureAttack] = if mmorpg_core::lunge(family).is_some() {
@@ -2030,15 +2265,30 @@ mod tests {
         // model's front, and at most a stretch of its body past it (the stag's lowered antlers), the
         // adder's lunge and a bite's slack.
         for &family in CreatureFamily::VARIANTS {
-            let Some(key) = Kind::of_family(family).and_then(Kind::wild_key) else {
+            let Some(kind) = Kind::of_family(family) else {
                 continue;
             };
-            let entry = descriptor["assets"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|entry| entry["key"] == key)
-                .unwrap();
+            let Some(key) = kind.entry_key() else {
+                continue;
+            };
+            let entry = &entries[key];
+            // A monster (#1704) reaches from its quick attack's recorded strike position: as
+            // far ahead as that joint is at the contact, at the family's height, and at most
+            // the striking part's thickness past it.
+            if let Some(bites) = kind.clips().bites
+                && kind.bundle() == Some(MONSTERS_BUNDLE)
+            {
+                let clip = &entry["clips"][bites.attacks[0]];
+                let scale = f64::from(mmorpg_core::family_height(family))
+                    / entry["size"]["height"].as_f64().unwrap();
+                let strike = (clip["strikeAtContact"][2].as_f64().unwrap() * scale).round() as i32;
+                let reach = mmorpg_core::attack_reach(family);
+                assert!(
+                    reach >= strike - 5 && reach <= strike + 40,
+                    "{family:?} reaches {reach} from its centre, its strike {strike}"
+                );
+                continue;
+            }
             let front = (entry["size"]["depth"].as_f64().unwrap() * 50.0).round() as i32;
             let lunge = if family == CreatureFamily::Adder {
                 50

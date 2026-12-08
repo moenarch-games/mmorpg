@@ -23,7 +23,14 @@ describe("shared presentation assets", () => {
       Spider: "greyhaven.wild.spider", Lurker: "greyhaven.wild.marsh-lurker", Lynx: "greyhaven.wild.lynx",
       Adder: "greyhaven.wild.marsh-adder", Bat: "greyhaven.wild.cave-bat", Crayfish: "greyhaven.wild.river-crayfish",
       Stag: "greyhaven.wild.stag", Badger: "greyhaven.wild.badger", Ram: "greyhaven.wild.highland-ram", Toad: "greyhaven.wild.bog-toad",
+      // The monsters kit's (#1704).
+      Mirefin: "greyhaven.monster.mirefin-lurker", Ogre: "greyhaven.monster.hill-ogre", Skeleton: "greyhaven.monster.skeleton",
     });
+    expect(Object.fromEntries(assets.entryBundles)).toMatchObject({
+      Wolf: "scenery/greyhaven.wildlife", Ogre: "characters/greyhaven.monsters", Skeleton: "characters/greyhaven.monsters",
+    });
+    expect(assets.lodVariants).toEqual(["default", "lod1", "lod2", "lod3"]);
+    expect(Object.fromEntries(assets.fitHeightsCm)).toEqual({ Mirefin: 160, Ogre: 280, Skeleton: 160 });
     expect(assets.maxImpactEffects).toBe(32);
     expect(artworkOf(1)?.highDpi).toEndWith("/assets/warden-icons/warden-1-512.png");
   });

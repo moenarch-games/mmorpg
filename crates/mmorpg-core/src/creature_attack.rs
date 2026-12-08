@@ -67,6 +67,11 @@
 //!   and sits still through [`TOAD_RECOVER_TICKS`]. Between them it crawls slowly, so the
 //!   player chooses the range.
 //!
+//! - **Monsters.** The Mirefin Lurker and the Hill Ogre (#1704) wind up too, on the
+//!   `greyhaven-monsters` kit's contact times: the Mirefin's quick claw rake and heavy bite, the
+//!   ogre's quick backhand and heavy club. Their blows strike from each attack's recorded strike
+//!   position (`strikeAtContact`), not a reference sword.
+//!
 //! A pending attack is canonical creature state, so replay and recovery continue mid-bite.
 //! Outcomes stay health only, no knockback or hitstun, but for the ram's shove (#999).
 
@@ -103,10 +108,8 @@ pub const fn family_height(family: CreatureFamily) -> i32 {
         CreatureFamily::Badger | CreatureFamily::Toad => 36,
         CreatureFamily::Ram => 100,
         CreatureFamily::Ogre => 280,
-        CreatureFamily::Marauder
-        | CreatureFamily::Mirefin
-        | CreatureFamily::Redbrand
-        | CreatureFamily::Prop => 180,
+        CreatureFamily::Mirefin => 160,
+        CreatureFamily::Marauder | CreatureFamily::Redbrand | CreatureFamily::Prop => 180,
     }
 }
 
@@ -445,11 +448,14 @@ pub const fn contact_ticks(family: CreatureFamily, attack: CreatureAttack) -> Op
         CreatureFamily::Ram => [RAM_CONTACT_MS, RAM_CONTACT_MS],
         // The toad (#1000) hops only: `Attack_B`'s slam.
         CreatureFamily::Toad => [TOAD_CONTACT_MS, TOAD_CONTACT_MS],
-        CreatureFamily::Marauder
-        | CreatureFamily::Mirefin
-        | CreatureFamily::Redbrand
-        | CreatureFamily::Prop
-        | CreatureFamily::Ogre => return None,
+        // The monsters kit's descriptor (#1704, asset-tooling #971): the Mirefin rakes with its
+        // claw in `Attack_A` and bites in `Attack_B`; the ogre backhands with its free hand in
+        // `Attack_B` and brings its club down in `Attack_A`.
+        CreatureFamily::Mirefin => [333, 542],
+        CreatureFamily::Ogre => [625, 917],
+        CreatureFamily::Marauder | CreatureFamily::Redbrand | CreatureFamily::Prop => {
+            return None;
+        }
     };
     Some(crate::ticks_from_ms(match attack {
         CreatureAttack::Quick => quick,

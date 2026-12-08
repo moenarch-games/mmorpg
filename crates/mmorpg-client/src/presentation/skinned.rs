@@ -2031,6 +2031,43 @@ mod wild_descriptor {
     include!(concat!(env!("OUT_DIR"), "/wild_descriptor.rs"));
 }
 
+/// Embedded monsters (#1704), each with its levels of detail (`<key>/lod1` …).
+mod monster_bundle {
+    include!(concat!(env!("OUT_DIR"), "/monster_bundle.rs"));
+}
+
+/// The monsters' descriptor: their clips' contact times and strike positions (#1704), which
+/// the hurt measurements read.
+#[cfg(test)]
+pub(super) mod monster_descriptor {
+    include!(concat!(env!("OUT_DIR"), "/monster_descriptor.rs"));
+}
+
+/// The bundle path of `kind`'s entry at `level` ([`Kind::lods`], #1704) and the bundle's files,
+/// for a beast or monster.
+fn entry_path(kind: Kind, level: u8) -> Option<(&'static str, crate::bundled::Files)> {
+    let key = kind.entry_key()?;
+    if kind.bundle() == Some(mmorpg_presentation::units::imported::MONSTERS_BUNDLE) {
+        let variant = mmorpg_presentation::units::imported::LOD_VARIANTS
+            .get(usize::from(level))
+            .copied()
+            .unwrap_or("default");
+        let wanted = if variant == "default" {
+            key.to_owned()
+        } else {
+            format!("{key}/{variant}")
+        };
+        let (_, path) = monster_bundle::ENTRIES
+            .iter()
+            .find(|(entry, _)| *entry == wanted)?;
+        return Some((path, monster_bundle::files()));
+    }
+    let (_, path) = wild_bundle::ENTRIES
+        .iter()
+        .find(|(entry, _)| *entry == key)?;
+    Some((path, wild_bundle::files()))
+}
+
 /// The rest clip the wildlife descriptor names for entry `key` (#989): `Idle` for most animals,
 /// the marsh adder's coil for it; `None` for an entry it does not list.
 fn wild_rest_clip(key: &str) -> Option<&'static str> {
@@ -3706,17 +3743,15 @@ fn ranger_clips() -> &'static ClipLibrary {
     })
 }
 
-/// The model file of an imported unit kind: asset-tooling's Ranger humanoid for players
-/// (Atlas 6.3.7) and the embedded `greyhaven-wildlife` entries for the beasts (#889).
-fn source(kind: Kind) -> std::borrow::Cow<'static, [u8]> {
-    let Some(key) = kind.wild_key() else {
+/// The model file of an imported unit kind at `level`: asset-tooling's Ranger humanoid for
+/// players (Atlas 6.3.7), the embedded `greyhaven-wildlife` entries for the beasts (#889) and
+/// the `greyhaven-monsters` entries with their levels of detail for the monsters (#1704).
+fn source(kind: Kind, level: u8) -> std::borrow::Cow<'static, [u8]> {
+    if kind.entry_key().is_none() {
         return ranger_model(ranger_bundle::CHARACTER).into();
-    };
-    let (_, path) = wild_bundle::ENTRIES
-        .iter()
-        .find(|(entry, _)| *entry == key)
-        .expect("the wildlife bundle carries every beast");
-    bundle_glb(path, wild_bundle::files()).into()
+    }
+    let (path, files) = entry_path(kind, level).expect("the bundles carry every beast and monster");
+    bundle_glb(path, files).into()
 }
 
 /// The animation library and descriptors used by a figure's body and outfits.
@@ -3815,7 +3850,12 @@ pub(super) fn ranger_model_ready() -> bool {
 /// Whether [`asset`] can decode `kind` now (#1470): the figures' base for the Ranger, the
 /// beast's own entry otherwise. Its units stay hidden while the files load.
 pub(super) fn asset_ready(kind: Kind) -> bool {
-    match kind.wild_key() {
+    asset_ready_at(kind, 0)
+}
+
+/// Whether [`asset_at`] can decode `kind` at `level` now (#1704).
+pub(super) fn asset_ready_at(kind: Kind, level: u8) -> bool {
+    match kind.entry_key() {
         None if ranger_durations().is_some() => {
             let files = ranger_bundle::files();
             files.ready(ranger_bundle::MOTIONS)
@@ -3824,39 +3864,69 @@ pub(super) fn asset_ready(kind: Kind) -> bool {
                 & ranger_female_bundle::files().ready(ranger_female_bundle::APPEARANCE)
         }
         None => ranger_model_ready(),
-        Some(key) => wild_bundle::ENTRIES
-            .iter()
-            .find(|(entry, _)| *entry == key)
-            .is_some_and(|(_, path)| wild_bundle::files().ready(path)),
+        Some(_) => entry_path(kind, level).is_some_and(|(path, files)| files.ready(path)),
     }
 }
 
 /// The parsed model of `kind`, imported once per process on first use, which is after
 /// [`asset_ready`] said it can be.
 pub(super) fn asset(kind: Kind) -> &'static Asset {
+    asset_at(kind, 0)
+}
+
+/// The parsed model of `kind` at `level` ([`Kind::lods`], #1704), imported once per process on
+/// first use, which is after [`asset_ready_at`] said it can be. A model without levels of
+/// detail has only level 0.
+pub(super) fn asset_at(kind: Kind, level: u8) -> &'static Asset {
+    use mmorpg_presentation::units::imported::LOD_VARIANTS;
     static ASSETS: OnceLock<Vec<OnceLock<Asset>>> = OnceLock::new();
-    let slots = ASSETS.get_or_init(|| Kind::VARIANTS.iter().map(|_| OnceLock::new()).collect());
+    let slots = ASSETS.get_or_init(|| {
+        (0..Kind::VARIANTS.len() * LOD_VARIANTS.len())
+            .map(|_| OnceLock::new())
+            .collect()
+    });
     let index = Kind::VARIANTS
         .iter()
         .position(|candidate| *candidate == kind)
         .expect("every kind is listed");
-    slots[index].get_or_init(|| Asset {
+    let level = if kind.lods().is_some() {
+        usize::from(level).min(LOD_VARIANTS.len() - 1)
+    } else {
+        0
+    };
+    slots[index * LOD_VARIANTS.len() + level].get_or_init(|| Asset {
         model: Model::parse_with_clips(
-            &source(kind),
-            kind.wild_key()
+            &source(kind, u8::try_from(level).unwrap_or(0)),
+            kind.entry_key()
                 .and_then(wild_rest_clip)
                 .unwrap_or(kind.clips().idle),
             matches!(kind, Kind::Ranger).then(ranger_clips),
-            // The beasts sample their fur per fragment like the ambient animals (#1001).
-            kind.wild_key().is_some(),
+            // The beasts and monsters sample their textures per fragment like the ambient
+            // animals (#1001).
+            kind.entry_key().is_some(),
         )
         .expect("an imported unit model is valid glTF")
         .with_secondary(if matches!(kind, Kind::Ranger) {
             ranger_secondary()
         } else {
             const { &BTreeMap::new() }
-        }),
+        })
+        .standing_on_origin(kind.fit_height()),
     })
+}
+
+impl Model {
+    /// A monster stands on its glTF origin, its body `height` metres tall (#1704): fitted by
+    /// its body, not by rest bounds its club or sword reaches past. `None` keeps the bounds.
+    #[allow(clippy::cast_possible_truncation)]
+    fn standing_on_origin(mut self, height: Option<f64>) -> Self {
+        if let Some(height) = height {
+            self.floor = 0.;
+            self.height = height as f32;
+            self.centre = [0.; 2];
+        }
+        self
+    }
 }
 
 #[cfg(test)]
