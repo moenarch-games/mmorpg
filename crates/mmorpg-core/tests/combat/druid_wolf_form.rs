@@ -210,7 +210,11 @@ fn journey() -> Fight {
     fight.cast(ids::WOLF_FORM, None);
     assert!(fight.shifted(), "the Druid is the wolf");
     // It collides as the wolf it is drawn and struck as (#1692): 90 cm tall, 18 cm across.
-    assert_eq!(fight.trim(), [0, 90, 12], "the wolf's capsule in the player's box");
+    assert_eq!(
+        fight.trim(),
+        [0, 90, 12],
+        "the wolf's capsule in the player's box"
+    );
     let ran = fight.run_at(BITTEN, second / 2, second / 4);
     let ratio = ran / walked;
     assert!(
@@ -265,7 +269,11 @@ fn journey() -> Fight {
             ability: ids::WOLF_FORM,
         }
     )));
-    assert_eq!(fight.trim(), [0, 0, 0], "the player's whole capsule again, in the open");
+    assert_eq!(
+        fight.trim(),
+        [0, 0, 0],
+        "the player's whole capsule again, in the open"
+    );
     fight.ticks(second * 3 / 2);
     fight.cast(ids::WRATH, Some(BITTEN));
     assert!(

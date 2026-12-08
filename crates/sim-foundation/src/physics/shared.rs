@@ -116,8 +116,7 @@ pub(super) fn slide_around<'a>(
             body.position[2] - other.position[2],
         );
         let distance = libm::hypotf(dx, dz);
-        let reach =
-            radius(body) + radius(other) + CONTACT_OFFSET_UNITS + 1.0;
+        let reach = radius(body) + radius(other) + CONTACT_OFFSET_UNITS + 1.0;
         if distance == 0.0 || distance > reach {
             continue;
         }

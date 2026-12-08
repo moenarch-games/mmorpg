@@ -30,7 +30,7 @@ t=1473 hunter p1 e1 ack9 (-8477,1190,1556) sees[] target=creature:108 in_combat
 t=1517 hunter p1 e1 ack9 (-8477,1190,1094) sees[] target=creature:108 in_combat events[bite:creature:108:0+23]
 t=1540 hunter p1 e1 ack9 (-8477,1190,852) sees[] target=creature:108 in_combat events[miss:creature:108>hunter]
 t=1540 hunter move -> applied seq=10 epoch=1 forward=0 strafe=0 facing=32768
-t=1540 hunter swing -> applied seq=11 epoch=1 entity=creature:108 facing=60370 stepping_in
+t=1540 hunter swing -> applied seq=11 epoch=1 entity=creature:108 facing=60323 stepping_in
 t=1541 hunter p1 e1 ack11 (-8482,1190,862) sees[] target=creature:108 in_combat
 t=1548 hunter step_in -> applied seq=12 epoch=1 entity=creature:108 facing=8472 stepping_in
 t=1549 hunter p1 e1 ack12 (-8509,1190,933) sees[] target=creature:108 in_combat

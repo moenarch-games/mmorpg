@@ -270,6 +270,7 @@ pub use home::{
     WAKE_RISE_TICKS,
 };
 pub use hunt::{HuntOutcome, HuntOuting};
+pub use hurt_volume::WOLF_FORM_HALF_EXTENTS_UNITS;
 pub use interest::{InterestMaintenanceStats, InterestQueryStats, PlayerProjection};
 pub use inventory::{
     GreatWeapon, INVENTORY_SLOTS, Inventory, InventoryError, ItemId, ItemStack, ItemTemplate,
@@ -291,7 +292,6 @@ pub use mechanism::{
     MechanismId, MechanismSequence, SEAL_OPEN_TICKS, SEAL_WINDOW_TICKS, Seal, SealState, SealView,
     SequenceId, WARD_EXPOSED_TICKS, Ward, WardState, WardView,
 };
-pub use hurt_volume::WOLF_FORM_HALF_EXTENTS_UNITS;
 pub use melee::{JUMP_STRIKE_AIR_TICKS, MeleeState, PendingStrike, STRIKE_HITS};
 pub use minion::{
     COMPANION_HALF_EXTENTS_UNITS, CanonicalMinion, DEFEND_RADIUS_UNITS, ENGAGE_RADIUS_UNITS,
@@ -433,7 +433,9 @@ pub use waystone::{
 pub use weapon_look::{WeaponLook, strike_geometry};
 pub use world_carry::CarryReport;
 pub use zone::authored_collider;
-pub use zone::{MAX_PENDING_INTENTS, MAX_SEQUENCE_GAP, WOLF_FORM_TRIM, ZoneSimulation, ZoneTickWork};
+pub use zone::{
+    MAX_PENDING_INTENTS, MAX_SEQUENCE_GAP, WOLF_FORM_TRIM, ZoneSimulation, ZoneTickWork,
+};
 
 /// Gravity of the authored zones and the test arenas: 9 m/s² down, in subunits per tick².
 pub const STANDARD_GRAVITY: [i32; 3] = [0, subunits_per_tick_squared(-900), 0];

@@ -209,9 +209,8 @@ fn side_room(world: &World, body: BodyId, wider: Trim, casts: &mut u8) -> Option
     #[allow(clippy::cast_possible_truncation)]
     let half = |value: f32| value.ceil() as i32;
     let shape = Vec3i::new(half(radius), half(half_segment + radius), half(radius));
-    let fixed = |other: BodyId| {
-        other != body && world.body(other).is_some_and(|other| !other.is_moving())
-    };
+    let fixed =
+        |other: BodyId| other != body && world.body(other).is_some_and(|other| !other.is_moving());
     *casts += 1;
     let Some(hit) = world.cast_shape([x, y + need, z], shape, [0.0, -need, 0.0], fixed) else {
         return Some(0);
@@ -468,11 +467,14 @@ mod tests {
         assert_eq!(before.0, 2.0);
         let settled = settle(&mut world, BODY, Posture::Upright).unwrap();
         assert_eq!(settled.raised, 29, "{settled:?}");
-        assert_eq!(settled.trim, Trim {
+        assert_eq!(
+            settled.trim,
+            Trim {
                 bottom: 0,
                 top: 29,
                 side: 0
-            });
+            }
+        );
         let after = (bottom(&world), top(&world));
         assert!((after.0 - 1.0).abs() < 1e-3, "{before:?} {after:?}");
         assert!((after.1 - before.1).abs() < 1e-3, "{before:?} {after:?}");
@@ -511,7 +513,14 @@ mod tests {
             ))
             .unwrap();
         let held = settle_to(&mut world, BODY, Trim::NONE).unwrap();
-        assert_eq!(held.trim, Trim { side: 12, ..Trim::NONE }, "{held:?}");
+        assert_eq!(
+            held.trim,
+            Trim {
+                side: 12,
+                ..Trim::NONE
+            },
+            "{held:?}"
+        );
         assert_eq!(top(&world), 180.0);
 
         world.remove_body(wall);

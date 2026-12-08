@@ -51,7 +51,8 @@ fn templates() -> Vec<(BodyPlan, String, i32)> {
 }
 
 /// The fingerprint of what the description is measured from: every model and the humanoid's
-/// clips and sockets, the zone's hurt and trace tables, the manifest and the templates' heights.
+/// clips and sockets, the zone's hurt and trace tables, the manifest, the templates' heights and
+/// the collision boxes.
 fn inputs() -> String {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
@@ -74,6 +75,20 @@ fn inputs() -> String {
         add(text.as_bytes());
     }
     add(format!("{:?}", templates()).as_bytes());
+    // The collision boxes the agreement measures (#1692 slice 6): every template's, the wolf
+    // form's trim and the companion's box.
+    let content = mmorpg_core::greyhaven_vale::content();
+    let boxes: Vec<[i32; 3]> = content
+        .creature_templates()
+        .iter()
+        .filter(|template| template.prop().is_none())
+        .map(|template| template.half_extents)
+        .collect();
+    let wolves = (
+        mmorpg_core::WOLF_FORM_TRIM,
+        mmorpg_core::COMPANION_HALF_EXTENTS_UNITS,
+    );
+    add(format!("{boxes:?} {wolves:?}").as_bytes());
     hash.finalize()[..12]
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -440,8 +455,8 @@ fn body_description_is_current() {
     assert_eq!(
         mmorpg_core::hurt::body::INPUTS,
         inputs(),
-        "the models, the zone's hurt or trace tables, the body manifest or the templates' heights \
-         moved since the body description was measured (#1692): \
+        "the models, the zone's hurt or trace tables, the body manifest or the templates' heights or \
+         collision boxes moved since the body description was measured (#1692): \
          MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client --lib body_description -- --ignored"
     );
 }

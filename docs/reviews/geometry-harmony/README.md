@@ -218,7 +218,7 @@ The audit now also generates each body plan's **body description** (Atlas 5.2.i1
 approved thresholds; each failure names its body, clip, check and frame. Today's failures are
 listed there in `KNOWN`, which only shrinks: a fixed one fails the test until it leaves the list.
 `body_description_is_current` fails when the models, the zone's hurt or trace tables, the
-manifest or the templates' heights move without the description being measured again:
+manifest or the templates' heights or collision boxes move without the description being measured again:
 
 ```sh
 scripts/fetch-bundles.sh
@@ -439,3 +439,67 @@ joint-chain skeleton, at the drawn body's place.*
 
 The monsters kit's upright bodies (#1704: the Mirefin, the ogre and the raised skeleton) have a
 rig of their own and keep their fitted capsules in this slice.
+
+## One size per body (slice 6)
+
+**Beasts collide at their width** (owner decision (a), Atlas 5.2.i1692). A beast template now
+gives only its one height (`height_cm` in `content/greyhaven/creatures/*.json`); its box is that
+height and as wide as its body description's idle footprint at that height
+(`hurt::body::collision_half_width`, half the idle width), so its muzzle and tail overhang the
+capsule by half its length less its width, which `bodies_agree_with_their_shapes` checks per body
+(`collision.overhang`, named with the overhang and the accepted amount). The loader refuses an
+authored width for a body whose width is derived, and a height for one that has none.
+
+| Template (height) | Capsule radius before → after | Overhang fore and aft (accepted) |
+| --- | --- | --- |
+| Timber Wolf (90) | 40 → 18 | 71 |
+| Grain Rat (30) | 15 (box 25) → 10 | 35 |
+| Young Boar (90) ⚠ #961 | 45 → 21 | 50 |
+| Ironback (120) ⚠ #961 | 60 → 28 | |
+| Brown Bear (130) ⚠ #961 | 50 → 38 | 60 |
+| Old Scarback (156) ⚠ #961 | 60 → 45 | |
+| Forest Lynx (80) | 30 → 15 | 28 |
+| Highland Ram (100) | 49 → 33 | 32 |
+| Southwood Stag (200) | 45 → 45 | 40 |
+| Druid companion wolf (80) | 25 → 16 | 64 |
+
+Centimetres; the overhang is the first template of each plan's idle body, as the agreement
+measures it. Every capsule is its body's height, as before.
+
+**The Druid's wolf form is one size.** It was drawn 80 cm tall (the companion's height), struck
+at 90 cm and collided as the 180 cm player. It is now drawn, struck and collides at the Timber
+Wolf's 90 cm and the wolf's width (`WOLF_FORM_HALF_EXTENTS_UNITS`, [18, 45, 18]). Its box stays
+the player's, so its feet, projections and every rule read the same body; its capsule is trimmed
+inside it (`WOLF_FORM_TRIM`: 90 off the top and 12 all round), a new `side` of the physics
+`Trim` of #1605 that narrows the capsule as tall as before. Shifting shrinks the capsule at once;
+shifting back grows its top only into room a cast finds clear, as a roll's does, then its width
+only where the wider capsule overlaps no fixed body (a Druid that returns to caster form in a gap
+narrower than 60 cm stays narrow until it walks out), raised the little a slope needs
+(`sim_movement::posture::settle_to`). The companion is drawn, struck and collides at its own
+80 cm and the wolf's width there.
+
+**Wider than tall: no rule yet.** Seven bodies are wider than they are tall, so a radius from
+their width would pass half their height, which an upright capsule cannot hold. They keep their
+authored box (a round capsule as tall as the body, its radius half that height), and their
+`collision.overhang` stays a known exception until the owner decides:
+
+| Template (height) | Box half extents | Capsule radius (half height) | Half width | Half length |
+| --- | --- | --- | --- | --- |
+| Cave Spider (46) | [40, 23, 40] | 23 | 46 | 71 |
+| Marsh Lurker (30) | [38, 15, 38] | 15 | 38 | 76 |
+| Marsh Adder (20) | [22, 10, 22] | 10 | 21 | 22 |
+| Cave Bat (38) | [30, 19, 30] | 19 | 50 | 22 |
+| River Crayfish (32) | [50, 16, 50] | 16 | 34 | 69 |
+| Bog Toad (36) | [34, 18, 34] | 18 | 28 | 42 |
+| Millbrook Badger (36) | [34, 18, 34] | 18 | 19 | 51 |
+
+The badger is 1 cm too wide (37.5 cm at 36 cm tall) and already passes the checks with its
+18 cm capsule; its box stays 34 cm across like the others.
+
+Exceptions: 291 → 261. Every collision exception of the wolf, rat, boar, bear, lynx, ram, wolf
+form and companion left `KNOWN`, and so did the wolf form's height and its hurt exceptions, which
+came from drawing an 80 cm wolf over its 90 cm volumes. Hits still land on the volumes; collision
+only moves bodies. In the bot scenarios a pack crowds a player less: in `vale-wolf-hunt` the
+hunter steps in to its second wolf from 27 cm further along and falls there, and in
+`corpse-loot-resume` a swing faces a wolf 47 steps (0.26°) differently. Every expectation else
+holds.
