@@ -440,6 +440,8 @@ pub fn minion_gait_speed(travel: f64, direction: f64) -> f64 {
 /// The clip and rate (thousandths) a body with `clips` phased by its gait clock plays walking or
 /// running forward at `pace` (#1692: a beast creature's, #1724: a raised skeleton's), as
 /// [`Playback::advance`] picks and paces them: what the zone's gait tables are measured at.
+/// Standing still (#1762) it plays its idle at its own speed, or out of a fight its rest where
+/// the model has one (the idle otherwise), as the standing body is drawn.
 #[must_use]
 pub fn creature_gait(
     clips: Clips,
@@ -450,6 +452,11 @@ pub fn creature_gait(
     let travel = match gait {
         mmorpg_core::hurt::Gait::Walk => 0.,
         mmorpg_core::hurt::Gait::Run => f64::INFINITY,
+        mmorpg_core::hurt::Gait::Idle => return (clips.idle, loop_rate(1.)),
+        mmorpg_core::hurt::Gait::Rest => {
+            let rest = clips.rest.filter(|&clip| available(clip));
+            return (rest.unwrap_or(clips.idle), loop_rate(1.));
+        }
     };
     let speed = match pace {
         GaitPace::Minion => minion_gait_speed(travel, 0.),

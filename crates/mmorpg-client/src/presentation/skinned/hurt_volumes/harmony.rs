@@ -556,7 +556,9 @@ struct BeastClip {
     shape: Shape,
 }
 
-fn beast_clips(kind: Kind, character: &Model) -> Vec<BeastClip> {
+/// `phased`: the zone keys the body's idle and rest by its gait clock (#1762), else it stands
+/// in one pose through them.
+fn beast_clips(kind: Kind, character: &Model, phased: bool) -> Vec<BeastClip> {
     let clips = kind.clips();
     let plan = kind.body_plan();
     let duration = |clip: &str| character.clips.get(clip).map_or(0., |clip| clip.duration);
@@ -572,14 +574,27 @@ fn beast_clips(kind: Kind, character: &Model) -> Vec<BeastClip> {
             });
         }
     };
-    add(
-        "idle",
-        vec![clips.idle],
-        ticks(duration(clips.idle)),
-        Shape::Pose(HurtPose::Stand),
-    );
-    // A gait over one cycle of its loop at the rate the presenter plays it.
     let available = |clip: &str| duration(clip) > 0.;
+    // Standing still (#1762): the idle over one cycle at the zone's phase, and out of a fight
+    // the rest where the model has one; a body the zone stands in one pose, the idle clip.
+    for (label, gait) in [("idle", hurt::Gait::Idle), ("rest", hurt::Gait::Rest)] {
+        let (clip, rate) = creature_gait(clips, &available, gait, GaitPace::of_phased(plan));
+        let measured = hurt::gait_track(plan, gait).filter(|_| phased);
+        match measured {
+            Some(track) => {
+                let ticks = u64::from(track.cycle.div_ceil(u32::from(rate.max(1)))).clamp(1, 240);
+                add(label, vec![clip], ticks, Shape::Gait(gait));
+            }
+            None if gait == hurt::Gait::Idle => add(
+                label,
+                vec![clips.idle],
+                ticks(duration(clips.idle)),
+                Shape::Pose(HurtPose::Stand),
+            ),
+            None => {}
+        }
+    }
+    // A gait over one cycle of its loop at the rate the presenter plays it.
     for (label, gait) in [("walk", hurt::Gait::Walk), ("run", hurt::Gait::Run)] {
         let (clip, rate) = creature_gait(clips, &available, gait, GaitPace::of_phased(plan));
         if gait == hurt::Gait::Walk && clips.walk == clips.run {
@@ -668,6 +683,9 @@ struct Sizes {
     drawn_cm: f32,
     hurt_cm: f32,
     collider: Collider,
+    /// Whether the zone keys its idle and rest by its gait clock, as a beast creature's or a
+    /// raised skeleton's (#1762); a Druid's wolf form and companion stand in one pose.
+    phased: bool,
 }
 
 fn audit_beast(kind: Kind, out: Option<&std::path::Path>) -> Option<Audited> {
@@ -677,6 +695,7 @@ fn audit_beast(kind: Kind, out: Option<&std::path::Path>) -> Option<Audited> {
         drawn_cm: height_cm,
         hurt_cm: height_cm,
         collider: Collider::of(half, [0, 0, 0]),
+        phased: true,
     };
     let mut notes = vec![format!(
         "{name}, box {half:?} units; shipped heights {}",
@@ -716,12 +735,13 @@ fn audit_sized(
         drawn_cm,
         hurt_cm,
         collider,
+        phased,
     } = sizes;
     let height_cm = drawn_cm;
     let groups = groups(kind);
     let scale = height_cm / 1_000.;
     let mut clips = Vec::new();
-    for clip in beast_clips(kind, character) {
+    for clip in beast_clips(kind, character, phased) {
         let mut worst = Worst::default();
         for tick in 0..clip.ticks {
             let seconds = tick as f32 / 60.;
@@ -1807,6 +1827,7 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
                 drawn_cm: wolf_form_cm,
                 hurt_cm: wolf_form_cm,
                 collider: Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, trim),
+                phased: false,
             },
             format!(
                 "drawn and struck {wolf_form_cm:.0} cm tall, the player's box trimmed {trim:?} units (bottom, top, side) to the wolf form's {wolf_form:?}"
@@ -1819,6 +1840,7 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
                 drawn_cm: companion_cm,
                 hurt_cm: companion_cm,
                 collider: Collider::of(companion, [0, 0, 0]),
+                phased: false,
             },
             format!("box {companion:?} units"),
         ),
@@ -1842,6 +1864,7 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
             drawn_cm: minion_cm,
             hurt_cm: minion_cm,
             collider: Collider::of(minion, [0, 0, 0]),
+            phased: true,
         },
         vec![format!("box {minion:?} units")],
         out,
