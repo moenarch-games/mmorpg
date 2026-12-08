@@ -60,7 +60,7 @@ fn inputs() -> String {
         hash.update(bytes);
     };
     for &kind in Kind::VARIANTS {
-        add(&source(kind));
+        add(&source(kind, 0));
     }
     for family in ranger_bundle::CLIP_FAMILIES {
         add(ranger_file(family.1));

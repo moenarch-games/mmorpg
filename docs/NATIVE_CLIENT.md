@@ -550,7 +550,8 @@ render-engine's height fog (`Viewport::set_height_fog`, render-engine #295) in t
 colour at the hour (the Outpost grade's included), lifted towards a pale green-grey by day, with
 the area's own sun glow, stronger than the distance fog's. The preset's `lightShafts` marches that
 glow through the sun's shadow cascades (`Viewport::set_light_shafts`, #296): off on low, half
-resolution on medium, full on high, where the device can. The water reflections draw nature one
+resolution on medium and high (#1719: high's full resolution looked the same at 0.5 ms more),
+where the device can. The water reflections draw nature one
 level coarser than the camera (render-engine #297, `WaterReflections::lod_bias` 1): `NatureGpu`
 links each tree and rock level's parts to the next level's by index where they share a material,
 drops a part the coarser level lacks and leaves an impostor's atlas unlinked. Every mist volume
@@ -558,6 +559,14 @@ costs every lit fragment in view, so an area keeps few (a hard-faced box costs o
 soft one two, a sunk sphere less). `outpost_frame_time` takes `MMORPG_PROFILE_REVIEW_POSES` (named
 review poses at their hours) and `MMORPG_PROFILE_PHASE3=off|both` (without these effects, or each
 view without then with them) for before/after timings and shots (`docs/reviews/ruins-atmosphere/`).
+`MMORPG_PROFILE_VARIANTS=<name>:<knob>,…;<name>:…` (#1719) times each view once per variant as
+`<view>@<name>` in the same process, through the frame renderer's review knobs: `nograss` leaves
+out the meadow kit's grass and flower cards (review only, no player setting), `floors=<four
+digits>` the coarsest level settled nature casts per sun cascade, `shafts=off|half|full`,
+`ssao=off|low|medium|high`, `refl=<scale>/<planes>/<level bias>`, `backlight=off` and
+`phase3=off`; an empty variant is the shipped frame. Settled trees, rocks and ruins cast their
+drawn level into the nearest sun cascade and their second level (a tree's bark and opaque canopy
+core, no leaf cards) into the others (`SHADOW_LEVEL_FLOORS`, #1709, #1719).
 
 **Art-direction looks (#1722, review only).** `mmorpg_presentation::look` reads whole-frame
 presets from `content/greyhaven/looks/` (`painterly`, `grounded`, `storybook`): tone mapping, an

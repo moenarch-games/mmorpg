@@ -1379,6 +1379,13 @@ impl UnitPresenter {
         self.0.set_training_geometry(shown);
     }
 
+    /// The graphics preset's level-of-detail bias (#1704): a larger one draws the monsters'
+    /// coarser levels nearer. Presentation only.
+    #[wasm_bindgen(js_name = setLodBias)]
+    pub fn set_lod_bias(&mut self, bias: f64) {
+        self.0.set_lod_bias(bias);
+    }
+
     /// What the page's windows are open toward this frame (#619). Presentation only.
     #[wasm_bindgen(js_name = setInteraction)]
     pub fn set_interaction(&mut self, loot_window: bool, npc: Option<u32>) {

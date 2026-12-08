@@ -60,6 +60,9 @@ pub const IMPORTED_BOW: u32 = 1 << 4;
 pub const IMPORTED_CHANNEL: u32 = 1 << 5;
 /// A basic strike bends the upper body (#1315): one number, radians up, after the channel's.
 pub const IMPORTED_AIM: u32 = 1 << 6;
+/// A monster's level of detail (#1704): one number, its index into `LOD_VARIANTS`, after the
+/// aim's.
+pub const IMPORTED_LEVEL: u32 = 1 << 7;
 
 /// The header's words, before the first record.
 #[derive(Clone, Copy)]
@@ -408,6 +411,7 @@ impl UnitLayout {
         flag(unit.bow.is_some(), IMPORTED_BOW);
         flag(animation.channel.is_some(), IMPORTED_CHANNEL);
         flag(unit.aim != 0., IMPORTED_AIM);
+        flag(unit.level != 0, IMPORTED_LEVEL);
         let placed = placements(unit.loadout, *carry, unit.bow.is_some());
         let words = [
             strings.id(&unit.id),
@@ -478,6 +482,9 @@ impl UnitLayout {
         }
         if unit.aim != 0. {
             self.numbers.push(unit.aim);
+        }
+        if unit.level != 0 {
+            self.numbers.push(f64::from(unit.level));
         }
     }
 }

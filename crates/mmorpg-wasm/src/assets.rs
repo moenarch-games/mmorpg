@@ -5,7 +5,7 @@ use mmorpg_presentation::{
     buildings::{INN, MARSHAL_HOUSE},
     crag, ground,
     units::{
-        imported::{Figure, Kind, WILDLIFE_BUNDLE},
+        imported::{Figure, Kind, LOD_VARIANTS, WILDLIFE_BUNDLE},
         kit_effects::{SPELL_BUNDLE, STRIKE_BUNDLE},
     },
 };
@@ -62,8 +62,15 @@ pub struct PresentationAssets {
     pub crag_kit_bundle: String,
     /// The wildlife release's bundle (#857).
     pub wildlife_bundle: String,
-    /// Each beast's entry in the wildlife bundle (#889), by imported model kind.
+    /// Each beast's and monster's entry (#889, #1704), by imported model kind.
     pub wild_entries: BTreeMap<String, String>,
+    /// The bundle each kind's entry is in: the wildlife release's or the monsters kit's (#1704).
+    pub entry_bundles: BTreeMap<String, String>,
+    /// The variants of a monster's level-of-detail chain, finest first (#1704).
+    pub lod_variants: Vec<String>,
+    /// The body height (centimetres) each monster is fitted by, standing on its origin (#1704);
+    /// a kind it does not list is fitted by its rest bounds.
+    pub fit_heights_cm: BTreeMap<String, u32>,
     /// The humanoid figures' character keys.
     pub figures: FigureKeys,
     /// The Warden's ability illustrations.
@@ -84,7 +91,24 @@ fn assets() -> PresentationAssets {
         wildlife_bundle: WILDLIFE_BUNDLE.to_owned(),
         wild_entries: Kind::VARIANTS
             .iter()
-            .filter_map(|kind| Some((kind.name().to_owned(), kind.wild_key()?.to_owned())))
+            .filter_map(|kind| Some((kind.name().to_owned(), kind.entry_key()?.to_owned())))
+            .collect(),
+        entry_bundles: Kind::VARIANTS
+            .iter()
+            .filter_map(|kind| Some((kind.name().to_owned(), kind.bundle()?.to_owned())))
+            .collect(),
+        lod_variants: LOD_VARIANTS
+            .iter()
+            .map(|&variant| variant.to_owned())
+            .collect(),
+        fit_heights_cm: Kind::VARIANTS
+            .iter()
+            .filter_map(|kind| {
+                let metres = kind.fit_height()?;
+                // A body height in whole centimetres.
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                Some((kind.name().to_owned(), (metres * 100.).round() as u32))
+            })
             .collect(),
         figures: FigureKeys {
             male: Figure::Male.character().to_owned(),
@@ -125,5 +149,10 @@ mod tests {
         assert_eq!(table.wild_entries.len(), Kind::VARIANTS.len() - 1);
         assert!(!table.wild_entries.contains_key("Ranger"));
         assert_eq!(table.wild_entries["Lurker"], "greyhaven.wild.marsh-lurker");
+        assert_eq!(table.wild_entries["Ogre"], "greyhaven.monster.hill-ogre");
+        assert_eq!(table.entry_bundles["Ogre"], "characters/greyhaven.monsters");
+        assert_eq!(table.entry_bundles["Lurker"], WILDLIFE_BUNDLE);
+        assert_eq!(table.fit_heights_cm["Ogre"], 280);
+        assert!(!table.fit_heights_cm.contains_key("Wolf"));
     }
 }
