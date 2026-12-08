@@ -93,6 +93,21 @@ impl Fight {
         self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
     }
 
+    /// Admits player `id` at level 10 with `class`, a party member whose auras may rest on the
+    /// target.
+    fn ally(&mut self, id: u32, class: u8) {
+        self.zone.add_player(id).unwrap();
+        let content = Arc::clone(self.zone.content());
+        let zone = std::mem::replace(
+            &mut self.zone,
+            ZoneSimulation::with_content(ZoneId::new(9), content).unwrap(),
+        );
+        self.zone = classes::at_level(zone, id, 10);
+        let choose = ZoneCommand::ChooseClass { class, sex: 1 };
+        self.zone.apply_command(id, 1, choose).unwrap();
+        self.tick();
+    }
+
     fn send(&mut self, command: ZoneCommand) {
         self.sequence += 1;
         self.zone.apply_command(1, self.sequence, command).unwrap();
@@ -218,15 +233,22 @@ fn shield_bash_and_gouge_leave_the_target_exposed_and_exposed_takes_more_from_an
         assert_eq!(exposed.len(), 1, "{ability:?} exposes");
         assert_eq!(exposed[0].amount, 15);
     }
-    // Exposed raises any later damage by 15 %, here an Arcanist's Firebolt.
+    // Exposed raises later damage from anyone by 15 %: a Warden ally's bash, an Arcanist's
+    // Firebolt.
     let firebolt = |auras: &[Aura]| {
-        let mut fight = Fight::new(ARCANIST, &[RANGED], auras, None, 0);
+        let mut fight = Fight::new(ARCANIST, &[RANGED], &[], None, 0);
+        fight.ally(2, WARDEN);
+        fight.restore(|state| state.creatures[0].abilities.auras = auras.to_vec());
         fight.cast(ids::FIREBOLT);
         fight.dealt(TARGET)
     };
     let plain = firebolt(&[]);
     assert!(plain > 0);
-    assert_eq!(firebolt(&[aura(ids::EXPOSED, 15)]), plain * 115 / 100);
+    let bashed = Aura {
+        caster: EntityRef::Player(2),
+        ..aura(ids::EXPOSED, 15)
+    };
+    assert_eq!(firebolt(&[bashed]), plain * 115 / 100);
 }
 
 #[test]
@@ -294,13 +316,7 @@ fn piercing_shot_detonates_the_rangers_own_serpent_sting() {
     let shot = |auras: &[Aura], other: bool| {
         let mut fight = Fight::new(RANGER, &[RANGED], &[], Some(100), 0);
         if other {
-            fight.zone.add_player(2).unwrap();
-            let choose = ZoneCommand::ChooseClass {
-                class: RANGER,
-                sex: 1,
-            };
-            fight.zone.apply_command(2, 1, choose).unwrap();
-            fight.tick();
+            fight.ally(2, RANGER);
         }
         fight.restore(|state| state.creatures[0].abilities.auras = auras.to_vec());
         fight.use_ability(ids::PIERCING_SHOT);
