@@ -17,8 +17,9 @@ const PLAYER: u32 = 1;
 const RANGER: u8 = 1;
 /// North of the pack, 22 m from the lead wolf.
 const START: [i32; 2] = [16_000, 8_400];
-/// The scripted player looses once the line through both wolves passes this close.
-const LINED_UP_UNITS: f64 = 20.0;
+/// The scripted player looses once the line through both wolves passes this close: within a
+/// wolf's thinner joint-chain body (#1718 slice 3).
+const LINED_UP_UNITS: f64 = 10.0;
 
 fn creature(id: CreatureId) -> EntityRef {
     EntityRef::Creature(id)

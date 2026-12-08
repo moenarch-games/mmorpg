@@ -240,12 +240,12 @@ fn play() -> Fight {
         };
         loosed = matches!(command, ZoneCommand::UseAbility { .. });
         if loosed {
-            // The arrow arcs through its selection's centre (#884): the far wolf's, so it
-            // passes the near one on its way and is still high enough at the far one. Arcing
-            // through the near one, it can fall under the far one's belly between its legs: the
-            // wolves' narrower bodies (#1692 slice 6) line them up 21 m out, where it did.
+            // The arrow arcs through its selection's centre (#884): the near wolf's, so it
+            // strikes the near one squarely and carries on low into the far one's chained legs.
+            // Arcing through the far one's centre it misses the running near wolf's thinner
+            // joint-chain body (#1718 slice 3), which the fitted whole-body capsules caught.
             let distance = |wolf| offset(&view, RANGER, creature(wolf)).map_or(0.0, length);
-            let far = if distance(fen_pack::LEAD) >= distance(fen_pack::FOLLOWER) {
+            let near = if distance(fen_pack::LEAD) < distance(fen_pack::FOLLOWER) {
                 fen_pack::LEAD
             } else {
                 fen_pack::FOLLOWER
@@ -253,7 +253,7 @@ fn play() -> Fight {
             send(
                 &mut zone,
                 RANGER,
-                ZoneCommand::SelectTarget(Some(creature(far))),
+                ZoneCommand::SelectTarget(Some(creature(near))),
             );
         }
         send(&mut zone, RANGER, command);

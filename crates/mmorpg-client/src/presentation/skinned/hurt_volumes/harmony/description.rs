@@ -121,13 +121,20 @@ fn measured_path(kind: Kind, heavy: bool) -> Option<(StrikingPart, u16, Vec<[i32
     let path = (0..=ticks)
         .map(|tick| {
             let (clip, time) = at_time(character, &timeline, tick as f32 / 60.);
-            volumes_at(kind, character, clip, time)
-                .iter()
-                .filter(|volume| volume.part == striking.part())
-                .flat_map(|volume| volume.ends.map(|end| (end, volume.radius)))
-                .max_by_key(|&(end, radius)| end[2] + radius)
-                .map(|(end, _)| end)
-                .unwrap_or_else(|| panic!("{kind:?} has no {:?} volume", striking.part()))
+            // The fitted whole-leg volumes the blow is measured from (#1692), not the
+            // joint-chain skeleton's (#1718): the path and the blow agree on the part.
+            super::super::fitted_to(
+                kind,
+                &posed(kind, character, clip, time),
+                clip,
+                super::super::manifest::whole_legs(kind),
+            )
+            .iter()
+            .filter(|volume| volume.part == striking.part())
+            .flat_map(|volume| volume.ends.map(|end| (end, volume.radius)))
+            .max_by_key(|&(end, radius)| end[2] + radius)
+            .map(|(end, _)| end)
+            .unwrap_or_else(|| panic!("{kind:?} has no {:?} volume", striking.part()))
         })
         .collect();
     Some((striking, contact, path))

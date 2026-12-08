@@ -404,10 +404,8 @@ fn bind_centre(character: &Model, slot: usize) -> [f32; 3] {
     std::array::from_fn(|axis| points.iter().map(|p| p[axis]).sum::<f32>() / count)
 }
 
-/// Where the bone of `slot` ends in its bind pose ([`Joint::Tip`]): from its origin through its
-/// vertices' middle, as far as [`TIP_SHARE`] of them reach along that line.
-fn bind_tip(character: &Model, slot: usize) -> [f32; 3] {
-    // The bone's bind origin: where its inverse bind matrix takes the origin from.
+/// The bind origin of the bone of `slot`: where its inverse bind matrix takes the origin from.
+fn bind_origin(character: &Model, slot: usize) -> [f32; 3] {
     let m = &character.slots[slot].1;
     let det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2])
         + m[8] * (m[1] * m[6] - m[5] * m[2]);
@@ -416,8 +414,13 @@ fn bind_tip(character: &Model, slot: usize) -> [f32; 3] {
         let (c1, c2) = ((r + 1) % 3, (r + 2) % 3);
         (m[c1 * 4 + r1] * m[c2 * 4 + r2] - m[c2 * 4 + r1] * m[c1 * 4 + r2]) / det
     };
-    let origin: [f32; 3] =
-        std::array::from_fn(|r| -(0..3).map(|c| inverse(r, c) * m[12 + c]).sum::<f32>());
+    std::array::from_fn(|r| -(0..3).map(|c| inverse(r, c) * m[12 + c]).sum::<f32>())
+}
+
+/// Where the bone of `slot` ends in its bind pose ([`Joint::Tip`]): from its origin through its
+/// vertices' middle, as far as [`TIP_SHARE`] of them reach along that line.
+fn bind_tip(character: &Model, slot: usize) -> [f32; 3] {
+    let origin = bind_origin(character, slot);
     let points = bind_points(character, slot);
     let middle = bind_centre(character, slot);
     let along: [f32; 3] = std::array::from_fn(|i| middle[i] - origin[i]);
@@ -485,6 +488,18 @@ fn joints_by(
         .collect()
 }
 
+/// Whether `p` lies along the segment `a`–`b`: between the planes square to it at its ends. A
+/// ball (both ends one) takes every point.
+fn along(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> bool {
+    let d: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);
+    let length = d.iter().map(|v| v * v).sum::<f32>();
+    if length <= 0. {
+        return true;
+    }
+    let t = (0..3).map(|i| (p[i] - a[i]) * d[i]).sum::<f32>() / length;
+    (0. ..=1.).contains(&t)
+}
+
 /// Distance from `p` to the segment `a`–`b`.
 fn segment_distance(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
     let d: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);
@@ -543,16 +558,29 @@ fn rig(kind: Kind) -> &'static Rig {
             .expect("a posed joint")
             .1
     };
-    let radii = manifest::skeleton(kind)
+    let radii: Vec<i32> = manifest::skeleton(kind)
         .unwrap_or_default()
         .iter()
         .map(|segment| {
             let [a, b] = segment.ends.map(at);
-            let mut away: Vec<f32> = points
+            let own: Vec<[f32; 3]> = points
                 .iter()
                 .filter(|(_, joint)| segment.joints.contains(&joint.as_str()))
-                .map(|&(p, _)| segment_distance(p, a, b))
+                .map(|&(p, _)| p)
                 .collect();
+            // A beast's bone carries skin past its own segment (a bear's leg bone its flank): its
+            // segment measures the vertices along it, between its ends' square planes, while it
+            // has enough of them (#1718 slice 3).
+            let spanned: Vec<f32> = own
+                .iter()
+                .filter(|&&p| kind == Kind::Ranger || along(p, a, b))
+                .map(|&p| segment_distance(p, a, b))
+                .collect();
+            let mut away = if spanned.len() >= 8 {
+                spanned
+            } else {
+                own.iter().map(|&p| segment_distance(p, a, b)).collect()
+            };
             assert!(
                 away.len() >= 8,
                 "{kind:?}: {:?} carry {} vertices",
@@ -560,6 +588,33 @@ fn rig(kind: Kind) -> &'static Rig {
                 away.len()
             );
             quantile(&mut away, SEGMENT_SHARE).max(1.).round() as i32
+        })
+        .collect();
+    // A segment ending at a bone's tip ends its radius short of it, so its rounded end reaches
+    // the drawn tip rather than a radius past it (a wolf's snout, a paw): measured with the
+    // whole bone, then drawn back along it (#1718 slice 3).
+    let to_body = body_frame(kind, character);
+    let [o, x] = [[0., 0., 0.], [1., 0., 0.]].map(&to_body);
+    let scale = segment_distance(o, x, x).max(1e-6);
+    let segments = manifest::skeleton(kind).unwrap_or_default();
+    let carried = carried
+        .into_iter()
+        .map(|(joint, slot, tip)| {
+            let Some(index) = segments.iter().position(|segment| segment.ends[1] == joint) else {
+                return (joint, slot, tip);
+            };
+            if !matches!(joint, Joint::Tip(_)) {
+                return (joint, slot, tip);
+            }
+            let origin = bind_origin(character, slot);
+            let span: [f32; 3] = std::array::from_fn(|i| tip[i] - origin[i]);
+            let length = span.iter().map(|v| v * v).sum::<f32>().sqrt();
+            if length <= 1e-6 {
+                return (joint, slot, tip);
+            }
+            let back = (radii[index] as f32 / scale).min(length);
+            let at = std::array::from_fn(|i| tip[i] - span[i] / length * back);
+            (joint, slot, at)
         })
         .collect();
     let made: &'static Rig = Box::leak(Box::new(Rig { carried, radii }));
