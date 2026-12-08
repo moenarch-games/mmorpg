@@ -1,6 +1,7 @@
 import type { CompositionKitSource } from "./composition-kit";
 import type { KitBundle, KitLodsHandle, PlacedKitSource } from "./placed-kit";
 import type { LayeredSurface } from "./layered-surface";
+import type { KitSurfaceDetail } from "./surface-detail";
 import type { DrawnKits, StaticSceneContent } from "./scenery-nodes";
 import type { UnitPresenterHandle } from "./unit-presenter";
 import { prepSpots, type RaidPrepSpots } from "./raid-prep";
@@ -168,6 +169,8 @@ export type SceneryContent = StaticSceneContent & {
   placedKits(): string;
   /** A placed kit descriptor's layered surface (#732) as JSON at Greyhaven's weathering, or undefined for a baked kit. */
   kitSurface(descriptor: string): string | undefined;
+  /** A placed kit descriptor's surface detail (#1745) as JSON, or undefined without a `surfaceDetail` block. */
+  kitSurfaceDetail(descriptor: string): string | undefined;
   /** Greyhaven's ambient animals (#419) in `kitKeys("ambient")` order: clip names and per animal 16 model floats, clip index and clip time. */
   ambientAnimalClips(): string[];
   ambientAnimalFrame(seconds: number, animate: boolean): Float32Array;
@@ -636,6 +639,10 @@ function placedKit(content: SceneryContent, kit: string, bundle?: KitBundle): Pl
     surface: (descriptor: string) => {
       const surface = content.kitSurface(descriptor);
       return surface === undefined ? null : JSON.parse(surface) as LayeredSurface;
+    },
+    surfaceDetail: (descriptor: string) => {
+      const detail = content.kitSurfaceDetail(descriptor);
+      return detail === undefined ? null : JSON.parse(detail) as KitSurfaceDetail;
     },
   };
 }

@@ -2379,6 +2379,29 @@ pub fn kit_tints(kit: &str) -> Result<Vec<f32>, JsError> {
     Ok(kit_parts(kit)?.1.iter().map(|part| part.tint).collect())
 }
 
+/// A placed kit's surface detail (#1745) from its bundle's descriptor, as JSON
+/// (`mmorpg_presentation::surface_detail::Browser`): per glTF material its `detailNormal`
+/// (`key`, `uvScale`, `strength`, `fadeStart`, `fadeEnd`) and `moss` (in Greyhaven's look's
+/// colour) as three-lighting's `LitMaterial` takes them, and per entry key its own `uvScale` by
+/// material; `undefined` for a
+/// kit without a `surfaceDetail` block.
+///
+/// # Errors
+///
+/// For a malformed descriptor.
+#[wasm_bindgen(js_name = kitSurfaceDetail)]
+pub fn kit_surface_detail(descriptor: &str) -> Result<Option<String>, JsError> {
+    use mmorpg_presentation::surface_detail::KitSurfaceDetail;
+    let detail =
+        KitSurfaceDetail::from_descriptor(descriptor).map_err(|error| JsError::new(&error))?;
+    // Moss in Greyhaven's look (#1745), as natively.
+    detail
+        .map(|detail| detail.in_look(mmorpg_presentation::look::Look::greyhaven()))
+        .map(|detail| serde_json::to_string(&detail.browser()))
+        .transpose()
+        .map_err(|error| JsError::new(&error.to_string()))
+}
+
 /// A placed kit's layered surface (#732) from its bundle's descriptor, as JSON: the mask
 /// attribute, the pieces' material, the library entry and its layers, and the blend's numbers
 /// at Greyhaven's weathering (`mmorpg_presentation::surface`); `undefined` for a baked kit.
