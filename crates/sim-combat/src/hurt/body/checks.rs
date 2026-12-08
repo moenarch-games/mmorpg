@@ -47,7 +47,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Humanoid holding Staff", "strike-First", "hurt.outside"),
     ("Humanoid holding Spear", "strike-First", "hurt.outside"),
     ("Humanoid holding Spear", "strike-Second", "hurt.outside"),
-    ("Humanoid holding TwoHanded", "strike-First", "hurt.p95"),
     ("Humanoid holding TwoHanded", "strike-First", "hurt.outside"),
     ("Humanoid holding Unarmed", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Sword", "strike-First", "hurt.outside"),
@@ -61,10 +60,7 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Humanoid holding Bow", "strike-Finisher", "hurt.outside"),
     // #1718 slice 2a holds the spear's haft with the off hand: late in the finisher's recovery the
     // fitted forearm moves faster than the strike track's keys three ticks apart follow.
-    ("Humanoid holding Spear", "strike-Finisher", "hurt.outside"),
-    ("Humanoid holding TwoHanded", "strike-Second", "hurt.p95"),
     ("Humanoid holding TwoHanded", "strike-Second", "hurt.outside"),
-    ("Humanoid holding TwoHanded", "strike-Finisher", "hurt.p95"),
     ("Humanoid holding TwoHanded", "strike-Finisher", "hurt.outside"),
     ("Rat", "walk", "hurt.outside"),
     ("Rat", "run", "hurt.max"),

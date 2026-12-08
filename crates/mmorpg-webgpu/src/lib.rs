@@ -522,6 +522,8 @@ impl WorldRenderer {
                 "shadows": status.shadows,
                 "degradations": status.degradations,
                 "renderScale": status.render_scale,
+                // Kit pipelines still compiling in the background (#1758).
+                "pipelinesCompiling": status.pipelines_compiling,
             })
             .to_string()
         })
