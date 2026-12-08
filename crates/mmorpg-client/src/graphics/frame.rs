@@ -289,17 +289,24 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
 /// defaults on high (half size, the two nearest planes, every frame); on medium a quarter of
 /// the size and the nearest plane only, since each plane redraws the opaque scene (about
 /// 2–5 ms of GPU time on high at 1280×720 on an RTX 3060 Ti); none on low, which keeps the
-/// environment-only reflection. Both draw nature one level coarser than the camera (#1713,
-/// render-engine #294: `lod_bias` 1, over the links [`NatureGpu::link`] declares).
+/// environment-only reflection. Both draw nature and the fort two levels coarser than the camera
+/// (render-engine #294, over the links [`NatureGpu::link`] declares): one level since #1713, two
+/// since #1750 (owner decision: 2.5–4 ms less on high at Stillwater, medium within 60 fps there,
+/// and the shore still reads in the reflection).
 fn water_reflections(profile: QualityProfile) -> Option<WaterReflections> {
+    const LOD_BIAS: u32 = 2;
     match profile {
         QualityProfile::Low => None,
         QualityProfile::Medium => Some(WaterReflections {
             scale: 0.25,
             max_planes: 1,
+            lod_bias: LOD_BIAS,
             ..WaterReflections::default()
         }),
-        QualityProfile::High => Some(WaterReflections::default()),
+        QualityProfile::High => Some(WaterReflections {
+            lod_bias: LOD_BIAS,
+            ..WaterReflections::default()
+        }),
     }
 }
 
