@@ -2791,7 +2791,8 @@ mod tests {
     /// Warden's guard lanes against a striking target, kill a 1-health target, and fight a
     /// Greyhaven wolf; the cameras follow a jumper or roller. The #1672 cases strike a Greyhaven
     /// wolf and bear (an ordinary hit, a critical one and Shield Bash), the cameras on the beast
-    /// through its own reaction. Each clip is an H.264
+    /// through its own reaction. The #1692 case pulls a Greyhaven wolf with a Ranger's Aimed Shot
+    /// from 15 m, the cameras on the wolf running in. Each clip is an H.264
     /// MP4 `<case>.mp4` in `MMORPG_COMBAT_VIDEOS`, with its first contact frame `<case>.png`;
     /// `MMORPG_COMBAT_ONLY` keeps the cases whose name contains it. Needs `ffmpeg`.
     #[test]
@@ -2856,11 +2857,14 @@ mod tests {
             // the action.
             Land,
             Recover,
+            // #1692: a Greyhaven wolf the Ranger pulls with Aimed Shot from 15 m, running in at
+            // it, the cameras on the wolf: its volumes follow its drawn run.
+            Chase,
         }
         use Act::{
-            Beast, Cast, Chain, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle, Jump, Kerb,
-            Knock, Land, Ledge, Light, Over, Recover, Roll, Run, Running, Shot, Staggered, Struck,
-            Under, Walk,
+            Beast, Cast, Chain, Chase, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle, Jump,
+            Kerb, Knock, Land, Ledge, Light, Over, Recover, Roll, Run, Running, Shot, Staggered,
+            Struck, Under, Walk,
         };
         // The commands a step case's walker sends on `frame` (#1640): up (+Z) and back down.
         let step_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -3079,6 +3083,7 @@ mod tests {
             (PlayerClass::Warden, None, "sword", Staggered),
         ];
         let mut cases = cases;
+        cases.push((PlayerClass::Ranger, None, "bow", Chase));
         for family in [
             mmorpg_core::CreatureFamily::Wolf,
             mmorpg_core::CreatureFamily::Bear,
@@ -3132,6 +3137,7 @@ mod tests {
                     Struck(mmorpg_core::CreatureFamily::Bear, 1) => "bear-heavy-hit",
                     Struck(mmorpg_core::CreatureFamily::Bear, _) => "bear-knockback",
                     Struck(..) => "beast-hit",
+                    Chase => "wolf-chase",
                 };
                 let name = format!("{}-{label}-{act_name}", class.name().to_lowercase());
                 if !name.contains(&only) {
@@ -3343,7 +3349,7 @@ mod tests {
                 // beast's case (#1672) stands as far before its family's spawn nearest the green
                 // as its body is deep, plus 0.6 m.
                 let mut beast = None;
-                let feet = if matches!(act, Beast | Struck(..)) {
+                let feet = if matches!(act, Beast | Chase | Struck(..)) {
                     let family = match act {
                         Struck(family, _) => family,
                         _ => mmorpg_core::CreatureFamily::Wolf,
@@ -3381,6 +3387,8 @@ mod tests {
                     beast = Some(EntityRef::Creature(spawn.id));
                     let gap = if act == Beast {
                         130
+                    } else if act == Chase {
+                        1_500
                     } else {
                         body.half[0].max(body.half[2]) + 60
                     };
@@ -3401,7 +3409,8 @@ mod tests {
                     Shot => 600,
                     Jump | Roll | Land | Recover | Death | Beast | Over | Under | Flight
                     | FlightWalk | Kerb | Ledge | Light | Heavy | Knock | Down | Staggered
-                    | Struck(..) => 130,
+                    | Struck(..)
+                    | Chase => 130,
                     Guard => 120,
                     Idle => 300,
                     Walk | Run => 3_000,
@@ -3448,7 +3457,7 @@ mod tests {
                 let target_at = [feet[0], feet[1], feet[2] + gap];
                 if !matches!(
                     act,
-                    Beast | Over | Under | Flight | FlightWalk | Kerb | Ledge | Struck(..)
+                    Beast | Chase | Over | Under | Flight | FlightWalk | Kerb | Ledge | Struck(..)
                 ) {
                     // A walker's snare is the target Ranger's Concussive Shot.
                     let class = if act == Walk {
@@ -3719,6 +3728,7 @@ mod tests {
                     Light | Heavy => (110, &[]),
                     Knock => (130, &[]),
                     Struck(..) => (150, &[]),
+                    Chase => (330, &[]),
                     Down => (160, &[]),
                     Staggered => (120, &[]),
                 };
@@ -3890,6 +3900,18 @@ mod tests {
                             commands.extend(reaction_script(act, frame_index));
                             target_commands.extend(target_script(act, frame_index));
                         }
+                        // The Ranger pulls the wolf, then stands while it runs in.
+                        Chase => {
+                            if frame_index == 0
+                                && let Some(beast) = beast
+                            {
+                                commands.push(ZoneCommand::UseAbility {
+                                    ability: mmorpg_core::ability::ids::AIMED_SHOT.get(),
+                                    target: Some(beast),
+                                    facing: Some(0),
+                                });
+                            }
+                        }
                         Struck(..) => {
                             if let Some(beast) = beast {
                                 commands.extend(beast_script(
@@ -3991,6 +4013,17 @@ mod tests {
                             body.centre[0] as f32 / 100.,
                             (body.centre[1] - body.half[1]) as f32 / 100. + lift,
                             body.centre[2] as f32 / 100. - 0.6,
+                        ];
+                    }
+                    // A chase's cameras (#1692) follow the running wolf.
+                    if act == Chase
+                        && let Some(body) =
+                            debug.bodies.iter().find(|body| Some(body.entity) == beast)
+                    {
+                        camera_at = [
+                            body.centre[0] as f32 / 100.,
+                            (body.centre[1] - body.half[1]) as f32 / 100. + lift,
+                            body.centre[2] as f32 / 100.,
                         ];
                     }
                     // A struck beast's cameras (#1672) stand round the beast off the line from the

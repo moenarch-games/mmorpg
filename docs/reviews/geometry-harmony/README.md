@@ -322,3 +322,61 @@ a standing one. Protocol and scenario outputs: the canonical snapshot closes wit
 (`MMORPG_COMBAT_VIDEOS=DIR MMORPG_COMBAT_ONLY=landing-tail cargo test -p mmorpg-client --lib
 combat_congruence_videos -- --ignored`; `roll-recovery` is the standing roll left to settle).
 The cyan volumes crouch with the drawn body where the zone used to stand them up.*
+
+## Beast locomotion loops and two-joint legs (slice 4)
+
+A beast creature walking or running no longer holds one stride. Like a player's loops (#1645),
+each beast plan's walk and run is measured evenly over its clip's cycle
+(`hurt::gait_track`, generated with the other tracks), and the zone keys it by the beast's
+**gait clock**: the zone tick offset by a spread of its id (`hurt::gait_clock`), so a pack does
+not stride in lockstep. Both clients phase the drawn gait by the same clock
+(`Cues::tick`, `GaitPace::Creature`) at a nominal pace, the creatures' 5.7 m/s chase when it runs
+and their 2.4 m/s walk otherwise, so the rate never changes with the projected speed's rounding
+(a beast at evade speed or slowing near its target slides its feet a little instead). The gait
+is the one the clients pick: faster than 3.2 m/s and not backing away it runs, else it walks
+(`Gait::of`). A beast with its own attack winding up, or a hit reaction running, keeps those
+tracks. No canonical or projected state changed: the clock is the tick and the id.
+
+Each two-joint leg is now two volumes, its upper leg and its lower leg, split at the sharper of
+its bends (the manifest's `groups`): the quadrupeds at the knee and hock, the wolf and stag
+there too with their IK paws still unlisted, the lynx's hind legs and the rat's and toad's feet
+at the paw, the spider's eight legs at the knee (19 volumes, so a body holds up to 20). The
+crayfish, bat and adder keep theirs. Bites still strike from the whole-leg fit (`whole_legs`),
+so every blow point is unchanged until slice 5 declares the striking part; a creature's attack
+track is now keyed every tick, as a reaction's is, since a blend over three ticks trailed the
+thinner shins.
+
+Walk and run against the drawn body, centimetres (mesh outside every volume p95 / max, and the
+volume most outside the silhouette in percent), before → after:
+
+| Beast (height) | Walk p95 | Walk max | Run p95 | Run max | Run, volume outside |
+| --- | --- | --- | --- | --- | --- |
+| Wolf (90) | 27 → 6 | 46 → 9 | 27 → 6 | 38 → 10 | 87 → 34 % |
+| Rat (30) | 14 → 2 | 15 → 6 | 16 → 2 | 19 → 7 | 80 → 84 % |
+| Boar (90) ⚠ #961 | 16 → 3 | 28 → 10 | 21 → 3 | 26 → 10 | 69 → 18 % |
+| Bear (130) ⚠ #961 | 56 → 7 | 62 → 11 | 52 → 7 | 59 → 11 | 68 → 21 % |
+| Spider (46) | 7 → 4 | 12 → 13 | 9 → 4 | 14 → 13 | 91 → 79 % (fangs) |
+| Lurker (30) | 17 → 3 | 25 → 5 | 21 → 3 | 32 → 6 | 100 → 52 % |
+| Lynx (80) | 19 → 3 | 33 → 9 | 24 → 4 | 35 → 8 | 70 → 51 % |
+| Stag (200) | 29 → 15 | 48 → 23 | 24 → 16 | 44 → 24 | 83 → 98 % (head) |
+| Ram (100) | 11 → 9 | 33 → 19 | 18 → 9 | 35 → 19 | 69 → 29 % |
+| Toad (36) | 13 → 5 | 20 → 11 | 13 → 6 | 25 → 14 | 100 → 64 % |
+| Bat (38), flying | | | 27 → 9 | 46 → 24 | 98 → 93 % (wings) |
+
+46 known exceptions pass now and left `KNOWN` (369 → 327). Four were added: the wolf's and the
+companion's knockback and shove, where the hip of the body lying on its side stands 11 cm
+(10 cm) outside its volumes against a 10.8 cm (9.6 cm) limit, between the torso and the upper
+hind leg. What remains for locomotion is mostly the stag's nodding head and the thin parts whose
+round capsule cannot fill them (the rat's flat feet, the spider's fangs, the bat's wings).
+
+Gameplay moves on purpose: a moving beast is hit where its legs are drawn, and a body is
+reached through its thinner legs only where they stand (`coop_root_pierce` now lines its two
+wolves up to 10 cm, as its arrow passes the rooted wolf low between its legs). The bot scenarios'
+outputs did not move.
+
+<img src="wolf-run-loop.jpg" width="960" alt="A Greyhaven wolf running in at a Ranger at ticks 230, 242 and 254 from the side, front three-quarter and from behind: the magenta hurt volumes follow the drawn legs through the stride, each leg two capsules">
+
+*A Greyhaven wolf the Ranger pulled with Aimed Shot, running in, every 12 ticks (`MMORPG_COMBAT_VIDEOS=DIR
+MMORPG_COMBAT_ONLY=wolf-chase cargo test -p mmorpg-client --lib combat_congruence_videos --
+--ignored`): magenta the zone's volumes at the drawn body's place, white the blow ball. The legs'
+two capsules each follow the drawn stride.*
