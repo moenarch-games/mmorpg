@@ -7,8 +7,9 @@
 //! (#857) roams the wilder ground: deer by the hunters' camp, Westmere and the Delving Workings,
 //! boar in the hunters' woods, foxes by the farmland and Greyfang Watch, rabbits on the meadows,
 //! crows by the fields and a songbird by Barrowdown, and deer, a fox, a rabbit and birds round
-//! the Wolfrun ruins (#1693), and sparrows, a crow and hens in Greyhaven Outpost (#1737). Each
-//! stands on the drawn surface.
+//! the Wolfrun ruins (#1693), sparrows, a crow and hens in Greyhaven Outpost (#1737), and a heron
+//! and two ducks in Stillwater Lake's shallows (#1750). Each stands on the drawn surface, so the
+//! water birds wade in the shallows rather than swim.
 //!
 //! Each animal rests (`Idle`, turning toward its next waypoint, then `Eat` once a grazer has
 //! turned; a client whose model has no `Eat` keeps `Idle`) and walks (`Walk`, in place) round
@@ -129,7 +130,7 @@ const fn quarter([x, z]: [i32; 2], q: u8) -> [i32; 2] {
 }
 
 #[rustfmt::skip]
-const BEATS: [Beat; 64] = [
+const BEATS: [Beat; 67] = [
     // East of the inn door, between the front wall and the square.
     roam("greyhaven.ambient.cat", [[1_800, 600], [2_080, 640], [1_950, 820]], CAT_PACE, 4.5, 0.),
     // Before the Millbrook farmhouse, inside the field fence.
@@ -207,6 +208,12 @@ const BEATS: [Beat; 64] = [
     graze("greyhaven.wild.crow", [600, 900], 50, 0.5, 3.5, 1.),
     graze("greyhaven.farm.chicken", [2_000, 4_650], 70, 0.4, 3., 0.),
     graze("greyhaven.farm.chicken", [2_250, 4_600], 60, 0.4, 3.5, 1.7),
+    // Stillwater Lake in the art direction (#1750): a heron wading slowly at the edge of the
+    // north-west reed bed, a quarter to two fifths of a metre deep, and two ducks dabbling on
+    // the south shelf's ankle-deep margin between the shore stones.
+    graze("greyhaven.wild.heron", [-9_700, -6_960], 60, 0.25, 9., 0.),
+    graze("greyhaven.wild.duck", [-8_600, -3_480], 45, 0.3, 4., 0.6),
+    graze("greyhaven.wild.duck", [-8_420, -3_500], 45, 0.3, 4.5, 2.1),
 ];
 
 /// One posed animal.
