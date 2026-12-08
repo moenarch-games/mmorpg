@@ -4183,7 +4183,7 @@ pub(crate) mod tests {
                     attack: None,
                     combat_timer: 150,
                     wary_ticks: 0,
-                    winded: 0,
+                    winded: 30,
                     tapped_by: Some(7),
                     claimed_at: None,
                     environmental_damage_until: 0,
@@ -4756,15 +4756,25 @@ pub(crate) mod tests {
         snapshot
     }
 
-    /// No body in `snapshot` finishing a roll or landing (#1692), as every earlier layout had.
+    /// No body in `snapshot` finishing a roll or landing (#1692) and no beast standing winded
+    /// (#1770), as every earlier layout had.
     fn without_tails(snapshot: &mut CanonicalZoneSnapshot) {
         for player in &mut snapshot.players {
             player.combat.tail = None;
         }
+        without_winded(snapshot);
+    }
+
+    /// No beast in `snapshot` standing winded (#1770), as every earlier layout had.
+    fn without_winded(snapshot: &mut CanonicalZoneSnapshot) {
+        for creature in &mut snapshot.creatures {
+            creature.winded = 0;
+        }
     }
 
     /// `snapshot`, which runs no hit reaction and no action tail, as the layouts before them
-    /// (#1627) wrote it: without the empty reactions' and tails' closing `u16` counts.
+    /// (#1627) wrote it: without the empty reactions' and tails' and winded creatures' closing `u16`
+    /// counts.
     fn encode_before_reactions(snapshot: &CanonicalZoneSnapshot) -> Vec<u8> {
         assert!(snapshot.reactions.is_empty());
         assert!(
@@ -4774,7 +4784,7 @@ pub(crate) mod tests {
                 .all(|player| player.combat.tail.is_none())
         );
         let mut encoded = encode_canonical_snapshot(snapshot).unwrap();
-        encoded.truncate(encoded.len() - 4);
+        encoded.truncate(encoded.len() - 6);
         encoded
     }
 
@@ -4812,13 +4822,32 @@ pub(crate) mod tests {
         );
         let current = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
-        for player in &mut snapshot.players {
-            player.combat.tail = None;
-        }
+        without_tails(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
-        // Without the empty tails' closing `u16` count.
-        encoded.truncate(encoded.len() - 2);
+        // Without the empty tails' and winded creatures' closing `u16` counts.
+        encoded.truncate(encoded.len() - 4);
         let previous = crate::upgrade::Layout::PreTrackTails.protocol_id();
+        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
+        assert!(decode_canonical_snapshot(&encoded).is_err());
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+            snapshot
+        );
+    }
+
+    /// The release before winded creatures (#1770) wrote this layout without its closing winded
+    /// creatures: its worlds read as this one's with no beast standing winded.
+    #[test]
+    fn the_layout_before_winded_creatures_reads_with_none() {
+        let mut snapshot = snapshot();
+        assert!(snapshot.creatures.iter().any(|creature| creature.winded > 0));
+        let current = encode_canonical_snapshot(&snapshot).unwrap();
+        assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
+        without_winded(&mut snapshot);
+        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        // Without the empty winded creatures' closing `u16` count.
+        encoded.truncate(encoded.len() - 2);
+        let previous = crate::upgrade::Layout::PreWinded.protocol_id();
         encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(&encoded).is_err());
         assert_eq!(
@@ -4834,8 +4863,8 @@ pub(crate) mod tests {
         without_tails(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         // The last reaction's code, before its `u16` ticks since the blow and the empty action
-        // tails' `u16` count.
-        let code = encoded.len() - 3 - 2;
+        // tails' and winded creatures' `u16` counts.
+        let code = encoded.len() - 3 - 2 - 2;
         assert_eq!(encoded[code], mmorpg_core::HitReaction::Shove.code());
         encoded[code] = 5;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -4895,9 +4924,9 @@ pub(crate) mod tests {
             .map(|(byte, _)| *byte)
             .collect();
         assert_eq!(old.len() + 2 * snapshot.players.len(), ready.len());
-        // Without the empty purchase counts', hit reactions' and action tails' `u16` counts that
-        // close this release's snapshot.
-        old.truncate(old.len() - 6);
+        // Without the empty purchase counts', hit reactions', action tails' and winded creatures'
+        // `u16` counts that close this release's snapshot.
+        old.truncate(old.len() - 8);
         for layout in [
             crate::upgrade::Layout::PreResetCooldown,
             crate::upgrade::Layout::PreResetCharacter,
@@ -4943,8 +4972,8 @@ pub(crate) mod tests {
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
         // The last count is the session's: tag, player, NPC, offer, period and units, before
-        // the empty hit reactions' and action tails' `u16` counts.
-        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 4;
+        // the empty hit reactions', action tails' and winded creatures' `u16` counts.
+        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 6;
         assert_eq!(encoded[tag], SESSION_SALE);
         encoded[tag] = 3;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5258,6 +5287,8 @@ pub(crate) mod tests {
                 creature.facing = rng.int();
                 creature.generation = rng.int::<u64>().max(1);
                 creature.rng_state = rng.int();
+                // A creature's winded ticks are the snapshot's closing section's (#1770).
+                creature.winded = 0;
                 round_trip(&creature, None);
             }
         }
