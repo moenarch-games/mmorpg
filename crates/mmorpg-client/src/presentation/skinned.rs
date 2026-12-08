@@ -1094,6 +1094,7 @@ impl Model {
     }
 
     /// [`Self::globals`] with the off hand on a two-handed `hold`'s haft (#1718).
+    #[cfg(test)]
     fn globals_holding(&self, pose: &[Layer], hold: Option<&Hold>) -> Vec<M4> {
         let mut local = self.locals(pose);
         if let Some(hold) = hold {

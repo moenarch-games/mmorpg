@@ -53,13 +53,13 @@
     },
     {
       "id": "offhand-grip-fit",
-      "description": "Two-handed grips (#1718): each figure holding a great weapon or spear in both hands has its off-hand arm fitted once a frame after the clip mix (units::grip::offhand_fit, native and browser alike). The off hand tries the item's grip.offhand point and slides along the haft toward the main hand until the arm reaches it, then weighs each hold (two sides of the haft) and elbow turn against the joint limits and the trunk. Measured by mmorpg-presentation's presentation_work example over a hold out of the clip's reach with the trunk in the arm's way.",
+      "description": "Two-handed grips (#1718): each figure holding a great weapon or spear in both hands has its off-hand arm fitted once a frame after the clip mix (units::grip::offhand_fit, native and browser alike). The off hand tries the item's grip.offhand point and, out of the arm's reach, halves its way along the haft toward the main hand to where the arm reaches; its turn round the haft is solved in closed form, and the arm is solved once in the clip's bend plane and once more when the trunk pushes the elbow out. Measured by mmorpg-presentation's presentation_work example over a hold out of the clip's reach with the trunk in the arm's way.",
       "dimensions": { "holders": { "description": "figures holding a two-handed item in both hands in one frame" } },
       "scalePoints": [{ "holders": 1 }, { "holders": 8 }, { "holders": 32 }],
       "metrics": [
-        { "name": "largest_fit_reach_checks", "unit": "checks", "signal": "operation-count", "budget": { "max": 18 }, "growth": [{ "dimension": "holders", "bound": "constant" }] },
-        { "name": "largest_fit_candidate_arms", "unit": "arms", "signal": "operation-count", "budget": { "max": 46 }, "growth": [{ "dimension": "holders", "bound": "constant" }] },
-        { "name": "candidate_arms", "unit": "arms", "signal": "operation-count", "budget": { "max": 1472 }, "growth": [{ "dimension": "holders", "bound": "linear" }] }
+        { "name": "largest_fit_reach_checks", "unit": "checks", "signal": "operation-count", "budget": { "max": 9 }, "growth": [{ "dimension": "holders", "bound": "constant" }] },
+        { "name": "largest_fit_candidate_arms", "unit": "arms", "signal": "operation-count", "budget": { "max": 2 }, "growth": [{ "dimension": "holders", "bound": "constant" }] },
+        { "name": "candidate_arms", "unit": "arms", "signal": "operation-count", "budget": { "max": 64 }, "growth": [{ "dimension": "holders", "bound": "linear" }] }
       ]
     },
     {
