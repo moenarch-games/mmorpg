@@ -517,7 +517,7 @@ const fn seg(part: BodyPart, a: Joint, b: Joint, joints: &'static [&'static str]
 }
 
 /// `kind`'s joint-chain skeleton (#1718), if its body is one: the humanoid's (slice 1) and the
-/// four-legged beasts' (slice 3).
+/// beasts' (slice 3).
 pub(super) fn skeleton(kind: Kind) -> Option<&'static [Segment]> {
     Some(match kind {
         Kind::Ranger => &HUMANOID,
@@ -528,11 +528,16 @@ pub(super) fn skeleton(kind: Kind) -> Option<&'static [Segment]> {
         Kind::Lynx => &LYNX_SKELETON,
         Kind::Lurker => &LURKER_SKELETON,
         Kind::Rat => &RAT_SKELETON,
+        Kind::Spider => &SPIDER_SKELETON,
+        Kind::Adder => &ADDER_SKELETON,
+        Kind::Bat => &BAT_SKELETON,
+        Kind::Crayfish => &CRAYFISH_SKELETON,
+        Kind::Toad => &TOAD_SKELETON,
         _ => return None,
     })
 }
 
-use BodyPart::{Head as H, Leg as L, Tail as T, Torso as B};
+use BodyPart::{Arm as A, Head as H, Leg as L, Tail as T, Torso as B, Wing as W};
 use Joint::{Bone, Tip};
 
 /// The wolf's and the stag's (#1718 slice 3): the spine from the back to the chest and on to
@@ -798,4 +803,122 @@ const RAT_SKELETON: [Segment; 16] = [
         &["BackLowLeg.R"],
     ),
     seg(L, Bone("BackFoot.R"), Tip("BackFoot.R"), &["BackFoot.R"]),
+];
+
+/// The cave spider's (#1718 slice 3): the body to the abdomen's joint and the abdomen on to its
+/// tip, each fang from its root to its point, and each of the eight legs hip–knee–tip (20).
+const SPIDER_SKELETON: [Segment; 20] = [
+    seg(B, Bone("Body"), Bone("Abdomen"), &["Body"]),
+    seg(B, Bone("Abdomen"), Tip("Abdomen"), &["Abdomen"]),
+    seg(H, Bone("FangL"), Tip("FangL"), &["FangL"]),
+    seg(H, Bone("FangR"), Tip("FangR"), &["FangR"]),
+    seg(L, Bone("LegL1"), Bone("ShinL1"), &["LegL1"]),
+    seg(L, Bone("ShinL1"), Tip("ShinL1"), &["ShinL1"]),
+    seg(L, Bone("LegL2"), Bone("ShinL2"), &["LegL2"]),
+    seg(L, Bone("ShinL2"), Tip("ShinL2"), &["ShinL2"]),
+    seg(L, Bone("LegL3"), Bone("ShinL3"), &["LegL3"]),
+    seg(L, Bone("ShinL3"), Tip("ShinL3"), &["ShinL3"]),
+    seg(L, Bone("LegL4"), Bone("ShinL4"), &["LegL4"]),
+    seg(L, Bone("ShinL4"), Tip("ShinL4"), &["ShinL4"]),
+    seg(L, Bone("LegR1"), Bone("ShinR1"), &["LegR1"]),
+    seg(L, Bone("ShinR1"), Tip("ShinR1"), &["ShinR1"]),
+    seg(L, Bone("LegR2"), Bone("ShinR2"), &["LegR2"]),
+    seg(L, Bone("ShinR2"), Tip("ShinR2"), &["ShinR2"]),
+    seg(L, Bone("LegR3"), Bone("ShinR3"), &["LegR3"]),
+    seg(L, Bone("ShinR3"), Tip("ShinR3"), &["ShinR3"]),
+    seg(L, Bone("LegR4"), Bone("ShinR4"), &["LegR4"]),
+    seg(L, Bone("ShinR4"), Tip("ShinR4"), &["ShinR4"]),
+];
+
+/// The adder's (#1718 slice 3): the head from the skull's joint to the snout, and the spine in
+/// two-bone segments from the neck to the tail's tip, its first two the torso.
+const ADDER_SKELETON: [Segment; 8] = [
+    seg(H, Bone("Head"), Tip("Head"), &["Head", "Jaw", "Tongue"]),
+    seg(B, Bone("Spine1"), Bone("Spine3"), &["Spine1", "Spine2"]),
+    seg(B, Bone("Spine3"), Bone("Spine5"), &["Spine3", "Spine4"]),
+    seg(T, Bone("Spine5"), Bone("Spine7"), &["Spine5", "Spine6"]),
+    seg(T, Bone("Spine7"), Bone("Spine9"), &["Spine7", "Spine8"]),
+    seg(T, Bone("Spine9"), Bone("Spine11"), &["Spine9", "Spine10"]),
+    seg(T, Bone("Spine11"), Bone("Spine13"), &["Spine11", "Spine12"]),
+    seg(T, Bone("Spine13"), Tip("Spine14"), &["Spine13", "Spine14"]),
+];
+
+/// The cave bat's (#1718 slice 3): the body to the skull's joint and the head on to the snout,
+/// each leg and the tail from the body (the torso's, as fitted), and each wing shoulder–elbow–
+/// wrist with its three fingers from the wrist, the membranes' few vertices measured with the
+/// forearm.
+const BAT_SKELETON: [Segment; 15] = [
+    seg(B, Bone("Body"), Bone("Head"), &["Body"]),
+    seg(
+        H,
+        Bone("Head"),
+        Tip("Head"),
+        &["Head", "EarL", "EarR", "Jaw"],
+    ),
+    seg(B, Bone("LegL"), Tip("LegL"), &["LegL"]),
+    seg(B, Bone("LegR"), Tip("LegR"), &["LegR"]),
+    seg(B, Bone("Tail"), Tip("Tail"), &["Tail"]),
+    seg(W, Bone("ArmL"), Bone("ForeL"), &["ArmL"]),
+    seg(
+        W,
+        Bone("ForeL"),
+        Tip("ForeL"),
+        &["ForeL", "Mem1L", "Mem2L", "Mem3L", "Mem4L"],
+    ),
+    seg(W, Bone("Dig3L"), Tip("Dig3L"), &["Dig3L"]),
+    seg(W, Bone("Dig4L"), Tip("Dig4L"), &["Dig4L"]),
+    seg(W, Bone("Dig5L"), Tip("Dig5L"), &["Dig5L"]),
+    seg(W, Bone("ArmR"), Bone("ForeR"), &["ArmR"]),
+    seg(
+        W,
+        Bone("ForeR"),
+        Tip("ForeR"),
+        &["ForeR", "Mem1R", "Mem2R", "Mem3R", "Mem4R"],
+    ),
+    seg(W, Bone("Dig3R"), Tip("Dig3R"), &["Dig3R"]),
+    seg(W, Bone("Dig4R"), Tip("Dig4R"), &["Dig4R"]),
+    seg(W, Bone("Dig5R"), Tip("Dig5R"), &["Dig5R"]),
+];
+
+/// The crayfish's (#1718 slice 3): the body to the tail's root, each antenna, each claw
+/// shoulder–wrist–pincer, each of the eight legs one segment from the hip to its tip (a leg's
+/// two bones are 3 cm, and two segments each would take the body past 20 volumes), and the tail
+/// in three segments to the fan's tip (18).
+const CRAYFISH_SKELETON: [Segment; 18] = [
+    seg(B, Bone("Body"), Bone("Tail1"), &["Body"]),
+    seg(B, Bone("AntennaL"), Tip("AntennaL"), &["AntennaL"]),
+    seg(B, Bone("AntennaR"), Tip("AntennaR"), &["AntennaR"]),
+    seg(A, Bone("ArmL"), Bone("HandL"), &["ArmL"]),
+    seg(A, Bone("HandL"), Tip("HandL"), &["HandL", "FingerL"]),
+    seg(A, Bone("ArmR"), Bone("HandR"), &["ArmR"]),
+    seg(A, Bone("HandR"), Tip("HandR"), &["HandR", "FingerR"]),
+    seg(L, Bone("LegL1"), Tip("ShinL1"), &["LegL1", "ShinL1"]),
+    seg(L, Bone("LegL2"), Tip("ShinL2"), &["LegL2", "ShinL2"]),
+    seg(L, Bone("LegL3"), Tip("ShinL3"), &["LegL3", "ShinL3"]),
+    seg(L, Bone("LegL4"), Tip("ShinL4"), &["LegL4", "ShinL4"]),
+    seg(L, Bone("LegR1"), Tip("ShinR1"), &["LegR1", "ShinR1"]),
+    seg(L, Bone("LegR2"), Tip("ShinR2"), &["LegR2", "ShinR2"]),
+    seg(L, Bone("LegR3"), Tip("ShinR3"), &["LegR3", "ShinR3"]),
+    seg(L, Bone("LegR4"), Tip("ShinR4"), &["LegR4", "ShinR4"]),
+    seg(T, Bone("Tail1"), Bone("Tail2"), &["Tail1"]),
+    seg(T, Bone("Tail2"), Bone("Tail3"), &["Tail2"]),
+    seg(T, Bone("Tail3"), Tip("Fan"), &["Tail3", "Fan"]),
+];
+
+/// The marsh toad's (#1718 slice 3): the body to the skull's joint and the head on to the snout
+/// with its jaw and throat, each foreleg shoulder–wrist–fingers and each hind leg hip–knee–
+/// ankle–toes (12).
+const TOAD_SKELETON: [Segment; 12] = [
+    seg(B, Bone("Body"), Bone("Head"), &["Body"]),
+    seg(H, Bone("Head"), Tip("Head"), &["Head", "Jaw", "Throat"]),
+    seg(A, Bone("ArmFL"), Bone("HandFL"), &["ArmFL"]),
+    seg(A, Bone("HandFL"), Tip("HandFL"), &["HandFL"]),
+    seg(A, Bone("ArmFR"), Bone("HandFR"), &["ArmFR"]),
+    seg(A, Bone("HandFR"), Tip("HandFR"), &["HandFR"]),
+    seg(L, Bone("ThighHL"), Bone("ShinHL"), &["ThighHL"]),
+    seg(L, Bone("ShinHL"), Bone("FootHL"), &["ShinHL"]),
+    seg(L, Bone("FootHL"), Tip("FootHL"), &["FootHL"]),
+    seg(L, Bone("ThighHR"), Bone("ShinHR"), &["ThighHR"]),
+    seg(L, Bone("ShinHR"), Bone("FootHR"), &["ShinHR"]),
+    seg(L, Bone("FootHR"), Tip("FootHR"), &["FootHR"]),
 ];
