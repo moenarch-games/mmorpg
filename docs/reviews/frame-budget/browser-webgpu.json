@@ -1,0 +1,879 @@
+{
+  "source": "scripts/profile-browser.py",
+  "cpus": 16,
+  "loadAverageAtStart": [
+    10.2,
+    9.0,
+    8.6
+  ],
+  "scenarios": {
+    "idle": {
+      "seconds": 6.0,
+      "observedSpanSeconds": 5.867,
+      "drawnFrames": 176,
+      "fps": 30.0,
+      "rafIntervalMs": {
+        "n": 179,
+        "p50": 33.3,
+        "p95": 33.4,
+        "p99": 33.4,
+        "max": 33.5,
+        "mean": 33.33
+      },
+      "rafCallbackCpuMs": {
+        "n": 180,
+        "p50": 12.2,
+        "p95": 13.6,
+        "p99": 14.6,
+        "max": 16,
+        "mean": 12.04
+      },
+      "rendererCpuMs": {
+        "n": 45,
+        "p50": 5.7,
+        "p95": 6.1,
+        "p99": 6.7,
+        "max": 6.7,
+        "mean": 5.72
+      },
+      "gpuMs": "unsupported",
+      "drawCallsPerFrame": 2691,
+      "trianglesPerFrame": 5602586,
+      "pendingArt": 0,
+      "frameErrors": 0,
+      "gpuErrors": 0,
+      "longAnimationFrames": {
+        "count": 0,
+        "worst": []
+      },
+      "cpuProfile": {
+        "sampledMs": 6189,
+        "self": [
+          {
+            "function": "(idle)",
+            "ms": 3802,
+            "percent": 61.4
+          },
+          {
+            "function": "(program)",
+            "ms": 368,
+            "percent": 6.0
+          },
+          {
+            "function": "<mmorpg_client[653de910395d667]::graphics::frame::FrameRenderer>::render mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 209,
+            "percent": 3.4
+          },
+          {
+            "function": "<render_engine[915a5bfbd8ef056b]::renderer::prepare::Culler>::passes mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 167,
+            "percent": 2.7
+          },
+          {
+            "function": "<render_engine[915a5bfbd8ef056b]::renderer::prepare::Culler>::cull mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 101,
+            "percent": 1.6
+          },
+          {
+            "function": "<physics_engine[eff38d0276a4a089]::approximate::World>::shape_query mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 64,
+            "percent": 1.0
+          },
+          {
+            "function": "render_engine[915a5bfbd8ef056b]::renderer::prepare::write_instances mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 63,
+            "percent": 1.0
+          },
+          {
+            "function": "<geometry_kernels[1c571836d1bcb91a]::heightfield::PreparedHeightfield3>::capsule_sweep_counted mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 51,
+            "percent": 0.8
+          },
+          {
+            "function": "writeBuffer",
+            "ms": 44,
+            "percent": 0.7
+          },
+          {
+            "function": "setBindGroup",
+            "ms": 41,
+            "percent": 0.7
+          },
+          {
+            "function": "#Ne page-presentation-DWD5DIhB.js:216",
+            "ms": 40,
+            "percent": 0.6
+          },
+          {
+            "function": "<mmorpg_client[653de910395d667]::world::WorldScene>::frame_viewed mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 37,
+            "percent": 0.6
+          },
+          {
+            "function": "<sim_foundation[792cd4c80b5a621f]::physics::engine::World>::step mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 29,
+            "percent": 0.5
+          },
+          {
+            "function": "<render_engine[915a5bfbd8ef056b]::renderer::Renderer>::encode mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 28,
+            "percent": 0.4
+          },
+          {
+            "function": "geometry_kernels[1c571836d1bcb91a]::primitive3::closest::closest_segment_points[1] mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 25,
+            "percent": 0.4
+          },
+          {
+            "function": "<physics_engine[eff38d0276a4a089]::approximate::query::tree::QueryTree>::visit_segment::<<physics_engine[eff38d0276a4a089]::approximate::World>::collect_ray_hits::{closure#2}> mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 25,
+            "percent": 0.4
+          },
+          {
+            "function": "render_engine[915a5bfbd8ef056b]::renderer::prepare::derive_instance mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 24,
+            "percent": 0.4
+          },
+          {
+            "function": "wasm-to-js",
+            "ms": 23,
+            "percent": 0.4
+          },
+          {
+            "function": "drawIndexed",
+            "ms": 21,
+            "percent": 0.3
+          },
+          {
+            "function": "<render_engine[915a5bfbd8ef056b]::renderer::Renderer>::prepare mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 19,
+            "percent": 0.3
+          },
+          {
+            "function": "mmorpg_client[653de910395d667]::presentation::keyframes::sample mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 17,
+            "percent": 0.3
+          },
+          {
+            "function": "update page-presentation-DWD5DIhB.js:216",
+            "ms": 16,
+            "percent": 0.3
+          },
+          {
+            "function": "__multi3 mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 15,
+            "percent": 0.2
+          },
+          {
+            "function": "<mmorpg_client[653de910395d667]::world::SceneDraw as core[6a51abefd5362b2]::clone::Clone>::clone mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 13,
+            "percent": 0.2
+          },
+          {
+            "function": "beginRenderPass",
+            "ms": 13,
+            "percent": 0.2
+          }
+        ],
+        "inclusive": [
+          {
+            "function": "(root)",
+            "ms": 6189,
+            "percent": 100.0
+          },
+          {
+            "function": "(idle)",
+            "ms": 3802,
+            "percent": 61.4
+          },
+          {
+            "function": "",
+            "ms": 2002,
+            "percent": 32.4
+          },
+          {
+            "function": "js-to-wasm:: settings_wasm_bg-Dp8mP74C.wasm:1",
+            "ms": 1648,
+            "percent": 26.6
+          },
+          {
+            "function": "o mmorpg_webgpu-DvK8mDhk.js:2",
+            "ms": 1163,
+            "percent": 18.8
+          },
+          {
+            "function": "Ie mmorpg_webgpu-DvK8mDhk.js:1",
+            "ms": 1156,
+            "percent": 18.7
+          },
+          {
+            "function": "wasm_bindgen[7714b231667db3dd]::convert::closures::_::invoke::<f64, (), true> mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 1156,
+            "percent": 18.7
+          },
+          {
+            "function": "render_engine_web[c0c4adab402d7b7c]::start::<mmorpg_client[653de910395d667]::graphics::page::PageWorld>::{closure#0}::{closure#0} mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 1155,
+            "percent": 18.7
+          },
+          {
+            "function": "<mmorpg_client[653de910395d667]::graphics::page::PageWorld as render_engine_web[c0c4adab402d7b7c]::App>::frame mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 1142,
+            "percent": 18.5
+          },
+          {
+            "function": "<mmorpg_client[653de910395d667]::graphics::frame::FrameRenderer>::render mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 905,
+            "percent": 14.6
+          },
+          {
+            "function": "Gl game-Co_gc5ct.js:32",
+            "ms": 838,
+            "percent": 13.5
+          },
+          {
+            "function": "frame page-presentation-DWD5DIhB.js:216",
+            "ms": 815,
+            "percent": 13.2
+          },
+          {
+            "function": "run page-presentation-DWD5DIhB.js:2",
+            "ms": 814,
+            "percent": 13.2
+          },
+          {
+            "function": "update page-presentation-DWD5DIhB.js:216",
+            "ms": 814,
+            "percent": 13.1
+          },
+          {
+            "function": "#Me page-presentation-DWD5DIhB.js:216",
+            "ms": 575,
+            "percent": 9.3
+          },
+          {
+            "function": "advance wasm-runtime-84FMOq-r.js:2",
+            "ms": 490,
+            "percent": 7.9
+          },
+          {
+            "function": "<render_engine[915a5bfbd8ef056b]::renderer::Renderer>::prepare mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 460,
+            "percent": 7.4
+          },
+          {
+            "function": "tick wasm-runtime-84FMOq-r.js:1",
+            "ms": 424,
+            "percent": 6.8
+          },
+          {
+            "function": "localzone_tick multivalue shim mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 423,
+            "percent": 6.8
+          },
+          {
+            "function": "<mmorpg_local_host[785c09511fcd8f0d]::host::LocalZoneHost>::tick mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 423,
+            "percent": 6.8
+          },
+          {
+            "function": "localzone_tick mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 423,
+            "percent": 6.8
+          },
+          {
+            "function": "<mmorpg_core[7a93ae030c334856]::zone::ZoneSimulation>::advance_tick mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 421,
+            "percent": 6.8
+          },
+          {
+            "function": "(program)",
+            "ms": 368,
+            "percent": 6.0
+          },
+          {
+            "function": "<render_engine[915a5bfbd8ef056b]::renderer::prepare::Culler>::cull mmorpg_webgpu_bg-DZgN-rZq.wasm:1",
+            "ms": 266,
+            "percent": 4.3
+          },
+          {
+            "function": "<sim_foundation[792cd4c80b5a621f]::physics::engine::World>::step mmorpg_wasm_bg-546-s24Q.wasm:1",
+            "ms": 246,
+            "percent": 4.0
+          }
+        ]
+      }
+    },
+    "move-rotate": {
+      "seconds": 6.029789921999509,
+      "observedSpanSeconds": 5.9,
+      "drawnFrames": 169,
+      "fps": 28.6,
+      "rafIntervalMs": {
+        "n": 174,
+        "p50": 33.3,
+        "p95": 33.4,
+        "p99": 100.0,
+        "max": 133.4,
+        "mean": 34.86
+      },
+      "rafCallbackCpuMs": {
+        "n": 175,
+        "p50": 12.1,
+        "p95": 26.5,
+        "p99": 101.1,
+        "max": 143.7,
+        "mean": 14.63
+      },
+      "rendererCpuMs": {
+        "n": 45,
+        "p50": 6.1,
+        "p95": 94.8,
+        "p99": 136.3,
+        "max": 136.3,
+        "mean": 13.43
+      },
+      "gpuMs": "unsupported",
+      "drawCallsPerFrame": 2265,
+      "trianglesPerFrame": 5044209,
+      "pendingArt": 0,
+      "frameErrors": 0,
+      "gpuErrors": 0,
+      "longAnimationFrames": {
+        "count": 8,
+        "worst": [
+          {
+            "start": 42864.89999999944,
+            "duration": 162.5,
+            "blocking": 95.6,
+            "render": 144.09999999962747,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 7.400000000372529,
+                "source": ""
+              },
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 136.5,
+                "source": ""
+              }
+            ]
+          },
+          {
+            "start": 45065.299999999814,
+            "duration": 136.79999999981374,
+            "blocking": 72.7,
+            "render": 119.20000000018626,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 6.6000000005587935,
+                "source": ""
+              },
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 112.5,
+                "source": ""
+              }
+            ]
+          },
+          {
+            "start": 45465.200000000186,
+            "duration": 118.69999999925494,
+            "blocking": 51.4,
+            "render": 101.29999999981374,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 6.1000000005587935,
+                "source": ""
+              },
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 95,
+                "source": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "dense-woods": {
+      "seconds": 6.0,
+      "observedSpanSeconds": 5.9,
+      "drawnFrames": 176,
+      "fps": 29.8,
+      "rafIntervalMs": {
+        "n": 178,
+        "p50": 33.3,
+        "p95": 33.4,
+        "p99": 33.4,
+        "max": 66.7,
+        "mean": 33.52
+      },
+      "rafCallbackCpuMs": {
+        "n": 179,
+        "p50": 11.6,
+        "p95": 15.3,
+        "p99": 44.1,
+        "max": 88,
+        "mean": 12.73
+      },
+      "rendererCpuMs": {
+        "n": 45,
+        "p50": 5.4,
+        "p95": 27.7,
+        "p99": 82,
+        "max": 82,
+        "mean": 8.45
+      },
+      "gpuMs": "unsupported",
+      "drawCallsPerFrame": 1625,
+      "trianglesPerFrame": 7838993,
+      "pendingArt": 0,
+      "frameErrors": 0,
+      "gpuErrors": 0,
+      "longAnimationFrames": {
+        "count": 6,
+        "worst": [
+          {
+            "start": 51530.299999999814,
+            "duration": 107,
+            "blocking": 38.4,
+            "render": 88.29999999981374,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 5.900000000372529,
+                "source": ""
+              },
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 82.09999999962747,
+                "source": ""
+              }
+            ]
+          },
+          {
+            "start": 52261.5,
+            "duration": 69.5,
+            "blocking": 0,
+            "render": 48.700000000186265,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 8.200000000186265,
+                "source": ""
+              },
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 40.299999999813735,
+                "source": ""
+              }
+            ]
+          },
+          {
+            "start": 52461.59999999963,
+            "duration": 65.20000000018626,
+            "blocking": 0,
+            "render": 44.5,
+            "scripts": [
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 5.7000000001862645,
+                "source": ""
+              },
+              {
+                "invoker": "FrameRequestCallback",
+                "duration": 38.60000000055879,
+                "source": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "dense-hub": {
+      "seconds": 6.0,
+      "observedSpanSeconds": 5.866,
+      "drawnFrames": 176,
+      "fps": 30.0,
+      "rafIntervalMs": {
+        "n": 179,
+        "p50": 33.3,
+        "p95": 33.4,
+        "p99": 33.4,
+        "max": 33.4,
+        "mean": 33.33
+      },
+      "rafCallbackCpuMs": {
+        "n": 180,
+        "p50": 12.3,
+        "p95": 15.5,
+        "p99": 18.6,
+        "max": 26.2,
+        "mean": 12.09
+      },
+      "rendererCpuMs": {
+        "n": 45,
+        "p50": 5.9,
+        "p95": 9.4,
+        "p99": 12.6,
+        "max": 12.6,
+        "mean": 6.22
+      },
+      "gpuMs": "unsupported",
+      "drawCallsPerFrame": 2678,
+      "trianglesPerFrame": 8916819,
+      "pendingArt": 0,
+      "frameErrors": 0,
+      "gpuErrors": 0,
+      "longAnimationFrames": {
+        "count": 0,
+        "worst": []
+      }
+    },
+    "western-lake": {
+      "seconds": 6.0,
+      "observedSpanSeconds": 5.867,
+      "drawnFrames": 176,
+      "fps": 30.0,
+      "rafIntervalMs": {
+        "n": 179,
+        "p50": 33.3,
+        "p95": 33.4,
+        "p99": 33.4,
+        "max": 33.5,
+        "mean": 33.33
+      },
+      "rafCallbackCpuMs": {
+        "n": 180,
+        "p50": 9.1,
+        "p95": 14.4,
+        "p99": 18,
+        "max": 18.2,
+        "mean": 10.1
+      },
+      "rendererCpuMs": {
+        "n": 45,
+        "p50": 5.1,
+        "p95": 5.4,
+        "p99": 9.0,
+        "max": 9.0,
+        "mean": 5.22
+      },
+      "gpuMs": "unsupported",
+      "drawCallsPerFrame": 1446,
+      "trianglesPerFrame": 7080673,
+      "pendingArt": 0,
+      "frameErrors": 0,
+      "gpuErrors": 0,
+      "longAnimationFrames": {
+        "count": 0,
+        "worst": []
+      }
+    },
+    "overview": {
+      "seconds": 6.0,
+      "observedSpanSeconds": 5.866,
+      "drawnFrames": 176,
+      "fps": 30.0,
+      "rafIntervalMs": {
+        "n": 180,
+        "p50": 33.3,
+        "p95": 33.4,
+        "p99": 33.4,
+        "max": 33.4,
+        "mean": 33.33
+      },
+      "rafCallbackCpuMs": {
+        "n": 181,
+        "p50": 10.1,
+        "p95": 13.6,
+        "p99": 14.5,
+        "max": 16.7,
+        "mean": 10.59
+      },
+      "rendererCpuMs": {
+        "n": 45,
+        "p50": 7.1,
+        "p95": 7.5,
+        "p99": 10.4,
+        "max": 10.4,
+        "mean": 7.09
+      },
+      "gpuMs": "unsupported",
+      "drawCallsPerFrame": 3534,
+      "trianglesPerFrame": 9469845,
+      "pendingArt": 0,
+      "frameErrors": 0,
+      "gpuErrors": 0,
+      "longAnimationFrames": {
+        "count": 0,
+        "worst": []
+      }
+    }
+  },
+  "sweep": [],
+  "browser": {
+    "version": "159.0.8154.6",
+    "channel": "chromium",
+    "headless": true,
+    "args": [
+      "--enable-gpu",
+      "--use-angle=vulkan",
+      "--ignore-gpu-blocklist",
+      "--enable-unsafe-webgpu",
+      "--enable-features=Vulkan,WebGPU",
+      "--use-vulkan=native"
+    ],
+    "gpu": {
+      "devices": [
+        {
+          "vendorId": 4318,
+          "deviceId": 9353,
+          "vendorString": "Google Inc. (NVIDIA)",
+          "deviceString": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 Ti (0x00002489)), NVIDIA-595.112.7.0)",
+          "driverVendor": "NVIDIA",
+          "driverVersion": "595.112.7.0"
+        }
+      ],
+      "features": {
+        "2d_canvas": "enabled",
+        "direct_rendering_display_compositor": "disabled_off_ok",
+        "gpu_compositing": "enabled",
+        "multiple_raster_threads": "enabled_on",
+        "opengl": "enabled_on",
+        "rasterization": "enabled",
+        "skia_graphite": "disabled_off",
+        "trees_in_viz": "disabled_off",
+        "video_decode": "enabled",
+        "video_encode": "disabled_software",
+        "vulkan": "enabled_on",
+        "webgl": "enabled",
+        "webgpu": "enabled",
+        "webgpu_on_vk_via_gl_interop": "disabled_off",
+        "webnn": "disabled_off"
+      }
+    }
+  },
+  "activity": "greyhaven",
+  "coldSelectionSeconds": 6.35,
+  "display": {
+    "viewport": [
+      1920,
+      1080
+    ],
+    "deviceScaleFactor": 1,
+    "renderer": {
+      "vendor": "nvidia",
+      "architecture": "ampere",
+      "description": "",
+      "device": ""
+    },
+    "drawingBuffer": [
+      1920,
+      1080
+    ],
+    "devicePixelRatio": 1
+  },
+  "graphics": {
+    "quality": "high",
+    "auto": true,
+    "preset": {
+      "shadows": "high",
+      "lodBias": 1,
+      "textureAnisotropy": 8,
+      "ambientParticles": true
+    },
+    "worldDetail": "high",
+    "renderScale": 1,
+    "scale": 1,
+    "shadows": null,
+    "renderer": null
+  },
+  "pageErrors": [],
+  "graphicsBackend": {
+    "preference": "webgpu",
+    "backend": "webgpu",
+    "attempts": [],
+    "fallbackReason": null,
+    "notice": null,
+    "contextLosses": 0,
+    "worldState": "drawing",
+    "bundles": {
+      "loaded": 78,
+      "total": 78,
+      "bytes": 130073388,
+      "failed": null,
+      "essentialBytes": 745927,
+      "staticBytes": 63448718,
+      "viewerBytes": 19421641,
+      "asked": 1099,
+      "arrived": 1099,
+      "unavailable": 0,
+      "cancelled": 0
+    },
+    "gpu": {
+      "buildMs": 1.3,
+      "combatMarkDraws": 0,
+      "degradations": [],
+      "draws": 1002,
+      "entry": {
+        "presentationMs": 9.6,
+        "sceneMs": 0,
+        "sceneryMs": 0,
+        "uploadBuildMs": 311.4000000000002,
+        "uploadFrames": 104,
+        "uploadMs": 1998.8000000000002,
+        "warm": {
+          "longestMs": 1265.5,
+          "longestPiece": "terrain layers",
+          "ms": 2334.4999999999986,
+          "pieces": 335,
+          "state": 3,
+          "viewerDecodeMs": 0
+        }
+      },
+      "failed": null,
+      "frameErrors": 0,
+      "frames": 1719,
+      "generation": 1,
+      "gpuErrors": 0,
+      "lastFrameError": null,
+      "lastGpuError": null,
+      "lost": null,
+      "pendingArt": 0,
+      "quality": "high",
+      "renderMs": 5.5,
+      "renderScale": 1,
+      "shadowDraws": 2532,
+      "shadowTriangles": 7342415,
+      "shadows": "high",
+      "state": 2,
+      "trainingGeometry": false,
+      "triangles": 2127390,
+      "worldDetail": "high"
+    }
+  },
+  "wasmBoundary": {
+    "counted": true,
+    "topExports": [
+      {
+        "name": "__wbindgen_malloc",
+        "calls": 83057
+      },
+      {
+        "name": "__externref_table_dealloc",
+        "calls": 39365
+      },
+      {
+        "name": "__wbindgen_free",
+        "calls": 21739
+      },
+      {
+        "name": "questViews",
+        "calls": 6914
+      },
+      {
+        "name": "__externref_drop_slice",
+        "calls": 3519
+      },
+      {
+        "name": "questpins_rows",
+        "calls": 3459
+      },
+      {
+        "name": "dialogNpc",
+        "calls": 3458
+      },
+      {
+        "name": "isZoneNight",
+        "calls": 3458
+      },
+      {
+        "name": "mechanismInReach",
+        "calls": 3458
+      },
+      {
+        "name": "panelViews",
+        "calls": 3458
+      },
+      {
+        "name": "projectionstore_encoded",
+        "calls": 3458
+      },
+      {
+        "name": "projectionstore_ingestLocal",
+        "calls": 3458
+      },
+      {
+        "name": "questpins_retainActive",
+        "calls": 3458
+      },
+      {
+        "name": "shrineStatus",
+        "calls": 3458
+      },
+      {
+        "name": "unitpresenter_push",
+        "calls": 3458
+      },
+      {
+        "name": "chatlog_receive",
+        "calls": 3457
+      },
+      {
+        "name": "combattextfeed_observe",
+        "calls": 3457
+      },
+      {
+        "name": "localzone_tick",
+        "calls": 3457
+      },
+      {
+        "name": "viewerInterrupted",
+        "calls": 3457
+      },
+      {
+        "name": "surfaceY",
+        "calls": 1728
+      }
+    ]
+  },
+  "memory": {
+    "jsHeapUsedMB": 69.6,
+    "jsHeapTotalMB": 82.1,
+    "domNodes": 3262,
+    "renderer": null,
+    "loading": {
+      "marks": {
+        "art-settled": 1091,
+        "character-shown": 2161,
+        "wasm-fetch": 2161,
+        "wasm-ready": 2436,
+        "world-build": 2561,
+        "world-create": 5388,
+        "world-created": 5484,
+        "view-loaded": 5484,
+        "picker-ready": 5594,
+        "enter-enabled": 5597,
+        "scene-derived": 7960,
+        "static-derived": 7992,
+        "far-derived": 8007,
+        "grass-derived": 8226,
+        "entry-click": 8434,
+        "joined": 8846,
+        "static-built": 9461,
+        "world-prepared": 17046,
+        "first-frame": 17499
+      }
+    }
+  },
+  "loadAverageAtEnd": [
+    4.2,
+    7.3,
+    8.0
+  ]
+}
