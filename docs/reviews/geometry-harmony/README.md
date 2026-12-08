@@ -428,7 +428,7 @@ aims at the first trunk segment's middle, 109 cm up where it was 125 cm. Against
 body: 7 known exceptions pass now (the unarmed first strike's p95, the spear's first and second strikes' p95 and max, the mace's
 second's p95 and the sword finisher's max), and 6 were added, all strike frames where the zone's
 key three ticks away puts the thin forearm and hand (5 cm) beside the drawn arm (mace, staff
-and spear first strikes, the spear's second, the two-handed first): 291 → 290. No bot scenario
+and spear first strikes, the spear's second, the two-handed first): 322 → 321 (main after #1720). No bot scenario
 output moved, nor any `mmorpg-core` combat or zone test besides the volume count.
 
 <img src="warden-skeleton-standing.jpg" width="960" alt="A Warden standing, from the side, front three-quarter and game cameras: the cyan hurt volumes are a stick figure of capsules running joint to joint, the thigh and shin meeting at the knee">
@@ -436,3 +436,6 @@ output moved, nor any `mmorpg-core` combat or zone test besides the volume count
 *A Warden standing (`MMORPG_COMBAT_VIDEOS=DIR MMORPG_COMBAT_ONLY=warden-sword-idle cargo test
 -p mmorpg-client --lib combat_congruence_videos -- --ignored`): cyan the zone's volumes, the
 joint-chain skeleton, at the drawn body's place.*
+
+The monsters kit's upright bodies (#1704: the Mirefin, the ogre and the raised skeleton) have a
+rig of their own and keep their fitted capsules in this slice.
