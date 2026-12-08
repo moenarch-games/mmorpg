@@ -2289,15 +2289,18 @@ mod tests {
             let content = greyhaven_vale::content();
             let scenery = greyhaven_vale_scenery();
             let world = WorldScene::new(&scenery);
-            // The item, its holder and the side its hand holds it on (+1 right, -1 left).
-            for (name, class, item, side) in [
+            // The item, its holder, the side its hand holds it on (-1 right, +1 left), and the
+            // shot's distance and aim above the body's centre, metres.
+            for (name, class, item, side, reach, lift) in [
                 (
                     "great-axe",
                     PlayerClass::Warden,
                     Some(GreatWeapon::GreatAxe.item()),
-                    1.,
+                    -1.,
+                    1.2,
+                    0.45,
                 ),
-                ("tome", PlayerClass::Arcanist, None, -1.),
+                ("tome", PlayerClass::Arcanist, None, 1., 0.6, -0.05),
             ] {
                 let mut zone =
                     ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
@@ -2319,6 +2322,9 @@ mod tests {
                     record.equipment = Equipment::from_slots(slots).unwrap();
                 }
                 zone.admit_character(1, &record).unwrap();
+                // In hand rather than stowed.
+                zone.apply_command(1, 1, mmorpg_core::ZoneCommand::SetWeaponDrawn(true))
+                    .unwrap();
                 let start = Instant::now();
                 let mut presentation =
                     Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
@@ -2343,14 +2349,14 @@ mod tests {
                     let view = CameraView {
                         field_of_view_degrees: 45.0,
                         eye: [
-                            at[0] + ahead[0] * a + right[0] * r,
-                            at[1] + 1.3,
-                            at[2] + ahead[1] * a + right[1] * r,
+                            at[0] + (ahead[0] * a + right[0] * r) * reach,
+                            at[1] + lift + 0.3,
+                            at[2] + (ahead[1] * a + right[1] * r) * reach,
                         ],
                         target: [
-                            at[0] + right[0] * 0.25 * side,
-                            at[1] + 0.95,
-                            at[2] + right[1] * 0.25 * side,
+                            at[0] + right[0] * 0.3 * side,
+                            at[1] + lift,
+                            at[2] + right[1] * 0.3 * side,
                         ],
                     };
                     let frame = presentation.frame(&world, now, view);
