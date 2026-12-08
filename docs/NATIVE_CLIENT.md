@@ -559,6 +559,16 @@ soft one two, a sunk sphere less). `outpost_frame_time` takes `MMORPG_PROFILE_RE
 review poses at their hours) and `MMORPG_PROFILE_PHASE3=off|both` (without these effects, or each
 view without then with them) for before/after timings and shots (`docs/reviews/ruins-atmosphere/`).
 
+**Art-direction looks (#1722, review only).** `mmorpg_presentation::look` reads whole-frame
+presets from `content/greyhaven/looks/` (`painterly`, `grounded`, `storybook`): tone mapping, an
+exposure offset, the grade at day, golden hour and night, scales and tints of the sun, sky, bounce
+and moon, of the distance fog, the mist and their sun glow, bloom terms, the occlusion's reach and
+colour shifts of the nature library's leaves, wood and rock and of the ground. `MMORPG_LOOK=<name>`
+draws one in the native client; nothing else selects one, so the shipped look and the player's
+settings are unchanged. `outpost_frame_time` takes `MMORPG_PROFILE_LOOKS=default,painterly,...`
+to time and shoot each view under each look in one process, reading the files at run time so
+they can be tuned between runs (`docs/reviews/art-direction/`).
+
 **Ambient life (#1698).** `mmorpg_presentation::ambient_life` derives sites from the placed
 woods (40 m cells: dust and fireflies where at least eight trees stand, leaves under four
 broadleaves, butterflies in clearings and at the wood's edge) and the still water
