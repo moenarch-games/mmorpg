@@ -343,38 +343,38 @@ t=2763 hunter p1 e1 ack134 (-8497,1190,905) sees[] hp44/65 target=creature:108 e
 t=2766 hunter move -> applied seq=135 epoch=1 forward=0 strafe=0 facing=57135
 t=2767 hunter p1 e1 ack135 (-8497,1190,905) sees[] hp44/65 target=creature:108
 t=2785 hunter p1 e1 ack135 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[whiff:hunter]
-t=2790 expect hunter loot FAIL got sheet=true creature=108 died_at=2325 copper=1
+t=2790 expect hunter loot ok sheet=true creature=108 died_at=2325 copper=1
 t=2790 expect hunter copper ok copper=0
 t=2790 hunter p1 e1 ack135 (-8497,1190,905) sees[] hp44/65 target=creature:108
-t=2793 hunter loot -> applied seq=136 epoch=1 creature=108 died_at=2317
+t=2793 hunter loot -> applied seq=136 epoch=1 creature=108 died_at=2323
 t=2794 expect hunter event error:invalid_loot creature:108 ok events[error:invalid_loot]
-t=2794 expect hunter loot FAIL got sheet=true creature=108 died_at=2325 copper=1
+t=2794 expect hunter loot ok sheet=true creature=108 died_at=2325 copper=1
 t=2794 hunter p1 e1 ack136 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[error:invalid_loot]
-t=2795 hunter loot -> applied seq=137 epoch=1 creature=108 died_at=2319
-t=2795 hunter loot -> applied seq=138 epoch=1 creature=108 died_at=2319
-t=2795 hunter loot -> ignored_stale seq=11 epoch=1 creature=108 died_at=2319
-t=2796 expect hunter loot FAIL got sheet=true creature=108 died_at=2325 copper=1
-t=2796 expect hunter copper FAIL got copper=0
-t=2796 expect hunter event error:empty_loot creature:108 FAIL got events[error:invalid_loot,error:invalid_loot]
-t=2796 expect hunter inventory FAIL got revision=1 sheet=true
-t=2796 hunter p1 e1 ack138 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[error:invalid_loot,error:invalid_loot]
+t=2795 hunter loot -> applied seq=137 epoch=1 creature=108 died_at=2325
+t=2795 hunter loot -> applied seq=138 epoch=1 creature=108 died_at=2325
+t=2795 hunter loot -> ignored_stale seq=11 epoch=1 creature=108 died_at=2325
+t=2796 expect hunter loot ok sheet=false
+t=2796 expect hunter copper ok copper=1
+t=2796 expect hunter event error:empty_loot creature:108 ok events[error:empty_loot]
+t=2796 expect hunter inventory ok revision=2 sheet=true slot=0 item=1 quantity=5
+t=2796 hunter p1 e1 ack138 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[error:empty_loot]
 t=2799 hunter disconnect -> disconnected player=1
 t=2800 hunter p1 offline
 t=2803 hunter reconnect -> resumed player=1 epoch=2 identity=kept
-t=2803 hunter loot -> applied seq=139 epoch=2 creature=108 died_at=2319
+t=2803 hunter loot -> applied seq=139 epoch=2 creature=108 died_at=2325
 t=2804 expect hunter identity ok player=1 epoch=2
-t=2804 expect hunter copper FAIL got copper=0
-t=2804 expect hunter loot FAIL got sheet=true creature=108 died_at=2325 copper=1
-t=2804 expect hunter event error:empty_loot creature:108 FAIL got events[error:invalid_loot]
-t=2804 hunter p1 e2 ack139 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[error:invalid_loot]
-t=2805 hunter loot -> rejected:stale_connection seq=140 epoch=1 creature=108 died_at=2319
+t=2804 expect hunter copper ok copper=1
+t=2804 expect hunter loot ok sheet=false
+t=2804 expect hunter event error:empty_loot creature:108 ok events[error:empty_loot]
+t=2804 hunter p1 e2 ack139 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[error:empty_loot]
+t=2805 hunter loot -> rejected:stale_connection seq=140 epoch=1 creature=108 died_at=2325
 t=2806 hunter p1 e2 ack139 (-8497,1190,905) sees[] hp44/65 target=creature:108
 t=2809 hunter loot -> applied seq=141 epoch=2 creature=108 died_at=18446744073709551615
 t=2810 expect hunter event error:invalid_loot creature:108 ok events[error:invalid_loot]
 t=2810 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp44/65 target=creature:108 events[error:invalid_loot]
-t=2812 expect hunter inventory FAIL got revision=1 sheet=true
+t=2812 expect hunter inventory ok revision=2 sheet=true slot=0 item=1 quantity=5
 t=2812 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp44/65 target=creature:108
-t=2816 expect hunter copper FAIL got copper=0
+t=2816 expect hunter copper ok copper=1
 t=2816 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp44/65 target=creature:108
 t=2817 hunter p1 e2 ack141 (-8497,1190,905) sees[] hp44/65 target=creature:108
-FAIL corpse-loot-resume ticks=2817 steps=143 expectations=15 failures=11
+PASS corpse-loot-resume ticks=2817 steps=143 expectations=15 failures=0
