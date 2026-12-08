@@ -613,3 +613,74 @@ or zone test moved.
 
 *Before (left) and after (right): the Warden's great axe in its idle stance, front and side
 (`MMORPG_HELD_SHOTS=DIR cargo test -p mmorpg-client --lib held_item_shots -- --ignored`).*
+
+## Back, hip and belt items on the body's surface (#1718, slice 2b)
+
+The body's surface (`mmorpg-presentation` `units::surface`) is the skeleton's two trunk segments
+and two thighs, each reaching as far from its axis as the figure's clothes do. That reach is
+measured once per dressed look from its rest vertices that the trunk and thighs carry (the arms,
+head and hands left out): per eighth of a segment, as far as 98 % of them lie. It is never less
+than the skeleton's radius plus 3 cm, so a robe stands further off than a tunic. Both clients
+apply the same rules: the native posing and draws, and the browser through `mmorpg-wasm`
+(`garmentShell`, `seatPlace`, `clearArmPose`).
+
+- **Back, hip and belt items** (the quiver and bow worn on the back, a weapon stowed across the
+  back or at a hip, the belt's throwables, the stowed crossbow) touch the body where they lie.
+  Each moves along the body's outward normal (square to the nearest segment) until its vertices
+  meet the figure's own trunk and thigh vertices in line with them (within 1.5 cm), clothes and
+  plate included, one of them just touching. A first cut seated them on the skeleton's surface
+  widened to the clothes' furthest reach all round; on the Warden that reach is his cuirass's
+  width, and the owner saw the great axe floating off his back. A long haft or blade stowed
+  across the back (great axe, greatsword, maul, great hammer, spear, staff) is first turned about
+  its grip, which the draw clip reaches for, to lie from the right hip to the left shoulder in the
+  back's plane, its narrowest side to the back; a shield keeps its authored turn. This is measured
+  once per figure in its rest pose, and the socket's joint carries the item with the trunk after
+  that. No strap or harness holds them yet: the equipment library has none (asset-tooling).
+- **The tome** resting on the Arcanist's relaxed left hand is kept off his robe while the book
+  grip holds: the left arm moves out by as far as the tome's deepest vertex lies in the clothes,
+  the hand keeping its turn and the elbow its bend.
+
+How far each item stands off the body it rests on (cm, negative into it), as authored → seated
+(`back_hip_and_belt_items_rest_on_the_body`, every item of every loadout within 1 cm): on the
+Warden in his class outfit the stowed great axe −6.7 → 0, the other great weapons −5.0 to −6.1,
+the staffs −5.4 to −7.2, the spears −1.2, a sword at the hip −5.4, the quiver −6.2 and the bow
+−8.2 → 0; on the Ranger figure the quiver +1.7 and the bow −1.2, a sword at the hip +2.7 and the
+mace +10.8 (both floating as authored), the great axe +5.9 → 0, and the stowed crossbow −29.8 → 0.
+The tome on the Arcanist's robe: −1.5 → 0 standing,
+−1.0 → 0 running (`the_tome_on_a_relaxed_hand_stays_out_of_the_body`). What still covers the
+tome's top edge in the close-up is the robe's own sleeve cuff, which hangs over the same hand.
+That is the book's socket on the hand (`hand_l.shield`), not the body.
+
+No hurt table, agreement or gameplay moved: the hurt generator draws the Ranger figure, on whose
+tunic the tome is clear.
+
+### The clips' own right arm against the trunk (for asset-tooling #988)
+
+The two-handed and spear clips' own right arm (not refitted), the deepest its upper arm's or
+forearm's axis reaches into the skeleton's trunk capsules, and where in the clip
+(`print_right_arm_crossings`):
+
+| Clip | Deepest | Part, at |
+| --- | --- | --- |
+| `TwoHand_Sheathe` | 10.9 | upper arm, 12 % |
+| `TwoHand_Swing_B` | 8.5 | upper arm, 67 % |
+| `TwoHand_Idle_Loop` | 8.1 | upper arm, 17 % |
+| `TwoHand_Draw` | 6.7 | upper arm, 58 % |
+| `TwoHand_Swing_C` | 3.3 | upper arm, 71 % |
+| `TwoHand_Parry` | 0.3 | upper arm, 100 % |
+| `Spear_Draw` | 11.4 | upper arm, 58 % |
+| `Spear_Sheathe` | 8.8 | forearm, 38 % |
+| `Spear_Thrust_B` | 5.4 | upper arm, 79 % |
+| `Spear_Jump_Strike` | 4.3 | upper arm, 42 % |
+| `Spear_Thrust_A` | 3.8 | upper arm, 71 % |
+| `Spear_Parry` | 3.5 | forearm, 46 % |
+| `Spear_Guard_Loop` | 0.9 | forearm, 0 % |
+
+The rest (`TwoHand_Guard_Loop`, `_Run_Loop`, `_Swing_A`, `_Jump_Strike`, the running strikes,
+`Spear_Idle_Loop`, `Spear_Run_Strike`) keep the right arm out of the trunk.
+
+<img src="back-items.jpg" width="960" alt="The Warden's great axe stowed on his back from behind and the side, and the Ranger's quiver and bow, before and after: the axe floated off the back and now lies diagonally across it, the quiver rests on the back">
+
+*Before (left) and after (right): the Ranger's quiver and bow, and the Warden's great axe stowed
+across his back (`MMORPG_HELD_SHOTS=DIR cargo test -p mmorpg-client --lib held_item_shots --
+--ignored`).*

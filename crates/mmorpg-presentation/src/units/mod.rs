@@ -31,6 +31,7 @@ pub mod presets;
 pub mod resident_look;
 pub mod signal;
 pub mod strike_aim;
+pub mod surface;
 pub mod sway;
 pub mod swim;
 pub mod sword;

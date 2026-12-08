@@ -2604,9 +2604,10 @@ mod tests {
             let content = greyhaven_vale::content();
             let scenery = greyhaven_vale_scenery();
             let world = WorldScene::new(&scenery);
-            // The item, its holder, the side its hand holds it on (-1 right, +1 left), and the
-            // shot's distance and aim above the body's centre, metres.
-            for (name, class, item, side, reach, lift) in [
+            // The item, its holder, the side its hand holds it on (-1 right, +1 left), the shot's
+            // distance and aim above the body's centre (metres), whether the weapon is drawn and
+            // whether the shots look from behind (a back item, #1718).
+            for (name, class, item, side, reach, lift, drawn, behind) in [
                 (
                     "great-axe",
                     PlayerClass::Warden,
@@ -2614,8 +2615,50 @@ mod tests {
                     -1.,
                     1.2,
                     0.45,
+                    true,
+                    false,
                 ),
-                ("tome", PlayerClass::Arcanist, None, 1., 0.6, -0.05),
+                (
+                    "tome",
+                    PlayerClass::Arcanist,
+                    None,
+                    1.,
+                    0.6,
+                    -0.05,
+                    true,
+                    false,
+                ),
+                (
+                    "great-axe-back",
+                    PlayerClass::Warden,
+                    Some(GreatWeapon::GreatAxe.item()),
+                    -1.,
+                    1.2,
+                    0.3,
+                    false,
+                    true,
+                ),
+                (
+                    "quiver-back",
+                    PlayerClass::Ranger,
+                    None,
+                    1.,
+                    0.9,
+                    0.3,
+                    false,
+                    true,
+                ),
+                // A sword stowed at the right hip.
+                (
+                    "sword-hip",
+                    PlayerClass::Warden,
+                    None,
+                    -1.,
+                    0.7,
+                    -0.05,
+                    false,
+                    false,
+                ),
             ] {
                 let mut zone =
                     ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
@@ -2637,8 +2680,8 @@ mod tests {
                     record.equipment = Equipment::from_slots(slots).unwrap();
                 }
                 zone.admit_character(1, &record).unwrap();
-                // In hand rather than stowed.
-                zone.apply_command(1, 1, mmorpg_core::ZoneCommand::SetWeaponDrawn(true))
+                // In hand rather than stowed, or stowed on the back.
+                zone.apply_command(1, 1, mmorpg_core::ZoneCommand::SetWeaponDrawn(drawn))
                     .unwrap();
                 let start = Instant::now();
                 let mut presentation =
@@ -2658,8 +2701,11 @@ mod tests {
                 let facing = projection.entities[0].facing;
                 let yaw = f32::from(facing) / 65_536. * std::f32::consts::TAU;
                 let (ahead, right) = ([yaw.sin(), yaw.cos()], [yaw.cos(), -yaw.sin()]);
+                // A held item beside the body, a back item on it.
+                let aside = if behind { 0. } else { 0.3 * side };
                 for (view_name, [a, r]) in
                     [("front", [1.8, 0.5 * side]), ("side", [0.6, 1.7 * side])]
+                        .map(|(view, [a, r])| (view, if behind { [-a, r] } else { [a, r] }))
                 {
                     let view = CameraView {
                         field_of_view_degrees: 45.0,
@@ -2669,9 +2715,9 @@ mod tests {
                             at[2] + (ahead[1] * a + right[1] * r) * reach,
                         ],
                         target: [
-                            at[0] + right[0] * 0.3 * side,
+                            at[0] + right[0] * aside,
                             at[1] + lift,
-                            at[2] + right[1] * 0.3 * side,
+                            at[2] + right[1] * aside,
                         ],
                     };
                     let frame = presentation.frame(&world, now, view);
