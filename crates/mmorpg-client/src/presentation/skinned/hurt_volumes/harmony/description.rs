@@ -113,6 +113,26 @@ fn measured_path(kind: Kind, heavy: bool) -> Option<(StrikingPart, u16, Vec<[i32
     if let Some((next, _)) = bites.follow {
         timeline.push(next);
     }
+    // A monster's path is the tip its kit records the strike at (#1724), where its blow is
+    // ([`recorded_strike`]), carried by its striking joint through the clips; that joint has to
+    // be the declared part's, or its held weapon's.
+    let struck = super::super::frame(kind, character, HurtPose::Attack { heavy })
+        .map(|(clip, _)| clip)
+        .filter(|&clip| strike_joint(kind, clip).is_some());
+    let joint = struck.and_then(|clip| strike_joint(kind, clip));
+    if let Some(joint) = &joint {
+        let declared = if striking == StrikingPart::Weapon {
+            super::super::manifest::HELD.contains(&joint.as_str())
+        } else {
+            groups(kind)
+                .iter()
+                .any(|(part, joints)| *part == striking.part() && joints.contains(&joint.as_str()))
+        };
+        assert!(
+            declared,
+            "{kind:?}'s {attack:?} attack strikes with its {joint}, not its declared {striking:?}"
+        );
+    }
     let total: f32 = timeline
         .iter()
         .map(|clip| character.clips[*clip].duration)
@@ -121,6 +141,11 @@ fn measured_path(kind: Kind, heavy: bool) -> Option<(StrikingPart, u16, Vec<[i32
     let path = (0..=ticks)
         .map(|tick| {
             let (clip, time) = at_time(character, &timeline, tick as f32 / 60.);
+            if let Some(struck) = struck {
+                return strike_tip_at(kind, character, struck, clip, time)
+                    .expect("a recorded strike")
+                    .map(|axis| axis.round() as i32);
+            }
             // The fitted whole-leg volumes the blow is measured from (#1692), not the
             // joint-chain skeleton's (#1718): the path and the blow agree on the part.
             super::super::fitted_to(

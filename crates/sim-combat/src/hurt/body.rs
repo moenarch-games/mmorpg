@@ -130,15 +130,18 @@ pub enum StrikingPart {
     Claw,
     Paw,
     Horns,
+    /// A held weapon (#1724): the ogre's club. No volume carries it; its blow is the weapon's,
+    /// held in a hand.
+    Weapon,
 }
 
 impl StrikingPart {
-    /// The volumes whose joints carry the striking part.
+    /// The volumes whose joints carry the striking part: a held weapon's, the arm holding it.
     #[must_use]
     pub const fn part(self) -> BodyPart {
         match self {
             Self::Jaw | Self::Horns => BodyPart::Head,
-            Self::Claw => BodyPart::Arm,
+            Self::Claw | Self::Weapon => BodyPart::Arm,
             Self::Paw => BodyPart::Leg,
         }
     }
@@ -165,8 +168,9 @@ pub struct Footprint {
 }
 
 /// Where an attack's [`StrikingPart`] is each tick from the attack's first tick through its
-/// clips: the end of that part's fitted volume reaching furthest ahead, in the body's frame and
-/// thousandths of its height like a volume, and the zone's contact tick.
+/// clips: the end of that part's fitted volume reaching furthest ahead (a monster's: the joint its kit
+/// records the strike at, #1724), in the body's frame and thousandths of its height like a
+/// volume, and the zone's contact tick.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StrikePath {
     pub part: StrikingPart,

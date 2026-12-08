@@ -296,8 +296,8 @@ pub use melee::{JUMP_STRIKE_AIR_TICKS, MeleeState, PendingStrike, STRIKE_HITS};
 pub use minion::{
     COMPANION_HALF_EXTENTS_UNITS, CanonicalMinion, DEFEND_RADIUS_UNITS, ENGAGE_RADIUS_UNITS,
     FORMATION_RADIUS_UNITS, MAX_MINIONS, MAX_MINIONS_PER_SUMMONER, MINION_HALF_EXTENTS_UNITS,
-    Minion, MinionOrder, ORDER_RANGE_UNITS, RAISE_DEAD_LIMIT, RAISE_HEIGHT_BAND_UNITS,
-    is_companion, minion_ability, minion_half_extents,
+    MINION_RUN_SPEED_UNITS_PER_SECOND, Minion, MinionOrder, ORDER_RANGE_UNITS, RAISE_DEAD_LIMIT,
+    RAISE_HEIGHT_BAND_UNITS, is_companion, minion_ability, minion_half_extents,
 };
 pub use nav::NAV_CELL_UNITS;
 pub use npc_quest::{

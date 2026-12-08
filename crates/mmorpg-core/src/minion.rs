@@ -69,7 +69,9 @@ pub const MINION_HALF_EXTENTS_UNITS: [i32; 3] = [25, 80, 25];
 /// height (#1692), drawn, struck and colliding alike.
 pub const COMPANION_HALF_EXTENTS_UNITS: [i32; 3] = crate::hurt_volume::wolf_box(80);
 /// Minions run as fast as their summoner (6.3 m/s) …
-pub const MINION_RUN_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(630);
+pub const MINION_RUN_SPEED_UNITS_PER_SECOND: i32 = 630;
+pub const MINION_RUN_SPEED_SUBUNITS_PER_TICK: i32 =
+    crate::subunits_per_tick(MINION_RUN_SPEED_UNITS_PER_SECOND);
 /// … and catch up or retreat faster (8.1 m/s).
 pub const MINION_RUSH_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(810);
 /// Formation slots lie this far from the summoner or the defended point (2 m).

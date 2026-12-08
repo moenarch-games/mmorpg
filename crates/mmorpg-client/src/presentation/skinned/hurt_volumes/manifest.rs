@@ -4,9 +4,14 @@
 //!
 //! - The joints whose vertices each volume fits ([`groups`]): a beast's two-joint leg is two
 //!   volumes (#1692), its upper leg and its shin with the paw, so neither spans the bent joint.
-//! - What each attack strikes with ([`striking_part`]): the jaw, a claw, a paw or the horns.
+//!   A monster's arm and leg are three each (#1724): its upper arm, forearm and hand, its thigh,
+//!   shin and foot, so none spans a bent joint.
+//! - What each attack strikes with ([`striking_part`]): the jaw, a claw, a paw, the horns or a
+//!   held weapon.
 //! - How the body collides ([`collision_shape`]): owner decision (Atlas 5.2.i1692), a beast's
 //!   capsule radius comes from its width and its muzzle and tail overhang by an accepted amount.
+//! - The joints of a held weapon ([`HELD`], #1724): no part of the body, neither struck nor
+//!   collided with.
 //! - Each body's one height ([`HEIGHTS`]): a creature template's, the player's and the Druid's
 //!   wolf bodies'.
 //! - The humanoid's joint-chain skeleton ([`HUMANOID`], #1718): which rig joints its segments
@@ -16,15 +21,16 @@ use mmorpg_core::hurt::body::{CollisionShape, StrikingPart};
 
 /// What `plan`'s quick or `heavy` attack strikes with.
 pub(super) const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<StrikingPart> {
-    use StrikingPart::{Claw, Horns, Jaw, Paw};
+    use StrikingPart::{Claw, Horns, Jaw, Paw, Weapon};
     Some(match plan {
         BodyPlan::Humanoid | BodyPlan::Dummy | BodyPlan::Skeleton => return None,
         // The bear's quick attack is a swipe (its jaw sweeps across, its paw leads, #1692) and
         // the badger's flurry opens with its claw (#998); their heavy attacks bite.
         BodyPlan::Bear | BodyPlan::Badger if !heavy => Paw,
         // The Mirefin rakes with its claw and bites (#1704); the ogre backhands with its free
-        // hand and brings its club down, both from its arms.
+        // hand and brings its club down (#1724: the club's head, not its arm).
         BodyPlan::Mirefin if heavy => Jaw,
+        BodyPlan::Ogre if heavy => Weapon,
         BodyPlan::Mirefin | BodyPlan::Ogre => Claw,
         BodyPlan::Crayfish => Claw,
         BodyPlan::Stag | BodyPlan::Ram => Horns,
@@ -42,17 +48,21 @@ pub(super) const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<Strikin
     })
 }
 
-/// How `plan`'s bodies collide.
+/// How `plan`'s bodies collide. The Mirefin's tail overhangs like a beast's (#1724), so it takes
+/// its radius from its width as they do.
 pub(super) const fn collision_shape(plan: BodyPlan) -> CollisionShape {
     match plan {
-        BodyPlan::Humanoid
-        | BodyPlan::Dummy
-        | BodyPlan::Mirefin
-        | BodyPlan::Ogre
-        | BodyPlan::Skeleton => CollisionShape::Upright,
+        BodyPlan::Humanoid | BodyPlan::Dummy | BodyPlan::Ogre | BodyPlan::Skeleton => {
+            CollisionShape::Upright
+        }
         _ => CollisionShape::RadiusFromWidth,
     }
 }
+
+/// The monsters kit's held-weapon joints (#1704): the ogre's club and the skeleton's sword. A
+/// weapon is no part of the body (#1724): no volume lists it, the body's footprint and reach
+/// leave it out, and a blow it strikes is measured at it ([`StrikingPart::Weapon`]).
+pub(super) const HELD: [&str; 2] = ["Weapon", "WeaponTip"];
 
 /// Each body's one height in centimetres: drawn, struck and collided at it.
 pub(super) const HEIGHTS: &[(BodyPlan, &str, u16)] = &[
@@ -222,11 +232,17 @@ pub(super) const HUMANOID: [Segment; 18] = {
 };
 
 /// Whether `kind`'s legs are split in two (#1692): each leg two [`groups`] in a row, its upper
-/// leg then its lower.
+/// leg then its lower. A monster's three are kept apart (#1724).
 const fn split_legs(kind: Kind) -> bool {
     !matches!(
         kind,
-        Kind::Ranger | Kind::Adder | Kind::Bat | Kind::Crayfish
+        Kind::Ranger
+            | Kind::Adder
+            | Kind::Bat
+            | Kind::Crayfish
+            | Kind::Mirefin
+            | Kind::Ogre
+            | Kind::Skeleton
     )
 }
 
@@ -430,8 +446,10 @@ pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
             ),
             (Tail, &["Tail1", "Tail2", "Tail3", "Fan"]),
         ],
-        // The monsters kit's upright rigs (#1704): a club or sword (`Weapon`, `WeaponTip`) is
-        // no part of the body a blow may land on.
+        // The monsters kit's upright rigs (#1704): a club or sword ([`HELD`]) is no part of the
+        // body a blow may land on. Each arm is its upper arm, forearm and clawed hand and each leg
+        // its thigh, shin and foot (#1724), so no capsule spans a bent elbow, wrist, knee or
+        // ankle.
         Kind::Mirefin | Kind::Ogre | Kind::Skeleton => {
             let mut groups = vec![
                 (Head, &["Neck", "Head", "Jaw"][..]),
@@ -440,13 +458,17 @@ pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
                     &["Hips", "Spine", "Chest", "Shoulder.L", "Shoulder.R"],
                 ),
                 (Arm, &["UpperArm.L"]),
-                (Arm, &["Forearm.L", "Hand.L", "Fingers.L"]),
+                (Arm, &["Forearm.L"]),
+                (Arm, &["Hand.L", "Fingers.L"]),
                 (Arm, &["UpperArm.R"]),
-                (Arm, &["Forearm.R", "Hand.R", "Fingers.R"]),
+                (Arm, &["Forearm.R"]),
+                (Arm, &["Hand.R", "Fingers.R"]),
                 (Leg, &["Thigh.L"]),
-                (Leg, &["Shin.L", "Foot.L", "Toe.L"]),
+                (Leg, &["Shin.L"]),
+                (Leg, &["Foot.L", "Toe.L"]),
                 (Leg, &["Thigh.R"]),
-                (Leg, &["Shin.R", "Foot.R", "Toe.R"]),
+                (Leg, &["Shin.R"]),
+                (Leg, &["Foot.R", "Toe.R"]),
             ];
             if kind == Kind::Mirefin {
                 groups.push((Tail, &["Tail", "Tail2"]));
