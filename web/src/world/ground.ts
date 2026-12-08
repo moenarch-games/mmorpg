@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { LitMaterial, type Sampling } from "@moritzbrantner/three-lighting";
+import { LitMaterial, type Sampling, type Vec3 } from "@moritzbrantner/three-lighting";
+import { lookMaterials } from "./lighting";
 import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import type { TerrainStreamSource } from "./scenery-nodes";
 import { bundleUrl, presentationAssets } from "./presentation-assets";
@@ -92,8 +93,14 @@ function linear(channel: number): number {
   return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 }
 
+/** The ground's tint in Greyhaven's look (#1727, `lookMaterials`), on every terrain level as natively. */
+function groundTint(): Vec3 {
+  return lookMaterials().ground.tint;
+}
+
 function flatMaterial(overlay: boolean): LitMaterial {
   return new LitMaterial({
+    baseColor: groundTint(),
     perceptualRoughness: ROUGHNESS, metallic: METALLIC, alpha: overlay ? OVERLAY_ALPHA : 1, alphaMode: overlay ? "mask" : "opaque", alphaCutoff: MASK_CUTOFF,
   });
 }
@@ -278,7 +285,7 @@ export class Ground {
       if (layer === "rock") { variants.push({ key: "rock-far", overlay: false, far: true }); }
       for (const { key, overlay, far } of variants) {
         const textured = new LitMaterial({
-          baseColor: mean.map((channel) => 1 / Math.max(channel, 1e-3)) as [number, number, number],
+          baseColor: mean.map((channel, index) => groundTint()[index]! / Math.max(channel, 1e-3)) as [number, number, number],
           alpha: overlay ? OVERLAY_ALPHA : 1,
           baseColorTexture: material.map,
           normalMapTexture: far ? null : material.normalMap,

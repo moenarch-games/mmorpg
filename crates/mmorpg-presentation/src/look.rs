@@ -1,12 +1,16 @@
-//! Review-only art-direction looks (#1722): whole-frame presets over what the renderer already
-//! has (tone mapping, the grade at three hours, sun, sky and bounce light, distance fog and its
-//! sun glow, the authored ground mist, bloom, ambient occlusion's reach, and colour shifts of the
+//! Art-direction looks (#1722, #1727): whole-frame presets over what the renderer already has
+//! (tone mapping, the grade at three hours, sun, sky and bounce light, distance fog and its sun
+//! glow, the authored ground mist, bloom, ambient occlusion's reach, and colour shifts of the
 //! nature library's leaves, wood and rock and of the ground), each a file in
-//! `content/greyhaven/looks/`. Never the player's settings and never the shipped look: a client
-//! draws one only when a review switch names it, and without one draws Greyhaven as before.
-//! Renderer-neutral numbers, presentation only.
+//! `content/greyhaven/looks/`, over Greyhaven's hour curves (`lighting`, `grading`, `mist`).
+//! Greyhaven's own look is [`Look::greyhaven`] (`greyhaven.json`, `docs/ART_DIRECTION.md`), which
+//! every client draws; the others are review only, drawn when a review switch names one, never
+//! the player's settings. Renderer-neutral numbers, presentation only.
 
+use crate::foliage::Backlight;
 use crate::grading::{self, Grade, Hours};
+use crate::lighting::{Fog, SceneLight};
+use crate::mist::HeightFog;
 
 /// The display transform (render-engine's `Tonemapping`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize)]
@@ -132,16 +136,17 @@ impl Default for Material {
 pub struct Look {
     pub note: String,
     pub tonemapping: Tonemapping,
-    /// Stops brighter than Greyhaven's exposure curve.
+    /// Stops brighter than the exposure curve.
     pub exposure: f32,
-    /// The grade by day, at golden hour and at night; Greyhaven's without one.
+    /// The grade by day, at golden hour and at night; the base hours (`grading::GREYHAVEN`)
+    /// without one.
     pub grade: Option<Hours>,
-    /// How much of the Wolfrun ruins' canopy grade applies (1: Greyhaven's).
+    /// How much of the Wolfrun ruins' canopy grade applies (1: all of it).
     pub forest_interior: f32,
     pub light: Light,
     pub fog: Haze,
     pub mist: Haze,
-    /// Greyhaven's emissive bloom without one.
+    /// The emissive bloom without one.
     pub bloom: Option<Bloom>,
     pub occlusion: Occlusion,
     /// Leaves, grass and flower cards of the nature library.
@@ -172,8 +177,8 @@ impl Default for Look {
     }
 }
 
-/// The looks in `content/greyhaven/looks/`, by name.
-/// `blend-painterly` and `blend-grounded` lie between painterly and grounded (#1727).
+/// The review looks in `content/greyhaven/looks/`, by name (#1722; the two blends between
+/// painterly and grounded, #1727). [`Look::named`] also takes `greyhaven` and `base`.
 pub const NAMES: [&str; 5] = [
     "painterly",
     "grounded",
@@ -181,6 +186,13 @@ pub const NAMES: [&str; 5] = [
     "blend-painterly",
     "blend-grounded",
 ];
+
+static GREYHAVEN: std::sync::LazyLock<Look> = std::sync::LazyLock::new(|| {
+    Look::from_json(include_str!(
+        "../../../content/greyhaven/looks/greyhaven.json"
+    ))
+    .expect("Greyhaven's look parses")
+});
 
 impl Look {
     /// A look file.
@@ -192,10 +204,20 @@ impl Look {
         serde_json::from_str(json).map_err(|error| format!("look: {error}"))
     }
 
-    /// The look `name` of [`NAMES`] as it ships in the build; `None` for another name.
+    /// Greyhaven's look (#1727, `greyhaven.json`): half painterly, half grounded, as every
+    /// client draws it by default.
+    #[must_use]
+    pub fn greyhaven() -> &'static Self {
+        &GREYHAVEN
+    }
+
+    /// The look `name` as it ships in the build: one of [`NAMES`], `greyhaven` (the default) or
+    /// `base` (the hour curves alone, Greyhaven's look before #1727); `None` for another name.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
         let json = match name {
+            "greyhaven" => return Some(GREYHAVEN.clone()),
+            "base" => return Some(Self::default()),
             "painterly" => include_str!("../../../content/greyhaven/looks/painterly.json"),
             "grounded" => include_str!("../../../content/greyhaven/looks/grounded.json"),
             "storybook" => include_str!("../../../content/greyhaven/looks/storybook.json"),
@@ -221,6 +243,56 @@ impl Look {
             interior,
         )
     }
+
+    /// This look's light on one frame's `light`: its exposure, the sun, moon, sky and bounce
+    /// scaled and tinted, and the distance fog's sun glow reshaped.
+    pub fn light(&self, light: &mut SceneLight) {
+        let terms = &self.light;
+        light.ev100 -= self.exposure;
+        light.sun_color = tinted(light.sun_color, terms.sun_tint);
+        light.sun_lux *= terms.sun;
+        light.moon_lux *= terms.moon;
+        light.environment_intensity *= terms.sky;
+        light.bounce_color = tinted(light.bounce_color, terms.bounce_tint);
+        light.bounce_nits *= terms.bounce;
+        light.sun_glow = glowed(light.sun_glow, &self.fog);
+        light.sun_glow_exponent *= self.fog.glow_exponent;
+    }
+
+    /// This look's distance fog: tinted and thickened.
+    pub fn fog(&self, fog: &mut Fog) {
+        fog.color = tinted(fog.color, self.fog.tint);
+        fog.visibility *= self.fog.amount;
+    }
+
+    /// This look's ground mist (made in its [`Look::fog`]'s colour): tinted, thickened and its
+    /// glow reshaped.
+    pub fn mist(&self, mist: &mut HeightFog) {
+        let haze = &self.mist;
+        mist.color = tinted(mist.color, haze.tint);
+        mist.glow = glowed(mist.glow, haze);
+        mist.glow_exponent *= haze.glow_exponent;
+        for volume in &mut mist.volumes {
+            volume.density *= haze.amount;
+        }
+    }
+
+    /// A leaf's `light` through it, as this look's foliage lets it.
+    #[must_use]
+    pub fn backlight(&self, light: Backlight) -> Backlight {
+        let scale = self.foliage.backlight;
+        Backlight {
+            diffuse_transmission: (light.diffuse_transmission * scale).min(1.),
+            forward_scatter: light.forward_scatter * scale,
+            ..light
+        }
+    }
+}
+
+/// A sun glow (linear colour, strength in alpha) through `haze`'s glow tint and strength.
+fn glowed([r, g, b, a]: [f32; 4], haze: &Haze) -> [f32; 4] {
+    let [tr, tg, tb] = haze.glow_tint;
+    [r * tr, g * tg, b * tb, a * haze.glow]
 }
 
 /// `colour` multiplied by `tint`, channel by channel.
@@ -234,8 +306,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_shipped_look_parses_and_differs_from_greyhaven() {
-        for name in NAMES {
+    fn every_shipped_look_parses_and_differs_from_the_base() {
+        for name in NAMES.iter().chain(&["greyhaven"]) {
             let look = Look::named(name).unwrap();
             assert_ne!(look, Look::default(), "{name}");
             assert_ne!(
@@ -244,19 +316,31 @@ mod tests {
                 "{name}"
             );
         }
-        assert!(Look::named("greyhaven").is_none());
+        assert_eq!(Look::named("greyhaven").as_ref(), Some(Look::greyhaven()));
+        assert!(Look::named("default").is_none());
     }
 
     #[test]
-    fn an_empty_look_is_greyhaven() {
+    fn the_base_look_is_the_hour_curves_alone() {
         let look = Look::from_json("{}").unwrap();
         assert_eq!(look, Look::default());
+        assert_eq!(Look::named("base"), Some(Look::default()));
         for elevation in [-20., 3., 60.] {
             assert_eq!(
                 look.grade(elevation, 1., 0.),
                 grading::greyhaven(elevation, 1., 0.)
             );
         }
+        let light = SceneLight::new(0.6, 0., true, 1., 0.);
+        let mut lit = light;
+        look.light(&mut lit);
+        assert_eq!(lit, light);
         assert!(Look::from_json(r#"{"glare": 1}"#).is_err());
+    }
+
+    /// The WebGL 2 page draws Greyhaven's tone mapping only (`web/src/world/lighting.ts`).
+    #[test]
+    fn greyhavens_look_keeps_the_tone_mapping_every_backend_draws() {
+        assert_eq!(Look::greyhaven().tonemapping, Tonemapping::TonyMcMapface);
     }
 }

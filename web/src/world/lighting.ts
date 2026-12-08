@@ -67,6 +67,47 @@ export function lightingTables(): LightingTables {
   return tables;
 }
 
+/** A material class's colour shift in Greyhaven's look: its linear base colour tint and, for leaves, a roughness. */
+export type MaterialShift = { tint: Vec3; roughness: number | null };
+
+/** Greyhaven's look's colour shifts (#1727, `wasm.lookMaterials`, `docs/ART_DIRECTION.md`), as the native client's. */
+export type LookMaterials = { leaves: MaterialShift; woodAndRock: MaterialShift; ground: MaterialShift };
+
+let shifts: LookMaterials | null = null;
+
+/** Greyhaven's look's colour shifts of the nature library and the ground; needs the module loaded. */
+export function lookMaterials(): LookMaterials {
+  if (!shifts) {
+    const v = wasm.lookMaterials();
+    shifts = {
+      leaves: { tint: [v[0]!, v[1]!, v[2]!], roughness: v[3]! < 0 ? null : v[3]! },
+      woodAndRock: { tint: [v[4]!, v[5]!, v[6]!], roughness: null },
+      ground: { tint: [v[7]!, v[8]!, v[9]!], roughness: null },
+    };
+  }
+  return shifts;
+}
+
+const shiftedSources = new WeakMap<THREE.Material, Map<MaterialShift, THREE.Material>>();
+
+/** A glTF `material` with a look's colour `shift` (native `frame::shifted`): its base colour tinted, its roughness replaced; one per source and shift. */
+export function shiftedMaterial(material: THREE.Material, shift: MaterialShift): THREE.Material {
+  let byShift = shiftedSources.get(material);
+  if (!byShift) {
+    byShift = new Map();
+    shiftedSources.set(material, byShift);
+  }
+  let shifted = byShift.get(shift);
+  if (!shifted) {
+    shifted = material.clone();
+    const standard = shifted as THREE.MeshStandardMaterial;
+    standard.color?.multiply(new THREE.Color(...shift.tint));
+    if (shift.roughness !== null && "roughness" in standard) { standard.roughness = shift.roughness; }
+    byShift.set(shift, shifted);
+  }
+  return shifted;
+}
+
 /**
  * How far the sun or moon may turn and the camera move or turn before the atmosphere's sky-view and aerial-view LUTs
  * are drawn again (#1289, three-lighting `skyReuse`): radians, metres, radians. render-engine #171 measured 1.2–3 ms
