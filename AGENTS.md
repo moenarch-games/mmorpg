@@ -72,6 +72,7 @@ cargo test --release -p mmorpg-core --locked --test world stuck_sweep::climbs --
 cargo test --release -p mmorpg-core --locked --test world stuck_sweep::areas -- --ignored --nocapture   # opt-in coarse soft-lock sweep: a 5 m grid over every named area's ground (#1580); MMORPG_SWEEP_STEP, MMORPG_SWEEP_AREA
 MMORPG_SCENARIOS_UPDATE=1 cargo test -p mmorpg-scenarios --locked                                              # regenerate expected scenario outputs
 cargo run --release -p mmorpg-scenarios --locked -- party-pve --faults                                         # client-coordinated party PvE vs zone simulation (#1512, docs/reviews/party-pve)
+cargo run --release -p mmorpg-scenarios --locked -- balance --out docs/reviews/balance              # class-against-creature balance sheet: TTK, damage taken, resource flow, downtime, deaths (#1765, docs/reviews/balance)
 MMORPG_UPDATE_FIXTURES=1 cargo nextest run --workspace --locked                                                 # regenerate every golden fixture (protocol hex, traces, scenarios); review the diff
 python3 scripts/smoke-native.py      # offscreen end-to-end: host + client + GPU frame
 python3 scripts/smoke-handoff.py     # two handoff hosts on PostgreSQL 17 (Docker): the native autopilot walks and teleports between them (#145); --routed through the route service (#1356)
