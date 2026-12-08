@@ -193,39 +193,12 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Rat", "bite-heavy", "bite.peak"),
     ("Lurker", "bite-heavy", "bite.peak"),
     ("Badger", "bite-heavy", "bite.peak"),
-    // The monsters (#1704) enter with the beasts' fixed move pose and their own weapons: the
-    // ogre's club over its head and down 1.3 m past its arm, the skeleton's sword ahead.
+    // The zone holds a monster's one standing pose through its idle loop (#1724), whose arms
+    // sway: the Mirefin's clawed right hand and the skeleton's left forearm fit standing (16 %,
+    // 7 % outside the mesh) and drift past half outside at the sway's peak. An idle loop phased
+    // like the gait loops (zone and both clients, with the fight's `Alert` idle) resolves them.
     ("Mirefin", "idle", "hurt.outside"),
-    ("Mirefin", "walk", "hurt.p95"),
-    ("Mirefin", "walk", "hurt.max"),
-    ("Mirefin", "walk", "hurt.outside"),
-    ("Mirefin", "run", "hurt.p95"),
-    ("Mirefin", "run", "hurt.max"),
-    ("Mirefin", "run", "hurt.outside"),
-    ("Mirefin", "bite-quick", "hurt.outside"),
-    ("Mirefin", "bite-heavy", "hurt.outside"),
-    ("Mirefin", "react-FlinchLeft", "hurt.outside"),
-    ("Mirefin", "react-FlinchRight", "hurt.outside"),
-    ("Mirefin", "react-Stagger", "hurt.outside"),
-    ("Mirefin", "react-Knockback", "hurt.outside"),
-    ("Mirefin", "react-Shove", "hurt.outside"),
     ("Raised skeleton", "idle", "hurt.outside"),
-    ("Raised skeleton", "walk", "hurt.p95"),
-    ("Raised skeleton", "walk", "hurt.max"),
-    ("Raised skeleton", "walk", "hurt.outside"),
-    ("Raised skeleton", "run", "hurt.p95"),
-    ("Raised skeleton", "run", "hurt.max"),
-    ("Raised skeleton", "run", "hurt.outside"),
-    ("Raised skeleton", "react-FlinchLeft", "hurt.outside"),
-    ("Raised skeleton", "react-FlinchRight", "hurt.outside"),
-    ("Raised skeleton", "react-Stagger", "hurt.outside"),
-    ("Raised skeleton", "react-Knockback", "hurt.outside"),
-    ("Raised skeleton", "react-Shove", "hurt.outside"),
-    ("Mirefin", "bite-heavy", "bite.part"),
-    ("Ogre", "bite-heavy", "bite.part"),
-    ("Mirefin", "idle", "collision.overhang"),
-    ("Ogre", "idle", "collision.top"),
-    ("Raised skeleton", "idle", "collision.overhang"),
     // #1718 slice 3 chains the quadrupeds from their own bones, each segment as thick as the
     // skin weighted to it along it. The wolf's thigh skin is weighted to the bone below its
     // knee, so that long hind segment swells past the thin drawn shank; the rat's legs are
