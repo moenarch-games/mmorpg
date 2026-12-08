@@ -619,6 +619,11 @@ impl WorldScene {
         placements.extend(mmorpg_presentation::crag::placements(scenery));
         // The market square's wooden props through their packaged PBR materials (#53).
         placements.extend(mmorpg_presentation::settlement_props::placements(scenery));
+        // The authored fort's pieces, each with its levels of detail (#1742).
+        placements.extend(mmorpg_presentation::world_dressing::kit_placements(
+            scenery,
+            &mmorpg_presentation::outpost_kit::FORT_ENTRIES,
+        ));
         // The ore veins (#917), each standing full or spent by the projection.
         let first_vein = placements.len();
         placements.extend(mmorpg_presentation::world_dressing::kit_placements(

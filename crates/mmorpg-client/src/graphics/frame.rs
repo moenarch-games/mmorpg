@@ -972,7 +972,15 @@ impl NatureGpu {
                 }
             }
         }
-        for levels in &self.levels {
+        for (entry, levels) in self.levels.iter().enumerate() {
+            if crate::nature::is_fort(entry) {
+                if let Some((coarsest, finer)) = levels.split_last() {
+                    for fine in finer {
+                        Self::link_to_proxy(world, fine, coarsest);
+                    }
+                }
+                continue;
+            }
             for pair in levels.windows(2) {
                 Self::link(world, &pair[0], &pair[1]);
             }
@@ -997,6 +1005,28 @@ impl NatureGpu {
             };
             world.set_coarser_level(part.mesh, Some(link));
         }
+    }
+
+    /// The authored fort's pieces (#1742) reflect as their coarsest level, their shadow and
+    /// reflection proxy, whatever level the camera draws: each part of a finer level links to
+    /// the proxy's part of the same material ([`Self::stand_in`]), and a detail the proxy lacks
+    /// (iron, glass, banners) is dropped there.
+    fn link_to_proxy(world: &mut World, fine: &[NaturePart], proxy: &[NaturePart]) {
+        for part in fine {
+            let link = Self::stand_in(part, proxy).map_or(CoarserLevel::Dropped, |stand_in| {
+                CoarserLevel::Mesh(stand_in.mesh)
+            });
+            world.set_coarser_level(part.mesh, Some(link));
+        }
+    }
+
+    /// The part of a fort piece's `proxy` level drawn with `part`'s material (its base colour
+    /// and texture): each level joins the piece's objects by material, in one order.
+    fn stand_in<'a>(part: &NaturePart, proxy: &'a [NaturePart]) -> Option<&'a NaturePart> {
+        proxy.iter().find(|p| {
+            p.base.base_color_texture == part.base.base_color_texture
+                && p.base.base_color == part.base.base_color
+        })
     }
 
     /// An entry level's uploaded parts, bundled or streamed.
@@ -1112,8 +1142,18 @@ impl NatureGpu {
                         .collect(),
                 );
                 self.waiting.remove(&key);
-                // Link it with its streamed neighbours for the reflections (#1713).
+                // Link it with its streamed neighbours for the reflections (#1713), a fort
+                // piece's levels with their proxy (#1742).
                 let (entry, level) = key;
+                if crate::nature::is_fort(entry) {
+                    let last = crate::nature::level_count(entry) - 1;
+                    if let Some(proxy) = self.level(entry, last) {
+                        for fine in (0..last).filter_map(|fine| self.level(entry, fine)) {
+                            Self::link_to_proxy(world, fine, proxy);
+                        }
+                    }
+                    break;
+                }
                 for (fine, coarse) in [
                     (level.checked_sub(1), Some(level)),
                     (Some(level), Some(level + 1)),
@@ -1139,6 +1179,8 @@ impl NatureGpu {
     /// How part `index` of a settled `draw` casts (#1709): into each cascade whose
     /// [`SHADOW_LEVEL_FLOORS`] is coarser than the drawn level, the same part of that level,
     /// when resident. A masked part that level lacks casts only into the cascades before it.
+    /// A fort piece (#1742) casts its coarsest level, its proxy, there instead, by material, and
+    /// a detail the proxy lacks casts only into the cascades before it.
     fn shadow(
         &self,
         draw: &crate::world::NatureDraw,
@@ -1147,6 +1189,26 @@ impl NatureGpu {
         floors: [usize; MAX_CASCADES],
     ) -> ShadowCasting {
         let part = &parts[index];
+        if crate::nature::is_fort(draw.entry) {
+            let mut shadow = ShadowCasting::ALL;
+            let proxy = crate::nature::level_count(draw.entry).saturating_sub(1);
+            let Some(coarse) = self.level(draw.entry, proxy).filter(|_| draw.level < proxy) else {
+                return shadow;
+            };
+            for (cascade, floor) in floors.into_iter().enumerate() {
+                if floor <= draw.level {
+                    continue;
+                }
+                match Self::stand_in(part, coarse) {
+                    Some(stand_in) => shadow.proxies[cascade] = Some(stand_in.mesh),
+                    None => {
+                        shadow.sun_cascades = cascade as u8;
+                        break;
+                    }
+                }
+            }
+            return shadow;
+        }
         let same = |p: &&NaturePart| p.kind == part.kind && p.overlay == part.overlay;
         let mut shadow = ShadowCasting::ALL;
         let last = crate::nature::level_count(draw.entry).saturating_sub(1);
