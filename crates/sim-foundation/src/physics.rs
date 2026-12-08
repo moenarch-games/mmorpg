@@ -1362,7 +1362,12 @@ mod tests {
         world.add_body(RigidBody::floor(BodyId(1), 0)).unwrap();
         let id = BodyId(40);
         world
-            .add_body(RigidBody::dynamic(id, Vec3i::new(0, 23, 0), Vec3i::ZERO, half))
+            .add_body(RigidBody::dynamic(
+                id,
+                Vec3i::new(0, 23, 0),
+                Vec3i::ZERO,
+                half,
+            ))
             .unwrap();
         for _ in 0..30 {
             world.step().unwrap();
@@ -1377,8 +1382,14 @@ mod tests {
                 .map(|hit| 300.0 - hit.fraction * 300.0)
         };
         let crown = top(0.0).unwrap();
-        assert!((crown - (y + 69.0)).abs() < 1.0, "its crown 92 cm up: {crown}");
-        assert!(top(40.0).is_some(), "as wide as the body, past half its height");
+        assert!(
+            (crown - (y + 69.0)).abs() < 1.0,
+            "its crown 92 cm up: {crown}"
+        );
+        assert!(
+            top(40.0).is_some(),
+            "as wide as the body, past half its height"
+        );
         assert_eq!(top(50.0), None);
     }
 

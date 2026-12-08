@@ -34,9 +34,7 @@ const AIR_PERCENT: i32 = 10;
 /// than they are (owner decision 2026-12-08 on #1692): their capsule's extra height is
 /// accepted, and no other body's. The bat keeps its authored box until the owner decides
 /// (`CollisionShape::Authored`).
-const BALLS: &[&str] = &[
-    "Spider", "Lurker", "Adder", "Crayfish", "Toad", "Badger",
-];
+const BALLS: &[&str] = &["Spider", "Lurker", "Adder", "Crayfish", "Toad", "Badger"];
 
 /// Known failures, by body, clip and check. Only shrinks (#1692 slices 2–7 fix them).
 #[rustfmt::skip]

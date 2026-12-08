@@ -46,6 +46,7 @@ pub(super) const fn collision_shape(plan: BodyPlan) -> CollisionShape {
         | BodyPlan::Dummy
         | BodyPlan::Mirefin
         | BodyPlan::Ogre
+        | BodyPlan::Skeleton => CollisionShape::Upright,
         // A ball as wide as its wings holds it further from a player than its dive's bite
         // reaches (8 dives, no hit): its authored box until the owner decides (#1692 slice 6).
         BodyPlan::Bat => CollisionShape::Authored,
