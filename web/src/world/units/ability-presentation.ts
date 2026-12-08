@@ -111,6 +111,11 @@ export const ABILITY_PRESENTATION: ReadonlyMap<number, AbilityPresentation> = ne
   [60, { description: "A glob of bog slime spat at its target; it hurts where it lands, and walls and raised shields stop it.", glyph: SPLAT, accent: "#6f9a3a" }],
   // The Rogue's Smoke Bomb (#949): the cloud hides only you, and only from enemies inside it.
   [61, { description: "Lobs a smoke bomb that bursts into a 3 m cloud for 4 s: enemies inside it lose you as their target and stand blind until they leave it, it fades or you strike them.", glyph: CLOUD, accent: "#b4b2ae" }],
+  // The shared statuses class combos leave (#1771): any class may pay them off.
+  [62, { description: "Chilled for 6 s: moves 30% slower, and a creature's attacks wind up 30% longer. Fire Blast shatters it.", glyph: FLAKE, accent: "#8cd2ff" }],
+  [63, { description: "Exposed for 4 s: takes 15% more damage from everyone.", glyph: SWORD, accent: "#ffa03c" }],
+  [64, { description: "Judged for 6 s: Holy Beam strikes it harder and heals the Cleric.", glyph: ORB, accent: "#ffe178" }],
+  [65, { description: "Bleeding for 6 s from a Savage Bite on a rooted target.", glyph: SPLAT, accent: "#c8323c" }],
 ]);
 
 export function presentationOf(ability: number): AbilityPresentation | undefined {
