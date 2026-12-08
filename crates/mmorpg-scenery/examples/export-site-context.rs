@@ -1,6 +1,8 @@
 //! Development-only Blender context for authoring world dressing at one Greyhaven site (#683):
-//! the physical ground and the drawn surface on a 1 m grid, and the footprints of the
-//! colliders and static meshes standing there, as JSON. No authoring data enters either runtime.
+//! the physical ground and the drawn surface on a 1 m grid, the units from each sample to the
+//! nearest road's edge and to the nearest water or river channel (both capped at 30 m), the
+//! village brook's course, and the footprints of the colliders and static meshes standing there,
+//! as JSON. No authoring data enters either runtime.
 //!
 //! `cargo run -p mmorpg-scenery --example export-site-context -- --centre x,z --half hx,hz`
 //!
@@ -44,6 +46,16 @@ fn main() -> Result<(), String> {
     };
     let ground = sample(&|x, z| scenery.ground_at(x, z));
     let surface = sample(&|x, z| scenery.surface_at(x, z));
+    // Lanes and banks (#1737): ground cover keeps off the trodden lanes and thins at the water.
+    const REACH: i64 = 3_000;
+    let road = sample(&|x, z| scenery.road_distance([x, z]).clamp(0, REACH) as i32);
+    let water = sample(&|x, z| {
+        let river = greyhaven_vale::design::river_distance(x, z);
+        scenery
+            .water_distance_within([x, z], REACH)
+            .min(river)
+            .clamp(0, REACH) as i32
+    });
 
     let definition = greyhaven_vale::greyhaven_vale_definition();
     let inside = |position: [i32; 3], extents: [i32; 3]| {
@@ -74,6 +86,9 @@ fn main() -> Result<(), String> {
             "rows": rows,
             "ground": ground,
             "surface": surface,
+            "road": road,
+            "water": water,
+            "brook": greyhaven_vale::brook::village(),
             "bodies": bodies,
         })
     );
