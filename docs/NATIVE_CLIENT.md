@@ -513,7 +513,9 @@ kits' level-of-detail bias (`Lods::update`; it picks coarser levels nearer the c
 and never hides a placement), the ambient creatures (none at `low`), the campfire smoke
 and mist and the ambient life (off at `low`; combat impacts always burst), render-engine's
 screen-space ambient occlusion (`Medium` on high, `Low` on medium, since render-engine
-#287 keeps its pipeline across render-scale rebuilds: no stall measured, #1705) and
+#287 keeps its pipeline across render-scale rebuilds: no stall measured, #1705; from the main
+pass's depth instead of its own prepass, `AmbientOcclusionDepth::MainPass`, render-engine #302,
+#1731) and
 `Bloom::EMISSIVE` (high and medium) (#1698), and the render scale when that
 setting is left to the preset (75 % at `low`). The device asks for render-engine's
 `renderer_limits` and, where the adapter has them, `RG11B10UFLOAT_RENDERABLE` and

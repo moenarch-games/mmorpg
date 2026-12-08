@@ -30,7 +30,8 @@ use render_engine::{
     quality::{QualityProfile, ResolvedQuality},
     render_scale::{GpuFrameTimer, RenderScaleConfig, RenderScaleController},
     renderer::{
-        AmbientOcclusion, AmbientOcclusionQuality, Bloom, BloomComposite, Renderer, Viewport,
+        AmbientOcclusion, AmbientOcclusionDepth, AmbientOcclusionQuality, Bloom, BloomComposite,
+        Renderer, Viewport,
     },
     scene::{
         Ambient, Camera, DayCycle, Fog, FogFalloff, MAX_CASCADES, Moon, PointLight, RAW_SUNLIGHT,
@@ -649,6 +650,7 @@ impl Post {
         Self {
             occlusion: quality.map(|quality| AmbientOcclusion {
                 quality,
+                depth: AmbientOcclusionDepth::MainPass,
                 ..AmbientOcclusion::DEFAULT
             }),
             bloom: preset.bloom.then_some(Bloom::EMISSIVE),
@@ -1787,6 +1789,7 @@ impl FrameRenderer {
         if let Some(quality) = self.review.occlusion {
             post.occlusion = quality.map(|quality| AmbientOcclusion {
                 quality,
+                depth: AmbientOcclusionDepth::MainPass,
                 ..AmbientOcclusion::DEFAULT
             });
         }

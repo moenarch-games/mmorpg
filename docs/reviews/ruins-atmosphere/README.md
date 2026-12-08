@@ -162,3 +162,24 @@ moving by more than 8 of 255):
 
 With 1 at about half of the grass's cost, 2 and the shipped changes, the arch would be near
 16.7 ms on high; the glade also needs 3.
+
+## render-engine #301 adopted (#1731)
+
+render-engine at 48c6c09: ambient occlusion works from the main pass's depth instead of its own
+depth and normal prepass (`AmbientOcclusionDepth::MainPass`, #302), the mist volumes are
+integrated once per frame in a grid (#305, on by default), and a reflection plane whose water is
+hidden draws no pass (#307, on by default). Median GPU ms, 1080p, RTX 3060 Ti, 120 frames per
+view, one process per preset; "#1721" is the after column of the performance pass above.
+
+| Pose | High #1721 | High now | High, SSAO off | Medium #1721 | Medium now | Medium, SSAO off |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Arch | 20.53 | **17.71** | 16.45 | 16.63 | **14.89** | 13.80 |
+| Glade | 23.41 | **20.49** | 19.18 | 17.93 | **16.24** | 15.09 |
+| Path | 16.50 | **14.85** | 13.70 | 14.12 | **12.67** | 11.66 |
+| Dusk | 11.72 | **10.13** | 9.01 | 10.12 | **8.72** | 7.77 |
+
+Medium is now within 60 fps at every pose. The occlusion costs 1.1–1.3 ms instead of the
+prepass's 1.5–2.1 ms (its own passes are 0.5 ms; the rest is the lit pass reading it). On high
+the arch is 1.0 ms and the glade 3.8 ms over 16.7 ms: the glade's lake is in view there, so its
+reflection (1.9 ms) still draws. What is left is items 1, 2 and 6 of the ranked list above (the
+grass rework, the backlit leaves' second shadow lookup, canopy proxies).
