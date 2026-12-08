@@ -738,6 +738,8 @@ pub(super) struct Review {
     pub reflections: Option<(f32, u32, u32)>,
     /// Leaves lit through from behind instead of as the preset says.
     pub backlight: Option<bool>,
+    /// Kit stone's detail normals and moss (#1745) drawn.
+    pub surface_detail: bool,
 }
 
 impl Review {
@@ -749,6 +751,7 @@ impl Review {
         occlusion: None,
         reflections: None,
         backlight: None,
+        surface_detail: true,
     };
 }
 
@@ -781,6 +784,8 @@ struct FoliageLook {
     /// The review look's leaves, then its wood and rock (#1722); Greyhaven's are identity.
     leaves: mmorpg_presentation::look::Material,
     wood_and_rock: mmorpg_presentation::look::Material,
+    /// Kit stone keeps its detail normals and moss (#1745); off only for review's before shots.
+    surface_detail: bool,
 }
 
 impl Default for FoliageLook {
@@ -799,6 +804,7 @@ impl FoliageLook {
         normals: false,
         leaves: NO_SHIFT,
         wood_and_rock: NO_SHIFT,
+        surface_detail: true,
     };
 
     fn of(preset: &mmorpg_presentation::quality::QualityPreset) -> Self {
@@ -809,6 +815,7 @@ impl FoliageLook {
             normals: true,
             leaves: NO_SHIFT,
             wood_and_rock: NO_SHIFT,
+            surface_detail: true,
         }
     }
 }
@@ -850,7 +857,12 @@ fn foliage_material(
         wind::{FoliageWind, WindWeights},
     };
     let Some(plant) = plant else {
-        return shifted(base, &look.wood_and_rock);
+        let mut material = shifted(base, &look.wood_and_rock);
+        if !look.surface_detail {
+            material.detail_normal = None;
+            material.moss = None;
+        }
+        return material;
     };
     let mut material = shifted(
         base,
@@ -1054,6 +1066,17 @@ impl NatureGpu {
                 .filter(|_| !part.mesh.tangents.is_empty())
                 .map(|i| textures[i]),
             metallic_roughness_texture: texture(part.textures.metallic_roughness),
+            // A kit's surface detail (#1745): its tiling detail normal map at the entry's
+            // repeat; its moss is already in the material.
+            detail_normal: part.textures.detail_normal.map(|detail| {
+                render_engine::material::DetailNormal {
+                    texture: textures[detail.texture],
+                    uv_scale: detail.uv_scale,
+                    strength: detail.strength,
+                    fade_start: detail.fade_start,
+                    fade_end: detail.fade_end,
+                }
+            }),
             ..part.material
         };
         NaturePart {
@@ -1274,8 +1297,10 @@ impl NatureGpu {
         if look == self.look {
             return;
         }
-        // Rocks change only with a review look's wood and rock shift (#1722).
-        let rocks = look.wood_and_rock != self.look.wood_and_rock;
+        // Rocks change only with a review look's wood and rock shift (#1722), or kit stone's
+        // surface detail switched for review (#1745).
+        let rocks = look.wood_and_rock != self.look.wood_and_rock
+            || look.surface_detail != self.look.surface_detail;
         self.look = look;
         let parts = self
             .levels
@@ -1762,6 +1787,7 @@ impl FrameRenderer {
         if let Some(backlight) = self.review.backlight {
             look.backlight = backlight;
         }
+        look.surface_detail = self.review.surface_detail;
         self.nature.restyle(&mut self.world, look);
     }
 

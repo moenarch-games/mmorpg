@@ -52,6 +52,7 @@ pub mod settlement_props;
 pub mod structures;
 pub mod summoned;
 pub mod surface;
+pub mod surface_detail;
 mod terrain;
 pub mod terrain_patch;
 pub mod tiles;

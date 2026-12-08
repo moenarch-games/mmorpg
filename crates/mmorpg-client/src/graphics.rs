@@ -973,7 +973,8 @@ mod tests {
             // variant as `<view>@<name>` (#1719), in one process: `nograss` leaves out the
             // meadow grass and flowers, `floors=<four digits>` sets the coarsest level settled
             // nature casts per sun cascade, `shafts=off|half|full`, `ssao=off|low|medium|high`
-            // and `phase3=off` override the preset; an empty variant is the shipped frame.
+            // and `phase3=off` override the preset, `detail=off` draws kit stone without its
+            // detail normals and moss (#1745); an empty variant is the shipped frame.
             let variants: Vec<(String, super::frame::Review, bool)> =
                 std::env::var("MMORPG_PROFILE_VARIANTS")
                     .ok()
@@ -1012,6 +1013,7 @@ mod tests {
                                         }
                                         "phase3" => shown = value != "off",
                                         "backlight" => review.backlight = Some(value != "off"),
+                                        "detail" => review.surface_detail = value != "off",
                                         "refl" => {
                                             let [scale, planes, bias] = value
                                                 .split('/')
