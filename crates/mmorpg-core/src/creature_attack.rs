@@ -59,6 +59,14 @@
 //!   A butt that lands also shoves its target [`RAM_SHOVE_UNITS`] along the ram's facing, an
 //!   ordinary forced move (walls stop it, immunity follows). Stepping aside as it rushes
 //!   dodges it; its recovery is the opening.
+//! - **Boar charge.** The boar (#1770), the starter beast, charges like the ram instead of
+//!   biting: from [`BOAR_RUSH_UNITS`] beyond its reach it paws and stamps through its `Alert`
+//!   ([`BOAR_ALERT_TICKS`]), turning toward its target, then rushes along its facing over
+//!   [`BOAR_RUSH_TICKS`] to `Attack_B`'s gore and stands through [`BOAR_RECOVER_TICKS`].
+//! - **Winded.** A set-piece attack (every family above) or an ordinary beast's heavy attack
+//!   that misses, dodged or missed by the hit table, leaves the beast winded
+//!   ([`winded_ticks`], #1770): it holds still and begins nothing, and every blow on it deals
+//!   the combat tuning's extra damage, the punish window.
 //! - **Hop and spit.** The bog toad (#1000) fights at two ranges. Its Bog Spit is a creature
 //!   ability: within 12 m and in sight it stands and casts for `Attack_A`'s 0.542 s up to the
 //!   spit, and a green glob carries the bolt (`projectile`), so cover or a raised shield stops
