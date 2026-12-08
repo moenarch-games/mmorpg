@@ -21,8 +21,10 @@ const VOLUME_OUTSIDE_PERCENT: i32 = 50;
 const STRIKE_CM: i32 = 10;
 /// The blow point against the striking part's end at contact (cm).
 const BITE_CM: i32 = 10;
-/// The clip's furthest reach within this many ticks of the zone's contact.
+/// The clip's furthest reach within this many ticks of the zone's contact, give or take
+/// [`BITE_PEAK_CM`] of a reach that holds level.
 const BITE_PEAK_TICKS: i32 = 3;
+const BITE_PEAK_CM: i32 = 2;
 /// The capsule top against the idle mesh top, and the length overhang against the accepted one
 /// (percent of the height).
 const COLLISION_TOP_PERCENT: i32 = 5;
@@ -285,19 +287,12 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Druid companion wolf", "react-Stagger", "hurt.p95"),
     ("Druid companion wolf", "react-Knockback", "hurt.p95"),
     ("Druid companion wolf", "react-Shove", "hurt.p95"),
-    ("Wolf", "bite-quick", "bite.peak"),
-    ("Boar", "bite-quick", "bite.peak"),
+    // Their furthest reach ahead is not their blow (#1692 slice 5), so their contact stays the
+    // clip's authored one: the rat rears and strikes down (it reaches furthest back in its rest
+    // pose), the lurker sweeps its head aside (furthest at its start) and the badger's flurry
+    // lunges with its claw before it bites (furthest at the claw, 50 ticks before).
     ("Rat", "bite-heavy", "bite.peak"),
-    ("Bear", "bite-quick", "bite.part"),
-    ("Bear", "bite-quick", "bite.peak"),
-    ("Bear", "bite-heavy", "bite.peak"),
-    ("Spider", "bite-quick", "bite.part"),
-    ("Spider", "bite-heavy", "bite.part"),
     ("Lurker", "bite-heavy", "bite.peak"),
-    ("Bat", "bite-quick", "bite.part"),
-    ("Bat", "bite-quick", "bite.peak"),
-    ("Bat", "bite-heavy", "bite.part"),
-    ("Bat", "bite-heavy", "bite.peak"),
     ("Badger", "bite-heavy", "bite.peak"),
     // The monsters (#1704) enter with the beasts' fixed move pose and their own weapons: the
     // ogre's club over its head and down 1.3 m past its arm, the skeleton's sword ahead.
@@ -460,16 +455,26 @@ fn failures() -> Vec<Failure> {
                     fail(&name, clip, "bite.part", what);
                 }
             }
-            let peak = path
+            // The clip's peak, its furthest reach ahead, falls near the contact: some tick
+            // within BITE_PEAK_TICKS of it reaches within BITE_PEAK_CM of the furthest, so a
+            // reach that holds level (a plateau, a dive whose whole body travels) counts as at
+            // its peak through the hold (#1692 slice 5).
+            let reach = |end: &[i16; 3]| i32::from(end[2]);
+            let (peak, furthest) = path
                 .ends
                 .iter()
                 .enumerate()
-                .max_by_key(|&(tick, end)| (end[2], std::cmp::Reverse(tick)))
-                .map_or(0, |(tick, _)| tick);
-            let off = peak as i32 - contact as i32;
-            if off.abs() > BITE_PEAK_TICKS {
+                .max_by_key(|&(tick, end)| (reach(end), std::cmp::Reverse(tick)))
+                .map_or((0, 0), |(tick, end)| (tick, reach(end)));
+            let window = contact.saturating_sub(BITE_PEAK_TICKS as usize)
+                ..=(contact + BITE_PEAK_TICKS as usize).min(path.ends.len().saturating_sub(1));
+            let near = path.ends[window].iter().map(reach).max().unwrap_or(0);
+            let short = (furthest - near) * height / 1_000;
+            if short > BITE_PEAK_CM {
+                let off = peak as i32 - contact as i32;
                 let what = format!(
-                    "its {:?} reaches furthest at t{peak}, {off:+} ticks from contact t{contact}",
+                    "its {:?} reaches furthest at t{peak}, {off:+} ticks from contact t{contact}, \
+                     {short} cm past its reach near the contact",
                     path.part
                 );
                 fail(&name, clip, "bite.peak", what);

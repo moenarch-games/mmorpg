@@ -15,8 +15,8 @@
 //! exactly. Each segment keeps the radius it has standing, as thick as three in four of its
 //! bones' vertices lie from it.
 //!
-//! A creature's blow strikes from the end of the volume that reaches furthest ahead at its
-//! attack's contact frame: the muzzle of a biter, a crayfish's claw, a stag's antlers.
+//! A creature's blow strikes from the end of its declared striking part's volume (#1692: the
+//! manifest's jaw, claw, paw or horns) reaching furthest ahead at its attack's contact frame.
 use super::*;
 use mmorpg_core::hurt::{BodyPart, BodyPlan, Gait, HurtLoop, HurtPose, HurtTrack, LoopMotion};
 use mmorpg_core::{
@@ -807,7 +807,17 @@ fn blow_of(kind: Kind, heavy: bool, volumes: &[Volume]) -> (BodyPart, [i32; 3], 
     let struck = frame(kind, character, HurtPose::Attack { heavy })
         .and_then(|(clip, _)| recorded_strike(kind, clip));
     let Some(at) = struck else {
-        return blow(volumes);
+        // A beast strikes from its declared part (#1692): the furthest-ahead end of those
+        // volumes, a spider's fangs and not a front leg, a bat's jaw and not a wing.
+        let declared = manifest::striking_part(plan(kind), heavy)
+            .expect("a beast declares what it strikes with")
+            .part();
+        let own: Vec<Volume> = volumes
+            .iter()
+            .filter(|volume| volume.part == declared)
+            .copied()
+            .collect();
+        return blow(&own);
     };
     let gap = |volume: &Volume| {
         let [a, b] = volume.ends.map(|end| end.map(|axis| axis as f32));
@@ -873,8 +883,8 @@ fn table() -> String {
                 pose_source(pose)
             );
             if let HurtPose::Attack { heavy } = pose {
-                // Bites keep the blow of whole legs until they strike from their declared
-                // part (#1692); a monster strikes from its recorded strike position (#1704).
+                // A beast strikes from its declared part, a paw from the whole leg (#1692); a
+                // monster from its recorded strike position (#1704).
                 let (part, [x, y, z], radius) = blow_of(kind, heavy, &whole_legs_at(kind, pose));
                 blows += &format!(
                     "        ({plan:?}, {heavy}) => BlowPoint {{ part: {part:?}, at: [{x}, {y}, {z}], radius: {radius} }},\n"

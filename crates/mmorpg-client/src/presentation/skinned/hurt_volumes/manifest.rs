@@ -16,9 +16,12 @@ use mmorpg_core::hurt::body::{CollisionShape, StrikingPart};
 
 /// What `plan`'s quick or `heavy` attack strikes with.
 pub(super) const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<StrikingPart> {
-    use StrikingPart::{Claw, Horns, Jaw};
+    use StrikingPart::{Claw, Horns, Jaw, Paw};
     Some(match plan {
         BodyPlan::Humanoid | BodyPlan::Dummy | BodyPlan::Skeleton => return None,
+        // The bear's quick attack is a swipe (its jaw sweeps across, its paw leads, #1692) and
+        // the badger's flurry opens with its claw (#998); their heavy attacks bite.
+        BodyPlan::Bear | BodyPlan::Badger if !heavy => Paw,
         // The Mirefin rakes with its claw and bites (#1704); the ogre backhands with its free
         // hand and brings its club down, both from its arms.
         BodyPlan::Mirefin if heavy => Jaw,

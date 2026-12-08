@@ -523,6 +523,43 @@ outcome say why:
   they close on a walker, so the walk, which tests the way in, finds them dead.
 - The Greyfang bats stand 80 cm apart: their wingless 10 cm capsules leave them clear.
 
+## Bites from their declared part (slice 5)
+
+A beast's blow point is now the end of its **declared striking part** (the manifest's jaw, claw,
+paw or horns) reaching furthest ahead at its contact frame, not whichever volume reached
+furthest. The manifest gains two declarations: the bear's quick attack is a swipe (its jaw
+sweeps across while the paw leads) and the badger's flurry opens with its claw, both `Paw`;
+their heavy attacks bite. A paw strikes from the end of the whole leg.
+
+| Beast (height) | Attack | Strikes from, before → after | Blow front, before → after (cm) | Begins its blow at, before → after (cm) |
+| --- | --- | --- | --- | --- |
+| Cave Spider (46) | quick | front leg → fangs | 90 → 31 | 114 → 76 |
+| Cave Spider (46) | heavy | front leg → fangs | 110 → 50 | |
+| Cave Bat (38) | dive | wing → jaw | 34 → 22 | 58 → 47 |
+| Millbrook Badger (36) | claw | head → paw | 63 → 48 | 88 → 73 |
+
+The blow front is the part's end plus its radius ahead of the body's centre (the blow ball adds
+`BLOW_SLACK_UNITS`); "begins its blow at" is the centre distance to a player. Every other blow
+point is unchanged, and so is every contact tick: no timing moved.
+
+**A creature begins its blow no nearer than where the bodies meet** (`ai::creature_reach`): its
+blow's reach, or its own capsule's radius if that is larger, plus the target's half width. The
+spider's fangs sit inside the 46 cm ball its legs span (slice 6), so it now steps in to its ball
+and bites from there; for every other beast the blow reaches further than its body.
+
+**The peak check reads a reach that holds level** (`bite.peak`): some tick within 3 of the
+contact must reach within 2 cm of the clip's furthest. Plateaus pass (the wolf's quick bite is
+0.3 cm short at contact, its furthest 14 ticks later), and so does the bat: its dive carries the
+whole body 2.4 m while the jaw moves 1.6 cm in the body's frame. Three heavy attacks stay known
+exceptions because their furthest reach ahead is not their blow, so their authored contacts
+stay: the rat rears and strikes down (it reaches furthest back in its rest pose), the lurker
+sweeps its head aside (furthest at its start), and the badger's flurry lunges with its claw
+before it bites (furthest at the claw, 50 ticks before the bite).
+
+Exceptions: 285 → 274 (the spider's and bat's blow points, the bear's quick one, and the wolf, boar,
+bear and bat peaks). No scenario output moved; protocol and canonical layout are unchanged.
+Videos: `MMORPG_COMBAT_ONLY=-bite cargo test -p mmorpg-client --lib combat_congruence_videos --
+--ignored` records a cave spider and a cave bat biting a Warden who stands guard.
 ## Two-handed grips on the skeleton (#1718, slice 2a)
 
 A great weapon (maul, great hammer, great axe, greatsword) or a spear held in the right hand is

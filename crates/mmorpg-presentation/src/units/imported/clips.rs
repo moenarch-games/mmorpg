@@ -2298,6 +2298,10 @@ mod tests {
             // The bat's body is its wings: its muzzle is the bounds' front.
             let front = if family == CreatureFamily::Bat {
                 (entry["idleBounds"]["max"][2].as_f64().unwrap() * 100.0).round() as i32
+            } else if family == CreatureFamily::Spider {
+                // The spider bites with its fangs (#1692 slice 5), halfway out to its front
+                // legs' tips, which are its model's front.
+                front / 2
             } else {
                 front
             };
