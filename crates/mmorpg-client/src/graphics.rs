@@ -860,14 +860,53 @@ mod tests {
                 let (eye, target) = value
                     .split_once('/')
                     .expect("MMORPG_PROFILE_POSE is <eye x,y,z>/<target x,y,z>");
-                ("pose", debug_view(point(eye), point(target)), false)
+                ("pose".to_owned(), debug_view(point(eye), point(target)), false, None)
             });
+            // `MMORPG_PROFILE_REVIEW_POSES=<name>,<name>` also times those fixed poses of
+            // `scripts/review-poses.json` under their own names, each at its `hour` (#1713).
+            let review: Vec<(String, CameraView, bool, Option<f32>)> = std::env::var("MMORPG_PROFILE_REVIEW_POSES")
+                .ok()
+                .map(|names| {
+                    let manifest: serde_json::Value = serde_json::from_str(
+                        &std::fs::read_to_string(
+                            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                                .join("../../scripts/review-poses.json"),
+                        )
+                        .unwrap(),
+                    )
+                    .unwrap();
+                    let point = |value: &serde_json::Value| -> [f32; 3] {
+                        std::array::from_fn(|axis| value[axis].as_f64().unwrap() as f32)
+                    };
+                    names
+                        .split(',')
+                        .map(|name| {
+                            let pose = manifest["poses"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .find(|pose| pose["name"] == name)
+                                .unwrap_or_else(|| panic!("no review pose {name}"));
+                            (
+                                name.to_owned(),
+                                debug_view(point(&pose["eye"]), point(&pose["target"])),
+                                false,
+                                pose["hour"].as_f64().map(|hour| hour as f32),
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             let views: Vec<_> = FRAME_TIME_VIEWS
-                .map(|(name, view)| (name, view, false))
+                .map(|(name, view)| (name.to_owned(), view, false, None))
                 .into_iter()
-                .chain([("starter", starter, false), ("crowd", CROWD_VIEW, true)])
+                .chain([
+                    ("starter".to_owned(), starter, false, None),
+                    ("crowd".to_owned(), CROWD_VIEW, true, None),
+                ])
                 .chain(pose)
-                .filter(|(name, ..)| only.as_deref().is_none_or(|only| only == *name))
+                .chain(review)
+                .filter(|(name, ..)| only.as_deref().is_none_or(|only| only.split(',').any(|only| only == name)))
                 .collect();
             assert!(!views.is_empty(), "MMORPG_PROFILE_VIEW names no view");
             // `MMORPG_PROFILE_SIZE=<width>x<height>` renders another resolution (#1381).
@@ -925,6 +964,18 @@ mod tests {
                 renderer.frame.enable_gpu_timing(&renderer.device);
             }
             let particles_enabled = std::env::var_os("MMORPG_PROFILE_NO_PARTICLES").is_none();
+            // `MMORPG_PROFILE_PHASE3=off` draws without the ground mist, its light shafts and
+            // the reflections' coarser nature (#1713): the same build's before; `both` times
+            // each view without them as `<view>@before`, then with them.
+            let phase3 = std::env::var("MMORPG_PROFILE_PHASE3").unwrap_or_default();
+            let views: Vec<_> = views
+                .into_iter()
+                .flat_map(|(name, view, crowd, hour)| {
+                    let before = (format!("{name}@before"), view, crowd, hour, false);
+                    let after = (name, view, crowd, hour, phase3 != "off");
+                    (phase3 == "both").then_some(before).into_iter().chain([after])
+                })
+                .collect();
             let info = adapter.get_info();
             let (resolved, render_scale) = renderer.frame.quality();
             println!(
@@ -973,7 +1024,8 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join(",")
             };
-            for (name, view, crowd_view) in views {
+            for (name, view, crowd_view, hour, shown) in views {
+                renderer.frame.show_phase3(shown);
                 let presentation = if crowd_view {
                     &mut crowded
                 } else {
@@ -993,6 +1045,9 @@ mod tests {
                         );
                     let begin = Instant::now();
                     let mut frame = presentation.frame(&world, now, view);
+                    if let Some(hour) = hour {
+                        frame.lighting.set_hour(hour);
+                    }
                     frame.particles_animated &= particles_enabled;
                     let rendering = Instant::now();
                     presents.push(ms(rendering - begin));
@@ -1070,7 +1125,10 @@ mod tests {
                         + Duration::from_millis(
                             16 * u64::try_from(samples).expect("benchmark frame count fits u64"),
                         );
-                    let frame = presentation.frame(&world, now, view);
+                    let mut frame = presentation.frame(&world, now, view);
+                    if let Some(hour) = hour {
+                        frame.lighting.set_hour(hour);
+                    }
                     // The timed renderer draws the shot, so the graphics preset applies to it.
                     renderer.render(&target, &frame, &[], view, None).unwrap();
                     let pixels = texture_pixels(

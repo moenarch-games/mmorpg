@@ -17,10 +17,12 @@ use bytemuck::{Pod, Zeroable};
 use mmorpg_presentation::{
     ground::{Ground, Layer, MASK_CUTOFF, OVERLAY_ALPHA},
     lighting::{self, SceneLight},
-    quality::Host,
+    mist::Shape,
+    quality::{Host, Shafts},
 };
 use render_engine::{
     glam::{Mat4, Vec2, Vec3, Vec4},
+    height_fog::{HeightFog, LightShafts, MistShape, MistVolume},
     material::{
         AlphaMode, FlowSpace, StandardMaterial, WaterMaterial, WaterReflections, WaterVolume,
     },
@@ -33,8 +35,8 @@ use render_engine::{
         Scene, ShadowFilter, ShadowMapSizes, Sky, Sun, SunShadows, Tonemapping,
     },
     world::{
-        Appearance, Instance, InstanceId, MaterialId, MeshId, ShadowCasting, SkinId, TextureId,
-        World,
+        Appearance, CoarserLevel, Instance, InstanceId, MaterialId, MeshId, ShadowCasting, SkinId,
+        TextureId, World,
     },
 };
 // The frame's per-draw lookups (meshes, materials, retained nature) are keyed by this process's own
@@ -282,7 +284,8 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
 /// defaults on high (half size, the two nearest planes, every frame); on medium a quarter of
 /// the size and the nearest plane only, since each plane redraws the opaque scene (about
 /// 2–5 ms of GPU time on high at 1280×720 on an RTX 3060 Ti); none on low, which keeps the
-/// environment-only reflection.
+/// environment-only reflection. Both draw nature one level coarser than the camera (#1713,
+/// render-engine #294: `lod_bias` 1, over the links [`NatureGpu::link`] declares).
 fn water_reflections(profile: QualityProfile) -> Option<WaterReflections> {
     match profile {
         QualityProfile::Low => None,
@@ -581,11 +584,12 @@ pub fn scene(lighting: &Lighting, view: CameraView) -> Scene {
 }
 
 /// A preset's screen-space post effects on render-engine (#1698): ambient occlusion at its
-/// quality, emissive bloom.
+/// quality, emissive bloom, and the light shafts through the ground mist (#1713).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Post {
     occlusion: Option<AmbientOcclusion>,
     bloom: Option<Bloom>,
+    shafts: LightShafts,
 }
 
 impl Post {
@@ -603,8 +607,63 @@ impl Post {
                 ..AmbientOcclusion::DEFAULT
             }),
             bloom: preset.bloom.then_some(Bloom::EMISSIVE),
+            shafts: match preset.light_shafts {
+                Shafts::Off => LightShafts::Off,
+                Shafts::Half => LightShafts::Half,
+                Shafts::Full => LightShafts::Full,
+            },
         }
     }
+}
+
+/// render-engine's height fog for one frame seen from `view` (#1713): Greyhaven's authored
+/// ground mist ([`mmorpg_presentation::mist`]) round the camera in the distance fog's colour,
+/// glowing towards the sun; `None` elsewhere, off the world's sky and in other scenes. No
+/// zone-wide layer: the mist volumes only.
+fn height_fog(lighting: &Lighting, view: CameraView) -> Option<HeightFog> {
+    if !(lighting.sky && lighting.mist) {
+        return None;
+    }
+    let elevation = lighting::sun_elevation(DAY_CYCLE.to_sun(lighting.hour).y);
+    let mist = mmorpg_presentation::mist::greyhaven_fog(
+        f64::from(view.eye[0]),
+        f64::from(view.eye[2]),
+        lighting.fog.color,
+        elevation,
+    )?;
+    Some(HeightFog {
+        color: linear3(mist.color),
+        density: 0.,
+        base_height: 0.,
+        falloff: 0.,
+        directional_light_color: Vec4::from(mist.glow),
+        directional_light_exponent: mist.glow_exponent,
+        volumes: mist
+            .volumes
+            .iter()
+            .map(|volume| MistVolume {
+                shape: match volume.shape {
+                    Shape::Box {
+                        min,
+                        max,
+                        falloff,
+                        edge,
+                    } => MistShape::Box {
+                        min: Vec3::from(min),
+                        max: Vec3::from(max),
+                        falloff,
+                        edge,
+                    },
+                    Shape::Sphere { centre, radius } => MistShape::Sphere {
+                        center: Vec3::from(centre),
+                        radius,
+                    },
+                },
+                density: volume.density,
+            })
+            .collect(),
+        shaft_distance: mist.shaft_distance,
+    })
 }
 
 /// One uploaded primitive of a tree or rock level (#49).
@@ -817,8 +876,40 @@ impl NatureGpu {
                 }
             }
         }
+        for levels in &self.levels {
+            for pair in levels.windows(2) {
+                Self::link(world, &pair[0], &pair[1]);
+            }
+        }
         self.complete = true;
         true
+    }
+
+    /// Declares `coarse` the next level of `fine` for the water reflections' mirrored views
+    /// (#1713, render-engine #294, which draw `WaterReflections::lod_bias` levels coarser than
+    /// the camera): part by part at the same index, as the levels' primitives follow one another
+    /// by material (bark, leaf core, leaf cards). A part the coarser level lacks is dropped
+    /// there; one whose counterpart looks different (an impostor's atlas) keeps its own level
+    /// in the mirror. Looks compare the glTF materials' base-colour texture and alpha mode.
+    fn link(world: &mut World, fine: &[NaturePart], coarse: &[NaturePart]) {
+        for (index, part) in fine.iter().enumerate() {
+            let look = |part: &NaturePart| (part.base.base_color_texture, part.base.alpha_mode);
+            let link = match coarse.get(index) {
+                Some(next) if look(next) == look(part) => CoarserLevel::Mesh(next.mesh),
+                Some(_) => continue,
+                None => CoarserLevel::Dropped,
+            };
+            world.set_coarser_level(part.mesh, Some(link));
+        }
+    }
+
+    /// An entry level's uploaded parts, bundled or streamed.
+    fn level(&self, entry: usize, level: usize) -> Option<&[NaturePart]> {
+        self.levels
+            .get(entry)
+            .and_then(|levels| levels.get(level))
+            .or_else(|| self.streamed.get(&(entry, level)))
+            .map(Vec::as_slice)
     }
 
     fn part(
@@ -925,6 +1016,19 @@ impl NatureGpu {
                         .collect(),
                 );
                 self.waiting.remove(&key);
+                // Link it with its streamed neighbours for the reflections (#1713).
+                let (entry, level) = key;
+                for (fine, coarse) in [
+                    (level.checked_sub(1), Some(level)),
+                    (Some(level), Some(level + 1)),
+                ] {
+                    if let (Some(fine), Some(coarse)) = (
+                        fine.and_then(|fine| self.level(entry, fine)),
+                        coarse.and_then(|coarse| self.level(entry, coarse)),
+                    ) {
+                        Self::link(world, fine, coarse);
+                    }
+                }
                 break;
             }
             self.waiting.insert(key, arrivals);
@@ -934,14 +1038,6 @@ impl NatureGpu {
 
     fn parts(&self, draw: &crate::world::NatureDraw) -> Option<&[NaturePart]> {
         self.level(draw.entry, draw.level)
-    }
-
-    fn level(&self, entry: usize, level: usize) -> Option<&[NaturePart]> {
-        self.levels
-            .get(entry)
-            .and_then(|levels| levels.get(level))
-            .or_else(|| self.streamed.get(&(entry, level)))
-            .map(Vec::as_slice)
     }
 
     /// How part `index` of a settled `draw` casts (#1709): into each cascade whose
@@ -1054,6 +1150,10 @@ pub(super) struct FrameRenderer {
     /// #1698's effects are drawn: ambient occlusion, bloom, the fog's sun glow and the ambient
     /// life. Off only for review's before shots.
     phase0: bool,
+    /// The render plan's phase 3 is drawn (#1713): the ground mist ([`height_fog`]), its light
+    /// shafts and nature one level coarser in the water reflections. Off only for review's before
+    /// shots.
+    phase3: bool,
     /// Water v2 is drawn (#1530); off only for review's before shots.
     water_v2: bool,
     /// The preset's foliage look, wind and colour grade (#1705) ...
@@ -1175,6 +1275,7 @@ impl FrameRenderer {
             post: Post::of(mmorpg_presentation::quality::GraphicsQuality::High.preset()),
             post_applied: None,
             phase0: true,
+            phase3: true,
             water_v2: true,
             foliage: FoliageLook::default(),
             color_grading: true,
@@ -1389,6 +1490,17 @@ impl FrameRenderer {
         }
     }
 
+    /// Review only (#1713): draws without the ground mist, its light shafts and the water
+    /// reflections' coarser nature, for before/after shots in one build. Cheap every frame.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn show_phase3(&mut self, shown: bool) {
+        if shown != self.phase3 {
+            self.phase3 = shown;
+            self.apply_post();
+            self.apply_water();
+        }
+    }
+
     /// Review only (#1705): draws without phase 1's foliage wind, backlit leaves,
     /// alpha-to-coverage, kept back-face normals and colour grade, for before/after shots in
     /// one build. Cheap every frame.
@@ -1456,14 +1568,18 @@ impl FrameRenderer {
         self.viewport.set_deband_dither(grade.is_some());
     }
 
-    /// The preset's ambient occlusion and bloom on the viewport (render-engine #232, #233),
-    /// once per change. A device that cannot run the occlusion draws without it.
+    /// The preset's ambient occlusion, bloom and light shafts on the viewport (render-engine
+    /// #232, #233, #279), once per change. A device that cannot run the occlusion or the shafts
+    /// draws without them.
     fn apply_post(&mut self) {
-        let post = if self.phase0 {
+        let mut post = if self.phase0 {
             self.post
         } else {
             Post::default()
         };
+        if !self.phase3 || !self.renderer.capabilities().light_shafts {
+            post.shafts = LightShafts::Off;
+        }
         if self.post_applied == Some(post) {
             return;
         }
@@ -1475,6 +1591,7 @@ impl FrameRenderer {
             eprintln!("graphics quality: no ambient occlusion on this device ({error:?})");
         }
         self.viewport.set_bloom(&self.renderer, post.bloom);
+        self.viewport.set_light_shafts(post.shafts);
     }
 
     /// Review only (#1530): draws the water as before Water v2, without its effects
@@ -1489,10 +1606,14 @@ impl FrameRenderer {
     }
 
     /// The profile's water (#1530): its tier of the water effects (render-engine#229: none on
-    /// low, all but caustics on medium) and its local reflections ([`water_reflections`]).
+    /// low, all but caustics on medium) and its local reflections ([`water_reflections`]), which
+    /// draw nature one level coarser (#1713) unless phase 3 is hidden for review.
     fn apply_water(&mut self) {
         let reflections = if self.water_v2 {
-            water_reflections(self.quality.profile)
+            water_reflections(self.quality.profile).map(|reflections| WaterReflections {
+                lod_bias: if self.phase3 { reflections.lod_bias } else { 0 },
+                ..reflections
+            })
         } else {
             None
         };
@@ -2078,6 +2199,15 @@ impl FrameRenderer {
             absorption: Vec3::from(body.water.absorption),
             scattering: Vec3::from(body.water.scattering),
         }));
+        // The authored ground mist round the camera (#1713), set again only when it changed.
+        let mist = if self.phase3 {
+            height_fog(&frame.lighting, view)
+        } else {
+            None
+        };
+        if self.viewport.height_fog() != mist.as_ref() {
+            self.viewport.set_height_fog(mist);
+        }
         #[cfg(target_arch = "wasm32")]
         marks.push(web_time::Instant::now());
         #[cfg(test)]

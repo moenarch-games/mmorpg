@@ -7,6 +7,8 @@ import {
   LitMaterial,
   loadToneMappingLuts,
   RAW_SUNLIGHT,
+  type HeightFog,
+  type MistVolume,
   type PointLight,
   type SunShadows,
   type ToneMappingLuts,
@@ -106,7 +108,15 @@ type SceneLight = {
   wind: Wind;
   /** Greyhaven's grade (#1705, `mmorpg_presentation::grading`), three-lighting's `Lighting.colorGrading`. */
   grade: ColorGrading;
+  /**
+   * Greyhaven's authored ground mist round the camera (#1713, `mmorpg_presentation::mist`): three-lighting's height
+   * fog without a layer, its colour still sRGB; null away from it. WebGL 2 draws its glow without light shafts.
+   */
+  mist: (Omit<HeightFog, "color"> & { color: Vec3; volumes: MistVolume[] }) | null;
 };
+
+/** Floats `wasm.sceneLight` packs per mist volume. */
+const MIST_VOLUME_FLOATS = 10;
 
 /** A packed `grading::Grade` section: saturation, contrast, gamma, gain, lift. */
 function gradeSection(v: ArrayLike<number>, at: number): ColorGradingSection {
@@ -128,6 +138,25 @@ function sceneLight(toSunUp: number, frame: LightingFrame, eye: THREE.Vector3): 
       global: { exposure: v[38]!, temperature: v[39]!, tint: v[40]!, postSaturation: v[41]! },
       shadows: gradeSection(v, 42), midtones: gradeSection(v, 47), highlights: gradeSection(v, 52),
     },
+    mist: mist(v),
+  };
+}
+
+/** The mist block after the grade: its volume count, colour, glow, exponent, then each volume. */
+function mist(v: Float32Array): SceneLight["mist"] {
+  const count = v[57]!;
+  if (count === 0) return null;
+  const volumes: MistVolume[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const at = 66 + index * MIST_VOLUME_FLOATS;
+    const density = v[at + 9]!;
+    volumes.push(v[at] === 0
+      ? { shape: "box", min: [v[at + 1]!, v[at + 2]!, v[at + 3]!], max: [v[at + 4]!, v[at + 5]!, v[at + 6]!], falloff: v[at + 7]!, edge: v[at + 8]!, density }
+      : { shape: "sphere", center: [v[at + 1]!, v[at + 2]!, v[at + 3]!], radius: v[at + 4]!, density });
+  }
+  return {
+    color: [v[58]!, v[59]!, v[60]!], directionalLightColor: [v[61]!, v[62]!, v[63]!, v[64]!], directionalLightExponent: v[65]!,
+    volumes,
   };
 }
 
@@ -436,6 +465,13 @@ export class GreyhavenLighting {
     const graded = atmosphere && this.#grading;
     lighting.colorGrading = graded ? light.grade : DEFAULT_COLOR_GRADING;
     lighting.debandDither = graded;
+    // The authored ground mist (#1713), as the native scene's height fog: volumes only, no layer, glow without shafts.
+    const mist = fog ? light.mist : null;
+    lighting.heightFog = mist ? {
+      ...mist,
+      color: [linear(mist.color[0]), linear(mist.color[1]), linear(mist.color[2])],
+      density: 0,
+    } : null;
     const lights: PointLight[] = [];
     if (pointLights) {
       for (let index = 0; index + 8 <= pointLights.length; index += 8) {

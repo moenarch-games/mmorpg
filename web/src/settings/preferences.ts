@@ -54,6 +54,8 @@ export type QualityPreset = {
   ambientParticles: boolean;
   ambientOcclusion: "off" | "low" | "medium" | "high";
   bloom: boolean;
+  /** render-engine's light shafts through the ground mist (#1713); WebGL 2 draws the mist's glow without them. */
+  lightShafts: "off" | "half" | "full";
   /** Foliage wind, backlit leaves, alpha-to-coverage edges and Greyhaven's colour grade (#1705), on both renderers. */
   foliageWind: boolean;
   backlitLeaves: boolean;

@@ -114,7 +114,7 @@ export function warmActionBar(frames: number) {
   return { bar, latest, first, redecoded };
 }
 
-/** Largest reply copied from the shared lighting binding over a lap of the Outpost grade. */
+/** Largest reply copied from the shared lighting binding over a lap of the Outpost grade, the camera passing the Wolfrun ruins' mist (#1713). */
 export function largestSceneLightReply(frames: number): number {
   let bytes = 0;
   const { noonElevationDegrees, moonLagHours } = lightingTables();

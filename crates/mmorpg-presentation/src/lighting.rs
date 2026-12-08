@@ -270,22 +270,42 @@ pub struct SceneLight {
 /// the colour with its strength in alpha, and the exponent.
 #[must_use]
 pub fn sun_glow(elevation: f32) -> ([f32; 4], f32) {
-    let smooth = |edge0: f32, edge1: f32, x: f32| {
-        let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    let up = smooth(-2.0, 1.0, elevation);
-    let golden = 1.0 - smooth(4.0, 30.0, elevation);
-    let color = blend_rgb(SUN_GLOW_NOON, SUN_GLOW_GOLDEN, golden);
+    let golden = golden_hour(elevation);
+    let color = sun_glow_color(elevation);
     (
         [
             color[0],
             color[1],
             color[2],
-            up * blend(SUN_GLOW_STRENGTH[0], SUN_GLOW_STRENGTH[1], golden),
+            sun_up(elevation) * blend(SUN_GLOW_STRENGTH[0], SUN_GLOW_STRENGTH[1], golden),
         ],
         blend(SUN_GLOW_EXPONENT[0], SUN_GLOW_EXPONENT[1], golden),
     )
+}
+
+/// The sun glow's linear colour at a sun `elevation` in degrees: pale at noon, amber at golden
+/// hour ([`sun_glow`], and the ground mist's, [`crate::mist`]).
+#[must_use]
+pub fn sun_glow_color(elevation: f32) -> [f32; 3] {
+    blend_rgb(SUN_GLOW_NOON, SUN_GLOW_GOLDEN, golden_hour(elevation))
+}
+
+/// How far the sun is up at `elevation` degrees for its glow: 0 once it has set, 1 a degree
+/// above the horizon.
+#[must_use]
+pub fn sun_up(elevation: f32) -> f32 {
+    smoothstep(-2.0, 1.0, elevation)
+}
+
+/// How golden the hour is at a sun `elevation` in degrees: 1 low in the sky, 0 from 30°.
+#[must_use]
+pub fn golden_hour(elevation: f32) -> f32 {
+    1.0 - smoothstep(4.0, 30.0, elevation)
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// The sun glow's colour at noon and at golden hour, linear RGB ...

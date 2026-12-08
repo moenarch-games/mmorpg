@@ -4,7 +4,7 @@
 //! browser keeps only its three.js bindings.
 
 use mmorpg_presentation::{
-    clock, lighting,
+    clock, lighting, mist,
     quality::Host,
     units::{
         chores::Chores,
@@ -306,7 +306,11 @@ pub fn plant_foliage(key: &str, height: f32) -> Vec<f32> {
 
 /// One frame's shared lighting and fog, packed as scalars and RGB triples for the
 /// Three.js binding. The Outpost grade follows the projected player in Greyhaven, the forest
-/// interior's grade the camera's eye (`eye_x`, `eye_z`, #1705).
+/// interior's grade the camera's eye (`eye_x`, `eye_z`, #1705), and so does the ground mist
+/// (#1713, `mmorpg_presentation::mist`): after the grade its volume count (0 without mist),
+/// sRGB colour, glow (linear colour and strength), glow exponent, then per volume
+/// [`MIST_VOLUME_FLOATS`] floats: 0 and a box's min, max, falloff and edge, or 1 and a sphere's
+/// centre and radius, then 0s; last its density.
 #[wasm_bindgen(js_name = sceneLight)]
 #[must_use]
 #[allow(clippy::too_many_arguments)]
@@ -333,7 +337,11 @@ pub fn scene_light(
     };
     let light = lighting::SceneLight::new(to_sun_up, interior, sky, raw_sunlight, outpost);
     let fog = lighting::Fog::at(hour, outpost);
-    let mut out = Vec::with_capacity(57);
+    let mist = (greyhaven && sky)
+        .then(|| mist::greyhaven_fog(eye_x, eye_z, fog.color, light.elevation))
+        .flatten();
+    let volumes = mist.as_ref().map_or(0, |mist| mist.volumes.len());
+    let mut out = Vec::with_capacity(SCENE_LIGHT_FLOATS + volumes * MIST_VOLUME_FLOATS);
     out.extend([
         light.ev100,
         light.transmission,
@@ -367,8 +375,44 @@ pub fn scene_light(
     out.extend(
         mmorpg_presentation::grading::greyhaven(light.elevation, forest, interior).to_array(),
     );
+    // The ground mist (#1713): three-lighting's `heightFog` without a layer.
+    out.push(volumes as f32);
+    match &mist {
+        Some(mist) => {
+            out.extend(mist.color);
+            out.extend(mist.glow);
+            out.push(mist.glow_exponent);
+            for volume in &mist.volumes {
+                match volume.shape {
+                    mist::Shape::Box {
+                        min,
+                        max,
+                        falloff,
+                        edge,
+                    } => {
+                        out.push(0.);
+                        out.extend(min);
+                        out.extend(max);
+                        out.extend([falloff, edge]);
+                    }
+                    mist::Shape::Sphere { centre, radius } => {
+                        out.push(1.);
+                        out.extend(centre);
+                        out.extend([radius, 0., 0., 0., 0.]);
+                    }
+                }
+                out.push(volume.density);
+            }
+        }
+        None => out.extend([0.; 8]),
+    }
     out
 }
+
+/// [`scene_light`]'s floats without mist volumes ...
+const SCENE_LIGHT_FLOATS: usize = 66;
+/// ... and per mist volume.
+const MIST_VOLUME_FLOATS: usize = 10;
 
 #[cfg(test)]
 mod tests {
@@ -383,8 +427,13 @@ mod tests {
         assert_eq!(tables["signalHorn"]["item"], "equipment.tool.signal-horn");
         assert!(!tables["chores"].as_array().unwrap().is_empty());
         assert_eq!(
+            scene_light(1., 0., true, 1., 12., None, None, 600., 0.).len(),
+            SCENE_LIGHT_FLOATS
+        );
+        // At the Wolfrun ruins the mist's volumes follow (#1713).
+        assert_eq!(
             scene_light(1., 0., true, 1., 12., None, None, -92., 48.).len(),
-            57
+            SCENE_LIGHT_FLOATS + mist::greyhaven()[0].volumes.len() * MIST_VOLUME_FLOATS
         );
         assert_eq!(
             tables["throwables"]["carriers"],

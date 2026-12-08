@@ -542,6 +542,23 @@ retained instances). `greyhaven_phase1_shots` (`MMORPG_PHASE1_SHOTS=<dir>`, `--i
 `MMORPG_PHASE1_FEATURES=1` for each feature alone and the ambient occlusion under render-scale
 steps) shoots the ruins' key-art poses and the woods before and after.
 
+**Ground mist, light shafts and reflection levels (#1713).** `mmorpg_presentation::mist` reads
+the authored mist in `content/greyhaven/mist.json` (the Wolfrun ruins and Stillwater Lake) and,
+like the ambient life, draws an area's volumes while the camera is within its reach, faded out
+over the outer metres; there is no zone-wide fog layer. The frame renderer hands them to
+render-engine's height fog (`Viewport::set_height_fog`, render-engine #295) in the distance fog's
+colour at the hour (the Outpost grade's included), lifted towards a pale green-grey by day, with
+the area's own sun glow, stronger than the distance fog's. The preset's `lightShafts` marches that
+glow through the sun's shadow cascades (`Viewport::set_light_shafts`, #296): off on low, half
+resolution on medium, full on high, where the device can. The water reflections draw nature one
+level coarser than the camera (render-engine #297, `WaterReflections::lod_bias` 1): `NatureGpu`
+links each tree and rock level's parts to the next level's by index where they share a material,
+drops a part the coarser level lacks and leaves an impostor's atlas unlinked. Every mist volume
+costs every lit fragment in view, so an area keeps few (a hard-faced box costs one slab test, a
+soft one two, a sunk sphere less). `outpost_frame_time` takes `MMORPG_PROFILE_REVIEW_POSES` (named
+review poses at their hours) and `MMORPG_PROFILE_PHASE3=off|both` (without these effects, or each
+view without then with them) for before/after timings and shots (`docs/reviews/ruins-atmosphere/`).
+
 **Ambient life (#1698).** `mmorpg_presentation::ambient_life` derives sites from the placed
 woods (40 m cells: dust and fireflies where at least eight trees stand, leaves under four
 broadleaves, butterflies in clearings and at the wood's edge) and the still water
