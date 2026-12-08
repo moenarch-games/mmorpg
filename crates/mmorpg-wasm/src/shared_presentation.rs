@@ -4,7 +4,7 @@
 //! browser keeps only its three.js bindings.
 
 use mmorpg_presentation::{
-    clock, lighting,
+    clock, lighting, mist,
     quality::Host,
     units::{
         chores::Chores,
@@ -274,9 +274,14 @@ pub fn lighting_tables() -> String {
 }
 
 /// One frame's shared lighting and fog, packed as scalars and RGB triples for the
-/// Three.js binding. The Outpost grade follows the projected player in Greyhaven.
+/// Three.js binding. The Outpost grade follows the projected player in Greyhaven, the ground
+/// mist (#1713, `mmorpg_presentation::mist`) the camera at `eye_x`, `eye_z`: after the sun glow
+/// its volume count (0 without mist), sRGB colour, glow (linear colour and strength), glow
+/// exponent, then per volume [`MIST_VOLUME_FLOATS`] floats: 0 and a box's min, max, falloff
+/// and edge, or 1 and a sphere's centre and radius, then 0s; last its density.
 #[wasm_bindgen(js_name = sceneLight)]
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn scene_light(
     to_sun_up: f32,
     interior: f32,
@@ -285,6 +290,8 @@ pub fn scene_light(
     hour: f32,
     viewer_x: Option<f64>,
     viewer_z: Option<f64>,
+    eye_x: Option<f64>,
+    eye_z: Option<f64>,
 ) -> Vec<f32> {
     let outpost = match (viewer_x, viewer_z) {
         (Some(x), Some(z)) if crate::scenery::hosted_scenery().greyhaven() => {
@@ -294,7 +301,14 @@ pub fn scene_light(
     };
     let light = lighting::SceneLight::new(to_sun_up, interior, sky, raw_sunlight, outpost);
     let fog = lighting::Fog::at(hour, outpost);
-    let mut out = Vec::with_capacity(32);
+    let mist = match (eye_x, eye_z) {
+        (Some(x), Some(z)) if sky && crate::scenery::hosted_scenery().greyhaven() => {
+            mist::greyhaven_fog(x, z, fog.color, light.elevation)
+        }
+        _ => None,
+    };
+    let volumes = mist.as_ref().map_or(0, |mist| mist.volumes.len());
+    let mut out = Vec::with_capacity(SCENE_LIGHT_FLOATS + volumes * MIST_VOLUME_FLOATS);
     out.extend([
         light.ev100,
         light.transmission,
@@ -315,8 +329,44 @@ pub fn scene_light(
     // The fog's sun glow (#1698): colour and strength, then exponent.
     out.extend(light.sun_glow);
     out.push(light.sun_glow_exponent);
+    // The ground mist (#1713): three-lighting's `heightFog` without a layer.
+    out.push(volumes as f32);
+    match &mist {
+        Some(mist) => {
+            out.extend(mist.color);
+            out.extend(mist.glow);
+            out.push(mist.glow_exponent);
+            for volume in &mist.volumes {
+                match volume.shape {
+                    mist::Shape::Box {
+                        min,
+                        max,
+                        falloff,
+                        edge,
+                    } => {
+                        out.push(0.);
+                        out.extend(min);
+                        out.extend(max);
+                        out.extend([falloff, edge]);
+                    }
+                    mist::Shape::Sphere { centre, radius } => {
+                        out.push(1.);
+                        out.extend(centre);
+                        out.extend([radius, 0., 0., 0., 0.]);
+                    }
+                }
+                out.push(volume.density);
+            }
+        }
+        None => out.extend([0.; 8]),
+    }
     out
 }
+
+/// [`scene_light`]'s floats without mist volumes ...
+const SCENE_LIGHT_FLOATS: usize = 41;
+/// ... and per mist volume.
+const MIST_VOLUME_FLOATS: usize = 10;
 
 #[cfg(test)]
 mod tests {
@@ -330,7 +380,10 @@ mod tests {
         assert_eq!(tables["hair"]["parted"], "hair.simple-parted");
         assert_eq!(tables["signalHorn"]["item"], "equipment.tool.signal-horn");
         assert!(!tables["chores"].as_array().unwrap().is_empty());
-        assert_eq!(scene_light(1., 0., true, 1., 12., None, None).len(), 32);
+        assert_eq!(
+            scene_light(1., 0., true, 1., 12., None, None, None, None).len(),
+            SCENE_LIGHT_FLOATS
+        );
         assert_eq!(
             tables["throwables"]["carriers"],
             json!(["dagger", "dagger.twin", "bow-and-quiver.dagger.twin"])

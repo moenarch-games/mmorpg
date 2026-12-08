@@ -1548,6 +1548,7 @@ export class WorldView {
       interior: Math.max(this.#zone?.scene?.interior([self.x, self.feetY, self.z]) ?? 0, this.#zone?.inn.interior([self.x, self.feetY, self.z]) ?? 0),
       fog: !this.#plan,
       viewer: this.#arena ? null : [self.x, self.z],
+      eye: [view.eye[0], view.eye[2]],
       // Low world detail lights no lamps or fires: each local light is shaded on every lit pixel near it.
       pointLights: this.#worldDetail === "low" ? null : this.#zone?.inn.pointLights(this.#zone?.scene?.pointLights(this.#seconds, animate) ?? new Float32Array()) ?? this.#zone?.scene?.pointLights(this.#seconds, animate) ?? null,
       // Water ripples move with the presentation clock; reduced motion holds them still (#1342).

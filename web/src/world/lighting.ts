@@ -7,6 +7,8 @@ import {
   LitMaterial,
   loadToneMappingLuts,
   RAW_SUNLIGHT,
+  type HeightFog,
+  type MistVolume,
   type PointLight,
   type SunShadows,
   type ToneMappingLuts,
@@ -98,11 +100,19 @@ type SceneLight = {
   sunlight: Vec3; ambientColor: Vec3; sunColor: Vec3; moonColor: Vec3; bounceColor: Vec3; fogColor: Vec3;
   /** The fog's warm haze towards the sun (#1698, three-lighting `directionalLightColor`): colour, strength in alpha. */
   sunGlow: Vec4; sunGlowExponent: number;
+  /**
+   * Greyhaven's authored ground mist round the camera (#1713, `mmorpg_presentation::mist`): three-lighting's height
+   * fog without a layer, its colour still sRGB; null away from it. WebGL 2 draws its glow without light shafts.
+   */
+  mist: (Omit<HeightFog, "color"> & { color: Vec3; volumes: MistVolume[] }) | null;
 };
 
+/** Floats `wasm.sceneLight` packs per mist volume. */
+const MIST_VOLUME_FLOATS = 10;
+
 function sceneLight(toSunUp: number, frame: LightingFrame): SceneLight {
-  const { hour, interior, sky, viewer } = frame;
-  const v = wasm.sceneLight(toSunUp, interior, sky, RAW_SUNLIGHT, hour, viewer?.[0], viewer?.[1]);
+  const { hour, interior, sky, viewer, eye } = frame;
+  const v = wasm.sceneLight(toSunUp, interior, sky, RAW_SUNLIGHT, hour, viewer?.[0], viewer?.[1], eye?.[0], eye?.[1]);
   // The wasm binding returns adjacent RGB triples after the scalar fields.
   const rgb = (at: number): Vec3 => [v[at]!, v[at + 1]!, v[at + 2]!];
   return {
@@ -110,6 +120,25 @@ function sceneLight(toSunUp: number, frame: LightingFrame): SceneLight {
     ambientNits: v[5]!, sunLux: v[6]!, moonLux: v[7]!, fogDensity: v[8]!,
     sunlight: rgb(9), ambientColor: rgb(12), sunColor: rgb(15), moonColor: rgb(18), bounceColor: rgb(21), fogColor: rgb(24),
     sunGlow: [v[27]!, v[28]!, v[29]!, v[30]!], sunGlowExponent: v[31]!,
+    mist: mist(v),
+  };
+}
+
+/** The mist block after the sun glow: its volume count, colour, glow, exponent, then each volume. */
+function mist(v: Float32Array): SceneLight["mist"] {
+  const count = v[32]!;
+  if (count === 0) return null;
+  const volumes: MistVolume[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const at = 41 + index * MIST_VOLUME_FLOATS;
+    const density = v[at + 9]!;
+    volumes.push(v[at] === 0
+      ? { shape: "box", min: [v[at + 1]!, v[at + 2]!, v[at + 3]!], max: [v[at + 4]!, v[at + 5]!, v[at + 6]!], falloff: v[at + 7]!, edge: v[at + 8]!, density }
+      : { shape: "sphere", center: [v[at + 1]!, v[at + 2]!, v[at + 3]!], radius: v[at + 4]!, density });
+  }
+  return {
+    color: [v[33]!, v[34]!, v[35]!], directionalLightColor: [v[36]!, v[37]!, v[38]!, v[39]!], directionalLightExponent: v[40]!,
+    volumes,
   };
 }
 
@@ -182,6 +211,8 @@ export type LightingFrame = {
   hour: number; sky: boolean; interior: number; fog: boolean; pointLights: Float32Array | null; seconds?: number;
   /** Projected player's X and Z in metres, absent on the character stage and in the arena. */
   viewer: readonly [number, number] | null;
+  /** The camera's X and Z in metres for the ground mist (#1713); none without. */
+  eye?: readonly [number, number] | null;
 };
 
 const negate = ([x, y, z]: Vec3): Vec3 => [-x, -y, -z];
@@ -358,6 +389,13 @@ export class GreyhavenLighting {
       // The warm haze towards the sun (#1698), as the native scene's.
       directionalLightColor: this.#sunGlowHidden ? [0, 0, 0, 0] : light.sunGlow,
       directionalLightExponent: light.sunGlowExponent,
+    } : null;
+    // The authored ground mist (#1713), as the native scene's height fog: volumes only, no layer, glow without shafts.
+    const mist = fog ? light.mist : null;
+    lighting.heightFog = mist ? {
+      ...mist,
+      color: [linear(mist.color[0]), linear(mist.color[1]), linear(mist.color[2])],
+      density: 0,
     } : null;
     const lights: PointLight[] = [];
     if (pointLights) {
