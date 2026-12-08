@@ -320,15 +320,19 @@ class PresentedZone {
     if (at) { this.loadKitsNearPoint(at); }
   }
 
-  /** Review only: every region's art and every placed kit, wherever the avatar stands (#1598). */
-  fetchAllArt(): void {
+  /**
+   * Review only: every region's art and every placed kit, wherever the avatar stands (#1598). Resolves once every
+   * placed kit has loaded or failed, at most a minute on: review shots waited only for the ambient animals, and the
+   * first Wolfrun ruins pose was shot before the monuments and shrine kits had arrived (#1705).
+   */
+  fetchAllArt(): Promise<void> {
     this.#regions?.fetch(null);
-    for (const entry of this.#placedKits) {
-      if (!entry.requested) {
-        entry.requested = true;
-        void entry.kit.load();
-      }
-    }
+    const loads = this.#placedKits.map((entry) => {
+      entry.requested = true;
+      return entry.kit.load();
+    });
+    const limit = new Promise((done) => setTimeout(done, 60_000));
+    return Promise.race([Promise.allSettled(loads), limit]).then(() => undefined);
   }
   artProgress(id: number | null): { loaded: number; total: number } {
     return this.#regions?.progress(id) ?? { loaded: 0, total: 0 };

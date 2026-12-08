@@ -775,6 +775,10 @@ impl WorldScene {
             outpost,
         );
         lighting.mist = self.greyhaven;
+        if self.greyhaven {
+            lighting.forest =
+                mmorpg_presentation::grading::forest_weight(f64::from(eye[0]), f64::from(eye[2]));
+        }
         lighting.interior = if self.greyhaven {
             mmorpg_presentation::lights::cave_interior(viewer)
         } else {

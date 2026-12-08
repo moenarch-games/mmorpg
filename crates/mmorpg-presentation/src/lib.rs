@@ -29,7 +29,9 @@ pub mod enclosed;
 #[cfg(test)]
 mod fetched_bundles;
 mod fine;
+pub mod foliage;
 pub mod geometry;
+pub mod grading;
 pub mod grass;
 pub mod ground;
 mod handholds;

@@ -377,6 +377,14 @@ impl WorldRenderer {
             .with(|world, _| world.set_render_effects(shown));
     }
 
+    /// Review only (#1705): hides or shows the foliage wind, backlit leaves, alpha-to-coverage,
+    /// kept back-face normals and colour grade, so one build shoots the world before and after.
+    #[wasm_bindgen(js_name = setFoliageEffects)]
+    pub fn set_foliage_effects(&self, shown: bool) {
+        self.running
+            .with(|world, _| world.set_foliage_effects(shown));
+    }
+
     /// Review only (#1530): draws the sky and lights at `hour` instead of the zone's, as the
     /// WebGL 2 page's presentation time does; NaN follows the zone again.
     #[wasm_bindgen(js_name = setReviewHour)]

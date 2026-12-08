@@ -56,6 +56,11 @@ export type QualityPreset = {
   bloom: boolean;
   /** render-engine's light shafts through the ground mist (#1713); WebGL 2 draws the mist's glow without them. */
   lightShafts: "off" | "half" | "full";
+  /** Foliage wind, backlit leaves, alpha-to-coverage edges and Greyhaven's colour grade (#1705), on both renderers. */
+  foliageWind: boolean;
+  backlitLeaves: boolean;
+  alphaToCoverage: boolean;
+  colorGrading: boolean;
   renderScale: number;
   textureAnisotropy: number;
 };
@@ -129,8 +134,8 @@ export type ClientPreferences = {
   graphicsQuality: GraphicsQuality;
   /** Whether `graphicsQuality` is the device's suggestion (`graphics.quality` is `auto`). */
   graphicsQualityAuto: boolean;
-  /** The preset's renderer side: shadow profile, level-of-detail bias, ground texture anisotropy and ambient particles. */
-  quality: Pick<QualityPreset, "shadows" | "lodBias" | "textureAnisotropy" | "ambientParticles">;
+  /** The preset's renderer side: shadow profile, level-of-detail bias, ground texture anisotropy, ambient particles and the foliage look and grade (#1705). */
+  quality: Pick<QualityPreset, "shadows" | "lodBias" | "textureAnisotropy" | "ambientParticles" | "foliageWind" | "backlitLeaves" | "alphaToCoverage" | "colorGrading">;
   /** Ground detail (`graphics.world_detail`, else the preset's): the grass field's reach and density, or none. */
   worldDetail: WorldDetail;
   /** The 3D scene's share of the canvas resolution, or dynamic (`graphics.render_scale`, #1107, else the preset's). */
@@ -204,7 +209,10 @@ export function clientPreferences(values: Readonly<Record<string, SettingValue>>
     maxPixelRatio: RENDER_RESOLUTION_PIXEL_RATIO[resolution?.type === "choice" && isRenderResolution(resolution.value) ? resolution.value : "balanced"],
     graphicsQuality,
     graphicsQualityAuto: chosen === null,
-    quality: { shadows: preset.shadows, lodBias: preset.lodBias, textureAnisotropy: preset.textureAnisotropy, ambientParticles: preset.ambientParticles },
+    quality: {
+      shadows: preset.shadows, lodBias: preset.lodBias, textureAnisotropy: preset.textureAnisotropy, ambientParticles: preset.ambientParticles,
+      foliageWind: preset.foliageWind, backlitLeaves: preset.backlitLeaves, alphaToCoverage: preset.alphaToCoverage, colorGrading: preset.colorGrading,
+    },
     // `preset` (the default) and `scale_preset` follow the graphics quality; another choice overrides it.
     worldDetail: detail?.type === "choice" && isGraphicsQuality(detail.value) ? detail.value : preset.worldDetail,
     renderScale: scale?.type === "choice" && Object.hasOwn(RENDER_SCALE_CHOICES, scale.value)

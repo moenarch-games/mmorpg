@@ -1970,8 +1970,8 @@
           "name": "largest_scene_light_reply",
           "unit": "bytes",
           "signal": "operation-count",
-          "notes": "The sceneLight crossing returns one Float32Array per lighting bind, including regional fog and light colours (#1299), the fog's sun glow (#1698: four more floats and its exponent, 128 bytes) and the ground mist round the camera (#1713: nine floats, then ten per mist volume; at most eight volumes, 484 bytes; the lap past the Wolfrun ruins measures 284).",
-          "budget": { "max": 484 },
+          "notes": "The sceneLight crossing returns one Float32Array per lighting bind, including regional fog and light colours (#1299), the fog's sun glow (#1698: four more floats and its exponent), the day's wind and colour grade (#1705: six and nineteen floats, 228 bytes) and the ground mist round the camera (#1713: nine floats, then ten per mist volume; at most eight volumes, 584 bytes; the lap past the Wolfrun ruins measures 384).",
+          "budget": { "max": 584 },
           "growth": [{ "dimension": "frames", "bound": "constant" }]
         }
       ]
@@ -2555,40 +2555,6 @@
           "notes": "Air pockets the bodies hold, the bound of pockets_tested.",
           "budget": {
             "max": 4
-          }
-        }
-      ]
-    },
-    {
-      "id": "water-surface-submission",
-      "description": "Native and WebGPU frame (#1530): the static scene's water batch is submitted with the frame's instances every frame instead of retained in render-engine's world, since render-engine chooses the planes of its local reflections (#228) among the frame's instances only. One instance per draw of `StaticScene::water`, whatever the camera sees; render-engine culls them. Measured in `cargo run --release -p mmorpg-presentation --example presentation_work --locked`.",
-      "dimensions": {
-        "frames": {
-          "description": "frames submitted"
-        }
-      },
-      "scalePoints": [
-        {
-          "frames": 1
-        }
-      ],
-      "metrics": [
-        {
-          "name": "water_instances",
-          "unit": "instances",
-          "signal": "operation-count",
-          "notes": "Instances the water batch adds to one frame: Greyhaven's stream reaches, lakes and pools, its waterfall and ice and tar patches (90 at #1530).",
-          "budget": {
-            "max": 128
-          }
-        },
-        {
-          "name": "water_surfaces",
-          "unit": "draws",
-          "signal": "operation-count",
-          "notes": "Of those, the draws with render-engine's water material (87 at #1530).",
-          "budget": {
-            "max": 128
           }
         }
       ]

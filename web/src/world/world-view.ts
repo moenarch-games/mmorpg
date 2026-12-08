@@ -45,6 +45,7 @@ import { type RaidSiteSpots, raidSiteAt } from "./raid-aid";
 import type { RaidPrepSpots } from "./raid-prep";
 import { RaidSigns } from "./raid-signs";
 import { useBundleKtx2Loader } from "./static-bundle";
+import { setFoliageLook, setPlantFoliage } from "./instanced-levels";
 import { SkyLayer } from "./sky";
 import { SharedUnits, type AnimationBlend, type ImportedModelKind, type Loadout, type ViewerAnimation, type ViewerLook } from "./unit-presenter";
 
@@ -285,6 +286,8 @@ export class WorldView {
   readonly #ambientLife = new AmbientLife();
   /** Review only (#1698): the sun glow and ambient life are drawn. */
   #renderEffects = true;
+  /** Review only (#1705): phase 1's foliage and grade hidden for before shots. */
+  #foliageEffects = true;
   readonly #raidSigns = new RaidSigns();
   /** The latest projection's minimap dot classes by entity key (#1280). */
   #dots: { projection: ProjectionView | null; classes: ReadonlyMap<string, MinimapDotClass> } = { projection: null, classes: new Map() };
@@ -413,6 +416,8 @@ export class WorldView {
   constructor(renderer: ThreeSceneRenderer, camera: THREE.PerspectiveCamera, lighting: GreyhavenLighting, elements: WorldViewElements) {
     this.#renderer = renderer;
     this.#lighting = lighting;
+    // The page's plants (#1705): kits built from now on draw their trees, bushes and meadow cards as foliage.
+    setPlantFoliage((key, height) => wasm.plantFoliage(key, height));
     this.#models.configureRenderer(renderer);
     // Every asset-tooling bundle may ship KTX2 textures (asset-tooling#511); they share this transcoder.
     useBundleKtx2Loader(this.#models.ktx2Loader);
@@ -642,11 +647,25 @@ export class WorldView {
   setGraphicsQuality(preferences: GraphicsPreferences): void {
     const { quality } = preferences;
     this.#lighting.setQuality(quality.shadows);
+    this.#lighting.setFoliage(quality.foliageWind, quality.colorGrading);
+    this.#graphics = preferences;
+    this.#applyFoliageLook();
     this.#lodBias = quality.lodBias;
     this.#textureAnisotropy = quality.textureAnisotropy;
     this.#zone?.ground?.setAnisotropy(quality.textureAnisotropy);
     this.#graphics = preferences;
     this.#gpu?.setGraphicsQuality(preferences);
+  }
+
+  /** The preset's backlit leaves and alpha-to-coverage edges on the WebGL 2 page's plants (#1705), unless a review hides them. */
+  #applyFoliageLook(): void {
+    const quality = this.#graphics?.quality;
+    const shown = this.#foliageEffects;
+    setFoliageLook({
+      backlight: shown && (quality?.backlitLeaves ?? true),
+      coverage: shown && (quality?.alphaToCoverage ?? true),
+      keep: shown,
+    });
   }
 
   setAudioPreferences(preferences: AudioPreferences): void {
@@ -1548,7 +1567,6 @@ export class WorldView {
       interior: Math.max(this.#zone?.scene?.interior([self.x, self.feetY, self.z]) ?? 0, this.#zone?.inn.interior([self.x, self.feetY, self.z]) ?? 0),
       fog: !this.#plan,
       viewer: this.#arena ? null : [self.x, self.z],
-      eye: [view.eye[0], view.eye[2]],
       // Low world detail lights no lamps or fires: each local light is shaded on every lit pixel near it.
       pointLights: this.#worldDetail === "low" ? null : this.#zone?.inn.pointLights(this.#zone?.scene?.pointLights(this.#seconds, animate) ?? new Float32Array()) ?? this.#zone?.scene?.pointLights(this.#seconds, animate) ?? null,
       // Water ripples move with the presentation clock; reduced motion holds them still (#1342).
@@ -2029,6 +2047,13 @@ export class WorldView {
         this.#renderEffects = shown;
         this.#lighting.setSunGlow(shown);
         this.#gpu?.setRenderEffects(shown);
+      },
+      /** Review only (#1705): hides or shows the foliage wind and colour grade on either renderer, and on WebGPU the backlit leaves, alpha-to-coverage and kept back faces. */
+      setFoliageEffects: (shown: boolean) => {
+        this.#foliageEffects = shown;
+        this.#applyFoliageLook();
+        this.#lighting.setFoliageEffects(shown);
+        this.#gpu?.setFoliageEffects(shown);
       },
       /** The WebGL 2 page's ambient life (#1698): its running emitters and last frame's work. */
       ambientLife: () => this.#ambientLife.work,

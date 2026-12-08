@@ -16,6 +16,9 @@ pub struct Lighting {
     pub interior: f32,
     /// Blend of Greyhaven's local Outpost grade at the projected viewer.
     pub(crate) outpost: f32,
+    /// How far the projected viewer stands inside a forest interior (the Wolfrun ruins), for
+    /// its warmer, darker grade (`mmorpg_presentation::grading`, #1705).
+    pub forest: f32,
     pub fog: Fog,
     /// Greyhaven's authored ground mist draws round the camera (#1713,
     /// `mmorpg_presentation::mist`); other scenes have none.
@@ -47,6 +50,7 @@ impl Lighting {
             sky: true,
             interior: 0.,
             outpost,
+            forest: 0.,
             fog: Fog::at(hour, outpost),
             mist: false,
             point_lights: Vec::new(),

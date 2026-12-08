@@ -37,9 +37,10 @@ for (const frames of [16, 64, 256]) {
     expect(first.panelRenders).toBe(9 + 3);
     expect(submitted).toBe(2);
     expect({ largestFrameStageCalls, panelRenders, rootRebuilds }).toEqual({ largestFrameStageCalls: 8, panelRenders: 0, rootRebuilds: 0 });
-    // One reply per lighting bind: 27 floats, plus the fog's sun glow (#1698: colour, strength, exponent), plus the
-    // ground mist (#1713: nine floats, then ten per volume, at most eight volumes).
-    expect(largestSceneLightReply(frames)).toBeLessThanOrEqual(484);
+    // One reply per lighting bind: 27 floats, the fog's sun glow (#1698: colour, strength, exponent), the day's wind
+    // (#1705: six floats) and colour grade (nineteen), then the ground mist (#1713: nine floats, then ten per volume,
+    // at most eight volumes).
+    expect(largestSceneLightReply(frames)).toBeLessThanOrEqual(584);
   });
 }
 

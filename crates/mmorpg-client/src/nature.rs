@@ -6,11 +6,10 @@
 //!
 //! Every level of every entry keeps its textures (mipmapped here, since the engine never
 //! generates mipmaps), normal maps with MikkTSpace tangents, vertex colours and alpha masks.
-//! Each primitive also gets two dissolve copies for the cross-fade between levels
-//! ([`mmorpg_presentation::nature::Shown`]): the same mesh with a per-vertex alpha noise, and
-//! with the complementary noise. A fading level draws its copy through a masked material
-//! whose cut-off rises with the fade ([`fade_material`]), so the outgoing level dissolves
-//! away where the incoming one dissolves in.
+//! A level cross-fading into the next ([`mmorpg_presentation::nature::Shown`]) draws its one
+//! mesh and material with render-engine's per-instance dither fade (#1705, render-engine #277),
+//! so the outgoing level dissolves away exactly where the incoming one dissolves in. A plant's
+//! primitives know their [`Plant`]: how they move in the wind and whether they are leaves.
 //!
 //! A kit whose descriptor declares a layered surface (#732, `mmorpg_presentation::surface`)
 //! has untextured pieces with a per-vertex surface mask instead. Each of its primitives becomes
@@ -19,9 +18,10 @@
 //! composite to the blend's weights; the vertex colours carry the cavity shade. Presentation
 //! only.
 use crate::bundled::Files;
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::{collections::BTreeMap, mem, sync::OnceLock};
 
 use mmorpg_presentation::{
+    foliage::PlantKind,
     lod::EntryLods,
     surface::{self, LayeredSurface},
 };
@@ -186,9 +186,6 @@ fn sources() -> &'static [Source] {
     })
 }
 
-/// Fade materials per primitive: a fade quantizes to one of these dissolve thresholds.
-pub const FADE_STEPS: usize = 8;
-
 /// The library's entries: the nature bundle's (`mmorpg_presentation::nature::ENTRIES`), the
 /// climbing kit's (`mmorpg_presentation::climbing::ENTRIES`), the crag kit's modules and outcrops
 /// (`mmorpg_presentation::crag::KIT_ENTRIES`), the settlement props' and every ordinary placed
@@ -257,15 +254,84 @@ pub struct Textures {
 /// One primitive of one level, in the entry frame.
 pub struct Part {
     pub mesh: MeshData,
-    /// The mesh with alpha noise `n` per vertex, and with `1 - n`.
-    pub fade_in: MeshData,
-    pub fade_out: MeshData,
+    /// The kit's wind weights (`COLOR_1`: red branch, green leaf flutter, blue phase; the
+    /// old-growth kit's convention, asset-tooling#974), empty without them.
+    pub wind_weights: Vec<Vec4>,
+    /// The plant it belongs to, if its entry is one (#1705).
+    pub plant: Option<Plant>,
     /// The material without its textures, which [`Part::textures`] names.
     pub material: StandardMaterial,
     pub textures: Textures,
     /// A layered surface's blended overlay (#732): drawn over its level's limestone only while
     /// the level is settled, never through a dissolve copy.
     pub overlay: bool,
+}
+
+/// How a plant's primitive moves in the wind and takes the light (#1705,
+/// `mmorpg_presentation::foliage`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Plant {
+    pub kind: PlantKind,
+    /// The plant's height over its origin in metres (its level's tallest vertex).
+    pub height: f32,
+    /// A leaf or blade card (masked or double-sided), not bark: it flutters and lets light
+    /// through.
+    pub leaves: bool,
+    /// Its normals are authored (bent up or out of the plant) rather than its faces': kept on
+    /// back faces, they shade both sides alike (render-engine `BackFaceNormals::Keep`).
+    pub bent_normals: bool,
+    /// Its mesh's colours are the kit's wind weights ([`Part::wind_weights`]).
+    pub vertex_weights: bool,
+}
+
+/// Whether `mesh`'s vertex normals stray from its faces' (on average more than about 18°):
+/// authored foliage normals rather than flat cards'.
+fn bent_normals(mesh: &MeshData) -> bool {
+    let (mut sum, mut count) = (0.0_f32, 0_u32);
+    for triangle in mesh.indices.as_chunks::<3>().0 {
+        let [a, b, c] = triangle.map(|i| mesh.positions[i as usize]);
+        let face = (b - a).cross(c - a).normalize_or_zero();
+        if face == Vec3::ZERO {
+            continue;
+        }
+        for &i in triangle {
+            sum += mesh.normals[i as usize].dot(face).abs();
+            count += 1;
+        }
+    }
+    count > 0 && sum / (count as f32) < 0.95
+}
+
+/// Marks a plant entry's primitives (`parts` of one level of library entry `entry`) with their
+/// [`Plant`]; a kit's `COLOR_1` wind weights replace the vertex colours, which become data.
+fn mark_plant(entry: usize, parts: &mut [Part]) {
+    static KEYS: OnceLock<Vec<&'static str>> = OnceLock::new();
+    let Some(kind) = KEYS
+        .get_or_init(entries)
+        .get(entry)
+        .and_then(|key| mmorpg_presentation::foliage::plant_kind(key))
+    else {
+        return;
+    };
+    let height = parts
+        .iter()
+        .flat_map(|part| part.mesh.positions.iter())
+        .fold(0.1_f32, |top, p| top.max(p.y));
+    for part in parts {
+        let vertex_weights = part.wind_weights.len() == part.mesh.positions.len();
+        if vertex_weights {
+            part.mesh.colors = mem::take(&mut part.wind_weights);
+        }
+        let leaves =
+            part.material.double_sided || !matches!(part.material.alpha_mode, AlphaMode::Opaque);
+        part.plant = Some(Plant {
+            kind,
+            height,
+            leaves,
+            bent_normals: leaves && part.material.double_sided && bent_normals(&part.mesh),
+            vertex_weights,
+        });
+    }
 }
 
 /// Every entry level's primitives and their shared textures.
@@ -407,13 +473,15 @@ impl Decoder {
                 }
                 layered = self.layered[&index].as_ref();
             }
-            import(
+            let mut parts = import(
                 piece.path,
                 piece.files,
                 &mut self.textures,
                 layered,
                 piece.node,
-            )
+            );
+            mark_plant(entry, &mut parts);
+            parts
         })
     }
 }
@@ -603,28 +671,6 @@ fn buffers(gltf: &gltf::Gltf, path: &str, files: Files) -> Vec<&'static [u8]> {
         .collect()
 }
 
-/// The material a fading copy draws with at dissolve `threshold` in `(0, 1]`: a fragment of
-/// vertex alpha `a` is kept while `a >= threshold` (with the texture's own mask on top).
-#[must_use]
-pub fn fade_material(material: &StandardMaterial, threshold: f32) -> StandardMaterial {
-    let cutoff = match material.alpha_mode {
-        AlphaMode::Mask(cutoff) => cutoff,
-        // Alpha-to-coverage cuts out at 0.5 where it is single-sampled (render-engine #276).
-        AlphaMode::AlphaToCoverage => 0.5,
-        AlphaMode::Opaque | AlphaMode::Blend => 1.0,
-    };
-    let mut faded = *material;
-    faded.base_color.w = material.base_color.w / threshold.max(1e-3);
-    faded.alpha_mode = AlphaMode::Mask(cutoff);
-    faded
-}
-
-/// The dissolve threshold of fade step `step` (0..[`FADE_STEPS`]).
-#[must_use]
-pub fn fade_threshold(step: usize) -> f32 {
-    (step as f32 + 0.5) / FADE_STEPS as f32
-}
-
 #[derive(Default)]
 struct TextureSet {
     data: Vec<TextureData>,
@@ -715,26 +761,6 @@ pub(crate) fn mipmapped(
         levels,
         sampler: Sampler::default(),
     }
-}
-
-/// A stable per-vertex noise in `(0, 1]`.
-fn noise(index: usize) -> f32 {
-    let mut x = (index as u32).wrapping_mul(0x9e37_79b9) ^ 0x85eb_ca6b;
-    x ^= x >> 15;
-    x = x.wrapping_mul(0x2c1b_3c6d);
-    x ^= x >> 12;
-    ((x >> 8) as f32 + 1.) / (1 << 24) as f32
-}
-
-fn with_alpha(mesh: &MeshData, alpha: impl Fn(usize) -> f32) -> MeshData {
-    let mut faded = mesh.clone();
-    if faded.colors.len() != faded.positions.len() {
-        faded.colors = vec![Vec4::ONE; faded.positions.len()];
-    }
-    for (index, color) in faded.colors.iter_mut().enumerate() {
-        color.w = alpha(index);
-    }
-    faded
 }
 
 /// The bundle glTF at `path`; KTX2 textures (`KHR_texture_basisu`) become core sources that
@@ -895,11 +921,9 @@ impl Layered {
             ..*source
         };
         let mut parts = vec![Part {
-            fade_in: with_alpha(&limestone, noise),
-            fade_out: with_alpha(&limestone, |index| {
-                1. - noise(index) + 1. / FADE_STEPS as f32
-            }),
             mesh: limestone,
+            wind_weights: Vec::new(),
+            plant: None,
             material: base,
             textures: Textures {
                 normal,
@@ -920,9 +944,9 @@ impl Layered {
             }
             let overlay = mesh(layer.tile_metres, &alpha);
             parts.push(Part {
-                fade_in: overlay.clone(),
-                fade_out: overlay.clone(),
                 mesh: overlay,
+                wind_weights: Vec::new(),
+                plant: None,
                 material: StandardMaterial {
                     alpha_mode: AlphaMode::Blend,
                     // Only the limestone casts the piece's shadow.
@@ -1028,6 +1052,10 @@ fn import(
             if let Some(colors) = reader.read_colors(0) {
                 data.colors = colors.into_rgba_f32().map(Vec4::from).collect();
             }
+            let wind_weights = reader
+                .read_colors(1)
+                .map(|colors| colors.into_rgba_f32().map(Vec4::from).collect())
+                .unwrap_or_default();
             data.indices = reader.read_indices().map_or_else(
                 || (0..data.positions.len() as u32).collect(),
                 |indices| indices.into_u32().collect(),
@@ -1079,12 +1107,10 @@ fn import(
                 double_sided: source.double_sided(),
                 ..StandardMaterial::default()
             };
-            let fade_in = with_alpha(&data, noise);
-            let fade_out = with_alpha(&data, |index| 1. - noise(index) + 1. / FADE_STEPS as f32);
             parts.push(Part {
                 mesh: data,
-                fade_in,
-                fade_out,
+                wind_weights,
+                plant: None,
                 material,
                 textures,
                 overlay: false,
