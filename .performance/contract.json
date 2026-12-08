@@ -2294,26 +2294,86 @@
       ]
     },
     {
-      "id": "grass-draws",
-      "description": "Browser grass (#1420): the field streamed round a resting character at the medium world detail, 8 m near and 32 m far cells. A frame drew one InstancedMesh per cell and kind of clump (full, light, far, flowers), 199 meshes over the 113 resident cells of this field; cells are now drawn in blocks of 2 x 2, each kind's instances in rank order, so the drawn prefix holds every clump any of the block's cells may show and the vertex stage drops the ones its dither would discard whole. Measured by web/tests/support/work/grass-draws.ts: asserted by web/tests/grass-blocks.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
-      "dimensions": { "clumps": { "description": "clumps on each near and far cell, every fifth flowering" } },
-      "scalePoints": [{ "clumps": 16 }, { "clumps": 64 }, { "clumps": 256 }],
+      "id": "grass-field-stream",
+      "description": "The grass field's tiles (#1760): mmorpg_presentation::grass::FieldStream keeps the terrain tiles within 136 m of the eye resident for both clients (natively and in the WebGPU world as render-engine's grass tiles, on WebGL 2 as three-lighting's GrassField's). Each frame measures every terrain tile's distance; after a jump it builds every tile within reach at once, then one a frame (16,641 lattice samples, about a millisecond natively), 16 m before it is needed, and drops tiles beyond 200 m. The tiles it lists are what render-engine culls (16 squares each) into its placement jobs each frame. Measured by mmorpg-presentation's presentation_work example over an eye running east from the hub at 0.1 m a frame.",
+      "dimensions": { "metres": { "description": "metres the eye runs east from the hub after a first frame there" } },
+      "scalePoints": [{ "metres": 128 }, { "metres": 512 }, { "metres": 2048 }],
       "metrics": [
         {
-          "name": "drawn_meshes",
-          "unit": "meshes",
+          "name": "first_frame_tiles_built",
+          "unit": "tiles",
           "signal": "operation-count",
-          "notes": "Visible grass meshes of one frame before frustum culling, each a draw call: 72 over the 113 resident cells (199 before #1420), whatever the clumps a cell.",
-          "budget": { "max": 80 },
-          "growth": [{ "dimension": "clumps", "bound": "constant" }]
+          "notes": "Every tile within reach of the first eye, built at once so the first frame is whole.",
+          "budget": { "max": 16 },
+          "growth": [{ "dimension": "metres", "bound": "constant" }]
         },
         {
-          "name": "drawn_meshes_per_hundred_cells",
-          "unit": "meshes",
+          "name": "largest_frame_tiles_built",
+          "unit": "tiles",
           "signal": "operation-count",
-          "notes": "The same per hundred resident cells: 64 (176 before #1420); at most three kinds of clump per block of four cells is 75.",
-          "budget": { "max": 75 },
-          "growth": [{ "dimension": "clumps", "bound": "constant" }]
+          "budget": { "max": 1 },
+          "growth": [{ "dimension": "metres", "bound": "constant" }]
+        },
+        {
+          "name": "largest_frame_samples_built",
+          "unit": "samples",
+          "signal": "operation-count",
+          "notes": "One tile's lattice: 129 x 129 samples a metre apart.",
+          "budget": { "max": 16641 },
+          "growth": [{ "dimension": "metres", "bound": "constant" }]
+        },
+        {
+          "name": "tiles_considered",
+          "unit": "tiles",
+          "signal": "operation-count",
+          "notes": "Greyhaven's 660 terrain tiles, one distance each a frame.",
+          "budget": { "max": 660 },
+          "growth": [{ "dimension": "metres", "bound": "constant" }]
+        },
+        {
+          "name": "largest_resident_tiles",
+          "unit": "tiles",
+          "signal": "operation-count",
+          "budget": { "max": 25 },
+          "growth": [{ "dimension": "metres", "bound": "constant" }]
+        },
+        {
+          "name": "largest_listed_tiles",
+          "unit": "tiles",
+          "signal": "operation-count",
+          "notes": "Resident tiles that grow grass: the tiles the renderer culls a frame.",
+          "budget": { "max": 25 },
+          "growth": [{ "dimension": "metres", "bound": "constant" }]
+        }
+      ]
+    },
+    {
+      "id": "grass-field-frame",
+      "description": "The grass field on WebGL 2 (#1760): web/src/world/grass.ts hands the tiles grass::FieldStream lists to three-lighting's GrassField, which culls its 8 m squares against the frustum and the view's distance each frame and places blades on the main thread within a time budget (one square a frame at least). Over a resting eye at the high view with tiles of full coverage: the squares a frame culls into view are bounded by the view's distance whatever the tiles held, and a resting eye adds and drops no tile. Measured by web/tests/support/work/grass-field.ts: asserted by web/tests/grass-field.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "dimensions": { "tiles": { "description": "128 m tiles the field holds round the eye" } },
+      "scalePoints": [{ "tiles": 1 }, { "tiles": 4 }, { "tiles": 16 }],
+      "metrics": [
+        {
+          "name": "largest_frame_squares",
+          "unit": "squares",
+          "signal": "operation-count",
+          "notes": "8 m squares in the frustum within the high view's 120 m that the field draws: 18 at this eye once the tiles reach past the view's distance (5 with one tile).",
+          "budget": { "max": 32 },
+          "growth": [{ "dimension": "tiles", "bound": "constant" }]
+        },
+        {
+          "name": "rest_frame_tiles_added",
+          "unit": "tiles",
+          "signal": "operation-count",
+          "budget": { "max": 0 },
+          "growth": [{ "dimension": "tiles", "bound": "constant" }]
+        },
+        {
+          "name": "rest_frame_tiles_removed",
+          "unit": "tiles",
+          "signal": "operation-count",
+          "budget": { "max": 0 },
+          "growth": [{ "dimension": "tiles", "bound": "constant" }]
         }
       ]
     },

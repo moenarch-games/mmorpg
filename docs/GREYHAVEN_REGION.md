@@ -310,37 +310,35 @@ The signs are world dressing without colliders (`content/greyhaven/dressing/rare
 
 ## Grass and houses
 
-Grass grows as blades, not tufts (#832). `mmorpg_presentation::grass` decides where: thickly on
-meadow and foothills, thinner on the hub, hollows and highland, sparse under woods, and nowhere the
-near terrain's overlays (forest floor, gravel, mud, sand, paths, rock) or its worn roads, plaza and
-fields cover the turf, nor in water, river beds, terrain holes or the footprint of anything that
-stands on the ground. Each clump takes the ground's tone, leaning greener, with paler dry patches
-over about 18 m. It lays out 8 m cells on a jittered lattice about 0.3 m apart; a cell's clumps
-come in a random order, so any prefix is an even thinning. The browser draws the field by the
-**World detail** graphics setting (`graphics.world_detail`, by default the graphics quality preset's,
-#1383): **low** draws no grass (nor the ambient
-creatures, nor the light of lamps and fires); **medium**
-draws 60 % of the clumps within 6 m of the eye, thinning out to 30 m; **high** draws
-them all within 10 m, thinning out to 44 m. Each clump thins out on its own (#845): once its
-distance's share falls below its rank in its cell's random order it dissolves in a screen-door dither
-at its full height (#871), so no line shows where the field thins and nothing grows from or sinks
-into the ground as the eye moves. Every blade has its own shade and hue; with distance blades lose
-their root-to-tip shading and take their clump's flat colour, about the turf's own tone, so the
-thinning field melts into the ground rather than leaving dark tufts on it. Clumps within about 9 m (medium) or 13 m (high), jittered by 3 m per
-clump, are 15 thin, tapered, curved blades of five triangles; further ones are 7 wider blades of
-three, sharing the same instances. Beyond the near field a far field of sparse, wide clumps of eight
-narrow single-triangle blades (`Grass::far_cell`, 32 m cells about a metre apart, with larger flower
-heads) grows in as the near one thins and reaches 70 m (medium) or 100 m (high). The wind bends
-them and the player's feet push them aside in the vertex stage.
-Wildflowers grow in drifts of one colour over several metres on thick turf (buttercup, daisy,
-harebell and poppy, `grass::FLOWERS`): a flowering clump also draws four small plants rising to
-about its blade tips (#868), each a bowed stem and leaf in the clump's green under a cupped head of
-five or six rounded petals round a warm heart, every head its own size, spin and tilt and every plant
-its own turn, spread and height, thinned with the grass. Like a blade clump a plant keeps its height and dissolves in a
-screen-door dither as it thins, so heads do not rise and fall as the eye nears. Under the woods, heart and designed forests alike, the ground is
+Grass grows as blades, not tufts or cards (#832, #1760): render-engine's procedural grass field
+(render-engine#298) natively and in the WebGPU world, three-lighting's `GrassField`, the same
+blades placed on the main thread, on WebGL 2. `mmorpg_presentation::grass` decides where, per
+terrain tile (128 m) on a lattice a metre apart split along the terrain's own diagonal, so every
+blade roots on the drawn ground: thickly on meadow and foothills, thinner on the hub, hollows and
+highland, sparse under woods, and nowhere on roads, fields, the plaza, in water or river beds, in
+terrain holes or in the footprint of anything that stands on the ground; the near terrain's
+overlays (forest floor, gravel, mud, sand, paths, rock) and its worn verges thin it, and the banks
+thin it within 2 m of water. Four species share the ground (`grass::SPECIES`): short meadow grass
+is the sward, tall grass grows in drifts and on the banks, dry grass in patches and on the high
+ground, tussocks in the hollows and at the water. Where the art direction composed the ground
+(Greyhaven Outpost's, Stillwater's banks, the Wolfrun ruins; `grass::COMPOSED`) the meadow kit's
+grass placements decide instead, each card's density smoothed onto the lattice as its own species,
+so the lanes, the market square and the residents' posts stay as bare as the cards left them;
+Southmeadow's recipe placements and meadow paint add to its turf. The kit's grass cards are no
+longer drawn; its flowers stay cards. Blades gather in clumps, thin continuously with distance
+(about the same blades per pixel beyond the near field, no band where they thin) and shrink into
+the ground over the last quarter of the view, where the terrain takes over: the ground under the
+turf takes the blades' colour seen from above (`grass::ground_color`), so thin grass shows no pale
+ground and the field hands over without a line. The day's wind and gusts bend them as they bend
+the foliage. The graphics preset's `grass` view picks how far and how thick (render-engine's and
+three-lighting's `GrassView` of that name): **high** to 120 m, all blades within 12 m; **medium**
+to 90 m, 70 % of them within 9 m; **low** to 60 m, 45 % within 6 m. On WebGL 2 the **World
+detail** setting (`graphics.world_detail`, by default the preset's, #1383) picks the view of the
+preset it names, and low there leaves out the ambient creatures and the light of lamps and fires.
+The tiles stream round the eye (`grass::FieldStream`): every tile within 136 m at once after a
+jump, then one a frame, 16 m before it is needed (about 1 ms natively). Under the woods, heart and designed forests alike, the ground is
 the forest floor's leaf litter, its texture turned about 35° off the grid and repeating every 4.5 m
-so it does not read as stripes. The old procedural tufts draw nothing; the native client has no
-grass field yet.
+so it does not read as stripes. The old procedural tufts draw nothing.
 
 The region's sixteen 8 × 6 m houses, the settlements' seven (#843) and the farmland hamlets' nine
 (#847), are walk-in cottages: the Outpost's timber-framed house in asset-tooling's Outpost kit, its

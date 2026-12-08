@@ -628,6 +628,44 @@ fn book_clears() -> Vec<String> {
         .collect()
 }
 
+/// The grass field's tiles (#1760, `grass::FieldStream`) round an eye walking `metres` east from the
+/// hub at a run (0.1 m a frame) after a first frame there: the tiles a frame measures, builds (and
+/// their lattice samples) and keeps. The first frame builds every tile within reach at once.
+fn grass_walk(scene: &StaticScene, scenery: &mmorpg_scenery::Scenery) -> Vec<String> {
+    use mmorpg_presentation::grass::{FieldStream, Grass};
+    let grass = Grass::new(scene, scenery);
+    [128, 512, 2048]
+        .into_iter()
+        .map(|metres| {
+            let mut stream = FieldStream::default();
+            stream.update(&grass, [0., 2., 20.]);
+            let first = stream.work;
+            let (mut built, mut samples, mut considered, mut resident, mut listed) =
+                (0, 0, 0, 0, 0);
+            for frame in 1..=metres * 10 {
+                stream.update(&grass, [frame as f64 * 0.1, 2., 20.]);
+                let work = stream.work;
+                built = built.max(work.tiles_built);
+                samples = samples.max(work.samples_built);
+                considered = considered.max(work.tiles_considered);
+                resident = resident.max(work.resident);
+                listed = listed.max(work.listed);
+            }
+            sample(
+                &[("metres", metres)],
+                &[
+                    ("first_frame_tiles_built", first.tiles_built),
+                    ("largest_frame_tiles_built", built),
+                    ("largest_frame_samples_built", samples),
+                    ("tiles_considered", considered),
+                    ("largest_resident_tiles", resident),
+                    ("largest_listed_tiles", listed),
+                ],
+            )
+        })
+        .collect()
+}
+
 fn main() {
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     if std::env::args().any(|arg| arg == "--report") {
@@ -715,6 +753,7 @@ fn main() {
         ("combat-mark-frame", combat_marks()),
         ("offhand-grip-fit", offhand_grips()),
         ("book-clear-fit", book_clears()),
+        ("grass-field-stream", grass_walk(&scene, &scenery)),
     ]
     .into_iter()
     .map(|(id, samples)| format!("{{\"id\":\"{id}\",\"samples\":[{}]}}", samples.join(",")))

@@ -50,6 +50,8 @@ export type GraphicsQuality = (typeof GRAPHICS_QUALITIES)[number];
 export type QualityPreset = {
   shadows: GraphicsQuality;
   worldDetail: GraphicsQuality;
+  /** The grass field's view (#1760): three-lighting's and render-engine's `GrassView` of the same name. On WebGL 2 the field draws the view of the preset `worldDetail` names. */
+  grass: GraphicsQuality;
   lodBias: number;
   ambientParticles: boolean;
   ambientOcclusion: "off" | "low" | "medium" | "high";
@@ -94,7 +96,7 @@ export const RENDER_SCALE_CHOICES = { scale_auto: "auto", scale_100: 1, scale_85
 /** A fixed share (a choice, or the graphics preset's) or `auto`. */
 export type RenderScale = "auto" | number;
 
-/** How much ground detail the world draws round the camera: `low` draws no grass. The setting's `preset` follows the graphics quality. */
+/** How much ground detail the world draws round the camera: the grass view of the preset it names (#1760); `low` also leaves out the ambient creatures and lamp light. The setting's `preset` follows the graphics quality. */
 export const WORLD_DETAIL_CHOICES = GRAPHICS_QUALITIES;
 export type WorldDetail = GraphicsQuality;
 
@@ -136,7 +138,7 @@ export type ClientPreferences = {
   graphicsQualityAuto: boolean;
   /** The preset's renderer side: shadow profile, level-of-detail bias, ground texture anisotropy, ambient particles and the foliage look and grade (#1705). */
   quality: Pick<QualityPreset, "shadows" | "lodBias" | "textureAnisotropy" | "ambientParticles" | "foliageWind" | "backlitLeaves" | "alphaToCoverage" | "colorGrading">;
-  /** Ground detail (`graphics.world_detail`, else the preset's): the grass field's reach and density, or none. */
+  /** Ground detail (`graphics.world_detail`, else the preset's): the grass field's reach and density (the named preset's `grass` view). */
   worldDetail: WorldDetail;
   /** The 3D scene's share of the canvas resolution, or dynamic (`graphics.render_scale`, #1107, else the preset's). */
   renderScale: RenderScale;

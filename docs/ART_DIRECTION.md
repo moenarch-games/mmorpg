@@ -104,8 +104,10 @@ stay greener and darker than the open vale without turning murky.
   as masses at a distance and as leaves up close.
 - **Backlight** is part of the style: leaf materials keep translucency, and bent normals keep
   their lighting consistent on both faces.
-- **Ground cover:** grass, ferns and flowers as cut-out card clumps (the meadow and forest-floor
-  kits), drawn to 60 m at most. Density should read as a lush floor without hiding characters'
+- **Ground cover:** grass as blades (render-engine's procedural grass field, #1760: short meadow
+  grass, tall drifts, tussocks and dry patches, to 60–120 m by preset, the ground under it in its
+  colour), ferns and flowers as cut-out card clumps (the forest-floor and meadow kits), drawn to
+  60 m at most. Density should read as a lush floor without hiding characters'
   feet; flowers are where colour accents live.
 - **Not** individual geometry leaves, and not puffy stylised blobs.
 

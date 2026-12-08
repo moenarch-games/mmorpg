@@ -204,6 +204,20 @@
       "eye": [-58, 24, -28],
       "target": [-90, 11, -58],
       "hour": 17.2
+    },
+    {
+      "name": "southmeadow",
+      "note": "Southmeadow's recipe meadow (#782) at third-person height, morning: the grass field over its saved meadow paint (#1760)",
+      "eye": [84, 5.8, 166],
+      "target": [104, 1.6, 190],
+      "hour": 9.5
+    },
+    {
+      "name": "southmeadow-overview",
+      "note": "Southmeadow from above its south-west corner toward the Outpost, afternoon: the field's drifts, dry patches and its hand-over to the far ground (#1760)",
+      "eye": [66, 16, 150],
+      "target": [100, 2, 184],
+      "hour": 15
     }
   ]
 }

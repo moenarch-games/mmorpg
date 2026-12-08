@@ -91,6 +91,29 @@ pub(crate) fn weights_near(
     ]
 }
 
+/// The recipe's meadow paint at `(x, z)` metres, 0 to 1: where Southmeadow's turf grows lush and
+/// tall in the grass field (#1760); 0 outside the patch and off Greyhaven.
+#[must_use]
+pub(crate) fn meadow_paint(greyhaven: bool, x: f64, z: f64) -> f64 {
+    if !greyhaven {
+        return 0.;
+    }
+    let m = &*MASKS;
+    let [u, v] = [(x, m.origin[0]), (z, m.origin[1])]
+        .map(|(at, origin)| (at * 100. - f64::from(origin)) / f64::from(m.step));
+    if u < 0. || v < 0. || u >= (m.columns - 1) as f64 || v >= (m.rows - 1) as f64 {
+        return 0.;
+    }
+    let (c, r) = (u.floor() as usize, v.floor() as usize);
+    let (a, b) = (u.fract(), v.fract());
+    let at = |field: &[u8], c: usize, r: usize| f64::from(field[r * m.columns + c]) / 255.;
+    let sample = |field: &[u8]| {
+        (at(field, c, r) * (1. - a) + at(field, c + 1, r) * a) * (1. - b)
+            + (at(field, c, r + 1) * (1. - a) + at(field, c + 1, r + 1) * a) * b
+    };
+    sample(&m.meadow) * (1. - sample(&m.exclusion))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

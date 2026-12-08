@@ -71,10 +71,14 @@ pub struct QualityPreset {
     /// The renderer's shadow profile (render-engine `QualityProfile`, three-lighting
     /// `resolveQuality`), by the same name.
     pub shadows: GraphicsQuality,
-    /// The browser's `graphics.world_detail` when the player leaves it to the preset: the grass
-    /// field's reach and density, ambient creatures and lamp light. Natively `low` leaves out
-    /// the ambient creatures (the native client draws no grass field).
+    /// The browser's `graphics.world_detail` when the player leaves it to the preset: the
+    /// WebGL 2 grass field's view (the [`Self::grass`] of the preset of that name), ambient
+    /// creatures and lamp light. Natively and on the WebGPU page `low` leaves out the ambient
+    /// creatures.
     pub world_detail: GraphicsQuality,
+    /// The grass field's view (#1760): render-engine's and three-lighting's `GrassView` of the
+    /// same name, how far and how densely the blades grow; low the cheapest.
+    pub grass: GraphicsQuality,
     /// Multiplies every level of detail's `minScreenSize` ([`crate::lod::Lods::update`]):
     /// above 1 the placed scenery switches to coarser levels nearer the camera.
     pub lod_bias: f64,

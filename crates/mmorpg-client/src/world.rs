@@ -304,6 +304,9 @@ pub struct WorldFrame {
     /// Draws that picking tests clicks against but the frame does not draw: the Outpost
     /// kit's modules, drawn textured among `nature` (#753).
     pub occluders: Vec<DrawBatch>,
+    /// The grass field's tiles resident around the eye (#1760), by terrain tile index: the
+    /// renderer keeps each as render-engine's grass tile while it is listed.
+    pub grass: Vec<(usize, Arc<mmorpg_presentation::grass::FieldTile>)>,
 }
 
 /// One drawn level of a placed tree, rock or climbing kit part (#49, #621):
@@ -375,6 +378,8 @@ pub struct WorldScene {
     nature: NatureState,
     /// Each ore vein's full and spent nature placements, in wire order (#917).
     veins: Vec<[usize; 2]>,
+    /// Where grass grows (#1760), for the grass field's tiles.
+    grass: Arc<mmorpg_presentation::grass::Grass>,
 }
 
 /// State behind a lock, so frames advance it through `&WorldScene`.
@@ -486,6 +491,8 @@ struct Statics {
     /// The far levels: per chunk level (`Tiles::chunks`), then per tile.
     far: Vec<Vec<Option<DrawBatch>>>,
     near: mmorpg_presentation::tiles::Streamer<DrawBatch>,
+    /// The grass field's tiles around the eye (#1760).
+    grass: mmorpg_presentation::grass::FieldStream,
 }
 
 impl Statics {
@@ -502,7 +509,22 @@ impl Statics {
             groups: vec![None; scene.groups.len()],
             far,
             near: mmorpg_presentation::tiles::Streamer::default(),
+            grass: mmorpg_presentation::grass::FieldStream::default(),
         }
+    }
+
+    /// The grass field's tiles resident around `eye` (#1760), as
+    /// `mmorpg_presentation::grass::FieldStream` keeps them.
+    fn grass(
+        &mut self,
+        grass: &mmorpg_presentation::grass::Grass,
+        eye: [f32; 3],
+    ) -> Vec<(usize, Arc<mmorpg_presentation::grass::FieldTile>)> {
+        self.grass.update(grass, eye.map(f64::from));
+        self.grass
+            .tiles()
+            .map(|(index, tile)| (index, Arc::clone(tile)))
+            .collect()
     }
 
     /// The static batches drawn for the camera `eye`: shown groups and every terrain tile at
@@ -518,6 +540,7 @@ impl Statics {
             groups,
             far,
             near,
+            grass: _,
         } = self;
         let mut batches = Vec::new();
         let mut evicted = false;
@@ -616,6 +639,7 @@ impl WorldScene {
         }
         let mut lowering = Lowering::default();
         let statics = Locked::new(Statics::new(&scene));
+        let grass = Arc::new(mmorpg_presentation::grass::Grass::new(&scene, scenery));
         let water_draws = scene.water.iter().map(|draw| lowering.draw(draw)).collect();
         let animated = scene
             .animated
@@ -714,6 +738,7 @@ impl WorldScene {
                 Arc::new([])
             },
             statics,
+            grass,
             water_draws,
             animated,
             props,
@@ -844,6 +869,7 @@ impl WorldScene {
             impacts: Vec::new(),
             nature: self.nature_draws(seconds, animate, eye, fov_y_degrees),
             occluders: Vec::new(),
+            grass: self.statics.lock().grass(&self.grass, eye),
         }
     }
 

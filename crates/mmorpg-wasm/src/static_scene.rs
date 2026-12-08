@@ -821,3 +821,87 @@ mod tests {
         }
     }
 }
+
+/// The hosted grass field's tiles (#1760) for one page renderer, as
+/// `mmorpg_presentation::grass::FieldStream` keeps them round the eye: three-lighting's
+/// `GrassField` holds a tile while [`Self::update`] lists it.
+#[wasm_bindgen]
+pub struct GrassStream {
+    stream: mmorpg_presentation::grass::FieldStream,
+}
+
+impl Default for GrassStream {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[wasm_bindgen]
+impl GrassStream {
+    #[must_use]
+    pub(crate) fn new() -> Self {
+        Self {
+            stream: mmorpg_presentation::grass::FieldStream::default(),
+        }
+    }
+
+    /// Advances the tiles for the camera eye (metres): the indices of the resident tiles that
+    /// grow grass, ascending.
+    #[must_use]
+    pub fn update(&mut self, x: f64, y: f64, z: f64) -> Vec<u32> {
+        self.stream.update(hosted_grass(), [x, y, z]);
+        self.stream.tiles().map(|(index, _)| index as u32).collect()
+    }
+
+    fn tile(&self, index: u32) -> Option<&mmorpg_presentation::grass::FieldTile> {
+        self.stream
+            .tiles()
+            .find(|(at, _)| *at == index as usize)
+            .map(|(_, tile)| tile.as_ref())
+    }
+
+    /// A listed tile's square: world x and z of its first sample, its side (metres) and samples
+    /// a side; empty for a tile not listed.
+    #[must_use]
+    pub fn frame(&self, index: u32) -> Vec<f64> {
+        self.tile(index).map_or_else(Vec::new, |tile| {
+            vec![
+                f64::from(tile.origin[0]),
+                f64::from(tile.origin[1]),
+                f64::from(tile.size),
+                f64::from(tile.samples),
+            ]
+        })
+    }
+
+    /// A listed tile's heights (world y, metres), rows along +z.
+    #[must_use]
+    pub fn heights(&self, index: u32) -> Vec<f32> {
+        self.tile(index)
+            .map_or_else(Vec::new, |tile| tile.heights.clone())
+    }
+
+    /// A listed tile's coverage, four bytes a sample (one per species, `grassSpecies` order).
+    #[must_use]
+    pub fn coverage(&self, index: u32) -> Vec<u8> {
+        self.tile(index)
+            .map_or_else(Vec::new, |tile| tile.coverage.concat())
+    }
+
+    /// The last update's work (#1760): tiles considered, built, their samples, dropped,
+    /// resident and listed.
+    #[must_use]
+    pub fn work(&self) -> Vec<u32> {
+        let work = self.stream.work;
+        [
+            work.tiles_considered,
+            work.tiles_built,
+            work.samples_built,
+            work.tiles_dropped,
+            work.resident,
+            work.listed,
+        ]
+        .map(|count| count as u32)
+        .to_vec()
+    }
+}
