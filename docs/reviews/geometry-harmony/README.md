@@ -821,3 +821,58 @@ The joint-chain skeleton (#1718) was tried on the monsters' upright rig (spine, 
 shoulders, three-bone arms and legs, the Mirefin's tail): its short spine bones leave the bulky
 torsos far outside (Mirefin p95 23 cm at rest, 58 failures) and the Mirefin's 25 segments
 exceed the 20 volumes a body may hold, so the monsters keep fitted capsules.
+
+## Idle and rest loops (#1762)
+
+A beast, Mirefin, ogre or raised skeleton standing still no longer holds one standing pose
+through its idle. Its idle is measured evenly over the clip's cycle like its walk and run
+(`hurt::gait_track(plan, Gait::Idle)`), and out of a fight its rest too where its model has one
+(`Gait::Rest`: the bat's `Perch`, the `Eat` of the stag, badger, ram and toad). The zone keys
+either by the body's gait clock (`hurt::gait_clock`) and picks the rest by the same
+`in_combat` the clients draw it by; both clients already phase the standing clip by that
+clock at its own speed. A creature winding up its attack or reacting to a blow keeps those
+tracks. No canonical or projected state changed.
+
+Left as they were: the alert a creature plays once as it turns to fight is a client-timed
+gesture with no zone tick to key it by, so the zone shows the idle loop under it; a Druid's
+wolf form and companion, which the clients do not phase by a gait clock, keep the standing
+pose.
+
+Mesh outside the volumes, centimetres p95 / max, and the volume most outside the silhouette in
+percent, standing, before → after; the rest is new:
+
+| Body | Idle | Rest |
+| --- | --- | --- |
+| Wolf | 5 / 10 / 57 → 5 / 8 / 58 | |
+| Rat | 1 / 2 / 65 → 1 / 2 / 67 | |
+| Boar ⚠ #961 | 5 / 11 / 37 → 2 / 8 / 36 | |
+| Bear ⚠ #961 | 5 / 11 / 27 → 4 / 10 / 26 | |
+| Spider | 3 / 13 / 62 → 1 / 11 / 62 | |
+| Lurker | 6 / 12 / 100 → 2 / 5 / 51 | |
+| Lynx | 3 / 11 / 34 → 2 / 11 / 34 | |
+| Adder | 2 / 4 / 62 → 1 / 3 / 60 | |
+| Bat | 31 / 50 / 100 → 4 / 11 / 41 | 3 / 7 / 100 |
+| Crayfish | 4 / 13 / 72 → 3 / 9 / 76 | |
+| Stag | 19 / 30 / 85 → 16 / 25 / 85 | 20 / 29 / 85 |
+| Badger | 7 / 10 / 42 → 2 / 5 / 37 | 2 / 5 / 41 |
+| Ram | 6 / 11 / 45 → 4 / 11 / 45 | 4 / 9 / 32 |
+| Toad | 2 / 6 / 38 → 2 / 5 / 38 | 3 / 11 / 38 |
+| Mirefin | 6 / 16 / 54 → 4 / 13 / 31 | |
+| Ogre | 14 / 27 / 46 → 8 / 24 / 18 | |
+| Raised skeleton | 4 / 9 / 58 → 3 / 8 / 28 | |
+
+Eight known exceptions pass now and left `KNOWN`: the two the monsters left (the Mirefin's and
+the skeleton's idle `hurt.outside`), the boar's idle p95 and max, the spider's, adder's and
+ram's idle p95 and the bat's idle `hurt.outside` (it hovers in its idle in a fight, where the
+standing pose was 31 cm off its wings). The ten new rest checks fail on the same thin parts as
+those plans' idle (the bat's folded wings at its roost, the grazing stag's lowered antlers, the
+badger's and toad's feet) and entered `KNOWN`, so it holds 223 entries (221 before).
+
+Gameplay moves on purpose: a standing beast is hit where its swaying head, legs and tail are
+drawn. The hurt-test work counters are unchanged (a loop key is a table lookup like the pose),
+and the bot scenarios' outputs did not move.
+
+*A Greyhaven wolf left alone 15 m from a Ranger (`MMORPG_COMBAT_VIDEOS=DIR
+MMORPG_COMBAT_ONLY=wolf-idle cargo test -p mmorpg-client --lib combat_congruence_videos --
+--ignored`), three angles with the volumes drawn: they follow its head down and up through
+its idle.*
