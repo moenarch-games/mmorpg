@@ -1,0 +1,188 @@
+{
+  "$defs": {
+    "Feedback": {
+      "additionalProperties": false,
+      "description": "The hit feedback (presentation only).",
+      "properties": {
+        "flash_ms": {
+          "description": "The impact flash's length (50–1000 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kick_cm": {
+          "description": "The heaviest blow's camera kick (0–20 cm).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "recoil_cm": {
+          "description": "The heaviest blow's recoil of the struck body (0–40 cm).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settle_ms": {
+          "description": "Kick and recoil settling after the hit-stop (0–500 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "flash_ms",
+        "kick_cm",
+        "recoil_cm",
+        "settle_ms"
+      ],
+      "type": "object"
+    },
+    "HitStop": {
+      "additionalProperties": false,
+      "description": "The hit-stop (presentation only).",
+      "properties": {
+        "frames": {
+          "description": "60 Hz frames the lightest and the heaviest weapon's blow holds (0–10, rising).",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "frames"
+      ],
+      "type": "object"
+    },
+    "Melee": {
+      "additionalProperties": false,
+      "description": "The basic strike's forgiveness (authoritative).",
+      "properties": {
+        "magnetism_degrees": {
+          "description": "The farthest a missing blade turns toward a body (0–30°).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "reach_tolerance_cm": {
+          "description": "How much closer than its thickness the blade reaches (0–30 cm).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "magnetism_degrees",
+        "reach_tolerance_cm"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "Queue": {
+      "additionalProperties": false,
+      "description": "The ability queue window (authoritative).",
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "window_ms": {
+          "description": "How close to the end of the global cooldown or a cast a press waits (0–1000 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window_ms"
+      ],
+      "type": "object"
+    },
+    "Sound": {
+      "additionalProperties": false,
+      "description": "The hit sounds' weights (presentation only).",
+      "properties": {
+        "heavy_gain_db": {
+          "description": "A heavy weapon's hit against the bundle's (0–12 dB).",
+          "format": "float",
+          "type": "number"
+        },
+        "light_gain_db": {
+          "description": "A light weapon's hit against the bundle's (−12–0 dB).",
+          "format": "float",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "heavy_gain_db",
+        "light_gain_db"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "feedback": {
+      "$ref": "#/$defs/Feedback"
+    },
+    "hit_stop": {
+      "$ref": "#/$defs/HitStop"
+    },
+    "melee": {
+      "$ref": "#/$defs/Melee"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "queue": {
+      "$ref": "#/$defs/Queue"
+    },
+    "sound": {
+      "$ref": "#/$defs/Sound"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "queue",
+    "melee",
+    "hit_stop",
+    "feedback",
+    "sound"
+  ],
+  "title": "Greyhaven combat-feel file",
+  "type": "object"
+}

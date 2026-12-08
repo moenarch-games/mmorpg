@@ -58,6 +58,21 @@ pub(crate) fn trace_scale(
     }
 }
 
+/// `facing` turned toward the XZ `offset` by at most `max` yaw units (#1764), or `None` when it
+/// already points there, `max` is 0 or the offset is zero.
+pub(crate) fn magnetized(facing: u16, [x, z]: [i32; 2], max: u16) -> Option<u16> {
+    if max == 0 {
+        return None;
+    }
+    let bearing = sim_foundation::trig::yaw_from_vector(x, z)?;
+    #[allow(clippy::cast_possible_wrap)]
+    let delta = bearing.wrapping_sub(facing) as i16;
+    let max = i16::try_from(max).unwrap_or(i16::MAX);
+    #[allow(clippy::cast_sign_loss)]
+    let turn = delta.clamp(-max, max) as u16;
+    (turn != 0).then(|| facing.wrapping_add(turn))
+}
+
 /// The authored trace of a basic strike, reusable for one projected body.
 pub(crate) struct BasicTrace {
     trace: sim_combat::trace::StrikeTrace,
@@ -77,6 +92,17 @@ impl BasicTrace {
             trace,
             scale: trace_scale(family, variant, main_hand, profile),
         }
+    }
+
+    /// The trace with its blade `tolerance` units thicker (#1764): the reach tolerance a zone's
+    /// [`crate::CombatRules`] grants a basic strike, so a blade drawn grazing a body strikes it.
+    /// Its bounds widen with it.
+    #[must_use]
+    pub(crate) fn with_tolerance(mut self, tolerance: u16) -> Self {
+        let radius = i32::from(self.trace.radius).max(1);
+        // radius · permille / 1000 grows by the tolerance (rounded up).
+        self.scale.radius_permille += (i32::from(tolerance) * 1_000 + radius - 1) / radius;
+        self
     }
 
     /// The reference sword's first strike (#1539) for a humanoid creature or a skeleton
@@ -272,6 +298,12 @@ impl ZoneSimulation {
                     );
                 } else if waits {
                     waiting.push(queued);
+                } else if self.queues_ability(player_id, &queued) {
+                    // The queue window (#1764): a press close to the end of the global
+                    // cooldown or a cast waits and fires the first tick it may; the latest
+                    // such press replaces an earlier one.
+                    waiting.retain(|earlier| !self.queues_ability(player_id, earlier));
+                    waiting.push(queued);
                 } else {
                     // Edges read the intent's lateness while it resolves (#415).
                     self.resolving_late = queued.late;
@@ -298,6 +330,54 @@ impl ZoneSimulation {
             }
         }
         Ok(())
+    }
+
+    /// Whether `queued` is an ordinary ability press the zone's queue window holds (#1764): the
+    /// player's class has learned it, no action-graph edge answers it (a follow-up keeps its own
+    /// timing), and what refuses it now (the global cooldown, the player's own cast or channel,
+    /// the ability's own cooldown) ends within [`crate::CombatRules::queue_window_ticks`]. It
+    /// then waits among the pending intents and resolves the first tick nothing refuses it for
+    /// those reasons; every other check runs as it fires.
+    pub(crate) fn queues_ability(&self, player_id: PlayerId, queued: &crate::QueuedIntent) -> bool {
+        let window = self.content.combat_rules().queue_window_ticks;
+        let PlayerIntent::UseAbility { ability, .. } = queued.intent else {
+            return false;
+        };
+        if window == 0 {
+            return false;
+        }
+        let Some(player) = self.players.get(&player_id) else {
+            return false;
+        };
+        let Some(choice) = player.class else {
+            return false;
+        };
+        let Some(definition) =
+            crate::ability::learned(choice.class, player.level, crate::AbilityId::new(ability))
+        else {
+            return false;
+        };
+        if !player.is_alive()
+            || crate::action::input_of(&queued.intent).is_some_and(|input| {
+                crate::action::follow_up(self.action_graph, player, input, queued.late).is_some()
+            })
+        {
+            return false;
+        }
+        let cast = player.cast.map_or(0, |cast| {
+            crate::ability_by_id(cast.ability).map_or(0, |running| {
+                running.cast.ticks().saturating_sub(cast.elapsed)
+            })
+        });
+        let cooldown = player
+            .cooldowns
+            .iter()
+            .filter(|cooldown| cooldown.ability == definition.id)
+            .map(|cooldown| cooldown.remaining)
+            .max()
+            .unwrap_or(0);
+        let wait = player.global_cooldown.max(cast).max(cooldown);
+        wait > 0 && wait <= window
     }
 
     /// Applies one intent; `true` when it was refused.
@@ -851,21 +931,40 @@ impl ZoneSimulation {
         if frames.is_empty() {
             return Ok(Vec::new());
         }
-        // The slash of the weapon drawn (#1378): its look's own, else its family's.
+        // The slash of the weapon drawn (#1378): its look's own, else its family's, with the
+        // zone's reach tolerance (#1764).
         let main_hand = self.main_hand(player_id);
-        let trace = BasicTrace::new(family, variant, main_hand, profile);
+        let rules = self.content.combat_rules();
+        let trace = BasicTrace::new(family, variant, main_hand, profile)
+            .with_tolerance(rules.reach_tolerance_units);
         let [x, y, z] = self.player_feet(player_id)?;
         let feet = Vec3i::new(x, y, z);
         let mut covered = Vec::new();
         let mut work = HurtWork::default();
+        // The aim magnetism (#1764): a blade missing a body traces again turned toward it.
+        let magnet = |[ax, az]: [i32; 2]| magnetized(facing, [ax - x, az - z], rules.magnetism_yaw);
         // Bodies the frames cannot reach at any aim are never placed (#1653).
         let reach = trace.bound(frames.clone(), aim);
         let may_reach = |bound: &sim_combat::hurt::HurtBound| {
-            reach.is_some_and(|reach| reach.may_touch(feet, facing, bound))
+            reach.is_some_and(|reach| {
+                reach.may_touch(feet, facing, bound)
+                    || magnet(bound.axis).is_some_and(|turned| reach.may_touch(feet, turned, bound))
+            })
+        };
+        let profile = crate::StrikeProfile {
+            reach_units: profile.reach_units + i32::from(rules.reach_tolerance_units),
+            ..profile
         };
         for (entity, body) in self.trace_candidates(player_id, feet, profile, struck, may_reach)? {
             // The camera's aim (#1319) holds for every body; without one, each is aimed at.
-            if !trace.covers_frames(feet, facing, aim, &body, frames.clone(), &mut work) {
+            let mut met = trace.covers_frames(feet, facing, aim, &body, frames.clone(), &mut work);
+            if !met && rules.magnetism_yaw > 0 {
+                let [cx, _, cz] = self.unit_position(entity)?;
+                met = magnet([cx, cz]).is_some_and(|turned| {
+                    trace.covers_frames(feet, turned, aim, &body, frames.clone(), &mut work)
+                });
+            }
+            if !met {
                 continue;
             }
             if matches!(entity, EntityRef::Player(_))

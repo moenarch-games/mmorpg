@@ -68,6 +68,10 @@ pub struct ZoneContent {
     timed_combat: Option<crate::TimedCombat>,
     /// Capped rewind of timed swings' hits on bodies (#680); `None` strikes in the present.
     hit_rewind: Option<crate::HitRewind>,
+    /// The ability queue window and basic strike forgiveness (#1764): none for content built in
+    /// code, the tuning file's for the authored zones ([`Self::with_combat_rules`]); part of the
+    /// revision.
+    combat_rules: super::combat_feel::CombatRules,
     rng_seed: u64,
     loot_bound: bool,
     loot_tables: Vec<(CreatureTemplateId, LootTable)>,
@@ -282,6 +286,7 @@ impl ZoneContent {
             sandbox: false,
             timed_combat: None,
             hit_rewind: None,
+            combat_rules: super::combat_feel::CombatRules::NONE,
             rng_seed: 0,
             loot_bound: false,
             loot_tables: Vec::new(),
@@ -370,6 +375,7 @@ impl ZoneContent {
             sandbox: false,
             timed_combat: None,
             hit_rewind: None,
+            combat_rules: super::combat_feel::CombatRules::NONE,
             rng_seed: 0,
             loot_bound: false,
             loot_tables: Vec::new(),
@@ -524,6 +530,28 @@ impl ZoneContent {
     #[must_use]
     pub const fn movement_feel(&self) -> sim_movement::Feel {
         self.movement_feel
+    }
+
+    /// This content with players fighting by `rules` (#1764): the authored zones take the tuning
+    /// file's ([`crate::combat_feel`]); content built in code keeps
+    /// [`crate::CombatRules::NONE`] unless it names some, as tests and the feel report do. The
+    /// revision records them.
+    ///
+    /// # Errors
+    /// Fails for rules outside the tuning file's bounds.
+    pub fn with_combat_rules(mut self, rules: crate::CombatRules) -> Result<Self, ZoneError> {
+        if !rules.is_valid() {
+            return Err(ZoneError::new("combat rules are outside their bounds"));
+        }
+        self.combat_rules = rules;
+        self.fingerprint = self.compute_fingerprint();
+        Ok(self)
+    }
+
+    /// The ability queue window and basic strike forgiveness players fight by (#1764).
+    #[must_use]
+    pub const fn combat_rules(&self) -> crate::CombatRules {
+        self.combat_rules
     }
 
     #[must_use]
@@ -2142,6 +2170,15 @@ impl ZoneContent {
         hash.bytes(b"mmorpg.zone-content/movement-feel-v1");
         for word in super::feel::fingerprint(self.movement_feel) {
             hash.u64(word);
+        }
+        // The authoritative combat feel (#1764) binds recovery and prediction to its rules;
+        // content without it keeps its revision.
+        let rules = self.combat_rules;
+        if rules != super::combat_feel::CombatRules::NONE {
+            hash.bytes(b"mmorpg.zone-content/combat-rules-v1");
+            hash.u16(rules.queue_window_ticks);
+            hash.u16(rules.magnetism_yaw);
+            hash.u16(rules.reach_tolerance_units);
         }
         hash.finish()
     }

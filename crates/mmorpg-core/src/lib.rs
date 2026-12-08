@@ -170,6 +170,9 @@ pub use content::greyhaven_vale::waystones::{
     BARROWDOWN, FENFORD, GREYHAVEN_OUTPOST, WESTMERE_LODGE,
 };
 pub use content::greyhaven_vale::{self, greyhaven_vale_definition};
+pub use content::combat_feel::{
+    CombatFeel, CombatRules, HitFeedback, combat as combat_feel, parse_combat_feel,
+};
 pub use content::incidents;
 pub use content::redbrand_depths;
 pub use content::seam_test::{self, content_for_zone};

@@ -218,6 +218,12 @@
         "content/feel/movement.json"
       ],
       "url": "./content/schemas/movement-feel.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/feel/combat.json"
+      ],
+      "url": "./content/schemas/combat-feel.schema.json"
     }
   ]
 }

@@ -2731,7 +2731,9 @@ fn content_with_spawns(
             // Players move by the tuning file's feel (#1763).
             .with_movement_feel(crate::movement_feel().walk)
             .with_gather_nodes(ore::veins())?
-            .with_training_yard(practice_yard::practice_yard())?,
+            .with_training_yard(practice_yard::practice_yard())?
+            // Players fight by the tuning file's queue window and forgiveness (#1764).
+            .with_combat_rules(crate::combat_feel().rules)?,
     ))
 }
 
