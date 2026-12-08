@@ -92,6 +92,9 @@ pub(super) enum Joint {
     Bone(&'static str),
     /// The middle of a bone's vertices, carried with the bone: the head's ball.
     Centre(&'static str),
+    /// Where a bone with no joint after it in the chain ends: as far along it, from its origin
+    /// through its vertices' middle, as 97 % of its vertices reach. A paw's toes, a shin's foot.
+    Tip(&'static str),
 }
 
 impl Joint {
@@ -100,6 +103,7 @@ impl Joint {
         match self {
             Self::Bone(bone) => bone.to_owned(),
             Self::Centre(bone) => format!("{bone} centre"),
+            Self::Tip(bone) => format!("{bone} tip"),
         }
     }
 }
@@ -231,7 +235,7 @@ const fn split_legs(kind: Kind) -> bool {
 pub(super) fn whole_legs(kind: Kind) -> Vec<(BodyPart, Vec<&'static str>)> {
     let mut whole: Vec<(BodyPart, Vec<&'static str>)> = Vec::new();
     let mut upper = true;
-    for (part, joints) in groups(kind) {
+    for (part, joints) in fitted_groups(kind) {
         if part == BodyPart::Leg && split_legs(kind) {
             if !upper && let Some((_, leg)) = whole.last_mut() {
                 leg.extend_from_slice(joints);
@@ -268,8 +272,22 @@ const FINGERS_L: [&str; 20] = [
     "thumb_04_leaf_l",
 ];
 
-/// The volumes of `kind`, in order: the head and torso first, then the limbs left before right.
+/// The volumes of `kind`, in order: its joint-chain skeleton's segments (#1718), or, for a body
+/// without one, its volumes fitted part by part ([`fitted_groups`]).
 pub(super) fn groups(kind: Kind) -> Vec<Group> {
+    match skeleton(kind) {
+        Some(segments) => segments
+            .iter()
+            .map(|segment| (segment.part, segment.joints))
+            .collect(),
+        None => fitted_groups(kind),
+    }
+}
+
+/// The volumes of `kind` fitted part by part (#1539, #1692), in order: the head and torso first,
+/// then the limbs left before right. A body with a joint-chain skeleton keeps these for its
+/// blow, measured from whole legs ([`whole_legs`]).
+pub(super) fn fitted_groups(kind: Kind) -> Vec<Group> {
     use BodyPart::{Arm, Head, Leg, Tail, Torso, Wing};
     // A two-joint leg is two volumes (#1692): its upper leg, then its shin and paw.
     const QUADRUPED: [Group; 10] = [
@@ -488,3 +506,296 @@ const HAND_R: [&str; 21] = {
     }
     joints
 };
+
+/// A segment from joint `a` to joint `b` of `part`, as thick as the vertices of `joints` lie.
+const fn seg(part: BodyPart, a: Joint, b: Joint, joints: &'static [&'static str]) -> Segment {
+    Segment {
+        part,
+        ends: [a, b],
+        joints,
+    }
+}
+
+/// `kind`'s joint-chain skeleton (#1718), if its body is one: the humanoid's (slice 1) and the
+/// four-legged beasts' (slice 3).
+pub(super) fn skeleton(kind: Kind) -> Option<&'static [Segment]> {
+    Some(match kind {
+        Kind::Ranger => &HUMANOID,
+        Kind::Wolf | Kind::Stag => &RUNNER_SKELETON,
+        Kind::Bear | Kind::Boar => &HOOFED_SKELETON,
+        Kind::Ram => &RAM_SKELETON,
+        Kind::Badger => &BADGER_SKELETON,
+        Kind::Lynx => &LYNX_SKELETON,
+        Kind::Lurker => &LURKER_SKELETON,
+        Kind::Rat => &RAT_SKELETON,
+        _ => return None,
+    })
+}
+
+use BodyPart::{Head as H, Leg as L, Tail as T, Torso as B};
+use Joint::{Bone, Tip};
+
+/// The wolf's and the stag's (#1718 slice 3): the spine from the back to the chest and on to
+/// the neck, the neck to the skull's joint and the head to the muzzle (its rounded end at the
+/// skull the head's ball), each foreleg shoulder–elbow–wrist and each hind leg hip–knee–hock,
+/// as the legs' own bones end, and each paw on its IK foot joint to its toes. The tail holds no
+/// volume.
+const RUNNER_SKELETON: [Segment; 18] = [
+    seg(
+        B,
+        Bone("Back"),
+        Bone("Torso2"),
+        &["Body", "Back", "Torso", "BackShoulder.L", "BackShoulder.R"],
+    ),
+    seg(
+        B,
+        Bone("Torso2"),
+        Bone("Neck1"),
+        &["Torso2", "Torso3", "FrontShoulder.L", "FrontShoulder.R"],
+    ),
+    seg(H, Bone("Neck1"), Bone("Head"), &["Neck1", "Neck2", "Neck3"]),
+    seg(
+        H,
+        Bone("Head"),
+        Tip("Head"),
+        &[
+            "Head", "Ear1.L", "Ear2.L", "Ear3.L", "Ear4.L", "Ear1.R", "Ear2.R", "Ear3.R", "Ear4.R",
+        ],
+    ),
+    seg(
+        L,
+        Bone("FrontUpperLeg.L"),
+        Bone("FrontLowerLeg.L"),
+        &["FrontUpperLeg.L"],
+    ),
+    seg(
+        L,
+        Bone("FrontLowerLeg.L"),
+        Tip("FrontLowerLeg.L"),
+        &["FrontLowerLeg.L"],
+    ),
+    seg(
+        L,
+        Bone("IKFrontLeg.L"),
+        Tip("FF.L"),
+        &["IKFrontLeg.L", "FF.L"],
+    ),
+    seg(
+        L,
+        Bone("FrontUpperLeg.R"),
+        Bone("FrontLowerLeg.R"),
+        &["FrontUpperLeg.R"],
+    ),
+    seg(
+        L,
+        Bone("FrontLowerLeg.R"),
+        Tip("FrontLowerLeg.R"),
+        &["FrontLowerLeg.R"],
+    ),
+    seg(
+        L,
+        Bone("IKFrontLeg.R"),
+        Tip("FF.R"),
+        &["IKFrontLeg.R", "FF.R"],
+    ),
+    seg(L, Bone("BackLeg.L"), Bone("BackUpperLeg.L"), &["BackLeg.L"]),
+    seg(
+        L,
+        Bone("BackUpperLeg.L"),
+        Bone("BackLowerLeg.L"),
+        &["BackUpperLeg.L"],
+    ),
+    seg(
+        L,
+        Bone("BackLowerLeg.L"),
+        Tip("BackLowerLeg.L"),
+        &["BackLowerLeg.L"],
+    ),
+    seg(
+        L,
+        Bone("IKBackLeg.L"),
+        Tip("FFB.L"),
+        &["IKBackLeg.L", "FFB.L"],
+    ),
+    seg(L, Bone("BackLeg.R"), Bone("BackUpperLeg.R"), &["BackLeg.R"]),
+    seg(
+        L,
+        Bone("BackUpperLeg.R"),
+        Bone("BackLowerLeg.R"),
+        &["BackUpperLeg.R"],
+    ),
+    seg(
+        L,
+        Bone("BackLowerLeg.R"),
+        Tip("BackLowerLeg.R"),
+        &["BackLowerLeg.R"],
+    ),
+    seg(
+        L,
+        Bone("IKBackLeg.R"),
+        Tip("FFB.R"),
+        &["IKBackLeg.R", "FFB.R"],
+    ),
+];
+
+/// The bear's and the boar's (#1718 slice 3): the body from the hips to the skull's joint, the
+/// head on to the muzzle, and each leg hip–knee–hoof, the shin ending at its tip (no paw bone).
+/// The tail holds no volume.
+const HOOFED_SKELETON: [Segment; 10] = [
+    seg(B, Bone("Body"), Bone("Head"), &["Body"]),
+    seg(
+        H,
+        Bone("Head"),
+        Tip("Head"),
+        &["Head", "Jaw", "EarL", "EarR"],
+    ),
+    seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
+    seg(L, Bone("ShinFL"), Tip("ShinFL"), &["ShinFL"]),
+    seg(L, Bone("LegFR"), Bone("ShinFR"), &["LegFR"]),
+    seg(L, Bone("ShinFR"), Tip("ShinFR"), &["ShinFR"]),
+    seg(L, Bone("LegHL"), Bone("ShinHL"), &["LegHL"]),
+    seg(L, Bone("ShinHL"), Tip("ShinHL"), &["ShinHL"]),
+    seg(L, Bone("LegHR"), Bone("ShinHR"), &["LegHR"]),
+    seg(L, Bone("ShinHR"), Tip("ShinHR"), &["ShinHR"]),
+];
+
+/// The ram's (#1718 slice 3): as [`HOOFED_SKELETON`], the body to the neck and the neck to the
+/// skull's joint.
+const RAM_SKELETON: [Segment; 11] = [
+    seg(B, Bone("Body"), Bone("Neck"), &["Body"]),
+    seg(H, Bone("Neck"), Bone("Head"), &["Neck"]),
+    seg(H, Bone("Head"), Tip("Head"), &["Head", "EarL", "EarR"]),
+    seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
+    seg(L, Bone("ShinFL"), Tip("ShinFL"), &["ShinFL"]),
+    seg(L, Bone("LegFR"), Bone("ShinFR"), &["LegFR"]),
+    seg(L, Bone("ShinFR"), Tip("ShinFR"), &["ShinFR"]),
+    seg(L, Bone("LegHL"), Bone("ShinHL"), &["LegHL"]),
+    seg(L, Bone("ShinHL"), Tip("ShinHL"), &["ShinHL"]),
+    seg(L, Bone("LegHR"), Bone("ShinHR"), &["LegHR"]),
+    seg(L, Bone("ShinHR"), Tip("ShinHR"), &["ShinHR"]),
+];
+
+/// The badger's (#1718 slice 3): as [`HOOFED_SKELETON`], each leg hip–knee–paw–claws.
+const BADGER_SKELETON: [Segment; 14] = [
+    seg(B, Bone("Body"), Bone("Head"), &["Body"]),
+    seg(H, Bone("Head"), Tip("Head"), &["Head", "Jaw"]),
+    seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
+    seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
+    seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),
+    seg(L, Bone("LegFR"), Bone("ShinFR"), &["LegFR"]),
+    seg(L, Bone("ShinFR"), Bone("PawFR"), &["ShinFR"]),
+    seg(L, Bone("PawFR"), Tip("PawFR"), &["PawFR"]),
+    seg(L, Bone("LegHL"), Bone("ShinHL"), &["LegHL"]),
+    seg(L, Bone("ShinHL"), Bone("PawHL"), &["ShinHL"]),
+    seg(L, Bone("PawHL"), Tip("PawHL"), &["PawHL"]),
+    seg(L, Bone("LegHR"), Bone("ShinHR"), &["LegHR"]),
+    seg(L, Bone("ShinHR"), Bone("PawHR"), &["ShinHR"]),
+    seg(L, Bone("PawHR"), Tip("PawHR"), &["PawHR"]),
+];
+
+/// The lynx's (#1718 slice 3): the spine from the hips to the chest and the neck, the neck to
+/// the skull's joint and the head to the muzzle, each leg hip–knee–paw–toes. The tail holds no
+/// volume.
+const LYNX_SKELETON: [Segment; 16] = [
+    seg(B, Bone("Hips"), Bone("Chest"), &["Hips"]),
+    seg(B, Bone("Chest"), Bone("Neck"), &["Chest"]),
+    seg(H, Bone("Neck"), Bone("Head"), &["Neck"]),
+    seg(
+        H,
+        Bone("Head"),
+        Tip("Head"),
+        &["Head", "Jaw", "EarL", "EarR"],
+    ),
+    seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
+    seg(L, Bone("ShinFL"), Bone("PawFL"), &["ShinFL"]),
+    seg(L, Bone("PawFL"), Tip("PawFL"), &["PawFL"]),
+    seg(L, Bone("LegFR"), Bone("ShinFR"), &["LegFR"]),
+    seg(L, Bone("ShinFR"), Bone("PawFR"), &["ShinFR"]),
+    seg(L, Bone("PawFR"), Tip("PawFR"), &["PawFR"]),
+    seg(L, Bone("LegHL"), Bone("ShinHL"), &["LegHL"]),
+    seg(L, Bone("ShinHL"), Bone("PawHL"), &["ShinHL"]),
+    seg(L, Bone("PawHL"), Tip("PawHL"), &["PawHL"]),
+    seg(L, Bone("LegHR"), Bone("ShinHR"), &["LegHR"]),
+    seg(L, Bone("ShinHR"), Bone("PawHR"), &["ShinHR"]),
+    seg(L, Bone("PawHR"), Tip("PawHR"), &["PawHR"]),
+];
+
+/// The marsh lurker's (#1718 slice 3): the body to the skull's joint and the head on to the
+/// snout, each sprawled leg hip–knee–foot and the tail from its root to its tip.
+const LURKER_SKELETON: [Segment; 13] = [
+    seg(B, Bone("Body"), Bone("Head"), &["Body"]),
+    seg(H, Bone("Head"), Tip("Head"), &["Head", "Jaw"]),
+    seg(L, Bone("LegFL"), Bone("ShinFL"), &["LegFL"]),
+    seg(L, Bone("ShinFL"), Tip("ShinFL"), &["ShinFL"]),
+    seg(L, Bone("LegFR"), Bone("ShinFR"), &["LegFR"]),
+    seg(L, Bone("ShinFR"), Tip("ShinFR"), &["ShinFR"]),
+    seg(L, Bone("LegHL"), Bone("ShinHL"), &["LegHL"]),
+    seg(L, Bone("ShinHL"), Tip("ShinHL"), &["ShinHL"]),
+    seg(L, Bone("LegHR"), Bone("ShinHR"), &["LegHR"]),
+    seg(L, Bone("ShinHR"), Tip("ShinHR"), &["ShinHR"]),
+    seg(T, Bone("Tail1"), Bone("Tail2"), &["Tail1"]),
+    seg(T, Bone("Tail2"), Bone("Tail3"), &["Tail2"]),
+    seg(T, Bone("Tail3"), Tip("Tail3"), &["Tail3"]),
+];
+
+/// The rat's (#1718 slice 3): the spine from the hips to the torso and the shoulders, the neck
+/// to the skull's joint and the head to the snout, each leg shoulder or hip–knee–foot–toes. The
+/// tail holds no volume.
+const RAT_SKELETON: [Segment; 16] = [
+    seg(B, Bone("Hips"), Bone("Torso"), &["Hips", "Body", "Back"]),
+    seg(B, Bone("Torso"), Bone("Shoulders"), &["Torso"]),
+    seg(H, Bone("Shoulders"), Bone("Head"), &["Shoulders", "Neck"]),
+    seg(H, Bone("Head"), Tip("Head"), &["Head"]),
+    seg(
+        L,
+        Bone("FrontUpLeg.L"),
+        Bone("FrontLowLeg.L"),
+        &["FrontLeg.L", "FrontUpLeg.L"],
+    ),
+    seg(
+        L,
+        Bone("FrontLowLeg.L"),
+        Bone("FrontFoot.L"),
+        &["FrontLowLeg.L"],
+    ),
+    seg(L, Bone("FrontFoot.L"), Tip("FrontFoot.L"), &["FrontFoot.L"]),
+    seg(
+        L,
+        Bone("FrontUpLeg.R"),
+        Bone("FrontLowLeg.R"),
+        &["FrontLeg.R", "FrontUpLeg.R"],
+    ),
+    seg(
+        L,
+        Bone("FrontLowLeg.R"),
+        Bone("FrontFoot.R"),
+        &["FrontLowLeg.R"],
+    ),
+    seg(L, Bone("FrontFoot.R"), Tip("FrontFoot.R"), &["FrontFoot.R"]),
+    seg(
+        L,
+        Bone("BackUpLeg.L"),
+        Bone("BackLowLeg.L"),
+        &["BackLeg.L", "BackUpLeg.L"],
+    ),
+    seg(
+        L,
+        Bone("BackLowLeg.L"),
+        Bone("BackFoot.L"),
+        &["BackLowLeg.L"],
+    ),
+    seg(L, Bone("BackFoot.L"), Tip("BackFoot.L"), &["BackFoot.L"]),
+    seg(
+        L,
+        Bone("BackUpLeg.R"),
+        Bone("BackLowLeg.R"),
+        &["BackLeg.R", "BackUpLeg.R"],
+    ),
+    seg(
+        L,
+        Bone("BackLowLeg.R"),
+        Bone("BackFoot.R"),
+        &["BackLowLeg.R"],
+    ),
+    seg(L, Bone("BackFoot.R"), Tip("BackFoot.R"), &["BackFoot.R"]),
+];

@@ -272,19 +272,44 @@ struct Volume {
 
 /// `kind`'s volumes posed by `clip` at `time`.
 fn volumes_at(kind: Kind, character: &Model, clip: &'static str, time: f32) -> Vec<Volume> {
+    if manifest::skeleton(kind).is_some() {
+        return skeleton_by(
+            kind,
+            character,
+            &[Layer::single(clip, time)],
+            None,
+            body_frame(kind, character),
+        );
+    }
+    fitted(kind, &posed(kind, character, clip, time), clip)
+}
+
+/// From `kind`'s model space into its body's frame, as [`posed`] carries its vertices: a
+/// humanoid the figure drawn standing on the origin facing +Z at the zone's height, a beast its
+/// model fitted to its own height.
+fn body_frame(kind: Kind, character: &Model) -> Box<dyn Fn([f32; 3]) -> [f32; 3]> {
     if kind == Kind::Ranger {
         let rest = Frame {
             p: [0.; 3],
             q: [0., 0., 0., 1.],
         };
-        return skeleton_by(
+        return Box::new(figure_frame(
             character,
-            &[Layer::single(clip, time)],
-            None,
-            figure_frame(character, rest, PLAYER_HEIGHT_METRES, [0.; 3], 0),
-        );
+            rest,
+            PLAYER_HEIGHT_METRES,
+            [0.; 3],
+            0,
+        ));
     }
-    fitted(kind, &posed(kind, character, clip, time), clip)
+    let scale = 1_000. / character.height;
+    let (centre, floor) = (character.centre, character.floor);
+    Box::new(move |at: [f32; 3]| {
+        [
+            (at[0] - centre[0]) * scale,
+            (at[1] - floor) * scale,
+            (at[2] - centre[1]) * scale,
+        ]
+    })
 }
 
 /// `kind`'s volumes fitted to its posed `points`; `label` names the pose in a failure.
@@ -322,16 +347,19 @@ fn fitted_to<J: AsRef<[&'static str]> + std::fmt::Debug>(
         .collect()
 }
 
-// ---- The humanoid's joint-chain skeleton (#1718) ----
+// ---- The joint-chain skeletons (#1718): the humanoid's (slice 1) and the beasts' (slice 3) ----
 
 /// The share of a segment's vertices its radius reaches, as a fitted volume's does.
 const SEGMENT_SHARE: f32 = 0.75;
 
-/// What the humanoid's skeleton takes from its rig once: where each ball joint's bone's
-/// vertices centre (its bind-pose middle and the palette slot that carries it) and each
-/// segment's radius, measured standing.
+/// The share of a leaf bone's vertices its tip reaches along it ([`Joint::Tip`]).
+const TIP_SHARE: f32 = 0.97;
+
+/// What a body's skeleton takes from its rig once: each joint carried by a bone's vertices (a
+/// ball's centre, a leaf bone's tip) as its bind-pose point and the palette slot that carries
+/// it, and each segment's radius, measured standing.
 struct Rig {
-    centres: Vec<(&'static str, usize, [f32; 3])>,
+    carried: Vec<(Joint, usize, [f32; 3])>,
     radii: Vec<i32>,
 }
 
@@ -347,10 +375,9 @@ fn slot_of(character: &Model, bone: &str) -> usize {
         .unwrap_or_else(|| panic!("{bone} carries no vertices"))
 }
 
-/// The bind-pose middle of the vertices `slot` carries most of.
-fn bind_centre(character: &Model, slot: usize) -> [f32; 3] {
-    let mut sum = [0f64; 3];
-    let mut count = 0u32;
+/// The bind-pose positions of the vertices `slot` carries most of.
+fn bind_points(character: &Model, slot: usize) -> Vec<[f32; 3]> {
+    let mut points = Vec::new();
     for primitive in &character.primitives {
         for (position, influences) in primitive.positions.iter().zip(&primitive.influences) {
             let carrier = influences
@@ -358,21 +385,63 @@ fn bind_centre(character: &Model, slot: usize) -> [f32; 3] {
                 .filter(|(_, weight)| *weight > 0.)
                 .max_by(|a, b| a.1.total_cmp(&b.1));
             if carrier.is_some_and(|&(of, _)| usize::from(of) == slot) {
-                for (axis, value) in sum.iter_mut().zip(position) {
-                    *axis += f64::from(*value);
-                }
-                count += 1;
+                points.push(*position);
             }
         }
     }
-    assert!(count >= 8, "slot {slot} carries {count} vertices");
-    sum.map(|axis| (axis / f64::from(count)) as f32)
+    assert!(
+        points.len() >= 8,
+        "slot {slot} carries {} vertices",
+        points.len()
+    );
+    points
 }
 
-/// Every joint the humanoid's skeleton names, once, in the order its segments first name them.
-fn skeleton_joints() -> Vec<Joint> {
+/// The bind-pose middle of the vertices `slot` carries most of.
+fn bind_centre(character: &Model, slot: usize) -> [f32; 3] {
+    let points = bind_points(character, slot);
+    let count = points.len() as f32;
+    std::array::from_fn(|axis| points.iter().map(|p| p[axis]).sum::<f32>() / count)
+}
+
+/// The bind origin of the bone of `slot`: where its inverse bind matrix takes the origin from.
+fn bind_origin(character: &Model, slot: usize) -> [f32; 3] {
+    let m = &character.slots[slot].1;
+    let det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2])
+        + m[8] * (m[1] * m[6] - m[5] * m[2]);
+    let inverse = |r: usize, c: usize| {
+        let (r1, r2) = ((c + 1) % 3, (c + 2) % 3);
+        let (c1, c2) = ((r + 1) % 3, (r + 2) % 3);
+        (m[c1 * 4 + r1] * m[c2 * 4 + r2] - m[c2 * 4 + r1] * m[c1 * 4 + r2]) / det
+    };
+    std::array::from_fn(|r| -(0..3).map(|c| inverse(r, c) * m[12 + c]).sum::<f32>())
+}
+
+/// Where the bone of `slot` ends in its bind pose ([`Joint::Tip`]): from its origin through its
+/// vertices' middle, as far as [`TIP_SHARE`] of them reach along that line.
+fn bind_tip(character: &Model, slot: usize) -> [f32; 3] {
+    let origin = bind_origin(character, slot);
+    let points = bind_points(character, slot);
+    let middle = bind_centre(character, slot);
+    let along: [f32; 3] = std::array::from_fn(|i| middle[i] - origin[i]);
+    let length = along.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+    let along = along.map(|v| v / length);
+    let mut reach: Vec<f32> = points
+        .iter()
+        .map(|p| (0..3).map(|i| (p[i] - origin[i]) * along[i]).sum())
+        .collect();
+    let far = quantile(&mut reach, TIP_SHARE).max(0.);
+    std::array::from_fn(|i| origin[i] + along[i] * far)
+}
+
+/// Every joint `kind`'s skeleton names, once, in the order its segments first name them.
+fn skeleton_joints(kind: Kind) -> Vec<Joint> {
     let mut joints: Vec<Joint> = Vec::new();
-    for end in manifest::HUMANOID.iter().flat_map(|segment| segment.ends) {
+    for end in manifest::skeleton(kind)
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|segment| segment.ends)
+    {
         if !joints.contains(&end) {
             joints.push(end);
         }
@@ -380,31 +449,34 @@ fn skeleton_joints() -> Vec<Joint> {
     joints
 }
 
-/// The humanoid's skeleton joints posed by `layers` and carried by `to_body` into the body's
-/// frame (thousandths of its height), in [`skeleton_joints`]' order.
+/// `kind`'s skeleton joints posed by `layers` and carried by `to_body` into the body's frame
+/// (thousandths of its height), in [`skeleton_joints`]' order.
 fn joints_by(
+    kind: Kind,
     character: &Model,
-    centres: &[(&'static str, usize, [f32; 3])],
+    carried: &[(Joint, usize, [f32; 3])],
     layers: &[Layer],
     hold: Option<&Hold>,
     to_body: impl Fn([f32; 3]) -> [f32; 3],
 ) -> Vec<(Joint, [f32; 3])> {
     let globals = character.globals_holding(layers, hold);
     let palette = character.palette(&globals);
-    skeleton_joints()
+    skeleton_joints(kind)
         .into_iter()
         .map(|joint| {
             let at = match joint {
                 Joint::Bone(bone) => {
-                    let node = character.node(bone).expect("a skeleton bone");
+                    let node = character
+                        .node(bone)
+                        .unwrap_or_else(|| panic!("{kind:?} has no {bone}"));
                     let g = &globals[node];
                     [g[12], g[13], g[14]]
                 }
-                Joint::Centre(bone) => {
-                    let &(_, slot, p) = centres
+                Joint::Centre(_) | Joint::Tip(_) => {
+                    let &(_, slot, p) = carried
                         .iter()
-                        .find(|(of, ..)| *of == bone)
-                        .expect("a measured centre");
+                        .find(|(of, ..)| *of == joint)
+                        .expect("a measured joint");
                     let m = &palette[slot];
                     std::array::from_fn(|r| {
                         m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r]
@@ -414,6 +486,18 @@ fn joints_by(
             (joint, to_body(at))
         })
         .collect()
+}
+
+/// Whether `p` lies along the segment `a`–`b`: between the planes square to it at its ends. A
+/// ball (both ends one) takes every point.
+fn along(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> bool {
+    let d: [f32; 3] = std::array::from_fn(|i| b[i] - a[i]);
+    let length = d.iter().map(|v| v * v).sum::<f32>();
+    if length <= 0. {
+        return true;
+    }
+    let t = (0..3).map(|i| (p[i] - a[i]) * d[i]).sum::<f32>() / length;
+    (0. ..=1.).contains(&t)
 }
 
 /// Distance from `p` to the segment `a`–`b`.
@@ -432,79 +516,41 @@ fn segment_distance(p: [f32; 3], a: [f32; 3], b: [f32; 3]) -> f32 {
         .sqrt()
 }
 
-/// The humanoid's rig, measured once from its standing frame (the idle loop's first, as
+/// `kind`'s rig, measured once from its standing frame (the idle clip's first, as
 /// [`HurtPose::Stand`]): each segment as thick as [`SEGMENT_SHARE`] of its bones' vertices lie
 /// from it.
-fn rig() -> &'static Rig {
-    static RIG: std::sync::OnceLock<Rig> = std::sync::OnceLock::new();
-    RIG.get_or_init(|| {
-        let character = &asset(Kind::Ranger).model;
-        let centres: Vec<_> = skeleton_joints()
-            .into_iter()
-            .filter_map(|joint| match joint {
-                Joint::Centre(bone) => {
-                    let slot = slot_of(character, bone);
-                    Some((bone, slot, bind_centre(character, slot)))
-                }
-                Joint::Bone(_) => None,
-            })
-            .collect();
-        let clip = Kind::Ranger.clips().idle;
-        let points = posed(Kind::Ranger, character, clip, 0.);
-        let rest = Frame {
-            p: [0.; 3],
-            q: [0., 0., 0., 1.],
-        };
-        let joints = joints_by(
-            character,
-            &centres,
-            &[Layer::single(clip, 0.)],
-            None,
-            figure_frame(character, rest, PLAYER_HEIGHT_METRES, [0.; 3], 0),
-        );
-        let at = |joint: Joint| {
-            joints
-                .iter()
-                .find(|(of, _)| *of == joint)
-                .expect("a posed joint")
-                .1
-        };
-        let radii = manifest::HUMANOID
-            .iter()
-            .map(|segment| {
-                let [a, b] = segment.ends.map(at);
-                let mut away: Vec<f32> = points
-                    .iter()
-                    .filter(|(_, joint)| segment.joints.contains(&joint.as_str()))
-                    .map(|&(p, _)| segment_distance(p, a, b))
-                    .collect();
-                assert!(
-                    away.len() >= 8,
-                    "{:?} carry {} vertices",
-                    segment.joints,
-                    away.len()
-                );
-                quantile(&mut away, SEGMENT_SHARE).max(1.).round() as i32
-            })
-            .collect();
-        Rig { centres, radii }
-    })
-}
-
-/// The humanoid's skeleton (#1718) posed by `layers` and carried by `to_body` into the body's
-/// frame: each segment of [`manifest::HUMANOID`] from joint to joint at its standing radius.
-/// Each joint is rounded once, so two segments meeting at it share that end exactly.
-fn skeleton_by(
-    character: &Model,
-    layers: &[Layer],
-    hold: Option<&Hold>,
-    to_body: impl Fn([f32; 3]) -> [f32; 3],
-) -> Vec<Volume> {
-    let rig = rig();
-    let joints: Vec<(Joint, [i32; 3])> = joints_by(character, &rig.centres, layers, hold, to_body)
+fn rig(kind: Kind) -> &'static Rig {
+    static RIGS: std::sync::OnceLock<std::sync::Mutex<BTreeMap<Kind, &'static Rig>>> =
+        std::sync::OnceLock::new();
+    let rigs = RIGS.get_or_init(std::sync::Mutex::default);
+    if let Some(&known) = rigs.lock().expect("the rigs are not poisoned").get(&kind) {
+        return known;
+    }
+    let character = &asset(kind).model;
+    let carried: Vec<_> = skeleton_joints(kind)
         .into_iter()
-        .map(|(joint, at)| (joint, at.map(|axis| axis.round() as i32)))
+        .filter_map(|joint| match joint {
+            Joint::Centre(bone) => {
+                let slot = slot_of(character, bone);
+                Some((joint, slot, bind_centre(character, slot)))
+            }
+            Joint::Tip(bone) => {
+                let slot = slot_of(character, bone);
+                Some((joint, slot, bind_tip(character, slot)))
+            }
+            Joint::Bone(_) => None,
+        })
         .collect();
+    let clip = kind.clips().idle;
+    let points = posed(kind, character, clip, 0.);
+    let joints = joints_by(
+        kind,
+        character,
+        &carried,
+        &[Layer::single(clip, 0.)],
+        None,
+        body_frame(kind, character),
+    );
     let at = |joint: Joint| {
         joints
             .iter()
@@ -512,7 +558,97 @@ fn skeleton_by(
             .expect("a posed joint")
             .1
     };
-    manifest::HUMANOID
+    let radii: Vec<i32> = manifest::skeleton(kind)
+        .unwrap_or_default()
+        .iter()
+        .map(|segment| {
+            let [a, b] = segment.ends.map(at);
+            let own: Vec<[f32; 3]> = points
+                .iter()
+                .filter(|(_, joint)| segment.joints.contains(&joint.as_str()))
+                .map(|&(p, _)| p)
+                .collect();
+            // A beast's bone carries skin past its own segment (a bear's leg bone its flank): its
+            // segment measures the vertices along it, between its ends' square planes, while it
+            // has enough of them (#1718 slice 3).
+            let spanned: Vec<f32> = own
+                .iter()
+                .filter(|&&p| kind == Kind::Ranger || along(p, a, b))
+                .map(|&p| segment_distance(p, a, b))
+                .collect();
+            let mut away = if spanned.len() >= 8 {
+                spanned
+            } else {
+                own.iter().map(|&p| segment_distance(p, a, b)).collect()
+            };
+            assert!(
+                away.len() >= 8,
+                "{kind:?}: {:?} carry {} vertices",
+                segment.joints,
+                away.len()
+            );
+            quantile(&mut away, SEGMENT_SHARE).max(1.).round() as i32
+        })
+        .collect();
+    // A segment ending at a bone's tip ends its radius short of it, so its rounded end reaches
+    // the drawn tip rather than a radius past it (a wolf's snout, a paw): measured with the
+    // whole bone, then drawn back along it (#1718 slice 3).
+    let to_body = body_frame(kind, character);
+    let [o, x] = [[0., 0., 0.], [1., 0., 0.]].map(&to_body);
+    let scale = segment_distance(o, x, x).max(1e-6);
+    let segments = manifest::skeleton(kind).unwrap_or_default();
+    let carried = carried
+        .into_iter()
+        .map(|(joint, slot, tip)| {
+            let Some(index) = segments.iter().position(|segment| segment.ends[1] == joint) else {
+                return (joint, slot, tip);
+            };
+            if !matches!(joint, Joint::Tip(_)) {
+                return (joint, slot, tip);
+            }
+            let origin = bind_origin(character, slot);
+            let span: [f32; 3] = std::array::from_fn(|i| tip[i] - origin[i]);
+            let length = span.iter().map(|v| v * v).sum::<f32>().sqrt();
+            if length <= 1e-6 {
+                return (joint, slot, tip);
+            }
+            let back = (radii[index] as f32 / scale).min(length);
+            let at = std::array::from_fn(|i| tip[i] - span[i] / length * back);
+            (joint, slot, at)
+        })
+        .collect();
+    let made: &'static Rig = Box::leak(Box::new(Rig { carried, radii }));
+    rigs.lock()
+        .expect("the rigs are not poisoned")
+        .insert(kind, made);
+    made
+}
+
+/// `kind`'s skeleton (#1718) posed by `layers` and carried by `to_body` into the body's frame:
+/// each segment of its [`manifest::skeleton`] from joint to joint at its standing radius. Each
+/// joint is rounded once, so two segments meeting at it share that end exactly.
+fn skeleton_by(
+    kind: Kind,
+    character: &Model,
+    layers: &[Layer],
+    hold: Option<&Hold>,
+    to_body: impl Fn([f32; 3]) -> [f32; 3],
+) -> Vec<Volume> {
+    let rig = rig(kind);
+    let joints: Vec<(Joint, [i32; 3])> =
+        joints_by(kind, character, &rig.carried, layers, hold, to_body)
+            .into_iter()
+            .map(|(joint, at)| (joint, at.map(|axis| axis.round() as i32)))
+            .collect();
+    let at = |joint: Joint| {
+        joints
+            .iter()
+            .find(|(of, _)| *of == joint)
+            .expect("a posed joint")
+            .1
+    };
+    manifest::skeleton(kind)
+        .unwrap_or_default()
         .iter()
         .zip(&rig.radii)
         .map(|(segment, &radius)| Volume {
@@ -541,6 +677,43 @@ const LIMITED: [(&str, &str, Option<&str>); 10] = [
     ("calf_r", "foot_r", Some("thigh_r")),
 ];
 
+/// The joints whose limits `kind`'s skeleton measures: the humanoid's [`LIMITED`]; a beast's
+/// legs, each leg's first bone a ball (hip or shoulder) and each bone after it a hinge (knee,
+/// hock, wrist) where the rig hangs it from the one before. A paw riding an IK joint has no
+/// limit of its own.
+fn limited(kind: Kind) -> Vec<(&'static str, Joint, Option<&'static str>)> {
+    if kind == Kind::Ranger {
+        return LIMITED
+            .iter()
+            .map(|&(bone, child, before)| (bone, Joint::Bone(child), before))
+            .collect();
+    }
+    let character = &asset(kind).model;
+    let legs: Vec<&manifest::Segment> = manifest::skeleton(kind)
+        .unwrap_or_default()
+        .iter()
+        .filter(|segment| segment.part == BodyPart::Leg)
+        .collect();
+    legs.iter()
+        .filter_map(|segment| {
+            let Joint::Bone(bone) = segment.ends[0] else {
+                return None;
+            };
+            let before = legs.iter().find_map(|other| match other.ends {
+                [Joint::Bone(from), end] if end == Joint::Bone(bone) => Some(from),
+                _ => None,
+            });
+            match before {
+                None => Some((bone, segment.ends[1], None)),
+                Some(from) => {
+                    let hung = character.parents[character.node(bone)?] == character.node(from);
+                    hung.then_some((bone, segment.ends[1], Some(from)))
+                }
+            }
+        })
+        .collect()
+}
+
 /// How far past the clips' extremes a joint may turn (radians): 5°.
 const LIMIT_MARGIN: f64 = 0.087;
 
@@ -568,10 +741,11 @@ fn milli(radians: f64) -> i32 {
 /// The humanoid's joint limits (#1718), as the body description's source: over every frame of
 /// every clip of the rig, each ball's directions and twists and each hinge's bends and axes,
 /// widened by [`LIMIT_MARGIN`].
-pub(super) fn joint_limits_source() -> String {
+pub(super) fn joint_limits_source(kind: Kind) -> String {
     use mmorpg_presentation::units::grip::{ball_turn, hinge_bend, hinge_turn};
     use mmorpg_presentation::units::kit::{qm, qr};
-    let character = &asset(Kind::Ranger).model;
+    let character = &asset(kind).model;
+    let limited = limited(kind);
     let node = |name: &str| character.node(name).unwrap_or_else(|| panic!("no {name}"));
     let conj = |q: [f64; 4]| [-q[0], -q[1], -q[2], q[3]];
     let norm = |v: [f64; 3]| {
@@ -583,26 +757,39 @@ pub(super) fn joint_limits_source() -> String {
     let pi = std::f64::consts::PI;
     let wrapped = |a: f64| (a + pi).rem_euclid(2. * pi) - pi;
     // Each bone's own axis, from the rig standing.
-    let rest = character.globals(&[Layer::single(Kind::Ranger.clips().idle, 0.)]);
-    let axis_of = |bone: &str, child: &str| {
-        let (b, c) = (frame_of(&rest[node(bone)]), frame_of(&rest[node(child)]));
-        norm(qr(
-            conj(b.q),
-            [c.p[0] - b.p[0], c.p[1] - b.p[1], c.p[2] - b.p[2]],
-        ))
+    let rest = character.globals(&[Layer::single(kind.clips().idle, 0.)]);
+    let rest_palette = character.palette(&rest);
+    let axis_of = |bone: &str, child: Joint| {
+        let b = frame_of(&rest[node(bone)]);
+        let c: [f64; 3] = match child {
+            Joint::Tip(of) | Joint::Centre(of) => {
+                let slot = slot_of(character, of);
+                let p = if matches!(child, Joint::Tip(_)) {
+                    bind_tip(character, slot)
+                } else {
+                    bind_centre(character, slot)
+                };
+                let m = &rest_palette[slot];
+                std::array::from_fn(|r| {
+                    f64::from(m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r])
+                })
+            }
+            Joint::Bone(of) => frame_of(&rest[node(of)]).p,
+        };
+        norm(qr(conj(b.q), [c[0] - b.p[0], c[1] - b.p[1], c[2] - b.p[2]]))
     };
-    let axes: Vec<[f64; 3]> = LIMITED
+    let axes: Vec<[f64; 3]> = limited
         .iter()
         .map(|&(bone, child, _)| axis_of(bone, child))
         .collect();
     let index_of = |bone: &str| {
-        LIMITED
+        limited
             .iter()
             .position(|&(of, ..)| of == bone)
             .expect("a limited bone")
     };
     // Every frame's local rotation of each limited bone, in its parent bone's frame.
-    let mut locals: Vec<Vec<[f64; 4]>> = vec![Vec::new(); LIMITED.len()];
+    let mut locals: Vec<Vec<[f64; 4]>> = vec![Vec::new(); limited.len()];
     let mut clips: Vec<(String, f32)> = character.clip_durations().collect();
     clips.sort_by(|a, b| a.0.cmp(&b.0));
     for (clip, duration) in clips {
@@ -611,7 +798,7 @@ pub(super) fn joint_limits_source() -> String {
         for sample in 0..=samples {
             let time = duration * sample as f32 / samples as f32;
             let globals = character.globals(&[Layer::single(clip, time)]);
-            for (index, &(bone, ..)) in LIMITED.iter().enumerate() {
+            for (index, &(bone, ..)) in limited.iter().enumerate() {
                 let n = node(bone);
                 let parent = character.parents[n].expect("a limited bone has a parent");
                 locals[index].push(qm(
@@ -640,7 +827,7 @@ pub(super) fn joint_limits_source() -> String {
         norm(sum)
     };
     let mut source = String::new();
-    for (index, &(bone, _, before)) in LIMITED.iter().enumerate() {
+    for (index, &(bone, _, before)) in limited.iter().enumerate() {
         let axis = axes[index];
         let kind = match before {
             None => {
@@ -716,8 +903,14 @@ pub(super) fn joint_limits_source() -> String {
 #[test]
 #[ignore = "a review print"]
 fn print_joint_limits() {
-    for limit in joint_limits_source().split("JointLimit ").skip(1) {
-        println!("{limit}");
+    for &kind in Kind::VARIANTS
+        .iter()
+        .filter(|&&kind| manifest::skeleton(kind).is_some())
+    {
+        println!("== {kind:?}");
+        for limit in joint_limits_source(kind).split("JointLimit ").skip(1) {
+            println!("{limit}");
+        }
     }
 }
 
@@ -1265,7 +1458,13 @@ impl Driver {
             let hold = unit
                 .loadout
                 .and_then(|loadout| super::Equipment::loadout(loadout).hold());
-            skeleton_by(character, &unit.animation.layers, hold.as_ref(), to_body)
+            skeleton_by(
+                Kind::Ranger,
+                character,
+                &unit.animation.layers,
+                hold.as_ref(),
+                to_body,
+            )
         });
         let clips = unit
             .animation
@@ -2400,7 +2599,7 @@ mod two_handed {
                     };
                     grip_off = grip_off.max(off);
                     over = over.max(limit_excess(character, &globals));
-                    let volumes = skeleton_by(character, &pose, hold, &to_body);
+                    let volumes = skeleton_by(Kind::Ranger, character, &pose, hold, &to_body);
                     let trunk = &volumes[..2];
                     for arm in [5, 6, 9, 10] {
                         let [a, b] = volumes[arm].ends.map(|end| end.map(|v| v as f32));
@@ -2517,7 +2716,7 @@ mod two_handed {
                         mask: Mask::Fingers(hand),
                     });
                 }
-                let volumes = skeleton_by(character, &pose, None, &to_body);
+                let volumes = skeleton_by(Kind::Ranger, character, &pose, None, &to_body);
                 for (arm, name) in [(9, "upper arm"), (10, "forearm")] {
                     let [a, b] = volumes[arm].ends.map(|end| end.map(|v| v as f32));
                     for capsule in &volumes[..2] {

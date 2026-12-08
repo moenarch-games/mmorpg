@@ -684,3 +684,58 @@ The rest (`TwoHand_Guard_Loop`, `_Run_Loop`, `_Swing_A`, `_Jump_Strike`, the run
 *Before (left) and after (right): the Ranger's quiver and bow, and the Warden's great axe stowed
 across his back (`MMORPG_HELD_SHOTS=DIR cargo test -p mmorpg-client --lib held_item_shots --
 --ignored`).*
+
+## The quadrupeds as joint-chain skeletons (#1718, slice 3a)
+
+Slice 1's skeleton now holds the quadrupeds' hurt volumes too: each segment a capsule between
+two rig joints, so the segments meeting at a joint share that end exactly in every pose, track
+and loop key (`hurt_volumes/manifest.rs`, `skeleton`). Nine plans, one chain per rig, no body
+drawn differently: the wolf (and the Druid's wolf form and companion) and the stag share the
+runner rig, the boar and bear the hoofed one, and the ram, badger, lynx, marsh lurker and rat
+have their own.
+
+| Plan | Segments | Chain |
+| --- | --- | --- |
+| Wolf, stag | 18 | back → chest → neck → head → its tip; each front leg shoulder → elbow → its tip, the IK paw; each hind leg hip → knee → hock → its tip, the IK paw |
+| Boar, bear | 10 | body → head → its tip; each leg hip → knee → its tip |
+| Ram | 11 | body → neck → head → its tip; legs as the boar's |
+| Badger | 14 | body → head → its tip; each leg hip → knee → paw → its tip |
+| Lynx | 16 | hips → chest → neck → head → its tip; legs as the badger's |
+| Lurker | 13 | body → head → its tip; legs as the boar's; tail 1 → 2 → 3 → its tip |
+| Rat | 16 | hips → torso → shoulders → head → its tip; each leg hip → knee → foot → its tip |
+
+A leaf bone's tip is where 97 % of its vertices reach along it, drawn back by the segment's
+radius, so the rounded end stops at the drawn snout or paw rather than a radius past it (the
+wolf's head otherwise grew its whole-body bound 11 % and its fist-range strikes tested 108
+volumes a tick, where 2 do now). Each segment is as thick as three in four of its bones'
+vertices lying along it (between its ends' square planes) are from it, standing. Bites still
+strike from the whole-leg fit, so every blow point is unchanged. Joint limits are measured from
+each beast's clips as slice 2a's are and land in the body description (info only, no IK yet).
+
+Against the drawn body, centimetres (p95 / max outside every volume, and the volume most
+outside the silhouette in percent), main → skeleton:
+
+| Beast | Idle p95 / max / outside | Run p95 / max / outside |
+| --- | --- | --- |
+| Wolf | 5 / 10 / 36 → 5 / 10 / 57 | 6 / 10 / 34 → 5 / 10 / 64 |
+| Rat | 2 / 6 / 44 → 1 / 2 / 65 | 2 / 7 / 84 → 1 / 5 / 74 |
+| Boar | 5 / 10 / 32 → 5 / 11 / 37 | 3 / 10 / 18 → 2 / 8 / 36 |
+| Bear | 8 / 14 / 24 → 5 / 11 / 27 | 7 / 11 / 21 → 4 / 11 / 26 |
+| Lurker | 7 / 11 / 62 → 6 / 12 / 100 (tail) | 3 / 6 / 52 → 2 / 4 / 51 |
+| Lynx | 3 / 8 / 47 → 3 / 11 / 34 | 4 / 8 / 51 → 2 / 9 / 44 |
+| Stag | 17 / 28 / 85 → 19 / 30 / 85 | 16 / 24 / 98 → 17 / 25 / 100 |
+| Ram | 10 / 19 / 24 → 6 / 11 / 45 | 9 / 19 / 29 → 4 / 11 / 45 |
+| Badger | 5 / 7 / 45 → 7 / 10 / 42 | 5 / 13 / 36 → 2 / 6 / 37 |
+
+`KNOWN` 274 → 259: 101 exceptions pass now (mostly the wolves', rat's, bear's and ram's mesh
+outside their volumes), 86 are added. The wolf's thigh skin is weighted to the bone below its
+knee, so that long hind segment swells past the drawn shank (outside); the rat's
+millimetre-thin legs stay rounder than drawn; the stag's antlers spread beyond its head's ball;
+the lurker's thin tail tip leaves the drawn tail at one idle tick. The new skeleton checks
+(shared ends, standing radii) pass for every plan with no exceptions.
+
+Gameplay moves on purpose: a beast is struck where its chained parts stand. `coop_root_pierce`
+now arcs its Piercing Shot through the near wolf, since an arrow aimed through the far wolf's
+centre misses the running near wolf's thinner chained body, and `firing_line` lines its two
+wolves up to 10 cm rather than 20; one warden hit in `class-abilities`
+lands a tick later. Spider, adder, bat, crayfish and toad follow in slice 3b.
