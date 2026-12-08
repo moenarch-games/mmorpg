@@ -9,6 +9,16 @@
 //!   behind its summoner at the summoner's level. A summoner keeps at most
 //!   [`MAX_MINIONS_PER_SUMMONER`]; raising one more crumbles the oldest. Raise Dead (#935, see
 //!   `corpse.rs`) raises a helper the same way but at most [`RAISE_DEAD_LIMIT`] at once.
+//! - **Where it rises** (#1723): the first of a fixed list of spots that holds it: its
+//!   formation slot and the summoner's other slots 2 m behind, then eight directions round the
+//!   summoner (behind first, front last) at 2 m and at 1 m. A spot holds it when walkable
+//!   ground (no steeper than 45°, floors, bridges and structures included) lies within
+//!   [`RAISE_HEIGHT_BAND_UNITS`] of the summoner's feet there and halfway there, no wall or
+//!   higher ground stands between, and its body fits clear of every body (the minion it
+//!   replaces aside). With no such spot the raise is refused with [`ErrorCode::NoRoom`], free
+//!   of cost and cooldown, when it starts and again when its cast completes; nothing crumbles
+//!   and no companion is dismissed. A minion lost far behind is gathered to such a spot, or
+//!   stays where it is until one is free.
 //! - **Group orders** (step 1): the summoner orders all its minions at once to *attack* a
 //!   visible living creature, *defend* a point, *follow* or *retreat*. The zone checks the
 //!   summoner is alive, has minions, and that the target or point lies within
@@ -33,7 +43,7 @@ use std::collections::BTreeSet;
 use crate::ability::{AbilityEffect, AbilityId, scaled};
 use crate::ai::{offset, steer};
 use crate::entity::body_id;
-use crate::physics::{RigidBody, Vec3i};
+use crate::physics::{BodyId, RigidBody, Vec3i};
 use crate::reach::xz_distance_squared;
 use crate::snapshot::CreatureAi;
 use crate::trig::{self, yaw_from_vector};
@@ -77,6 +87,17 @@ pub const MINION_LEASH_RADIUS_UNITS: i32 = 3_000;
 pub const MINION_GATHER_RADIUS_UNITS: i32 = 6_000;
 /// Orders reach a target or point within this distance of the summoner (30 m).
 pub const ORDER_RANGE_UNITS: i32 = 3_000;
+/// A minion rises on ground at most this far above or below its summoner's feet (1 m, #1723).
+pub const RAISE_HEIGHT_BAND_UNITS: i32 = 100;
+/// The steepest ground a minion rises on: 45°, as a body walks (`sim-movement`).
+const RAISE_WALKABLE_NORMAL_Y: f32 = std::f32::consts::FRAC_1_SQRT_2;
+/// The turns from the summoner's facing tried round it once its formation slots are taken:
+/// behind first, then the back diagonals, the sides, the front diagonals and the front.
+const RAISE_TURNS: [u16; 8] = [
+    0x8000, 0x6000, 0xA000, 0x4000, 0xC000, 0x2000, 0xE000, 0x0000,
+];
+/// A raised body stands a hair above the ground it rises on, as a blink's landing does.
+const RAISE_LIFT_UNITS: i32 = 1;
 
 /// What a summoner last ordered its minions to do.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -279,12 +300,11 @@ impl ZoneSimulation {
             return Ok(());
         };
         let mut health = stats.max_health;
-        let owned = self.minions_by(summoner, ability);
-        // A Raise Dead helper (#935) counts toward the summoner's whole band.
-        if (owned.len() >= stats.limit
-            || self.minions_of(summoner).len() >= MAX_MINIONS_PER_SUMMONER)
-            && let Some(&oldest) = owned.first()
-        {
+        // Where it rises, chosen before anything gives way (#1723): with no room, nothing does.
+        let Some(position) = self.raise_spot(summoner, ability)? else {
+            return Ok(());
+        };
+        if let Some(oldest) = self.replaced_by_raise(summoner, ability, stats.limit) {
             if stats.duration.is_none() {
                 if let Some(pet) = self.dismiss_minion(oldest) {
                     health = pet.health.min(stats.max_health);
@@ -301,33 +321,7 @@ impl ZoneSimulation {
         };
         let id = MinionId::new(self.next_minion);
         self.next_minion = next;
-        let centre = self.player_position(summoner)?;
-        let here = [centre.x, centre.z];
-        let slot = self.minions_of(summoner).len();
-        let count = slot + 1;
-        // The first clear spot of its formation slot, the other slots, or the summoner's back.
         let half = minion_half_extents(ability);
-        let mut spot = slot_point(here, facing, slot, count, false);
-        for candidate in
-            (0..count).map(|index| slot_point(here, facing, (slot + index) % count, count, false))
-        {
-            let y = self.ground_y(candidate[0], candidate[1]) + half[1] + 1;
-            #[allow(clippy::cast_precision_loss)]
-            let probe = [candidate[0] as f32, y as f32, candidate[1] as f32];
-            #[allow(clippy::cast_precision_loss)]
-            let extent = half.map(|value| value as f32);
-            let clear = self
-                .world
-                .overlap_capsule(probe, extent)
-                .map_err(physics_error)?
-                .into_iter()
-                .all(|body| Some(body) == self.ground_body());
-            if clear {
-                spot = candidate;
-                break;
-            }
-        }
-        let position = Vec3i::new(spot[0], self.ground_y(spot[0], spot[1]) + half[1], spot[1]);
         let entity = EntityRef::Minion(id);
         self.world
             .add_body(RigidBody::dynamic(
@@ -354,6 +348,150 @@ impl ZoneSimulation {
             },
         );
         Ok(())
+    }
+
+    /// The minion a raise of `ability` by `summoner` replaces: the oldest it raised with that
+    /// ability, once those reach `limit` or its whole band is full (a Raise Dead helper, #935,
+    /// counts toward the band).
+    fn replaced_by_raise(
+        &self,
+        summoner: PlayerId,
+        ability: AbilityId,
+        limit: usize,
+    ) -> Option<MinionId> {
+        let owned = self.minions_by(summoner, ability);
+        (owned.len() >= limit || self.minions_of(summoner).len() >= MAX_MINIONS_PER_SUMMONER)
+            .then(|| owned.first().copied())
+            .flatten()
+    }
+
+    /// Where a minion `summoner` raises with `ability` would stand up (#1723), or `None` when
+    /// no spot near the summoner holds it; see the module notes.
+    pub(crate) fn raise_spot(
+        &self,
+        summoner: PlayerId,
+        ability: AbilityId,
+    ) -> Result<Option<Vec3i>, ZoneError> {
+        let Some(stats) = self
+            .players
+            .get(&summoner)
+            .and_then(|player| minion_stats(ability, player.level))
+        else {
+            return Ok(None);
+        };
+        let replaced = self.replaced_by_raise(summoner, ability, stats.limit);
+        let slot = self.minions_of(summoner).len() - usize::from(replaced.is_some());
+        self.minion_spot(
+            summoner,
+            minion_half_extents(ability),
+            (slot, slot + 1),
+            replaced.map(|id| body_id(EntityRef::Minion(id))),
+        )
+    }
+
+    /// The first spot near `summoner` that holds a minion body of `half` extents meant for
+    /// formation slot `slot.0` of `slot.1`, with `except` (a body about to leave) not in the way.
+    fn minion_spot(
+        &self,
+        summoner: PlayerId,
+        half: [i32; 3],
+        (slot, count): (usize, usize),
+        except: Option<BodyId>,
+    ) -> Result<Option<Vec3i>, ZoneError> {
+        let Some(facing) = self.players.get(&summoner).map(|player| player.facing) else {
+            return Ok(None);
+        };
+        let centre = self.player_position(summoner)?;
+        let here = [centre.x, centre.z];
+        let feet = crate::zone::feet_of(centre)[1];
+        let count = count.max(1);
+        let formation =
+            (0..count).map(|index| slot_point(here, facing, (slot + index) % count, count, false));
+        let around = [FORMATION_RADIUS_UNITS, FORMATION_RADIUS_UNITS / 2]
+            .into_iter()
+            .flat_map(|radius| {
+                RAISE_TURNS
+                    .iter()
+                    .map(move |&turn| trig::point_along(here, facing.wrapping_add(turn), radius))
+            });
+        Ok(formation
+            .chain(around)
+            .find_map(|spot| self.minion_stands_at(here, feet, spot, half, except)))
+    }
+
+    /// The body centre of a minion of `half` extents standing at `spot`, raised by a summoner
+    /// at `from` with feet at height `feet`, if the spot holds it (#1723).
+    fn minion_stands_at(
+        &self,
+        from: [i32; 2],
+        feet: i32,
+        spot: [i32; 2],
+        half: [i32; 3],
+        except: Option<BodyId>,
+    ) -> Option<Vec3i> {
+        let ground = self.raise_ground(spot, feet)?;
+        // No gap between: ground halfway there too.
+        self.raise_ground([(from[0] + spot[0]) / 2, (from[1] + spot[1]) / 2], feet)?;
+        if !self.raise_path_clear(from, feet, spot, half) {
+            return None;
+        }
+        let centre = Vec3i::new(spot[0], ground + half[1] + RAISE_LIFT_UNITS, spot[1]);
+        (crate::zone::within_world_limits(centre)
+            && self.stands_clear_of([centre.x, centre.y, centre.z], half, except))
+        .then_some(centre)
+    }
+
+    /// The walkable static ground at `(x, z)` within [`RAISE_HEIGHT_BAND_UNITS`] of `feet`.
+    fn raise_ground(&self, [x, z]: [i32; 2], feet: i32) -> Option<i32> {
+        let top = feet + RAISE_HEIGHT_BAND_UNITS;
+        let reach = 2 * RAISE_HEIGHT_BAND_UNITS;
+        #[allow(clippy::cast_precision_loss)]
+        let hit = self.world.cast_ray(
+            [x as f32, top as f32, z as f32],
+            [0.0, -(reach as f32), 0.0],
+            Self::terrain_ground,
+        )?;
+        if hit.fraction <= 0.0 || hit.normal[1] < RAISE_WALKABLE_NORMAL_Y {
+            return None;
+        }
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        Some(top - (hit.fraction * reach as f32).round() as i32)
+    }
+
+    /// Whether a minion could walk from its summoner at `from` (feet at `feet`) to `spot`: no
+    /// wall, prop or summoned terrain in the way at knee height and above, and no ground higher
+    /// than the band (a ridge or cliff) between. The swept body is no wider than the summoner's,
+    /// so one standing against a wall is not already in it.
+    fn raise_path_clear(&self, from: [i32; 2], feet: i32, spot: [i32; 2], half: [i32; 3]) -> bool {
+        let ground = self.ground_body();
+        let lift = crate::forced::CHARGE_CLEARANCE_UNITS / 2;
+        let width = crate::PLAYER_HALF_EXTENTS_UNITS[0] - 2;
+        let swept = Vec3i::new(
+            half[0].min(width),
+            (half[1] - lift).max(1),
+            half[2].min(width),
+        );
+        #[allow(clippy::cast_precision_loss)]
+        let sweep = [(spot[0] - from[0]) as f32, 0.0, (spot[1] - from[1]) as f32];
+        #[allow(clippy::cast_precision_loss)]
+        let origin = [
+            from[0] as f32,
+            (feet + half[1] + lift) as f32,
+            from[1] as f32,
+        ];
+        let wall = self.world.cast_shape(origin, swept, sweep, |body| {
+            body.0 < crate::entity::PLAYER_BODY_BASE && Some(body) != ground
+        });
+        #[allow(clippy::cast_precision_loss)]
+        let stride = [
+            from[0] as f32,
+            (feet + RAISE_HEIGHT_BAND_UNITS) as f32,
+            from[1] as f32,
+        ];
+        let ridge = self
+            .world
+            .cast_ray(stride, sweep, |body| Some(body) == ground);
+        wall.is_none() && ridge.is_none()
     }
 
     /// Validates and applies a summoner's group order (Atlas 5.2.84).
@@ -453,19 +591,19 @@ impl ZoneSimulation {
         let facing = summoner.facing;
         let leader = self.player_position(minion.summoner)?;
         let leader_at = [leader.x, leader.z];
-        // Lost far behind (a fall, a door, a long run): gathered back beside the summoner.
-        if !crate::reach::within_xz(here, leader_at, MINION_GATHER_RADIUS_UNITS) {
-            let spot = trig::point_along(
-                leader_at,
-                facing.wrapping_add(0x8000),
-                FORMATION_RADIUS_UNITS,
-            );
-            self.world
-                .set_position(
-                    body,
-                    Vec3i::new(spot[0], self.ground_y(spot[0], spot[1]) + half.y, spot[1]),
-                )
-                .map_err(physics_error)?;
+        let group = slots.get(&minion.summoner).map_or(&[][..], Vec::as_slice);
+        let slot = group.iter().position(|&other| other == id).unwrap_or(0);
+        // Lost far behind (a fall, a door, a long run): gathered back beside the summoner where
+        // a raised minion would stand (#1723), or left to find its way while no spot is free.
+        if !crate::reach::within_xz(here, leader_at, MINION_GATHER_RADIUS_UNITS)
+            && let Some(spot) = self.minion_spot(
+                minion.summoner,
+                [half.x, half.y, half.z],
+                (slot, group.len()),
+                Some(body),
+            )?
+        {
+            self.world.set_position(body, spot).map_err(physics_error)?;
             self.world
                 .set_velocity(body, Vec3i::ZERO)
                 .map_err(physics_error)?;
@@ -510,8 +648,6 @@ impl ZoneSimulation {
             MinionOrder::Defend(point) => point,
             MinionOrder::Follow | MinionOrder::Attack(_) | MinionOrder::Retreat => leader_at,
         };
-        let group = slots.get(&minion.summoner).map_or(&[][..], Vec::as_slice);
-        let slot = group.iter().position(|&other| other == id).unwrap_or(0);
         let goal = slot_point(
             anchor,
             facing,
