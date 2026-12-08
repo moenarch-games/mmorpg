@@ -95,7 +95,8 @@ impl Impact {
     /// The struck body's drawn recoil at `now`, in metres away from the attacker.
     #[must_use]
     pub fn recoil(self, now: f64) -> [f64; 3] {
-        let size = feedback().recoil_metres * f64::from(0.4 + 0.6 * self.weight) * self.envelope(now);
+        let size =
+            feedback().recoil_metres * f64::from(0.4 + 0.6 * self.weight) * self.envelope(now);
         [self.away[0] * size, 0., self.away[1] * size]
     }
 }

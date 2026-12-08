@@ -123,10 +123,7 @@ pub fn sound_manifest(bundle: &str) -> Result<String, String> {
     // A heavy and a light weapon's hits (#1764): the bundle's hit, its gain moved by the combat
     // feel's weights.
     let feel = mmorpg_core::combat_feel();
-    let hit = cues
-        .iter()
-        .find(|cue| cue["kind"] == "combat.hit")
-        .cloned();
+    let hit = cues.iter().find(|cue| cue["kind"] == "combat.hit").cloned();
     if let Some(hit) = hit {
         let gain = hit["gain_db"].as_f64().unwrap_or(0.);
         for (kind, change) in [

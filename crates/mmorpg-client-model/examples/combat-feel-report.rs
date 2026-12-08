@@ -165,7 +165,9 @@ fn blow(event: &ZoneEvent) -> bool {
 
 fn input_to_impact(rules: CombatRules) {
     println!("## Input to impact\n");
-    println!("Ticks on the zone's own clock, a press made just before a tick; add the round trip for hosted play.\n");
+    println!(
+        "Ticks on the zone's own clock, a press made just before a tick; add the round trip for hosted play.\n"
+    );
     println!("| Action | Start | First blow |\n| --- | --- | --- |");
     let mut warden = Fighter::new(rules, 0, [0, -150]);
     warden.send(ZoneCommand::Swing {
@@ -200,7 +202,9 @@ fn row(name: &str, start: Option<u32>, hit: Option<u32>) {
 
 fn predicted_start(rules: CombatRules) {
     println!("## The predicted start\n");
-    println!("When a pressed Smite shows its cast bar and clip on the client. The prediction is the shared client model's (`ability_start`), fed the zone's own projection; without it the client waits for the zone's start to come back.\n");
+    println!(
+        "When a pressed Smite shows its cast bar and clip on the client. The prediction is the shared client model's (`ability_start`), fed the zone's own projection; without it the client waits for the zone's start to come back.\n"
+    );
     let fighter = Fighter::new(rules, 5, [0, -800]);
     let projection = fighter.zone.snapshot_for_player(1).expect("projection");
     let content = content(rules, [0, -800]);
@@ -278,8 +282,12 @@ fn queued_input(rules: CombatRules) {
         ms(f64::from(GLOBAL_COOLDOWN_TICKS)),
         ms(f64::from(window))
     );
-    println!("Each row averages the six presses 0–83 ms apart that start there, so every phase of the 100 ms re-press is counted: mean and worst lateness.\n");
-    println!("| Pressed before the end | With the queue | Without (re-pressed) |\n| --- | --- | --- |");
+    println!(
+        "Each row averages the six presses 0–83 ms apart that start there, so every phase of the 100 ms re-press is counted: mean and worst lateness.\n"
+    );
+    println!(
+        "| Pressed before the end | With the queue | Without (re-pressed) |\n| --- | --- | --- |"
+    );
     let cell = |rules: CombatRules, before: u16| {
         let late: Vec<i64> = (0..6)
             .filter_map(|phase| queued_fire(rules, before + phase, 6))
@@ -387,7 +395,9 @@ fn hit_stop() {
 fn main() {
     let rules = mmorpg_core::combat_feel().rules;
     println!("# Combat feel report (#1764)\n");
-    println!("`cargo run -p mmorpg-client-model --example combat-feel-report`, from `content/feel/combat.json`.\n");
+    println!(
+        "`cargo run -p mmorpg-client-model --example combat-feel-report`, from `content/feel/combat.json`.\n"
+    );
     input_to_impact(rules);
     predicted_start(rules);
     queued_input(rules);

@@ -185,9 +185,7 @@ impl AbilityStarts {
             .map(|&(_, remaining)| aged(remaining))
             .max()
             .unwrap_or(0);
-        let wait = aged(ready.global_cooldown)
-            .max(aged(ready.cast))
-            .max(own);
+        let wait = aged(ready.global_cooldown).max(aged(ready.cast)).max(own);
         let learned = ready
             .class
             .is_some_and(|class| definition.user == AbilityUser::Class(class))
@@ -261,8 +259,7 @@ impl AbilityStarts {
                     _ => {}
                 }
             }
-            let overdue =
-                snapshot.tick > acknowledged + u64::from(pending.wait) + LATE_TICKS;
+            let overdue = snapshot.tick > acknowledged + u64::from(pending.wait) + LATE_TICKS;
             if !pending.confirmed && overdue {
                 answer.refused = Some(pending.sequence);
             }
@@ -427,7 +424,10 @@ mod tests {
 
         starts.sent(2, smite(2), 15);
         starts.observe(&cleric(110, 2), 18);
-        assert!(starts.current(18).is_some(), "acknowledged, not yet overdue");
+        assert!(
+            starts.current(18).is_some(),
+            "acknowledged, not yet overdue"
+        );
         assert_eq!(starts.observe(&cleric(114, 2), 22).refused, Some(2));
     }
 

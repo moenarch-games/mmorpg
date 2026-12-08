@@ -324,7 +324,9 @@ impl PredictedMovement {
     /// The local tick a pressed ability is predicted to start on (#1764), for the feel report.
     #[must_use]
     pub fn predicted_start(&self) -> Option<u64> {
-        self.starts.as_ref().and_then(AbilityStarts::predicted_start)
+        self.starts
+            .as_ref()
+            .and_then(AbilityStarts::predicted_start)
     }
 
     /// Work from the same observation and contact path both clients drive.

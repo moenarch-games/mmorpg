@@ -7,8 +7,8 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CombatRules, CreatureBehaviour, CreatureTemplate, EntityRef, ErrorCode, ZoneAreas,
-    ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
+    CombatRules, CreatureBehaviour, CreatureTemplate, EntityRef, ErrorCode, ZoneAreas, ZoneCommand,
+    ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
     ability::ids::{SINISTER_STRIKE, SMITE},
 };
 use support::arena::{self, GRAVEYARD, WOLF};
@@ -111,7 +111,11 @@ impl Fighter {
     }
 
     fn global_cooldown(&self) -> u16 {
-        self.zone.snapshot_for_player(1).unwrap().viewer.global_cooldown
+        self.zone
+            .snapshot_for_player(1)
+            .unwrap()
+            .viewer
+            .global_cooldown
     }
 }
 
@@ -155,7 +159,20 @@ fn a_press_outside_the_window_is_refused_and_the_latest_queued_press_wins() {
     // Six ticks is the window: twenty left refuses at once.
     assert!(rogue.global_cooldown() > 20);
     rogue.use_ability(SINISTER_STRIKE);
-    assert_eq!(rogue.tick().iter().filter(|e| matches!(e, ZoneEvent::Error { code: ErrorCode::NotReady, .. })).count(), 1);
+    assert_eq!(
+        rogue
+            .tick()
+            .iter()
+            .filter(|e| matches!(
+                e,
+                ZoneEvent::Error {
+                    code: ErrorCode::NotReady,
+                    ..
+                }
+            ))
+            .count(),
+        1
+    );
     while rogue.global_cooldown() > 4 {
         rogue.tick();
     }
