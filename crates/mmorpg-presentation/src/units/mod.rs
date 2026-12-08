@@ -3617,6 +3617,73 @@ mod tests {
         );
     }
 
+    /// A skeleton seen after the first frame rises in `Raise` (#1704); one that vanishes near the
+    /// viewer, as the zone removes a crumbled minion, lies dead where it stood through `Death`,
+    /// then goes.
+    #[test]
+    fn a_raised_skeleton_rises_and_crumbles_where_it_stood() {
+        use mmorpg_core::{MinionId, PlayerClass, Sex, ZoneId, ZoneSimulation};
+
+        let id = ZoneId::new(1);
+        let content = mmorpg_core::content_for_zone(id);
+        let mut zone = ZoneSimulation::with_content(id, Arc::clone(&content)).unwrap();
+        zone.create_character(
+            1,
+            ClassChoice {
+                class: PlayerClass::Necromancer,
+                sex: Sex::Male,
+            },
+        )
+        .unwrap();
+        zone.advance_tick().unwrap();
+        let snapshot = zone.snapshot_for_player(1).unwrap();
+        let viewer = snapshot.entities[0].clone();
+        let mut skeleton = viewer.clone();
+        skeleton.kind = EntityKind::Minion;
+        skeleton.id = 7;
+        skeleton.appearance = mmorpg_core::ability::ids::RAISE_SKELETON.get();
+        let sample = |record: &EntitySnapshot, x: f32| SampledUnit {
+            record: record.clone(),
+            centre: [x, 1., 0.],
+            yaw: 0.,
+        };
+        let mut presenter =
+            UnitPresenter::new(1, content, Arc::new(mmorpg_scenery::scenery_for_zone(id)));
+        presenter.model_ready(
+            Kind::Skeleton,
+            [("Idle", 3.), ("Raise", 1.5), ("Death", 1.25)].map(|(clip, s)| (clip.to_owned(), s)),
+        );
+        let input = |units, seconds| FrameInput {
+            snapshot: &snapshot,
+            units,
+            viewer: Viewer::default(),
+            seconds,
+            dt: 1. / 60.,
+            reduced_motion: false,
+            bar_yaw: 0.,
+        };
+        let shown = |frame: &UnitFrame| {
+            frame
+                .imported
+                .iter()
+                .find(|unit| unit.entity == EntityRef::Minion(MinionId::new(7)))
+                .map(|unit| (unit.animation.lower.0, unit.tint.is_some()))
+        };
+        let alone = [sample(&viewer, 0.)];
+        let raised = [sample(&viewer, 0.), sample(&skeleton, 2.)];
+        assert_eq!(shown(&presenter.frame(&input(&alone, 0.))), None);
+        assert_eq!(
+            shown(&presenter.frame(&input(&raised, 0.1))),
+            Some(("Raise", false))
+        );
+        // Crumbled: drawn dead (a corpse's shade) in its `Death`, then gone.
+        assert_eq!(
+            shown(&presenter.frame(&input(&alone, 0.5))),
+            Some(("Death", true))
+        );
+        assert_eq!(shown(&presenter.frame(&input(&alone, 2.4))), None);
+    }
+
     #[test]
     fn projected_run_velocity_reads_as_the_run_speed() {
         // The projection rounds the run's units per tick; it must still read as running.
