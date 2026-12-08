@@ -277,8 +277,13 @@ fn description(all: &All) -> String {
             }
         }
     }
-    let skeleton = {
-        let joints = super::super::skeleton_joints();
+    // Each body with a joint-chain skeleton (#1718): the humanoid's and the four-legged beasts'.
+    let mut skeleton = String::new();
+    for &kind in Kind::VARIANTS {
+        let Some(segments) = super::super::manifest::skeleton(kind) else {
+            continue;
+        };
+        let joints = super::super::skeleton_joints(kind);
         let index = |joint| {
             joints
                 .iter()
@@ -290,16 +295,18 @@ fn description(all: &All) -> String {
             .map(|joint| format!("{:?}", joint.name()))
             .collect::<Vec<_>>()
             .join(", ");
-        let limits = super::super::joint_limits_source();
-        let segments = super::super::manifest::HUMANOID
+        let limits = super::super::joint_limits_source(kind);
+        let segments = segments
             .iter()
             .map(|segment| format!("[{}, {}]", index(segment.ends[0]), index(segment.ends[1])))
             .collect::<Vec<_>>()
             .join(", ");
-        format!(
-            "        BodyPlan::Humanoid => Skeleton {{ joints: &[{names}], segments: &[{segments}], limits: &[{limits}] }},\n"
-        )
-    };
+        let _ = writeln!(
+            skeleton,
+            "        BodyPlan::{:?} => Skeleton {{ joints: &[{names}], segments: &[{segments}], limits: &[{limits}] }},",
+            kind.body_plan()
+        );
+    }
     let mut footprints = String::new();
     for &plan in BodyPlan::VARIANTS {
         let Some(audited) = all.bodies.iter().find(|audited| audited.plan == plan) else {
