@@ -1676,7 +1676,12 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
     {
         let asset = look.model;
         let placement = asset.placement(imported.root, imported.height);
-        let posed = asset.frame_pose(&imported.animation.layers, imported.swing);
+        // Two hands on a great weapon or spear's haft (#1718).
+        let hold = imported
+            .loadout
+            .and_then(|loadout| skinned::Equipment::loadout_on(player_look.figure, loadout).hold());
+        let posed =
+            asset.frame_pose_holding(&imported.animation.layers, imported.swing, hold.as_ref());
         let mut body = asset.draws_posed(&id, placement, &posed, imported.tint, &[]);
         // The player's own hair (#1371), unless a garment (a hood, helm or cowl) or the viewer's
         // headwear hides it; everyone else wears their outfit's headwear.
@@ -1757,7 +1762,11 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
         None => &skinned::asset(imported.kind).model,
     };
     let placement = asset.placement(imported.root, imported.height);
-    let posed = asset.frame_pose(&imported.animation.layers, imported.swing);
+    let hold = imported
+        .loadout
+        .filter(|_| ranger)
+        .and_then(|loadout| skinned::Equipment::loadout(loadout).hold());
+    let posed = asset.frame_pose_holding(&imported.animation.layers, imported.swing, hold.as_ref());
     // The viewer's chosen headwear (#374): an authored item on `head.armor`, the
     // Ranger's own hood, or none; everyone else keeps the bundle's hooded default, or in
     // a class outfit its own headwear.

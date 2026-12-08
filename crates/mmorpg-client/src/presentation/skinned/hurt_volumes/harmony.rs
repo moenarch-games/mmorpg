@@ -37,8 +37,13 @@ struct Mesh {
 }
 
 /// `character` posed by `layers`, carried by `to_cm` into the body frame in centimetres.
-fn pose_mesh(character: &Model, layers: &[Layer], to_cm: impl Fn([f32; 3]) -> [f32; 3]) -> Mesh {
-    let globals = character.globals(layers);
+fn pose_mesh(
+    character: &Model,
+    layers: &[Layer],
+    hold: Option<&Hold>,
+    to_cm: impl Fn([f32; 3]) -> [f32; 3],
+) -> Mesh {
+    let globals = character.globals_holding(layers, hold);
     let palette = character.palette(&globals);
     let mut mesh = Mesh {
         points: Vec::new(),
@@ -726,7 +731,7 @@ fn audit_sized(
                 _ => at_time(character, &clip.timeline, seconds),
             };
             // Posed as `posed` poses a beast: its model fitted to its height, here the body's.
-            let full = pose_mesh(character, &[Layer::single(name, time)], |at| {
+            let full = pose_mesh(character, &[Layer::single(name, time)], None, |at| {
                 [
                     (at[0] - character.centre[0]) * 1_000. / character.height * scale,
                     (at[1] - character.floor) * 1_000. / character.height * scale,
@@ -872,7 +877,11 @@ impl Driver {
         let character = &asset(Kind::Ranger).model;
         let to_body = figure_frame(character, unit.root, unit.height, feet, facing);
         let k = PLAYER_CM / 1_000.;
-        let mesh = pose_mesh(character, &unit.animation.layers, |at| {
+        // The off hand on a two-handed haft, as the clients draw it (#1718).
+        let hold = unit
+            .loadout
+            .and_then(|loadout| super::super::Equipment::loadout(loadout).hold());
+        let mesh = pose_mesh(character, &unit.animation.layers, hold.as_ref(), |at| {
             to_body(at).map(|v| v * k)
         });
         let angle = f64::from(facing) / 65_536. * std::f64::consts::TAU;
@@ -1337,7 +1346,7 @@ fn audit_humanoid(
     let mut worst = Worst::default();
     for step in 0..=12 {
         let time = duration * step as f32 / 12.;
-        let mesh = pose_mesh(character, &[Layer::single(death, time)], |at| {
+        let mesh = pose_mesh(character, &[Layer::single(death, time)], None, |at| {
             to_body(at).map(|v| v * PLAYER_CM / 1_000.)
         });
         let collider = Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, [0, 0, 0]);

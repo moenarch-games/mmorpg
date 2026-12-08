@@ -505,6 +505,71 @@ fn ambient_life_walk(scenery: &mmorpg_scenery::Scenery) -> Vec<String> {
         .collect()
 }
 
+/// The two-handed grip fit (#1718) of `holders` figures each holding a great weapon in both
+/// hands in one frame: each holder's off-hand arm is fitted once, over a hold out of the clip's
+/// reach (the off hand slides along the haft) and the trunk in the arm's way.
+fn offhand_grips() -> Vec<String> {
+    use mmorpg_presentation::units::grip::{GripWork, offhand_fit_counted, trunk};
+    use mmorpg_presentation::units::kit::{Frame, IQ, qa};
+    [1, 8, 32]
+        .into_iter()
+        .map(|holders| {
+            let (mut most, mut arms) = (GripWork::default(), 0);
+            for holder in 0..holders {
+                let lean = f64::from(holder as u32) * 0.05;
+                let frames = [
+                    Frame {
+                        p: [0.05, 1.45, 0.],
+                        q: IQ,
+                    },
+                    Frame {
+                        p: [0.19, 1.41, 0.],
+                        q: IQ,
+                    },
+                    Frame {
+                        p: [0.25, 1.15, -0.05],
+                        q: IQ,
+                    },
+                    Frame {
+                        p: [0.30, 0.90, 0.],
+                        q: IQ,
+                    },
+                ];
+                let held = Frame {
+                    p: [-0.25, 1.0, 0.3],
+                    q: qa(0, -0.6 - lean),
+                };
+                let socket = Frame {
+                    p: [0.0365, 0.0839, -0.0043],
+                    q: qa(2, 0.4),
+                };
+                let body = trunk([[0., 0.91, -0.06], [0., 1.27, -0.04], [0., 1.48, -0.02]]);
+                let mut work = GripWork::default();
+                let _ = offhand_fit_counted(
+                    frames,
+                    held,
+                    [0., -0.22, 0.],
+                    socket,
+                    &body,
+                    1.,
+                    &mut work,
+                );
+                most.reach_checks = most.reach_checks.max(work.reach_checks);
+                most.candidate_arms = most.candidate_arms.max(work.candidate_arms);
+                arms += work.candidate_arms;
+            }
+            sample(
+                &[("holders", holders)],
+                &[
+                    ("largest_fit_reach_checks", most.reach_checks),
+                    ("largest_fit_candidate_arms", most.candidate_arms),
+                    ("candidate_arms", arms),
+                ],
+            )
+        })
+        .collect()
+}
+
 fn main() {
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     if std::env::args().any(|arg| arg == "--report") {
@@ -590,6 +655,7 @@ fn main() {
         ("static-scene-batching", batching),
         ("draw-training-guides", training_guides()),
         ("combat-mark-frame", combat_marks()),
+        ("offhand-grip-fit", offhand_grips()),
     ]
     .into_iter()
     .map(|(id, samples)| format!("{{\"id\":\"{id}\",\"samples\":[{}]}}", samples.join(",")))

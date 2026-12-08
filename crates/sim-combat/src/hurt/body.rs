@@ -48,6 +48,42 @@ pub struct Skeleton {
     /// Each volume's two joints (indices into `joints`), in the order the plan lists its
     /// volumes; a ball's two are the same.
     pub segments: &'static [[u8; 2]],
+    /// How far its limb joints turn (#1718): measured over every clip of the rig, with a margin.
+    pub limits: &'static [JointLimit],
+}
+
+/// How far one rig joint turns (#1718), measured from the rig's clips: the extremes over every
+/// frame of every clip, widened by a margin, never chosen by hand. Directions are unit vectors
+/// in thousandths, angles milliradians, each in the frame of the bone the joint hangs from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct JointLimit {
+    /// The bone the joint turns (`upperarm_l` turns at the shoulder, `lowerarm_l` at the elbow).
+    pub bone: &'static str,
+    /// The bone's own axis, toward its child joint, in its own frame.
+    pub axis: [i16; 3],
+    pub kind: JointKind,
+}
+
+/// A joint's kind and range.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum JointKind {
+    /// A ball (shoulder, hip, wrist): the bone points within `cone` of `centre`, and turns about
+    /// its own length between `twist[0]` and `twist[1]` (an arc, which may run past ±π; ±π is no
+    /// limit).
+    Ball {
+        centre: [i16; 3],
+        cone: i16,
+        twist: [i16; 2],
+    },
+    /// A hinge (elbow, knee): the bone bends from `from` (the bone before it, its own axis in
+    /// its own frame) about `axis` (the axis tilting at most `wobble`) between `bend[0]` and
+    /// `bend[1]`, 0 straight and below it bent the other way.
+    Hinge {
+        from: [i16; 3],
+        axis: [i16; 3],
+        wobble: i16,
+        bend: [i16; 2],
+    },
 }
 
 /// Half the idle width (cm) of a `plan` body `height_cm` tall, from its measured

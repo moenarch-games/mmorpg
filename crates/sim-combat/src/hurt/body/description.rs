@@ -5,7 +5,8 @@
 
 use super::super::BodyPlan;
 use super::{
-    BladeTrack, BodyHeight, CollisionShape, Footprint, Skeleton, StrikePath, StrikingPart,
+    BladeTrack, BodyHeight, CollisionShape, Footprint, JointKind, JointLimit, Skeleton, StrikePath,
+    StrikingPart,
 };
 use crate::melee::{StrikeVariant, WeaponFamily};
 
@@ -111,7 +112,7 @@ pub const fn striking_part(plan: BodyPlan, heavy: bool) -> Option<StrikingPart> 
 #[rustfmt::skip]
 pub const fn skeleton(plan: BodyPlan) -> Option<Skeleton> {
     Some(match plan {
-        BodyPlan::Humanoid => Skeleton { joints: &["pelvis", "spine_03", "neck_01", "Head centre", "upperarm_l", "lowerarm_l", "hand_l", "middle_03_l", "upperarm_r", "lowerarm_r", "hand_r", "middle_03_r", "thigh_l", "calf_l", "foot_l", "ball_leaf_l", "thigh_r", "calf_r", "foot_r", "ball_leaf_r"], segments: &[[0, 1], [1, 2], [2, 3], [3, 3], [2, 4], [4, 5], [5, 6], [6, 7], [2, 8], [8, 9], [9, 10], [10, 11], [12, 13], [13, 14], [14, 15], [16, 17], [17, 18], [18, 19]] },
+        BodyPlan::Humanoid => Skeleton { joints: &["pelvis", "spine_03", "neck_01", "Head centre", "upperarm_l", "lowerarm_l", "hand_l", "middle_03_l", "upperarm_r", "lowerarm_r", "hand_r", "middle_03_r", "thigh_l", "calf_l", "foot_l", "ball_leaf_l", "thigh_r", "calf_r", "foot_r", "ball_leaf_r"], segments: &[[0, 1], [1, 2], [2, 3], [3, 3], [2, 4], [4, 5], [5, 6], [6, 7], [2, 8], [8, 9], [9, 10], [10, 11], [12, 13], [13, 14], [14, 15], [16, 17], [17, 18], [18, 19]], limits: &[JointLimit { bone: "upperarm_l", axis: [0, 1000, 0], kind: JointKind::Ball { centre: [681, 288, -673], cone: 3126, twist: [-1562, 4523] } }, JointLimit { bone: "lowerarm_l", axis: [0, 1000, 0], kind: JointKind::Hinge { from: [0, 1000, 0], axis: [999, 0, -40], wobble: 1161, bend: [-125, 2784] } }, JointLimit { bone: "hand_l", axis: [62, 996, 62], kind: JointKind::Ball { centre: [64, 992, 110], cone: 1669, twist: [-878, 838] } }, JointLimit { bone: "upperarm_r", axis: [0, 1000, 0], kind: JointKind::Ball { centre: [-792, -100, -602], cone: 3110, twist: [-4749, 1519] } }, JointLimit { bone: "lowerarm_r", axis: [0, 1000, 0], kind: JointKind::Hinge { from: [0, 1000, 0], axis: [991, 0, 131], wobble: 956, bend: [-124, 2791] } }, JointLimit { bone: "hand_r", axis: [-62, 996, 62], kind: JointKind::Ball { centre: [-32, 997, 65], cone: 1688, twist: [-839, 879] } }, JointLimit { bone: "thigh_l", axis: [0, 1000, 0], kind: JointKind::Ball { centre: [251, -764, 594], cone: 2485, twist: [-2674, 3577] } }, JointLimit { bone: "calf_l", axis: [0, 1000, 0], kind: JointKind::Hinge { from: [0, 1000, 0], axis: [983, 0, 182], wobble: 977, bend: [-45, 2930] } }, JointLimit { bone: "thigh_r", axis: [0, 1000, 0], kind: JointKind::Ball { centre: [-202, -886, 418], cone: 2494, twist: [-3142, 3142] } }, JointLimit { bone: "calf_r", axis: [0, 1000, 0], kind: JointKind::Hinge { from: [0, 1000, 0], axis: [994, 0, -107], wobble: 807, bend: [-53, 2911] } }, ] },
         _ => return None,
     })
 }
