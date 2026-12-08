@@ -30,6 +30,12 @@ const TICK_SECONDS = 1 / TICK_HZ;
 const EAST = 16_384;
 /** `RUN_SPEED_UNITS_PER_SECOND` (6.3 m/s) per tick. */
 const RUN_UNITS_PER_TICK = 630 / TICK_HZ;
+/** The shipped movement feel (#1763). */
+const MOVEMENT_FEEL = JSON.parse(readFileSync(new URL("../../content/feel/movement.json", import.meta.url), "utf8")) as {
+  walk: { strafe_percent: number; accelerate_ms: number; stop_ms: number };
+};
+/** Pure strafing: its percent of the run, rounded down to a whole 15 units a second (`Feel::speeds`). */
+const STRAFE_UNITS_PER_TICK = (Math.floor((630 * MOVEMENT_FEEL.walk.strafe_percent) / 100 / 15) * 15) / TICK_HZ;
 /** Skips tests pinned to the exact map (heights, placements, walked routes) while Greyhaven is being remodelled. */
 const mapTest = test.skip;
 
@@ -550,22 +556,34 @@ describe("WASM local zone host", () => {
     const spawn = self(source).position;
     source.sendCommand({ kind: "move", forward: 1, strafe: 0, facing: EAST });
     run(source, 10);
-    const east = self(source).position;
+    const ramped = self(source).position;
     expect(source.latestProjection()?.tick).toBe(10n);
-    // Whole units on the wire.
-    expect(east).toEqual([Math.round(spawn[0] + 10 * RUN_UNITS_PER_TICK), spawn[1], spawn[2]]);
+    // The local host walks with the shipped feel, as native hosts do (#1763): the speed ramps up
+    // over `accelerate_ms`, so ten ticks cover less than ten at the run speed...
+    expect(ticksFromMs(MOVEMENT_FEEL.walk.accelerate_ms)).toBeLessThan(10);
+    expect(ramped[0]).toBeGreaterThan(spawn[0]);
+    expect(ramped[0]).toBeLessThan(Math.round(spawn[0] + 10 * RUN_UNITS_PER_TICK));
+    // ...and past the ramp it runs at the run speed. Whole units on the wire.
+    run(source, 4);
+    const east = self(source).position;
+    expect(east).toEqual([ramped[0] + 4 * RUN_UNITS_PER_TICK, spawn[1], spawn[2]]);
     expect(self(source).facing).toBe(EAST);
 
-    // The character's right is yaw - 90°: facing +X, strafing right heads toward +Z.
+    // The character's right is yaw - 90°: facing +X, strafing right heads toward +Z. A quarter
+    // turn keeps the speed and brakes to the strafe speed within the tick (#1763).
     source.sendCommand({ kind: "move", forward: 0, strafe: 1, facing: EAST });
     run(source, 5);
     const right = self(source).position;
     expect(right[0]).toBe(east[0]);
-    expect(right[2]).toBe(Math.round(east[2] + 5 * RUN_UNITS_PER_TICK));
+    expect(Math.abs(right[2] - (east[2] + 5 * STRAFE_UNITS_PER_TICK))).toBeLessThanOrEqual(0.5);
 
+    // Letting go stops over `stop_ms` (#1763), then the body stands.
     source.sendCommand({ kind: "move", forward: 0, strafe: 0, facing: EAST });
+    run(source, ticksFromMs(MOVEMENT_FEEL.walk.stop_ms));
+    const stopped = self(source).position;
+    expect(stopped[2]).toBeGreaterThan(right[2]);
     run(source, 3);
-    expect(self(source).position).toEqual(right);
+    expect(self(source).position).toEqual(stopped);
   });
 
   test("a grounded jump rises and physics brings the unit back down", async () => {

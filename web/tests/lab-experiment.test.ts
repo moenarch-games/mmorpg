@@ -151,7 +151,8 @@ describe("Action Lab experiments (#382)", () => {
     const late = copyConfig(sample, "Late");
     late.edges[3]!.openAfterMs = 600;
     expect(check(late).error).toContain("OutlastsSource");
-    // Run west over the plateau (#1322), jump, let go: production stops at once, the sample flies on its momentum.
+    // Run west over the plateau (#1322), jump, let go: production's air drive brakes the released run
+    // over the feel's `air_accelerate_ms` (#1763, no longer at once), the sample flies on its momentum.
     const source = new ScenarioSource(zone(null));
     void source.join();
     for (let tick = 0; tick < 50; tick += 1) {
@@ -166,8 +167,9 @@ describe("Action Lab experiments (#382)", () => {
     const comparison = JSON.parse(wasm.actionLabCompare(JSON.stringify(scenario), JSON.stringify(production), JSON.stringify(sample), LOCAL)) as LabComparison;
     expect(comparison.divergesAt).not.toBeNull();
     const at = (run: LabRun, tick: number) => run.ticks.find((entry) => entry.tick === tick)!;
-    expect(at(comparison.a, 30).speed).toBe(0);
-    expect(at(comparison.b, 30).speed).toBeGreaterThan(300);
+    // Eight ticks after the release production has shed a third of the run speed (400 ms = 24 ticks for all of it).
+    expect(at(comparison.a, 30).speed).toBeLessThan(at(comparison.a, 22).speed);
+    expect(at(comparison.b, 30).speed).toBeGreaterThan(at(comparison.a, 30).speed);
     expect(at(comparison.b, 30).regions[0]).toBe("Airborne·Active");
     expect(comparison.differences.length).toBeGreaterThan(0);
   }, 30_000);
