@@ -140,12 +140,15 @@ fn greyhaven_combat_work_and_wire_budgets_are_ratcheted() {
     // viewer's recorded rares. Every row is re-recorded as measured.
     // The three Outpost practice targets (#1466) each add one interest candidate for every
     // idle viewer each tick: 3 targets × 16 viewers × 360 ticks = 17,280 candidate checks.
+    // With the tougher creatures (#1765) and the movement ramps (#1763) no level 1 bot of the
+    // crowd finished its rat within the horizon, so its bots are level 2 (`CROWD_LEVEL`) and kill
+    // again; its row is re-recorded as measured.
     const HEADROOM_PERCENT: usize = 5;
     let recorded: [[usize; 4]; FIXTURES.len()] = [
         [11_772, 99_360, 328_320, 6_203_424],
         [14_947, 96_480, 92_160, 2_155_025],
         [17_945, 105_038, 506_880, 9_261_649],
-        [13_947, 115_982, 2_454_618, 24_591_428],
+        [14_212, 117_732, 2_472_084, 24_526_127],
     ];
     for (fixture, recorded) in FIXTURES.into_iter().zip(recorded) {
         let ceiling = recorded.map(|count| count + count * HEADROOM_PERCENT / 100);

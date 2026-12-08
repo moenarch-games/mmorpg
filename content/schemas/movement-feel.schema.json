@@ -1,0 +1,196 @@
+{
+  "$defs": {
+    "Camera": {
+      "additionalProperties": false,
+      "description": "The shoulder camera's follow (presentation only).",
+      "properties": {
+        "follow_ms": {
+          "description": "Time constant of the horizontal follow (0–500 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_lag_m": {
+          "description": "The farthest the view trails the body (0–2 m).",
+          "format": "double",
+          "type": "number"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "vertical_follow_ms": {
+          "description": "Time constant of the vertical follow (0–500 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "follow_ms",
+        "vertical_follow_ms",
+        "max_lag_m"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "Roll": {
+      "additionalProperties": false,
+      "description": "The dodge roll's windows (authoritative); the roll lasts 600 ms.",
+      "properties": {
+        "cancel_ms": {
+          "description": "From this far into the roll a jump press ends it and jumps; 600 for never.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "invulnerable_ms": {
+          "description": "`[from, to)` into the roll through which hostile damage misses; equal for none.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "invulnerable_ms",
+        "cancel_ms"
+      ],
+      "type": "object"
+    },
+    "Turn": {
+      "additionalProperties": false,
+      "description": "The drawn body's turn (presentation only).",
+      "properties": {
+        "body_ms": {
+          "description": "Time constant of the drawn body catching up with its facing (0–500 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        }
+      },
+      "required": [
+        "body_ms"
+      ],
+      "type": "object"
+    },
+    "Walk": {
+      "additionalProperties": false,
+      "description": "The walk and jump (authoritative).",
+      "properties": {
+        "accelerate_ms": {
+          "description": "Ground: rest to the run speed (0–1000 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "air_accelerate_ms": {
+          "description": "Air: a run speed's worth of change in any direction (0–1000 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "backpedal_percent": {
+          "description": "Backpedalling speed, percent of the 6.3 m/s run (10–100).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "coyote_ms": {
+          "description": "How long after walking off an edge a jump still fires (0–983 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jump_buffer_ms": {
+          "description": "How long a jump pressed too early waits to fire (0–983 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "stop_ms": {
+          "description": "Ground: the run speed to rest, and the braking of a reversal (0–1000 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "strafe_percent": {
+          "description": "Pure strafing speed, percent of the run (10–100).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "backpedal_percent",
+        "strafe_percent",
+        "accelerate_ms",
+        "stop_ms",
+        "air_accelerate_ms",
+        "coyote_ms",
+        "jump_buffer_ms"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "camera": {
+      "$ref": "#/$defs/Camera"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "roll": {
+      "$ref": "#/$defs/Roll"
+    },
+    "turn": {
+      "$ref": "#/$defs/Turn"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "walk": {
+      "$ref": "#/$defs/Walk"
+    }
+  },
+  "required": [
+    "version",
+    "walk",
+    "roll",
+    "turn",
+    "camera"
+  ],
+  "title": "Greyhaven movement-feel file",
+  "type": "object"
+}

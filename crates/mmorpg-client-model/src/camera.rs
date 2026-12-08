@@ -69,6 +69,14 @@ pub struct OrbitCamera {
     distance: f64,
     target_distance: f64,
     framing: [f64; 3],
+    /// The movement feel's follow (#1763): how the view's pivot trails the body.
+    follow: mmorpg_core::CameraFeel,
+    /// Where the pivot trails the body by (#1763), metres; `None` before the first focus.
+    lag: Option<[f64; 3]>,
+    /// The last focus [`Self::track`] followed.
+    followed: Option<[f64; 3]>,
+    /// Reduced motion: the pivot stays on the body.
+    reduced: bool,
 }
 
 impl Default for OrbitCamera {
@@ -82,6 +90,10 @@ impl Default for OrbitCamera {
             distance: START_DISTANCE_METRES,
             target_distance: START_DISTANCE_METRES,
             framing: [0.; 3],
+            follow: mmorpg_core::movement_feel().camera,
+            lag: None,
+            followed: None,
+            reduced: false,
         }
     }
 }
@@ -145,6 +157,7 @@ impl OrbitCamera {
 
     /// Advances smooth zoom by `dt` seconds; `instant` (reduced motion) jumps to the target.
     pub fn update(&mut self, dt: f64, instant: bool) {
+        self.reduced = instant;
         let blend = if instant || !dt.is_finite() {
             1.
         } else {
@@ -161,6 +174,7 @@ impl OrbitCamera {
     /// switched or cleared.
     pub fn track(&mut self, focus: [f64; 3], opponent: Option<[f64; 3]>, dt: f64) {
         let dt = if dt.is_finite() { dt.max(0.) } else { 0. };
+        self.follow_body(focus, dt);
         if let Some(opponent) = opponent {
             let desired = (opponent[0] - focus[0]).atan2(opponent[2] - focus[2]);
             let shorter = (desired - self.yaw).sin().atan2((desired - self.yaw).cos());
@@ -179,6 +193,55 @@ impl OrbitCamera {
         for (current, target) in self.framing.iter_mut().zip(desired) {
             *current += (target - *current) * blend;
         }
+    }
+
+    /// Follows the body at `focus` by the movement feel's follow (#1763): the pivot closes the
+    /// gap with its horizontal and vertical time constants, never trails by more than the
+    /// largest lag, snaps across a jump of over 3 m (a teleport) and stays on the body under
+    /// reduced motion.
+    fn follow_body(&mut self, focus: [f64; 3], dt: f64) {
+        let follow = self.follow;
+        let previous = self.followed.replace(focus);
+        let (Some(previous), Some(lag)) = (previous, self.lag) else {
+            self.lag = Some([0.; 3]);
+            return;
+        };
+        // Where the pivot was, relative to the body now.
+        let mut gap: [f64; 3] =
+            std::array::from_fn(|axis| previous[axis] + lag[axis] - focus[axis]);
+        if self.reduced || gap[0].hypot(gap[1]).hypot(gap[2]) > 3. {
+            self.lag = Some([0.; 3]);
+            return;
+        }
+        let keep = |seconds: f64| {
+            if seconds <= 0. {
+                0.
+            } else {
+                (-dt / seconds).exp()
+            }
+        };
+        let (flat, upright) = (
+            keep(follow.follow_seconds),
+            keep(follow.vertical_follow_seconds),
+        );
+        gap = [gap[0] * flat, gap[1] * upright, gap[2] * flat];
+        let length = gap[0].hypot(gap[1]).hypot(gap[2]);
+        if length > follow.max_lag_metres {
+            let scale = follow.max_lag_metres / length;
+            gap = gap.map(|axis| axis * scale);
+        }
+        self.lag = Some(gap);
+    }
+
+    /// Replaces the follow (#1763): the feel report's and the dev feel panel's.
+    pub fn set_follow(&mut self, follow: mmorpg_core::CameraFeel) {
+        self.follow = follow;
+    }
+
+    /// How far the view's pivot trails the body now, in metres (#1763).
+    #[must_use]
+    pub fn lag(&self) -> [f64; 3] {
+        self.lag.unwrap_or_default()
     }
 
     /// Adopts a heading without changing pitch or zoom.
@@ -214,6 +277,9 @@ impl OrbitCamera {
     /// Eye and look-at point for a focus at the character's body centre.
     #[must_use]
     pub fn view(&self, focus: [f64; 3]) -> View {
+        // The pivot trails the body by the follow's lag (#1763).
+        let lag = self.lag();
+        let focus: [f64; 3] = std::array::from_fn(|axis| focus[axis] + lag[axis]);
         // Shift the whole aim line to screen-right, leaving the character left of the reticle;
         // offsetting only the eye would still centre the character and skew the heading.
         let shoulder_x = -self.yaw.cos() * SHOULDER_OFFSET_METRES;

@@ -12,7 +12,8 @@ use mmorpg_core::{
     ZoneDefinition, ZoneId, ZoneSimulation, ZoneSnapshot,
 };
 
-/// Flat ground with a wall 6 m south (-Z) of the spawn rows, which run north.
+/// Flat ground with a wall 6 m south (-Z) of the spawn rows, which run north, walked with the
+/// tuning file's movement feel.
 fn content() -> Arc<ZoneContent> {
     let definition = ZoneDefinition::with_spawn_grid(
         mmorpg_core::STANDARD_GRAVITY,
@@ -45,7 +46,9 @@ fn content() -> Arc<ZoneContent> {
             [0, 0],
         )
         .unwrap()
-        .with_player_combat(PlayerCombatPolicy::FreeForAll),
+        .with_player_combat(PlayerCombatPolicy::FreeForAll)
+        // The shipped feel's ramps, buffer and coyote time (#1763) predict exactly too.
+        .with_movement_feel(mmorpg_core::movement_feel().walk),
     )
 }
 
@@ -169,9 +172,10 @@ fn the_prediction_shows_now_what_the_zone_computes_one_uplink_later() {
         link.ticks(15);
         link.send(ZoneCommand::Jump);
         link.ticks(20);
-        // South into the wall: the prediction stops where the zone stops.
+        // South into the wall: the prediction stops where the zone stops. The press comes in the
+        // air, where the feel turns the jump round only slowly (#1763).
         link.send(run(1, 0, 32_768));
-        link.ticks(120);
+        link.ticks(180);
         link.send(run(0, 0, 0));
         link.ticks(20);
         let last = link.clock - up;

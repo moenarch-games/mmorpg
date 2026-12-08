@@ -2,29 +2,29 @@ scenario browser-local-session zone=1 bots=1 ticks=108 grace=6
 t=0 alice join -> joined player=1 epoch=1
 t=0 alice move -> applied seq=1 epoch=1 forward=1 strafe=0 facing=16384
 t=1 expect alice area alice ok alice in Greyhaven Outpost
-t=1 alice p1 e1 ack1 (-1540,90,1250) sees[]
-t=10 alice p1 e1 ack1 (-1445,90,1250) sees[]
-t=20 expect alice position alice ok [-1340, 90, 1250]
-t=20 alice p1 e1 ack1 (-1340,90,1250) sees[]
+t=1 alice p1 e1 ack1 (-1548,90,1250) sees[]
+t=10 alice p1 e1 ack1 (-1471,90,1250) sees[]
+t=20 expect alice position alice ok [-1366, 90, 1250]
+t=20 alice p1 e1 ack1 (-1366,90,1250) sees[]
 t=20 alice jump -> applied seq=2 epoch=1
 t=21 expect alice acknowledged ok ack=2
-t=21 alice p1 e1 ack2 (-1330,98,1250) sees[]
-t=22 expect alice position alice ok [-1319, 105, 1250]
-t=22 alice p1 e1 ack2 (-1319,105,1250) sees[]
-t=30 alice p1 e1 ack2 (-1235,156,1250) sees[]
-t=40 alice p1 e1 ack2 (-1130,198,1250) sees[]
+t=21 alice p1 e1 ack2 (-1356,98,1250) sees[]
+t=22 expect alice position alice ok [-1345, 105, 1250]
+t=22 alice p1 e1 ack2 (-1345,105,1250) sees[]
+t=30 alice p1 e1 ack2 (-1261,156,1250) sees[]
+t=40 alice p1 e1 ack2 (-1156,198,1250) sees[]
 t=40 alice move -> applied seq=3 epoch=1 forward=0 strafe=1 facing=16384
-t=41 alice p1 e1 ack3 (-1130,200,1261) sees[]
-t=50 expect alice position alice ok [-1130, 214, 1355]
-t=50 alice p1 e1 ack3 (-1130,214,1355) sees[]
-t=60 alice p1 e1 ack3 (-1130,205,1460) sees[]
+t=41 alice p1 e1 ack3 (-1146,200,1250) sees[]
+t=50 expect alice position alice ok [-1069, 214, 1266]
+t=50 alice p1 e1 ack3 (-1069,214,1266) sees[]
+t=60 alice p1 e1 ack3 (-1015,205,1311) sees[]
 t=60 alice move -> applied seq=4 epoch=1 forward=0 strafe=0 facing=16384
 t=61 expect alice area alice ok alice in Greyhaven Outpost
-t=61 alice p1 e1 ack4 (-1130,203,1460) sees[]
-t=70 alice p1 e1 ack4 (-1130,171,1460) sees[]
-t=80 alice p1 e1 ack4 (-1130,113,1460) sees[]
-t=88 expect alice position alice ok [-1130, 90, 1460]
-t=88 alice p1 e1 ack4 (-1130,90,1460) sees[]
+t=61 alice p1 e1 ack4 (-1011,203,1316) sees[]
+t=70 alice p1 e1 ack4 (-989,171,1349) sees[]
+t=80 alice p1 e1 ack4 (-986,113,1354) sees[]
+t=88 expect alice position alice ok [-986, 90, 1354]
+t=88 alice p1 e1 ack4 (-986,90,1354) sees[]
 t=88 alice disconnect -> disconnected player=1
 t=89 alice p1 offline
 t=90 alice p1 offline

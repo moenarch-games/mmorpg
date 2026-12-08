@@ -181,7 +181,7 @@ event = "error:out_of_range"
 kind = "position"
 bot = "alice"
 tick = 516
-position = [1915, 90, -178]
+position = [1897, 90, -186]
 
 [[expect]]
 kind = "area"

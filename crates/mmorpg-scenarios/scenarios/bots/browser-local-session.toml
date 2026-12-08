@@ -69,7 +69,7 @@ area = "Greyhaven Outpost"
 kind = "position"
 bot = "alice"
 tick = 20
-position = [-1340, 90, 1250]
+position = [-1366, 90, 1250]
 
 [[expect]]
 kind = "acknowledged"
@@ -82,19 +82,19 @@ sequence = 2
 kind = "position"
 bot = "alice"
 tick = 22
-position = [-1319, 105, 1250]
+position = [-1345, 105, 1250]
 
 [[expect]]
 kind = "position"
 bot = "alice"
 tick = 50
-position = [-1130, 214, 1355]
+position = [-1069, 214, 1266]
 
 [[expect]]
 kind = "position"
 bot = "alice"
 tick = 88
-position = [-1130, 90, 1460]
+position = [-986, 90, 1354]
 
 [[expect]]
 kind = "area"

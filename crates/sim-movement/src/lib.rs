@@ -8,11 +8,13 @@
 pub mod approach;
 pub mod climb;
 pub mod cradle;
+pub mod feel;
 pub mod posture;
 pub mod roll;
 pub mod surface;
 pub mod walk;
 
+pub use feel::{Feel, Footing};
 pub use posture::Posture;
 pub use roll::Roll;
 

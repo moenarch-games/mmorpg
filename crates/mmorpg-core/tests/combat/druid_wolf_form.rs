@@ -29,8 +29,11 @@ struct Fight {
 impl Fight {
     /// A level-4 Druid standing at `START`.
     fn new() -> Self {
-        let mut zone =
-            ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
+        let mut zone = ZoneSimulation::with_content(
+            ZoneId::new(1),
+            support::instant(&greyhaven_vale::content()),
+        )
+        .unwrap();
         zone.add_player(1).unwrap();
         let zone = support::classes::at_level(zone, 1, 4);
         let mut state = zone.snapshot().unwrap();

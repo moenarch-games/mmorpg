@@ -206,6 +206,12 @@
         "content/abilities/statuses.json"
       ],
       "url": "./content/schemas/abilities.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/feel/movement.json"
+      ],
+      "url": "./content/schemas/movement-feel.schema.json"
     }
   ]
 }

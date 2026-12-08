@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "note": [
+    "Movement feel (#1763): how held intent becomes motion, the dodge roll's windows and the camera's follow.",
+    "Times are milliseconds, rounded to whole 60 Hz ticks (16.7 ms). 0 ms snaps, as the walk did before #1763.",
+    "Measured in docs/reviews/game-feel/ (cargo run -p mmorpg-client-model --example feel-report).",
+    "The run (6.3 m/s), jump (4.8 m/s) and roll (7.5 m/s for 0.6 s) speeds stay fixed: traversal and AI rely on them."
+  ],
+  "walk": {
+    "note": "Short ramps: a step reads as a push off, a stop as planted feet; the air commits to the jump.",
+    "backpedal_percent": 62,
+    "strafe_percent": 90,
+    "accelerate_ms": 100,
+    "stop_ms": 67,
+    "air_accelerate_ms": 400,
+    "coyote_ms": 100,
+    "jump_buffer_ms": 133
+  },
+  "roll": {
+    "note": "Hostile damage misses the roller through invulnerable_ms; a jump from cancel_ms on ends the roll.",
+    "invulnerable_ms": [67, 383],
+    "cancel_ms": 433
+  },
+  "turn": {
+    "note": "Presentation only: how quickly a drawn body catches up with a snapped facing. Hits follow the facing.",
+    "body_ms": 50
+  },
+  "camera": {
+    "note": "Presentation only: the shoulder camera's lag behind the body (time constants), never more than max_lag_m.",
+    "follow_ms": 40,
+    "vertical_follow_ms": 200,
+    "max_lag_m": 0.6
+  }
+}

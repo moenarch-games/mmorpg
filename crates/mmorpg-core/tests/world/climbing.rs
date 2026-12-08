@@ -1039,9 +1039,10 @@ fn a_player_mantles_a_dressed_shore_rock_and_walks_past_it() {
     let mut player = Player::at([x + east + 300, z]);
     player.hold(1, west);
     let mut last = player.feet()[0];
-    for _ in 0..60 {
+    // The first ticks are the start ramp (#1763), not a stop.
+    for tick in 0..60 {
         player.ticks(1);
-        if (last - player.feet()[0]).abs() < 5.0 {
+        if tick > 10 && (last - player.feet()[0]).abs() < 5.0 {
             break;
         }
         last = player.feet()[0];

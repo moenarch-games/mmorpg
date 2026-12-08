@@ -26,7 +26,10 @@ level 1 bots kills within the horizon (a lone bot does not). Bots are not
 sampled from the whole spawn table, so content added elsewhere moves no bot and no counter;
 a change to one of those spawns, or to the ground around its slot, still does. The
 64-player control concentrates them beside the
-six farm rats to exercise crowded discovery and budget packing. Initial player
+six farm rats to exercise crowded discovery and budget packing; its bots are level 2
+(`CROWD_LEVEL`), since only the one or two beside each rat reach it and at level 1 none
+kills it within the horizon with the tougher creatures (#1765) and movement ramps (#1763).
+Initial player
 positions come from a validated canonical fixture, not a new gameplay teleport.
 
 Fighting bots select the nearest living creature every 60 ticks in stable ID

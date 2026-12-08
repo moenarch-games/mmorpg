@@ -95,7 +95,9 @@ fn main() {
         for _ in 0..pending_ticks {
             prediction.step().unwrap();
         }
-        let replayed = prediction.reconcile(0, centre, [0; 3], facing).unwrap();
+        let replayed = prediction
+            .reconcile(0, centre, [0; 3], facing, mmorpg_core::Footing::STILL)
+            .unwrap();
         prediction.step().unwrap();
         let mut metrics = solo_work(&mut prediction, &content);
         metrics["physics_ticks"] = json!(replayed + 1);

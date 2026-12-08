@@ -1,9 +1,11 @@
 # Kill the existing Greyhaven den wolf through the hosted runtime, then
 # reject a stale death, settle once, reject same-tick duplicates and verify
 # rewards remain consumed across reconnect and stale connection fencing.
+# Every step after the first leg runs 6 ticks later than before the movement feel (#1763): its
+# start ramp, after the opening swing, leaves the first leg 6 ticks short.
 name = "corpse-loot-resume"
 zone = 1
-ticks = 2811
+ticks = 2817
 digest_interval = 200
 
 [[bots]]
@@ -32,7 +34,7 @@ facing = 0
 
 # West along the trail, over the mill bank crossing at z = 2140 cm.
 [[steps]]
-tick = 85
+tick = 91
 bot = "hunter"
 action = "move"
 forward = 1
@@ -41,7 +43,7 @@ facing = 49152
 
 # At the foot of the woods' cliff, north up the Wolfrun Climb's ledge (#423) …
 [[steps]]
-tick = 337
+tick = 343
 bot = "hunter"
 action = "move"
 forward = 1
@@ -50,7 +52,7 @@ facing = 32768
 
 # … west across the hairpin landing …
 [[steps]]
-tick = 712
+tick = 718
 bot = "hunter"
 action = "move"
 forward = 1
@@ -59,7 +61,7 @@ facing = 49152
 
 # … south up the cutting into the woods …
 [[steps]]
-tick = 826
+tick = 832
 bot = "hunter"
 action = "move"
 forward = 1
@@ -68,7 +70,7 @@ facing = 0
 
 # … and west along the trunk-grid line z = 1800 into Wolfrun Woods.
 [[steps]]
-tick = 1156
+tick = 1162
 bot = "hunter"
 action = "move"
 forward = 1
@@ -77,7 +79,7 @@ facing = 49152
 
 # North along the trunk-grid line x = -8450 toward the den clearing.
 [[steps]]
-tick = 1460
+tick = 1466
 bot = "hunter"
 action = "move"
 forward = 1
@@ -86,14 +88,14 @@ facing = 32768
 
 # Select the den wolf while approaching; it is still beyond melee reach.
 [[steps]]
-tick = 1470
+tick = 1476
 bot = "hunter"
 action = "select_target"
 entity = "creature:108"
 
 # Stand close enough to the den that Wolf 108 engages wherever it wanders, and let it come.
 [[steps]]
-tick = 1540
+tick = 1546
 bot = "hunter"
 action = "move"
 forward = 0
@@ -102,18 +104,18 @@ facing = 32768
 
 # Keep pressing attack at the wolf (#517), aimed where the hunter sees it.
 [[steps]]
-tick = 1540
+tick = 1546
 bot = "hunter"
 action = "swing"
 entity = "creature:108"
-until = 2760
+until = 2766
 # Pressing faster than any wind-up keeps a press waiting at each contact, so no follow-up
 # window opens (#928) and every strike begins as soon as its recovery allows.
 every = 10
 
 # A step in toward the wolf (#1249) ends with the swinging: the hunter stands by its corpse.
 [[steps]]
-tick = 2760
+tick = 2766
 bot = "hunter"
 action = "move"
 forward = 0
@@ -122,65 +124,65 @@ entity = "creature:108"
 
 
 [[steps]]
-tick = 2787
+tick = 2793
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2317
+died_at = 2323
 
 [[steps]]
-tick = 2789
+tick = 2795
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2319
+died_at = 2325
 
 [[steps]]
-tick = 2789
+tick = 2795
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2319
+died_at = 2325
 
 [[steps]]
-tick = 2789
+tick = 2795
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2319
+died_at = 2325
 seq = 11
 expect = "ignored_stale"
 
 [[steps]]
-tick = 2793
+tick = 2799
 bot = "hunter"
 action = "disconnect"
 
 
 [[steps]]
-tick = 2797
+tick = 2803
 bot = "hunter"
 action = "reconnect"
 
 
 [[steps]]
-tick = 2797
+tick = 2803
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2319
+died_at = 2325
 
 [[steps]]
-tick = 2799
+tick = 2805
 bot = "hunter"
 action = "loot"
 creature = 108
-died_at = 2319
+died_at = 2325
 connection_epoch = 1
 expect = "rejected:stale_connection"
 
 [[steps]]
-tick = 2803
+tick = 2809
 bot = "hunter"
 action = "loot"
 creature = 108
@@ -189,55 +191,55 @@ died_at = 18446744073709551615
 [[expect]]
 kind = "loot"
 bot = "hunter"
-tick = 2784
+tick = 2790
 sheet = true
 creature = 108
-died_at = 2319
+died_at = 2325
 
 [[expect]]
 kind = "copper"
 bot = "hunter"
-tick = 2784
+tick = 2790
 copper = 0
 
 [[expect]]
 kind = "event"
 bot = "hunter"
-tick = 2788
+tick = 2794
 event = "error:invalid_loot"
 entity = "creature:108"
 
 [[expect]]
 kind = "loot"
 bot = "hunter"
-tick = 2788
+tick = 2794
 sheet = true
 creature = 108
-died_at = 2319
+died_at = 2325
 
 [[expect]]
 kind = "loot"
 bot = "hunter"
-tick = 2790
+tick = 2796
 sheet = false
 
 [[expect]]
 kind = "copper"
 bot = "hunter"
-tick = 2790
+tick = 2796
 copper = 1
 
 [[expect]]
 kind = "event"
 bot = "hunter"
-tick = 2790
+tick = 2796
 event = "error:empty_loot"
 entity = "creature:108"
 
 [[expect]]
 kind = "inventory"
 bot = "hunter"
-tick = 2790
+tick = 2796
 inventory_revision = 2
 sheet = true
 slot = 0
@@ -247,32 +249,32 @@ quantity = 5
 [[expect]]
 kind = "identity"
 bot = "hunter"
-tick = 2798
+tick = 2804
 
 
 [[expect]]
 kind = "copper"
 bot = "hunter"
-tick = 2798
+tick = 2804
 copper = 1
 
 [[expect]]
 kind = "loot"
 bot = "hunter"
-tick = 2798
+tick = 2804
 sheet = false
 
 [[expect]]
 kind = "event"
 bot = "hunter"
-tick = 2798
+tick = 2804
 event = "error:empty_loot"
 entity = "creature:108"
 
 [[expect]]
 kind = "inventory"
 bot = "hunter"
-tick = 2806
+tick = 2812
 inventory_revision = 2
 sheet = true
 slot = 0
@@ -282,12 +284,12 @@ quantity = 5
 [[expect]]
 kind = "event"
 bot = "hunter"
-tick = 2804
+tick = 2810
 event = "error:invalid_loot"
 entity = "creature:108"
 
 [[expect]]
 kind = "copper"
 bot = "hunter"
-tick = 2810
+tick = 2816
 copper = 1

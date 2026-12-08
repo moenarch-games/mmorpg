@@ -579,6 +579,12 @@ async fn the_world_saved_before_action_tails_upgrades() {
     upgrades_saved_world("greyhaven-7d0044").await;
 }
 
+/// Before the movement feel (#1763) a world kept no footing: it upgrades with every walk still.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_world_saved_before_footings_upgrades() {
+    upgrades_saved_world("greyhaven-334547").await;
+}
+
 fn stored_character_bytes(url: &str) -> Vec<u8> {
     mmorpg_postgres::connect(url)
         .unwrap()

@@ -233,6 +233,8 @@ pub struct CanonicalPlayerCombat {
     pub roll: crate::Roll,
     /// The roll or landing the clients still draw the body finishing (#1692).
     pub tail: Option<crate::hurt_volume::TrackTail>,
+    /// The walk's drive, time off the ground and buffered jump (#1763).
+    pub footing: sim_movement::Footing,
     /// A pending sword → Shield Bash follow-up (#157).
     pub combo: Option<crate::ComboOpening>,
     /// Ticks left of a directed strike's committed recovery (#156).
@@ -305,6 +307,7 @@ impl Default for CanonicalPlayerCombat {
             sitting: crate::Sitting::No,
             roll: crate::Roll::Ready,
             tail: None,
+            footing: sim_movement::Footing::STILL,
             combo: None,
             strike_recovery: 0,
             swing: None,
@@ -673,6 +676,7 @@ impl ZoneSimulation {
                         sitting: state.sitting,
                         roll: state.roll,
                         tail: state.tail,
+                        footing: state.footing,
                         combo: state.combo,
                         strike_recovery: state.strike_recovery,
                         swing: state.swing,
@@ -1191,6 +1195,7 @@ impl ZoneSimulation {
                 sitting: combat.sitting,
                 roll: combat.roll,
                 tail: combat.tail,
+                footing: combat.footing,
                 swimming: false,
                 impulse: None,
                 authored: None,
