@@ -10,7 +10,8 @@
       "cooldown_ms": 6000,
       "range": { "hostile": 3000 },
       "projectile": "arrow",
-      "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 8 }
+      "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 8 },
+      "combos": [{ "name": "Steady Aim", "when": { "status": "snare" }, "cast_percent": 50 }]
     },
     "serpent-sting": {
       "id": 6,
@@ -49,7 +50,8 @@
       "cooldown_ms": 10000,
       "range": { "hostile": 3000 },
       "projectile": "arrow",
-      "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 10 }
+      "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 10 },
+      "combos": [{ "name": "Venom Burst", "when": { "aura": "serpent-sting" }, "detonate": true }]
     },
     "ricochet-shot": {
       "id": 20,

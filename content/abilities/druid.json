@@ -10,7 +10,8 @@
       "cast_ms": 2000,
       "range": { "hostile": 3000 },
       "projectile": "nature",
-      "effect": { "kind": "bolt", "damage": [10, 14], "per_level": 3 }
+      "effect": { "kind": "bolt", "damage": [10, 14], "per_level": 3 },
+      "combos": [{ "name": "Wrath of the Grove", "when": { "status": "root" }, "damage_percent": 140 }]
     },
     "entangling-roots": {
       "id": 39,
@@ -67,7 +68,8 @@
       "cost": 20,
       "cooldown_ms": 6000,
       "range": "melee",
-      "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 12 }
+      "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 12 },
+      "combos": [{ "name": "Rend", "when": { "status": "root" }, "apply": "bleed" }]
     }
   }
 }

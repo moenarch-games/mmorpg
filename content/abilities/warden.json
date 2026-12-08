@@ -8,7 +8,8 @@
       "learn_level": 1,
       "cost": 15,
       "range": "melee",
-      "effect": { "kind": "weapon-strike", "multiplier": [3, 2], "bonus": 6 }
+      "effect": { "kind": "weapon-strike", "multiplier": [3, 2], "bonus": 6 },
+      "combos": [{ "name": "Punish", "when": { "status": "stun" }, "refund": 8 }]
     },
     "shield-bash": {
       "id": 2,
@@ -17,7 +18,8 @@
       "cost": 10,
       "cooldown_ms": 12000,
       "range": "melee",
-      "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 300 }
+      "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 300 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
     },
     "rallying-cry": {
       "id": 3,

@@ -11,6 +11,7 @@ pub(crate) fn catalog_bytes() -> Vec<u8> {
         bytes.push(match ability.user {
             AbilityUser::Class(class) => class.code(),
             AbilityUser::Creature => 0xff,
+            AbilityUser::Status => 0xfe,
         });
         bytes.push(ability.level);
         bytes.extend_from_slice(&ability.cost.to_be_bytes());
@@ -301,12 +302,53 @@ pub(crate) fn catalog_bytes() -> Vec<u8> {
                 vec![33, speed.into(), duration.into()]
             }
             AbilityEffect::Smoke { radius, duration } => vec![34, radius, duration.into()],
+            AbilityEffect::Status {
+                kind,
+                percent,
+                windup_percent,
+                duration,
+            } => vec![
+                35,
+                kind.code().into(),
+                percent.into(),
+                windup_percent.into(),
+                duration.into(),
+            ],
         };
         bytes.extend_from_slice(&u32::try_from(fields.len()).unwrap_or(0).to_be_bytes());
         for field in fields {
             bytes.extend_from_slice(&field.to_be_bytes());
         }
         bytes.push(ability.projectile.map_or(0, crate::ProjectileKind::code));
+        // Combos (#1771) are content too; an ability without any encodes as before.
+        if !ability.combos.is_empty() {
+            combo_bytes(&mut bytes, ability.combos);
+        }
     }
     bytes
+}
+
+/// The canonical bytes of an ability's combos (#1771).
+fn combo_bytes(bytes: &mut Vec<u8>, combos: &[Combo]) {
+    bytes.push(0xc0);
+    bytes.extend_from_slice(&u32::try_from(combos.len()).unwrap_or(0).to_be_bytes());
+    for combo in combos {
+        let name = combo.name.unwrap_or("");
+        bytes.extend_from_slice(&u32::try_from(name.len()).unwrap_or(0).to_be_bytes());
+        bytes.extend_from_slice(name.as_bytes());
+        let (condition, value) = match combo.condition {
+            None => (0, 0),
+            Some(ComboCondition::Kind(kind)) => (1, u32::from(kind.code())),
+            Some(ComboCondition::Own(ability)) => (2, ability.get()),
+        };
+        bytes.push(condition);
+        bytes.extend_from_slice(&value.to_be_bytes());
+        bytes.extend_from_slice(&combo.damage_percent.to_be_bytes());
+        bytes.extend_from_slice(&combo.cast_percent.to_be_bytes());
+        bytes.push(combo.extra_jumps);
+        bytes.extend_from_slice(&combo.refund.to_be_bytes());
+        bytes.extend_from_slice(&combo.leech_percent.to_be_bytes());
+        bytes.push(u8::from(combo.consume) | u8::from(combo.detonate) << 1 | u8::from(combo.refresh) << 2);
+        bytes.extend_from_slice(&combo.apply.map_or(0, AbilityId::get).to_be_bytes());
+    }
 }
