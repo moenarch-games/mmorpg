@@ -942,6 +942,51 @@ mod tests {
     }
 
     #[test]
+    fn combos_read_as_tooltip_lines_and_light_their_slot_on_a_ready_target() {
+        use mmorpg_core::ability::ids;
+        let row = |id: AbilityId| ability_by_id(id).unwrap();
+        assert_eq!(
+            combo_lines(row(ids::FIRE_BLAST)),
+            ["Shatter: against a Chilled target, 60% more damage and consumes Chilled"]
+        );
+        assert_eq!(
+            combo_lines(row(ids::PIERCING_SHOT)),
+            ["Venom Burst: against your Serpent Sting, deals the rest of Serpent Sting at once"]
+        );
+        assert_eq!(
+            combo_lines(row(ids::SHIELD_BASH)),
+            ["Opening: leaves the target Exposed"]
+        );
+        assert_eq!(combo_lines(row(ids::FROST_NOVA)), ["Leaves the target Chilled"]);
+        assert_eq!(
+            combo_lines(row(ids::HEROIC_STRIKE)),
+            ["Punish: against a Stunned target, refunds 8 Rage"]
+        );
+        assert_eq!(
+            combo_lines(row(ids::AIMED_SHOT)),
+            ["Steady Aim: against a Snared target, 50% of its cooldown back"]
+        );
+        assert!(combo_lines(row(ids::FIREBOLT)).is_empty());
+
+        let view = |ability: AbilityId, kind| AuraView {
+            ability,
+            kind,
+            remaining: 60,
+            amount: 0,
+        };
+        let chilled = [view(ids::CHILLED, AuraKind::Chilled)];
+        assert!(combo_ready(row(ids::FIRE_BLAST), &chilled));
+        assert!(!combo_ready(row(ids::FIRE_BLAST), &[]));
+        // Any root lights Wrath; an unconditional combo never lights.
+        assert!(combo_ready(row(ids::WRATH), &[view(ids::FROST_NOVA, AuraKind::Root)]));
+        assert!(!combo_ready(row(ids::SHIELD_BASH), &chilled));
+        assert!(combo_ready(
+            row(ids::PIERCING_SHOT),
+            &[view(ids::SERPENT_STING, AuraKind::DamageOverTime)]
+        ));
+    }
+
+    #[test]
     fn auras_split_by_polarity_longest_first_with_named_effects() {
         let aura = |ability, kind, remaining, amount| AuraView {
             ability: AbilityId::new(ability),
