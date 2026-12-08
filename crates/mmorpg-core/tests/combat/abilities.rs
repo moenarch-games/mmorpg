@@ -323,9 +323,15 @@ fn a_warden_builds_rage_and_spends_it_on_strikes_bashes_cries_and_cleaves() {
     fight.tick();
     let bashed = fight.zone.current_tick();
     let detail = fight.view().target_detail;
-    assert_eq!(detail.auras.len(), 1);
+    // The bash also leaves the wolf Exposed (#1771).
+    assert_eq!(detail.auras.len(), 2);
+    let stun = detail
+        .auras
+        .iter()
+        .find(|aura| aura.kind == AuraKind::Stun)
+        .unwrap();
     assert_eq!(
-        (detail.auras[0].kind, detail.auras[0].remaining),
+        (stun.kind, stun.remaining),
         (AuraKind::Stun, t30u16(60) - 1)
     );
     assert_eq!(
@@ -593,7 +599,14 @@ fn an_arcanist_casts_channels_roots_and_shields_by_the_five_second_rule() {
     let rooted = fight.zone.current_tick();
     let velocity = mmorpg_core::physics::to_units(fight.creature(FIRST).velocity);
     assert_eq!([velocity[0], velocity[2]], [0, 0]);
-    let root = fight.view().target_detail.auras[0];
+    // Frost Nova also chills (#1771); the root is the aura of kind Root.
+    let root = *fight
+        .view()
+        .target_detail
+        .auras
+        .iter()
+        .find(|aura| aura.kind == AuraKind::Root)
+        .unwrap();
     assert_eq!(
         (root.kind, root.remaining),
         (AuraKind::Root, t30u16(180) - 1)
@@ -903,6 +916,9 @@ fn a_pulse_that_breaks_an_earlier_root_skips_no_later_aura() {
             .abilities
             .auras
             .iter()
+            // Frost Nova's Chilled (#1771) rides along; this test is about
+            // the root, the sting and the snare.
+            .filter(|aura| aura.ability != ids::CHILLED)
             .map(|aura| (aura.ability, aura.remaining))
             .collect::<Vec<_>>()
     };
