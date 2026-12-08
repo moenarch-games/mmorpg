@@ -3299,7 +3299,8 @@ mod tests {
     /// through its own reaction. The #1692 case pulls a Greyhaven wolf with a Ranger's Aimed Shot
     /// from 15 m, the cameras on the wolf running in. The #1692 slice 6 cases draw every body's
     /// collision capsule: a Druid shifting to the wolf and back (`wolf-form`), a Warden in a wolf
-    /// pack (`wolf-pack`) and a cave spider's ball (`spider-ball`). Each clip is an H.264
+    /// pack (`wolf-pack`) and a cave spider's ball (`spider-ball`). The #1723 case raises a
+    /// skeleton on the Wolfrun rim with the drop behind (`rim-raise`). Each clip is an H.264
     /// MP4 `<case>.mp4` in `MMORPG_COMBAT_VIDEOS`, with its first contact frame `<case>.png`;
     /// `MMORPG_COMBAT_ONLY` keeps the cases whose name contains it. Needs `ffmpeg`.
     #[test]
@@ -3371,6 +3372,9 @@ mod tests {
             // Necromancer raises a skeleton and sends it at a field rat.
             Monster(mmorpg_core::CreatureFamily),
             Raise,
+            // #1723: a Necromancer on the Wolfrun rim (the necromancer-drain review spot) raises
+            // a skeleton with the basin's drop behind her, the cameras on the rim and the drop.
+            Rim,
             // #1692 slice 6, every body's collision capsule drawn: a Druid takes the wolf's
             // shape, runs at a standing Cleric, backs off and returns to caster form; a
             // Warden among a Greyhaven wolf pack; a cave spider's ball engaging a Warden.
@@ -3380,8 +3384,8 @@ mod tests {
         }
         use Act::{
             Ball, Beast, Cast, Chain, Chase, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle,
-            Jump, Kerb, Knock, Land, Ledge, Light, Monster, Over, Pack, Raise, Recover, Roll, Run,
-            Running, Shift, Shot, Staggered, Struck, Under, Walk,
+            Jump, Kerb, Knock, Land, Ledge, Light, Monster, Over, Pack, Raise, Recover, Rim, Roll,
+            Run, Running, Shift, Shot, Staggered, Struck, Under, Walk,
         };
         // The commands a step case's walker sends on `frame` (#1640): up (+Z) and back down.
         let step_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -3606,6 +3610,7 @@ mod tests {
                 Monster(mmorpg_core::CreatureFamily::Bat),
             ),
             (PlayerClass::Necromancer, None, "staff", Raise),
+            (PlayerClass::Necromancer, None, "staff", Rim),
             (PlayerClass::Warden, None, "sword", Over),
             (PlayerClass::Ranger, Some(ItemId::new(2)), "dagger", Over),
             (PlayerClass::Warden, None, "sword", Under),
@@ -3667,6 +3672,7 @@ mod tests {
                     Monster(mmorpg_core::CreatureFamily::Bat) => "bat-bite",
                     Monster(_) => "monster",
                     Raise => "raised-skeleton",
+                    Rim => "rim-raise",
                     Over => "over-wall",
                     Under => "under-slab",
                     Idle => "idle",
@@ -4023,6 +4029,18 @@ mod tests {
                         body.centre[1] - body.half[1]
                     };
                     [x, y, z]
+                } else if act == Rim {
+                    // Where the review scenario stands her: on the rim's rock band.
+                    let [x, z] = [-5_000, -2_800];
+                    let ground = content
+                        .definition()
+                        .terrain()
+                        .map_or(0, |terrain| terrain.height_at(x, z))
+                        .max(
+                            mmorpg_core::greyhaven_vale::landscape_rock_top([x, z])
+                                .unwrap_or(i32::MIN),
+                        );
+                    [x, ground, z]
                 } else {
                     step_start
                 };
@@ -4033,9 +4051,9 @@ mod tests {
                         .unwrap_or(130),
                     Running => 650,
                     Shot => 600,
-                    Jump | Roll | Land | Recover | Death | Beast | Monster(_) | Raise | Over
-                    | Under | Flight | FlightWalk | Kerb | Ledge | Light | Heavy | Knock | Down
-                    | Staggered | Struck(..) | Chase | Pack | Ball => 130,
+                    Jump | Roll | Land | Recover | Death | Beast | Monster(_) | Raise | Rim
+                    | Over | Under | Flight | FlightWalk | Kerb | Ledge | Light | Heavy | Knock
+                    | Down | Staggered | Struck(..) | Chase | Pack | Ball => 130,
                     Shift => 300,
                     Guard => 120,
                     Idle => 300,
@@ -4071,7 +4089,9 @@ mod tests {
                     record.location.facing = facing;
                     record
                 };
-                let mut striker = record(&format!("striker-{name}"), class, feet, 0, item);
+                // The rim's Necromancer faces west, her back to the drop.
+                let facing = if act == Rim { 49_152 } else { 0 };
+                let mut striker = record(&format!("striker-{name}"), class, feet, facing, item);
                 // A knockback case's Warden (#1627) has been taught Shield Bash.
                 if matches!(act, Knock | Down | Struck(_, 2)) {
                     striker
@@ -4080,7 +4100,7 @@ mod tests {
                         .insert(mmorpg_core::ability::ids::SHIELD_BASH);
                 }
                 // The raising Necromancer (#1704) knows Raise Skeleton.
-                if act == Raise {
+                if matches!(act, Raise | Rim) {
                     striker
                         .quests
                         .taught
@@ -4099,6 +4119,7 @@ mod tests {
                         | Chase
                         | Monster(_)
                         | Raise
+                        | Rim
                         | Over
                         | Under
                         | Flight
@@ -4364,6 +4385,7 @@ mod tests {
                     Death | Beast => (chain_frames + 60, &[0, 1, 2]),
                     Monster(_) => (300, &[]),
                     Raise => (480, &[]),
+                    Rim => (240, &[]),
                     Running | Shot => (110, &[]),
                     Jump => (150, &[]),
                     Roll => (130, &[]),
@@ -4396,6 +4418,23 @@ mod tests {
                     _ => 1.,
                 };
                 let cameras = |feet: [f32; 3]| {
+                    // The rim's cameras (#1723) frame its edge and the 10 m drop east of it.
+                    if act == Rim {
+                        let view = |eye: [f32; 3], target: [f32; 3]| CameraView {
+                            field_of_view_degrees: 50.,
+                            eye: [feet[0] + eye[0], feet[1] + eye[1], feet[2] + eye[2]],
+                            target: [
+                                feet[0] + target[0],
+                                feet[1] + target[1],
+                                feet[2] + target[2],
+                            ],
+                        };
+                        return [
+                            view([2., 3., 13.], [2., -4., 0.]),
+                            view([14., 0., -4.], [1., -4., 0.]),
+                            view([-5., 6., -9.], [2., -4., 0.]),
+                        ];
+                    }
                     let view = |eye: [f32; 3], target: [f32; 3]| CameraView {
                         field_of_view_degrees: 50.,
                         eye: [
@@ -4508,6 +4547,15 @@ mod tests {
                         }
                         // The Necromancer raises her skeleton (#1704), then sends it at the
                         // rat.
+                        Rim => {
+                            if frame_index == 0 {
+                                commands.push(ZoneCommand::UseAbility {
+                                    ability: mmorpg_core::ability::ids::RAISE_SKELETON.get(),
+                                    target: None,
+                                    facing: Some(49_152),
+                                });
+                            }
+                        }
                         Raise => match (frame_index, beast) {
                             (0, _) => commands.push(ZoneCommand::UseAbility {
                                 ability: mmorpg_core::ability::ids::RAISE_SKELETON.get(),

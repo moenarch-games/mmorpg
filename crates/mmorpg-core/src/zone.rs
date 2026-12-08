@@ -1760,11 +1760,23 @@ impl ZoneSimulation {
     /// other units. The ground (floors and the terrain) is not in the way (#534).
     #[must_use]
     pub fn stands_clear(&self, centre: [i32; 3], half_extents: [i32; 3]) -> bool {
+        self.stands_clear_of(centre, half_extents, None)
+    }
+
+    /// [`Self::stands_clear`], with `except` (a body about to leave) not in the way.
+    pub(crate) fn stands_clear_of(
+        &self,
+        centre: [i32; 3],
+        half_extents: [i32; 3],
+        except: Option<crate::physics::BodyId>,
+    ) -> bool {
         let [hx, hy, hz] = half_extents;
         let solid = |hit| {
-            self.world
-                .body(hit)
-                .is_some_and(|body| body.half_extents() != Vec3i::ZERO)
+            Some(hit) != except
+                && self
+                    .world
+                    .body(hit)
+                    .is_some_and(|body| body.half_extents() != Vec3i::ZERO)
         };
         // A capsule a unit wider and taller all round, its feet a unit up, swept a hair.
         #[allow(clippy::cast_precision_loss)]

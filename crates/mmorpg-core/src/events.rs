@@ -101,7 +101,8 @@ pub enum ErrorCode {
     /// The door is a private home's and the character has no quest with its resident (#158).
     PrivateHome,
     /// Summoned terrain has no room to rise here (#293): a unit or moving platform stands
-    /// where it would rise, or no ground lies within reach.
+    /// where it would rise, or no ground lies within reach. Or a minion has no spot near its
+    /// summoner to rise on (#1723).
     NoRoom,
     /// A night knock that wakes no one: the resident is not in bed or the knocker has nothing
     /// urgent for it (#158).
