@@ -4840,7 +4840,12 @@ pub(crate) mod tests {
     #[test]
     fn the_layout_before_winded_creatures_reads_with_none() {
         let mut snapshot = snapshot();
-        assert!(snapshot.creatures.iter().any(|creature| creature.winded > 0));
+        assert!(
+            snapshot
+                .creatures
+                .iter()
+                .any(|creature| creature.winded > 0)
+        );
         let current = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_winded(&mut snapshot);

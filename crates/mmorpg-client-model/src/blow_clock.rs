@@ -80,7 +80,10 @@ impl BlowClock {
     /// without a cast (a channel included), a creature target or a blow pending.
     #[must_use]
     pub fn timing(&self, s: &ZoneSnapshot) -> Option<CastTiming> {
-        let cast = s.viewer.cast.filter(|cast| !cast.channel && cast.total > 0)?;
+        let cast = s
+            .viewer
+            .cast
+            .filter(|cast| !cast.channel && cast.total > 0)?;
         let target = s
             .viewer
             .target
@@ -173,7 +176,11 @@ mod tests {
             }],
             None,
         ));
-        assert!(clock.timing(&projection(41, vec![], Some((0, 90)))).is_some());
+        assert!(
+            clock
+                .timing(&projection(41, vec![], Some((0, 90))))
+                .is_some()
+        );
         clock.observe(&projection(
             42,
             vec![ZoneEvent::Interrupted {

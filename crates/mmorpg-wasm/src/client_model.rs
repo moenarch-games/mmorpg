@@ -394,13 +394,13 @@ impl BlowClock {
     #[wasm_bindgen(unchecked_return_type = "CastTiming | null")]
     pub fn timing(&self, snapshot: ProjectionArg) -> Result<JsValue, JsError> {
         use mmorpg_client_model::blow_clock::CastTiming as Timing;
-        let timing = self
-            .clock
-            .timing(core_snapshot(&snapshot)?.as_ref())
-            .map(|timing| match timing {
-                Timing::Safe => CastTiming::Safe,
-                Timing::Blow(at) => CastTiming::Blow { at },
-            });
+        let timing =
+            self.clock
+                .timing(core_snapshot(&snapshot)?.as_ref())
+                .map(|timing| match timing {
+                    Timing::Safe => CastTiming::Safe,
+                    Timing::Blow(at) => CastTiming::Blow { at },
+                });
         to_js(&timing)
     }
 }

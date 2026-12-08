@@ -10,8 +10,8 @@ use mmorpg_core::greyhaven_vale::combat_tuning;
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     BOAR_RUSH_TICKS, CanonicalCreatureSnapshot, CreatureAi, CreatureAttack, CreatureBehaviour,
-    CreatureFamily, CreatureId, CreatureSpawn, CreatureTemplate, EntityRef, ZoneCommand, ZoneContent, ZoneEvent,
-    ZoneId, ZoneSimulation, contact_ticks,
+    CreatureFamily, CreatureId, CreatureSpawn, CreatureTemplate, EntityRef, ZoneCommand,
+    ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
 };
 use support::arena::{self, BOAR, NORTHWARD};
 
@@ -142,7 +142,10 @@ fn a_boar_stamps_then_charges_and_gores_on_its_contact() {
     for between in &seen[start + 1..land] {
         assert!(!between.hit && !between.missed);
     }
-    assert!(seen[land].hit || seen[land].missed, "it lands on its contact");
+    assert!(
+        seen[land].hit || seen[land].missed,
+        "it lands on its contact"
+    );
 }
 
 #[test]

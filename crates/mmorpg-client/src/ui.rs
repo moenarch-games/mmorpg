@@ -1801,7 +1801,10 @@ fn cast_timing(ui: &egui::Ui, rect: egui::Rect, timing: Option<CastTiming>) {
     };
     let x = rect.left() + rect.width() * at;
     ui.painter().line_segment(
-        [egui::pos2(x, rect.top() - 2.0), egui::pos2(x, rect.bottom() + 2.0)],
+        [
+            egui::pos2(x, rect.top() - 2.0),
+            egui::pos2(x, rect.bottom() + 2.0),
+        ],
         egui::Stroke::new(width, color),
     );
 }

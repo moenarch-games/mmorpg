@@ -11,8 +11,8 @@ use super::{
 };
 use crate::{Draw, colour::rgb, geometry::V};
 use mmorpg_core::{
-    AbilityEffect, AbilityId, AbilityUser, AuraKind, CreatureAttack, CreatureFamily, EntityRef, PlayerClass, StrikeAim,
-    StrikeHeight, StrikeSide, TICK_HZ, ZoneEvent, ZoneSnapshot,
+    AbilityEffect, AbilityId, AbilityUser, AuraKind, CreatureAttack, CreatureFamily, EntityRef,
+    PlayerClass, StrikeAim, StrikeHeight, StrikeSide, TICK_HZ, ZoneEvent, ZoneSnapshot,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -580,7 +580,8 @@ impl Effects {
                         continue;
                     };
                     self.attacks.insert(source, attack);
-                    let strong = attack == CreatureAttack::Heavy || mmorpg_core::lunge(family).is_some();
+                    let strong =
+                        attack == CreatureAttack::Heavy || mmorpg_core::lunge(family).is_some();
                     let seconds = if strong {
                         STRONG_WINDUP_SECONDS
                     } else {
@@ -590,14 +591,20 @@ impl Effects {
                         !matches!(e.visual, Visual::WindUp { .. } | Visual::Winded)
                             || e.source != source
                     });
-                    self.add(Visual::WindUp { strong }, 0, source, None, Some(seconds), now);
+                    self.add(
+                        Visual::WindUp { strong },
+                        0,
+                        source,
+                        None,
+                        Some(seconds),
+                        now,
+                    );
                 }
                 ZoneEvent::Miss {
                     source: source @ EntityRef::Creature(_),
                     ..
                 } => {
-                    let (Some(family), Some(&attack)) =
-                        (family(source), self.attacks.get(&source))
+                    let (Some(family), Some(&attack)) = (family(source), self.attacks.get(&source))
                     else {
                         continue;
                     };
@@ -914,7 +921,8 @@ impl Effects {
                     });
                     self.lift(|e| e.source == entity, now);
                     self.end_danger(entity);
-                    self.effects.retain(|e| e.visual != Visual::Winded || e.source != entity);
+                    self.effects
+                        .retain(|e| e.visual != Visual::Winded || e.source != entity);
                 }
                 _ => {}
             }
@@ -1960,13 +1968,20 @@ mod tests {
         assert!(edge > 10 && fill > 0, "{edge} edge, {fill} fill");
         // Later projections without events keep it through the wind-up.
         push(&mut effects, &projection(11, vec![]), 1.);
-        assert!(footprint(&mut effects, 1.).0 > 0, "held through the wind-up");
+        assert!(
+            footprint(&mut effects, 1.).0 > 0,
+            "held through the wind-up"
+        );
         let interrupted = ZoneEvent::Interrupted {
             source: None,
             target: BRUTE,
             ability: AbilityId::new(OVERHEAD_SMASH),
         };
         push(&mut effects, &projection(12, vec![interrupted]), 1.1);
-        assert_eq!(footprint(&mut effects, 1.1), (0, 0), "an interrupt takes it away");
+        assert_eq!(
+            footprint(&mut effects, 1.1),
+            (0, 0),
+            "an interrupt takes it away"
+        );
     }
 }

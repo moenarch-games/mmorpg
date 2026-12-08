@@ -3798,6 +3798,20 @@ mod tests {
         cases.push((PlayerClass::Druid, None, "staff", Shift));
         cases.push((PlayerClass::Warden, None, "sword", Pack));
         cases.push((PlayerClass::Warden, None, "sword", Ball));
+        // #1770: Ironback's charge, rolled out of as it takes off, and the Redbrand Brute's
+        // Overhead Smash, its footprint filling until the Warden steps out of it.
+        cases.push((
+            PlayerClass::Warden,
+            None,
+            "sword",
+            Monster(mmorpg_core::CreatureFamily::Boar),
+        ));
+        cases.push((
+            PlayerClass::Warden,
+            None,
+            "sword",
+            Monster(mmorpg_core::CreatureFamily::Redbrand),
+        ));
         for family in [
             mmorpg_core::CreatureFamily::Wolf,
             mmorpg_core::CreatureFamily::Bear,
@@ -3833,6 +3847,8 @@ mod tests {
                     Monster(mmorpg_core::CreatureFamily::Ogre) => "ogre",
                     Monster(mmorpg_core::CreatureFamily::Spider) => "spider-bite",
                     Monster(mmorpg_core::CreatureFamily::Bat) => "bat-bite",
+                    Monster(mmorpg_core::CreatureFamily::Boar) => "threat-boar-roll",
+                    Monster(mmorpg_core::CreatureFamily::Redbrand) => "threat-brute-smash",
                     Monster(_) => "monster",
                     Raise => "raised-skeleton",
                     Rim => "rim-raise",
@@ -4106,6 +4122,10 @@ mod tests {
                             }
                             template.family == family
                                 && template.prop().is_none()
+                                // The Brute's case (#1770) faces the Brute alone of its family.
+                                && (act != Monster(mmorpg_core::CreatureFamily::Redbrand)
+                                    || template.id
+                                        == mmorpg_core::greyhaven_vale::units::templates::REDBRAND_BRUTE)
                                 && (matches!(act, Struck(..))
                                     || matches!(
                                         template.behaviour,
@@ -4546,6 +4566,7 @@ mod tests {
                 let (frames, chain_presses): (u32, &[u32]) = match act {
                     Chain => (chain_frames, &[0, 1, 2]),
                     Death | Beast => (chain_frames + 60, &[0, 1, 2]),
+                    Monster(mmorpg_core::CreatureFamily::Redbrand) => (540, &[]),
                     Monster(_) => (300, &[]),
                     Raise => (480, &[]),
                     Rim => (240, &[]),
@@ -4703,9 +4724,41 @@ mod tests {
                             }
                         }
                         // The monster (#1704) steps in and strikes the Warden, who stands.
-                        Monster(_) => {
+                        Monster(family) => {
                             if frame_index == 0 {
                                 commands.push(stop);
+                            }
+                            let state = zone.snapshot().unwrap();
+                            let creature = state.creatures.iter().find(|creature| {
+                                Some(EntityRef::Creature(creature.creature_id)) == beast
+                            });
+                            let sidestep = ZoneCommand::Move {
+                                forward: 0,
+                                strafe: 1,
+                                facing: 0,
+                            };
+                            match (family, creature) {
+                                // #1770: the Warden rolls aside as Ironback's charge takes off.
+                                (mmorpg_core::CreatureFamily::Boar, Some(boar))
+                                    if boar.attack.is_some_and(|attack| {
+                                        attack.contact == mmorpg_core::BOAR_RUSH_TICKS + 2
+                                    }) =>
+                                {
+                                    commands.push(sidestep);
+                                    commands.push(ZoneCommand::Roll);
+                                }
+                                // #1770: the Warden watches the Brute's smash footprint fill to
+                                // its middle, then steps out of its arc.
+                                (mmorpg_core::CreatureFamily::Redbrand, Some(brute)) => {
+                                    match brute.abilities.cast {
+                                        Some(cast) if cast.elapsed == 60 => {
+                                            commands.push(sidestep);
+                                        }
+                                        Some(cast) if cast.elapsed == 100 => commands.push(stop),
+                                        _ => {}
+                                    }
+                                }
+                                _ => {}
                             }
                         }
                         // The Necromancer raises her skeleton (#1704), then sends it at the

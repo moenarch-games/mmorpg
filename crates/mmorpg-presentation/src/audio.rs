@@ -98,18 +98,18 @@ pub fn sound_manifest(bundle: &str) -> Result<String, String> {
         .and_then(serde_json::Value::as_array_mut)
         .ok_or("sound manifest has no cues")?;
     cues.push(serde_json::json!({
-            // Restrained: below an impact, spatial, one per caster. The bundle has no
-            // dedicated wind-up recording yet; the counter-open chime stands in (#447).
-            "kind": WINDUP,
-            "clips": ["combat.counter-open.1"],
-            "bus": "effects",
-            "priority": 90,
-            "max_voices": 2,
-            "cooldown_ms": 0,
-            "gain_db": -4.0,
-            "pitch_jitter": 0.0,
-            "spatial": true,
-        }));
+        // Restrained: below an impact, spatial, one per caster. The bundle has no
+        // dedicated wind-up recording yet; the counter-open chime stands in (#447).
+        "kind": WINDUP,
+        "clips": ["combat.counter-open.1"],
+        "bus": "effects",
+        "priority": 90,
+        "max_voices": 2,
+        "cooldown_ms": 0,
+        "gain_db": -4.0,
+        "pitch_jitter": 0.0,
+        "spatial": true,
+    }));
     cues.push(serde_json::json!({
         // Quieter than a special's wind-up, the same stand-in chime: a heavy bite, a charge, a
         // pounce or a dive is coming (#1770).

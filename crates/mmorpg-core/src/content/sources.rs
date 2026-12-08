@@ -19,8 +19,8 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::greyhaven_vale::{
-    combat_tuning, economy, finds, items, practice_yard, quests, region, settlement_model, spawns, units,
-    waystones,
+    combat_tuning, economy, finds, items, practice_yard, quests, region, settlement_model, spawns,
+    units, waystones,
 };
 use super::incidents;
 use crate::ability::catalog as abilities;
