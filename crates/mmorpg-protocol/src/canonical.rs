@@ -1516,6 +1516,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreTrackTails
             | crate::upgrade::Layout::PreHitReactions
             | crate::upgrade::Layout::PreFirstContact
@@ -1549,6 +1550,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreTrackTails
             | crate::upgrade::Layout::PreHitReactions
             | crate::upgrade::Layout::PreFirstContact
