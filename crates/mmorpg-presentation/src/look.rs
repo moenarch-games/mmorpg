@@ -155,6 +155,9 @@ pub struct Look {
     pub wood_and_rock: Material,
     /// The terrain's layers.
     pub ground: Material,
+    /// Moss on kit stone (#1745, `crate::surface_detail`): its linear albedo in place of the
+    /// kit descriptor's; the descriptor's without one.
+    pub moss: Option<[f32; 3]>,
 }
 
 impl Default for Look {
@@ -173,6 +176,7 @@ impl Default for Look {
             foliage: Material::default(),
             wood_and_rock: Material::default(),
             ground: Material::default(),
+            moss: None,
         }
     }
 }
