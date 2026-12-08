@@ -106,7 +106,7 @@ struct CachedMaterial {
 }
 
 /// A material's exact field bits.
-type MaterialKey = ([u32; 14], Option<[u32; 23]>);
+type MaterialKey = ([u32; 15], Option<[u32; 23]>);
 
 /// A [`DrawBatch`] resolved into instances once (#588). It stays valid while the batch lives,
 /// drawn or culled, and is dropped with it; its meshes and materials stay resident until then.
@@ -270,6 +270,10 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
         m.texture
             .as_ref()
             .and_then(|t| t.normal.as_ref())
+            .map_or(0, |n| n.id + 1),
+        m.texture
+            .as_ref()
+            .and_then(|t| t.metallic_roughness.as_ref())
             .map_or(0, |n| n.id + 1),
     ];
     (fields, m.water.as_ref().map(water_key))
@@ -456,17 +460,20 @@ impl GroundGpu {
 
 /// An imported animal's material (#1001): its base-colour texture sampled per fragment over the
 /// vertex colours' factor, with its authored roughness and metalness (an animal is dielectric, a
-/// garment layer its library's, #1338); a garment layer's normal
-/// map (#1338) where the mesh has tangents (render-engine skips it on a mesh without).
+/// garment layer its library's, #1338); a garment layer's or held item's normal
+/// map (#1338, #1699) where the mesh has tangents (render-engine skips it on a mesh without),
+/// and a held item's metallic-roughness map scaling both factors (#1699).
 fn textured_material(
     m: &DrawMaterial,
     texture: &DrawTexture,
     id: TextureId,
     normal: Option<TextureId>,
+    metallic_roughness: Option<TextureId>,
 ) -> StandardMaterial {
     StandardMaterial {
         base_color_texture: Some(id),
         normal_map_texture: normal,
+        metallic_roughness_texture: metallic_roughness,
         perceptual_roughness: texture.roughness,
         metallic: texture.metallic,
         ..standard_material(m)
@@ -1455,7 +1462,12 @@ impl FrameRenderer {
                                 .entry(normal.id)
                                 .or_insert_with(|| world.add_texture(&normal.data))
                         });
-                        textured_material(material, texture, id, normal)
+                        let metallic_roughness = texture.metallic_roughness.as_ref().map(|map| {
+                            *textures
+                                .entry(map.id)
+                                .or_insert_with(|| world.add_texture(&map.data))
+                        });
+                        textured_material(material, texture, id, normal, metallic_roughness)
                     }
                     None => standard_material(material),
                 },

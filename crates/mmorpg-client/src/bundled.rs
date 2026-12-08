@@ -221,6 +221,16 @@ pub fn attempt<T>(build: impl FnOnce() -> T) -> (T, bool) {
     (value, !missed)
 }
 
+/// What `build` made, or None when art it asked for was not at hand, as [`whole`] has it, but
+/// without marking the enclosing [`attempt`]: art drawn finer meanwhile, an item's coarser level
+/// of detail (#1699), never holds its holder back.
+pub fn aside<T>(build: impl FnOnce() -> T) -> Option<T> {
+    let outer = MISSED.replace(false);
+    let value = build();
+    let missed = MISSED.replace(outer);
+    (!missed).then_some(value)
+}
+
 /// What `build` made, or None when art it asked for was not at hand ([`attempt`]): the form a
 /// cache fills its slots through, so it never keeps art made of nothing.
 pub fn whole<T>(build: impl FnOnce() -> T) -> Option<T> {

@@ -264,6 +264,54 @@ fn rgba_texture(
 }
 
 /// A fresh [`DrawTexture::id`]: every imported image is its own upload.
+/// How much of a glTF material [`Model`] keeps for the renderer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Texturing {
+    /// Base-colour texels baked into the vertex colours.
+    Baked,
+    /// The base-colour texture sampled per fragment (an animal, #1001).
+    BaseColour,
+    /// The base colour, normal and metallic-roughness maps and factors (held items, #1699).
+    Material,
+}
+
+/// Image `index` of an imported glTF as a texture (`linear`, or sRGB), with its upload id:
+/// decoded and given an id once per encoded image, so the levels of an item and the items
+/// sharing an atlas upload it once (#1699).
+fn shared_upload(
+    document: &gltf::Document,
+    buffers: &[gltf::buffer::Data],
+    image: &gltf::image::Data,
+    index: usize,
+    linear: bool,
+) -> Option<(u32, Arc<render_engine::material::TextureData>)> {
+    use std::hash::{Hash, Hasher};
+    type Uploads = HashMap<(u64, bool), Option<(u32, Arc<render_engine::material::TextureData>)>>;
+    static UPLOADS: OnceLock<Mutex<Uploads>> = OnceLock::new();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    match document.images().nth(index).map(|image| image.source()) {
+        Some(gltf::image::Source::View { view, .. }) => {
+            let start = view.offset();
+            buffers[view.buffer().index()].0[start..start + view.length()].hash(&mut hasher);
+        }
+        _ => (image.width, image.height, &image.pixels).hash(&mut hasher),
+    }
+    UPLOADS
+        .get_or_init(Mutex::default)
+        .lock()
+        .expect("the texture uploads are not poisoned")
+        .entry((hasher.finish(), linear))
+        .or_insert_with(|| {
+            let data = if linear {
+                linear_texture_data(image)
+            } else {
+                texture_data(image)
+            };
+            Some((next_texture_id(), Arc::new(data?)))
+        })
+        .clone()
+}
+
 fn next_texture_id() -> u32 {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -673,15 +721,40 @@ impl Model {
         Self::parse_with_clips(bytes, rest_clip, None, true)
     }
 
+    /// [`Self::parse_textured`] with the whole glTF material (#1699): its base colour, normal and
+    /// metallic-roughness maps and factors, the normal map in tangents generated over its UVs.
+    /// The held and worn equipment, whose painted atlases (asset-tooling #969) carry wood grain,
+    /// worn steel and leather in their maps.
+    pub fn parse_material(bytes: &[u8]) -> Result<Self, gltf::Error> {
+        Self::parse_texturing(bytes, "", None, Texturing::Material)
+    }
+
     fn parse_with_clips(
         bytes: &[u8],
         rest_clip: &'static str,
         library: Option<&ClipLibrary>,
         textured: bool,
     ) -> Result<Self, gltf::Error> {
+        let texturing = if textured {
+            Texturing::BaseColour
+        } else {
+            Texturing::Baked
+        };
+        Self::parse_texturing(bytes, rest_clip, library, texturing)
+    }
+
+    fn parse_texturing(
+        bytes: &[u8],
+        rest_clip: &'static str,
+        library: Option<&ClipLibrary>,
+        texturing: Texturing,
+    ) -> Result<Self, gltf::Error> {
+        let textured = texturing != Texturing::Baked;
         let (document, buffers, images) = import_glb(bytes)?;
-        // Each image uploads once however many materials sample it.
-        let mut uploads = BTreeMap::new();
+        // Each image uploads once however many materials, levels and models sample it.
+        let upload = |index: usize, linear: bool| {
+            shared_upload(&document, &buffers, &images[index], index, linear)
+        };
         let count = document.nodes().len();
         let mut rest = Vec::with_capacity(count);
         let mut parents = vec![None; count];
@@ -752,22 +825,27 @@ impl Model {
                 // Or keeps it for the renderer to sample per fragment.
                 let sampled = texture
                     .filter(|_| textured && uvs.len() == positions.len())
-                    .and_then(|image| {
+                    .and_then(|_| {
                         let index = pbr.base_color_texture()?.texture().source().index();
-                        let (id, data) = match uploads.get(&index) {
-                            Some((id, data)) => (*id, Arc::clone(data)),
-                            None => {
-                                let upload = (next_texture_id(), Arc::new(texture_data(image)?));
-                                uploads.insert(index, upload.clone());
-                                upload
-                            }
+                        let (id, data) = upload(index, false)?;
+                        // The whole material keeps its linear maps; an animal is dielectric.
+                        let material = texturing == Texturing::Material;
+                        let linear = |texture: Option<gltf::Texture<'_>>| {
+                            let (id, data) =
+                                upload(texture.filter(|_| material)?.source().index(), true)?;
+                            Some(NormalTexture { id, data })
                         };
                         Some(DrawTexture {
                             id,
                             data,
                             roughness: pbr.roughness_factor(),
-                            metallic: 0.,
-                            normal: None,
+                            metallic: if material { pbr.metallic_factor() } else { 0. },
+                            normal: linear(
+                                primitive.material().normal_texture().map(|t| t.texture()),
+                            ),
+                            metallic_roughness: linear(
+                                pbr.metallic_roughness_texture().map(|t| t.texture()),
+                            ),
                         })
                     });
                 let texture = texture.filter(|_| sampled.is_none());
@@ -800,6 +878,16 @@ impl Model {
                     || (0..u32::try_from(positions.len()).unwrap_or(0)).collect(),
                     |i| i.into_u32().collect(),
                 );
+                // A normal map's frame, over the UVs it is painted at (#1699).
+                let tangents: Arc<[[f32; 4]]> =
+                    if sampled.as_ref().is_some_and(|t| t.normal.is_some()) {
+                        mmorpg_presentation::units::garments::tangents(
+                            &positions, &normals, &uvs, &indices,
+                        )
+                        .into()
+                    } else {
+                        Arc::from([])
+                    };
                 let slot = |j: u16| remap[usize::from(j).min(remap.len() - 1)];
                 let influences = match (skinned, reader.read_joints(0), reader.read_weights(0)) {
                     (true, Some(joints), Some(weights)) => joints
@@ -830,7 +918,7 @@ impl Model {
                     uvs,
                     targets,
                     texture: sampled,
-                    tangents: Arc::from([]),
+                    tangents,
                 });
             }
         }
@@ -1551,6 +1639,7 @@ impl Model {
                     roughness: 0.8,
                     metallic: 0.,
                     normal: None,
+                    metallic_roughness: None,
                 };
                 // The crop in UV units: offset and size.
                 let crop = [
@@ -2325,6 +2414,152 @@ pub(super) struct Equipment {
     pub throwables: Option<Throwables>,
     /// A crossbowman's crossbow and bolt (#607).
     pub crossbow: Option<CarriedCrossbow>,
+    /// Per item, its finest glTF, by whose level-of-detail chain ([`ItemLods::of`], #1699) it is
+    /// drawn; the finest level alone past the list's end.
+    pub chains: Vec<&'static str>,
+}
+
+/// A held item's level-of-detail chain (`humanoid-item` `lods`, asset-tooling #960 tiers): its
+/// levels finest first, the finest being the item's own model, and each coarser level's model,
+/// imported on its first use.
+pub(super) struct ItemLods {
+    chain: mmorpg_presentation::lod::EntryLods,
+    /// Per level after the finest, its glTF and model.
+    coarser: Vec<(&'static str, OnceLock<Model>)>,
+}
+
+impl ItemLods {
+    /// The chain of the item whose finest glTF is `path`, read once; `None` for an item without
+    /// one, or while its descriptors are not at hand.
+    fn of(path: &'static str) -> Option<&'static Self> {
+        static CHAINS: OnceLock<Mutex<HashMap<&'static str, Option<&'static ItemLods>>>> =
+            OnceLock::new();
+        let chains = CHAINS.get_or_init(Mutex::default);
+        if let Some(&known) = chains
+            .lock()
+            .expect("the item chains are not poisoned")
+            .get(path)
+        {
+            return known;
+        }
+        let stem = path.strip_suffix(".gltf")?;
+        let files = ranger_bundle::files();
+        let chain_path = format!("{stem}.kit-lod-chain.json");
+        // Descriptors still to come are asked again on a later sample.
+        let read = |path: &str| -> Option<serde_json::Value> {
+            crate::bundled::aside(|| files.ready(path))?;
+            serde_json::from_slice(files.get(path)?).ok()
+        };
+        let lods = if files.contains(&chain_path) {
+            let (Some(chain), Some(item)) = (
+                read(&chain_path),
+                read(&format!("{stem}.humanoid-item.json")),
+            ) else {
+                return None;
+            };
+            Self::parse(&chain, &item)
+        } else {
+            // Without a published chain the item has its one level.
+            None
+        };
+        chains
+            .lock()
+            .expect("the item chains are not poisoned")
+            .insert(path, lods);
+        lods
+    }
+
+    /// The chain of an item's `kit-lod-chain` and `humanoid-item` descriptors: the item's
+    /// selection rule over the tiered chain (`kit-lod-chain-v1`), its levels found among the
+    /// bundle's entries.
+    fn parse(chain: &serde_json::Value, item: &serde_json::Value) -> Option<&'static Self> {
+        let descriptor = serde_json::json!({
+            "lodSelection": item["lodSelection"],
+            "lodPolicy": chain["lodPolicy"],
+            "assets": chain["assets"],
+        });
+        let chain = mmorpg_presentation::lod::descriptor_lods(&descriptor)
+            .ok()?
+            .into_iter()
+            .next()?;
+        let key = item["item"].as_str()?;
+        let coarser = chain
+            .levels
+            .get(1..)?
+            .iter()
+            .map(|(variant, _)| {
+                let entry = format!("{key}/{variant}");
+                let (_, path) = ranger_bundle::ENTRIES.iter().find(|(e, _)| *e == entry)?;
+                Some((*path, OnceLock::new()))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Box::leak(Box::new(Self { chain, coarser })))
+    }
+
+    /// The level of detail drawn at `detail`: 0 for the finest.
+    fn level(&self, detail: ItemDetail) -> usize {
+        self.chain
+            .level(self.chain.radius * detail.per_metre, detail.bias)
+    }
+
+    /// The model of level `level` past the finest, imported on its first use; `None` while
+    /// its files are still to come, when the finer level stands in.
+    fn coarser(&self, level: usize) -> Option<&Model> {
+        let (path, model) = self.coarser.get(level.checked_sub(1)?)?;
+        if let Some(model) = model.get() {
+            return Some(model);
+        }
+        let files = ranger_bundle::files();
+        let parsed = crate::bundled::aside(|| {
+            files
+                .ready(path)
+                .then(|| Model::parse_material(&ranger_model(path)).ok())
+                .flatten()
+        })??;
+        Some(model.get_or_init(|| parsed))
+    }
+}
+
+/// How large the held items of a figure appear (#1699): a sphere of one metre's projected size
+/// at the figure's distance ([`mmorpg_presentation::lod`]'s metric), in eighth-octave steps so a
+/// held pose is sampled again only as the camera moves about a tenth nearer or farther, and the
+/// graphics preset's level-of-detail bias.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct ItemDetail {
+    per_metre: f64,
+    bias: f64,
+}
+
+impl ItemDetail {
+    /// Seen from `eye` with a vertical field of view of `fov_y_degrees`, a figure at `at`.
+    pub fn seen(eye: [f32; 3], at: [f64; 3], fov_y_degrees: f32, bias: f64) -> Self {
+        let distance = std::array::from_fn::<f64, 3, _>(|axis| at[axis] - f64::from(eye[axis]))
+            .iter()
+            .map(|d| d * d)
+            .sum::<f64>()
+            .sqrt()
+            .max(1e-3);
+        let tan = (f64::from(fov_y_degrees).to_radians() / 2.).tan().max(1e-6);
+        let step = ((1. / (distance * tan)).log2() * 8.).round();
+        Self {
+            per_metre: (step / 8.).exp2(),
+            bias,
+        }
+    }
+}
+
+thread_local! {
+    /// The detail the items drawn on this thread are drawn at ([`with_item_detail`]); `None`
+    /// draws every item at its finest level.
+    static ITEM_DETAIL: std::cell::Cell<Option<ItemDetail>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `draw` with the held items it draws at `detail`'s levels (#1699).
+pub(super) fn with_item_detail<T>(detail: Option<ItemDetail>, draw: impl FnOnce() -> T) -> T {
+    let outer = ITEM_DETAIL.replace(detail);
+    let value = draw();
+    ITEM_DETAIL.set(outer);
+    value
 }
 
 /// The throwing knife, venom flask and blasting bomb (asset-tooling #467) in
@@ -2495,8 +2730,8 @@ impl Equipment {
         let items_of: Vec<_> = items
             .iter()
             .map(|&(entry, socket_id)| {
-                let model =
-                    Model::parse(&ranger_model(entry), "").expect("a bundle item is valid glTF");
+                let model = Model::parse_material(&ranger_model(entry))
+                    .expect("a bundle item is valid glTF");
                 let (joint, mut matrix) = socket(descriptor, socket_id);
                 if bolt(entry, socket_id) {
                     // The arrow stands in for the crossbow's bolt at its length (#607).
@@ -2573,6 +2808,15 @@ impl Equipment {
             sheaths,
             throwables,
             crossbow,
+            chains: items
+                .iter()
+                .map(|&(entry, _)| {
+                    ranger_bundle::ENTRIES
+                        .iter()
+                        .find(|(_, path)| *path == entry)
+                        .map_or("", |(_, path)| *path)
+                })
+                .collect(),
         }
     }
 
@@ -2633,7 +2877,7 @@ impl Equipment {
         }
         MODELS[index]
             .get_or_init(|| {
-                Model::parse(&ranger_model(path), "").expect("a throwable is valid glTF")
+                Model::parse_material(&ranger_model(path)).expect("a throwable is valid glTF")
             })
             .draws_placed(&id.part(item.into()), held, &[], tint)
     }
@@ -2766,6 +3010,7 @@ impl Equipment {
             sheaths: vec![None],
             throwables: None,
             crossbow: None,
+            chains: Vec::new(),
         }
     }
 
@@ -2954,6 +3199,7 @@ impl Equipment {
             sheaths: vec![None],
             throwables: None,
             crossbow: None,
+            chains: Vec::new(),
         }
     }
 
@@ -3266,6 +3512,14 @@ pub(super) fn drop_plates() -> Option<&'static Plates> {
 }
 
 impl Equipment {
+    /// Item `index`'s coarser level at the detail this thread draws at ([`with_item_detail`]);
+    /// `None` for its finest, an item without a chain and a level whose files are to come.
+    fn coarser(&self, index: usize) -> Option<&Model> {
+        let detail = ITEM_DETAIL.get()?;
+        let lods = ItemLods::of(self.chains.get(index)?)?;
+        lods.coarser(lods.level(detail))
+    }
+
     /// Draws of the items held by a character posed at `placement` in `posed`.
     pub fn draws(
         &self,
@@ -3316,6 +3570,8 @@ impl Equipment {
         );
         let mut crossbow_at = None;
         for (index, (model, joint, matrix)) in self.items.iter().enumerate() {
+            // The item's level of detail at the figure's distance (#1699).
+            let model = self.coarser(index).unwrap_or(model);
             let placed = |socket: &M4| {
                 let mut held = three_d_animation::Mat4::IDENTITY;
                 held.elements = mul(&placement.elements, socket);
@@ -3620,6 +3876,52 @@ mod rolling_ranger_tests {
                 let (socket_joint, _) = socket(&descriptor, at.socket);
                 assert_eq!(*joint, socket_joint, "{loadout:?} {}", at.item);
             }
+        }
+    }
+
+    /// The great axe and the tome draw their painted atlases (asset-tooling #969): base colour,
+    /// normal and metallic-roughness maps, the normal map over generated tangents; and their
+    /// chains' coarser levels far away (#1699), sharing the finest level's uploads.
+    #[test]
+    fn held_items_draw_their_materials_and_levels_of_detail() {
+        for (loadout, index) in [(Loadout::GreatAxe, 0), (Loadout::CrystalStaffAndTome, 1)] {
+            let equipment = Equipment::loadout(loadout);
+            let (model, ..) = &equipment.items[index];
+            for p in &model.primitives {
+                let texture = p.texture.as_ref().expect("a held item samples its atlas");
+                assert!(texture.normal.is_some() && texture.metallic_roughness.is_some());
+                assert_eq!(p.tangents.len(), p.positions.len(), "{loadout:?}");
+            }
+            let id = DrawKey::from("held");
+            let draws = |detail| {
+                with_item_detail(detail, || {
+                    let mut placed = three_d_animation::Mat4::IDENTITY;
+                    placed.elements = IDENTITY;
+                    let model = equipment.coarser(index).unwrap_or(model);
+                    model.draws_placed(&id, placed, &[], None)
+                })
+            };
+            let near = draws(None);
+            assert!(near[0].mesh.attributes().tangents.is_some(), "{loadout:?}");
+            let lods = ItemLods::of(equipment.chains[index]).expect("the item has its chain");
+            assert!(lods.coarser.len() >= 2, "{loadout:?}");
+            // A tenth of the viewport's height at the reference field of view and 60 m.
+            let far = ItemDetail::seen([0.; 3], [0., 0., 60.], 60., 1.);
+            assert_eq!(lods.level(far), lods.coarser.len(), "{loadout:?}");
+            let triangles = |draws: &[SceneDraw]| -> usize {
+                draws.iter().map(|d| d.mesh.indices().len() / 3).sum()
+            };
+            let far_draws = draws(Some(far));
+            assert!(triangles(&far_draws) * 4 < triangles(&near), "{loadout:?}");
+            assert_eq!(
+                far_draws[0].material.texture.as_ref().map(|t| t.id),
+                near[0].material.texture.as_ref().map(|t| t.id),
+                "{loadout:?}: one upload for every level"
+            );
+            // Near, and on the low tier's bias, which never draws the finest level.
+            let close = ItemDetail::seen([0.; 3], [0., 0., 1.], 60., 1.);
+            assert_eq!(lods.level(close), 0);
+            assert_eq!(lods.level(ItemDetail { bias: 2., ..close }), 1);
         }
     }
 

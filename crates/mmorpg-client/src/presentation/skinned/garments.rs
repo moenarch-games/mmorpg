@@ -506,6 +506,7 @@ fn layers(library: &Library, family: &str) -> Layers {
                         roughness: library.texture(family, id).map_or(0.9, |t| t.roughness),
                         metallic: library.texture(family, id).map_or(0., |t| t.metallic),
                         normal,
+                        metallic_roughness: None,
                     })
                 })
                 .collect();

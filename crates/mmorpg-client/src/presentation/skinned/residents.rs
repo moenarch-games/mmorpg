@@ -764,6 +764,7 @@ fn dress(figure: Figure, preset: &Value) -> ResidentLook {
             sheaths: vec![None; items.len()],
             throwables: None,
             crossbow: None,
+            chains: Vec::new(),
             items,
             bow: None,
         },

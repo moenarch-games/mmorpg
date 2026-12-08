@@ -50,6 +50,32 @@ pub struct EntryLods {
     pub bounds: Option<[[f64; 3]; 2]>,
 }
 
+impl EntryLods {
+    /// The level drawn at projected `size` (the sphere's radius over distance × tan(fovY / 2))
+    /// under the graphics preset's `bias`: the first, finest first, that `bias` may draw and
+    /// whose `minScreenSize` times `bias` is at most `size`; the coarsest otherwise.
+    #[must_use]
+    pub fn level(&self, size: f64, bias: f64) -> usize {
+        self.level_within(size, bias, 1.)
+    }
+
+    /// [`Self::level`] with each threshold scaled by `margin`: a switch's hysteresis.
+    fn level_within(&self, size: f64, bias: f64, margin: f64) -> usize {
+        self.levels
+            .iter()
+            .zip(
+                self.max_bias
+                    .iter()
+                    .map(Some)
+                    .chain(std::iter::repeat(None)),
+            )
+            .position(|((_, min), max)| {
+                max.is_none_or(|&max| bias <= max) && min * bias * margin <= size
+            })
+            .unwrap_or(self.levels.len() - 1)
+    }
+}
+
 /// A JSON array of exactly `N` numbers, as the bundles' descriptors write points and spans.
 pub(crate) fn numbers<const N: usize>(value: &Value) -> Option<[f64; N]> {
     let value = value.as_array().filter(|c| c.len() == N)?;
@@ -518,22 +544,7 @@ impl Lods {
                 } else {
                     let distance = (flat * flat + dy * dy).sqrt().max(1e-3);
                     let size = instance.radius / (distance * tan);
-                    let first = |margin: f64| {
-                        entry
-                            .levels
-                            .iter()
-                            .zip(
-                                entry
-                                    .max_bias
-                                    .iter()
-                                    .map(Some)
-                                    .chain(std::iter::repeat(None)),
-                            )
-                            .position(|((_, min), max)| {
-                                max.is_none_or(|&max| bias <= max) && min * bias * margin <= size
-                            })
-                            .unwrap_or(entry.levels.len() - 1)
-                    };
+                    let first = |margin: f64| entry.level_within(size, bias, margin);
                     Some(match state.level {
                         None => first(1.),
                         Some(level) => {

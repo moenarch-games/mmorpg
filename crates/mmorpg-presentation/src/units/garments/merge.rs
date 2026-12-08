@@ -283,7 +283,7 @@ fn append(
 /// bitangent's sign in w. Normal maps on tiling textures need only a consistent frame, not
 /// MikkTSpace's bit-exact one, so both clients take these as the mesh's `TANGENT`. A vertex no
 /// triangle gives a `u` direction takes any direction across its normal.
-fn tangents(
+pub fn tangents(
     positions: &[[f32; 3]],
     normals: &[[f32; 3]],
     uvs: &[[f32; 2]],
