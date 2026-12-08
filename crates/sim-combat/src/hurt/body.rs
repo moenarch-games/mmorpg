@@ -18,7 +18,10 @@
 //! Regenerate (about 6 minutes, after the hurt tables moved):
 //! `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client --lib body_description -- --ignored`.
 //! `body_description_is_current` fails until it runs, whenever the models or the zone's
-//! generated tables differ from those [`INPUTS`] fingerprints. Nothing here changes gameplay yet.
+//! generated tables differ from those [`INPUTS`] fingerprints.
+//!
+//! **Collision** (#1692 slice 6) is derived from it: a beast's capsule radius is half its idle
+//! width ([`collision_half_width`]), its height the body's one height.
 
 use super::{BodyPart, BodyPlan};
 use crate::melee::{StrikeVariant, WeaponFamily};
@@ -44,6 +47,35 @@ pub struct Skeleton {
     /// Each volume's two joints (indices into `joints`), in the order the plan lists its
     /// volumes; a ball's two are the same.
     pub segments: &'static [[u8; 2]],
+}
+
+/// Half the idle width (cm) of a `plan` body `height_cm` tall, from its measured
+/// [`Footprint`]; `None` for a plan with no measured footprint.
+#[must_use]
+pub const fn footprint_half_width(plan: BodyPlan, height_cm: i32) -> Option<i32> {
+    let Some(footprint) = footprint(plan) else {
+        return None;
+    };
+    Some((footprint.width as i32 * height_cm + 1_000) / 2_000)
+}
+
+/// The radius (cm) a `plan` body `height_cm` tall collides at, when its capsule takes it from
+/// the body's width ([`CollisionShape::RadiusFromWidth`], owner decision Atlas 5.2.i1692): half
+/// its idle width, so its muzzle and tail overhang the capsule by half its length less its
+/// width. The capsule is the body's one height.
+///
+/// `None` for an upright body, a plan with no measured footprint, and a body wider than it is
+/// tall, whose radius would pass half its height (the spider, lurker, adder, bat, crayfish,
+/// badger and toad): no rule decides those yet, so their templates keep their authored box.
+#[must_use]
+pub const fn collision_half_width(plan: BodyPlan, height_cm: i32) -> Option<i32> {
+    let CollisionShape::RadiusFromWidth = collision_shape(plan) else {
+        return None;
+    };
+    match footprint_half_width(plan, height_cm) {
+        Some(half) if 2 * half <= height_cm => Some(half),
+        _ => None,
+    }
 }
 
 /// What an attack strikes with, as the manifest declares it.

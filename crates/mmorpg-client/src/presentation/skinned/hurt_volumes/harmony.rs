@@ -269,10 +269,12 @@ struct Collider {
 }
 
 impl Collider {
-    /// A box `half` units, trimmed `trim` (bottom, top) units, as `capsule_dimensions` makes it.
-    fn of(half: [i32; 3], trim: [i32; 2]) -> Self {
-        let (_, r) =
-            mmorpg_core::physics::capsule_dimensions(Vec3i::new(half[0], half[1], half[2]));
+    /// A box `half` units, trimmed `trim` (bottom, top, side) units, as the physics body's
+    /// `Trim::capsule` makes it.
+    fn of(half: [i32; 3], trim: [i32; 3]) -> Self {
+        let [bottom, top, side] = trim.map(|units| u16::try_from(units).unwrap_or(0));
+        let (_, r) = mmorpg_core::physics::Trim { bottom, top, side }
+            .capsule(Vec3i::new(half[0], half[1], half[2]));
         let height = 2. * half[1] as f32;
         Self {
             r: r * CM_PER_UNIT,
@@ -649,7 +651,7 @@ fn audit_beast(kind: Kind, out: Option<&std::path::Path>) -> Option<Audited> {
     let sizes = Sizes {
         drawn_cm: height_cm,
         hurt_cm: height_cm,
-        collider: Collider::of(half, [0, 0]),
+        collider: Collider::of(half, [0, 0, 0]),
     };
     let mut notes = vec![format!(
         "{name}, box {half:?} units; shipped heights {}",
@@ -1323,7 +1325,7 @@ fn audit_humanoid(
         let mesh = pose_mesh(character, &[Layer::single(death, time)], |at| {
             to_body(at).map(|v| v * PLAYER_CM / 1_000.)
         });
-        let collider = Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, [0, 0]);
+        let collider = Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, [0, 0, 0]);
         let stats = compare(&mesh, &[], collider, &groups, PLAYER_CM);
         worst.add(&stats, &format!("death {time:.2}s"));
     }
@@ -1718,7 +1720,7 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
         all.report,
         "## Humanoid (players, humanoid creatures and NPCs)"
     );
-    let player = Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, [0, 0]);
+    let player = Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, [0, 0, 0]);
     for family in WeaponFamily::ALL {
         let (clips, drawn_cm) = audit_humanoid(
             family,
@@ -1759,23 +1761,26 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
         report_bites(&mut all.bites, kind, audited.height_cm);
         all.bodies.push(audited);
     }
-    // The wolf's model in its other bodies: a Druid in wolf form keeps the player's capsule and
-    // is drawn as tall as the companion while its volumes take the wolf form's height; the
-    // companion is drawn and struck at its own box.
+    // The wolf's model in its other bodies, each at its one size (#1692): a Druid in wolf form
+    // keeps the player's box with its capsule trimmed to the wolf form's height and width, and
+    // the companion is drawn, struck and collides at its own box.
     let companion = mmorpg_core::COMPANION_HALF_EXTENTS_UNITS;
     let companion_cm = 2. * companion[1] as f32;
-    let wolf_form_cm = 90.;
+    let wolf_form = mmorpg_core::WOLF_FORM_HALF_EXTENTS_UNITS;
+    let wolf_form_cm = 2. * wolf_form[1] as f32;
+    let trim = mmorpg_core::WOLF_FORM_TRIM;
+    let trim = [trim.bottom, trim.top, trim.side].map(i32::from);
     for (title, body, sizes, note) in [
         (
             "Druid wolf form (Wolf)",
             "Druid wolf form",
             Sizes {
-                drawn_cm: companion_cm,
+                drawn_cm: wolf_form_cm,
                 hurt_cm: wolf_form_cm,
-                collider: player,
+                collider: Collider::of(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS, trim),
             },
             format!(
-                "drawn {companion_cm:.0} cm tall (the companion's height), volumes scaled to {wolf_form_cm:.0} cm (`WOLF_FORM_HEIGHT_UNITS`), the player's capsule"
+                "drawn and struck {wolf_form_cm:.0} cm tall, the player's box trimmed {trim:?} units (bottom, top, side) to the wolf form's {wolf_form:?}"
             ),
         ),
         (
@@ -1784,7 +1789,7 @@ fn audit_all(out: Option<&std::path::Path>) -> All {
             Sizes {
                 drawn_cm: companion_cm,
                 hurt_cm: companion_cm,
-                collider: Collider::of(companion, [0, 0]),
+                collider: Collider::of(companion, [0, 0, 0]),
             },
             format!("box {companion:?} units"),
         ),

@@ -27,9 +27,10 @@ pub struct HitBody {
     pub id: u32,
     pub centre: [f32; 3],
     pub half: [f32; 3],
-    /// How much of the box its collision capsule leaves out below and above, in metres: a
-    /// jump's tucked legs, a roll's or a ceiling's low body (#1605).
-    pub trim: [f32; 2],
+    /// How much of the box its collision capsule leaves out below, above and all round, in
+    /// metres: a jump's tucked legs, a roll's or a ceiling's low body (#1605), a Druid in wolf
+    /// form (#1692).
+    pub trim: [f32; 3],
     pub volumes: Vec<HitVolume>,
 }
 

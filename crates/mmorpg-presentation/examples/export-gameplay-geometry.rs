@@ -279,10 +279,11 @@ impl Run {
             .find(|body| body.entity == EntityRef::Player(SUBJECT))
             .ok_or("the subject has no collision body")?;
         let half = physics::Vec3i::new(body.half[0], body.half[1], body.half[2]);
-        let (half_segment, radius) = physics::capsule_dimensions(half);
-        // The capsule the posture trims (#1605): its top lowered, its legs tucked.
-        let [bottom, top] = body.trim;
-        let half_segment = half_segment - (bottom + top) as f32 / 2.;
+        // The capsule the posture trims (#1605): its top lowered, its legs tucked, narrowed in
+        // wolf form (#1692).
+        let [bottom, top, side] = body.trim.map(|units| u16::try_from(units).unwrap_or(0));
+        let (half_segment, radius) = physics::Trim { bottom, top, side }.capsule(half);
+        let [bottom, top] = [bottom, top].map(i32::from);
         let collider_centre = if (bottom - top) % 2 == 0 {
             json!([
                 body.centre[0],

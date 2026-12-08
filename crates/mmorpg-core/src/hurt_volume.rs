@@ -205,8 +205,20 @@ pub fn beast_gait(velocity: Vec3i, facing: u16) -> Option<Gait> {
     Gait::of(x, z, x * i64::from(sin) + z * i64::from(cos) < 0)
 }
 
-/// A Druid in wolf form (#957) is the wolf's height.
-const WOLF_FORM_HEIGHT_UNITS: i32 = 90;
+/// A Druid in wolf form (#957): the Timber Wolf's 0.9 m, and as wide as the wolf's body is
+/// at that height (#1692), drawn, struck and colliding alike.
+pub const WOLF_FORM_HALF_EXTENTS_UNITS: [i32; 3] = wolf_box(90);
+const WOLF_FORM_HEIGHT_UNITS: i32 = 2 * WOLF_FORM_HALF_EXTENTS_UNITS[1];
+
+/// A wolf body `height` units tall: as wide as the wolf's idle body (`hurt::body`), its capsule
+/// that height (#1692).
+pub(crate) const fn wolf_box(height: i32) -> [i32; 3] {
+    match hurt::body::collision_half_width(BodyPlan::Wolf, height) {
+        Some(width) => [width, height / 2, width],
+        None => panic!("the wolf collides at its width"),
+    }
+}
+
 /// How far past a unit's centre its volumes may reach (units), for broad queries: a large
 /// creature's head or an ogre's arm, and an ogre thrown flat on its back (#1704), its head
 /// 2.8 m from its feet.

@@ -1565,9 +1565,10 @@ impl ZoneSimulation {
 
     /// Every player's collision capsule takes its posture before the step (#1605,
     /// `sim_movement::posture`): low through a dodge roll, the legs tucked while it rises free
-    /// from a jump or launch, else upright, grown back only into room a cast finds clear. Read
-    /// from this tick's authoritative state: the roll, life, and the velocity and weight the
-    /// movement pass just set.
+    /// from a jump or launch, else upright, and in wolf form the wolf's body (#1692,
+    /// [`WOLF_FORM_TRIM`]), grown back only into room a cast finds clear. Read from this tick's
+    /// authoritative state: the roll, life, shape, and the velocity and weight the movement pass
+    /// just set.
     pub(crate) fn settle_postures(&mut self) -> Result<(), ZoneError> {
         for (&player_id, player) in &self.players {
             let body = body_id(EntityRef::Player(player_id));
@@ -1583,7 +1584,8 @@ impl ZoneSimulation {
             // A roll never steps (#1640): from the canonical roll, as a restored zone sets it.
             self.world
                 .set_stepless(body, posture == sim_movement::Posture::Low);
-            let settled = sim_movement::posture::settle(&mut self.world, body, posture)
+            let want = player_trim(player, posture);
+            let settled = sim_movement::posture::settle_to(&mut self.world, body, want)
                 .map_err(physics_error)?;
             self.tick_work.posture_casts += usize::from(settled.casts);
         }
@@ -1591,8 +1593,8 @@ impl ZoneSimulation {
     }
 
     /// Every restored player's capsule (#1605): a trim is no canonical state, so each body
-    /// takes its posture again from the restored roll and life and grows from low as far as
-    /// room allows ([`sim_movement::posture::restore`]), as low as the unbroken run held it
+    /// takes its posture again from the restored roll, life and shape and grows from low as far
+    /// as room allows ([`sim_movement::posture::restore`]), as low as the unbroken run held it
     /// under a ceiling. A rising body's tucked legs follow from its first tick's movement pass.
     pub(crate) fn restore_postures(&mut self) -> Result<(), ZoneError> {
         for (&player_id, player) in &self.players {
@@ -1605,10 +1607,10 @@ impl ZoneSimulation {
                 body_id(EntityRef::Player(player_id)),
                 posture == sim_movement::Posture::Low,
             );
-            sim_movement::posture::restore(
+            sim_movement::posture::restore_to(
                 &mut self.world,
                 body_id(EntityRef::Player(player_id)),
-                posture,
+                player_trim(player, posture),
             )
             .map_err(physics_error)?;
         }
@@ -1877,6 +1879,33 @@ fn world_limit_bodies() -> impl Iterator<Item = RigidBody> {
                 vector(half_extents),
             )
         })
+}
+
+/// A Druid in wolf form's capsule inside the player's box (#1692): the wolf form's height and
+/// width ([`crate::WOLF_FORM_HALF_EXTENTS_UNITS`]) on the player's feet, so it collides as the
+/// wolf it is drawn and struck as.
+pub const WOLF_FORM_TRIM: crate::physics::Trim = {
+    let [player_x, player_y, _] = crate::PLAYER_HALF_EXTENTS_UNITS;
+    let [wolf_x, wolf_y, _] = crate::WOLF_FORM_HALF_EXTENTS_UNITS;
+    crate::physics::Trim {
+        bottom: 0,
+        top: (2 * (player_y - wolf_y)) as u16,
+        side: (player_x - wolf_x) as u16,
+    }
+};
+
+/// The capsule `player`'s box is trimmed to in `posture`: the wolf's in wolf form, whatever
+/// it does (its whole body is lower than a roll's), else the posture's.
+fn player_trim(player: &PlayerState, posture: sim_movement::Posture) -> crate::physics::Trim {
+    let wolf = player
+        .auras
+        .iter()
+        .any(|aura| aura.kind() == Some(crate::AuraKind::Shapeshift));
+    if wolf && player.is_alive() {
+        WOLF_FORM_TRIM
+    } else {
+        posture.trim()
+    }
 }
 
 /// The walk intent `state` holds: its facing, forward and strafe, and a pending jump.

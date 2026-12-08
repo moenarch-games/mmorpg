@@ -4686,10 +4686,10 @@ mod tests {
                             // the zone holds it now: green standing, yellow trimmed.
                             if body.entity == EntityRef::Player(1) {
                                 let [x, y, z] = body.centre;
-                                let radius = body.half[0];
+                                let radius = body.half[0] - body.trim[2];
                                 let bottom = y - body.half[1] + body.trim[0];
                                 let top = y + body.half[1] - body.trim[1];
-                                let colour = if body.trim == [0, 0] {
+                                let colour = if body.trim == [0, 0, 0] {
                                     [60, 255, 90]
                                 } else {
                                     [255, 230, 40]
