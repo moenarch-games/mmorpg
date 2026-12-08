@@ -16,6 +16,9 @@ pub struct Lighting {
     pub interior: f32,
     /// Blend of Greyhaven's local Outpost grade at the projected viewer.
     pub(crate) outpost: f32,
+    /// How far the projected viewer stands inside a forest interior (the Wolfrun ruins), for
+    /// its warmer, darker grade (`mmorpg_presentation::grading`, #1705).
+    pub forest: f32,
     pub fog: Fog,
     /// The scenery's lights (campfires, lantern posts) at this frame's flicker.
     pub point_lights: Vec<PointLight>,
@@ -44,6 +47,7 @@ impl Lighting {
             sky: true,
             interior: 0.,
             outpost,
+            forest: 0.,
             fog: Fog::at(hour, outpost),
             point_lights: Vec::new(),
         }

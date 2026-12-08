@@ -8,6 +8,7 @@
 //! field, the ambient creatures and the lamps' light), the ambient particles (campfire smoke
 //! and mist and the ambient life of [`crate::ambient_life`], never combat impacts), screen-space
 //! ambient occlusion and emissive bloom (render-engine's, #1698; WebGL 2 has neither), the
+//! foliage look and colour grade ([`crate::foliage`], [`crate::grading`], #1705), the
 //! render scale and texture filtering. Collision,
 //! targeting, authoritative visibility and gameplay cues (climbing grips, gathering nodes,
 //! impact effects) are the same at every preset.
@@ -79,12 +80,25 @@ pub struct QualityPreset {
     /// Whether campfire smoke and mist and the ambient life ([`crate::ambient_life`]) are
     /// simulated. Combat impact particles always are.
     pub ambient_particles: bool,
-    /// render-engine's screen-space ambient occlusion at this quality, or none (#1698). Off on
-    /// every preset until render-engine #285 (frame stalls) is fixed; then `high` and `medium`
-    /// at their own quality (about 1.5–2.5 and 1.1–2 ms at 1080p on an RTX 3060 Ti).
+    /// render-engine's screen-space ambient occlusion at this quality, or none (#1698): `Medium`
+    /// on high and `Low` on medium since render-engine #287 stopped the rebuild stalls (#1705).
+    /// About 2.1–2.5 ms at 1080p on an RTX 3060 Ti in the Wolfrun ruins, most of it the prepass,
+    /// which its quality does not change.
     pub ambient_occlusion: Occlusion,
     /// render-engine's emissive bloom: lamps, campfires, fireflies and spells glow (#1698).
     pub bloom: bool,
+    /// Trees, bushes and the meadow's cards move in the day's wind ([`crate::foliage`], #1705),
+    /// their shadows too.
+    pub foliage_wind: bool,
+    /// Trees' and bushes' leaves let the light through ([`crate::foliage::backlight`], #1705): backlit
+    /// foliage glows instead of reading as dark cut-outs. High only: about 1.2–2 ms in the
+    /// Wolfrun ruins.
+    pub backlit_leaves: bool,
+    /// Masked leaves and grass anti-alias their edges by alpha-to-coverage under the main
+    /// pass's multisampling (#1705) instead of cutting out hard and shimmering.
+    pub alpha_to_coverage: bool,
+    /// Greyhaven's colour grade over the day ([`crate::grading`], #1705).
+    pub color_grading: bool,
     /// The 3D scene's share of the output resolution per axis when the player leaves
     /// `graphics.render_scale` to the preset.
     pub render_scale: f64,
@@ -260,6 +274,27 @@ mod tests {
         assert_eq!(
             [low, medium, high].map(|preset| preset.bloom),
             [false, true, true]
+        );
+        for flag in [
+            |p: &QualityPreset| p.foliage_wind,
+            |p: &QualityPreset| p.alpha_to_coverage,
+            |p: &QualityPreset| p.color_grading,
+        ] {
+            assert!(flag(&high) && flag(&medium), "high and medium draw phase 1");
+            assert!(flag(&low) <= flag(&medium));
+        }
+        // Backlit leaves cost medium about 2 ms in the Wolfrun ruins' glade (#1705).
+        assert_eq!(
+            [low, medium, high].map(|preset| preset.backlit_leaves),
+            [false, false, true]
+        );
+        assert_eq!(
+            [low, medium, high].map(|preset| preset.ambient_occlusion),
+            [Occlusion::Off, Occlusion::Low, Occlusion::Medium]
+        );
+        assert!(
+            low.foliage_wind && low.color_grading,
+            "cheap enough for low"
         );
     }
 

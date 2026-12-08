@@ -1932,10 +1932,105 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU; manual render evidence"]
     fn greyhaven_phase0_shots() {
+        greyhaven_phase_shots("MMORPG_PHASE0_SHOTS", 0);
+    }
+
+    /// The render plan's phase 1 natively (#1705): as [`greyhaven_phase0_shots`], before
+    /// (still foliage, cut-out edges, no backlight, flipped back faces, ungraded, no ambient
+    /// occlusion) and after, into `MMORPG_PHASE1_SHOTS`, at the Wolfrun ruins' key-art poses and
+    /// the woods. With `MMORPG_PHASE1_FEATURES=1` also each feature alone over the before
+    /// (`wind`, `backlight`, `coverage`, `grading`, `ssao`) and `ssao-rescale`: ambient
+    /// occlusion on while the render scale steps every 20 frames as the automatic scale does,
+    /// its slowest frame reported (render-engine #285).
+    #[test]
+    #[ignore = "requires a GPU; manual render evidence"]
+    fn greyhaven_phase1_shots() {
+        greyhaven_phase_shots("MMORPG_PHASE1_SHOTS", 1);
+    }
+
+    fn greyhaven_phase_shots(directory_variable: &str, phase: u8) {
         use mmorpg_core::ZoneCommand;
-        use mmorpg_presentation::{ambient_life::Kind, quality::GraphicsQuality};
-        let Some(directory) = std::env::var_os("MMORPG_PHASE0_SHOTS") else {
+        use mmorpg_presentation::{
+            ambient_life::Kind,
+            quality::{GraphicsQuality, Occlusion, QualityPreset},
+        };
+        let Some(directory) = std::env::var_os(directory_variable) else {
             return;
+        };
+        let features = std::env::var_os("MMORPG_PHASE1_FEATURES").is_some();
+        // A phase's states at one preset: its name, the preset drawn, whether the phase's
+        // effects show and whether the render scale steps.
+        type State = (&'static str, QualityPreset, bool, bool);
+        let states = |preset: QualityPreset| -> Vec<State> {
+            if phase == 0 {
+                return vec![
+                    ("before", preset, false, false),
+                    ("after", preset, true, false),
+                ];
+            }
+            let before = QualityPreset {
+                foliage_wind: false,
+                backlit_leaves: false,
+                alpha_to_coverage: false,
+                color_grading: false,
+                ambient_occlusion: Occlusion::Off,
+                ..preset
+            };
+            let mut states = vec![
+                ("before", before, false, false),
+                ("after", preset, true, false),
+            ];
+            if features {
+                states.extend([
+                    (
+                        "wind",
+                        QualityPreset {
+                            foliage_wind: true,
+                            ..before
+                        },
+                        true,
+                        false,
+                    ),
+                    (
+                        "backlight",
+                        QualityPreset {
+                            backlit_leaves: true,
+                            ..before
+                        },
+                        true,
+                        false,
+                    ),
+                    (
+                        "coverage",
+                        QualityPreset {
+                            alpha_to_coverage: true,
+                            ..before
+                        },
+                        true,
+                        false,
+                    ),
+                    (
+                        "grading",
+                        QualityPreset {
+                            color_grading: true,
+                            ..before
+                        },
+                        true,
+                        false,
+                    ),
+                    (
+                        "ssao",
+                        QualityPreset {
+                            ambient_occlusion: preset.ambient_occlusion,
+                            ..before
+                        },
+                        true,
+                        false,
+                    ),
+                    ("ssao-rescale", preset, true, true),
+                ]);
+            }
+            states
         };
         let directory = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&directory).unwrap();
@@ -1985,7 +2080,26 @@ mod tests {
                     [eye[0] + flat.x * 30., y + 1.5, eye[1] + flat.y * 30.],
                 )
             };
-            let shots = [
+            let phase1_shots = [
+                // The Wolfrun ruins' key art (#1693, `scripts/review-poses.json`) and the woods.
+                (
+                    "wolfrun-ruins-arch",
+                    17.6,
+                    debug_view([-76.5, 12.7, 47.7], [-92., 13., 47.6]),
+                ),
+                (
+                    "wolfrun-ruins-glade",
+                    12.5,
+                    debug_view([-100.5, 14.2, 55.2], [-84., 11.6, 44.5]),
+                ),
+                (
+                    "wolfrun-ruins-dusk",
+                    18.75,
+                    debug_view([-92.8, 12.7, 52.], [-101., 12.4, 46.6]),
+                ),
+                ("woods-golden", 17.4, towards_sun(17.4, woods, 1.8)),
+            ];
+            let phase0_shots = [
                 ("woods-golden", 17.4, towards_sun(17.4, woods, 1.8)),
                 ("woods-night", 22.5, towards_sun(10., woods, 1.8)),
                 (
@@ -2015,6 +2129,11 @@ mod tests {
                     debug_view([-100.5, 14.2, 55.2], [-84., 11.6, 44.5]),
                 ),
             ];
+            let shots: Vec<_> = if phase == 0 {
+                phase0_shots.into_iter().collect()
+            } else {
+                phase1_shots.into_iter().collect()
+            };
             let size = [1920, 1080];
             let instance = wgpu::Instance::default();
             let adapter = instance.request_adapter(&Default::default()).await.unwrap();
@@ -2066,13 +2185,18 @@ mod tests {
                 }
                 let mut cost = serde_json::Map::new();
                 for quality in GraphicsQuality::ALL {
-                    renderer.set_quality(&crate::settings::Graphics {
-                        quality,
-                        preset: *quality.preset(),
-                        render_scale: RenderScale::Fixed(quality.preset().render_scale as f32),
-                    });
-                    for (state, shown) in [("before", false), ("after", true)] {
-                        renderer.frame.show_phase0(shown);
+                    for (state, preset, shown, rescale) in states(*quality.preset()) {
+                        let scale = preset.render_scale as f32;
+                        renderer.set_quality(&crate::settings::Graphics {
+                            quality,
+                            preset,
+                            render_scale: RenderScale::Fixed(scale),
+                        });
+                        if phase == 0 {
+                            renderer.frame.show_phase0(shown);
+                        } else {
+                            renderer.frame.show_phase1(shown);
+                        }
                         let mut gpu = Vec::new();
                         let mut prepare = Vec::new();
                         let mut encode = Vec::new();
@@ -2093,6 +2217,14 @@ mod tests {
                                         break;
                                     }
                                 }
+                            }
+                            if rescale && sample >= 240 && sample % 20 == 0 {
+                                // The automatic scale's steps (render-engine #285's rebuilds).
+                                let steps = [1., 0.85, 0.7, 0.85];
+                                renderer.frame.set_quality(
+                                    &preset,
+                                    RenderScale::Fixed(scale * steps[sample / 20 % 4]),
+                                );
                             }
                             let began = Instant::now();
                             renderer.render(&target, &frame, &[], view, None).unwrap();
@@ -2141,8 +2273,10 @@ mod tests {
                             .map(|(label, mut spans)| (label.to_owned(), median(&mut spans).into()))
                             .collect();
                         let (life, sites) = renderer.frame.ambient_life();
+                        let wall_max = wall.iter().copied().fold(0., f64::max);
+                        let gpu_max = gpu.iter().copied().fold(0., f64::max);
                         println!(
-                            "shot={name} {} {state} wall_ms={:.3} gpu_ms={:.3} prepare_ms={:.3} encode_ms={:.3} life_emitters={life} sites={sites} passes={}",
+                            "shot={name} {} {state} wall_ms={:.3} wall_max_ms={wall_max:.3} gpu_ms={:.3} gpu_max_ms={gpu_max:.3} prepare_ms={:.3} encode_ms={:.3} life_emitters={life} sites={sites} passes={}",
                             quality.name(),
                             median(&mut wall),
                             median(&mut gpu),
@@ -2156,6 +2290,8 @@ mod tests {
                                 "gpuMs": median(&mut gpu),
                                 "prepareMs": median(&mut prepare),
                                 "wallMs": median(&mut wall),
+                                "wallMaxMs": wall_max,
+                                "gpuMaxMs": gpu_max,
                                 "encodeMs": median(&mut encode),
                                 "ambientLifeEmitters": life,
                                 "passes": passes,

@@ -122,7 +122,7 @@ export function largestSceneLightReply(frames: number): number {
   for (let frame = 0; frame < frames; frame += 1) {
     const hour = 24 * frame / frames;
     const x = -22 - 160 * frame / frames;
-    const light = wasm.sceneLight(cycle.toSun(hour)[1], 0, true, RAW_SUNLIGHT, hour, x, 18);
+    const light = wasm.sceneLight(cycle.toSun(hour)[1], 0, true, RAW_SUNLIGHT, hour, x, 18, x, 18);
     bytes = Math.max(bytes, light.byteLength);
   }
   return bytes;

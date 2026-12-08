@@ -10,8 +10,12 @@ import {
   type PointLight,
   type SunShadows,
   type ToneMappingLuts,
+  type ColorGrading,
+  type ColorGradingSection,
+  DEFAULT_COLOR_GRADING,
   type Vec3,
   type Vec4,
+  type Wind,
 } from "@moritzbrantner/three-lighting";
 import {
   applyQuality,
@@ -98,11 +102,20 @@ type SceneLight = {
   sunlight: Vec3; ambientColor: Vec3; sunColor: Vec3; moonColor: Vec3; bounceColor: Vec3; fogColor: Vec3;
   /** The fog's warm haze towards the sun (#1698, three-lighting `directionalLightColor`): colour, strength in alpha. */
   sunGlow: Vec4; sunGlowExponent: number;
+  /** The day's wind (#1705, `mmorpg_presentation::foliage::wind_at`), three-lighting's `Lighting.wind`. */
+  wind: Wind;
+  /** Greyhaven's grade (#1705, `mmorpg_presentation::grading`), three-lighting's `Lighting.colorGrading`. */
+  grade: ColorGrading;
 };
 
-function sceneLight(toSunUp: number, frame: LightingFrame): SceneLight {
+/** A packed `grading::Grade` section: saturation, contrast, gamma, gain, lift. */
+function gradeSection(v: ArrayLike<number>, at: number): ColorGradingSection {
+  return { saturation: v[at]!, contrast: v[at + 1]!, gamma: v[at + 2]!, gain: v[at + 3]!, lift: v[at + 4]! };
+}
+
+function sceneLight(toSunUp: number, frame: LightingFrame, eye: THREE.Vector3): SceneLight {
   const { hour, interior, sky, viewer } = frame;
-  const v = wasm.sceneLight(toSunUp, interior, sky, RAW_SUNLIGHT, hour, viewer?.[0], viewer?.[1]);
+  const v = wasm.sceneLight(toSunUp, interior, sky, RAW_SUNLIGHT, hour, viewer?.[0], viewer?.[1], eye.x, eye.z);
   // The wasm binding returns adjacent RGB triples after the scalar fields.
   const rgb = (at: number): Vec3 => [v[at]!, v[at + 1]!, v[at + 2]!];
   return {
@@ -110,6 +123,11 @@ function sceneLight(toSunUp: number, frame: LightingFrame): SceneLight {
     ambientNits: v[5]!, sunLux: v[6]!, moonLux: v[7]!, fogDensity: v[8]!,
     sunlight: rgb(9), ambientColor: rgb(12), sunColor: rgb(15), moonColor: rgb(18), bounceColor: rgb(21), fogColor: rgb(24),
     sunGlow: [v[27]!, v[28]!, v[29]!, v[30]!], sunGlowExponent: v[31]!,
+    wind: { direction: [v[32]!, v[33]!], strength: v[34]!, gustStrength: v[35]!, gustSpacing: v[36]!, gustSpeed: v[37]! },
+    grade: {
+      global: { exposure: v[38]!, temperature: v[39]!, tint: v[40]!, postSaturation: v[41]! },
+      shadows: gradeSection(v, 42), midtones: gradeSection(v, 47), highlights: gradeSection(v, 52),
+    },
   };
 }
 
@@ -161,6 +179,44 @@ export function litMaterial(material: THREE.Material): THREE.Material {
     lit.name = material.name;
     converted.set(material, lit);
   }
+  return lit;
+}
+
+/** What a preset (or a review's before shot) draws of the foliage (#1705): backlit leaves, alpha-to-coverage edges, back faces keeping authored normals. */
+export type FoliageLook = { backlight: boolean; coverage: boolean; keep: boolean };
+
+/**
+ * The `LitMaterial` of a plant's glTF material (#1705; `LitMaterial.fromGltf`'s fields) in a foliage `look`: it moves in
+ * `Lighting.wind` (`plant` is `mmorpg-wasm`'s `plantFoliage`: sway, height, branch, flutter, then the backlight); its
+ * `leaves` flutter, let the light through and anti-alias their masked edges, bark only bends. The native client's
+ * `frame::foliage_material`.
+ */
+export function foliageMaterial(material: THREE.Material, plant: ArrayLike<number>, leaves: boolean, look: FoliageLook): LitMaterial {
+  const m = material as THREE.MeshStandardMaterial;
+  const masked = !m.transparent && m.alphaTest > 0;
+  const e = m.emissive;
+  const strength = m.emissiveIntensity ?? 1;
+  const lit = new LitMaterial({
+    baseColor: m.color ? [m.color.r, m.color.g, m.color.b] : [1, 1, 1],
+    alpha: m.opacity ?? 1,
+    baseColorTexture: m.map ?? null,
+    alphaMode: m.transparent ? "blend" : masked ? (leaves && look.coverage ? "alphaToCoverage" : "mask") : "opaque",
+    alphaCutoff: masked ? m.alphaTest : 0.5,
+    doubleSided: m.side === THREE.DoubleSide,
+    backFaceNormals: look.keep ? "keep" : "flip",
+    metallic: m.metalness ?? 0,
+    perceptualRoughness: m.roughness ?? 1,
+    metallicRoughnessTexture: m.roughnessMap ?? m.metalnessMap ?? null,
+    normalMapTexture: m.normalMap ?? null,
+    occlusionTexture: m.aoMap ?? null,
+    emissive: e ? [e.r * strength, e.g * strength, e.b * strength] : [0, 0, 0],
+    emissiveTexture: m.emissiveMap ?? null,
+    wind: { sway: plant[0]!, height: plant[1]!, branch: plant[2]!, flutter: leaves ? plant[3]! : 0, weights: "height" },
+    translucency: leaves && look.backlight && plant[4]! > 0
+      ? { diffuseTransmission: plant[4]!, thickness: plant[5]!, forwardScatter: plant[6]!, forwardScatterExponent: plant[7]! }
+      : null,
+  });
+  lit.name = material.name;
   return lit;
 }
 
@@ -255,6 +311,20 @@ export class GreyhavenLighting {
   }
   #sunGlowHidden = false;
 
+  /** The graphics preset's foliage wind and colour grade (#1705), from the next frame. */
+  setFoliage(wind: boolean, grading: boolean): void {
+    this.#wind = wind;
+    this.#grading = grading;
+  }
+  #wind = true;
+  #grading = true;
+
+  /** Review only (#1705): drawn without the wind and the colour grade, so one build shoots them before and after. */
+  setFoliageEffects(shown: boolean): void {
+    this.#foliageHidden = !shown;
+  }
+  #foliageHidden = false;
+
   /** The shadow profile in effect and what this context could not give it, once a frame resolved it. */
   get quality(): ResolvedQuality | null {
     return this.#resolved;
@@ -317,11 +387,11 @@ export class GreyhavenLighting {
   }
 
   /** The native client's `frame::scene` for `frame`: the shared `SceneLight` bound to three. */
-  #configure(lighting: Lighting, dayCycle: DayCycle, frame: LightingFrame): void {
+  #configure(lighting: Lighting, dayCycle: DayCycle, frame: LightingFrame, eye: THREE.Vector3): void {
     const { hour, fog, pointLights } = frame;
     const shared = lightingTables();
     const sun = dayCycle.toSun(hour);
-    const light = sceneLight(sun[1], frame);
+    const light = sceneLight(sun[1], frame, eye);
     const { transmission } = light;
     lighting.ev100 = light.ev100;
     lighting.time = frame.seconds ?? 0;
@@ -359,6 +429,13 @@ export class GreyhavenLighting {
       directionalLightColor: this.#sunGlowHidden ? [0, 0, 0, 0] : light.sunGlow,
       directionalLightExponent: light.sunGlowExponent,
     } : null;
+    // The day's wind through the foliage and Greyhaven's grade (#1705), as the native viewport's; neither on the
+    // character stage.
+    const atmosphere = this.drawsSky && !this.#foliageHidden;
+    lighting.wind = atmosphere && this.#wind ? light.wind : null;
+    const graded = atmosphere && this.#grading;
+    lighting.colorGrading = graded ? light.grade : DEFAULT_COLOR_GRADING;
+    lighting.debandDither = graded;
     const lights: PointLight[] = [];
     if (pointLights) {
       for (let index = 0; index + 8 <= pointLights.length; index += 8) {
@@ -385,7 +462,7 @@ export class GreyhavenLighting {
       return;
     }
     this.#skySupported ??= renderer.extensions.has("OES_texture_float_linear") && renderer.extensions.has("EXT_color_buffer_float");
-    this.#configure(lighting, dayCycle, this.#frame);
+    this.#configure(lighting, dayCycle, this.#frame, camera.position);
     onceAcrossPasses(scene, () => profileRenderPasses(renderer, scene, camera, lighting.sky !== null, () => lighting.render(renderer, scene, camera)));
   }
 
@@ -404,7 +481,7 @@ export class GreyhavenLighting {
     const dayCycle = this.#dayCycle;
     if (!lighting || !dayCycle || !this.#frame) { return create(() => renderer.compileAsync(scene, camera)); }
     this.#skySupported ??= renderer.extensions.has("OES_texture_float_linear") && renderer.extensions.has("EXT_color_buffer_float");
-    this.#configure(lighting, dayCycle, this.#frame);
+    this.#configure(lighting, dayCycle, this.#frame, camera.position);
     const linked = create(() => lighting.prepare(renderer, scene, camera));
     if (parallel) { return linked; }
     // Without the extension the browser links each program in the order it was created, and the first use of one waits
