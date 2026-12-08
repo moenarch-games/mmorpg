@@ -25,8 +25,8 @@ function source(tiles: number): GrassSource {
 
 /** Over `frames` frames from one eye: the most squares a frame culled into view, and the tiles the rest frames added and removed. */
 export function grassFieldFrames(tiles: number, frames = 32): { squares: number; added: number; removed: number; tiles: number } {
-  const grass = new Grass(source(tiles), "high");
-  // Deterministic: one square placed a frame (`GrassField.budgetMs`'s floor), whatever the machine.
+  // Deterministic: on the main thread, one square placed a frame (`GrassField.budgetMs`'s floor), whatever the machine.
+  const grass = new Grass(source(tiles), "high", 0);
   grass.field.budgetMs = 0;
   const camera = new THREE.PerspectiveCamera(50, 16 / 9, 0.1, 2_000);
   camera.position.set(3, 1.7, 5);

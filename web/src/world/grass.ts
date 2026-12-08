@@ -36,7 +36,8 @@ export type GrassObservation = GrassWork & {
 
 /**
  * Greyhaven's grass on WebGL 2 (#1760): three-lighting's procedural `GrassField`, the blades render-engine generates
- * natively and in the WebGPU world, placed on the main thread from the tiles the WASM owner streams round the eye. The
+ * natively and in the WebGPU world, placed by its module workers (render-engine#338) from the tiles the WASM owner
+ * streams round the eye. The
  * world detail setting (`graphics.world_detail`) picks the view of the preset it names. The wind and the clock bend
  * it through `Lighting`, which lights it as a `LitMaterial`.
  */
@@ -50,9 +51,10 @@ export class Grass {
   #added = 0;
   #removed = 0;
 
-  constructor(source: GrassSource, detail: WorldDetail = "medium") {
+  /** `workers`: three-lighting's placement workers (render-engine#338), its default unless given; 0 places on the main thread. */
+  constructor(source: GrassSource, detail: WorldDetail = "medium", workers?: number) {
     this.#source = source;
-    this.field = new GrassField({ species: source.species });
+    this.field = new GrassField({ species: source.species, ...(workers === undefined ? {} : { workers }) });
     this.root = new THREE.Group();
     this.root.name = "greyhaven.grass";
     this.root.add(this.field);
