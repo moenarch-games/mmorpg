@@ -185,7 +185,7 @@ fn surface_body(
 
 /// Triples of a flat list as points.
 fn points_of(flat: &[f64]) -> Vec<[f64; 3]> {
-    flat.chunks_exact(3).map(|p| [p[0], p[1], p[2]]).collect()
+    flat.as_chunks::<3>().0.to_vec()
 }
 
 /// How far a dressed figure's clothes reach over its body (#1718 slice 2b, `surface::shell`):

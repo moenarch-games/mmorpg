@@ -179,6 +179,11 @@ pub fn gap(points: &[V], body: &Body) -> f64 {
 /// floats off it. `None` for no item or no body.
 #[must_use]
 pub fn seat_shift(points: &[V], body: &Body) -> Option<V> {
+    seat_shift_counted(points, body, &mut 0)
+}
+
+/// [`seat_shift`], counting into `tests` the vertices it tests against the body.
+fn seat_shift_counted(points: &[V], body: &Body, tests: &mut usize) -> Option<V> {
     if points.is_empty() {
         return None;
     }
@@ -211,6 +216,7 @@ pub fn seat_shift(points: &[V], body: &Body) -> Option<V> {
     };
     let mut shift = 0.;
     for _ in 0..SEAT_STEPS {
+        *tests += points.len();
         let off = gap(shift);
         if off.abs() < 1e-5 {
             break;
@@ -262,10 +268,24 @@ pub fn book_weight(pose: &[Layer]) -> f32 {
 /// never in. `None` while the item is clear of the body or the arm is degenerate.
 #[must_use]
 pub fn clear_fit(frames: [Frame; 4], points: &[V], body: &Body, weight: f32) -> Option<[Q; 3]> {
+    clear_fit_counted(frames, points, body, weight, &mut 0)
+}
+
+/// [`clear_fit`], counting into `tests` the vertices it tests against the body: at most
+/// `(SEAT_STEPS + 1)` times the book's sampled vertices a fit.
+#[must_use]
+pub fn clear_fit_counted(
+    frames: [Frame; 4],
+    points: &[V],
+    body: &Body,
+    weight: f32,
+    tests: &mut usize,
+) -> Option<[Q; 3]> {
     let [parent, upper, lower, hand] = frames;
     let world = points;
-    let shift = seat_shift(&world, body)?;
+    let shift = seat_shift_counted(world, body, tests)?;
     // Out only: an item clear of the body stays where the clip holds it.
+    *tests += world.len();
     let clear = world
         .iter()
         .map(|&p| body.outside(p))

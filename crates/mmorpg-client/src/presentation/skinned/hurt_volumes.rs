@@ -2484,6 +2484,59 @@ mod two_handed {
             }
         }
     }
+    /// The clips' own right arm against the trunk (#1718, for asset-tooling #988): per two-handed
+    /// clip, how deep the right upper arm's and forearm's axes reach into the skeleton's trunk
+    /// capsules (cm) and at which share of the clip, unfitted.
+    #[test]
+    #[ignore = "a review print"]
+    fn print_right_arm_crossings() {
+        use mmorpg_presentation::units::imported::{Hand, Held, Mask};
+        let character = &asset(Kind::Ranger).model;
+        let rest = Frame {
+            p: [0.; 3],
+            q: [0., 0., 0., 1.],
+        };
+        let to_body = figure_frame(character, rest, PLAYER_HEIGHT_METRES, [0.; 3], 0);
+        let cm = PLAYER_HEIGHT_METRES as f32 * 100. / 1_000.;
+        let mut clips: Vec<(String, f32)> = character
+            .clip_durations()
+            .filter(|(clip, _)| clip.starts_with("TwoHand_") || clip.starts_with("Spear_"))
+            .collect();
+        clips.sort_by(|a, b| a.0.cmp(&b.0));
+        for (clip, duration) in clips {
+            let clip: &'static str = Box::leak(clip.into_boxed_str());
+            let mut worst = (0f32, 0f32, "");
+            for step in 0..=24u8 {
+                let time = duration * f32::from(step) / 24.;
+                let mut pose = vec![Layer::single(clip, time)];
+                for hand in Hand::BOTH {
+                    pose.push(Layer {
+                        clip: Held::Staff.grip(hand),
+                        time: 0.,
+                        weight: 1.,
+                        mask: Mask::Fingers(hand),
+                    });
+                }
+                let volumes = skeleton_by(character, &pose, None, &to_body);
+                for (arm, name) in [(9, "upper arm"), (10, "forearm")] {
+                    let [a, b] = volumes[arm].ends.map(|end| end.map(|v| v as f32));
+                    for capsule in &volumes[..2] {
+                        let [c, d] = capsule.ends.map(|end| end.map(|v| v as f32));
+                        let depth = (capsule.radius as f32 - segments(a, b, c, d)) * cm;
+                        if depth > worst.0 {
+                            worst = (depth, f32::from(step) / 24., name);
+                        }
+                    }
+                }
+            }
+            println!(
+                "{clip:<28} right {} {:.1} cm into the trunk at {:.0} % of the clip",
+                worst.2,
+                worst.0,
+                worst.1 * 100.
+            );
+        }
+    }
 
     #[test]
     #[ignore = "a review print"]

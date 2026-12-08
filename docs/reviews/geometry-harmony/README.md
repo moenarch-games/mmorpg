@@ -613,3 +613,65 @@ or zone test moved.
 
 *Before (left) and after (right): the Warden's great axe in its idle stance, front and side
 (`MMORPG_HELD_SHOTS=DIR cargo test -p mmorpg-client --lib held_item_shots -- --ignored`).*
+
+## Back, hip and belt items on the body's surface (#1718, slice 2b)
+
+The body's surface (`mmorpg-presentation` `units::surface`) is the skeleton's two trunk segments
+and two thighs, each reaching as far from its axis as the figure's clothes do. That reach is
+measured once per dressed look from its rest vertices that the trunk and thighs carry (the arms,
+head and hands left out): per eighth of a segment, as far as 98 % of them lie. It is never less
+than the skeleton's radius plus 3 cm, so a robe stands further off than a tunic. Both clients
+apply the same rules: the native posing and draws, and the browser through `mmorpg-wasm`
+(`garmentShell`, `seatPlace`, `clearArmPose`).
+
+- **Back, hip and belt items** (the quiver and bow worn on the back, a weapon stowed across the
+  back or at a hip, the belt's throwables, the stowed crossbow) move along the line from the
+  nearest segment's axis through their middle until their nearest vertex rests on the surface.
+  This is measured once per figure in its rest pose, and the socket's joint carries the item
+  with the trunk after that. The bundle's socket orientations stay as authored.
+- **The tome** resting on the Arcanist's relaxed left hand is kept off his robe while the book
+  grip holds: the left arm moves out by as far as the tome's deepest vertex lies in the clothes,
+  the hand keeping its turn and the elbow its bend.
+
+On the Ranger figure, the deepest vertex of each item (cm, negative inside the surface), before
+→ after: the quiver −3.2 → 0, the bow worn on the back −6.5 → 0, a sword stowed at the hip
+−1.8 → 0, the great weapons across the back −3.5 to −4.0 → 0, the staffs −3.1 to −5.0 → 0, the
+stowed crossbow −14.8 → 0, and the shields +0.1 to +0.2 (resting on it already) → 0
+(`back_hip_and_belt_items_rest_on_the_body`). The tome on the Arcanist's robe: −1.5 → 0 standing,
+−1.0 → 0 running (`the_tome_on_a_relaxed_hand_stays_out_of_the_body`). What still covers the
+tome's top edge in the close-up is the robe's own sleeve cuff, which hangs over the same hand.
+That is the book's socket on the hand (`hand_l.shield`), not the body.
+
+No hurt table, agreement or gameplay moved: the hurt generator draws the Ranger figure, on whose
+tunic the tome is clear.
+
+### The clips' own right arm against the trunk (for asset-tooling #988)
+
+The two-handed and spear clips' own right arm (not refitted), the deepest its upper arm's or
+forearm's axis reaches into the skeleton's trunk capsules, and where in the clip
+(`print_right_arm_crossings`):
+
+| Clip | Deepest | Part, at |
+| --- | --- | --- |
+| `TwoHand_Sheathe` | 10.9 | upper arm, 12 % |
+| `TwoHand_Swing_B` | 8.5 | upper arm, 67 % |
+| `TwoHand_Idle_Loop` | 8.1 | upper arm, 17 % |
+| `TwoHand_Draw` | 6.7 | upper arm, 58 % |
+| `TwoHand_Swing_C` | 3.3 | upper arm, 71 % |
+| `TwoHand_Parry` | 0.3 | upper arm, 100 % |
+| `Spear_Draw` | 11.4 | upper arm, 58 % |
+| `Spear_Sheathe` | 8.8 | forearm, 38 % |
+| `Spear_Thrust_B` | 5.4 | upper arm, 79 % |
+| `Spear_Jump_Strike` | 4.3 | upper arm, 42 % |
+| `Spear_Thrust_A` | 3.8 | upper arm, 71 % |
+| `Spear_Parry` | 3.5 | forearm, 46 % |
+| `Spear_Guard_Loop` | 0.9 | forearm, 0 % |
+
+The rest (`TwoHand_Guard_Loop`, `_Run_Loop`, `_Swing_A`, `_Jump_Strike`, the running strikes,
+`Spear_Idle_Loop`, `Spear_Run_Strike`) keep the right arm out of the trunk.
+
+<img src="back-items.jpg" width="960" alt="A Ranger's quiver and bow and a Warden's sheathed great axe from behind, before and after: the items move to rest on the back">
+
+*Before (left) and after (right): the Ranger's quiver and bow, and the Warden's great axe stowed
+across his back (`MMORPG_HELD_SHOTS=DIR cargo test -p mmorpg-client --lib held_item_shots --
+--ignored`).*
