@@ -51,11 +51,17 @@ fn sample(players: usize, inputs: usize) -> Result<String, Error> {
         )?;
         sessions.push(lease);
     }
-    let command = mmorpg_protocol::encode_command(ZoneCommand::Move {
-        forward: 1,
-        strafe: 0,
-        facing: 0,
+    // Everyone paces east and west across the spawn line, turning every tick: a reversal
+    // restarts the walk from rest (#1763), so the crowd stays on the plaza however long the
+    // batch runs, and no player's state (a waystone or area found off it) depends on its length.
+    let commands = [16_384, 49_152].map(|facing| {
+        mmorpg_protocol::encode_command(ZoneCommand::Move {
+            forward: 1,
+            strafe: 0,
+            facing,
+        })
     });
+    let command = |sequence: u32| &commands[usize::from(sequence % 2 == 1)];
     runtime.advance_tick()?;
     let first = after_baseline(runtime.replay_log().ok_or("no replay")?)?;
     let first_checkpoint = runtime.checkpoint_replay()?;
@@ -67,7 +73,12 @@ fn sample(players: usize, inputs: usize) -> Result<String, Error> {
     let pad = loop {
         sequence += 1;
         for lease in &sessions {
-            runtime.submit_command(lease.player_id, lease.connection_epoch, sequence, &command)?;
+            runtime.submit_command(
+                lease.player_id,
+                lease.connection_epoch,
+                sequence,
+                command(sequence),
+            )?;
         }
         runtime.advance_tick()?;
         let pad = after_baseline(runtime.replay_log().ok_or("no replay")?)?;
@@ -81,7 +92,7 @@ fn sample(players: usize, inputs: usize) -> Result<String, Error> {
             lease.player_id,
             lease.connection_epoch,
             sequence + 1,
-            &command,
+            command(sequence + 1),
         )?;
     }
     runtime.advance_tick()?;
