@@ -91,6 +91,8 @@ fn observe(zone: &mut ZoneSimulation) -> Tick {
 fn fight(ticks: usize, dodge: bool) -> Vec<Tick> {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(7), content()).unwrap();
     zone.add_player(1).unwrap();
+    // A player of the creature's band outlasts the attacks the test watches (#1765).
+    let mut zone = support::classes::at_level(zone, 1, 5);
     let mut sequence = 1;
     let mut command = |zone: &mut ZoneSimulation, command: ZoneCommand| {
         zone.apply_command(1, sequence, command).unwrap();
