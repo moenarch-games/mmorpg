@@ -45,7 +45,7 @@ pub fn prepare_terrain(terrain: &crate::Terrain) {
 const CONTACT_OFFSET_UNITS: f32 = 0.25;
 
 /// A unit's upright capsule as `(half segment, radius)` in units: as wide as its `half_extents`
-/// box and as tall. A body wider than it is tall (#1692: the spider, lurker, adder, bat,
+/// box and as tall. A body wider than it is tall (#1692: the spider, lurker, adder,
 /// crayfish, badger and toad) is a ball as wide as its box, standing on the box's bottom and
 /// reaching above its top ([`capsule_lift`]), so its feet are the box's bottom like every other
 /// unit's and it is never authored into the floor (#534).

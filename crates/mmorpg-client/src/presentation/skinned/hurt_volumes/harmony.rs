@@ -345,7 +345,14 @@ fn compare(
     let (mut across, mut above, mut below) = (0f32, 0f32, 0f32);
     let (mut half_x, mut half_z, mut reach) = (0f32, 0f32, 0f32);
     let (mut low, mut high) = (f32::MAX, f32::MIN);
-    for p in &mesh.points {
+    // The body's width and length leave its wings out (owner decision 2026-12-08 on #1692): a
+    // bat collides at its body's width, and its wings overhang like a wolf's muzzle.
+    let wing = |joint: &str| {
+        groups
+            .iter()
+            .any(|(part, joints)| *part == BodyPart::Wing && joints.contains(&joint))
+    };
+    for (p, joint) in mesh.points.iter().zip(&mesh.joints) {
         if collider.outside(*p) > 0.5 {
             out += 1;
         }
@@ -355,8 +362,10 @@ fn compare(
         }
         above = above.max(p[1] - collider.top);
         below = below.max(collider.bottom - p[1]);
-        half_x = half_x.max(p[0].abs());
-        half_z = half_z.max(p[2].abs());
+        if !wing(joint) {
+            half_x = half_x.max(p[0].abs());
+            half_z = half_z.max(p[2].abs());
+        }
         reach = reach.max(xz);
         low = low.min(p[1]);
         high = high.max(p[1]);

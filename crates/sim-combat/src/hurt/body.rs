@@ -62,9 +62,10 @@ pub const fn footprint_half_width(plan: BodyPlan, height_cm: i32) -> Option<i32>
 
 /// The radius (cm) a `plan` body `height_cm` tall collides at, when its capsule takes it from
 /// the body's width ([`CollisionShape::RadiusFromWidth`], owner decision Atlas 5.2.i1692): half
-/// its idle width, so its muzzle and tail overhang the capsule by half its length less its
-/// width. The capsule is the body's one height, or for a body wider than it is tall (the
-/// spider, lurker, adder, bat, crayfish, badger and toad: [`is_collision_ball`]) a ball as wide
+/// its idle width (a bat's without its wings), so its muzzle and tail (a bat's wings) overhang
+/// the capsule by half its length less its width (owner decisions 2026-12-08). The capsule is the
+/// body's one height, or for a body wider than it is tall (the
+/// spider, lurker, adder, crayfish, badger and toad: [`is_collision_ball`]) a ball as wide
 /// as the body, taller than it (owner decision 2026-12-08 on #1692).
 ///
 /// `None` for an upright body and a plan with no measured footprint.
@@ -116,10 +117,6 @@ pub enum CollisionShape {
     /// body's muzzle and tail overhang it by an accepted, checked amount, half its length less
     /// its width.
     RadiusFromWidth,
-    /// Its template's authored box, pending an owner decision (#1692 slice 6): the cave bat,
-    /// whose ball as wide as its wings would hold it further from a player than its bite
-    /// reaches.
-    Authored,
 }
 
 /// The idle body's extent about its vertical axis at the first idle frame, in thousandths of its

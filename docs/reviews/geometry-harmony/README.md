@@ -497,18 +497,28 @@ bodies (`BALLS` in `checks.rs`; any other body whose capsule rises above it fail
 | Bog Toad (36) | [34, 18, 34], 18 sphere | [28, 18, 28], 28 (56) | 42 |
 | Millbrook Badger (36) | [34, 18, 34], 18 sphere | [19, 18, 19], 19 (38) | 51 |
 
-**The cave bat keeps its sphere, for the owner to decide.** Its idle width is its wingspan, 99 cm
-at 38 cm tall, so its ball would be 50 cm across each way. With that ball its dive cannot bite:
-the dive closes to its bite reach (about 48 cm from the player's axis), where the ball comes to
-rest on the player's head 63 cm above its strike height. Held off at the 80 cm where the bodies
-meet, it stoops to chest height but its blow does not reach (`cave_bat`: 8 dives, 0 hits either
-way). It keeps the 19 cm sphere it always collided as (`half_extents_cm` [19, 19, 19], manifest
-`CollisionShape::Authored`), and its `collision.overhang` stays a known exception.
+**The cave bat collides at its body's width, its wings overhanging** (owner decision 2026-12-08
+on #1692, after a ball as wide as its 99 cm wingspan kept its dive from biting: 8 dives, 0 hits).
+The generator measures every body's idle width and length without the joints of its wing
+volumes, so the bat's footprint is its body: 510‰ of its 38 cm, a 10 cm radius (it collided as
+a 19 cm sphere before), a capsule as tall as the bat. Its wings overhang that capsule by about
+40 cm each side, like a wolf's muzzle, accepted; the measured overhang across is in the audit's
+report (`capsule.across`). It dives, bites and recovers as before (`cave_bat`), and its
+`collision.overhang` exception left `KNOWN`.
 
-Exceptions: 322 → 287 (main counts the #1704 monsters' too). Every collision exception of the wolf, rat, boar, bear, lynx, ram, wolf
-form, companion, spider, lurker, adder, crayfish and toad left `KNOWN` (the badger already
-passed), and so did the wolf form's height and its hurt exceptions, which came from drawing an
-80 cm wolf over its 90 cm volumes. Hits still land on the volumes; collision only moves bodies.
-In the bot scenarios a pack crowds a player less: in `vale-wolf-hunt` the hunter steps in to its
-second wolf from 27 cm further along and falls there, and in `corpse-loot-resume` a swing faces a
-wolf 47 steps (0.26°) differently. Every expectation else holds.
+Exceptions: 321 → 285 (main's count includes the #1704 monsters' and #1718's). Every collision
+exception of the wolf, rat, boar, bear, lynx, ram, bat, wolf form, companion, spider, lurker,
+adder, crayfish and toad left `KNOWN` (the badger already passed), and so did the wolf form's
+height and its hurt exceptions, which came from drawing an 80 cm wolf over its 90 cm volumes.
+Hits still land on the volumes; collision only moves bodies, and the tests where it moved an
+outcome say why:
+
+- `vale-wolf-hunt`: a pack crowds the player less; the hunter steps in to its second wolf from
+  27 cm further along and falls there (`corpse-loot-resume`: a swing faces a wolf 0.26° apart).
+- `weapon_family_group`: the narrow wolves stand in line along a spear's thrust as often as two
+  stand in a sword's sweep, so the spear's multi-hits no longer trail the sword's.
+- `coop_root_pierce`: the wolves line up 21 m out, where an arrow arced through the near wolf
+  falls under the rooted one's belly; the Ranger now selects the far wolf, so the arc meets it.
+- `vale_basin`'s cave walk: the three cave spiders' balls fill the cavern mouth's passage when
+  they close on a walker, so the walk, which tests the way in, finds them dead.
+- The Greyfang bats stand 80 cm apart: their wingless 10 cm capsules leave them clear.
