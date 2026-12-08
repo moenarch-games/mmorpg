@@ -276,10 +276,12 @@ impl Collider {
         let (_, r) = mmorpg_core::physics::Trim { bottom, top, side }
             .capsule(Vec3i::new(half[0], half[1], half[2]));
         let height = 2. * half[1] as f32;
+        let bottom = trim[0] as f32;
         Self {
             r: r * CM_PER_UNIT,
-            bottom: trim[0] as f32 * CM_PER_UNIT,
-            top: (height - trim[1] as f32) * CM_PER_UNIT,
+            bottom: bottom * CM_PER_UNIT,
+            // A body wider than tall is a ball on its feet, above its box (#1692).
+            top: (height - trim[1] as f32).max(bottom + 2. * r) * CM_PER_UNIT,
         }
     }
 

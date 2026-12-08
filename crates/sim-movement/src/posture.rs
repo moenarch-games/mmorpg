@@ -112,7 +112,8 @@ pub fn settle(world: &mut World, body: BodyId, posture: Posture) -> Result<Settl
 /// shrinks at once and grows only into room a cast of its own capsule finds clear of fixed
 /// bodies (anything not moving: the ground, terrain, walls, props and platforms). The top and
 /// bottom grow first, at the narrower width; then the side, all at once where the wider capsule
-/// overlaps no fixed body ([`side_room`]). A body without a trim that keeps none casts nothing.
+/// overlaps no other body, moving ones included ([`side_room`]). A body without a trim that
+/// keeps none casts nothing.
 ///
 /// # Errors
 /// Fails when the physics world does, for example for a body that is not moving.
@@ -197,9 +198,10 @@ pub fn restore_to(world: &mut World, body: BodyId, want: Trim) -> Result<Settled
 
 /// Whether body `body`'s capsule can widen to `wider`'s (#1692), and how many whole units it
 /// is raised to: the wider capsule, raised as far as it widens plus [`GROW_SKIN_UNITS`], is cast
-/// down that far against fixed bodies. Where it starts overlapping one (a wall beside it) there
-/// is no room, and the body stays narrow; else it comes up only as far as the wider capsule
-/// needs to clear the ground under it (none on the flat, a little on a slope). One cast.
+/// down that far against every other body. Where it starts overlapping one (a wall, or a player
+/// or creature beside it, which a wider capsule would start its next move inside) there is no
+/// room, and the body stays narrow; else it comes up only as far as the wider capsule needs to
+/// clear the ground under it (none on the flat, a little on a slope). One cast.
 fn side_room(world: &World, body: BodyId, wider: Trim, casts: &mut u8) -> Option<u16> {
     let current = world.body(body)?;
     let (half_segment, radius) = wider.capsule(current.half_extents());
@@ -209,10 +211,9 @@ fn side_room(world: &World, body: BodyId, wider: Trim, casts: &mut u8) -> Option
     #[allow(clippy::cast_possible_truncation)]
     let half = |value: f32| value.ceil() as i32;
     let shape = Vec3i::new(half(radius), half(half_segment + radius), half(radius));
-    let fixed =
-        |other: BodyId| other != body && world.body(other).is_some_and(|other| !other.is_moving());
+    let other = |other: BodyId| other != body && world.body(other).is_some();
     *casts += 1;
-    let Some(hit) = world.cast_shape([x, y + need, z], shape, [0.0, -need, 0.0], fixed) else {
+    let Some(hit) = world.cast_shape([x, y + need, z], shape, [0.0, -need, 0.0], other) else {
         return Some(0);
     };
     if hit.fraction <= 0.0 {

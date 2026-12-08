@@ -21,7 +21,8 @@
 //! generated tables differ from those [`INPUTS`] fingerprints.
 //!
 //! **Collision** (#1692 slice 6) is derived from it: a beast's capsule radius is half its idle
-//! width ([`collision_half_width`]), its height the body's one height.
+//! width ([`collision_half_width`]), its height the body's one height (a body wider than tall
+//! is a ball as wide as it).
 
 use super::{BodyPart, BodyPlan};
 use crate::melee::{StrikeVariant, WeaponFamily};
@@ -62,19 +63,26 @@ pub const fn footprint_half_width(plan: BodyPlan, height_cm: i32) -> Option<i32>
 /// The radius (cm) a `plan` body `height_cm` tall collides at, when its capsule takes it from
 /// the body's width ([`CollisionShape::RadiusFromWidth`], owner decision Atlas 5.2.i1692): half
 /// its idle width, so its muzzle and tail overhang the capsule by half its length less its
-/// width. The capsule is the body's one height.
+/// width. The capsule is the body's one height, or for a body wider than it is tall (the
+/// spider, lurker, adder, bat, crayfish, badger and toad: [`is_collision_ball`]) a ball as wide
+/// as the body, taller than it (owner decision 2026-12-08 on #1692).
 ///
-/// `None` for an upright body, a plan with no measured footprint, and a body wider than it is
-/// tall, whose radius would pass half its height (the spider, lurker, adder, bat, crayfish,
-/// badger and toad): no rule decides those yet, so their templates keep their authored box.
+/// `None` for an upright body and a plan with no measured footprint.
 #[must_use]
 pub const fn collision_half_width(plan: BodyPlan, height_cm: i32) -> Option<i32> {
     let CollisionShape::RadiusFromWidth = collision_shape(plan) else {
         return None;
     };
-    match footprint_half_width(plan, height_cm) {
-        Some(half) if 2 * half <= height_cm => Some(half),
-        _ => None,
+    footprint_half_width(plan, height_cm)
+}
+
+/// Whether a `plan` body `height_cm` tall collides as a ball wider than it is tall
+/// ([`collision_half_width`]): its capsule's top stands above the body's.
+#[must_use]
+pub const fn is_collision_ball(plan: BodyPlan, height_cm: i32) -> bool {
+    match collision_half_width(plan, height_cm) {
+        Some(half) => 2 * half > height_cm,
+        None => false,
     }
 }
 
@@ -108,6 +116,10 @@ pub enum CollisionShape {
     /// body's muzzle and tail overhang it by an accepted, checked amount, half its length less
     /// its width.
     RadiusFromWidth,
+    /// Its template's authored box, pending an owner decision (#1692 slice 6): the cave bat,
+    /// whose ball as wide as its wings would hold it further from a player than its bite
+    /// reaches.
+    Authored,
 }
 
 /// The idle body's extent about its vertical axis at the first idle frame, in thousandths of its

@@ -19,7 +19,9 @@
 //! canonical ([`CanonicalBoulder`]), so a restored zone continues a roll exactly.
 
 use crate::entity::{EntityRef, body_id, is_unit_body};
-use crate::physics::{BodyId, DebrisBody, PieceShape, RigidBody, Vec3i, capsule_dimensions};
+use crate::physics::{
+    BodyId, DebrisBody, PieceShape, RigidBody, Vec3i, capsule_dimensions, capsule_lift,
+};
 use crate::zone::physics_error;
 use crate::{CreatureId, PlayerId, ZoneError, ZoneSimulation};
 
@@ -91,6 +93,8 @@ fn length(vector: [f32; 3]) -> f32 {
 fn touches(centre: [f32; 3], radius: f32, unit: &RigidBody) -> bool {
     let (half_segment, unit_radius) = capsule_dimensions(unit.half_extents());
     let [ux, uy, uz] = unit.exact_position();
+    // A wide body's ball stands on its feet (#1692).
+    let uy = uy + capsule_lift(unit.half_extents());
     let closest_y = centre[1].clamp(uy - half_segment, uy + half_segment);
     let (dx, dy, dz) = (centre[0] - ux, centre[1] - closest_y, centre[2] - uz);
     let reach = radius + unit_radius + CONTACT_MARGIN_UNITS;

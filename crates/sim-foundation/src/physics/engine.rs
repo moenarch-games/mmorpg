@@ -1005,9 +1005,10 @@ impl World {
                     continue;
                 };
                 if result.translation != Vector::ZERO || result.depenetration != Vector::ZERO {
-                    // A trimmed capsule (#1605) sits its rise above the body's centre; an
-                    // untrimmed one's rise is zero, which leaves its position exact.
-                    let rise = body.trim.rise();
+                    // A trimmed capsule (#1605) or a wide body's ball (#1692) sits its rise
+                    // above the body's centre; any other one's rise is zero, which leaves its
+                    // position exact.
+                    let rise = body.rise();
                     body.position = self
                         .engine
                         .body(result.body)
@@ -1433,11 +1434,14 @@ impl World {
         centre: [f32; 3],
         half_extents: [f32; 3],
     ) -> Result<Vec<BodyId>, PhysicsError> {
-        let radius = half_extents[0].max(half_extents[2]).min(half_extents[1]);
+        // As `capsule_dimensions` and `capsule_lift`: a wide body is a ball on its feet (#1692).
+        let radius = half_extents[0].max(half_extents[2]);
         let half_height = (half_extents[1] - radius).max(0.0);
+        let lift = (radius - half_extents[1]).max(0.0);
+        let [x, y, z] = centre;
         self.overlap_pose(QueryPose::new(
             Shape::capsule(half_height, radius),
-            vector(centre),
+            vector([x, y + lift, z]),
         ))
     }
 
@@ -1549,7 +1553,9 @@ impl World {
         if translation == [0.0; 3] {
             return None;
         }
-        let pose = QueryPose::new(capsule(half_extents), vector(origin));
+        let [x, y, z] = origin;
+        let lift = super::capsule_lift(half_extents);
+        let pose = QueryPose::new(capsule(half_extents), vector([x, y + lift, z]));
         self.cast_pose(pose, translation, QueryFilter::default(), accept)
     }
 

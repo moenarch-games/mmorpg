@@ -30,6 +30,14 @@ const OVERHANG_PERCENT: i32 = 5;
 /// The air beside the idle body, inside the capsule (percent of the height).
 const AIR_PERCENT: i32 = 10;
 
+/// The bodies wider than they are tall, which collide as a ball as wide as they are and taller
+/// than they are (owner decision 2026-12-08 on #1692): their capsule's extra height is
+/// accepted, and no other body's. The bat keeps its authored box until the owner decides
+/// (`CollisionShape::Authored`).
+const BALLS: &[&str] = &[
+    "Spider", "Lurker", "Adder", "Crayfish", "Toad", "Badger",
+];
+
 /// Known failures, by body, clip and check. Only shrinks (#1692 slices 2–7 fix them).
 #[rustfmt::skip]
 const KNOWN: &[(&str, &str, &str)] = &[
@@ -565,7 +573,23 @@ fn failures() -> Vec<Failure> {
         let [radius, top] = body.capsule.map(i32::from);
         let [mesh_top, half_width, half_length] = body.idle.map(i32::from);
         let limit = percent(h, COLLISION_TOP_PERCENT);
-        if (top - mesh_top).abs() as f32 > limit {
+        // A body wider than tall collides as a ball as wide as it (owner decision 2026-12-08):
+        // its top is the ball's, above the body, for exactly the bodies `BALLS` names.
+        let ball = 2 * radius > i32::from(h);
+        if ball != BALLS.contains(&body.body) {
+            let what = if ball {
+                format!("a {radius} cm ball on a {h} cm body, not named in BALLS")
+            } else {
+                format!("named in BALLS, but its {radius} cm radius fits its {h} cm height")
+            };
+            fail(body.body, "idle", "collision.ball", what);
+        }
+        if ball {
+            if top != 2 * radius {
+                let what = format!("ball top {top} cm, its diameter {} cm", 2 * radius);
+                fail(body.body, "idle", "collision.top", what);
+            }
+        } else if (top - mesh_top).abs() as f32 > limit {
             let what = format!("capsule top {top} cm, idle mesh top {mesh_top} cm (±{limit})");
             fail(body.body, "idle", "collision.top", what);
         }
@@ -579,12 +603,12 @@ fn failures() -> Vec<Failure> {
         }
         let overhang = half_length - radius;
         let accepted = match collision_shape(body.plan) {
-            CollisionShape::Upright => 0,
+            CollisionShape::Upright | CollisionShape::Authored => 0,
             CollisionShape::RadiusFromWidth => (half_length - half_width).max(0),
         };
         let limit = percent(h, OVERHANG_PERCENT);
         let off = match collision_shape(body.plan) {
-            CollisionShape::Upright => overhang - accepted,
+            CollisionShape::Upright | CollisionShape::Authored => overhang - accepted,
             CollisionShape::RadiusFromWidth => (overhang - accepted).abs(),
         };
         if off as f32 > limit {

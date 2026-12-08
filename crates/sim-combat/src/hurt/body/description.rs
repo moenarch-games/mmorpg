@@ -52,7 +52,7 @@ pub const fn collision_shape(plan: BodyPlan) -> CollisionShape {
         BodyPlan::Lurker => CollisionShape::RadiusFromWidth,
         BodyPlan::Lynx => CollisionShape::RadiusFromWidth,
         BodyPlan::Adder => CollisionShape::RadiusFromWidth,
-        BodyPlan::Bat => CollisionShape::RadiusFromWidth,
+        BodyPlan::Bat => CollisionShape::Authored,
         BodyPlan::Crayfish => CollisionShape::RadiusFromWidth,
         BodyPlan::Stag => CollisionShape::RadiusFromWidth,
         BodyPlan::Badger => CollisionShape::RadiusFromWidth,
