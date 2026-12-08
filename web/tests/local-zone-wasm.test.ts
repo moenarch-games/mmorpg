@@ -136,7 +136,11 @@ describe("WASM local zone host", () => {
         // The mouth's cave spiders close to their own bite (#1307) and stand in the passage, so the
         // Warden fights its way in: it swings at a living spider within its slash's 1.6 m (#1315),
         // else walks north. The camp's Redbrands close to their swords' reach (#1539) and the Brute's
-        // shield turns a frontal swing, so it walks on past them.
+        // shield turns a frontal swing, so it walks on past them. With the movement ramps (#1763)
+        // the spider fight leaves it by the mouth's west wall with Redbrand 650 standing at sword
+        // reach right ahead, which body-blocks every northward heading: when a walk past the
+        // spiders gains no ground it sidesteps east for half a second, as a player would, instead
+        // of trading blows it cannot win. The test is about the authored mouth, not that fight.
         let sequence = 1;
         const send = (command: Parameters<typeof encodeCommand>[0]) => {
           expect(zone.submit(player, sequence, encodeCommand(command))).toBe(true);
@@ -144,6 +148,8 @@ describe("WASM local zone host", () => {
         };
         send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
         let walking = true;
+        let checkedZ = start.position[2];
+        let sidestep = 0;
         for (let tick = 0; tick < t30(1_500); tick += 1) {
           const view = decodeSnapshot(zone.projection(player));
           const me = view.entities.find((entity) => entity.kind === "player" && entity.entityId === player);
@@ -158,6 +164,18 @@ describe("WASM local zone host", () => {
           } else if (!foe && !walking) {
             walking = true;
             send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
+          } else if (walking && tick % 15 === 0 && view.entities.every((entity) =>
+            !CAVE_SPIDERS.includes(entity.entityId) || entity.kind !== "creature" || entity.flags.dead)) {
+            if (sidestep > 0) {
+              sidestep -= 15;
+              if (sidestep === 0) {
+                send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
+              }
+            } else if (me.position[2] - checkedZ < 5) {
+              sidestep = 30;
+              send({ kind: "move", forward: 1, strafe: 0, facing: EAST });
+            }
+            checkedZ = me.position[2];
           }
           zone.tick();
         }
