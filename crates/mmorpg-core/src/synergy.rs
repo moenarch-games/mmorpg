@@ -7,19 +7,21 @@
 //! - **Condition.** An aura of a kind from anyone (any Root, Chilled, Exposed, Judged, a stun),
 //!   or the caster's own aura of one ability (its Serpent Sting, Poisoned Blade, Corruption). No
 //!   condition always holds.
-//! - **Payoff**, in this order: a refund of class resource; the matched damage over time
-//!   detonated (its undelivered rest dealt at once) or the matched auras consumed; the matched
-//!   aura refreshed; a status applied (Chilled, Exposed, Judged, a bleed). The hit's damage
-//!   percent, leech and a chain's extra jumps go back to the effect that asked.
-//! - A cast's time is read from the selection when the cast starts ([`cast_ticks`]); the rest
-//!   is read on the unit when the effect lands, so a combo is server-authoritative and
-//!   deterministic like every other outcome.
+//! - **Payoff**, in this order: a refund of class resource and of the ability's own running
+//!   cooldown; the matched damage over time detonated (its undelivered rest dealt at once) or the
+//!   matched auras consumed; the matched aura refreshed; a status applied (Chilled, Exposed,
+//!   Judged, a bleed). The hit's damage percent, leech and a chain's extra jumps go back to the
+//!   effect that asked.
+//! - Everything is read on the unit when the effect lands, so a combo is server-authoritative
+//!   and deterministic like every other outcome.
 //!
 //! The shared statuses work everywhere: Exposed raises the damage its bearer takes from anyone
 //! ([`ZoneSimulation::exposed`]), Chilled slows movement like a snare (`aura::speed_percent`) and
 //! holds a creature's wind-up countdown on some ticks ([`windup_held`]).
 
-use crate::ability::{Ability, AbilityEffect, AuraKind, CastTime, Combo, ComboCondition, scaled};
+use crate::ability::{Ability, AbilityEffect, AuraKind, ComboCondition, scaled};
+#[cfg(test)]
+use crate::ability::Combo;
 use crate::aura::Aura;
 use crate::{EntityRef, PlayerId, ZoneError, ZoneEvent, ZoneSimulation};
 
@@ -55,27 +57,11 @@ fn matches(condition: ComboCondition, caster: EntityRef, aura: &Aura) -> bool {
 }
 
 /// Whether `combo`'s condition holds on a unit bearing `auras`, for `caster`.
-pub(crate) fn holds(combo: &Combo, caster: EntityRef, auras: &[Aura]) -> bool {
+#[cfg(test)]
+fn holds(combo: &Combo, caster: EntityRef, auras: &[Aura]) -> bool {
     combo
         .condition
         .is_none_or(|condition| auras.iter().any(|aura| matches(condition, caster, aura)))
-}
-
-/// The ticks `ability` casts for from `caster` at a unit bearing `auras`: its cast time, or
-/// shortened by the first combo whose condition holds (Aimed Shot at a snared target).
-pub(crate) fn cast_ticks(ability: &Ability, caster: EntityRef, auras: &[Aura]) -> u16 {
-    let CastTime::Cast(total) = ability.cast else {
-        return ability.cast.ticks();
-    };
-    ability
-        .combos
-        .iter()
-        .find(|combo| combo.cast_percent < 100 && holds(combo, caster, auras))
-        .map_or(total, |combo| {
-            u16::try_from(u32::from(total) * u32::from(combo.cast_percent) / 100)
-                .unwrap_or(total)
-                .max(1)
-        })
 }
 
 /// The share of a creature wind-up Chilled adds, in percent: the strongest Chilled's.
@@ -173,6 +159,20 @@ impl ZoneSimulation {
             payoff.leech_percent += u32::from(combo.leech_percent);
             payoff.extra_jumps = payoff.extra_jumps.saturating_add(combo.extra_jumps);
             self.refund(player_id, combo.refund);
+            if combo.cooldown_percent < 100 {
+                self.update_player(player_id, |player| {
+                    for cooldown in &mut player.cooldowns {
+                        if cooldown.ability == ability.id {
+                            cooldown.remaining = u16::try_from(
+                                u32::from(cooldown.remaining) * u32::from(combo.cooldown_percent)
+                                    / 100,
+                            )
+                            .unwrap_or(cooldown.remaining);
+                        }
+                    }
+                    player.cooldowns.retain(|cooldown| cooldown.remaining > 0);
+                });
+            }
             if combo.detonate || combo.consume {
                 for aura in &matched {
                     self.remove_aura(victim, *aura);
@@ -309,16 +309,6 @@ mod tests {
         // Two of five pulses delivered: 20 of 50.
         let later = aura(ids::SERPENT_STING, 1, spec.duration - 2 * spec.period, 50);
         assert_eq!(undelivered(&later), 30);
-    }
-
-    #[test]
-    fn an_aimed_shot_casts_in_half_the_time_at_a_snared_target() {
-        let aimed = crate::ability_by_id(ids::AIMED_SHOT).unwrap();
-        let caster = EntityRef::Player(1);
-        let snare = [aura(ids::CONCUSSIVE_SHOT, 2, 60, 50)];
-        let full = aimed.cast.ticks();
-        assert_eq!(cast_ticks(aimed, caster, &[]), full);
-        assert_eq!(cast_ticks(aimed, caster, &snare), full / 2);
     }
 
     #[test]

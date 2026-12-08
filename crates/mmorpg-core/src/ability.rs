@@ -442,8 +442,8 @@ pub struct Combo {
     pub condition: Option<ComboCondition>,
     /// The hit's damage in percent.
     pub damage_percent: u16,
-    /// The cast time in percent, read from the selection when the cast starts.
-    pub cast_percent: u16,
+    /// The ability's own running cooldown, in percent, once it lands.
+    pub cooldown_percent: u16,
     /// More jumps for a chain.
     pub extra_jumps: u8,
     /// Class resource given back.

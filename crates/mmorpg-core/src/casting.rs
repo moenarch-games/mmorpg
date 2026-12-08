@@ -368,19 +368,10 @@ impl ZoneSimulation {
                 } else {
                     None
                 };
-                // A combo may shorten the cast at the unit it aims at (Aimed Shot at a snared
-                // one, #1771): the cast starts that far along, so it ends sooner.
-                let aimed = target
-                    .or(selection)
-                    .filter(|&unit| self.attackable_by_player(player_id, unit));
-                let ticks = aimed.map_or(ticks, |unit| {
-                    crate::synergy::cast_ticks(ability, source, self.auras_of(unit))
-                });
-                let elapsed = ability.cast.ticks() - ticks;
                 self.update_player(player_id, |player| {
                     player.cast = Some(CastState {
                         ability: ability.id,
-                        elapsed,
+                        elapsed: 0,
                         target,
                         point,
                     });

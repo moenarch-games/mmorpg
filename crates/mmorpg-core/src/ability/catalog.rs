@@ -366,7 +366,7 @@ struct ComboSource {
     #[serde(default)]
     damage_percent: Option<u16>,
     #[serde(default)]
-    cast_percent: Option<u16>,
+    cooldown_percent: Option<u16>,
     #[serde(default)]
     extra_jumps: u8,
     #[serde(default)]
@@ -1153,11 +1153,9 @@ fn resolve_combos(
         if damage_percent == 0 {
             return Err("a combo's damage percent is positive".into());
         }
-        let cast_percent = source.cast_percent.unwrap_or(100);
-        if !(1..=100).contains(&cast_percent)
-            || (cast_percent < 100 && !matches!(ability.cast, CastTime::Cast(_)))
-        {
-            return Err("a combo shortens only a cast, to 1..=100 percent".into());
+        let cooldown_percent = source.cooldown_percent.unwrap_or(100);
+        if cooldown_percent > 100 || (cooldown_percent < 100 && ability.cooldown == 0) {
+            return Err("a combo shortens only a cooldown, to 0..=100 percent".into());
         }
         if source.extra_jumps > 0 && !matches!(ability.effect, AbilityEffect::Chain { .. }) {
             return Err("a combo adds jumps only to a chain".into());
@@ -1168,7 +1166,7 @@ fn resolve_combos(
                 .map(|name| &*Box::leak(name.into_boxed_str())),
             condition,
             damage_percent,
-            cast_percent,
+            cooldown_percent,
             extra_jumps: source.extra_jumps,
             refund: source.refund,
             leech_percent: source.leech_percent,

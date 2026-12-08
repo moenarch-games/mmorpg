@@ -548,8 +548,8 @@ pub fn combo_lines(ability: &Ability) -> Vec<String> {
                 ),
             };
             let mut payoffs = Vec::new();
-            if combo.cast_percent < 100 {
-                payoffs.push(format!("{}% shorter cast", 100 - combo.cast_percent));
+            if combo.cooldown_percent < 100 {
+                payoffs.push(format!("{}% of its cooldown back", 100 - combo.cooldown_percent));
             }
             match combo.damage_percent {
                 100 => {}

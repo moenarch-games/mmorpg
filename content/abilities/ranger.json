@@ -11,7 +11,7 @@
       "range": { "hostile": 3000 },
       "projectile": "arrow",
       "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 8 },
-      "combos": [{ "name": "Steady Aim", "when": { "status": "snare" }, "cast_percent": 50 }]
+      "combos": [{ "name": "Steady Aim", "when": { "status": "snare" }, "cooldown_percent": 50 }]
     },
     "serpent-sting": {
       "id": 6,

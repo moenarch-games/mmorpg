@@ -9,8 +9,8 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::golden::t30;
 use mmorpg_core::{
-    AbilityId, Aura, CreatureId, EntityRef, ZoneCommand, ZoneEvent, ZoneId,
-    ZoneSimulation, ability_by_id,
+    AbilityId, Aura, CreatureBehaviour, CreatureId, CreatureTemplate, EntityRef, ZoneCommand,
+    ZoneEvent, ZoneId, ZoneSimulation, ability_by_id,
 };
 use support::{arena, classes};
 
@@ -24,7 +24,14 @@ const ROGUE: u8 = 4;
 const CLERIC: u8 = 5;
 const DRUID: u8 = 6;
 
-/// One max-level player of a class facing sturdy wolves north of it, with every event it saw.
+/// West of the player, within melee reach (the spawn grid lies east and north).
+const MELEE: [i32; 2] = [-150, 0];
+/// West, within a nova's or breath's 8 m.
+const NEAR: [i32; 2] = [-400, 0];
+/// North, beyond the spawn grid, within every 30 m reach.
+const RANGED: [i32; 2] = [0, 2_500];
+
+/// One max-level player of a class with sturdy wolves around it, and every event it saw.
 struct Fight {
     zone: ZoneSimulation,
     sequence: u32,
@@ -32,15 +39,31 @@ struct Fight {
 }
 
 impl Fight {
-    /// A fight of `class` against wolves at `wolves` (offsets from the player; the first is the
-    /// target, selected), with `auras` resting on the target, `resource` and `health` lost.
+    /// A fight of `class` against neutral wolves at `wolves` (the first is the target, selected),
+    /// with `auras` resting on the target, the player's resource set to `resource` and `hurt`
+    /// health lost.
     fn new(class: u8, wolves: &[[i32; 2]], auras: &[Aura], resource: Option<u16>, hurt: u32) -> Self {
+        Self::of(CreatureBehaviour::Neutral, class, wolves, auras, resource, hurt)
+    }
+
+    fn of(
+        behaviour: CreatureBehaviour,
+        class: u8,
+        wolves: &[[i32; 2]],
+        auras: &[Aura],
+        resource: Option<u16>,
+        hurt: u32,
+    ) -> Self {
         let spawns = wolves
             .iter()
             .enumerate()
             .map(|(index, &at)| arena::spawn(u32::try_from(index).unwrap() + 1, arena::WOLF, at))
             .collect();
-        let content = classes::arena(vec![arena::wolf(5_000, [1, 1])], spawns);
+        let wolf = CreatureTemplate {
+            behaviour,
+            ..arena::wolf(5_000, [1, 1])
+        };
+        let content = classes::arena(vec![wolf], spawns);
         let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
         zone.add_player(1).unwrap();
         let zone = classes::at_level(zone, 1, 10);
@@ -52,15 +75,22 @@ impl Fight {
         fight.send(ZoneCommand::ChooseClass { class, sex: 1 });
         fight.send(ZoneCommand::SelectTarget(Some(TARGET)));
         fight.tick();
-        let mut state = fight.zone.snapshot().unwrap();
-        state.creatures[0].abilities.auras = auras.to_vec();
-        let me = &mut state.players[0].combat;
-        if let Some(resource) = resource {
-            me.abilities.resource = resource;
-        }
-        me.health -= hurt;
-        fight.zone = ZoneSimulation::from_snapshot(state, Arc::clone(fight.zone.content())).unwrap();
+        fight.restore(|state| {
+            state.creatures[0].abilities.auras = auras.to_vec();
+            let me = &mut state.players[0].combat;
+            if let Some(resource) = resource {
+                me.abilities.resource = resource;
+            }
+            me.health -= hurt;
+        });
         fight
+    }
+
+    /// The zone restored from its snapshot after `change`.
+    fn restore(&mut self, change: impl FnOnce(&mut mmorpg_core::CanonicalZoneSnapshot)) {
+        let mut state = self.zone.snapshot().unwrap();
+        change(&mut state);
+        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
     }
 
     fn send(&mut self, command: ZoneCommand) {
@@ -68,11 +98,20 @@ impl Fight {
         self.zone.apply_command(1, self.sequence, command).unwrap();
     }
 
+    /// Uses `ability` facing the target.
     fn use_ability(&mut self, ability: AbilityId) {
+        let state = self.zone.snapshot().unwrap();
+        let [x, _, z] = state.players[0].position;
+        let [tx, _, tz] = state.creatures[0].position;
+        #[allow(clippy::cast_possible_truncation)]
+        let facing = mmorpg_core::trig::yaw_from_vector(
+            ((tx - x) * 100.0) as i32,
+            ((tz - z) * 100.0) as i32,
+        );
         self.send(ZoneCommand::UseAbility {
             ability: ability.get(),
             target: None,
-            facing: None,
+            facing,
         });
     }
 
@@ -141,6 +180,17 @@ impl Fight {
     fn resource(&self) -> u16 {
         self.zone.snapshot().unwrap().players[0].combat.abilities.resource
     }
+
+    /// The player's running cooldown of `ability`.
+    fn cooldown(&self, ability: AbilityId) -> u16 {
+        self.zone.snapshot().unwrap().players[0]
+            .combat
+            .abilities
+            .cooldowns
+            .iter()
+            .find(|cooldown| cooldown.ability == ability)
+            .map_or(0, |cooldown| cooldown.remaining)
+    }
 }
 
 /// `ability`'s aura from the player, fresh, holding `amount`.
@@ -157,9 +207,6 @@ fn aura(ability: AbilityId, amount: u16) -> Aura {
 fn rooted() -> Aura {
     aura(ids::FROST_NOVA, 0)
 }
-
-const MELEE: [i32; 2] = [0, 150];
-const RANGED: [i32; 2] = [0, 1_500];
 
 #[test]
 fn shield_bash_and_gouge_leave_the_target_exposed_and_exposed_takes_more_from_anyone() {
@@ -185,7 +232,8 @@ fn shield_bash_and_gouge_leave_the_target_exposed_and_exposed_takes_more_from_an
 fn heroic_strike_on_a_stunned_target_refunds_rage() {
     let strike = |auras: &[Aura]| {
         let mut fight = Fight::new(WARDEN, &[MELEE], auras, Some(50), 0);
-        fight.cast(ids::HEROIC_STRIKE);
+        fight.use_ability(ids::HEROIC_STRIKE);
+        fight.ticks(t30(30));
         assert!(fight.dealt(TARGET) > 0);
         fight.resource()
     };
@@ -195,7 +243,7 @@ fn heroic_strike_on_a_stunned_target_refunds_rage() {
 #[test]
 fn frost_nova_breath_and_blizzard_chill_what_they_hit() {
     for ability in [ids::FROST_NOVA, ids::FROST_BREATH, ids::BLIZZARD] {
-        let at = if ability == ids::BLIZZARD { RANGED } else { [0, 400] };
+        let at = if ability == ids::BLIZZARD { RANGED } else { NEAR };
         let mut fight = Fight::new(ARCANIST, &[at], &[], None, 0);
         fight.use_ability(ability);
         fight.ticks(t30(40));
@@ -225,7 +273,7 @@ fn fire_blast_shatters_a_chilled_target() {
 
 #[test]
 fn chain_lightning_jumps_once_more_from_a_rooted_target() {
-    let wolves = [RANGED, [300, 1_800], [-300, 2_100], [300, 2_400]];
+    let wolves = [RANGED, [300, 2_800], [300, 3_400], [-300, 3_100]];
     let chain = |auras: &[Aura]| {
         let mut fight = Fight::new(ARCANIST, &wolves, auras, None, 0);
         fight.cast(ids::CHAIN_LIGHTNING);
@@ -239,15 +287,19 @@ fn chain_lightning_jumps_once_more_from_a_rooted_target() {
 
 #[test]
 fn piercing_shot_detonates_the_rangers_own_serpent_sting() {
-    let shot = |auras: &[Aura]| {
-        let mut fight = Fight::new(RANGER, &[RANGED], auras, Some(100), 0);
+    let shot = |auras: &[Aura], other: bool| {
+        let mut fight = Fight::new(RANGER, &[RANGED], &[], Some(100), 0);
+        if other {
+            fight.zone.add_player(2).unwrap();
+        }
+        fight.restore(|state| state.creatures[0].abilities.auras = auras.to_vec());
         fight.use_ability(ids::PIERCING_SHOT);
         // Long enough to land, short of the sting's first pulse.
         fight.ticks(t30(40));
         (fight.dealt(TARGET), fight.target_auras(ids::SERPENT_STING).len())
     };
-    let (plain, _) = shot(&[]);
-    let (mine, left) = shot(&[aura(ids::SERPENT_STING, 50)]);
+    let (plain, _) = shot(&[], false);
+    let (mine, left) = shot(&[aura(ids::SERPENT_STING, 50)], false);
     assert_eq!(mine, plain + 50, "the sting's whole rest at once");
     assert_eq!(left, 0);
     // Another Ranger's sting stays.
@@ -255,36 +307,23 @@ fn piercing_shot_detonates_the_rangers_own_serpent_sting() {
         caster: EntityRef::Player(2),
         ..aura(ids::SERPENT_STING, 50)
     };
-    let mut fight = Fight::new(RANGER, &[RANGED], &[], Some(100), 0);
-    fight.zone.add_player(2).unwrap();
-    let mut state = fight.zone.snapshot().unwrap();
-    state.creatures[0].abilities.auras = vec![theirs];
-    fight.zone = ZoneSimulation::from_snapshot(state, Arc::clone(fight.zone.content())).unwrap();
-    fight.use_ability(ids::PIERCING_SHOT);
-    fight.ticks(t30(40));
-    assert_eq!(fight.dealt(TARGET), plain);
-    assert_eq!(fight.target_auras(ids::SERPENT_STING).len(), 1);
+    assert_eq!(shot(&[theirs], true), (plain, 1));
 }
 
 #[test]
-fn aimed_shot_casts_in_half_the_time_at_a_snared_target() {
-    let cast = |auras: &[Aura]| {
+fn aimed_shot_at_a_snared_target_gets_half_its_cooldown_back() {
+    let shot = |auras: &[Aura]| {
         let mut fight = Fight::new(RANGER, &[RANGED], auras, Some(100), 0);
         fight.use_ability(ids::AIMED_SHOT);
-        let mut ticks = 0;
-        loop {
-            fight.tick();
-            ticks += 1;
-            if fight.zone.snapshot().unwrap().players[0].combat.abilities.cast.is_none() {
-                return ticks;
-            }
-        }
+        fight.ticks(t30(40));
+        assert!(fight.dealt(TARGET) > 0);
+        fight.cooldown(ids::AIMED_SHOT)
     };
-    let full = cast(&[]);
-    let snared = cast(&[aura(ids::CONCUSSIVE_SHOT, 50)]);
-    let total = ability_by_id(ids::AIMED_SHOT).unwrap().cast.ticks();
-    assert_eq!(full, u64::from(total));
-    assert_eq!(snared, u64::from(total / 2));
+    let plain = shot(&[]);
+    let snared = shot(&[aura(ids::CONCUSSIVE_SHOT, 50)]);
+    assert!(plain > 0);
+    // Halved when the arrow lands, then both run down together.
+    assert!(snared < plain * 2 / 3 && snared > 0, "{plain} → {snared}");
 }
 
 #[test]
@@ -313,20 +352,23 @@ fn drain_life_heals_half_again_from_its_own_corruption() {
     assert!(plain > 0);
     // Each pulse heals its drained health plus half again, rounded down per pulse.
     let fed = drain(&[aura(ids::CORRUPTION, 50)]);
-    assert!((plain * 3 / 2 - 3..=plain * 3 / 2).contains(&fed), "{plain} → {fed}");
+    assert!(
+        (plain * 3 / 2 - 3..=plain * 3 / 2).contains(&fed),
+        "{plain} → {fed}"
+    );
 }
 
 #[test]
 fn shadow_bolt_refreshes_its_own_corruption() {
     let duration = ability_by_id(ids::CORRUPTION).unwrap().aura().unwrap().duration;
     let worn = Aura {
-        remaining: 60,
+        remaining: 200,
         ..aura(ids::CORRUPTION, 50)
     };
     let mut fight = Fight::new(NECROMANCER, &[RANGED], &[worn], None, 0);
     fight.cast(ids::SHADOW_BOLT);
     let corruption = fight.target_auras(ids::CORRUPTION);
-    assert_eq!(corruption.len(), 1);
+    assert_eq!(corruption.len(), 1, "refreshed, not run out");
     assert!(corruption[0].remaining > duration - u16::try_from(t30(150)).unwrap());
 }
 
@@ -337,7 +379,7 @@ fn smite_judges_and_holy_beam_strikes_the_judged_harder_and_heals() {
     assert_eq!(fight.target_auras(ids::JUDGED).len(), 1);
 
     let beam = |auras: &[Aura]| {
-        let mut fight = Fight::new(CLERIC, &[[0, 1_000]], auras, Some(100), 200);
+        let mut fight = Fight::new(CLERIC, &[[-300, 1_000]], auras, Some(100), 200);
         fight.cast(ids::HOLY_BEAM);
         (fight.dealt(TARGET), fight.healed_by(ids::HOLY_BEAM))
     };
@@ -346,7 +388,10 @@ fn smite_judges_and_holy_beam_strikes_the_judged_harder_and_heals() {
     assert!(plain > 0);
     assert_eq!(unhealed, 0);
     // Four pulses, each 140 % rounded down.
-    assert!((plain * 140 / 100 - 4..=plain * 140 / 100).contains(&judged), "{plain} → {judged}");
+    assert!(
+        (plain * 140 / 100 - 4..=plain * 140 / 100).contains(&judged),
+        "{plain} → {judged}"
+    );
     assert!(healed > 0 && healed <= judged * 30 / 100);
 }
 
@@ -358,13 +403,15 @@ fn wrath_strikes_a_rooted_target_harder_and_savage_bite_makes_it_bleed() {
         fight.dealt(TARGET)
     };
     let plain = wrath(&[]);
+    assert!(plain > 0);
     assert_eq!(wrath(&[aura(ids::ENTANGLING_ROOTS, 0)]), plain * 140 / 100);
 
     let bite = |auras: &[Aura]| {
         let mut fight = Fight::new(DRUID, &[MELEE], auras, None, 0);
         fight.use_ability(ids::WOLF_FORM);
         fight.ticks(t30(60));
-        fight.cast(ids::SAVAGE_BITE);
+        fight.use_ability(ids::SAVAGE_BITE);
+        fight.ticks(t30(30));
         fight.target_auras(ids::BLEED).len()
     };
     assert_eq!(bite(&[]), 0);
@@ -372,15 +419,15 @@ fn wrath_strikes_a_rooted_target_harder_and_savage_bite_makes_it_bleed() {
 }
 
 #[test]
-fn a_chilled_creature_winds_up_longer_and_moves_slower() {
-    // A wolf that bites: measure from its first wind-up to its bite, chilled and not.
+fn a_chilled_wolf_winds_up_its_bite_longer() {
+    // An aggressive wolf beside the player: from its first wind-up to its bite, chilled and not.
     let windup = |auras: &[Aura]| {
-        let mut fight = Fight::new(WARDEN, &[MELEE], auras, Some(100), 0);
+        let mut fight = Fight::of(CreatureBehaviour::Aggressive, WARDEN, &[MELEE], auras, Some(0), 0);
         let mut began = None;
         for _ in 0..t30(600) {
             fight.tick();
-            let creature = &fight.zone.snapshot().unwrap().creatures[0];
-            match (began, creature.attack) {
+            let attack = fight.zone.snapshot().unwrap().creatures[0].attack;
+            match (began, attack) {
                 (None, Some(_)) => began = Some(fight.zone.current_tick()),
                 (Some(start), None) => return fight.zone.current_tick() - start,
                 _ => {}

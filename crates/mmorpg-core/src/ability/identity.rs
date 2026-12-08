@@ -344,7 +344,7 @@ fn combo_bytes(bytes: &mut Vec<u8>, combos: &[Combo]) {
         bytes.push(condition);
         bytes.extend_from_slice(&value.to_be_bytes());
         bytes.extend_from_slice(&combo.damage_percent.to_be_bytes());
-        bytes.extend_from_slice(&combo.cast_percent.to_be_bytes());
+        bytes.extend_from_slice(&combo.cooldown_percent.to_be_bytes());
         bytes.push(combo.extra_jumps);
         bytes.extend_from_slice(&combo.refund.to_be_bytes());
         bytes.extend_from_slice(&combo.leech_percent.to_be_bytes());
