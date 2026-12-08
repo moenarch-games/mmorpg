@@ -272,6 +272,9 @@ export class WorldView {
   #graphics: GraphicsPreferences | null = null;
   /** The roots last submitted to the renderer. */
   #submittedRoots = new Set<THREE.Object3D>();
+  /** Roots joining after the first world frame whose kit materials compiled (#1758), and those still compiling. */
+  readonly #rootsCompiled = new WeakSet<THREE.Object3D>();
+  readonly #rootsCompiling = new WeakSet<THREE.Object3D>();
   /** A root the running selection prebuild prepare leaves out: the turntable's figure (`#prepareEntry`). */
   #prepareWithout: THREE.Object3D | null = null;
   /** Authored hit/block bursts (#52) on zone-confirmed events; one permanent imported root. */
@@ -1657,6 +1660,29 @@ export class WorldView {
     });
   }
 
+  /**
+   * `roots` ready to draw (#1758): those already submitted, and those whose kit materials compiled. A root joining after
+   * the world's first frame (a kit streamed in, a figure arriving) first compiles its meshes' programs through
+   * `Lighting.prepareMaterials`, which links them in parallel off the frame, and joins the drawn roots once they linked,
+   * so no frame stalls compiling them.
+   */
+  #preparedRoots(roots: readonly THREE.Object3D[]): THREE.Object3D[] {
+    const joining = roots.filter((root) => !this.#submittedRoots.has(root) && !this.#rootsCompiled.has(root) && !this.#rootsCompiling.has(root));
+    if (joining.length > 0) {
+      for (const root of joining) { this.#rootsCompiling.add(root); }
+      void this.#lighting.prepareRoots(joining, this.#camera)
+        .catch((error: unknown) => console.warn("Preparing a joining root's programs failed.", error))
+        .finally(() => {
+          for (const root of joining) {
+            this.#rootsCompiling.delete(root);
+            this.#rootsCompiled.add(root);
+          }
+          this.#rootsStale = true;
+        });
+    }
+    return roots.filter((root) => this.#submittedRoots.has(root) || this.#rootsCompiled.has(root));
+  }
+
   /** Render: the root registry (rebuilt only on a change) and the frame go to the renderer. */
   #renderStage(frame: WorldFrame): void {
     if (this.#gpuDrawn) {
@@ -1691,11 +1717,15 @@ export class WorldView {
     // it; `renderImportedRoots` also draws a whole frame, so it runs only when the set of roots changes, not each time a
     // streamed cell, tile or group joins one (a doubled frame every few metres of walking).
     const detached = !this.#impacts.root.parent || !this.#kitEffects.root.parent || !this.#raidSmoke.root.parent || !this.#ambientLife.root.parent || !this.#raidSigns.root.parent;
-    if (detached || (this.#rootsStale && !sameRoots(roots, this.#submittedRoots))) {
-      this.#renderer.renderImportedRoots({ camera, roots: roots.slice() });
-      this.#submittedRoots = new Set(roots);
+    if (detached || this.#rootsStale) {
+      const ready = this.#preparedRoots(roots);
+      if (detached || !sameRoots(ready, this.#submittedRoots)) {
+        this.#renderer.renderImportedRoots({ camera, roots: ready });
+        this.#submittedRoots = new Set(ready);
+      }
+      // A root still compiling joins once it linked.
+      this.#rootsStale = ready.length !== roots.length;
     }
-    this.#rootsStale = false;
     const work = this.#renderer.render(rendererFrame);
     this.#lastWork = work;
     profilePhase("render");
