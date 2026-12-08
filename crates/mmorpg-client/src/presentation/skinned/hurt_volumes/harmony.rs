@@ -514,6 +514,8 @@ enum Shape {
     Pose(HurtPose),
     /// A track from the clip's start.
     Track(HurtTrack),
+    /// A beast's walk or run loop (#1692), the clip drawn at the zone's phase of each tick.
+    Gait(hurt::Gait),
     /// No volumes (a dead body).
     None,
 }
@@ -549,20 +551,22 @@ fn beast_clips(kind: Kind, character: &Model) -> Vec<BeastClip> {
         ticks(duration(clips.idle)),
         Shape::Pose(HurtPose::Stand),
     );
-    if clips.walk != clips.run {
-        add(
-            "walk",
-            vec![clips.walk],
-            ticks(duration(clips.walk)),
-            Shape::Pose(HurtPose::Move),
-        );
+    // A gait over one cycle of its loop at the rate the presenter plays it.
+    let available = |clip: &str| duration(clip) > 0.;
+    for (label, gait) in [("walk", hurt::Gait::Walk), ("run", hurt::Gait::Run)] {
+        let (clip, rate) = creature_gait(clips, &available, gait);
+        if gait == hurt::Gait::Walk && clips.walk == clips.run {
+            continue;
+        }
+        let cycle = hurt::loop_cycle(duration(clip));
+        let ticks = u64::from(cycle.div_ceil(u32::from(rate.max(1)))).clamp(1, 240);
+        let shape = if hurt::gait_track(plan, gait).is_some() {
+            Shape::Gait(gait)
+        } else {
+            Shape::Pose(HurtPose::Move)
+        };
+        add(label, vec![clip], ticks, shape);
     }
-    add(
-        "run",
-        vec![clips.run],
-        ticks(duration(clips.run)),
-        Shape::Pose(HurtPose::Move),
-    );
     if let (Some(family), Some(bites)) = (family(kind), clips.bites) {
         for heavy in [false, true] {
             let attack = if heavy {
@@ -694,7 +698,16 @@ fn audit_sized(
         let mut worst = Worst::default();
         for tick in 0..clip.ticks {
             let seconds = tick as f32 / 60.;
-            let (name, time) = at_time(character, &clip.timeline, seconds);
+            let (name, time) = match &clip.shape {
+                // The clip at the zone's phase, as the presenter pins it (gait clock offset 0).
+                &Shape::Gait(gait) => {
+                    let track = hurt::gait_track(plan, gait).expect("a measured gait");
+                    #[allow(clippy::cast_possible_truncation)]
+                    let time = hurt::loop_seconds(tick as f64, track.rate, track.cycle) as f32;
+                    (clip.timeline[0], time)
+                }
+                _ => at_time(character, &clip.timeline, seconds),
+            };
             // Posed as `posed` poses a beast: its model fitted to its height, here the body's.
             let full = pose_mesh(character, &[Layer::single(name, time)], |at| {
                 [
@@ -707,6 +720,7 @@ fn audit_sized(
                 &Shape::Pose(pose) => Some(PoseBlend::at(plan, pose)),
                 &Shape::Track(track) => PoseBlend::along(track, tick)
                     .or_else(|| Some(PoseBlend::at(plan, HurtPose::Stand))),
+                &Shape::Gait(gait) => PoseBlend::along(HurtTrack::Gait(plan, gait), tick),
                 Shape::None => None,
             };
             let caps = blend.map_or_else(Vec::new, |blend| caps_of(blend, hurt_cm));

@@ -15,9 +15,13 @@ use crate::{
 };
 
 /// Creatures chase at 5.7 m/s, slower than a running player.
-pub const CREATURE_RUN_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(570);
+pub const CREATURE_RUN_SPEED_UNITS_PER_SECOND: i32 = 570;
+pub const CREATURE_RUN_SPEED_SUBUNITS_PER_TICK: i32 =
+    crate::subunits_per_tick(CREATURE_RUN_SPEED_UNITS_PER_SECOND);
 /// Wandering creatures walk at 40 % of their run speed, rounded.
-pub const CREATURE_WALK_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(240);
+pub const CREATURE_WALK_SPEED_UNITS_PER_SECOND: i32 = 240;
+pub const CREATURE_WALK_SPEED_SUBUNITS_PER_TICK: i32 =
+    crate::subunits_per_tick(CREATURE_WALK_SPEED_UNITS_PER_SECOND);
 /// Evading creatures run home at 1.25 × their run speed, rounded up.
 pub const CREATURE_EVADE_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(720);
 /// Idle creatures wait 5–15 s between wander walks.

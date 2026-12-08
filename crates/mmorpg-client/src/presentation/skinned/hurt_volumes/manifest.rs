@@ -2,7 +2,8 @@
 //! description. Everything else (the volumes, the footprint, the striking part's path, the
 //! drawn blade) is measured from the shipped model and clips by the generator ([`super`]).
 //!
-//! - The joints whose vertices each volume fits ([`groups`]).
+//! - The joints whose vertices each volume fits ([`groups`]): a beast's two-joint leg is two
+//!   volumes (#1692), its upper leg and its shin with the paw, so neither spans the bent joint.
 //! - What each attack strikes with ([`striking_part`]): the jaw, a claw, a paw or the horns.
 //! - How the body collides ([`collision_shape`]): owner decision (Atlas 5.2.i1692), a beast's
 //!   capsule radius comes from its width and its muzzle and tail overhang by an accepted amount.
@@ -67,6 +68,34 @@ pub(super) const HEIGHTS: &[(BodyPlan, &str, u16)] = &[
 /// One volume: its part and the joints whose vertices it fits.
 pub(super) type Group = (BodyPart, &'static [&'static str]);
 
+/// Whether `kind`'s legs are split in two (#1692): each leg two [`groups`] in a row, its upper
+/// leg then its lower.
+const fn split_legs(kind: Kind) -> bool {
+    !matches!(
+        kind,
+        Kind::Ranger | Kind::Adder | Kind::Bat | Kind::Crayfish
+    )
+}
+
+/// `kind`'s [`groups`] with each split leg one volume again (#1692), as a creature's blow is
+/// measured until it strikes from its declared part.
+pub(super) fn whole_legs(kind: Kind) -> Vec<(BodyPart, Vec<&'static str>)> {
+    let mut whole: Vec<(BodyPart, Vec<&'static str>)> = Vec::new();
+    let mut upper = true;
+    for (part, joints) in groups(kind) {
+        if part == BodyPart::Leg && split_legs(kind) {
+            if !upper && let Some((_, leg)) = whole.last_mut() {
+                leg.extend_from_slice(joints);
+                upper = true;
+                continue;
+            }
+            upper = false;
+        }
+        whole.push((part, joints.to_vec()));
+    }
+    whole
+}
+
 const FINGERS_L: [&str; 20] = [
     "index_01_l",
     "index_02_l",
@@ -93,15 +122,21 @@ const FINGERS_L: [&str; 20] = [
 /// The volumes of `kind`, in order: the head and torso first, then the limbs left before right.
 pub(super) fn groups(kind: Kind) -> Vec<Group> {
     use BodyPart::{Arm, Head, Leg, Tail, Torso, Wing};
-    const QUADRUPED: [Group; 6] = [
+    // A two-joint leg is two volumes (#1692): its upper leg, then its shin and paw.
+    const QUADRUPED: [Group; 10] = [
         (Head, &["Head", "Jaw", "Neck", "EarL", "EarR"]),
         (Torso, &["Body", "Hips", "Chest"]),
-        (Leg, &["LegFL", "ShinFL", "PawFL"]),
-        (Leg, &["LegFR", "ShinFR", "PawFR"]),
-        (Leg, &["LegHL", "ShinHL", "PawHL"]),
-        (Leg, &["LegHR", "ShinHR", "PawHR"]),
+        (Leg, &["LegFL"]),
+        (Leg, &["ShinFL", "PawFL"]),
+        (Leg, &["LegFR"]),
+        (Leg, &["ShinFR", "PawFR"]),
+        (Leg, &["LegHL"]),
+        (Leg, &["ShinHL", "PawHL"]),
+        (Leg, &["LegHR"]),
+        (Leg, &["ShinHR", "PawHR"]),
     ];
-    const RUNNER: [Group; 6] = [
+    // The paws ride IK foot joints, which hold no volume.
+    const RUNNER: [Group; 10] = [
         (
             Head,
             &[
@@ -123,10 +158,14 @@ pub(super) fn groups(kind: Kind) -> Vec<Group> {
                 "FrontShoulder.R",
             ],
         ),
-        (Leg, &["FrontUpperLeg.L", "FrontLowerLeg.L"]),
-        (Leg, &["FrontUpperLeg.R", "FrontLowerLeg.R"]),
-        (Leg, &["BackLeg.L", "BackUpperLeg.L", "BackLowerLeg.L"]),
-        (Leg, &["BackLeg.R", "BackUpperLeg.R", "BackLowerLeg.R"]),
+        (Leg, &["FrontUpperLeg.L"]),
+        (Leg, &["FrontLowerLeg.L"]),
+        (Leg, &["FrontUpperLeg.R"]),
+        (Leg, &["FrontLowerLeg.R"]),
+        (Leg, &["BackLeg.L", "BackUpperLeg.L"]),
+        (Leg, &["BackLowerLeg.L"]),
+        (Leg, &["BackLeg.R", "BackUpperLeg.R"]),
+        (Leg, &["BackLowerLeg.R"]),
     ];
     match kind {
         Kind::Ranger => {
@@ -157,24 +196,24 @@ pub(super) fn groups(kind: Kind) -> Vec<Group> {
         Kind::Rat => vec![
             (Head, &["Neck", "Head"]),
             (Torso, &["Body", "Back", "Hips", "Torso", "Shoulders"]),
-            (
-                Leg,
-                &["FrontLeg.L", "FrontUpLeg.L", "FrontLowLeg.L", "FrontFoot.L"],
-            ),
-            (
-                Leg,
-                &["FrontLeg.R", "FrontUpLeg.R", "FrontLowLeg.R", "FrontFoot.R"],
-            ),
-            (
-                Leg,
-                &["BackLeg.L", "BackUpLeg.L", "BackLowLeg.L", "BackFoot.L"],
-            ),
-            (
-                Leg,
-                &["BackLeg.R", "BackUpLeg.R", "BackLowLeg.R", "BackFoot.R"],
-            ),
+            (Leg, &["FrontLeg.L", "FrontUpLeg.L", "FrontLowLeg.L"]),
+            (Leg, &["FrontFoot.L"]),
+            (Leg, &["FrontLeg.R", "FrontUpLeg.R", "FrontLowLeg.R"]),
+            (Leg, &["FrontFoot.R"]),
+            (Leg, &["BackLeg.L", "BackUpLeg.L", "BackLowLeg.L"]),
+            (Leg, &["BackFoot.L"]),
+            (Leg, &["BackLeg.R", "BackUpLeg.R", "BackLowLeg.R"]),
+            (Leg, &["BackFoot.R"]),
         ],
-        Kind::Boar | Kind::Bear | Kind::Ram | Kind::Badger | Kind::Lynx => QUADRUPED.to_vec(),
+        Kind::Boar | Kind::Bear | Kind::Ram | Kind::Badger => QUADRUPED.to_vec(),
+        Kind::Lynx => {
+            let mut groups = QUADRUPED.to_vec();
+            groups[6] = (Leg, &["LegHL", "ShinHL"]);
+            groups[7] = (Leg, &["PawHL"]);
+            groups[8] = (Leg, &["LegHR", "ShinHR"]);
+            groups[9] = (Leg, &["PawHR"]);
+            groups
+        }
         Kind::Lurker => {
             let mut groups = QUADRUPED.to_vec();
             groups.push((Tail, &["Tail1", "Tail2", "Tail3"]));
@@ -184,14 +223,22 @@ pub(super) fn groups(kind: Kind) -> Vec<Group> {
             (Head, &["FangL", "FangR"]),
             (Torso, &["Body"]),
             (Torso, &["Abdomen"]),
-            (Leg, &["LegL1", "ShinL1"]),
-            (Leg, &["LegL2", "ShinL2"]),
-            (Leg, &["LegL3", "ShinL3"]),
-            (Leg, &["LegL4", "ShinL4"]),
-            (Leg, &["LegR1", "ShinR1"]),
-            (Leg, &["LegR2", "ShinR2"]),
-            (Leg, &["LegR3", "ShinR3"]),
-            (Leg, &["LegR4", "ShinR4"]),
+            (Leg, &["LegL1"]),
+            (Leg, &["ShinL1"]),
+            (Leg, &["LegL2"]),
+            (Leg, &["ShinL2"]),
+            (Leg, &["LegL3"]),
+            (Leg, &["ShinL3"]),
+            (Leg, &["LegL4"]),
+            (Leg, &["ShinL4"]),
+            (Leg, &["LegR1"]),
+            (Leg, &["ShinR1"]),
+            (Leg, &["LegR2"]),
+            (Leg, &["ShinR2"]),
+            (Leg, &["LegR3"]),
+            (Leg, &["ShinR3"]),
+            (Leg, &["LegR4"]),
+            (Leg, &["ShinR4"]),
         ],
         Kind::Adder => vec![
             (Head, &["Head", "Jaw", "Tongue"]),
@@ -241,8 +288,10 @@ pub(super) fn groups(kind: Kind) -> Vec<Group> {
             (Torso, &["Body"]),
             (Arm, &["ArmFL", "HandFL"]),
             (Arm, &["ArmFR", "HandFR"]),
-            (Leg, &["ThighHL", "ShinHL", "FootHL"]),
-            (Leg, &["ThighHR", "ShinHR", "FootHR"]),
+            (Leg, &["ThighHL", "ShinHL"]),
+            (Leg, &["FootHL"]),
+            (Leg, &["ThighHR", "ShinHR"]),
+            (Leg, &["FootHR"]),
         ],
     }
 }

@@ -17,6 +17,10 @@
 //!   body the shared presenter draws at that tick of the zone's action (the strike fitted to the
 //!   zone's contact, its recovery, a roll's tumble). [`PoseBlend::along`] blends the two keys
 //!   either side of a tick, so the volumes follow the drawn body tick by tick.
+//! - **The loops (#1645, #1692).** A humanoid's idle, walk and run, and a beast's walk and
+//!   run, are measured evenly over their clip's cycle and keyed by the zone's clock (a beast's
+//!   offset by its id, [`gait_clock`]), which both clients phase the drawn clip by, so the
+//!   volumes swing with the drawn legs. A beast's two-joint legs are two volumes each.
 //! - **The tests.** A placed body ([`PlacedHurt`]) answers whether a weapon's slash, a creature's
 //!   striking body part, a swing's sector, an area or a projectile's flight reaches any of its
 //!   volumes. Pure integer geometry, so every host and the browser resolve it alike.
@@ -42,7 +46,8 @@ mod tracks;
 pub use bound::{CAST_TRACK_IDS, HurtBound, PlanBound, ROUNDING_UNITS, plan_bound};
 pub use shapes::{blow_point, measured_volumes};
 pub use tracks::{
-    ROLL_TURN, TRACK_STEP_TICKS, get_up_ticks, loop_track, reaction_ticks, track_keys,
+    ROLL_TURN, TRACK_STEP_TICKS, gait_track, get_up_ticks, loop_track, reaction_ticks,
+    track_keys,
 };
 
 /// What a volume is part of; labels for debugging and review only, every part takes the same
@@ -206,6 +211,46 @@ pub enum HurtTrack {
     /// A `plan` body's hit reaction (#1627; a beast's, #1672), from the tick of the blow, in
     /// the frame of its facing.
     Reaction(BodyPlan, crate::reaction::HitReaction),
+    /// A `plan` beast's walk or run (#1692): a loop like a humanoid's, its key the beast's
+    /// gait clock ([`gait_clock`]), which both clients phase the drawn gait by too.
+    Gait(BodyPlan, Gait),
+}
+
+/// How a beast travels (#1692), as both clients pick its gait clip from the projected motion:
+/// faster than [`RUN_GAIT_UNITS_PER_SECOND`] and not backing away it runs, else it walks.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum Gait {
+    Walk,
+    Run,
+}
+
+impl Gait {
+    pub const ALL: [Self; 2] = [Self::Walk, Self::Run];
+
+    /// The gait of a body travelling `x` and `z` whole units a tick (as projected), `backing`
+    /// away from its facing or not; `None` standing still.
+    #[must_use]
+    pub const fn of(x: i64, z: i64, backing: bool) -> Option<Self> {
+        if x == 0 && z == 0 {
+            return None;
+        }
+        let tick_hz = sim_foundation::TICK_HZ as i64;
+        let per_second = (x * x + z * z) * tick_hz * tick_hz;
+        let run = RUN_GAIT_UNITS_PER_SECOND as i64;
+        Some(if per_second > run * run && !backing {
+            Self::Run
+        } else {
+            Self::Walk
+        })
+    }
+}
+
+/// The clock a beast's gait loop is phased by (#1692): the zone tick, offset by a spread of
+/// its `unit` id, so a pack does not stride in lockstep. The zone keys the beast's volumes and
+/// both clients the drawn gait by it.
+#[must_use]
+pub const fn gait_clock(tick: u64, unit: u32) -> u64 {
+    tick.wrapping_add((unit as u64).wrapping_mul(2_654_435_761) % 65_536)
 }
 
 /// Which way a gait travels from the body's facing (#1645), as the clients pick its clip:
@@ -305,8 +350,9 @@ pub fn loop_seconds(tick: f64, rate: u16, cycle: u32) -> f64 {
     phase / 1_000. / f64::from(sim_foundation::TICK_HZ)
 }
 
-/// Ticks between two keys of `track`: every tick for a hit reaction (#1627), whose short, quick
-/// clip a blend over several ticks would trail, for a dodge roll, whose tumble turns the body
+/// Ticks between two keys of `track`: every tick for a hit reaction (#1627) and a creature's
+/// attack (#1692), whose short, quick clip (a beast's thin shins swinging) a blend over several
+/// ticks would trail, for a dodge roll, whose tumble turns the body
 /// over faster than a blend of keys three ticks apart follows, and for a running strike, whose
 /// first ticks blend the drawn body out of the run's stride within three ticks (#1692);
 /// [`TRACK_STEP_TICKS`] for the others.
@@ -314,6 +360,7 @@ pub fn loop_seconds(tick: f64, rate: u16, cycle: u32) -> f64 {
 pub const fn track_step(track: HurtTrack) -> u16 {
     match track {
         HurtTrack::Reaction(..)
+        | HurtTrack::Bite(..)
         | HurtTrack::Roll
         | HurtTrack::Strike(_, StrikeVariant::Running) => 1,
         _ => TRACK_STEP_TICKS,
@@ -335,7 +382,7 @@ pub fn roll_tail_yaw(facing: u16, turn: i16, since: u64) -> u16 {
 }
 
 /// The most volumes one body has.
-pub const MAX_VOLUMES: usize = 12;
+pub const MAX_VOLUMES: usize = 20;
 
 /// A practice dummy (Atlas 5.2.i1516): its post, its torso-wide body and its head, from its
 /// procedural model's proportions. It never moves, so every pose is this one.
@@ -412,13 +459,17 @@ impl PoseBlend {
     /// `tick` ticks into `track`: its two keys either side, blended. `None` once the track has
     /// run out, when the body is back in its resting pose.
     ///
-    /// A [`HurtTrack::Loop`]'s `tick` is the zone tick: its keys wrap round its cycle and it
+    /// A [`HurtTrack::Loop`]'s `tick` is the zone tick, a [`HurtTrack::Gait`]'s the beast's
+    /// [`gait_clock`]: its keys wrap round its cycle and it
     /// never runs out, `None` only when it was not measured. A jump holds its last key while
     /// the body is still falling.
     #[must_use]
     pub fn along(track: HurtTrack, tick: u64) -> Option<Self> {
         if let HurtTrack::Loop(motion) = track {
             return Self::looping(loop_track(motion)?, tick);
+        }
+        if let HurtTrack::Gait(plan, gait) = track {
+            return Self::looping(gait_track(plan, gait)?, tick);
         }
         let keys = track_keys(track);
         let step = u64::from(track_step(track));
@@ -1143,5 +1194,38 @@ mod tests {
             }
         }
         assert!(measured > 0);
+    }
+
+    #[test]
+    fn every_beast_gait_wraps_round_its_cycle() {
+        use strum::VariantArray;
+        let mut measured = 0;
+        for &plan in BodyPlan::VARIANTS {
+            let stand = hurt_volumes(plan, HurtPose::Stand).len();
+            for gait in Gait::ALL {
+                let Some(track) = gait_track(plan, gait) else {
+                    continue;
+                };
+                measured += 1;
+                assert!(track.keys.len() >= 4, "{plan:?} {gait:?}");
+                assert!(track.keys.iter().all(|k| k.len() == stand), "{plan:?}");
+                assert!(track.rate > 0 && track.cycle > 0, "{plan:?} {gait:?}");
+                for tick in [0, 1, 7, gait_clock(1_000_000, u32::MAX)] {
+                    assert!(PoseBlend::along(HurtTrack::Gait(plan, gait), tick).is_some());
+                }
+            }
+        }
+        assert!(measured > 0);
+    }
+
+    #[test]
+    fn a_beast_runs_forward_past_the_run_speed_and_walks_otherwise() {
+        // 6 units a tick is 3.6 m/s, past the 3.2 m/s run; 5 is 3 m/s.
+        assert_eq!(Gait::of(0, 0, false), None);
+        assert_eq!(Gait::of(6, 0, false), Some(Gait::Run));
+        assert_eq!(Gait::of(4, -5, false), Some(Gait::Run));
+        assert_eq!(Gait::of(6, 0, true), Some(Gait::Walk));
+        assert_eq!(Gait::of(0, 5, false), Some(Gait::Walk));
+        assert_eq!(Gait::of(1, 0, false), Some(Gait::Walk));
     }
 }
