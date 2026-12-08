@@ -50,9 +50,13 @@ pub struct DrawTexture {
     /// Its tangent-space normal map (a garment texture layer's, #1338), drawn when the mesh
     /// has tangents.
     pub normal: Option<NormalTexture>,
+    /// Its glTF metallic-roughness map (roughness in G, metalness in B, linear), which scales
+    /// `roughness` and `metallic` per fragment: a held item's (#1699).
+    pub metallic_roughness: Option<NormalTexture>,
 }
 
-/// A linear tangent-space normal map (OpenGL convention), uploaded once by `id`.
+/// A linear (not sRGB) texture uploaded once by `id`: a tangent-space normal map (OpenGL
+/// convention) or a metallic-roughness map.
 #[derive(Clone, Debug)]
 pub struct NormalTexture {
     /// Unique per imported image, from the same counter as [`DrawTexture::id`].
@@ -66,6 +70,8 @@ impl PartialEq for DrawTexture {
             && self.roughness.to_bits() == other.roughness.to_bits()
             && self.metallic.to_bits() == other.metallic.to_bits()
             && self.normal.as_ref().map(|n| n.id) == other.normal.as_ref().map(|n| n.id)
+            && self.metallic_roughness.as_ref().map(|m| m.id)
+                == other.metallic_roughness.as_ref().map(|m| m.id)
     }
 }
 
@@ -700,6 +706,13 @@ impl WorldScene {
     /// it picks coarser levels nearer the camera, never hides a placement.
     pub fn set_lod_bias(&self, bias: f64) {
         self.nature.lock().bias = bias;
+    }
+
+    /// The graphics preset's level-of-detail bias ([`Self::set_lod_bias`]), which the held items
+    /// take too (#1699).
+    #[must_use]
+    pub fn lod_bias(&self) -> f64 {
+        self.nature.lock().bias
     }
 
     /// Shows each ore vein full, or spent when `spent` (the projection's spent veins) lists it

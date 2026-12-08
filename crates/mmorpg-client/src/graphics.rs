@@ -2406,6 +2406,113 @@ mod tests {
         });
     }
 
+    /// Close-up held-item evidence (#1699): a Warden holding the great axe and an Arcanist the
+    /// tome, idle, from the front and from the held hand's side, as `<item>-<side>.png` in
+    /// `MMORPG_HELD_SHOTS`.
+    #[test]
+    #[ignore = "requires a GPU; manual held-item evidence"]
+    fn held_item_shots() {
+        use mmorpg_core::{
+            CharacterId, CharacterRecord, ClassChoice, Equipment, GreatWeapon, PlayerClass, Sex,
+        };
+        let Some(directory) = std::env::var_os("MMORPG_HELD_SHOTS") else {
+            return;
+        };
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let content = greyhaven_vale::content();
+            let scenery = greyhaven_vale_scenery();
+            let world = WorldScene::new(&scenery);
+            // The item, its holder, the side its hand holds it on (-1 right, +1 left), and the
+            // shot's distance and aim above the body's centre, metres.
+            for (name, class, item, side, reach, lift) in [
+                (
+                    "great-axe",
+                    PlayerClass::Warden,
+                    Some(GreatWeapon::GreatAxe.item()),
+                    -1.,
+                    1.2,
+                    0.45,
+                ),
+                ("tome", PlayerClass::Arcanist, None, 1., 0.6, -0.05),
+            ] {
+                let mut zone =
+                    ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+                let mut record = CharacterRecord::fresh(
+                    ZoneId::new(1),
+                    Arc::clone(&content),
+                    ClassChoice {
+                        class,
+                        sex: Sex::Male,
+                    },
+                    CharacterId::new(format!("held-{name}")).unwrap(),
+                )
+                .unwrap();
+                record.level = 10;
+                if let Some(item) = item {
+                    let mut slots = *record.equipment.slots();
+                    slots[0] = Some(item);
+                    slots[1] = None;
+                    record.equipment = Equipment::from_slots(slots).unwrap();
+                }
+                zone.admit_character(1, &record).unwrap();
+                // In hand rather than stowed.
+                zone.apply_command(1, 1, mmorpg_core::ZoneCommand::SetWeaponDrawn(true))
+                    .unwrap();
+                let start = Instant::now();
+                let mut presentation =
+                    Presentation::new(1, scenery.clone(), Arc::clone(&content), start).unwrap();
+                presentation.set_reduced_motion(true);
+                let tick = Duration::from_secs(1) / u32::from(mmorpg_core::TICK_HZ);
+                let mut now = start;
+                let mut projection = zone.snapshot_for_player(1).unwrap();
+                for _ in 0..30 {
+                    zone.advance_tick().unwrap();
+                    now += tick;
+                    projection = zone.snapshot_for_player(1).unwrap();
+                    presentation.push(projection.clone(), now).unwrap();
+                }
+                let at =
+                    mmorpg_presentation::geometry::position_f32(projection.entities[0].position);
+                let facing = projection.entities[0].facing;
+                let yaw = f32::from(facing) / 65_536. * std::f32::consts::TAU;
+                let (ahead, right) = ([yaw.sin(), yaw.cos()], [yaw.cos(), -yaw.sin()]);
+                for (view_name, [a, r]) in
+                    [("front", [1.8, 0.5 * side]), ("side", [0.6, 1.7 * side])]
+                {
+                    let view = CameraView {
+                        field_of_view_degrees: 45.0,
+                        eye: [
+                            at[0] + (ahead[0] * a + right[0] * r) * reach,
+                            at[1] + lift + 0.3,
+                            at[2] + (ahead[1] * a + right[1] * r) * reach,
+                        ],
+                        target: [
+                            at[0] + right[0] * 0.3 * side,
+                            at[1] + lift,
+                            at[2] + right[1] * 0.3 * side,
+                        ],
+                    };
+                    let frame = presentation.frame(&world, now, view);
+                    let size = [960, 720];
+                    let pixels = readback(&frame, &[], view, size, None).await.unwrap();
+                    let path = directory.join(format!("{name}-{view_name}.png"));
+                    image::save_buffer(
+                        &path,
+                        &pixels,
+                        size[0],
+                        size[1],
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .unwrap();
+                    println!("saved {}", path.display());
+                }
+            }
+        });
+    }
+
     /// Close-up garment evidence (#1053): the viewer's male Warden in its class outfit and
     /// plates (or the class whose code is `MMORPG_GARMENT_CLASS`: 1 draws the Ranger in the
     /// garment library, #1338) and Tanner Hilda Brook in her skirt and belt, from the front and

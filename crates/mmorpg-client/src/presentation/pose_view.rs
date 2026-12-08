@@ -64,16 +64,25 @@ pub(super) struct HeldUnit {
     pub body: Body,
     sampled: f64,
     pub seen: u64,
+    /// The detail its held items were drawn at (#1699).
+    detail: Option<skinned::ItemDetail>,
 }
 
 impl HeldUnit {
-    pub fn sample(unit: &ImportedUnit, seconds: f64, seen: u64) -> Option<Self> {
+    pub fn sample(
+        unit: &ImportedUnit,
+        seconds: f64,
+        seen: u64,
+        detail: Option<skinned::ItemDetail>,
+    ) -> Option<Self> {
         let mut source = unit.clone();
         source.root = kit::Frame {
             p: [0.; 3],
             q: kit::IQ,
         };
-        let (Some(body), true) = crate::bundled::attempt(|| unit_body(&source)) else {
+        let (Some(body), true) =
+            crate::bundled::attempt(|| skinned::with_item_detail(detail, || unit_body(&source)))
+        else {
             return None;
         };
         Some(Self {
@@ -81,14 +90,22 @@ impl HeldUnit {
             body,
             sampled: seconds,
             seen,
+            detail,
         })
     }
 
-    pub fn holds(&self, unit: &ImportedUnit, seconds: f64, interval: f64) -> bool {
+    pub fn holds(
+        &self,
+        unit: &ImportedUnit,
+        seconds: f64,
+        interval: f64,
+        detail: Option<skinned::ItemDetail>,
+    ) -> bool {
         let old = &self.source;
         let layers = &unit.animation.layers;
         let resting = settled_idle(unit.kind.clips().idle, &old.animation.layers, layers);
         same_art(old, unit)
+            && self.detail == detail
             && old.height == unit.height
             && old.tint == unit.tint
             && old.bow == unit.bow

@@ -168,6 +168,8 @@ pub struct Presentation {
     preview_look: Option<mmorpg_core::AppearanceView>,
     /// Nameplate anchors above each presented unit's head, from the last draw.
     labels: Vec<crate::ui::world_labels::UnitLabel>,
+    /// The world's level-of-detail bias, which the held items' levels take (#1699).
+    item_bias: f64,
     reduced_motion: bool,
     /// Whether the ambient cat, dog and rodent are drawn: the graphics preset's world detail
     /// (#1383) leaves them out at `low`. The zone's livestock always is.
@@ -273,6 +275,7 @@ impl Presentation {
             preview: None,
             preview_look: None,
             labels: Vec::new(),
+            item_bias: 1.,
             reduced_motion: false,
             ambient: true,
             origin: now,
@@ -877,6 +880,15 @@ impl Presentation {
             // (owner decision 2026-12-02), until its look can be drawn whole (`Self::load_art`).
             let mut immediate = None;
             let root;
+            // How large its held items appear, for their levels of detail (#1699): about its
+            // chest's distance.
+            let [x, y, z] = imported.root.p;
+            let detail = Some(skinned::ItemDetail::seen(
+                view.eye,
+                [x, y + 1., z],
+                view.field_of_view_degrees,
+                self.item_bias,
+            ));
             let (asset, placement, posed, body) = if let Some(view) = &self.pose_view {
                 // A generous sphere includes the full figure, weapons and swinging gear.
                 let Some(interval) = view.unit_interval(imported) else {
@@ -905,9 +917,10 @@ impl Presentation {
                 };
                 let held = self.held_units.get(&imported.entity);
                 if !held.is_some_and(|h| {
-                    h.seen + 1 == self.pose_frame && h.holds(imported, seconds, interval)
+                    h.seen + 1 == self.pose_frame && h.holds(imported, seconds, interval, detail)
                 }) {
-                    let Some(sample) = HeldUnit::sample(imported, seconds, self.pose_frame) else {
+                    let Some(sample) = HeldUnit::sample(imported, seconds, self.pose_frame, detail)
+                    else {
                         self.awaited.insert(imported.entity, imported.clone());
                         continue;
                     };
@@ -923,7 +936,9 @@ impl Presentation {
                 });
                 &held.body
             } else {
-                let (Some(body), true) = crate::bundled::attempt(|| unit_body(imported)) else {
+                let (Some(body), true) = crate::bundled::attempt(|| {
+                    skinned::with_item_detail(detail, || unit_body(imported))
+                }) else {
                     self.awaited.insert(imported.entity, imported.clone());
                     continue;
                 };
@@ -1107,6 +1122,7 @@ impl Presentation {
                     !self.reduced_motion,
                 ));
         }
+        self.item_bias = world.lod_bias();
         frame.draws.extend(self.draw_units(now, view, viewer_only));
         frame.impacts = self.take_impacts();
         let inside = self.append_buildings(&mut frame.draws, now, view, viewer_only);
