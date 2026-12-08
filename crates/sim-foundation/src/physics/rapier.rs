@@ -1152,8 +1152,9 @@ impl World {
         if length == 0.0 {
             return false;
         }
-        // The sphere at the foot of its capsule, whatever the trim, as on the Physics Engine arm.
-        let radius = super::capsule_dimensions(body.half_extents).1;
+        // The sphere at the foot of its capsule, whatever its top and bottom trim and as narrow as
+        // its side trim (#1692), as on the Physics Engine arm.
+        let radius = body.capsule().1;
         #[allow(clippy::cast_precision_loss)]
         let feet = body.position[1] - body.half_extents.y as f32 + radius;
         let queries = self.world.broad_phase.as_query_pipeline(

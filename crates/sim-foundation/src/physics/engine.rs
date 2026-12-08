@@ -1367,8 +1367,9 @@ impl World {
     /// Whether a static face too steep to stand on lies just ahead of `body` along its
     /// horizontal velocity and facing it within 45° (#1640): a riser a walk heads into. One short
     /// sweep of the sphere at the foot of its capsule, as far as the contact offset and
-    /// [`RISER_REACH_UNITS`]: the feet alone, whatever its capsule's trim (a restored world
-    /// grows capsules back from low, so the trim is no canonical state).
+    /// [`RISER_REACH_UNITS`]: the feet alone, whatever its capsule's top and bottom trim (a restored
+    /// world grows capsules back from low, so they are no canonical state), as narrow as its side
+    /// trim (#1692).
     fn riser_ahead(&self, body: &RigidBody) -> Result<bool, PhysicsError> {
         let [x, _, z] = body.velocity;
         let length = libm::hypotf(x, z);
@@ -1377,7 +1378,7 @@ impl World {
         }
         let reach = self.settings.offset + RISER_REACH_UNITS;
         let ahead = Vector(x / length * reach, 0.0, z / length * reach);
-        let radius = super::capsule_dimensions(body.half_extents).1;
+        let radius = body.capsule().1;
         #[allow(clippy::cast_precision_loss)]
         let feet = body.position[1] - body.half_extents.y as f32 + radius;
         let cast = ShapeCast::new(

@@ -57,18 +57,25 @@ pub fn capsule_dimensions(half_extents: Vec3i) -> (f32, f32) {
 }
 
 /// How much of a moving unit's box its capsule leaves out, in whole units (#1605): `bottom`
-/// below it (legs tucked in a jump) and `top` above it (a body kept low). The body's centre and
-/// box stay its full-height ones, so its feet, projections and every gameplay rule read the same
-/// body; only collision meets the shorter capsule, which keeps at least its radius of segment.
+/// below it (legs tucked in a jump), `top` above it (a body kept low) and `side` all round (a
+/// narrower body in the same box, #1692: a Druid in wolf form keeps the player's box and
+/// collides as the wolf). The body's centre and box stay its full-height ones, so its feet,
+/// projections and every gameplay rule read the same body; only collision meets the smaller
+/// capsule, which keeps a segment and a radius.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct Trim {
     pub bottom: u16,
     pub top: u16,
+    pub side: u16,
 }
 
 impl Trim {
     /// The whole box.
-    pub const NONE: Self = Self { bottom: 0, top: 0 };
+    pub const NONE: Self = Self {
+        bottom: 0,
+        top: 0,
+        side: 0,
+    };
 
     /// How far the capsule's centre sits above the box's, in units.
     #[must_use]
@@ -76,11 +83,24 @@ impl Trim {
         (f32::from(self.bottom) - f32::from(self.top)) / 2.0
     }
 
-    /// Whether a capsule trimmed so keeps a segment inside a box of `half_extents`.
+    /// Whether a capsule trimmed so keeps a segment and a radius inside a box of `half_extents`.
     #[must_use]
     pub fn fits(self, half_extents: Vec3i) -> bool {
         let radius = half_extents.x.max(half_extents.z).min(half_extents.y);
-        i32::from(self.bottom) + i32::from(self.top) <= 2 * (half_extents.y - radius)
+        let side = i32::from(self.side);
+        side < radius
+            && i32::from(self.bottom) + i32::from(self.top) <= 2 * (half_extents.y - radius + side)
+    }
+
+    /// The capsule a box of `half_extents` trimmed so meets as `(half segment, radius)` in
+    /// units: [`capsule_dimensions`] shortened by the bottom and top, and narrowed by the side
+    /// with its segment as much longer, so it stays as tall.
+    #[must_use]
+    pub fn capsule(self, half_extents: Vec3i) -> (f32, f32) {
+        let (half_segment, radius) = capsule_dimensions(half_extents);
+        let side = f32::from(self.side);
+        let cut = (f32::from(self.bottom) + f32::from(self.top)) / 2.0;
+        ((half_segment - cut + side).max(0.0), radius - side)
     }
 }
 
@@ -536,12 +556,10 @@ impl RigidBody {
     }
 
     /// The capsule collision meets as `(half segment, radius)` in units: [`capsule_dimensions`]
-    /// of its box, shortened by its trim (#1605).
+    /// of its box, shortened and narrowed by its trim (#1605, #1692).
     #[must_use]
     pub fn capsule(&self) -> (f32, f32) {
-        let (half_segment, radius) = capsule_dimensions(self.half_extents);
-        let cut = (f32::from(self.trim.bottom) + f32::from(self.trim.top)) / 2.0;
-        ((half_segment - cut).max(0.0), radius)
+        self.trim.capsule(self.half_extents)
     }
 
     pub const fn is_moving(&self) -> bool {

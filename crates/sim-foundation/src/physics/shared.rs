@@ -1,6 +1,6 @@
 //! Game-owned movement intent and rigid-piece policies shared by both backends.
 
-use super::{BodyId, CONTACT_OFFSET_UNITS, DebrisBody, Kind, PieceMedium, RigidBody, Vec3i};
+use super::{BodyId, CONTACT_OFFSET_UNITS, DebrisBody, Kind, PieceMedium, RigidBody};
 use std::collections::BTreeMap;
 
 /// Approaches within 60 degrees of head-on step fully aside in [`slide_around`].
@@ -94,7 +94,8 @@ pub(super) fn slide_around<'a>(
     if speed == 0.0 {
         return desired;
     }
-    let radius = |half: Vec3i| super::capsule_dimensions(half).1;
+    // The capsules they meet with, narrowed by their trims (#1692).
+    let radius = |body: &RigidBody| body.capsule().1;
     #[allow(clippy::cast_precision_loss)]
     let (low, high) = (
         body.position[1] - body.half_extents.y as f32,
@@ -116,7 +117,7 @@ pub(super) fn slide_around<'a>(
         );
         let distance = libm::hypotf(dx, dz);
         let reach =
-            radius(body.half_extents) + radius(other.half_extents) + CONTACT_OFFSET_UNITS + 1.0;
+            radius(body) + radius(other) + CONTACT_OFFSET_UNITS + 1.0;
         if distance == 0.0 || distance > reach {
             continue;
         }

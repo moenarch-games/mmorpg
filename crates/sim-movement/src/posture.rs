@@ -18,7 +18,7 @@
 //! there is room above. The posture itself comes from authoritative state (the zone decides it), and a
 //! trim is no canonical state: a restored zone sets it again with [`restore`].
 
-use sim_foundation::physics::{BodyId, PhysicsError, Trim, World};
+use sim_foundation::physics::{BodyId, PhysicsError, Trim, Vec3i, World};
 
 use crate::PLAYER_HALF_EXTENTS_UNITS;
 
@@ -77,10 +77,12 @@ impl Posture {
             Self::Tucked => Trim {
                 bottom: STANDING_HEIGHT_UNITS - TUCKED_HEIGHT_UNITS,
                 top: 0,
+                side: 0,
             },
             Self::Low => Trim {
                 bottom: 0,
                 top: STANDING_HEIGHT_UNITS - LOW_HEIGHT_UNITS,
+                side: 0,
             },
         }
     }
@@ -98,22 +100,31 @@ pub struct Settled {
     pub casts: u8,
 }
 
-/// Gives moving body `body` `posture`'s capsule as far as room allows: it shrinks at once and
-/// grows only into room a cast of its own capsule finds clear of fixed bodies (anything not
-/// moving: the ground, terrain, walls, props and platforms). A body without a trim that keeps
-/// none casts nothing.
+/// Gives moving body `body` `posture`'s capsule as far as room allows ([`settle_to`]).
 ///
 /// # Errors
 /// Fails when the physics world does, for example for a body that is not moving.
 pub fn settle(world: &mut World, body: BodyId, posture: Posture) -> Result<Settled, PhysicsError> {
+    settle_to(world, body, posture.trim())
+}
+
+/// Gives moving body `body` the capsule `want` trims its box to, as far as room allows: it
+/// shrinks at once and grows only into room a cast of its own capsule finds clear of fixed
+/// bodies (anything not moving: the ground, terrain, walls, props and platforms). The top and
+/// bottom grow first, at the narrower width; then the side, all at once where the wider capsule
+/// overlaps no fixed body ([`side_room`]). A body without a trim that keeps none casts nothing.
+///
+/// # Errors
+/// Fails when the physics world does, for example for a body that is not moving.
+pub fn settle_to(world: &mut World, body: BodyId, want: Trim) -> Result<Settled, PhysicsError> {
     let Some(current) = world.body(body).map(|body| body.trim()) else {
         return Ok(Settled::default());
     };
-    let want = posture.trim();
     let mut settled = Settled::default();
     let mut trim = Trim {
         bottom: current.bottom.max(want.bottom),
         top: current.top.max(want.top),
+        side: current.side.max(want.side),
     };
     if trim.top > want.top {
         let need = trim.top - want.top;
@@ -138,28 +149,80 @@ pub fn settle(world: &mut World, body: BodyId, posture: Posture) -> Result<Settl
         }
     }
     world.retrim(body, trim, rise)?;
-    settled.trim = trim;
     settled.raised = rise;
+    if trim.side > want.side {
+        let wider = Trim {
+            side: want.side,
+            ..trim
+        };
+        if let Some(lift) = side_room(world, body, wider, &mut settled.casts) {
+            trim = wider;
+            world.retrim(body, trim, lift)?;
+            settled.raised += lift;
+        }
+    }
+    settled.trim = trim;
     Ok(settled)
 }
 
 /// Gives a body restored from canonical state (no trim) its posture's capsule as the unbroken
-/// run would have it: from low, grown as far as room allows, so a body held low under a ceiling
-/// when the snapshot was taken stays as low as it was.
+/// run would have it ([`restore_to`]).
 ///
 /// # Errors
 /// Fails when the physics world does.
 pub fn restore(world: &mut World, body: BodyId, posture: Posture) -> Result<Settled, PhysicsError> {
+    restore_to(world, body, posture.trim())
+}
+
+/// Gives a body restored from canonical state (no trim) the capsule `want` trims its box to,
+/// as the unbroken run would have it: from low, grown as far as room allows, so a body held low
+/// under a ceiling when the snapshot was taken stays as low as it was. Its side starts at
+/// `want`'s: a body the unbroken run held narrow beside a wall after `want` widened it is
+/// restored wide (#1692).
+///
+/// # Errors
+/// Fails when the physics world does.
+pub fn restore_to(world: &mut World, body: BodyId, want: Trim) -> Result<Settled, PhysicsError> {
     let low = Posture::Low.trim();
-    let want = posture.trim();
     world.set_trim(
         body,
         Trim {
             bottom: want.bottom,
             top: low.top.max(want.top),
+            side: want.side,
         },
     )?;
-    settle(world, body, posture)
+    settle_to(world, body, want)
+}
+
+/// Whether body `body`'s capsule can widen to `wider`'s (#1692), and how many whole units it
+/// is raised to: the wider capsule, raised as far as it widens plus [`GROW_SKIN_UNITS`], is cast
+/// down that far against fixed bodies. Where it starts overlapping one (a wall beside it) there
+/// is no room, and the body stays narrow; else it comes up only as far as the wider capsule
+/// needs to clear the ground under it (none on the flat, a little on a slope). One cast.
+fn side_room(world: &World, body: BodyId, wider: Trim, casts: &mut u8) -> Option<u16> {
+    let current = world.body(body)?;
+    let (half_segment, radius) = wider.capsule(current.half_extents());
+    let need = f32::from(current.trim().side - wider.side) + GROW_SKIN_UNITS;
+    let [x, y, z] = current.collider_centre();
+    // A whole-unit capsule at least as large as the wider one.
+    #[allow(clippy::cast_possible_truncation)]
+    let half = |value: f32| value.ceil() as i32;
+    let shape = Vec3i::new(half(radius), half(half_segment + radius), half(radius));
+    let fixed = |other: BodyId| {
+        other != body && world.body(other).is_some_and(|other| !other.is_moving())
+    };
+    *casts += 1;
+    let Some(hit) = world.cast_shape([x, y + need, z], shape, [0.0, -need, 0.0], fixed) else {
+        return Some(0);
+    };
+    if hit.fraction <= 0.0 {
+        return None;
+    }
+    // The wider capsule meets the ground `hit.fraction * need` below where it was raised to.
+    let depth = need * (1.0 - hit.fraction);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Some((depth - 1.0e-3).ceil().max(0.0) as u16)
 }
 
 /// How many whole units of `need` the body's capsule can grow along `direction` (1 up, -1
@@ -277,6 +340,7 @@ mod tests {
         let both = Trim {
             bottom: Posture::Tucked.trim().bottom,
             top: MAX_TOP_TRIM_UNITS,
+            side: 0,
         };
         assert!(both.fits(HALF), "the deepest trim a body can reach");
         assert_eq!(Posture::of(false, true, true), Posture::Upright);
@@ -404,7 +468,11 @@ mod tests {
         assert_eq!(before.0, 2.0);
         let settled = settle(&mut world, BODY, Posture::Upright).unwrap();
         assert_eq!(settled.raised, 29, "{settled:?}");
-        assert_eq!(settled.trim, Trim { bottom: 0, top: 29 });
+        assert_eq!(settled.trim, Trim {
+                bottom: 0,
+                top: 29,
+                side: 0
+            });
         let after = (bottom(&world), top(&world));
         assert!((after.0 - 1.0).abs() < 1e-3, "{before:?} {after:?}");
         assert!((after.1 - before.1).abs() < 1e-3, "{before:?} {after:?}");
@@ -414,5 +482,42 @@ mod tests {
             settle(&mut world, BODY, Posture::Upright).unwrap().trim,
             Trim::NONE
         );
+    }
+
+    /// A body narrowed inside its box (#1692, a Druid in wolf form) collides at its narrower
+    /// capsule as tall as its trim leaves it, and widens again only where the wider capsule
+    /// meets no wall: beside one it grows its top and stays narrow until it walks clear.
+    #[test]
+    fn a_narrowed_body_widens_again_only_clear_of_a_wall() {
+        let narrow = Trim {
+            bottom: 0,
+            top: 90,
+            side: 12,
+        };
+        assert!(narrow.fits(HALF));
+        let mut world = world(None);
+        let settled = settle_to(&mut world, BODY, narrow).unwrap();
+        assert_eq!(settled.trim, narrow);
+        assert_eq!(world.body(BODY).unwrap().capsule(), (27.0, 18.0));
+        assert_eq!((bottom(&world), top(&world)), (0.0, 90.0));
+
+        // A wall 5 units beside the narrow capsule, 7 inside the wider one.
+        let wall = BodyId(3);
+        world
+            .add_body(RigidBody::fixed(
+                wall,
+                Vec3i::new(18 + 5 + 50, 90, 0),
+                Vec3i::new(50, 200, 300),
+            ))
+            .unwrap();
+        let held = settle_to(&mut world, BODY, Trim::NONE).unwrap();
+        assert_eq!(held.trim, Trim { side: 12, ..Trim::NONE }, "{held:?}");
+        assert_eq!(top(&world), 180.0);
+
+        world.remove_body(wall);
+        let grown = settle_to(&mut world, BODY, Trim::NONE).unwrap();
+        assert_eq!(grown.trim, Trim::NONE, "{grown:?}");
+        assert_eq!(grown.raised, 0, "the floor is flat");
+        assert_eq!(world.body(BODY).unwrap().capsule(), (60.0, 30.0));
     }
 }
