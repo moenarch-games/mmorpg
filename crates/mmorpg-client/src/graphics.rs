@@ -1053,7 +1053,8 @@ mod tests {
                 .collect();
             // `MMORPG_PROFILE_LOOKS=default,painterly,...` times each view under each art-direction
             // look (#1722) as `<view>@<look>`, read from `content/greyhaven/looks/<look>.json` at
-            // run time (`default` is Greyhaven's), so a look's file can be tuned between runs.
+            // run time, so a look's file can be tuned between runs (`default` is Greyhaven's as
+            // built, `greyhaven` its file, `base` the look before #1727: the hour curves alone).
             let looks: Vec<(String, Option<mmorpg_presentation::look::Look>)> =
                 std::env::var("MMORPG_PROFILE_LOOKS").map_or_else(
                     |_| vec![(String::new(), None)],
@@ -1062,6 +1063,9 @@ mod tests {
                             .split(',')
                             .map(|name| {
                                 let look = (name != "default").then(|| {
+                                    if name == "base" {
+                                        return mmorpg_presentation::look::Look::default();
+                                    }
                                     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                                         .join(format!("../../content/greyhaven/looks/{name}.json"));
                                     mmorpg_presentation::look::Look::from_json(
