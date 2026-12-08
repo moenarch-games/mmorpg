@@ -388,6 +388,9 @@ pub struct UnitPresenter {
     tick_clock: TickClock,
     provisional_swing: Option<u32>,
     provisional_impact: Option<u32>,
+    /// The predicted ability start seen (#1764): its press, whether it played a cast clip and
+    /// whether its refusal stopped it.
+    provisional_cast: Option<(u32, bool, bool)>,
     /// The development body overlay (#39): each unit's authoritative body drawn over its model.
     bodies: bool,
     /// Each unit under a stun the client saw the zone apply, until when (#582).
@@ -483,6 +486,7 @@ impl UnitPresenter {
             tick_clock: TickClock::default(),
             provisional_swing: None,
             provisional_impact: None,
+            provisional_cast: None,
             bodies: false,
             stuns: BTreeMap::new(),
             hastes: BTreeMap::new(),
@@ -726,6 +730,7 @@ impl UnitPresenter {
         self.preparation = None;
         self.provisional_swing = None;
         self.provisional_impact = None;
+        self.provisional_cast = None;
         self.resources = Resources::default();
         self.structures =
             crate::structures::Structures::on_scenery(self.content.pieces(), &self.scenery);
@@ -827,6 +832,12 @@ impl UnitPresenter {
         };
         let start = skip(presented.start, self.provisional_swing);
         let impact = skip(presented.impact, self.provisional_impact);
+        let cast = skip(
+            presented.cast,
+            self.provisional_cast
+                .filter(|&(_, played, _)| played)
+                .map(|(sequence, ..)| sequence),
+        );
         // The zone's hit reactions (#1627) begin before this projection's blows hold them.
         self.projected_reactions(snapshot, seconds);
         self.animate_events(
@@ -836,7 +847,8 @@ impl UnitPresenter {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, event)| {
-                    (Some(index) != start && Some(index) != impact).then_some(*event)
+                    (Some(index) != start && Some(index) != impact && Some(index) != cast)
+                        .then_some(*event)
                 }),
             seconds,
         );
@@ -882,6 +894,28 @@ impl UnitPresenter {
                 },
             };
             self.animate_events(snapshot, std::iter::once(event), seconds);
+        }
+        // A pressed cast starts its clip at once (#1764); an instant's wind-up is the local
+        // preparation's (Atlas 6.6.10). The zone's own start is then skipped; its refusal stops
+        // the clip.
+        if let Some(cast) = overlay.cast
+            && self.provisional_cast.map(|(sequence, ..)| sequence) != Some(cast.sequence)
+            && self.class_of(snapshot, source).is_some()
+        {
+            let bar = cast.bar();
+            self.provisional_cast = Some((cast.sequence, bar.is_some(), false));
+            if let Some((_, total)) = bar {
+                let started = seconds - f64::from(cast.elapsed) / f64::from(mmorpg_core::TICK_HZ);
+                self.cast(snapshot, source, cast.ability, total, started);
+            }
+        }
+        if let Some(refused) = overlay.refused_cast
+            && self.provisional_cast == Some((refused, true, false))
+        {
+            self.provisional_cast = Some((refused, true, true));
+            if let Some(playback) = self.playbacks.get_mut(&source) {
+                playback.cancel(None, false, seconds);
+            }
         }
         if let Some(impact) = overlay.impact
             && self.provisional_impact != Some(impact.sequence)
@@ -3631,6 +3665,7 @@ mod tests {
             PresentedCombatEvents {
                 start: Some((0, 7)),
                 impact: Some((1, 7)),
+                cast: None,
             },
         );
         assert_eq!(

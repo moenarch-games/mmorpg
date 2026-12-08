@@ -19,7 +19,7 @@
     "frames": [2, 4]
   },
   "feedback": {
-    "note": "Presentation only: the struck body's flash, the viewer's camera kick and the struck body's recoil for the heaviest blow, and how long kick and recoil settle after the hit-stop. Reduced motion keeps the flash and drops kick and recoil.",
+    "note": "Presentation only: the struck body's flash, the viewer's camera kick and the struck body's recoil for the heaviest blow, and how long kick and recoil settle after the hit-stop. Reduced motion shows none of them; the damage numbers stay.",
     "flash_ms": 320,
     "kick_cm": 5,
     "recoil_cm": 12,

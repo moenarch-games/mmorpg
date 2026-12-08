@@ -9,16 +9,19 @@
 
 use super::traversal::Motions;
 
-/// The hitstop of the lightest and the heaviest weapons, in seconds.
-pub const HITSTOP_SECONDS: [f32; 2] = [0.05, 0.09];
+/// The hitstop of the lightest and the heaviest weapons, in seconds: the combat feel's
+/// (`content/feel/combat.json`, #1764), two to four 60 Hz frames as shipped.
+#[must_use]
+pub fn hitstop_range() -> [f32; 2] {
+    mmorpg_core::combat_feel().hit_stop_seconds
+}
 /// The share of their pace the struck and striking clips keep through a hitstop.
 pub const HITSTOP_RATE: f32 = 0.1;
-/// How long the camera kick and the recoil take to settle after the hitstop, in seconds.
-pub const SETTLE_SECONDS: f64 = 0.16;
-/// The camera kick of the heaviest blow, in metres.
-pub const KICK_METERS: f64 = 0.05;
-/// The recoil of the heaviest blow, in metres away from the attacker.
-pub const RECOIL_METERS: f64 = 0.12;
+/// The heaviest blow's camera kick and recoil, and how long they take to settle after the
+/// hitstop: the combat feel's (#1764).
+fn feedback() -> mmorpg_core::HitFeedback {
+    mmorpg_core::combat_feel().feedback
+}
 /// The farthest planted feet hold the drawn root behind the projected body, in metres.
 pub const FOOT_LOCK_METERS: f64 = 0.3;
 /// Seconds over which the drawn root catches up once the feet lift.
@@ -42,7 +45,7 @@ pub fn weight(clip: &str) -> f32 {
 /// The hitstop of a blow by a weapon of `weight` ([`weight`]), in seconds.
 #[must_use]
 pub fn hitstop_seconds(weight: f32) -> f32 {
-    let [light, heavy] = HITSTOP_SECONDS;
+    let [light, heavy] = hitstop_range();
     light + (heavy - light) * weight.clamp(0., 1.)
 }
 
@@ -65,19 +68,19 @@ impl Impact {
     /// Whether the impact still moves anything at `now`.
     #[must_use]
     pub fn live(self, now: f64) -> bool {
-        now < self.started + f64::from(self.hitstop()) + SETTLE_SECONDS
+        now < self.started + f64::from(self.hitstop()) + feedback().settle_seconds
     }
 
     /// How far out the kick and the recoil are at `now`, 0 to 1: they snap out on contact,
     /// hold through the hitstop and ease back after it.
     fn envelope(self, now: f64) -> f64 {
         let after = now - self.started - f64::from(self.hitstop());
-        if now < self.started || after >= SETTLE_SECONDS {
+        if now < self.started || after >= feedback().settle_seconds {
             0.
         } else if after <= 0. {
             1.
         } else {
-            let left = (1. - after / SETTLE_SECONDS).max(0.);
+            let left = (1. - after / feedback().settle_seconds).max(0.);
             left * left
         }
     }
@@ -85,14 +88,14 @@ impl Impact {
     /// The viewer's camera kick at `now`, in metres: along the blow and a little down.
     #[must_use]
     pub fn kick(self, now: f64) -> [f64; 3] {
-        let size = KICK_METERS * f64::from(0.4 + 0.6 * self.weight) * self.envelope(now);
+        let size = feedback().kick_metres * f64::from(0.4 + 0.6 * self.weight) * self.envelope(now);
         [self.away[0] * size, -0.5 * size, self.away[1] * size]
     }
 
     /// The struck body's drawn recoil at `now`, in metres away from the attacker.
     #[must_use]
     pub fn recoil(self, now: f64) -> [f64; 3] {
-        let size = RECOIL_METERS * f64::from(0.4 + 0.6 * self.weight) * self.envelope(now);
+        let size = feedback().recoil_metres * f64::from(0.4 + 0.6 * self.weight) * self.envelope(now);
         [self.away[0] * size, 0., self.away[1] * size]
     }
 }
@@ -164,14 +167,14 @@ mod tests {
 
     #[test]
     fn heavier_weapons_stop_longer() {
-        assert_eq!(hitstop_seconds(weight("Dagger_Stab_R")), HITSTOP_SECONDS[0]);
+        assert_eq!(hitstop_seconds(weight("Dagger_Stab_R")), hitstop_range()[0]);
         assert_eq!(
             hitstop_seconds(weight("TwoHand_Swing_A")),
-            HITSTOP_SECONDS[1]
+            hitstop_range()[1]
         );
         let sword = hitstop_seconds(weight("Sword_Regular_A"));
         let mace = hitstop_seconds(weight("Mace_Swing_A"));
-        assert!(HITSTOP_SECONDS[0] < sword && sword < mace && mace < HITSTOP_SECONDS[1]);
+        assert!(hitstop_range()[0] < sword && sword < mace && mace < hitstop_range()[1]);
     }
 
     #[test]
@@ -182,9 +185,9 @@ mod tests {
             away: [1., 0.],
         };
         assert_eq!(impact.recoil(0.9), [0.; 3]);
-        assert!((impact.recoil(1.05)[0] - RECOIL_METERS).abs() < 1e-9);
+        assert!((impact.recoil(1.05)[0] - feedback().recoil_metres).abs() < 1e-9);
         assert!(impact.kick(1.05)[1] < 0.);
-        let after = 1. + f64::from(impact.hitstop()) + SETTLE_SECONDS + 1e-6;
+        let after = 1. + f64::from(impact.hitstop()) + feedback().settle_seconds + 1e-6;
         assert_eq!(impact.recoil(after), [0.; 3]);
         assert!(!impact.live(after));
     }

@@ -19,6 +19,7 @@
 //! every command.
 #![forbid(unsafe_code)]
 
+pub mod ability_start;
 pub mod account;
 pub mod blow_clock;
 pub mod camera;

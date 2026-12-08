@@ -253,7 +253,6 @@ const SWEEP_SECONDS: f64 = 0.34;
 const BLOCK_SECONDS: f64 = 0.45;
 /// A timed landing strike's dust burst (#928).
 const REWARD_BURST_SECONDS: f64 = 0.45;
-const IMPACT_SECONDS: f64 = 0.32;
 const DANGER_BURST_SECONDS: f64 = 0.35;
 const FROST_NOVA: u32 = 10;
 const BLIZZARD: u32 = 12;
@@ -883,7 +882,8 @@ impl Effects {
                         0,
                         source,
                         Some(target),
-                        Some(IMPACT_SECONDS),
+                        // The flash lasts the combat feel's (#1764).
+                        Some(mmorpg_core::combat_feel().feedback.flash_seconds),
                         now,
                     );
                 }
