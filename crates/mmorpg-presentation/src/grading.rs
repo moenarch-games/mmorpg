@@ -6,7 +6,8 @@
 
 /// One section's terms (Bevy `ColorGradingSection`): saturation, contrast, then the ASC CDL
 /// `(i × gain + lift)^(1 / gamma)`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Section {
     pub saturation: f32,
     pub contrast: f32,
@@ -46,8 +47,15 @@ impl Section {
     }
 }
 
+impl Default for Section {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
+}
+
 /// The whole frame's grade (Bevy `ColorGrading`, its default midtones range).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Grade {
     /// Exposure offset in stops.
     pub exposure: f32,
@@ -60,6 +68,12 @@ pub struct Grade {
     pub shadows: Section,
     pub midtones: Section,
     pub highlights: Section,
+}
+
+impl Default for Grade {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
 }
 
 /// How many floats [`Grade::to_array`] packs: four globals, then three sections of five.
@@ -222,6 +236,29 @@ pub fn forest_weight(x: f64, z: f64) -> f32 {
 /// grade fades out (their own exposure is the cave adaptation's).
 #[must_use]
 pub fn greyhaven(elevation: f32, forest: f32, interior: f32) -> Grade {
+    graded(&GREYHAVEN, elevation, forest, interior)
+}
+
+/// A look's grade at three hours of the day, blended by the sun's height as Greyhaven's is.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Hours {
+    pub day: Grade,
+    pub golden: Grade,
+    pub night: Grade,
+}
+
+/// Greyhaven's shipped hours: emerald, amber, cool.
+pub const GREYHAVEN: Hours = Hours {
+    day: DAY,
+    golden: GOLDEN,
+    night: NIGHT,
+};
+
+/// [`greyhaven`] over another look's `hours` (#1722, `crate::look`): the same blend by the
+/// sun's height, the same canopy and the same fade indoors.
+#[must_use]
+pub fn graded(hours: &Hours, elevation: f32, forest: f32, interior: f32) -> Grade {
     let smooth = |edge0: f32, edge1: f32, x: f32| {
         let t = ((x - edge0) / (edge1 - edge0)).clamp(0., 1.);
         t * t * (3. - 2. * t)
@@ -229,7 +266,10 @@ pub fn greyhaven(elevation: f32, forest: f32, interior: f32) -> Grade {
     let golden = 1. - smooth(4., 30., elevation);
     // Dusk keeps the amber; night's cool grade comes with the deepening twilight.
     let night = 1. - smooth(-12., -3., elevation);
-    let outdoors = DAY.lerp(&GOLDEN, golden).lerp(&NIGHT, night);
+    let outdoors = hours
+        .day
+        .lerp(&hours.golden, golden)
+        .lerp(&hours.night, night);
     // The canopy's warmth by day; by night the ruins grade as the woods do.
     let forest = forest.clamp(0., 1.) * (1. - night);
     outdoors

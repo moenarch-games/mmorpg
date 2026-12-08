@@ -1,0 +1,65 @@
+{
+  "note": "Painterly / stylised (#1722): a painted illustration. Warm, saturated sunlight against cool blue sky fill and blue-violet bounce in the shade, lifted off black; values simplified into a few broad planes (softer midtone contrast, compressed highlights, wide soft occlusion); strong back and rim light through the leaves and a wide sun halo; cool aerial perspective that flattens the distance into a backdrop. Matte leaves with no specular sheen; leaves pushed towards sap and yellow greens, wood, rock and earth a little warmer. The warmth is the sun's, not the white balance's, so shade stays cool.",
+  "tonemapping": "acesFitted",
+  "exposure": 0.65,
+  "grade": {
+    "day": {
+      "temperature": 0.0,
+      "tint": -0.002,
+      "postSaturation": 1.12,
+      "shadows": { "saturation": 1.3, "contrast": 0.92, "gamma": 1.08, "lift": 0.012 },
+      "midtones": { "saturation": 1.18, "contrast": 0.94 },
+      "highlights": { "saturation": 1.0, "gain": 0.97 }
+    },
+    "golden": {
+      "temperature": 0.015,
+      "tint": 0.0,
+      "postSaturation": 1.15,
+      "shadows": { "saturation": 1.35, "contrast": 0.92, "gamma": 1.08, "lift": 0.012 },
+      "midtones": { "saturation": 1.22, "contrast": 0.94 },
+      "highlights": { "saturation": 1.05, "gain": 0.98 }
+    },
+    "night": {
+      "exposure": 0.3,
+      "temperature": -0.045,
+      "tint": 0.008,
+      "postSaturation": 1.0,
+      "shadows": { "saturation": 1.3, "lift": 0.01, "gamma": 1.04 },
+      "midtones": { "saturation": 1.1, "contrast": 0.94 }
+    }
+  },
+  "forestInterior": 0.6,
+  "light": {
+    "sunTint": [1.0, 0.84, 0.62],
+    "sun": 1.0,
+    "sky": 2.0,
+    "bounce": 2.5,
+    "bounceTint": [0.55, 0.72, 1.35],
+    "moon": 1.2
+  },
+  "fog": {
+    "tint": [0.82, 0.94, 1.18],
+    "amount": 0.7,
+    "glow": 1.8,
+    "glowExponent": 0.65,
+    "glowTint": [1.0, 0.9, 0.75]
+  },
+  "mist": {
+    "tint": [1.12, 1.0, 0.88],
+    "amount": 0.7,
+    "glow": 1.5,
+    "glowExponent": 0.8,
+    "glowTint": [1.0, 0.88, 0.7]
+  },
+  "bloom": {
+    "intensity": 0.18,
+    "lowFrequencyBoost": 0.8,
+    "threshold": 0.75,
+    "thresholdSoftness": 0.6,
+    "energyConserving": false
+  },
+  "occlusion": { "radius": 1.6, "thickness": 1.5 },
+  "foliage": { "tint": [0.94, 1.1, 0.7], "roughness": 1.0, "backlight": 2.2 },
+  "woodAndRock": { "tint": [1.0, 0.98, 0.92] },
+  "ground": { "tint": [0.98, 1.02, 0.84] }
+}

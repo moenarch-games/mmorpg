@@ -1051,6 +1051,46 @@ mod tests {
                     timed
                 })
                 .collect();
+            // `MMORPG_PROFILE_LOOKS=default,painterly,...` times each view under each art-direction
+            // look (#1722) as `<view>@<look>`, read from `content/greyhaven/looks/<look>.json` at
+            // run time (`default` is Greyhaven's), so a look's file can be tuned between runs.
+            let looks: Vec<(String, Option<mmorpg_presentation::look::Look>)> =
+                std::env::var("MMORPG_PROFILE_LOOKS").map_or_else(
+                    |_| vec![(String::new(), None)],
+                    |names| {
+                        names
+                            .split(',')
+                            .map(|name| {
+                                let look = (name != "default").then(|| {
+                                    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                                        .join(format!("../../content/greyhaven/looks/{name}.json"));
+                                    mmorpg_presentation::look::Look::from_json(
+                                        &std::fs::read_to_string(&path)
+                                            .unwrap_or_else(|error| panic!("{path:?}: {error}")),
+                                    )
+                                    .unwrap()
+                                });
+                                (format!("@{name}"), look)
+                            })
+                            .collect()
+                    },
+                );
+            let views: Vec<_> = views
+                .into_iter()
+                .flat_map(|(name, view, crowd, hour, shown, review)| {
+                    looks.iter().map(move |(suffix, look)| {
+                        (
+                            format!("{name}{suffix}"),
+                            view,
+                            crowd,
+                            hour,
+                            shown,
+                            review,
+                            look.clone(),
+                        )
+                    })
+                })
+                .collect();
             let info = adapter.get_info();
             let (resolved, render_scale) = renderer.frame.quality();
             println!(
@@ -1099,9 +1139,10 @@ mod tests {
                     .collect::<Vec<_>>()
                     .join(",")
             };
-            for (name, view, crowd_view, hour, shown, review) in views {
+            for (name, view, crowd_view, hour, shown, review, look) in views {
                 renderer.frame.show_phase3(shown);
                 renderer.frame.review(review);
+                renderer.frame.set_look(look);
                 let presentation = if crowd_view {
                     &mut crowded
                 } else {
