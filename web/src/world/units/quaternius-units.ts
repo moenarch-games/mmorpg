@@ -8,7 +8,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { mergeUnitMeshes, releaseUnit, type MergedUnit } from "./merged-unit";
 import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
-import { carriedPlacements, declaredChains, equipmentTables, figureAppearance, figureScale, loadoutAttachments, swordArmPose, varyPreset } from "../wasm-runtime";
+import { carriedPlacements, declaredChains, equipmentTables, figureAppearance, figureScale, loadoutAttachments, offhandArmPose, offhandSocket, swordArmPose, varyPreset } from "../wasm-runtime";
 import { faceEditorOptions, faceLook, randomAppearance, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../character-picker";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
@@ -363,6 +363,8 @@ type Instance = {
   joints: Map<string, THREE.Object3D | null>;
   /** Its sword arm and upper-body root, resolved when it is created (#1089). */
   arm: SwordArm | null;
+  /** Its off-hand arm on a two-handed item (#1718), resolved when it is created. */
+  grip: OffhandArm | null;
   spine: THREE.Object3D | null;
   /** The request it was last posed by: a frame asking the same pose poses nothing (#1089). */
   posed: ImportedRequest | null;
@@ -662,6 +664,92 @@ function poseSword(model: THREE.Object3D, arm: SwordArm | null, layers: readonly
   model.updateWorldMatrix(true, true);
 }
 
+/**
+ * A figure's off-hand arm on a two-handed item (#1718): the left arm's parent, upper arm, forearm and hand, the main
+ * hand, the pelvis, chest and neck, the item's socket on the main hand and the off hand's socket, and where the off hand
+ * holds the item (its `grip.offhand` point at its scale), resolved once per unit.
+ */
+type OffhandArm = {
+  joints: readonly THREE.Object3D[];
+  main: THREE.Matrix4;
+  socket: THREE.Matrix4;
+  point: Float64Array;
+};
+
+/** `model`'s off-hand arm for the two-handed item it holds, or null for a figure holding none. */
+function offhandArmOf(model: THREE.Object3D, held: HeldItems | null): OffhandArm | null {
+  if (!held) { return null; }
+  for (const item of held.items) {
+    const left = item.offhand ? offhandSocket(item.socket) : null;
+    const main = held.sockets.get(item.socket);
+    const socket = left === null ? undefined : held.sockets.get(left);
+    if (!item.offhand || !main || !socket) { continue; }
+    const names = ["upperarm_l", "lowerarm_l", "hand_l", "hand_r", "pelvis", "spine_03", "neck_01"];
+    const found = names.map((name) => model.getObjectByName(name));
+    const parent = found[0]?.parent;
+    if (!parent || found.some((joint) => !joint)) { return null; }
+    return {
+      joints: [parent, ...found as THREE.Object3D[]], main: main.matrix, socket: socket.matrix,
+      point: Float64Array.from(item.offhand),
+    };
+  }
+  return null;
+}
+
+const gripFrames = new Float64Array(42);
+const gripTrunk = new Float64Array(9);
+const gripHeld = new THREE.Matrix4();
+
+/** Writes `matrix`'s translation and rotation as frame `index` of {@link gripFrames}. */
+function gripFrame(matrix: THREE.Matrix4, index: number): void {
+  matrix.decompose(swordPosition, swordRotation, swordScale);
+  swordPosition.toArray(gripFrames, index * 7);
+  swordRotation.toArray(gripFrames, index * 7 + 3);
+}
+
+/**
+ * How firmly the off hand holds this frame (`grip::offhand_weight`): while both hands' `Grip_Staff_*` finger layers
+ * grip the shaft, by the lesser of their weights, letting go while the great weapon is drawn or sheathed.
+ */
+function offhandWeight(layers: readonly ClipLayer[]): number {
+  let left = 0;
+  let right = 0;
+  let moving = 0;
+  for (const layer of layers) {
+    if (layer.clip === "Grip_Staff_L" && layer.mask === "fingers_l") { left += layer.weight; }
+    if (layer.clip === "Grip_Staff_R" && layer.mask === "fingers_r") { right += layer.weight; }
+    if (layer.clip === "TwoHand_Draw" || layer.clip === "TwoHand_Sheathe") { moving += layer.weight; }
+  }
+  return Math.min(1, Math.max(0, Math.min(left, right) * Math.max(0, 1 - moving)));
+}
+
+/** The shared two-handed grip fit (#1718) after authored clip mixing: the left arm on the haft. */
+function poseOffhand(model: THREE.Object3D, arm: OffhandArm | null, layers: readonly ClipLayer[]): void {
+  if (!arm) { return; }
+  const weight = offhandWeight(layers);
+  if (weight <= 0) { return; }
+  model.updateWorldMatrix(true, true);
+  swordInverse.copy(model.matrixWorld).invert();
+  const [parent, upper, lower, hand, main, pelvis, chest, neck] = arm.joints as [THREE.Object3D, THREE.Object3D,
+    THREE.Object3D, THREE.Object3D, THREE.Object3D, THREE.Object3D, THREE.Object3D, THREE.Object3D];
+  [parent, upper, lower, hand].forEach((joint, index) => {
+    gripFrame(swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld), index);
+  });
+  gripFrame(gripHeld.multiplyMatrices(swordInverse, main.matrixWorld).multiply(arm.main), 4);
+  gripFrame(arm.socket, 5);
+  [pelvis, chest, neck].forEach((joint, index) => {
+    swordJoint.multiplyMatrices(swordInverse, joint.matrixWorld);
+    swordPosition.setFromMatrixPosition(swordJoint).toArray(gripTrunk, index * 3);
+  });
+  const rotations = offhandArmPose(gripFrames, arm.point, gripTrunk, weight);
+  if (rotations.length !== 12) { return; }
+  [upper, lower, hand].forEach((joint, index) => {
+    joint.quaternion.fromArray(rotations, index * 4);
+    joint.updateMatrix();
+  });
+  model.updateWorldMatrix(true, true);
+}
+
 function socketsOf(descriptor: unknown): Map<string, Socket> {
   const sockets = new Map<string, Socket>();
   const list = (descriptor as { sockets?: unknown[] } | null)?.sockets;
@@ -739,6 +827,14 @@ function throwableHolders(): ReadonlySet<string> {
   const { socket, carriers } = equipmentOf().throwables;
   holdersOfThrowables ??= new Set(carriers.flatMap((carrier) => loadoutItems(carrier)).filter((at) => at.socket === socket).map((at) => at.key));
   return holdersOfThrowables;
+}
+
+let mainHandKeys: ReadonlySet<string> | null = null;
+
+/** The items some loadout holds in the main hand on a socket a two-handed hold uses (#1718, `grip::offhand_socket`). */
+function mainHandItems(): ReadonlySet<string> {
+  mainHandKeys ??= new Set(Object.values(loadoutTableOf()).flat().filter((at) => offhandSocket(at.socket) !== null).map((at) => at.key));
+  return mainHandKeys;
 }
 
 /** The socket items `loadout` wears ([`loadoutTableOf`]); nothing for no loadout. */
@@ -821,6 +917,8 @@ type HeldItem = {
   toggles: boolean;
   /** Whether the last placing named it. */
   placed: boolean;
+  /** Where the off hand holds it in its grip frame (`grip.offhand`, #1718), at its scale; null for a one-handed item. */
+  offhand: readonly [number, number, number] | null;
 };
 
 /** A dressed figure's sockets, its held items and its joints by name, each looked up once (#1089). */
@@ -854,7 +952,7 @@ function carryItem(model: THREE.Object3D, held: HeldItems, key: string, socket: 
   const carried: HeldItem = {
     item: key, socket: socket.id, holder, home: { joint: holder.parent!, matrix: holder.matrix.clone() }, shown, gripInverse, scale,
     places: new Map(), groove: null, nock: nock && { joint: nock, rest: nock.position.clone() },
-    hangs: tables.hangingSockets.includes(socket.id), toggles: !shown || key === tables.bolt.key, placed: false,
+    hangs: tables.hangingSockets.includes(socket.id), toggles: !shown || key === tables.bolt.key, placed: false, offhand: null,
   };
   held.items.push(carried);
   return carried;
@@ -1341,6 +1439,19 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const entryUrl = (key: string, variant?: string) => key.startsWith("equipment.")
     ? url(entryFile(bundleEntry(equipment, key, variant), ".gltf"), EQUIPMENT)
     : url(entryFile(bundleEntry(manifest, key, variant), ".gltf"));
+  /** Where the off hand holds equipment item `key` (its `humanoid-item` `grip.offhand` frame, #1718); null for none. */
+  const offhandPoint = async (key: string): Promise<readonly [number, number, number] | null> => {
+    try {
+      const item = await json(entryFile(bundleEntry(equipment, key), ".humanoid-item.json"), EQUIPMENT) as
+        { frames?: { name?: unknown; translation?: unknown }[] };
+      const frame = item.frames?.find((each) => each.name === "grip.offhand");
+      const [x, y, z] = Array.isArray(frame?.translation) ? frame.translation as unknown[] : [];
+      return typeof x === "number" && typeof y === "number" && typeof z === "number" ? [x, y, z] : null;
+    } catch (error) {
+      console.warn(`The equipment item ${key} has no readable descriptor; its holder keeps the clip's off hand.`, error);
+      return null;
+    }
+  };
   // The base clip family with the model, the others on first use (#898); the combined file without families.
   const { families } = clipFamilies(manifest);
   const base = families.find((family) => family.family === BASE_FAMILY);
@@ -1386,7 +1497,9 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     // Hairstyles are authored in rest model space with no grip: their origin is the socket's.
     const grip = scene.getObjectByName("grip");
     if (!grip && variant === undefined) { throw new Error(`The Ranger bundle's ${key} has no grip frame.`); }
-    return [key, { scene, gripInverse: grip ? grip.matrixWorld.clone().invert() : new THREE.Matrix4() }] as const;
+    // An item the main hand may hold in both hands names where the off hand holds it (#1718), in its descriptor only.
+    const offhand = variant === undefined && mainHandItems().has(key) ? await offhandPoint(key) : null;
+    return [key, { scene, gripInverse: grip ? grip.matrixWorld.clone().invert() : new THREE.Matrix4(), offhand }] as const;
   };
   const scenes = new Map<string, Promise<THREE.Object3D>>();
   const scene = (key: string, variant: string): Promise<THREE.Object3D> => {
@@ -1430,7 +1543,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     const complexion = (appearance as { complexion?: { entry?: unknown } }).complexion;
     if (complexion?.entry === COMPLEXION_ENTRY) { offered.set(COMPLEXION_ENTRY, "default"); }
   }
-  const items = new Map<string, { scene: THREE.Object3D; gripInverse: THREE.Matrix4 }>();
+  const items = new Map<string, { scene: THREE.Object3D; gripInverse: THREE.Matrix4; offhand: readonly [number, number, number] | null }>();
   const itemLoads = new Map<string, Promise<void>>();
   /** Items that failed to load: a look then goes without them (#979) instead of failing the figure. */
   const failedItems = new Set<string>();
@@ -1506,6 +1619,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
         tintMaterials(clone, beard.tintMaterials.filter((name): name is string => typeof name === "string"), face.tint);
       }
       const carried = carryItem(model, held, key, place, clone, item.gripInverse, true, scale);
+      if (item.offhand) { const [x, y, z] = item.offhand; carried.offhand = [x * scale, y * scale, z * scale]; }
       const crossbow = key === tables.bolt.key && socket === tables.bolt.handSocket
         ? held.items.find((each) => each.item === tables.crossbow.key) : undefined;
       if (crossbow) {
@@ -2660,7 +2774,7 @@ export class QuaterniusUnits {
     const instance: Instance = {
       kind: unit.kind, dress: dressKey(dress), root, posable,
       clip: "", time: 0, layers: [], materials, tint: undefined, head: model.getObjectByName("Head") ?? null, chains: ChainSway.of(model), entity: unit.entity, merged,
-      held, joints: held?.joints ?? new Map(), arm: swordArmOf(model, held?.sockets), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null,
+      held, joints: held?.joints ?? new Map(), arm: swordArmOf(model, held?.sockets), grip: offhandArmOf(model, held), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null,
     };
     this.#instances.set(unit.id, instance);
     this.#rootsChanged = true;
@@ -2696,6 +2810,7 @@ export class QuaterniusUnits {
     instance.chains?.beforePose();
     posable.pose(unit.layers);
     poseSword(model, instance.arm, unit.layers, posable.bounds ?? asset);
+    poseOffhand(model, instance.grip, unit.layers);
     bendUpperBody(model, instance.spine, unit.aim ?? 0);
     if (instance.held) {
       placeHeld(model, instance.held, unit.placements, unit.bowDraw);

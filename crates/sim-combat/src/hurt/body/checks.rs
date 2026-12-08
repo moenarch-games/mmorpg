@@ -65,6 +65,9 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Humanoid holding Staff", "strike-Finisher", "hurt.p95"),
     ("Humanoid holding Staff", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding Bow", "strike-Finisher", "hurt.outside"),
+    // #1718 slice 2a holds the spear's haft with the off hand: late in the finisher's recovery the
+    // fitted forearm moves faster than the strike track's keys three ticks apart follow.
+    ("Humanoid holding Spear", "strike-Finisher", "hurt.outside"),
     ("Humanoid holding TwoHanded", "strike-Second", "hurt.p95"),
     ("Humanoid holding TwoHanded", "strike-Second", "hurt.outside"),
     ("Humanoid holding TwoHanded", "strike-Finisher", "hurt.p95"),
@@ -291,7 +294,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Rat", "bite-heavy", "bite.peak"),
     ("Lurker", "bite-heavy", "bite.peak"),
     ("Badger", "bite-heavy", "bite.peak"),
-    ("Humanoid holding TwoHanded", "idle", "collision.overhang"),
     // The monsters (#1704) enter with the beasts' fixed move pose and their own weapons: the
     // ogre's club over its head and down 1.3 m past its arm, the skeleton's sword ahead.
     ("Mirefin", "idle", "hurt.outside"),

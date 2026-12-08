@@ -201,6 +201,16 @@ export function swordArmPose(name: string, progress: number, weight: number, fra
   return generated.swordArmPose(name, progress, weight, frames, height, floor);
 }
 
+/** The off hand's socket for an item the main hand holds on `socket` (#1718), or null for a one-handed socket. */
+export function offhandSocket(socket: string): string | null {
+  return generated.offhandSocket(socket) ?? null;
+}
+
+/** Shared two-handed grip fit (#1718): the left arm on the haft after the provider mixes the clips. */
+export function offhandArmPose(frames: Float64Array, point: Float64Array, trunk: Float64Array, weight: number): Float64Array {
+  return generated.offhandArmPose(frames, point, trunk, weight);
+}
+
 /** The shared garment wardrobe (#1332, `mmorpg_wasm::garments::GarmentWardrobe`). */
 export type GarmentWardrobeHandle = generated.GarmentWardrobe;
 

@@ -290,13 +290,14 @@ fn description(all: &All) -> String {
             .map(|joint| format!("{:?}", joint.name()))
             .collect::<Vec<_>>()
             .join(", ");
+        let limits = super::super::joint_limits_source();
         let segments = super::super::manifest::HUMANOID
             .iter()
             .map(|segment| format!("[{}, {}]", index(segment.ends[0]), index(segment.ends[1])))
             .collect::<Vec<_>>()
             .join(", ");
         format!(
-            "        BodyPlan::Humanoid => Skeleton {{ joints: &[{names}], segments: &[{segments}] }},\n"
+            "        BodyPlan::Humanoid => Skeleton {{ joints: &[{names}], segments: &[{segments}], limits: &[{limits}] }},\n"
         )
     };
     let mut footprints = String::new();
@@ -363,7 +364,8 @@ fn description(all: &All) -> String {
 
 use super::super::BodyPlan;
 use super::{{
-    BladeTrack, BodyHeight, CollisionShape, Footprint, Skeleton, StrikePath, StrikingPart,
+    BladeTrack, BodyHeight, CollisionShape, Footprint, JointKind, JointLimit, Skeleton, StrikePath,
+    StrikingPart,
 }};
 use crate::melee::{{StrikeVariant, WeaponFamily}};
 
