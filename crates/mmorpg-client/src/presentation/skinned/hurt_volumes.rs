@@ -2716,7 +2716,7 @@ mod two_handed {
                         mask: Mask::Fingers(hand),
                     });
                 }
-                let volumes = skeleton_by(character, &pose, None, &to_body);
+                let volumes = skeleton_by(Kind::Ranger, character, &pose, None, &to_body);
                 for (arm, name) in [(9, "upper arm"), (10, "forearm")] {
                     let [a, b] = volumes[arm].ends.map(|end| end.map(|v| v as f32));
                     for capsule in &volumes[..2] {
