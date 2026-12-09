@@ -189,6 +189,10 @@ impl Units {
         self.presenter.set_training_geometry(shown);
     }
 
+    pub fn set_hit_marks(&mut self, kept: bool) {
+        self.presenter.set_hit_marks(kept);
+    }
+
     /// The graphics preset's level-of-detail bias, for the monsters' levels (#1704).
     pub fn set_lod_bias(&mut self, bias: f64) {
         self.presenter.set_lod_bias(bias);
