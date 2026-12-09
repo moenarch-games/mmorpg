@@ -896,6 +896,7 @@ mod tests {
         send(&mut host, ZoneCommand::SetWeaponDrawn(true));
         let facing = mmorpg_core::sandbox::START_FACING;
         let mut roll_at = None;
+        let mut stop_at = None;
         for tick in 0..ticks {
             if tick == 0 {
                 send(
@@ -926,8 +927,29 @@ mod tests {
                 send(&mut host, ZoneCommand::Swing { facing, aim: None });
             }
             if roll_at == Some(tick) {
+                // Into the attacker, so its blow still meets the body the window protects.
+                send(
+                    &mut host,
+                    ZoneCommand::Move {
+                        forward: 1,
+                        strafe: 0,
+                        facing,
+                    },
+                );
                 send(&mut host, ZoneCommand::Roll);
                 roll_at = None;
+                stop_at = Some(tick + 1);
+            }
+            if stop_at == Some(tick) {
+                send(
+                    &mut host,
+                    ZoneCommand::Move {
+                        forward: 0,
+                        strafe: 0,
+                        facing,
+                    },
+                );
+                stop_at = None;
             }
             host.tick().unwrap();
             if let Play::Dodge { after } = play
@@ -950,8 +972,9 @@ mod tests {
                             .parse::<u64>()
                             .ok()
                     });
-                // The roll begins the tick after its press; its window opens 4 ticks in.
-                roll_at = contact.map(|contact| tick + contact.saturating_sub(10).max(1));
+                // The roll begins the tick after its press and its window opens 4 ticks in, so the
+                // contact falls 5 ticks into it.
+                roll_at = contact.map(|contact| tick + contact.saturating_sub(6).max(1));
             }
         }
         host.sandbox_recording().unwrap()
@@ -1024,31 +1047,34 @@ mod tests {
 
     #[test]
     fn a_roll_through_a_blow_is_explained_by_its_invulnerable_window() {
-        let recording = fight(Scenario::SandboxSpar, 900, Play::Dodge { after: 0 });
-        let Some(dodge) = recording
-            .markers
-            .iter()
-            .find(|marker| marker.kind == "dodge")
-            .cloned()
-        else {
-            panic!("a roll evades a blow: {:?}", recording.markers);
-        };
-        let mut replay = Replay::new(recording).unwrap();
-        let units = [dodge.source.clone().unwrap(), dodge.target.clone().unwrap()];
-        let inspection = replay.inspect(dodge.tick, &units).unwrap();
-        let damage = inspection
-            .decisions
-            .iter()
-            .find(|d| d.kind == "damage")
-            .expect("the blow's damage step");
-        assert_eq!(damage.title, "Damage: evaded: rolled through");
-        assert!(
-            damage
-                .lines
+        // A sparring partner's sword and a boar's bite, each rolled through.
+        for scenario in [Scenario::SandboxSpar, Scenario::SandboxBoars] {
+            let recording = fight(scenario, 900, Play::Dodge { after: 0 });
+            let Some(dodge) = recording
+                .markers
                 .iter()
-                .any(|line| line.contains("inside the window")),
-            "{damage:?}"
-        );
+                .find(|marker| marker.kind == "dodge")
+                .cloned()
+            else {
+                panic!("a roll evades a blow: {:?}", recording.markers);
+            };
+            let mut replay = Replay::new(recording).unwrap();
+            let units = [dodge.source.clone().unwrap(), dodge.target.clone().unwrap()];
+            let inspection = replay.inspect(dodge.tick, &units).unwrap();
+            let damage = inspection
+                .decisions
+                .iter()
+                .find(|d| d.kind == "damage")
+                .expect("the blow's damage step");
+            assert_eq!(damage.title, "Damage: evaded: rolled through");
+            assert!(
+                damage
+                    .lines
+                    .iter()
+                    .any(|line| line.contains("inside the window")),
+                "{damage:?}"
+            );
+        }
     }
 
     #[test]
