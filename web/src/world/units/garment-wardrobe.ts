@@ -408,8 +408,9 @@ MaterialSample sampleMaterial() {`), "    m.baseColor = vColor * baseColor;", ` 
     m.baseColor.rgb *= texture(garmentAlbedo, vec3(vUv, vGarmentLayer)).rgb;`);
     if (normals) {
       // `normalMapTexture` (bound to the normal array by `fromGltf`) becomes the family's array, read at the layer.
+      // three-lighting reads it at `LIT_NORMAL_MAP_UV` (`vUv`, or `vUv1` for a second-UV map).
       shader.fragmentShader = replaced(replaced(shader.fragmentShader, "uniform sampler2D normalMapTexture;", "uniform highp sampler2DArray normalMapTexture;"),
-        "texture(normalMapTexture, vUv)", "texture(normalMapTexture, vec3(vUv, vGarmentLayer))");
+        "texture(normalMapTexture, LIT_NORMAL_MAP_UV)", "texture(normalMapTexture, vec3(LIT_NORMAL_MAP_UV, vGarmentLayer))");
     }
   };
   material.customProgramCacheKey = () => (normals ? "garment-array-normals" : "garment-array");
