@@ -64,7 +64,6 @@ pub enum StrikeId {
 
 impl StrikeId {
     /// Every sword strike: the five movement-state strikes, then the nine directed cells.
-    #[must_use]
     pub fn all() -> impl Iterator<Item = Self> {
         StrikeVariant::ALL
             .into_iter()
