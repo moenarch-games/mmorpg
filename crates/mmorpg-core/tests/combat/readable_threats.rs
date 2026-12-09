@@ -1,7 +1,9 @@
 //! Readable threats (#1770): a boar paws and stamps, then charges along its facing to its gore
 //! on the contact tick; a player who steps out of the charge's line makes it miss, and the boar
 //! stands winded for the punish window, still and starting nothing, taking the window's extra
-//! damage. The same fight replays exactly, restored while the boar stands winded too.
+//! damage. A dodge roll timed into the contact passes through the charge on its invulnerable
+//! window (#1763); a roll outside the window escapes only by leaving the charge's path. The
+//! same fight replays exactly, restored while the boar stands winded too.
 use crate::support;
 
 use std::sync::Arc;
@@ -17,21 +19,23 @@ use support::arena::{self, BOAR, NORTHWARD};
 
 const TUSKER: CreatureId = CreatureId::new(1);
 
-/// An aggressive boar 20 m north of the origin with health enough to outlast the fight.
+/// An aggressive boar 20 m north of the origin with health enough to outlast the fight, in
+/// Greyhaven's movement feel, whose dodge roll has its invulnerable window (#1763).
 fn content() -> Arc<ZoneContent> {
     let boar = CreatureTemplate {
         behaviour: CreatureBehaviour::Aggressive,
         health: 2_000,
         ..arena::boar()
     };
-    arena::arena(
+    let arena = arena::arena(
         vec![boar],
         vec![CreatureSpawn {
             facing: 32_768,
             ..arena::spawn(TUSKER.get(), BOAR, [0, 2_000])
         }],
         vec![],
-    )
+    );
+    Arc::new(Arc::unwrap_or_clone(arena).with_movement_feel(mmorpg_core::movement_feel().walk))
 }
 
 fn boar(zone: &ZoneSimulation) -> CanonicalCreatureSnapshot {
@@ -51,6 +55,8 @@ struct Tick {
     began: Option<(CreatureAttack, u16)>,
     hit: bool,
     missed: bool,
+    /// Whether the player was rolling inside its invulnerable window (#1763).
+    invulnerable: bool,
 }
 
 fn observe(zone: &mut ZoneSimulation) -> Tick {
@@ -63,6 +69,10 @@ fn observe(zone: &mut ZoneSimulation) -> Tick {
         began: None,
         hit: false,
         missed: false,
+        invulnerable: zone.snapshot().unwrap().players[0]
+            .combat
+            .roll
+            .invulnerable(zone.movement_feel()),
     };
     for event in &zone.snapshot_for_player(1).unwrap().events {
         match *event {
@@ -82,6 +92,24 @@ fn observe(zone: &mut ZoneSimulation) -> Tick {
 /// The player walks north until the boar engages, then stands for `ticks` ticks; with `dodge`
 /// they step aside as each charge takes off. The zone, and what was seen after the engage.
 fn fight(ticks: usize, dodge: bool) -> (ZoneSimulation, Vec<Tick>) {
+    fight_reacting(ticks, |contact| {
+        if !dodge || contact != BOAR_RUSH_TICKS + 1 {
+            return Vec::new();
+        }
+        vec![ZoneCommand::Move {
+            forward: 0,
+            strafe: 1,
+            facing: NORTHWARD,
+        }]
+    })
+}
+
+/// [`fight`], with the player's answer to the boar's pending attack: `react` sees the ticks
+/// left to its contact each tick and may send commands.
+fn fight_reacting(
+    ticks: usize,
+    mut react: impl FnMut(u16) -> Vec<ZoneCommand>,
+) -> (ZoneSimulation, Vec<Tick>) {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(7), content()).unwrap();
     zone.add_player(1).unwrap();
     let mut sequence = 1;
@@ -97,19 +125,10 @@ fn fight(ticks: usize, dodge: bool) -> (ZoneSimulation, Vec<Tick>) {
             engaged = true;
             command(&mut zone, arena::stand(NORTHWARD));
         }
-        if dodge
-            && boar(&zone)
-                .attack
-                .is_some_and(|attack| attack.contact == BOAR_RUSH_TICKS + 1)
-        {
-            command(
-                &mut zone,
-                ZoneCommand::Move {
-                    forward: 0,
-                    strafe: 1,
-                    facing: NORTHWARD,
-                },
-            );
+        if engaged && let Some(attack) = boar(&zone).attack {
+            for answer in react(attack.contact) {
+                command(&mut zone, answer);
+            }
         }
         zone.advance_tick().unwrap();
         if engaged {
@@ -243,4 +262,68 @@ fn a_boar_fight_replays_exactly_and_restores_while_winded() {
         assert_eq!(observe(&mut zone), observe(&mut restored));
         assert_eq!(zone.snapshot().unwrap(), restored.snapshot().unwrap());
     }
+}
+
+/// The player rolls along `forward`/`strafe` (facing the boar) when its first charge has `left`
+/// ticks to its contact: what they saw at the contact tick.
+fn roll_into_charge(left: u16, forward: i8, strafe: i8) -> Tick {
+    let contact = usize::from(contact_ticks(CreatureFamily::Boar, CreatureAttack::Quick).unwrap());
+    let mut pressed = false;
+    let (_, seen) = fight_reacting(mmorpg_core::golden::t30(300) as usize, |ticks| {
+        if pressed || ticks != left {
+            return Vec::new();
+        }
+        pressed = true;
+        vec![
+            ZoneCommand::Move {
+                forward,
+                strafe,
+                facing: NORTHWARD,
+            },
+            ZoneCommand::Roll,
+        ]
+    });
+    let start = seen
+        .iter()
+        .position(|tick| tick.began.is_some())
+        .expect("it charges");
+    seen[start + contact].clone()
+}
+
+#[test]
+fn a_roll_timed_into_the_contact_passes_through_the_charge() {
+    // Rolling at the boar, the player stays in its path: only the invulnerable window saves it.
+    let through = roll_into_charge(12, 1, 0);
+    assert!(
+        through.invulnerable,
+        "the contact falls inside the roll's window"
+    );
+    assert!(
+        through.missed && !through.hit,
+        "the charge passes through: {through:?}"
+    );
+    let winded = combat_tuning::winded();
+    assert_eq!(
+        through.winded, winded.charge_ticks,
+        "and the boar stands winded"
+    );
+}
+
+#[test]
+fn a_roll_outside_its_window_avoids_the_charge_only_by_leaving_its_path() {
+    // Too late: the roll has not reached its window at the contact.
+    let late = roll_into_charge(2, 1, 0);
+    assert!(!late.invulnerable);
+    assert!(
+        late.hit && !late.missed,
+        "a late roll at the boar is gored: {late:?}"
+    );
+    // Early and sideways: the roll is over by the contact, but it carried the player out of
+    // the charge's path.
+    let aside = roll_into_charge(60, 0, 1);
+    assert!(!aside.invulnerable);
+    assert!(
+        aside.missed && !aside.hit,
+        "an early roll aside escapes: {aside:?}"
+    );
 }

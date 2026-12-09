@@ -1595,7 +1595,16 @@ impl ZoneSimulation {
             creature.combat_timer = COMBAT_LINGER_TICKS;
         }
         let heavy = pending.attack == crate::CreatureAttack::Heavy;
-        if self.combat_blocked(source, target) || !self.blow_lands(source, target, heavy) {
+        // A roll timed into the contact passes through it on its invulnerable window (#1763):
+        // the blow misses like one stepped out of, and the beast stands winded (#1770).
+        let rolled_through = matches!(victim, Ok(player_id) if self
+            .players
+            .get(&player_id)
+            .is_some_and(|player| player.roll.invulnerable(self.content.movement_feel())));
+        if rolled_through
+            || self.combat_blocked(source, target)
+            || !self.blow_lands(source, target, heavy)
+        {
             self.creature_whiffs(source, (target, victim));
             self.wind(creature_id, template.family, pending.attack);
             return Ok(());
