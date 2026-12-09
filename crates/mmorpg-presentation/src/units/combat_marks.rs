@@ -90,6 +90,72 @@ impl Contact {
     }
 }
 
+/// Where the zone says a blow landed on its target (#1817, `ZoneEvent::StrikeContact`): the
+/// offset from the body's centre in units and the blade's yaw and rise there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Landed {
+    pub offset: [i16; 3],
+    pub yaw: u16,
+    pub rise: i8,
+}
+
+impl Landed {
+    /// The blade's direction of travel at the contact, a unit vector.
+    pub fn cut(self) -> V {
+        let yaw = f64::from(self.yaw) / 1024. * std::f64::consts::TAU;
+        let rise = f64::from(self.rise) / 64. * std::f64::consts::PI;
+        [yaw.sin() * rise.cos(), rise.sin(), yaw.cos() * rise.cos()]
+    }
+
+    /// The contact point for a body centred at `centre` (metres).
+    pub fn point(self, centre: V) -> V {
+        add(centre, self.offset.map(|v| f64::from(v) / 100.))
+    }
+
+    /// The mark's contact on `record`'s body: at the point, facing out of the body, running along
+    /// the cut.
+    fn contact(self, record: &mmorpg_core::EntitySnapshot, source: V) -> Contact {
+        let centre = metres(record.position);
+        let point = self.point(centre);
+        let out = [
+            f64::from(self.offset[0]),
+            f64::from(self.offset[1]) * 0.3,
+            f64::from(self.offset[2]),
+        ];
+        let normal = if length(out) > 1. {
+            norm(out)
+        } else {
+            norm(sub(source, centre))
+        };
+        Contact {
+            point,
+            normal,
+            motion: self.cut(),
+            length: 0.32,
+            gap: 0.,
+        }
+    }
+}
+
+/// The contact the zone announced for `viewer`'s blow on `target` in this projection (#1817).
+pub(super) fn landed(
+    snapshot: &ZoneSnapshot,
+    viewer: EntityRef,
+    target: EntityRef,
+) -> Option<Landed> {
+    snapshot.events.iter().find_map(|event| match *event {
+        ZoneEvent::StrikeContact {
+            source,
+            target: struck,
+            offset,
+            yaw,
+            rise,
+            ..
+        } if source == viewer && struck == target => Some(Landed { offset, yaw, rise }),
+        _ => None,
+    })
+}
+
 #[derive(Clone, Copy)]
 struct Attachment {
     target: EntityRef,
@@ -591,6 +657,7 @@ impl Marks {
                             record,
                             content,
                             matches!(event, ZoneEvent::Blocked { .. }),
+                            landed(snapshot, viewer, target),
                         );
                         if let Some((mut contact, surface)) = impact {
                             self.confirmed[contacts - 1] = Some(target);
@@ -626,6 +693,7 @@ impl Marks {
         record: &mmorpg_core::EntitySnapshot,
         content: &ZoneContent,
         blocked: bool,
+        landed: Option<Landed>,
     ) -> Option<(Contact, Surface)> {
         let template = (record.kind == mmorpg_core::EntityKind::Creature)
             .then(|| content.creature_template(CreatureTemplateId::new(record.appearance)))
@@ -657,6 +725,11 @@ impl Marks {
                 None => Surface::Hide,
             }
         };
+        // Where the zone says the blade met the body (#1817), on its struck volume: the mark sits
+        // there, along the cut, never on the collision box's face.
+        if let Some(landed) = landed {
+            return Some((landed.contact(record, metres(source.position)), surface));
+        }
         against_box(
             &trace,
             metres(record.position),

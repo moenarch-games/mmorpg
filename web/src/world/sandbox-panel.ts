@@ -31,6 +31,7 @@ export class SandboxPanel {
   readonly #fightList = node("ul", { className: "sandbox-fight" });
   readonly #status = node("p", { className: "sandbox-status" });
   readonly #sticks = node("input", { type: "checkbox", checked: true });
+  readonly #hits = node("input", { type: "checkbox", checked: true });
   readonly #template = node("select", { name: "template" });
   readonly #level = number("level", 3, 1, 60);
   readonly #count = number("count", 1, 1, 8);
@@ -67,7 +68,8 @@ export class SandboxPanel {
       button("Clear all", () => this.#setFight({ opponents: [], partner: null })),
       button("Refill", () => { this.send("refill-resource"); this.send("reset-cooldowns"); }),
       button("Leave sandbox", () => this.send("leave-sandbox")),
-      label("Stick figures", this.#sticks));
+      label("Stick figures", this.#sticks),
+      label("Hit marks", this.#hits));
     section("Spawn creatures",
       label("Creature", this.#template), label("Level", this.#level), label("Count", this.#count),
       label("Distance (m)", this.#distance), label("Bearing (° right)", this.#bearing),
@@ -84,6 +86,11 @@ export class SandboxPanel {
       if (levels) { this.#level.value = String(Math.min(Math.max(Number(this.#level.value), levels[0]), levels[1])); }
     });
     parent.append(this.#root);
+  }
+
+  /** Whether every landed blow's contact stays marked on its target (#1817): only inside the sandbox. */
+  get hitMarks(): boolean {
+    return !this.#root.hidden && this.#hits.checked;
   }
 
   /** Whether stick-figure mode is on (#1783): only inside the sandbox. */

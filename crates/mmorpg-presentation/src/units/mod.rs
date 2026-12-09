@@ -567,6 +567,12 @@ impl UnitPresenter {
         self.training_guides.set_shown(shown);
     }
 
+    /// Keeps every landed sword blow's contact on its target (#1817), as the combat sandbox reads a
+    /// fight afterwards, or lets them go. Presentation only.
+    pub fn set_hit_marks(&mut self, kept: bool) {
+        self.effects.keep_hits(kept);
+    }
+
     /// Whether the body overlay is shown.
     #[must_use]
     pub const fn body_overlay(&self) -> bool {
