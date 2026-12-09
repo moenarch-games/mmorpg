@@ -147,7 +147,11 @@ pub fn run(
     let event_loop = EventLoop::new()?;
     let now = Instant::now();
     let (player_id, scenery, world, stage) = match loaded {
-        Some((player_id, scenery, world)) => (player_id, scenery, world, None),
+        Some((player_id, scenery, world)) => {
+            // Built before the window: the load graph (#1810) plans its areas, spawn unknown.
+            mmorpg_client::load_graph::attach_zone(&scenery, None);
+            (player_id, scenery, world, None)
+        }
         None => {
             // The selection stage stands in for the zone until Enter World.
             mmorpg_client::load_graph::phase(mmorpg_presentation::load_graph::Phase::Picker);
@@ -2332,8 +2336,20 @@ impl ApplicationHandler for App {
                                 .filter(|(prepared, _)| *prepared == zone)
                                 .and_then(|(_, build)| build.join().ok());
                             let (scenery, world) = prepared.unwrap_or_else(|| {
-                                let scenery = mmorpg_scenery::scenery_for_zone(zone);
-                                let world = WorldScene::new(&scenery);
+                                use mmorpg_client::load_graph::span;
+                                let scenery = span("derived:scenery-build", || {
+                                    mmorpg_scenery::scenery_for_zone(zone)
+                                });
+                                let world =
+                                    span("derived:world-build", || WorldScene::new(&scenery));
+                                // Not prepared on the thread: the plan learns the zone here.
+                                let spawn = snapshot.entities.first().and_then(|viewer| {
+                                    mmorpg_core::content_for_zone(zone)
+                                        .areas()
+                                        .area_at(viewer.position[0], viewer.position[2])
+                                        .map(|area| area.id().get())
+                                });
+                                mmorpg_client::load_graph::attach_zone(&scenery, spawn);
                                 (scenery, world)
                             });
                             let content = mmorpg_core::content_for_zone(zone);
@@ -2637,6 +2653,8 @@ impl ApplicationHandler for App {
                     smoke.frontend();
                 }
                 if zone_drawn {
+                    // The load graph (#1810): the first world frame, once per process.
+                    mmorpg_client::load_graph::first_world_frame();
                     self.scene.detail.presented();
                     if let Some(smoke) = &mut self.scene.smoke {
                         smoke.observe(&self.scene.presentation);

@@ -16,10 +16,13 @@ pub use tracker::{
 };
 
 /// The closures of a bundle's download index (`asset-downloads-v1`): each entry's glTF stem
-/// (`<key>.<variant>`) with the site paths of its files and textures under `directory`.
+/// (`<key>.<variant>`) with the site paths of its files, textures and clip library under
+/// `directory`, and the release's base (`<release>.base`: the index itself and its clip
+/// families), which a figure reads before any entry.
 #[must_use]
 pub fn index_closures(directory: &str, index: &serde_json::Value) -> Closures {
-    index["entries"]
+    let path = |name: &str| format!("{directory}/{name}");
+    let mut closures: Closures = index["entries"]
         .as_array()
         .into_iter()
         .flatten()
@@ -30,9 +33,23 @@ pub fn index_closures(directory: &str, index: &serde_json::Value) -> Closures {
                 .iter()
                 .flat_map(|list| entry[*list].as_array().into_iter().flatten())
                 .filter_map(serde_json::Value::as_str)
-                .map(|name| format!("{directory}/{name}"))
+                .chain(entry["clips"].as_str())
+                .map(path)
                 .collect();
             Some((format!("{key}.{variant}"), files))
         })
-        .collect()
+        .collect();
+    let release = directory.rsplit('/').next().unwrap_or(directory);
+    let base = std::iter::once(format!("{}.index.json", release.replace('.', "-")))
+        .chain(
+            index["clips"]["families"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|family| family["file"].as_str().map(str::to_owned)),
+        )
+        .map(|name| path(&name))
+        .collect();
+    closures.insert(format!("{release}.base"), base);
+    closures
 }

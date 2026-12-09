@@ -349,9 +349,12 @@ impl ZoneArt {
             .iter()
             .find(|kind| kind.name() == piece);
         let entries: Vec<String> = match kind {
+            // Each figure's default entry and its release's base (index, clip families).
             Some(Kind::Ranger) => [Figure::Male, Figure::Female]
                 .iter()
-                .map(|figure| format!("{}.default", figure.character()))
+                .flat_map(|figure| {
+                    ["default", "base"].map(|part| format!("{}.{part}", figure.character()))
+                })
                 .collect(),
             Some(kind) => kind
                 .entry_key()
@@ -443,6 +446,21 @@ impl ZoneArt {
         }
         for piece in &self.all_pieces {
             plan.part(&self.piece(piece), Tier::Rest);
+        }
+        // Every other entry of the figure and equipment releases: what the world's humanoids may
+        // wear, which the plan does not attribute to anyone.
+        let wardrobe = plan.undecoded_entries();
+        if !wardrobe.is_empty() {
+            plan.part(
+                &PartSpec {
+                    name: "wardrobe".to_owned(),
+                    entries: wardrobe,
+                    material: true,
+                    pipelines: vec!["skinned"],
+                    derived: Vec::new(),
+                },
+                Tier::Rest,
+            );
         }
         plan.finish()
     }

@@ -15,12 +15,7 @@ mod page {
     pub fn span<T>(_id: &str, work: impl FnOnce() -> T) -> T {
         work()
     }
-    pub fn file_read(
-        _path: &'static str,
-        _bytes: usize,
-        _closures: &'static [(&'static str, &'static [&'static str])],
-    ) {
-    }
+    pub fn file_read(_path: &'static str, _bytes: usize, _art: &'static crate::bundled::Art) {}
 }
 #[cfg(target_arch = "wasm32")]
 pub use page::*;
@@ -44,6 +39,8 @@ mod native {
         /// The bundle files read once already.
         read: BTreeSet<&'static str>,
         tracker: LoadTracker,
+        /// The last summary and when it was made.
+        cached: Option<(f64, Summary)>,
     }
 
     impl Graph {
@@ -81,6 +78,7 @@ mod native {
                 closures: Closures::new(),
                 registered: BTreeSet::new(),
                 read: BTreeSet::new(),
+                cached: None,
                 tracker: LoadTracker::new(Client::Native.name(), Default::default()),
             };
             graph.replan();
@@ -103,21 +101,19 @@ mod native {
         value
     }
 
-    /// The bundle file `path` was read, `bytes` long; the first read of each is recorded. Its
-    /// bundle's per-entry `closures` (`bundled::Art::closures`: each entry's glTF with the
-    /// bundle files decoding it reads) join the plan the first time one of its files is read.
-    pub fn file_read(
-        path: &'static str,
-        bytes: usize,
-        closures: &'static [(&'static str, &'static [&'static str])],
-    ) {
+    /// The bundle file `path` of a bundle with `art` was read, `bytes` long; the first read of
+    /// each is recorded. An optional bundle's per-entry closures (each entry's glTF with the
+    /// bundle files decoding it reads) and its base (`<release>.base`) join the plan the first
+    /// time one of its files is read. An essential bundle's paths are not unique across bundles
+    /// (`resources/…`, `scenes/…`), so its files are kept apart as `file:essential:<path>`.
+    pub fn file_read(path: &'static str, bytes: usize, art: &'static crate::bundled::Art) {
         let at = now_ms();
         with(|graph| {
             if !graph.read.insert(path) {
                 return;
             }
-            if !closures.is_empty() && graph.registered.insert(closures.as_ptr() as usize) {
-                for (entry, files) in closures {
+            if art.optional && graph.registered.insert(std::ptr::from_ref(art) as usize) {
+                for (entry, files) in art.closures {
                     let stem = entry.rsplit('/').next().unwrap_or(entry);
                     let stem = stem.strip_suffix(".gltf").unwrap_or(stem);
                     graph.closures.insert(
@@ -125,10 +121,21 @@ mod native {
                         files.iter().map(|file| (*file).to_owned()).collect(),
                     );
                 }
+                if let Some((release, _)) = art.base.first().and_then(|file| file.split_once('/')) {
+                    graph.closures.insert(
+                        format!("{release}.base"),
+                        art.base.iter().map(|file| (*file).to_owned()).collect(),
+                    );
+                }
                 graph.replan();
             }
+            let id = if art.optional {
+                format!("file:{path}")
+            } else {
+                format!("file:essential:{path}")
+            };
             graph.tracker.report(
-                &format!("file:{path}"),
+                &id,
                 NodeState::Decoded,
                 at,
                 u64::try_from(bytes).unwrap_or(u64::MAX),
@@ -162,10 +169,20 @@ mod native {
         with(|graph| graph.tracker.first_world_frame(at));
     }
 
-    /// The overlay's summary.
+    /// The overlay's summary, made at most four times a second (the overlay asks every frame).
     #[must_use]
     pub fn summary() -> Summary {
-        with(|graph| graph.tracker.summary())
+        let at = now_ms();
+        with(|graph| {
+            match &graph.cached {
+                Some((made, summary)) if at - made < 250. => summary.clone(),
+                _ => {
+                    let summary = graph.tracker.summary();
+                    graph.cached = Some((at, summary.clone()));
+                    summary
+                }
+            }
+        })
     }
 
     /// Writes the JSON export to `path` (`MMORPG_LOAD_REPORT`, Shift+F2).

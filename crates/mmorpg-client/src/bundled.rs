@@ -88,7 +88,7 @@ impl Files {
                     "the bundle file {path} was read before it was asked for"
                 );
                 // The load graph (#1810): each file's first read, with its bundle's closures.
-                crate::load_graph::file_read(name, bytes.len(), self.art.closures);
+                crate::load_graph::file_read(name, bytes.len(), self.art);
                 Some(bytes)
             }
             #[cfg(mmorpg_provided_bundles)]

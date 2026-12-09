@@ -139,6 +139,8 @@ pub struct Track {
     pub phase_started: Option<Phase>,
     /// The phase it completed in.
     pub phase_done: Option<Phase>,
+    /// Completed because a part or upload needing it was reported ready, not reported itself.
+    pub implied: bool,
 }
 
 impl Track {
@@ -418,6 +420,7 @@ impl LoadTracker {
             track.phase_done = Some(phase);
             track.state = track.state.max(state);
         }
+        let completed = state != NodeState::Failed && state >= final_state;
         if self.events.len() < EVENT_CAPACITY {
             self.events.push(Event {
                 at_ms,
@@ -427,6 +430,40 @@ impl LoadTracker {
             self.work.events_kept += 1;
         } else {
             self.work.events_dropped += 1;
+        }
+        if completed && node >= 0 {
+            self.imply(node.unsigned_abs(), at_ms);
+        }
+    }
+
+    /// A part or upload ready to draw was decoded, uploaded and given its materials: those of its
+    /// prerequisites no loader reports (the decode, upload and materials of three.js and the
+    /// WebGPU world) are done by `at_ms` too, marked implied. Files, pipelines and derived work
+    /// are only ever observed.
+    fn imply(&mut self, at: usize, at_ms: f64) {
+        let nodes = self.plan.nodes();
+        if !matches!(nodes[at].kind, NodeKind::Part | NodeKind::Upload) {
+            return;
+        }
+        let phase = self.phase;
+        let mut stack: Vec<usize> = nodes[at].deps.clone();
+        while let Some(dep) = stack.pop() {
+            let kind = nodes[dep].kind;
+            if !matches!(kind, NodeKind::Upload | NodeKind::Material | NodeKind::Decoded) {
+                continue;
+            }
+            let track = &mut self.tracks[dep];
+            if track.done(kind) {
+                continue;
+            }
+            track.state = kind.final_state();
+            track.start_ms.get_or_insert(at_ms);
+            track.phase_started.get_or_insert(phase);
+            track.done_ms = Some(at_ms);
+            track.phase_done = Some(phase);
+            track.count += 1;
+            track.implied = true;
+            stack.extend(nodes[dep].deps.iter().copied());
         }
     }
 
@@ -440,13 +477,14 @@ impl LoadTracker {
         let mut blockers: Vec<Blocker> = self
             .tracked()
             .filter_map(|(id, kind, tier, track, planned)| {
+                // A load still busy at the first frame did not hold it up: the frame drew
+                // without it. The loads that finished on the way did.
                 let start = track.start_ms?;
-                let end = if track.done(kind.unwrap_or(NodeKind::File)) {
-                    track.done_ms.unwrap_or(at_ms)
-                } else {
-                    at_ms
-                };
-                let busy = end.min(at_ms) - start.max(from);
+                let end = track.done_ms?;
+                if !track.done(kind.unwrap_or(NodeKind::File)) || end > at_ms || end < from {
+                    return None;
+                }
+                let busy = end - start.max(from);
                 (busy > 0. && kind != Some(NodeKind::Area)).then(|| Blocker {
                     id: id.to_owned(),
                     tier,
@@ -745,6 +783,19 @@ mod tests {
         let summary = tracker.summary();
         assert!(summary.findings.is_empty());
         assert_eq!(summary.tiers[Tier::Entry.index()].done, 1);
+    }
+
+    /// A part reported ready completes the decode, upload and materials no loader reports, but
+    /// neither its files nor its pipelines.
+    #[test]
+    fn a_ready_part_implies_its_unreported_prerequisites() {
+        let mut tracker = LoadTracker::new("test", plan());
+        tracker.report("part:Ranger", NodeState::Warmed, 7., 0);
+        let track = |id: &str| tracker.tracks[tracker.plan.position(id).unwrap()].clone();
+        assert!(track("decoded:figure").implied);
+        assert_eq!(track("upload:Ranger").state, NodeState::Uploaded);
+        assert_eq!(track("file:chars/figure.gltf").state, NodeState::Planned);
+        assert_eq!(track("pipeline:skinned").state, NodeState::Planned);
     }
 
     /// The timeline keeps a bounded number of state changes and counts the rest.

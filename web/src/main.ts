@@ -927,7 +927,8 @@ let backendDecided = false;
 let previewStatus: { model: "loading" | "ready" | "failed"; outfit: boolean } = { model: "loading", outfit: false };
 function renderSelection() {
   // The load graph's phase and plan follow the selection (#1810): the selected look's entries and its spawn area.
-  loadGraph.phase(entry.screen().creating ? "creator" : "picker");
+  // Not between Enter World and the first world frame: selection still draws while the world prepares.
+  if (loading.entry === null || loading.playableMs !== null) { loadGraph.phase(entry.screen().creating ? "creator" : "picker"); }
   if (worldView && localEntry) { loadGraph.select(worldView.selectionLookEntries(entry.preview.look(true)), entry.startArea()); }
   if (!backendDecided || (!selectionGpu() && !worldView)) return;
   const gpu = selectionGpu();
@@ -1034,6 +1035,9 @@ function revealStage(look: ViewerLook): void {
   stageModelReadyAt ??= now;
   if (!status.outfit && now - stageModelReadyAt < OUTFIT_GRACE_MS) { return; }
   markStartup("character-shown");
+  // The load graph (#1810): the selected look stands on the stage; on WebGPU its figure too.
+  loadGraph.report("part:viewer", "warmed");
+  if (selectionGpu()) { loadGraph.report("part:Ranger", "warmed"); }
   stageLoader.dataset.state = "revealed";
   stageLoader.setAttribute("aria-busy", "false");
   stageLoaderText.textContent = "Character ready";

@@ -222,7 +222,11 @@ impl WindowRenderer {
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .ok_or("surface has no compatible format")?;
         config.present_mode = wgpu::PresentMode::AutoVsync;
-        if std::env::var_os("MMORPG_SMOKE_FRAME").is_some_and(|path| !path.is_empty())
+        // A smoke frame, or the load graph's evidence frames (#1810), read the window back.
+        let captured = ["MMORPG_SMOKE_FRAME", "MMORPG_LOAD_CAPTURE"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|path| !path.is_empty()));
+        if captured
             && surface
                 .get_capabilities(&adapter)
                 .usages

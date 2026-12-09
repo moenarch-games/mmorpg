@@ -259,6 +259,20 @@ impl PlanBuilder {
         self.node(NodeKind::Part, &spec.name, tier, &deps)
     }
 
+    /// The entries of the closures no part decodes yet, sorted.
+    #[must_use]
+    pub fn undecoded_entries(&self) -> Vec<String> {
+        self.closures
+            .keys()
+            .filter(|entry| {
+                !self
+                    .index
+                    .contains_key(&format!("{}:{entry}", NodeKind::Decoded.prefix()))
+            })
+            .cloned()
+            .collect()
+    }
+
     /// The plan: each dependency at least as early as its dependents, nodes in tier and then
     /// dependency order, ties by ID.
     ///

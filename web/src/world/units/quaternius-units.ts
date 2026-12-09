@@ -2187,6 +2187,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     const piece = hair ? hairPiece(hair, sex)?.key : undefined;
     return [
       `${body}.default`,
+      `${body}.base`,
       ...garments.map((scene) => scene.replace("/", ".")),
       ...[...lookItems(loadout, hat, hair), ...(piece ? [piece] : [])].map((key) => `${key}.default`),
     ];
