@@ -209,6 +209,12 @@
     },
     {
       "fileMatch": [
+        "content/greyhaven/combat.json"
+      ],
+      "url": "./content/schemas/combat.schema.json"
+    },
+    {
+      "fileMatch": [
         "content/feel/movement.json"
       ],
       "url": "./content/schemas/movement-feel.schema.json"
