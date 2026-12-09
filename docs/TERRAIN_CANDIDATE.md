@@ -57,6 +57,7 @@ and set `C` to a new output directory.
 ```sh
 uv run content/greyhaven/authoring/terrain_candidate.py \
   --workflow --workflow-editor ../workflow-editor --workflow-runner ../workflow-runner \
+  --spec content/greyhaven/authoring/terrain-candidates/delving-heights-2.json \
   --worldgen ../worldgen --out "$C"
 ```
 
@@ -83,8 +84,12 @@ candidate directory is published only after both passes and all packaging checks
 
 The initial comparison with matching inputs produced identical candidate bytes, stage artifacts
 and maps through both paths. The original fixture yielded `3de14fb8d4c2512a…`; the replacement
-spec yielded `454cd41b36b91a6e…` and preserved all 32 fine patches. Baking the original spec against
-today's accepted ground encounters the same protected water/ground conflicts in both paths.
+spec yielded `454cd41b36b91a6e…`. All 28 maps matched. The candidate build verified the 32 fine
+patches and agreed with the fixture plus offsets at every one of the 151,300 coarse samples. It
+moved zero exactly protected samples. The producer retained one review finding in this candidate.
+Baking the original spec on accepted content revision `a9244da5002a42fa` failed at the same six
+protected river-profile samples in both paths. All six lie in the adopted 1 m patch at zone cell
+[627, 113], where their recorded heights differ from the 4 m interpolation by 1–2 cm.
 Use the preserved fixture for the historical comparison and the replacement spec for current
 replacement-aware review.
 
