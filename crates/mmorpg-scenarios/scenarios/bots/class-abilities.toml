@@ -377,9 +377,9 @@ action = "cancel_cast"
 
 # Rage comes from swings dealt and taken: too little at first, then a Heroic
 # Strike, and the global cooldown holds the next one. The first press comes before the
-# white swing that the reach tolerance (#1764) lands at t=1678.
+# arcade sword's second blow (#1802) lands at t=1671.
 [[steps]]
-tick = 1676
+tick = 1666
 bot = "warden"
 action = "use_ability"
 ability = 1
@@ -533,7 +533,7 @@ tick = 1661
 kind = "event"
 bot = "warden"
 event = "error:not_enough_resource"
-tick = 1677
+tick = 1667
 
 [[expect]]
 kind = "resource"
@@ -650,14 +650,14 @@ tick = 2239
 [[expect]]
 kind = "resource"
 bot = "warden"
-resource = 23
-tick = 2509
+resource = 17
+tick = 2505
 
 [[expect]]
 kind = "resource"
 bot = "warden"
-resource = 21
-tick = 2513
+resource = 15
+tick = 2507
 
 # #27: a visible recipient observes other actors without receiving their damage credit.
 [[expect]]
