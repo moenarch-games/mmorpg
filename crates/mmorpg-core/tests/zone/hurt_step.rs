@@ -34,6 +34,11 @@ fn hurt_work_follows_the_fights_and_not_the_sleepers() {
         // Each fighter's landing tail is visited until its strike ends it (#1692); the wolves
         // have none.
         assert_eq!(run.tails_advanced, pairs, "{label}: {run:?}");
+        // The aim magnetism (#1764) traces a strike again at most once for each body it placed.
+        assert!(
+            run.strike_retraces <= run.hurt_bodies_placed,
+            "{label}: {run:?}"
+        );
     }
 }
 

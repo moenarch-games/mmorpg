@@ -260,6 +260,8 @@ pub(crate) struct HurtCounters {
     bound_tests: AtomicU64,
     /// Bodies a bound test ruled out before they were placed.
     bound_rejections: AtomicU64,
+    /// Basic strikes traced again turned toward a body they missed (#1764, aim magnetism).
+    retraces: AtomicU64,
     /// With the bounds off every candidate is placed and tested, the reference the bounds are
     /// compared against (#1653). Never canonical state.
     pub(crate) bounds_off: bool,
@@ -272,6 +274,7 @@ impl HurtCounters {
         self.distance_evaluations.store(0, Ordering::Relaxed);
         self.bound_tests.store(0, Ordering::Relaxed);
         self.bound_rejections.store(0, Ordering::Relaxed);
+        self.retraces.store(0, Ordering::Relaxed);
     }
 
     pub(crate) fn add(&self, work: HurtWork) {
@@ -281,15 +284,16 @@ impl HurtCounters {
             .fetch_add(work.distance_evaluations, Ordering::Relaxed);
     }
 
-    /// Bodies placed, volume tests, distance evaluations, bound tests and bound rejections so
-    /// far this tick.
-    pub(crate) fn read(&self) -> [u64; 5] {
+    /// Bodies placed, volume tests, distance evaluations, bound tests, bound rejections and
+    /// strike retraces so far this tick.
+    pub(crate) fn read(&self) -> [u64; 6] {
         [
             self.bodies.load(Ordering::Relaxed),
             self.volume_tests.load(Ordering::Relaxed),
             self.distance_evaluations.load(Ordering::Relaxed),
             self.bound_tests.load(Ordering::Relaxed),
             self.bound_rejections.load(Ordering::Relaxed),
+            self.retraces.load(Ordering::Relaxed),
         ]
     }
 }
@@ -849,6 +853,11 @@ impl ZoneSimulation {
     /// Counts a test's work.
     pub(crate) fn count_hurt(&self, work: HurtWork) {
         self.hurt_counters.add(work);
+    }
+
+    /// Counts one basic strike traced again turned toward a body it missed (#1764).
+    pub(crate) fn count_strike_retrace(&self) {
+        self.hurt_counters.retraces.fetch_add(1, Ordering::Relaxed);
     }
 }
 

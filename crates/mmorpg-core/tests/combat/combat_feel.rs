@@ -223,19 +223,31 @@ fn a_press_near_the_end_of_a_cast_starts_the_next_cast_as_it_completes() {
 
 /// Whether a Warden's standing strike facing south covers a wolf at `at`.
 fn strike_meets(rules: CombatRules, at: [i32; 2]) -> bool {
+    strike(rules, at).0
+}
+
+/// [`strike_meets`], and how many times the blade was traced again turned toward the wolf
+/// (#1764, `.performance/contract.json`'s `strike_retraces`): at most once a tick for each body
+/// it placed.
+fn strike(rules: CombatRules, at: [i32; 2]) -> (bool, usize) {
     let mut warden = Fighter::new(rules, 0, SOUTH, at);
     warden.send(ZoneCommand::Swing {
         facing: SOUTH,
         aim: None,
     });
+    let mut retraces = 0;
     for _ in 0..40 {
-        for event in warden.tick() {
+        let events = warden.tick();
+        let work = warden.zone.tick_work();
+        assert!(work.strike_retraces <= work.hurt_bodies_placed, "{work:?}");
+        retraces += work.strike_retraces;
+        for event in events {
             if let ZoneEvent::AttackPerformed {
                 source: EntityRef::Player(1),
                 target,
             } = event
             {
-                return target.is_some();
+                return (target.is_some(), retraces);
             }
         }
     }
@@ -272,6 +284,9 @@ fn magnetism_and_tolerance_reach_a_little_past_the_traced_blade_and_never_less()
         forgiven > exact && forgiven <= exact + 14,
         "exact {exact}°, forgiven {forgiven}°"
     );
+    // The widest wolf is met after the blade was traced again turned toward it.
+    let (met, retraces) = strike(forgiving, off_facing(150., f64::from(forgiven)));
+    assert!(met && retraces > 0, "{retraces} retraces");
     // … and the farthest straight ahead, five centimetres at a time.
     let farthest = |rules: CombatRules| {
         (20..=80)

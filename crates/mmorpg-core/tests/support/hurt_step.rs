@@ -41,6 +41,8 @@ pub struct HurtStepRun {
     pub hurt_bound_rejections: usize,
     /// Hit reactions the reaction step advanced (#1627): the struck wolves' flinches.
     pub reactions_advanced: usize,
+    /// Strikes traced again turned toward a body they missed (#1764, aim magnetism).
+    pub strike_retraces: usize,
     /// Landing tails the tail step advanced or ended (#1692): each fighter's, until its strike
     /// ends it.
     pub tails_advanced: usize,
@@ -55,15 +57,17 @@ fn spot(index: usize) -> Result<[i32; 2], Box<dyn Error>> {
 
 /// Where the crowd stands round a fighter (units from its feet; it faces +Z): beside it,
 /// behind it and beside its wolf, inside the strikes' broad reach and out of the fist's path.
+/// The ring stands 20 cm further out than before #1764: the zone's reach tolerance makes the
+/// fist's path 10 cm wider, and the wolves at 1.8 m beside it came within its bound.
 pub const CROWD: [[i32; 2]; 8] = [
-    [-170, -60],
-    [170, -60],
-    [0, -190],
-    [-210, 70],
-    [210, 70],
-    [-170, 200],
-    [170, 200],
-    [0, 320],
+    [-190, -67],
+    [190, -67],
+    [0, -210],
+    [-229, 76],
+    [229, 76],
+    [-185, 218],
+    [185, 218],
+    [0, 340],
 ];
 
 fn content(pairs: usize, idle: usize, crowd: usize) -> Result<Arc<ZoneContent>, Box<dyn Error>> {
@@ -138,7 +142,10 @@ fn content(pairs: usize, idle: usize, crowd: usize) -> Result<Arc<ZoneContent>, 
             Vec::new(),
             [0, -3_000],
         )?
-        .with_creature_abilities(Vec::new())?,
+        .with_creature_abilities(Vec::new())?
+        // The shipped reach tolerance and aim magnetism (#1764): a blade that misses a body
+        // traces once more turned toward it.
+        .with_combat_rules(mmorpg_core::combat_feel().rules)?,
     ))
 }
 
@@ -216,6 +223,7 @@ pub fn measure_with(
         run.hurt_bound_tests = run.hurt_bound_tests.max(work.hurt_bound_tests);
         run.hurt_bound_rejections = run.hurt_bound_rejections.max(work.hurt_bound_rejections);
         run.reactions_advanced = run.reactions_advanced.max(work.reactions_advanced);
+        run.strike_retraces = run.strike_retraces.max(work.strike_retraces);
         for player in 1..=pairs {
             let view = zone.snapshot_for_player(u32::try_from(player)?)?;
             run.landed += view
@@ -240,14 +248,15 @@ pub fn measure_with(
 pub fn sample(pairs: usize, idle: usize, crowd: usize) -> Result<String, Box<dyn Error>> {
     let run = measure(pairs, idle, crowd)?;
     Ok(format!(
-        "{{\"dimensions\":{{\"pairs\":{pairs},\"idle\":{idle},\"crowd\":{crowd}}},\"metrics\":{{\"hurt_bodies_placed\":{},\"hurt_volume_tests\":{},\"hurt_distance_evaluations\":{},\"hurt_bound_tests\":{},\"hurt_bound_rejections\":{},\"reactions_advanced\":{},\"tails_advanced\":{}}}}}",
+        "{{\"dimensions\":{{\"pairs\":{pairs},\"idle\":{idle},\"crowd\":{crowd}}},\"metrics\":{{\"hurt_bodies_placed\":{},\"hurt_volume_tests\":{},\"hurt_distance_evaluations\":{},\"hurt_bound_tests\":{},\"hurt_bound_rejections\":{},\"reactions_advanced\":{},\"tails_advanced\":{},\"strike_retraces\":{}}}}}",
         run.hurt_bodies_placed,
         run.hurt_volume_tests,
         run.hurt_distance_evaluations,
         run.hurt_bound_tests,
         run.hurt_bound_rejections,
         run.reactions_advanced,
-        run.tails_advanced
+        run.tails_advanced,
+        run.strike_retraces
     ))
 }
 

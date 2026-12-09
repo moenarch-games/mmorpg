@@ -961,6 +961,7 @@ impl ZoneSimulation {
             if !met && rules.magnetism_yaw > 0 {
                 let [cx, _, cz] = self.unit_position(entity)?;
                 met = magnet([cx, cz]).is_some_and(|turned| {
+                    self.count_strike_retrace();
                     trace.covers_frames(feet, turned, aim, &body, frames.clone(), &mut work)
                 });
             }
