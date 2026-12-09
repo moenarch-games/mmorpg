@@ -38,6 +38,7 @@ mod handholds;
 pub mod lighting;
 pub mod lights;
 pub mod livestock;
+pub mod load_graph;
 pub mod lod;
 pub mod look;
 pub mod minimap;
