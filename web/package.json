@@ -18,7 +18,7 @@
     "@moritzbrantner/maps": "github:moritzbrantner/maps#main",
     "@moritzbrantner/settings-browser": "github:moritzbrantner/settings#browser-dist",
     "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#main",
-    "@moritzbrantner/three-lighting": "github:moritzbrantner/render-engine#main",
+    "@moritzbrantner/three-lighting": "github:moritzbrantner/render-engine#dist/three-lighting",
     "@moritzbrantner/ui": "github:moritzbrantner/ui#main",
     "meshoptimizer": "1.1.1",
     "oauth4webapi": "3.8.9",
