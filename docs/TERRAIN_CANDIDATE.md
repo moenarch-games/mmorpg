@@ -47,6 +47,50 @@ another candidate. The command:
 
 The output is generated and stays out of the repository.
 
+### Bake the saved workflow (#1738)
+
+The offline graph in `content/greyhaven/authoring/terrain-candidates/refinement.workflow.json`
+is a saved workflow-editor document. Build the workflow-editor and workflow-runner checkouts
+with their repository build commands. Use a worldgen checkout with the `terrain_stage` example
+and set `C` to a new output directory.
+
+```sh
+uv run content/greyhaven/authoring/terrain_candidate.py \
+  --workflow --workflow-editor ../workflow-editor --workflow-runner ../workflow-runner \
+  --worldgen ../worldgen --out "$C"
+```
+
+The graph takes the captured height and protection layers, branches into a comparison-resolution
+and a 4 m amplification, erodes the 4 m result, and packages both using the same quantization,
+fine patches and diagnostics as the sequential bake. Amplification settings live on the graph
+nodes. The spec supplies the preview subdivision, erosion settings and MMORPG packaging rules.
+`--workflow PATH` selects another saved document with those terrain nodes. The game build and
+Production Studio review still consume the ordinary candidate files.
+
+Use `--fixture PATH` to replay the same historical geography file through both entry points. The
+import checks the file's fingerprint, area and margin. A replacement spec needs fresh accepted and
+unrefined exports, so it uses `--spec` with the fixture capture built into the bake. The original
+adopted reference can be reproduced with its archived fixture and original producer revision.
+The candidate still needs the build checks below for the content revision it targets.
+
+`workflow/report.json` links the binary stages and diagnostic maps, and records executed-node
+wall time, peak RSS in KiB, output body bytes, and the runner's reused and rerun node IDs. The
+repeat reruns erosion and packaging, reusing verified inputs. `--rerun-from PREVIOUS` also reuses
+upstream stages of a prior compatible candidate. Workflow or input changes, including erosion
+settings, changed protection masks or a different producer executable, cause the runner to refuse
+that replay. Omit `--rerun-from` to bake the edited inputs cleanly into another directory. The
+candidate directory is published only after both passes and all packaging checks succeed.
+
+The initial comparison with matching inputs produced identical candidate bytes, stage artifacts
+and maps through both paths. The original fixture yielded `3de14fb8d4c2512a…`; the replacement
+spec yielded `454cd41b36b91a6e…` and preserved all 32 fine patches. Baking the original spec against
+today's accepted ground encounters the same protected water/ground conflicts in both paths.
+Use the preserved fixture for the historical comparison and the replacement spec for current
+replacement-aware review.
+
+Run the focused host checks with
+`uv run content/greyhaven/authoring/test_terrain_workflow.py`.
+
 ### Why the candidate is on the 4 m lattice
 
 The zone's ground is one 4 m grid, which the physics, both clients and the hosts share. worldgen's
