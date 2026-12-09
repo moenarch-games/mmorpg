@@ -9,8 +9,10 @@
 //! - **Knockback** and **launch**: the body is thrown along the cut, through the forced-move
 //!   path (Atlas 5.2.72) like every other knockback: deterministic, stopped by walls, followed by
 //!   a second's immunity so nobody is juggled. A forehand carries it to the striker's left, a
-//!   backhand to its right, an overhead or a thrust straight away; a launch throws it further. A
-//!   large creature (#297) is never thrown: it staggers instead.
+//!   backhand to its right, an overhead or a thrust straight away; a launch throws it further.
+//! - A large creature (#297) shrugs all of it off: only the ordinary flinch or critical stagger.
+//! - A unit casting or channelling keeps its cast: breaking one stays the interrupts' (Shield Bash).
+
 //!
 //! Only a blow that landed reacts (it took health, or a practice hit counted); a dead body
 //! falls as its presentation draws it.
@@ -35,13 +37,21 @@ impl ZoneSimulation {
                 .is_ok_and(|(_, template)| template.is_large()),
             _ => false,
         };
+        // A cast or channel stays the interrupts' to break (Shield Bash, #157): a telegraphed
+        // special the blade lands on keeps winding up.
+        let casting = match target {
+            EntityRef::Creature(id) => self.creatures.get(&id).is_some_and(|c| c.cast.is_some()),
+            EntityRef::Player(id) => self.players.get(&id).is_some_and(|p| p.cast.is_some()),
+            EntityRef::Npc(_) | EntityRef::Minion(_) => false,
+        };
         let source = EntityRef::Player(player_id);
         match row.reaction {
+            _ if casting => {}
+            // A large creature (#297) shrugs the blade off: a chain of sword strikes must never lock
+            // a brute or a boss out of its own attacks.
+            _ if large => {}
             ReactionClass::Flinch => {}
             ReactionClass::Stagger => self.stagger(target, source),
-            ReactionClass::Knockback | ReactionClass::Launch if large => {
-                self.stagger(target, source);
-            }
             reaction @ (ReactionClass::Knockback | ReactionClass::Launch) => {
                 let direction = cut_direction(row, facing);
                 self.tick_work.cleave_throws += 1;

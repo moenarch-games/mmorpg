@@ -172,10 +172,11 @@ impl ReactionClass {
     }
 }
 
-/// A knockback's throw along the cut: 0.9 m.
-pub const KNOCKBACK_UNITS: i32 = 90;
-/// A finisher's launch: 2.2 m.
-pub const LAUNCH_UNITS: i32 = 220;
+/// A knockback's throw along the cut: 0.6 m, so a chain of them does not carry a fight into the
+/// next pack.
+pub const KNOCKBACK_UNITS: i32 = 60;
+/// A finisher's launch: 1 m, short of throwing a pack's first foe back into the rest of it.
+pub const LAUNCH_UNITS: i32 = 100;
 
 /// One strike's row.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -265,11 +266,12 @@ pub const fn sword_strike(id: StrikeId) -> StrikeRow {
                 6,
                 3,
             ),
-            // The lunge's diagonal forehand down.
+            // The lunge's diagonal forehand down: it staggers, so a run of lunges never shoves a foe
+            // along ahead of the striker.
             StrikeVariant::Running => StrikeRow::new(
                 ["Sword_Arc_Run", "Sword_Run_Strike"],
                 Angle(-55),
-                Knockback,
+                Stagger,
                 4,
                 2,
             ),
