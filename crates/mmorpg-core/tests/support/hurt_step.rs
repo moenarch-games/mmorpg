@@ -46,6 +46,8 @@ pub struct HurtStepRun {
     /// Landing tails the tail step advanced or ended (#1692): each fighter's, until its strike
     /// ends it.
     pub tails_advanced: usize,
+    /// Bodies a sword strike threw along its cut (#1802): none for fists.
+    pub cleave_throws: usize,
     /// Strikes that landed over the measured ticks.
     pub landed: usize,
 }
@@ -224,6 +226,7 @@ pub fn measure_with(
         run.hurt_bound_rejections = run.hurt_bound_rejections.max(work.hurt_bound_rejections);
         run.reactions_advanced = run.reactions_advanced.max(work.reactions_advanced);
         run.strike_retraces = run.strike_retraces.max(work.strike_retraces);
+        run.cleave_throws = run.cleave_throws.max(work.cleave_throws);
         for player in 1..=pairs {
             let view = zone.snapshot_for_player(u32::try_from(player)?)?;
             run.landed += view
@@ -248,7 +251,7 @@ pub fn measure_with(
 pub fn sample(pairs: usize, idle: usize, crowd: usize) -> Result<String, Box<dyn Error>> {
     let run = measure(pairs, idle, crowd)?;
     Ok(format!(
-        "{{\"dimensions\":{{\"pairs\":{pairs},\"idle\":{idle},\"crowd\":{crowd}}},\"metrics\":{{\"hurt_bodies_placed\":{},\"hurt_volume_tests\":{},\"hurt_distance_evaluations\":{},\"hurt_bound_tests\":{},\"hurt_bound_rejections\":{},\"reactions_advanced\":{},\"tails_advanced\":{},\"strike_retraces\":{}}}}}",
+        "{{\"dimensions\":{{\"pairs\":{pairs},\"idle\":{idle},\"crowd\":{crowd}}},\"metrics\":{{\"hurt_bodies_placed\":{},\"hurt_volume_tests\":{},\"hurt_distance_evaluations\":{},\"hurt_bound_tests\":{},\"hurt_bound_rejections\":{},\"reactions_advanced\":{},\"tails_advanced\":{},\"strike_retraces\":{},\"cleave_throws\":{}}}}}",
         run.hurt_bodies_placed,
         run.hurt_volume_tests,
         run.hurt_distance_evaluations,
@@ -256,7 +259,8 @@ pub fn sample(pairs: usize, idle: usize, crowd: usize) -> Result<String, Box<dyn
         run.hurt_bound_rejections,
         run.reactions_advanced,
         run.tails_advanced,
-        run.strike_retraces
+        run.strike_retraces,
+        run.cleave_throws
     ))
 }
 
