@@ -36,6 +36,7 @@ import type { PacedLinkWork } from "./paced-links";
 import type { GpuWorld, GpuWorldState } from "./gpu-world";
 import { ImpactEffects } from "./impact-effects";
 import { HitboxOverlay } from "./hitbox-overlay";
+import { StickFigures } from "./stick-figures";
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { KitEffects } from "./kit-effects";
 import { presentationAssets } from "./presentation-assets";
@@ -281,6 +282,8 @@ export class WorldView {
   readonly #impacts = new ImpactEffects();
   /** The hitbox debug overlay (#1311), drawn only under `?hitboxes`. */
   readonly #hitboxes = new HitboxOverlay();
+  readonly #sticks = new StickFigures();
+  #stickFigures = false;
   /** The strike and spell effect bundles (#894), drawn where the shared presenter places them. */
   readonly #kitEffects = new KitEffects();
   /** Smoke over a raided barn (#530); one permanent imported root. */
@@ -531,7 +534,8 @@ export class WorldView {
     const outpostReady = () => (this.#zone?.outpost.drawn ?? false) && (this.#zone?.fortifications.drawn ?? false);
     this.#rootRegistry.register([
       fixedRootEntry("world", () => this.#zone?.sceneryBatches ?? null),
-      rootEntry("inhabitant", () => this.#models),
+      // Stick-figure mode (#1783) draws the units instead of their models.
+      rootEntry("inhabitant", () => this.#models, () => !this.#stickFigures),
       rootEntry("world", () => this.#zone?.inn ?? null),
       // This combined Outpost kit replaces one shared fallback only when both bundles draw.
       rootEntry("world", () => this.#zone?.outpost ?? null, outpostReady),
@@ -561,6 +565,7 @@ export class WorldView {
       fixedRootEntry("world", () => this.#ambientLife),
       fixedRootEntry("world", () => this.#raidSigns),
       fixedRootEntry("world", () => this.#hitboxes),
+      fixedRootEntry("world", () => this.#sticks),
     ]);
   }
 
@@ -632,6 +637,22 @@ export class WorldView {
       this.#hitboxes.update(view, viewer, now);
     } else {
       this.#hitboxes.hide();
+    }
+  }
+
+  /**
+   * Stick-figure mode (#1783): draws every unit of `view` as the volumes the zone hits, and no unit models, or the
+   * models again for `null`. `viewer` is the viewing player's ID.
+   */
+  showStickFigures(view: HitboxView | null, viewer: number): void {
+    if (this.#stickFigures !== (view !== null)) {
+      this.#stickFigures = view !== null;
+      this.#rootRegistry.markDirty();
+    }
+    if (view) {
+      this.#sticks.update(view, viewer);
+    } else {
+      this.#sticks.hide();
     }
   }
 

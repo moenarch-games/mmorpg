@@ -87,7 +87,7 @@ fn definition() -> Result<ZoneDefinition, ZoneError> {
 
 /// One group of opponents: `count` creatures of `template` at `level`, standing abreast
 /// `distance` centimetres from the start at `bearing` degrees from the trainee's starting facing
-/// (positive turns as yaw does, toward +X from +Z), facing the start.
+/// (positive to its right), facing the start.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Opponent {
     pub template: CreatureTemplateId,
@@ -101,8 +101,9 @@ pub struct Opponent {
 /// the yaw from there back toward the start.
 #[must_use]
 pub fn placement(distance: u16, bearing: i16) -> ([i32; 2], u16) {
+    // A character's right is its yaw less a quarter turn (`sim_movement::walk::move_offset`).
     let turn = i64::from(bearing.rem_euclid(360)) * 65_536 / 360;
-    let yaw = START_FACING.wrapping_add(u16::try_from(turn).unwrap_or(0));
+    let yaw = START_FACING.wrapping_sub(u16::try_from(turn).unwrap_or(0));
     let (x, z) = trig::direction(yaw);
     let distance = i32::from(distance.min(MAX_DISTANCE));
     let at = [

@@ -69,6 +69,8 @@ export class TrainingPanel {
     button("refill-resource", "Refill resource");
     button("reset-cooldowns", "Reset cooldowns");
     button("clear-stats", "Clear statistics");
+    // The combat sandbox (#1783): alone on a roomy floor, to spawn any creature or a sparring partner.
+    button("enter-sandbox", "Enter the sandbox");
     row(section("Target"), "Selected", "target");
     parent.append(this.#root);
   }

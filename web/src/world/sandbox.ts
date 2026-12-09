@@ -1,0 +1,61 @@
+/**
+ * The combat sandbox (#1783, Atlas 5.6.i1783): a private walled floor a trainee enters alone from the Outpost training
+ * yard, to spawn any creature, or a sparring partner, and fight it. The fight is data (`mmorpg_local_host::sandbox::Fight`
+ * and the world seed): the page only edits it; the local host builds and runs it in the shared zone simulation.
+ */
+
+/** One group of opponents: `count` creatures of `template` at `level`, `distance` cm from the start, `bearing` degrees to its right. */
+export type SandboxOpponent = { template: number; level: number; count: number; distance: number; bearing: number };
+export type SandboxGear = "starter" | "standard" | "none";
+export type SandboxBehaviour = "idle" | "spar";
+/** A second player built like an Action Lab character, standing idle or sparring. */
+export type SandboxPartner = {
+  className: string; level: number; gear: SandboxGear; behaviour: SandboxBehaviour; distance: number; bearing: number;
+};
+export type SandboxFight = { opponents: SandboxOpponent[]; partner: SandboxPartner | null };
+/** `LocalZone.sandboxFight()`: the fight, its seed (decimal) and whether a trainee is in the sandbox. */
+export type SandboxState = { format: string; fight: SandboxFight; seed: string; active: boolean; partner: number | null };
+/** `sandboxTemplates()`: a creature a fight may spawn and its spawnable levels. */
+export type SandboxTemplate = { id: number; name: string; levels: [number, number] };
+
+/** What a page-hosted zone offers the sandbox panel. */
+export type SandboxHost = {
+  state(): SandboxState;
+  /** Sets the fight; a trainee in the sandbox starts it at once. Throws for a fight the sandbox refuses. */
+  setFight(fight: SandboxFight): void;
+  /** Starts the same fight again from the same seed. */
+  reset(): void;
+};
+
+/** At most this many creatures stand in one fight (`mmorpg_core::sandbox::MAX_OPPONENTS`). */
+export const MAX_OPPONENTS = 32;
+
+/** The fight with `opponent` added, or an error when it would hold more than {@link MAX_OPPONENTS} creatures. */
+export function withOpponent(fight: SandboxFight, opponent: SandboxOpponent): SandboxFight | string {
+  const total = fight.opponents.reduce((sum, group) => sum + group.count, 0) + opponent.count;
+  if (total > MAX_OPPONENTS) { return `A fight holds at most ${MAX_OPPONENTS} creatures.`; }
+  return { ...fight, opponents: [...fight.opponents, opponent] };
+}
+
+/** The fight without opponent group `index`. */
+export function withoutOpponent(fight: SandboxFight, index: number): SandboxFight {
+  return { ...fight, opponents: fight.opponents.filter((_, at) => at !== index) };
+}
+
+/** "3 × Young Boar (level 3) at 8 m, 20° right". */
+export function describeOpponent(opponent: SandboxOpponent, templates: ReadonlyMap<number, SandboxTemplate>): string {
+  const name = templates.get(opponent.template)?.name ?? `creature ${opponent.template}`;
+  return `${opponent.count} × ${name} (level ${opponent.level}) at ${placement(opponent)}`;
+}
+
+/** "sparring Warden 6 (standard) at 5 m, ahead". */
+export function describePartner(partner: SandboxPartner): string {
+  const name = partner.className.charAt(0).toUpperCase() + partner.className.slice(1);
+  return `${partner.behaviour === "spar" ? "sparring" : "idle"} ${name} ${partner.level} (${partner.gear}) at ${placement(partner)}`;
+}
+
+function placement({ distance, bearing }: { distance: number; bearing: number }): string {
+  const metres = `${(distance / 100).toLocaleString("en", { maximumFractionDigits: 1 })} m`;
+  const side = bearing === 0 ? "ahead" : `${Math.abs(bearing)}° ${bearing > 0 ? "right" : "left"}`;
+  return `${metres}, ${side}`;
+}
