@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { wasm } from "../src/wasm";
 import { sandboxHost } from "../src/world/sandbox";
-import { SandboxPlayback, isSandboxRecording, type TimelineMarker } from "../src/world/sandbox-playback";
+import { SandboxPlayback, isSandboxRecording, topDownHeight, type TimelineMarker } from "../src/world/sandbox-playback";
 import { bucketMarkers, describeMarker, MARKER_KINDS } from "../src/world/sandbox-timeline";
 import { comparisonText, overlayView } from "../src/world/sandbox-analysis";
 
@@ -133,4 +133,14 @@ describe("combat sandbox analysis (#1785)", () => {
       same.dispose();
     }
   }, 60_000);
+});
+
+describe("combat sandbox playback camera (#1800)", () => {
+  test("the top-down camera follows the zoom over the orbit's whole range, starting near the fight", () => {
+    const heights = [2, 3.5, 4.8, 8].map(topDownHeight);
+    for (let index = 1; index < heights.length; index += 1) { expect(heights[index]!).toBeGreaterThan(heights[index - 1]!); }
+    // At the orbit's 3.5 m start it looks down from well under the old 12 m floor, yet above a 1.8 m figure.
+    expect(topDownHeight(3.5)).toBeLessThan(10);
+    expect(topDownHeight(2)).toBeGreaterThan(1.8 * 2);
+  });
 });

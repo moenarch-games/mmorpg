@@ -71,6 +71,7 @@ import type { InteractPrompt } from "./interaction";
 import { WorldPicking } from "./units/world-picking";
 import { carriedItems, QuaterniusUnits, type FaceFeature, type Hair, type Headwear } from "./units/quaternius-units";
 import type { WorldSource, ZoneWorld } from "./world-source";
+import { topDownHeight } from "./sandbox-playback";
 import type { AudioPreferences, WorldSound } from "./world-sound";
 import { profileFacts, profilePhase, profiling } from "./frame-profile";
 import { NameplateLayer, type NameplateMode } from "./units/nameplates";
@@ -238,8 +239,6 @@ const NO_NODES: readonly RendererSceneNode[] = [];
 const NO_KICK = [0, 0, 0] as const;
 /** How fast a played-back fight's detached camera flies under the movement keys, in metres a second (#1784). */
 const DETACHED_SPEED = 6;
-/** The least height a top-down review camera looks down from, in metres (#1784). */
-const TOP_DOWN_MIN_HEIGHT = 12;
 /** What the page's scenery stage lists while the WebGPU world draws (#1382): nothing. */
 const NO_SCENE_FRAME: ReturnType<SceneryFrame["nodes"]> = { nodes: [], instanceBatches: [], visibleBatches: 0, shown: new Uint8Array() };
 /** How long the WebGPU world may take to upload an entered zone before entry fails: a minute. */
@@ -1575,7 +1574,7 @@ export class WorldView {
     }
     this.#orbit.track(focus, null, deltaSeconds);
     const view = review.mode === "top-down"
-      ? { eye: [focus[0], focus[1] + Math.max(TOP_DOWN_MIN_HEIGHT, this.#orbit.distance * 2.5), focus[2] + 0.01] as Vec3, target: focus }
+      ? { eye: [focus[0], focus[1] + topDownHeight(this.#orbit.distance), focus[2] + 0.01] as Vec3, target: focus }
       : this.#orbit.view(focus, scene.surfaceY);
     this.#poseCamera(frame, view, NO_KICK);
   }
