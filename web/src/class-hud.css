@@ -488,6 +488,27 @@
 .sandbox-timeline-legend { display: flex; flex-wrap: wrap; gap: .1rem .6rem; }
 .sandbox-timeline-legend label { display: inline-flex; align-items: center; gap: .2rem; }
 .sandbox-timeline-swatch { display: inline-block; width: .6rem; height: .6rem; border-radius: .1rem; }
+/* #1785: the inspector, the fight summary and a compared recording's lane. */
+.sandbox-timeline-other .sandbox-timeline-mark { top: 1.05rem; height: .5rem; opacity: .8; cursor: default; }
+.sandbox-timeline-other:not(:empty) ~ .sandbox-timeline-head { bottom: -.7rem; }
+.sandbox-timeline-track:has(.sandbox-timeline-other:not(:empty)) { height: 1.75rem; }
+.sandbox-timeline-track:has(.sandbox-timeline-other:not(:empty)) > .sandbox-timeline-marks:not(.sandbox-timeline-other) .sandbox-timeline-mark { height: .7rem; top: .15rem; }
+.sandbox-timeline-divergence { position: absolute; top: -.25rem; bottom: -.25rem; width: 2px; background: #ff5d5d; box-shadow: 0 0 4px #ff5d5d; pointer-events: none; }
+.sandbox-compare { color: #d8cfb5; }
+.sandbox-compare-text { flex: 1 1 100%; font-variant-numeric: tabular-nums; }
+.sandbox-why { background: none; border: 0; color: #ffe28a; text-decoration: underline dotted; cursor: pointer; padding: 0 .3rem 0 0; }
+.sandbox-inspector, .sandbox-summary {
+  margin-top: .35rem; padding: .3rem .45rem; max-height: 40vh; overflow: auto;
+  border-top: 1px solid #5b523e; font-variant-numeric: tabular-nums;
+}
+.sandbox-inspector h3, .sandbox-summary h3 { margin: 0 0 .2rem; font-size: .85rem; color: #e7cc88; display: flex; justify-content: space-between; }
+.sandbox-inspector-marker { margin: 0 0 .25rem; color: #ffe28a; }
+.sandbox-decision summary { font-weight: bold; }
+.sandbox-decision-units { font-weight: normal; color: #a99f86; }
+.sandbox-decision ul { margin: .1rem 0 .3rem 1.1rem; padding: 0; }
+.sandbox-summary table { border-collapse: collapse; margin: .2rem 0; }
+.sandbox-summary th, .sandbox-summary td { padding: .05rem .45rem; text-align: right; border-bottom: 1px solid #3b3a35; }
+.sandbox-summary th:first-child, .sandbox-summary td:first-child { text-align: left; }
 
 /* The Interact prompt (#1649) leads the action dock: what E does now, or why it would not. */
 .interact-prompt {

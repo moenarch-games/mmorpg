@@ -22,7 +22,37 @@ export type ReplayHandle = {
   seek(target: number, budget: number): boolean;
   projection(player: number): Uint8Array;
   hitboxDebug(): HitboxView;
+  inspect(tick: number, units: string): string;
+  inspectedGeometry(): HitboxView;
+  summary(): string;
+  compare(other: never): string;
   free(): void;
+};
+
+/** One decision the zone made, as the inspector shows it (#1785). */
+export type Decision = { source: string; target?: string; kind: string; title: string; lines: string[] };
+
+/** Why the zone decided a marker's outcome: the decisions about its units at its tick, and what they tested. */
+export type Inspection = { tick: number; marker: TimelineMarker; decisions: Decision[]; geometry: HitboxView };
+
+/** A recording's fight summary (`mmorpg_local_host::sandbox_analysis::Summary`). */
+export type FightSummary = {
+  ticks: number;
+  timeToKill?: number;
+  downtime: number;
+  units: { unit: string; dealt: number; taken: number; healed: number; hits: number; criticalHits: number; misses: number;
+    evaded: number; blocked: number; actions: number }[];
+  flows: { source: string; target: string; amount: number; hits: number }[];
+  deaths: { unit: string; killer?: string; tick: number; timeToKill?: number }[];
+};
+
+/** Two recordings lined up by ticks from their starts (`sandbox_analysis::Comparison`). */
+export type FightComparison = {
+  ticks: [number, number];
+  sameStart: boolean;
+  firstDivergence?: number;
+  firstMarkerDivergence?: number;
+  firstCommandDivergence?: number;
 };
 
 /** One timeline marker: what happened at `tick` and between whom (`player:1`, `creature:4`, …). */
@@ -65,6 +95,8 @@ export class SandboxPlayback {
   #latest: ProjectionView | null = null;
   #latestTick = -1;
   #hitboxes: { tick: number; view: HitboxView } | null = null;
+  #inspection: Inspection | null = null;
+  #summary: FightSummary | null = null;
 
   /** `recording` is the recording's JSON, kept for saving and exporting. */
   constructor(replay: ReplayHandle, readonly recording: string, now: () => number = () => performance.now()) {
@@ -158,6 +190,44 @@ export class SandboxPlayback {
     const tick = this.#replay.tick;
     if (this.#hitboxes?.tick !== tick) { this.#hitboxes = { tick, view: this.#replay.hitboxDebug() }; }
     return this.#hitboxes.view;
+  }
+
+  /**
+   * Why the zone decided `marker` (#1785): the replay runs the marker's tick again with the zone's decision log on,
+   * and playback pauses there. The decisions are those about the marker's units; their geometry is what they tested.
+   */
+  inspect(marker: TimelineMarker): Inspection {
+    this.#playing = false;
+    const units = [marker.source, marker.target].filter((unit): unit is string => unit !== undefined);
+    const { tick, decisions } = JSON.parse(this.#replay.inspect(marker.tick, JSON.stringify(units))) as
+      { tick: number; decisions: Decision[] };
+    this.#playhead = tick;
+    this.#bring(tick, Number.POSITIVE_INFINITY);
+    this.#inspection = { tick, marker, decisions, geometry: this.#replay.inspectedGeometry() };
+    return this.#inspection;
+  }
+
+  /** The last inspection while the replay stands at its tick, else null. */
+  inspection(): Inspection | null {
+    return this.#inspection?.tick === this.#replay.tick ? this.#inspection : null;
+  }
+
+  /** The recording's fight summary. */
+  summary(): FightSummary {
+    this.#summary ??= JSON.parse(this.#replay.summary()) as FightSummary;
+    return this.#summary;
+  }
+
+  /** This recording lined up with `other`'s by ticks from their starts. */
+  compare(other: SandboxPlayback): FightComparison {
+    return JSON.parse(this.#replay.compare(other.#replay as never)) as FightComparison;
+  }
+
+  /** Brings this playback to `offset` ticks from its start (clamped), for a second recording on one timeline. */
+  follow(offset: number): void {
+    this.#playing = false;
+    this.seek(this.start + offset);
+    this.#bring(Math.round(this.#playhead), SEEK_BUDGET_MS);
   }
 
   dispose(): void {

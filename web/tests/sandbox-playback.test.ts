@@ -3,6 +3,7 @@ import { wasm } from "../src/wasm";
 import { sandboxHost } from "../src/world/sandbox";
 import { SandboxPlayback, isSandboxRecording, type TimelineMarker } from "../src/world/sandbox-playback";
 import { bucketMarkers, describeMarker, MARKER_KINDS } from "../src/world/sandbox-timeline";
+import { comparisonText, overlayView } from "../src/world/sandbox-analysis";
 
 /** The sparring review fought for `ticks`, and its recording. */
 function sparred(ticks: number): string {
@@ -92,4 +93,44 @@ describe("combat sandbox playback (#1784)", () => {
     expect(bucketMarkers(markers, 0, 100, 10, new Set(["miss"]))).toHaveLength(1);
     expect(describeMarker(markers[1]!)).toBe("hit · player:2 → player:1 · 12 crit");
   });
+});
+
+describe("combat sandbox analysis (#1785)", () => {
+  test("a hit is inspected at its tick, the fight sums up, and a recording lines up with itself", () => {
+    const json = sparred(700);
+    const playback = new SandboxPlayback(new wasm.SandboxReplay(json), json, () => 0);
+    const same = new SandboxPlayback(new wasm.SandboxReplay(json), json, () => 0);
+    try {
+      const hit = playback.markers.find((marker) => marker.kind === "hit")!;
+      const inspection = playback.inspect(hit);
+      expect(inspection.tick).toBe(hit.tick);
+      expect(playback.tick).toBe(hit.tick);
+      expect(playback.inspection()).toBe(inspection);
+      const kinds = inspection.decisions.map((decision) => decision.kind);
+      expect(kinds).toContain("hit-table");
+      expect(kinds).toContain("damage");
+      expect(inspection.geometry.bodies.length).toBeGreaterThan(0);
+      // Inspecting ran the tick exactly: the replay still reproduces every digest.
+      playback.seek(playback.end);
+      playback.advance(0);
+      expect(playback.mismatch()).toBeNull();
+      expect(playback.inspection()).toBeNull();
+
+      const summary = playback.summary();
+      expect(summary.ticks).toBe(700);
+      expect(summary.units.find((unit) => unit.unit === `player:${playback.viewer}`)!.taken).toBeGreaterThan(0);
+
+      const comparison = playback.compare(same);
+      expect(comparison.sameStart).toBe(true);
+      expect(comparison.firstDivergence).toBeUndefined();
+      expect(comparisonText(comparison)).toContain("the zone at never");
+      same.follow(300);
+      expect(same.tick).toBe(300);
+      const ghost = overlayView(null, same.hitboxDebug())!;
+      expect(ghost.bodies.every((body) => body.kind === "ghost")).toBe(true);
+    } finally {
+      playback.dispose();
+      same.dispose();
+    }
+  }, 60_000);
 });

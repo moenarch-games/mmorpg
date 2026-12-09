@@ -1,7 +1,9 @@
 import type { ProjectionView } from "../replication";
 import { TICK_HZ } from "../replication";
 import type { EntityRef } from "../entity-ref";
-import { PLAYBACK_SPEEDS, SandboxPlayback, isSandboxRecording, type ReplayHandle, type TimelineMarker } from "./sandbox-playback";
+import { PLAYBACK_SPEEDS, SandboxPlayback, isSandboxRecording, type FightComparison, type ReplayHandle, type TimelineMarker } from "./sandbox-playback";
+import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import { comparisonText, inspectorContent, overlayView, summaryContent } from "./sandbox-analysis";
 import type { WorldSource } from "./world-source";
 import type { ReviewCamera } from "./world-view";
 
@@ -121,6 +123,18 @@ export class SandboxTimeline {
   readonly #detail = node("p", { className: "sandbox-timeline-detail" });
   readonly #problem = node("p", { className: "sandbox-timeline-problem", hidden: true });
   readonly #kinds = new Set(MARKER_KINDS.map((entry) => entry.kind).filter((kind) => kind !== "attack"));
+  /** #1785: why the zone decided the selected marker, the fight summary, a second recording on this timeline. */
+  readonly #inspector = node("section", { className: "sandbox-inspector", hidden: true });
+  readonly #summary = node("section", { className: "sandbox-summary", hidden: true });
+  readonly #compareRow = node("div", { className: "sandbox-timeline-row sandbox-compare" });
+  readonly #compareWith = node("select", { title: "Line another recording up with this one" });
+  readonly #compareFile = node("input", { type: "file", accept: "application/json,.json", title: "Load a recording to compare" });
+  readonly #compareText = node("span", { className: "sandbox-compare-text" });
+  readonly #otherMarks = node("div", { className: "sandbox-timeline-marks sandbox-timeline-other" });
+  readonly #divergence = node("div", { className: "sandbox-timeline-divergence", hidden: true });
+  #other: SandboxPlayback | null = null;
+  #comparison: FightComparison | null = null;
+  #shownInspection: object | null = null;
   #source: WorldSource | null = null;
   #playback: SandboxPlayback | null = null;
   #drawn = { start: -1, end: -1, limit: -1, kinds: "" };
@@ -170,12 +184,36 @@ export class SandboxTimeline {
       this.#speed, this.#clock, this.#camera, this.#unit,
       button("Save", "Keep this recording in this browser", () => this.#save()),
       button("Export", "Download this recording", () => download(`sandbox-fight-${Date.now()}.json`, this.#requirePlayback().recording)),
+      button("Summary", "Time to kill, damage by source, downtime, deaths", () => this.#toggleSummary()),
       button("Back to live", "Close playback and fight on", () => this.close()));
-    this.#track.append(this.#limitShade, this.#marks, this.#head);
+    this.#compareRow.append(node("span", {}, "Compare with "), this.#compareWith,
+      node("label", { className: "sandbox-timeline-load" }, "Load ", this.#compareFile),
+      button("✕", "Stop comparing", () => this.#stopComparing()), this.#compareText);
+    this.#compareWith.addEventListener("change", () => this.#act(() => {
+      const choice = this.#compareWith.value;
+      this.#compareWith.value = "";
+      if (choice === "previous") { this.#compare(this.#host().recording(true)); return; }
+      const found = this.#savedList().find((entry) => entry.name === choice);
+      if (found) { this.#compare(found.json); }
+    }));
+    this.#compareFile.addEventListener("change", () => void this.#compareFile.files?.[0]?.text().then((text) => {
+      this.#compareFile.value = "";
+      this.#act(() => {
+        if (!isSandboxRecording(text)) { throw new Error("That file is not a sandbox recording."); }
+        this.#compare(text);
+      });
+    }));
+    this.#track.append(this.#limitShade, this.#marks, this.#otherMarks, this.#divergence, this.#head);
     this.#track.addEventListener("click", (event) => this.#act(() => {
       const playback = this.#requirePlayback();
       const target = event.target as HTMLElement;
       const tick = target.dataset["tick"];
+      const index = target.dataset["index"];
+      if (index !== undefined && playback.markers[Number(index)]) {
+        // Selecting a marker asks the zone why (#1785).
+        playback.inspect(playback.markers[Number(index)]!);
+        return;
+      }
       if (tick !== undefined) {
         playback.seek(Number(tick));
         playback.pause();
@@ -193,8 +231,13 @@ export class SandboxTimeline {
       swatch.style.background = colour;
       this.#legend.append(node("label", {}, toggle, swatch, label));
     }
-    this.#root.append(this.#idle, this.#controls, this.#track, this.#problem, this.#detail,
-      node("details", {}, node("summary", {}, "Markers"), this.#legend));
+    this.#detail.addEventListener("click", (event) => this.#act(() => {
+      const index = (event.target as HTMLElement).dataset["index"];
+      const marker = index === undefined ? undefined : this.#playback?.markers[Number(index)];
+      if (marker) { this.#requirePlayback().inspect(marker); }
+    }));
+    this.#root.append(this.#idle, this.#controls, this.#track, this.#compareRow, this.#problem, this.#detail,
+      this.#inspector, this.#summary, node("details", {}, node("summary", {}, "Markers"), this.#legend));
     window.addEventListener("keydown", (event) => this.#key(event), { capture: true });
     parent.append(this.#root);
     this.#fillSaved();
@@ -219,7 +262,7 @@ export class SandboxTimeline {
     const playback = this.#playback;
     this.#root.classList.toggle("playing-back", playback !== null);
     this.#idle.hidden = playback !== null;
-    this.#controls.hidden = this.#track.hidden = playback === null;
+    this.#controls.hidden = this.#track.hidden = this.#compareRow.hidden = playback === null;
     if (!playback) {
       this.#idleStatus.textContent = `● Recording this fight · ${seconds(Number(projection.tick))}`;
       this.#showProblem(this.#error ?? "");
@@ -234,13 +277,88 @@ export class SandboxTimeline {
     this.#showProblem(this.#error ?? (mismatch
       ? `Playback stops at tick ${mismatch.tick - 1}: tick ${mismatch.tick} does not reproduce the recording (${mismatch.reason}).`
       : ""));
-    const near = playback.markers.filter((marker) => marker.tick === playback.tick && this.#kinds.has(marker.kind));
-    this.#detail.textContent = near.length > 0 ? near.map(describeMarker).join("  |  ") : " ";
+    this.#showNear(playback);
+    this.#showInspection(playback);
+    // A second recording follows the first, ticks from its start (#1785).
+    this.#other?.follow(playback.playhead - playback.start);
+  }
+
+  /**
+   * What the overlay draws besides the live hit geometry (#1785): the selected marker's decisions (the slash and
+   * frames tested, the bodies, a blow's ball) while playback stands at its tick, and a compared recording's units as
+   * grey ghosts at the same ticks from its start. Null for nothing.
+   */
+  overlay(): HitboxView | null {
+    const playback = this.#playback;
+    if (!playback) { return null; }
+    return overlayView(playback.inspection()?.geometry ?? null, this.#other?.hitboxDebug() ?? null);
+  }
+
+  /** The markers at the tick shown, each a button that asks the zone why. */
+  #showNear(playback: SandboxPlayback): void {
+    const near = playback.markers
+      .map((marker, index) => ({ marker, index }))
+      .filter(({ marker }) => marker.tick === playback.tick && this.#kinds.has(marker.kind));
+    const key = `${playback.tick}:${near.map(({ index }) => index).join(",")}`;
+    if (this.#detail.dataset["key"] === key) { return; }
+    this.#detail.dataset["key"] = key;
+    this.#detail.replaceChildren(...(near.length > 0 ? near.map(({ marker, index }) => {
+      const why = node("button", { type: "button", className: "sandbox-why", title: "Why did the zone decide this?" },
+        `${describeMarker(marker)} — why?`);
+      why.dataset["index"] = String(index);
+      return why;
+    }) : [" "]));
+  }
+
+  #showInspection(playback: SandboxPlayback): void {
+    const inspection = playback.inspection();
+    if (inspection === this.#shownInspection) { return; }
+    this.#shownInspection = inspection;
+    this.#inspector.hidden = inspection === null;
+    if (inspection) {
+      const close = node("button", { type: "button", title: "Close the inspector" }, "✕");
+      close.addEventListener("click", () => {
+        this.#inspector.hidden = true;
+      });
+      this.#inspector.replaceChildren(node("h3", {}, "Why ", close), ...inspectorContent(inspection));
+    }
+  }
+
+  #toggleSummary(): void {
+    const playback = this.#requirePlayback();
+    this.#summary.hidden = !this.#summary.hidden;
+    if (!this.#summary.hidden) {
+      this.#summary.replaceChildren(node("h3", {}, "Fight summary"), ...summaryContent(playback.summary(), `player:${playback.viewer}`));
+    }
+  }
+
+  /** Lines `json` up with the recording playing back on this timeline. */
+  #compare(json: string | null): void {
+    const playback = this.#requirePlayback();
+    if (!json) { throw new Error("There is no other recording to compare."); }
+    const other = new SandboxPlayback(this.host.createReplay(json), json);
+    this.#stopComparing();
+    this.#other = other;
+    this.#comparison = playback.compare(other);
+    this.#compareText.textContent = comparisonText(this.#comparison);
+    this.#drawn = { start: -1, end: -1, limit: -1, kinds: "" };
+  }
+
+  #stopComparing(): void {
+    this.#other?.dispose();
+    this.#other = null;
+    this.#comparison = null;
+    this.#compareText.textContent = "";
+    this.#otherMarks.replaceChildren();
+    this.#divergence.hidden = true;
   }
 
   /** Ends playback and returns to the live fight. */
   close(): void {
     if (!this.#playback) { return; }
+    this.#stopComparing();
+    this.#inspector.hidden = this.#summary.hidden = true;
+    this.#shownInspection = null;
     this.#playback = null;
     this.#source?.setPlayback?.(null);
     this.host.setReviewCamera(null);
@@ -302,12 +420,30 @@ export class SandboxTimeline {
         const mark = node("button", { type: "button", className: "sandbox-timeline-mark", title: markers.slice(0, 8).map((marker) =>
           `tick ${marker.tick}: ${describeMarker(marker)}`).join("\n") + (markers.length > 8 ? `\n… ${markers.length - 8} more` : "") });
         mark.dataset["tick"] = String(lead.tick);
+        mark.dataset["index"] = String(playback.markers.indexOf(lead));
         mark.dataset["kind"] = lead.kind;
         mark.style.left = `${((bucket + 0.5) / BUCKETS) * 100}%`;
         mark.style.background = COLOUR.get(lead.kind) ?? "#ccc";
         return mark;
       }));
       this.#limitShade.style.left = `${((playback.limit - playback.start) / span) * 100}%`;
+      // A compared recording's markers on a second lane, ticks from its start on this one's scale, and where the
+      // two part (#1785).
+      const other = this.#other;
+      this.#otherMarks.replaceChildren(...(other ? bucketMarkers(other.markers, other.start, other.start + span, BUCKETS, this.#kinds)
+        .map(({ bucket, markers, lead }) => {
+          const mark = node("span", { className: "sandbox-timeline-mark", title: markers.slice(0, 8).map((marker) =>
+            `other +${marker.tick - other.start}: ${describeMarker(marker)}`).join("\n") });
+          mark.style.left = `${((bucket + 0.5) / BUCKETS) * 100}%`;
+          mark.style.background = COLOUR.get(lead.kind) ?? "#ccc";
+          return mark;
+        }) : []));
+      const parted = this.#comparison?.firstDivergence;
+      this.#divergence.hidden = parted === undefined;
+      if (parted !== undefined) {
+        this.#divergence.style.left = `${(parted / span) * 100}%`;
+        this.#divergence.title = `The zones part at +${parted} ticks`;
+      }
     }
     const head = (playback.playhead - playback.start) / span;
     if (head !== this.#shownHead) {

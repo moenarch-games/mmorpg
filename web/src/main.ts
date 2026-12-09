@@ -1033,6 +1033,8 @@ const sandboxPanel = new SandboxPanel(document.body, () => JSON.parse(wasm.sandb
   session.active?.world.source.sendCommand({ kind: "training", control });
 }, () => sandboxTimeline.close());
 // Every sandbox fight is recorded and plays back here (#1784): its timeline, speed, steps and free camera.
+/** Whether the sandbox analysis overlay drew last frame, so it is hidden once when it ends (#1785). */
+let analysisShown = false;
 const sandboxTimeline = new SandboxTimeline(document.body, {
   createReplay: (json) => new wasm.SandboxReplay(json),
   setReviewCamera: (camera) => worldView?.setReviewCamera(camera),
@@ -1069,9 +1071,18 @@ function frame(now: number) {
       // The hitbox debug overlay (#1311) and the sandbox's stick figures (#1783): the local zone's own hit geometry.
       const sticks = sandboxPanel.stickFigures;
       const view = hitboxesOn || sticks ? activeWorld.source.hitboxDebug?.() ?? null : null;
-      if (hitboxesOn) {
+      // An inspected marker's geometry and a compared recording's ghosts draw with or without `?hitboxes` (#1785).
+      const analysis = sandboxTimeline.overlay();
+      if (hitboxesOn || analysis) {
         const units = projection?.units;
-        worldView?.showHitboxes(view, units?.count ? [units.x(0) / 100, units.y(0) / 100, units.z(0) / 100] : [0, 0, 0], now);
+        const shown = hitboxesOn && view && analysis
+          ? { bodies: [...view.bodies, ...analysis.bodies], strikes: [...view.strikes, ...analysis.strikes], bites: [...view.bites, ...analysis.bites] }
+          : analysis ?? view;
+        worldView?.showHitboxes(shown, units?.count ? [units.x(0) / 100, units.y(0) / 100, units.z(0) / 100] : [0, 0, 0], now);
+        analysisShown = analysis !== null;
+      } else if (analysisShown) {
+        worldView?.showHitboxes(null, [0, 0, 0], now);
+        analysisShown = false;
       }
       worldView?.showStickFigures(sticks ? view : null, projection?.viewerId ?? 0);
       if (timing) {
