@@ -131,65 +131,69 @@ pub fn show(ctx: &egui::Context) {
                 summary.phase.name(),
                 crate::load_graph::export_path().display()
             ));
-            egui::ScrollArea::vertical().max_height(640.).show(ui, |ui| {
-                for tier in &summary.tiers {
-                    let span = if tier.span_ms > 0. {
-                        format!(" · {:.0} ms", tier.span_ms)
-                    } else {
-                        String::new()
-                    };
-                    let state = match tier.completed_in {
-                        Some(phase) => format!(" · done in {}", phase.name()),
-                        None if tier.active > 0 => format!(" · {} active", tier.active),
-                        None => String::new(),
-                    };
-                    ui.label(format!(
-                        "{} {}: {}/{} · {}{span}{state}",
-                        tier.tier,
-                        tier.name,
-                        tier.done,
-                        tier.nodes,
-                        megabytes(tier.bytes)
-                    ));
-                    if !tier.states.is_empty() {
-                        grid(ui, &tier.states);
-                    }
-                }
-                if let Some(first) = &summary.first_frame {
-                    let waited = first
-                        .enter_ms
-                        .map(|enter| format!(" {:.0} ms after Enter World", first.at_ms - enter))
-                        .unwrap_or_default();
-                    ui.strong(format!("First world frame{waited}; blocked by"));
-                    for blocker in first.blockers.iter().take(10) {
+            egui::ScrollArea::vertical()
+                .max_height(640.)
+                .show(ui, |ui| {
+                    for tier in &summary.tiers {
+                        let span = if tier.span_ms > 0. {
+                            format!(" · {:.0} ms", tier.span_ms)
+                        } else {
+                            String::new()
+                        };
+                        let state = match tier.completed_in {
+                            Some(phase) => format!(" · done in {}", phase.name()),
+                            None if tier.active > 0 => format!(" · {} active", tier.active),
+                            None => String::new(),
+                        };
                         ui.label(format!(
-                            "  {} {:.0} ms{}",
-                            blocker.id,
-                            blocker.ms,
-                            if blocker.planned { "" } else { " (unplanned)" }
+                            "{} {}: {}/{} · {}{span}{state}",
+                            tier.tier,
+                            tier.name,
+                            tier.done,
+                            tier.nodes,
+                            megabytes(tier.bytes)
                         ));
+                        if !tier.states.is_empty() {
+                            grid(ui, &tier.states);
+                        }
                     }
-                    if !first.entry_missing.is_empty() {
-                        ui.label(format!(
-                            "T0/T1 not done at the first frame: {}",
-                            first.entry_missing.len()
-                        ));
+                    if let Some(first) = &summary.first_frame {
+                        let waited = first
+                            .enter_ms
+                            .map(|enter| {
+                                format!(" {:.0} ms after Enter World", first.at_ms - enter)
+                            })
+                            .unwrap_or_default();
+                        ui.strong(format!("First world frame{waited}; blocked by"));
+                        for blocker in first.blockers.iter().take(10) {
+                            ui.label(format!(
+                                "  {} {:.0} ms{}",
+                                blocker.id,
+                                blocker.ms,
+                                if blocker.planned { "" } else { " (unplanned)" }
+                            ));
+                        }
+                        if !first.entry_missing.is_empty() {
+                            ui.label(format!(
+                                "T0/T1 not done at the first frame: {}",
+                                first.entry_missing.len()
+                            ));
+                        }
                     }
-                }
-                for (title, ids) in [
-                    ("Pending", &summary.pending),
-                    ("Unplanned (findings)", &summary.findings),
-                ] {
-                    if ids.is_empty() {
-                        continue;
+                    for (title, ids) in [
+                        ("Pending", &summary.pending),
+                        ("Unplanned (findings)", &summary.findings),
+                    ] {
+                        if ids.is_empty() {
+                            continue;
+                        }
+                        ui.strong(format!("{title}: {}", ids.len()));
+                        for id in ids.iter().take(8) {
+                            ui.label(format!("  {id}"));
+                        }
                     }
-                    ui.strong(format!("{title}: {}", ids.len()));
-                    for id in ids.iter().take(8) {
-                        ui.label(format!("  {id}"));
-                    }
-                }
-                ui.strong("Timeline (longest loads by tier)");
-                timeline(ui, &summary);
-            });
+                    ui.strong("Timeline (longest loads by tier)");
+                    timeline(ui, &summary);
+                });
         });
 }

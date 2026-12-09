@@ -97,7 +97,11 @@ fn prepare_zone(
     let spawn = snapshot
         .as_ref()
         .and_then(|snapshot| snapshot.entities.first())
-        .and_then(|viewer| content.areas().area_at(viewer.position[0], viewer.position[2]))
+        .and_then(|viewer| {
+            content
+                .areas()
+                .area_at(viewer.position[0], viewer.position[2])
+        })
         .map(|area| area.id().get());
     load_graph::attach_zone(&scenery, spawn);
     load_graph::report(
@@ -2227,9 +2231,7 @@ impl ApplicationHandler for App {
                     }
 
                     // The load graph overlay (#1810): F2 toggles it, Shift+F2 writes its JSON export.
-                    if code == KeyCode::F2
-                        && event.state == ElementState::Pressed
-                        && !event.repeat
+                    if code == KeyCode::F2 && event.state == ElementState::Pressed && !event.repeat
                     {
                         if self.control.modifiers.shift_key() {
                             let path = mmorpg_client::load_graph::export_path();
@@ -2602,7 +2604,11 @@ impl ApplicationHandler for App {
                     .egui
                     .as_mut()
                     .map(|egui| &mut egui.paint as &mut dyn mmorpg_client::graphics::Overlay);
-                let picking = self.scene.stage.as_ref().is_some_and(|stage| !stage.entered);
+                let picking = self
+                    .scene
+                    .stage
+                    .as_ref()
+                    .is_some_and(|stage| !stage.entered);
                 let load_capture = self
                     .display
                     .load_capture

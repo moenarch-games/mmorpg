@@ -214,8 +214,7 @@ impl PlanBuilder {
     pub fn node(&mut self, kind: NodeKind, name: &str, tier: Tier, deps: &[String]) -> String {
         let id = format!("{}:{name}", kind.prefix());
         let at = *self.index.entry(id.clone()).or_insert_with(|| {
-            self.drafts
-                .push((id.clone(), kind, tier, BTreeSet::new()));
+            self.drafts.push((id.clone(), kind, tier, BTreeSet::new()));
             self.drafts.len() - 1
         });
         let draft = &mut self.drafts[at];
@@ -338,7 +337,11 @@ impl PlanBuilder {
                 }
             }
         }
-        assert_eq!(order.len(), count, "the load plan's dependencies form a cycle");
+        assert_eq!(
+            order.len(),
+            count,
+            "the load plan's dependencies form a cycle"
+        );
         let mut placed = vec![0; count];
         for (position, &at) in order.iter().enumerate() {
             placed[at] = position;
@@ -410,9 +413,16 @@ mod tests {
         assert_eq!(ids.len(), unique.len());
         assert!(plan.nodes().iter().all(|node| node.tier == Tier::Picker));
         for (at, node) in plan.nodes().iter().enumerate() {
-            assert!(node.deps.iter().all(|&dep| dep < at), "{} before its needs", node.id);
+            assert!(
+                node.deps.iter().all(|&dep| dep < at),
+                "{} before its needs",
+                node.id
+            );
         }
-        assert_eq!(plan.get("file:chars/skin.png").map(|node| node.kind), Some(NodeKind::File));
+        assert_eq!(
+            plan.get("file:chars/skin.png").map(|node| node.kind),
+            Some(NodeKind::File)
+        );
         assert!(plan.covers_file("chars/other.png"));
         assert!(!plan.covers_file("kits/house.gltf"));
     }
@@ -428,7 +438,10 @@ mod tests {
 
     #[test]
     fn a_kind_is_read_from_its_prefix() {
-        assert_eq!(NodeKind::of_id("pipeline:skinned"), Some(NodeKind::Pipeline));
+        assert_eq!(
+            NodeKind::of_id("pipeline:skinned"),
+            Some(NodeKind::Pipeline)
+        );
         assert_eq!(NodeKind::of_id("unknown:x"), None);
         assert_eq!(NodeKind::of_id("plain"), None);
     }

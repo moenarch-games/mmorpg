@@ -11,7 +11,17 @@ use super::plan::{LoadPlan, NodeKind, Tier};
 /// How far a node got. A state only moves forward, except to [`Failed`](Self::Failed), and a
 /// later success after a failure (a retry).
 #[derive(
-    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, strum::VariantArray,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    Serialize,
+    strum::VariantArray,
 )]
 #[serde(rename_all = "lowercase")]
 pub enum NodeState {
@@ -73,7 +83,17 @@ impl NodeState {
 
 /// Where the player is on the way into the world when something loads.
 #[derive(
-    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, strum::VariantArray,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    Serialize,
+    strum::VariantArray,
 )]
 #[serde(rename_all = "lowercase")]
 pub enum Phase {
@@ -348,7 +368,8 @@ impl LoadTracker {
             .collect();
         for (id, track) in old {
             if track.start_ms.is_some() {
-                self.unplanned_index.insert(id.clone(), self.unplanned.len());
+                self.unplanned_index
+                    .insert(id.clone(), self.unplanned.len());
                 self.unplanned.push(Unplanned {
                     kind: NodeKind::of_id(&id),
                     id,
@@ -386,14 +407,17 @@ impl LoadTracker {
                 &mut self.tracks[at],
             ),
             None => {
-                let at = *self.unplanned_index.entry(id.to_owned()).or_insert_with(|| {
-                    self.unplanned.push(Unplanned {
-                        id: id.to_owned(),
-                        kind: NodeKind::of_id(id),
-                        track: Track::default(),
+                let at = *self
+                    .unplanned_index
+                    .entry(id.to_owned())
+                    .or_insert_with(|| {
+                        self.unplanned.push(Unplanned {
+                            id: id.to_owned(),
+                            kind: NodeKind::of_id(id),
+                            track: Track::default(),
+                        });
+                        self.unplanned.len() - 1
                     });
-                    self.unplanned.len() - 1
-                });
                 let unplanned = &mut self.unplanned[at];
                 (
                     !isize::try_from(at).unwrap_or(isize::MAX),
@@ -407,9 +431,8 @@ impl LoadTracker {
             track.phase_started = Some(phase);
         }
         track.bytes += bytes;
-        let advanced = state == NodeState::Failed
-            || track.state == NodeState::Failed
-            || state > track.state;
+        let advanced =
+            state == NodeState::Failed || track.state == NodeState::Failed || state > track.state;
         if advanced {
             track.state = state;
         }
@@ -422,11 +445,7 @@ impl LoadTracker {
         }
         let completed = state != NodeState::Failed && state >= final_state;
         if self.events.len() < EVENT_CAPACITY {
-            self.events.push(Event {
-                at_ms,
-                node,
-                state,
-            });
+            self.events.push(Event { at_ms, node, state });
             self.work.events_kept += 1;
         } else {
             self.work.events_dropped += 1;
@@ -449,7 +468,10 @@ impl LoadTracker {
         let mut stack: Vec<usize> = nodes[at].deps.clone();
         while let Some(dep) = stack.pop() {
             let kind = nodes[dep].kind;
-            if !matches!(kind, NodeKind::Upload | NodeKind::Material | NodeKind::Decoded) {
+            if !matches!(
+                kind,
+                NodeKind::Upload | NodeKind::Material | NodeKind::Decoded
+            ) {
                 continue;
             }
             let track = &mut self.tracks[dep];
@@ -521,7 +543,15 @@ impl LoadTracker {
             .nodes()
             .iter()
             .zip(&self.tracks)
-            .map(|(node, track)| (node.id.as_str(), Some(node.kind), Some(node.tier), track, true))
+            .map(|(node, track)| {
+                (
+                    node.id.as_str(),
+                    Some(node.kind),
+                    Some(node.tier),
+                    track,
+                    true,
+                )
+            })
             .chain(
                 self.unplanned
                     .iter()
@@ -642,9 +672,17 @@ impl LoadTracker {
             .map(|span| span.end_ms.unwrap_or(span.start_ms))
             .fold(0., f64::max);
         let length = |span: &Span| span.end_ms.unwrap_or(now) - span.start_ms;
-        spans.sort_by(|a, b| length(b).total_cmp(&length(a)).then_with(|| a.id.cmp(&b.id)));
+        spans.sort_by(|a, b| {
+            length(b)
+                .total_cmp(&length(a))
+                .then_with(|| a.id.cmp(&b.id))
+        });
         spans.truncate(LIST_LIMIT * 2);
-        spans.sort_by(|a, b| a.start_ms.total_cmp(&b.start_ms).then_with(|| a.id.cmp(&b.id)));
+        spans.sort_by(|a, b| {
+            a.start_ms
+                .total_cmp(&b.start_ms)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         Summary {
             client: self.client.clone(),
             phase: self.phase,
@@ -667,7 +705,12 @@ impl LoadTracker {
     #[must_use]
     pub fn report_json(&mut self) -> serde_json::Value {
         let summary = self.summary();
-        let names: Vec<&str> = self.plan.nodes().iter().map(|node| node.id.as_str()).collect();
+        let names: Vec<&str> = self
+            .plan
+            .nodes()
+            .iter()
+            .map(|node| node.id.as_str())
+            .collect();
         let nodes: Vec<ReportNode<'_>> = self
             .plan
             .nodes()
@@ -720,12 +763,9 @@ mod tests {
 
     fn plan() -> LoadPlan {
         let mut plan = PlanBuilder::new(
-            [(
-                "figure".to_owned(),
-                vec!["chars/figure.gltf".to_owned()],
-            )]
-            .into_iter()
-            .collect(),
+            [("figure".to_owned(), vec!["chars/figure.gltf".to_owned()])]
+                .into_iter()
+                .collect(),
         );
         let figure = plan.part(
             &PartSpec {
@@ -762,7 +802,10 @@ mod tests {
         assert_eq!(summary.phase, Phase::World);
         let file = &tracker.tracks[tracker.plan.position("file:chars/figure.gltf").unwrap()];
         assert_eq!(file.state, NodeState::Decoded);
-        assert_eq!((file.start_ms, file.done_ms, file.bytes), (Some(1.), Some(5.), 2_048));
+        assert_eq!(
+            (file.start_ms, file.done_ms, file.bytes),
+            (Some(1.), Some(5.), 2_048)
+        );
         assert_eq!(file.phase_done, Some(Phase::Picker));
         assert_eq!(summary.findings, vec!["file:chars/stray.png".to_owned()]);
         let first = summary.first_frame.expect("drawn");
@@ -808,6 +851,9 @@ mod tests {
         assert_eq!(tracker.work().events_kept, EVENT_CAPACITY as u64);
         assert_eq!(tracker.work().events_dropped, 10);
         let json = tracker.report_json();
-        assert_eq!(json["events"].as_array().map(Vec::len), Some(EVENT_CAPACITY));
+        assert_eq!(
+            json["events"].as_array().map(Vec::len),
+            Some(EVENT_CAPACITY)
+        );
     }
 }

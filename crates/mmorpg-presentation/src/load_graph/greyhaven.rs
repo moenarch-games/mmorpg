@@ -79,7 +79,10 @@ impl Client {
                 ("world-build", &["scenery-build"]),
                 ("nature-library", &[]),
                 ("ground-library", &[]),
-                ("first-view", &["world-build", "nature-library", "ground-library"]),
+                (
+                    "first-view",
+                    &["world-build", "nature-library", "ground-library"],
+                ),
                 // `preload_zone`: the first frame uploaded a share per stage frame.
                 ("first-upload", &["first-view"]),
             ],
@@ -89,13 +92,14 @@ impl Client {
     /// The static world's parts with the pipeline families and derived work each needs.
     fn world_parts(self) -> Vec<PartSpec> {
         let native = self == Self::Native;
-        let part = |name: &str, pipelines: Vec<&'static str>, derived: Vec<&'static str>| PartSpec {
-            name: name.to_owned(),
-            entries: Vec::new(),
-            material: true,
-            pipelines,
-            derived,
-        };
+        let part =
+            |name: &str, pipelines: Vec<&'static str>, derived: Vec<&'static str>| PartSpec {
+                name: name.to_owned(),
+                entries: Vec::new(),
+                material: true,
+                pipelines,
+                derived,
+            };
         let world = |browser: &'static [&'static str]| -> Vec<&'static str> {
             if native {
                 vec!["world-build"]
@@ -104,18 +108,22 @@ impl Client {
             }
         };
         vec![
-            part("terrain", vec!["terrain"], world(&["terrain-tiles", "terrain-far"])),
+            part(
+                "terrain",
+                vec!["terrain"],
+                world(&["terrain-tiles", "terrain-far"]),
+            ),
             part("grass", vec!["grass"], world(&["grass-seed"])),
             part("water", vec!["water"], world(&["scenery-build"])),
-            part(
-                "static-scenery",
-                vec!["batched"],
-                world(&["static-scene"]),
-            ),
+            part("static-scenery", vec!["batched"], world(&["static-scene"])),
             part(
                 "kit:nature",
                 vec!["batched"],
-                if native { vec!["nature-library"] } else { vec!["scenery-build"] },
+                if native {
+                    vec!["nature-library"]
+                } else {
+                    vec!["scenery-build"]
+                },
             ),
         ]
     }
@@ -157,11 +165,8 @@ pub fn region_models(content: &ZoneContent, areas: &ZoneAreas) -> Vec<(u32, Vec<
         .areas()
         .iter()
         .map(|area| {
-            let inside = |[x, z]: [i32; 2]| {
-                areas
-                    .area_at(x, z)
-                    .is_some_and(|at| at.id() == area.id())
-            };
+            let inside =
+                |[x, z]: [i32; 2]| areas.area_at(x, z).is_some_and(|at| at.id() == area.id());
             let mut models: Vec<_> = content
                 .creature_spawns()
                 .iter()
@@ -233,7 +238,9 @@ impl ZoneArt {
             Vec::new()
         };
         let in_areas = |models: &mut dyn Iterator<Item = [f32; 16]>| -> BTreeSet<u32> {
-            models.filter_map(|model| area_of_model(areas, &model)).collect()
+            models
+                .filter_map(|model| area_of_model(areas, &model))
+                .collect()
         };
         let outpost_areas = in_areas(&mut outpost.iter().map(|part| part.model));
         let settlement_areas = in_areas(&mut settlement.iter().map(|part| part.model));
@@ -279,7 +286,10 @@ impl ZoneArt {
                 .collect()
         };
         let kit_entries = [
-            ("outpost", entries(&mut outpost.iter().map(|part| part.entry))),
+            (
+                "outpost",
+                entries(&mut outpost.iter().map(|part| part.entry)),
+            ),
             (
                 "settlement",
                 entries(&mut settlement.iter().map(|part| part.entry)),
@@ -296,7 +306,11 @@ impl ZoneArt {
             // The browser's placed kits: the climbing, crag and gather kits beside the inventory's.
             placed_kits: ["climbing", "crag", "gather"]
                 .into_iter()
-                .chain(crate::world_dressing::placed_kits().iter().map(|kit| kit.name))
+                .chain(
+                    crate::world_dressing::placed_kits()
+                        .iter()
+                        .map(|kit| kit.name),
+                )
                 .map(str::to_owned)
                 .collect(),
             inn_area,
@@ -522,7 +536,10 @@ mod tests {
         ] {
             assert!(entry.contains(id), "T1 lacks {id}");
         }
-        assert_eq!(plan.get("part:viewer").map(|node| node.tier), Some(Tier::Picker));
+        assert_eq!(
+            plan.get("part:viewer").map(|node| node.tier),
+            Some(Tier::Picker)
+        );
         assert_eq!(
             plan.get(&format!("area:{spawn}")).map(|node| node.tier),
             Some(Tier::Spawn)
@@ -533,7 +550,11 @@ mod tests {
         assert_eq!(ids.len(), unique.len(), "a node listed twice");
         for (at, node) in plan.nodes().iter().enumerate() {
             assert!(node.deps.iter().all(|&dep| dep < at));
-            assert!(node.deps.iter().all(|&dep| plan.nodes()[dep].tier <= node.tier));
+            assert!(
+                node.deps
+                    .iter()
+                    .all(|&dep| plan.nodes()[dep].tier <= node.tier)
+            );
         }
         // Every area is planned, each piece once.
         assert_eq!(
@@ -544,7 +565,10 @@ mod tests {
             art.areas.len()
         );
         for piece in &art.all_pieces {
-            assert!(plan.get(&format!("part:{piece}")).is_some(), "{piece} unplanned");
+            assert!(
+                plan.get(&format!("part:{piece}")).is_some(),
+                "{piece} unplanned"
+            );
         }
     }
 

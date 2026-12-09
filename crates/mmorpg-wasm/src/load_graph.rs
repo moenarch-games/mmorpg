@@ -3,7 +3,7 @@
 //! pieces, which `RegionArt` loads by.
 
 use mmorpg_presentation::load_graph::{
-    region_models, Client, Closures, LoadTracker, NodeState, Phase, ZoneArt,
+    Client, Closures, LoadTracker, NodeState, Phase, ZoneArt, region_models,
 };
 use wasm_bindgen::prelude::*;
 
@@ -19,11 +19,7 @@ fn zone_art() -> &'static ZoneArt {
             &mmorpg_core::greyhaven_vale::content(),
             mmorpg_core::greyhaven_vale::areas(),
         );
-        ZoneArt::new(
-            regions,
-            scenery::hosted_areas(),
-            scenery::hosted_scenery(),
-        )
+        ZoneArt::new(regions, scenery::hosted_areas(), scenery::hosted_scenery())
     })
 }
 
@@ -118,9 +114,10 @@ impl LoadGraph {
     pub fn add_closures(&mut self, directory: &str, index: &str) -> Result<(), JsError> {
         let index: serde_json::Value =
             serde_json::from_str(index).map_err(|error| JsError::new(&error.to_string()))?;
-        self.closures.extend(mmorpg_presentation::load_graph::index_closures(
-            directory, &index,
-        ));
+        self.closures
+            .extend(mmorpg_presentation::load_graph::index_closures(
+                directory, &index,
+            ));
         self.replan();
         Ok(())
     }

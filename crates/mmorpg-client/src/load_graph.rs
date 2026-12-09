@@ -69,7 +69,9 @@ mod native {
     }
 
     fn with<T>(run: impl FnOnce(&mut Graph) -> T) -> T {
-        let mut graph = GRAPH.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut graph = GRAPH
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let graph = graph.get_or_insert_with(|| {
             let _ = start();
             let mut graph = Graph {
@@ -173,14 +175,12 @@ mod native {
     #[must_use]
     pub fn summary() -> Summary {
         let at = now_ms();
-        with(|graph| {
-            match &graph.cached {
-                Some((made, summary)) if at - made < 250. => summary.clone(),
-                _ => {
-                    let summary = graph.tracker.summary();
-                    graph.cached = Some((at, summary.clone()));
-                    summary
-                }
+        with(|graph| match &graph.cached {
+            Some((made, summary)) if at - made < 250. => summary.clone(),
+            _ => {
+                let summary = graph.tracker.summary();
+                graph.cached = Some((at, summary.clone()));
+                summary
             }
         })
     }
