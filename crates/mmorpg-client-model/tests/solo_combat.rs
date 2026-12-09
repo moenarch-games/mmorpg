@@ -44,7 +44,7 @@ fn fighter_with_timing(
         vec![CreatureSpawn {
             id: CreatureId::new(108),
             template: timber_wolf,
-            position: [0, 175],
+            position: [0, 130],
             facing: 32768,
             wander_radius: 0,
             levels: Some([1, 1]),

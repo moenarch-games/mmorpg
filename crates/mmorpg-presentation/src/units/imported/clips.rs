@@ -1942,15 +1942,20 @@ mod tests {
 
     #[test]
     fn movement_strikes_play_the_family_clip_or_its_stand_in() {
-        // Before the asset-tooling #709/#711 release, the existing clips stand in (#885).
-        let without = |clip: &str| !clip.contains("_Run_") && !clip.contains("_Jump_");
+        // The sword plays the strike table's arcade clip (#1802), and until asset-tooling #1062's
+        // release its authored stand-in, which moves the body the same way.
+        let before = |clip: &str| !clip.starts_with("Sword_Arc_");
         assert_eq!(
-            Kind::Ranger.melee_strike(WeaponFamily::Sword, StrikeVariant::Running, without),
-            Some(("Sword_Slash_Mid_R", Region::Upper))
+            Kind::Ranger.melee_strike(WeaponFamily::Sword, StrikeVariant::Running, before),
+            Some(("Sword_Run_Strike", Region::Whole))
         );
         assert_eq!(
             Kind::Ranger.melee_strike(WeaponFamily::Sword, StrikeVariant::Running, |_| true),
-            Some(("Sword_Run_Strike", Region::Whole))
+            Some(("Sword_Arc_Run", Region::Whole))
+        );
+        assert_eq!(
+            Kind::Ranger.melee_strike(WeaponFamily::Sword, StrikeVariant::First, before),
+            Some(("Sword_Regular_A", Region::Footwork))
         );
         assert_eq!(
             Kind::Ranger.melee_strike(WeaponFamily::Spear, StrikeVariant::Finisher, |_| false),

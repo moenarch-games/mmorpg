@@ -135,7 +135,7 @@ fn another_actor_plays_its_own_attack_and_confirmed_outcomes_flash() {
     scene.presenter.push(&scene.snapshot, 1.);
     let acting = frame(&mut scene, 1.1);
     let fx = effects(&acting);
-    for suffix in ["-flash", "-plate", "-sweep-0", "-shield"] {
+    for suffix in ["-flash", "-plate", "-slash", "-shield"] {
         assert!(
             fx.iter().any(|id| id.ends_with(suffix)),
             "{suffix} in {fx:?}"
@@ -1283,7 +1283,7 @@ fn a_cleaving_slash_sweeps_the_cleave_fan_and_its_open_window_glints() {
     scene.presenter.push(&scene.snapshot, 1.);
     let one = frame(&mut scene, 1.05);
     assert!(!keys(&one).contains(&CLEAVE_SWEEP));
-    assert!(effects(&one).iter().any(|id| id.ends_with("-sweep-0")));
+    assert!(effects(&one).iter().any(|id| id.ends_with("-slash")));
     // Its second unit makes it a cleave: the fan replaces the sweep, and the follow-up window
     // the zone opens glints on the sword.
     scene.snapshot.tick += 1;
