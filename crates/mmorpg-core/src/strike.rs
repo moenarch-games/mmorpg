@@ -3,26 +3,25 @@
 //! left/centre/right aim; the zone resolves which eligible unit the sword's
 //! physical sweep covers (Atlas 5.2.27, 5.2.53).
 //!
-//! **Coverage** is a horizontal arc and a vertical band:
+//! **Coverage** is the blade (#1802, Atlas 5.2.i1802): the strike table names the clip each aim
+//! plays ([`directed_row`]: up an overhead, sideways a forehand or backhand, the centre a
+//! thrust or a low sweep), and the zone traces the slash measured from that clip
+//! ([`sim_combat::melee::directed_trace`]) exactly as a basic strike's (#1315): turned to the
+//! strike facing, aimed high or low at each body, a body covered when the blade passes within
+//! its thickness of one of its volumes. Static content colliders still block it through the
+//! physics world ray query that line of sight uses. The aim's height still names the lane a
+//! shield guard meets (#156).
 //!
-//! - the arc is centred on the strike facing turned [`STRIKE_SIDE_OFFSET`]
-//!   (25°) toward the aimed side and spans [`STRIKE_ARC_HALF_WIDTH`] either way,
-//!   so a side arc also covers a unit straight ahead (#884); it reaches
-//!   [`PLAYER_REACH_UNITS`] (XZ centre distance), the same melee reach as the
-//!   selected-target strike;
-//! - the band is a height range above the Warden's feet ([`StrikeHeight`]);
-//!   a unit is covered when its physics body's vertical extent overlaps
-//!   it, so a high slash passes over a wolf and a low one under nothing;
-//! - static content colliders block the sweep through the physics world
-//!   ray query that line of sight uses.
-//!
-//! The nearest covered living unit (ties in `EntityRef` order) takes the
-//! ability's weapon-strike damage; an immediate strike does not cleave. A timed
-//! swing (#679), as in Greyhaven, strikes every unit its slices cover, up to
-//! [`crate::SWING_HITS`] (#909). A sweep that covers
+//! Every covered living unit, nearest first (ties in `EntityRef` order), takes the ability's
+//! weapon-strike damage, up to the row's cleave: the blade carves through every body on its
+//! arc. A timed swing (#679), as in Greyhaven, sweeps the same slash over its active ticks and
+//! strikes what each tick's share covers, up to the same cleave (#909). A sweep that covers
 //! nobody still swings: it pays the shared Rage cost and starts the shared
 //! global cooldown like the selected-target mode (one ability, Atlas 5.2.53),
 //! and reports a whiff.
+//!
+//! [`STRIKE_ARC_HALF_WIDTH`] and [`STRIKE_SIDE_OFFSET`] remain only for a timed swing's
+//! projectile parry, which still tests the side's arc and lane.
 
 use crate::ability::{AbilityEffect, AbilityId, ids};
 use crate::physics::Vec3i;
@@ -213,8 +212,14 @@ impl ZoneSimulation {
             self.begin_swing(player_id, ability.id, facing, aim, timed);
             return Ok(None);
         }
-        let victim = self.strike_coverage(player_id, facing, aim)?;
-        self.strike_resolves(player_id, ability.id, victim, aim, now)?;
+        // The blade carves through every body it covers, up to its row's cleave (#1802).
+        let victims = self.strike_coverage(player_id, facing, aim)?;
+        if victims.is_empty() {
+            self.strike_resolves(player_id, ability.id, None, aim, now)?;
+        }
+        for victim in victims {
+            self.strike_resolves(player_id, ability.id, Some(victim), aim, now)?;
+        }
         Ok(None)
     }
 
@@ -269,6 +274,11 @@ impl ZoneSimulation {
             self.player_melee_hits_at(player_id, victim, amount, false, now, Some(aim.height))?;
             let taken = before.saturating_sub(self.struck_health(victim));
             self.combo_leech(player_id, row, payoff, taken);
+            // The body reacts as the strike table's row says, along the cut (#1802).
+            if taken > 0 || self.training_hits(player_id) > practice_before {
+                let facing = self.players.get(&player_id).map_or(0, |player| player.facing);
+                self.cleave_reaction(player_id, victim, directed_row(aim), facing);
+            }
             // The landed technique banks practice for the wielded family (#915).
             if let Some(family) = self
                 .players
@@ -311,18 +321,21 @@ impl ZoneSimulation {
         }
     }
 
-    /// The eligible living unit a sweep from the player's body covers: nearest
-    /// first, then in `EntityRef` order; `None` is a whiff.
+    /// The eligible living units a directed strike's whole slash from the player's body covers,
+    /// up to its row's cleave (#1802): nearest first, then in `EntityRef` order; empty is a whiff.
     pub(crate) fn strike_coverage(
         &self,
         player_id: PlayerId,
         facing: u16,
         aim: StrikeAim,
-    ) -> Result<Option<EntityRef>, ZoneError> {
-        Ok(self
-            .sweep_victims(player_id, Sweep::full(facing, aim), 0, &[], 1)?
-            .first()
-            .copied())
+    ) -> Result<Vec<EntityRef>, ZoneError> {
+        self.sweep_victims(
+            player_id,
+            Sweep::full(facing, aim),
+            0,
+            &[],
+            usize::from(directed_row(aim).cleave),
+        )
     }
 
     /// Up to `limit` eligible living units `sweep` covers, leaving out `excluded`:
@@ -417,52 +430,80 @@ impl ZoneSimulation {
     }
 }
 
-/// The horizontal arc and height band a blade covers: `half_width` either
-/// side of the `centre` yaw.
+/// The strike table's cell of `aim` (#1802).
+#[must_use]
+pub const fn strike_cell(aim: StrikeAim) -> sim_combat::melee::Cell {
+    sim_combat::melee::Cell {
+        height: aim.height.code(),
+        side: aim.side.code(),
+    }
+}
+
+/// The strike table's row of the directed strike toward `aim` (#1802).
+#[must_use]
+pub const fn directed_row(aim: StrikeAim) -> sim_combat::melee::StrikeRow {
+    sim_combat::melee::sword_strike(sim_combat::melee::StrikeId::Directed(strike_cell(aim)))
+}
+
+/// The blade a directed strike sweeps (#1802): the slash measured from the clip the strike
+/// table names for its aim ([`sim_combat::melee::directed_trace`]), turned to the strike's
+/// facing, aimed high or low at each body like a basic strike's, over `frames` of it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Sweep {
-    pub(crate) centre: u16,
-    pub(crate) half_width: u16,
-    pub(crate) height: StrikeHeight,
+    pub(crate) facing: u16,
+    pub(crate) aim: StrikeAim,
+    /// The slash frames it tests, `[from, to)`.
+    pub(crate) frames: [u8; 2],
 }
 
 impl Sweep {
-    /// Whether the sweep from a striker standing on `feet` covers one of `body`'s volumes
-    /// (#1539): within reach, inside the arc and overlapping the height band.
+    fn frames(self) -> std::ops::Range<usize> {
+        usize::from(self.frames[0])..usize::from(self.frames[1])
+    }
+
+    /// Whether the slash from a striker standing on `feet` passes within its thickness of one
+    /// of `body`'s volumes (#1539).
     pub(crate) fn covers(
         self,
         feet: Vec3i,
         body: &sim_combat::hurt::PlacedHurt,
         work: &mut sim_combat::hurt::HurtWork,
     ) -> bool {
-        body.in_swing(
-            [feet.x, feet.y, feet.z],
-            self.centre,
-            PLAYER_REACH_UNITS,
-            self.half_width,
-            Some(self.height.band()),
+        crate::combat::BasicTrace::directed(self.aim).covers_frames(
+            feet,
+            self.facing,
+            None,
+            body,
+            self.frames(),
             work,
         )
     }
 
-    /// Whether the sweep from a striker standing on `feet` may cover a volume inside `bound`
-    /// (#1653): [`Self::covers`]'s reach, arc and band against the whole body.
+    /// Whether the slash from a striker standing on `feet` may cover a volume inside `bound`
+    /// (#1653): the bound of its frames at every pitch against the whole body.
     pub(crate) fn may_cover(self, feet: Vec3i, bound: &sim_combat::hurt::HurtBound) -> bool {
-        bound.may_be_in_swing(
-            [feet.x, feet.y, feet.z],
-            self.centre,
-            PLAYER_REACH_UNITS,
-            self.half_width,
-            Some(self.height.band()),
-        )
+        crate::combat::BasicTrace::directed(self.aim)
+            .bound(self.frames(), None)
+            .is_some_and(|slash| slash.may_touch(feet, self.facing, bound))
     }
 
-    /// The whole arc of a strike aimed at `aim` from `facing`.
+    /// The whole slash of a strike aimed at `aim` from `facing`.
+    #[allow(clippy::cast_possible_truncation)]
     pub(crate) const fn full(facing: u16, aim: StrikeAim) -> Self {
         Self {
-            centre: aim.side.arc_centre(facing),
-            half_width: STRIKE_ARC_HALF_WIDTH,
-            height: aim.height,
+            facing,
+            aim,
+            frames: [0, sim_combat::trace::SLASH_FRAMES as u8],
         }
+    }
+
+    /// The horizontal arc and height band a projectile parry (#679) still tests: the side's
+    /// arc and the aim's lane, not the blade.
+    pub(crate) const fn parry_arc(self) -> (u16, u16, [i32; 2]) {
+        (
+            self.aim.side.arc_centre(self.facing),
+            STRIKE_ARC_HALF_WIDTH,
+            self.aim.height.band(),
+        )
     }
 }

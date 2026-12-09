@@ -7,14 +7,16 @@
 //! opponent sees the wind-up coming. Then:
 //!
 //! - **Startup** ([`SwingTiming::startup_ms`]): the wind-up. Nothing is struck yet.
-//! - **Active** ([`SwingTiming::active_ms`]): the blade sweeps the strike's arc (the same arc,
-//!   reach and height lane as an immediate directed strike), one equal slice per active tick,
-//!   travelling toward the aimed side (a centre strike travels right to left). Each tick every
-//!   eligible unit its slice covers takes the ordinary weapon strike, physical cover still
-//!   blocking: a well-placed swing cleaves (#909). Each unit is struck once per swing, and a
-//!   swing strikes at most [`SWING_HITS`] units, nearest first within a slice, then in
-//!   `EntityRef` order; every struck unit takes the full strike and reports its own
-//!   [`crate::ZoneEvent::StrikeSwept`]. A swing that strikes nobody reports its whiff on its
+//! - **Active** ([`SwingTiming::active_ms`]): the blade sweeps the slash measured from the clip
+//!   the strike table names for the aim (#1802, the same slash as an immediate directed
+//!   strike), one equal share of its frames per active tick, approach, contact and
+//!   follow-through in order, so the hit lands where and when the clip draws the blade
+//!   ([`swing_contact_ticks`]). Each tick every eligible unit its share covers takes the
+//!   ordinary weapon strike, physical cover still blocking: the blade carves through every body
+//!   on its arc (#909, #1802). Each unit is struck once per swing, and a swing strikes at most
+//!   its row's cleave ([`Swing::cleave`], at most [`SWING_HITS`]) units, nearest first within a
+//!   share, then in `EntityRef` order; every struck unit takes the full strike and reports its
+//!   own [`crate::ZoneEvent::StrikeSwept`]. A swing that strikes nobody reports its whiff on its
 //!   last active tick.
 //! - **Recovery**: the action graph's `DirectedSlash` recovery, committed when the active phase
 //!   ends, exactly as after an immediate strike.
@@ -23,10 +25,11 @@
 //! any sweep strikes in that tick. Their starting rules are tunable data ([`ClashRules`]):
 //!
 //! - **Swing against swing**: two hostile swings both in their active phase, each one's whole
-//!   arc covering the other swinger, clash. Neither deals damage; both go straight into
+//!   slash covering the other swinger, clash. Neither deals damage; both go straight into
 //!   recovery. Pairs are examined in player-ID order, and a swing clashes at most once.
 //! - **Swing against projectile**: an active swing destroys a clashable hostile projectile
-//!   whose path this tick passes through its whole arc and lane; the swing continues.
+//!   whose path this tick passes through its side's arc and lane (not yet the blade); the swing
+//!   continues.
 //! - **Projectile against projectile**: two clashable projectiles of opposing owners whose
 //!   paths this tick come within their clash radii of each other both vanish. Pairs are
 //!   examined in projectile-ID order.
@@ -46,10 +49,10 @@ use std::collections::BTreeSet;
 use crate::ability::{Shot, ids};
 use crate::entity::body_id;
 use crate::projectile::{Projectile, ProjectileKind};
-use crate::strike::{STRIKE_ARC_HALF_WIDTH, Sweep};
+use crate::strike::Sweep;
 use crate::unit::PLAYER_REACH_UNITS;
 use crate::{
-    AbilityId, EntityRef, PLAYER_HALF_EXTENTS_UNITS, PlayerId, StrikeAim, StrikeSide, ZoneError,
+    AbilityId, EntityRef, PLAYER_HALF_EXTENTS_UNITS, PlayerId, StrikeAim, ZoneError,
     ZoneEvent, ZoneSimulation,
 };
 
@@ -117,13 +120,14 @@ pub struct TimedCombat {
 }
 
 impl TimedCombat {
-    /// The arena's starting values (5.2.i679), to tune in play: a 0.3 s wind-up, a 0.15 s
-    /// sweep, every clash switch on, with per-attack permissions below. Radii: arrows 15 cm,
+    /// The arena's starting values (5.2.i679), to tune in play: an arcade 0.25 s wind-up and a 0.1 s
+    /// sweep (#1802: the measured slash's six ticks, four before its contact and two after), every
+    /// clash switch on, with per-attack permissions below. Radii: arrows 15 cm,
     /// Firebolts 25 cm.
     pub const ARENA: Self = Self {
         swing: SwingTiming {
-            startup_ms: 300,
-            active_ms: 150,
+            startup_ms: 250,
+            active_ms: 100,
         },
         clashes: ClashRules {
             swings: true,
@@ -304,38 +308,42 @@ impl Swing {
         }
     }
 
-    /// The whole arc and lane it sweeps.
-    const fn whole(&self) -> Sweep {
+    /// The whole slash it sweeps (#1802).
+    pub(crate) const fn whole(&self) -> Sweep {
         Sweep::full(self.facing, self.aim)
     }
 
-    /// The slice of the arc active tick `tick` sweeps. Slices are contiguous and together are
-    /// the whole arc; the blade travels toward the aimed side, a centre strike right to left.
+    /// The share of the measured slash active tick `tick` sweeps (#1802). Shares are contiguous
+    /// and together are the whole slash, its approach, contact and follow-through in order, so
+    /// the blade meets bodies where and when the clip draws it.
     #[allow(clippy::cast_possible_truncation)]
     pub(crate) fn slice(&self, tick: u16) -> Sweep {
-        let whole = self.whole();
-        let total = 2 * u32::from(STRIKE_ARC_HALF_WIDTH);
+        let frames = sim_combat::trace::SLASH_FRAMES as u32;
         let active = u32::from(self.active.max(1));
-        let from = u32::from(tick) * total / active;
-        let to = (u32::from(tick) + 1) * total / active;
-        let middle = ((from + to) / 2) as u16;
-        let half_width = (to - from).div_ceil(2) as u16;
-        let centre = match self.aim.side {
-            StrikeSide::Right => whole
-                .centre
-                .wrapping_add(STRIKE_ARC_HALF_WIDTH)
-                .wrapping_sub(middle),
-            StrikeSide::Left | StrikeSide::Centre => whole
-                .centre
-                .wrapping_sub(STRIKE_ARC_HALF_WIDTH)
-                .wrapping_add(middle),
-        };
+        let from = u32::from(tick) * frames / active;
+        let to = (u32::from(tick) + 1) * frames / active;
         Sweep {
-            centre,
-            half_width,
-            height: whole.height,
+            frames: [from as u8, to.min(frames) as u8],
+            ..self.whole()
         }
     }
+
+    /// The most units this swing carves through: its strike-table row's cleave (#1802).
+    #[must_use]
+    pub fn cleave(&self) -> usize {
+        usize::from(crate::strike::directed_row(self.aim).cleave).min(SWING_HITS)
+    }
+}
+
+/// Ticks from a timed swing's start to the tick its blade is on the slash's contact frame
+/// (#1802): its startup, then the active tick whose share holds that frame. Both clients fit the
+/// clip's contact frame to it.
+#[must_use]
+pub const fn swing_contact_ticks(startup: u16, active: u16) -> u16 {
+    let frames = sim_combat::trace::SLASH_FRAMES as u32;
+    let active = if active == 0 { 1 } else { active as u32 };
+    let tick = ((sim_combat::trace::CONTACT_FRAME as u32 + 1) * active - 1) / frames;
+    startup + 1 + tick as u16
 }
 
 impl ZoneSimulation {
@@ -464,15 +472,17 @@ impl ZoneSimulation {
             }
             let last = tick + 1 >= swing.active;
             let hits = swing.struck.iter().flatten().count();
-            if hits < SWING_HITS {
+            let cleave = swing.cleave();
+            if hits < cleave {
                 // Bodies only, rewound by the swing's own rewind (#680); clashes above stay
-                // in the present. Units struck earlier in the swing are struck once (#909).
+                // in the present. Units struck earlier in the swing are struck once (#909), up
+                // to its row's cleave (#1802).
                 let victims = self.sweep_victims(
                     player_id,
                     swing.slice(tick),
                     swing.rewind,
                     &swing.struck,
-                    SWING_HITS - hits,
+                    cleave - hits,
                 )?;
                 for (slot, &victim) in swing.struck[hits..].iter_mut().zip(&victims) {
                     *slot = Some(victim);
@@ -550,16 +560,15 @@ impl ZoneSimulation {
             origin.z as f32,
             (origin.y - PLAYER_HALF_EXTENTS_UNITS[1]) as f32,
         );
-        let sweep = swing.whole();
-        let (dir_x, dir_z) = crate::trig::direction(sweep.centre);
+        let (centre, half_width, [low, high]) = swing.whole().parry_arc();
+        let (dir_x, dir_z) = crate::trig::direction(centre);
         #[allow(clippy::cast_precision_loss)]
         let (dir_x, dir_z) = (
             dir_x as f32 / crate::trig::TRIG_ONE as f32,
             dir_z as f32 / crate::trig::TRIG_ONE as f32,
         );
         #[allow(clippy::cast_precision_loss)]
-        let min_cos = crate::trig::cos(sweep.half_width) as f32 / crate::trig::TRIG_ONE as f32;
-        let [low, high] = sweep.height.band();
+        let min_cos = crate::trig::cos(half_width) as f32 / crate::trig::TRIG_ONE as f32;
         #[allow(clippy::cast_precision_loss)]
         let (low, high, reach) = (low as f32, high as f32, PLAYER_REACH_UNITS as f32);
         let mut parried = Vec::new();

@@ -214,6 +214,13 @@ impl ZoneSimulation {
         }
     }
 
+    /// `unit` staggers from a blow by `by` (#1802), unless it rolls or a harder reaction runs.
+    pub(crate) fn stagger(&mut self, unit: EntityRef, by: EntityRef) {
+        if self.reacts(unit) && !self.rolling(unit) {
+            self.start_reaction(unit, HitReaction::Stagger, Some(by));
+        }
+    }
+
     /// `unit` reacts with `reaction` to a blow by `by`, unless a harder one runs; a stagger or
     /// thrown body cuts its action in progress short.
     fn start_reaction(&mut self, unit: EntityRef, reaction: HitReaction, by: Option<EntityRef>) {

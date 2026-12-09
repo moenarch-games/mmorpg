@@ -433,6 +433,8 @@ pub struct ZoneTickWork {
     pub reactions_advanced: usize,
     /// Roll and landing tails the tail step advanced or ended (#1692): each running one once.
     pub tails_advanced: usize,
+    /// Bodies a sword strike threw along its cut (#1802): at most one per body it carved through.
+    pub cleave_throws: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }

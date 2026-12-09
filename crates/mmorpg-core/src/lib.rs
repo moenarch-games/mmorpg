@@ -27,6 +27,7 @@ pub mod cart;
 mod casting;
 mod character;
 mod chat;
+mod cleave;
 mod combat;
 mod combo;
 mod construction;
@@ -379,6 +380,10 @@ pub use sim_combat::melee::{
     MAX_INTERVAL_TICKS, StrikeProfile, StrikeReward, StrikeVariant, TARGET_RADIUS_UNITS,
     WeaponFamily, blade_sweep,
 };
+pub use sim_combat::melee::{
+    Cell as StrikeCell, Cut, MAX_CLEAVE, ReactionClass, StrikeId, StrikeRow, directed_trace,
+    sword_strike,
+};
 pub use sim_combat::reaction::HitReaction;
 pub use sim_combat::trace;
 pub use sim_combat::unit;
@@ -400,9 +405,10 @@ pub use snapshot::{
     CreatureLife, PlayerIntent, QueuedIntent, ThreatEntry,
 };
 pub use stance::{LANDING_RECOVERY_TICKS, LandingState, MeleeStance, OVERHEAD_LANDING_TICKS};
+pub use cleave::cut_direction;
 pub use strike::{
-    STRIKE_ARC_HALF_WIDTH, STRIKE_SIDE_OFFSET, StrikeAim, StrikeHeight, StrikeSide,
-    has_directed_mode,
+    STRIKE_ARC_HALF_WIDTH, STRIKE_SIDE_OFFSET, StrikeAim, StrikeHeight, StrikeSide, directed_row,
+    has_directed_mode, strike_cell,
 };
 pub use structure::{
     CanonicalPiece, PROJECTILE_PIECE_DAMAGE, PieceBox, PieceId, PieceMaterial, PieceStage,
@@ -419,7 +425,7 @@ pub use supply::{
 pub use surface::{SurfaceEffect, SurfaceKind, SurfacePatch};
 pub use swing::{
     ClashKind, ClashRules, MAX_CLASH_RADIUS_UNITS, MAX_SWING_PHASE_TICKS, ProjectileInterception,
-    SWING_HITS, Swing, SwingPhase, SwingTiming, TimedCombat,
+    SWING_HITS, Swing, SwingPhase, SwingTiming, TimedCombat, swing_contact_ticks,
 };
 pub use transfer::{CharacterTransfer, MAX_REMEMBERED_TRANSFERS, TransferId, TransferMotion};
 pub use trap::{
