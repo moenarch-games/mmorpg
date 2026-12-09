@@ -121,7 +121,12 @@ fn entity(entity: mmorpg_core::EntityRef) -> (String, u32) {
 /// The zone's hit geometry now.
 #[must_use]
 pub fn view(zone: &mmorpg_core::ZoneSimulation) -> HitboxView {
-    let debug = zone.hitbox_debug();
+    of(&zone.hitbox_debug())
+}
+
+/// Hit geometry the zone reported, such as an inspected decision's (#1785).
+#[must_use]
+pub fn of(debug: &mmorpg_core::HitboxDebug) -> HitboxView {
     HitboxView {
         bodies: debug
             .bodies

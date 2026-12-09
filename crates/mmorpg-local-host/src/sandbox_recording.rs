@@ -165,7 +165,7 @@ fn canonical(zone: &ZoneSimulation) -> Result<Vec<u8>, String> {
     encode_canonical_snapshot(&snapshot).map_err(|error| format!("{error:?}"))
 }
 
-fn unit(entity: EntityRef) -> String {
+pub(crate) fn unit(entity: EntityRef) -> String {
     let (kind, id) = match entity {
         EntityRef::Player(id) => ("player", id),
         EntityRef::Creature(id) => ("creature", id.get()),
@@ -609,6 +609,12 @@ impl Replay {
     #[must_use]
     pub const fn zone(&self) -> &ZoneSimulation {
         &self.zone
+    }
+
+    /// The replay's zone, for turning its decision log on and off (#1785); playback checks
+    /// every tick's digest, so nothing else may change it.
+    pub(crate) const fn zone_mut(&mut self) -> &mut ZoneSimulation {
+        &mut self.zone
     }
 
     #[must_use]

@@ -25,8 +25,8 @@
 #![forbid(unsafe_code)]
 
 pub use mmorpg_local_host::{
-    action_lab, host, lab_diagnostics, lab_experiment, lab_promotion, sandbox, sandbox_recording,
-    scenario,
+    action_lab, host, lab_diagnostics, lab_experiment, lab_promotion, sandbox, sandbox_analysis,
+    sandbox_recording, scenario,
 };
 pub mod account;
 pub mod arena_presentation;
@@ -910,6 +910,8 @@ impl LocalZone {
 #[wasm_bindgen]
 pub struct SandboxReplay {
     replay: sandbox_recording::Replay,
+    /// The last inspection's geometry (#1785).
+    inspected: Option<mmorpg_core::HitboxDebug>,
 }
 
 #[wasm_bindgen]
@@ -921,7 +923,10 @@ impl SandboxReplay {
         let recording = sandbox_recording::Recording::parse(recording)
             .and_then(sandbox_recording::Replay::new)
             .map_err(|error| JsError::new(&error))?;
-        Ok(Self { replay: recording })
+        Ok(Self {
+            replay: recording,
+            inspected: None,
+        })
     }
 
     /// The recording's viewer: the trainee whose projection playback draws.
@@ -1000,6 +1005,54 @@ impl SandboxReplay {
     #[wasm_bindgen(js_name = hitboxDebug)]
     pub fn hitbox_debug(&self) -> Result<tsify::Ts<hitboxes::HitboxView>, JsError> {
         Ok(hitboxes::view(self.replay.zone()).into_ts()?)
+    }
+
+    /// Why the zone decided what it did at `tick` about `units` (JSON `["player:1", …]`, all
+    /// for `[]`), #1785: replays to the tick before and runs `tick` with the zone's decision
+    /// log on, leaving the replay at `tick`. JSON `{tick, decisions: [{source, target, kind,
+    /// title, lines}]}`; [`Self::inspected_geometry`] then holds what to draw.
+    pub fn inspect(&mut self, tick: f64, units: &str) -> Result<String, JsError> {
+        let units: Vec<String> =
+            serde_json::from_str(units).map_err(|error| JsError::new(&error.to_string()))?;
+        let tick = if tick.is_finite() && tick > 0.0 {
+            tick as u64
+        } else {
+            0
+        };
+        let inspection = self
+            .replay
+            .inspect(tick, &units)
+            .map_err(|error| JsError::new(&error))?;
+        let json = serde_json::json!({
+            "tick": inspection.tick,
+            "decisions": inspection.decisions,
+        })
+        .to_string();
+        self.inspected = Some(inspection.geometry);
+        Ok(json)
+    }
+
+    /// The geometry of the last [`Self::inspect`]: the bodies, slashes and blow balls its
+    /// decisions tested, as the hitbox overlay draws them; empty before one.
+    #[wasm_bindgen(js_name = inspectedGeometry)]
+    pub fn inspected_geometry(&self) -> Result<tsify::Ts<hitboxes::HitboxView>, JsError> {
+        Ok(hitboxes::of(&self.inspected.clone().unwrap_or_default()).into_ts()?)
+    }
+
+    /// The recording's fight summary as JSON (#1785): time to kill, damage dealt and taken by
+    /// source, the trainee's downtime, deaths.
+    pub fn summary(&self) -> String {
+        serde_json::json!(sandbox_analysis::summary(self.replay.recording())).to_string()
+    }
+
+    /// Lines this recording up with `other`'s by ticks from their starts (#1785), as JSON
+    /// `{ticks, sameStart, firstDivergence, firstMarkerDivergence, firstCommandDivergence}`.
+    pub fn compare(&self, other: &SandboxReplay) -> String {
+        serde_json::json!(sandbox_analysis::compare(
+            self.replay.recording(),
+            other.replay.recording()
+        ))
+        .to_string()
     }
 }
 

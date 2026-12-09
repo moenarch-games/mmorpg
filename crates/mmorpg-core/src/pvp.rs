@@ -67,6 +67,7 @@ impl ZoneSimulation {
             && self.creature_guards_against(creature, attacker)?
         {
             // A shield-bearer's front stops the blow (#953).
+            self.explain_shield(attacker, creature);
             return self.creature_blocks(attacker, creature, amount, strike_lane);
         } else {
             amount

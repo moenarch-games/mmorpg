@@ -112,7 +112,7 @@ pub struct HitboxDebug {
 
 impl ZoneSimulation {
     /// A unit's collision body and hurt volumes now.
-    fn debug_body(&self, entity: EntityRef) -> Option<UnitBody> {
+    pub(crate) fn debug_body(&self, entity: EntityRef) -> Option<UnitBody> {
         let body = self.world.body(body_id(entity))?;
         let (centre, half) = (body.position(), body.half_extents());
         let volumes = self
@@ -166,35 +166,12 @@ impl ZoneSimulation {
             let Some(unit) = self.debug_body(EntityRef::Player(player_id)) else {
                 continue;
             };
-            if let Some(pending) = player.melee.pending {
-                let profile =
-                    crate::melee::strike_profile_of(player, pending.family, pending.variant);
-                let row = crate::FamilyMelee::of(pending.family);
-                let (slash, swept) = if pending.variant == StrikeVariant::Jumping {
-                    (sim_combat::trace::PlacedTrace::default(), 0)
-                } else {
-                    (
-                        self.debug_balls(player_id, player.facing, pending, profile),
-                        sim_combat::trace::swept_frames(pending.contact),
-                    )
-                };
-                debug.strikes.push(StrikeArea {
-                    player: player_id,
-                    family: pending.family,
-                    variant: pending.variant,
-                    feet: [
-                        unit.centre[0],
-                        unit.centre[1] - crate::PLAYER_HALF_EXTENTS_UNITS[1],
-                        unit.centre[2],
-                    ],
-                    facing: player.facing,
-                    reach: profile.reach_units,
-                    half_width: profile.half_width,
-                    band: row.band,
-                    contact: pending.contact,
-                    slash,
-                    swept,
-                });
+            if let Some(strike) = player
+                .melee
+                .pending
+                .and_then(|pending| self.strike_area(player_id, pending))
+            {
+                debug.strikes.push(strike);
             }
             debug.bodies.push(unit);
         }
@@ -237,6 +214,47 @@ impl ZoneSimulation {
             }
         }
         debug
+    }
+
+    /// Player `player_id`'s strike `pending` as it stands now: its sector, its slash and how far
+    /// along the cut the blade is.
+    pub(crate) fn strike_area(
+        &self,
+        player_id: PlayerId,
+        pending: crate::PendingStrike,
+    ) -> Option<StrikeArea> {
+        let player = self.players.get(&player_id)?;
+        let centre = self
+            .world
+            .body(body_id(EntityRef::Player(player_id)))?
+            .position();
+        let profile = crate::melee::strike_profile_of(player, pending.family, pending.variant);
+        let row = crate::FamilyMelee::of(pending.family);
+        let (slash, swept) = if pending.variant == StrikeVariant::Jumping {
+            (sim_combat::trace::PlacedTrace::default(), 0)
+        } else {
+            (
+                self.debug_balls(player_id, player.facing, pending, profile),
+                sim_combat::trace::swept_frames(pending.contact),
+            )
+        };
+        Some(StrikeArea {
+            player: player_id,
+            family: pending.family,
+            variant: pending.variant,
+            feet: [
+                centre.x,
+                centre.y - crate::PLAYER_HALF_EXTENTS_UNITS[1],
+                centre.z,
+            ],
+            facing: player.facing,
+            reach: profile.reach_units,
+            half_width: profile.half_width,
+            band: row.band,
+            contact: pending.contact,
+            slash,
+            swept,
+        })
     }
 
     /// A winding strike's slash at its camera aim (#1319), or without one aimed at the nearest

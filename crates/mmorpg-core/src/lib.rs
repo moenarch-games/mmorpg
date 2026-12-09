@@ -47,6 +47,7 @@ mod ephemeral;
 mod equipment;
 mod events;
 mod evidence;
+pub mod explain;
 mod finds;
 mod flank;
 pub mod flight;
