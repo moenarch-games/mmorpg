@@ -18,5 +18,6 @@ pub mod lab_diagnostics;
 pub mod lab_experiment;
 pub mod lab_promotion;
 pub mod sandbox;
+pub mod sandbox_analysis;
 pub mod sandbox_recording;
 pub mod scenario;
