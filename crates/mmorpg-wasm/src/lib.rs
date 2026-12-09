@@ -25,7 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub use mmorpg_local_host::{
-    action_lab, host, lab_diagnostics, lab_experiment, lab_promotion, scenario,
+    action_lab, host, lab_diagnostics, lab_experiment, lab_promotion, sandbox, scenario,
 };
 pub mod account;
 pub mod arena_presentation;
@@ -848,6 +848,55 @@ impl LocalZone {
             .map(|digest| format!("{digest:016x}"))
             .map_err(|error| JsError::new(&error))
     }
+
+    /// The combat sandbox's fight (#1783) as JSON: `{format, fight, seed, active, partner}`, the
+    /// fight (`mmorpg_local_host::sandbox::Fight`) and the world seed (decimal) build the same
+    /// fight again; `active` while a trainee is in the sandbox, `partner` its sparring
+    /// partner's player ID.
+    #[wasm_bindgen(js_name = sandboxFight)]
+    pub fn sandbox_fight(&self) -> String {
+        let (fight, seed, active) = self.host.sandbox_fight();
+        serde_json::json!({
+            "format": sandbox::FIGHT_FORMAT,
+            "fight": fight,
+            "seed": seed.to_string(),
+            "active": active,
+            "partner": self.host.sandbox_partner(),
+        })
+        .to_string()
+    }
+
+    /// Sets the sandbox's fight from its JSON; a trainee in the sandbox starts it at once.
+    /// Throws for a malformed fight or one the sandbox refuses (an opponent in a wall).
+    #[wasm_bindgen(js_name = setSandboxFight)]
+    pub fn set_sandbox_fight(&mut self, fight: &str) -> Result<(), JsError> {
+        let fight = sandbox::Fight::parse(fight).map_err(|error| JsError::new(&error))?;
+        self.host.set_sandbox_fight(fight).map_err(js_error)
+    }
+
+    /// Starts the sandbox's fight again from the same fight and seed (#1783).
+    #[wasm_bindgen(js_name = resetSandbox)]
+    pub fn reset_sandbox(&mut self) -> Result<(), JsError> {
+        self.host.reset_sandbox().map_err(js_error)
+    }
+}
+
+/// The creatures a sandbox fight may spawn (#1783), as JSON `[{id, name, levels: [min, max]}]`.
+#[wasm_bindgen(js_name = sandboxTemplates)]
+#[must_use]
+pub fn sandbox_templates() -> String {
+    let templates: Vec<_> = mmorpg_core::sandbox::opponent_templates()
+        .into_iter()
+        .map(|(id, name, levels)| serde_json::json!({ "id": id.get(), "name": name, "levels": levels }))
+        .collect();
+    serde_json::Value::Array(templates).to_string()
+}
+
+/// The combat sandbox's zone ID (#1783).
+#[wasm_bindgen(js_name = sandboxZoneId)]
+#[must_use]
+pub fn sandbox_zone_id() -> u32 {
+    mmorpg_core::sandbox::ZONE_ID.get()
 }
 
 /// The production action graph as an editable experiment configuration (#382).
