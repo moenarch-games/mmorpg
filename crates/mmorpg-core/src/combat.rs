@@ -980,6 +980,46 @@ impl ZoneSimulation {
         Ok(covered)
     }
 
+    /// How the zone's melee forgiveness (#1764) let a basic strike's blade meet `entity` this
+    /// tick, for the decision log (#1785): `None` without forgiveness, or when the exact blade
+    /// (no reach tolerance, along the striker's own `facing`) meets it as well.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn strike_forgiveness(
+        &self,
+        player_id: PlayerId,
+        facing: u16,
+        (family, variant): (crate::WeaponFamily, crate::StrikeVariant),
+        aim: Option<i16>,
+        profile: crate::StrikeProfile,
+        frames: std::ops::Range<usize>,
+        entity: EntityRef,
+    ) -> Option<crate::explain::Step> {
+        let rules = self.content.combat_rules();
+        if rules == crate::CombatRules::NONE {
+            return None;
+        }
+        let exact = BasicTrace::new(family, variant, self.main_hand(player_id), profile);
+        let [x, y, z] = self.player_feet(player_id).ok()?;
+        let feet = Vec3i::new(x, y, z);
+        let body = self.hurt_for(entity, |_| true)??;
+        let mut work = HurtWork::default();
+        if exact.covers_frames(feet, facing, aim, &body, frames.clone(), &mut work) {
+            return None;
+        }
+        let forgiving = exact.with_tolerance(rules.reach_tolerance_units);
+        let turned = if forgiving.covers_frames(feet, facing, aim, &body, frames, &mut work) {
+            None
+        } else {
+            let [cx, _, cz] = self.unit_position(entity).ok()?;
+            magnetized(facing, [cx - x, cz - z], rules.magnetism_yaw)
+        };
+        Some(crate::explain::Step::Forgiven {
+            tolerance: rules.reach_tolerance_units,
+            facing,
+            turned,
+        })
+    }
+
     /// Every unit the player may attack near enough for a strike of `profile` to trace, with
     /// its hurt volumes (#1539), in `EntityRef` order, but those it already `struck` (#1618)
     /// and those whose whole-body bound the slash cannot reach (`may_reach`, #1653).

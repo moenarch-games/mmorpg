@@ -10,6 +10,7 @@ use mmorpg_core::{
     CombatRules, CreatureBehaviour, CreatureTemplate, EntityRef, ErrorCode, ZoneAreas, ZoneCommand,
     ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
     ability::ids::{SINISTER_STRIKE, SMITE},
+    explain::Step,
 };
 use support::arena::{self, GRAVEYARD, WOLF};
 
@@ -230,24 +231,44 @@ fn strike_meets(rules: CombatRules, at: [i32; 2]) -> bool {
 /// (#1764, `.performance/contract.json`'s `strike_retraces`): at most once a tick for each body
 /// it placed.
 fn strike(rules: CombatRules, at: [i32; 2]) -> (bool, usize) {
+    let (met, retraces, _) = strike_explained(rules, at, false);
+    (met, retraces)
+}
+
+/// [`strike`] with the zone's decision log (#1785) on when `explaining`: its forgiveness entries.
+fn strike_explained(
+    rules: CombatRules,
+    at: [i32; 2],
+    explaining: bool,
+) -> (bool, usize, Vec<Step>) {
     let mut warden = Fighter::new(rules, 0, SOUTH, at);
+    warden.zone.set_explaining(explaining);
     warden.send(ZoneCommand::Swing {
         facing: SOUTH,
         aim: None,
     });
     let mut retraces = 0;
+    let mut forgiven = Vec::new();
     for _ in 0..40 {
         let events = warden.tick();
         let work = warden.zone.tick_work();
         assert!(work.strike_retraces <= work.hurt_bodies_placed, "{work:?}");
         retraces += work.strike_retraces;
+        forgiven.extend(
+            warden
+                .zone
+                .take_explained()
+                .into_iter()
+                .map(|explained| explained.step)
+                .filter(|step| matches!(step, Step::Forgiven { .. })),
+        );
         for event in events {
             if let ZoneEvent::AttackPerformed {
                 source: EntityRef::Player(1),
                 target,
             } = event
             {
-                return (target.is_some(), retraces);
+                return (target.is_some(), retraces, forgiven);
             }
         }
     }
@@ -285,8 +306,24 @@ fn magnetism_and_tolerance_reach_a_little_past_the_traced_blade_and_never_less()
         "exact {exact}°, forgiven {forgiven}°"
     );
     // The widest wolf is met after the blade was traced again turned toward it.
-    let (met, retraces) = strike(forgiving, off_facing(150., f64::from(forgiven)));
+    let at = off_facing(150., f64::from(forgiven));
+    let (met, retraces, log) = strike_explained(forgiving, at, true);
     assert!(met && retraces > 0, "{retraces} retraces");
+    // The sandbox inspector's decision log (#1785) says the turned blade met it.
+    assert!(
+        log.iter().any(|step| matches!(
+            step,
+            Step::Forgiven {
+                turned: Some(_),
+                tolerance: 10,
+                ..
+            }
+        )),
+        "{log:?}"
+    );
+    // The exact rules log no forgiveness.
+    let (_, _, log) = strike_explained(CombatRules::NONE, off_facing(150., 0.), true);
+    assert!(log.is_empty(), "{log:?}");
     // … and the farthest straight ahead, five centimetres at a time.
     let farthest = |rules: CombatRules| {
         (20..=80)
