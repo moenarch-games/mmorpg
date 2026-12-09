@@ -27,7 +27,7 @@ use strum::VariantArray;
 
 pub use sheet::{Cell, CellResult, Summary};
 
-const USAGE: &str = "usage: mmorpg-scenario balance [--seeds N] [--threads N] [--class NAME] [--template ID] [--out DIR] [--trace]";
+const USAGE: &str = "usage: mmorpg-scenario balance [--seeds N] [--threads N] [--class NAME] [--template ID] [--out DIR] [--skilled] [--trace]";
 
 const ZONE: ZoneId = ZoneId::new(1);
 const PLAYER: u32 = 1;
@@ -67,6 +67,26 @@ impl Gear {
         match self {
             Self::Starter => "starter",
             Self::Standard => "standard",
+        }
+    }
+}
+
+/// How the bot plays (#1770): an unskilled bot stands in every blow; a skilled one reads the
+/// wind-ups and footprints of its projection, rolls sideways from charges and heavy blows,
+/// walks out of footprints and holds casts a blow would land on before they finished.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
+pub enum Skill {
+    #[default]
+    Unskilled,
+    Skilled,
+}
+
+impl Skill {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Unskilled => "unskilled",
+            Self::Skilled => "skilled",
         }
     }
 }
@@ -148,6 +168,8 @@ pub struct Options {
     pub threads: usize,
     pub class: Option<PlayerClass>,
     pub template: Option<u32>,
+    /// How the bots play; the sheet compares both (#1770), `--trace` follows this one.
+    pub skill: Skill,
 }
 
 impl Default for Options {
@@ -157,6 +179,7 @@ impl Default for Options {
             threads: 2,
             class: None,
             template: None,
+            skill: Skill::Unskilled,
         }
     }
 }
@@ -204,6 +227,10 @@ pub fn main(arguments: &[String]) -> ExitCode {
                     Some(text.parse().map_err(|_| format!("bad --template {text}"))?);
                 Ok(())
             }),
+            "--skilled" => {
+                options.skill = Skill::Skilled;
+                Ok(())
+            }
             "--trace" => {
                 trace = true;
                 Ok(())
@@ -225,19 +252,30 @@ pub fn main(arguments: &[String]) -> ExitCode {
         mmorpg_core::greyhaven_vale::install();
         for cell in cells(&options) {
             println!("# {cell:?}");
-            let fight = fight(&cell, 0, true);
+            let fight = fight(&cell, 0, options.skill, true);
             println!("# {fight:?}");
         }
         return ExitCode::SUCCESS;
     }
-    let results = run(&options);
+    // The sheet is the unskilled bots' (#1765); skilled bots (#1770) play the same matrix
+    // beside it, and the sheet closes with both side by side.
+    let results = run(&Options {
+        skill: Skill::Unskilled,
+        ..options.clone()
+    });
+    let skilled = run(&Options {
+        skill: Skill::Skilled,
+        ..options.clone()
+    });
     let summary = Summary::new(&results, options.seeds);
-    let markdown = summary.markdown(&results);
+    let mut markdown = summary.markdown(&results);
+    markdown.push_str(&sheet::skill_comparison(&results, &skilled));
     match out {
         Some(dir) => {
             let written = std::fs::create_dir_all(&dir)
                 .and_then(|()| std::fs::write(dir.join("sheet.md"), &markdown))
-                .and_then(|()| std::fs::write(dir.join("cells.csv"), sheet::csv(&results)));
+                .and_then(|()| std::fs::write(dir.join("cells.csv"), sheet::csv(&results)))
+                .and_then(|()| std::fs::write(dir.join("cells-skilled.csv"), sheet::csv(&skilled)));
             if let Err(error) = written {
                 eprintln!("{}: {error}", dir.display());
                 return ExitCode::from(2);
@@ -323,7 +361,7 @@ pub fn run(options: &Options) -> Vec<CellResult> {
                         break;
                     };
                     let fights = (0..options.seeds)
-                        .map(|seed| fight(cell, u64::from(seed), false))
+                        .map(|seed| fight(cell, u64::from(seed), options.skill, false))
                         .collect::<Vec<_>>();
                     let result = CellResult::new(cell.clone(), &fights);
                     slots.lock().expect("no worker panicked")[index] = Some(result);
@@ -458,7 +496,7 @@ fn character(cell: &Cell, content: &Arc<ZoneContent>) -> CharacterRecord {
 
 /// Plays one fight and the rest after it; `trace` prints every tick.
 #[must_use]
-pub fn fight(cell: &Cell, seed: u64, trace: bool) -> Fight {
+pub fn fight(cell: &Cell, seed: u64, skill: Skill, trace: bool) -> Fight {
     let content = arena(cell, seed);
     let record = character(cell, &content);
     let mut zone = ZoneSimulation::with_content(ZONE, Arc::clone(&content)).expect("arena zone");
@@ -468,7 +506,12 @@ pub fn fight(cell: &Cell, seed: u64, trace: bool) -> Fight {
     let shielded = units::greyhaven_shielded()
         .iter()
         .any(|template| template.get() == cell.template);
-    let mut bot = rotation::Bot::new(cell.class, shielded);
+    let family = content
+        .creature_templates()
+        .first()
+        .expect("the arena has its template")
+        .family;
+    let mut bot = rotation::Bot::new(cell.class, shielded, family, skill);
     // Settle onto the ground and draw the weapon.
     bot.send(&mut zone, mmorpg_core::ZoneCommand::SetWeaponDrawn(true));
     for _ in 0..10 {
@@ -632,9 +675,32 @@ mod tests {
             (cell.level, cell.pull, cell.class),
             (1, 1, PlayerClass::Warden)
         );
-        let first = fight(cell, 0, false);
-        assert_eq!(first, fight(cell, 0, false), "a fight replays exactly");
+        let first = fight(cell, 0, Skill::Unskilled, false);
+        assert_eq!(
+            first,
+            fight(cell, 0, Skill::Unskilled, false),
+            "a fight replays exactly"
+        );
         assert_eq!(first.outcome, Outcome::Win);
         assert!(first.damage_taken > 0 && first.fight_ticks > 0);
+    }
+
+    /// A skilled bot rolls from a boar's charges (#1770) and takes less from it.
+    #[test]
+    fn a_skilled_bot_rolls_from_a_boars_charges() {
+        mmorpg_core::greyhaven_vale::install();
+        let options = Options {
+            template: Some(2),
+            class: Some(PlayerClass::Warden),
+            ..Options::default()
+        };
+        let cell = &cells(&options)[0];
+        let unskilled = fight(cell, 0, Skill::Unskilled, false);
+        let skilled = fight(cell, 0, Skill::Skilled, false);
+        assert_eq!(skilled.outcome, Outcome::Win);
+        assert!(
+            skilled.damage_taken < unskilled.damage_taken,
+            "{skilled:?} against {unskilled:?}"
+        );
     }
 }

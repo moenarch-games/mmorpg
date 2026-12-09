@@ -665,3 +665,105 @@ pub fn csv(results: &[CellResult]) -> String {
     }
     out
 }
+
+/// Deaths and damage taken by unskilled bots beside skilled ones (#1770), which roll from
+/// charges and heavy blows, walk out of footprints and hold casts a blow would land on: per
+/// class and fight, then per creature template alone. `unskilled` and `skilled` hold the same
+/// cells in the same order.
+#[must_use]
+pub fn skill_comparison(unskilled: &[CellResult], skilled: &[CellResult]) -> String {
+    let deaths = |results: &[&CellResult]| {
+        let (deaths, fights) = results.iter().fold((0, 0), |(d, f), result| {
+            (d + result.deaths, f + result.fights)
+        });
+        round(f64::from(deaths) * 100.0 / f64::from(fights.max(1)))
+    };
+    let taken = |results: &[&CellResult]| {
+        mean(results.iter().map(|result| result.damage_taken_pct)).map_or(0.0, round)
+    };
+    let mut out = String::from(
+        "\n## Skilled against unskilled play (#1770)\n\nThe same matrix played twice: unskilled bots (the sheet above) stand in every blow; skilled bots roll sideways as a charge or heavy blow is about to land (inside the roll's invulnerable window), walk out of a special's ground footprint and hold a cast a pending blow would land on before it finished. Death rate over every fight, unskilled → skilled.\n\n",
+    );
+    type Select = Box<dyn Fn(&Cell) -> bool>;
+    let columns: Vec<(&str, Select)> = vec![
+        (
+            "normal ×1",
+            Box::new(|cell: &Cell| cell.tier == Tier::Normal && cell.pull == 1),
+        ),
+        (
+            "normal ×2",
+            Box::new(|cell: &Cell| cell.tier == Tier::Normal && cell.pull == 2),
+        ),
+        (
+            "normal ×3",
+            Box::new(|cell: &Cell| cell.tier == Tier::Normal && cell.pull == 3),
+        ),
+        ("heavy ×1", Box::new(|cell: &Cell| cell.tier == Tier::Heavy)),
+        ("elite ×1", Box::new(|cell: &Cell| cell.tier == Tier::Elite)),
+    ];
+    let header: Vec<&str> = columns.iter().map(|(name, _)| *name).collect();
+    let _ = writeln!(
+        out,
+        "| Class | {} |\n| --- |{}",
+        header.join(" | "),
+        " --- |".repeat(header.len())
+    );
+    for &class in PlayerClass::VARIANTS {
+        let row: Vec<String> = columns
+            .iter()
+            .map(|(_, select)| {
+                let select = |cell: &Cell| cell.class == class && select(cell);
+                let before = pick(unskilled, &select);
+                if before.is_empty() {
+                    return "—".into();
+                }
+                format!(
+                    "{}% → {}%",
+                    deaths(&before),
+                    deaths(&pick(skilled, &select))
+                )
+            })
+            .collect();
+        let _ = writeln!(out, "| {} | {} |", class.name(), row.join(" | "));
+    }
+    let _ = writeln!(
+        out,
+        "\nPer creature alone, over every class and level: death rate and mean damage taken (% of maximum health), unskilled → skilled.\n\n| Creature | Tier | Deaths | Damage taken % |\n| --- | --- | --- | --- |"
+    );
+    let mut templates: Vec<(u32, String, Tier)> = unskilled
+        .iter()
+        .filter(|result| result.cell.pull == 1)
+        .map(|result| {
+            (
+                result.cell.template,
+                result.cell.name.clone(),
+                result.cell.tier,
+            )
+        })
+        .collect();
+    templates.sort();
+    templates.dedup_by_key(|(template, ..)| *template);
+    for (template, name, tier) in templates {
+        let select = |cell: &Cell| cell.template == template && cell.pull == 1;
+        let before = pick(unskilled, &select);
+        let after = pick(skilled, &select);
+        let _ = writeln!(
+            out,
+            "| {name} | {} | {}% → {}% | {} → {} |",
+            tier.name(),
+            deaths(&before),
+            deaths(&after),
+            taken(&before),
+            taken(&after),
+        );
+    }
+    out
+}
+
+/// The results whose cell `select` picks.
+fn pick<'a>(results: &'a [CellResult], select: &dyn Fn(&Cell) -> bool) -> Vec<&'a CellResult> {
+    results
+        .iter()
+        .filter(|result| select(&result.cell))
+        .collect()
+}

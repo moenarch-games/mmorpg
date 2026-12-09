@@ -10,8 +10,10 @@ and the first data-only tuning pass it informed.
 cargo run --release -p mmorpg-scenarios --locked -- balance --out docs/reviews/balance
 ```
 
-It takes about a minute on two threads (`--threads N`, default 2; `--seeds N`, default 4).
-`--class warden` and `--template 6` narrow the matrix, and `--trace` prints one fight tick by tick.
+It takes about two minutes on two threads (`--threads N`, default 2; `--seeds N`, default 4): the
+matrix runs once with unskilled bots and once with skilled ones (#1770, below).
+`--class warden` and `--template 6` narrow the matrix, and `--trace` prints one fight tick by tick
+(`--skilled` traces a skilled bot).
 Without `--out` it prints the Markdown sheet. The numbers are game time and repeat exactly for the
 same content and seeds.
 
@@ -116,6 +118,52 @@ maximum health. Deaths are over every fight of that kind.
 - **Outliers.** Flagged cells fell from 1,500 to 1,384. Time-to-kill flags fell from 465 to 413,
   and damage-taken flags from 576 to 451. Death flags rose from 20 to 42, downtime flags from 380
   to 423, and the two timeouts are gone.
+
+## Skilled against unskilled play (#1770)
+
+Readable threats (#1770) gave beasts charges and heavy blows that a dodge leaves winded and
+punishable, and gave every creature special a ground footprint. The matrix now runs twice, and
+the sheet closes with both side by side ([sheet.md](sheet.md), `cells-skilled.csv`):
+
+- **Unskilled** bots are the rotation bots above (`cells.csv`, and every table before the
+  comparison). They stand in every blow.
+- **Skilled** bots read their projection's `CreatureAttackBegan` and `CastStarted` events. They
+  roll sideways when a blow that would wind its beast is 13 ticks from contact, so the contact
+  falls inside the roll's invulnerable window and the roll carries them out of its path. They
+  walk straight away from a special's caster until 1 m clear of its footprint, unless an
+  interrupt is ready. They hold any cast that a pending blow or footprint would land on less than
+  0.25 s after it finished, as the cast bar's mark shows.
+
+| Class | normal ×1 | normal ×2 | normal ×3 | heavy ×1 | elite ×1 |
+| --- | --- | --- | --- | --- | --- |
+| warden | 0% → 0% | 0% → 0% | 12.9% → 6% | 25% → 25% | 0% → 0% |
+| ranger | 0% → 0% | 8.6% → 0% | 24.1% → 12.9% | 0% → 0% | 10% → 0% |
+| arcanist | 0% → 0% | 0% → 0% | 34.5% → 22.4% | 0% → 0% | 20% → 0% |
+| necromancer | 0% → 0% | 7.8% → 4.3% | 25.9% → 19.8% | 0% → 0% | 0% → 0% |
+| rogue | 0% → 0% | 0% → 0% | 15.5% → 11.2% | 0% → 8.3% | 0% → 0% |
+| cleric | 0% → 0% | 0% → 0% | 27.6% → 26.7% | 0% → 0% | 0% → 0% |
+| druid | 0% → 0% | 0% → 0% | 21.6% → 16.4% | 0% → 0% | 0% → 0% |
+
+Death rate over every fight, unskilled → skilled.
+
+- **Charging beasts become nearly harmless to a skilled player.** Damage taken falls from 4–5% to
+  0 against the Young Boar, Lynx, Adder, Bat and Crayfish, from 4.4% to 1% against the Ram and from
+  66.8% to 1.3% against Ironback, an elite boar whose every attack is a charge.
+- **Footprints and heavy blows matter on the big foes.** The Hill Ogre's damage halves (44.9% →
+  19.8%), the Shrine Warden's falls from 24.4% to 13.2%, and the elite humanoids stop killing:
+  Garrick 7.1% → 0%, the Deserter 14.3% → 0%.
+- **Pulls of three** kill skilled bots less often for every class, by up to 12 points.
+- **The Redbrand Brute** stays a coin toss for melee: 10.7% → 14.3%. Walking out of Overhead Smash
+  costs a Rogue its Gouge into Exposed when Gouge is on cooldown. One seed of the level-5 Rogue cell
+  that an unskilled Rogue wins with 12 health left now ends in death.
+- **Quick bites are not dodged.** Wolves and bears bite with no wind-up worth a roll. A skilled bot
+  that rolled from a heavy blow comes back into their bites a little more hurt (Timber Wolf 13.4%
+  → 15.1%, Brown Bear 16.5% → 19%).
+
+The unskilled sheet moved too. Since #1769, class combos (#1775) and this change's boar charge and
+punish window landed. The Ranger's single-fight TTK fell from 6 to 4.5 s, and elite deaths fell:
+the Ranger from 25% to 10%, the Arcanist from 40% to 20%, and Ironback no longer kills anyone. A
+beast whose charge the hit table turns aside stands winded and takes 130%.
 
 ## Remaining outliers
 
