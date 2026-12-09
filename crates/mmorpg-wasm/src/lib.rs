@@ -1510,7 +1510,7 @@ pub fn seed_terrain_far_levels(prefix: String, levels: Vec<f32>) -> bool {
     static_scene::seed_far_levels(prefix, levels)
 }
 
-/// The hosted grass's per-sample density and tint (#855), for [`seed_grass`] in another
+/// The hosted grass's per-sample turf (#855), for [`seed_grass`] in another
 /// instance of this module; derives the grass now.
 #[wasm_bindgen(js_name = grassSeed)]
 #[must_use]
@@ -1538,33 +1538,19 @@ pub fn surface_y(x: f64, z: f64) -> f64 {
     static_scene::surface_y(x, z)
 }
 
-/// The grass clumps of the hosted scene's cell `(column, row)`, each `mmorpg_presentation::grass::CLUMP_FLOATS`
-/// floats (position in metres, yaw, height, linear RGB, wildflower), in a random order: any prefix thins evenly.
-#[wasm_bindgen(js_name = grassCell)]
+/// Greyhaven's grass species (#1760, `mmorpg_presentation::grass::SPECIES`) as JSON, an array
+/// of three-lighting's `GrassSpeciesParams` in coverage order.
+#[wasm_bindgen(js_name = grassSpecies)]
 #[must_use]
-pub fn grass_cell(column: i32, row: i32) -> Vec<f32> {
-    static_scene::hosted_grass().cell(column, row)
+pub fn grass_species() -> String {
+    serde_json::to_string(&mmorpg_presentation::grass::SPECIES).expect("species are plain data")
 }
 
-/// The side of a grass cell, in metres.
-#[wasm_bindgen(js_name = grassCellMetres)]
+/// A fresh stream of the hosted zone's grass field tiles (#1760) for one renderer.
+#[wasm_bindgen(js_name = grassStream)]
 #[must_use]
-pub fn grass_cell_metres() -> f64 {
-    mmorpg_presentation::grass::CELL_METRES
-}
-
-/// The sparse far clumps of the hosted scene's far cell `(column, row)`, laid out as [`grass_cell`]'s.
-#[wasm_bindgen(js_name = grassFarCell)]
-#[must_use]
-pub fn grass_far_cell(column: i32, row: i32) -> Vec<f32> {
-    static_scene::hosted_grass().far_cell(column, row)
-}
-
-/// The side of a far grass cell, in metres.
-#[wasm_bindgen(js_name = grassFarCellMetres)]
-#[must_use]
-pub fn grass_far_cell_metres() -> f64 {
-    mmorpg_presentation::grass::FAR_CELL_METRES
+pub fn grass_stream() -> static_scene::GrassStream {
+    static_scene::GrassStream::default()
 }
 
 /// The rest (idle) clip of an imported unit model, which the page measures it in.
@@ -3034,7 +3020,12 @@ mod placed_kit_tests {
         let scenery = scenery::hosted_scenery();
         let mut all = nature::placements(scenery);
         all.extend(river::placements(scenery));
-        all.extend(world_dressing::ground_details(scenery, &MEADOW_ENTRIES));
+        // The meadow's grass cards are the grass field now (#1760).
+        all.extend(
+            world_dressing::ground_details(scenery, &MEADOW_ENTRIES)
+                .into_iter()
+                .filter(|card| !mmorpg_presentation::grass::GRASS_CARDS.contains(&card.entry)),
+        );
         all.extend(world_dressing::ground_details(scenery, &river::ENTRIES));
         for kit in kits {
             let (entries, placements) = placed_kit(kit).unwrap();

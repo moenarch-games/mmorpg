@@ -169,14 +169,22 @@ pub(crate) fn tone(b: Biome, x: f64, z: f64) -> u32 {
         return base;
     }
     let v = noise(x, z, 22., 17.) * 0.7 + noise(x, z, 7., 29.) * 0.3;
-    if v < 0.4 {
+    let toned = if v < 0.4 {
         shade(base, 0.9)
     } else if v < 0.62 {
         base
     } else {
         mix(base, 0xa4a46b, 0.2)
-    }
+    };
+    // The ground under the turf takes the grass field's colour seen from above (#1760), so thin
+    // grass shows no pale ground between its blades and the field hands over to the terrain
+    // beyond its reach without a line (worldgen's `tint_ground`).
+    static GRASS: std::sync::LazyLock<u32> = std::sync::LazyLock::new(crate::grass::ground_color);
+    mix(toned, *GRASS, GRASS_TINT * crate::grass::turf(b).sqrt())
 }
+
+/// How far the ground under full turf turns to the grass field's colour (#1760).
+const GRASS_TINT: f64 = 0.5;
 
 /// The far ring's colour at grid sample `(c, r)` of normal `n` (#526): the distant ranges
 /// shaded by their relief, so they read as rock faces, ridges, gullies and snowfields rather

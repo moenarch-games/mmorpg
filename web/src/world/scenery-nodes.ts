@@ -9,6 +9,16 @@ import type { WaterParameters } from "@moritzbrantner/three-lighting";
 import type { CutawaySurface, TileDraw } from "./ground";
 import type { Color, PropKind, Scenery } from "./scenery";
 
+/** The grass field's tiles round the eye (#1760, `mmorpg_wasm::static_scene::GrassStream`). */
+export type GrassStreamSource = {
+  update(x: number, y: number, z: number): Uint32Array;
+  frame(index: number): Float64Array;
+  heights(index: number): Float32Array;
+  coverage(index: number): Uint8Array;
+  work(): Uint32Array;
+  free(): void;
+};
+
 /**
  * A stream or lake surface drawn with three-lighting's `WaterMaterial` (#1342), the native client's render-engine
  * `WaterMaterial`: world-space positions with up normals and, for a stream, UVs in metres (u downstream) and its
@@ -40,13 +50,10 @@ export type StaticSceneContent = {
   staticScenePointLights(seconds: number, animate: boolean): Float32Array;
   staticSceneShown(viewer: Float64Array, outpostKit: boolean, settlementProps: boolean, fortressKit: boolean): Uint8Array;
   surfaceY(x: number, z: number): number;
-  /** The grass clumps of one cell (`mmorpg_presentation::grass`), nine floats each (the ninth its wildflower); absent where nothing grows. */
-  grassCell?(column: number, row: number): Float32Array;
-  /** The side of a grass cell, in metres. */
-  grassCellMetres?(): number;
-  /** The sparse far clumps of one far cell, laid out as `grassCell`'s, and a far cell's side in metres. */
-  grassFarCell?(column: number, row: number): Float32Array;
-  grassFarCellMetres?(): number;
+  /** Greyhaven's grass species (#1760, `grassSpecies`): JSON, an array of three-lighting's `GrassSpeciesParams`. */
+  grassSpecies?(): string;
+  /** A fresh stream of the grass field's tiles (#1760, `grassStream`). */
+  grassStream?(): GrassStreamSource;
   /** A fresh stream of the terrain tiles (#526). */
   terrainStream(): TerrainStreamSource;
   /** A fresh stream of the static groups (#526), indexed as the layout's `groups`. */

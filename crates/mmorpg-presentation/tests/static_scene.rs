@@ -924,9 +924,10 @@ fn a_scene_rebuilt_from_its_skeleton_answers_as_the_derived_one() {
     let grass = Grass::new(&scene, &scenery);
     let seed = grass.seed(&scene);
     let seeded = Grass::from_seed(&seed, &rebuilt, &scenery).unwrap();
-    for (column, row) in [(0, 0), (3, -4), (-12, 9)] {
-        assert_eq!(seeded.cell(column, row), grass.cell(column, row));
-        assert_eq!(seeded.far_cell(column, row), grass.far_cell(column, row));
+    assert_eq!(seeded.tile_count(), grass.tile_count());
+    // The Outpost's, Barrowdown's and a corner's tiles.
+    for index in [grass.tile_count() / 2, grass.tile_count() / 2 + 3, 0] {
+        assert_eq!(seeded.tile(index), grass.tile(index));
     }
     assert!(Grass::from_seed(&seed[..seed.len() / 2], &rebuilt, &scenery).is_none());
 

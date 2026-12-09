@@ -524,8 +524,18 @@ setting is left to the preset (75 % at `low`). The device asks for render-engine
 textures draws without it. At every preset the fog's sun inscattering follows
 `lighting::sun_glow` (a warm haze towards the sun, strongest at golden hour).
 
+**Grass (#1760).** Greyhaven's meadows are render-engine's procedural grass field
+(render-engine#298): `mmorpg_presentation::grass::FieldStream` keeps a tile of heights and four
+species' coverage per terrain tile within 136 m of the eye (`WorldFrame::grass`), and the frame
+renderer holds each as a render-engine grass tile while it is listed, its cells split along the
+terrain's own diagonal (`TileSplit::AntiDiagonal`), with Greyhaven's species
+(`grass::SPECIES`) and the preset's view (`grass`: render-engine's `GrassView` of that name; on
+the WebGPU page the World detail setting's). Its placement and blade pipelines compile with the
+zone's other pipelines in the kit warm-up (#1758, `Warmup::grass`), in the background in the browser. The meadow kit's grass cards are no longer drawn; see
+[Grass and houses](GREYHAVEN_REGION.md#grass-and-houses).
+
 **Foliage and grade (#1705).** The nature library's plants (`mmorpg_presentation::foliage`:
-the nature bundle's trees and bushes and the meadow kit's grass and flower cards) draw
+the nature bundle's trees and bushes and the meadow kit's flower cards) draw
 with render-engine's foliage features per preset: wind on every preset (the whole plant
 bends from its origin by a height ramp, or by the kit's `COLOR_1` weights where an entry
 has them, asset-tooling#974's convention; bark bends without fluttering), alpha-to-coverage
@@ -564,7 +574,7 @@ review poses at their hours) and `MMORPG_PROFILE_PHASE3=off|both` (without these
 view without then with them) for before/after timings and shots (`docs/reviews/ruins-atmosphere/`).
 `MMORPG_PROFILE_VARIANTS=<name>:<knob>,…;<name>:…` (#1719) times each view once per variant as
 `<view>@<name>` in the same process, through the frame renderer's review knobs: `nograss` leaves
-out the meadow kit's grass and flower cards (review only, no player setting), `floors=<four
+out the grass field and the meadow kit's flower cards (review only, no player setting), `floors=<four
 digits>` the coarsest level settled nature casts per sun cascade, `shafts=off|half|full`,
 `ssao=off|low|medium|high`, `refl=<scale>/<planes>/<level bias>`, `backlight=off` and
 `phase3=off`, and for an area's art pass before it (#1750) `hide=<x0>/<z0>/<x1>/<z1>` (the

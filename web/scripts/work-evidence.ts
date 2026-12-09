@@ -1,6 +1,6 @@
 /**
  * Work evidence for the browser operations of `.performance/contract.json` (#1120): `world-frame`, `scenery-frame`,
- * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `paced-program-links`, `scene-matrix-frame`, `unit-held-items`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-draws`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
+ * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `paced-program-links`, `scene-matrix-frame`, `unit-held-items`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-field-frame`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
  * asserts through, at every scale point the contract declares, and written as `{ "operations": [...] }` to the path
  * given as the first argument; `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only;
  * nothing is timed.
@@ -28,7 +28,7 @@ const { heldItemFrames } = await import("../tests/support/work/unit-held-items")
 const { unitPoseFrames } = await import("../tests/support/work/unit-pose");
 const { kitRestFrames } = await import("../tests/support/work/kit-rest-frames");
 const { skinDraws } = await import("../tests/support/work/skin-draws");
-const { grassDraws } = await import("../tests/support/work/grass-draws");
+const { grassFieldFrames } = await import("../tests/support/work/grass-field");
 const { gpuWorldFrames } = await import("../tests/support/work/gpu-world-frame");
 const { hudTextReadsPerProjection } = await import("../tests/support/work/hud-texts");
 const { panelViewReadsPerProjection } = await import("../tests/support/work/panel-views");
@@ -109,9 +109,9 @@ const MEASUREMENTS: Record<string, Measure> = {
     const { meshesPerAnimal, materialsPerSpecies, skeletonsPerAnimal } = skinDraws(at(point, "materials"));
     return { meshes_per_animal: meshesPerAnimal, materials_per_species: materialsPerSpecies, skeletons_per_animal: skeletonsPerAnimal };
   },
-  "grass-draws": (point) => {
-    const { meshes, meshesPerHundredCells } = grassDraws(at(point, "clumps"));
-    return { drawn_meshes: meshes, drawn_meshes_per_hundred_cells: meshesPerHundredCells };
+  "grass-field-frame": (point) => {
+    const { squares, added, removed } = grassFieldFrames(at(point, "tiles"));
+    return { largest_frame_squares: squares, rest_frame_tiles_added: added, rest_frame_tiles_removed: removed };
   },
   "projection-rules": (point) => ({ view_deserialisations: ingestedRuleReads(at(point, "ticks")).deserialisations }),
   "page-frame": (point) => {

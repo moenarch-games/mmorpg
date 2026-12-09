@@ -868,9 +868,9 @@ export class WorldView {
     return this.#streamed() === before;
   }
 
-  /** How much of the static scene has streamed in around the eye: resident groups, near ground tiles and grass cells. */
+  /** How much of the static scene has streamed in around the eye: resident groups, near ground tiles and grass tiles. */
   #streamed(): string {
-    return `${this.#zone?.sceneryBatches?.observe().resident ?? 0}|${this.#zone?.ground?.observe().resident ?? 0}|${this.#zone?.grass?.observe().cells ?? 0}`;
+    return `${this.#zone?.sceneryBatches?.observe().resident ?? 0}|${this.#zone?.ground?.observe().resident ?? 0}|${this.#zone?.grass?.observe().tiles ?? 0}`;
   }
 
   /** What a prebuild prepare covers besides its entry: whether the lighting has loaded, and the render roots. */
@@ -1616,7 +1616,7 @@ export class WorldView {
     frame.sceneFrame = sceneFrame;
     // A map view's eye is high only to clear the terrain: its ground streams as if standing on it.
     this.#zone?.ground?.update(this.#plan ? [view.eye[0], 0, view.eye[2]] : view.eye, sceneFrame.shown);
-    if (!this.#plan) { this.#zone?.grass?.update(view.eye, [self.x, self.feetY, self.z], this.#seconds, animate); }
+    if (!this.#plan) { this.#zone?.grass?.update(this.#camera, this.#elements.canvas.height); }
     // The sun cascades cast only what the kits draw: they keep off-screen casters whose shadow reaches the view (#1038).
     const sun = this.#lighting.sunShadowDirection;
     this.#zone?.nature.update(this.#camera, deltaSeconds, animate, sun, this.#lodBias);
@@ -2244,7 +2244,7 @@ export class WorldView {
       /** Any ordinary placed kit of the shared inventory (#683) by name, likewise. */
       placedKit: (name: string) => this.#zone?.inventoryKit(name)?.observe() ?? null,
       ground: () => this.#zone?.ground?.observe() ?? null,
-      /** The grass field (#832): resident cells, clumps and triangles drawn last frame, or null without one. */
+      /** The grass field (#1760): its tiles, squares in view and blades drawn last frame, or null without one. */
       grass: () => this.#zone?.grass?.observe() ?? null,
       /** The walk-in cottages (#843) the viewer stands in, and how many Outpost kit parts are cottage roofs. */
       cottages: (feet: [number, number, number]) => ({ inside: [...(this.#zone?.inn.cottagesInside(feet) ?? [])], roofs: this.#zone?.outpost.cottageRoofCount() ?? 0 }),

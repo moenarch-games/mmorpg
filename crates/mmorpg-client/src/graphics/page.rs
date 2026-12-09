@@ -220,6 +220,7 @@ impl Preview {
             impacts: Vec::new(),
             nature: Vec::new(),
             occluders: Vec::new(),
+            grass: Vec::new(),
         };
         Ok(Self {
             presentation,
@@ -955,6 +956,7 @@ impl App for PageWorld {
         state
             .frame
             .set_quality(self.quality.preset.preset(), self.quality.render_scale);
+        state.frame.set_world_detail(self.quality.world_detail);
         state.frame.show_water_effects(!self.water_effects_hidden);
         state.frame.show_phase0(!self.phase0_hidden);
         state.frame.show_phase1(!self.phase1_hidden);

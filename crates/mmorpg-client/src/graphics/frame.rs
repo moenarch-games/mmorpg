@@ -22,6 +22,7 @@ use mmorpg_presentation::{
 };
 use render_engine::{
     glam::{Mat4, Vec2, Vec3, Vec4},
+    grass::{GrassSpecies, GrassTile, GrassView, TileSplit},
     height_fog::{HeightFog, LightShafts, MistShape, MistVolume},
     material::{
         AlphaMode, FlowSpace, StandardMaterial, WaterMaterial, WaterReflections, WaterVolume,
@@ -38,8 +39,8 @@ use render_engine::{
         Scene, ShadowFilter, ShadowMapSizes, Sky, Sun, SunShadows, Tonemapping,
     },
     world::{
-        Appearance, CoarserLevel, Instance, InstanceId, MaterialId, MeshId, ShadowCasting, SkinId,
-        TextureId, World,
+        Appearance, CoarserLevel, GrassTileId, Instance, InstanceId, MaterialId, MeshId,
+        ShadowCasting, SkinId, TextureId, World,
     },
 };
 // The frame's per-draw lookups (meshes, materials, retained nature) are keyed by this process's own
@@ -293,6 +294,51 @@ fn material_key(m: &DrawMaterial) -> MaterialKey {
             .map_or(0, |n| n.id + 1),
     ];
     (fields, m.water.as_ref().map(water_key))
+}
+
+/// Greyhaven's grass species (#1760, `mmorpg_presentation::grass::SPECIES`) as render-engine's.
+fn grass_species() -> [GrassSpecies; 4] {
+    mmorpg_presentation::grass::SPECIES.map(|s| GrassSpecies {
+        density: s.density,
+        height: s.height,
+        width: s.width,
+        curvature: s.curvature,
+        lean: s.lean,
+        clump_size: s.clump_size,
+        clumping: s.clumping,
+        root_color: Vec3::from(s.root_color),
+        tip_color: Vec3::from(s.tip_color),
+        dry_color: Vec3::from(s.dry_color),
+        dryness: s.dryness,
+        variation: s.variation,
+        perceptual_roughness: s.perceptual_roughness,
+        translucency: s.translucency,
+        root_occlusion: s.root_occlusion,
+        stiffness: s.stiffness,
+        edge_noise: s.edge_noise,
+    })
+}
+
+/// A preset's grass view (#1760): render-engine's of the same name.
+fn grass_view(quality: mmorpg_presentation::quality::GraphicsQuality) -> GrassView {
+    use mmorpg_presentation::quality::GraphicsQuality;
+    match quality {
+        GraphicsQuality::Low => GrassView::LOW,
+        GraphicsQuality::Medium => GrassView::MEDIUM,
+        GraphicsQuality::High => GrassView::HIGH,
+    }
+}
+
+/// A grass field tile as render-engine's, its cells split along the terrain's own diagonal.
+fn grass_tile(tile: &mmorpg_presentation::grass::FieldTile) -> GrassTile {
+    GrassTile {
+        origin: Vec2::from(tile.origin),
+        size: tile.size,
+        samples: tile.samples,
+        heights: tile.heights.clone(),
+        coverage: tile.coverage.clone(),
+        split: TileSplit::AntiDiagonal,
+    }
 }
 
 /// A quality profile's local reflections on water (#1530, render-engine#228): the provider's
@@ -745,7 +791,8 @@ const SHADOW_LEVEL_FLOORS: [usize; MAX_CASCADES] = [0, 2, 2, 2];
 /// review asks otherwise ([`FrameRenderer::review`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Review {
-    /// The meadow kit's grass and flower cards are drawn ([`crate::nature::is_grass`]).
+    /// The grass field (#1760) and the meadow kit's flower cards are drawn
+    /// ([`crate::nature::is_grass`]).
     pub grass: bool,
     /// The coarsest level settled nature casts into each sun cascade ([`SHADOW_LEVEL_FLOORS`]).
     pub shadow_floors: [usize; MAX_CASCADES],
@@ -1438,6 +1485,10 @@ pub(super) struct FrameRenderer {
     look: mmorpg_presentation::look::Look,
     /// The viewport draws local reflections on water (render-engine#228).
     water_reflections: Option<WaterReflections>,
+    /// The grass field's tiles the world holds, by terrain tile index (#1760) ...
+    grass: FxHashMap<usize, (Arc<mmorpg_presentation::grass::FieldTile>, GrassTileId)>,
+    /// ... and the preset's view of it.
+    grass_view: GrassView,
     /// What the last kit warm-up compiled for (#1758): the foliage look, post effects and water
     /// reflections it saw. Another warms up again.
     warmed: Option<(FoliageLook, Option<Post>, Option<WaterReflections>)>,
@@ -1492,6 +1543,8 @@ impl FrameRenderer {
         // changes nothing.
         renderer.set_async_pipelines(cfg!(target_arch = "wasm32"));
         let mut world = World::new(&renderer);
+        // Greyhaven's grass (#1760): its tiles come and go with the frames' `grass`.
+        world.set_grass_species(&grass_species());
         // Until a preset is applied it draws as `high` does, its texture filtering included.
         world.set_texture_anisotropy(u16::from(
             mmorpg_presentation::quality::GraphicsQuality::High
@@ -1573,6 +1626,8 @@ impl FrameRenderer {
             phase1: true,
             look: greyhaven.clone(),
             water_reflections: water_reflections(QualityProfile::High),
+            grass: FxHashMap::default(),
+            grass_view: GrassView::HIGH,
             warmed: None,
             auto_scale: None,
             meshes: FxHashMap::default(),
@@ -1626,7 +1681,8 @@ impl FrameRenderer {
 
     /// The pipeline variants the zone draws with (#1758): what the world holds, the kits'
     /// materials ([`kit_materials`]) in the preset's foliage look, the skinned figures
-    /// (garments, residents, monsters) and the water; natively also the sky. In the browser
+    /// (garments, residents, monsters), the water and the grass field (#1760); natively also the
+    /// sky. In the browser
     /// these all compile in the background; the sky, the particle variants and the underwater
     /// part would compile synchronously, holding up the GPU process, so they stay with the frame
     /// that first needs them, as do natively the particles (the first effect) and the underwater
@@ -1637,6 +1693,9 @@ impl FrameRenderer {
             skinned: true,
             water: true,
             sky: cfg!(not(target_arch = "wasm32")),
+            // The grass field (#1760) draws at every preset, before its first tile arrives: with
+            // a cold shader cache the WebGPU page's first grass frame stalled for seconds.
+            grass: true,
             ..Warmup::of(&self.world)
         }
         .materials(&kit_materials(self.foliage))
@@ -1810,6 +1869,8 @@ impl FrameRenderer {
         };
         self.color_grading = preset.color_grading;
         self.apply_foliage();
+        // The preset's grass view (#1760): how far and how densely the field grows.
+        self.grass_view = grass_view(preset.grass);
         match scale {
             super::RenderScale::Fixed(scale) => {
                 self.auto_scale = None;
@@ -2580,6 +2641,39 @@ impl FrameRenderer {
         });
     }
 
+    /// The page's World detail setting (`graphics.world_detail`) picks the grass view of the
+    /// preset it names, as on WebGL 2 (#1760); call after [`Self::set_quality`].
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub(super) fn set_world_detail(
+        &mut self,
+        detail: mmorpg_presentation::quality::GraphicsQuality,
+    ) {
+        self.grass_view = grass_view(detail.preset().grass);
+    }
+
+    /// Keeps render-engine's grass tiles to the frame's (#1760): adds the ones it lists anew and
+    /// removes the ones it no longer lists; draws them in the preset's view, or none for review's
+    /// frames without grass (#1719).
+    fn sync_grass(&mut self, tiles: &[(usize, Arc<mmorpg_presentation::grass::FieldTile>)]) {
+        self.viewport
+            .set_grass(self.review.grass.then_some(self.grass_view));
+        let world = &mut self.world;
+        self.grass.retain(|index, (tile, id)| {
+            let listed = tiles
+                .iter()
+                .any(|(listed, held)| listed == index && Arc::ptr_eq(held, tile));
+            if !listed {
+                world.remove_grass_tile(*id);
+            }
+            listed
+        });
+        for (index, tile) in tiles {
+            self.grass
+                .entry(*index)
+                .or_insert_with(|| (Arc::clone(tile), world.add_grass_tile(&grass_tile(tile))));
+        }
+    }
+
     pub fn render(
         &mut self,
         device: &wgpu::Device,
@@ -2623,6 +2717,7 @@ impl FrameRenderer {
             self.instances.push(instance);
         }
         self.push_nature(frame);
+        self.sync_grass(&frame.grass);
         self.evict();
         #[cfg(test)]
         {

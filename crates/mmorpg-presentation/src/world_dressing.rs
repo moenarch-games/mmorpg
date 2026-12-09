@@ -643,6 +643,13 @@ pub fn kit_placements(s: &Scenery, entries: &'static [&'static str]) -> Vec<Plac
         .collect()
 }
 
+/// The meadow kit's ground details the field does not grow: its flowers (#1760).
+fn meadow_cards(s: &Scenery) -> Vec<Placement> {
+    let mut cards = ground_details(s, &crate::terrain_patch::MEADOW_ENTRIES);
+    cards.retain(|card| !crate::grass::GRASS_CARDS.contains(&card.entry));
+    cards
+}
+
 /// A zone's mixed placement inventory (#1010): the nature bundle's trees, bushes and limestone
 /// rocks, the stones along the watercourses, then the meadow's and the river's ground details,
 /// derived once. The nature, limestone, river and meadow kits each draw the placements of
@@ -654,7 +661,8 @@ pub struct MixedPlacements {
     pub nature: Vec<Placement>,
     /// [`crate::river::placements`].
     pub river: Vec<Placement>,
-    /// [`ground_details`] of the meadow's, then the river's entries.
+    /// [`ground_details`] of the meadow's entries but its grass cards, which the grass field
+    /// grows instead (#1760, [`crate::grass::GRASS_CARDS`]), then the river's.
     pub ground_details: Vec<Placement>,
 }
 
@@ -662,7 +670,7 @@ impl MixedPlacements {
     /// Derives `s`'s mixed inventory.
     #[must_use]
     pub fn new(s: &Scenery) -> Self {
-        let mut ground = ground_details(s, &crate::terrain_patch::MEADOW_ENTRIES);
+        let mut ground = meadow_cards(s);
         ground.extend(ground_details(s, &crate::river::ENTRIES));
         Self {
             nature: crate::nature::placements(s),
@@ -785,7 +793,7 @@ mod tests {
             // The former per-kit derivation.
             let mut all = nature::placements(&s);
             all.extend(river::placements(&s));
-            all.extend(ground_details(&s, &MEADOW_ENTRIES));
+            all.extend(meadow_cards(&s));
             all.extend(ground_details(&s, &river::ENTRIES));
             let mixed = MixedPlacements::new(&s);
             assert_eq!(mixed.iter().copied().collect::<Vec<_>>(), all);

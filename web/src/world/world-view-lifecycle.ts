@@ -9,6 +9,7 @@ import { ArtPrefetch } from "./art-prefetch";
 import { CompositionKit } from "./composition-kit";
 import { isOutpostArea, kitNearArea, kitNearPoint, shelteredOutpost } from "./crater-streaming";
 import { EntryPrebuild, STATIC_PARTS, type DerivedParts, type EntryPreview, type PrebuildWork } from "./entry-prebuild";
+import type { GrassSpeciesParams } from "@moritzbrantner/three-lighting";
 import { Grass } from "./grass";
 import { Ground } from "./ground";
 import { KitModules, OUTPOST_BUNDLE, SETTLEMENT_BUNDLE, type KitPlacement } from "./kit-modules";
@@ -406,12 +407,15 @@ class PresentedZone {
       this.ground.setAnisotropy(this.settings().anisotropy);
       void this.ground.load(this.models.ktx2Loader);
     } else if (part === GRASS_PART) {
-      this.grass = content.grassCell && content.grassCellMetres
+      const stream = content.grassSpecies ? content.grassStream?.() : undefined;
+      this.grass = stream
         ? new Grass({
-          cell: (column, row) => content.grassCell!(column, row), cellMetres: content.grassCellMetres(),
-          ...(content.grassFarCell && content.grassFarCellMetres
-            ? { farCell: (column: number, row: number) => content.grassFarCell!(column, row), farCellMetres: content.grassFarCellMetres() }
-            : {}),
+          species: JSON.parse(content.grassSpecies!()) as Partial<GrassSpeciesParams>[],
+          update: (x, y, z) => stream.update(x, y, z),
+          frame: (index) => stream.frame(index),
+          heights: (index) => stream.heights(index),
+          coverage: (index) => stream.coverage(index),
+          free: () => stream.free(),
         }, this.settings().detail)
         : null;
       if (this.grass) { this.#lifetime.own(this.grass); }

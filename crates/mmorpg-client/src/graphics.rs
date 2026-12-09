@@ -738,6 +738,7 @@ mod tests {
                 impacts: Vec::new(),
                 nature: Vec::new(),
                 occluders: Vec::new(),
+                grass: Vec::new(),
             };
             assert!((0..3).any(|_| renderer.frame.preload(&frame, Instant::now())));
         });

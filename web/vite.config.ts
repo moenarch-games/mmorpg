@@ -50,7 +50,9 @@ export default defineConfig({
   // The Maps library's WASM loader finds the .wasm beside its own module (new URL(..., import.meta.url)),
   // which dependency pre-bundling would move away from it; the rest of the library is pre-bundled. The
   // settings adapter and the audio library load their WASM the same way, so they are not pre-bundled either (#1628).
-  optimizeDeps: { exclude: ["@moritzbrantner/maps/wasm", "@moritzbrantner/settings-browser", "@moritzbrantner/game-audio"] },
+  // three-lighting's grass field starts its placement workers from beside its own module (#1760, render-engine#338),
+  // which pre-bundling would hide: the field then places on the main thread.
+  optimizeDeps: { exclude: ["@moritzbrantner/maps/wasm", "@moritzbrantner/settings-browser", "@moritzbrantner/game-audio", "@moritzbrantner/three-lighting"] },
   server: {
     // The repository's content/ too: the page fetches files from it by import.meta.url, such as the
     // Greyhaven nature dressing (#1628).

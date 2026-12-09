@@ -3,6 +3,7 @@
     "low": {
       "shadows": "low",
       "worldDetail": "low",
+      "grass": "low",
       "lodBias": 2.0,
       "ambientParticles": false,
       "ambientOcclusion": "off",
@@ -18,6 +19,7 @@
     "medium": {
       "shadows": "medium",
       "worldDetail": "medium",
+      "grass": "medium",
       "lodBias": 1.5,
       "ambientParticles": true,
       "ambientOcclusion": "low",
@@ -33,6 +35,7 @@
     "high": {
       "shadows": "high",
       "worldDetail": "high",
+      "grass": "high",
       "lodBias": 1.0,
       "ambientParticles": true,
       "ambientOcclusion": "medium",

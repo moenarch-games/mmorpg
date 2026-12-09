@@ -1031,4 +1031,9 @@ impl<R> Streamer<R> {
     pub fn resident_count(&self) -> usize {
         self.resident.len()
     }
+
+    /// Every resident value with its index, in index order.
+    pub fn residents(&self) -> impl Iterator<Item = (usize, &R)> {
+        self.resident.iter().map(|(index, value)| (*index, value))
+    }
 }
