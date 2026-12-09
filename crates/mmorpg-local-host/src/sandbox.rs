@@ -79,6 +79,11 @@ impl Fight {
         sandbox::content(&self.opponents()).map_err(|error| error.to_string())?;
         if let Some(partner) = &self.partner {
             partner_setup(partner)?;
+            // It must stand where it can reach the trainee, as the opponents must (#1794).
+            let (at, _) = sandbox::placement(partner.distance, partner.bearing);
+            if !sandbox::on_floor(at, PLAYER_HALF_EXTENTS_UNITS[0]) {
+                return Err("the partner stands off the fight floor".to_owned());
+            }
         }
         Ok(())
     }
@@ -224,5 +229,24 @@ mod tests {
         let again: Fight = serde_json::from_str(&serde_json::to_string(&fight).unwrap()).unwrap();
         assert_eq!(again, fight);
         assert!(Fight::parse(r#"{"opponents":[],"partner":{"className":"bard","level":1,"gear":"none","behaviour":"idle","distance":500,"bearing":0}}"#).is_err());
+    }
+
+    /// A partner behind the south palisade, in the walled pen, could never reach the trainee:
+    /// the fight is refused as one with an opponent there is (#1794).
+    #[test]
+    fn a_partner_off_the_fight_floor_is_refused() {
+        let partner = |distance: u16, bearing: i16| {
+            format!(
+                r#"{{"opponents":[],"partner":{{"className":"warden","level":5,"gear":"standard","behaviour":"spar","distance":{distance},"bearing":{bearing}}}}}"#
+            )
+        };
+        assert!(Fight::parse(&partner(3_000, 180)).is_err(), "in the pen");
+        assert!(
+            Fight::parse(&partner(1_000, 180)).is_err(),
+            "in the palisade"
+        );
+        assert!(Fight::parse(&partner(800, 180)).is_ok());
+        assert!(Fight::parse(&partner(3_000, 0)).is_ok());
+        assert!(Fight::parse(&partner(3_000, 90)).is_ok());
     }
 }
