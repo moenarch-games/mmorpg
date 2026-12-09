@@ -795,6 +795,7 @@ impl UnitPresenter {
                         centre: f64::from(p[1]),
                         yaw: f64::from(e.facing) / 65536. * std::f64::consts::TAU,
                         channel: None,
+                        strike_pitch: None,
                     },
                 )
             })
@@ -2443,6 +2444,7 @@ impl UnitPresenter {
                     centre: f64::from(unit.centre[1]),
                     yaw,
                     channel: self.channel_origins.get(&entity).copied(),
+                    strike_pitch: self.aims.get(&entity).map(strike_aim::StrikeAim::pitch),
                 },
             );
             // The projected velocity is in units per tick; the animators read metres per second

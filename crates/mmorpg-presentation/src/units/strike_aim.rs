@@ -39,6 +39,12 @@ impl StrikeAim {
         }
     }
 
+    /// The full bend, radians up: what the slash is aimed at.
+    #[must_use]
+    pub const fn pitch(&self) -> f64 {
+        self.pitch
+    }
+
     /// The bend at `seconds`, radians up.
     #[must_use]
     pub fn at(&self, seconds: f64) -> f64 {

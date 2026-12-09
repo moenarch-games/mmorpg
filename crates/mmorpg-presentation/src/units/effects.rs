@@ -237,6 +237,9 @@ pub struct Anchor {
     /// Where its spell starts, the staff's head or the palm (#612); `None` outside the caster
     /// clips or before its client posed one.
     pub channel: Option<V>,
+    /// The full bend of the basic strike it draws, radians up (#1315): its slash trail bends the
+    /// same (#1817). `None` while it draws none.
+    pub strike_pitch: Option<f64>,
 }
 
 impl Anchor {
@@ -274,6 +277,13 @@ fn facing(yaw: f64) -> u16 {
     #[allow(clippy::cast_possible_truncation)]
     let facing = (facing % 65_536) as u16;
     facing
+}
+
+/// A bend in radians as a trace's pitch units (a quarter turn is 16 384).
+fn pitch_units(radians: f64) -> i16 {
+    #[allow(clippy::cast_possible_truncation)]
+    let pitch = (radians / TAU * 65_536.).round() as i16;
+    pitch
 }
 
 /// Metres as the zone's units.
@@ -813,22 +823,9 @@ impl Effects {
                     aim,
                 } => {
                     // The blade's trail follows its measured slash to the contact and through
-                    // its follow-through (#1802), bent as the zone bends it and the drawn clip
-                    // bends with it (#1817): at the camera's aim, else at the nearest unit ahead.
+                    // its follow-through (#1802), bent as the drawn clip bends (#1817): at the
+                    // camera's aim, else as the presenter aims the strike at what it meets.
                     let contact = f64::from(contact) / f64::from(TICK_HZ);
-                    let aim = aim.or_else(|| {
-                        let pitch =
-                            super::strike_aim::aim_of(s, source, (family, variant), |unit| {
-                                anchors
-                                    .get(&unit.entity())
-                                    .map_or(mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[1], |a| {
-                                        units(a.centre - a.feet[1])
-                                    })
-                            });
-                        #[allow(clippy::cast_possible_truncation)]
-                        let pitch = (pitch / TAU * 65_536.).round() as i16;
-                        Some(pitch)
-                    });
                     self.add(
                         Visual::Slash {
                             family,
@@ -2074,7 +2071,7 @@ impl Effects {
                         if let Some(trail) = super::sword::trail(
                             &prefix,
                             &trace,
-                            (s.feet, facing(s.yaw), aim.unwrap_or(0)),
+                            (s.feet, facing(s.yaw), aim.unwrap_or_else(|| pitch_units(s.strike_pitch.unwrap_or(0.)))),
                             e.start + contact,
                             now,
                             0xe6efff,
@@ -2205,6 +2202,7 @@ mod tests {
                 centre: 1.,
                 yaw: 0.,
                 channel: None,
+                strike_pitch: None,
             },
         )]);
         let draws = effects.nodes(&mut Resources::default(), now, &anchors, None);
