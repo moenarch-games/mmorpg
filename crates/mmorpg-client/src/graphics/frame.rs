@@ -307,6 +307,7 @@ fn grass_species() -> [GrassSpecies; 4] {
         lean: s.lean,
         clump_size: s.clump_size,
         clumping: s.clumping,
+        cover_clumping: s.cover_clumping,
         root_color: Vec3::from(s.root_color),
         tip_color: Vec3::from(s.tip_color),
         dry_color: Vec3::from(s.dry_color),
@@ -339,6 +340,7 @@ fn grass_tile(tile: &mmorpg_presentation::grass::FieldTile) -> GrassTile {
         samples: tile.samples,
         heights: tile.heights.clone(),
         coverage: tile.coverage.clone(),
+        scatter: Vec::new(),
         split: TileSplit::AntiDiagonal,
     }
 }

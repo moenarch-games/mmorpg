@@ -1,13 +1,18 @@
-# render-engine 2cabce2 → 678b4a8 (#1791)
+# render-engine 2cabce2 → 07d4ea1 (#1791)
 
 The game's render-engine and three-lighting move together from `2cabce2` (three-lighting
-`abb53b7`) to `678b4a8`, the 17 render-engine PRs of the vegetation night. Native client,
-`outpost_frame_time` at 1920 × 1080 on the RTX 3060 Ti, Greyhaven at the zone's hour, the
-`high` preset. Each still is the view's frame after 240 timed frames; left before, right after.
+`abb53b7`) to `07d4ea1`, the 17 render-engine PRs of the vegetation night plus the grass scatter
+(render-engine #368, not enabled here: #1809) and the grass's `cover_clumping` (render-engine
+#375). This PR's first push pinned `678b4a8`, which grew Southmeadow's thinner grass as clumps
+over pale ground; `07d4ea1` thins it evenly again. Native client, `outpost_frame_time` at
+1920 × 1080 on the RTX 3060 Ti, Greyhaven at the zone's hour, the `high` preset. Each still is
+the view's frame after 240 timed frames: before, then after; the grass stills show the first
+push between them. Both sides of every still were rendered from the same bundles.
 
 | Pose | Still |
 | --- | --- |
-| Southmeadow (`southmeadow`): the grass field at third-person height | [southmeadow.jpg](southmeadow.jpg) |
+| Southmeadow (`southmeadow`): the grass field at third-person height; before, first push, after | [southmeadow.jpg](southmeadow.jpg) |
+| Eastdown's meadow (`eastdown`) from the Downs' edge; before, first push, after | [eastdown.jpg](eastdown.jpg) |
 | Wolfrun Woods' edge over the brook (`forest-edge`) | [forest-edge.jpg](forest-edge.jpg) |
 | A highland crag's outcrops in the meadow (`crag-highland`) | [crag-highland.jpg](crag-highland.jpg) |
 | The basin's north spire, close (`crag-basin`) | [crag-basin.jpg](crag-basin.jpg) |
@@ -15,11 +20,15 @@ The game's render-engine and three-lighting move together from `2cabce2` (three-
 
 What changes in the frame:
 
-- **Grass** (render-engine #346, #352, #367): the field's lower coverage grows in clumps with
-  ground between rather than as evenly thinned blades; blades darken with their depth in the
-  canopy, take a sheen against the sun, and a few per clump grow broad
-  (`mmorpg_presentation::grass::Species::broad_blades`). Where Southmeadow's coverage is low the
-  ground between the clumps now shows, paler than the sward.
+- **Grass** (render-engine #346, #352, #367, #376): blades share their clump's height, colour
+  and lean, darken with their depth in the canopy, take a sheen against the sun, and a few per
+  clump grow broad (`mmorpg_presentation::grass::Species::broad_blades`). Partial coverage still
+  thins evenly, as before: `Species::cover_clumping` is 0 for the sward, tall and dry grass and
+  0.5 for the tussocks. render-engine #346 had tied that thinning to `clumping` and grew it as
+  whole clumps with the ground between, paler than the sward, at Southmeadow and Eastdown (the
+  first push); render-engine #375 separated the two. The tussocks' value changes no visible pixel
+  in the eight views tried (Southmeadow, Eastdown, Barrowdown's hillside, the brook, Stillwater's
+  shore, the forest edge, both crags: at most 0.5 % of pixels move between 0 and 1).
 - **Trees and bushes** (render-engine #353): the nature kit's trees and bushes and the old-growth
   kit's ancient trees shade their leaves by a crown volume fitted to their full-detail leaf
   cards (the kits declare none): a lit and a shaded side, a darker interior, a leaf sheen; their
@@ -53,6 +62,12 @@ before binary shared the GPU with another session's Chromium (contaminated); the
 
 In the woods the lit opaque part falls from 13.4 to 4.7 ms (the masked depth prepass); the
 grass costs up to 0.2 ms more (crag-highland 0.76 → 0.94 ms).
+
+The tables in this section were measured on the first push (`678b4a8`). `07d4ea1`'s even
+thinning changes which blades grow, not how many: against `678b4a8`, alternated over three rounds
+under the lease with no other compute apps, the fastest GPU median (and spread) of the woods is
+12.18 (0.04) → 12.14 (0.05) ms and of Southmeadow 8.03 (1.59) → 7.98 (0.09) ms, its grass pass
+0.90 → 0.87 ms.
 
 The same after binary in one process (`MMORPG_PROFILE_VARIANTS`, two clean rounds, GPU ms, the
 faster of the two): the crown volume and temporal anti-aliasing against 4× MSAA.
