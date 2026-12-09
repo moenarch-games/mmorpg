@@ -178,8 +178,13 @@ impl Swing {
                 .1
             }
         };
-        // Aimed at the target as the zone aims each body, or the camera's aim.
-        let pitch = self.aim.unwrap_or_else(|| {
+        // A directed slash at its clip's own height, a basic one aimed at the target as the zone
+        // aims each body, or at the camera's aim.
+        let pitch = match self.directed {
+            Some(_) => Some(mmorpg_core::DIRECTED_PITCH),
+            None => self.aim,
+        };
+        let pitch = pitch.unwrap_or_else(|| {
             target.map_or(0, |(centre, half)| {
                 aim_pitch(&trace, centre[1] - half[1] - y, centre[1] + half[1] - y)
             })

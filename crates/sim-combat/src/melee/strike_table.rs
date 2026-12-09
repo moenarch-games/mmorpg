@@ -338,6 +338,15 @@ pub const fn sword_strike(id: StrikeId) -> StrikeRow {
     }
 }
 
+/// The sword row whose clips name `clip`, the arcade clip or its stand-in, if any: how the
+/// clients weigh a blow they show by its clip (#1802).
+#[must_use]
+pub fn sword_row_by_clip(clip: &str) -> Option<StrikeRow> {
+    StrikeId::all()
+        .map(sword_strike)
+        .find(|row| row.clips.contains(&clip))
+}
+
 /// The cut a measured slash makes: the tip's travel from its first frame to its last, the tip
 /// being each frame's end farther from the upper body's pivot.
 #[must_use]

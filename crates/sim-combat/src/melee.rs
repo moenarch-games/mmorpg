@@ -24,7 +24,8 @@ mod sweeps;
 mod traces;
 pub use directed::directed_trace;
 pub use strike_table::{
-    Cell, Cut, MAX_CLEAVE, ReactionClass, StrikeId, StrikeRow, measured_cut, sword_strike,
+    Cell, Cut, MAX_CLEAVE, ReactionClass, StrikeId, StrikeRow, measured_cut, sword_row_by_clip,
+    sword_strike,
 };
 pub use sweeps::{blade_sweep, family_band};
 pub use traces::strike_trace;

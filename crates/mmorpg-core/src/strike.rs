@@ -7,7 +7,8 @@
 //! plays ([`directed_row`]: up an overhead, sideways a forehand or backhand, the centre a
 //! thrust or a low sweep), and the zone traces the slash measured from that clip
 //! ([`sim_combat::melee::directed_trace`]) exactly as a basic strike's (#1315): turned to the
-//! strike facing, aimed high or low at each body, a body covered when the blade passes within
+//! strike facing at the clip's own height (the aim's height is the cut: a high overhead passes over
+//! a wolf a low sweep meets), a body covered when the blade passes within
 //! its thickness of one of its volumes. Static content colliders still block it through the
 //! physics world ray query that line of sight uses. The aim's height still names the lane a
 //! shield guard meets (#156).
@@ -433,6 +434,10 @@ impl ZoneSimulation {
     }
 }
 
+/// A directed slash sweeps at its clip's own height, never bent toward a body (#1802, Atlas
+/// 5.2.27): the aim's height is the cut, so a high overhead passes over a wolf a low sweep meets.
+pub const DIRECTED_PITCH: i16 = 0;
+
 /// The strike table's cell of `aim` (#1802).
 #[must_use]
 pub const fn strike_cell(aim: StrikeAim) -> sim_combat::melee::Cell {
@@ -450,7 +455,7 @@ pub const fn directed_row(aim: StrikeAim) -> sim_combat::melee::StrikeRow {
 
 /// The blade a directed strike sweeps (#1802): the slash measured from the clip the strike
 /// table names for its aim ([`sim_combat::melee::directed_trace`]), turned to the strike's
-/// facing, aimed high or low at each body like a basic strike's, over `frames` of it.
+/// facing, at the clip's own height ([`DIRECTED_PITCH`]), over `frames` of it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Sweep {
     pub(crate) facing: u16,
@@ -475,7 +480,7 @@ impl Sweep {
         crate::combat::BasicTrace::directed(self.aim).covers_frames(
             feet,
             self.facing,
-            None,
+            Some(DIRECTED_PITCH),
             body,
             self.frames(),
             work,
@@ -486,7 +491,7 @@ impl Sweep {
     /// (#1653): the bound of its frames at every pitch against the whole body.
     pub(crate) fn may_cover(self, feet: Vec3i, bound: &sim_combat::hurt::HurtBound) -> bool {
         crate::combat::BasicTrace::directed(self.aim)
-            .bound(self.frames(), None)
+            .bound(self.frames(), Some(DIRECTED_PITCH))
             .is_some_and(|slash| slash.may_touch(feet, self.facing, bound))
     }
 

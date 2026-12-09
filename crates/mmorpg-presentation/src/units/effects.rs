@@ -271,13 +271,6 @@ fn facing(yaw: f64) -> u16 {
     facing
 }
 
-/// Metres as the zone's units.
-fn units(metres: f64) -> i32 {
-    #[allow(clippy::cast_possible_truncation)]
-    let units = (metres * f64::from(mmorpg_core::UNITS_PER_METRE)).round() as i32;
-    units
-}
-
 /// A measured slash's ribbon `geometry` as a glowing, double-sided draw (#1802).
 fn slash_draw(
     prefix: &str,
@@ -1884,15 +1877,16 @@ impl Effects {
                 }
                 Visual::Sweep { aim, hit } => {
                     if let Some(s) = source {
-                        // The measured slash the zone traced for the aim (#1802), aimed at the
-                        // unit it struck: the trail is the sweep is the hit. A hit flashes and
+                        // The measured slash the zone traced for the aim (#1802), at its clip's own
+                        // height: the trail is the sweep is the hit. A hit flashes and
                         // throws sparks along the cut at the contact.
                         let trace = mmorpg_core::directed_trace(mmorpg_core::strike_cell(aim));
-                        let pitch = target.map_or(0, |d| {
-                            let chest = units(d.centre - s.feet[1]);
-                            mmorpg_core::trace::aim_pitch(&trace, chest, chest)
-                        });
-                        let placed = super::sword::placed(&trace, s.feet, facing(s.yaw), pitch);
+                        let placed = super::sword::placed(
+                            &trace,
+                            s.feet,
+                            facing(s.yaw),
+                            mmorpg_core::DIRECTED_PITCH,
+                        );
                         let tint = if hit { 0xffd36b } else { 0x9fb4c8 };
                         trails.push(slash_draw(
                             &prefix,

@@ -385,7 +385,7 @@ pub use sim_combat::melee::{
 };
 pub use sim_combat::melee::{
     Cell as StrikeCell, Cut, MAX_CLEAVE, ReactionClass, StrikeId, StrikeRow, directed_trace,
-    sword_strike,
+    sword_row_by_clip, sword_strike,
 };
 pub use sim_combat::reaction::HitReaction;
 pub use sim_combat::trace;
@@ -409,7 +409,8 @@ pub use snapshot::{
 };
 pub use stance::{LANDING_RECOVERY_TICKS, LandingState, MeleeStance, OVERHEAD_LANDING_TICKS};
 pub use strike::{
-    STRIKE_ARC_HALF_WIDTH, STRIKE_SIDE_OFFSET, StrikeAim, StrikeHeight, StrikeSide, directed_row,
+    DIRECTED_PITCH, STRIKE_ARC_HALF_WIDTH, STRIKE_SIDE_OFFSET, StrikeAim, StrikeHeight, StrikeSide,
+    directed_row,
     has_directed_mode, strike_cell,
 };
 pub use structure::{
