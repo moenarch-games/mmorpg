@@ -215,11 +215,16 @@ impl Warden {
     /// every 3 s, as a player presses them.
     fn fight(&mut self, foe: EntityRef, ticks: u32) {
         for tick in 0..ticks {
-            // Steps in or stops each tick (#1249); presses a swing twice a second.
+            // Steps in or stops each tick (#1249); presses a swing twice a second. A foe the
+            // blade threw out of reach (#1802), or a fresh one back at its spawn, is walked to.
             match arena::swing_at(&self.zone, 1, foe) {
                 Some(ZoneCommand::Swing { .. }) if tick % 30 != 0 => {}
                 Some(command) => self.send(command),
-                None => {}
+                None => {
+                    if let Some((facing, _)) = arena::aim_at(&self.zone, 1, foe) {
+                        self.send(arena::walk(facing));
+                    }
+                }
             }
             if tick % 180 == 90
                 && let Some((facing, _)) = arena::aim_at(&self.zone, 1, foe)

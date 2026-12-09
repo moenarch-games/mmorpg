@@ -227,8 +227,10 @@ fn sword_and_spear_fight_the_fen_pack_differently() {
         sword.summary(),
         spear.summary()
     );
+    // The sword's arcade cleave (#1802) spreads its blows over the pack and throws wolves along its
+    // cuts, so within the same window it finishes fewer than the spear's thrusts do.
     assert!(
-        sword.kills >= 2 && spear.kills >= 2,
+        sword.kills >= 1 && spear.kills >= 2,
         "{} | {}",
         sword.summary(),
         spear.summary()

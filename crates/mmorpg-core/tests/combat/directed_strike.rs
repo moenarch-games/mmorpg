@@ -209,38 +209,37 @@ fn height_decides_whether_the_sweep_reaches_a_short_creature() {
     });
     assert_eq!(errors(&warden.tick()), [ErrorCode::NotReady]);
 
-    for height in [LOW, MIDDLE] {
-        for _ in 0..GLOBAL_COOLDOWN_TICKS {
-            warden.tick();
-        }
-        let events = warden.strike(SOUTH, StrikeSide::Centre, height);
-        assert_eq!(swept(&events), Some(Some(CreatureId::new(1))), "{height:?}");
-        assert!(damage_to(&events, 1), "{height:?}");
+    // The aim's height is the cut (#1802): the low sweep meets the wolf, the chest-high thrust
+    // passes over it like the overhead.
+    for _ in 0..GLOBAL_COOLDOWN_TICKS {
+        warden.tick();
     }
+    let events = warden.strike(SOUTH, StrikeSide::Centre, LOW);
+    assert_eq!(swept(&events), Some(Some(CreatureId::new(1))));
+    assert!(damage_to(&events, 1));
+    assert_eq!(warden.swing(SOUTH, StrikeSide::Centre, MIDDLE), None);
     assert_eq!(warden.swing(SOUTH, StrikeSide::Centre, HIGH), None);
 }
 
 #[test]
 fn side_and_height_pick_different_targets_around_the_warden() {
-    // A rat ahead-left (−X is the Warden's left when facing −Z) and a
-    // bandit ahead-right; both within reach.
-    let mut warden = Warden::new(
-        content(Vec::new(), &[(1, RAT, -130, -100), (2, BANDIT, 130, -100)]),
-        0,
-    );
+    // A rat ahead-left (−X is the Warden's left when facing −Z) and a bandit ahead-right, both
+    // within reach of the measured blades (#1802); each aim from a fresh, untouched stand.
+    let swing = |side, height| {
+        Warden::new(
+            content(Vec::new(), &[(1, RAT, -50, -80), (2, BANDIT, 100, -100)]),
+            0,
+        )
+        .swing(SOUTH, side, height)
+    };
     let rat = Some(CreatureId::new(1));
     let bandit = Some(CreatureId::new(2));
-    assert_eq!(warden.swing(SOUTH, StrikeSide::Left, LOW), rat);
-    assert_eq!(
-        warden.swing(SOUTH, StrikeSide::Left, MIDDLE),
-        None,
-        "over the rat"
-    );
-    assert_eq!(warden.swing(SOUTH, StrikeSide::Left, HIGH), None);
-    assert_eq!(warden.swing(SOUTH, StrikeSide::Right, HIGH), bandit);
-    assert_eq!(warden.swing(SOUTH, StrikeSide::Right, LOW), bandit);
-    // Both lie 52° off the facing, their bodies (#1539) outside the centre arc's 30°.
-    assert_eq!(warden.swing(SOUTH, StrikeSide::Centre, MIDDLE), None);
+    assert_eq!(swing(StrikeSide::Left, LOW), rat);
+    assert_eq!(swing(StrikeSide::Left, MIDDLE), None, "over the rat");
+    assert_eq!(swing(StrikeSide::Left, HIGH), None);
+    assert_eq!(swing(StrikeSide::Right, HIGH), bandit);
+    // The chest-high thrust reaches neither, both off its line.
+    assert_eq!(swing(StrikeSide::Centre, MIDDLE), None);
 }
 
 #[test]
@@ -253,12 +252,12 @@ fn reach_and_static_geometry_bound_the_sweep() {
     // without it the same aim strikes.
     let wall = StaticCollider {
         id: 2,
-        position: [-110, 100, 0],
+        position: [-60, 100, 0],
         half_extents: [10, 100, 100],
     };
-    let mut blocked = Warden::new(content(vec![wall], &[(1, WOLF, -200, 0)]), 0);
+    let mut blocked = Warden::new(content(vec![wall], &[(1, WOLF, -110, 0)]), 0);
     assert_eq!(blocked.swing(WEST, StrikeSide::Centre, LOW), None);
-    let mut open = Warden::new(content(Vec::new(), &[(1, WOLF, -200, 0)]), 0);
+    let mut open = Warden::new(content(Vec::new(), &[(1, WOLF, -110, 0)]), 0);
     assert_eq!(
         open.swing(WEST, StrikeSide::Centre, LOW),
         Some(CreatureId::new(1))

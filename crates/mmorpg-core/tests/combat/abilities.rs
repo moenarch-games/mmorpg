@@ -741,6 +741,9 @@ fn a_lurker_casts_muck_bolt_until_a_shield_bash_interrupts_it() {
             .since(0, |event| matches!(event, ZoneEvent::CastStarted { .. }))
             .is_empty()
     });
+    // The Warden stops striking: a sword's finisher staggers the lurker and so cuts its cast short
+    // (#1802), and this test watches the cast run until the Shield Bash.
+    fight.attacking = None;
     assert!(fight.events.contains(&(
         first,
         ZoneEvent::CastStarted {

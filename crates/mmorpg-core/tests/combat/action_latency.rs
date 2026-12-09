@@ -97,7 +97,7 @@ impl Warden {
         self.send(ZoneCommand::DirectedStrike {
             ability: ids::HEROIC_STRIKE.get(),
             facing: SOUTH,
-            aim: StrikeAim::new(StrikeSide::Centre, StrikeHeight::Middle),
+            aim: StrikeAim::new(StrikeSide::Centre, StrikeHeight::Low),
         });
         self.step();
         assert!(

@@ -2854,7 +2854,8 @@ impl UnitPresenter {
             if !dead
                 && !reduced
                 && !awaited
-                && let Some(trail) = sweep.and_then(|swing| swing.trail(&id, feet, mmorpg_core::DIRECTED_PITCH, seconds))
+                && let Some(trail) = sweep
+                    .and_then(|swing| swing.trail(&id, feet, mmorpg_core::DIRECTED_PITCH, seconds))
             {
                 out.draws.push(trail);
             }

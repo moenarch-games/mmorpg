@@ -27,9 +27,9 @@ fn template(id: CreatureTemplateId, half_extents: [i32; 3]) -> CreatureTemplate 
     }
 }
 
-/// Flat ground with Greyhaven's timed combat, a pillar south-west of the Warden, and:
-/// two wolves ahead (1, 2), a wolf off to the side (3), a rat too short for a middle slash (4)
-/// and a wolf behind the pillar (5).
+/// Flat ground with Greyhaven's timed combat, a pillar south-west of the Warden, and, in reach
+/// of the low centre sweep's measured blade (#1802): two wolves ahead (1, 2), a wolf off to the
+/// side (3), a rat behind the Warden (4) and a wolf behind the pillar, out of reach anyway (5).
 fn content() -> Arc<ZoneContent> {
     let colliders = vec![
         StaticCollider {
@@ -39,7 +39,7 @@ fn content() -> Arc<ZoneContent> {
         },
         StaticCollider {
             id: 2,
-            position: [-65, 100, -130],
+            position: [-110, 100, -170],
             half_extents: [12, 100, 12],
         },
     ];
@@ -54,11 +54,11 @@ fn content() -> Arc<ZoneContent> {
     )
     .unwrap();
     let spawns = [
-        (1, WOLF, 0, -170),
-        (2, WOLF, 85, -180),
-        (3, WOLF, 180, -90),
-        (4, RAT, -30, -90),
-        (5, WOLF, -90, -190),
+        (1, WOLF, 30, -90),
+        (2, WOLF, -50, -140),
+        (3, WOLF, 150, -80),
+        (4, RAT, -90, 60),
+        (5, WOLF, -150, -230),
     ]
     .iter()
     .map(|&(id, template, x, z)| arena::spawn(id, template, [x, z]))
@@ -93,7 +93,7 @@ fn warden(content: &Arc<ZoneContent>) -> ZoneSimulation {
     ZoneSimulation::from_snapshot(state, Arc::clone(content)).unwrap()
 }
 
-/// One middle centre slash to the south, run to its end, optionally restored mid-sweep:
+/// One low centre sweep to the south, run to its end, optionally restored mid-sweep:
 /// the events it produced and the final canonical state.
 fn slash(restore: bool) -> (Vec<ZoneEvent>, mmorpg_core::CanonicalZoneSnapshot) {
     let content = content();
@@ -104,7 +104,7 @@ fn slash(restore: bool) -> (Vec<ZoneEvent>, mmorpg_core::CanonicalZoneSnapshot) 
         ZoneCommand::DirectedStrike {
             ability: ids::HEROIC_STRIKE.get(),
             facing: SOUTH,
-            aim: StrikeAim::new(StrikeSide::Centre, StrikeHeight::Middle),
+            aim: StrikeAim::new(StrikeSide::Centre, StrikeHeight::Low),
         },
     )
     .unwrap();
@@ -149,7 +149,7 @@ fn one_slash_cleaves_two_wolves_and_spares_the_excluded_units() {
     assert_eq!(
         hits_on(&events, 4),
         0,
-        "the middle slash passes over the rat"
+        "the rat behind the Warden is out of the arc"
     );
     assert_eq!(hits_on(&events, 5), 0, "the pillar covers the far wolf");
     // Each struck wolf reports its own sweep, so both clients attribute both hits.
@@ -188,7 +188,7 @@ fn follow_up(
 ) {
     let content = content();
     let mut zone = warden(&content);
-    let aim = StrikeAim::new(StrikeSide::Centre, StrikeHeight::Middle);
+    let aim = StrikeAim::new(StrikeSide::Centre, StrikeHeight::Low);
     let strike = |facing| ZoneCommand::DirectedStrike {
         ability: ids::HEROIC_STRIKE.get(),
         facing,

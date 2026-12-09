@@ -80,7 +80,7 @@ impl Warden {
     }
 
     fn slash(&mut self, side: StrikeSide) -> Vec<ZoneEvent> {
-        self.slash_at(StrikeAim::new(side, StrikeHeight::Middle))
+        self.slash_at(StrikeAim::new(side, StrikeHeight::Low))
     }
 
     fn slash_at(&mut self, aim: StrikeAim) -> Vec<ZoneEvent> {

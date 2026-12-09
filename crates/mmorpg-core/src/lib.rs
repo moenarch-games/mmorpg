@@ -410,8 +410,7 @@ pub use snapshot::{
 pub use stance::{LANDING_RECOVERY_TICKS, LandingState, MeleeStance, OVERHEAD_LANDING_TICKS};
 pub use strike::{
     DIRECTED_PITCH, STRIKE_ARC_HALF_WIDTH, STRIKE_SIDE_OFFSET, StrikeAim, StrikeHeight, StrikeSide,
-    directed_row,
-    has_directed_mode, strike_cell,
+    directed_row, has_directed_mode, strike_cell,
 };
 pub use structure::{
     CanonicalPiece, PROJECTILE_PIECE_DAMAGE, PieceBox, PieceId, PieceMaterial, PieceStage,
