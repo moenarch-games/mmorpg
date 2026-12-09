@@ -56,12 +56,16 @@ pub(crate) fn valid_progression(level: u8, experience: u32) -> bool {
 impl crate::ZoneSimulation {
     /// Whether the admitted tapper is alive and within the interest radius
     /// of the corpse at `position`: it then earns the kill's experience and
-    /// quest credit. Checked once by the alive-to-corpse transition.
+    /// quest credit. Checked once by the alive-to-corpse transition. Never in a combat sandbox
+    /// (#1783), whose kills earn nothing.
     pub(crate) fn kill_credit_eligible(
         &self,
         player_id: crate::PlayerId,
         position: [i32; 3],
     ) -> Result<bool, crate::ZoneError> {
+        if self.content.is_sandbox() {
+            return Ok(false);
+        }
         let Some(player) = self.players.get(&player_id) else {
             return Ok(false);
         };

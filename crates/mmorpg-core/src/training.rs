@@ -76,6 +76,11 @@ pub enum Control {
     RefillResource = 1,
     ResetCooldowns = 2,
     ClearStats = 3,
+    /// Takes the trainee alone into a private combat sandbox (#1783); the host that opens it
+    /// moves the character ([`crate::ZoneSimulation::take_sandbox_moves`]).
+    EnterSandbox = 4,
+    /// Leaves the combat sandbox for the training yard (#1783).
+    LeaveSandbox = 5,
 }
 
 impl Control {
@@ -86,8 +91,17 @@ impl Control {
             1 => Some(Self::RefillResource),
             2 => Some(Self::ResetCooldowns),
             3 => Some(Self::ClearStats),
+            4 => Some(Self::EnterSandbox),
+            5 => Some(Self::LeaveSandbox),
             _ => None,
         }
+    }
+
+    /// Whether the authoritative zone, not the client's private practice range, answers it:
+    /// entering and leaving the sandbox (#1783).
+    #[must_use]
+    pub const fn moves_to_sandbox(self) -> bool {
+        matches!(self, Self::EnterSandbox | Self::LeaveSandbox)
     }
 }
 
@@ -341,6 +355,10 @@ impl ZoneSimulation {
             return Some((crate::ErrorCode::InCombat, None));
         };
         match control {
+            // The authoritative zone moves a character to and from the sandbox, never a range.
+            Control::EnterSandbox | Control::LeaveSandbox => {
+                return Some((crate::ErrorCode::NotReady, None));
+            }
             Control::ClearStats => {
                 session.journal = Journal::default();
                 session.journal.view.started = now;

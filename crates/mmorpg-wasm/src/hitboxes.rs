@@ -32,6 +32,12 @@ pub struct HitBody {
     /// form (#1692).
     pub trim: [f32; 3],
     pub volumes: Vec<HitVolume>,
+    /// Radians, as a strike's.
+    pub facing: f32,
+    /// A player's weapon family (`sword`, `spear`, `twohanded`, …); null for other units.
+    pub weapon: Option<String>,
+    /// Whether a player carries an off-hand shield.
+    pub shield: bool,
 }
 
 /// A basic strike while it winds up: its weapon's slash, or a jumping strike's sector from the
@@ -137,6 +143,11 @@ pub fn view(zone: &mmorpg_core::ZoneSimulation) -> HitboxView {
                             radius: volume.radius as f32 / METRES,
                         })
                         .collect(),
+                    facing: radians(body.facing),
+                    weapon: body
+                        .weapon
+                        .map(|family| format!("{family:?}").to_lowercase()),
+                    shield: body.shield,
                 }
             })
             .collect(),

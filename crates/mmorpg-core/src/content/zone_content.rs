@@ -62,6 +62,8 @@ pub struct ZoneContent {
     /// ([`Self::with_movement_feel`]); part of the revision.
     movement_feel: sim_movement::Feel,
     player_combat: PlayerCombatPolicy,
+    /// A combat sandbox (#1783): kills earn no experience, quest or mastery credit.
+    sandbox: bool,
     /// Timed swings and clashes (#679); `None` resolves strikes at once.
     timed_combat: Option<crate::TimedCombat>,
     /// Capped rewind of timed swings' hits on bodies (#680); `None` strikes in the present.
@@ -277,6 +279,7 @@ impl ZoneContent {
             training_yard: None,
             movement_feel: sim_movement::Feel::INSTANT,
             player_combat: PlayerCombatPolicy::Safe,
+            sandbox: false,
             timed_combat: None,
             hit_rewind: None,
             rng_seed: 0,
@@ -364,6 +367,7 @@ impl ZoneContent {
             training_yard: None,
             movement_feel: sim_movement::Feel::INSTANT,
             player_combat: PlayerCombatPolicy::Safe,
+            sandbox: false,
             timed_combat: None,
             hit_rewind: None,
             rng_seed: 0,
@@ -444,6 +448,22 @@ impl ZoneContent {
     #[must_use]
     pub const fn player_combat_policy(&self) -> PlayerCombatPolicy {
         self.player_combat
+    }
+
+    /// Marks a combat sandbox (#1783, [`crate::sandbox`]): its kills earn no experience, quest
+    /// or mastery credit, and it binds no loot, so nothing in it can be farmed. The content
+    /// fingerprint binds recovery to it.
+    #[must_use]
+    pub fn with_sandbox(mut self) -> Self {
+        self.sandbox = true;
+        self.fingerprint = self.compute_fingerprint();
+        self
+    }
+
+    /// Whether this is a combat sandbox (#1783).
+    #[must_use]
+    pub const fn is_sandbox(&self) -> bool {
+        self.sandbox
     }
 
     /// Runs directed strikes as timed swings that can clash (#679), for an arena first. The
@@ -3782,7 +3802,13 @@ impl ZoneContent {
     }
 
     fn compute_player_combat_fingerprint(&self) -> u64 {
-        let fingerprint = self.compute_raid_fingerprint();
+        let mut fingerprint = self.compute_raid_fingerprint();
+        if self.sandbox {
+            let mut hash = Fnv1a::new();
+            hash.bytes(b"mmorpg.zone-content/sandbox-v1");
+            hash.u64(fingerprint);
+            fingerprint = hash.finish();
+        }
         if self.player_combat == PlayerCombatPolicy::Safe {
             return fingerprint;
         }

@@ -37,6 +37,7 @@ mod outpost_grass;
 mod outpost_relief;
 pub mod paint;
 mod redbrand_depths;
+mod sandbox;
 mod seam_test;
 pub mod shrine;
 
@@ -51,6 +52,7 @@ use mmorpg_core::greyhaven_vale::{self, PLAYABLE_BOUNDS, SPAWN_PLAZA, dressing, 
 use mmorpg_core::{AreaId, StaticCollider, XzBounds, trig};
 pub use outpost_grass::outpost_grass_placements;
 pub use redbrand_depths::redbrand_depths_scenery;
+pub use sandbox::sandbox_scenery;
 pub use seam_test::seam_test_scenery;
 
 /// The rectangle the terrain grid covers: the region round its outline (#810), 20 to 80 m
@@ -877,6 +879,7 @@ pub fn scenery_for_zone(zone: mmorpg_core::ZoneId) -> Scenery {
             seam_test_scenery(zone)
         }
         zone if mmorpg_core::redbrand_depths::is_depths_zone(zone) => redbrand_depths_scenery(),
+        mmorpg_core::sandbox::ZONE_ID => sandbox_scenery(),
         _ => greyhaven_vale_scenery(),
     }
 }
@@ -896,6 +899,7 @@ impl SceneryBuild {
             zone,
             mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE
         ) || mmorpg_core::redbrand_depths::is_depths_zone(zone)
+            || zone == mmorpg_core::sandbox::ZONE_ID
         {
             return Some(scenery_for_zone(zone));
         }
@@ -929,6 +933,7 @@ pub fn placements_for_zone(
     match zone {
         mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE => colliders.to_vec(),
         zone if mmorpg_core::redbrand_depths::is_depths_zone(zone) => colliders.to_vec(),
+        mmorpg_core::sandbox::ZONE_ID => colliders.to_vec(),
         _ => greyhaven_vale::placements(colliders),
     }
 }

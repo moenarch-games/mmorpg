@@ -95,6 +95,7 @@ mod rewards;
 mod rewind;
 mod routine;
 pub mod ruleset;
+pub mod sandbox;
 mod seat;
 mod shapes;
 mod signal;
