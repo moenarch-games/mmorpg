@@ -699,9 +699,7 @@ impl LocalZoneHost {
             .as_mut()
             .and_then(|session| session.recorder.as_mut())
         {
-            recorder
-                .finish_tick(&self.zone)
-                .map_err(recording_error)?;
+            recorder.finish_tick(&self.zone).map_err(recording_error)?;
         }
         self.weaken_boss_for_review();
         Ok(self.zone.current_tick())

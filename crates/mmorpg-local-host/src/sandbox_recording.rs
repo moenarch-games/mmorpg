@@ -338,7 +338,9 @@ pub fn marker(tick: u64, event: ZoneEvent) -> Option<Marker> {
             ..
         } => {
             marker.source = Some(unit(source));
-            marker.detail = Some(format!("{family:?} {variant:?}, contact in {contact} ticks"));
+            marker.detail = Some(format!(
+                "{family:?} {variant:?}, contact in {contact} ticks"
+            ));
             "attack"
         }
         ZoneEvent::SwingBegan {
@@ -473,7 +475,10 @@ impl Recorder {
             .into_iter()
             .flatten()
             .collect();
-        Ok(Some((tick_markers(zone, &fighters), fnv1a(&canonical(zone)?))))
+        Ok(Some((
+            tick_markers(zone, &fighters),
+            fnv1a(&canonical(zone)?),
+        )))
     }
 
     /// Keeps a tick's record from [`Self::tick_record`].

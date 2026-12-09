@@ -1323,7 +1323,10 @@ impl ZoneSimulation {
             return Ok(());
         }
         if rolled {
-            self.notify_units([Some(source), Some(target)], ZoneEvent::Evade { source, target });
+            self.notify_units(
+                [Some(source), Some(target)],
+                ZoneEvent::Evade { source, target },
+            );
             return Ok(());
         }
         self.end_training(player_id);
