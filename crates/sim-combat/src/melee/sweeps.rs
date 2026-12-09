@@ -24,9 +24,9 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // Sword_Regular_A
         (Sword, First) => BladeSweep::new(125, 31, 50, 221),
         // Sword_Regular_B
-        (Sword, Second) => BladeSweep::new(128, 67, 125, 190),
+        (Sword, Second) => BladeSweep::new(128, 74, 125, 199),
         // Sword_Regular_C
-        (Sword, Finisher) => BladeSweep::new(142, 20, 35, 240),
+        (Sword, Finisher) => BladeSweep::new(142, 25, 35, 243),
         // Sword_Run_Strike
         (Sword, Running) => BladeSweep::new(125, 52, 75, 226),
         // Sword_Jump_Strike

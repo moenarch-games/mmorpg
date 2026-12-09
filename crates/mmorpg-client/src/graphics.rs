@@ -3592,11 +3592,16 @@ mod tests {
             Shift,
             Pack,
             Ball,
+            // #1802: the arcade cleave: a Warden in a wolf pack striking its chain into it, the
+            // blade carving through every wolf on its arc; and a directed Heroic Strike of this
+            // height (centre) at a standing target: the overhead and the low flat sweep.
+            Cleave,
+            Directed(mmorpg_core::StrikeHeight),
         }
         use Act::{
-            Ball, Beast, Cast, Chain, Chase, Death, Down, Flight, FlightWalk, Guard, Heavy, Idle,
-            Jump, Kerb, Knock, Land, Ledge, Light, Monster, Over, Pack, Raise, Recover, Rim, Roll,
-            Run, Running, Shift, Shot, Staggered, Struck, Under, Walk,
+            Ball, Beast, Cast, Chain, Chase, Cleave, Death, Directed, Down, Flight, FlightWalk,
+            Guard, Heavy, Idle, Jump, Kerb, Knock, Land, Ledge, Light, Monster, Over, Pack, Raise,
+            Recover, Rim, Roll, Run, Running, Shift, Shot, Staggered, Struck, Under, Walk,
         };
         // The commands a step case's walker sends on `frame` (#1640): up (+Z) and back down.
         let step_script = |act: Act, frame: u32| -> Vec<ZoneCommand> {
@@ -3845,6 +3850,19 @@ mod tests {
         cases.push((PlayerClass::Ranger, None, "bow", Chase));
         cases.push((PlayerClass::Druid, None, "staff", Shift));
         cases.push((PlayerClass::Warden, None, "sword", Pack));
+        cases.push((PlayerClass::Warden, None, "sword", Cleave));
+        cases.push((
+            PlayerClass::Warden,
+            None,
+            "sword",
+            Directed(mmorpg_core::StrikeHeight::High),
+        ));
+        cases.push((
+            PlayerClass::Warden,
+            None,
+            "sword",
+            Directed(mmorpg_core::StrikeHeight::Low),
+        ));
         cases.push((PlayerClass::Warden, None, "sword", Ball));
         // #1770: Ironback's charge, rolled out of as it takes off, and the Redbrand Brute's
         // Overhead Smash, its footprint filling until the Warden steps out of it.
@@ -3925,6 +3943,9 @@ mod tests {
                     Chase => "wolf-chase",
                     Shift => "wolf-form",
                     Pack => "wolf-pack",
+                    Cleave => "cleave-pack",
+                    Directed(mmorpg_core::StrikeHeight::High) => "directed-overhead",
+                    Directed(_) => "directed-low-sweep",
                     Ball => "spider-ball",
                 };
                 let name = format!("{}-{label}-{act_name}", class.name().to_lowercase());
@@ -4139,7 +4160,7 @@ mod tests {
                 let mut beast = None;
                 let feet = if matches!(
                     act,
-                    Beast | Chase | Struck(..) | Monster(_) | Raise | Pack | Ball
+                    Beast | Chase | Struck(..) | Monster(_) | Raise | Pack | Cleave | Ball
                 ) {
                     let family = match act {
                         Struck(family, _) | Monster(family) => family,
@@ -4212,7 +4233,7 @@ mod tests {
                         .filter(dry)
                         .filter(|spawn| chosen.is_none_or(|id| spawn.id.get() == id))
                         .collect();
-                    let spawn = if act == Pack {
+                    let spawn = if matches!(act, Pack | Cleave) {
                         family_spawns
                             .iter()
                             .copied()
@@ -4248,7 +4269,7 @@ mod tests {
                         Chase => 1_500,
                         Monster(family) => mmorpg_core::attack_reach(family) + 80,
                         Raise => 300,
-                        Pack => 150,
+                        Pack | Cleave => 150,
                         Ball => body.half[0].max(body.half[2]) + 150,
                         _ => body.half[0].max(body.half[2]) + 60,
                     };
@@ -4276,6 +4297,8 @@ mod tests {
                     step_start
                 };
                 let gap = match act {
+                    Directed(_) => 110,
+                    Cleave => 130,
                     Chain => std::env::var("MMORPG_COMBAT_GAP")
                         .ok()
                         .and_then(|g| g.parse().ok())
@@ -4339,8 +4362,15 @@ mod tests {
                 }
                 // A pack's Warden (#1692) is the wolves' level, so the whole pack takes it on
                 // (its fresh record's health is a level-1 body's, within that level's).
-                if act == Pack {
+                if matches!(act, Pack | Cleave) {
                     striker.level = 2;
+                }
+                // A directed case's Warden (#1802) has been taught Heroic Strike's directed mode.
+                if matches!(act, Directed(_)) {
+                    striker
+                        .quests
+                        .taught
+                        .insert(mmorpg_core::ability::ids::HEROIC_STRIKE);
                 }
                 zone.admit_character(1, &striker).unwrap();
                 let target_at = [feet[0], feet[1], feet[2] + gap];
@@ -4359,6 +4389,7 @@ mod tests {
                         | Ledge
                         | Struck(..)
                         | Pack
+                        | Cleave
                         | Ball
                 ) {
                     // A walker's snare is the target Ranger's Concussive Shot.
@@ -4373,6 +4404,14 @@ mod tests {
                         target.health = 1;
                     }
                     zone.admit_character(2, &target).unwrap();
+                }
+                // The directed case's Warden (#1802) has the rage for its Heroic Strike.
+                if matches!(act, Directed(_)) {
+                    let mut state = zone.snapshot().unwrap();
+                    for player in &mut state.players {
+                        player.combat.abilities.resource = 100;
+                    }
+                    zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
                 }
                 // A reaction case (#1627) plays the seed whose blow lands as the case wants it:
                 // a light case's blow an ordinary hit, a heavy one's critical, a knockback the
@@ -4613,6 +4652,8 @@ mod tests {
                 ) + 30;
                 let (frames, chain_presses): (u32, &[u32]) = match act {
                     Chain => (chain_frames, &[0, 1, 2]),
+                    Cleave => (420, &[]),
+                    Directed(_) => (90, &[]),
                     Death | Beast => (chain_frames + 60, &[0, 1, 2]),
                     Monster(mmorpg_core::CreatureFamily::Redbrand) => (540, &[]),
                     Monster(_) => (300, &[]),
@@ -4758,6 +4799,56 @@ mod tests {
                                 commands.push(swing);
                                 pressed = 1;
                                 since_press = 0;
+                            }
+                        }
+                        // The pack comes to the Warden, which strikes its chain at the nearest wolf
+                        // in reach whenever no strike winds (#1802).
+                        Cleave => {
+                            if frame_index == 0 {
+                                commands.push(stop);
+                            }
+                            let debug = zone.hitbox_debug();
+                            let winding = debug.strikes.iter().any(|strike| strike.player == 1);
+                            let me = debug
+                                .bodies
+                                .iter()
+                                .find(|body| body.entity == EntityRef::Player(1));
+                            let near = me.and_then(|me| {
+                                debug
+                                    .bodies
+                                    .iter()
+                                    .filter(|body| matches!(body.entity, EntityRef::Creature(_)))
+                                    .map(|body| {
+                                        let dx = body.centre[0] - me.centre[0];
+                                        let dz = body.centre[2] - me.centre[2];
+                                        (i64::from(dx).pow(2) + i64::from(dz).pow(2), dx, dz)
+                                    })
+                                    .min()
+                            });
+                            if let Some((distance, dx, dz)) = near
+                                && distance <= 160 * 160
+                                && !winding
+                                && since_press > 8
+                            {
+                                let turn = (dx as f32).atan2(dz as f32) / std::f32::consts::TAU;
+                                commands.push(ZoneCommand::Swing {
+                                    facing: (turn.rem_euclid(1.) * 65_536.) as u32 as u16,
+                                    aim: None,
+                                });
+                                since_press = 0;
+                            }
+                        }
+                        // One directed Heroic Strike of the case's height, centre, at the target.
+                        Directed(height) => {
+                            if frame_index == 10 {
+                                commands.push(ZoneCommand::DirectedStrike {
+                                    ability: mmorpg_core::ability::ids::HEROIC_STRIKE.get(),
+                                    facing: 0,
+                                    aim: mmorpg_core::StrikeAim::new(
+                                        mmorpg_core::StrikeSide::Centre,
+                                        height,
+                                    ),
+                                });
                             }
                         }
                         Running => {

@@ -18,8 +18,15 @@
 
 use crate::ticks_from_ms;
 
+mod directed;
+pub mod strike_table;
 mod sweeps;
 mod traces;
+pub use directed::directed_trace;
+pub use strike_table::{
+    Cell, Cut, MAX_CLEAVE, ReactionClass, StrikeId, StrikeRow, measured_cut, sword_row_by_clip,
+    sword_strike,
+};
 pub use sweeps::{blade_sweep, family_band};
 pub use traces::strike_trace;
 
@@ -434,16 +441,18 @@ impl FamilyMelee {
     const fn timing(family: WeaponFamily) -> Timing {
         type P = Timed;
         match family {
-            // Balanced: two quick cuts and a full-body overhead.
+            // Arcade cleave (#1802, the strike table's contract): two fast cuts and a full-body
+            // overhead that launches, each blade carving through every body on its arc; the
+            // same damage per second against one foe as before, quicker to the blow.
             WeaponFamily::Sword => Timing {
                 chain: [
-                    P::new(250, 600, 60),
-                    P::new(250, 600, 60),
-                    P::new(383, 1_000, 120),
+                    P::new(200, 533, 55),
+                    P::new(200, 533, 55),
+                    P::new(333, 900, 105),
                 ],
-                running: P::new(500, 900, 110),
+                running: P::new(500, 800, 100),
                 lunge_units: 325,
-                jumping: P::new(350, 450, 140),
+                jumping: P::new(350, 400, 140),
             },
             // Slow and heavy, a wide swing.
             WeaponFamily::Mace => Timing {

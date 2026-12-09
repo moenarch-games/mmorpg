@@ -37,7 +37,7 @@ fn solo_work(
     wolf.id = 108;
     wolf.appearance = TIMBER_WOLF.get();
     wolf.flags.attackable = true;
-    wolf.position = [at[0], at[1] - 30, at[2] + 175];
+    wolf.position = [at[0], at[1] - 30, at[2] + 110];
     snapshot.entities.push(wolf);
     snapshot.events.resize(
         mmorpg_core::MAX_EVENTS_PER_PLAYER,

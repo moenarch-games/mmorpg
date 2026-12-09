@@ -32,9 +32,11 @@
 //!   [`ZoneEvent::StrikeRewarded`] for each.
 //!
 //! The chain, its windows, a pending strike and the strike that last made contact are
-//! canonical player state, so replay and recovery continue mid-chain exactly. Outcomes stay
-//! health only: no knockback or hitstun. The struck body's hit reaction (#1627)
-//! is pose only.
+//! canonical player state, so replay and recovery continue mid-chain exactly. The struck body's
+//! hit reaction (#1627) is the zone's: a flinch, or a stagger on a critical; a sword strike
+//! (#1802, the strike table's [`sim_combat::melee::sword_strike`]) carves through up to its
+//! row's cleave and staggers, knocks back or launches what it lands on along its cut
+//! ([`crate::cleave`]).
 //!
 //! This module *executes* the strike: its variant, profile, contact and lunge. Whether a
 //! pressed strike may begin, which chain strike it continues, what a stun does to its wind-up
@@ -195,6 +197,19 @@ pub(crate) fn strike_profile_of(
     variant: StrikeVariant,
 ) -> StrikeProfile {
     strike_profile(state, family, variant)
+}
+
+/// The strike table's row of a sword strike (#1802); `None` for another family's.
+pub const fn sword_row(
+    family: WeaponFamily,
+    variant: StrikeVariant,
+) -> Option<sim_combat::melee::StrikeRow> {
+    match family {
+        WeaponFamily::Sword => Some(sim_combat::melee::sword_strike(
+            sim_combat::melee::StrikeId::Basic(variant),
+        )),
+        _ => None,
+    }
 }
 
 pub(crate) fn weapon_family(state: &PlayerState) -> WeaponFamily {
@@ -446,20 +461,42 @@ impl ZoneSimulation {
         };
         let profile = strike_profile(state, pending.family, pending.variant);
         let weapon = state.melee_damage();
+        let facing = state.facing;
         let damage = scaled_damage(weapon, profile.damage_percent);
         if !victims.is_empty() {
             self.explain_range(player_id, weapon, profile.damage_percent, damage);
         }
+        // A sword strike carves through up to its row's cleave and throws or staggers what it
+        // lands on as its row says (#1802); other families strike every body their blade meets.
+        let row = sword_row(pending.family, pending.variant);
+        let cap = row.map_or(STRIKE_HITS, |row| usize::from(row.cleave));
+        let mut slammed = 0;
         for &target in victims {
-            // A slam strikes every unit its area covers; a blade keeps count of its own.
-            if pending.variant != StrikeVariant::Jumping {
+            // A slam strikes every unit its area covers, up to the cap; a blade keeps count of
+            // its own.
+            if pending.variant == StrikeVariant::Jumping {
+                if slammed >= cap {
+                    break;
+                }
+                slammed += 1;
+            } else {
+                if pending.struck.iter().flatten().count() >= cap {
+                    break;
+                }
                 let Some(slot) = pending.struck.iter_mut().find(|slot| slot.is_none()) else {
                     break;
                 };
                 *slot = Some(target);
             }
             let before = self.struck_health(target);
+            let practice_before = self.training_hits(player_id);
             self.attack_unit(player_id, target, damage, pending.stance, now)?;
+            if let Some(row) = row
+                && (self.struck_health(target) < before
+                    || self.training_hits(player_id) > practice_before)
+            {
+                self.cleave_reaction(player_id, target, row, facing);
+            }
             // A landed sword blow banks practice against a real foe (#915).
             self.practise(
                 player_id,

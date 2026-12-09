@@ -755,11 +755,11 @@ pub const GREAT_WEAPON_IDLE: &str = "TwoHand_Idle_Loop";
 pub const fn melee_clips(family: WeaponFamily, variant: StrikeVariant) -> [&'static str; 2] {
     use StrikeVariant::{Finisher, First, Jumping, Running, Second};
     match (family, variant) {
-        (WeaponFamily::Sword, First) => ["Sword_Regular_A", "Sword_Slash_Mid_R"],
-        (WeaponFamily::Sword, Second) => ["Sword_Regular_B", "Sword_Slash_Mid_L"],
-        (WeaponFamily::Sword, Finisher) => ["Sword_Regular_C", "Sword_Attack"],
-        (WeaponFamily::Sword, Running) => ["Sword_Run_Strike", "Sword_Slash_Mid_R"],
-        (WeaponFamily::Sword, Jumping) => ["Sword_Jump_Strike", "Sword_Slash_High_C"],
+        // The Warden's sword plays the strike table's clips (#1802): the arcade-cleave clip, then
+        // the authored strike that stands in for it.
+        (WeaponFamily::Sword, variant) => {
+            mmorpg_core::sword_strike(mmorpg_core::StrikeId::Basic(variant)).clips
+        }
         (WeaponFamily::Mace, First) => ["Mace_Swing_A", "Mace_Swing_A"],
         (WeaponFamily::Mace, Second) => ["Mace_Swing_B", "Mace_Swing_B"],
         (WeaponFamily::Mace, Finisher) => ["Mace_Swing_C", "Mace_Swing_A"],
@@ -1624,6 +1624,13 @@ impl Kind {
         self.clips().strikes?;
         let [authored, stand_in] = melee_clips(family, variant);
         let moving = matches!(variant, StrikeVariant::Running | StrikeVariant::Jumping);
+        // The sword's stand-in is itself an authored strike (#1802): it moves the body as the
+        // arcade clip will.
+        let authored = if family == WeaponFamily::Sword && !has(authored) && has(stand_in) {
+            stand_in
+        } else {
+            authored
+        };
         if has(authored) {
             let region = if moving {
                 Region::Whole
@@ -1935,15 +1942,20 @@ mod tests {
 
     #[test]
     fn movement_strikes_play_the_family_clip_or_its_stand_in() {
-        // Before the asset-tooling #709/#711 release, the existing clips stand in (#885).
-        let without = |clip: &str| !clip.contains("_Run_") && !clip.contains("_Jump_");
+        // The sword plays the strike table's arcade clip (#1802), and until asset-tooling #1062's
+        // release its authored stand-in, which moves the body the same way.
+        let before = |clip: &str| !clip.starts_with("Sword_Arc_");
         assert_eq!(
-            Kind::Ranger.melee_strike(WeaponFamily::Sword, StrikeVariant::Running, without),
-            Some(("Sword_Slash_Mid_R", Region::Upper))
+            Kind::Ranger.melee_strike(WeaponFamily::Sword, StrikeVariant::Running, before),
+            Some(("Sword_Run_Strike", Region::Whole))
         );
         assert_eq!(
             Kind::Ranger.melee_strike(WeaponFamily::Sword, StrikeVariant::Running, |_| true),
-            Some(("Sword_Run_Strike", Region::Whole))
+            Some(("Sword_Arc_Run", Region::Whole))
+        );
+        assert_eq!(
+            Kind::Ranger.melee_strike(WeaponFamily::Sword, StrikeVariant::First, before),
+            Some(("Sword_Regular_A", Region::Footwork))
         );
         assert_eq!(
             Kind::Ranger.melee_strike(WeaponFamily::Spear, StrikeVariant::Finisher, |_| false),

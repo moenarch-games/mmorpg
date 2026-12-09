@@ -243,10 +243,16 @@ fn two_swings_that_meet_clash_without_damage_and_both_recover() {
     assert_eq!([health(&zone, 1), health(&zone, 2)], before);
     assert!(zone.swing_of(1).is_none() && zone.swing_of(2).is_none());
 
-    // Without timed combat the same strikes trade blows at once.
-    let mut immediate = duel(&arena(false), [0, 0], 150);
-    strike(&mut immediate, 1, 2, EAST);
-    strike(&mut immediate, 2, 2, WEST);
+    // Without timed combat strikes trade blows at once: low cuts, which only flinch (#1802; the
+    // thrust staggers, cutting the other's strike short).
+    let mut immediate = duel(&arena(false), [0, 0], 120);
+    let low = |facing| ZoneCommand::DirectedStrike {
+        ability: 1,
+        facing,
+        aim: StrikeAim::new(StrikeSide::Right, StrikeHeight::Low),
+    };
+    immediate.apply_command(1, 2, low(EAST)).unwrap();
+    immediate.apply_command(2, 2, low(WEST)).unwrap();
     immediate.advance_tick().unwrap();
     assert!(health(&immediate, 1) < before[0] && health(&immediate, 2) < before[1]);
 }

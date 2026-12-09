@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 
 use mmorpg_core::{
     CreatureTemplateId, EntityRef, Equipment, EquipmentSlot, PLAYER_HALF_EXTENTS_UNITS, StrikeAim,
-    StrikeSide, StrikeVariant, WeaponFamily, WeaponLook, ZoneContent, ZoneEvent, ZoneSnapshot,
+    StrikeVariant, WeaponFamily, WeaponLook, ZoneContent, ZoneEvent, ZoneSnapshot,
     physics::Vec3i,
     trace::{PlacedTrace, TraceScale, aim_pitch, place},
 };
@@ -165,18 +165,30 @@ impl Swing {
     ) -> PlacedTrace {
         let [x, y, z] = source.position;
         let y = y - PLAYER_HALF_EXTENTS_UNITS[1];
-        let (_, trace) =
-            mmorpg_core::strike_geometry(self.family, self.variant, WeaponLook::of_item(self.item));
-        let pitch = if let Some((_, aim)) = self.directed {
-            let [low, high] = aim.height.band();
-            aim_pitch(&trace, low, high)
-        } else {
-            self.aim.unwrap_or_else(|| {
-                target.map_or(0, |(centre, half)| {
-                    aim_pitch(&trace, centre[1] - half[1] - y, centre[1] + half[1] - y)
-                })
-            })
+        // A directed strike's mark is its own measured slash (#1802), the one the zone traced;
+        // a basic strike's its family's or its weapon look's.
+        let trace = match self.directed {
+            Some((_, aim)) => mmorpg_core::directed_trace(mmorpg_core::strike_cell(aim)),
+            None => {
+                mmorpg_core::strike_geometry(
+                    self.family,
+                    self.variant,
+                    WeaponLook::of_item(self.item),
+                )
+                .1
+            }
         };
+        // A directed slash at its clip's own height, a basic one aimed at the target as the zone
+        // aims each body, or at the camera's aim.
+        let pitch = match self.directed {
+            Some(_) => Some(mmorpg_core::DIRECTED_PITCH),
+            None => self.aim,
+        };
+        let pitch = pitch.unwrap_or_else(|| {
+            target.map_or(0, |(centre, half)| {
+                aim_pitch(&trace, centre[1] - half[1] - y, centre[1] + half[1] - y)
+            })
+        });
         let scale = self
             .training
             .map_or(TraceScale::ONE, |(strike, _)| TraceScale {
@@ -184,9 +196,7 @@ impl Swing {
                 radius_permille: strike.thickness.into(),
             });
         let current_facing = self.training.map_or(source.facing, |(_, facing)| facing);
-        let facing = self
-            .directed
-            .map_or(current_facing, |(facing, aim)| aim.side.arc_centre(facing));
+        let facing = self.directed.map_or(current_facing, |(facing, _)| facing);
         place(Vec3i::new(x, y, z), facing, &trace, pitch, scale)
     }
 }
@@ -526,16 +536,13 @@ impl Marks {
                         .and_then(mmorpg_core::item_template)
                         .and_then(|item| item.weapon)
                         .unwrap_or(WeaponFamily::Sword);
-                    let variant = match aim.side {
-                        StrikeSide::Left => StrikeVariant::First,
-                        StrikeSide::Right => StrikeVariant::Second,
-                        StrikeSide::Centre => StrikeVariant::Finisher,
-                    };
+                    // Its mark follows its own measured slash (`Swing::trace`, #1802), never a
+                    // chain strike's stand-in.
                     Some((
                         target,
                         Swing {
                             family,
-                            variant,
+                            variant: StrikeVariant::First,
                             item,
                             aim: None,
                             due: snapshot.tick,

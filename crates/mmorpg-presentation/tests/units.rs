@@ -135,7 +135,7 @@ fn another_actor_plays_its_own_attack_and_confirmed_outcomes_flash() {
     scene.presenter.push(&scene.snapshot, 1.);
     let acting = frame(&mut scene, 1.1);
     let fx = effects(&acting);
-    for suffix in ["-flash", "-plate", "-sweep-0", "-shield"] {
+    for suffix in ["-flash", "-plate", "-slash", "-shield"] {
         assert!(
             fx.iter().any(|id| id.ends_with(suffix)),
             "{suffix} in {fx:?}"
@@ -306,7 +306,7 @@ fn viewer_upper(frame: &UnitFrame) -> (&'static str, f32) {
 }
 
 #[test]
-fn timed_sword_motion_and_trail_follow_the_accepted_aim_until_a_clash() {
+fn timed_sword_clip_and_trail_follow_the_accepted_aim_until_a_clash() {
     let mut scene = scene();
     scene.snapshot.viewer.class = Some(mmorpg_core::ClassChoice {
         class: mmorpg_core::PlayerClass::Warden,
@@ -338,7 +338,7 @@ fn timed_sword_motion_and_trail_follow_the_accepted_aim_until_a_clash() {
         startup
             .draws
             .iter()
-            .all(|draw| !draw.id.ends_with("-sword-trail"))
+            .all(|draw| !draw.id.ends_with("-slash-trail"))
     );
     let active = frame(&mut scene, 0.4);
     let unit = active
@@ -350,18 +350,19 @@ fn timed_sword_motion_and_trail_follow_the_accepted_aim_until_a_clash() {
         (unit.root.q[1] - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-6,
         "the accepted eastward heading must survive a later northward turn"
     );
-    let pose = unit
-        .animation
-        .layers
-        .iter()
-        .find(|layer| layer.clip == "TimedSword_Mid_C")
-        .unwrap();
-    assert!((pose.time - 2. / 3.).abs() < 1e-5);
+    // The strike table's clip for the aim carries the arm (#1802): no procedural layer over it,
+    // and the trail is the measured slash.
+    assert!(
+        unit.animation
+            .layers
+            .iter()
+            .all(|layer| !layer.clip.starts_with("TimedSword_"))
+    );
     assert!(
         active
             .draws
             .iter()
-            .any(|draw| draw.id.ends_with("-sword-trail"))
+            .any(|draw| draw.id.ends_with("-slash-trail"))
     );
     scene.snapshot.tick += 1;
     scene.snapshot.events = vec![ZoneEvent::Clashed {
@@ -375,7 +376,7 @@ fn timed_sword_motion_and_trail_follow_the_accepted_aim_until_a_clash() {
         clashed
             .draws
             .iter()
-            .all(|draw| !draw.id.ends_with("-sword-trail"))
+            .all(|draw| !draw.id.ends_with("-slash-trail"))
     );
     assert!(clashed.imported.iter().all(|unit| {
         unit.animation
@@ -1282,7 +1283,7 @@ fn a_cleaving_slash_sweeps_the_cleave_fan_and_its_open_window_glints() {
     scene.presenter.push(&scene.snapshot, 1.);
     let one = frame(&mut scene, 1.05);
     assert!(!keys(&one).contains(&CLEAVE_SWEEP));
-    assert!(effects(&one).iter().any(|id| id.ends_with("-sweep-0")));
+    assert!(effects(&one).iter().any(|id| id.ends_with("-slash")));
     // Its second unit makes it a cleave: the fan replaces the sweep, and the follow-up window
     // the zone opens glints on the sword.
     scene.snapshot.tick += 1;

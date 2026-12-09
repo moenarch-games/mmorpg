@@ -105,6 +105,15 @@ impl BasicTrace {
         self
     }
 
+    /// The directed strike toward `aim` (#1802): the slash measured from the clip the strike
+    /// table names for its cell, at its measured reach and thickness.
+    pub(crate) const fn directed(aim: crate::StrikeAim) -> Self {
+        Self {
+            trace: sim_combat::melee::directed_trace(crate::strike::strike_cell(aim)),
+            scale: sim_combat::trace::TraceScale::ONE,
+        }
+    }
+
     /// The reference sword's first strike (#1539) for a humanoid creature or a skeleton
     /// `height` units tall: its blow traced like a player's, its reach and thickness scaled to
     /// its stature.

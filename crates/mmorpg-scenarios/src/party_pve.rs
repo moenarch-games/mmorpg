@@ -58,6 +58,8 @@ const PACK: [CreatureId; 3] = [fen_pack::LEAD, fen_pack::FOLLOWER, fen_pack::FLA
 const GATHER_NORTH_UNITS: i32 = 900;
 const MEMBER_SPACING_UNITS: i32 = 110;
 const LEVEL: u8 = 4;
+/// The Militia Spear's stable item ID (`content/greyhaven/items/weapons.json`).
+const MILITIA_SPEAR: u32 = 23;
 /// Close in to this distance before swinging; within the sword's reach.
 const ENGAGE_UNITS: i64 = 150;
 const SWING_UNITS: i64 = 220;
@@ -683,6 +685,23 @@ impl<'a> World<'a> {
             )
             .map_err(|e| e.to_string())?;
             record.level = LEVEL;
+            // The experiment measures coordination, not the sword's arcade cleave (#1802): a
+            // sword's knockbacks and launches are forced moves, which the claim (#1513) counts as
+            // world interference, so its Wardens fight with the Militia Spear, which throws nobody.
+            let mut slots = *record.inventory.slots();
+            let free = slots
+                .iter()
+                .position(Option::is_none)
+                .ok_or("a free bag slot for the spear")?;
+            slots[free] = Some(
+                mmorpg_core::ItemStack::new(mmorpg_core::ItemId::new(MILITIA_SPEAR), 1)
+                    .map_err(|e| format!("{e:?}"))?,
+            );
+            record.inventory = mmorpg_core::Inventory::from_slots(slots);
+            record
+                .equipment
+                .equip(&mut record.inventory, free, Some(PlayerClass::Warden))
+                .map_err(|e| format!("{e:?}"))?;
             record.health = mmorpg_core::unit::player_max_health(record.level)
                 + record.equipment.totals().bonus_health();
             record.location.position = [x, y, z];

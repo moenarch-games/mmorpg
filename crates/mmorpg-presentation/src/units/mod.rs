@@ -354,6 +354,10 @@ pub struct UnitPresenter {
     sways: BTreeMap<EntityRef, (Dress, sway::Sway)>,
     /// Fall progress of each dead unit; only a witnessed death falls (#27).
     deaths: BTreeMap<EntityRef, Option<f64>>,
+    /// The last blow each unit took: its striker and the cut, so a death falls along it (#1802).
+    blows: BTreeMap<EntityRef, (EntityRef, Option<mmorpg_core::Cut>)>,
+    /// The cut of each striker's sword strike under way (#1802).
+    strike_cuts: BTreeMap<EntityRef, mmorpg_core::Cut>,
     /// The projection tick each bursting flask or bomb (#290) was first seen bursting.
     bursts: BTreeMap<u16, u64>,
     effects: effects::Effects,
@@ -466,6 +470,8 @@ impl UnitPresenter {
             aims: BTreeMap::new(),
             sways: BTreeMap::new(),
             deaths: BTreeMap::new(),
+            blows: BTreeMap::new(),
+            strike_cuts: BTreeMap::new(),
             bursts: BTreeMap::new(),
             effects: effects::Effects::default(),
             training_guides: training_guides::Guides::default(),
@@ -928,6 +934,41 @@ impl UnitPresenter {
         }
     }
 
+    /// Keeps the striker and cut of each blow a unit takes (#1802), so its death falls along
+    /// the cut: a sword strike's cut comes from the strike table's row.
+    fn remember_blow(&mut self, event: ZoneEvent) {
+        match event {
+            ZoneEvent::StrikeBegan {
+                source,
+                family,
+                variant,
+                ..
+            } => {
+                match mmorpg_core::sword_row_of(family, variant) {
+                    Some(row) => self.strike_cuts.insert(source, row.cut),
+                    None => self.strike_cuts.remove(&source),
+                };
+            }
+            ZoneEvent::AttackPerformed {
+                source,
+                target: Some(target),
+            } => {
+                let cut = self.strike_cuts.get(&source).copied();
+                self.blows.insert(target, (source, cut));
+            }
+            ZoneEvent::StrikeSwept {
+                source,
+                target: Some(target),
+                aim,
+                ..
+            } => {
+                let cut = mmorpg_core::directed_row(aim).cut;
+                self.blows.insert(target, (source, Some(cut)));
+            }
+            _ => {}
+        }
+    }
+
     fn animate_events(
         &mut self,
         snapshot: &ZoneSnapshot,
@@ -939,6 +980,7 @@ impl UnitPresenter {
         // twin-dagger holder alternates hands per swing (#603).
         let mut swingers = BTreeSet::new();
         for event in events {
+            self.remember_blow(event);
             if let ZoneEvent::AttackPerformed { source, .. } = event
                 && !swingers.insert(source)
             {
@@ -1030,11 +1072,14 @@ impl UnitPresenter {
                         EntityRef::Npc(id) => id.get(),
                         EntityRef::Minion(id) => id.get(),
                     };
+                    // A sword's killing blow fells the body along its cut (#1802).
                     #[allow(clippy::cast_possible_truncation)]
-                    self.playbacks
-                        .entry(entity)
-                        .or_default()
-                        .died((variant % 3) as u8);
+                    let fall = self
+                        .blows
+                        .remove(&entity)
+                        .and_then(|(source, cut)| death_fall(snapshot, entity, source, cut))
+                        .unwrap_or((variant % 3) as u8);
+                    self.playbacks.entry(entity).or_default().died(fall);
                     self.horns.remove(&entity);
                 }
                 // A signaler's completed call (#952) lowers the horn and puts it away.
@@ -1540,6 +1585,18 @@ impl UnitPresenter {
         {
             return (caster, None);
         }
+        // A directed Heroic Strike plays the strike table's clip for its aim (#1802): the
+        // arcade-cleave clip once the bundle has it, else its stand-in.
+        if ability == Some(mmorpg_core::ability::ids::HEROIC_STRIKE)
+            && kind.clips().sword.is_some()
+            && let Some(aim) = aim
+            && let Some(clip) = mmorpg_core::directed_row(aim)
+                .clips
+                .into_iter()
+                .find(|&clip| self.duration(kind, clip) > 0.)
+        {
+            return (clip, None);
+        }
         let clip = kind.strike(class, ability, aim);
         if kind
             .clips()
@@ -1650,13 +1707,23 @@ impl UnitPresenter {
         let region = kind.strike_region(clip);
         let tick = 1. / f32::from(mmorpg_core::TICK_HZ);
         let wind_up = f32::from(startup) * tick;
-        let hold = imported::windup_seconds(duration, None, true);
-        self.playbacks.entry(source).or_default().timed(
+        // The clip's contact frame meets the zone's contact tick (#1802): the tick whose share of
+        // the measured slash holds its contact frame, so the drawn blade is where the zone
+        // tests it.
+        let contact = f32::from(mmorpg_core::swing_contact_ticks(
+            u16::from(startup),
+            u16::from(active),
+        )) * tick;
+        let authored = self.directed_contact(kind, clip, aim);
+        self.playbacks.entry(source).or_default().melee(
             clip,
             duration,
-            hold,
             region,
-            [wind_up, f32::from(active) * tick],
+            imported::Melee {
+                fit: authored.map(|authored| imported::Fit::new(authored, contact)),
+                land: None,
+                settle: None,
+            },
             seconds,
         );
         self.timed_swings
@@ -1669,8 +1736,32 @@ impl UnitPresenter {
                 began: seconds,
                 startup: f64::from(wind_up),
                 active: f64::from(active) * f64::from(tick),
+                contact: f64::from(contact),
             },
         );
+    }
+
+    /// Where a directed strike's `clip` makes contact, in seconds into it (#1802): its recorded
+    /// `strike.contactSeconds`, else, for the strike table's stand-in, the row's own contact
+    /// (the stand-ins record only their hand's fastest frame), else its recorded contact.
+    fn directed_contact(&self, kind: Kind, clip: &str, aim: StrikeAim) -> Option<f32> {
+        let motion = self
+            .motions
+            .get(&kind)
+            .and_then(|motions| motions.get(clip));
+        #[allow(clippy::cast_possible_truncation)]
+        let marked = motion
+            .and_then(|motion| motion.strike.as_ref())
+            .and_then(|marks| marks.contact)
+            .map(|contact| contact as f32);
+        let row = mmorpg_core::directed_row(aim);
+        #[allow(clippy::cast_possible_truncation)]
+        marked
+            .or_else(|| {
+                row.stand_in_contact_seconds
+                    .filter(|_| row.clips[1] == clip)
+            })
+            .or_else(|| motion.and_then(|motion| motion.contact).map(|c| c as f32))
     }
 
     /// Plays the zone's hit reactions (#1627) as this projection carries them: a unit whose
@@ -2511,7 +2602,7 @@ impl UnitPresenter {
                 let rung_lift = *rung_lift;
                 let (posture, face, bed) = self.social_cues(snapshot, unit, entity, yaw);
                 let durations = &self.durations;
-                let mut animation = self.playbacks.entry(entity).or_default().advance(
+                let animation = self.playbacks.entry(entity).or_default().advance(
                     kind.clips(),
                     |clip| {
                         durations
@@ -2607,13 +2698,6 @@ impl UnitPresenter {
                     },
                     self.blend,
                 );
-                if !dead
-                    && !stunned
-                    && !reduced
-                    && let Some(layer) = sweep.and_then(|swing| swing.pose(seconds))
-                {
-                    animation.layers.push(layer);
-                }
                 // A mantle's in-place clip holds the drawn body on its authored root path,
                 // trailing the projected body within a bound (#500).
                 let lift = self.aligns.entry(entity).or_default().advance(
@@ -2770,7 +2854,8 @@ impl UnitPresenter {
             if !dead
                 && !reduced
                 && !awaited
-                && let Some(trail) = sweep.and_then(|swing| swing.trail(&id, feet, seconds))
+                && let Some(trail) = sweep
+                    .and_then(|swing| swing.trail(&id, feet, mmorpg_core::DIRECTED_PITCH, seconds))
             {
                 out.draws.push(trail);
             }
@@ -3084,7 +3169,7 @@ impl UnitPresenter {
             .copied()
             .filter(|_| !unit.record.flags.dead);
         let yaw = sweep
-            .filter(|swing| swing.pose(input.seconds).is_some())
+            .filter(|swing| input.seconds <= swing.began + swing.startup + swing.active)
             .map_or(yaw, |swing| swing.yaw());
         Stance {
             half,
@@ -3526,6 +3611,30 @@ impl UnitPresenter {
         }
         body
     }
+}
+
+/// Which of a humanoid's three death falls (`Death_Back`, `Death_Fwd`, `Death_Spin`) a killing
+/// blow by `source` with `cut` fells `victim` with (#1802): a flat cut spins it round, any other
+/// blow throws it away from its striker, back when struck from its front, forward from behind.
+/// `None` when either is not projected.
+fn death_fall(
+    snapshot: &ZoneSnapshot,
+    victim: EntityRef,
+    source: EntityRef,
+    cut: Option<mmorpg_core::Cut>,
+) -> Option<u8> {
+    if cut
+        .and_then(mmorpg_core::Cut::across)
+        .is_some_and(|[left, _]| left.abs() >= 800)
+    {
+        return Some(2);
+    }
+    let record = |entity: EntityRef| snapshot.entities.iter().find(|e| e.entity() == entity);
+    let (body, striker) = (record(victim)?, record(source)?);
+    let (x, z) = mmorpg_core::trig::direction(body.facing);
+    let ahead = i64::from(striker.position[0] - body.position[0]) * i64::from(x)
+        + i64::from(striker.position[2] - body.position[2]) * i64::from(z);
+    Some(if ahead >= 0 { 0 } else { 1 })
 }
 
 /// One projected velocity component (units per tick) in metres per second.

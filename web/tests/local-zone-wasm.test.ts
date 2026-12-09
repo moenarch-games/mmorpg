@@ -831,8 +831,8 @@ describe("WASM local zone combat intents", () => {
     const refused = source.latestProjection();
     expect(refused?.viewer.target).toEqual(target);
     const viewer = { kind: "player", id: refused!.viewerId } as const;
-    // The basic strike winds up first and lands on its contact tick (#885).
-    const contact = 15;
+    // The basic strike winds up first and lands on its contact tick (#885): the arcade sword's 0.2 s (#1802).
+    const contact = 12;
     expect(eventsOf(refused)).toEqual([{ kind: "strike-began", source: viewer, family: "sword", variant: "first", contact }]);
     const landed: ZoneSnapshot["events"][number][] = [];
     for (let tick = 0; tick < contact; tick += 1) {

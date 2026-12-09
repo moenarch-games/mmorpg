@@ -30,7 +30,7 @@ fn content(behaviour: CreatureBehaviour, damage: [u16; 2]) -> Arc<ZoneContent> {
             arena::ground(),
             ZoneAreas::default(),
             vec![template],
-            vec![arena::spawn(1, WOLF, [0, -115])],
+            vec![arena::spawn(1, WOLF, [0, -125])],
             Vec::new(),
             GRAVEYARD,
         )

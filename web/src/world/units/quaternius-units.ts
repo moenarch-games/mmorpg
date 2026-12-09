@@ -11,7 +11,7 @@ import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
 import {
   bodyLodChain, carriedPlacements, clearArmPose, declaredChains, equipmentTables, figureAppearance, figureScale, garmentShell, loadoutAttachments,
-  offhandArmPose, offhandSocket, onBodySurface, seatPlace, surfaceJoints, swordArmPose, varyPreset,
+  offhandArmPose, offhandSocket, onBodySurface, seatPlace, surfaceJoints, varyPreset,
 } from "../wasm-runtime";
 import { faceEditorOptions, faceLook, randomAppearance, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../character-picker";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
@@ -367,14 +367,13 @@ type Instance = {
   /** Its held items, and the joints the frame names (a spell's channel hand), each looked up once (#1089). */
   held: HeldItems | null;
   joints: Map<string, THREE.Object3D | null>;
-  /** Its sword arm and upper-body root, resolved when it is created (#1089). */
-  arm: SwordArm | null;
   /** Its book arm (#1718 slice 2b), resolved when it is created. */
   book: BookArm | null;
   /** Its off-hand arm on a two-handed item (#1718), resolved when it is created. */
   grip: OffhandArm | null;
   /** A dressed figure's levels of detail (#1735); null for any other. */
   lods: FigureLevels | null;
+  /** Its upper-body root, resolved when it is created (#1089). */
   spine: THREE.Object3D | null;
   /** The request it was last posed by: a frame asking the same pose poses nothing (#1089). */
   posed: ImportedRequest | null;
@@ -620,59 +619,12 @@ async function loadAnimal(loader: GLTFLoader, kind: Exclude<QuaterniusKind, "Ran
 /** A humanoid-sockets descriptor socket as a matrix in its joint's frame. */
 type Socket = { id: string; joint: string; matrix: THREE.Matrix4 };
 
-/**
- * A figure's sword arm (#1257): the right arm's parent, upper arm, forearm and hand, and the weapon socket's matrix in
- * the hand's frame, resolved once per unit.
- */
-type SwordArm = { joints: readonly [THREE.Object3D, THREE.Object3D, THREE.Object3D, THREE.Object3D]; socket: THREE.Matrix4 };
-
-/** `model`'s sword arm on a figure dressed with `sockets`, or null for one without the arm or the weapon socket. */
-function swordArmOf(model: THREE.Object3D, sockets: ReadonlyMap<string, Socket> | undefined): SwordArm | null {
-  const socket = sockets?.get("hand_r.weapon");
-  if (!socket) { return null; }
-  const upper = model.getObjectByName("upperarm_r");
-  const lower = model.getObjectByName("lowerarm_r");
-  const hand = model.getObjectByName("hand_r");
-  const parent = upper?.parent;
-  return upper && lower && hand && parent ? { joints: [parent, upper, lower, hand], socket: socket.matrix } : null;
-}
-
-const swordFrames = new Float64Array(35);
+// Scratch the arm fits share, reused every pose (#1257).
 const swordInverse = new THREE.Matrix4();
 const swordJoint = new THREE.Matrix4();
 const swordPosition = new THREE.Vector3();
 const swordRotation = new THREE.Quaternion();
 const swordScale = new THREE.Vector3();
-
-/** Writes `matrix`'s translation and rotation as frame `index` of {@link swordFrames}. */
-function swordFrame(matrix: THREE.Matrix4, index: number): void {
-  matrix.decompose(swordPosition, swordRotation, swordScale);
-  swordPosition.toArray(swordFrames, index * 7);
-  swordRotation.toArray(swordFrames, index * 7 + 3);
-}
-
-/** The sword fit uses the existing rig and weapon socket, after authored clip mixing. */
-function poseSword(model: THREE.Object3D, arm: SwordArm | null, layers: readonly ClipLayer[], bounds: Pick<Asset, "height" | "floor">): void {
-  if (!arm) { return; }
-  let layer: ClipLayer | null = null;
-  for (const each of layers) {
-    if (each.clip.startsWith("TimedSword_")) { layer = each; break; }
-  }
-  // Most frames swing no sword (#1257).
-  if (!layer) { return; }
-  model.updateWorldMatrix(true, true);
-  swordInverse.copy(model.matrixWorld).invert();
-  for (let index = 0; index < 4; index += 1) { swordFrame(swordJoint.multiplyMatrices(swordInverse, arm.joints[index]!.matrixWorld), index); }
-  swordFrame(arm.socket, 4);
-  const rotations = swordArmPose(layer.clip, layer.time, layer.weight, swordFrames, bounds.height, bounds.floor);
-  if (rotations.length !== 12) { return; }
-  for (let index = 0; index < 3; index += 1) {
-    const joint = arm.joints[index + 1]!;
-    joint.quaternion.fromArray(rotations, index * 4);
-    joint.updateMatrix();
-  }
-  model.updateWorldMatrix(true, true);
-}
 
 /**
  * A figure's off-hand arm on a two-handed item (#1718): the left arm's parent, upper arm, forearm and hand, the main
@@ -3007,7 +2959,7 @@ export class QuaterniusUnits {
     const instance: Instance = {
       kind: unit.kind, dress: dressKey(dress), root, posable,
       clip: "", time: 0, layers: [], materials, tint: undefined, head: model.getObjectByName("Head") ?? null, chains: ChainSway.of(model), entity: unit.entity, merged,
-      held, joints: held?.joints ?? new Map(), arm: swordArmOf(model, held?.sockets), grip: offhandArmOf(model, held), book: bookArmOf(model, held), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null, lods,
+      held, joints: held?.joints ?? new Map(), grip: offhandArmOf(model, held), book: bookArmOf(model, held), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null, lods,
     };
     this.#instances.set(unit.id, instance);
     this.#rootsChanged = true;
@@ -3042,7 +2994,6 @@ export class QuaterniusUnits {
     const { model } = posable;
     instance.chains?.beforePose();
     posable.pose(unit.layers);
-    poseSword(model, instance.arm, unit.layers, posable.bounds ?? asset);
     poseOffhand(model, instance.grip, unit.layers);
     poseBook(model, instance.book, unit.layers);
     bendUpperBody(model, instance.spine, unit.aim ?? 0);

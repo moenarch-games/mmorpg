@@ -12,7 +12,7 @@ use super::{
 use crate::{Draw, colour::rgb, geometry::V};
 use mmorpg_core::{
     AbilityEffect, AbilityId, AbilityUser, AuraKind, CreatureAttack, CreatureFamily, EntityRef,
-    PlayerClass, StrikeAim, StrikeHeight, StrikeSide, TICK_HZ, ZoneEvent, ZoneSnapshot,
+    PlayerClass, StrikeAim, StrikeHeight, TICK_HZ, ZoneEvent, ZoneSnapshot,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -63,6 +63,14 @@ enum Visual {
     Sweep {
         aim: StrikeAim,
         hit: bool,
+    },
+    /// A player's basic strike (#885) winding up to its contact `contact` seconds after it began: its
+    /// trail is the measured slash the zone traces (#1802), aimed at the camera's `aim` or level.
+    Slash {
+        family: mmorpg_core::WeaponFamily,
+        variant: mmorpg_core::StrikeVariant,
+        contact: f64,
+        aim: Option<i16>,
     },
     /// The viewer's raised shield: its lane and whether it protects, waits or is broken.
     Guard {
@@ -250,6 +258,42 @@ struct ActorAction {
 const MAX_EFFECTS: usize = 24;
 const ACTION_SECONDS: f64 = 0.3;
 const SWEEP_SECONDS: f64 = 0.34;
+/// How long a basic strike's trail lasts past its contact: its follow-through frames and the
+/// afterimage behind them (#1802).
+const SLASH_TAIL_SECONDS: f64 = 0.04 + super::sword::TRAIL_SECONDS;
+
+/// A yaw in radians as the zone's facing.
+fn facing(yaw: f64) -> u16 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let facing = (yaw.rem_euclid(TAU) / TAU * 65_536.).round() as u32;
+    #[allow(clippy::cast_possible_truncation)]
+    let facing = (facing % 65_536) as u16;
+    facing
+}
+
+/// A measured slash's ribbon `geometry` as a glowing, double-sided draw (#1802).
+fn slash_draw(
+    prefix: &str,
+    geometry: crate::geometry::Geometry,
+    colour: u32,
+    opacity: f32,
+) -> Draw {
+    Draw {
+        id: format!("{prefix}-slash"),
+        resource_key: format!("{prefix}-slash:{opacity:.3}"),
+        geometry: std::sync::Arc::new(geometry),
+        model: model(Frame { p: [0.; 3], q: IQ }, [1.; 3]),
+        material: crate::Material {
+            color: rgb(colour),
+            emissive: [0.35, 0.3, 0.2],
+            opacity,
+            unlit: true,
+            double_sided: true,
+            ground: None,
+            water: None,
+        },
+    }
+}
 const BLOCK_SECONDS: f64 = 0.45;
 /// A timed landing strike's dust burst (#928).
 const REWARD_BURST_SECONDS: f64 = 0.45;
@@ -289,7 +333,6 @@ const QUARRY_COLOUR: u32 = 0x7fc46a;
 const THREATENED_COLOUR: u32 = 0xe0483a;
 /// The zone's guard coverage is centred 30° toward the shield (left) side of the facing.
 const GUARD_SIDE: f64 = PI / 6.;
-const SWEEP_HALF_WIDTH: f64 = PI / 6.;
 
 #[derive(Default)]
 pub struct Effects {
@@ -668,6 +711,42 @@ impl Effects {
                     source: EntityRef::Player(_),
                     ..
                 } => {}
+                ZoneEvent::StrikeBegan {
+                    source: source @ EntityRef::Player(_),
+                    family,
+                    variant,
+                    contact,
+                    aim,
+                } => {
+                    // The blade's trail follows its measured slash to the contact and through
+                    // its follow-through (#1802).
+                    let contact = f64::from(contact) / f64::from(TICK_HZ);
+                    self.add(
+                        Visual::Slash {
+                            family,
+                            variant,
+                            contact,
+                            aim,
+                        },
+                        0,
+                        source,
+                        None,
+                        Some(contact + SLASH_TAIL_SECONDS),
+                        now,
+                    );
+                    self.actions.insert(
+                        source,
+                        ActorAction {
+                            stance: Stance::Sword,
+                            start: now,
+                            duration: ACTION_SECONDS,
+                            hold: false,
+                            ability: 0,
+                            release: false,
+                            projected: None,
+                        },
+                    );
+                }
                 ZoneEvent::AttackPerformed { source, .. }
                 | ZoneEvent::StrikeBegan { source, .. } => {
                     self.actions.insert(
@@ -1183,6 +1262,8 @@ impl Effects {
             }
         }
         let mut out = Vec::new();
+        // The measured slashes' trails (#1802), drawn after the primitives.
+        let mut trails = Vec::new();
         for e in &self.effects {
             if kit.is_some()
                 && (matches!(e.visual, Visual::Impact { .. })
@@ -1796,28 +1877,70 @@ impl Effects {
                 }
                 Visual::Sweep { aim, hit } => {
                     if let Some(s) = source {
-                        let side = match aim.side {
-                            StrikeSide::Left => PI / 4.,
-                            StrikeSide::Centre => 0.,
-                            StrikeSide::Right => -PI / 4.,
-                        };
-                        let centre = s.yaw + side;
-                        let height = s.feet[1] + lane_height(aim.height);
+                        // The measured slash the zone traced for the aim (#1802), at its clip's own
+                        // height: the trail is the sweep is the hit. A hit flashes and
+                        // throws sparks along the cut at the contact.
+                        let trace = mmorpg_core::directed_trace(mmorpg_core::strike_cell(aim));
+                        let placed = super::sword::placed(
+                            &trace,
+                            s.feet,
+                            facing(s.yaw),
+                            mmorpg_core::DIRECTED_PITCH,
+                        );
                         let tint = if hit { 0xffd36b } else { 0x9fb4c8 };
-                        // The blade crosses the covered arc from the left edge to the right; the trail lags.
-                        for i in 0..8 {
-                            let lag = f64::from(i) / 8.;
-                            let reach = (t * 1.25 - lag * 0.35).clamp(0., 1.);
-                            let a = centre + SWEEP_HALF_WIDTH - 2. * SWEEP_HALF_WIDTH * reach;
+                        trails.push(slash_draw(
+                            &prefix,
+                            super::sword::ribbon(&placed, 0..usize::MAX),
+                            tint,
+                            (0.6 * (1. - t)) as f32,
+                        ));
+                        if hit && let Some((tip, along)) = super::sword::contact_point(&placed) {
                             add(
-                                &format!("sweep-{i}"),
-                                Primitive::Box([0.9, 0.05, 0.12]),
-                                if i == 0 { 0xffffff } else { tint },
-                                [s.feet[0] + a.sin() * 1.6, height, s.feet[2] + a.cos() * 1.6],
-                                qa(1, a + PI / 2.),
-                                (0.85 * (1. - t) * (1. - lag * 0.6)) as f32,
+                                "flash",
+                                Primitive::Ball(0.1 + 0.25 * t),
+                                0xfff4d6,
+                                tip,
+                                IQ,
+                                (0.95 * (1. - t)) as f32,
                                 true,
                             );
+                            for i in 0..5 {
+                                let spread = f64::from(i) - 2.;
+                                let reach = 0.15 + 0.6 * t;
+                                add(
+                                    &format!("spark-{i}"),
+                                    Primitive::Box([0.03, 0.03, 0.14]),
+                                    0xffd36b,
+                                    [
+                                        tip[0] + along[0] * reach + spread * 0.04,
+                                        tip[1] + along[1] * reach + spread.abs() * 0.03 * t,
+                                        tip[2] + along[2] * reach - spread * 0.04,
+                                    ],
+                                    qa(1, along[0].atan2(along[2])),
+                                    (0.9 * (1. - t)) as f32,
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                }
+                Visual::Slash {
+                    family,
+                    variant,
+                    contact,
+                    aim,
+                } => {
+                    if let Some(s) = source {
+                        let trace = mmorpg_core::trace::strike_trace(family, variant);
+                        if let Some(trail) = super::sword::trail(
+                            &prefix,
+                            &trace,
+                            (s.feet, facing(s.yaw), aim.unwrap_or(0)),
+                            e.start + contact,
+                            now,
+                            0xe6efff,
+                        ) {
+                            trails.push(trail);
                         }
                     }
                 }
@@ -1867,6 +1990,7 @@ impl Effects {
                 }
             }
         }
+        out.extend(trails);
         out
     }
 }

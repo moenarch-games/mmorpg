@@ -639,8 +639,9 @@ impl Strike {
     }
 }
 
-/// The slowest and fastest a fitted wind-up plays its clip (#900).
-pub const FIT_RATES: [f32; 2] = [0.6, 1.75];
+/// The slowest and fastest a fitted wind-up plays its clip (#900): up to twice its authored speed,
+/// so the arcade sword (#1802) still shows its stand-in clips' whole wind-ups.
+pub const FIT_RATES: [f32; 2] = [0.6, 2.];
 
 /// A strike clip fitted to the zone's contact tick (#900): it winds up from clip time `from` to
 /// its authored `contact` frame in exactly `zone` seconds, at a rate within [`FIT_RATES`], and
@@ -718,8 +719,20 @@ pub const fn family_guard(family: WeaponFamily) -> Option<&'static str> {
 /// The full-body standing strikes (asset-tooling #741): played on the whole skeleton while the
 /// unit stands, never as an upper-body layer over the idle legs (#900). The staff, dagger and
 /// bow chain strikes join them (#1378): the zone's slash is measured on the whole clip, and over
-/// the idle legs their weapons swung 0.2–0.6 m from it.
-pub const FULL_BODY_STRIKES: [&str; 22] = [
+/// the idle legs their weapons swung 0.2–0.6 m from it. The sword's arcade-cleave chain and directed cuts (#1802) move the whole body too.
+pub const FULL_BODY_STRIKES: [&str; 34] = [
+    "Sword_Arc_A",
+    "Sword_Arc_B",
+    "Sword_Arc_Finisher",
+    "Sword_Arc_High_L",
+    "Sword_Arc_High_C",
+    "Sword_Arc_High_R",
+    "Sword_Arc_Mid_L",
+    "Sword_Arc_Mid_C",
+    "Sword_Arc_Mid_R",
+    "Sword_Arc_Low_L",
+    "Sword_Arc_Low_C",
+    "Sword_Arc_Low_R",
     "Sword_Regular_A",
     "Sword_Regular_B",
     "Sword_Regular_C",

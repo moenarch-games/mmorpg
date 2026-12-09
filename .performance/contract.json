@@ -453,6 +453,14 @@
           "notes": "ZoneTickWork::strike_retraces in the largest measured tick (#1764): the zone's aim magnetism traces a basic strike's frames once more, turned up to 10° toward a placed body the blade missed, against that body's volumes (counted above); at most one per placed body a tick, never for a body the bound rules out. The workload runs under the shipped content/feel/combat.json rules; its fists meet their wolves on the first trace and its crowd stands out of the path the 10 cm reach tolerance widens, so it measures none. mmorpg-core's combat_feel test counts one where only the turned blade meets.",
           "budget": { "max": 32 },
           "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }, { "dimension": "crowd", "bound": "constant" }]
+        },
+        {
+          "name": "cleave_throws",
+          "unit": "bodies",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::cleave_throws in the largest measured tick (#1802): a sword strike that lands a knockback or launch throws each body it carved through at most once, one forced-move insert each; the fists here throw nobody, and a blade carving through a crowd stops at its row's cleave.",
+          "budget": { "max": 32 },
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }, { "dimension": "crowd", "bound": "constant" }]
         }
       ]
     },

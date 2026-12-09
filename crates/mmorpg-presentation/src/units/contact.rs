@@ -31,6 +31,11 @@ pub const FOOT_SETTLE_SECONDS: f64 = 0.15;
 /// weapon): it scales the hitstop, the kick and the recoil.
 #[must_use]
 pub fn weight(clip: &str) -> f32 {
+    // A sword strike weighs as its strike-table row says (#1802): light chain cuts, the heavy
+    // finisher and slam.
+    if let Some(row) = mmorpg_core::sword_row_by_clip(clip) {
+        return 0.25 + 0.375 * f32::from(row.weight.saturating_sub(1));
+    }
     let family = clip.split('_').next().unwrap_or_default();
     match family {
         "TwoHand" => 1.,
@@ -176,6 +181,9 @@ mod tests {
         let sword = hitstop_seconds(weight("Sword_Regular_A"));
         let mace = hitstop_seconds(weight("Mace_Swing_A"));
         assert!(hitstop_range()[0] < sword && sword < mace && mace < hitstop_range()[1]);
+        // The strike table weighs the sword's blows (#1802): the finisher lands hardest.
+        assert!(weight("Sword_Regular_C") > weight("Sword_Regular_A"));
+        assert_eq!(weight("Sword_Arc_Finisher"), 1.);
     }
 
     #[test]
