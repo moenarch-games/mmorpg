@@ -171,6 +171,10 @@ pub struct SlotState {
     /// The tooltip's plain availability line (#1647): trainer or unlock guidance, `Ready in 3
     /// seconds`, `Not enough Rage`, `Target out of range`; `null` while nothing holds it back.
     pub availability: Option<String>,
+    /// A conditional combo of the ability holds on the current target (#1771): the slot glows.
+    pub combo_ready: bool,
+    /// The tooltip's line for each combo of the ability (#1771).
+    pub combos: Vec<String>,
 }
 
 impl SlotState {
@@ -182,6 +186,10 @@ impl SlotState {
         let labels = hud::slot_labels(slot, content);
         Self {
             availability: hud::availability_line(slot, &labels, resource),
+            combo_ready: slot.combo_ready,
+            combos: core::ability_by_id(core::AbilityId::new(slot.ability))
+                .map(hud::combo_lines)
+                .unwrap_or_default(),
             badge: labels.badge,
             lesson_note: labels.lesson,
             ability: slot.ability,

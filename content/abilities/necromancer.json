@@ -10,7 +10,8 @@
       "cast_ms": 2000,
       "range": { "hostile": 3000 },
       "projectile": "shadow",
-      "effect": { "kind": "bolt", "damage": [10, 14], "per_level": 3 }
+      "effect": { "kind": "bolt", "damage": [10, 14], "per_level": 3 },
+      "combos": [{ "name": "Fester", "when": { "aura": "corruption" }, "refresh": true }]
     },
     "corruption": {
       "id": 27,
@@ -29,7 +30,8 @@
       "channel_ms": 3000,
       "cooldown_ms": 10000,
       "range": { "hostile": 3000 },
-      "effect": { "kind": "drain", "damage": [5, 7], "per_level": 1, "period_ms": 1000 }
+      "effect": { "kind": "drain", "damage": [5, 7], "per_level": 1, "period_ms": 1000 },
+      "combos": [{ "name": "Feast", "when": { "aura": "corruption" }, "leech_percent": 50 }]
     },
     "bone-shield": {
       "id": 29,

@@ -1204,6 +1204,16 @@ impl GameUi {
                                         } else {
                                             button
                                         };
+                                        // A combo whose condition holds on the target (#1771)
+                                        // rims the slot in gold.
+                                        let button = if !locked && slot.combo_ready {
+                                            button.stroke(egui::Stroke::new(
+                                                2.0,
+                                                Color32::from_rgb(255, 205, 80),
+                                            ))
+                                        } else {
+                                            button
+                                        };
                                         let response =
                                             // A stagger or a fall (#1627) holds the bar.
                                             ui.add_enabled(!snapshot.viewer.dead && !slot.held, button);
@@ -1245,6 +1255,14 @@ impl GameUi {
                                             .and_then(|hud| hud.resource)
                                             .map(|resource| resource.kind);
                                         let mut tip = name.to_owned();
+                                        // Its combos (#1771), one line each.
+                                        for line in definition
+                                            .map(hud::combo_lines)
+                                            .unwrap_or_default()
+                                        {
+                                            tip.push('\n');
+                                            tip.push_str(&line);
+                                        }
                                         let availability =
                                             hud::availability_line(slot, &labels, resource);
                                         if let Some(line) = &availability {
@@ -1823,6 +1841,13 @@ fn auras(ui: &mut egui::Ui, auras: &[mmorpg_core::AuraView]) {
         ui.horizontal_wrapped(|ui| {
             for aura in row {
                 let name = aura.label.split(':').next().unwrap_or_default();
+                // The shared combo statuses (#1771) keep their own tint.
+                let color = match mmorpg_core::AbilityId::new(aura.ability) {
+                    mmorpg_core::ability::ids::CHILLED => Color32::from_rgb(140, 210, 255),
+                    mmorpg_core::ability::ids::EXPOSED => Color32::from_rgb(255, 160, 60),
+                    mmorpg_core::ability::ids::JUDGED => Color32::from_rgb(255, 225, 120),
+                    _ => color,
+                };
                 ui.small(RichText::new(format!("{name} {}", aura.timer)).color(color))
                     .on_hover_text(&aura.label);
             }

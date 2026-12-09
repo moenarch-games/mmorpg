@@ -49,7 +49,7 @@ struct Fight {
 
 /// A level 4 Warden at [`START`] with the Militia Spear in its bag.
 fn warden() -> ZoneSimulation {
-    let content = greyhaven_vale::content();
+    let content = support::instant(&greyhaven_vale::content());
     let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
     zone.add_player(PLAYER).unwrap();
     zone.apply_command(

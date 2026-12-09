@@ -72,6 +72,8 @@ export type Tooltip = {
   availability: string | null;
   /** A lent technique's practice lesson, shown beside a live availability line. */
   note: string | null;
+  /** The slot's combo lines (#1771): `Shatter: against a Chilled target, 60% more damage and consumes Chilled`. */
+  combos: readonly string[];
 };
 
 /**
@@ -98,5 +100,6 @@ export function tooltipText(ability: AbilityRecord, catalog: ContentCatalog, slo
     description: presentation?.description ?? "",
     availability: slot?.availability ?? null,
     note: slot?.learned && slot.lessonNote !== slot.availability ? slot.lessonNote : null,
+    combos: slot?.combos ?? [],
   };
 }

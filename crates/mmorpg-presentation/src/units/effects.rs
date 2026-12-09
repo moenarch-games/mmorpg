@@ -102,7 +102,7 @@ impl Condition {
         let ability = mmorpg_core::ability_by_id(ability)?;
         let class = match ability.user {
             AbilityUser::Class(class) => Some(class),
-            AbilityUser::Creature => None,
+            AbilityUser::Creature | AbilityUser::Status => None,
         };
         match (ability.aura()?.kind, ability.effect, class) {
             (AuraKind::DamageOverTime, _, Some(PlayerClass::Necromancer)) => Some(Self::Corruption),

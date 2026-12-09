@@ -4,7 +4,9 @@
 //! direction they move, or straight back when they stand still. The roll moves the body through
 //! the character controller like any other move ([`ROLL_SPEED_UNITS_PER_SECOND`] for
 //! [`ROLL_TICKS`], 4.5 m), keeps gravity and ignores movement and jump intent until it
-//! ends. It is movement only: no invulnerability and no cost, so attacks still hit mid-roll. A
+//! ends, or until a jump press past the game's cancel tick ends it ([`Roll::cancellable`]). It
+//! costs nothing; hostile damage misses it only inside the game's invulnerable window
+//! ([`Roll::invulnerable`], #1763: both windows are [`crate::Feel`] data). A
 //! roll cancels the player's cast, and a cast started mid-roll is cancelled too. After it, the
 //! player cannot roll again for [`ROLL_COOLDOWN_TICKS`]. Death, a stun, deep water or a forced
 //! move ends a roll early; its cooldown still runs.
@@ -44,6 +46,20 @@ impl Roll {
             Self::Rolling { yaw, .. } => Some(yaw),
             Self::Ready | Self::Pending | Self::Recovering { .. } => None,
         }
+    }
+
+    /// Whether hostile damage misses the roller now: a roll inside `feel`'s invulnerable window
+    /// (#1763).
+    #[must_use]
+    pub const fn invulnerable(self, feel: crate::Feel) -> bool {
+        let [from, to] = feel.roll_invulnerable_ticks;
+        matches!(self, Self::Rolling { ticks, .. } if ticks >= from && ticks < to)
+    }
+
+    /// Whether a jump press ends the roll now: a roll at or past `feel`'s cancel tick (#1763).
+    #[must_use]
+    pub const fn cancellable(self, feel: crate::Feel) -> bool {
+        matches!(self, Self::Rolling { ticks, .. } if ticks >= feel.roll_cancel_ticks)
     }
 
     /// Whether every field is within range.

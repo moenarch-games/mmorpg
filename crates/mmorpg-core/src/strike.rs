@@ -255,14 +255,20 @@ impl ZoneSimulation {
                 aim,
             },
         );
-        let effect = crate::ability_by_id(ability).map(|ability| ability.effect);
-        if let (Some(victim), Some(effect @ AbilityEffect::WeaponStrike { .. })) = (victim, effect)
+        let row = crate::ability_by_id(ability);
+        let effect = row.map(|ability| ability.effect);
+        if let (Some(victim), Some(row), Some(effect @ AbilityEffect::WeaponStrike { .. })) =
+            (victim, row, effect)
         {
+            // Its combos (#1771) answer the unit it lands on.
+            let payoff = self.combo_hit(player_id, row, victim, now)?;
             let amount = self.weapon_strike_amount(player_id, victim, effect);
-            let amount = self.stance_damage(player_id, target, amount)?;
+            let amount = self.stance_damage(player_id, target, payoff.scale(amount))?;
             let before = self.struck_health(victim);
             let practice_before = self.training_hits(player_id);
             self.player_melee_hits_at(player_id, victim, amount, false, now, Some(aim.height))?;
+            let taken = before.saturating_sub(self.struck_health(victim));
+            self.combo_leech(player_id, row, payoff, taken);
             // The landed technique banks practice for the wielded family (#915).
             if let Some(family) = self
                 .players

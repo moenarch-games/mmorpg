@@ -2668,8 +2668,30 @@ impl MovementPrediction {
         facing: u16,
     ) -> Result<(), JsError> {
         self.inner
-            .reconcile(tick, [x, y, z], [vx, vy, vz], facing)
+            .reconcile(
+                tick,
+                [x, y, z],
+                [vx, vy, vz].map(|axis| axis * mmorpg_core::physics::SUBUNITS_PER_UNIT),
+                facing,
+                mmorpg_core::Footing::STILL,
+            )
             .map(|_| ())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// Restarts from the decoded projection `id`'s own body and the viewer's footing (#1763)
+    /// and replays what was sent since; nothing when the store lacks it.
+    #[wasm_bindgen(js_name = reconcileProjection)]
+    pub fn reconcile_projection(
+        &mut self,
+        store: &ProjectionStore,
+        id: u32,
+    ) -> Result<(), JsError> {
+        let Some(snapshot) = store.0.get(id) else {
+            return Ok(());
+        };
+        self.inner
+            .reconcile_snapshot(&snapshot)
             .map_err(|error| JsError::new(&error.to_string()))
     }
 

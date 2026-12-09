@@ -126,6 +126,7 @@ mod tests {
                 remaining: 10,
                 total: 20,
             }),
+            combo_ready: false,
         };
         let hud = CombatHud {
             resource: Some(ResourceView {

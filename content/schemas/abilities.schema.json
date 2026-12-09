@@ -2,7 +2,7 @@
   "$defs": {
     "AbilitySource": {
       "additionalProperties": false,
-      "description": "One ability. Durations are milliseconds and lengths game units (centimetres); a class\nability names its learn level and cost, a creature's has neither.",
+      "description": "One ability. Durations are milliseconds and lengths game units (centimetres); a class\nability names its learn level and cost, a creature's has neither, and a status (#1771) has\nno range either.",
       "properties": {
         "cast_ms": {
           "default": null,
@@ -22,6 +22,13 @@
             "integer",
             "null"
           ]
+        },
+        "combos": {
+          "description": "Its combos (#1771): \"if the unit it lands on bears this, the hit gains that\".",
+          "items": {
+            "$ref": "#/$defs/ComboSource"
+          },
+          "type": "array"
         },
         "cooldown_ms": {
           "default": 0,
@@ -74,15 +81,111 @@
           ]
         },
         "range": {
-          "$ref": "#/$defs/RangeSource"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RangeSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "id",
         "name",
-        "range",
         "effect"
       ],
+      "type": "object"
+    },
+    "ComboSource": {
+      "additionalProperties": false,
+      "description": "One combo (#1771): an optional condition and the payoffs it unlocks. Omitted payoffs are\nneutral.",
+      "properties": {
+        "apply": {
+          "default": null,
+          "description": "A status's string ID.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "consume": {
+          "default": false,
+          "type": "boolean"
+        },
+        "cooldown_percent": {
+          "default": null,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "damage_percent": {
+          "default": null,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "detonate": {
+          "default": false,
+          "type": "boolean"
+        },
+        "extra_jumps": {
+          "default": 0,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "leech_percent": {
+          "default": 0,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "default": null,
+          "description": "The tooltip's name for it: `Shatter`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "refresh": {
+          "default": false,
+          "type": "boolean"
+        },
+        "refund": {
+          "default": 0,
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "when": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhenSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Without it the payoff always applies."
+        }
+      },
       "type": "object"
     },
     "EffectSource": {
@@ -1293,6 +1396,44 @@
             "kind"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A shared status (#1771): Chilled, Exposed or Judged.",
+          "properties": {
+            "duration_ms": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "status",
+              "type": "string"
+            },
+            "percent": {
+              "default": 0,
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "$ref": "#/$defs/StatusSource"
+            },
+            "windup_percent": {
+              "default": 0,
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "status",
+            "duration_ms"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -1368,12 +1509,59 @@
         }
       ]
     },
+    "StatusSource": {
+      "description": "An aura kind as content names it.",
+      "enum": [
+        "damage-over-time",
+        "heal-over-time",
+        "absorb",
+        "root",
+        "snare",
+        "stun",
+        "haste",
+        "corpse",
+        "shapeshift",
+        "chilled",
+        "exposed",
+        "judged"
+      ],
+      "type": "string"
+    },
     "TerrainSource": {
       "enum": [
         "ice-wall",
         "earth-pillar"
       ],
       "type": "string"
+    },
+    "WhenSource": {
+      "description": "A combo's condition: `{ \"status\": \"root\" }` (any caster's) or `{ \"aura\": \"serpent-sting\" }`\n(the caster's own).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "$ref": "#/$defs/StatusSource"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "aura": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "aura"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",

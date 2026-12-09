@@ -25,7 +25,8 @@
       "cost": 15,
       "cooldown_ms": 12000,
       "range": "melee",
-      "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 0 }
+      "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 0 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
     },
     "adrenaline-rush": {
       "id": 33,
@@ -55,7 +56,8 @@
       "cooldown_ms": 12000,
       "range": { "hostile": 3000 },
       "projectile": "flask",
-      "effect": { "kind": "splash", "base": 24, "per_level": 4, "radius": 300, "duration_ms": 9000, "period_ms": 3000 }
+      "effect": { "kind": "splash", "base": 24, "per_level": 4, "radius": 300, "duration_ms": 9000, "period_ms": 3000 },
+      "combos": [{ "name": "Envenom", "when": { "aura": "poisoned-blade" }, "detonate": true }]
     },
     "blasting-bomb": {
       "id": 44,

@@ -825,9 +825,15 @@ mod tests {
     fn recovery_replays_combat_intents_onto_the_hosted_content() {
         use mmorpg_core::{EntityRef, NpcId};
         let zone_id = ZoneId::new(1);
+        // On the instant walk (#1763): the swing pressed with the first step is a running strike
+        // only when that step is already at a run.
+        let content = std::sync::Arc::new(
+            (*mmorpg_core::greyhaven_vale::content())
+                .clone()
+                .with_movement_feel(mmorpg_core::WalkFeel::INSTANT),
+        );
         let hosted = || {
-            ZoneGameServerAdapter::with_content(zone_id, mmorpg_core::greyhaven_vale::content())
-                .unwrap()
+            ZoneGameServerAdapter::with_content(zone_id, std::sync::Arc::clone(&content)).unwrap()
         };
         let token = ReconnectToken([3; RECONNECT_TOKEN_BYTES]);
         let mut runtime = MatchRuntime::new_with_replay_capture(hosted(), 120);
@@ -887,10 +893,7 @@ mod tests {
                 .len(),
             "the vale's creatures are hosted"
         );
-        assert_eq!(
-            canonical.content_revision,
-            mmorpg_core::greyhaven_vale::content().revision()
-        );
+        assert_eq!(canonical.content_revision, content.revision());
     }
 
     #[test]
@@ -973,32 +976,35 @@ mod tests {
         let first_snapshot = decode_snapshot(&first_snapshot.payload).unwrap();
         let second_snapshot = decode_snapshot(&second_snapshot.payload).unwrap();
 
-        // Each first player starts on spawn slot 0 of the hosted vale.
+        // Each first player starts on spawn slot 0 of the hosted vale, and runs up the movement
+        // feel's start ramp (#1763): `ticks` of it from `from`, rounded to the wire's whole units.
         let [spawn_x, spawn_z] = mmorpg_core::greyhaven_vale::SPAWN_GRID.origin;
+        let ramp = |from: i32, ticks: u32, sign: f32| {
+            let feel = mmorpg_core::greyhaven_vale::content().movement_feel();
+            let run = mmorpg_core::RUN_SPEED_SUBUNITS_PER_TICK;
+            let mut drive = [0, 0];
+            let mut covered = 0;
+            for _ in 0..ticks {
+                drive = mmorpg_core::feel::drive(feel, run, drive, [run, 0], true);
+                covered += drive[0];
+            }
+            #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+            let at = (from as f32
+                + sign * covered as f32 / mmorpg_core::physics::SUBUNITS_PER_UNIT as f32)
+                .round() as i32;
+            at
+        };
         assert_eq!(first_snapshot.zone_id, first_zone);
         assert_eq!(first_snapshot.tick, 3);
         assert_eq!(
             first_snapshot.entities[0].position,
-            // Three ticks at the run speed, rounded to the wire's whole units.
-            [
-                ({
-                    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-                    let run = 3.0 * mmorpg_core::RUN_SPEED_SUBUNITS_PER_TICK as f32
-                        / mmorpg_core::physics::SUBUNITS_PER_UNIT as f32;
-                    #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-                    let x = (spawn_x as f32 + run).round() as i32;
-                    x
-                }),
-                90,
-                spawn_z
-            ]
+            [ramp(spawn_x, 3, 1.0), 90, spawn_z]
         );
         assert_eq!(second_snapshot.zone_id, second_zone);
         assert_eq!(second_snapshot.tick, 1);
         assert_eq!(
             second_snapshot.entities[0].position,
-            // One tick at the run speed (10.5 units), rounded on the wire.
-            [spawn_x, 90, spawn_z - 10]
+            [spawn_x, 90, ramp(spawn_z, 1, -1.0)]
         );
     }
 

@@ -37,11 +37,13 @@ impl AbilityId {
 }
 
 /// Who may use an ability: a class from its unlock level, or a creature
-/// whose template content binds it.
+/// whose template content binds it. A status (#1771) is used by no one: it is the aura a
+/// combo applies (`content/abilities/statuses.json`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AbilityUser {
     Class(PlayerClass),
     Creature,
+    Status,
 }
 
 /// Instant, a cast that resolves when complete, or a channel that pulses
@@ -110,6 +112,13 @@ pub enum AuraKind {
     /// The Druid's wolf form (#957): `amount` is the movement speed bonus in percent, and
     /// only the form's own abilities may be used while it rests on the bearer.
     Shapeshift,
+    /// Chilled (#1771): `amount` slows movement in percent like a snare, and a creature's
+    /// attack wind-ups run [`AbilityEffect::Status`]'s `windup_percent` longer.
+    Chilled,
+    /// Exposed (#1771): the bearer takes `amount` percent more damage from everyone.
+    Exposed,
+    /// Judged (#1771): a Cleric's mark that Holy Beam pays off; it does nothing by itself.
+    Judged,
 }
 
 impl AuraKind {
@@ -125,6 +134,9 @@ impl AuraKind {
             Self::Haste => 7,
             Self::Corpse => 8,
             Self::Shapeshift => 9,
+            Self::Chilled => 10,
+            Self::Exposed => 11,
+            Self::Judged => 12,
         }
     }
 
@@ -140,6 +152,9 @@ impl AuraKind {
             7 => Some(Self::Haste),
             8 => Some(Self::Corpse),
             9 => Some(Self::Shapeshift),
+            10 => Some(Self::Chilled),
+            11 => Some(Self::Exposed),
+            12 => Some(Self::Judged),
             _ => None,
         }
     }
@@ -156,6 +171,9 @@ impl AuraKind {
             Self::Haste => "haste",
             Self::Corpse => "corpse",
             Self::Shapeshift => "shapeshift",
+            Self::Chilled => "chilled",
+            Self::Exposed => "exposed",
+            Self::Judged => "judged",
         }
     }
 }
@@ -393,6 +411,53 @@ pub enum AbilityEffect {
     /// partner content binds to the caller ([`crate::ZoneContent::with_signal_calls`]) engages the
     /// caller's threat leader. Any interruption puts the call off for its whole cooldown.
     SignalCall,
+    /// A shared status (#1771), applied only by a combo: an aura of `kind` (Chilled, Exposed or
+    /// Judged) whose amount is `percent`; Chilled also lengthens a creature's attack wind-ups
+    /// by `windup_percent`.
+    Status {
+        kind: AuraKind,
+        percent: u16,
+        windup_percent: u16,
+        duration: u16,
+    },
+}
+
+/// What a combo looks for on the unit its ability lands on (#1771).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ComboCondition {
+    /// An aura of this kind, from anyone: a Root from Frost Nova or Entangling Roots alike.
+    Kind(AuraKind),
+    /// The aura of this ability that the caster itself put there: its own Serpent Sting.
+    Own(AbilityId),
+}
+
+/// A combo (#1771, Atlas 5.2.i1771): one data-driven "condition → payoff" rule of an ability.
+/// When `condition` holds on the unit the ability lands on (always, without one), the payoff
+/// applies to that hit. Every other field is a payoff; the neutral values (100 percent, 0,
+/// `false`, `None`) change nothing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Combo {
+    /// The tooltip's name for it: `Shatter`.
+    pub name: Option<&'static str>,
+    pub condition: Option<ComboCondition>,
+    /// The hit's damage in percent.
+    pub damage_percent: u16,
+    /// The ability's own running cooldown, in percent, once it lands.
+    pub cooldown_percent: u16,
+    /// More jumps for a chain.
+    pub extra_jumps: u8,
+    /// Class resource given back.
+    pub refund: u16,
+    /// The caster heals by this percent of the health the hit took.
+    pub leech_percent: u16,
+    /// Removes the matched auras.
+    pub consume: bool,
+    /// Deals the matched damage over time's undelivered rest at once, and removes it.
+    pub detonate: bool,
+    /// Starts the matched aura over at its whole duration.
+    pub refresh: bool,
+    /// Puts this status's aura (an [`AbilityUser::Status`] row) on the unit, from the caster.
+    pub apply: Option<AbilityId>,
 }
 
 /// How long a corrupted victim's corpse stays spendable for its Necromancer (#935): 10 s.
@@ -413,6 +478,8 @@ pub struct Ability {
     pub effect: AbilityEffect,
     /// The projectile that carries the effect to the target (#286); `None` lands at once.
     pub projectile: Option<crate::ProjectileKind>,
+    /// Its combos (#1771), checked in order on every unit it lands on.
+    pub combos: &'static [Combo],
 }
 
 impl Ability {
@@ -440,6 +507,7 @@ impl Ability {
             AbilityEffect::Absorb { duration, .. } => (AuraKind::Absorb, duration, 0),
             AbilityEffect::RaiseDead { .. } => (AuraKind::Corpse, CORPSE_WINDOW_TICKS, 0),
             AbilityEffect::Shapeshift { duration, .. } => (AuraKind::Shapeshift, duration, 0),
+            AbilityEffect::Status { kind, duration, .. } => (kind, duration, 0),
             AbilityEffect::WeaponStrike { .. }
             | AbilityEffect::Cleave { .. }
             | AbilityEffect::Bolt { .. }
@@ -565,6 +633,17 @@ pub(crate) fn learned(class: PlayerClass, level: u8, id: AbilityId) -> Option<&'
         .filter(|ability| ability.user == AbilityUser::Class(class) && ability.level <= level)
 }
 
+/// Whether `class` at `level` has learned an ability whose combo applies status `status` (#1771).
+pub(crate) fn applied_by(class: PlayerClass, level: u8, status: AbilityId) -> bool {
+    ABILITY_CATALOG.iter().any(|ability| {
+        ability
+            .combos
+            .iter()
+            .any(|combo| combo.apply == Some(status))
+            && learned(class, level, ability.id).is_some()
+    })
+}
+
 /// `value` + `per_level` × (level − 1), saturating.
 pub(crate) const fn scaled(value: u16, per_level: u16, level: u8) -> u16 {
     value.saturating_add(per_level.saturating_mul(level.saturating_sub(1) as u16))
@@ -595,7 +674,10 @@ mod tests {
             }
         }
         assert_eq!(ability_by_id(AbilityId::new(0)), None);
-        assert_eq!(ability_by_id(AbilityId::new(62)), None);
+        assert_eq!(
+            ability_by_id(AbilityId::new(ABILITY_CATALOG.len() as u32 + 1)),
+            None
+        );
         // Each class has at most MAX_COOLDOWNS abilities with a cooldown.
         for &class in PlayerClass::VARIANTS {
             let cooldowns = ABILITY_CATALOG

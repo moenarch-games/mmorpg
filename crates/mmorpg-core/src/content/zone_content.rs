@@ -57,6 +57,10 @@ pub struct ZoneContent {
     simulation_fingerprint: u64,
     character_persistence: CharacterPersistence,
     training_yard: Option<crate::training::Yard>,
+    /// The walk, jump and roll feel players move by (#1763): the instant walk for content built in
+    /// code, the tuning file's for the authored zones, or a tool's
+    /// ([`Self::with_movement_feel`]); part of the revision.
+    movement_feel: sim_movement::Feel,
     player_combat: PlayerCombatPolicy,
     /// Timed swings and clashes (#679); `None` resolves strikes at once.
     timed_combat: Option<crate::TimedCombat>,
@@ -271,6 +275,7 @@ impl ZoneContent {
             simulation_fingerprint: 0,
             character_persistence: CharacterPersistence::Durable,
             training_yard: None,
+            movement_feel: sim_movement::Feel::INSTANT,
             player_combat: PlayerCombatPolicy::Safe,
             timed_combat: None,
             hit_rewind: None,
@@ -357,6 +362,7 @@ impl ZoneContent {
             simulation_fingerprint: 0,
             character_persistence: CharacterPersistence::Durable,
             training_yard: None,
+            movement_feel: sim_movement::Feel::INSTANT,
             player_combat: PlayerCombatPolicy::Safe,
             timed_combat: None,
             hit_rewind: None,
@@ -479,6 +485,25 @@ impl ZoneContent {
     #[must_use]
     pub const fn hit_rewind(&self) -> Option<crate::HitRewind> {
         self.hit_rewind
+    }
+
+    /// This content with players moving by `feel` (#1763): the authored zones take the tuning
+    /// file's ([`crate::movement_feel`]); content built in code keeps the instant walk
+    /// ([`sim_movement::Feel::INSTANT`]) unless it names one, as the feel report and tests do. The
+    /// revision records it. An invalid feel keeps the current one.
+    #[must_use]
+    pub fn with_movement_feel(mut self, feel: sim_movement::Feel) -> Self {
+        if feel.is_valid() {
+            self.movement_feel = feel;
+            self.fingerprint = self.compute_fingerprint();
+        }
+        self
+    }
+
+    /// The walk, jump and roll feel players move by (#1763).
+    #[must_use]
+    pub const fn movement_feel(&self) -> sim_movement::Feel {
+        self.movement_feel
     }
 
     #[must_use]
@@ -2091,6 +2116,11 @@ impl ZoneContent {
         hash.u64(self.compute_yard_fingerprint());
         hash.len(tuning.len());
         for &word in tuning {
+            hash.u64(word);
+        }
+        // The authoritative movement feel (#1763) binds recovery and prediction to its rules.
+        hash.bytes(b"mmorpg.zone-content/movement-feel-v1");
+        for word in super::feel::fingerprint(self.movement_feel) {
             hash.u64(word);
         }
         hash.finish()

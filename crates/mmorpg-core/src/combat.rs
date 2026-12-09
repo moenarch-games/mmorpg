@@ -1154,6 +1154,8 @@ impl ZoneSimulation {
             );
             return self.engage(creature_id, source, true);
         }
+        // Exposed (#1771) takes more from everyone.
+        let amount = self.exposed(target, amount);
         if self.is_training_dummy(target) {
             // Damage still goes through the attack's hit, guard and absorption rules. A
             // dummy reports the result without losing health, entering combat or paying out.
@@ -1312,15 +1314,15 @@ impl ZoneSimulation {
             return Ok(());
         }
         let target = EntityRef::Player(player_id);
-        if !self
-            .players
-            .get(&player_id)
-            .is_some_and(|player| player.is_alive())
-            || self.combat_blocked(source, target)
+        // A dodge roll inside the feel's invulnerable window evades the blow (#1763).
+        if !self.players.get(&player_id).is_some_and(|player| {
+            player.is_alive() && !player.roll.invulnerable(self.content.movement_feel())
+        }) || self.combat_blocked(source, target)
         {
             return Ok(());
         }
         self.end_training(player_id);
+        let amount = self.exposed(target, amount);
         let left = self.absorb(target, source, amount);
         let Some(player) = self.players.get_mut(&player_id) else {
             return Ok(());
@@ -1406,7 +1408,10 @@ impl ZoneSimulation {
             if held {
                 return Ok(());
             }
-            pending.contact = pending.contact.saturating_sub(1);
+            // Chilled (#1771) holds the countdown on some ticks: the wind-up runs longer.
+            if !crate::synergy::windup_held(&creature.auras, self.tick) {
+                pending.contact = pending.contact.saturating_sub(1);
+            }
             if pending.contact > 0 {
                 creature.attack = Some(pending);
                 return Ok(());
@@ -2058,6 +2063,7 @@ impl ZoneSimulation {
             player.jump_pending = false;
             player.roll = crate::Roll::Ready;
             player.tail = None;
+            player.footing = sim_movement::Footing::STILL;
             player.guard = crate::GuardState::default();
         });
         self.notify(player_id, ZoneEvent::Died { entity, killer });

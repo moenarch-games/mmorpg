@@ -6,8 +6,8 @@
 //! zone answers every `UseAbility` itself.
 use mmorpg_core::{
     ABILITY_CATALOG, Ability, AbilityId, AbilityRange, AbilityUser, AuraKind, AuraView, CastView,
-    Cooldown, EntityRef, PlayerClass, ResourceKind, ResourceView, TICK_HZ, ViewerState,
-    ZoneContent, ZoneSnapshot, ability_by_id, trig, unit,
+    ComboCondition, Cooldown, EntityRef, PlayerClass, ResourceKind, ResourceView, TICK_HZ,
+    ViewerState, ZoneContent, ZoneSnapshot, ability_by_id, trig, unit,
 };
 
 /// At most this many abilities sit on the action bar: two rows, the second reached with Shift
@@ -82,6 +82,9 @@ pub struct SlotState {
     /// A stagger or a fall holds the viewer's actions (#1627): the slot cannot be used now.
     pub held: bool,
     pub cooldown: Option<SlotCooldown>,
+    /// A conditional combo of the ability holds on the current target (#1771): the slot
+    /// highlights. A hint from the projection; the zone decides when the ability lands.
+    pub combo_ready: bool,
 }
 
 /// The tooltip range line for an ability, from its authoritative catalog range (#1013): `Self`,
@@ -239,6 +242,7 @@ pub fn slot_state(
             cooldowns,
             [viewer.global_cooldown, viewer.global_cooldown_total],
         ),
+        combo_ready: false,
     }
 }
 
@@ -391,7 +395,10 @@ impl CombatHud {
             .filter_map(|ability| ability_by_id(AbilityId::new(ability)))
             .map(|ability| {
                 let distance = distance.filter(|_| aims_at_selection(snapshot, ability));
-                slot_state(ability, viewer, &snapshot.cooldowns, distance)
+                SlotState {
+                    combo_ready: combo_ready(ability, &snapshot.target_detail.auras),
+                    ..slot_state(ability, viewer, &snapshot.cooldowns, distance)
+                }
             })
             .collect();
         Self {
@@ -454,9 +461,13 @@ pub const fn aura_polarity(kind: AuraKind) -> AuraPolarity {
         | AuraKind::Haste
         | AuraKind::Corpse
         | AuraKind::Shapeshift => AuraPolarity::Buff,
-        AuraKind::DamageOverTime | AuraKind::Root | AuraKind::Snare | AuraKind::Stun => {
-            AuraPolarity::Debuff
-        }
+        AuraKind::DamageOverTime
+        | AuraKind::Root
+        | AuraKind::Snare
+        | AuraKind::Stun
+        | AuraKind::Chilled
+        | AuraKind::Exposed
+        | AuraKind::Judged => AuraPolarity::Debuff,
     }
 }
 
@@ -474,7 +485,134 @@ pub fn aura_effect_text(aura: AuraView) -> String {
         AuraKind::Haste => format!("Attacks {amount}% faster"),
         AuraKind::Corpse => "A fresh corpse to raise or burst".to_owned(),
         AuraKind::Shapeshift => "In wolf form".to_owned(),
+        AuraKind::Chilled => format!("Slowed by {amount}%, slower to wind up attacks"),
+        AuraKind::Exposed => format!("Takes {amount}% more damage"),
+        AuraKind::Judged => "Marked for Holy Beam".to_owned(),
     }
+}
+
+/// How a combo's condition names the target (#1771): `Rooted`, `Chilled`.
+#[must_use]
+pub const fn status_title(kind: AuraKind) -> &'static str {
+    match kind {
+        AuraKind::DamageOverTime => "Afflicted",
+        AuraKind::HealOverTime => "Renewing",
+        AuraKind::Absorb => "Shielded",
+        AuraKind::Root => "Rooted",
+        AuraKind::Snare => "Snared",
+        AuraKind::Stun => "Stunned",
+        AuraKind::Haste => "Hasted",
+        AuraKind::Corpse => "Fallen",
+        AuraKind::Shapeshift => "Shapeshifted",
+        AuraKind::Chilled => "Chilled",
+        AuraKind::Exposed => "Exposed",
+        AuraKind::Judged => "Judged",
+    }
+}
+
+/// Whether a conditional combo of `ability` holds on a target bearing `auras` (#1771), the
+/// action bar's highlight. The projection names no aura's caster, so a combo on the caster's own
+/// aura (its Serpent Sting) lights for anyone's; the zone checks the caster when it lands.
+#[must_use]
+pub fn combo_ready(ability: &Ability, auras: &[AuraView]) -> bool {
+    ability.combos.iter().any(|combo| match combo.condition {
+        None => false,
+        Some(ComboCondition::Kind(kind)) => auras.iter().any(|aura| aura.kind == kind),
+        Some(ComboCondition::Own(own)) => auras.iter().any(|aura| aura.ability == own),
+    })
+}
+
+/// The tooltip's line for each combo of `ability` (#1771), the same in both clients:
+/// `Shatter: against a Chilled target, 60% more damage and consumes Chilled`.
+#[must_use]
+pub fn combo_lines(ability: &Ability) -> Vec<String> {
+    let resource = match ability.user {
+        AbilityUser::Class(class) => resource_title(class.resource()),
+        AbilityUser::Creature | AbilityUser::Status => "resource",
+    };
+    let name_of = |id: AbilityId| ability_by_id(id).map_or("its aura", |row| row.name);
+    ability
+        .combos
+        .iter()
+        .map(|combo| {
+            let (when, matched) = match combo.condition {
+                None => (None, String::new()),
+                Some(ComboCondition::Kind(kind)) => (
+                    Some(format!("against a {} target", status_title(kind))),
+                    status_title(kind).to_owned(),
+                ),
+                Some(ComboCondition::Own(own)) => (
+                    Some(format!("against your {}", name_of(own))),
+                    name_of(own).to_owned(),
+                ),
+            };
+            let mut payoffs = Vec::new();
+            if combo.cooldown_percent < 100 {
+                payoffs.push(format!(
+                    "{}% of its cooldown back",
+                    100 - combo.cooldown_percent
+                ));
+            }
+            match combo.damage_percent {
+                100 => {}
+                more if more > 100 => payoffs.push(format!("{}% more damage", more - 100)),
+                less => payoffs.push(format!("{}% less damage", 100 - less)),
+            }
+            if combo.extra_jumps > 0 {
+                let plural = if combo.extra_jumps == 1 { "" } else { "s" };
+                payoffs.push(format!(
+                    "jumps to {} more target{plural}",
+                    combo.extra_jumps
+                ));
+            }
+            if combo.refund > 0 {
+                payoffs.push(format!("refunds {} {resource}", combo.refund));
+            }
+            if combo.leech_percent > 0 {
+                payoffs.push(format!(
+                    "heals you for {}% of the damage",
+                    combo.leech_percent
+                ));
+            }
+            if combo.detonate {
+                payoffs.push(format!("deals the rest of {matched} at once"));
+            } else if combo.consume {
+                payoffs.push(format!("consumes {matched}"));
+            }
+            if combo.refresh {
+                payoffs.push(format!("refreshes {matched}"));
+            }
+            if let Some(status) = combo.apply.and_then(ability_by_id) {
+                payoffs.push(match status.aura().map(|spec| spec.kind) {
+                    Some(kind @ (AuraKind::Chilled | AuraKind::Exposed | AuraKind::Judged)) => {
+                        format!("leaves the target {}", status_title(kind))
+                    }
+                    _ => format!("inflicts {}", status.name),
+                });
+            }
+            let payoff = match payoffs.split_last() {
+                None => String::new(),
+                Some((last, [])) => last.clone(),
+                Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+            };
+            let line = match when {
+                Some(when) => format!("{when}, {payoff}"),
+                None => payoff,
+            };
+            match combo.name {
+                Some(name) => format!("{name}: {line}"),
+                None => capitalised(&line),
+            }
+        })
+        .collect()
+}
+
+/// `text` with its first letter upper-case.
+fn capitalised(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
 }
 
 /// One aura icon of a unit frame.
@@ -809,6 +947,57 @@ mod tests {
     }
 
     #[test]
+    fn combos_read_as_tooltip_lines_and_light_their_slot_on_a_ready_target() {
+        use mmorpg_core::ability::ids;
+        let row = |id: AbilityId| ability_by_id(id).unwrap();
+        assert_eq!(
+            combo_lines(row(ids::FIRE_BLAST)),
+            ["Shatter: against a Chilled target, 60% more damage and consumes Chilled"]
+        );
+        assert_eq!(
+            combo_lines(row(ids::PIERCING_SHOT)),
+            ["Venom Burst: against your Serpent Sting, deals the rest of Serpent Sting at once"]
+        );
+        assert_eq!(
+            combo_lines(row(ids::SHIELD_BASH)),
+            ["Opening: leaves the target Exposed"]
+        );
+        assert_eq!(
+            combo_lines(row(ids::FROST_NOVA)),
+            ["Leaves the target Chilled"]
+        );
+        assert_eq!(
+            combo_lines(row(ids::HEROIC_STRIKE)),
+            ["Punish: against a Stunned target, refunds 8 Rage"]
+        );
+        assert_eq!(
+            combo_lines(row(ids::AIMED_SHOT)),
+            ["Steady Aim: against a Snared target, 50% of its cooldown back"]
+        );
+        assert!(combo_lines(row(ids::FIREBOLT)).is_empty());
+
+        let view = |ability: AbilityId, kind| AuraView {
+            ability,
+            kind,
+            remaining: 60,
+            amount: 0,
+        };
+        let chilled = [view(ids::CHILLED, AuraKind::Chilled)];
+        assert!(combo_ready(row(ids::FIRE_BLAST), &chilled));
+        assert!(!combo_ready(row(ids::FIRE_BLAST), &[]));
+        // Any root lights Wrath; an unconditional combo never lights.
+        assert!(combo_ready(
+            row(ids::WRATH),
+            &[view(ids::FROST_NOVA, AuraKind::Root)]
+        ));
+        assert!(!combo_ready(row(ids::SHIELD_BASH), &chilled));
+        assert!(combo_ready(
+            row(ids::PIERCING_SHOT),
+            &[view(ids::SERPENT_STING, AuraKind::DamageOverTime)]
+        ));
+    }
+
+    #[test]
     fn auras_split_by_polarity_longest_first_with_named_effects() {
         let aura = |ability, kind, remaining, amount| AuraView {
             ability: AbilityId::new(ability),
@@ -866,6 +1055,7 @@ mod tests {
             casting: false,
             held: false,
             cooldown: None,
+            combo_ready: false,
         };
         let labels = slot_labels(&slot, &content);
         assert_eq!(labels.badge, "Trainer");
@@ -1025,6 +1215,7 @@ mod tests {
             casting: false,
             held: false,
             cooldown: None,
+            combo_ready: false,
         };
         let labels = slot_labels(&slot, &content);
         assert_eq!(

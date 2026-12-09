@@ -66,6 +66,11 @@ const FIGHT_SPAWNS: [u32; 16] = [
     500, 502, 504, 505,
 ];
 
+/// The crowded fight's bots' level: only the one or two bots beside each rat reach it, and at
+/// level 1 none finished its rat within the horizon once creatures got tougher (#1765) and
+/// movement ramps up and down (#1763), leaving the crowd's projections without a death.
+const CROWD_LEVEL: u8 = 2;
+
 /// Fight slots step this far (units) from a blocked one: a player's width and a little.
 const SLOT_STEP_UNITS: i32 = 65;
 /// Most a fight slot's resting height may differ from its neighbours' one slot step away. The
@@ -183,7 +188,15 @@ pub fn initial_zone(fixture: Fixture) -> Result<ZoneSimulation, Box<dyn Error>> 
             inventory: mmorpg_core::Inventory::default(),
             inventory_revision: 1,
             equipment: mmorpg_core::Equipment::default(),
-            combat: CanonicalPlayerCombat::default(),
+            combat: if fixture.crowded {
+                CanonicalPlayerCombat {
+                    level: CROWD_LEVEL,
+                    health: mmorpg_core::unit::player_max_health(CROWD_LEVEL),
+                    ..CanonicalPlayerCombat::default()
+                }
+            } else {
+                CanonicalPlayerCombat::default()
+            },
             chat_ready_at: 0,
             chat: Vec::new(),
             quests: mmorpg_core::QuestLog::default(),

@@ -18,8 +18,9 @@ use mmorpg_game_server::durable_commit::{self, CommitWork};
 const ZONE: ZoneId = ZoneId::new(1);
 /// Ticks newly admitted characters get to come to rest on the spawn line.
 const SETTLE_TICKS: u32 = 300;
-/// Ticks the moving characters walk off the spawn line between the two commits.
-const WALK_TICKS: u32 = 6;
+/// Ticks the moving characters walk off the spawn line between the two commits: past a body's
+/// width, with the walk's start ramp (#1763), so the next admissions land on a clear line.
+const WALK_TICKS: u32 = 10;
 
 type Error = Box<dyn std::error::Error>;
 
@@ -91,9 +92,10 @@ impl Zone {
         .collect();
         let walkers: Vec<_> = self.sessions.iter().copied().take(moving).collect();
         for &lease in &walkers {
+            // East (left of +Z) into the open plaza: five walks west reach the scenery.
             let walk = ZoneCommand::Move {
                 forward: 0,
-                strafe: 1,
+                strafe: -1,
                 facing: 0,
             };
             self.command(lease, walk)?;

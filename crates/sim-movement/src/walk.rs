@@ -2,8 +2,9 @@
 //! intent into the controller velocity it asks the physics world for.
 //!
 //! - Horizontal: the forward and strafe signs pick one of eight directions around the yaw,
-//!   moved at the forward speed, or the backward speed whenever the intent has a backward
-//!   component. No intent stands still.
+//!   moved at the forward speed, the backward speed whenever the intent has a backward
+//!   component, or the strafe speed for pure sideways intent. No intent stands still. How the
+//!   body gets to that velocity over ticks is [`crate::feel`]'s (#1763).
 //! - Vertical: a jump sets the jump speed only while [`World::grounded`] or cradled between steep
 //!   faces ([`crate::cradle`], #1526); otherwise the body keeps the vertical velocity the last step
 //!   realized, and a cradled body has none. Gravity is the world's own (given to
@@ -37,19 +38,22 @@ pub struct Intent {
 /// Speeds the step moves at, in subunits per tick.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Speeds {
-    /// Forward, strafe and forward-diagonal intent.
+    /// Forward and forward-diagonal intent.
     pub forward: i32,
     /// Any intent with a backward component.
     pub backward: i32,
+    /// Pure strafing: sideways intent without a forward or backward component (#1763).
+    pub strafe: i32,
     /// The upward velocity a grounded jump sets.
     pub jump: i32,
 }
 
 impl Speeds {
-    /// The run, backpedal and jump speeds this crate defines.
+    /// The run, backpedal and jump speeds this crate defines, strafing at the run speed.
     pub const RUN: Self = Self {
         forward: RUN_SPEED_SUBUNITS_PER_TICK,
         backward: BACKPEDAL_SPEED_SUBUNITS_PER_TICK,
+        strafe: RUN_SPEED_SUBUNITS_PER_TICK,
         jump: JUMP_VELOCITY_SUBUNITS_PER_TICK,
     };
 }
@@ -93,6 +97,8 @@ pub fn walk_velocity(intent: Intent, speeds: Speeds) -> Option<[i32; 2]> {
     };
     let speed = if intent.forward < 0 {
         speeds.backward
+    } else if intent.forward == 0 {
+        speeds.strafe
     } else {
         speeds.forward
     };

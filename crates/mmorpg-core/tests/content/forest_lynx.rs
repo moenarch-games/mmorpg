@@ -48,6 +48,8 @@ struct Tick {
 fn fight(ticks: usize) -> Vec<Tick> {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(7), content()).unwrap();
     zone.add_player(1).unwrap();
+    // A player of the creature's band outlasts the attacks the test watches (#1765).
+    let mut zone = support::classes::at_level(zone, 1, 5);
     zone.apply_command(1, 1, arena::walk(NORTHWARD)).unwrap();
     let mut engaged = None;
     let mut seen = Vec::new();

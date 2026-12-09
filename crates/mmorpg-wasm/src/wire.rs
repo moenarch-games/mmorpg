@@ -133,7 +133,10 @@ mirror!(
         Stun,
         Haste,
         Corpse,
-        Shapeshift
+        Shapeshift,
+        Chilled,
+        Exposed,
+        Judged
     }
 );
 mirror!(
@@ -2670,6 +2673,10 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
                         progress: viewer.spear_practice,
                     },
                 },
+                // The page never sees the walk's footing (#1763): its predictor reconciles from
+                // the decoded projection.
+                footing: core::Footing::STILL,
+                velocity: [0; 3],
                 waystones,
                 discoveries: viewer
                     .discoveries

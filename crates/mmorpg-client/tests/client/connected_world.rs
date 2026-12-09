@@ -1396,6 +1396,13 @@ async fn durable_character_resumes_after_logout_and_host_restart() -> Result<(),
             .await
             .map_err(|error| format!("receive durable snapshot: {error}"))?;
     }
+    // The body stands once its stop ramp (#1763) has run.
+    for _ in 0..=greyhaven_vale::content().movement_feel().stop_ticks {
+        moved = client
+            .receive_snapshot()
+            .await
+            .map_err(|error| format!("receive durable snapshot: {error}"))?;
+    }
     let position = moved
         .entities
         .iter()

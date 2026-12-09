@@ -442,6 +442,8 @@ export class ClassHud {
     setData(button, "gcd", state.cooldown?.kind === "gcd" ? "true" : null);
     // A stagger or a fall holds every action (#1627).
     setData(button, "held", state.held ? "true" : null);
+    // A combo whose condition holds on the target (#1771) rims the slot.
+    setData(button, "combo", state.learned && state.comboReady ? "ready" : null);
     const degrees = state.cooldown ? sweepDegrees(state.cooldown.remaining, state.cooldown.total) : 0;
     setStyle(button, "--sweep", `${degrees.toFixed(1)}deg`);
     const seconds = state.cooldown?.seconds ?? null;
@@ -477,6 +479,13 @@ export class ClassHud {
       const description = document.createElement("p");
       description.textContent = tip.description;
       tooltip.append(description);
+    }
+    // Its combos (#1771), the shared lines `mmorpg-client-model` words.
+    for (const line of tip.combos) {
+      const combo = document.createElement("span");
+      combo.className = "tooltip-combo";
+      combo.textContent = line;
+      tooltip.append(combo);
     }
     if (id === HEROIC_STRIKE_ABILITY) {
       // One ability, two inputs: the directed mode shares this slot's Rage, cooldowns and unlock.

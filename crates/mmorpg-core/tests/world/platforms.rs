@@ -47,7 +47,8 @@ fn the_mill_hoist_lifts_a_player_to_the_gallery_and_sinks_without_them() {
         );
     }
     assert_eq!(hoist.phase_at(top).0, PlatformPhase::AtHigh);
-    // Off east onto the gallery, clear of the authored axle and conical roof.
+    // Off east onto the gallery, clear of the authored axle and conical roof, after the start
+    // ramp (#1763).
     send(
         &mut zone,
         ZoneCommand::Move {
@@ -56,7 +57,7 @@ fn the_mill_hoist_lifts_a_player_to_the_gallery_and_sinks_without_them() {
             facing: EAST,
         },
     );
-    for _ in 0..20 {
+    for _ in 0..24 {
         zone.advance_tick().unwrap();
     }
     send(

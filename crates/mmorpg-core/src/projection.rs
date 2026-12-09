@@ -193,6 +193,12 @@ pub struct ViewerState {
     /// The viewer's weapon masteries (#915): the sword's and the spear's level and practice
     /// toward the next.
     pub mastery: crate::WeaponMastery,
+    /// The viewer's walk drive, time off the ground and buffered jump (#1763): its movement
+    /// predictor restarts from them, so a prediction mid-ramp or mid-jump stays exact.
+    pub footing: crate::Footing,
+    /// The viewer's exact body velocity in subunits per tick (#1763): its entity record's is
+    /// rounded, and the predictor restarts from this one.
+    pub velocity: [i32; 3],
 }
 
 /// What a sheet's content was built from (#1056): two equal stamps mean equal sheet bytes.
@@ -523,6 +529,14 @@ impl ZoneSimulation {
                     stance: self.melee_stance(player_id, viewer.target)?,
                     combo: self.combo_phase(viewer),
                     breath: viewer.breath.remaining,
+                    footing: viewer.footing,
+                    velocity: self
+                        .world
+                        .body(crate::entity::body_id(EntityRef::Player(player_id)))
+                        .map_or([0; 3], |body| {
+                            let velocity = body.velocity();
+                            [velocity.x, velocity.y, velocity.z]
+                        }),
                     waystones: if build_waystones {
                         (*viewer.waystones).clone()
                     } else {

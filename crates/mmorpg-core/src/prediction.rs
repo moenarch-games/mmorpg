@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use crate::entity::body_id;
-use crate::physics::{SUBUNITS_PER_UNIT, Vec3i};
+use crate::physics::Vec3i;
 use crate::zone::{Axis, physics_error};
 use crate::{EntityRef, PlayerId, ZoneCommand, ZoneContent, ZoneError, ZoneId, ZoneSimulation};
 
@@ -71,7 +71,7 @@ impl MovementPredictor {
     }
 
     /// Starts again from the zone's projection at `tick`: the own body's centre (units), its
-    /// projected velocity (whole units per tick) and facing. Held movement intent stays as
+    /// exact velocity (subunits per tick), facing and footing (#1763). Held movement intent stays as
     /// it was; the caller applies the movement the zone had acknowledged by then.
     ///
     /// # Errors
@@ -82,6 +82,7 @@ impl MovementPredictor {
         centre: [i32; 3],
         velocity: [i32; 3],
         facing: u16,
+        footing: crate::Footing,
     ) -> Result<(), ZoneError> {
         // Lifts and other schedules read the tick.
         self.zone.tick = tick;
@@ -92,13 +93,14 @@ impl MovementPredictor {
             .world
             .set_position(body, Vec3i::new(x, y, z))
             .map_err(physics_error)?;
-        let [vx, vy, vz] = velocity.map(|axis| axis * SUBUNITS_PER_UNIT);
+        let [vx, vy, vz] = velocity;
         self.zone
             .world
             .set_velocity(body, Vec3i::new(vx, vy, vz))
             .map_err(physics_error)?;
         self.zone.update_player(PLAYER, |player| {
             player.facing = facing;
+            player.footing = footing;
             player.jump_pending = false;
         });
         self.zone.place_in_interest(EntityRef::Player(PLAYER), x, z);

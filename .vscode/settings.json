@@ -202,15 +202,16 @@
         "content/abilities/rogue.json",
         "content/abilities/cleric.json",
         "content/abilities/druid.json",
-        "content/greyhaven/abilities/creatures.json"
+        "content/greyhaven/abilities/creatures.json",
+        "content/abilities/statuses.json"
       ],
       "url": "./content/schemas/abilities.schema.json"
     },
     {
       "fileMatch": [
-        "content/greyhaven/combat.json"
+        "content/feel/movement.json"
       ],
-      "url": "./content/schemas/combat.schema.json"
+      "url": "./content/schemas/movement-feel.schema.json"
     }
   ]
 }

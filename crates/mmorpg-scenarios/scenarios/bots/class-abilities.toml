@@ -649,14 +649,14 @@ tick = 2239
 [[expect]]
 kind = "resource"
 bot = "warden"
-resource = 17
-tick = 2469
+resource = 23
+tick = 2509
 
 [[expect]]
 kind = "resource"
 bot = "warden"
-resource = 15
-tick = 2473
+resource = 21
+tick = 2513
 
 # #27: a visible recipient observes other actors without receiving their damage credit.
 [[expect]]

@@ -9,9 +9,9 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use mmorpg_scenarios::{Report, bots, control_plane, load, party_pve};
+use mmorpg_scenarios::{Report, balance, bots, control_plane, load, party_pve};
 
-const USAGE: &str = "usage: mmorpg-scenario <bots|control-plane> [--json] <scenario.toml>...\n       mmorpg-scenario load --help\n       mmorpg-scenario party-pve --help";
+const USAGE: &str = "usage: mmorpg-scenario <bots|control-plane> [--json] <scenario.toml>...\n       mmorpg-scenario load --help\n       mmorpg-scenario party-pve --help\n       mmorpg-scenario balance --help";
 
 fn main() -> ExitCode {
     // Every scenario runs Greyhaven's rules (#1633).
@@ -24,6 +24,10 @@ fn main() -> ExitCode {
     if tool == "load" {
         let rest: Vec<String> = arguments.collect();
         return load::main(&rest);
+    }
+    if tool == "balance" {
+        let rest: Vec<String> = arguments.collect();
+        return balance::main(&rest);
     }
     if tool == "party-pve" {
         let rest: Vec<String> = arguments.collect();

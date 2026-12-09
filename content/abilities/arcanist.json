@@ -20,7 +20,8 @@
       "cost": 30,
       "cooldown_ms": 20000,
       "range": "self",
-      "effect": { "kind": "nova", "damage": [4, 6], "per_level": 1, "radius": 800, "root_ms": 6000, "unbreakable_ms": 1000 }
+      "effect": { "kind": "nova", "damage": [4, 6], "per_level": 1, "radius": 800, "root_ms": 6000, "unbreakable_ms": 1000 },
+      "combos": [{ "apply": "chilled" }]
     },
     "arcane-barrier": {
       "id": 11,
@@ -38,7 +39,8 @@
       "cost": 80,
       "channel_ms": 6000,
       "range": { "hostile": 3000 },
-      "effect": { "kind": "blizzard", "damage": [4, 6], "per_level": 1, "radius": 600, "period_ms": 1000 }
+      "effect": { "kind": "blizzard", "damage": [4, 6], "per_level": 1, "radius": 600, "period_ms": 1000 },
+      "combos": [{ "apply": "chilled" }]
     },
     "fire-blast": {
       "id": 16,
@@ -48,7 +50,8 @@
       "cast_ms": 1500,
       "cooldown_ms": 10000,
       "range": { "hostile": 3000 },
-      "effect": { "kind": "blast", "damage": [12, 16], "per_level": 3, "radius": 500, "knockback": 600 }
+      "effect": { "kind": "blast", "damage": [12, 16], "per_level": 3, "radius": 500, "knockback": 600 },
+      "combos": [{ "name": "Shatter", "when": { "status": "chilled" }, "damage_percent": 160, "consume": true }]
     },
     "frost-breath": {
       "id": 21,
@@ -58,7 +61,8 @@
       "cost": 35,
       "cooldown_ms": 10000,
       "range": "self",
-      "effect": { "kind": "cone", "damage": [6, 9], "per_level": 2, "range": 800, "half_angle": 30, "percent": 40, "duration_ms": 3000 }
+      "effect": { "kind": "cone", "damage": [6, 9], "per_level": 2, "range": 800, "half_angle": 30, "percent": 40, "duration_ms": 3000 },
+      "combos": [{ "apply": "chilled" }]
     },
     "lightning-beam": {
       "id": 22,
@@ -78,7 +82,8 @@
       "cast_ms": 1500,
       "cooldown_ms": 12000,
       "range": { "hostile": 3000 },
-      "effect": { "kind": "chain", "damage": [10, 14], "per_level": 3, "jumps": 2, "radius": 800 }
+      "effect": { "kind": "chain", "damage": [10, 14], "per_level": 3, "jumps": 2, "radius": 800 },
+      "combos": [{ "name": "Conduct", "when": { "status": "root" }, "extra_jumps": 1 }]
     },
     "ice-wall": {
       "id": 49,

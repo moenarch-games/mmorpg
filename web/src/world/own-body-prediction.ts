@@ -6,6 +6,8 @@ export type PredictionHandle = {
   step(): void;
   acknowledge(tick: bigint, acknowledged: number): void;
   reconcile(tick: bigint, x: number, y: number, z: number, vx: number, vy: number, vz: number, facing: number): void;
+  /** Reconciles from a decoded projection, the viewer's footing included (#1763), where the binding has it. */
+  reconcileProjection?(store: IngestedProjection["store"], id: number): void;
   /** `[x, y, z, facing]`, and `airborne` (1 or 0, #1527) where the binding has it. */
   position(): Float32Array;
   observeCombat?(store: IngestedProjection["store"], id: number): Float64Array;
@@ -57,7 +59,12 @@ export class OwnBodyPrediction {
     const own = newest ? newest.units.find("player", newest.viewerId) : -1;
     if (!newest || own < 0) { return; }
     const units = newest.units;
-    this.#handle.reconcile(newest.tick, units.x(own), units.y(own), units.z(own), units.vx(own), units.vy(own), units.vz(own), units.facing(own));
+    const decoded = this.#handle.reconcileProjection && ingestedProjection(newest);
+    if (decoded) {
+      this.#handle.reconcileProjection?.(decoded.store, decoded.id);
+    } else {
+      this.#handle.reconcile(newest.tick, units.x(own), units.y(own), units.z(own), units.vx(own), units.vy(own), units.vz(own), units.facing(own));
+    }
     this.#reconciled = true;
   }
 

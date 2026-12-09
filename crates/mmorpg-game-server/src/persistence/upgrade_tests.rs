@@ -579,11 +579,17 @@ async fn the_world_saved_before_action_tails_upgrades() {
     upgrades_saved_world("greyhaven-7d0044").await;
 }
 
+/// Before the movement feel (#1763) a world kept no footing: it upgrades with every walk still.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_world_saved_before_footings_upgrades() {
+    upgrades_saved_world("greyhaven-334547").await;
+}
+
 /// Before winded creatures (#1770) a world kept none: it upgrades with no beast standing
 /// winded.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_world_saved_before_winded_creatures_upgrades() {
-    upgrades_saved_world("greyhaven-334547").await;
+    upgrades_saved_world("greyhaven-dcdff3").await;
 }
 
 fn stored_character_bytes(url: &str) -> Vec<u8> {

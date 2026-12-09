@@ -133,6 +133,13 @@ pub fn ability_facts(ability: &core::Ability) -> AbilityFacts {
         | Effect::Haste { percent, .. }
         | Effect::Reckoning { percent, .. }
         | Effect::Shapeshift { speed: percent, .. } => facts.percents.push(percent),
+        Effect::Status {
+            percent,
+            windup_percent,
+            ..
+        } => facts
+            .percents
+            .extend([percent, windup_percent].into_iter().filter(|&p| p > 0)),
         Effect::Bandage {
             percent,
             below_percent,

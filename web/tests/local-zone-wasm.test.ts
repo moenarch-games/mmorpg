@@ -30,6 +30,12 @@ const TICK_SECONDS = 1 / TICK_HZ;
 const EAST = 16_384;
 /** `RUN_SPEED_UNITS_PER_SECOND` (6.3 m/s) per tick. */
 const RUN_UNITS_PER_TICK = 630 / TICK_HZ;
+/** The shipped movement feel (#1763). */
+const MOVEMENT_FEEL = JSON.parse(readFileSync(new URL("../../content/feel/movement.json", import.meta.url), "utf8")) as {
+  walk: { strafe_percent: number; accelerate_ms: number; stop_ms: number };
+};
+/** Pure strafing: its percent of the run, rounded down to a whole 15 units a second (`Feel::speeds`). */
+const STRAFE_UNITS_PER_TICK = (Math.floor((630 * MOVEMENT_FEEL.walk.strafe_percent) / 100 / 15) * 15) / TICK_HZ;
 /** Skips tests pinned to the exact map (heights, placements, walked routes) while Greyhaven is being remodelled. */
 const mapTest = test.skip;
 
@@ -130,7 +136,11 @@ describe("WASM local zone host", () => {
         // The mouth's cave spiders close to their own bite (#1307) and stand in the passage, so the
         // Warden fights its way in: it swings at a living spider within its slash's 1.6 m (#1315),
         // else walks north. The camp's Redbrands close to their swords' reach (#1539) and the Brute's
-        // shield turns a frontal swing, so it walks on past them.
+        // shield turns a frontal swing, so it walks on past them. With the movement ramps (#1763)
+        // the spider fight leaves it by the mouth's west wall with Redbrand 650 standing at sword
+        // reach right ahead, which body-blocks every northward heading: when a walk past the
+        // spiders gains no ground it sidesteps east for half a second, as a player would, instead
+        // of trading blows it cannot win. The test is about the authored mouth, not that fight.
         let sequence = 1;
         const send = (command: Parameters<typeof encodeCommand>[0]) => {
           expect(zone.submit(player, sequence, encodeCommand(command))).toBe(true);
@@ -138,6 +148,8 @@ describe("WASM local zone host", () => {
         };
         send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
         let walking = true;
+        let checkedZ = start.position[2];
+        let sidestep = 0;
         for (let tick = 0; tick < t30(1_500); tick += 1) {
           const view = decodeSnapshot(zone.projection(player));
           const me = view.entities.find((entity) => entity.kind === "player" && entity.entityId === player);
@@ -152,6 +164,18 @@ describe("WASM local zone host", () => {
           } else if (!foe && !walking) {
             walking = true;
             send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
+          } else if (walking && tick % 15 === 0 && view.entities.every((entity) =>
+            !CAVE_SPIDERS.includes(entity.entityId) || entity.kind !== "creature" || entity.flags.dead)) {
+            if (sidestep > 0) {
+              sidestep -= 15;
+              if (sidestep === 0) {
+                send({ kind: "move", forward: 1, strafe: 0, facing: start.facing });
+              }
+            } else if (me.position[2] - checkedZ < 5) {
+              sidestep = 30;
+              send({ kind: "move", forward: 1, strafe: 0, facing: EAST });
+            }
+            checkedZ = me.position[2];
           }
           zone.tick();
         }
@@ -550,22 +574,34 @@ describe("WASM local zone host", () => {
     const spawn = self(source).position;
     source.sendCommand({ kind: "move", forward: 1, strafe: 0, facing: EAST });
     run(source, 10);
-    const east = self(source).position;
+    const ramped = self(source).position;
     expect(source.latestProjection()?.tick).toBe(10n);
-    // Whole units on the wire.
-    expect(east).toEqual([Math.round(spawn[0] + 10 * RUN_UNITS_PER_TICK), spawn[1], spawn[2]]);
+    // The local host walks with the shipped feel, as native hosts do (#1763): the speed ramps up
+    // over `accelerate_ms`, so ten ticks cover less than ten at the run speed...
+    expect(ticksFromMs(MOVEMENT_FEEL.walk.accelerate_ms)).toBeLessThan(10);
+    expect(ramped[0]).toBeGreaterThan(spawn[0]);
+    expect(ramped[0]).toBeLessThan(Math.round(spawn[0] + 10 * RUN_UNITS_PER_TICK));
+    // ...and past the ramp it runs at the run speed. Whole units on the wire.
+    run(source, 4);
+    const east = self(source).position;
+    expect(east).toEqual([ramped[0] + 4 * RUN_UNITS_PER_TICK, spawn[1], spawn[2]]);
     expect(self(source).facing).toBe(EAST);
 
-    // The character's right is yaw - 90°: facing +X, strafing right heads toward +Z.
+    // The character's right is yaw - 90°: facing +X, strafing right heads toward +Z. A quarter
+    // turn keeps the speed and brakes to the strafe speed within the tick (#1763).
     source.sendCommand({ kind: "move", forward: 0, strafe: 1, facing: EAST });
     run(source, 5);
     const right = self(source).position;
     expect(right[0]).toBe(east[0]);
-    expect(right[2]).toBe(Math.round(east[2] + 5 * RUN_UNITS_PER_TICK));
+    expect(Math.abs(right[2] - (east[2] + 5 * STRAFE_UNITS_PER_TICK))).toBeLessThanOrEqual(0.5);
 
+    // Letting go stops over `stop_ms` (#1763), then the body stands.
     source.sendCommand({ kind: "move", forward: 0, strafe: 0, facing: EAST });
+    run(source, ticksFromMs(MOVEMENT_FEEL.walk.stop_ms));
+    const stopped = self(source).position;
+    expect(stopped[2]).toBeGreaterThan(right[2]);
     run(source, 3);
-    expect(self(source).position).toEqual(right);
+    expect(self(source).position).toEqual(stopped);
   });
 
   test("a grounded jump rises and physics brings the unit back down", async () => {
