@@ -191,8 +191,10 @@ fn clashes_resolve_in_the_present_never_rewound() {
     strike(&mut zone, 1, 2, EAST, 7);
     strike(&mut zone, 2, 2, WEST, 7);
     let mut clashed = false;
+    // It flees after the rewound tick (contact at 15 less the rewind of 9) and runs far enough
+    // to be out of the thrust's reach by contact.
     for tick in 0..swing_ticks(&zone) + 2 {
-        if tick == 12 {
+        if tick == 8 {
             run_east(&mut zone, 2, 3);
         }
         zone.advance_tick().unwrap();
