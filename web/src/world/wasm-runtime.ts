@@ -197,11 +197,6 @@ export function declaredChains(appearance: unknown): { joints: string[]; limit: 
   return JSON.parse(generated.declaredChains(JSON.stringify(appearance))) as { joints: string[]; limit: number }[];
 }
 
-/** Shared bounded right-arm fit after the provider mixes a timed sword's authored clips. */
-export function swordArmPose(name: string, progress: number, weight: number, frames: Float64Array, height: number, floor: number): Float64Array {
-  return generated.swordArmPose(name, progress, weight, frames, height, floor);
-}
-
 /** The off hand's socket for an item the main hand holds on `socket` (#1718), or null for a one-handed socket. */
 export function offhandSocket(socket: string): string | null {
   return generated.offhandSocket(socket) ?? null;

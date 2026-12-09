@@ -306,7 +306,7 @@ fn viewer_upper(frame: &UnitFrame) -> (&'static str, f32) {
 }
 
 #[test]
-fn timed_sword_motion_and_trail_follow_the_accepted_aim_until_a_clash() {
+fn timed_sword_clip_and_trail_follow_the_accepted_aim_until_a_clash() {
     let mut scene = scene();
     scene.snapshot.viewer.class = Some(mmorpg_core::ClassChoice {
         class: mmorpg_core::PlayerClass::Warden,
@@ -338,7 +338,7 @@ fn timed_sword_motion_and_trail_follow_the_accepted_aim_until_a_clash() {
         startup
             .draws
             .iter()
-            .all(|draw| !draw.id.ends_with("-sword-trail"))
+            .all(|draw| !draw.id.ends_with("-slash-trail"))
     );
     let active = frame(&mut scene, 0.4);
     let unit = active
@@ -350,18 +350,19 @@ fn timed_sword_motion_and_trail_follow_the_accepted_aim_until_a_clash() {
         (unit.root.q[1] - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-6,
         "the accepted eastward heading must survive a later northward turn"
     );
-    let pose = unit
-        .animation
-        .layers
-        .iter()
-        .find(|layer| layer.clip == "TimedSword_Mid_C")
-        .unwrap();
-    assert!((pose.time - 2. / 3.).abs() < 1e-5);
+    // The strike table's clip for the aim carries the arm (#1802): no procedural layer over it,
+    // and the trail is the measured slash.
+    assert!(
+        unit.animation
+            .layers
+            .iter()
+            .all(|layer| !layer.clip.starts_with("TimedSword_"))
+    );
     assert!(
         active
             .draws
             .iter()
-            .any(|draw| draw.id.ends_with("-sword-trail"))
+            .any(|draw| draw.id.ends_with("-slash-trail"))
     );
     scene.snapshot.tick += 1;
     scene.snapshot.events = vec![ZoneEvent::Clashed {
@@ -375,7 +376,7 @@ fn timed_sword_motion_and_trail_follow_the_accepted_aim_until_a_clash() {
         clashed
             .draws
             .iter()
-            .all(|draw| !draw.id.ends_with("-sword-trail"))
+            .all(|draw| !draw.id.ends_with("-slash-trail"))
     );
     assert!(clashed.imported.iter().all(|unit| {
         unit.animation

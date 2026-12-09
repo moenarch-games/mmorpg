@@ -276,7 +276,10 @@ impl ZoneSimulation {
             self.combo_leech(player_id, row, payoff, taken);
             // The body reacts as the strike table's row says, along the cut (#1802).
             if taken > 0 || self.training_hits(player_id) > practice_before {
-                let facing = self.players.get(&player_id).map_or(0, |player| player.facing);
+                let facing = self
+                    .players
+                    .get(&player_id)
+                    .map_or(0, |player| player.facing);
                 self.cleave_reaction(player_id, victim, directed_row(aim), facing);
             }
             // The landed technique banks practice for the wielded family (#915).

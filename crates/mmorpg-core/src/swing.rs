@@ -52,8 +52,8 @@ use crate::projectile::{Projectile, ProjectileKind};
 use crate::strike::Sweep;
 use crate::unit::PLAYER_REACH_UNITS;
 use crate::{
-    AbilityId, EntityRef, PLAYER_HALF_EXTENTS_UNITS, PlayerId, StrikeAim, ZoneError,
-    ZoneEvent, ZoneSimulation,
+    AbilityId, EntityRef, PLAYER_HALF_EXTENTS_UNITS, PlayerId, StrikeAim, ZoneError, ZoneEvent,
+    ZoneSimulation,
 };
 
 /// The longest a swing's startup or active phase may last (about one second, 63 ticks at

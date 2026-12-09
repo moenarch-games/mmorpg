@@ -214,7 +214,12 @@ impl StrikeRow {
         }
     }
 
-    const fn directed(clips: [&'static str; 2], cut: Cut, reaction: ReactionClass, cleave: u8) -> Self {
+    const fn directed(
+        clips: [&'static str; 2],
+        cut: Cut,
+        reaction: ReactionClass,
+        cleave: u8,
+    ) -> Self {
         Self {
             clips,
             cut,
@@ -241,32 +246,94 @@ pub const fn sword_strike(id: StrikeId) -> StrikeRow {
     match id {
         StrikeId::Basic(variant) => match variant {
             // A diagonal forehand from high right to low left.
-            StrikeVariant::First => StrikeRow::new(["Sword_Arc_A", "Sword_Regular_A"], Angle(-55), Flinch, 4, 1),
+            StrikeVariant::First => {
+                StrikeRow::new(["Sword_Arc_A", "Sword_Regular_A"], Angle(-55), Flinch, 4, 1)
+            }
             // A flat backhand, left to right at the chest.
-            StrikeVariant::Second => StrikeRow::new(["Sword_Arc_B", "Sword_Regular_B"], Angle(-155), Flinch, 4, 1),
+            StrikeVariant::Second => StrikeRow::new(
+                ["Sword_Arc_B", "Sword_Regular_B"],
+                Angle(-155),
+                Flinch,
+                4,
+                1,
+            ),
             // The whole body's overhead, top to bottom: it launches.
-            StrikeVariant::Finisher => {
-                StrikeRow::new(["Sword_Arc_Finisher", "Sword_Regular_C"], Angle(-90), Launch, 6, 3)
-            }
+            StrikeVariant::Finisher => StrikeRow::new(
+                ["Sword_Arc_Finisher", "Sword_Regular_C"],
+                Angle(-90),
+                Launch,
+                6,
+                3,
+            ),
             // The lunge's diagonal forehand down.
-            StrikeVariant::Running => {
-                StrikeRow::new(["Sword_Arc_Run", "Sword_Run_Strike"], Angle(-55), Knockback, 4, 2)
-            }
+            StrikeVariant::Running => StrikeRow::new(
+                ["Sword_Arc_Run", "Sword_Run_Strike"],
+                Angle(-55),
+                Knockback,
+                4,
+                2,
+            ),
             // The slam down on touchdown, over an area.
-            StrikeVariant::Jumping => {
-                StrikeRow::new(["Sword_Arc_Jump", "Sword_Jump_Strike"], Angle(-90), Stagger, 6, 3)
-            }
+            StrikeVariant::Jumping => StrikeRow::new(
+                ["Sword_Arc_Jump", "Sword_Jump_Strike"],
+                Angle(-90),
+                Stagger,
+                6,
+                3,
+            ),
         },
         StrikeId::Directed(cell) => match (cell.height, cell.side) {
-            (2, 0) => StrikeRow::directed(["Sword_Arc_High_L", "Sword_Slash_High_L"], Angle(-55), Knockback, 3),
-            (2, 1) => StrikeRow::directed(["Sword_Arc_High_C", "Sword_Slash_High_C"], Angle(-90), Stagger, 3),
-            (2, _) => StrikeRow::directed(["Sword_Arc_High_R", "Sword_Slash_High_R"], Angle(-125), Knockback, 3),
-            (1, 0) => StrikeRow::directed(["Sword_Arc_Mid_L", "Sword_Slash_Mid_L"], Angle(-25), Knockback, 3),
-            (1, 1) => StrikeRow::directed(["Sword_Arc_Mid_C", "Sword_Slash_Mid_C"], Thrust, Stagger, 2),
-            (1, _) => StrikeRow::directed(["Sword_Arc_Mid_R", "Sword_Slash_Mid_R"], Angle(-155), Knockback, 3),
-            (_, 0) => StrikeRow::directed(["Sword_Arc_Low_L", "Sword_Slash_Low_L"], Angle(-60), Flinch, 3),
-            (_, 1) => StrikeRow::directed(["Sword_Arc_Low_C", "Sword_Slash_Low_C"], Angle(-5), Stagger, 3),
-            (_, _) => StrikeRow::directed(["Sword_Arc_Low_R", "Sword_Slash_Low_R"], Angle(-120), Flinch, 3),
+            (2, 0) => StrikeRow::directed(
+                ["Sword_Arc_High_L", "Sword_Slash_High_L"],
+                Angle(-55),
+                Knockback,
+                3,
+            ),
+            (2, 1) => StrikeRow::directed(
+                ["Sword_Arc_High_C", "Sword_Slash_High_C"],
+                Angle(-90),
+                Stagger,
+                3,
+            ),
+            (2, _) => StrikeRow::directed(
+                ["Sword_Arc_High_R", "Sword_Slash_High_R"],
+                Angle(-125),
+                Knockback,
+                3,
+            ),
+            (1, 0) => StrikeRow::directed(
+                ["Sword_Arc_Mid_L", "Sword_Slash_Mid_L"],
+                Angle(-40),
+                Knockback,
+                3,
+            ),
+            (1, 1) => {
+                StrikeRow::directed(["Sword_Arc_Mid_C", "Sword_Slash_Mid_C"], Thrust, Stagger, 2)
+            }
+            (1, _) => StrikeRow::directed(
+                ["Sword_Arc_Mid_R", "Sword_Slash_Mid_R"],
+                Angle(-140),
+                Knockback,
+                3,
+            ),
+            (_, 0) => StrikeRow::directed(
+                ["Sword_Arc_Low_L", "Sword_Slash_Low_L"],
+                Angle(-60),
+                Flinch,
+                3,
+            ),
+            (_, 1) => StrikeRow::directed(
+                ["Sword_Arc_Low_C", "Sword_Slash_Low_C"],
+                Angle(-5),
+                Stagger,
+                3,
+            ),
+            (_, _) => StrikeRow::directed(
+                ["Sword_Arc_Low_R", "Sword_Slash_Low_R"],
+                Angle(-120),
+                Flinch,
+                3,
+            ),
         },
     }
 }
@@ -352,6 +419,17 @@ mod tests {
                 row.clips
             );
         }
+    }
+
+    #[test]
+    fn a_flat_clip_on_an_overhead_strike_fails() {
+        // The owner's bug (#1802): an overhead strike that plays a flat cut.
+        let flat = measured_cut(&strike_trace(WeaponFamily::Sword, StrikeVariant::Second))
+            .expect("a slash travels");
+        let overhead = sword_strike(StrikeId::Directed(Cell { height: 2, side: 1 }));
+        assert!(!overhead.cut.matches(flat), "{flat:?}");
+        let thrust = measured_cut(&directed_trace(Cell { height: 1, side: 1 })).unwrap();
+        assert!(!overhead.cut.matches(thrust), "{thrust:?}");
     }
 
     #[test]

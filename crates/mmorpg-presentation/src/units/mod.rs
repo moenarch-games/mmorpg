@@ -1540,6 +1540,18 @@ impl UnitPresenter {
         {
             return (caster, None);
         }
+        // A directed Heroic Strike plays the strike table's clip for its aim (#1802): the
+        // arcade-cleave clip once the bundle has it, else its stand-in.
+        if ability == Some(mmorpg_core::ability::ids::HEROIC_STRIKE)
+            && kind.clips().sword.is_some()
+            && let Some(aim) = aim
+            && let Some(clip) = mmorpg_core::directed_row(aim)
+                .clips
+                .into_iter()
+                .find(|&clip| self.duration(kind, clip) > 0.)
+        {
+            return (clip, None);
+        }
         let clip = kind.strike(class, ability, aim);
         if kind
             .clips()
@@ -1650,13 +1662,23 @@ impl UnitPresenter {
         let region = kind.strike_region(clip);
         let tick = 1. / f32::from(mmorpg_core::TICK_HZ);
         let wind_up = f32::from(startup) * tick;
-        let hold = imported::windup_seconds(duration, None, true);
-        self.playbacks.entry(source).or_default().timed(
+        // The clip's contact frame meets the zone's contact tick (#1802): the tick whose share of
+        // the measured slash holds its contact frame, so the drawn blade is where the zone
+        // tests it.
+        let contact = f32::from(mmorpg_core::swing_contact_ticks(
+            u16::from(startup),
+            u16::from(active),
+        )) * tick;
+        let authored = self.directed_contact(kind, clip, aim);
+        self.playbacks.entry(source).or_default().melee(
             clip,
             duration,
-            hold,
             region,
-            [wind_up, f32::from(active) * tick],
+            imported::Melee {
+                fit: authored.map(|authored| imported::Fit::new(authored, contact)),
+                land: None,
+                settle: None,
+            },
             seconds,
         );
         self.timed_swings
@@ -1669,8 +1691,32 @@ impl UnitPresenter {
                 began: seconds,
                 startup: f64::from(wind_up),
                 active: f64::from(active) * f64::from(tick),
+                contact: f64::from(contact),
             },
         );
+    }
+
+    /// Where a directed strike's `clip` makes contact, in seconds into it (#1802): its recorded
+    /// `strike.contactSeconds`, else, for the strike table's stand-in, the row's own contact
+    /// (the stand-ins record only their hand's fastest frame), else its recorded contact.
+    fn directed_contact(&self, kind: Kind, clip: &str, aim: StrikeAim) -> Option<f32> {
+        let motion = self
+            .motions
+            .get(&kind)
+            .and_then(|motions| motions.get(clip));
+        #[allow(clippy::cast_possible_truncation)]
+        let marked = motion
+            .and_then(|motion| motion.strike.as_ref())
+            .and_then(|marks| marks.contact)
+            .map(|contact| contact as f32);
+        let row = mmorpg_core::directed_row(aim);
+        #[allow(clippy::cast_possible_truncation)]
+        marked
+            .or_else(|| {
+                row.stand_in_contact_seconds
+                    .filter(|_| row.clips[1] == clip)
+            })
+            .or_else(|| motion.and_then(|motion| motion.contact).map(|c| c as f32))
     }
 
     /// Plays the zone's hit reactions (#1627) as this projection carries them: a unit whose
@@ -2511,7 +2557,7 @@ impl UnitPresenter {
                 let rung_lift = *rung_lift;
                 let (posture, face, bed) = self.social_cues(snapshot, unit, entity, yaw);
                 let durations = &self.durations;
-                let mut animation = self.playbacks.entry(entity).or_default().advance(
+                let animation = self.playbacks.entry(entity).or_default().advance(
                     kind.clips(),
                     |clip| {
                         durations
@@ -2607,13 +2653,6 @@ impl UnitPresenter {
                     },
                     self.blend,
                 );
-                if !dead
-                    && !stunned
-                    && !reduced
-                    && let Some(layer) = sweep.and_then(|swing| swing.pose(seconds))
-                {
-                    animation.layers.push(layer);
-                }
                 // A mantle's in-place clip holds the drawn body on its authored root path,
                 // trailing the projected body within a bound (#500).
                 let lift = self.aligns.entry(entity).or_default().advance(
@@ -2770,7 +2809,7 @@ impl UnitPresenter {
             if !dead
                 && !reduced
                 && !awaited
-                && let Some(trail) = sweep.and_then(|swing| swing.trail(&id, feet, seconds))
+                && let Some(trail) = sweep.and_then(|swing| swing.trail(&id, feet, 0, seconds))
             {
                 out.draws.push(trail);
             }
@@ -3084,7 +3123,7 @@ impl UnitPresenter {
             .copied()
             .filter(|_| !unit.record.flags.dead);
         let yaw = sweep
-            .filter(|swing| swing.pose(input.seconds).is_some())
+            .filter(|swing| input.seconds <= swing.began + swing.startup + swing.active)
             .map_or(yaw, |swing| swing.yaw());
         Stance {
             half,

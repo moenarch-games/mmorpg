@@ -20,6 +20,11 @@
 //! the blade drawn then, at any fitted rate. A jumping strike plays at authored speed. And each
 //! family's height band (`sim-combat`'s `family_band`) is its slashes' span at every pitch the aim
 //! allows, thickness included: derived, not tuned.
+//!
+//! And it writes each directed strike's slash (#1802, `sim-combat`'s `directed_trace`): the clip
+//! the strike table names for the cell with the sword in hand, timed as a timed swing plays it in
+//! the arena's timing. The zone traces directed strikes by it, the trail draws it, and the strike
+//! table's test checks its cut against the row's declared direction.
 use super::*;
 use mmorpg_core::{StrikeVariant, WeaponFamily, WeaponLook};
 use mmorpg_presentation::units::imported::{Fit, GreatWeapon, melee_clips};
@@ -46,6 +51,11 @@ const TRACE_STEPS: [i32; 2] = [
 const TRACES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../sim-combat/src/melee/traces.rs"
+);
+/// The directed strikes' generated table (#1802).
+const DIRECTED: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../sim-combat/src/melee/directed.rs"
 );
 /// The weapon looks' generated table (#1378).
 const LOOKS: &str = concat!(
@@ -173,11 +183,63 @@ fn measure(
 ) -> (&'static str, [i32; 4], Trace) {
     let character = &asset(Kind::Ranger).model;
     let clip = strike_clip(character, family, variant, loadout);
-    let duration = character.clips[clip].duration;
     let (striker, contact) = contacts
         .get(clip)
         .cloned()
         .unwrap_or_else(|| panic!("{clip} records no contact"));
+    let played = played(family, variant, contact);
+    measure_clip(clip, family, loadout, (&striker, contact), played)
+}
+
+/// The directed strike toward `cell` (#1802): the clip the strike table names for it, the sword
+/// in hand, timed as both clients play a timed swing in the arena's timing: its contact frame
+/// (the stand-in's row contact, which records only its hand's fastest frame) fitted to the
+/// swing's contact tick, authored speed after it.
+fn measure_directed(
+    cell: mmorpg_core::StrikeCell,
+    contacts: &BTreeMap<String, (String, f32)>,
+) -> (&'static str, [i32; 4], Trace) {
+    let character = &asset(Kind::Ranger).model;
+    let row = mmorpg_core::sword_strike(mmorpg_core::StrikeId::Directed(cell));
+    let clip = row
+        .clips
+        .into_iter()
+        .find(|clip| character.clips.contains_key(clip))
+        .unwrap_or_else(|| panic!("no clip for {cell:?}"));
+    let (striker, recorded) = contacts
+        .get(clip)
+        .cloned()
+        .unwrap_or_else(|| panic!("{clip} records no contact"));
+    let contact = row
+        .stand_in_contact_seconds
+        .filter(|_| clip == row.clips[1])
+        .unwrap_or(recorded);
+    let timing = mmorpg_core::TimedCombat::ARENA.swing;
+    let zone = f32::from(mmorpg_core::swing_contact_ticks(
+        mmorpg_core::ticks_from_ms(timing.startup_ms),
+        mmorpg_core::ticks_from_ms(timing.active_ms),
+    )) / f32::from(mmorpg_core::TICK_HZ);
+    let fit = Fit::new(contact, zone);
+    measure_clip(
+        clip,
+        WeaponFamily::Sword,
+        loadout(WeaponFamily::Sword),
+        (&striker, contact),
+        move |offset| fit.at(zone + offset),
+    )
+}
+
+/// `clip` measured as `family`'s strike with `loadout`, struck by the joint `striker` whose
+/// contact frame is `contact` seconds in, each offset from the contact played at `played`.
+fn measure_clip(
+    clip: &'static str,
+    family: WeaponFamily,
+    loadout: Option<Loadout>,
+    (striker, contact): (&str, f32),
+    played: impl Fn(f32) -> f32,
+) -> (&'static str, [i32; 4], Trace) {
+    let character = &asset(Kind::Ranger).model;
+    let duration = character.clips[clip].duration;
     // What strikes, as a joint's frame and two ends along it: the weapon the contact's hand
     // holds, else that hand's fist, else the joint itself (a shoulder charge). The longbow rides
     // its hand socket while drawn.
@@ -194,7 +256,7 @@ fn measure(
             .find(|(_, joint, _)| *joint == striker)
             .map(|(item, joint, socket)| (item, *joint, *socket))
     });
-    let (joint, frame, ends): (&str, M4, [f32; 2]) = match (item, striker.as_str()) {
+    let (joint, frame, ends): (&str, M4, [f32; 2]) = match (item, striker) {
         (Some((item, joint, socket)), _) => (
             joint,
             socket.elements,
@@ -204,7 +266,7 @@ fn measure(
             let (joint, socket) = socket(&descriptor, &format!("{striker}.weapon"));
             (joint, socket.elements, [0., FIST])
         }
-        (None, _) => (striker.as_str(), IDENTITY, [0., 0.]),
+        (None, _) => (striker, IDENTITY, [0., 0.]),
     };
     let scale = HEIGHT / character.height;
     let placed = |m: &M4| {
@@ -221,7 +283,6 @@ fn measure(
     let steps = ((BEFORE + AFTER) * 120.).round() as u16;
     let at_contact = (BEFORE * 120.).round() as u16;
     let mut focus = [0.; 3];
-    let played = played(family, variant, contact);
     for step in 0..=steps {
         let time = played(f32::from(step) / 120. - BEFORE).clamp(0., duration);
         let pose = [Layer::single(clip, time)];
@@ -322,8 +383,41 @@ fn slash_heights(trace: &Trace) -> [i32; 2] {
 
 /// The generated tables: `sim-combat`'s sweeps, bands and traces of every family's reference
 /// weapon, and `mmorpg-core`'s of every weapon look (#1378).
-fn tables() -> (String, String, String) {
+fn tables() -> (String, String, String, String) {
     let contacts = contacts();
+    let mut cells = String::new();
+    for cell in mmorpg_core::StrikeCell::ALL {
+        let (clip, _, trace) = measure_directed(cell, &contacts);
+        let trace = trace_source(&trace, "        ");
+        // The highest height and the right side close the match: a cell never holds more.
+        let wild = |code: u8| {
+            if code == 2 {
+                "_".to_owned()
+            } else {
+                code.to_string()
+            }
+        };
+        let (height, side) = (wild(cell.height), wild(cell.side));
+        cells += &format!("        // {clip}\n        ({height}, {side}) => {trace},\n");
+    }
+    let directed = format!(
+        "//! Each directed strike's slash (#1802): the sword's segment each 1/120 s over its active frames
+//! around its contact, measured from the clip the strike table names for the cell, timed as a timed
+//! swing plays it. Generated: `MMORPG_UPDATE_FIXTURES=1 cargo test -p mmorpg-client blade_sweeps`
+//! measures the clips again; do not edit by hand.
+
+use super::strike_table::Cell;
+use crate::trace::StrikeTrace;
+
+/// The trace of the directed strike toward `cell`.
+#[must_use]
+#[rustfmt::skip]
+pub const fn directed_trace(cell: Cell) -> StrikeTrace {{
+    match (cell.height, cell.side) {{
+{cells}    }}
+}}
+"
+    );
     let mut arms = String::new();
     let mut bands = String::new();
     let mut traces = String::new();
@@ -423,13 +517,18 @@ pub const fn look_strike(look: WeaponLook, variant: StrikeVariant) -> (BladeSwee
 }}
 "
     );
-    (sweeps, traces, looks)
+    (sweeps, traces, looks, directed)
 }
 
 #[test]
 fn blade_sweeps_follow_the_strike_clips() {
-    let (sweeps, traces, looks) = tables();
-    let tables = [(TABLE, sweeps), (TRACES, traces), (LOOKS, looks)];
+    let (sweeps, traces, looks, directed) = tables();
+    let tables = [
+        (TABLE, sweeps),
+        (TRACES, traces),
+        (LOOKS, looks),
+        (DIRECTED, directed),
+    ];
     if std::env::var_os("MMORPG_UPDATE_FIXTURES").is_some() {
         for (path, generated) in tables {
             std::fs::write(path, generated).expect("the generated table is writable");
