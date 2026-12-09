@@ -354,6 +354,10 @@ pub struct UnitPresenter {
     sways: BTreeMap<EntityRef, (Dress, sway::Sway)>,
     /// Fall progress of each dead unit; only a witnessed death falls (#27).
     deaths: BTreeMap<EntityRef, Option<f64>>,
+    /// The last blow each unit took: its striker and the cut, so a death falls along it (#1802).
+    blows: BTreeMap<EntityRef, (EntityRef, Option<mmorpg_core::Cut>)>,
+    /// The cut of each striker's sword strike under way (#1802).
+    strike_cuts: BTreeMap<EntityRef, mmorpg_core::Cut>,
     /// The projection tick each bursting flask or bomb (#290) was first seen bursting.
     bursts: BTreeMap<u16, u64>,
     effects: effects::Effects,
@@ -466,6 +470,8 @@ impl UnitPresenter {
             aims: BTreeMap::new(),
             sways: BTreeMap::new(),
             deaths: BTreeMap::new(),
+            blows: BTreeMap::new(),
+            strike_cuts: BTreeMap::new(),
             bursts: BTreeMap::new(),
             effects: effects::Effects::default(),
             training_guides: training_guides::Guides::default(),
@@ -928,6 +934,41 @@ impl UnitPresenter {
         }
     }
 
+    /// Keeps the striker and cut of each blow a unit takes (#1802), so its death falls along
+    /// the cut: a sword strike's cut comes from the strike table's row.
+    fn remember_blow(&mut self, event: ZoneEvent) {
+        match event {
+            ZoneEvent::StrikeBegan {
+                source,
+                family,
+                variant,
+                ..
+            } => {
+                match mmorpg_core::sword_row_of(family, variant) {
+                    Some(row) => self.strike_cuts.insert(source, row.cut),
+                    None => self.strike_cuts.remove(&source),
+                };
+            }
+            ZoneEvent::AttackPerformed {
+                source,
+                target: Some(target),
+            } => {
+                let cut = self.strike_cuts.get(&source).copied();
+                self.blows.insert(target, (source, cut));
+            }
+            ZoneEvent::StrikeSwept {
+                source,
+                target: Some(target),
+                aim,
+                ..
+            } => {
+                let cut = mmorpg_core::directed_row(aim).cut;
+                self.blows.insert(target, (source, Some(cut)));
+            }
+            _ => {}
+        }
+    }
+
     fn animate_events(
         &mut self,
         snapshot: &ZoneSnapshot,
@@ -939,6 +980,7 @@ impl UnitPresenter {
         // twin-dagger holder alternates hands per swing (#603).
         let mut swingers = BTreeSet::new();
         for event in events {
+            self.remember_blow(event);
             if let ZoneEvent::AttackPerformed { source, .. } = event
                 && !swingers.insert(source)
             {
@@ -1030,11 +1072,14 @@ impl UnitPresenter {
                         EntityRef::Npc(id) => id.get(),
                         EntityRef::Minion(id) => id.get(),
                     };
+                    // A sword's killing blow fells the body along its cut (#1802).
                     #[allow(clippy::cast_possible_truncation)]
-                    self.playbacks
-                        .entry(entity)
-                        .or_default()
-                        .died((variant % 3) as u8);
+                    let fall = self
+                        .blows
+                        .remove(&entity)
+                        .and_then(|(source, cut)| death_fall(snapshot, entity, source, cut))
+                        .unwrap_or((variant % 3) as u8);
+                    self.playbacks.entry(entity).or_default().died(fall);
                     self.horns.remove(&entity);
                 }
                 // A signaler's completed call (#952) lowers the horn and puts it away.
@@ -3565,6 +3610,30 @@ impl UnitPresenter {
         }
         body
     }
+}
+
+/// Which of a humanoid's three death falls (`Death_Back`, `Death_Fwd`, `Death_Spin`) a killing
+/// blow by `source` with `cut` fells `victim` with (#1802): a flat cut spins it round, any other
+/// blow throws it away from its striker, back when struck from its front, forward from behind.
+/// `None` when either is not projected.
+fn death_fall(
+    snapshot: &ZoneSnapshot,
+    victim: EntityRef,
+    source: EntityRef,
+    cut: Option<mmorpg_core::Cut>,
+) -> Option<u8> {
+    if cut
+        .and_then(mmorpg_core::Cut::across)
+        .is_some_and(|[left, _]| left.abs() >= 800)
+    {
+        return Some(2);
+    }
+    let record = |entity: EntityRef| snapshot.entities.iter().find(|e| e.entity() == entity);
+    let (body, striker) = (record(victim)?, record(source)?);
+    let (x, z) = mmorpg_core::trig::direction(body.facing);
+    let ahead = i64::from(striker.position[0] - body.position[0]) * i64::from(x)
+        + i64::from(striker.position[2] - body.position[2]) * i64::from(z);
+    Some(if ahead >= 0 { 0 } else { 1 })
 }
 
 /// One projected velocity component (units per tick) in metres per second.

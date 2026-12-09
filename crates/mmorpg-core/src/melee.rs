@@ -200,7 +200,7 @@ pub(crate) fn strike_profile_of(
 }
 
 /// The strike table's row of a sword strike (#1802); `None` for another family's.
-pub(crate) const fn sword_row(
+pub const fn sword_row(
     family: WeaponFamily,
     variant: StrikeVariant,
 ) -> Option<sim_combat::melee::StrikeRow> {
