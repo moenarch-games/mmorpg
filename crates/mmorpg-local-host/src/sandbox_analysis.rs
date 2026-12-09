@@ -343,7 +343,7 @@ fn describe(
                 if *critical {
                     lines.push("× 150 % critical".to_owned());
                 }
-                for factor in factors {
+                for factor in factors.iter().filter(|factor| factor.percent != 100) {
                     lines.push(format!("× {} % {}", factor.percent, factor.name));
                 }
                 lines.push(format!("= {amount}"));
@@ -465,7 +465,7 @@ fn describe(
             if let Some(roll) = roll {
                 lines.push(roll_line(roll));
             }
-            for factor in factors {
+            for factor in factors.iter().filter(|factor| factor.percent != 100) {
                 lines.push(format!("× {} % {}", factor.percent, factor.name));
             }
             if *absorbed > 0 {

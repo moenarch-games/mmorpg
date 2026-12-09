@@ -489,7 +489,8 @@
 .sandbox-timeline-legend label { display: inline-flex; align-items: center; gap: .2rem; }
 .sandbox-timeline-swatch { display: inline-block; width: .6rem; height: .6rem; border-radius: .1rem; }
 /* #1785: the inspector, the fight summary and a compared recording's lane. */
-.sandbox-timeline-other .sandbox-timeline-mark { top: 1.05rem; height: .5rem; opacity: .8; cursor: default; }
+.sandbox-timeline-other { pointer-events: none; }
+.sandbox-timeline-other .sandbox-timeline-mark { top: 1.05rem; height: .5rem; opacity: .8; cursor: default; pointer-events: auto; }
 .sandbox-timeline-other:not(:empty) ~ .sandbox-timeline-head { bottom: -.7rem; }
 .sandbox-timeline-track:has(.sandbox-timeline-other:not(:empty)) { height: 1.75rem; }
 .sandbox-timeline-track:has(.sandbox-timeline-other:not(:empty)) > .sandbox-timeline-marks:not(.sandbox-timeline-other) .sandbox-timeline-mark { height: .7rem; top: .15rem; }
