@@ -1,0 +1,21 @@
+{
+  "errors": [],
+  "hit": {
+    "tick": 106,
+    "kind": "hit",
+    "source": "player:1",
+    "target": "creature:2",
+    "amount": 6
+  },
+  "hit_inspector": "Why\n\u2715\n\nTick 106: hit \u00b7 player:1 \u2192 creature:2 \u00b7 6\n\nSword First strike: 1 of 3 bodies covered player:1\nSlash frames 7\u201312 of 13 tested this tick; contact now\nBlade thickness 0.17 m; aimed at each body\nBroad phase: reach 1.55 m, arc \u00b145\u00b0, height band -0.59 m\u20132.65 m\ncreature:1 at 1.19 m, +50\u00b0 off the facing: not covered: the blade passed outside its volumes\ncreature:2 at 0.76 m, +0\u00b0 off the facing: covered: struck\ncreature:3 at 1.19 m, -50\u00b0 off the facing: not covered: the blade passed outside its volumes\nDamage range 5\u20137 player:1\nWeapon 8\u201311 \u00d7 60 % for the strike\nHit table: hit for 6 player:1 \u2192 creature:2\nRoll 82 of 100: below 5 misses, below 10 is critical\nBase 6 drawn in 5\u20137\n\u00d7 100 % stance\n= 6\nDamage: hit player:1 \u2192 creature:2\nIncoming 6\nDealt 6\nHeavy attack begun at 0.76 m creature:2 \u2192 player:1\nWithin reach 0.99 m (centre to centre)\nContact in 38 ticks",
+  "dodge": {
+    "tick": 144,
+    "kind": "dodge",
+    "source": "creature:2",
+    "target": "player:1"
+  },
+  "dodge_inspector": "Why\n\u2715\n\nTick 106: hit \u00b7 player:1 \u2192 creature:2 \u00b7 6\n\nSword First strike: 1 of 3 bodies covered player:1\nSlash frames 7\u201312 of 13 tested this tick; contact now\nBlade thickness 0.17 m; aimed at each body\nBroad phase: reach 1.55 m, arc \u00b145\u00b0, height band -0.59 m\u20132.65 m\ncreature:1 at 1.19 m, +50\u00b0 off the facing: not covered: the blade passed outside its volumes\ncreature:2 at 0.76 m, +0\u00b0 off the facing: covered: struck\ncreature:3 at 1.19 m, -50\u00b0 off the facing: not covered: the blade passed outside its volumes\nDamage range 5\u20137 player:1\nWeapon 8\u201311 \u00d7 60 % for the strike\nHit table: hit for 6 player:1 \u2192 creature:2\nRoll 82 of 100: below 5 misses, below 10 is critical\nBase 6 drawn in 5\u20137\n\u00d7 100 % stance\n= 6\nDamage: hit player:1 \u2192 creature:2\nIncoming 6\nDealt 6\nHeavy attack begun at 0.76 m creature:2 \u2192 player:1\nWithin reach 0.99 m (centre to centre)\nContact in 38 ticks",
+  "summary": "Fight summary\n\nLength 15.00 s \u00b7 not every foe fell \u00b7 downtime 1.52 s\n\nNo deaths\n\nunit\tdealt\ttaken\thealed\thits\tcrits\tmisses\tevaded\tblocked\tactions\ncreature:1\t6\t0\t0\t2\t0\t0\t4\t0\t6\ncreature:2\t0\t56\t0\t0\t0\t0\t5\t0\t7\ncreature:3\t6\t0\t0\t2\t0\t0\t4\t0\t6\nplayer:1 (trainee)\t56\t12\t0\t9\t1\t0\t0\t0\t9\n\nDamage by source\n\nsource\ttarget\tdamage\thits\ncreature:1\tplayer:1\t6\t2\ncreature:3\tplayer:1\t6\t2\nplayer:1\tcreature:2\t56\t9",
+  "comparison": "Same setup and start; lengths 15.00 s and 15.00 s. Inputs part at +120 ticks (2.00 s), the zone at +121 ticks (2.02 s), the events at +121 ticks (2.02 s).",
+  "problem": ""
+}
