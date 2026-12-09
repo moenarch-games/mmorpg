@@ -275,8 +275,9 @@ fn the_host_refuses_training_resets_and_forged_dummy_targets_before_paying_or_re
     let mut record = zone.snapshot().unwrap();
     let clocks = &mut record.players[0].combat.abilities;
     clocks.resource = 5;
-    clocks.global_cooldown = 30;
-    clocks.global_cooldown_total = 30;
+    // Longer than the queue window (#1764), so the last press is refused rather than queued.
+    clocks.global_cooldown = 90;
+    clocks.global_cooldown_total = 90;
     let mut control = ZoneSimulation::from_snapshot(record.clone(), content.clone()).unwrap();
     let mut host = ZoneSimulation::from_snapshot(record, content).unwrap();
     let target = EntityRef::Creature(dummies()[1].id);
