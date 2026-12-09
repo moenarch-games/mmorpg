@@ -147,6 +147,14 @@ impl Files {
         }
     }
 
+    /// Whether the one file `path` is at hand, asking and marking as [`ready`](Self::ready) does
+    /// but for that file alone, never its entry's closure: a level's glTF read for its metadata
+    /// (a tree's crown, #1791) without its buffers and textures.
+    #[must_use]
+    pub fn file_ready(self, path: &str) -> bool {
+        !self.art.optional || holds_all() || self.at_hand(&[path], true)
+    }
+
     /// Whether the bundle's [`Art::base`] is at hand, asking and marking as
     /// [`ready`](Self::ready) does.
     #[must_use]

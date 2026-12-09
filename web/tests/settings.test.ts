@@ -144,7 +144,7 @@ const DEFAULT_NAMEPLATES = { mode: "all", scale: 1 };
 /** `auto` on a device suggested `medium` (the default until the suggestion is known, #1383). */
 const DEFAULT_GRAPHICS = {
   graphicsQuality: "medium", graphicsQualityAuto: true, quality: { shadows: "medium", lodBias: 1.5, textureAnisotropy: 4, ambientParticles: true, foliageWind: true, backlitLeaves: false, alphaToCoverage: true, colorGrading: true },
-  worldDetail: "medium", renderScale: 1,
+  worldDetail: "medium", renderScale: 1, temporalAntiAliasing: false,
 } as const;
 const DEFAULT_WHEELS = {
   enabled: false,
@@ -200,6 +200,14 @@ describe("graphics quality presets (#1383)", () => {
     expect(reloaded.values().worldDetail).toBe("high");
     reloaded.set(SETTING.renderScale, { type: "choice", value: "scale_auto" });
     expect((await Preferences.open(storage)).values()).toMatchObject({ graphicsQuality: "high", worldDetail: "high", renderScale: "auto" });
+  });
+
+  test("temporal anti-aliasing is the player's choice, 4× MSAA until chosen (#1791)", async () => {
+    const storage = new MemoryStorage();
+    const preferences = await Preferences.open(storage);
+    expect(preferences.values().temporalAntiAliasing).toBe(false);
+    preferences.set(SETTING.antiAliasing, { type: "choice", value: "taa" });
+    expect((await Preferences.open(storage)).values().temporalAntiAliasing).toBe(true);
   });
 
   test("the browser reads the same preset table as the native client", async () => {

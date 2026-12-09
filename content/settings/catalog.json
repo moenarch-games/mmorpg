@@ -1024,6 +1024,38 @@
     {
       "target": "shared",
       "definition": {
+        "id": "graphics.anti_aliasing",
+        "kind": {
+          "type": "choice",
+          "options": [
+            "msaa",
+            "taa"
+          ]
+        },
+        "default": {
+          "type": "choice",
+          "value": "msaa"
+        },
+        "scope": "user",
+        "apply_mode": "immediate"
+      },
+      "presentation": {
+        "id": "graphics.anti_aliasing",
+        "metadata": {
+          "label_key": "settings.graphics.anti_aliasing.label",
+          "category_key": "settings.category.graphics",
+          "order": 17,
+          "discoverability": "primary",
+          "search_keys": [
+            "settings.search.anti_aliasing"
+          ],
+          "description_key": "settings.graphics.anti_aliasing.description"
+        }
+      }
+    },
+    {
+      "target": "shared",
+      "definition": {
         "id": "hud.ui_scale",
         "kind": {
           "type": "number",
@@ -2270,6 +2302,11 @@
     "settings.graphics.render_scale.label": "Render scale",
     "settings.graphics.render_scale.description": "Draws the 3D world at a fraction of the screen's resolution and scales it up; menus and the HUD stay sharp. Auto lowers it, never below 50%, while the GPU cannot hold 60 frames a second, and raises it again once it can. Follows the graphics quality unless set here.",
     "settings.search.render_scale": "graphics render scale resolution dynamic upscale performance gpu fps",
+    "settings.graphics.anti_aliasing.label": "Anti-aliasing",
+    "settings.graphics.anti_aliasing.description": "How the world's edges are smoothed. MSAA samples each pixel four times. TAA blends each frame into the ones before, so leaves, grass and fences stop shimmering as you move, at about the same cost, but its shaders take a few more seconds to prepare the first time the game starts. TAA needs WebGPU in the browser; WebGL 2 keeps MSAA.",
+    "settings.search.anti_aliasing": "graphics anti-aliasing antialiasing aa msaa taa temporal shimmer flicker jaggies edges",
+    "settings.choice.msaa": "MSAA (4×)",
+    "settings.choice.taa": "TAA (temporal)",
     "settings.choice.sharp": "Sharp (up to 2\u00d7)",
     "settings.choice.locked": "Locked",
     "settings.choice.free": "Free",

@@ -25,14 +25,15 @@ use render_engine::{
     grass::{GrassSpecies, GrassTile, GrassView, TileSplit},
     height_fog::{HeightFog, LightShafts, MistShape, MistVolume},
     material::{
-        AlphaMode, FlowSpace, StandardMaterial, WaterMaterial, WaterReflections, WaterVolume,
+        AlphaMode, FlowSpace, NormalMapSpace, StandardMaterial, WaterMaterial, WaterReflections,
+        WaterVolume,
     },
     mesh::MeshData,
     quality::{QualityProfile, ResolvedQuality},
     render_scale::{GpuFrameTimer, RenderScaleConfig, RenderScaleController},
     renderer::{
         AmbientOcclusion, AmbientOcclusionDepth, AmbientOcclusionQuality, Bloom, BloomComposite,
-        Renderer, Viewport, Warmup,
+        Msaa, Renderer, TemporalAntiAliasing, Viewport, Warmup,
     },
     scene::{
         Ambient, Camera, DayCycle, Fog, FogFalloff, MAX_CASCADES, Moon, PointLight, RAW_SUNLIGHT,
@@ -306,6 +307,7 @@ fn grass_species() -> [GrassSpecies; 4] {
         lean: s.lean,
         clump_size: s.clump_size,
         clumping: s.clumping,
+        cover_clumping: s.cover_clumping,
         root_color: Vec3::from(s.root_color),
         tip_color: Vec3::from(s.tip_color),
         dry_color: Vec3::from(s.dry_color),
@@ -316,6 +318,7 @@ fn grass_species() -> [GrassSpecies; 4] {
         root_occlusion: s.root_occlusion,
         stiffness: s.stiffness,
         edge_noise: s.edge_noise,
+        broad_blades: s.broad_blades,
     })
 }
 
@@ -337,6 +340,7 @@ fn grass_tile(tile: &mmorpg_presentation::grass::FieldTile) -> GrassTile {
         samples: tile.samples,
         heights: tile.heights.clone(),
         coverage: tile.coverage.clone(),
+        scatter: Vec::new(),
         split: TileSplit::AntiDiagonal,
     }
 }
@@ -665,12 +669,17 @@ pub fn scene(
 }
 
 /// A preset's screen-space post effects on render-engine (#1698): ambient occlusion at its
-/// quality, emissive bloom, and the light shafts through the ground mist (#1713).
+/// quality, emissive bloom, the light shafts through the ground mist (#1713), and how the
+/// frame is anti-aliased.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Post {
     occlusion: Option<AmbientOcclusion>,
     bloom: Option<Bloom>,
     shafts: LightShafts,
+    /// Temporal anti-aliasing in place of the main pass's 4× MSAA (render-engine #356, #1791):
+    /// thin, cut-out and dithered detail (leaf cards, grass, cross-fading levels) stops
+    /// shimmering in motion. The player's setting, not a preset's ([`FrameRenderer::set_quality`]).
+    taa: bool,
 }
 
 impl Post {
@@ -694,6 +703,7 @@ impl Post {
                 Shafts::Half => LightShafts::Half,
                 Shafts::Full => LightShafts::Full,
             },
+            taa: false,
         }
     }
 }
@@ -787,6 +797,13 @@ struct NaturePart {
 /// passes take 1.0–1.2 ms less on high (`docs/reviews/ruins-atmosphere/`).
 const SHADOW_LEVEL_FLOORS: [usize; MAX_CASCADES] = [0, 2, 2, 2];
 
+/// A listed draw that moves farther than this (metres) between two frames jumped (a teleport,
+/// a respawn): TAA reprojects it as standing still rather than along a streak across the view.
+const MAX_DRAW_STEP: f32 = 8.;
+/// The camera moving farther than this (metres) between two frames is a cut (a teleport, a
+/// review jump): TAA's history starts over (render-engine `Viewport::reset_temporal_history`).
+const CAMERA_CUT_METRES: f32 = 25.;
+
 /// Review knobs for timing and shots in one build (#1719): what the shipped frame draws unless a
 /// review asks otherwise ([`FrameRenderer::review`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -809,12 +826,17 @@ pub(super) struct Review {
     pub figure_lods: bool,
     /// Kit stone's detail normals and moss (#1745) drawn.
     pub surface_detail: bool,
+    /// Trees' and bushes' crown volume (render-engine #342, #1791) drawn.
+    pub crown: bool,
     /// The meadow and old-growth kits' placements in this x, z rectangle (metres: min x, min z,
     /// max x, max z) are left out: an area's ground cover before its art pass (#1750).
     pub hidden: Option<[f32; 4]>,
     /// These mist areas instead of Greyhaven's (`content/greyhaven/mist.json`): an area's mist
     /// before its art pass (#1750).
     pub mist: Option<&'static [mmorpg_presentation::mist::Area]>,
+    /// Temporal anti-aliasing (`Some(true)`) or 4× MSAA (`Some(false)`) instead of the
+    /// player's choice (#1791).
+    pub taa: Option<bool>,
 }
 
 impl Review {
@@ -828,8 +850,10 @@ impl Review {
         backlight: None,
         figure_lods: true,
         surface_detail: true,
+        crown: true,
         hidden: None,
         mist: None,
+        taa: None,
     };
 }
 
@@ -864,6 +888,9 @@ struct FoliageLook {
     wood_and_rock: mmorpg_presentation::look::Material,
     /// Kit stone keeps its detail normals and moss (#1745); off only for review's before shots.
     surface_detail: bool,
+    /// Trees' and bushes' leaves shade by their crown (render-engine #342, #1791,
+    /// `crate::nature::Part::crown`); off only for review's before shots.
+    crown: bool,
 }
 
 impl Default for FoliageLook {
@@ -883,6 +910,7 @@ impl FoliageLook {
         leaves: NO_SHIFT,
         wood_and_rock: NO_SHIFT,
         surface_detail: true,
+        crown: false,
     };
 
     fn of(preset: &mmorpg_presentation::quality::QualityPreset) -> Self {
@@ -894,6 +922,7 @@ impl FoliageLook {
             leaves: NO_SHIFT,
             wood_and_rock: NO_SHIFT,
             surface_detail: true,
+            crown: true,
         }
     }
 }
@@ -940,6 +969,9 @@ fn foliage_material(
             material.detail_normal = None;
             material.moss = None;
         }
+        if !look.crown {
+            material.foliage_volume = None;
+        }
         return material;
     };
     let mut material = shifted(
@@ -950,6 +982,9 @@ fn foliage_material(
             &look.wood_and_rock
         },
     );
+    if !look.crown {
+        material.foliage_volume = None;
+    }
     if look.wind {
         let wind = foliage::plant_wind(plant.kind, plant.height, plant.leaves);
         material.wind = Some(FoliageWind {
@@ -1186,12 +1221,20 @@ impl NatureGpu {
         let texture = |slot: Option<usize>| slot.map(|i| textures[i]);
         let base = StandardMaterial {
             base_color_texture: texture(part.textures.base_color),
+            // A tangent-space map needs the mesh's tangents; an object-space one, a level baked
+            // from full detail (#1791), none.
             normal_map_texture: part
                 .textures
                 .normal
-                .filter(|_| !part.mesh.tangents.is_empty())
+                .filter(|_| {
+                    !part.mesh.tangents.is_empty()
+                        || part.material.normal_map_space == NormalMapSpace::Object
+                })
                 .map(|i| textures[i]),
             metallic_roughness_texture: texture(part.textures.metallic_roughness),
+            occlusion_texture: texture(part.textures.occlusion),
+            // Its tree's or bush's crown (render-engine #342, #1791).
+            foliage_volume: part.crown,
             // A kit's surface detail (#1745): its tiling detail normal map at the entry's
             // repeat; its moss is already in the material.
             detail_normal: part.textures.detail_normal.map(|detail| {
@@ -1414,6 +1457,8 @@ impl NatureGpu {
                 skin: None,
                 shadow,
                 appearance,
+                // Retained: the viewport remembers where it last drew them.
+                previous_world_from_local: None,
             });
         }
     }
@@ -1424,9 +1469,11 @@ impl NatureGpu {
             return;
         }
         // Rocks change only with a review look's wood and rock shift (#1722), or kit stone's
-        // surface detail switched for review (#1745).
+        // surface detail switched for review (#1745); the old-growth trees, no plants, with
+        // their crown (#1791).
         let rocks = look.wood_and_rock != self.look.wood_and_rock
-            || look.surface_detail != self.look.surface_detail;
+            || look.surface_detail != self.look.surface_detail
+            || look.crown != self.look.crown;
         self.look = look;
         let parts = self
             .levels
@@ -1494,6 +1541,13 @@ pub(super) struct FrameRenderer {
     warmed: Option<(FoliageLook, Option<Post>, Option<WaterReflections>)>,
     /// The dynamic render scale's controller and GPU timer while the player asks for it.
     auto_scale: Option<(RenderScaleController, Option<GpuFrameTimer>)>,
+    /// The player's anti-aliasing: temporal instead of 4× MSAA (render-engine #356, #1791).
+    taa: bool,
+    /// The listed draws' models the frame before and this frame, by draw, for TAA's motion
+    /// vectors ([`Self::previous_model`]); empty while TAA is off.
+    models: [FxHashMap<crate::world::DrawKey, Mat4>; 2],
+    /// The eye the frame before: TAA's history starts over after a camera cut.
+    eye: Option<Vec3>,
     meshes: FxHashMap<crate::world::ResourceKey, CachedMesh>,
     materials: FxHashMap<MaterialKey, CachedMaterial>,
     /// Joint palettes by figure.
@@ -1630,6 +1684,9 @@ impl FrameRenderer {
             grass_view: GrassView::HIGH,
             warmed: None,
             auto_scale: None,
+            taa: false,
+            models: Default::default(),
+            eye: None,
             meshes: FxHashMap::default(),
             materials: FxHashMap::default(),
             skins: FxHashMap::default(),
@@ -1841,12 +1898,17 @@ impl FrameRenderer {
     /// The graphics preset's renderer side (#1383): its shadow profile, whether ambient
     /// particles run and how many cosmetic ones spawn, its ambient occlusion and bloom
     /// (#1698), its textures' anisotropic filtering (#1676; the ground's hex-tiled reads above
-    /// all) and the render scale. Cheap to call every frame with the same values.
+    /// all), the render scale and the player's anti-aliasing (#1791). Cheap to call every
+    /// frame with the same values.
     pub fn set_quality(
         &mut self,
         preset: &mmorpg_presentation::quality::QualityPreset,
         scale: super::RenderScale,
+        temporal_anti_aliasing: bool,
     ) {
+        // The player's anti-aliasing (#1791): render-engine's temporal anti-aliasing in place
+        // of the main pass's 4× MSAA (render-engine #356), applied with the post effects.
+        self.taa = temporal_anti_aliasing;
         self.world
             .set_texture_anisotropy(u16::from(preset.texture_anisotropy));
         let profile = QualityProfile::from_name(preset.shadows.name()).unwrap_or_default();
@@ -1977,6 +2039,7 @@ impl FrameRenderer {
             look.backlight = backlight;
         }
         look.surface_detail = self.review.surface_detail;
+        look.crown &= self.review.crown;
         self.nature.restyle(&mut self.world, look);
     }
 
@@ -2049,6 +2112,7 @@ impl FrameRenderer {
         if !self.phase3 || !self.renderer.capabilities().light_shafts {
             post.shafts = LightShafts::Off;
         }
+        post.taa = self.review.taa.unwrap_or(self.taa);
         // The look's bloom and occlusion reach (#1722, #1727), where the preset draws them.
         {
             let look = &self.look;
@@ -2083,6 +2147,32 @@ impl FrameRenderer {
         }
         self.viewport.set_bloom(&self.renderer, post.bloom);
         self.viewport.set_light_shafts(post.shafts);
+        // TAA replaces MSAA, as Bevy runs it (render-engine docs/temporal-anti-aliasing.md):
+        // over 4× MSAA it gains little and costs both.
+        self.viewport.set_msaa(
+            &self.renderer,
+            if post.taa { Msaa::Off } else { Msaa::Sample4 },
+        );
+        self.viewport.set_temporal_anti_aliasing(
+            &self.renderer,
+            post.taa.then_some(TemporalAntiAliasing::DEFAULT),
+        );
+        if !post.taa {
+            self.models.iter_mut().for_each(FxHashMap::clear);
+            self.eye = None;
+        }
+    }
+
+    /// A listed draw's model the frame before, for TAA's motion vectors (render-engine #356):
+    /// `None` where it stood still, appeared this frame or jumped (a teleport, a respawn), which
+    /// the history's disocclusion test then covers. Remembers `model` for the next frame.
+    fn previous_model(&mut self, draw: &crate::world::DrawKey, model: Mat4) -> Option<Mat4> {
+        let [before, now] = &mut self.models;
+        now.insert(draw.clone(), model);
+        before.get(draw).copied().filter(|previous| {
+            *previous != model
+                && previous.w_axis.truncate().distance(model.w_axis.truncate()) < MAX_DRAW_STEP
+        })
     }
 
     /// Review only (#1530): draws the water as before Water v2, without its effects
@@ -2341,6 +2431,9 @@ impl FrameRenderer {
                 ..ShadowCasting::ALL
             },
             appearance: Appearance::DEFAULT,
+            // Set on a listed draw that moves while TAA is on ([`Self::render`]); a batch's
+            // instances are retained, which the viewport keeps track of itself.
+            previous_world_from_local: None,
         }
     }
 
@@ -2709,11 +2802,31 @@ impl FrameRenderer {
         let rows = self.viewport.size().1.max(1) as f32;
         let pixel = 2. * (view.field_of_view_degrees.to_radians() / 2.).tan() / rows;
         let seen = Some((view.eye, pixel));
+        // Under TAA each listed draw that moves (figures, mounts, projectiles, effects) carries
+        // its model the frame before (render-engine #356): without it, it smears.
+        let taa = self.viewport.temporal_anti_aliasing().is_some();
+        if taa {
+            let [before, now] = &mut self.models;
+            mem::swap(before, now);
+            now.clear();
+            let eye = Vec3::from(view.eye);
+            if self
+                .eye
+                .is_some_and(|previous| previous.distance(eye) > CAMERA_CUT_METRES)
+            {
+                self.viewport.reset_temporal_history();
+            }
+            self.eye = Some(eye);
+        }
         for draw in frame.draws.iter().filter(|draw| drawn(draw)) {
             if !self.ground.ready(&mut self.world, draw, &mut budget) {
                 continue;
             }
-            let instance = self.instance(draw, seen);
+            let mut instance = self.instance(draw, seen);
+            if taa {
+                instance.previous_world_from_local =
+                    self.previous_model(&draw.id, instance.world_from_local);
+            }
             self.instances.push(instance);
         }
         self.push_nature(frame);

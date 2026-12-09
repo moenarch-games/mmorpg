@@ -28,7 +28,7 @@ use mmorpg_presentation::{
 };
 use render_engine::{
     glam::{Mat4, Quat, Vec2, Vec3, Vec4},
-    material::{AlphaMode, Sampler, StandardMaterial, TextureData},
+    material::{AlphaMode, FoliageVolume, NormalMapSpace, Sampler, StandardMaterial, TextureData},
     mesh::MeshData,
 };
 
@@ -268,6 +268,9 @@ pub struct Textures {
     pub base_color: Option<usize>,
     pub normal: Option<usize>,
     pub metallic_roughness: Option<usize>,
+    /// A level baked from full detail's occlusion map (#1791): read only beside an
+    /// object-space normal map ([`Part::material`]'s `normal_map_space`), the bake's.
+    pub occlusion: Option<usize>,
     /// The kit's detail normal map for its material (#1745), with its repeat and fade.
     pub detail_normal: Option<DetailSlot>,
 }
@@ -297,6 +300,10 @@ pub struct Part {
     /// A layered surface's blended overlay (#732): drawn over its level's limestone only while
     /// the level is settled, never through a dissolve copy.
     pub overlay: bool,
+    /// How its tree's or bush's crown shades it (render-engine #342, #1791, [`crown_of`]): the
+    /// leaves, a canopy core and an impostor take the whole crown, the wood inside only its
+    /// interior shade; `None` outside a crowned entry.
+    pub crown: Option<FoliageVolume>,
 }
 
 /// How a plant's primitive moves in the wind and takes the light (#1705,
@@ -527,6 +534,8 @@ pub struct Decoder {
     detail: BTreeMap<usize, Option<KitSurfaceDetail>>,
     /// Each `surface-detail` map's texture, by its swatch entry key.
     detail_maps: BTreeMap<String, usize>,
+    /// Each entry's crown once fitted ([`crown_of`]), `None` for an entry without.
+    crowns: BTreeMap<usize, Option<FoliageVolume>>,
 }
 
 impl Decoder {
@@ -536,8 +545,18 @@ impl Decoder {
 
     pub fn level(&mut self, entry: usize, level: usize) -> Option<Vec<Part>> {
         let piece = catalog().levels.get(entry)?.get(level)?;
+        static KEYS: OnceLock<Vec<&'static str>> = OnceLock::new();
+        // Every level of a tree or bush shades by the one crown fitted to its full detail's
+        // leaves ([`crown_of`]), so a level switch keeps the crown's light. A page fetches that
+        // level's glTF for it (not its buffers or textures), asked with the level's own files.
+        let full = &catalog().levels[entry][0];
+        let crowned = piece.node.is_none()
+            && mmorpg_presentation::foliage::has_crown(KEYS.get_or_init(entries)[entry]);
         crate::bundled::whole(|| {
-            if !piece.files.ready(piece.path) {
+            let ready = piece.files.ready(piece.path);
+            let crown_ready =
+                !crowned || self.crowns.contains_key(&entry) || full.files.file_ready(full.path);
+            if !(ready && crown_ready) {
                 return Vec::new();
             }
             let mut layered = None;
@@ -588,12 +607,15 @@ impl Decoder {
                     self.detail_maps.insert(key.to_owned(), texture);
                 }
             }
-            static KEYS: OnceLock<Vec<&'static str>> = OnceLock::new();
             let detail = detail.map(|detail| SurfaceInput {
                 detail,
                 entry: KEYS.get_or_init(entries)[entry],
                 maps: &self.detail_maps,
             });
+            let crown = *self
+                .crowns
+                .entry(entry)
+                .or_insert_with(|| crowned.then(|| crown_of(full.path, full.files)).flatten());
             let mut parts = import(
                 piece.path,
                 piece.files,
@@ -601,10 +623,77 @@ impl Decoder {
                 layered,
                 detail.as_ref(),
                 piece.node,
+                crown,
             );
             mark_plant(entry, &mut parts);
             parts
         })
+    }
+}
+
+/// The crown of a tree or bush (render-engine #342, #1791): the ellipsoid inscribed in the box
+/// round its full-detail level's cut-out cards at `path`, in the entry frame. The nature and
+/// old-growth kits declare no crowns (asset-tooling #1023 declares them for the newer tree
+/// kits), so it is fitted as render-engine's vegetation benchmark fits one for a kit without
+/// (`render_engine_kits::presets::Plant::with_crown`). From the glTF's accessor bounds alone;
+/// `None` without cards.
+fn crown_of(path: &str, files: Files) -> Option<FoliageVolume> {
+    let gltf = parse(path, files);
+    let scene = gltf.default_scene().or_else(|| gltf.scenes().next())?;
+    let point = |value: &serde_json::Value| -> Option<Vec3> {
+        Some(Vec3::new(
+            value[0].as_f64()? as f32,
+            value[1].as_f64()? as f32,
+            value[2].as_f64()? as f32,
+        ))
+    };
+    let mut bounds: Option<(Vec3, Vec3)> = None;
+    let mut stack: Vec<(gltf::Node<'_>, Mat4)> =
+        scene.nodes().map(|node| (node, Mat4::IDENTITY)).collect();
+    while let Some((node, parent)) = stack.pop() {
+        let world = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+        stack.extend(node.children().map(|child| (child, world)));
+        for primitive in node.mesh().iter().flat_map(gltf::Mesh::primitives) {
+            if primitive.material().alpha_mode() == gltf::material::AlphaMode::Opaque {
+                continue;
+            }
+            let Some(positions) = primitive.get(&gltf::Semantic::Positions) else {
+                continue;
+            };
+            let (Some(min), Some(max)) = (
+                positions.min().as_ref().and_then(point),
+                positions.max().as_ref().and_then(point),
+            ) else {
+                continue;
+            };
+            for corner in 0..8 {
+                let pick =
+                    |bit: u32, low: f32, high: f32| if corner & bit == 0 { low } else { high };
+                let p = world.transform_point3(Vec3::new(
+                    pick(1, min.x, max.x),
+                    pick(2, min.y, max.y),
+                    pick(4, min.z, max.z),
+                ));
+                bounds = Some(bounds.map_or((p, p), |(low, high)| (low.min(p), high.max(p))));
+            }
+        }
+    }
+    bounds.map(|(min, max)| FoliageVolume::from_bounds(min, max))
+}
+
+/// How a crown shades a part (render-engine `render_engine_kits::presets::foliage`, #1791): the
+/// leaf mass (cut-out cards, an impostor, a canopy core) takes the whole crown, the wood within
+/// its interior shade alone, keeping its own normals and no leaf sheen.
+fn crown_for(crown: FoliageVolume, leaf_mass: bool) -> FoliageVolume {
+    if leaf_mass {
+        crown
+    } else {
+        FoliageVolume {
+            near_share: 0.,
+            far_share: 0.,
+            sheen: Vec3::ZERO,
+            ..crown
+        }
     }
 }
 
@@ -960,6 +1049,7 @@ impl Layered {
                     false,
                 ),
                 metallic_roughness: None,
+                occlusion: None,
                 detail_normal: None,
             }
         };
@@ -1053,6 +1143,7 @@ impl Layered {
                 ..self.limestone
             },
             overlay: false,
+            crown: None,
         }];
         // Soil under moss: limestone, then soil at its alpha, then moss at its alpha.
         type Alpha = fn(&surface::Blend) -> f32;
@@ -1082,6 +1173,7 @@ impl Layered {
                     ..Textures::default()
                 },
                 overlay: true,
+                crown: None,
             });
         }
         parts
@@ -1167,11 +1259,24 @@ fn detail_map(key: &str, textures: &mut TextureSet) -> Option<usize> {
     )
 }
 
+/// Whether glTF `material` keeps its normal map in object space (`extras.normalMapSpace`, the
+/// convention of asset-tooling's levels baked from full detail, asset-tooling #1024): RGB the
+/// mesh's local normal, read through the instance's normal matrix without tangents
+/// (render-engine #329), rather than glTF's tangent space.
+fn object_space_normals(material: &gltf::Material<'_>) -> bool {
+    material
+        .extras()
+        .as_ref()
+        .and_then(|extras| serde_json::from_str::<serde_json::Value>(extras.get()).ok())
+        .is_some_and(|extras| extras["normalMapSpace"] == "object")
+}
+
 /// Every primitive of the bundle glTF at `path`, in its scene frame; a layered kit's masked
 /// primitives as their limestone and overlays ([`Layered::parts`]); a material the kit's
 /// surface detail names with its detail normal and moss (#1745). A node a clip turns is a
 /// separate piece (#891, [`Mover`]): without `node` it is left out, with `node` only that
-/// node's primitives are imported, in its own frame.
+/// node's primitives are imported, in its own frame. A crowned entry's primitives take its
+/// `crown` ([`crown_for`]).
 fn import(
     path: &str,
     files: Files,
@@ -1179,6 +1284,7 @@ fn import(
     layered: Option<&Layered>,
     surface: Option<&SurfaceInput<'_>>,
     node: Option<usize>,
+    crown: Option<FoliageVolume>,
 ) -> Vec<Part> {
     let gltf = parse(path, files);
     let buffers = buffers(&gltf, path, files);
@@ -1271,6 +1377,9 @@ fn import(
                 (Some(surface), Some(name)) => surface.of(name),
                 _ => (None, None),
             };
+            // A level baked from full detail (#1791, asset-tooling #1024) keeps its normal map
+            // in object space, with the bake's occlusion beside it.
+            let object_space = object_space_normals(&source);
             let textures = Textures {
                 base_color: slot(pbr.base_color_texture().map(|t| t.texture()), true),
                 normal: slot(source.normal_texture().map(|t| t.texture()), false),
@@ -1278,9 +1387,14 @@ fn import(
                     pbr.metallic_roughness_texture().map(|t| t.texture()),
                     false,
                 ),
+                occlusion: if object_space {
+                    slot(source.occlusion_texture().map(|t| t.texture()), false)
+                } else {
+                    None
+                },
                 detail_normal,
             };
-            if textures.normal.is_some() && data.generate_tangents().is_err() {
+            if textures.normal.is_some() && !object_space && data.generate_tangents().is_err() {
                 data.tangents.clear();
             }
             let material = StandardMaterial {
@@ -1298,8 +1412,17 @@ fn import(
                 },
                 double_sided: source.double_sided(),
                 moss,
+                normal_map_space: if object_space {
+                    NormalMapSpace::Object
+                } else {
+                    NormalMapSpace::Tangent
+                },
                 ..StandardMaterial::default()
             };
+            // The leaf mass: cut-out cards and impostors, and the nature kit's opaque canopy
+            // cores (`Leaves_Core`), its far levels' crown hull.
+            let leaf_mass = !matches!(material.alpha_mode, AlphaMode::Opaque)
+                || source.name().is_some_and(|name| name.starts_with("Leaves"));
             parts.push(Part {
                 mesh: data,
                 wind_weights,
@@ -1307,6 +1430,7 @@ fn import(
                 material,
                 textures,
                 overlay: false,
+                crown: crown.map(|crown| crown_for(crown, leaf_mass)),
             });
         }
     }
@@ -1340,6 +1464,53 @@ mod tests {
             }
         }
         assert!(library.textures.iter().all(|t| t.levels.len() > 1));
+    }
+
+    /// A tree shades by one crown fitted round its full-detail leaf cards at every level
+    /// (#1791): in its upper part, its leaves, canopy core and impostor taking the whole crown
+    /// and its bark only the interior shade. A rock has none.
+    #[test]
+    fn a_tree_shades_every_level_by_one_crown_round_its_leaves() {
+        let library = library();
+        let keys = entries();
+        let entry = |key: &str| keys.iter().position(|k| *k == key).unwrap();
+        let levels = &library.levels[entry("greyhaven.nature.tree.broadleaf")];
+        let crown = levels[0]
+            .iter()
+            .find(|part| !matches!(part.material.alpha_mode, AlphaMode::Opaque))
+            .and_then(|part| part.crown)
+            .expect("the broadleaf's leaf cards have a crown");
+        assert!(crown.centre.y > 2. && crown.radii.y > 1., "{crown:?}");
+        for part in levels.iter().flatten() {
+            let shade = part.crown.expect("every level shades by the crown");
+            assert_eq!((shade.centre, shade.radii), (crown.centre, crown.radii));
+        }
+        assert!(
+            levels[0]
+                .iter()
+                .filter_map(|part| part.crown)
+                .any(|shade| shade.far_share == 0. && shade.interior_shade > 0.),
+            "the bark takes the interior shade alone"
+        );
+        let rock = &library.levels[entry("greyhaven.nature.rock.1")];
+        assert!(rock.iter().flatten().all(|part| part.crown.is_none()));
+    }
+
+    /// The crag's outcrops draw the levels their kit bakes from full detail (#1791,
+    /// asset-tooling #1024): an object-space normal map without tangents at every level.
+    #[test]
+    fn the_crag_outcrops_draw_their_baked_levels_in_object_space() {
+        let library = library();
+        let keys = entries();
+        let spire = keys
+            .iter()
+            .position(|key| *key == "crag.kit.outcrop-spire")
+            .unwrap();
+        for parts in &library.levels[spire] {
+            assert!(parts.iter().all(|part| part.textures.normal.is_some()
+                && part.material.normal_map_space == NormalMapSpace::Object
+                && part.mesh.tangents.is_empty()));
+        }
     }
 
     /// The settlement props' clips (#891) turn their pieces, each imported on its own: the

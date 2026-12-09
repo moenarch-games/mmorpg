@@ -410,14 +410,16 @@ impl WorldRenderer {
     }
 
     /// The page's graphics settings (#1383): the preset and world detail (`low`, `medium` or
-    /// `high`) and the render scale (a share of the canvas, or 0 for dynamic). Throws for a
-    /// preset name it does not know, keeping the settings it had.
+    /// `high`), the render scale (a share of the canvas, or 0 for dynamic) and whether the
+    /// world anti-aliases temporally instead of by 4× MSAA (#1791). Throws for a preset name it
+    /// does not know, keeping the settings it had.
     #[wasm_bindgen(js_name = setGraphicsQuality)]
     pub fn set_graphics_quality(
         &self,
         preset: &str,
         world_detail: &str,
         render_scale: f32,
+        temporal_anti_aliasing: bool,
     ) -> Result<(), JsValue> {
         use mmorpg_client::graphics::{
             RenderScale,
@@ -435,6 +437,7 @@ impl WorldRenderer {
             } else {
                 RenderScale::Auto
             },
+            temporal_anti_aliasing,
         };
         self.running.with(|world, _| world.set_quality(quality));
         Ok(())

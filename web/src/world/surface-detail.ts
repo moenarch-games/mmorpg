@@ -68,6 +68,8 @@ function detailedMaterial(material: THREE.Material, detail: SurfaceDetailMateria
     perceptualRoughness: m.roughness ?? 1,
     metallicRoughnessTexture: m.roughnessMap ?? m.metalnessMap ?? null,
     normalMapTexture: m.normalMap ?? null,
+    // A level baked from full detail keeps its normal map in object space (its glTF `extras`, #1791).
+    normalMapSpace: m.userData?.["normalMapSpace"] === "object" ? "object" : "tangent",
     occlusionTexture: m.aoMap ?? null,
     emissive: e ? [e.r * strength, e.g * strength, e.b * strength] : [0, 0, 0],
     emissiveTexture: m.emissiveMap ?? null,

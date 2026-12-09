@@ -135,10 +135,8 @@ pub fn descriptor_lods(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
                 .ok_or_else(|| format!("{entry} has no levels"))?
                 .iter()
                 .map(|level| {
-                    Some((
-                        level["variant"].as_str()?.to_owned(),
-                        level["minScreenSize"].as_f64()?,
-                    ))
+                    let variant = baked_variant(asset, level).or(level["variant"].as_str())?;
+                    Some((variant.to_owned(), level["minScreenSize"].as_f64()?))
                 })
                 .collect::<Option<Vec<_>>>()
                 .filter(|levels| !levels.is_empty())
@@ -175,6 +173,21 @@ pub fn descriptor_lods(descriptor: &Value) -> Result<Vec<EntryLods>, String> {
             })
         })
         .collect()
+}
+
+/// The variant baked from full detail that `asset`'s `lodBake` lists for chain `level`, drawn in
+/// its place (#1791): the crag's outcrops and modules and the monuments ship such levels
+/// (asset-tooling #1024, #1034, #1038), each with its own unique UVs and an object-space normal
+/// map baked from the most detailed source (its glTF material's `extras.normalMapSpace`, which
+/// render-engine #329 and three-lighting's `LitMaterial.fromGltf` read). `None` for a level
+/// without one, which draws its own variant.
+fn baked_variant<'a>(asset: &'a Value, level: &Value) -> Option<&'a str> {
+    let name = level["level"].as_str()?;
+    asset["lodBake"]["levels"]
+        .as_array()?
+        .iter()
+        .find(|baked| baked["level"].as_str() == Some(name))?["variant"]
+        .as_str()
 }
 
 /// Each asset's one level (`default`, always drawn) with the sphere round its `bounds` box, for
@@ -998,5 +1011,30 @@ mod tests {
         assert_eq!(near(1.), 0);
         assert_eq!(near(1.5), 0);
         assert_eq!(near(2.), 1, "low starts at lod1");
+    }
+
+    /// A level `lodBake` bakes from full detail (asset-tooling #1024: the crag's outcrops and
+    /// modules, the monuments) draws as its baked variant; the others as their own (#1791).
+    #[test]
+    fn baked_levels_stand_in_for_the_levels_they_were_baked_for() {
+        let json: Value = serde_json::from_str(
+            r#"{"lodSelection":{"metric":"projected-bounding-sphere-height-fraction"},
+          "lodPolicy":{"tiers":{"high":{"minScreenSizeScale":1}}},
+          "assets":[{"key":"k","bounds":{"min":[-1,0,-1],"max":[1,2,1]},
+          "lodBake":{"levels":[{"level":"lod2","variant":"lod2.baked"},
+            {"level":"lod3","variant":"lod3.baked"}]},
+          "lodChain":{"boundingSphere":{"center":[0,1,0],"radius":2},"levels":[
+            {"level":"lod0","variant":"default","minScreenSize":0.3,"tiers":["high"]},
+            {"level":"lod1","variant":"lod1","minScreenSize":0.1,"tiers":["high"]},
+            {"level":"lod2","variant":"lod2","minScreenSize":0.05,"tiers":["high"]},
+            {"level":"lod3","variant":"lod3","minScreenSize":0,"tiers":["high"]}]}}]}"#,
+        )
+        .unwrap();
+        let variants: Vec<String> = descriptor_lods(&json).unwrap()[0]
+            .levels
+            .iter()
+            .map(|(variant, _)| variant.clone())
+            .collect();
+        assert_eq!(variants, ["default", "lod1", "lod2.baked", "lod3.baked"]);
     }
 }

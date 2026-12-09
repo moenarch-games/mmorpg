@@ -298,12 +298,15 @@ fn ms_since(start: Instant) -> f64 {
 }
 
 /// The page's effective graphics settings (#1383), as its settings resolved them: the preset,
-/// the world detail (the player's or the preset's) and the render scale.
+/// the world detail (the player's or the preset's), the render scale and the
+/// anti-aliasing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageQuality {
     pub preset: GraphicsQuality,
     pub world_detail: GraphicsQuality,
     pub render_scale: super::RenderScale,
+    /// render-engine's temporal anti-aliasing in place of 4× MSAA (#1791).
+    pub temporal_anti_aliasing: bool,
 }
 
 impl Default for PageQuality {
@@ -313,6 +316,7 @@ impl Default for PageQuality {
             preset: GraphicsQuality::High,
             world_detail: GraphicsQuality::Medium,
             render_scale: super::RenderScale::Fixed(1.),
+            temporal_anti_aliasing: false,
         }
     }
 }
@@ -953,9 +957,11 @@ impl App for PageWorld {
         if info.resized {
             state.frame.resize([info.width.max(1), info.height.max(1)]);
         }
-        state
-            .frame
-            .set_quality(self.quality.preset.preset(), self.quality.render_scale);
+        state.frame.set_quality(
+            self.quality.preset.preset(),
+            self.quality.render_scale,
+            self.quality.temporal_anti_aliasing,
+        );
         state.frame.set_world_detail(self.quality.world_detail);
         state.frame.show_water_effects(!self.water_effects_hidden);
         state.frame.show_phase0(!self.phase0_hidden);

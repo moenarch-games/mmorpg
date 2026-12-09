@@ -74,8 +74,13 @@ pub struct Species {
     pub lean: f32,
     /// The size of a clump; blades of a clump share height, colour and lean.
     pub clump_size: f32,
-    /// How strongly blades follow their clump, 0 to 1.
+    /// How strongly blades follow their clump, 0 to 1: the height, colour and lean they share
+    /// and how tufted its centre is. It does not thin the coverage ([`Self::cover_clumping`]).
     pub clumping: f32,
+    /// How partial coverage thins, 0 to 1 (render-engine #375): 0 keeps the coverage's share of
+    /// the blades evenly everywhere, an even, thinner sward; 1 grows whole clumps at full
+    /// density with the ground showing between them (render-engine #340).
+    pub cover_clumping: f32,
     pub root_color: [f32; 3],
     pub tip_color: [f32; 3],
     /// The colour of dry blades, mixed in by patches of [`Self::dryness`].
@@ -92,6 +97,10 @@ pub struct Species {
     pub stiffness: f32,
     /// How much noise breaks up the edges of the coverage, 0 to 1.
     pub edge_noise: f32,
+    /// The share of broad blades, 0 to 1 (render-engine #341): a few blades per clump grow
+    /// twice as wide and a little shorter and darker, like the broader leaves among a meadow's
+    /// grasses.
+    pub broad_blades: f32,
 }
 
 impl Species {
@@ -121,6 +130,7 @@ pub const SPECIES: [Species; 4] = [
         lean: 0.3,
         clump_size: 0.38,
         clumping: 0.5,
+        cover_clumping: 0.,
         root_color: [0.016, 0.034, 0.011],
         tip_color: [0.085, 0.18, 0.042],
         dry_color: [0.26, 0.22, 0.1],
@@ -131,6 +141,7 @@ pub const SPECIES: [Species; 4] = [
         root_occlusion: 0.6,
         stiffness: 1.2,
         edge_noise: 0.55,
+        broad_blades: 0.06,
     },
     // Tall meadow grass, in drifts and on the banks (`grass-tall`, 0.9 m).
     Species {
@@ -141,6 +152,7 @@ pub const SPECIES: [Species; 4] = [
         lean: 0.3,
         clump_size: 0.5,
         clumping: 0.65,
+        cover_clumping: 0.,
         root_color: [0.018, 0.038, 0.012],
         tip_color: [0.095, 0.19, 0.045],
         dry_color: [0.28, 0.23, 0.1],
@@ -151,6 +163,7 @@ pub const SPECIES: [Species; 4] = [
         root_occlusion: 0.65,
         stiffness: 0.9,
         edge_noise: 0.55,
+        broad_blades: 0.06,
     },
     // Tussocks: tight clumps of arching, bluer blades in the hollows and at the water
     // (`grass-clump`, 0.6 m).
@@ -162,6 +175,7 @@ pub const SPECIES: [Species; 4] = [
         lean: 0.5,
         clump_size: 0.4,
         clumping: 0.9,
+        cover_clumping: 0.5,
         root_color: [0.014, 0.032, 0.014],
         tip_color: [0.07, 0.16, 0.05],
         dry_color: [0.24, 0.2, 0.09],
@@ -172,6 +186,7 @@ pub const SPECIES: [Species; 4] = [
         root_occlusion: 0.7,
         stiffness: 1.1,
         edge_noise: 0.7,
+        broad_blades: 0.,
     },
     // Dry grass: straw-touched patches on the sunny slopes and the high ground (`grass-dry`,
     // 0.55 m), olive rather than pale.
@@ -183,6 +198,7 @@ pub const SPECIES: [Species; 4] = [
         lean: 0.35,
         clump_size: 0.55,
         clumping: 0.7,
+        cover_clumping: 0.,
         root_color: [0.03, 0.04, 0.014],
         tip_color: [0.15, 0.155, 0.065],
         dry_color: [0.25, 0.2, 0.095],
@@ -193,6 +209,7 @@ pub const SPECIES: [Species; 4] = [
         root_occlusion: 0.6,
         stiffness: 0.85,
         edge_noise: 0.5,
+        broad_blades: 0.03,
     },
 ];
 

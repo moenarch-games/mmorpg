@@ -31,6 +31,7 @@ export const SETTING = {
   renderResolution: "graphics.render_resolution",
   worldDetail: "graphics.world_detail",
   renderScale: "graphics.render_scale",
+  antiAliasing: "graphics.anti_aliasing",
   nameplates: "hud.nameplates",
   nameplateScale: "hud.nameplate_scale",
 } as const;
@@ -142,6 +143,8 @@ export type ClientPreferences = {
   worldDetail: WorldDetail;
   /** The 3D scene's share of the canvas resolution, or dynamic (`graphics.render_scale`, #1107, else the preset's). */
   renderScale: RenderScale;
+  /** Temporal anti-aliasing instead of 4× MSAA (`graphics.anti_aliasing`, #1791): the WebGPU world's; WebGL 2 keeps MSAA. */
+  temporalAntiAliasing: boolean;
   /** Volume percentages and mute for the game-audio mixer (#447). */
   audio: { masterVolume: number; effectsVolume: number; uiVolume: number; muted: boolean };
   /** The HUD layout's stored values (`hud.*`, #1650), which `hud/hud-layout.ts` reads. */
@@ -158,7 +161,7 @@ function nameplateMode(value: SettingValue | undefined): NameplateMode {
 }
 
 /** What the renderers take of the graphics settings (#1383). */
-export type GraphicsPreferences = Pick<ClientPreferences, "graphicsQuality" | "quality" | "worldDetail" | "renderScale">;
+export type GraphicsPreferences = Pick<ClientPreferences, "graphicsQuality" | "quality" | "worldDetail" | "renderScale" | "temporalAntiAliasing">;
 
 export type PreferenceStorage = Pick<Storage, "getItem" | "setItem">;
 
@@ -220,6 +223,7 @@ export function clientPreferences(values: Readonly<Record<string, SettingValue>>
     renderScale: scale?.type === "choice" && Object.hasOwn(RENDER_SCALE_CHOICES, scale.value)
       ? RENDER_SCALE_CHOICES[scale.value as keyof typeof RENDER_SCALE_CHOICES]
       : preset.renderScale,
+    temporalAntiAliasing: values[SETTING.antiAliasing]?.type === "choice" && values[SETTING.antiAliasing]?.value === "taa",
     audio: {
       masterVolume: numberValue(values[SETTING.masterVolume], 80),
       effectsVolume: numberValue(values[SETTING.effectsVolume], 100),
