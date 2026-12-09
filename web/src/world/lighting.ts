@@ -291,27 +291,41 @@ export function foliageMaterial(material: THREE.Material, plant: ArrayLike<numbe
 }
 
 /**
- * The lit materials meshes under `roots` draw with (#1758), each once per kind of mesh: `{ material, instanced: true }`
- * for an `InstancedMesh` (three-lighting `prepareMaterials`). Skinned and batched meshes are left out: their programs
- * differ from the stand-in's.
+ * Stand-ins for the lit meshes under `roots` (#1758), one per program they draw with, in a scene of their own for
+ * three-lighting's `prepare`. three keys a program on the mesh as well as the material: an instance colour defines
+ * `USE_INSTANCING_COLOR`, a four-component vertex colour or morph targets their own defines, and a custom depth
+ * material draws the shadow views. A stand-in shares the mesh's geometry and copies those, so it compiles the very
+ * programs the mesh draws with (#1799): three-lighting's `prepareMaterials` triangle has no instance colour, which
+ * compiled a variant the tinted kit levels and the grass never use (and broke the grass, whose vertex stage reads
+ * `instanceColor`). Skinned and batched meshes are left out: their first frame compiles them.
  */
-export function kitMaterials(roots: readonly THREE.Object3D[]): { material: THREE.Material; instanced: boolean }[] {
+export function kitStandIns(roots: readonly THREE.Object3D[]): THREE.Scene {
   const seen = new Set<string>();
-  const materials: { material: THREE.Material; instanced: boolean }[] = [];
+  const scene = new THREE.Scene();
   for (const root of roots) {
     root.traverse((object) => {
       if (!(object instanceof THREE.Mesh) || object instanceof THREE.SkinnedMesh || object instanceof THREE.BatchedMesh) { return; }
+      const geometry = object.geometry as THREE.BufferGeometry;
       const instanced = object instanceof THREE.InstancedMesh;
+      const colored = instanced && object.instanceColor !== null;
+      const shape = `${geometry.getAttribute("color")?.itemSize ?? 0}:${Object.keys(geometry.morphAttributes).length > 0}`;
+      const depth = `${object.customDepthMaterial?.uuid ?? ""}:${object.customDistanceMaterial?.uuid ?? ""}`;
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
         if (!(material as Partial<LitMaterial>).isLitMaterial) { continue; }
-        const key = `${material.uuid}:${instanced}`;
+        const key = `${material.uuid}:${instanced}:${colored}:${shape}:${depth}`;
         if (seen.has(key)) { continue; }
         seen.add(key);
-        materials.push({ material, instanced });
+        const standIn = instanced ? new THREE.InstancedMesh(geometry, material, 1) : new THREE.Mesh(geometry, material);
+        if (colored) { (standIn as THREE.InstancedMesh).instanceColor = new THREE.InstancedBufferAttribute(new Float32Array([1, 1, 1]), 3); }
+        standIn.customDepthMaterial = object.customDepthMaterial;
+        standIn.customDistanceMaterial = object.customDistanceMaterial;
+        standIn.frustumCulled = false;
+        standIn.castShadow = true;
+        scene.add(standIn);
       }
     });
   }
-  return materials;
+  return scene;
 }
 
 /** Gives every mesh under `root` the `LitMaterial` of its material (shared sources stay shared). */
@@ -598,17 +612,17 @@ export class GreyhavenLighting {
 
   /**
    * Compiles the programs of `roots`' kit materials before they first draw (#1758, render-engine #322): three-lighting's
-   * `prepareMaterials` for each mesh's material, instanced for an `InstancedMesh`, in every pass the last drawn frame
-   * had. With `KHR_parallel_shader_compile` it resolves once they linked; without, at once, as `prepare` does. Skinned
-   * and batched meshes are left to their first frame: the stand-ins draw neither. Nothing before the first draw.
+   * `prepare` over stand-ins of their meshes (`kitStandIns`, #1799), in every pass the last drawn frame had. With
+   * `KHR_parallel_shader_compile` it resolves once they linked; without, at once, as `prepare` does. Skinned and batched
+   * meshes are left to their first frame: the stand-ins draw neither. Nothing before the first draw.
    */
   prepareRoots(roots: readonly THREE.Object3D[], camera: THREE.PerspectiveCamera): Promise<unknown> {
     const renderer = this.#renderer;
     const lighting = this.#lighting;
     if (!renderer || !lighting) { return Promise.resolve(); }
-    const materials = kitMaterials(roots);
-    if (materials.length === 0) { return Promise.resolve(); }
-    const linked = lighting.prepareMaterials(renderer, materials, camera);
+    const standIns = kitStandIns(roots);
+    if (standIns.children.length === 0) { return Promise.resolve(); }
+    const linked = lighting.prepare(renderer, standIns, camera);
     if (renderer.extensions.has("KHR_parallel_shader_compile")) { return linked; }
     linked.catch((error: unknown) => console.warn("Preparing the kit materials' programs failed.", error));
     return Promise.resolve();
