@@ -24,6 +24,9 @@ pub struct Art {
     /// The bundle paths code reads without asking per entry, once [`Files::base_ready`]
     /// answered yes: a figure's descriptors and shared animation clips.
     pub base: &'static [&'static str],
+    /// The bundle's directory under the site's root (`web/public/`): a bundle path's site path
+    /// is `<site>/<path>`, which the load graph names files by (#1810).
+    pub site: &'static str,
 }
 
 impl Art {
@@ -32,6 +35,7 @@ impl Art {
         optional: false,
         closures: &[],
         base: &[],
+        site: "",
     };
 }
 

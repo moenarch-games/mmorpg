@@ -115,7 +115,11 @@ impl Client {
             ),
             part("grass", vec!["grass"], world(&["grass-seed"])),
             part("water", vec!["water"], world(&["scenery-build"])),
-            part("static-scenery", vec!["batched"], world(&["static-scene"])),
+            part(
+                "static-scenery",
+                vec!["batched", "static"],
+                world(&["static-scene"]),
+            ),
             part(
                 "kit:nature",
                 vec!["batched"],

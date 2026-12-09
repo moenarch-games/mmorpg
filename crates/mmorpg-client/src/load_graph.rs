@@ -37,7 +37,7 @@ mod native {
         /// The closures registered, by the address of their table.
         registered: BTreeSet<usize>,
         /// The bundle files read once already.
-        read: BTreeSet<&'static str>,
+        read: BTreeSet<String>,
         tracker: LoadTracker,
         /// The last summary and when it was made.
         cached: Option<(f64, Summary)>,
@@ -104,14 +104,22 @@ mod native {
     }
 
     /// The bundle file `path` of a bundle with `art` was read, `bytes` long; the first read of
-    /// each is recorded. An optional bundle's per-entry closures (each entry's glTF with the
-    /// bundle files decoding it reads) and its base (`<release>.base`) join the plan the first
-    /// time one of its files is read. An essential bundle's paths are not unique across bundles
-    /// (`resources/…`, `scenes/…`), so its files are kept apart as `file:essential:<path>`.
+    /// each is recorded by its site path (`<art.site>/<path>`, as the browser names it). An
+    /// optional bundle's per-entry closures (each entry's glTF with the bundle files decoding it
+    /// reads) and its base (`<release>.base`) join the plan the first time one of its files is
+    /// read.
     pub fn file_read(path: &'static str, bytes: usize, art: &'static crate::bundled::Art) {
         let at = now_ms();
+        let site = |file: &str| {
+            if art.site.is_empty() {
+                file.to_owned()
+            } else {
+                format!("{}/{file}", art.site)
+            }
+        };
+        let file = site(path);
         with(|graph| {
-            if !graph.read.insert(path) {
+            if !graph.read.insert(file.clone()) {
                 return;
             }
             if art.optional && graph.registered.insert(std::ptr::from_ref(art) as usize) {
@@ -120,24 +128,19 @@ mod native {
                     let stem = stem.strip_suffix(".gltf").unwrap_or(stem);
                     graph.closures.insert(
                         stem.to_owned(),
-                        files.iter().map(|file| (*file).to_owned()).collect(),
+                        files.iter().map(|file| site(file)).collect(),
                     );
                 }
                 if let Some((release, _)) = art.base.first().and_then(|file| file.split_once('/')) {
                     graph.closures.insert(
                         format!("{release}.base"),
-                        art.base.iter().map(|file| (*file).to_owned()).collect(),
+                        art.base.iter().map(|file| site(file)).collect(),
                     );
                 }
                 graph.replan();
             }
-            let id = if art.optional {
-                format!("file:{path}")
-            } else {
-                format!("file:essential:{path}")
-            };
             graph.tracker.report(
-                &id,
+                &format!("file:{file}"),
                 NodeState::Decoded,
                 at,
                 u64::try_from(bytes).unwrap_or(u64::MAX),
