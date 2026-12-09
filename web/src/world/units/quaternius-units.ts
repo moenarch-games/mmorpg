@@ -619,6 +619,13 @@ async function loadAnimal(loader: GLTFLoader, kind: Exclude<QuaterniusKind, "Ran
 /** A humanoid-sockets descriptor socket as a matrix in its joint's frame. */
 type Socket = { id: string; joint: string; matrix: THREE.Matrix4 };
 
+// Scratch the arm fits share, reused every pose (#1257).
+const swordInverse = new THREE.Matrix4();
+const swordJoint = new THREE.Matrix4();
+const swordPosition = new THREE.Vector3();
+const swordRotation = new THREE.Quaternion();
+const swordScale = new THREE.Vector3();
+
 /**
  * A figure's off-hand arm on a two-handed item (#1718): the left arm's parent, upper arm, forearm and hand, the main
  * hand, the pelvis, chest and neck, the item's socket on the main hand and the off hand's socket, and where the off hand
