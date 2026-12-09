@@ -70,6 +70,17 @@ const SEEK_SLICE = 30;
 /** Wall-clock milliseconds a frame may spend re-simulating. */
 const SEEK_BUDGET_MS = 12;
 
+/** Metres of top-down height per metre of orbit distance: the orbit's 2–8 m zoom looks down from 4–16 m (#1800). */
+const TOP_DOWN_HEIGHT_PER_DISTANCE = 2;
+
+/**
+ * How high the top-down review camera looks down from at the orbit's `distance` (#1784, #1800): in step with the zoom
+ * over its whole range, starting near the fight (7 m at the orbit's 3.5 m start) rather than at a fixed 12 m floor.
+ */
+export function topDownHeight(distance: number): number {
+  return distance * TOP_DOWN_HEIGHT_PER_DISTANCE;
+}
+
 /** Whether `json` is a sandbox recording (`mmorpg-sandbox-recording`), for loading a file. */
 export function isSandboxRecording(json: string): boolean {
   try {
