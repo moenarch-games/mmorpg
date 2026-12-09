@@ -41,6 +41,8 @@ mod residents;
 pub(super) use residents::{resident_look, residents_drawable};
 
 use super::keyframes::{M4, mul, trs};
+// glTF base colours are linear; the native mesh path expects sRGB vertex colours.
+use crate::srgb::encode as srgb;
 
 const IDENTITY: M4 = [
     1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
@@ -205,11 +207,16 @@ fn walked() {
 }
 
 /// The sRGB colour (0..=1) of `image`'s nearest texel at `uv`, wrapping like a repeat sampler.
-fn sample(image: &gltf::image::Data, [u, v]: [f32; 2]) -> [f32; 3] {
+fn sample(image: &gltf::image::Data, uv: [f32; 2]) -> [f32; 3] {
+    sample_bytes(image, uv).map(|channel| f32::from(channel) / 255.)
+}
+
+/// [`sample`] as its 8-bit channels; white where the image has none.
+fn sample_bytes(image: &gltf::image::Data, [u, v]: [f32; 2]) -> [u8; 3] {
     use gltf::image::Format as F;
     let (width, height) = (image.width as usize, image.height as usize);
     if width == 0 || height == 0 {
-        return [1.; 3];
+        return [u8::MAX; 3];
     }
     let x = ((u.rem_euclid(1.) * width as f32) as usize).min(width - 1);
     let y = ((v.rem_euclid(1.) * height as f32) as usize).min(height - 1);
@@ -218,10 +225,10 @@ fn sample(image: &gltf::image::Data, [u, v]: [f32; 2]) -> [f32; 3] {
         F::R8G8 => 2,
         F::R8G8B8 => 3,
         F::R8G8B8A8 => 4,
-        _ => return [1.; 3],
+        _ => return [u8::MAX; 3],
     };
     let at = (y * width + x) * stride;
-    let channel = |i: usize| f32::from(image.pixels[at + i.min(stride - 1)]) / 255.;
+    let channel = |i: usize| image.pixels[at + i.min(stride - 1)];
     if stride < 3 {
         [channel(0); 3]
     } else {
@@ -316,24 +323,6 @@ fn shared_upload(
 fn next_texture_id() -> u32 {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
-/// An sRGB channel (0..=1) in linear light: [`srgb`] inverted.
-fn linear(c: f32) -> f32 {
-    if c <= 0.040_45 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-/// glTF base colours are linear; the native mesh path expects sRGB vertex colours.
-fn srgb(c: f32) -> f32 {
-    if c <= 0.003_130_8 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1. / 2.4) - 0.055
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2070,19 +2059,19 @@ impl Model {
                 for y in y0..y0 + h {
                     for x in x0..x0 + w {
                         let uv = [(x as f32 + 0.5) / width, (y as f32 + 0.5) / height];
-                        let texel = sample(base, uv);
+                        // The sRGB conversions by table, not `powf` per texel (#1803).
+                        let texel = sample_bytes(base, uv);
                         let mut factor = [1_f32; 3];
                         for (overlay, weight) in overlays {
-                            let mark = sample(overlay, uv);
+                            let mark = sample_bytes(overlay, uv);
                             for i in 0..3 {
-                                factor[i] *= 1. + (linear(mark[i]) / neutral - 1.) * weight;
+                                factor[i] *= 1.
+                                    + (crate::srgb::decode_byte(mark[i]) / neutral - 1.) * weight;
                             }
                         }
                         for i in 0..3 {
-                            let lit = srgb((linear(texel[i]) * factor[i]).max(0.)).min(1.);
-                            // In 0..=255 by the clamp.
-                            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                            rgba.push((lit * 255.).round() as u8);
+                            let lit = crate::srgb::decode_byte(texel[i]) * factor[i];
+                            rgba.push(crate::srgb::encode_byte(lit.max(0.)));
                         }
                         rgba.push(255);
                     }
