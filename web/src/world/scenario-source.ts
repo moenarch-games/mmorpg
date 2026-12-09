@@ -5,6 +5,7 @@ import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replicat
 import { interpolated, type LinkState, type ShownUnits, type WorldSource } from "./world-source";
 import { LAB_SCENARIO, labSetupFromQuery, type LabSetup } from "./action-lab";
 import { hex, type LabCommand } from "./lab-experiment";
+import { sandboxHost, type SandboxHost } from "./sandbox";
 
 function bytesOf(text: string): Uint8Array {
   return Uint8Array.from(text.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
@@ -23,6 +24,10 @@ export type ScenarioZoneHandle = {
   canonicalDigest?(): string;
   /** The zone's hit geometry for the hitbox debug overlay (#1311). */
   hitboxDebug?(): HitboxView;
+  /** The combat sandbox's fight as JSON (#1783). */
+  sandboxFight?(): string;
+  setSandboxFight?(fight: string): void;
+  resetSandbox?(): void;
   free(): void;
 };
 
@@ -274,6 +279,11 @@ export class ScenarioSource implements WorldSource {
   /** The zone's own hit geometry for the hitbox debug overlay (#1311). */
   hitboxDebug(): HitboxView | null {
     return this.#zone?.hitboxDebug?.() ?? null;
+  }
+
+  /** The combat sandbox's fight in this scenario's zone (#1783). */
+  sandbox(): SandboxHost | null {
+    return sandboxHost(this.#zone);
   }
 
   latestProjection(): ProjectionView | null {

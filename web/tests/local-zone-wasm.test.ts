@@ -197,7 +197,8 @@ describe("WASM local zone host", () => {
     expect(travelled).toBeGreaterThan(1400);
     expect(first.end![2]).toBeGreaterThan(-14200);
     expect(traverse()).toEqual(first);
-  });
+    // Two full traversals in WASM run close to bun's 5 s default on CI runners.
+  }, 30_000);
 
   mapTest("a real Greyhaven death publishes fenced loot, commits once and recovers dropped economic projections", async () => {
     const { source } = createLocalWorld(wasm, testCharacters());

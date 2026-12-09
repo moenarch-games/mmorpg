@@ -4,6 +4,7 @@ import type { PartyRequestInput } from "../generated/mmorpg-wasm/mmorpg_wasm.js"
 import type { ProjectionView, UnitRecords } from "../replication";
 import type { ContentCatalog } from "./catalog";
 import type { SceneryProvider } from "./scenery";
+import type { SandboxHost } from "./sandbox";
 
 /**
  * Whether a joined source's projections are live, it is restoring a lost
@@ -71,6 +72,8 @@ export function classChoiceCodes(character: JoinCharacter): { classId: number; s
 export type WorldSource = {
   /** The zone's own hit geometry for the hitbox debug overlay (#1311), where this page hosts the zone; else absent. */
   hitboxDebug?(): HitboxView | null;
+  /** The combat sandbox's fight (#1783), where this page hosts the zone; else absent. */
+  sandbox?(): SandboxHost | null;
   /**
   /**
    * Enters the world as a new player and resolves to its ID once the first

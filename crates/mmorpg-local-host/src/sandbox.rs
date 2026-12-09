@@ -1,0 +1,228 @@
+//! The combat sandbox's fight setup and sparring partner (#1783, Atlas 5.6.i1783): what a
+//! trainee asked to fight in [`mmorpg_core::sandbox`]'s private floor, as data.
+//!
+//! A [`Fight`] is the opponents (`mmorpg_core::sandbox::Opponent`) and an optional second
+//! player, the partner, built like an Action Lab character ([`LabSetup`]) and either standing
+//! idle as a dummy or sparring. The same fight and world seed always build the same zone, and
+//! the partner's sparring reads only that zone, so a fight replays from its setup, seed and the
+//! trainee's commands (#1784). It owns no rules: the partner's moves are ordinary commands the
+//! zone validates.
+
+use mmorpg_core::sandbox::{self, Opponent};
+use mmorpg_core::{
+    CharacterLocation, CharacterRecord, CreatureTemplateId, PLAYER_HALF_EXTENTS_UNITS, PlayerId,
+    ZoneCommand, ZoneSimulation,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::action_lab::LabSetup;
+use crate::host::{LocalZoneError, hosted_content};
+
+/// The `format` of an exported fight.
+pub const FIGHT_FORMAT: &str = "mmorpg-sandbox-fight";
+
+/// One group of opponents, as the page carries it.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OpponentDto {
+    pub template: u32,
+    pub level: u8,
+    pub count: u8,
+    /// Centimetres from the trainee's start.
+    pub distance: u16,
+    /// Degrees from the trainee's starting facing.
+    pub bearing: i16,
+}
+
+/// What the partner does.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Behaviour {
+    /// Stands where it starts: a dummy that fights back only when it is a creature.
+    #[default]
+    Idle,
+    /// Closes in, circles and swings ([`spar`]).
+    Spar,
+}
+
+/// The sparring partner: a second player built like an Action Lab character.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PartnerDto {
+    pub class_name: String,
+    pub level: u8,
+    /// `starter`, `standard` or `none`, as the lab's.
+    pub gear: String,
+    pub behaviour: Behaviour,
+    pub distance: u16,
+    pub bearing: i16,
+}
+
+/// A sandbox fight: who stands against the trainee.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Fight {
+    pub opponents: Vec<OpponentDto>,
+    pub partner: Option<PartnerDto>,
+}
+
+impl Fight {
+    /// Parses and checks a fight: its opponents build a valid sandbox and its partner a valid
+    /// character.
+    pub fn parse(json: &str) -> Result<Self, String> {
+        let fight: Self = serde_json::from_str(json).map_err(|error| format!("fight: {error}"))?;
+        fight.check()?;
+        Ok(fight)
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        sandbox::content(&self.opponents()).map_err(|error| error.to_string())?;
+        if let Some(partner) = &self.partner {
+            partner_setup(partner)?;
+        }
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn opponents(&self) -> Vec<Opponent> {
+        self.opponents
+            .iter()
+            .map(|opponent| Opponent {
+                template: CreatureTemplateId::new(opponent.template),
+                level: opponent.level,
+                count: opponent.count,
+                distance: opponent.distance,
+                bearing: opponent.bearing,
+            })
+            .collect()
+    }
+
+    /// A fresh sandbox zone of this fight, its opponents standing, from `seed`.
+    pub fn zone(&self, seed: u64) -> Result<ZoneSimulation, LocalZoneError> {
+        let content = sandbox::content(&self.opponents()).map_err(LocalZoneError::Zone)?;
+        let mut zone = ZoneSimulation::with_world_seed(sandbox::ZONE_ID, content, seed)
+            .map_err(LocalZoneError::Zone)?;
+        zone.enable_sandbox_entry();
+        Ok(zone)
+    }
+}
+
+fn partner_setup(partner: &PartnerDto) -> Result<LabSetup, String> {
+    LabSetup::parse(&partner.class_name, partner.level, &partner.gear, 0, None)
+}
+
+/// A sandbox location at `[x, z]` facing `facing`, standing on the floor.
+#[must_use]
+pub fn location([x, z]: [i32; 2], facing: u16) -> CharacterLocation {
+    CharacterLocation {
+        zone_id: sandbox::ZONE_ID,
+        position: [x, PLAYER_HALF_EXTENTS_UNITS[1], z],
+        facing,
+    }
+}
+
+/// The partner's record at its placement, facing the trainee's start, with full health and its
+/// class resource full.
+pub fn partner_record(partner: &PartnerDto) -> Result<CharacterRecord, LocalZoneError> {
+    let setup = partner_setup(partner)
+        .map_err(|error| LocalZoneError::Zone(mmorpg_core::ZoneError::new(error)))?;
+    let mut record = setup.record(&hosted_content())?;
+    record.resource = setup.class.resource().max(setup.level);
+    let (at, facing) = sandbox::placement(partner.distance, partner.bearing);
+    record.location = location(at, facing);
+    Ok(record)
+}
+
+/// The trainee as every fight starts it: `entry` (the record that entered) at the start, at full
+/// health with its class resource full.
+#[must_use]
+pub fn fighter(entry: &CharacterRecord) -> CharacterRecord {
+    let mut record = entry.clone();
+    record.location = location(sandbox::START, sandbox::START_FACING);
+    crate::scenario::restore_health(&mut record);
+    record.resource = record.class.class.resource().max(record.level);
+    record
+}
+
+/// Ticks between the partner's decisions.
+const DECIDE_TICKS: u64 = 6;
+/// It closes to within this XZ distance of the trainee's centre (units), then circles.
+const CLOSE: i32 = 220;
+/// It swings this often while close.
+const SWING_TICKS: u64 = 48;
+/// It circles one way this long, then the other.
+const CIRCLE_TICKS: u64 = 90;
+
+/// The partner's commands this tick, sparring with `foe` (#1783): it draws, closes in, circles
+/// and swings. Deterministic: it reads only the zone and its tick.
+#[must_use]
+pub fn spar(zone: &ZoneSimulation, partner: PlayerId, foe: PlayerId) -> Vec<ZoneCommand> {
+    let tick = zone.current_tick();
+    if !tick.is_multiple_of(DECIDE_TICKS) {
+        return Vec::new();
+    }
+    let (Some((me, _)), Some((them, _))) = (zone.player_motion(partner), zone.player_motion(foe))
+    else {
+        return Vec::new();
+    };
+    if zone.player_is_alive(partner) != Some(true) {
+        return Vec::new();
+    }
+    let still = ZoneCommand::Move {
+        forward: 0,
+        strafe: 0,
+        facing: 0,
+    };
+    if zone.player_is_alive(foe) != Some(true) {
+        return vec![still];
+    }
+    // Units are centimetres; the exact positions are already in them.
+    let (dx, dz) = ((them[0] - me[0]) as i32, (them[2] - me[2]) as i32);
+    let Some(facing) = mmorpg_core::trig::yaw_from_vector(dx, dz) else {
+        return vec![still];
+    };
+    let mut commands = Vec::new();
+    if tick == DECIDE_TICKS {
+        commands.push(ZoneCommand::SetWeaponDrawn(true));
+    }
+    let close = i64::from(dx) * i64::from(dx) + i64::from(dz) * i64::from(dz)
+        <= i64::from(CLOSE) * i64::from(CLOSE);
+    if close {
+        let strafe = if (tick / CIRCLE_TICKS).is_multiple_of(2) {
+            1
+        } else {
+            -1
+        };
+        commands.push(ZoneCommand::Move {
+            forward: 0,
+            strafe,
+            facing,
+        });
+        if tick.is_multiple_of(SWING_TICKS) {
+            commands.push(ZoneCommand::Swing { facing, aim: None });
+        }
+    } else {
+        commands.push(ZoneCommand::Move {
+            forward: 1,
+            strafe: 0,
+            facing,
+        });
+    }
+    commands
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fight_round_trips_as_json_and_a_bad_one_is_refused() {
+        let json = r#"{"opponents":[{"template":1,"level":2,"count":1,"distance":800,"bearing":0}],
+            "partner":{"className":"warden","level":6,"gear":"standard","behaviour":"spar","distance":500,"bearing":30}}"#;
+        let fight: Fight = serde_json::from_str(json).unwrap();
+        assert_eq!(fight.partner.as_ref().unwrap().behaviour, Behaviour::Spar);
+        let again: Fight = serde_json::from_str(&serde_json::to_string(&fight).unwrap()).unwrap();
+        assert_eq!(again, fight);
+        assert!(Fight::parse(r#"{"opponents":[],"partner":{"className":"bard","level":1,"gear":"none","behaviour":"idle","distance":500,"bearing":0}}"#).is_err());
+    }
+}

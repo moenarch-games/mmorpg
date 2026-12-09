@@ -118,6 +118,10 @@ pub(crate) struct Transfers {
     pub(crate) waystone_departures_enabled: bool,
     /// Whether the host resolves threshold requests ([`ZoneSimulation::enable_depths_entry`]).
     pub(crate) depths_entry_enabled: bool,
+    /// Whether the host opens combat sandboxes ([`ZoneSimulation::enable_sandbox_entry`]).
+    pub(crate) sandbox_entry_enabled: bool,
+    /// Sandbox moves players asked for, waiting for the host (#1783).
+    pub(crate) sandbox_moves: BTreeMap<PlayerId, crate::sandbox::SandboxMove>,
 }
 
 impl Transfers {

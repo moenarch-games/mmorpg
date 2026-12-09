@@ -1,0 +1,171 @@
+import type { TrainingControl } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { ProjectionView } from "../replication";
+import type { ContentCatalog } from "./catalog";
+import {
+  describeOpponent, describePartner, withOpponent, withoutOpponent,
+  type SandboxBehaviour, type SandboxFight, type SandboxGear, type SandboxHost, type SandboxTemplate,
+} from "./sandbox";
+
+const GEARS: readonly SandboxGear[] = ["standard", "starter", "none"];
+const BEHAVIOURS: readonly SandboxBehaviour[] = ["spar", "idle"];
+
+function node<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...children: (Node | string)[]):
+  HTMLElementTagNameMap[K] {
+  const made = Object.assign(document.createElement(tag), props);
+  made.append(...children);
+  return made;
+}
+
+function number(name: string, value: number, min: number, max: number, step = 1): HTMLInputElement {
+  return node("input", { type: "number", name, value: String(value), min: String(min), max: String(max), step: String(step) });
+}
+
+/**
+ * The combat sandbox's spawn panel (#1783), shown while the viewer stands in a page-hosted sandbox: spawn creature groups
+ * (template, level, count, distance and bearing from the start), set a sparring partner, reset the same fight, clear it,
+ * refill, leave, and draw every unit as a stick figure (on by default). The page only edits the fight; the local host
+ * builds it and the zone runs it.
+ */
+export class SandboxPanel {
+  readonly #root = node("aside", { className: "training-panel sandbox-panel", hidden: true });
+  readonly #fightList = node("ul", { className: "sandbox-fight" });
+  readonly #status = node("p", { className: "sandbox-status" });
+  readonly #sticks = node("input", { type: "checkbox", checked: true });
+  readonly #template = node("select", { name: "template" });
+  readonly #level = number("level", 3, 1, 60);
+  readonly #count = number("count", 1, 1, 8);
+  readonly #distance = number("distance", 8, 1, 30, 0.5);
+  readonly #bearing = number("bearing", 0, -180, 180, 5);
+  readonly #partnerClass = node("select", { name: "class" });
+  readonly #partnerLevel = number("partner-level", 6, 1, 10);
+  readonly #partnerGear = node("select", { name: "gear" });
+  readonly #behaviour = node("select", { name: "behaviour" });
+  readonly #partnerDistance = number("partner-distance", 5, 1, 30, 0.5);
+  readonly #partnerBearing = number("partner-bearing", 0, -180, 180, 5);
+  #templates = new Map<number, SandboxTemplate>();
+  #catalog: ContentCatalog | null = null;
+  #host: SandboxHost | null = null;
+  #shownFight = "";
+
+  constructor(parent: HTMLElement, private readonly templates: () => readonly SandboxTemplate[], private readonly send: (control: TrainingControl) => void) {
+    this.#root.setAttribute("aria-label", "Combat sandbox");
+    const section = (name: string, ...children: HTMLElement[]) => {
+      const details = node("details", { open: true }, node("summary", {}, name), ...children);
+      this.#root.append(details);
+    };
+    const label = (text: string, input: HTMLElement) => node("label", {}, `${text} `, input);
+    const button = (text: string, action: () => void) => {
+      const made = node("button", { type: "button" }, text);
+      made.addEventListener("click", () => this.#act(action));
+      return made;
+    };
+    this.#root.append(node("h3", {}, "Combat sandbox"), this.#status);
+    section("Fight", this.#fightList,
+      button("Reset fight", () => this.#requireHost().reset()),
+      button("Clear all", () => this.#setFight({ opponents: [], partner: null })),
+      button("Refill", () => { this.send("refill-resource"); this.send("reset-cooldowns"); }),
+      button("Leave sandbox", () => this.send("leave-sandbox")),
+      label("Stick figures", this.#sticks));
+    section("Spawn creatures",
+      label("Creature", this.#template), label("Level", this.#level), label("Count", this.#count),
+      label("Distance (m)", this.#distance), label("Bearing (° right)", this.#bearing),
+      button("Spawn", () => this.#spawn()));
+    for (const gear of GEARS) { this.#partnerGear.append(node("option", { value: gear }, gear)); }
+    for (const behaviour of BEHAVIOURS) { this.#behaviour.append(node("option", { value: behaviour }, behaviour)); }
+    section("Sparring partner",
+      label("Class", this.#partnerClass), label("Level", this.#partnerLevel), label("Gear", this.#partnerGear),
+      label("Behaviour", this.#behaviour), label("Distance (m)", this.#partnerDistance), label("Bearing (° right)", this.#partnerBearing),
+      button("Set partner", () => this.#setPartner()),
+      button("Remove partner", () => this.#setFight({ ...this.#requireHost().state().fight, partner: null })));
+    this.#template.addEventListener("change", () => {
+      const levels = this.#templates.get(Number(this.#template.value))?.levels;
+      if (levels) { this.#level.value = String(Math.min(Math.max(Number(this.#level.value), levels[0]), levels[1])); }
+    });
+    parent.append(this.#root);
+  }
+
+  /** Whether stick-figure mode is on (#1783): only inside the sandbox. */
+  get stickFigures(): boolean {
+    return !this.#root.hidden && this.#sticks.checked;
+  }
+
+  /** Shows the panel while `projection` stands in a page-hosted sandbox (`sandboxZone`), else hides it. */
+  update(projection: ProjectionView | null, host: SandboxHost | null, sandboxZone: number, catalog: ContentCatalog | null): void {
+    const shown = projection !== null && host !== null && projection.zoneId === sandboxZone;
+    this.#root.hidden = !shown;
+    this.#host = shown ? host : null;
+    if (!shown) { return; }
+    if (catalog && catalog !== this.#catalog) {
+      this.#catalog = catalog;
+      this.#partnerClass.replaceChildren(...[...catalog.classes.values()].map((record) => node("option", { value: record.name }, record.name)));
+    }
+    this.#fillTemplates(this.templates);
+    const state = host.state();
+    const key = JSON.stringify(state.fight);
+    if (key !== this.#shownFight) {
+      this.#shownFight = key;
+      this.#showFight(state.fight);
+      this.#status.textContent = `Seed ${state.seed}. Nothing here grants experience, loot or quest progress.`;
+    }
+  }
+
+  #fillTemplates(templates: () => readonly SandboxTemplate[]): void {
+    if (this.#templates.size > 0) { return; }
+    const sorted = [...templates()].sort((left, right) => left.name.localeCompare(right.name));
+    this.#templates = new Map(sorted.map((template) => [template.id, template]));
+    this.#template.replaceChildren(...sorted.map((template) =>
+      node("option", { value: String(template.id) }, `${template.name} (${template.levels[0]}–${template.levels[1]})`)));
+    const boar = sorted.find((template) => template.name === "Young Boar");
+    if (boar) { this.#template.value = String(boar.id); }
+  }
+
+  #showFight(fight: SandboxFight): void {
+    const rows = fight.opponents.map((opponent, index) => {
+      const remove = node("button", { type: "button", title: "Remove this group" }, "×");
+      remove.addEventListener("click", () => this.#act(() => this.#setFight(withoutOpponent(this.#requireHost().state().fight, index))));
+      return node("li", {}, describeOpponent(opponent, this.#templates), remove);
+    });
+    if (fight.partner) { rows.push(node("li", {}, describePartner(fight.partner))); }
+    if (rows.length === 0) { rows.push(node("li", {}, "Nobody yet: spawn creatures or set a partner.")); }
+    this.#fightList.replaceChildren(...rows);
+  }
+
+  #spawn(): void {
+    const fight = withOpponent(this.#requireHost().state().fight, {
+      template: Number(this.#template.value), level: Number(this.#level.value), count: Number(this.#count.value),
+      distance: Math.round(Number(this.#distance.value) * 100), bearing: Number(this.#bearing.value),
+    });
+    if (typeof fight === "string") { throw new Error(fight); }
+    this.#setFight(fight);
+  }
+
+  #setPartner(): void {
+    this.#setFight({
+      ...this.#requireHost().state().fight,
+      partner: {
+        className: this.#partnerClass.value || "warden", level: Number(this.#partnerLevel.value),
+        gear: this.#partnerGear.value as SandboxGear, behaviour: this.#behaviour.value as SandboxBehaviour,
+        distance: Math.round(Number(this.#partnerDistance.value) * 100), bearing: Number(this.#partnerBearing.value),
+      },
+    });
+  }
+
+  #setFight(fight: SandboxFight): void {
+    this.#requireHost().setFight(fight);
+    this.#shownFight = "";
+  }
+
+  #act(action: () => void): void {
+    try {
+      action();
+    } catch (error) {
+      this.#status.textContent = error instanceof Error ? error.message : String(error);
+      this.#shownFight = JSON.stringify(this.#host?.state().fight ?? null);
+    }
+  }
+
+  #requireHost(): SandboxHost {
+    if (!this.#host) { throw new Error("The sandbox is not open."); }
+    return this.#host;
+  }
+}
