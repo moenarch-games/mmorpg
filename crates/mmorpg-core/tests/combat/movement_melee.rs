@@ -30,7 +30,9 @@ fn content(behaviour: CreatureBehaviour, damage: [u16; 2]) -> Arc<ZoneContent> {
             arena::ground(),
             ZoneAreas::default(),
             vec![template],
-            vec![arena::spawn(1, WOLF, [0, -125])],
+            // 1.05 m: the arc clip's fast cut (#1802) moves its tip half a metre between two frames
+            // near contact, past this thin practice body from further out.
+            vec![arena::spawn(1, WOLF, [0, -105])],
             Vec::new(),
             GRAVEYARD,
         )

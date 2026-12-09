@@ -235,7 +235,9 @@ fn side_and_height_pick_different_targets_around_the_warden() {
     let rat = Some(CreatureId::new(1));
     let bandit = Some(CreatureId::new(2));
     assert_eq!(swing(StrikeSide::Left, LOW), rat);
-    assert_eq!(swing(StrikeSide::Left, MIDDLE), None, "over the rat");
+    // The middle forehand passes over the rat; it starts on the Warden's right, where its
+    // wind-up's blade meets the bandit (#1802, asset-tooling#1066's arc clip).
+    assert_ne!(swing(StrikeSide::Left, MIDDLE), rat, "over the rat");
     assert_eq!(swing(StrikeSide::Left, HIGH), None);
     assert_eq!(swing(StrikeSide::Right, HIGH), bandit);
     // The chest-high thrust reaches neither, both off its line.
@@ -314,9 +316,9 @@ fn only_a_learned_heroic_strike_has_a_directed_mode() {
 #[test]
 fn identical_commands_and_a_checkpoint_replay_identically() {
     let run = |checkpoint: bool| {
-        let content = content(Vec::new(), &[(1, RAT, -120, -120), (2, BANDIT, 120, -120)]);
+        let content = content(Vec::new(), &[(1, RAT, -40, -120), (2, BANDIT, 100, -120)]);
         let mut warden = Warden::new(Arc::clone(&content), 0);
-        warden.send(directed(SOUTH, StrikeSide::Right, HIGH));
+        warden.send(directed(SOUTH, StrikeSide::Left, LOW));
         if checkpoint {
             // The pending directed intent survives recovery.
             let state = warden.zone.snapshot().unwrap();
@@ -324,7 +326,7 @@ fn identical_commands_and_a_checkpoint_replay_identically() {
         }
         let mut events = warden.tick();
         events.extend((0..GLOBAL_COOLDOWN_TICKS).flat_map(|_| warden.tick()));
-        warden.send(directed(SOUTH, StrikeSide::Left, LOW));
+        warden.send(directed(SOUTH, StrikeSide::Right, HIGH));
         events.extend(warden.tick());
         (events, warden.zone.snapshot().unwrap())
     };

@@ -29,7 +29,8 @@ fn template(id: CreatureTemplateId, half_extents: [i32; 3]) -> CreatureTemplate 
 
 /// Flat ground with Greyhaven's timed combat, a pillar south-west of the Warden, and, in reach
 /// of the low centre sweep's measured blade (#1802): two wolves ahead (1, 2), a wolf off to the
-/// side (3), a rat behind the Warden (4) and a wolf behind the pillar, out of reach anyway (5).
+/// left past where the sweep ends (3; it starts on the right), a rat behind the Warden (4) and a
+/// wolf behind the pillar, out of reach anyway (5).
 fn content() -> Arc<ZoneContent> {
     let colliders = vec![
         StaticCollider {
@@ -56,7 +57,7 @@ fn content() -> Arc<ZoneContent> {
     let spawns = [
         (1, WOLF, 30, -90),
         (2, WOLF, -50, -140),
-        (3, WOLF, 150, -80),
+        (3, WOLF, -200, -70),
         (4, RAT, -90, 60),
         (5, WOLF, -150, -230),
     ]

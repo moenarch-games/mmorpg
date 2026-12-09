@@ -1880,7 +1880,7 @@ impl Effects {
                         // The measured slash the zone traced for the aim (#1802), at its clip's own
                         // height: the trail is the sweep is the hit. A hit flashes and
                         // throws sparks along the cut at the contact.
-                        let trace = mmorpg_core::directed_trace(mmorpg_core::strike_cell(aim));
+                        let trace = super::sword::striking(aim);
                         let placed = super::sword::placed(
                             &trace,
                             s.feet,
