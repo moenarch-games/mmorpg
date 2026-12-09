@@ -314,11 +314,12 @@ impl Swing {
     }
 
     /// The share of the measured slash active tick `tick` sweeps (#1802). Shares are contiguous
-    /// and together are the whole slash, its approach, contact and follow-through in order, so
-    /// the blade meets bodies where and when the clip draws it.
+    /// and together are its striking frames ([`crate::strike::DIRECTED_FRAMES`]), approach,
+    /// contact and follow-through in order, so the blade meets bodies where and when the clip
+    /// draws it.
     #[allow(clippy::cast_possible_truncation)]
     pub(crate) fn slice(&self, tick: u16) -> Sweep {
-        let frames = sim_combat::trace::SLASH_FRAMES as u32;
+        let frames = crate::strike::DIRECTED_FRAMES as u32;
         let active = u32::from(self.active.max(1));
         let from = u32::from(tick) * frames / active;
         let to = (u32::from(tick) + 1) * frames / active;
@@ -340,7 +341,7 @@ impl Swing {
 /// clip's contact frame to it.
 #[must_use]
 pub const fn swing_contact_ticks(startup: u16, active: u16) -> u16 {
-    let frames = sim_combat::trace::SLASH_FRAMES as u32;
+    let frames = crate::strike::DIRECTED_FRAMES as u32;
     let active = if active == 0 { 1 } else { active as u32 };
     let tick = ((sim_combat::trace::CONTACT_FRAME as u32 + 1) * active - 1) / frames;
     startup + 1 + tick as u16

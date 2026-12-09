@@ -438,6 +438,14 @@ impl ZoneSimulation {
 /// 5.2.27): the aim's height is the cut, so a high overhead passes over a wolf a low sweep meets.
 pub const DIRECTED_PITCH: i16 = 0;
 
+/// The frames of its measured slash a directed strike hits with (#1802): the approach, the contact
+/// frame and the first tick of its follow-through. The second follow-through tick, where an
+/// overhead or a high diagonal sinks past its target toward the ground, is drawn but strikes
+/// nothing: the aim's height is the cut (Atlas 5.2.27), so a high cut never reaches a wolf on
+/// its way down.
+pub const DIRECTED_FRAMES: usize =
+    sim_combat::trace::CONTACT_FRAME + 1 + sim_combat::trace::FRAMES_PER_TICK as usize;
+
 /// The strike table's cell of `aim` (#1802).
 #[must_use]
 pub const fn strike_cell(aim: StrikeAim) -> sim_combat::melee::Cell {
@@ -501,7 +509,7 @@ impl Sweep {
         Self {
             facing,
             aim,
-            frames: [0, sim_combat::trace::SLASH_FRAMES as u8],
+            frames: [0, DIRECTED_FRAMES as u8],
         }
     }
 

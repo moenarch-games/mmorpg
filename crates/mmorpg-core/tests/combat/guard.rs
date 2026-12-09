@@ -144,7 +144,10 @@ impl Tally {
 
 #[test]
 fn a_guard_in_the_blows_lane_blocks_it_and_a_wrong_lane_does_not() {
-    let mut warden = Warden::new(content(&[(1, WOLF, 0, -150)]), SOUTH, Some(MIDDLE));
+    // The wolf stands 1.8 m off, so it has stopped when it bites: a bite still on the run carries
+    // its momentum and overpowers the guard, which the arc clips' humanoid volumes (#1802) made the
+    // first bite from 1.5 m do.
+    let mut warden = Warden::new(content(&[(1, WOLF, 0, -180)]), SOUTH, Some(MIDDLE));
     let health = warden.health();
     let tally = warden.run(mmorpg_core::golden::t30(60) as _);
     assert!(tally.blocked.len() >= 3, "{tally:?}");
@@ -177,8 +180,8 @@ fn the_shield_covers_the_front_and_shield_flank_but_not_the_sword_flank_or_rear(
     // +X; spawn slots fill +X/+Z, so the sword-flank and rear wolves stand
     // off-axis.
     for (x, z, covered) in [
-        (0, -150, true),
-        (-150, 0, true),
+        (0, -180, true),
+        (-180, 0, true),
         (150, -100, false),
         (-100, 160, false),
     ] {

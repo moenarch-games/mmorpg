@@ -21,16 +21,16 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         (Unarmed, Running) => BladeSweep::new(26, 12, 119, 146),
         // Unarmed_Jump_Strike
         (Unarmed, Jumping) => BladeSweep::new(73, 25, 97, 163),
-        // Sword_Regular_A
-        (Sword, First) => BladeSweep::new(125, 31, 50, 221),
-        // Sword_Regular_B
-        (Sword, Second) => BladeSweep::new(128, 74, 125, 199),
-        // Sword_Regular_C
-        (Sword, Finisher) => BladeSweep::new(142, 25, 35, 243),
-        // Sword_Run_Strike
-        (Sword, Running) => BladeSweep::new(125, 52, 75, 226),
-        // Sword_Jump_Strike
-        (Sword, Jumping) => BladeSweep::new(126, 42, 36, 229),
+        // Sword_Arc_A
+        (Sword, First) => BladeSweep::new(128, 58, 49, 220),
+        // Sword_Arc_B
+        (Sword, Second) => BladeSweep::new(130, 88, 112, 189),
+        // Sword_Arc_Finisher
+        (Sword, Finisher) => BladeSweep::new(151, 22, 31, 248),
+        // Sword_Arc_Run
+        (Sword, Running) => BladeSweep::new(133, 58, 79, 235),
+        // Sword_Arc_Jump
+        (Sword, Jumping) => BladeSweep::new(137, 12, 21, 254),
         // Mace_Swing_A
         (Mace, First) => BladeSweep::new(102, 28, 59, 211),
         // Mace_Swing_B
@@ -102,7 +102,7 @@ pub const fn family_band(family: WeaponFamily) -> [i32; 2] {
     use WeaponFamily::{Bow, Dagger, Mace, Spear, Staff, Sword, TwoHanded, Unarmed};
     match family {
         Unarmed => [-13, 194],
-        Sword => [-59, 265],
+        Sword => [-77, 274],
         Mace => [-38, 250],
         Dagger => [-21, 216],
         Staff => [-85, 276],

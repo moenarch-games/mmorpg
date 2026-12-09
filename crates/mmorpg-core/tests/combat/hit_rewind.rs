@@ -151,8 +151,9 @@ fn a_rewound_sweep_strikes_a_body_that_ran_out_of_reach_within_the_cap() {
 fn a_body_out_of_reach_further_back_than_the_cap_is_not_struck() {
     // Running from early in the wind-up, player 2 was last in reach more than the cap ago:
     // however late the strike claims to be, the rewind stops at the cap.
-    // (#1645: its running legs reach a tick further back than its standing body did.)
-    let flee = 10;
+    // (#1645: its running legs reach a tick further back than its standing body did; #1802: the arc
+    // thrust reaches further, so it flees later.)
+    let flee = 8;
     assert_eq!(chase(&arena(true), REACHED, flee, 20), (false, 9));
     // A match allowing the longest rewind would have struck it.
     let longest = arena_with(Some(HitRewind {

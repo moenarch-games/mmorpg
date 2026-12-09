@@ -111,8 +111,9 @@ fn yard_blades_leave_surface_marks_only_on_contacts() {
         let world_normal = qr(qa(1, yaw(record.facing)), qr(hit.frame.q, [0., 0., 1.]));
         assert!(world_normal[0] > 0.99, "{world_normal:?}");
         let y = hit.attached.unwrap().last_position[1] + hit.frame.p[1];
+        // The arc clip's steeper first cut (#1802) meets the second dummy a little lower.
         assert!(
-            ([1.18..1.37, 1.48..1.73, 1.29..1.54][index]).contains(&y),
+            ([1.18..1.37, 1.36..1.73, 1.29..1.54][index]).contains(&y),
             "{y}"
         );
         let normal = qr(hit.frame.q, [0., 0., 1.]);

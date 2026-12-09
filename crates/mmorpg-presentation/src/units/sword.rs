@@ -42,7 +42,7 @@ impl Swing {
     /// The swing's trail at `now` for a striker standing on `feet` (metres), aimed `pitch`
     /// (the zone's aim at what it struck, or level).
     pub fn trail(self, id: &str, feet: V, pitch: i16, now: f64) -> Option<crate::Draw> {
-        let trace = mmorpg_core::directed_trace(mmorpg_core::strike_cell(self.aim));
+        let trace = striking(self.aim);
         let contact = self.began + self.contact;
         trail(
             id,
@@ -52,6 +52,18 @@ impl Swing {
             now,
             0xc4dcff,
         )
+    }
+}
+
+/// The directed strike toward `aim`'s measured slash, cut to the frames it strikes with
+/// ([`mmorpg_core::DIRECTED_FRAMES`]): its trail is the zone's sweep.
+#[must_use]
+pub fn striking(aim: StrikeAim) -> StrikeTrace {
+    let trace = mmorpg_core::directed_trace(mmorpg_core::strike_cell(aim));
+    let frames = trace.segments.len().min(mmorpg_core::DIRECTED_FRAMES);
+    StrikeTrace {
+        segments: &trace.segments[..frames],
+        ..trace
     }
 }
 

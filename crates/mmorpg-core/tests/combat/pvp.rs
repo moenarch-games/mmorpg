@@ -258,13 +258,14 @@ fn strike_reaches(mut state: mmorpg_core::CanonicalZoneSnapshot, aim: Option<i16
 #[test]
 fn a_swing_aims_high_or_low_at_a_body_within_its_reach() {
     // The slash aims at the body it meets (#1315), up to 30° up and 75° down about the chest:
-    // a victim standing level, lifted 1.7 m or lowered 1.8 m is struck, one further is not; its
-    // feet are the lowest volume it has (#1539).
+    // a victim standing level, lifted 1.5 m (the arc clip's cut, #1802) or lowered 1.8 m is
+    // struck, one further is not; its feet are the lowest volume it has (#1539).
     for (lifts, covered) in [
         ([0, 0], true),
         ([500, 500], true),
         ([0, 120], true),
-        ([0, 170], true),
+        ([0, 150], true),
+        ([0, 170], false),
         ([0, 230], false),
         ([0, 800], false),
         ([120, 0], true),
