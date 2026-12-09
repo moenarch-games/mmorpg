@@ -257,6 +257,15 @@ impl ZoneSimulation {
             .map(crate::zone::PlayerState::is_alive)
     }
 
+    /// The events addressed to a player this tick (#1784), as its projection carries them: the
+    /// sandbox recording reads its fighters' to mark the timeline. Empty for one not in the zone.
+    #[must_use]
+    pub fn player_events(&self, player_id: PlayerId) -> &[crate::ZoneEvent] {
+        self.players
+            .get(&player_id)
+            .map_or(&[], |player| player.events.as_slice())
+    }
+
     /// The sandbox moves players asked for since the last call, in player order.
     pub fn take_sandbox_moves(&mut self) -> Vec<(PlayerId, SandboxMove)> {
         std::mem::take(&mut self.transfers.sandbox_moves)

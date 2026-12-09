@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use crate::action_lab::LabSetup;
 use crate::sandbox::{self as sandbox_fight, Behaviour, Fight};
+use crate::sandbox_recording::{Ending, Recorder, Recording};
 use crate::scenario::Scenario;
 use mmorpg_characters::{CharacterLease, CharacterStore, EntryBackend, LeaseHolder, StoreError};
 use mmorpg_control_plane::instance::{
@@ -28,7 +29,7 @@ use mmorpg_core::{
 use mmorpg_protocol::{
     ProtocolError, decode_boss_outcome, decode_observed_command,
     decode_upgradable_canonical_snapshot, encode_boss_outcome, encode_canonical_snapshot,
-    pack_snapshot,
+    encode_command, pack_snapshot,
 };
 
 /// The zone the local host simulates. It matches `mmorpg-zone-host`'s default
@@ -109,6 +110,12 @@ const LOCAL_RUN_CLOCK_MS: u64 = 0;
 /// The health the boss review brings a standing Thorn down to.
 const REVIEW_BOSS_HEALTH: u32 = 60;
 
+/// A sandbox recording that could not be kept (#1784): its canonical snapshot failed.
+#[allow(clippy::needless_pass_by_value)]
+fn recording_error(error: String) -> LocalZoneError {
+    LocalZoneError::Zone(ZoneError::new(error))
+}
+
 /// This host's run directory: the one depths slot this host plays.
 fn local_directory() -> InstanceDirectory {
     let mut directory = InstanceDirectory::new();
@@ -163,16 +170,21 @@ pub struct LocalZoneHost {
     sandbox: Option<Box<SandboxSession>>,
     /// The fight the sandbox builds; it outlasts a visit, so a return finds the same fight.
     fight: Fight,
+    /// The sandbox fight recorded before the current one (#1784): the one a reset, a new fight
+    /// or leaving ended.
+    last_recording: Option<Box<Recording>>,
 }
 
 /// A trainee's visit to the combat sandbox (#1783): the zone it left, the record that entered
-/// (restored when it leaves, so nothing in the sandbox changes the character) and its partner.
+/// (restored when it leaves, so nothing in the sandbox changes the character), its partner and
+/// the recording of the fight (#1784).
 struct SandboxSession {
     home: ZoneSimulation,
     player: PlayerId,
     entry: mmorpg_core::CharacterRecord,
     partner: Option<(PlayerId, Behaviour)>,
     partner_sequence: u32,
+    recorder: Option<Recorder>,
 }
 
 impl LocalZoneHost {
@@ -202,6 +214,7 @@ impl LocalZoneHost {
             sparring_partner: None,
             sandbox: None,
             fight: Fight::default(),
+            last_recording: None,
             world_seed,
         })
     }
@@ -344,6 +357,7 @@ impl LocalZoneHost {
             sparring_partner: None,
             sandbox: None,
             fight: Fight::default(),
+            last_recording: None,
             world_seed: 0,
         })
     }
@@ -412,6 +426,7 @@ impl LocalZoneHost {
             sparring_partner: None,
             sandbox: None,
             fight: Fight::default(),
+            last_recording: None,
             world_seed,
         })
     }
@@ -656,6 +671,15 @@ impl LocalZoneHost {
         }
         .map_err(LocalZoneError::Zone)?;
         *last = sequence;
+        // The sandbox records every command its fight applies (#1784).
+        let tick = self.zone.current_tick();
+        if let Some(recorder) = self
+            .sandbox
+            .as_mut()
+            .and_then(|session| session.recorder.as_mut())
+        {
+            recorder.command(tick, player_id, sequence, payload);
+        }
         Ok(SubmitOutcome::Applied)
     }
 
@@ -670,8 +694,64 @@ impl LocalZoneHost {
         self.record_depths().map_err(LocalZoneError::Zone)?;
         self.settle_depths().map_err(LocalZoneError::Zone)?;
         self.settle_sandbox()?;
+        if let Some(recorder) = self
+            .sandbox
+            .as_mut()
+            .and_then(|session| session.recorder.as_mut())
+        {
+            recorder
+                .finish_tick(&self.zone)
+                .map_err(recording_error)?;
+        }
         self.weaken_boss_for_review();
         Ok(self.zone.current_tick())
+    }
+
+    /// The recording of the fight in the sandbox now (#1784), live or ended; `None` outside it.
+    #[must_use]
+    pub fn sandbox_recording(&self) -> Option<Recording> {
+        self.sandbox
+            .as_ref()
+            .and_then(|session| session.recorder.as_ref())
+            .map(Recorder::recording)
+    }
+
+    /// The sandbox fight recorded before the current one: the one a reset, another fight or
+    /// leaving ended (#1784).
+    #[must_use]
+    pub fn previous_sandbox_recording(&self) -> Option<&Recording> {
+        self.last_recording.as_deref()
+    }
+
+    /// Starts recording the sandbox's fight as it stands now (#1784).
+    fn start_recording(&mut self) -> Result<(), LocalZoneError> {
+        let Some(session) = self.sandbox.as_mut() else {
+            return Ok(());
+        };
+        let partner = session.partner.map(|(partner, _)| partner);
+        session.recorder = Some(
+            Recorder::start(
+                &self.zone,
+                &self.fight,
+                self.world_seed,
+                session.player,
+                partner,
+            )
+            .map_err(recording_error)?,
+        );
+        Ok(())
+    }
+
+    /// Ends the sandbox fight's recording for `ending` and keeps it as the previous one.
+    fn end_recording(&mut self, ending: Ending) {
+        if let Some(mut recorder) = self
+            .sandbox
+            .as_mut()
+            .and_then(|session| session.recorder.take())
+        {
+            recorder.end(ending);
+            self.last_recording = Some(Box::new(recorder.recording()));
+        }
     }
 
     /// The combat sandbox's fight (#1783), its world seed, and whether a trainee is in it.
@@ -693,6 +773,10 @@ impl LocalZoneHost {
     /// trainee back at the start with full health and resource, the partner beside it anew. The
     /// same fight and seed always start the same way. Nothing outside a sandbox.
     pub fn reset_sandbox(&mut self) -> Result<(), LocalZoneError> {
+        if self.sandbox.is_none() {
+            return Ok(());
+        }
+        self.end_recording(Ending::Reset);
         let Some(session) = self.sandbox.as_mut() else {
             return Ok(());
         };
@@ -703,7 +787,8 @@ impl LocalZoneHost {
             self.last_sequences.remove(&partner);
         }
         self.zone = zone;
-        self.admit_partner()
+        self.admit_partner()?;
+        self.start_recording()
     }
 
     /// The sandbox partner's player ID, if a sparring partner stands in the sandbox.
@@ -748,6 +833,15 @@ impl LocalZoneHost {
             self.zone
                 .apply_command(partner, session.partner_sequence, command)
                 .map_err(LocalZoneError::Zone)?;
+            if let Some(recorder) = session.recorder.as_mut() {
+                let tick = self.zone.current_tick();
+                recorder.command(
+                    tick,
+                    partner,
+                    session.partner_sequence,
+                    &encode_command(command),
+                );
+            }
         }
         Ok(())
     }
@@ -803,8 +897,10 @@ impl LocalZoneHost {
             entry,
             partner: None,
             partner_sequence: 0,
+            recorder: None,
         }));
-        self.admit_partner()
+        self.admit_partner()?;
+        self.start_recording()
     }
 
     /// Returns the trainee to where it entered with the record that entered.
@@ -814,6 +910,14 @@ impl LocalZoneHost {
             return Ok(());
         };
         let (player, entry) = (session.player, session.entry.clone());
+        // The recording's last tick is the one the trainee leaves in, as it stood (#1784).
+        let last_tick = session
+            .recorder
+            .as_ref()
+            .map(|recorder| recorder.tick_record(&self.zone))
+            .transpose()
+            .map_err(recording_error)?
+            .flatten();
         let character = self.character_of(player).map_err(zone_error)?;
         let transfer = self.fresh_transfer().map_err(zone_error)?;
         let Ok(mut frozen) =
@@ -823,6 +927,16 @@ impl LocalZoneHost {
             return self.refuse_move(player);
         };
         frozen.record = entry;
+        let tick = self.zone.current_tick();
+        if let Some(recorder) = self
+            .sandbox
+            .as_mut()
+            .and_then(|session| session.recorder.as_mut())
+            && let Some(last_tick) = last_tick
+        {
+            recorder.commit(tick, last_tick);
+        }
+        self.end_recording(Ending::Left);
         let home = self.close_sandbox();
         home.stage_transfer(frozen).map_err(zone_error)?;
         home.activate_transfer(transfer, player)
