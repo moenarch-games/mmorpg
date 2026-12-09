@@ -355,6 +355,7 @@ impl ZoneSimulation {
             // touchdown instead.
             if pending.variant != StrikeVariant::Jumping {
                 let victims = self.strike_sweep(player_id, &pending)?;
+                self.explain_strike(player_id, &pending, &victims);
                 self.strike_victims(player_id, &mut pending, &victims, now)?;
                 if let Some(Some(waiting)) = self
                     .players
@@ -436,7 +437,11 @@ impl ZoneSimulation {
             return Ok(());
         };
         let profile = strike_profile(state, pending.family, pending.variant);
-        let damage = scaled_damage(state.melee_damage(), profile.damage_percent);
+        let weapon = state.melee_damage();
+        let damage = scaled_damage(weapon, profile.damage_percent);
+        if !victims.is_empty() {
+            self.explain_range(player_id, weapon, profile.damage_percent, damage);
+        }
         for &target in victims {
             // A slam strikes every unit its area covers; a blade keeps count of its own.
             if pending.variant != StrikeVariant::Jumping {
@@ -487,6 +492,7 @@ impl ZoneSimulation {
         } else {
             self.strike_sweep(player_id, &pending)?
         };
+        self.explain_strike(player_id, &pending, &victims);
         let Some(state) = self.players.get(&player_id) else {
             return Ok(());
         };

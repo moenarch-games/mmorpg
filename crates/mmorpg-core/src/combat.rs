@@ -21,7 +21,7 @@ use crate::reach::xz_distance_squared;
 use crate::snapshot::{CreatureAi, PlayerIntent};
 use crate::unit::{
     COMBAT_LINGER_TICKS, CORPSE_TICKS, REGEN_DELAY_TICKS, REGEN_INTERVAL_TICKS, REGEN_PERCENT,
-    RELEASE_HEALTH_PERCENT, SWING_BAND_UNITS, Swing, percent_of, roll_swing,
+    RELEASE_HEALTH_PERCENT, SWING_BAND_UNITS, Swing, percent_of, roll_swing_detail,
 };
 use crate::zone::{Axis, physics_error};
 use crate::{
@@ -1014,6 +1014,7 @@ impl ZoneSimulation {
         if let EntityRef::Creature(creature_id) = target
             && self.creature_evades(player_id, creature_id)
         {
+            self.explain_evading(source, target, "it evades home, or a handoff corridor");
             self.notify(player_id, ZoneEvent::Evade { source, target });
             return Ok(());
         }
@@ -1025,8 +1026,8 @@ impl ZoneSimulation {
                 target: Some(target),
             },
         );
-        let swing = roll_swing(self.stream(target), damage);
-        let swing = match swing {
+        let roll = roll_swing_detail(self.stream(target), damage);
+        let swing = match roll.swing {
             Swing::Hit { amount, critical } => Swing::Hit {
                 amount: u16::try_from(stance.map_or(u32::from(amount), |stance| {
                     crate::stance::scale(u32::from(amount), stance.damage_percent())
@@ -1036,6 +1037,18 @@ impl ZoneSimulation {
             },
             Swing::Miss => Swing::Miss,
         };
+        let factors = stance.map(|stance| crate::explain::Factor {
+            name: "stance",
+            percent: stance.damage_percent(),
+        });
+        self.explain_hit_table(
+            source,
+            target,
+            damage,
+            roll,
+            factors.into_iter().collect(),
+            swing,
+        );
         match swing {
             Swing::Miss => {
                 let EntityRef::Creature(creature_id) = target else {
@@ -1146,12 +1159,14 @@ impl ZoneSimulation {
             return Ok(());
         }
         if self.creature_evades(player_id, creature_id) {
+            self.explain_evading(source, target, "it evades home, or a handoff corridor");
             self.notify(player_id, ZoneEvent::Evade { source, target });
             return Ok(());
         }
         // A ward (#1019) turns the blow aside until its weak point is exposed; the guardian still
         // turns on whoever struck it.
         if self.warded(creature_id) {
+            self.explain_evading(source, target, "a ward turns the blow aside");
             self.notify(
                 player_id,
                 ZoneEvent::Error {
@@ -1162,6 +1177,7 @@ impl ZoneSimulation {
             return self.engage(creature_id, source, true);
         }
         // Exposed (#1771) takes more from everyone.
+        let incoming = amount;
         let amount = self.exposed(target, amount);
         if self.is_training_dummy(target) {
             // Damage still goes through the attack's hit, guard and absorption rules. A
@@ -1197,6 +1213,7 @@ impl ZoneSimulation {
         } else {
             amount
         };
+        let before_absorb = amount;
         let amount = self.absorb(target, source, amount);
         self.update_player(player_id, |player| {
             player.combat_timer = COMBAT_LINGER_TICKS;
@@ -1234,6 +1251,15 @@ impl ZoneSimulation {
         {
             self.try_drill(player_id, crate::apprenticeship::Drill::HeroicStrike);
         }
+        self.explain_damage(
+            source,
+            target,
+            incoming,
+            before_absorb.saturating_sub(amount),
+            0,
+            dealt,
+            "hit",
+        );
         self.gain_faith(player_id, dealt);
         self.notify(
             player_id,
@@ -1334,6 +1360,7 @@ impl ZoneSimulation {
             return Ok(());
         }
         if rolled {
+            self.explain_damage(source, target, amount, 0, 0, 0, "evaded: rolled through");
             self.notify_units(
                 [Some(source), Some(target)],
                 ZoneEvent::Evade { source, target },
@@ -1341,6 +1368,7 @@ impl ZoneSimulation {
             return Ok(());
         }
         self.end_training(player_id);
+        let incoming = amount;
         let amount = self.exposed(target, amount);
         let left = self.absorb(target, source, amount);
         let Some(player) = self.players.get_mut(&player_id) else {
@@ -1357,6 +1385,7 @@ impl ZoneSimulation {
             );
         }
         if left == 0 && amount > 0 {
+            self.explain_damage(source, target, incoming, amount, 0, 0, "absorbed");
             return Ok(());
         }
         // The courtyard veteran pulls the blow that would fell a recruit.
@@ -1375,6 +1404,8 @@ impl ZoneSimulation {
                 critical,
             },
         );
+        let absorbed = amount.saturating_sub(left);
+        self.explain_damage(source, target, incoming, absorbed, floor, dealt, "hit");
         if let EntityRef::Player(attacker) = source {
             self.notify(
                 attacker,
@@ -1493,6 +1524,7 @@ impl ZoneSimulation {
                     contact,
                 },
             );
+            self.explain_attack_begins(creature_id, target, Some(attack), leap, Some(contact));
             return Ok(());
         }
         self.notify_observers(
@@ -1506,8 +1538,11 @@ impl ZoneSimulation {
         if let Some(creature) = self.creatures.get_mut(&creature_id) {
             creature.swing_timer = template.swing_ticks;
         }
+        self.explain_attack_begins(creature_id, target, None, leap, None);
         // A humanoid's blow is its sword's slash (#1539): it must pass by the target's body.
-        if !self.blow_lands(source, target, false) {
+        let lands = self.blow_lands(source, target, false);
+        self.explain_blow(source, target, crate::CreatureAttack::Quick, false, lands);
+        if !lands {
             if let Some(creature) = self.creatures.get_mut(&creature_id) {
                 creature.combat_timer = COMBAT_LINGER_TICKS;
             }
@@ -1620,10 +1655,10 @@ impl ZoneSimulation {
             .players
             .get(&player_id)
             .is_some_and(|player| player.roll.invulnerable(self.content.movement_feel())));
-        if rolled_through
-            || self.combat_blocked(source, target)
-            || !self.blow_lands(source, target, heavy)
-        {
+        let blocked = !rolled_through && self.combat_blocked(source, target);
+        let lands = !rolled_through && !blocked && self.blow_lands(source, target, heavy);
+        self.explain_blow(source, target, pending.attack, blocked, lands);
+        if !lands {
             self.creature_whiffs(source, (target, victim));
             self.wind(creature_id, template.family, pending.attack);
             return Ok(());
@@ -1661,7 +1696,9 @@ impl ZoneSimulation {
             .creatures
             .get(&creature_id)
             .map_or(template.min_level, |creature| creature.level);
-        let swing = match roll_swing(self.stream(source), template.damage_at(level)) {
+        let range = template.damage_at(level);
+        let roll = roll_swing_detail(self.stream(source), range);
+        let swing = match roll.swing {
             // A boss hits harder under a larger attempt's profile (#276).
             Swing::Hit { amount, critical } => Swing::Hit {
                 amount: self.creatures.get(&creature_id).map_or(amount, |creature| {
@@ -1673,6 +1710,7 @@ impl ZoneSimulation {
             },
             Swing::Miss => Swing::Miss,
         };
+        self.explain_creature_swing(creature_id, (target, range), roll, attack, swing);
         if let Some(creature) = self.creatures.get_mut(&creature_id) {
             creature.combat_timer = COMBAT_LINGER_TICKS;
         }
@@ -1740,7 +1778,9 @@ impl ZoneSimulation {
         strike_lane: Option<crate::StrikeHeight>,
     ) -> Result<bool, ZoneError> {
         let target = EntityRef::Player(player_id);
-        match self.guard_outcome(source, player_id, amount, strike_lane)? {
+        let (outcome, trace) = self.guard_outcome(source, player_id, amount, strike_lane)?;
+        self.explain_guard(source, player_id, trace, outcome);
+        match outcome {
             GuardOutcome::Unguarded => {}
             GuardOutcome::Blocked(lane) => {
                 self.update_player(player_id, |player| {

@@ -168,20 +168,26 @@ impl crate::ZoneSimulation {
         Ok(within_arc([x - to.x, z - to.z], arc, GUARD_ARC_HALF_WIDTH).then_some(lane))
     }
 
-    /// Resolves a melee impact against the player's guard, with an optional aimed lane.
+    /// Resolves a melee impact against the player's guard, with an optional aimed lane, and
+    /// what it weighed (#1785's inspector).
     pub(crate) fn guard_outcome(
         &self,
         attacker: EntityRef,
         player_id: PlayerId,
         amount: u16,
         strike_lane: Option<StrikeHeight>,
-    ) -> Result<GuardOutcome, ZoneError> {
-        let Some(lane) = self.guard_lane(player_id)? else {
-            return Ok(GuardOutcome::Unguarded);
+    ) -> Result<(GuardOutcome, crate::explain::GuardTrace), ZoneError> {
+        let mut trace = crate::explain::GuardTrace {
+            guarded: self.guard_lane(player_id)?,
+            ..crate::explain::GuardTrace::default()
+        };
+        let Some(lane) = trace.guarded else {
+            return Ok((GuardOutcome::Unguarded, trace));
         };
         let Some(facing) = self.players.get(&player_id).map(|player| player.facing) else {
-            return Ok(GuardOutcome::Unguarded);
+            return Ok((GuardOutcome::Unguarded, trace));
         };
+        trace.facing = facing;
         let body = self
             .world
             .body(crate::entity::body_id(attacker))
@@ -191,17 +197,19 @@ impl crate::ZoneSimulation {
         let feet = to.y - PLAYER_HALF_EXTENTS_UNITS[1];
         // Three quarters up the attacker's body.
         let contact = from.y - half.y + 2 * half.y * 3 / 4 - feet;
-        if strike_lane.unwrap_or_else(|| lane_of(contact)) != lane {
-            return Ok(GuardOutcome::Unguarded);
+        trace.struck = Some(strike_lane.unwrap_or_else(|| lane_of(contact)));
+        if trace.struck != Some(lane) {
+            return Ok((GuardOutcome::Unguarded, trace));
         }
         // The bearing from the defender to the attacker against the arc.
         let (dx, dz) = (from.x - to.x, from.z - to.z);
+        trace.bearing = trig::yaw_from_vector(dx, dz);
         if !within_arc(
             [dx, dz],
             facing.wrapping_add(GUARD_ARC_OFFSET),
             GUARD_ARC_HALF_WIDTH,
         ) {
-            return Ok(GuardOutcome::Unguarded);
+            return Ok((GuardOutcome::Unguarded, trace));
         }
         let length = i64::try_from(trig::xz_length(dx, dz))
             .map_err(|_| ZoneError::new("guard distance overflow"))?;
@@ -219,11 +227,15 @@ impl crate::ZoneSimulation {
         let momentum =
             closing * volume([half.x, half.y, half.z]) / volume(PLAYER_HALF_EXTENTS_UNITS).max(1);
         let impact = i64::from(amount).saturating_add(momentum);
-        Ok(if impact >= i64::from(GUARD_BREAK_IMPACT) {
-            GuardOutcome::Broken(lane)
-        } else {
-            GuardOutcome::Blocked(lane)
-        })
+        trace.impact = Some(impact);
+        Ok((
+            if impact >= i64::from(GUARD_BREAK_IMPACT) {
+                GuardOutcome::Broken(lane)
+            } else {
+                GuardOutcome::Blocked(lane)
+            },
+            trace,
+        ))
     }
 
     /// Whether shield-bearing creature `creature_id` (the Redbrand Brute, #160) turns its shield

@@ -117,14 +117,18 @@ impl ZoneSimulation {
 
     /// `amount` of damage to `target` raised by its strongest Exposed (#1771), from anyone.
     pub(crate) fn exposed(&self, target: EntityRef, amount: u32) -> u32 {
-        let percent = self
-            .auras_of(target)
+        let percent = self.exposed_percent(target);
+        u32::try_from(u64::from(amount) * (100 + percent) / 100).unwrap_or(u32::MAX)
+    }
+
+    /// The strongest Exposed on `target` in percent, 0 without one.
+    pub(crate) fn exposed_percent(&self, target: EntityRef) -> u64 {
+        self.auras_of(target)
             .iter()
             .filter(|aura| aura.kind() == Some(AuraKind::Exposed))
             .map(|aura| u64::from(aura.amount))
             .max()
-            .unwrap_or(0);
-        u32::try_from(u64::from(amount) * (100 + percent) / 100).unwrap_or(u32::MAX)
+            .unwrap_or(0)
     }
 
     /// Runs `ability`'s combos on `victim` as `player_id`'s hit lands, applying their side
@@ -145,7 +149,7 @@ impl ZoneSimulation {
             .players
             .get(&player_id)
             .map_or(1, |player| player.level);
-        for combo in ability.combos {
+        for (index, combo) in ability.combos.iter().enumerate() {
             let matched: Vec<Aura> = match combo.condition {
                 None => Vec::new(),
                 Some(condition) => self
@@ -155,7 +159,17 @@ impl ZoneSimulation {
                     .copied()
                     .collect(),
             };
-            if combo.condition.is_some() && matched.is_empty() {
+            let held = combo.condition.is_none() || !matched.is_empty();
+            if self.explaining() {
+                let step = crate::explain::Step::Combo {
+                    ability: ability.id.get(),
+                    index,
+                    combo: *combo,
+                    held,
+                };
+                self.explained(caster, Some(victim), step);
+            }
+            if !held {
                 continue;
             }
             payoff.damage_percent = payoff.damage_percent * u32::from(combo.damage_percent) / 100;

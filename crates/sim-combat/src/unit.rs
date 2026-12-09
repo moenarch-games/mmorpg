@@ -83,17 +83,40 @@ pub enum Swing {
 /// Rolls the hit table, then damage uniformly in `damage` (inclusive). A miss
 /// draws once, a hit twice; critical hits deal ×1.5, rounded down.
 pub fn roll_swing(rng: &mut ZoneRng, damage: [u16; 2]) -> Swing {
+    roll_swing_detail(rng, damage).swing
+}
+
+/// One roll of the hit table and what it drew (#1785's inspector): the percentile `roll`
+/// (below [`MISS_PERCENT`] misses, below [`MISS_PERCENT`] + [`CRITICAL_PERCENT`] is critical)
+/// and the `base` damage drawn in the range, 0 for a miss.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SwingRoll {
+    pub roll: u32,
+    pub base: u32,
+    pub swing: Swing,
+}
+
+/// [`roll_swing`] with the roll and base damage it drew.
+pub fn roll_swing_detail(rng: &mut ZoneRng, damage: [u16; 2]) -> SwingRoll {
     let roll = rng.below(100);
     if roll < MISS_PERCENT {
-        return Swing::Miss;
+        return SwingRoll {
+            roll,
+            base: 0,
+            swing: Swing::Miss,
+        };
     }
     let base = rng.inclusive(u32::from(damage[0]), u32::from(damage[1]));
     let critical = roll < MISS_PERCENT + CRITICAL_PERCENT;
     let amount = if critical { base * 3 / 2 } else { base };
-    Swing::Hit {
-        // Content bounds damage by MAX_SWING_DAMAGE, so ×1.5 fits u16.
-        amount: u16::try_from(amount).unwrap_or(u16::MAX),
-        critical,
+    SwingRoll {
+        roll,
+        base,
+        swing: Swing::Hit {
+            // Content bounds damage by MAX_SWING_DAMAGE, so ×1.5 fits u16.
+            amount: u16::try_from(amount).unwrap_or(u16::MAX),
+            critical,
+        },
     }
 }
 
