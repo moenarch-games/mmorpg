@@ -1,0 +1,40 @@
+{
+  "shots": [
+    {
+      "file": "1784-scrubbed-hit.png",
+      "markerTick": 312,
+      "clock": "5.20 s \u00b7 tick 312 / 849",
+      "detail": "hit \u00b7 player:2 \u2192 player:1 \u00b7 9",
+      "problem": null,
+      "marks": {
+        "hit": 5,
+        "reward": 1
+      }
+    },
+    {
+      "file": "1784-slow-motion-top-down.png",
+      "clock": "5.35 s \u00b7 tick 321 / 849",
+      "detail": "\u00a0",
+      "problem": null,
+      "marks": {
+        "hit": 5,
+        "reward": 1
+      }
+    },
+    {
+      "file": "1784-orbit-partner.png",
+      "markerTick": null,
+      "unit": "player:2",
+      "clock": "5.33 s \u00b7 tick 320 / 849",
+      "detail": "\u00a0",
+      "problem": null,
+      "marks": {
+        "hit": 5,
+        "reward": 1
+      }
+    }
+  ],
+  "idle": "\u25cf Recording this fight \u00b7 13.95 s",
+  "backToLive": "\u25cf Recording this fight \u00b7 15.22 s",
+  "errors": []
+}
