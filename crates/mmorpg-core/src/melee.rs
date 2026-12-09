@@ -214,6 +214,14 @@ pub(crate) fn weapon_family(state: &PlayerState) -> WeaponFamily {
 }
 
 impl ZoneSimulation {
+    /// The weapon family a player's basic strikes take (#885): its main hand's, else its
+    /// class's; `None` for one not in the zone. A scripted fighter reads it to step in to its
+    /// reach (`FamilyMelee::step_in_units`).
+    #[must_use]
+    pub fn player_weapon_family(&self, player_id: PlayerId) -> Option<WeaponFamily> {
+        self.players.get(&player_id).map(weapon_family)
+    }
+
     /// The player's main-hand item, whose look a strike reaches with (#1378).
     pub(crate) fn main_hand(&self, player_id: PlayerId) -> Option<crate::ItemId> {
         self.players

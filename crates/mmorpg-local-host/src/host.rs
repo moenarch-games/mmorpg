@@ -1551,6 +1551,36 @@ mod tests {
         host.zone.enable_depths_entry();
     }
 
+    /// The sparring Warden closes to its sword's reach before it swings (#1789): against a
+    /// trainee standing still, its swings meet the body instead of falling short from 2.2 m.
+    #[test]
+    fn the_sparring_partner_swings_from_within_its_reach() {
+        let (mut host, player) = LocalZoneHost::scenario(Scenario::SandboxSpar, 0).unwrap();
+        let partner = host.sandbox_partner().unwrap();
+        let (mut reached, mut short) = (0, 0);
+        for _ in 0..30 * u64::from(mmorpg_core::TICK_HZ) {
+            host.tick().unwrap();
+            for event in host.zone().player_events(partner) {
+                match *event {
+                    mmorpg_core::ZoneEvent::AttackPerformed { source, target }
+                        if source == mmorpg_core::EntityRef::Player(partner) =>
+                    {
+                        if target == Some(mmorpg_core::EntityRef::Player(player)) {
+                            reached += 1;
+                        } else {
+                            short += 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(
+            reached >= 20 && short <= 2,
+            "{reached} swings reached the trainee, {short} fell short"
+        );
+    }
+
     /// A trainee in the yard asks for the sandbox (#1783): it fights a sparring Warden and a wolf
     /// there, a reset starts the same fight again, and leaving returns the record that entered
     /// to the yard, whatever the sandbox did.

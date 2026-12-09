@@ -146,15 +146,14 @@ pub fn fighter(entry: &CharacterRecord) -> CharacterRecord {
 
 /// Ticks between the partner's decisions.
 const DECIDE_TICKS: u64 = 6;
-/// It closes to within this XZ distance of the trainee's centre (units), then circles.
-const CLOSE: i32 = 220;
-/// It swings this often while close.
+/// It swings this often while within reach.
 const SWING_TICKS: u64 = 48;
 /// It circles one way this long, then the other.
 const CIRCLE_TICKS: u64 = 90;
 
-/// The partner's commands this tick, sparring with `foe` (#1783): it draws, closes in, circles
-/// and swings. Deterministic: it reads only the zone and its tick.
+/// The partner's commands this tick, sparring with `foe` (#1783): it draws, closes in to its
+/// weapon's standing reach (`FamilyMelee::step_in_units`, as the scenario bots step in), circles
+/// there and swings. Deterministic: it reads only the zone and its tick.
 #[must_use]
 pub fn spar(zone: &ZoneSimulation, partner: PlayerId, foe: PlayerId) -> Vec<ZoneCommand> {
     let tick = zone.current_tick();
@@ -185,8 +184,14 @@ pub fn spar(zone: &ZoneSimulation, partner: PlayerId, foe: PlayerId) -> Vec<Zone
     if tick == DECIDE_TICKS {
         commands.push(ZoneCommand::SetWeaponDrawn(true));
     }
+    // Within its weapon's reach: a fixed 2.2 m left a sword's swings short (#1789).
+    let reach = mmorpg_core::FamilyMelee::of(
+        zone.player_weapon_family(partner)
+            .unwrap_or(mmorpg_core::WeaponFamily::Unarmed),
+    )
+    .step_in_units();
     let close = i64::from(dx) * i64::from(dx) + i64::from(dz) * i64::from(dz)
-        <= i64::from(CLOSE) * i64::from(CLOSE);
+        <= i64::from(reach) * i64::from(reach);
     if close {
         let strafe = if (tick / CIRCLE_TICKS).is_multiple_of(2) {
             1
