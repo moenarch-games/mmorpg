@@ -456,7 +456,9 @@ fn build() -> Result<Arc<ZoneContent>, crate::ZoneError> {
             .with_handoff_corridors(vec![exit_corridor()])?
             .with_depths_site(site())?
             // Players move by the tuning file's feel (#1763).
-            .with_movement_feel(crate::movement_feel().walk),
+            .with_movement_feel(crate::movement_feel().walk)
+            // The depths fight by the tuning file's queue window and forgiveness (#1764).
+            .with_combat_rules(crate::combat_feel().rules)?,
     ))
 }
 

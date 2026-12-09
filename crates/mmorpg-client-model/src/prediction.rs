@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use mmorpg_core::{MovementPredictor, ZoneCommand, ZoneContent, ZoneError, ZoneId, ZoneSnapshot};
 
+use crate::ability_start::AbilityStarts;
 use crate::interpolation::Pose;
 use crate::solo_combat::{CombatOverlay, PresentedCombatEvents, SoloCombat, SoloCombatWork};
 
@@ -111,6 +112,8 @@ pub struct PredictedMovement {
     /// Local ticks run.
     local: u64,
     combat: Option<SoloCombat>,
+    /// Predicted ability starts (#1764), with solo combat.
+    starts: Option<AbilityStarts>,
 }
 
 const fn is_movement(command: ZoneCommand) -> bool {
@@ -134,6 +137,7 @@ impl PredictedMovement {
             offset: 0,
             local: 0,
             combat: None,
+            starts: None,
         })
     }
 
@@ -161,6 +165,9 @@ impl PredictedMovement {
         });
         if let Some(combat) = &mut self.combat {
             combat.sent(sequence, command, self.local, &self.predictor);
+        }
+        if let Some(starts) = &mut self.starts {
+            starts.sent(sequence, command, self.local);
         }
         Ok(())
     }
@@ -280,23 +287,46 @@ impl PredictedMovement {
         {
             self.combat = Some(SoloCombat::default());
         }
+        // Every class's abilities start predicted (#1764), within the zone's queue window.
+        self.starts = Some(AbilityStarts::new(
+            content.combat_rules().queue_window_ticks,
+        ));
     }
 
     /// Feeds each delivered projection to combat at most once.
     pub fn observe_combat(&mut self, snapshot: &ZoneSnapshot) -> PresentedCombatEvents {
-        self.combat
+        let mut presented = self
+            .combat
             .as_mut()
             .map_or_else(PresentedCombatEvents::default, |combat| {
                 combat.observe(snapshot, self.local)
-            })
+            });
+        if let Some(starts) = &mut self.starts {
+            presented.cast = starts.observe(snapshot, self.local).presented;
+        }
+        presented
     }
 
-    /// Current visual-only overrides from one tentative strike.
+    /// Current visual-only overrides from one tentative strike and one predicted ability start.
     #[must_use]
     pub fn combat_overlay(&self) -> CombatOverlay {
-        self.combat
+        let mut overlay = self
+            .combat
             .as_ref()
-            .map_or_else(CombatOverlay::default, |combat| combat.overlay(self.local))
+            .map_or_else(CombatOverlay::default, |combat| combat.overlay(self.local));
+        if let Some(starts) = &self.starts {
+            overlay.cast = starts.current(self.local);
+            overlay.refused_cast = starts.refused();
+        }
+        overlay
+    }
+
+    /// The local tick a pressed ability is predicted to start on (#1764), for the feel report.
+    #[must_use]
+    pub fn predicted_start(&self) -> Option<u64> {
+        self.starts
+            .as_ref()
+            .and_then(AbilityStarts::predicted_start)
     }
 
     /// Work from the same observation and contact path both clients drive.

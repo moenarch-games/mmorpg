@@ -28,6 +28,7 @@ use crate::{
 use egui::{Align2, Color32, RichText, Vec2};
 use minimap::Minimap;
 use mmorpg_client_model::{
+    ability_start,
     blow_clock::CastTiming,
     chat::{self, LineKind, Logs},
     frames::{self, GuardState},
@@ -1157,12 +1158,18 @@ impl GameUi {
             .area(ctx, HudWidget::ActionBar, ACTION_BAR)
             .show(ctx, |ui| {
                 panel.show(ui, |ui| {
-                    if let Some(cast) = snapshot.viewer.cast {
+                    // A pressed ability shows its cast and the global cooldown before the zone
+                    // answers (#1764).
+                    let predicted = frame.combat_overlay.cast;
+                    if let Some(cast) =
+                        ability_start::shown_cast(snapshot.viewer.cast, predicted)
+                    {
                         let rect = cast_bar(ui, cast);
                         cast_timing(ui, rect, timing);
                     }
                     ui.horizontal(|ui| {
-                        let slots = frame.hud.map(|hud| hud.slots.as_slice()).unwrap_or(&[]);
+                        let mut slots = frame.hud.map(|hud| hud.slots.clone()).unwrap_or_default();
+                        ability_start::predict_cooldowns(&mut slots, predicted);
                         let per_row = mmorpg_client_model::hud::ACTION_BAR_ROW_SLOTS;
                         ui.vertical(|ui| {
                             for (row, row_slots) in slots.chunks(per_row).enumerate() {

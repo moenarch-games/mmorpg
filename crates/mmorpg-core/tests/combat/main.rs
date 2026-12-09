@@ -19,6 +19,7 @@ mod action_windows;
 mod arcanist_group_control;
 mod cleave;
 mod combat;
+mod combat_feel;
 mod combo;
 mod companions;
 mod coop_root_pierce;

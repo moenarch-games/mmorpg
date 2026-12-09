@@ -3,7 +3,7 @@ import type { ContentCatalog } from "../catalog";
 import { artworkOf, glyphOf } from "./ability-presentation";
 import { ActionBarCache, resourceName, sweepDegrees, tooltipText, type SlotState } from "./ability-state";
 import { panelViews, type AuraRow, type AuraRows } from "./panel-views";
-import { BlowClock, castBarView } from "./cast-bar";
+import { BlowClock, castBarView, predictedStart, type PredictedStart } from "./cast-bar";
 import { HEROIC_STRIKE_ABILITY } from "./directed-strike";
 import { CombatTextFeed, INTERRUPT_FLASH_MS, combatTextMs, maxFloatingTexts, viewerInterrupted } from "./combat-text";
 import { hudTexts } from "./hud-texts";
@@ -111,6 +111,8 @@ export class ClassHud {
   #tooltipIndex: number | null = null;
   /** Each slot's state in the projection the bar shows, which the open tooltip reads (#1647). */
   #slotStates: readonly SlotState[] = [];
+  /** Whether a predicted start's global cooldown sweeps the ready slots (#1764). */
+  #predictedSweep = false;
   /** The availability line and note the open tooltip shows, so a projection that changes them redraws it. */
   #tooltipLine = "";
   readonly #aim: { root: HTMLElement; cells: HTMLElement[] };
@@ -278,7 +280,10 @@ export class ClassHud {
     const health = combat?.[8] ?? -1;
     this.#updateTarget(snapshot, catalog, target?.kind === "creature" && target.id === combat?.[6] && health >= 0
       ? health : undefined, combat?.[7] !== undefined && combat[7] >= 0 ? combat[7] : undefined);
-    this.#updateCast(snapshot, catalog, now);
+    // A pressed ability shows its cast and the global cooldown before the zone answers (#1764).
+    const predicted = predictedStart(combat);
+    this.#paintPredictedCooldown(predicted);
+    this.#updateCast(snapshot, catalog, now, predicted);
     this.#updateGuard(snapshot);
     this.#expireText(now);
   }
@@ -322,6 +327,31 @@ export class ClassHud {
     if (open !== null && tooltipLineKey(states[open]) !== this.#tooltipLine) {
       this.#tooltipFor(open);
     }
+  }
+
+  /**
+   * A predicted start's global cooldown (#1764) sweeps every slot the projection shows ready, as
+   * `mmorpg-client-model`'s `ability_start::predict_cooldowns` does natively; once it ends the
+   * slots show their projected state again.
+   */
+  #paintPredictedCooldown(predicted: PredictedStart | null): void {
+    const cooldown = predicted?.cooldown ?? null;
+    if (!cooldown && !this.#predictedSweep) {
+      return;
+    }
+    this.#predictedSweep = cooldown !== null;
+    this.#slotStates.forEach((state, index) => {
+      const slot = this.#slots[index];
+      if (!slot || state.cooldown) {
+        return;
+      }
+      if (cooldown) {
+        setData(slot.button, "gcd", "true");
+        setStyle(slot.button, "--sweep", `${sweepDegrees(cooldown.remaining, cooldown.total).toFixed(1)}deg`);
+      } else {
+        this.#paintSlot(slot, state);
+      }
+    });
   }
 
   #buildSlots(ids: readonly number[], catalog: ContentCatalog): void {
@@ -595,8 +625,8 @@ export class ClassHud {
     }
   }
 
-  #updateCast(snapshot: ProjectionView, catalog: ContentCatalog, now: number): void {
-    const cast = snapshot.viewer.cast;
+  #updateCast(snapshot: ProjectionView, catalog: ContentCatalog, now: number, predicted: PredictedStart | null): void {
+    const cast = snapshot.viewer.cast ?? predicted?.cast ?? null;
     const flashing = now < this.#interruptUntil;
     const view = this.#cast;
     view.root.hidden = cast === null && !flashing;

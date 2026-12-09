@@ -95,6 +95,14 @@ pub enum Step {
     /// The unit turned the attack aside without a roll: a creature evading home or a handoff
     /// corridor, or a ward.
     Evading { reason: &'static str },
+    /// The zone's melee forgiveness (#1764) made a basic strike meet a body its exact blade
+    /// missed: the blade `tolerance` units thicker and, where that alone still missed, the
+    /// slash turned from the striker's `facing` to `turned`, toward the body (aim magnetism).
+    Forgiven {
+        tolerance: u16,
+        facing: u16,
+        turned: Option<u16>,
+    },
     /// The shared hit table (`sim_combat::unit::roll_swing`): the percentile roll, the base
     /// damage drawn in the range, and the factors after it.
     HitTable {
@@ -236,6 +244,7 @@ impl ZoneSimulation {
             })
             .collect();
         let source = EntityRef::Player(player_id);
+        let mut forgiven = Vec::new();
         let step = if pending.variant == crate::StrikeVariant::Jumping {
             Step::Slam { strike, candidates }
         } else {
@@ -243,6 +252,22 @@ impl ZoneSimulation {
                 pending.contact,
                 crate::PendingStrike::countdown(pending.family, pending.variant),
             );
+            // A body only the forgiveness reached says so after the sweep (#1764).
+            forgiven = victims
+                .iter()
+                .filter_map(|&victim| {
+                    let step = self.strike_forgiveness(
+                        player_id,
+                        player.facing,
+                        (pending.family, pending.variant),
+                        pending.aim,
+                        profile,
+                        frames.clone(),
+                        victim,
+                    )?;
+                    Some((victim, step))
+                })
+                .collect();
             Step::Sweep {
                 strike,
                 frames: [frames.start, frames.end],
@@ -251,6 +276,9 @@ impl ZoneSimulation {
             }
         };
         self.explained(source, None, step);
+        for (victim, step) in forgiven {
+            self.explained(source, Some(victim), step);
+        }
     }
 
     /// Logs a strike's damage range: the `weapon`'s scaled by the variant's `percent`.

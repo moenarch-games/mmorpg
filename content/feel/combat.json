@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "note": [
+    "Combat feel (#1764): how an attack answers a press and how a blow lands.",
+    "Times are milliseconds; the zone's rules round them to whole 60 Hz ticks (16.7 ms).",
+    "Measured in docs/reviews/game-feel/combat.md (cargo run -p mmorpg-client-model --example combat-feel-report)."
+  ],
+  "queue": {
+    "note": "Authoritative: an ability pressed this close to the end of the global cooldown or of a cast waits in the zone and fires the first tick it may, instead of being refused. 0 refuses as before.",
+    "window_ms": 400
+  },
+  "melee": {
+    "note": "Authoritative, basic strikes only: the blade turns up to magnetism_degrees toward a body it would miss, and passes within reach_tolerance_cm more of the hurt volumes. 0 and 0 strike exactly as traced.",
+    "magnetism_degrees": 10,
+    "reach_tolerance_cm": 10
+  },
+  "hit_stop": {
+    "note": "Presentation only: a confirmed blow holds the striking and the struck clips for this many 60 Hz frames, the lightest weapon to the heaviest. Reduced motion shows none.",
+    "frames": [2, 4]
+  },
+  "feedback": {
+    "note": "Presentation only: the struck body's flash, the viewer's camera kick and the struck body's recoil for the heaviest blow, and how long kick and recoil settle after the hit-stop. Reduced motion shows none of them; the damage numbers stay.",
+    "flash_ms": 320,
+    "kick_cm": 5,
+    "recoil_cm": 12,
+    "settle_ms": 160
+  },
+  "sound": {
+    "note": "Presentation only: a heavy weapon's hit sounds louder, a light one's quieter, than the bundle's hit (decibels).",
+    "heavy_gain_db": 3.0,
+    "light_gain_db": -3.0
+  }
+}

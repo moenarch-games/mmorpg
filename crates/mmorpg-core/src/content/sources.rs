@@ -2,7 +2,7 @@
 //!
 //! Every tuning file (items and their finds, creatures, vendors, loot, spawns, incidents, the
 //! practice yard, waystones, the region, the quest chains, the settlement archetypes and migrated
-//! settlements, the class and creature abilities and the movement feel) is
+//! settlements, the class and creature abilities, the movement feel and the combat feel) is
 //! compiled in with `include_str!`, so WASM, network hosts and replays see the same content
 //! without file I/O. The loaders read that text through [`Sources`]: [`Sources::COMPILED`] is the
 //! compiled-in text, and [`Sources::overriding`] lays a map of edited files over it, keyed by
@@ -22,7 +22,7 @@ use super::greyhaven_vale::{
     combat_tuning, economy, finds, items, practice_yard, quests, region, settlement_model, spawns,
     units, waystones,
 };
-use super::{feel, incidents};
+use super::{combat_feel, feel, incidents};
 use crate::ability::catalog as abilities;
 
 /// The text the tuning loaders read: the compiled-in files, with an optional set of edited ones
@@ -183,6 +183,7 @@ pub fn files() -> Vec<File> {
     files.extend(abilities::files());
     files.extend(combat_tuning::files());
     files.extend(feel::files());
+    files.extend(combat_feel::files());
     files
 }
 
@@ -240,6 +241,7 @@ pub fn check(sources: Sources) -> Vec<String> {
     record(abilities::load(sources).map(drop));
     record(combat_tuning::load(sources).map(drop));
     record(feel::load(sources).map(drop));
+    record(combat_feel::load(sources).map(drop));
     errors
 }
 
@@ -364,6 +366,7 @@ mod tests {
             abilities::schemas(),
             combat_tuning::schemas(),
             feel::schemas(),
+            combat_feel::schemas(),
         ]
         .concat();
         let files = files();

@@ -43,6 +43,29 @@ const DANGEROUS: [u32; 5] = [
 const OVERDUE_TICKS: u64 = TICK_HZ as u64;
 const WINDUP_BIT: u64 = 1 << 40;
 
+/// Cue kind of a heavy weapon's hit (#1764); mmorpg adds it to the bundle's manifest as the
+/// bundle's hit, louder by the combat feel's `sound.heavy_gain_db`.
+pub const HEAVY_HIT: &str = "combat.hit.heavy";
+/// Cue kind of a light weapon's hit, quieter by `sound.light_gain_db`.
+pub const LIGHT_HIT: &str = "combat.hit.light";
+
+/// The hit cue of a blow struck by `source` (#1764): a great weapon's or a mace's heavy, a
+/// dagger's, a bow's or a fist's light, every other one (a sword, a creature) the bundle's.
+fn hit_kind(source: Option<&EntitySnapshot>) -> &'static str {
+    use mmorpg_core::WeaponFamily as Family;
+    let Some(unit) = source else {
+        return "combat.hit";
+    };
+    if unit.flags.great_weapon.is_some() {
+        return HEAVY_HIT;
+    }
+    match unit.flags.weapon {
+        Some(Family::TwoHanded | Family::Mace) => HEAVY_HIT,
+        Some(Family::Dagger | Family::Bow | Family::Unarmed) => LIGHT_HIT,
+        _ => "combat.hit",
+    }
+}
+
 /// One sound to start: a manifest cue kind on a unit at its rendered centre (metres).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SoundCue {
@@ -97,6 +120,22 @@ pub fn sound_manifest(bundle: &str) -> Result<String, String> {
         .get_mut("cues")
         .and_then(serde_json::Value::as_array_mut)
         .ok_or("sound manifest has no cues")?;
+    // A heavy and a light weapon's hits (#1764): the bundle's hit, its gain moved by the combat
+    // feel's weights.
+    let feel = mmorpg_core::combat_feel();
+    let hit = cues.iter().find(|cue| cue["kind"] == "combat.hit").cloned();
+    if let Some(hit) = hit {
+        let gain = hit["gain_db"].as_f64().unwrap_or(0.);
+        for (kind, change) in [
+            (HEAVY_HIT, feel.heavy_gain_db),
+            (LIGHT_HIT, feel.light_gain_db),
+        ] {
+            let mut cue = hit.clone();
+            cue["kind"] = kind.into();
+            cue["gain_db"] = (gain + f64::from(change)).into();
+            cues.push(cue);
+        }
+    }
     cues.push(serde_json::json!({
         // Restrained: below an impact, spatial, one per caster. The bundle has no
         // dedicated wind-up recording yet; the counter-open chime stands in (#447).
@@ -192,14 +231,23 @@ impl AudioCues {
         let tick = s.tick;
         for (index, event) in s.events.iter().enumerate() {
             let sound = match *event {
-                ZoneEvent::DamageDealt { target, amount, .. }
-                | ZoneEvent::DamageObserved { target, amount, .. }
-                    if amount > 0 =>
-                {
+                ZoneEvent::DamageDealt {
+                    source,
+                    target,
+                    amount,
+                    ..
+                }
+                | ZoneEvent::DamageObserved {
+                    source,
+                    target,
+                    amount,
+                    ..
+                } if amount > 0 => {
                     let kind = if died.contains(&target) {
                         "combat.hit.defeated"
                     } else {
-                        "combat.hit"
+                        // A heavy weapon's blow sounds louder, a light one's quieter (#1764).
+                        hit_kind(units.get(&source).copied())
                     };
                     Some((kind, target, audio_entity(target)))
                 }
@@ -471,5 +519,39 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&manifest).unwrap();
         assert_eq!(value["cues"][0]["kind"], WINDUP);
         assert_eq!(value["attenuation"]["max_distance"], 45.0);
+    }
+
+    #[test]
+    fn a_heavy_weapons_hit_sounds_louder_and_a_light_ones_quieter() {
+        let manifest = sound_manifest(
+            r#"{"clips":[],"cues":[{"kind":"combat.hit","clips":["combat.hit.1"],"gain_db":-1.0}]}"#,
+        )
+        .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        let gain = |kind: &str| {
+            value["cues"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|cue| cue["kind"] == kind)
+                .and_then(|cue| cue["gain_db"].as_f64())
+                .unwrap()
+        };
+        assert!(gain(HEAVY_HIT) > gain("combat.hit") && gain(LIGHT_HIT) < gain("combat.hit"));
+
+        let mut cues = AudioCues::default();
+        let mut maceman = unit(EntityKind::Player, 1);
+        maceman.flags.weapon = Some(mmorpg_core::WeaponFamily::Mace);
+        let hit = ZoneEvent::DamageDealt {
+            source: EntityRef::Player(1),
+            target: BRUTE,
+            amount: 5,
+            critical: false,
+        };
+        let ops = cues.push(
+            &snapshot(10, vec![maceman, unit(EntityKind::Creature, 7)], vec![hit]),
+            centre,
+        );
+        assert_eq!(plays(&ops), [(HEAVY_HIT, audio_entity(BRUTE))]);
     }
 }

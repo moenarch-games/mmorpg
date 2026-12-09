@@ -221,19 +221,31 @@ impl MovementPredictor {
         let weapon = match attack {
             PredictedStrike::Basic { aim } => {
                 let profile = crate::shaped_strike(WeaponFamily::Sword, StrikeVariant::First, hand);
+                // The zone's reach tolerance and aim magnetism (#1764), as it traces.
+                let rules = self.zone.content.combat_rules();
                 let trace = crate::combat::BasicTrace::new(
                     WeaponFamily::Sword,
                     StrikeVariant::First,
                     hand,
                     profile,
-                );
+                )
+                .with_tolerance(rules.reach_tolerance_units);
                 let frames = slice.map_or(0..usize::MAX, |ticks| {
                     sim_combat::trace::tick_frames(
                         ticks,
                         crate::PendingStrike::countdown(WeaponFamily::Sword, StrikeVariant::First),
                     )
                 });
-                if !trace.covers_frames(feet, facing, aim, &body, frames, &mut work) {
+                let turned = crate::combat::magnetized(
+                    facing,
+                    [x - feet.x, z - feet.z],
+                    rules.magnetism_yaw,
+                );
+                if !trace.covers_frames(feet, facing, aim, &body, frames.clone(), &mut work)
+                    && !turned.is_some_and(|turned| {
+                        trace.covers_frames(feet, turned, aim, &body, frames, &mut work)
+                    })
+                {
                     return None;
                 }
                 let [low, high] = sim_combat::melee::scaled_damage(weapon, profile.damage_percent);

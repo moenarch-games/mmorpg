@@ -324,6 +324,27 @@ fn describe(
             "Turned aside".to_owned(),
             vec![(*reason).to_owned()],
         ),
+        Step::Forgiven {
+            tolerance,
+            facing,
+            turned,
+        } => (
+            "forgiven",
+            "Met by the melee forgiveness".to_owned(),
+            vec![
+                "The exact blade missed this body".to_owned(),
+                turned.map_or_else(
+                    || format!("The blade {} thicker met it", metres(i32::from(*tolerance))),
+                    |turned| {
+                        format!(
+                            "The blade {} thicker and turned {} toward it met it",
+                            metres(i32::from(*tolerance)),
+                            off(turned, *facing)
+                        )
+                    },
+                ),
+            ],
+        ),
         Step::HitTable {
             range,
             roll,

@@ -376,9 +376,10 @@ bot = "arcanist"
 action = "cancel_cast"
 
 # Rage comes from swings dealt and taken: too little at first, then a Heroic
-# Strike, and the global cooldown holds the next one.
+# Strike, and the global cooldown holds the next one. The first press comes before the
+# white swing that the reach tolerance (#1764) lands at t=1678.
 [[steps]]
-tick = 1680
+tick = 1676
 bot = "warden"
 action = "use_ability"
 ability = 1
@@ -532,7 +533,7 @@ tick = 1661
 kind = "event"
 bot = "warden"
 event = "error:not_enough_resource"
-tick = 1681
+tick = 1677
 
 [[expect]]
 kind = "resource"

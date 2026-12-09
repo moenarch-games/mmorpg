@@ -72,3 +72,8 @@ run instead of all of it.
   test runs on the instant walk (it is about the physics contact, not the feel).
 
 Not done here: hand play by the owner, and the live feel panel (the second part of #1763).
+
+## Combat feel (#1764)
+
+Input to impact, the predicted ability start, the queue window and melee forgiveness are measured the same way in
+[combat.md](combat.md) (`cargo run -p mmorpg-client-model --example combat-feel-report`, Atlas `5.2.i1764`).

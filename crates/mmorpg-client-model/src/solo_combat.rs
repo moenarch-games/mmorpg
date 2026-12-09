@@ -1,6 +1,7 @@
 //! Speculative presentation of one ordinary sword strike. A server projection still owns the
 //! battle, including the result, reward receipts and phase of all other actors.
 
+use crate::ability_start::ProvisionalCast;
 use mmorpg_core::{
     EntityKind, EntityRef, EntitySnapshot, EquipmentSlot, ItemId, MeleeStance, MovementPredictor,
     PlayerClass, PostureView, PredictedContact, PredictedStrike, RAGE_PER_HIT_DEALT, ResourceView,
@@ -36,7 +37,14 @@ pub struct CombatOverlay {
     pub impact: Option<ProvisionalImpact>,
     pub target_health: Option<(EntityRef, f32)>,
     pub resource: Option<f32>,
+    /// A pressed ability shown starting before the zone answers (#1764).
+    pub cast: Option<ProvisionalCast>,
+    /// The latest predicted start the zone refused, which stops showing.
+    pub refused_cast: Option<u32>,
 }
+
+/// Values [`CombatOverlay::components`] packs.
+const OVERLAY_COMPONENTS: usize = 19;
 
 impl CombatOverlay {
     /// Packed cosmetic values for the browser's two Wasm modules. Empty means authority only.
@@ -45,7 +53,16 @@ impl CombatOverlay {
         if self == Self::default() {
             return Vec::new();
         }
-        let mut values = [-1.; 12];
+        let mut values = [-1.; OVERLAY_COMPONENTS];
+        if let Some(cast) = self.cast {
+            values[12] = f64::from(cast.sequence);
+            values[13] = f64::from(cast.ability.get());
+            values[14] = f64::from(cast.ticks);
+            values[15] = f64::from(cast.elapsed);
+            values[16] = f64::from(u8::from(cast.channel));
+            values[17] = f64::from(cast.global_cooldown);
+        }
+        values[18] = self.refused_cast.map_or(-1., f64::from);
         if let Some(swing) = self.swing {
             values[0] = f64::from(swing.sequence);
             values[1] = f64::from(swing.contact_ticks);
@@ -94,10 +111,26 @@ impl CombatOverlay {
             resource,
             facing,
             active,
+            cast,
+            ability,
+            ticks,
+            elapsed,
+            channel,
+            global_cooldown,
+            refused_cast,
         ] = values
         else {
             return Self::default();
         };
+        let cast = (cast >= 0.).then(|| ProvisionalCast {
+            sequence: cast as u32,
+            ability: mmorpg_core::AbilityId::new(ability as u32),
+            ticks: ticks as u16,
+            elapsed: elapsed as u16,
+            channel: channel > 0.,
+            global_cooldown: global_cooldown as u16,
+        });
+        let refused_cast = (refused_cast >= 0.).then_some(refused_cast as u32);
         let attack = if attack == 0. {
             Some(PredictedStrike::Basic {
                 aim: (aim <= f64::from(i16::MAX)).then_some(aim as i16),
@@ -127,6 +160,8 @@ impl CombatOverlay {
             }),
             target_health: (hp >= 0.).then_some((target, hp as f32)),
             resource: (resource >= 0.).then_some(resource as f32),
+            cast,
+            refused_cast,
         }
     }
 }
@@ -137,10 +172,12 @@ impl CombatOverlay {
 pub struct PresentedCombatEvents {
     pub start: Option<(usize, u32)>,
     pub impact: Option<(usize, u32)>,
+    /// The zone's start of a predicted ability (#1764).
+    pub cast: Option<(usize, u32)>,
 }
 
 impl PresentedCombatEvents {
-    /// Encodes the two optional ordinals and sequences for presentation in the page.
+    /// Encodes the three optional ordinals and sequences for presentation in the page.
     #[must_use]
     pub fn components(self) -> Vec<f64> {
         if self == Self::default() {
@@ -156,17 +193,19 @@ impl PresentedCombatEvents {
         };
         let [start, start_seq] = encode(self.start);
         let [impact, impact_seq] = encode(self.impact);
-        vec![start, start_seq, impact, impact_seq]
+        let [cast, cast_seq] = encode(self.cast);
+        vec![start, start_seq, impact, impact_seq, cast, cast_seq]
     }
 
     /// Reads the visual ordinals supplied by the page. These can only omit cosmetic animation.
     #[must_use]
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn from_components(values: &[f64]) -> Self {
-        if let &[start, start_seq, impact, impact_seq] = values {
+        if let &[start, start_seq, impact, impact_seq, cast, cast_seq] = values {
             Self {
                 start: (start >= 0.).then_some((start as usize, start_seq as u32)),
                 impact: (impact >= 0.).then_some((impact as usize, impact_seq as u32)),
+                cast: (cast >= 0.).then_some((cast as usize, cast_seq as u32)),
             }
         } else {
             Self::default()
@@ -647,6 +686,8 @@ impl SoloCombat {
                 let actual = f32::from(candidate.rage.value);
                 (resource - actual).mul_add(blend, actual)
             }),
+            cast: None,
+            refused_cast: None,
         }
     }
 }

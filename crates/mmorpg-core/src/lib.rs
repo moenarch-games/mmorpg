@@ -160,6 +160,9 @@ pub use construction::{
     ConstructionSite, ConstructionState, MAX_CONSTRUCTION_MATERIALS, MAX_CONSTRUCTION_SITES,
     STAND_TICKS as CONSTRUCTION_STAND_TICKS,
 };
+pub use content::combat_feel::{
+    CombatFeel, CombatRules, HitFeedback, combat as combat_feel, parse_combat_feel,
+};
 pub use content::feel::{CameraFeel, MovementFeel, movement as movement_feel, parse_movement_feel};
 pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
 pub use content::greyhaven_vale::economy::{

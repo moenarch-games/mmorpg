@@ -445,6 +445,14 @@
           "notes": "ZoneTickWork::tails_advanced in the largest measured tick (#1692): the tail step visits each player still drawn finishing a roll or landing once, reads its own track to see it still stands idle and steps its tick, a key lookup; here each fighter's landing until its strike ends it. Creatures have none, so the wolves cost nothing.",
           "budget": { "max": 32 },
           "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }, { "dimension": "crowd", "bound": "constant" }]
+        },
+        {
+          "name": "strike_retraces",
+          "unit": "traces",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::strike_retraces in the largest measured tick (#1764): the zone's aim magnetism traces a basic strike's frames once more, turned up to 10° toward a placed body the blade missed, against that body's volumes (counted above); at most one per placed body a tick, never for a body the bound rules out. The workload runs under the shipped content/feel/combat.json rules; its fists meet their wolves on the first trace and its crowd stands out of the path the 10 cm reach tolerance widens, so it measures none. mmorpg-core's combat_feel test counts one where only the turned blade meets.",
+          "budget": { "max": 32 },
+          "growth": [{ "dimension": "pairs", "bound": "linear" }, { "dimension": "idle", "bound": "constant" }, { "dimension": "crowd", "bound": "constant" }]
         }
       ]
     },
@@ -1888,8 +1896,8 @@
           "name": "combat_overlay_values",
           "unit": "values",
           "signal": "size",
-          "notes": "Numeric components copied across a Wasm boundary for the one active provisional overlay. The inactive overlay is empty.",
-          "budget": { "max": 12 },
+          "notes": "Numeric components copied across a Wasm boundary for the one active provisional overlay: twelve for the strike, seven for a pressed ability's predicted start (#1764: its press sequence, ability, cast length and elapsed, channel and global cooldown, and a refused press's sequence). The inactive overlay is empty.",
+          "budget": { "max": 19 },
           "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
         }
       ]
