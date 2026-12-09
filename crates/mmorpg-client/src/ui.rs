@@ -10,6 +10,7 @@ mod ability_art;
 pub mod bindings;
 pub mod creator;
 pub mod hud_layout;
+pub mod load_graph;
 pub mod minimap;
 pub mod overlay;
 mod panels;

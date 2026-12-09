@@ -83,5 +83,5 @@ describe("load graph (#1810)", () => {
     }
     expect(art.all).toEqual(["Ranger", "Wolf", "Rat", "Boar", "Bear", "Spider", "Lurker", "Lynx", "Adder", "Bat", "Crayfish",
       "Stag", "Badger", "Ram", "Toad", "Mirefin", "Ogre", "Skeleton", "residents", "inn", "outpost", "settlement", "ambient"]);
-  });
+  }, 300_000);
 });

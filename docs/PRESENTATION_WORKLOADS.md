@@ -689,3 +689,11 @@ Over the 1.5 s after the first prebuild prepare (three idle runs each), the long
 The GPU process does the same work, spread: it no longer runs a 300 ms block. The whole journey's missed intervals hardly move, because the window is a small part of the journey and the other causes remain. In the idle run with a 417 ms frame (load 11) that frame was the prepare's own synchronous main-thread part, before any program reached the GPU process.
 
 **Remaining.** The prepare's synchronous main-thread part (three's compile walk over the entry view and the lighting's passes, 180–400 ms under load), the second prepare's programs (paced too, one lit program a frame still costs the GPU process ~10 ms), about nine programs per prepare created outside the paced call, the heightfield prepare (needs a physics-engine API), the scenery base step, the prebuild's static parts and compose, catalog validation, class and sex outfit loads, and the WebGPU picker, native and memory measurements. WebGPU and the native client are unaffected; without `KHR_parallel_shader_compile` nothing is held.
+
+## Load graph (#1810)
+
+One plan of what each client loads, prepares and warms on the way into the world, in tiers (T0 picker, T1 entry, T2 spawn area, T3 neighbouring areas, T4 rest), and a tracker of what the loaders did with it ([ADR 0024](adr/0024-load-graph.md), `mmorpg_presentation::load_graph`). It observes only; what loads when is unchanged until #1811.
+
+- **Browser:** `?loading` shows the overlay, F2 toggles it, Shift+F2 saves the JSON export. `loadingReport().loadGraph` (under `?debug`) holds the export; `scripts/profile-browser.py` stores each checkpoint's as `load-graph-<visit>-<checkpoint>.json` beside `--out` and keeps the summary in the report.
+- **Native:** F2 or `MMORPG_LOAD_OVERLAY=1`; Shift+F2 writes `MMORPG_LOAD_REPORT` (default `load-graph.json`), which the first world frame also writes when the variable is set.
+- **Work:** `load-graph-tracking` in `.performance/contract.json`, measured by `mmorpg-presentation`'s `presentation_work` example: a summary visits every plan node a fixed number of times however many reports came before, and the timeline keeps at most 8 192 state changes. Per frame the page checks the three.js program list's length and, while the overlay shows, summarises at most four times a second.

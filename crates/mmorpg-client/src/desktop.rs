@@ -68,11 +68,17 @@ fn prepare_zone(
     updates: watch::Receiver<NetworkUpdate>,
     headwear: Option<&'static str>,
 ) -> (Scenery, WorldScene) {
-    let scenery = mmorpg_scenery::scenery_for_zone(zone);
-    let world = WorldScene::new(&scenery);
+    use mmorpg_client::load_graph;
+    // The load graph (#1810) times each step of the preparation it plans.
+    let scenery = load_graph::span("derived:scenery-build", || {
+        mmorpg_scenery::scenery_for_zone(zone)
+    });
+    let world = load_graph::span("derived:world-build", || WorldScene::new(&scenery));
     // The trees, rocks and climbing kit and the ground textures, imported once per process.
-    let _ = mmorpg_client::nature::library();
-    mmorpg_client::ground::library();
+    load_graph::span("derived:nature-library", || {
+        let _ = mmorpg_client::nature::library();
+    });
+    load_graph::span("derived:ground-library", mmorpg_client::ground::library);
     let waited = Instant::now() + Duration::from_secs(30);
     let snapshot = loop {
         if let NetworkUpdate::Snapshot { snapshot, .. } = &*updates.borrow()
@@ -87,6 +93,18 @@ fn prepare_zone(
     };
     let now = Instant::now();
     let content = mmorpg_core::content_for_zone(zone);
+    // The zone's areas join the plan, the viewer's area as the spawn area (#1810).
+    let spawn = snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.entities.first())
+        .and_then(|viewer| content.areas().area_at(viewer.position[0], viewer.position[2]))
+        .map(|area| area.id().get());
+    load_graph::attach_zone(&scenery, spawn);
+    load_graph::report(
+        "derived:first-view",
+        mmorpg_presentation::load_graph::NodeState::Fetching,
+        0,
+    );
     if let Some(snapshot) = snapshot
         && let Ok(mut presentation) =
             Presentation::new(snapshot.viewer_id, scenery.clone(), content, now)
@@ -100,6 +118,11 @@ fn prepare_zone(
         });
         let _ = presentation.frame(&world, now, view);
     }
+    load_graph::report(
+        "derived:first-view",
+        mmorpg_presentation::load_graph::NodeState::Warmed,
+        0,
+    );
     (scenery, world)
 }
 
@@ -127,6 +150,7 @@ pub fn run(
         Some((player_id, scenery, world)) => (player_id, scenery, world, None),
         None => {
             // The selection stage stands in for the zone until Enter World.
+            mmorpg_client::load_graph::phase(mmorpg_presentation::load_graph::Phase::Picker);
             let scenery = stage::scenery(&content);
             let world = stage::world(&scenery);
             let shown = stage::presentation(scenery.clone(), Arc::clone(&content), zone_id, now)?;
@@ -222,6 +246,7 @@ pub fn run(
             ui,
             egui: None,
             choosing: character.is_none(),
+            load_overlay: std::env::var_os("MMORPG_LOAD_OVERLAY").is_some(),
             chat_focused: false,
             pad_ui: Vec::new(),
             prompt: mmorpg_client::interaction::InteractPrompt::default(),
@@ -433,6 +458,8 @@ struct InterfaceState {
     egui: Option<EguiWindow>,
     /// The character still needs a class and sex before abilities work.
     choosing: bool,
+    /// The load graph overlay (#1810): F2 toggles it, `MMORPG_LOAD_OVERLAY=1` shows it.
+    load_overlay: bool,
     /// The chat field owned the keyboard after the last interface frame.
     chat_focused: bool,
     /// Pad focus navigation for the next interface pass.
@@ -1443,6 +1470,9 @@ impl App {
                     && self.scene.preparing.is_none()
                 {
                     // The zone's world builds while the session connects and claims.
+                    mmorpg_client::load_graph::phase(
+                        mmorpg_presentation::load_graph::Phase::Entering,
+                    );
                     let zone = self.scene.zone_id;
                     let updates = self.session.updates.clone();
                     let headwear = headwear.style();
@@ -1612,7 +1642,11 @@ impl App {
         raw.events.append(&mut self.panels.pad_ui);
         let mut intents = Vec::new();
         let settings_was_open = self.panels.ui.settings.open;
+        let load_overlay = self.panels.load_overlay;
         let output = egui.context.run_pass(raw, |ctx| {
+            if load_overlay {
+                mmorpg_client::ui::load_graph::show(ctx);
+            }
             if let NetworkUpdate::AccountRoster {
                 roster,
                 class,
@@ -2148,6 +2182,22 @@ impl ApplicationHandler for App {
                         return;
                     }
 
+                    // The load graph overlay (#1810): F2 toggles it, Shift+F2 writes its JSON export.
+                    if code == KeyCode::F2
+                        && event.state == ElementState::Pressed
+                        && !event.repeat
+                    {
+                        if self.control.modifiers.shift_key() {
+                            let path = mmorpg_client::load_graph::export_path();
+                            match mmorpg_client::load_graph::export(&path) {
+                                Ok(()) => eprintln!("load graph written to {}", path.display()),
+                                Err(error) => eprintln!("load graph not written: {error}"),
+                            }
+                        } else {
+                            self.panels.load_overlay = !self.panels.load_overlay;
+                        }
+                        return;
+                    }
                     // Debug builds: F4 draws every unit's authoritative body over its model (#39).
                     if cfg!(debug_assertions)
                         && code == KeyCode::F4
@@ -2250,6 +2300,11 @@ impl ApplicationHandler for App {
                             // The stage keeps showing until the zone's first frame is resident.
                             if let Some(stage) = &mut self.scene.stage {
                                 stage.entered = true;
+                                mmorpg_client::load_graph::report(
+                                    "derived:first-upload",
+                                    mmorpg_presentation::load_graph::NodeState::Fetching,
+                                    0,
+                                );
                             }
                             self.scene.world = world;
                             self.panels.ui.set_scenery(&scenery);
@@ -2540,6 +2595,16 @@ impl ApplicationHandler for App {
                         smoke.resident();
                     }
                     self.scene.stage = None;
+                    // The load graph (#1810): the first world frame is drawn next.
+                    mmorpg_client::load_graph::report(
+                        "derived:first-upload",
+                        mmorpg_presentation::load_graph::NodeState::Warmed,
+                        0,
+                    );
+                    mmorpg_client::load_graph::first_world_frame();
+                    if let Some(path) = std::env::var_os("MMORPG_LOAD_REPORT") {
+                        let _ = mmorpg_client::load_graph::export(std::path::Path::new(&path));
+                    }
                 }
                 self.display.rendered = self.display.rendered.saturating_add(1);
                 if self

@@ -573,6 +573,47 @@ fn offhand_grips() -> Vec<String> {
 /// The book clearing (#1718 slice 2b) of `holders` figures each resting a book on a relaxed
 /// left hand that hangs into its hip, in one frame: each holder's arm is cleared once, the book
 /// its 48 sampled vertices.
+/// The load graph's tracker (#1810): `reports` state reports over the Outpost spawn's WebGL 2
+/// plan, then one overlay summary. A summary visits every node a fixed number of times however
+/// many reports came before; the timeline keeps at most `EVENT_CAPACITY` of them.
+fn load_graph_tracking(scenery: &mmorpg_scenery::Scenery) -> Vec<String> {
+    use mmorpg_presentation::load_graph::{Client, Closures, LoadTracker, NodeState, ZoneArt};
+    let art = ZoneArt::greyhaven(scenery);
+    let spawn = art
+        .areas
+        .iter()
+        .find(|area| area.name == "Greyhaven Outpost")
+        .map(|area| area.id);
+    let plan = art.plan(Client::WebGl2, &[], spawn, Closures::new());
+    [64, 512, 4_096, 16_384]
+        .into_iter()
+        .map(|reports| {
+            let mut tracker = LoadTracker::new("work", plan.clone());
+            for at in 0..reports {
+                let node = &plan.nodes()[at % plan.nodes().len()];
+                tracker.report(&node.id, NodeState::Warmed, at as f64, 0);
+            }
+            let before = tracker.work().summary_visits;
+            let _ = tracker.summary();
+            let work = tracker.work();
+            sample(
+                &[("reports", reports)],
+                &[
+                    ("plan_nodes", plan.nodes().len()),
+                    (
+                        "summary_node_visits",
+                        usize::try_from(work.summary_visits - before).unwrap_or(usize::MAX),
+                    ),
+                    (
+                        "events_kept",
+                        usize::try_from(work.events_kept).unwrap_or(usize::MAX),
+                    ),
+                ],
+            )
+        })
+        .collect()
+}
+
 fn book_clears() -> Vec<String> {
     use mmorpg_presentation::units::kit::{Frame, IQ};
     use mmorpg_presentation::units::surface::{body, clear_fit_counted};
@@ -754,6 +795,7 @@ fn main() {
         ("offhand-grip-fit", offhand_grips()),
         ("book-clear-fit", book_clears()),
         ("grass-field-stream", grass_walk(&scene, &scenery)),
+        ("load-graph-tracking", load_graph_tracking(&scenery)),
     ]
     .into_iter()
     .map(|(id, samples)| format!("{{\"id\":\"{id}\",\"samples\":[{}]}}", samples.join(",")))

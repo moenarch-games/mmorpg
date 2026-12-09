@@ -80,6 +80,8 @@ impl Client {
                 ("nature-library", &[]),
                 ("ground-library", &[]),
                 ("first-view", &["world-build", "nature-library", "ground-library"]),
+                // `preload_zone`: the first frame uploaded a share per stage frame.
+                ("first-upload", &["first-view"]),
             ],
         }
     }

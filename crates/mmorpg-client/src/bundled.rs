@@ -81,15 +81,14 @@ impl Files {
     pub fn get(self, path: &str) -> Option<&'static [u8]> {
         match self.inner {
             Inner::Held(files) => {
-                let bytes = files
-                    .iter()
-                    .find(|(name, _)| *name == path)
-                    .map(|(_, bytes)| *bytes)?;
+                let (name, bytes) = files.iter().find(|(name, _)| *name == path)?;
                 #[cfg(not(mmorpg_provided_bundles))]
                 assert!(
                     !self.art.optional || withheld::at_hand(bytes, false),
                     "the bundle file {path} was read before it was asked for"
                 );
+                // The load graph (#1810): each file's first read, with its bundle's closures.
+                crate::load_graph::file_read(name, bytes.len(), self.art.closures);
                 Some(bytes)
             }
             #[cfg(mmorpg_provided_bundles)]
