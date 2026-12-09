@@ -27,6 +27,20 @@ export type SandboxHost = {
   reset(): void;
 };
 
+/** The sandbox calls of a wasm-bindgen `LocalZone`. */
+export type SandboxZone = { sandboxFight?(): string; setSandboxFight?(fight: string): void; resetSandbox?(): void };
+
+/** The sandbox host of a page-hosted `zone`, or null without one. */
+export function sandboxHost(zone: SandboxZone | null): SandboxHost | null {
+  const { sandboxFight, setSandboxFight, resetSandbox } = zone ?? {};
+  if (!zone || !sandboxFight || !setSandboxFight || !resetSandbox) return null;
+  return {
+    state: () => JSON.parse(sandboxFight.call(zone)) as SandboxState,
+    setFight: (fight) => setSandboxFight.call(zone, JSON.stringify(fight)),
+    reset: () => resetSandbox.call(zone),
+  };
+}
+
 /** At most this many creatures stand in one fight (`mmorpg_core::sandbox::MAX_OPPONENTS`). */
 export const MAX_OPPONENTS = 32;
 

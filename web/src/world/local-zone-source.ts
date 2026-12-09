@@ -3,7 +3,7 @@ import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
 import type { CharacterEntries, LocalCharacters } from "./local-characters";
-import type { SandboxHost, SandboxState } from "./sandbox";
+import { sandboxHost, type SandboxHost } from "./sandbox";
 import { classChoiceCodes, DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharacter, type LinkState, type ShownUnits, type WorldSource } from "./world-source";
 
 /** The subset of the wasm-bindgen `LocalZone` this source drives. */
@@ -241,13 +241,7 @@ export class LocalZoneSource implements WorldSource {
 
   /** The combat sandbox's fight in this page's zone host (#1783). */
   sandbox(): SandboxHost | null {
-    const zone = this.#zone;
-    if (!zone?.sandboxFight || !zone.setSandboxFight || !zone.resetSandbox) return null;
-    return {
-      state: () => JSON.parse(zone.sandboxFight!()) as SandboxState,
-      setFight: (fight) => zone.setSandboxFight!(JSON.stringify(fight)),
-      reset: () => zone.resetSandbox!(),
-    };
+    return sandboxHost(this.#zone);
   }
 
   latestProjection(): ProjectionView | null {

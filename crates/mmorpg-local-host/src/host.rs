@@ -262,6 +262,12 @@ impl LocalZoneHost {
         if matches!(scenario, Scenario::RedbrandThorn) {
             host.review = DepthsReview::boss();
         }
+        // A sandbox review (#1783) starts in the sandbox, as if the trainee had just asked.
+        if let Some(fight) = scenario.sandbox_fight() {
+            host.fight = fight;
+            host.world_seed = seed;
+            host.enter_sandbox(player)?;
+        }
         Ok((host, player))
     }
 

@@ -185,6 +185,11 @@ pub enum Scenario {
     /// where until #1526 a body hung airborne and no input moved it: the game menu's Reset
     /// Character (#1525) returns it to the graveyard.
     WolfrunNotch,
+    /// A level 6 Warden in the Outpost training yard who enters the combat sandbox at once (#1783)
+    /// against three Young Boars 8 m ahead: drawn as stick figures, the volumes the zone hits.
+    SandboxBoars,
+    /// The same Warden in the sandbox against a sparring standard Warden 5 m ahead (#1783).
+    SandboxSpar,
 }
 
 impl Scenario {
@@ -252,6 +257,8 @@ impl Scenario {
             Self::HurtVolumesWarden => "hurt-volumes-warden",
             Self::HurtVolumesRanger => "hurt-volumes-ranger",
             Self::WolfrunNotch => "wolfrun-notch",
+            Self::SandboxBoars => "sandbox-boars",
+            Self::SandboxSpar => "sandbox-spar",
         }
     }
 
@@ -272,6 +279,8 @@ impl Scenario {
             | Self::GreyfangMouth
             | Self::Ironback
             | Self::RedbrandDeserter
+            | Self::SandboxBoars
+            | Self::SandboxSpar
             | Self::WolfrunNotch => ClassChoice {
                 class: PlayerClass::Warden,
                 sex: Sex::Female,
@@ -373,6 +382,8 @@ impl Scenario {
             | Self::HurtVolumesWarden
             | Self::HurtVolumesRanger
             | Self::Ironback
+            | Self::SandboxBoars
+            | Self::SandboxSpar
             | Self::RedbrandDeserter => 6,
             // Cleave unlocks at level 6.
             Self::WardenSlashes
@@ -510,6 +521,44 @@ impl Scenario {
             Self::HurtVolumesRanger => ([-7_250, 450], 49_152),
             // Beyond the Wolfrun Climb landing's north edge; [`Scenario::record`] sets its height.
             Self::WolfrunNotch => ([WOLFRUN_NOTCH[0], WOLFRUN_NOTCH[2]], 0),
+            // In the Outpost training yard, east of its dummies, facing them.
+            Self::SandboxBoars | Self::SandboxSpar => ([-350, 200], 49_152),
+        }
+    }
+
+    /// The combat sandbox fight the scenario enters at once (#1783), if it is a sandbox review.
+    #[must_use]
+    pub fn sandbox_fight(self) -> Option<crate::sandbox::Fight> {
+        use crate::sandbox::{Behaviour, Fight, OpponentDto, PartnerDto};
+        match self {
+            Self::SandboxBoars => {
+                let boar = mmorpg_core::sandbox::opponent_templates()
+                    .into_iter()
+                    .find(|(_, name, _)| name == "Young Boar")?
+                    .0;
+                Some(Fight {
+                    opponents: vec![OpponentDto {
+                        template: boar.get(),
+                        level: 3,
+                        count: 3,
+                        distance: 800,
+                        bearing: 0,
+                    }],
+                    partner: None,
+                })
+            }
+            Self::SandboxSpar => Some(Fight {
+                opponents: Vec::new(),
+                partner: Some(PartnerDto {
+                    class_name: "warden".to_owned(),
+                    level: 6,
+                    gear: "standard".to_owned(),
+                    behaviour: Behaviour::Spar,
+                    distance: 500,
+                    bearing: 0,
+                }),
+            }),
+            _ => None,
         }
     }
 
