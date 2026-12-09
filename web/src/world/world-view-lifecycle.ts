@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { RendererInstanceBatch, RendererSceneNode } from "@moritzbrantner/three-d-renderer";
 import { viewerIndex, type ProjectionView } from "../replication";
 import type { WorldDetail } from "../settings/preferences";
+import { loadGraph } from "../load-graph/load-graph";
 import { markStartup } from "../startup-marks";
 import { wasm } from "../wasm";
 import { AmbientAnimals } from "./ambient-animals";
@@ -12,7 +13,7 @@ import { EntryPrebuild, STATIC_PARTS, type DerivedParts, type EntryPreview, type
 import type { GrassSpeciesParams } from "@moritzbrantner/three-lighting";
 import { Grass } from "./grass";
 import { Ground } from "./ground";
-import { KitModules, OUTPOST_BUNDLE, SETTLEMENT_BUNDLE, type KitPlacement } from "./kit-modules";
+import { KitModules, OUTPOST_BUNDLE, SETTLEMENT_BUNDLE } from "./kit-modules";
 import { Livestock } from "./livestock";
 import type { OrbitCamera, Vec3 } from "./orbit-camera";
 import { PlacedKit, type PlacedKitSource } from "./placed-kit";
@@ -81,35 +82,38 @@ function boxGapSquared(a: Bounds, b: Bounds): number {
 class RegionArt {
   readonly #world: ZoneWorld;
   readonly #innArea: number | null;
-  /** The areas the Outpost kit buildings (#420) stand in. */
-  readonly #outpostAreas: Set<number>;
-  /** The areas the market square's settlement props (#421) stand in. */
-  readonly #settlementAreas: Set<number>;
-  /** The areas the ambient animals (#419) pace in. */
-  readonly #ambientAreas: Set<number>;
+  /** Each area's pieces and every piece, from the shared load plan (#1810, `areaPieces`). */
+  readonly #areaPieces: ReadonlyMap<number, readonly string[]>;
+  readonly #allPieces: readonly string[];
+  /** Pieces reported to the load graph as queued. */
+  readonly #queuedReported = new Set<string>();
   readonly #prefetch: ArtPrefetch;
 
   constructor(world: ZoneWorld, models: QuaterniusUnits, inn: WalkInBuildings, outpost: KitModules, settlement: KitModules, ambient: AmbientAnimals, onProgress: () => void) {
     this.#world = world;
-    const innProp = world.scenery.scenery.props.find((prop) => prop.kind === "inn");
-    this.#innArea = innProp ? world.scenery.areaAt(innProp.position[0], innProp.position[2])?.id ?? null : null;
-    const unit = world.scenery.scenery.unitsPerMetre;
-    const areas = (placements: readonly KitPlacement[]) => new Set(placements.flatMap(({ matrix }) => {
-      const area = world.scenery.areaAt(matrix[12]! * unit, matrix[14]! * unit);
-      return area ? [area.id] : [];
-    }));
-    this.#outpostAreas = areas(world.scenery.outpost.placements);
-    this.#settlementAreas = areas(world.scenery.settlement.placements);
-    this.#ambientAreas = new Set(world.scenery.ambient.anchors.flatMap(([x, z]) => {
-      const area = world.scenery.areaAt(x, z);
-      return area ? [area.id] : [];
-    }));
+    // The figure, each area's creature models and residents, and the inn, Outpost kit (#420), settlement props (#421)
+    // and ambient animals (#419) standing in it: the shared load plan's area pieces, in this load order.
+    const art = JSON.parse(wasm.areaPieces()) as { pieces: Record<string, string[]>; all: string[]; innArea: number | null };
+    this.#innArea = art.innArea;
+    this.#areaPieces = new Map(Object.entries(art.pieces).map(([id, pieces]) => [Number(id), pieces]));
+    this.#allPieces = art.all;
     // Bundle glTF files share textures; three's file cache serves a repeat from memory instead
     // of downloading it again, and is emptied whenever no piece is loading.
     THREE.Cache.enabled = true;
+    const start = (piece: string): Promise<unknown> => (piece === "inn" ? inn.load() : piece === "outpost" ? outpost.load() : piece === "settlement" ? settlement.load()
+      : piece === "ambient" ? ambient.load() : piece === "residents" ? models.preloadResidents() : models.preloadWorld(piece as ImportedModelKind));
     this.#prefetch = new ArtPrefetch(
-      (piece) => (piece === "inn" ? inn.load() : piece === "outpost" ? outpost.load() : piece === "settlement" ? settlement.load()
-        : piece === "ambient" ? ambient.load() : piece === "residents" ? models.preloadResidents() : models.preloadWorld(piece as ImportedModelKind)),
+      (piece) => {
+        // The load graph (#1810) sees each piece start and settle; a piece that resolved false failed to load.
+        loadGraph.report(`part:${piece}`, "fetching");
+        return start(piece).then((value) => {
+          loadGraph.report(`part:${piece}`, value === false ? "failed" : "warmed");
+          return value;
+        }, (error: unknown) => {
+          loadGraph.report(`part:${piece}`, "failed");
+          throw error;
+        });
+      },
       (idle) => {
         if (idle) { THREE.Cache.clear(); }
         onProgress();
@@ -118,18 +122,19 @@ class RegionArt {
   }
 
   /** The pieces area `id` needs (every piece for `null`). */
-  #pieces(id: number | null): string[] {
-    if (id === null) {
-      return ["Ranger", "Wolf", "Rat", "Boar", "Bear", "Spider", "Lurker", "Lynx", "Adder", "Bat", "Crayfish", "Stag", "Badger", "Ram", "Toad", "Mirefin", "Ogre", "Skeleton", "residents", "inn", "outpost", "settlement", "ambient"];
+  #pieces(id: number | null): readonly string[] {
+    if (id === null) { return this.#allPieces; }
+    return this.#areaPieces.get(id) ?? ["Ranger"];
+  }
+
+  /** Reports the background queue's pieces to the load graph once each. */
+  #reportQueued(): void {
+    for (const piece of this.#prefetch.queued) {
+      if (!this.#queuedReported.has(piece)) {
+        this.#queuedReported.add(piece);
+        loadGraph.report(`part:${piece}`, "queued");
+      }
     }
-    return [
-      "Ranger",
-      ...this.#world.scenery.regionModels(id),
-      ...(id === this.#innArea ? ["inn"] : []),
-      ...(this.#outpostAreas.has(id) ? ["outpost"] : []),
-      ...(this.#settlementAreas.has(id) ? ["settlement"] : []),
-      ...(this.#ambientAreas.has(id) ? ["ambient"] : []),
-    ];
   }
 
   /** Starts area `id`'s pieces now (every area's for `null`). */
@@ -171,6 +176,7 @@ class RegionArt {
       foreground: this.#pieces(entry),
       background: (isOutpostArea(home) ? [] : [...others, ...near.map((area) => area.id)]).flatMap((id) => this.#pieces(id)),
     });
+    this.#reportQueued();
   }
 
   progress(id: number | null): { loaded: number; total: number } {
@@ -204,7 +210,17 @@ class RegionArt {
   }
 }
 
-type SceneSettings = () => { detail: WorldDetail; anisotropy: number };
+/** Starts a placed kit's load, reporting it to the load graph (#1810) as `part:kit:<name>`. */
+function loadPlacedKit(entry: { kit: PlacedKit; source: PlacedKitSource }): void {
+  const id = `part:kit:${entry.source.kit}`;
+  loadGraph.report(id, "fetching");
+  void entry.kit.load().then(
+    (drawn) => loadGraph.report(id, drawn ? "warmed" : "failed"),
+    () => loadGraph.report(id, "failed"),
+  );
+}
+
+type SceneSettings = () =>{ detail: WorldDetail; anisotropy: number };
 type BuiltScene = { scene: SceneryScene; sceneryFrame: SceneryFrame };
 
 /** A loaded zone's retained scene and streaming art, including while its view is detached. */
@@ -350,7 +366,7 @@ class PresentedZone {
     for (const entry of this.#placedKits) {
       if (!entry.requested && kitNearArea(entry.source, area, units, 5_000)) {
         entry.requested = true;
-        void entry.kit.load();
+        loadPlacedKit(entry);
       }
     }
   }
@@ -372,7 +388,7 @@ class PresentedZone {
     for (const entry of this.#placedKits) {
       if (!entry.requested && kitNearPoint(entry.source, at, units, STREAM_RADIUS_UNITS)) {
         entry.requested = true;
-        void entry.kit.load();
+        loadPlacedKit(entry);
       }
     }
   }
@@ -387,12 +403,18 @@ class PresentedZone {
     const part = this.staticParts;
     this.staticParts += 1;
     const content = this.scenery.staticScene;
+    // The load graph (#1810): the terrain tiles realized, the scenery decoded and batched, the ground and the grass.
+    const node = part === 0 ? "derived:terrain-tiles" : part <= 2 ? "part:static-scenery"
+      : part === GROUND_PART ? "part:terrain" : part === GRASS_PART ? "part:grass" : null;
+    if (node) { loadGraph.report(node, "fetching"); }
     if (part === 0) {
       this.#restModels = content.staticSceneMotion(0, false);
+      loadGraph.report("derived:terrain-tiles", "warmed");
     } else if (part === 1) {
       const scene = buildSceneryScene(this.scenery.scenery, content, this.#restModels ?? undefined);
       this.#restModels = null;
       this.#builtScene = { scene, sceneryFrame: new SceneryFrame(scene) };
+      loadGraph.report("part:static-scenery", "decoded");
       // WebGPU draws the world (#1382): the page keeps the scene's data (surfaces, rooms, areas) for the camera and the
       // interface, and builds none of its three.js batches, ground or grass.
       if (this.gpuDrawn) {
@@ -402,10 +424,14 @@ class PresentedZone {
     } else if (part === 2) {
       this.sceneryBatches = this.#lifetime.own(new BatchedScenery(this.scene!, content.groupStream()));
       this.rootsChanged();
+      loadGraph.report("part:static-scenery", "warmed");
     } else if (part === GROUND_PART) {
       this.ground = this.#lifetime.own(new Ground(content.terrainStream(), this.scene!.surfaces, this.scene!.cutaways));
       this.ground.setAnisotropy(this.settings().anisotropy);
-      void this.ground.load(this.models.ktx2Loader);
+      void this.ground.load(this.models.ktx2Loader).then(
+        () => loadGraph.report("part:terrain", "warmed"),
+        () => loadGraph.report("part:terrain", "failed"),
+      );
     } else if (part === GRASS_PART) {
       const stream = content.grassSpecies ? content.grassStream?.() : undefined;
       this.grass = stream
@@ -419,6 +445,7 @@ class PresentedZone {
         }, this.settings().detail)
         : null;
       if (this.grass) { this.#lifetime.own(this.grass); }
+      loadGraph.report("part:grass", this.grass ? "warmed" : "failed");
       markStartup("static-built");
     }
   }

@@ -20,6 +20,8 @@ import { browserStorage, errorMessage, requireElement } from "./page-shell";
 import "./styles.css";
 import { frameDeltaSeconds } from "./demo-clock";
 import { markStartup, startupMarks } from "./startup-marks";
+import { loadGraph } from "./load-graph/load-graph";
+import { LoadOverlay, saveLoadReport } from "./load-graph/load-overlay";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
 import { actionLabDefinitions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
@@ -79,6 +81,9 @@ if (splash) {
 }
 
 const canvas = requireElement<HTMLCanvasElement>("#world");
+// The load graph (#1810): every same-origin fetch from the start, and its overlay.
+loadGraph.observeResources();
+const loadOverlay = new LoadOverlay(requireElement<HTMLElement>("#load-overlay"));
 const characterSelect = requireElement<HTMLElement>("#character-select");
 const enterWorldButton = requireElement<HTMLButtonElement>("#enter-world");
 const enterWorldLabel = requireElement<HTMLElement>("#enter-world-label");
@@ -614,7 +619,9 @@ if (new URLSearchParams(window.location.search).has("debug")) {
     loseGraphicsDevice: () => graphics?.loseDevice(),
     // The art files the WebGPU world read so far, as site paths (#1470); null without one.
     graphicsFilesRead: () => graphics?.filesRead(),
-    loadingReport: () => ({ ...loading, marks: startupMarks(), startArea: entry.startArea(), art: artProgress(entry.startArea()), allArt: artProgress(null), prebuild: worldView?.prebuildReport() }),
+    loadingReport: () => ({ ...loading, marks: startupMarks(), startArea: entry.startArea(), art: artProgress(entry.startArea()), allArt: artProgress(null), prebuild: worldView?.prebuildReport(),
+      // The load graph's whole export (#1810): plan, node states, findings and what the first world frame waited for.
+      loadGraph: loadGraph.exportReport() }),
     // The selection stage's figure and whether the selected look (its body, garments and hair) still loads (#1459).
     selectionStage: () => ({ ...(selectionGpu() ? previewStatus : worldView?.selectionPreviewStatus(entry.preview.look(true))), lookLoading: selectionGpu() ? !previewStatus.outfit : worldView?.selectionLookLoading() }),
     // Zone presentation lifecycle (#1005): live three resource counts, and presenting another zone's scenery (the
@@ -627,6 +634,13 @@ if (new URLSearchParams(window.location.search).has("debug")) {
       return world ? zoneInView.get(world) ?? 1 : 1;
     } } });
 }
+// The load graph overlay (#1810): shown with `?loading`; F2 toggles it and Shift+F2 saves its JSON export in any build.
+if (new URLSearchParams(window.location.search).has("loading")) { loadOverlay.toggle(); }
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "F2" || event.repeat) return;
+  event.preventDefault();
+  if (event.shiftKey) { saveLoadReport(); } else { loadOverlay.toggle(); }
+});
 // The hitbox debug overlay (#1311): on with `?hitboxes`; F10 toggles it under `?hitboxes` or `?debug`. It draws the
 // page-hosted zone's own hit geometry, so an online world shows none.
 const hitboxParams = new URLSearchParams(window.location.search);
@@ -912,6 +926,9 @@ const previewStart = performance.now();
 let backendDecided = false;
 let previewStatus: { model: "loading" | "ready" | "failed"; outfit: boolean } = { model: "loading", outfit: false };
 function renderSelection() {
+  // The load graph's phase and plan follow the selection (#1810): the selected look's entries and its spawn area.
+  loadGraph.phase(entry.screen().creating ? "creator" : "picker");
+  if (worldView && localEntry) { loadGraph.select(worldView.selectionLookEntries(entry.preview.look(true)), entry.startArea()); }
   if (!backendDecided || (!selectionGpu() && !worldView)) return;
   const gpu = selectionGpu();
   if (gpu) {
@@ -1044,6 +1061,9 @@ const sandboxTimeline = new SandboxTimeline(document.body, {
 function frame(now: number) {
   // Re-arm first: one failed frame must never stop the render loop.
   requestAnimationFrame(frame);
+  // The load graph (#1810): programs three compiled since the last frame, and the overlay while shown.
+  loadGraph.programs(drawTarget?.info.programs as readonly { name?: string }[] | undefined);
+  loadOverlay.update(now);
   const active = session.active;
   if (!active) { trainingPanel.update(null); sandboxPanel.update(null, null, 0, null); sandboxTimeline.update(null, null, 0); }
   // Drawing anything while the world prepares would evict what it compiled and uploaded.
@@ -1100,6 +1120,7 @@ function frame(now: number) {
         loading.playableMs = Math.round(performance.now() - loading.entry);
         loading.firstFramePrograms = programsBefore === null ? null : programCount() - programsBefore;
         markStartup("first-frame");
+        loadGraph.firstWorldFrame();
         console.info(`Greyhaven playable ${loading.playableMs} ms after Enter World; ${loading.bytesBeforeEntry} bytes fetched before entry.`);
       }
     } catch (error) {
@@ -1186,6 +1207,7 @@ function startEntry(): void {
   // The disabled Enter button and other selection controls can own Escape while focused.
   canvas.focus({ preventScroll: true });
   markStartup("entry-click");
+  loadGraph.phase("entering");
   loading.entry = performance.now();
   loading.bytesBeforeEntry = fetchedBytes();
   loading.playableMs = null;
@@ -1594,6 +1616,7 @@ graphics = new GraphicsSession({
   changed: updateEntryButton,
 }, window.location.search);
 void graphics.started.then(async () => {
+  loadGraph.setClient(selectionGpu() ? "webgpu" : "webgl2");
   if (!selectionGpu()) { await ensureWorldView(); enableWebGl(); }
   else if (appliedPreferences) applyPreferences(appliedPreferences);
   applySuggestedQuality();
@@ -1604,6 +1627,8 @@ void graphics.started.then(async () => {
   // Combat sounds (#447) load beside the world; until then, and without them, play is silent.
   if (worldView) startWorldSound();
   markStartup("view-loaded");
+  // The scenery is built: the load graph plans its areas from now on (#1810).
+  loadGraph.attachZone();
   localEntry = { kind: "local", world: loaded };
   // The prebuild starts once the worker's static scene reached the page (#855), builds the ground once its far levels
   // did, and finishes once its grass did.

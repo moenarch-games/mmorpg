@@ -50,7 +50,7 @@ impl Client {
             // `wasm-runtime.ts` and its worker (#855): the content seed, the sliced scenery
             // build, the terrain grids, the worker's static scene, far terrain and grass seed,
             // the local world, and the terrain physics prewarm before Enter World.
-            Self::WebGl2 | Self::WebGpu => &[
+            Self::WebGl2 => &[
                 ("content-seed", &[]),
                 ("scenery-build", &["content-seed"]),
                 ("terrain-tiles", &["scenery-build"]),
@@ -59,6 +59,18 @@ impl Client {
                 ("grass-seed", &["terrain-tiles"]),
                 ("world-build", &["scenery-build", "terrain-tiles"]),
                 ("physics-prewarm", &["world-build"]),
+            ],
+            // The same, and the WebGPU world composing the zone ahead of entry (`warmStep`).
+            Self::WebGpu => &[
+                ("content-seed", &[]),
+                ("scenery-build", &["content-seed"]),
+                ("terrain-tiles", &["scenery-build"]),
+                ("static-scene", &["scenery-build"]),
+                ("terrain-far", &["terrain-tiles"]),
+                ("grass-seed", &["terrain-tiles"]),
+                ("world-build", &["scenery-build", "terrain-tiles"]),
+                ("physics-prewarm", &["world-build"]),
+                ("gpu-warm", &["world-build"]),
             ],
             // `desktop.rs`'s `prepare_zone` (#726): the scenery and static world, the nature and
             // ground libraries, and one composed frame around the viewer.
@@ -121,7 +133,7 @@ pub struct AreaArt {
 }
 
 /// Greyhaven's art by area (#240): what each area needs, from the zone's content and scenery.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ZoneArt {
     pub areas: Vec<AreaArt>,
     /// Every piece in the order the browser loads all of them.
@@ -196,11 +208,15 @@ fn area_of_model(areas: &ZoneAreas, model: &[f32; 16]) -> Option<u32> {
 }
 
 impl ZoneArt {
-    /// The art pieces of `content`'s areas over `scenery`.
+    /// The art pieces of `areas` over `scenery`, with each area's unit models `regions`
+    /// ([`region_models`]).
     #[must_use]
-    pub fn new(content: &ZoneContent, areas: &ZoneAreas, scenery: &Scenery) -> Self {
-        let regions: BTreeMap<u32, Vec<&'static str>> =
-            region_models(content, areas).into_iter().collect();
+    pub fn new(
+        regions: Vec<(u32, Vec<&'static str>)>,
+        areas: &ZoneAreas,
+        scenery: &Scenery,
+    ) -> Self {
+        let regions: BTreeMap<u32, Vec<&'static str>> = regions.into_iter().collect();
         let inn_area = scenery
             .props
             .iter()
@@ -275,9 +291,11 @@ impl ZoneArt {
             areas: areas.areas().iter().map(area_art).collect(),
             all_pieces,
             kit_entries,
-            placed_kits: crate::world_dressing::placed_kits()
-                .iter()
-                .map(|kit| kit.name.to_owned())
+            // The browser's placed kits: the climbing, crag and gather kits beside the inventory's.
+            placed_kits: ["climbing", "crag", "gather"]
+                .into_iter()
+                .chain(crate::world_dressing::placed_kits().iter().map(|kit| kit.name))
+                .map(str::to_owned)
                 .collect(),
             inn_area,
         }
@@ -286,8 +304,9 @@ impl ZoneArt {
     /// Greyhaven's art, built once per process (the browser's `areaPieces`).
     #[must_use]
     pub fn greyhaven(scenery: &Scenery) -> Self {
+        let areas = mmorpg_core::greyhaven_vale::areas();
         let content = mmorpg_core::greyhaven_vale::content();
-        Self::new(&content, mmorpg_core::greyhaven_vale::areas(), scenery)
+        Self::new(region_models(&content, areas), areas, scenery)
     }
 
     /// The pieces area `id` needs, empty for an unknown area.

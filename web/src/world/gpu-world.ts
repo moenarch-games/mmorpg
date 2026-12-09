@@ -1,3 +1,4 @@
+import { loadGraph } from "../load-graph/load-graph";
 import { presentedCombat } from "./own-body-prediction";
 import { faceEditorOptions, randomAppearance, type PickerBindings } from "./character-picker";
 import type { FaceFeature, PlayerAppearanceOptions } from "./units/quaternius-units";
@@ -271,6 +272,7 @@ export class GpuWorld {
       void sharedSceneSkeleton.then(bytes => {
         if (bytes && renderer === this.#renderer) { renderer.seedScene?.(bytes); }
       });
+      loadGraph.report("derived:gpu-warm", "fetching");
       renderer.warm(projection());
       this.#art.collect(true);
     } catch (error) {
@@ -280,7 +282,9 @@ export class GpuWorld {
     void this.bundles.then(() => {
       const piece = (): void => {
         try {
-          if (selection === this.#warmed && renderer === this.#renderer && renderer.warmStep()) { whenIdle(piece); }
+          if (selection !== this.#warmed || renderer !== this.#renderer) { return; }
+          // The load graph (#1810): the zone composed ahead of entry once no step is left.
+          if (renderer.warmStep()) { whenIdle(piece); } else { loadGraph.report("derived:gpu-warm", "warmed"); }
         } catch (error) {
           console.warn("The WebGPU world could not prepare the zone ahead of entry; entering prepares it.", error);
         }

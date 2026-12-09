@@ -6,6 +6,7 @@ import { createLocalWorld, type LocalWorld } from "./local-world";
 import { createSceneryProvider, type SceneryProvider } from "./scenery";
 import { ScenarioSource, type ScenarioChoice, type ScenarioZoneHandle } from "./scenario-source";
 import { markStartup } from "../startup-marks";
+import { loadGraph } from "../load-graph/load-graph";
 import { deriveWorld, shareSceneSkeleton, shareTerrainGrids } from "./derived-world";
 import type { ActionGraph, LabOptions, LabSetup } from "./action-lab";
 import type { FigureChain } from "./units/figure-lods";
@@ -56,6 +57,8 @@ export async function loadLocalWorld(
   // A worker derives the scenery export and the static scene meanwhile (#855); this instance seeds the scene and decodes
   // the export's parts as the worker read them (#1085).
   const derived = deriveWorld(module);
+  // The load graph (#1810): the worker's derivations start now.
+  for (const work of ["static-scene", "terrain-far", "grass-seed"]) { loadGraph.report(`derived:${work}`, "fetching"); }
   const { release, grids: cached, content: cachedSeed } = await reuse;
   derived.supplyCached(cached, cachedSeed);
   // The worker can build collision data while the figure loads. Both renderers and the worker
@@ -73,6 +76,7 @@ export async function loadLocalWorld(
     throw error;
   }
   markStartup("world-build");
+  loadGraph.report("derived:content-seed", "fetching");
   // The zone content (built once, the catalog's source): its costly base parts and compiled definitions are seeded,
   // from the cache or from the worker, before the rest is validated in a task of its own; then yield to the page once
   // before the scenery's turn.
@@ -87,12 +91,15 @@ export async function loadLocalWorld(
       }
     }
   }
+  loadGraph.report("derived:content-seed", "warmed");
   seedRenderer(nature, sharedSeed);
   await nextTask();
   generated.catalog();
   await nextTask();
   // The presentation scenery in steps, a task each (#855): its base scatter, then its layout over the validated content.
+  loadGraph.report("derived:scenery-build", "fetching");
   while (!generated.advanceHostedScenery()) { await nextTask(); }
+  loadGraph.report("derived:scenery-build", "warmed");
   const reused = cached !== null && generated.seedTerrainGrids(cached);
   // Without cached grids, build the presentation scenery itself (not its grids) while the worker derives.
   if (!reused) { generated.reliefAt(0, 0); }
@@ -104,18 +111,23 @@ export async function loadLocalWorld(
   sceneDerived = derived.scene.then((scene) => {
     if (scene) { generated.seedStaticScene(scene.skeleton, scene.layout, scene.vertices, scene.indices, scene.models); }
     markStartup("scene-derived");
+    loadGraph.report("derived:static-scene", scene ? "warmed" : "failed");
   });
   farDerived = derived.far.then((far) => {
     if (far) { generated.seedTerrainFarLevels(far.prefix, far.levels); }
     markStartup("far-derived");
+    loadGraph.report("derived:terrain-far", far ? "warmed" : "failed");
   });
   grassDerived = derived.grass.then((grass) => {
     if (grass) { generated.seedGrass(grass); }
     markStartup("grass-derived");
+    loadGraph.report("derived:grass-seed", grass ? "warmed" : "failed");
   });
   markStartup("world-create");
+  loadGraph.report("derived:world-build", "fetching");
   const world = createLocalWorld(generated, characters, scenery?.scenery);
   markStartup("world-created");
+  loadGraph.report("derived:world-build", "warmed");
   if (release && !reused) {
     void writeDerived(storage, location.origin, release, TERRAIN_GRIDS, seeded && scenery ? scenery.grids : generated.terrainGridCache());
   }
@@ -358,7 +370,12 @@ let physicsPrewarmed = false;
 export function prewarmLocalZone(): void {
   if (physicsPrewarmed) { return; }
   physicsPrewarmed = true;
-  const prepare = () => { generated.LocalZone.prepareHostedPhysics(); };
+  loadGraph.report("derived:physics-prewarm", "queued");
+  const prepare = () => {
+    loadGraph.report("derived:physics-prewarm", "fetching");
+    generated.LocalZone.prepareHostedPhysics();
+    loadGraph.report("derived:physics-prewarm", "warmed");
+  };
   if (typeof requestIdleCallback === "function") { requestIdleCallback(prepare, { timeout: 2_000 }); }
   else { setTimeout(prepare, 0); }
 }

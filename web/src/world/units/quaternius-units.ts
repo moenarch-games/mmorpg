@@ -9,6 +9,7 @@ import { mergeUnitMeshes, releaseUnit, type MergedUnit } from "./merged-unit";
 import { attachLevels, FigureLevels, loadLevels, type FigureChain } from "./figure-lods";
 import { holdWhileHidden } from "../held-matrices";
 import type { EntityRef } from "../../entity-ref";
+import { loadGraph } from "../../load-graph/load-graph";
 import {
   bodyLodChain, carriedPlacements, clearArmPose, declaredChains, equipmentTables, figureAppearance, figureScale, garmentShell, loadoutAttachments,
   offhandArmPose, offhandSocket, onBodySurface, seatPlace, surfaceJoints, varyPreset,
@@ -309,7 +310,9 @@ type Asset = {
   garmentsReady?: (sex: "male" | "female", classId: string, drops: readonly number[], hat: Headwear | null) => boolean;
   /** Whether the generic body dressing a player look has loaded or cannot (#1459); the first ask starts it. */
   dressSettled?: (sex: "male" | "female", classId: string, loadout: Loadout, hat: Headwear | null, hair: Hair | null) => boolean;
-  playerFailed?: (figure: string) => boolean;
+  /** The entries (`<key>.<variant>`) a player look loads: its body, garments, worn items and hair (#1810's load plan). */
+  lookEntries?: (sex: "male" | "female", classId: string, loadout: Loadout, hat: Headwear | null, hair: Hair | null) => string[];
+  playerFailed?:(figure: string) => boolean;
   playerFace?: (figure: string) => FaceLook | null | undefined;
   physiqueSupport?: (figure: string) => readonly string[];
   /**
@@ -1582,6 +1585,9 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     json(`${character.replaceAll(".", "-")}.index.json`),
     json(`${EQUIPMENT.replaceAll(".", "-")}.index.json`, EQUIPMENT),
   ]);
+  // The load plan's file closures (#1810): what each entry of the figure's and the equipment's releases reads.
+  loadGraph.closures(`characters/${character}`, manifest);
+  loadGraph.closures(`characters/${EQUIPMENT}`, equipment);
   const entry = bundleEntry(manifest, character);
   /** The glTF URL of entry `key`: an item from the equipment release, anything else the figure's own. */
   const entryUrl = (key: string, variant?: string) => key.startsWith("equipment.")
@@ -1912,6 +1918,8 @@ type RangerFigures = {
   first: Promise<FigureBundle>;
   /** The garment library (#1332): undefined while loading (the first ask starts it), null without the kit. */
   garments(): Wardrobe | null | undefined;
+  /** The garment library if it loaded, without starting its load. */
+  peekGarments(): Wardrobe | null | undefined;
 };
 
 function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
@@ -1965,7 +1973,7 @@ function rangerFigures(loader: GLTFLoader, rest: () => string): RangerFigures {
     loadingWardrobe ??= Wardrobe.load(loader).then((loaded) => { wardrobe = loaded; });
     return wardrobe;
   };
-  return { figures, failed, figure, playerReady, first, garments };
+  return { figures, failed, figure, playerReady, first, garments, peekGarments: () => wardrobe };
 }
 
 /**
@@ -2172,6 +2180,17 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
     return wardrobe.settled(sex, classId, [], hat ?? undefined) &&
       (figures.get(body)?.itemsReady([...lookItems(loadout, hat, hair), ...(piece ? [piece] : [])]) ?? true);
   };
+  const lookEntries = (sex: "male" | "female", classId: string, loadout: Loadout, hat: Headwear | null, hair: Hair | null): string[] => {
+    const body = sex === "female" ? figureKeys().bodyFemale : figureKeys().bodyMale;
+    // The library only once it loaded: asking for it here would start its download earlier.
+    const garments = set.peekGarments()?.scenesFor(sex, classId, [], hat ?? undefined) ?? [];
+    const piece = hair ? hairPiece(hair, sex)?.key : undefined;
+    return [
+      `${body}.default`,
+      ...garments.map((scene) => scene.replace("/", ".")),
+      ...[...lookItems(loadout, hat, hair), ...(piece ? [piece] : [])].map((key) => `${key}.default`),
+    ];
+  };
   const instantiate = (dress: Dress): Posable => {
     const { loadout, headwear, hair, face: chosen, resident } = dress;
     // A player's cosmetic morphs (#635, #1370) shape the dressed model, so outfit, plates and hair follow them.
@@ -2313,7 +2332,7 @@ async function loadRanger(set: RangerFigures, selection: () => PlayerSelection):
   const itemsReady = (character: string, wanted: readonly string[]): boolean =>
     playerReady(character) && (figures.get(character)?.itemsReady(wanted) ?? false);
   return { clips, descriptor: lead.descriptor, get motions() { return figures.get(figureKeys().male)?.motions ?? lead.motions; }, worldReady, itemsReady,
-    instantiate, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady, dressSettled,
+    instantiate, loadResidents, outfitReady, variedReady, face: lead.face, playerReady, knightReady, garmentsReady, dressSettled, lookEntries,
     playerFailed: (character) => failedFigures.has(character),
     playerOptions: (character) => figures.get(character)?.options,
     playerFace: (character) => figures.get(character)?.face,
@@ -2767,6 +2786,12 @@ export class QuaterniusUnits {
     if (status !== "ready" || !this.playerLookReady(sex, loadout, headwear, hair)) { return "figure"; }
     const asset = this.#assets.get("Ranger");
     return typeof asset === "object" && !(asset.dressSettled?.(sex, classId ?? "", loadout, headwear, hair) ?? true) ? "dress" : null;
+  }
+
+  /** The entries a player look loads (#1810's load plan), empty before the Ranger asset is drawable. */
+  playerLookEntries(sex: "male" | "female", classId: string | null, loadout: Loadout, headwear: Headwear | null, hair: Hair | null): string[] {
+    const asset = this.#assets.get("Ranger");
+    return typeof asset === "object" ? asset.lookEntries?.(sex, classId ?? "", loadout, headwear, hair) ?? [] : [];
   }
 
   /** Player-base loading shares the resident figure loader, including its real failure. */

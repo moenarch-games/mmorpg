@@ -444,6 +444,32 @@ button { font: inherit; }
 .debug-overlay dt { color: #8fb39a; }
 .debug-overlay dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
+/* The load graph overlay (#1810): above the picker and the world, scrollable, its save button clickable. */
+.load-overlay {
+  position: fixed;
+  z-index: 60;
+  top: 1rem;
+  right: 1rem;
+  width: 24.5rem;
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  padding: .55rem .7rem;
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: .5rem;
+  background: rgb(6 10 14 / 88%);
+  color: #d8e6dc;
+  font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.load-overlay[hidden] { display: none; }
+.load-overlay header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.load-overlay button { font: inherit; color: inherit; background: rgb(255 255 255 / 10%); border: 1px solid rgb(255 255 255 / 20%); border-radius: .25rem; cursor: pointer; }
+.load-overlay h3 { margin: .45rem 0 .2rem; font-size: 11px; font-weight: 600; color: #a9c8b2; }
+.load-overlay canvas { display: block; }
+.load-overlay ol, .load-overlay ul { margin: 0; padding-left: 1.2rem; }
+.load-overlay p { margin: .2rem 0; }
+.load-legend { display: flex; flex-wrap: wrap; gap: .15rem .55rem; }
+.load-legend span::before { content: ""; display: inline-block; width: .6rem; height: .6rem; margin-right: .2rem; background: var(--swatch); vertical-align: -1px; }
+
 .eyebrow {
   margin: 0 0 .2rem;
   color: #95b39c;
