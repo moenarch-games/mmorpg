@@ -45,6 +45,7 @@ pub mod session;
 pub mod settings;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod shared_assets;
+mod srgb;
 pub mod stage;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ui;

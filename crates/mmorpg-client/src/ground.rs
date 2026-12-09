@@ -135,15 +135,6 @@ fn file(path: &str) -> Option<&'static [u8]> {
     bundle::files().get(path)
 }
 
-fn linear(channel: u8) -> f32 {
-    let c = f32::from(channel) / 255.;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
 const KTX2_IDENTIFIER: [u8; 12] = *b"\xABKTX 20\xBB\r\n\x1A\n";
 
 /// Whether `bytes` are a KTX2 file.
@@ -288,6 +279,8 @@ fn import(layer: Layer) -> Option<LayerTextures> {
     let base_color = image(&pbr["baseColorTexture"], true)?;
     let texels = &base_color.levels[0];
     let mut sum = Vec3::ZERO;
+    // By table, not `powf` per texel (#1803).
+    let linear = crate::srgb::decode_byte;
     for texel in texels.as_chunks::<4>().0 {
         sum += Vec3::new(linear(texel[0]), linear(texel[1]), linear(texel[2]));
     }
