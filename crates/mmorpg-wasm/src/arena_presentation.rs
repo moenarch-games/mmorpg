@@ -585,12 +585,14 @@ mod tests {
         }
         let before = target_health(&walker);
         walker.sequence += 1;
+        // The aim's height is the cut (#1802): the chest-high thrust passes over the waist-high
+        // barrel, the low sweep meets it.
         let strike = encode_command(ZoneCommand::DirectedStrike {
             ability: 1,
             facing: 0,
             aim: mmorpg_core::StrikeAim::new(
                 mmorpg_core::StrikeSide::Centre,
-                mmorpg_core::StrikeHeight::Middle,
+                mmorpg_core::StrikeHeight::Low,
             ),
         });
         walker
