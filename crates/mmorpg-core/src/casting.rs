@@ -2092,9 +2092,12 @@ impl ZoneSimulation {
             return Ok(true);
         }
         // A creature committed to a wound-up attack (#889) sees it through first: a cast would
-        // drop it unlanded (#1000, a toad's hop cut off by its own spit).
+        // drop it unlanded (#1000, a toad's hop cut off by its own spit). A beast winded after
+        // its missed charge or heavy attack begins nothing, a cast neither (#1770, #1792): the
+        // punish window stays open.
         if creature.ability_timer > 0
             || creature.attack.is_some()
+            || creature.winded > 0
             || has_kind(&creature.auras, AuraKind::Stun)
             || self.held(EntityRef::Creature(creature_id))
         {

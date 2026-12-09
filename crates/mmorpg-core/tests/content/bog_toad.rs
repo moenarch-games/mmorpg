@@ -359,3 +359,45 @@ fn a_toad_fight_replays_exactly_and_restores_with_a_glob_in_the_air() {
     }
     assert!(landed, "the glob in the air landed after the restore");
 }
+
+/// A hop the player steps back out of misses and leaves the toad winded (#1770): through that
+/// punish window it begins nothing, its Bog Spit neither (#1792), and spits only once its
+/// breath is back.
+#[test]
+fn a_winded_toad_spits_only_once_its_breath_is_back() {
+    let content = content(false);
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(9), Arc::clone(&content)).unwrap();
+    zone.add_player(1).unwrap();
+    zone.advance_tick().unwrap();
+    let mut state = zone.snapshot().unwrap();
+    state.players[0].position = [0.0, 90.0, 2_000.0 - 150.0];
+    let mut zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+    let mut sequence = 1;
+    zone.apply_command(1, sequence, arena::stand(NORTHWARD))
+        .unwrap();
+    let mut winded_ticks = 0;
+    let mut spat_after = false;
+    for _ in 0..mmorpg_core::golden::t30(300) {
+        zone.advance_tick().unwrap();
+        let seen = observe(&mut zone);
+        let winded = toad_state(&zone).winded;
+        // Back out of the hop as it begins, then stand where it missed.
+        if seen.began.is_some() || seen.missed {
+            sequence += 1;
+            let command = if seen.missed {
+                arena::stand(NORTHWARD)
+            } else {
+                arena::walk(TOWARD_ORIGIN)
+            };
+            zone.apply_command(1, sequence, command).unwrap();
+        }
+        if winded > 0 {
+            winded_ticks += 1;
+            assert_eq!(seen.cast, None, "a winded toad begins no spit");
+        } else if winded_ticks > 0 && seen.cast.is_some() {
+            spat_after = true;
+        }
+    }
+    assert!(winded_ticks > 0, "the missed hop winded it");
+    assert!(spat_after, "it spits once its breath is back");
+}
