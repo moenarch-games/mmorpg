@@ -65,7 +65,9 @@ mirror!(
         ResetResource,
         RefillResource,
         ResetCooldowns,
-        ClearStats
+        ClearStats,
+        EnterSandbox,
+        LeaveSandbox
     }
 );
 mirror!(

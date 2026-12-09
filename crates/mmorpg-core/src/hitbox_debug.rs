@@ -45,6 +45,12 @@ pub struct UnitBody {
     /// #1692): a jump's tucked legs, a roll's or a ceiling's low body, a Druid in wolf form.
     pub trim: [i32; 3],
     pub volumes: Vec<HurtCapsule>,
+    /// The unit's facing, which its volumes are turned to.
+    pub facing: u16,
+    /// A player's weapon family and whether it carries an off-hand shield (#1783's stick
+    /// figures draw them); `None` and false for other units.
+    pub weapon: Option<WeaponFamily>,
+    pub shield: bool,
 }
 
 /// A player's basic strike winding up toward its contact.
@@ -121,6 +127,15 @@ impl ZoneSimulation {
                     .collect()
             })
             .unwrap_or_default();
+        let player = match entity {
+            EntityRef::Player(id) => self.players.get(&id),
+            _ => None,
+        };
+        let facing = match entity {
+            EntityRef::Player(_) => player.map(|player| player.facing),
+            EntityRef::Creature(id) => self.creatures.get(&id).map(|creature| creature.facing),
+            EntityRef::Npc(_) | EntityRef::Minion(_) => None,
+        };
         Some(UnitBody {
             entity,
             centre: [centre.x, centre.y, centre.z],
@@ -131,6 +146,12 @@ impl ZoneSimulation {
                 i32::from(body.trim().side),
             ],
             volumes,
+            facing: facing.unwrap_or(0),
+            weapon: player.map(crate::melee::weapon_family),
+            shield: player.is_some_and(|player| {
+                player.equipment.slots()[usize::from(crate::EquipmentSlot::OffHand.index())]
+                    .is_some()
+            }),
         })
     }
 

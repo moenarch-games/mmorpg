@@ -12,7 +12,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::action_lab::LabSetup;
+use crate::sandbox::{self as sandbox_fight, Behaviour, Fight};
 use crate::scenario::Scenario;
+use mmorpg_core::sandbox::{self as sandbox_zone, SandboxMove};
 use mmorpg_characters::{CharacterLease, CharacterStore, EntryBackend, LeaseHolder, StoreError};
 use mmorpg_control_plane::instance::{
     InstanceDirectory, SlotReport, ThresholdAnswer, ThresholdHolds, entry_candidates,
@@ -157,6 +159,20 @@ pub struct LocalZoneHost {
     sparring_partner: Option<PlayerId>,
     /// The world's seed (#1111), which the depths it opens share; its saved world keeps it.
     world_seed: u64,
+    /// The combat sandbox a trainee plays in (#1783), holding the zone it left.
+    sandbox: Option<Box<SandboxSession>>,
+    /// The fight the sandbox builds; it outlasts a visit, so a return finds the same fight.
+    fight: Fight,
+}
+
+/// A trainee's visit to the combat sandbox (#1783): the zone it left, the record that entered
+/// (restored when it leaves, so nothing in the sandbox changes the character) and its partner.
+struct SandboxSession {
+    home: ZoneSimulation,
+    player: PlayerId,
+    entry: mmorpg_core::CharacterRecord,
+    partner: Option<(PlayerId, Behaviour)>,
+    partner_sequence: u32,
 }
 
 impl LocalZoneHost {
@@ -172,6 +188,7 @@ impl LocalZoneHost {
         let mut zone = ZoneSimulation::with_world_seed(LOCAL_ZONE_ID, hosted_content(), world_seed)
             .map_err(LocalZoneError::Zone)?;
         zone.enable_depths_entry();
+        zone.enable_sandbox_entry();
         Ok(Self {
             zone,
             next_player_id: 1,
@@ -183,6 +200,8 @@ impl LocalZoneHost {
             directory: local_directory(),
             review: DepthsReview::default(),
             sparring_partner: None,
+            sandbox: None,
+            fight: Fight::default(),
             world_seed,
         })
     }
@@ -305,6 +324,7 @@ impl LocalZoneHost {
         let mut zone =
             ZoneSimulation::with_content(zone_id, content).map_err(LocalZoneError::Zone)?;
         zone.enable_depths_entry();
+        zone.enable_sandbox_entry();
         Ok(Self {
             zone,
             next_player_id: 1,
@@ -316,6 +336,8 @@ impl LocalZoneHost {
             directory: local_directory(),
             review: DepthsReview::default(),
             sparring_partner: None,
+            sandbox: None,
+            fight: Fight::default(),
             world_seed: 0,
         })
     }
@@ -370,6 +392,7 @@ impl LocalZoneHost {
         }
         .map_err(LocalZoneError::Zone)?;
         zone.enable_depths_entry();
+        zone.enable_sandbox_entry();
         Ok(Self {
             zone,
             next_player_id: 1,
@@ -381,6 +404,8 @@ impl LocalZoneHost {
             directory: local_directory(),
             review: DepthsReview::default(),
             sparring_partner: None,
+            sandbox: None,
+            fight: Fight::default(),
             world_seed,
         })
     }
@@ -423,12 +448,16 @@ impl LocalZoneHost {
     /// leaves the zone, so creatures drop them from threat and loot rights, without
     /// restoring a second simulation (#1003).
     pub fn world_checkpoint(&self) -> Result<Vec<u8>, LocalZoneError> {
-        // The checkpoint is the home zone even while the character plays in the depths (#404).
-        let home = self
-            .away
-            .as_ref()
-            .filter(|_| is_depths_zone(self.zone.zone_id()))
-            .unwrap_or(&self.zone);
+        // The checkpoint is the home zone even while the character plays in the depths (#404)
+        // or the combat sandbox (#1783).
+        let home = match &self.sandbox {
+            Some(session) => &session.home,
+            None => self
+                .away
+                .as_ref()
+                .filter(|_| is_depths_zone(self.zone.zone_id()))
+                .unwrap_or(&self.zone),
+        };
         let snapshot = home.playerless_snapshot().map_err(LocalZoneError::Zone)?;
         encode_canonical_snapshot(&snapshot).map_err(LocalZoneError::Command)
     }
@@ -439,6 +468,14 @@ impl LocalZoneHost {
         self.last_sequences.remove(&player_id);
         self.characters.remove(&player_id);
         self.threshold_held.release(player_id);
+        // A trainee leaving the page from the sandbox leaves it behind with its partner (#1783).
+        if self
+            .sandbox
+            .as_ref()
+            .is_some_and(|session| session.player == player_id)
+        {
+            self.close_sandbox();
+        }
         let removed = self.zone.remove_player(player_id);
         // A new entry starts at home even when the character left from the depths (#404).
         if is_depths_zone(self.zone.zone_id())
@@ -541,10 +578,22 @@ impl LocalZoneHost {
             .get(&player_id)
             .ok_or(LocalZoneError::NoCharacter(player_id))?;
         let record = self
-            .zone
-            .capture_character(player_id, lease.character_id.clone())
+            .captured(player_id, lease.character_id.clone())
             .map_err(LocalZoneError::Zone)?;
         store.commit(lease, &record).map_err(LocalZoneError::Store)
+    }
+
+    /// The player's durable record now: in the combat sandbox, the record that entered it, so
+    /// nothing the sandbox did is ever stored (#1783).
+    fn captured(
+        &self,
+        player_id: PlayerId,
+        character_id: CharacterId,
+    ) -> Result<mmorpg_core::CharacterRecord, ZoneError> {
+        match &self.sandbox {
+            Some(session) if session.player == player_id => Ok(session.entry.clone()),
+            _ => self.zone.capture_character(player_id, character_id),
+        }
     }
 
     /// Commits the stored character, returns it to the store and removes
@@ -561,8 +610,7 @@ impl LocalZoneHost {
             .cloned()
             .ok_or(LocalZoneError::NoCharacter(player_id))?;
         let released = self
-            .zone
-            .capture_character(player_id, lease.character_id.clone())
+            .captured(player_id, lease.character_id.clone())
             .map_err(LocalZoneError::Zone)
             .and_then(|record| {
                 store
@@ -611,11 +659,190 @@ impl LocalZoneHost {
     /// (`mmorpg_control_plane::instance`), and the character moves by the same freeze, stage and
     /// activate, with no second authority to fence.
     pub fn tick(&mut self) -> Result<u64, LocalZoneError> {
+        self.drive_partner()?;
         self.zone.advance_tick().map_err(LocalZoneError::Zone)?;
         self.record_depths().map_err(LocalZoneError::Zone)?;
         self.settle_depths().map_err(LocalZoneError::Zone)?;
+        self.settle_sandbox()?;
         self.weaken_boss_for_review();
         Ok(self.zone.current_tick())
+    }
+
+    /// The combat sandbox's fight (#1783), its world seed, and whether a trainee is in it.
+    #[must_use]
+    pub fn sandbox_fight(&self) -> (&Fight, u64, bool) {
+        (&self.fight, self.world_seed, self.sandbox.is_some())
+    }
+
+    /// Sets the sandbox's fight; a trainee in the sandbox starts it at once, as a reset does.
+    pub fn set_sandbox_fight(&mut self, fight: Fight) -> Result<(), LocalZoneError> {
+        fight
+            .check()
+            .map_err(|error| LocalZoneError::Zone(ZoneError::new(error)))?;
+        self.fight = fight;
+        self.reset_sandbox()
+    }
+
+    /// Starts the sandbox's fight again (#1783): a fresh floor from the same fight and seed, the
+    /// trainee back at the start with full health and resource, the partner beside it anew. The
+    /// same fight and seed always start the same way. Nothing outside a sandbox.
+    pub fn reset_sandbox(&mut self) -> Result<(), LocalZoneError> {
+        let Some(session) = self.sandbox.as_mut() else {
+            return Ok(());
+        };
+        let mut zone = self.fight.zone(self.world_seed)?;
+        zone.admit_character(session.player, &sandbox_fight::fighter(&session.entry))
+            .map_err(LocalZoneError::Zone)?;
+        if let Some((partner, _)) = session.partner.take() {
+            self.last_sequences.remove(&partner);
+        }
+        self.zone = zone;
+        self.admit_partner()
+    }
+
+    /// The sandbox partner's player ID, if a sparring partner stands in the sandbox.
+    #[must_use]
+    pub fn sandbox_partner(&self) -> Option<PlayerId> {
+        self.sandbox
+            .as_ref()
+            .and_then(|session| session.partner.map(|(partner, _)| partner))
+    }
+
+    /// Admits the fight's partner into the sandbox zone, if it has one.
+    fn admit_partner(&mut self) -> Result<(), LocalZoneError> {
+        let Some(partner) = self.fight.partner.clone() else {
+            return Ok(());
+        };
+        let record = sandbox_fight::partner_record(&partner)?;
+        let player_id = self.next_player_id;
+        self.next_player_id = player_id
+            .checked_add(1)
+            .ok_or(LocalZoneError::PlayerIdsExhausted)?;
+        self.zone
+            .admit_character(player_id, &record)
+            .map_err(LocalZoneError::Zone)?;
+        self.last_sequences.insert(player_id, 0);
+        if let Some(session) = self.sandbox.as_mut() {
+            session.partner = Some((player_id, partner.behaviour));
+            session.partner_sequence = 0;
+        }
+        Ok(())
+    }
+
+    /// The sparring partner's commands for the coming tick, applied like a player's.
+    fn drive_partner(&mut self) -> Result<(), LocalZoneError> {
+        let Some(session) = self.sandbox.as_mut() else {
+            return Ok(());
+        };
+        let Some((partner, Behaviour::Spar)) = session.partner else {
+            return Ok(());
+        };
+        for command in sandbox_fight::spar(&self.zone, partner, session.player) {
+            session.partner_sequence += 1;
+            self.zone
+                .apply_command(partner, session.partner_sequence, command)
+                .map_err(LocalZoneError::Zone)?;
+        }
+        Ok(())
+    }
+
+    /// Moves trainees into and out of the combat sandbox (#1783) by the same freeze, stage and
+    /// activate a depths entry uses, with no second authority to fence: this host plays one zone
+    /// at a time. The sandbox is private and never reported to a run directory; leaving restores
+    /// the record that entered.
+    fn settle_sandbox(&mut self) -> Result<(), LocalZoneError> {
+        for (player, motion) in self.zone.take_sandbox_moves() {
+            match motion {
+                SandboxMove::Enter if self.sandbox.is_none() => self.enter_sandbox(player)?,
+                SandboxMove::Leave
+                    if self
+                        .sandbox
+                        .as_ref()
+                        .is_some_and(|session| session.player == player) =>
+                {
+                    self.leave_sandbox()?;
+                }
+                SandboxMove::Enter | SandboxMove::Leave => {}
+            }
+            return Ok(()); // The zone changed; the rest wait for the next tick.
+        }
+        Ok(())
+    }
+
+    fn enter_sandbox(&mut self, player: PlayerId) -> Result<(), LocalZoneError> {
+        let zone_error = LocalZoneError::Zone;
+        let character = self.character_of(player).map_err(zone_error)?;
+        let entry = self
+            .zone
+            .capture_character(player, character.clone())
+            .map_err(zone_error)?;
+        let mut sandbox = self.fight.zone(self.world_seed)?;
+        let transfer = self.fresh_transfer().map_err(zone_error)?;
+        let start = sandbox_fight::location(sandbox_zone::START, sandbox_zone::START_FACING);
+        // A trainee mid-roll or climbing stays; it may ask again.
+        let Ok(mut frozen) = self
+            .zone
+            .freeze_for_transfer(player, character, transfer, start)
+        else {
+            return self.refuse_move(player);
+        };
+        frozen.record = sandbox_fight::fighter(&entry);
+        sandbox.stage_transfer(frozen).map_err(zone_error)?;
+        sandbox
+            .activate_transfer(transfer, player)
+            .map_err(zone_error)?;
+        self.zone.retire_transfer(transfer);
+        let home = std::mem::replace(&mut self.zone, sandbox);
+        self.sandbox = Some(Box::new(SandboxSession {
+            home,
+            player,
+            entry,
+            partner: None,
+            partner_sequence: 0,
+        }));
+        self.admit_partner()
+    }
+
+    /// Returns the trainee to where it entered with the record that entered.
+    fn leave_sandbox(&mut self) -> Result<(), LocalZoneError> {
+        let zone_error = LocalZoneError::Zone;
+        let Some(session) = self.sandbox.as_ref() else {
+            return Ok(());
+        };
+        let (player, entry) = (session.player, session.entry.clone());
+        let character = self.character_of(player).map_err(zone_error)?;
+        let transfer = self.fresh_transfer().map_err(zone_error)?;
+        let Ok(mut frozen) = self
+            .zone
+            .freeze_for_transfer(player, character, transfer, entry.location)
+        else {
+            return self.refuse_move(player);
+        };
+        frozen.record = entry;
+        let home = self.close_sandbox();
+        home.stage_transfer(frozen).map_err(zone_error)?;
+        home.activate_transfer(transfer, player)
+            .map_err(zone_error)?;
+        Ok(())
+    }
+
+    /// Tells `player` its sandbox move must wait: it was rolling, climbing or owed rewards.
+    fn refuse_move(&mut self, player: PlayerId) -> Result<(), LocalZoneError> {
+        self.zone
+            .queue_notice(player, mmorpg_core::ErrorCode::NotReady)
+            .map_err(LocalZoneError::Zone)
+    }
+
+    /// Ends the sandbox visit, its zone and partner dropped, and plays the home zone again;
+    /// returns it to finish the trainee's return.
+    fn close_sandbox(&mut self) -> &mut ZoneSimulation {
+        if let Some(session) = self.sandbox.take() {
+            if let Some((partner, _)) = session.partner {
+                self.last_sequences.remove(&partner);
+            }
+            self.zone = session.home;
+        }
+        &mut self.zone
     }
 
     /// Records the depths run's report in this host's directory, then confirms its boss outcome
@@ -1206,6 +1433,73 @@ mod tests {
         let content = Arc::clone(host.zone.content());
         host.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
         host.zone.enable_depths_entry();
+    }
+
+    /// A trainee in the yard asks for the sandbox (#1783): it fights a sparring Warden and a wolf
+    /// there, a reset starts the same fight again, and leaving returns the record that entered
+    /// to the yard, whatever the sandbox did.
+    #[test]
+    fn a_trainee_enters_the_sandbox_spars_and_leaves_unchanged() {
+        let content = hosted_content();
+        let yard = content.training_yard().unwrap();
+        let centre = [(yard.min[0] + yard.max[0]) / 2, (yard.min[2] + yard.max[2]) / 2];
+        let record = crate::scenario::fresh_record(
+            &content,
+            ClassChoice {
+                class: mmorpg_core::PlayerClass::Warden,
+                sex: mmorpg_core::Sex::Female,
+            },
+            6,
+            "sandbox-trainee",
+            (centre, 0),
+        )
+        .unwrap();
+        let (mut host, player) = LocalZoneHost::with_ephemeral(content, &record).unwrap();
+        host.zone.enable_sandbox_entry();
+        let wolf = sandbox_zone::opponent_templates()
+            .into_iter()
+            .find(|(_, name, _)| name == "Timber Wolf")
+            .unwrap()
+            .0;
+        host.fight = Fight::parse(&format!(
+            r#"{{"opponents":[{{"template":{},"level":4,"count":1,"distance":1500,"bearing":40}}],
+            "partner":{{"className":"warden","level":6,"gear":"standard","behaviour":"spar","distance":600,"bearing":0}}}}"#,
+            wolf.get()
+        ))
+        .unwrap();
+        let entered = host.zone.capture_character(player, CharacterId::new("local-character").unwrap()).unwrap();
+        let enter = encode_command(ZoneCommand::Training(mmorpg_core::training::Control::EnterSandbox));
+        host.submit(player, 1, &enter).unwrap();
+        host.tick().unwrap();
+        assert_eq!(host.zone_id(), sandbox_zone::ZONE_ID);
+        let partner = host.sandbox_partner().unwrap();
+        for _ in 0..120 {
+            host.tick().unwrap();
+        }
+        let (moved, _) = host.zone.player_motion(partner).unwrap();
+        assert!(
+            (moved[2] - (sandbox_zone::START[1] - 600) as f32).abs() > 100.0,
+            "the sparring partner closes in: {moved:?}"
+        );
+        // A reset starts the same fight: the same creatures at tick 0, run alike.
+        let run = |host: &mut LocalZoneHost| {
+            host.reset_sandbox().unwrap();
+            for _ in 0..60 {
+                host.tick().unwrap();
+            }
+            host.zone.snapshot().unwrap().creatures
+        };
+        assert_eq!(run(&mut host), run(&mut host));
+
+        let leave = encode_command(ZoneCommand::Training(mmorpg_core::training::Control::LeaveSandbox));
+        host.submit(player, 2, &leave).unwrap();
+        host.tick().unwrap();
+        assert_eq!(host.zone_id(), LOCAL_ZONE_ID);
+        assert_eq!(host.sandbox_partner(), None);
+        let back = host.zone.capture_character(player, CharacterId::new("local-character").unwrap()).unwrap();
+        assert_eq!(back.experience, entered.experience);
+        assert_eq!(back.health, entered.health);
+        assert!(host.zone.in_training_yard(player));
     }
 
     #[test]

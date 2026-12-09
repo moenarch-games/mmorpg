@@ -253,6 +253,14 @@ impl ZoneSimulation {
         self.transfers.sandbox_entry_enabled = true;
     }
 
+    /// Whether a player is alive; `None` for one not in the zone. A sandbox partner reads it.
+    #[must_use]
+    pub fn player_is_alive(&self, player_id: PlayerId) -> Option<bool> {
+        self.players
+            .get(&player_id)
+            .map(crate::zone::PlayerState::is_alive)
+    }
+
     /// The sandbox moves players asked for since the last call, in player order.
     pub fn take_sandbox_moves(&mut self) -> Vec<(PlayerId, SandboxMove)> {
         std::mem::take(&mut self.transfers.sandbox_moves)

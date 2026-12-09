@@ -268,6 +268,15 @@ impl Practice {
         if let C::ReleaseAbility { ability, .. } = command {
             return Ok(self.held_abilities.remove(&ability));
         }
+        // The host answers the sandbox moves, and every control inside a sandbox (#1783).
+        if let C::Training(control) = command
+            && (control.moves_to_sandbox()
+                || self
+                    .link
+                    .is_some_and(|(zone, ..)| zone == mmorpg_core::sandbox::ZONE_ID))
+        {
+            return Ok(false);
+        }
         let Some(range) = &mut self.range else {
             // Targets and resets for this client-only feature never take a wire sequence,
             // even when a stale control is pressed after the host closed the yard.
