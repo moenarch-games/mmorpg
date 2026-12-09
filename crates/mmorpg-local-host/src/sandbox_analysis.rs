@@ -1047,34 +1047,60 @@ mod tests {
 
     #[test]
     fn a_roll_through_a_blow_is_explained_by_its_invulnerable_window() {
-        // A sparring partner's sword and a boar's bite, each rolled through.
-        for scenario in [Scenario::SandboxSpar, Scenario::SandboxBoars] {
-            let recording = fight(scenario, 900, Play::Dodge { after: 0 });
-            let Some(dodge) = recording
-                .markers
+        // A sparring partner's sword reaches the damage step, which the window evades.
+        let recording = fight(Scenario::SandboxSpar, 900, Play::Dodge { after: 0 });
+        let dodge = recording
+            .markers
+            .iter()
+            .find(|marker| marker.kind == "dodge")
+            .cloned()
+            .unwrap_or_else(|| panic!("a roll evades a blow: {:?}", recording.markers));
+        let mut replay = Replay::new(recording).unwrap();
+        let units = [dodge.source.clone().unwrap(), dodge.target.clone().unwrap()];
+        let inspection = replay.inspect(dodge.tick, &units).unwrap();
+        let damage = inspection
+            .decisions
+            .iter()
+            .find(|d| d.kind == "damage")
+            .expect("the blow's damage step");
+        assert_eq!(damage.title, "Damage: evaded: rolled through");
+        assert!(
+            damage
+                .lines
                 .iter()
-                .find(|marker| marker.kind == "dodge")
-                .cloned()
-            else {
-                panic!("a roll evades a blow: {:?}", recording.markers);
-            };
-            let mut replay = Replay::new(recording).unwrap();
-            let units = [dodge.source.clone().unwrap(), dodge.target.clone().unwrap()];
-            let inspection = replay.inspect(dodge.tick, &units).unwrap();
-            let damage = inspection
-                .decisions
+                .any(|line| line.contains("inside the window")),
+            "{damage:?}"
+        );
+
+        // A boar's bite passes through the roll at its contact (#1770): a miss, explained.
+        let recording = boars(900, Play::Dodge { after: 0 });
+        let mut replay = Replay::new(recording.clone()).unwrap();
+        let rolled = recording
+            .markers
+            .iter()
+            .filter(|marker| {
+                marker.kind == "miss"
+                    && marker
+                        .source
+                        .as_deref()
+                        .is_some_and(|source| source.starts_with("creature:"))
+            })
+            .find_map(|miss| {
+                let units = [miss.source.clone().unwrap(), miss.target.clone().unwrap()];
+                let inspection = replay.inspect(miss.tick, &units).unwrap();
+                inspection
+                    .decisions
+                    .into_iter()
+                    .find(|d| d.kind == "blow" && d.title.ends_with("misses: rolled through"))
+            })
+            .unwrap_or_else(|| panic!("a roll passes a bite: {:?}", recording.markers));
+        assert!(
+            rolled
+                .lines
                 .iter()
-                .find(|d| d.kind == "damage")
-                .expect("the blow's damage step");
-            assert_eq!(damage.title, "Damage: evaded: rolled through");
-            assert!(
-                damage
-                    .lines
-                    .iter()
-                    .any(|line| line.contains("inside the window")),
-                "{damage:?}"
-            );
-        }
+                .any(|line| line.contains("inside the window")),
+            "{rolled:?}"
+        );
     }
 
     #[test]
