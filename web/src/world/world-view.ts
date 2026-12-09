@@ -9,7 +9,7 @@ import type {
   RendererWorkObservations,
   ThreeSceneRenderer,
 } from "@moritzbrantner/three-d-renderer";
-import { entityKey } from "../entity-ref";
+import { entityKey, type EntityRef } from "../entity-ref";
 import { ingestedProjection, viewerIndex, type ProjectionView, type UnitRecords } from "../replication";
 import { DebugOverlay, FrameRate } from "./debug-overlay";
 import { ENVIRONMENT, environmentAt } from "./environment";
@@ -84,6 +84,12 @@ const NO_CUE: readonly number[] = [];
  * decoded player-scoped projections from the world source and sends intent
  * through the movement outbox; it owns no gameplay rules.
  */
+/**
+ * A played-back sandbox fight's free camera (#1784): orbit the viewer (`follow`) or `unit`, hold a `detached` point the
+ * movement keys fly, or look `top-down` on `unit` (or the viewer).
+ */
+export type ReviewCamera = { mode: "follow" | "unit" | "detached" | "top-down"; unit: EntityRef | null };
+
 export type WorldViewElements = {
   canvas: HTMLCanvasElement;
   sky: HTMLElement;
@@ -230,6 +236,10 @@ const RECEIVED_PANELS = 9;
 const LATEST_PANELS = 3;
 const NO_NODES: readonly RendererSceneNode[] = [];
 const NO_KICK = [0, 0, 0] as const;
+/** How fast a played-back fight's detached camera flies under the movement keys, in metres a second (#1784). */
+const DETACHED_SPEED = 6;
+/** The least height a top-down review camera looks down from, in metres (#1784). */
+const TOP_DOWN_MIN_HEIGHT = 12;
 /** What the page's scenery stage lists while the WebGPU world draws (#1382): nothing. */
 const NO_SCENE_FRAME: ReturnType<SceneryFrame["nodes"]> = { nodes: [], instanceBatches: [], visibleBatches: 0, shown: new Uint8Array() };
 /** How long the WebGPU world may take to upload an entered zone before entry fails: a minute. */
@@ -284,6 +294,8 @@ export class WorldView {
   readonly #hitboxes = new HitboxOverlay();
   readonly #sticks = new StickFigures();
   #stickFigures = false;
+  /** A played-back sandbox fight's free camera (#1784) and the point a detached one holds. */
+  #review: (ReviewCamera & { point: Vec3 | null }) | null = null;
   /** The strike and spell effect bundles (#894), drawn where the shared presenter places them. */
   readonly #kitEffects = new KitEffects();
   /** Smoke over a raided barn (#530); one permanent imported root. */
@@ -654,6 +666,21 @@ export class WorldView {
     } else {
       this.#sticks.hide();
     }
+  }
+
+  /**
+   * The free camera of a played-back sandbox fight (#1784), or the ordinary one for `null`: it orbits the viewer
+   * (`follow`) or any `unit`, stays `detached` where it was (the movement keys fly it, which the paused live world
+   * ignores), or looks straight down on its subject (`top-down`). Mouse orbit and zoom keep working in every mode.
+   */
+  setReviewCamera(camera: ReviewCamera | null): void {
+    const point = camera?.mode === "detached" ? this.#review?.point ?? null : null;
+    this.#review = camera ? { ...camera, point } : null;
+  }
+
+  /** Drops every unit's history and state (#1784): playback starts or ends, so the next projection is a new world. */
+  restartUnits(): void {
+    this.#resetUnits();
   }
 
   /** The world detail setting (`graphics.world_detail`): how far and how thick the grass grows, if at all. */
@@ -1494,10 +1521,15 @@ export class WorldView {
 
   /** Camera: the orbit follows the viewer (or a focused opponent), rooms adapt the boom, and the listener follows the eye. */
   #cameraStage(frame: WorldFrame): void {
-    const { self, projection, deltaSeconds, now, animate, scene, presented } = frame;
+    const { self, projection, deltaSeconds, animate, scene, presented } = frame;
     const { unitsPerMetre } = frame.world.scenery.scenery;
     // A manual aim (#649) hands the camera to the mouse; it turns back to the kept focus after.
     const mode = this.interaction.cameraMode;
+    const review = this.#review;
+    if (review) {
+      this.#reviewCamera(frame, review);
+      return;
+    }
     const opponent = mode.kind === "focused" && !this.interaction.aiming
       ? frame.anchors.get(entityKey(mode.target)) : undefined;
     this.#orbit.track(self.focus, opponent ? [opponent.x, opponent.feetY + 1, opponent.z] : null, deltaSeconds);
@@ -1514,9 +1546,45 @@ export class WorldView {
     // The arena and authored indoor rooms use an adaptive boom, retaining normal orbit controls.
     const indoor = this.#zone?.inn.camera(orbit, [self.x, self.feetY, self.z], deltaSeconds, !animate) ?? orbit;
     const view = this.#plan ? planPose(this.#plan) : this.#flyTo ?? (this.#arena ? clearSightLine(indoor, this.#zone?.occluders ?? []) : indoor);
-    frame.view = view;
     // A blow the viewer struck or took kicks the camera a moment (#900); zero under reduced motion.
-    const kick = this.#plan || this.#flyTo ? NO_KICK : presented.kick;
+    this.#poseCamera(frame, view, this.#plan || this.#flyTo ? NO_KICK : presented.kick);
+  }
+
+  /**
+   * A played-back sandbox fight's free camera (#1784): the orbit about the chosen unit, a detached point the movement
+   * keys fly, or straight down on the subject; no boom, kick or room adapts it.
+   */
+  #reviewCamera(frame: WorldFrame, review: ReviewCamera & { point: Vec3 | null }): void {
+    const { self, deltaSeconds, scene } = frame;
+    const anchor = review.unit ? frame.anchors.get(entityKey(review.unit)) : undefined;
+    const subject: Vec3 = anchor && review.mode !== "follow" ? [anchor.x, anchor.feetY + 1, anchor.z] : self.focus;
+    let focus = subject;
+    if (review.mode === "detached") {
+      const point = review.point ??= [...subject];
+      const { forward, strafe } = frame.input.held;
+      if (forward !== 0 || strafe !== 0) {
+        const view = this.#orbit.view(point);
+        const along = [view.target[0] - view.eye[0], view.target[2] - view.eye[2]];
+        const length = Math.hypot(along[0]!, along[1]!) || 1;
+        const [dx, dz] = [along[0]! / length, along[1]! / length];
+        const step = DETACHED_SPEED * deltaSeconds;
+        point[0] += (dx * forward - dz * strafe) * step;
+        point[2] += (dz * forward + dx * strafe) * step;
+      }
+      focus = point;
+    }
+    this.#orbit.track(focus, null, deltaSeconds);
+    const view = review.mode === "top-down"
+      ? { eye: [focus[0], focus[1] + Math.max(TOP_DOWN_MIN_HEIGHT, this.#orbit.distance * 2.5), focus[2] + 0.01] as Vec3, target: focus }
+      : this.#orbit.view(focus, scene.surfaceY);
+    this.#poseCamera(frame, view, NO_KICK);
+  }
+
+  /** Places the camera at `view` (shaken by `kick`) and updates what follows the posed camera: ambience, overlays, the listener. */
+  #poseCamera(frame: WorldFrame, view: CameraView, kick: readonly [number, number, number]): void {
+    const { projection, deltaSeconds, now, animate } = frame;
+    const { unitsPerMetre } = frame.world.scenery.scenery;
+    frame.view = view;
     this.#camera.position.set(view.eye[0] + kick[0], view.eye[1] + kick[1], view.eye[2] + kick[2]);
     this.#camera.lookAt(view.target[0] + kick[0], view.target[1] + kick[1], view.target[2] + kick[2]);
     this.#camera.updateMatrixWorld(true);

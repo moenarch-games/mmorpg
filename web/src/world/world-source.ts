@@ -5,6 +5,7 @@ import type { ProjectionView, UnitRecords } from "../replication";
 import type { ContentCatalog } from "./catalog";
 import type { SceneryProvider } from "./scenery";
 import type { SandboxHost } from "./sandbox";
+import type { SandboxPlayback } from "./sandbox-playback";
 
 /**
  * Whether a joined source's projections are live, it is restoring a lost
@@ -74,6 +75,13 @@ export type WorldSource = {
   hitboxDebug?(): HitboxView | null;
   /** The combat sandbox's fight (#1783), where this page hosts the zone; else absent. */
   sandbox?(): SandboxHost | null;
+  /**
+   * A recorded sandbox fight played back instead of the live world (#1784), where this page hosts the zone: while one
+   * is set the live world holds still, commands are dropped, and projections, units and hit geometry are the replay's.
+   * Setting another (or null) disposes of the last.
+   */
+  setPlayback?(playback: SandboxPlayback | null): void;
+  playback?(): SandboxPlayback | null;
   /**
   /**
    * Enters the world as a new player and resolves to its ID once the first

@@ -6,6 +6,7 @@ import { interpolated, type LinkState, type ShownUnits, type WorldSource } from 
 import { LAB_SCENARIO, labSetupFromQuery, type LabSetup } from "./action-lab";
 import { hex, type LabCommand } from "./lab-experiment";
 import { sandboxHost, type SandboxHost } from "./sandbox";
+import type { SandboxPlayback } from "./sandbox-playback";
 
 function bytesOf(text: string): Uint8Array {
   return Uint8Array.from(text.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
@@ -28,6 +29,9 @@ export type ScenarioZoneHandle = {
   sandboxFight?(): string;
   setSandboxFight?(fight: string): void;
   resetSandbox?(): void;
+  /** The sandbox fight's recording and the one before it (#1784), as JSON. */
+  sandboxRecording?(): string | undefined;
+  previousSandboxRecording?(): string | undefined;
   free(): void;
 };
 
@@ -82,6 +86,8 @@ export class ScenarioSource implements WorldSource {
   #paused = false;
   #pendingSteps = 0;
   #scrub: bigint | null = null;
+  /** A recorded sandbox fight played back instead of the live world (#1784). */
+  #playback: SandboxPlayback | null = null;
 
   constructor(createZone: () => ScenarioZoneHandle) {
     this.#createZone = createZone;
@@ -217,6 +223,7 @@ export class ScenarioSource implements WorldSource {
   }
 
   leave(): void {
+    this.setPlayback(null);
     this.#zone?.free();
     this.#zone = null;
     this.#player = null;
@@ -226,7 +233,7 @@ export class ScenarioSource implements WorldSource {
 
   sendCommand(command: WorldCommand): number | null {
     this.#requirePlayer();
-    if (this.#script !== null) {
+    if (this.#script !== null || this.#playback) {
       return null;
     }
     return this.#submit(encodeCommand(command));
@@ -258,6 +265,11 @@ export class ScenarioSource implements WorldSource {
   }
 
   advance(deltaSeconds: number): readonly ProjectionView[] {
+    if (this.#playback) {
+      // The live world holds still while a recorded fight plays back; its projections are the latest ones.
+      this.#playback.advance(deltaSeconds);
+      return [];
+    }
     const player = this.#player;
     let due: number;
     if (this.#paused) {
@@ -276,8 +288,13 @@ export class ScenarioSource implements WorldSource {
     return received;
   }
 
-  /** The zone's own hit geometry for the hitbox debug overlay (#1311). */
+  /**
+   * The hit geometry of the tick the view shows (#1311, #1784): a played-back fight's, the live zone's, or none while
+   * scrubbed back through the Action Lab's frames, which keep no hit geometry: never the live tick's over a past one.
+   */
   hitboxDebug(): HitboxView | null {
+    if (this.#playback) return this.#playback.hitboxDebug();
+    if (this.#scrub !== null) return null;
     return this.#zone?.hitboxDebug?.() ?? null;
   }
 
@@ -286,8 +303,20 @@ export class ScenarioSource implements WorldSource {
     return sandboxHost(this.#zone);
   }
 
+  /** Plays a recorded sandbox fight back instead of the live world (#1784), or returns to it for null. */
+  setPlayback(playback: SandboxPlayback | null): void {
+    if (playback === this.#playback) return;
+    this.#playback?.dispose();
+    this.#playback = playback;
+    this.#clock.reset();
+  }
+
+  playback(): SandboxPlayback | null {
+    return this.#playback;
+  }
+
   latestProjection(): ProjectionView | null {
-    return this.#latest;
+    return this.#playback?.latestProjection() ?? this.#latest;
   }
 
   linkState(): LinkState {
@@ -295,6 +324,7 @@ export class ScenarioSource implements WorldSource {
   }
 
   shown(): ShownUnits {
+    if (this.#playback) return this.#playback.shown();
     const latest = this.#latest;
     if (latest && this.#scrub !== null) {
       return { kind: "exact", units: this.shownFrame()?.snapshot.units ?? latest.units };

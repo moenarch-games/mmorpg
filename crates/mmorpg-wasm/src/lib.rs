@@ -25,7 +25,8 @@
 #![forbid(unsafe_code)]
 
 pub use mmorpg_local_host::{
-    action_lab, host, lab_diagnostics, lab_experiment, lab_promotion, sandbox, scenario,
+    action_lab, host, lab_diagnostics, lab_experiment, lab_promotion, sandbox, sandbox_recording,
+    scenario,
 };
 pub mod account;
 pub mod arena_presentation;
@@ -878,6 +879,127 @@ impl LocalZone {
     #[wasm_bindgen(js_name = resetSandbox)]
     pub fn reset_sandbox(&mut self) -> Result<(), JsError> {
         self.host.reset_sandbox().map_err(js_error)
+    }
+
+    /// The recording of the sandbox fight being fought (#1784) as JSON
+    /// (`mmorpg_local_host::sandbox_recording::Recording`); undefined outside the sandbox.
+    #[wasm_bindgen(js_name = sandboxRecording)]
+    pub fn sandbox_recording(&self) -> Result<Option<String>, JsError> {
+        self.host
+            .sandbox_recording()
+            .map(|recording| serde_json::to_string(&recording))
+            .transpose()
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// The sandbox fight recorded before the current one (#1784) as JSON; undefined without one.
+    #[wasm_bindgen(js_name = previousSandboxRecording)]
+    pub fn previous_sandbox_recording(&self) -> Result<Option<String>, JsError> {
+        self.host
+            .previous_sandbox_recording()
+            .map(serde_json::to_string)
+            .transpose()
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+}
+
+/// A combat sandbox recording played back (#1784): a private copy of the fight re-simulated
+/// from the recording's start, every tick's canonical digest checked, with a restore point
+/// every five seconds for seeking back. The page draws its viewer's projection and its hit
+/// geometry at the tick it stands at.
+#[wasm_bindgen]
+pub struct SandboxReplay {
+    replay: sandbox_recording::Replay,
+}
+
+#[wasm_bindgen]
+impl SandboxReplay {
+    /// Prepares a recording's JSON for playback at its first tick; throws for a malformed one,
+    /// or one of another protocol or content.
+    #[wasm_bindgen(constructor)]
+    pub fn new(recording: &str) -> Result<SandboxReplay, JsError> {
+        let recording = sandbox_recording::Recording::parse(recording)
+            .and_then(sandbox_recording::Replay::new)
+            .map_err(|error| JsError::new(&error))?;
+        Ok(Self { replay: recording })
+    }
+
+    /// The recording's viewer: the trainee whose projection playback draws.
+    #[wasm_bindgen(getter)]
+    pub fn viewer(&self) -> u32 {
+        self.replay.recording().viewer
+    }
+
+    #[wasm_bindgen(getter, js_name = startTick)]
+    pub fn start_tick(&self) -> f64 {
+        self.replay.recording().start_tick as f64
+    }
+
+    #[wasm_bindgen(getter, js_name = endTick)]
+    pub fn end_tick(&self) -> f64 {
+        self.replay.recording().end_tick as f64
+    }
+
+    /// The tick it stands at.
+    #[wasm_bindgen(getter)]
+    pub fn tick(&self) -> f64 {
+        self.replay.tick() as f64
+    }
+
+    /// The last tick it may show: the end, or the tick before a mismatch.
+    #[wasm_bindgen(getter)]
+    pub fn limit(&self) -> f64 {
+        self.replay.limit() as f64
+    }
+
+    /// The first tick that did not reproduce the recording, and why, as JSON `{tick, reason}`;
+    /// undefined while every tick did.
+    pub fn mismatch(&self) -> Option<String> {
+        self.replay
+            .mismatch()
+            .map(|mismatch| serde_json::json!(mismatch).to_string())
+    }
+
+    /// The timeline's markers as JSON (`[{tick, kind, source, target, amount, …}]`).
+    pub fn markers(&self) -> String {
+        serde_json::json!(self.replay.recording().markers).to_string()
+    }
+
+    /// The fight it records as JSON `{fight, seed}`, its setup.
+    pub fn setup(&self) -> String {
+        let recording = self.replay.recording();
+        serde_json::json!({ "fight": recording.fight, "seed": recording.seed }).to_string()
+    }
+
+    /// Moves toward `target`, running at most `budget` ticks; whether it is there.
+    pub fn seek(&mut self, target: f64, budget: u32) -> Result<bool, JsError> {
+        // Ticks are whole and non-negative; the page passes them as numbers.
+        let target = if target.is_finite() && target > 0.0 {
+            target as u64
+        } else {
+            0
+        };
+        self.replay
+            .seek(target, budget)
+            .map_err(|error| JsError::new(&error))
+    }
+
+    /// The viewer's encoded projection at the tick it stands at.
+    pub fn projection(&self, player: u32) -> Result<Vec<u8>, JsError> {
+        let snapshot = self
+            .replay
+            .zone()
+            .snapshot_for_player(player)
+            .map_err(|error| JsError::new(&error.to_string()))?;
+        mmorpg_protocol::pack_snapshot(&snapshot)
+            .map(|packed| packed.payload)
+            .map_err(|error| JsError::new(&format!("{error:?}")))
+    }
+
+    /// The hit geometry at the tick it stands at, for the hitbox overlay and stick figures.
+    #[wasm_bindgen(js_name = hitboxDebug)]
+    pub fn hitbox_debug(&self) -> Result<tsify::Ts<hitboxes::HitboxView>, JsError> {
+        Ok(hitboxes::view(self.replay.zone()).into_ts()?)
     }
 }
 

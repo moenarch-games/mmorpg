@@ -47,7 +47,9 @@ export class SandboxPanel {
   #host: SandboxHost | null = null;
   #shownFight = "";
 
-  constructor(parent: HTMLElement, private readonly templates: () => readonly SandboxTemplate[], private readonly send: (control: TrainingControl) => void) {
+  /** `beforeAction` runs before each of its actions: it ends a playback (#1784), so they act on the live fight. */
+  constructor(parent: HTMLElement, private readonly templates: () => readonly SandboxTemplate[], private readonly send: (control: TrainingControl) => void,
+    private readonly beforeAction: () => void = () => {}) {
     this.#root.setAttribute("aria-label", "Combat sandbox");
     const section = (name: string, ...children: HTMLElement[]) => {
       const details = node("details", { open: true }, node("summary", {}, name), ...children);
@@ -157,6 +159,7 @@ export class SandboxPanel {
 
   #act(action: () => void): void {
     try {
+      this.beforeAction();
       action();
     } catch (error) {
       this.#status.textContent = error instanceof Error ? error.message : String(error);

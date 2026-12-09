@@ -1,0 +1,182 @@
+import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import { ProjectionDecoder, TICK_HZ, type ProjectionView } from "../replication";
+import { interpolated, type ShownUnits } from "./world-source";
+
+/**
+ * Combat sandbox playback (#1784, Atlas 5.6.i1784): a recorded fight re-simulated by the local host's replay
+ * (`mmorpg_local_host::sandbox_recording::Replay`, the wasm `SandboxReplay`) and drawn instead of the live world.
+ * The replay checks every tick's canonical digest against the recording; a tick that does not reproduce it stops
+ * playback before it and is reported, never drawn. Seeking backwards restores the replay's nearest five-second
+ * restore point and re-simulates forward, a bounded number of ticks a frame.
+ */
+
+/** The subset of a wasm-bindgen `SandboxReplay` playback drives. */
+export type ReplayHandle = {
+  readonly viewer: number;
+  readonly startTick: number;
+  readonly endTick: number;
+  readonly tick: number;
+  readonly limit: number;
+  mismatch(): string | undefined;
+  markers(): string;
+  seek(target: number, budget: number): boolean;
+  projection(player: number): Uint8Array;
+  hitboxDebug(): HitboxView;
+  free(): void;
+};
+
+/** One timeline marker: what happened at `tick` and between whom (`player:1`, `creature:4`, …). */
+export type TimelineMarker = {
+  tick: number; kind: string; source?: string; target?: string; amount?: number; critical?: boolean; ability?: number; detail?: string;
+};
+
+/** The first tick a replay did not reproduce, and why. */
+export type ReplayMismatch = { tick: number; reason: string };
+
+/** Playback speeds the timeline offers, slowest first. */
+export const PLAYBACK_SPEEDS: readonly number[] = [0.1, 0.25, 0.5, 1, 2];
+/** Re-simulated ticks per slice of a frame's seek; slices repeat until the frame's time budget is spent. */
+const SEEK_SLICE = 30;
+/** Wall-clock milliseconds a frame may spend re-simulating. */
+const SEEK_BUDGET_MS = 12;
+
+/** Whether `json` is a sandbox recording (`mmorpg-sandbox-recording`), for loading a file. */
+export function isSandboxRecording(json: string): boolean {
+  try {
+    const parsed = JSON.parse(json) as { format?: unknown };
+    return parsed.format === "mmorpg-sandbox-recording";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A recorded fight played back: a playhead in (fractional) ticks moved by play/pause, speed, seek and step, the
+ * replay brought to it within a frame budget, and the viewer's projection at the replay's tick.
+ */
+export class SandboxPlayback {
+  readonly markers: readonly TimelineMarker[];
+  readonly #replay: ReplayHandle;
+  readonly #decoder = new ProjectionDecoder();
+  readonly #now: () => number;
+  #playhead: number;
+  #playing = false;
+  #speed = 1;
+  #latest: ProjectionView | null = null;
+  #latestTick = -1;
+  #hitboxes: { tick: number; view: HitboxView } | null = null;
+
+  /** `recording` is the recording's JSON, kept for saving and exporting. */
+  constructor(replay: ReplayHandle, readonly recording: string, now: () => number = () => performance.now()) {
+    this.#replay = replay;
+    this.#now = now;
+    this.markers = (JSON.parse(replay.markers()) as TimelineMarker[]).sort((left, right) => left.tick - right.tick);
+    this.#playhead = replay.startTick;
+    this.#bring(this.#playhead, Number.POSITIVE_INFINITY);
+  }
+
+  get start(): number { return this.#replay.startTick; }
+  get end(): number { return this.#replay.endTick; }
+  /** The last tick playback may show: the end, or the tick before a mismatch. */
+  get limit(): number { return this.#replay.limit; }
+  get playhead(): number { return this.#playhead; }
+  /** The replay's tick: the one drawn, which the playhead may still be on its way to. */
+  get tick(): number { return this.#replay.tick; }
+  get playing(): boolean { return this.#playing; }
+  get speed(): number { return this.#speed; }
+  get viewer(): number { return this.#replay.viewer; }
+
+  /** The first tick that did not reproduce the recording, or null. */
+  mismatch(): ReplayMismatch | null {
+    const text = this.#replay.mismatch();
+    return text ? JSON.parse(text) as ReplayMismatch : null;
+  }
+
+  play(): void {
+    if (this.#playhead >= this.limit) { this.#playhead = this.start; }
+    this.#playing = true;
+  }
+
+  pause(): void {
+    this.#playing = false;
+    this.#playhead = Math.round(this.#playhead);
+  }
+
+  toggle(): void {
+    if (this.#playing) { this.pause(); } else { this.play(); }
+  }
+
+  /** Sets the speed, clamped to the offered range. */
+  setSpeed(speed: number): void {
+    this.#speed = Math.min(Math.max(speed, PLAYBACK_SPEEDS[0]!), PLAYBACK_SPEEDS.at(-1)!);
+  }
+
+  /** Moves the playhead to `tick` (clamped); playing goes on from there. */
+  seek(tick: number): void {
+    this.#playhead = Math.min(Math.max(Math.round(tick), this.start), this.limit);
+  }
+
+  /** Pauses and moves `ticks` (±1 for a step) from the tick shown. */
+  step(ticks: number): void {
+    this.#playing = false;
+    this.seek(Math.round(this.#playhead) + ticks);
+  }
+
+  /** The marker after (`direction` 1) or before (-1) the playhead, if any. */
+  nextMarker(direction: 1 | -1, kinds?: ReadonlySet<string>): TimelineMarker | null {
+    const at = Math.round(this.#playhead);
+    const shown = kinds ? this.markers.filter((marker) => kinds.has(marker.kind)) : this.markers;
+    if (direction > 0) { return shown.find((marker) => marker.tick > at) ?? null; }
+    return shown.filter((marker) => marker.tick < at).at(-1) ?? null;
+  }
+
+  /** Moves the playhead by the frame's `deltaSeconds` at the playback speed and brings the replay to it. */
+  advance(deltaSeconds: number): void {
+    if (this.#playing) {
+      this.#playhead = Math.min(this.#playhead + deltaSeconds * TICK_HZ * this.#speed, this.limit);
+      if (this.#playhead >= this.limit) { this.#playing = false; }
+    }
+    this.#bring(Math.ceil(this.#playhead - 1e-6), SEEK_BUDGET_MS);
+  }
+
+  /** The viewer's projection at the replay's tick. */
+  latestProjection(): ProjectionView | null {
+    return this.#latest;
+  }
+
+  /**
+   * What the frame draws: between the tick before the replay's and its own while the playhead is between them (the
+   * presenter samples two ticks behind the newest projection, `elapsedTicks` closer), else the replay's tick exactly.
+   */
+  shown(): ShownUnits {
+    const behind = this.#replay.tick - this.#playhead;
+    return interpolated(this.#playing && behind > 0 && behind < 1 ? 2 - behind : Number.POSITIVE_INFINITY);
+  }
+
+  /** The hit geometry at the replay's tick, for the hitbox overlay and stick figures. */
+  hitboxDebug(): HitboxView {
+    const tick = this.#replay.tick;
+    if (this.#hitboxes?.tick !== tick) { this.#hitboxes = { tick, view: this.#replay.hitboxDebug() }; }
+    return this.#hitboxes.view;
+  }
+
+  dispose(): void {
+    this.#replay.free();
+  }
+
+  /** Re-simulates toward `target` for at most `budgetMs`, then decodes the viewer's projection if the tick moved. */
+  #bring(target: number, budgetMs: number): void {
+    const started = this.#now();
+    while (!this.#replay.seek(target, SEEK_SLICE) && this.#now() - started < budgetMs) { /* the next slice */ }
+    const tick = this.#replay.tick;
+    if (tick !== this.#latestTick) {
+      this.#latest = this.#decoder.local(this.#replay, this.#replay.viewer);
+      this.#latestTick = tick;
+    }
+    // A mismatch found on the way keeps the playhead before it.
+    if (this.#playhead > this.limit) {
+      this.#playhead = this.limit;
+      this.#playing = false;
+    }
+  }
+}

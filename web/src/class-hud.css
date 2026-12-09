@@ -459,6 +459,36 @@
 .training-log { max-height: 6rem; overflow: auto; white-space: pre-line; font-variant-numeric: tabular-nums; }
 .training-panel label { display: block; margin: .3rem 0; }
 
+/* The combat sandbox's recording and playback bar (#1784): top centre, above the world. */
+.sandbox-timeline {
+  position: fixed; left: 50%; top: .6rem; transform: translateX(-50%); z-index: 8;
+  width: min(54rem, 70vw); padding: .4rem .55rem; border: 1px solid #8a7956; border-radius: .4rem;
+  background: rgba(25, 28, 29, .92); color: #eee1bf; font: .78rem/1.3 system-ui, sans-serif; pointer-events: auto;
+}
+.sandbox-timeline:not(.playing-back) { width: auto; }
+.sandbox-timeline button, .sandbox-timeline select { font: inherit; margin: .1rem; }
+.sandbox-timeline-row { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.sandbox-timeline-status { color: #ff8a80; margin-right: .4rem; }
+.sandbox-timeline-clock { min-width: 12rem; font-variant-numeric: tabular-nums; text-align: center; }
+.sandbox-timeline-load input { max-width: 11rem; }
+.sandbox-timeline-track {
+  position: relative; height: 1.4rem; margin: .35rem 0 .2rem; cursor: pointer;
+  background: linear-gradient(#3b3a35, #2a2926); border: 1px solid #5b523e; border-radius: .2rem;
+}
+.sandbox-timeline-limit { position: absolute; top: 0; bottom: 0; right: 0; background: repeating-linear-gradient(45deg, #5a1f1f, #5a1f1f 4px, #3a1515 4px, #3a1515 8px); pointer-events: none; }
+.sandbox-timeline-marks { position: absolute; inset: 0; }
+.sandbox-timeline-mark {
+  position: absolute; top: .2rem; width: .32rem; height: 1rem; margin: 0 !important; padding: 0; border: 0; border-radius: .1rem;
+  transform: translateX(-50%); cursor: pointer;
+}
+.sandbox-timeline-head { position: absolute; top: -.2rem; bottom: -.2rem; width: 2px; background: #ffe28a; box-shadow: 0 0 4px #ffe28a; pointer-events: none; }
+.sandbox-timeline-detail { margin: .15rem 0 0; min-height: 1.1em; font-variant-numeric: tabular-nums; color: #d8cfb5; }
+.sandbox-timeline-problem { margin: .2rem 0 0; color: #ffb4a8; }
+.sandbox-timeline details summary { cursor: pointer; color: #e7cc88; }
+.sandbox-timeline-legend { display: flex; flex-wrap: wrap; gap: .1rem .6rem; }
+.sandbox-timeline-legend label { display: inline-flex; align-items: center; gap: .2rem; }
+.sandbox-timeline-swatch { display: inline-block; width: .6rem; height: .6rem; border-radius: .1rem; }
+
 /* The Interact prompt (#1649) leads the action dock: what E does now, or why it would not. */
 .interact-prompt {
   margin: 0;
