@@ -35,17 +35,21 @@ pub const WHEEL_SECTORS: [&str; 8] = [
 pub const GRAPHICS_QUALITY: &str = "graphics.quality";
 /// The 3D scene's share of the window's resolution, or dynamic, or the preset's (#1383).
 pub const RENDER_SCALE: &str = "graphics.render_scale";
+/// How the world's edges are smoothed (#1791): `msaa` (4×, the default) or `taa`.
+pub const ANTI_ALIASING: &str = "graphics.anti_aliasing";
 const CATALOG: &str = include_str!("../../../content/settings/catalog.json");
 
 pub use crate::graphics::RenderScale;
 
 /// The effective graphics settings: the chosen preset (or the device's suggestion under
-/// `auto`) and the render scale, the player's own or the preset's.
+/// `auto`), the render scale, the player's own or the preset's, and the anti-aliasing.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Graphics {
     pub quality: mmorpg_presentation::quality::GraphicsQuality,
     pub preset: mmorpg_presentation::quality::QualityPreset,
     pub render_scale: RenderScale,
+    /// render-engine's temporal anti-aliasing in place of 4× MSAA (#1791).
+    pub temporal_anti_aliasing: bool,
 }
 
 #[derive(Deserialize)]
@@ -354,6 +358,7 @@ impl Preferences {
             quality,
             preset,
             render_scale,
+            temporal_anti_aliasing: choice(ANTI_ALIASING) == "taa",
         }
     }
 
@@ -846,11 +851,18 @@ mod import_tests {
             RenderScale::Fixed(GraphicsQuality::Low.preset().render_scale as f32),
             "the render scale follows the preset until set"
         );
+        assert!(
+            !automatic.temporal_anti_aliasing,
+            "4× MSAA until TAA is chosen"
+        );
         preferences
             .set(GRAPHICS_QUALITY, SettingValue::Choice("high".into()))
             .unwrap();
         preferences
             .set(RENDER_SCALE, SettingValue::Choice("scale_auto".into()))
+            .unwrap();
+        preferences
+            .set(ANTI_ALIASING, SettingValue::Choice("taa".into()))
             .unwrap();
         let directory = tempfile::tempdir().unwrap();
         preferences.save(directory.path()).unwrap();
@@ -859,5 +871,6 @@ mod import_tests {
         let chosen = restored.graphics(GraphicsQuality::Low);
         assert_eq!(chosen.quality, GraphicsQuality::High);
         assert_eq!(chosen.render_scale, RenderScale::Auto);
+        assert!(chosen.temporal_anti_aliasing);
     }
 }

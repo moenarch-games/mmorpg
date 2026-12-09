@@ -118,8 +118,11 @@ impl SceneRenderer {
     /// The renderer's side of the effective graphics settings (#1383).
     #[cfg(not(target_arch = "wasm32"))]
     fn set_quality(&mut self, graphics: &crate::settings::Graphics) {
-        self.frame
-            .set_quality(&graphics.preset, graphics.render_scale);
+        self.frame.set_quality(
+            &graphics.preset,
+            graphics.render_scale,
+            graphics.temporal_anti_aliasing,
+        );
     }
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn resize(&mut self, width: u32, height: u32) {
@@ -525,9 +528,19 @@ async fn offscreen(
 async fn readback_each(
     frames: impl IntoIterator<Item = (WorldFrame, CameraView)>,
     size: [u32; 2],
+    temporal_anti_aliasing: bool,
     mut each: impl FnMut(usize, Vec<u8>),
 ) -> Result<(), ClientError> {
     let (mut renderer, texture) = offscreen(size).await?;
+    if temporal_anti_aliasing {
+        let quality = mmorpg_presentation::quality::GraphicsQuality::High;
+        renderer.set_quality(&crate::settings::Graphics {
+            quality,
+            preset: *quality.preset(),
+            render_scale: RenderScale::Fixed(1.),
+            temporal_anti_aliasing,
+        });
+    }
     let view = texture.create_view(&Default::default());
     for (index, (frame, camera)) in frames.into_iter().enumerate() {
         renderer.render(&view, &frame, &[], camera, None)?;
@@ -920,9 +933,30 @@ mod tests {
             let instance = wgpu::Instance::default();
             let adapter = instance.request_adapter(&Default::default()).await.unwrap();
             let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+            let started = Instant::now();
             let mut renderer = SceneRenderer::new(&adapter, format, size[0], size[1])
                 .await
                 .unwrap();
+            let created = started.elapsed();
+            // `MMORPG_PROFILE_AA=taa` anti-aliases temporally (#1791), its pipelines warmed up
+            // after the renderer's own as the player's setting is; `startup` prints both
+            // warm-ups (with an empty driver shader cache, a first launch's).
+            let taa = std::env::var("MMORPG_PROFILE_AA").is_ok_and(|aa| aa == "taa");
+            let started = Instant::now();
+            if taa {
+                let quality = mmorpg_presentation::quality::GraphicsQuality::High;
+                renderer.set_quality(&crate::settings::Graphics {
+                    quality,
+                    preset: *quality.preset(),
+                    render_scale: crate::settings::RenderScale::Fixed(1.),
+                    temporal_anti_aliasing: true,
+                });
+            }
+            println!(
+                "startup renderer_ms={:.0} anti_aliasing_ms={:.0}",
+                created.as_secs_f64() * 1e3,
+                started.elapsed().as_secs_f64() * 1e3
+            );
             let target = renderer.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("frame time"),
                 size: wgpu::Extent3d {
@@ -951,6 +985,7 @@ mod tests {
                     quality,
                     preset,
                     render_scale: crate::settings::RenderScale::Fixed(preset.render_scale as f32),
+                    temporal_anti_aliasing: taa,
                 });
                 world.set_lod_bias(preset.lod_bias);
                 presentation.set_lod_bias(preset.lod_bias);
@@ -975,7 +1010,9 @@ mod tests {
             // meadow grass and flowers, `floors=<four digits>` sets the coarsest level settled
             // nature casts per sun cascade, `shafts=off|half|full`, `ssao=off|low|medium|high`
             // and `phase3=off` override the preset, `figlods=off` draws dressed figures at lod0
-            // (#1735), `detail=off` draws kit stone without its detail normals and moss (#1745);
+            // (#1735), `detail=off` draws kit stone without its detail normals and moss (#1745),
+            // `aa=taa|msaa` anti-aliases temporally or by 4× MSAA and `crown=off` draws trees
+            // without their crown volume (#1791);
             // an empty variant is the shipped frame. An
             // area's art pass before it (#1750): `hide=<x0>/<z0>/<x1>/<z1>` leaves out the meadow
             // and old-growth kits' placements in that rectangle (metres), `mist=<path>` draws the
@@ -1022,6 +1059,8 @@ mod tests {
                                         "backlight" => review.backlight = Some(value != "off"),
                                         "figlods" => review.figure_lods = value != "off",
                                         "detail" => review.surface_detail = value != "off",
+                                        "aa" => review.taa = Some(value == "taa"),
+                                        "crown" => review.crown = value != "off",
                                         "animals" => animals = value != "off",
                                         "hide" => {
                                             let rect: Vec<f32> = value
@@ -2014,7 +2053,8 @@ mod tests {
     /// `eye` and `target` in metres, its time `at` in seconds and optionally the `hour` from it
     /// on) in full motion, the ambient
     /// animals walking and the particles drifting, as `frame-NNNN.png` in `MMORPG_REVIEW_WALK`;
-    /// `ffmpeg -framerate <fps> -i frame-%04d.png` makes the recording.
+    /// `ffmpeg -framerate <fps> -i frame-%04d.png` makes the recording. `"antiAliasing": "taa"`
+    /// records it under temporal anti-aliasing (#1791).
     #[test]
     #[ignore = "requires a GPU; manual review evidence"]
     fn review_walk_frames() {
@@ -2131,16 +2171,21 @@ mod tests {
                 }
                 (frame, view)
             });
-            readback_each(frames, size, |index, pixels| {
-                image::save_buffer(
-                    directory.join(format!("frame-{index:04}.png")),
-                    &pixels,
-                    size[0],
-                    size[1],
-                    image::ExtendedColorType::Rgba8,
-                )
-                .unwrap();
-            })
+            readback_each(
+                frames,
+                size,
+                walk["antiAliasing"] == "taa",
+                |index, pixels| {
+                    image::save_buffer(
+                        directory.join(format!("frame-{index:04}.png")),
+                        &pixels,
+                        size[0],
+                        size[1],
+                        image::ExtendedColorType::Rgba8,
+                    )
+                    .unwrap();
+                },
+            )
             .await
             .unwrap();
             println!("saved {count} frames in {}", directory.display());
@@ -2413,6 +2458,7 @@ mod tests {
                             quality,
                             preset,
                             render_scale: RenderScale::Fixed(scale),
+                            temporal_anti_aliasing: false,
                         });
                         if phase == 0 {
                             renderer.frame.show_phase0(shown);
@@ -2446,6 +2492,7 @@ mod tests {
                                 renderer.frame.set_quality(
                                     &preset,
                                     RenderScale::Fixed(scale * steps[sample / 20 % 4]),
+                                    false,
                                 );
                             }
                             let began = Instant::now();

@@ -92,6 +92,10 @@ pub struct Species {
     pub stiffness: f32,
     /// How much noise breaks up the edges of the coverage, 0 to 1.
     pub edge_noise: f32,
+    /// The share of broad blades, 0 to 1 (render-engine #341): a few blades per clump grow
+    /// twice as wide and a little shorter and darker, like the broader leaves among a meadow's
+    /// grasses.
+    pub broad_blades: f32,
 }
 
 impl Species {
@@ -131,6 +135,7 @@ pub const SPECIES: [Species; 4] = [
         root_occlusion: 0.6,
         stiffness: 1.2,
         edge_noise: 0.55,
+        broad_blades: 0.06,
     },
     // Tall meadow grass, in drifts and on the banks (`grass-tall`, 0.9 m).
     Species {
@@ -151,6 +156,7 @@ pub const SPECIES: [Species; 4] = [
         root_occlusion: 0.65,
         stiffness: 0.9,
         edge_noise: 0.55,
+        broad_blades: 0.06,
     },
     // Tussocks: tight clumps of arching, bluer blades in the hollows and at the water
     // (`grass-clump`, 0.6 m).
@@ -172,6 +178,7 @@ pub const SPECIES: [Species; 4] = [
         root_occlusion: 0.7,
         stiffness: 1.1,
         edge_noise: 0.7,
+        broad_blades: 0.,
     },
     // Dry grass: straw-touched patches on the sunny slopes and the high ground (`grass-dry`,
     // 0.55 m), olive rather than pale.
@@ -193,6 +200,7 @@ pub const SPECIES: [Species; 4] = [
         root_occlusion: 0.6,
         stiffness: 0.85,
         edge_noise: 0.5,
+        broad_blades: 0.03,
     },
 ];
 

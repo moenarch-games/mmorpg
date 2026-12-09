@@ -33,6 +33,15 @@ pub fn plant_kind(key: &str) -> Option<PlantKind> {
     }
 }
 
+/// Whether an entry's leaves fill a crown (render-engine #342, #1791): the nature bundle's trees
+/// and bushes and the old-growth kit's ancient trees shade their foliage as one soft mass with a
+/// lit and a shaded side, a dark interior, a leaf sheen and a rim glowing against a low sun.
+#[must_use]
+pub fn has_crown(key: &str) -> bool {
+    matches!(plant_kind(key), Some(PlantKind::Tree | PlantKind::Bush))
+        || key.starts_with("greyhaven-old-growth.kit.ancient-")
+}
+
 /// How one plant answers the wind, in metres at full strength (render-engine `FoliageWind`):
 /// the main bend at the top (`sway`), reached at `height` over the plant's origin, a branch bob
 /// and a leaf flutter along the normal.

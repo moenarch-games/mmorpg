@@ -218,6 +218,24 @@
       "eye": [66, 16, 150],
       "target": [100, 2, 184],
       "hour": 15
+    },
+    {
+      "name": "forest-edge",
+      "note": "Wolfrun Woods' edge over the brook: broadleaf and conifer crowns near and far, their crown volume (#1791)",
+      "eye": [-41, 16, 16],
+      "target": [-69, 13, 0]
+    },
+    {
+      "name": "crag-highland",
+      "note": "A highland crag's outcrops in the meadow, near and far: their levels baked from full detail (#1791)",
+      "eye": [30, 42, -262],
+      "target": [14, 34, -297]
+    },
+    {
+      "name": "crag-basin",
+      "note": "The basin's north spire under its cliffs, close: the outcrop's full detail baked in object space (#1791)",
+      "eye": [-18, 8, -22],
+      "target": [-38, 2, -40]
     }
   ]
 }

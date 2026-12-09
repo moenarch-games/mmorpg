@@ -352,11 +352,12 @@ export class GpuWorld {
 
   /**
    * The graphics settings (#1383): the preset (shadows, scenery levels of detail, ambient particles), the world detail
-   * (ambient creatures) and the render scale, which the frame renderer applies inside the canvas (`auto`: dynamic).
+   * (ambient creatures), the render scale, which the frame renderer applies inside the canvas (`auto`: dynamic), and
+   * the anti-aliasing (#1791: temporal or 4× MSAA).
    */
-  setGraphicsQuality({ graphicsQuality, worldDetail, renderScale }: GraphicsPreferences): void {
+  setGraphicsQuality({ graphicsQuality, worldDetail, renderScale, temporalAntiAliasing }: GraphicsPreferences): void {
     try {
-      this.#renderer.setGraphicsQuality(graphicsQuality, worldDetail, renderScale === "auto" ? 0 : renderScale);
+      this.#renderer.setGraphicsQuality(graphicsQuality, worldDetail, renderScale === "auto" ? 0 : renderScale, temporalAntiAliasing);
     } catch (error) {
       console.warn("The WebGPU world refused the graphics settings.", error);
     }

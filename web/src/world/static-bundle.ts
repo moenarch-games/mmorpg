@@ -148,7 +148,8 @@ const TANGENT_SLICE_MS = 8;
 /**
  * Generates the tangents a glTF leaves to its consumer: a normal-mapped primitive without `TANGENT` gets them computed
  * in MikkTSpace, as glTF prescribes and as the native client does (`crate::nature`), since `LitMaterial` applies a
- * normal map only through the mesh's tangents. Every other primitive keeps what the producer shipped.
+ * normal map only through the mesh's tangents. An object-space map (a level baked from full detail, its glTF `extras`,
+ * #1791) needs none. Every other primitive keeps what the producer shipped.
  */
 export async function generateMissingTangents(gltfs: readonly GLTF[]): Promise<void> {
   const meshes: THREE.Mesh[] = [];
@@ -157,7 +158,8 @@ export async function generateMissingTangents(gltfs: readonly GLTF[]): Promise<v
       if (!(object instanceof THREE.Mesh)) { return; }
       const materials = (Array.isArray(object.material) ? object.material : [object.material]) as THREE.MeshStandardMaterial[];
       const geometry = object.geometry as THREE.BufferGeometry;
-      if (materials.some((material) => material.normalMap) && !geometry.hasAttribute("tangent")
+      const tangentSpace = (material: THREE.MeshStandardMaterial) => material.normalMap && material.userData?.["normalMapSpace"] !== "object";
+      if (materials.some(tangentSpace) && !geometry.hasAttribute("tangent")
         && geometry.hasAttribute("uv") && geometry.hasAttribute("normal")) {
         meshes.push(object);
       }
