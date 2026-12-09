@@ -755,24 +755,22 @@ impl LocalZoneHost {
     /// Moves trainees into and out of the combat sandbox (#1783) by the same freeze, stage and
     /// activate a depths entry uses, with no second authority to fence: this host plays one zone
     /// at a time. The sandbox is private and never reported to a run directory; leaving restores
-    /// the record that entered.
+    /// the record that entered. One move a tick, as the zone changes with it: one sandbox at a
+    /// time, so another trainee's ask is refused and may be made again.
     fn settle_sandbox(&mut self) -> Result<(), LocalZoneError> {
-        for (player, motion) in self.zone.take_sandbox_moves() {
-            match motion {
-                SandboxMove::Enter if self.sandbox.is_none() => self.enter_sandbox(player)?,
-                SandboxMove::Leave
-                    if self
-                        .sandbox
-                        .as_ref()
-                        .is_some_and(|session| session.player == player) =>
-                {
-                    self.leave_sandbox()?;
-                }
-                SandboxMove::Enter | SandboxMove::Leave => {}
-            }
-            return Ok(()); // The zone changed; the rest wait for the next tick.
+        let mut moves = self.zone.take_sandbox_moves().into_iter();
+        let Some((player, motion)) = moves.next() else {
+            return Ok(());
+        };
+        for (other, _) in moves {
+            self.refuse_move(other)?;
         }
-        Ok(())
+        let in_sandbox = self.sandbox.as_ref().map(|session| session.player);
+        match motion {
+            SandboxMove::Enter if in_sandbox.is_none() => self.enter_sandbox(player),
+            SandboxMove::Leave if in_sandbox == Some(player) => self.leave_sandbox(),
+            SandboxMove::Enter | SandboxMove::Leave => self.refuse_move(player),
+        }
     }
 
     fn enter_sandbox(&mut self, player: PlayerId) -> Result<(), LocalZoneError> {
