@@ -62,10 +62,13 @@ const KNOWN: &[(&str, &str, &str)] = &[
     // fitted forearm moves faster than the strike track's keys three ticks apart follow.
     ("Humanoid holding TwoHanded", "strike-Second", "hurt.outside"),
     ("Humanoid holding TwoHanded", "strike-Finisher", "hurt.outside"),
-    // #1802 lands the sword's chain strikes after 0.2 s: the stand-in Sword_Regular_A's wind-up,
-    // played faster than authored, sits 14 cm off the zone's frame four ticks before contact.
-    // asset-tooling#1066's arc clips are authored to that timing and replace it.
+    // #1802's arc clips (asset-tooling#1066): the wind-ups of Sword_Arc_A and _B sit 17 and 23 cm
+    // off the zone's frame four ticks before contact, B's fast cut leaves the arm's volume outside
+    // the forearm a tick after it, and A's follow-through fits at p95 10 cm (limit 9).
     ("Humanoid holding Sword", "strike-First", "strike"),
+    ("Humanoid holding Sword", "strike-First", "hurt.p95"),
+    ("Humanoid holding Sword", "strike-Second", "hurt.outside"),
+    ("Humanoid holding Sword", "strike-Second", "strike"),
     ("Rat", "walk", "hurt.outside"),
     ("Rat", "run", "hurt.max"),
     ("Rat", "run", "hurt.outside"),
