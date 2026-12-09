@@ -25,19 +25,28 @@ export type SandboxHost = {
   setFight(fight: SandboxFight): void;
   /** Starts the same fight again from the same seed. */
   reset(): void;
+  /**
+   * The recording of the fight being fought (#1784, `mmorpg-sandbox-recording` JSON), or of the one before it with
+   * `previous`; null without one.
+   */
+  recording(previous?: boolean): string | null;
 };
 
 /** The sandbox calls of a wasm-bindgen `LocalZone`. */
-export type SandboxZone = { sandboxFight?(): string; setSandboxFight?(fight: string): void; resetSandbox?(): void };
+export type SandboxZone = {
+  sandboxFight?(): string; setSandboxFight?(fight: string): void; resetSandbox?(): void;
+  sandboxRecording?(): string | undefined; previousSandboxRecording?(): string | undefined;
+};
 
 /** The sandbox host of a page-hosted `zone`, or null without one. */
 export function sandboxHost(zone: SandboxZone | null): SandboxHost | null {
-  const { sandboxFight, setSandboxFight, resetSandbox } = zone ?? {};
+  const { sandboxFight, setSandboxFight, resetSandbox, sandboxRecording, previousSandboxRecording } = zone ?? {};
   if (!zone || !sandboxFight || !setSandboxFight || !resetSandbox) return null;
   return {
     state: () => JSON.parse(sandboxFight.call(zone)) as SandboxState,
     setFight: (fight) => setSandboxFight.call(zone, JSON.stringify(fight)),
     reset: () => resetSandbox.call(zone),
+    recording: (previous = false) => (previous ? previousSandboxRecording : sandboxRecording)?.call(zone) ?? null,
   };
 }
 

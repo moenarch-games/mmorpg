@@ -1,0 +1,915 @@
+//! Combat sandbox recordings and their playback (#1784, Atlas 5.6.i1784).
+//!
+//! Every fight in the combat sandbox ([`crate::sandbox`]) is recorded as it is played: the
+//! sandbox zone's canonical snapshot when the fight started, every command applied to it (the
+//! trainee's and the sparring partner's) with the tick, player and sequence it was applied at,
+//! the canonical digest after every tick, and the timeline's markers read from the fighters'
+//! events. A [`Recording`] carries the fight and the world seed too, so it names its setup.
+//!
+//! A [`Replay`] plays a recording back in a second, private sandbox zone: it restores the start
+//! and applies the recorded commands through the same zone calls, checking every tick's digest
+//! against the recording. It keeps a restore point every [`CHECKPOINT_TICKS`], so seeking
+//! backwards restores the nearest one and re-simulates forward; a tick whose digest differs
+//! stops playback before it and is reported, never drawn. Memory stays bounded: a digest a tick
+//! and a canonical snapshot every five seconds, never every projection.
+//!
+//! It owns no rules: commands go through `ZoneSimulation::apply_command`, ticks through
+//! `advance_tick`, and the host's own sandbox settlement is mirrored exactly (moves refused,
+//! except the trainee's leave that ended a recording).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use mmorpg_core::sandbox::SandboxMove;
+use mmorpg_core::{EntityRef, ErrorCode, PlayerId, ZoneContent, ZoneEvent, ZoneSimulation};
+use mmorpg_protocol::{
+    PROTOCOL_ID, decode_canonical_snapshot, decode_observed_command, encode_canonical_snapshot,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::sandbox::Fight;
+
+/// The `format` of an exported recording.
+pub const RECORDING_FORMAT: &str = "mmorpg-sandbox-recording";
+/// Ticks between a replay's restore points: five seconds.
+pub const CHECKPOINT_TICKS: u64 = 5 * mmorpg_core::TICK_HZ as u64;
+/// The longest recording: thirty minutes of ticks. A longer fight stops recording there.
+pub const MAX_RECORDING_TICKS: u64 = 30 * 60 * mmorpg_core::TICK_HZ as u64;
+/// At most this many commands and markers in one recording.
+const MAX_COMMANDS: usize = 400_000;
+const MAX_MARKERS: usize = 100_000;
+
+/// One command applied to the sandbox zone.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecordedCommand {
+    /// The zone's tick when it was applied; it acts in the next tick.
+    pub tick: u64,
+    pub player: PlayerId,
+    pub sequence: u32,
+    /// The command-wire bytes, as hex.
+    #[serde(with = "hex_bytes")]
+    pub bytes: Vec<u8>,
+}
+
+/// One timeline event (#1784): what happened, at which tick, between which units. Rich enough
+/// for a per-hit inspector (#1785) to find the decision it stands for.
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Marker {
+    /// The tick whose events held it.
+    pub tick: u64,
+    /// `hit`, `miss`, `dodge`, `block`, `guard-break`, `absorb`, `clash`, `cast-start`, `cast`,
+    /// `interrupt`, `status-on`, `status-off`, `heal`, `death`, `attack`, `flank` or `reward`.
+    pub kind: String,
+    /// The acting unit, `player:1`, `creature:4`, …
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amount: Option<u16>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub critical: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ability: Option<u32>,
+    /// The rest of the event: an attack's family and contact, a block's lane, an aura's length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// Why a recording stopped.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ending {
+    /// Still recording.
+    #[default]
+    Live,
+    /// The trainee left the sandbox at its last tick.
+    Left,
+    /// The fight was reset or replaced.
+    Reset,
+    /// It reached [`MAX_RECORDING_TICKS`].
+    Full,
+}
+
+/// A recorded sandbox fight (#1784), as it is saved and exported.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Recording {
+    pub format: String,
+    /// The fight it started as and the world seed (decimal): its setup.
+    pub fight: Fight,
+    pub seed: String,
+    /// The sandbox content's revision (16 hex digits) and the command protocol.
+    pub content_revision: String,
+    pub protocol_id: u32,
+    /// The trainee, whose projection playback draws, and its sparring partner.
+    pub viewer: PlayerId,
+    #[serde(default)]
+    pub partner: Option<PlayerId>,
+    pub start_tick: u64,
+    /// The last recorded tick.
+    pub end_tick: u64,
+    pub ending: Ending,
+    /// The sandbox zone's canonical snapshot at `start_tick`, as hex.
+    #[serde(with = "hex_bytes")]
+    pub start: Vec<u8>,
+    pub commands: Vec<RecordedCommand>,
+    /// The canonical digest after each tick from `start_tick` through `end_tick`, 16 hex digits
+    /// each, concatenated.
+    pub digests: String,
+    pub markers: Vec<Marker>,
+}
+
+impl Recording {
+    /// Parses an exported recording.
+    pub fn parse(json: &str) -> Result<Self, String> {
+        let recording: Self =
+            serde_json::from_str(json).map_err(|error| format!("recording: {error}"))?;
+        if recording.format != RECORDING_FORMAT {
+            return Err(format!(
+                "a {RECORDING_FORMAT} is needed, not {:?}",
+                recording.format
+            ));
+        }
+        Ok(recording)
+    }
+
+    /// The digest after each tick, oldest first.
+    fn digest_list(&self) -> Result<Vec<u64>, String> {
+        let text = self.digests.as_bytes();
+        if !text.len().is_multiple_of(16) {
+            return Err("the recording's digests are malformed".to_owned());
+        }
+        text.chunks(16)
+            .map(|chunk| {
+                std::str::from_utf8(chunk)
+                    .ok()
+                    .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+                    .ok_or_else(|| "the recording's digests are malformed".to_owned())
+            })
+            .collect()
+    }
+}
+
+/// 64-bit FNV-1a of a canonical snapshot, as the Action Lab's digest.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+fn canonical(zone: &ZoneSimulation) -> Result<Vec<u8>, String> {
+    let snapshot = zone.snapshot().map_err(|error| error.to_string())?;
+    encode_canonical_snapshot(&snapshot).map_err(|error| format!("{error:?}"))
+}
+
+fn unit(entity: EntityRef) -> String {
+    let (kind, id) = match entity {
+        EntityRef::Player(id) => ("player", id),
+        EntityRef::Creature(id) => ("creature", id.get()),
+        EntityRef::Npc(id) => ("npc", id.get()),
+        EntityRef::Minion(id) => ("minion", id.get()),
+    };
+    format!("{kind}:{id}")
+}
+
+/// The timeline marker of one event, or `None` for one the timeline does not show.
+#[must_use]
+pub fn marker(tick: u64, event: ZoneEvent) -> Option<Marker> {
+    let mut marker = Marker {
+        tick,
+        kind: String::new(),
+        source: None,
+        target: None,
+        amount: None,
+        critical: false,
+        ability: None,
+        detail: None,
+    };
+    let pair = |marker: &mut Marker, source: EntityRef, target: EntityRef| {
+        marker.source = Some(unit(source));
+        marker.target = Some(unit(target));
+    };
+    let kind = match event {
+        ZoneEvent::DamageDealt {
+            source,
+            target,
+            amount,
+            critical,
+        }
+        | ZoneEvent::DamageTaken {
+            source,
+            target,
+            amount,
+            critical,
+        } => {
+            pair(&mut marker, source, target);
+            marker.amount = Some(amount);
+            marker.critical = critical;
+            "hit"
+        }
+        ZoneEvent::TrapHit { target, amount, .. } => {
+            marker.target = Some(unit(target));
+            marker.amount = Some(amount);
+            "hit"
+        }
+        ZoneEvent::Miss { source, target } => {
+            pair(&mut marker, source, target);
+            "miss"
+        }
+        ZoneEvent::Evade { source, target } => {
+            pair(&mut marker, source, target);
+            "dodge"
+        }
+        ZoneEvent::Blocked {
+            source,
+            target,
+            lane,
+            amount,
+        } => {
+            pair(&mut marker, source, target);
+            marker.amount = Some(amount);
+            marker.detail = Some(format!("{lane:?}"));
+            "block"
+        }
+        ZoneEvent::GuardBroken {
+            source,
+            target,
+            lane,
+            ticks,
+        } => {
+            pair(&mut marker, source, target);
+            marker.detail = Some(format!("{lane:?}, guard back in {ticks} ticks"));
+            "guard-break"
+        }
+        ZoneEvent::Absorbed {
+            source,
+            target,
+            amount,
+        } => {
+            pair(&mut marker, source, target);
+            marker.amount = Some(amount);
+            "absorb"
+        }
+        ZoneEvent::Clashed {
+            source,
+            target,
+            kind,
+        } => {
+            pair(&mut marker, source, target);
+            marker.detail = Some(format!("{kind:?}"));
+            "clash"
+        }
+        ZoneEvent::CastStarted {
+            source,
+            target,
+            ability,
+            ticks,
+        } => {
+            marker.source = Some(unit(source));
+            marker.target = target.map(unit);
+            marker.ability = Some(ability.get());
+            marker.detail = Some(format!("{ticks} ticks"));
+            "cast-start"
+        }
+        ZoneEvent::AbilityUsed {
+            source,
+            target,
+            ability,
+        } => {
+            marker.source = Some(unit(source));
+            marker.target = target.map(unit);
+            marker.ability = Some(ability.get());
+            "cast"
+        }
+        ZoneEvent::Interrupted {
+            source,
+            target,
+            ability,
+        } => {
+            marker.source = source.map(unit);
+            marker.target = Some(unit(target));
+            marker.ability = Some(ability.get());
+            "interrupt"
+        }
+        ZoneEvent::AuraApplied {
+            source,
+            target,
+            ability,
+            ticks,
+        } => {
+            pair(&mut marker, source, target);
+            marker.ability = Some(ability.get());
+            marker.detail = Some(format!("{ticks} ticks"));
+            "status-on"
+        }
+        ZoneEvent::AuraRemoved {
+            source,
+            target,
+            ability,
+        } => {
+            pair(&mut marker, source, target);
+            marker.ability = Some(ability.get());
+            "status-off"
+        }
+        ZoneEvent::Healed {
+            source,
+            target,
+            ability,
+            amount,
+        } => {
+            pair(&mut marker, source, target);
+            marker.ability = Some(ability.get());
+            marker.amount = Some(amount);
+            "heal"
+        }
+        ZoneEvent::Died { entity, killer } => {
+            marker.source = killer.map(unit);
+            marker.target = Some(unit(entity));
+            "death"
+        }
+        ZoneEvent::StrikeBegan {
+            source,
+            family,
+            variant,
+            contact,
+            ..
+        } => {
+            marker.source = Some(unit(source));
+            marker.detail = Some(format!(
+                "{family:?} {variant:?}, contact in {contact} ticks"
+            ));
+            "attack"
+        }
+        ZoneEvent::SwingBegan {
+            source,
+            ability,
+            startup,
+            active,
+            ..
+        } => {
+            marker.source = Some(unit(source));
+            marker.ability = Some(ability.get());
+            marker.detail = Some(format!("wind-up {startup} ticks, sweep {active}"));
+            "attack"
+        }
+        ZoneEvent::CreatureAttackBegan {
+            source,
+            attack,
+            contact,
+        } => {
+            marker.source = Some(unit(source));
+            marker.detail = Some(format!("{attack:?}, contact in {contact} ticks"));
+            "attack"
+        }
+        ZoneEvent::Flanked { source, target } => {
+            pair(&mut marker, source, target);
+            "flank"
+        }
+        ZoneEvent::StrikeRewarded {
+            source,
+            reward,
+            ticks,
+        } => {
+            marker.source = Some(unit(source));
+            marker.detail = Some(format!("{reward:?} for {ticks} ticks"));
+            "reward"
+        }
+        _ => return None,
+    };
+    marker.kind = kind.to_owned();
+    Some(marker)
+}
+
+/// The markers of the tick `zone` just ran, from what `fighters` heard; one each when both
+/// heard the same thing (a hit is dealt to one and taken by the other).
+fn tick_markers(zone: &ZoneSimulation, fighters: &[PlayerId]) -> Vec<Marker> {
+    let tick = zone.current_tick();
+    let mut seen = BTreeSet::new();
+    let mut markers = Vec::new();
+    for &fighter in fighters {
+        for &event in zone.player_events(fighter) {
+            if let Some(marker) = marker(tick, event)
+                && seen.insert(marker.clone())
+            {
+                markers.push(marker);
+            }
+        }
+    }
+    markers
+}
+
+/// The live recording of a sandbox fight, kept by the local host while the trainee fights.
+#[derive(Debug)]
+pub(crate) struct Recorder {
+    recording: Recording,
+    digests: Vec<u64>,
+}
+
+impl Recorder {
+    /// Starts recording the fight `zone` stands at now.
+    pub(crate) fn start(
+        zone: &ZoneSimulation,
+        fight: &Fight,
+        seed: u64,
+        viewer: PlayerId,
+        partner: Option<PlayerId>,
+    ) -> Result<Self, String> {
+        let start = canonical(zone)?;
+        let digest = fnv1a(&start);
+        let tick = zone.current_tick();
+        Ok(Self {
+            recording: Recording {
+                format: RECORDING_FORMAT.to_owned(),
+                fight: fight.clone(),
+                seed: seed.to_string(),
+                content_revision: format!("{:016x}", zone.content().revision()),
+                protocol_id: PROTOCOL_ID,
+                viewer,
+                partner,
+                start_tick: tick,
+                end_tick: tick,
+                ending: Ending::Live,
+                start,
+                commands: Vec::new(),
+                digests: String::new(),
+                markers: Vec::new(),
+            },
+            digests: vec![digest],
+        })
+    }
+
+    pub(crate) fn live(&self) -> bool {
+        self.recording.ending == Ending::Live
+    }
+
+    /// Records a command `zone` just applied.
+    pub(crate) fn command(&mut self, tick: u64, player: PlayerId, sequence: u32, bytes: &[u8]) {
+        if !self.live() {
+            return;
+        }
+        if self.recording.commands.len() >= MAX_COMMANDS {
+            self.recording.ending = Ending::Full;
+            return;
+        }
+        self.recording.commands.push(RecordedCommand {
+            tick,
+            player,
+            sequence,
+            bytes: bytes.to_vec(),
+        });
+    }
+
+    /// What the tick `zone` just finished adds: its markers and digest. `None` once recorded.
+    pub(crate) fn tick_record(
+        &self,
+        zone: &ZoneSimulation,
+    ) -> Result<Option<(Vec<Marker>, u64)>, String> {
+        let tick = zone.current_tick();
+        if !self.live() || tick <= self.recording.end_tick {
+            return Ok(None);
+        }
+        let fighters: Vec<PlayerId> = [Some(self.recording.viewer), self.recording.partner]
+            .into_iter()
+            .flatten()
+            .collect();
+        Ok(Some((
+            tick_markers(zone, &fighters),
+            fnv1a(&canonical(zone)?),
+        )))
+    }
+
+    /// Keeps a tick's record from [`Self::tick_record`].
+    pub(crate) fn commit(&mut self, tick: u64, (markers, digest): (Vec<Marker>, u64)) {
+        let room = MAX_MARKERS.saturating_sub(self.recording.markers.len());
+        self.recording
+            .markers
+            .extend(markers.into_iter().take(room));
+        self.digests.push(digest);
+        self.recording.end_tick = tick;
+        if tick - self.recording.start_tick >= MAX_RECORDING_TICKS {
+            self.recording.ending = Ending::Full;
+        }
+    }
+
+    /// Records the tick `zone` just finished.
+    pub(crate) fn finish_tick(&mut self, zone: &ZoneSimulation) -> Result<(), String> {
+        if let Some(record) = self.tick_record(zone)? {
+            self.commit(zone.current_tick(), record);
+        }
+        Ok(())
+    }
+
+    /// Stops recording, for `ending`.
+    pub(crate) fn end(&mut self, ending: Ending) {
+        if self.live() {
+            self.recording.ending = ending;
+        }
+    }
+
+    /// The recording so far: commands applied after its last tick are left out, as no tick
+    /// of it ran them yet.
+    pub(crate) fn recording(&self) -> Recording {
+        let mut recording = self.recording.clone();
+        let end = recording.end_tick;
+        recording.commands.retain(|command| command.tick < end);
+        recording.digests = self
+            .digests
+            .iter()
+            .map(|digest| format!("{digest:016x}"))
+            .collect();
+        recording
+    }
+}
+
+/// Why playback stopped before a tick.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Mismatch {
+    /// The first tick that did not reproduce the recording.
+    pub tick: u64,
+    pub reason: String,
+}
+
+/// A recording played back (#1784): a private sandbox zone restored from the recording's start
+/// and driven by its commands, every tick checked against the recorded digest.
+pub struct Replay {
+    recording: Recording,
+    digests: Vec<u64>,
+    content: Arc<ZoneContent>,
+    zone: ZoneSimulation,
+    /// The next recorded command to apply.
+    next: usize,
+    /// Canonical snapshots every [`CHECKPOINT_TICKS`] from the start, by tick.
+    restore: BTreeMap<u64, Vec<u8>>,
+    mismatch: Option<Mismatch>,
+}
+
+impl Replay {
+    /// Prepares `recording` for playback at its first tick. Fails for a recording of another
+    /// protocol or content, or a malformed one.
+    pub fn new(recording: Recording) -> Result<Self, String> {
+        if recording.protocol_id != PROTOCOL_ID {
+            return Err(format!(
+                "the recording's commands are protocol {:#08x}, this build reads {PROTOCOL_ID:#08x}",
+                recording.protocol_id
+            ));
+        }
+        let content = mmorpg_core::sandbox::content(&recording.fight.opponents())
+            .map_err(|error| error.to_string())?;
+        let revision = format!("{:016x}", content.revision());
+        if revision != recording.content_revision {
+            return Err(format!(
+                "the recording is of content {}, this build's sandbox is {revision}",
+                recording.content_revision
+            ));
+        }
+        let digests = recording.digest_list()?;
+        let span = recording
+            .end_tick
+            .checked_sub(recording.start_tick)
+            .ok_or("the recording ends before it starts")?;
+        if digests.len() as u64 != span + 1 {
+            return Err("the recording's digests do not cover its ticks".to_owned());
+        }
+        if recording
+            .commands
+            .windows(2)
+            .any(|pair| pair[0].tick > pair[1].tick)
+            || recording.commands.iter().any(|command| {
+                command.tick < recording.start_tick || command.tick >= recording.end_tick
+            })
+        {
+            return Err("the recording's commands are out of order".to_owned());
+        }
+        let zone = restore(&recording.start, &content)?;
+        if zone.current_tick() != recording.start_tick || fnv1a(&recording.start) != digests[0] {
+            return Err("the recording's start does not match its first digest".to_owned());
+        }
+        let mut restore_points = BTreeMap::new();
+        restore_points.insert(recording.start_tick, recording.start.clone());
+        Ok(Self {
+            recording,
+            digests,
+            content,
+            zone,
+            next: 0,
+            restore: restore_points,
+            mismatch: None,
+        })
+    }
+
+    #[must_use]
+    pub const fn recording(&self) -> &Recording {
+        &self.recording
+    }
+
+    #[must_use]
+    pub const fn zone(&self) -> &ZoneSimulation {
+        &self.zone
+    }
+
+    #[must_use]
+    pub const fn tick(&self) -> u64 {
+        self.zone.current_tick()
+    }
+
+    #[must_use]
+    pub const fn mismatch(&self) -> Option<&Mismatch> {
+        self.mismatch.as_ref()
+    }
+
+    /// The last tick playback may show: the recording's end, or the tick before a mismatch.
+    #[must_use]
+    pub fn limit(&self) -> u64 {
+        self.mismatch
+            .as_ref()
+            .map_or(self.recording.end_tick, |mismatch| {
+                mismatch.tick.saturating_sub(1)
+            })
+    }
+
+    /// How many restore points it holds: bounded by the recording's length.
+    #[must_use]
+    pub fn restore_points(&self) -> usize {
+        self.restore.len()
+    }
+
+    /// Moves toward `target` (clamped to the recording), running at most `budget` ticks: back
+    /// to the nearest restore point at or before it, then forward. Returns whether it is there;
+    /// call again to go on. A tick that does not reproduce the recording sets
+    /// [`Self::mismatch`] and playback stays before it.
+    pub fn seek(&mut self, target: u64, budget: u32) -> Result<bool, String> {
+        let mut budget = budget;
+        let mut target = target.clamp(self.recording.start_tick, self.limit());
+        if self.zone.current_tick() > target {
+            self.restore_before(target)?;
+        }
+        while self.zone.current_tick() < target {
+            if budget == 0 {
+                return Ok(false);
+            }
+            budget -= 1;
+            let failing = self.zone.current_tick() + 1;
+            if let Err(reason) = self.step() {
+                // The zone may stand half-way through the tick: go back before it.
+                self.mismatch = Some(Mismatch {
+                    tick: failing,
+                    reason,
+                });
+                target = target.min(self.limit());
+                self.restore_before(target)?;
+            }
+        }
+        Ok(true)
+    }
+
+    /// Restores the latest restore point at or before `tick`.
+    fn restore_before(&mut self, tick: u64) -> Result<(), String> {
+        let (&at, bytes) = self
+            .restore
+            .range(..=tick)
+            .next_back()
+            .ok_or("no restore point precedes the tick")?;
+        self.zone = restore(bytes, &self.content)?;
+        if self.zone.current_tick() != at {
+            return Err("a restore point is at the wrong tick".to_owned());
+        }
+        self.next = self
+            .recording
+            .commands
+            .partition_point(|command| command.tick < at);
+        Ok(())
+    }
+
+    /// Runs one tick as the host ran it, then checks its digest.
+    fn step(&mut self) -> Result<(), String> {
+        let now = self.zone.current_tick();
+        while let Some(command) = self.recording.commands.get(self.next)
+            && command.tick == now
+        {
+            let (decoded, observed) = decode_observed_command(&command.bytes)
+                .map_err(|error| format!("a recorded command does not decode: {error:?}"))?;
+            match observed {
+                Some(observed) => self.zone.apply_observed_command(
+                    command.player,
+                    command.sequence,
+                    decoded,
+                    observed,
+                ),
+                None => self
+                    .zone
+                    .apply_command(command.player, command.sequence, decoded),
+            }
+            .map_err(|error| format!("a recorded command was refused: {error}"))?;
+            self.next += 1;
+        }
+        self.zone
+            .advance_tick()
+            .map_err(|error| error.to_string())?;
+        self.settle()?;
+        let tick = self.zone.current_tick();
+        let index = usize::try_from(tick - self.recording.start_tick).map_err(|_| "too long")?;
+        let expected = *self.digests.get(index).ok_or("past the recording's end")?;
+        let bytes = canonical(&self.zone)?;
+        let actual = fnv1a(&bytes);
+        if actual != expected {
+            return Err(format!(
+                "the canonical digest is {actual:016x}, the recording has {expected:016x}"
+            ));
+        }
+        if (tick - self.recording.start_tick).is_multiple_of(CHECKPOINT_TICKS) {
+            self.restore.entry(tick).or_insert(bytes);
+        }
+        Ok(())
+    }
+
+    /// The host's sandbox settlement, as it went in the recording: every move is refused but the
+    /// trainee's leave that ended it.
+    fn settle(&mut self) -> Result<(), String> {
+        let at_end = self.zone.current_tick() == self.recording.end_tick
+            && self.recording.ending == Ending::Left;
+        let mut moves = self.zone.take_sandbox_moves().into_iter();
+        let first = moves.next();
+        let mut refused: Vec<PlayerId> = moves.map(|(player, _)| player).collect();
+        if let Some((player, motion)) = first
+            && !(at_end && player == self.recording.viewer && motion == SandboxMove::Leave)
+        {
+            refused.push(player);
+        }
+        for player in refused {
+            self.zone
+                .queue_notice(player, ErrorCode::NotReady)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(())
+    }
+}
+
+/// A sandbox zone restored from canonical `bytes`.
+fn restore(bytes: &[u8], content: &Arc<ZoneContent>) -> Result<ZoneSimulation, String> {
+    let snapshot = decode_canonical_snapshot(bytes).map_err(|error| format!("{error:?}"))?;
+    let mut zone = ZoneSimulation::from_snapshot(snapshot, Arc::clone(content))
+        .map_err(|error| error.to_string())?;
+    zone.enable_sandbox_entry();
+    Ok(zone)
+}
+
+/// Bytes as lowercase hex in JSON.
+mod hex_bytes {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub(super) fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        let text: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        serializer.serialize_str(&text)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<u8>, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        if !text.len().is_multiple_of(2) {
+            return Err(D::Error::custom("hex bytes have an odd length"));
+        }
+        (0..text.len())
+            .step_by(2)
+            .map(|at| {
+                text.get(at..at + 2)
+                    .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                    .ok_or_else(|| D::Error::custom("malformed hex bytes"))
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::LocalZoneHost;
+    use crate::scenario::Scenario;
+    use mmorpg_core::ZoneCommand;
+    use mmorpg_protocol::encode_command;
+
+    /// Plays `ticks` of the sparring review, the trainee drawing, closing in and swinging now
+    /// and then, rolling once.
+    fn fight(ticks: u64) -> (LocalZoneHost, PlayerId, u32) {
+        let (mut host, player) = LocalZoneHost::scenario(Scenario::SandboxSpar, 7).unwrap();
+        let mut sequence = 0;
+        let mut send = |host: &mut LocalZoneHost, command| {
+            sequence += 1;
+            host.submit(player, sequence, &encode_command(command))
+                .unwrap();
+        };
+        send(&mut host, ZoneCommand::SetWeaponDrawn(true));
+        for tick in 0..ticks {
+            match tick % 90 {
+                0 => send(
+                    &mut host,
+                    ZoneCommand::Move {
+                        forward: 1,
+                        strafe: 0,
+                        facing: 32_768,
+                    },
+                ),
+                10 => send(
+                    &mut host,
+                    ZoneCommand::Move {
+                        forward: 0,
+                        strafe: 0,
+                        facing: 32_768,
+                    },
+                ),
+                30 => send(
+                    &mut host,
+                    ZoneCommand::Swing {
+                        facing: 32_768,
+                        aim: None,
+                    },
+                ),
+                60 => send(&mut host, ZoneCommand::Roll),
+                _ => {}
+            }
+            host.tick().unwrap();
+        }
+        (host, player, sequence)
+    }
+
+    #[test]
+    fn a_sparring_fight_replays_every_tick_and_seeks_back_through_restore_points() {
+        let (host, player, _) = fight(2 * CHECKPOINT_TICKS + 77);
+        let recording = host.sandbox_recording().unwrap();
+        assert_eq!(recording.viewer, player);
+        assert!(recording.partner.is_some());
+        assert_eq!(recording.ending, Ending::Live);
+        assert!(!recording.commands.is_empty());
+        assert!(
+            recording.markers.iter().any(|marker| marker.kind == "hit"),
+            "the partner lands blows: {:?}",
+            recording.markers
+        );
+        // It survives export.
+        let json = serde_json::to_string(&recording).unwrap();
+        let mut replay = Replay::new(Recording::parse(&json).unwrap()).unwrap();
+        assert!(replay.seek(u64::MAX, u32::MAX).unwrap());
+        assert_eq!(replay.tick(), recording.end_tick);
+        assert_eq!(replay.mismatch(), None);
+        assert_eq!(replay.restore_points(), 3);
+        let end = super::canonical(replay.zone()).unwrap();
+        // Back to the middle of a segment, then forward again: still every digest.
+        assert!(replay.seek(CHECKPOINT_TICKS + 40, u32::MAX).unwrap());
+        assert_eq!(replay.tick(), CHECKPOINT_TICKS + 40);
+        assert!(replay.seek(recording.end_tick, u32::MAX).unwrap());
+        assert_eq!(replay.mismatch(), None);
+        assert_eq!(super::canonical(replay.zone()).unwrap(), end);
+        // A budget moves only so far.
+        assert!(!replay.seek(3, 0).unwrap() || replay.tick() == 3);
+    }
+
+    #[test]
+    fn a_tampered_recording_stops_before_the_tick_it_no_longer_reproduces() {
+        let (host, _, _) = fight(CHECKPOINT_TICKS + 30);
+        let mut recording = host.sandbox_recording().unwrap();
+        let at = 100;
+        let mut digests = recording.digests.into_bytes();
+        let index = at * 16;
+        digests[index] = if digests[index] == b'0' { b'1' } else { b'0' };
+        recording.digests = String::from_utf8(digests).unwrap();
+        let mut replay = Replay::new(recording).unwrap();
+        assert!(!replay.seek(u64::MAX, u32::MAX).unwrap() || replay.tick() == at as u64 - 1);
+        let mismatch = replay.mismatch().unwrap();
+        assert_eq!(mismatch.tick, at as u64);
+        assert_eq!(replay.limit(), at as u64 - 1);
+        assert_eq!(replay.tick(), at as u64 - 1);
+    }
+
+    #[test]
+    fn leaving_and_resetting_keep_the_fight_as_the_previous_recording() {
+        let (mut host, player, sequence) = fight(200);
+        host.reset_sandbox().unwrap();
+        let reset = host.previous_sandbox_recording().unwrap().clone();
+        assert_eq!(reset.ending, Ending::Reset);
+        assert_eq!(reset.end_tick, 200);
+        let mut replay = Replay::new(reset).unwrap();
+        assert!(replay.seek(u64::MAX, u32::MAX).unwrap());
+        assert_eq!(replay.mismatch(), None);
+
+        for _ in 0..50 {
+            host.tick().unwrap();
+        }
+        let leave = encode_command(ZoneCommand::Training(
+            mmorpg_core::training::Control::LeaveSandbox,
+        ));
+        host.submit(player, sequence + 1, &leave).unwrap();
+        host.tick().unwrap();
+        assert_ne!(host.zone_id(), mmorpg_core::sandbox::ZONE_ID);
+        assert_eq!(host.sandbox_recording(), None);
+        let left = host.previous_sandbox_recording().unwrap().clone();
+        assert_eq!(left.ending, Ending::Left);
+        assert_eq!(left.end_tick, 51);
+        let mut replay = Replay::new(left).unwrap();
+        assert!(replay.seek(u64::MAX, u32::MAX).unwrap());
+        assert_eq!(replay.mismatch(), None);
+    }
+}

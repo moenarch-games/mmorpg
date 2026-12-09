@@ -4,6 +4,7 @@ import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
 import type { CharacterEntries, LocalCharacters } from "./local-characters";
 import { sandboxHost, type SandboxHost } from "./sandbox";
+import type { SandboxPlayback } from "./sandbox-playback";
 import { classChoiceCodes, DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharacter, type LinkState, type ShownUnits, type WorldSource } from "./world-source";
 
 /** The subset of the wasm-bindgen `LocalZone` this source drives. */
@@ -27,6 +28,9 @@ export type LocalZoneHandle = {
   sandboxFight?(): string;
   setSandboxFight?(fight: string): void;
   resetSandbox?(): void;
+  /** The sandbox fight's recording and the one before it (#1784), as JSON. */
+  sandboxRecording?(): string | undefined;
+  previousSandboxRecording?(): string | undefined;
 };
 
 /** A local zone resumed from a saved world checkpoint, or a fresh one without it; throws for an unusable checkpoint. */
@@ -54,6 +58,8 @@ export const SAVE_INTERVAL_TICKS = ticksFromMs(5_000);
 export class LocalZoneSource implements WorldSource {
   readonly #createZone: LocalZoneFactory;
   #zone: LocalZoneHandle | null = null;
+  /** A recorded sandbox fight played back instead of the live world (#1784). */
+  #playback: SandboxPlayback | null = null;
   readonly #characters: LocalCharacters;
   /** Why the saved world was replaced at the last entry, if it was. */
   worldNotice: string | null = null;
@@ -185,6 +191,7 @@ export class LocalZoneSource implements WorldSource {
     this.#player = null;
     this.#release = null;
     this.#releaseWorld = null;
+    this.setPlayback(null);
     this.#zone = null;
     this.#latest = null;
     this.#projections = null;
@@ -204,6 +211,7 @@ export class LocalZoneSource implements WorldSource {
 
   sendCommand(command: WorldCommand): number | null {
     const player = this.#requirePlayer();
+    if (this.#playback) return null;
     const payload = encodeCommand(command);
     if (command.kind !== "move" && this.#projections?.practiceCommand(payload)) return null;
     if (this.#sequence >= MAX_SEQUENCE) {
@@ -217,6 +225,11 @@ export class LocalZoneSource implements WorldSource {
   }
 
   advance(deltaSeconds: number): readonly ProjectionView[] {
+    if (this.#playback) {
+      // The live world holds still while a recorded fight plays back; its projections are the latest ones.
+      this.#playback.advance(deltaSeconds);
+      return [];
+    }
     const player = this.#player;
     const due = this.#clock.advance(deltaSeconds);
     if (player === null) {
@@ -236,6 +249,7 @@ export class LocalZoneSource implements WorldSource {
 
   /** The zone's own hit geometry for the hitbox debug overlay (#1311). */
   hitboxDebug(): HitboxView | null {
+    if (this.#playback) return this.#playback.hitboxDebug();
     return this.#zone?.hitboxDebug?.() ?? null;
   }
 
@@ -244,8 +258,20 @@ export class LocalZoneSource implements WorldSource {
     return sandboxHost(this.#zone);
   }
 
+  /** Plays a recorded sandbox fight back instead of the live world (#1784), or returns to it for null. */
+  setPlayback(playback: SandboxPlayback | null): void {
+    if (playback === this.#playback) return;
+    this.#playback?.dispose();
+    this.#playback = playback;
+    this.#clock.reset();
+  }
+
+  playback(): SandboxPlayback | null {
+    return this.#playback;
+  }
+
   latestProjection(): ProjectionView | null {
-    return this.#latest;
+    return this.#playback?.latestProjection() ?? this.#latest;
   }
 
   linkState(): LinkState {
@@ -253,6 +279,7 @@ export class LocalZoneSource implements WorldSource {
   }
 
   shown(): ShownUnits {
+    if (this.#playback) return this.#playback.shown();
     // The fraction of a tick the clock accumulated since the latest local tick.
     return interpolated(this.#clock.fraction);
   }

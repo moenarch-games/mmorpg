@@ -1310,11 +1310,23 @@ impl ZoneSimulation {
             return Ok(());
         }
         let target = EntityRef::Player(player_id);
-        // A dodge roll inside the feel's invulnerable window evades the blow (#1763).
-        if !self.players.get(&player_id).is_some_and(|player| {
-            player.is_alive() && !player.roll.invulnerable(self.content.movement_feel())
-        }) || self.combat_blocked(source, target)
-        {
+        // A dodge roll inside the feel's invulnerable window evades the blow (#1763), and both
+        // sides hear it (#1784): the combat sandbox's timeline marks the dodge.
+        let Some(rolled) = self.players.get(&player_id).and_then(|player| {
+            player
+                .is_alive()
+                .then(|| player.roll.invulnerable(self.content.movement_feel()))
+        }) else {
+            return Ok(());
+        };
+        if self.combat_blocked(source, target) {
+            return Ok(());
+        }
+        if rolled {
+            self.notify_units(
+                [Some(source), Some(target)],
+                ZoneEvent::Evade { source, target },
+            );
             return Ok(());
         }
         self.end_training(player_id);

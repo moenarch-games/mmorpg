@@ -1,5 +1,6 @@
 import { TrainingPanel } from "./world/training-panel";
 import { SandboxPanel } from "./world/sandbox-panel";
+import { SandboxTimeline } from "./world/sandbox-timeline";
 import type { SandboxTemplate } from "./world/sandbox";
 import stagePieces from "../../content/ui/character-stage.json";
 import { onlineCharacterId } from "./world/online-character-identity";
@@ -1030,12 +1031,19 @@ const trainingPanel = new TrainingPanel(document.body, (control) => {
 // The combat sandbox's spawn panel (#1783): shown while the viewer stands in a page-hosted sandbox.
 const sandboxPanel = new SandboxPanel(document.body, () => JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[], (control) => {
   session.active?.world.source.sendCommand({ kind: "training", control });
+}, () => sandboxTimeline.close());
+// Every sandbox fight is recorded and plays back here (#1784): its timeline, speed, steps and free camera.
+const sandboxTimeline = new SandboxTimeline(document.body, {
+  createReplay: (json) => new wasm.SandboxReplay(json),
+  setReviewCamera: (camera) => worldView?.setReviewCamera(camera),
+  restartUnits: () => worldView?.restartUnits(),
+  storage: window.localStorage,
 });
 function frame(now: number) {
   // Re-arm first: one failed frame must never stop the render loop.
   requestAnimationFrame(frame);
   const active = session.active;
-  if (!active) { trainingPanel.update(null); sandboxPanel.update(null, null, 0, null); }
+  if (!active) { trainingPanel.update(null); sandboxPanel.update(null, null, 0, null); sandboxTimeline.update(null, null, 0); }
   // Drawing anything while the world prepares would evict what it compiled and uploaded.
   if (session.state.phase === "preparing" || session.state.phase === "resetting") { return; }
   const deltaSeconds = frameDeltaSeconds(now, lastTime);
@@ -1057,6 +1065,7 @@ function frame(now: number) {
       if (gameMenu.open) { showResetCooldown(); }
       const projection = activeWorld.source.latestProjection();
       sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog);
+      sandboxTimeline.update(projection, activeWorld.source, wasm.sandboxZoneId());
       // The hitbox debug overlay (#1311) and the sandbox's stick figures (#1783): the local zone's own hit geometry.
       const sticks = sandboxPanel.stickFigures;
       const view = hitboxesOn || sticks ? activeWorld.source.hitboxDebug?.() ?? null : null;
