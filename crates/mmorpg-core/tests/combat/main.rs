@@ -48,6 +48,7 @@ mod outflank;
 mod powder_watch;
 mod projectiles;
 mod pvp;
+mod readable_threats;
 mod rogue_redbrands;
 mod shapes;
 mod shield_guard;

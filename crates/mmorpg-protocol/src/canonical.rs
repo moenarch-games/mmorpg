@@ -148,7 +148,61 @@ pub fn encode_canonical_snapshot(
     encode_reactions(&mut payload, &snapshot.reactions)?;
     encode_tails(&mut payload, &snapshot.players)?;
     encode_footings(&mut payload, &snapshot.players)?;
+    encode_winded(&mut payload, &snapshot.creatures)?;
     Ok(payload)
+}
+
+/// The creatures still standing winded after a missed charge or heavy attack (#1770): a count
+/// (`u16`, at most one per creature), then per creature in creature order its ID (`u32`) and the
+/// ticks it stays winded (`u16`).
+fn encode_winded(
+    payload: &mut Vec<u8>,
+    creatures: &[CanonicalCreatureSnapshot],
+) -> Result<(), ProtocolError> {
+    let winded: Vec<_> = creatures
+        .iter()
+        .filter(|creature| creature.winded > 0)
+        .collect();
+    payload.extend_from_slice(
+        &encode_u16_count(
+            winded.len(),
+            MAX_CREATURE_SPAWNS,
+            "too many winded creatures",
+        )?
+        .to_be_bytes(),
+    );
+    for creature in winded {
+        payload.extend_from_slice(&creature.creature_id.get().to_be_bytes());
+        payload.extend_from_slice(&creature.winded.to_be_bytes());
+    }
+    Ok(())
+}
+
+/// The winded creatures [`encode_winded`] wrote, onto their creatures.
+fn decode_winded(
+    payload: &[u8],
+    offset: &mut usize,
+    creatures: &mut [CanonicalCreatureSnapshot],
+) -> Result<(), ProtocolError> {
+    let count = decode_u16_count(
+        payload,
+        offset,
+        MAX_CREATURE_SPAWNS,
+        "too many winded creatures",
+    )?;
+    for _ in 0..count {
+        let creature_id = u32::from_be_bytes(take(payload, offset)?);
+        let ticks = u16::from_be_bytes(take(payload, offset)?);
+        let creature = creatures
+            .iter_mut()
+            .find(|creature| creature.creature_id.get() == creature_id)
+            .ok_or_else(|| ProtocolError::new("a winded entry names no creature"))?;
+        if ticks == 0 || creature.winded > 0 {
+            return Err(ProtocolError::new("malformed winded creature"));
+        }
+        creature.winded = ticks;
+    }
+    Ok(())
 }
 
 /// The rolls and landings players' bodies are still drawn finishing (#1692): a count (`u16`,
@@ -1512,6 +1566,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreFooting
             | crate::upgrade::Layout::PreTrackTails
             | crate::upgrade::Layout::PreHitReactions
@@ -1546,6 +1601,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreFooting
             | crate::upgrade::Layout::PreTrackTails
             | crate::upgrade::Layout::PreHitReactions
@@ -2102,6 +2158,7 @@ impl DecodeIn for CanonicalCreatureSnapshot {
             attack,
             combat_timer,
             wary_ticks,
+            winded: 0,
             tapped_by,
             claimed_at,
             environmental_damage_until,
@@ -2135,6 +2192,7 @@ pub(crate) fn decode_canonical_in(
     let vendor_sales_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreFooting
             | crate::upgrade::Layout::PreTrackTails
             | crate::upgrade::Layout::PreHitReactions
@@ -2144,16 +2202,24 @@ pub(crate) fn decode_canonical_in(
     let reactions_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreFooting
             | crate::upgrade::Layout::PreTrackTails
     );
     // Action tails (#1692) close the snapshots since them.
     let tails_written = matches!(
         layout,
-        crate::upgrade::Layout::Current | crate::upgrade::Layout::PreFooting
+        crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreWinded
+            | crate::upgrade::Layout::PreFooting
     );
-    // Footings (#1763) close a current snapshot alone.
-    let footings_written = layout == crate::upgrade::Layout::Current;
+    // Footings (#1763) close the snapshots since them.
+    let footings_written = matches!(
+        layout,
+        crate::upgrade::Layout::Current | crate::upgrade::Layout::PreWinded
+    );
+    // Winded creatures (#1770) close a current snapshot alone.
+    let winded_written = layout == crate::upgrade::Layout::Current;
     // The header names the release that wrote the bytes; the body reads as its shape.
     let layout = layout.decodes_as();
     let content_revision = u64::from_be_bytes(take(payload, &mut offset)?);
@@ -2229,6 +2295,9 @@ pub(crate) fn decode_canonical_in(
     }
     if footings_written {
         decode_footings(payload, &mut offset, &mut players)?;
+    }
+    if winded_written {
+        decode_winded(payload, &mut offset, &mut creatures)?;
     }
     ensure_fully_consumed(payload, offset)?;
     Ok(CanonicalZoneSnapshot {
@@ -4185,6 +4254,7 @@ pub(crate) mod tests {
                     attack: None,
                     combat_timer: 150,
                     wary_ticks: 0,
+                    winded: 30,
                     tapped_by: Some(7),
                     claimed_at: None,
                     environmental_damage_until: 0,
@@ -4216,6 +4286,7 @@ pub(crate) mod tests {
                     attack: None,
                     combat_timer: 0,
                     wary_ticks: 0,
+                    winded: 0,
                     tapped_by: Some(8),
                     claimed_at: None,
                     environmental_damage_until: 0,
@@ -4250,6 +4321,7 @@ pub(crate) mod tests {
                     attack: None,
                     combat_timer: 0,
                     wary_ticks: 0,
+                    winded: 0,
                     tapped_by: None,
                     claimed_at: None,
                     environmental_damage_until: 0,
@@ -4275,6 +4347,7 @@ pub(crate) mod tests {
                     attack: None,
                     combat_timer: 0,
                     wary_ticks: 0,
+                    winded: 0,
                     tapped_by: None,
                     claimed_at: None,
                     environmental_damage_until: 0,
@@ -4754,17 +4827,26 @@ pub(crate) mod tests {
         snapshot
     }
 
-    /// No body in `snapshot` finishing a roll or landing (#1692) and every walk still (#1763), as
-    /// every earlier layout had.
+    /// No body in `snapshot` finishing a roll or landing (#1692), every walk still (#1763) and no
+    /// beast standing winded (#1770), as every earlier layout had.
     fn without_tails(snapshot: &mut CanonicalZoneSnapshot) {
         for player in &mut snapshot.players {
             player.combat.tail = None;
             player.combat.footing = mmorpg_core::Footing::STILL;
         }
+        without_winded(snapshot);
+    }
+
+    /// No beast in `snapshot` standing winded (#1770), as every earlier layout had.
+    fn without_winded(snapshot: &mut CanonicalZoneSnapshot) {
+        for creature in &mut snapshot.creatures {
+            creature.winded = 0;
+        }
     }
 
     /// `snapshot`, which runs no hit reaction and no action tail, as the layouts before them
-    /// (#1627) wrote it: without the empty reactions', tails' and footings' closing `u16` counts.
+    /// (#1627) wrote it: without the empty reactions', tails', footings' and winded creatures'
+    /// closing `u16` counts.
     fn encode_before_reactions(snapshot: &CanonicalZoneSnapshot) -> Vec<u8> {
         assert!(snapshot.reactions.is_empty());
         assert!(
@@ -4775,7 +4857,7 @@ pub(crate) mod tests {
                     && player.combat.footing == mmorpg_core::Footing::STILL)
         );
         let mut encoded = encode_canonical_snapshot(snapshot).unwrap();
-        encoded.truncate(encoded.len() - 6);
+        encoded.truncate(encoded.len() - 8);
         encoded
     }
 
@@ -4815,8 +4897,8 @@ pub(crate) mod tests {
         assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_tails(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
-        // Without the empty tails' and footings' closing `u16` counts.
-        encoded.truncate(encoded.len() - 4);
+        // Without the empty tails', footings' and winded creatures' closing `u16` counts.
+        encoded.truncate(encoded.len() - 6);
         let previous = crate::upgrade::Layout::PreTrackTails.protocol_id();
         encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -4842,10 +4924,37 @@ pub(crate) mod tests {
         for player in &mut snapshot.players {
             player.combat.footing = mmorpg_core::Footing::STILL;
         }
+        without_winded(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
-        // Without the empty footings' closing `u16` count.
-        encoded.truncate(encoded.len() - 2);
+        // Without the empty footings' and winded creatures' closing `u16` counts.
+        encoded.truncate(encoded.len() - 4);
         let previous = crate::upgrade::Layout::PreFooting.protocol_id();
+        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
+        assert!(decode_canonical_snapshot(&encoded).is_err());
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+            snapshot
+        );
+    }
+
+    /// The release before winded creatures (#1770) wrote this layout without its closing winded
+    /// creatures: its worlds read as this one's with no beast standing winded.
+    #[test]
+    fn the_layout_before_winded_creatures_reads_with_none() {
+        let mut snapshot = snapshot();
+        assert!(
+            snapshot
+                .creatures
+                .iter()
+                .any(|creature| creature.winded > 0)
+        );
+        let current = encode_canonical_snapshot(&snapshot).unwrap();
+        assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
+        without_winded(&mut snapshot);
+        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        // Without the empty winded creatures' closing `u16` count.
+        encoded.truncate(encoded.len() - 2);
+        let previous = crate::upgrade::Layout::PreWinded.protocol_id();
         encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(&encoded).is_err());
         assert_eq!(
@@ -4861,8 +4970,8 @@ pub(crate) mod tests {
         without_tails(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         // The last reaction's code, before its `u16` ticks since the blow and the empty action
-        // tails' and footings' `u16` counts.
-        let code = encoded.len() - 3 - 2 - 2;
+        // tails', footings' and winded creatures' `u16` counts.
+        let code = encoded.len() - 3 - 2 - 2 - 2;
         assert_eq!(encoded[code], mmorpg_core::HitReaction::Shove.code());
         encoded[code] = 5;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -4922,9 +5031,9 @@ pub(crate) mod tests {
             .map(|(byte, _)| *byte)
             .collect();
         assert_eq!(old.len() + 2 * snapshot.players.len(), ready.len());
-        // Without the empty purchase counts', hit reactions', action tails' and footings' `u16` counts that
-        // close this release's snapshot.
-        old.truncate(old.len() - 8);
+        // Without the empty purchase counts', hit reactions', action tails', footings' and winded
+        // creatures' `u16` counts that close this release's snapshot.
+        old.truncate(old.len() - 10);
         for layout in [
             crate::upgrade::Layout::PreResetCooldown,
             crate::upgrade::Layout::PreResetCharacter,
@@ -4970,8 +5079,8 @@ pub(crate) mod tests {
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
         // The last count is the session's: tag, player, NPC, offer, period and units, before
-        // the empty hit reactions', action tails' and footings' `u16` counts.
-        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 6;
+        // the empty hit reactions', action tails', footings' and winded creatures' `u16` counts.
+        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 8;
         assert_eq!(encoded[tag], SESSION_SALE);
         encoded[tag] = 3;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5287,6 +5396,8 @@ pub(crate) mod tests {
                 creature.facing = rng.int();
                 creature.generation = rng.int::<u64>().max(1);
                 creature.rng_state = rng.int();
+                // A creature's winded ticks are the snapshot's closing section's (#1770).
+                creature.winded = 0;
                 round_trip(&creature, None);
             }
         }

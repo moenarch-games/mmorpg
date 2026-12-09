@@ -11,8 +11,8 @@ use super::{
 };
 use crate::{Draw, colour::rgb, geometry::V};
 use mmorpg_core::{
-    AbilityEffect, AbilityId, AbilityUser, AuraKind, EntityRef, PlayerClass, StrikeAim,
-    StrikeHeight, StrikeSide, TICK_HZ, ZoneEvent, ZoneSnapshot,
+    AbilityEffect, AbilityId, AbilityUser, AuraKind, CreatureAttack, CreatureFamily, EntityRef,
+    PlayerClass, StrikeAim, StrikeHeight, StrikeSide, TICK_HZ, ZoneEvent, ZoneSnapshot,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -42,12 +42,21 @@ enum Visual {
     Threatened,
     /// Drain Life (#301): a tether from the target back to the caster while it channels.
     Drain,
-    /// A creature special's danger footprint (#276, Atlas 6.6.29–6.6.31): the true ring it will
-    /// strike, held while the zone's wind-up lasts, then a brief burst when it resolves.
+    /// A creature special's danger footprint (#276, #1770, Atlas 6.6.29–6.6.31): the area its
+    /// catalog effect strikes, filling over the zone's wind-up, then a brief burst when it
+    /// resolves.
     Danger {
-        radius: f64,
+        footprint: Footprint,
         burst: bool,
     },
+    /// A beast began an attack (#1770): a flash on it, larger and longer for a heavy attack or
+    /// a long wind-up, so a strike reads about a second ahead.
+    WindUp {
+        strong: bool,
+    },
+    /// A beast whose charge or heavy attack missed the viewer stands winded (#1770): stars
+    /// circle its head while the zone's punish window lasts.
+    Winded,
     Impact {
         critical: bool,
     },
@@ -108,6 +117,80 @@ impl Condition {
     #[must_use]
     pub const fn roots(self) -> bool {
         matches!(self, Self::Roots | Self::Frost)
+    }
+}
+
+/// The ground a creature special strikes (#1770), metres, from its catalog effect: a ring round
+/// the caster (Stomp, Redbrand Whirl, Reaver's Sweep, Last Command) or an arc ahead of it along
+/// its facing (Overhead Smash). A body any of whose volumes lies inside is caught (#1539), so
+/// the footprint is the ground to get clear of, whole.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Footprint {
+    Ring { radius: f64 },
+    Arc { range: f64, half_angle: f64 },
+}
+
+impl Footprint {
+    /// The footprint of creature special `id`, if its effect strikes a fixed area.
+    fn of(id: u32) -> Option<Self> {
+        let ability = mmorpg_core::ability_by_id(AbilityId::new(id))?;
+        if !matches!(ability.user, AbilityUser::Creature) {
+            return None;
+        }
+        match ability.effect {
+            AbilityEffect::Stomp { radius, .. } => Some(Self::Ring {
+                radius: f64::from(radius) / 100.,
+            }),
+            AbilityEffect::Smash {
+                range, half_angle, ..
+            } => Some(Self::Arc {
+                range: f64::from(range) / 100.,
+                half_angle: f64::from(half_angle).to_radians(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// Points along its edge, about every `step` metres, for a source standing at `feet` facing
+    /// `yaw`, each with the yaw of the edge there; at `scale` of its size.
+    fn edge(self, feet: V, yaw: f64, scale: f64, step: f64) -> Vec<(V, f64)> {
+        let at = |a: f64, d: f64| [feet[0] + a.sin() * d, feet[1], feet[2] + a.cos() * d];
+        let arc = |from: f64, to: f64, d: f64| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a footprint's edge is a few dozen steps"
+            )]
+            let n = ((to - from) * d / step).ceil().max(1.) as usize;
+            (0..=n)
+                .map(|i| {
+                    let a = from + (to - from) * i as f64 / n as f64;
+                    (at(a, d), a + PI / 2.)
+                })
+                .collect::<Vec<_>>()
+        };
+        match self {
+            Self::Ring { radius } => {
+                let mut points = arc(0., TAU, radius * scale);
+                points.pop();
+                points
+            }
+            Self::Arc { range, half_angle } => {
+                let reach = range * scale;
+                let mut points = arc(yaw - half_angle, yaw + half_angle, reach);
+                // Its two straight sides, from the caster out to the arc.
+                for side in [yaw - half_angle, yaw + half_angle] {
+                    #[expect(
+                        clippy::cast_possible_truncation,
+                        clippy::cast_sign_loss,
+                        reason = "a footprint's side is a few steps"
+                    )]
+                    let n = (reach / step).ceil().max(1.) as usize;
+                    points.extend((1..n).map(|i| (at(side, reach * i as f64 / n as f64), side)));
+                }
+                points
+            }
+        }
     }
 }
 
@@ -216,6 +299,8 @@ pub struct Effects {
     actions: BTreeMap<EntityRef, ActorAction>,
     casts: BTreeMap<EntityRef, ActorAction>,
     dead: BTreeSet<EntityRef>,
+    /// The attack each beast began last (#1770), which its miss winds it after.
+    attacks: BTreeMap<EntityRef, CreatureAttack>,
     last_tick: Option<u64>,
     session: Option<(u32, u32, u64)>,
 }
@@ -282,15 +367,15 @@ fn presentation(id: u32) -> (Option<Stance>, Option<Visual>, u32) {
     }
 }
 
-/// The self-centred creature specials with a reliable ring footprint, in metres: Stomp's 3.5 m
-/// and Redbrand Whirl's 4 m (the zone's radii).
-fn danger_radius(id: u32) -> Option<f64> {
-    match id {
-        18 => Some(3.5),
-        24 => Some(4.),
-        _ => None,
-    }
-}
+/// Every danger footprint's colour: one warning hue for every special, read beside the fill
+/// and the pulse rather than by colour alone.
+const DANGER_COLOUR: u32 = 0xe8542c;
+/// The wind-up flash's warm white, and the winded stars' pale gold.
+const WINDUP_COLOUR: u32 = 0xfff0c8;
+const WINDED_COLOUR: u32 = 0xf2d24e;
+/// How long a beast's wind-up flash lasts; a strong one longer.
+const WINDUP_SECONDS: f64 = 0.35;
+const STRONG_WINDUP_SECONDS: f64 = 0.6;
 
 fn timed(visual: Visual) -> Option<f64> {
     match visual {
@@ -470,13 +555,78 @@ impl Effects {
         }
     }
 
-    /// Consumes one received projection; identities never share animation state.
+    /// A creature special's footprint on `source` ends at once: it resolved, was interrupted or
+    /// its caster died.
+    fn end_danger(&mut self, source: EntityRef) {
+        self.effects.retain(|e| {
+            !matches!(e.visual, Visual::Danger { burst: false, .. }) || e.source != source
+        });
+    }
+
+    /// The beasts' readable threats in `s` (#1770): each attack beginning flashes on its beast,
+    /// strongly for a heavy attack or a set-piece charge; a beast whose charge or heavy attack
+    /// missed the viewer (or its minion) shows the winded stars for the zone's punish window.
+    /// `family` names a creature's family.
+    fn beasts(
+        &mut self,
+        s: &ZoneSnapshot,
+        now: f64,
+        family: &impl Fn(EntityRef) -> Option<CreatureFamily>,
+    ) {
+        for event in &s.events {
+            match *event {
+                ZoneEvent::CreatureAttackBegan { source, attack, .. } => {
+                    let Some(family) = family(source) else {
+                        continue;
+                    };
+                    self.attacks.insert(source, attack);
+                    let strong =
+                        attack == CreatureAttack::Heavy || mmorpg_core::lunge(family).is_some();
+                    let seconds = if strong {
+                        STRONG_WINDUP_SECONDS
+                    } else {
+                        WINDUP_SECONDS
+                    };
+                    self.effects.retain(|e| {
+                        !matches!(e.visual, Visual::WindUp { .. } | Visual::Winded)
+                            || e.source != source
+                    });
+                    self.add(
+                        Visual::WindUp { strong },
+                        0,
+                        source,
+                        None,
+                        Some(seconds),
+                        now,
+                    );
+                }
+                ZoneEvent::Miss {
+                    source: source @ EntityRef::Creature(_),
+                    ..
+                } => {
+                    let (Some(family), Some(&attack)) = (family(source), self.attacks.get(&source))
+                    else {
+                        continue;
+                    };
+                    if let Some(ticks) = mmorpg_core::winded_ticks(family, attack) {
+                        let seconds = f64::from(ticks) / f64::from(TICK_HZ);
+                        self.mark(Visual::Winded, source, None, seconds, now);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Consumes one received projection; identities never share animation state. `family`
+    /// names a creature's family, for its beast cues.
     pub fn push(
         &mut self,
         s: &ZoneSnapshot,
         now: f64,
         anchors: &BTreeMap<EntityRef, Anchor>,
         material_contacts: &[Option<EntityRef>],
+        family: impl Fn(EntityRef) -> Option<CreatureFamily>,
     ) {
         let session = (s.zone_id.get(), s.viewer_id, s.content_revision);
         if self.session != Some(session) || self.last_tick.is_some_and(|tick| s.tick < tick) {
@@ -486,6 +636,7 @@ impl Effects {
         if self.last_tick != Some(s.tick) {
             self.last_tick = Some(s.tick);
             self.spawn(s, now, anchors, material_contacts);
+            self.beasts(s, now, &family);
         }
         self.sync(s, now, anchors);
     }
@@ -508,6 +659,7 @@ impl Effects {
         for actions in [&mut self.actions, &mut self.casts] {
             actions.retain(|e, _| !gone(e));
         }
+        self.attacks.retain(|e, _| !gone(e));
         self.effects
             .retain(|e| !gone(&e.source) && e.target.is_none_or(|t| !gone(&t)));
         for event in &s.events {
@@ -556,12 +708,18 @@ impl Effects {
                     if id == BLIZZARD {
                         self.shards(source, target, now, anchors);
                     }
-                    if let Some(radius) = danger_radius(id) {
+                    // The footprint fills over the zone's wind-up and ends with it (#1770): a
+                    // resolution bursts it, an interrupt or death takes it away.
+                    if matches!(source, EntityRef::Creature(_))
+                        && let Some(footprint) = Footprint::of(id)
+                    {
+                        self.end_danger(source);
                         let warning = Visual::Danger {
-                            radius,
+                            footprint,
                             burst: false,
                         };
-                        self.add(warning, id, source, None, None, now);
+                        let seconds = f64::from(ticks) / f64::from(TICK_HZ);
+                        self.add(warning, id, source, None, Some(seconds), now);
                     }
                     if matches!(id, LIGHTNING_BEAM | HOLY_BEAM) {
                         self.beam(id, source, now);
@@ -600,9 +758,12 @@ impl Effects {
                     {
                         self.add(visual, id, source, target, Some(duration), now);
                     }
-                    if let Some(radius) = danger_radius(id) {
+                    if matches!(source, EntityRef::Creature(_))
+                        && let Some(footprint) = Footprint::of(id)
+                    {
+                        self.end_danger(source);
                         let burst = Visual::Danger {
-                            radius,
+                            footprint,
                             burst: true,
                         };
                         self.add(burst, id, source, None, Some(DANGER_BURST_SECONDS), now);
@@ -692,6 +853,9 @@ impl Effects {
                     if self.actions.get(&target).is_some_and(|a| a.ability == id) {
                         self.actions.remove(&target);
                     }
+                    if Footprint::of(id).is_some() {
+                        self.end_danger(target);
+                    }
                 }
                 ZoneEvent::DamageDealt {
                     source,
@@ -756,6 +920,9 @@ impl Effects {
                         !matches!(e.visual, Visual::Condition(_)) || e.target != Some(entity)
                     });
                     self.lift(|e| e.source == entity, now);
+                    self.end_danger(entity);
+                    self.effects
+                        .retain(|e| e.visual != Visual::Winded || e.source != entity);
                 }
                 _ => {}
             }
@@ -1123,27 +1290,95 @@ impl Effects {
                         }
                     }
                 }
-                Visual::Danger { radius, burst } => {
+                Visual::Danger { footprint, burst } => {
                     if let Some(s) = source {
-                        // The warning pulses gently; the burst flares and fades at the edge.
+                        // The warning's edge pulses gently while a second edge grows out from
+                        // the caster to meet it as the wind-up runs out (#1770); the burst
+                        // flares and fades at the edge.
                         let opacity = if burst {
                             0.9 * (1. - t) as f32
                         } else {
-                            (0.45 + 0.15 * (age * 6.).sin()) as f32
+                            (0.5 + 0.15 * (age * 6.).sin()) as f32
                         };
-                        for i in 0..28 {
-                            let a = f64::from(i) / 28. * TAU;
+                        let edge = footprint.edge(s.feet, s.yaw, 1., 0.5);
+                        for (i, (at, yaw)) in edge.into_iter().enumerate() {
                             add(
                                 &format!("danger-{i}"),
-                                Primitive::Box([0.5, 0.05, 0.12]),
-                                color,
+                                Primitive::Box([0.5, 0.05, 0.14]),
+                                DANGER_COLOUR,
+                                [at[0], at[1] + 0.06, at[2]],
+                                qa(1, yaw),
+                                opacity,
+                                true,
+                            );
+                        }
+                        if !burst {
+                            let fill = footprint.edge(s.feet, s.yaw, t.max(0.05), 0.5);
+                            for (i, (at, yaw)) in fill.into_iter().enumerate() {
+                                add(
+                                    &format!("fill-{i}"),
+                                    Primitive::Box([0.45, 0.04, 0.1]),
+                                    DANGER_COLOUR,
+                                    [at[0], at[1] + 0.05, at[2]],
+                                    qa(1, yaw),
+                                    (0.25 + 0.45 * t) as f32,
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                }
+                Visual::WindUp { strong } => {
+                    if let Some(s) = source {
+                        // A flash on the beast and a ring kicked up at its feet: larger and
+                        // longer for a heavy attack or a charge.
+                        let size = if strong { 1. } else { 0.6 };
+                        let fade = (1. - t) as f32;
+                        add(
+                            "windup-flash",
+                            Primitive::Ball(0.18 * size * (1. + t)),
+                            WINDUP_COLOUR,
+                            [s.feet[0], s.centre + 0.35 * size, s.feet[2]],
+                            IQ,
+                            0.85 * fade,
+                            true,
+                        );
+                        let radius = (0.5 + 0.9 * t) * size;
+                        for i in 0..12 {
+                            let a = f64::from(i) / 12. * TAU;
+                            add(
+                                &format!("windup-{i}"),
+                                Primitive::Box([0.22 * size, 0.04, 0.08]),
+                                WINDUP_COLOUR,
                                 [
                                     s.feet[0] + a.sin() * radius,
-                                    s.feet[1] + 0.06,
+                                    s.feet[1] + 0.05,
                                     s.feet[2] + a.cos() * radius,
                                 ],
                                 qa(1, a + PI / 2.),
-                                opacity,
+                                0.7 * fade,
+                                true,
+                            );
+                        }
+                    }
+                }
+                Visual::Winded => {
+                    if let Some(s) = source {
+                        // Three stars circling over its head while the punish window lasts.
+                        let height = s.centre + (s.centre - s.feet[1]).max(0.3) + 0.25;
+                        for i in 0..3 {
+                            let a = age * 4. + f64::from(i) / 3. * TAU;
+                            add(
+                                &format!("winded-{i}"),
+                                Primitive::Box([0.1, 0.1, 0.1]),
+                                WINDED_COLOUR,
+                                [
+                                    s.feet[0] + a.sin() * 0.35,
+                                    height + 0.05 * (age * 9. + f64::from(i)).sin(),
+                                    s.feet[2] + a.cos() * 0.35,
+                                ],
+                                qa(1, a),
+                                0.9,
                                 true,
                             );
                         }
@@ -1633,5 +1868,120 @@ impl Effects {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mmorpg_core::{
+        CreatureId, EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSimulation, greyhaven_vale,
+    };
+    use std::sync::LazyLock;
+
+    const BRUTE: EntityRef = EntityRef::Creature(CreatureId::new(4));
+    const OVERHEAD_SMASH: u32 = 25;
+
+    /// One real projection with a creature in view, the fields each case sets changed.
+    static BASE: LazyLock<ZoneSnapshot> = LazyLock::new(|| {
+        let mut zone =
+            ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();
+        zone.add_player(1).unwrap();
+        zone.advance_tick().unwrap();
+        let mut s = zone.snapshot_for_player(1).unwrap();
+        s.entities.push(EntitySnapshot {
+            kind: EntityKind::Creature,
+            id: 4,
+            appearance: 15,
+            position: [0, 0, 0],
+            velocity: [0; 3],
+            facing: 0,
+            level: 4,
+            health_percent: 100,
+            flags: EntityFlags::default(),
+        });
+        s
+    });
+
+    fn projection(tick: u64, events: Vec<ZoneEvent>) -> ZoneSnapshot {
+        let mut s = BASE.clone();
+        s.tick = tick;
+        s.events = events;
+        s
+    }
+
+    /// The footprint draws of `effects` at `now`, by kind: the edge's and the fill's.
+    fn footprint(effects: &mut Effects, now: f64) -> (usize, usize) {
+        let anchors = BTreeMap::from([(
+            BRUTE,
+            Anchor {
+                feet: [0., 0., 0.],
+                centre: 1.,
+                yaw: 0.,
+                channel: None,
+            },
+        )]);
+        let draws = effects.nodes(&mut Resources::default(), now, &anchors, None);
+        let count = |part: &str| draws.iter().filter(|d| d.id.contains(part)).count();
+        (count("-danger-"), count("-fill-"))
+    }
+
+    fn push(effects: &mut Effects, s: &ZoneSnapshot, now: f64) {
+        effects.push(s, now, &BTreeMap::new(), &[], |_| None);
+    }
+
+    #[test]
+    fn every_creature_special_shows_its_catalog_footprint() {
+        assert_eq!(Footprint::of(18), Some(Footprint::Ring { radius: 3.5 }));
+        assert_eq!(Footprint::of(24), Some(Footprint::Ring { radius: 4. }));
+        assert_eq!(
+            Footprint::of(OVERHEAD_SMASH),
+            Some(Footprint::Arc {
+                range: 3.5,
+                half_angle: 50_f64.to_radians(),
+            })
+        );
+        assert_eq!(Footprint::of(47), Some(Footprint::Ring { radius: 4.5 }));
+        assert_eq!(Footprint::of(48), Some(Footprint::Ring { radius: 7. }));
+        // A class spell is no creature special.
+        assert_eq!(Footprint::of(FROST_NOVA), None);
+        // The smash's arc lies ahead of its facing, within its reach and half angle.
+        let arc = Footprint::of(OVERHEAD_SMASH).unwrap();
+        for (at, _) in arc.edge([0., 0., 0.], 0., 1., 0.5) {
+            let reach = at[0].hypot(at[2]);
+            assert!(reach <= 3.5 + 1e-9 && at[2] >= 0., "{at:?}");
+            assert!(at[0].atan2(at[2]).abs() <= 50_f64.to_radians() + 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_footprint_fills_over_the_wind_up_and_ends_on_an_interrupt() {
+        let mut effects = Effects::default();
+        let started = ZoneEvent::CastStarted {
+            source: BRUTE,
+            target: None,
+            ability: AbilityId::new(OVERHEAD_SMASH),
+            ticks: 120,
+        };
+        push(&mut effects, &projection(10, vec![started]), 0.);
+        let (edge, fill) = footprint(&mut effects, 0.1);
+        assert!(edge > 10 && fill > 0, "{edge} edge, {fill} fill");
+        // Later projections without events keep it through the wind-up.
+        push(&mut effects, &projection(11, vec![]), 1.);
+        assert!(
+            footprint(&mut effects, 1.).0 > 0,
+            "held through the wind-up"
+        );
+        let interrupted = ZoneEvent::Interrupted {
+            source: None,
+            target: BRUTE,
+            ability: AbilityId::new(OVERHEAD_SMASH),
+        };
+        push(&mut effects, &projection(12, vec![interrupted]), 1.1);
+        assert_eq!(
+            footprint(&mut effects, 1.1),
+            (0, 0),
+            "an interrupt takes it away"
+        );
     }
 }

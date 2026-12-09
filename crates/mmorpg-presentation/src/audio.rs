@@ -25,6 +25,11 @@ use mmorpg_core::{EntityRef, EntitySnapshot, TICK_HZ, ZoneEvent, ZoneSnapshot};
 pub const BUNDLE: &str = "combat-sounds";
 /// Cue kind of a dangerous special's wind-up; mmorpg adds it to the bundle's manifest.
 pub const WINDUP: &str = "danger.windup";
+/// Cue kind of a beast's strong wind-up (#1770): a heavy attack, or one that winds up at least
+/// [`STRONG_WINDUP_TICKS`] (a charge, pounce or dive); mmorpg adds it to the bundle's manifest.
+pub const BEAST_WINDUP: &str = "beast.windup";
+/// A beast's wind-up this long or longer sounds (0.75 s): every set-piece charge, pounce and dive.
+const STRONG_WINDUP_TICKS: u16 = mmorpg_core::ticks_from_ms(750);
 
 /// Creature specials whose wind-up is consequential enough to sound (Atlas 6.6.37).
 const DANGEROUS: [u32; 5] = [
@@ -88,23 +93,36 @@ pub fn sound_manifest(bundle: &str) -> Result<String, String> {
         "attenuation".into(),
         serde_json::json!({ "min_distance": 3.0, "max_distance": 45.0 }),
     );
-    object
+    let cues = object
         .get_mut("cues")
         .and_then(serde_json::Value::as_array_mut)
-        .ok_or("sound manifest has no cues")?
-        .push(serde_json::json!({
-            // Restrained: below an impact, spatial, one per caster. The bundle has no
-            // dedicated wind-up recording yet; the counter-open chime stands in (#447).
-            "kind": WINDUP,
-            "clips": ["combat.counter-open.1"],
-            "bus": "effects",
-            "priority": 90,
-            "max_voices": 2,
-            "cooldown_ms": 0,
-            "gain_db": -4.0,
-            "pitch_jitter": 0.0,
-            "spatial": true,
-        }));
+        .ok_or("sound manifest has no cues")?;
+    cues.push(serde_json::json!({
+        // Restrained: below an impact, spatial, one per caster. The bundle has no
+        // dedicated wind-up recording yet; the counter-open chime stands in (#447).
+        "kind": WINDUP,
+        "clips": ["combat.counter-open.1"],
+        "bus": "effects",
+        "priority": 90,
+        "max_voices": 2,
+        "cooldown_ms": 0,
+        "gain_db": -4.0,
+        "pitch_jitter": 0.0,
+        "spatial": true,
+    }));
+    cues.push(serde_json::json!({
+        // Quieter than a special's wind-up, the same stand-in chime: a heavy bite, a charge, a
+        // pounce or a dive is coming (#1770).
+        "kind": BEAST_WINDUP,
+        "clips": ["combat.counter-open.1"],
+        "bus": "effects",
+        "priority": 80,
+        "max_voices": 3,
+        "cooldown_ms": 150,
+        "gain_db": -9.0,
+        "pitch_jitter": 0.05,
+        "spatial": true,
+    }));
     serde_json::to_string(&manifest).map_err(|error| error.to_string())
 }
 
@@ -198,6 +216,16 @@ impl AudioCues {
                     Some(("combat.whiff", source, audio_entity(source)))
                 }
                 ZoneEvent::Error { .. } => Some(("world.refused", viewer, audio_entity(viewer))),
+                ZoneEvent::CreatureAttackBegan {
+                    source: source @ EntityRef::Creature(_),
+                    attack,
+                    contact,
+                } if (attack == mmorpg_core::CreatureAttack::Heavy
+                    || contact >= STRONG_WINDUP_TICKS)
+                    && !died.contains(&source) =>
+                {
+                    Some((BEAST_WINDUP, source, audio_entity(source)))
+                }
                 ZoneEvent::Died { entity, .. } if entity == viewer => {
                     Some(("combat.defeat", viewer, audio_entity(viewer)))
                 }

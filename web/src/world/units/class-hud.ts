@@ -3,7 +3,7 @@ import type { ContentCatalog } from "../catalog";
 import { artworkOf, glyphOf } from "./ability-presentation";
 import { ActionBarCache, resourceName, sweepDegrees, tooltipText, type SlotState } from "./ability-state";
 import { panelViews, type AuraRow, type AuraRows } from "./panel-views";
-import { castBarView } from "./cast-bar";
+import { BlowClock, castBarView } from "./cast-bar";
 import { HEROIC_STRIKE_ABILITY } from "./directed-strike";
 import { CombatTextFeed, INTERRUPT_FLASH_MS, combatTextMs, maxFloatingTexts, viewerInterrupted } from "./combat-text";
 import { hudTexts } from "./hud-texts";
@@ -84,7 +84,7 @@ export class ClassHud {
   readonly #callbacks: ClassHudCallbacks;
   readonly #bar: HTMLElement;
   readonly #tooltip: HTMLElement;
-  readonly #cast: { root: HTMLElement; fill: HTMLElement; name: HTMLElement; time: HTMLElement };
+  readonly #cast: { root: HTMLElement; fill: HTMLElement; name: HTMLElement; time: HTMLElement; mark: HTMLElement };
   readonly #player: { name: HTMLElement; health: HTMLElement; healthText: HTMLElement; resource: HTMLElement; resourceText: HTMLElement; buffs: HTMLElement; debuffs: HTMLElement };
   readonly #target: { root: HTMLElement; name: HTMLElement; health: HTMLElement; healthText: HTMLElement; buffs: HTMLElement; debuffs: HTMLElement; cast: HTMLElement; castFill: HTMLElement; castName: HTMLElement };
   readonly #text: HTMLElement;
@@ -102,6 +102,8 @@ export class ClassHud {
   #tick = -1n;
   /** The shared combat-text rules (#1234), made with the first projection, once Wasm is loaded. */
   #feed: CombatTextFeed | null = null;
+  /** When the target's pending blow lands (#1770), for the cast bar's timing mark. */
+  #blows: BlowClock | null = null;
   #catalog: ContentCatalog | null = null;
   #latest: ProjectionView | null = null;
   /** Labels of the directed-strike action's working bindings; empty when unbound. */
@@ -118,7 +120,7 @@ export class ClassHud {
     this.#callbacks = callbacks;
     this.#bar = part(root, "action-bar");
     this.#tooltip = part(root, "tooltip");
-    this.#cast = { root: part(root, "cast"), fill: part(root, "cast-fill"), name: part(root, "cast-name"), time: part(root, "cast-time") };
+    this.#cast = { root: part(root, "cast"), fill: part(root, "cast-fill"), name: part(root, "cast-name"), time: part(root, "cast-time"), mark: part(root, "cast-mark") };
     this.#player = {
       name: part(root, "player-name"), health: part(root, "player-health"), healthText: part(root, "player-health-text"),
       resource: part(root, "player-resource"), resourceText: part(root, "player-resource-text"),
@@ -257,6 +259,8 @@ export class ClassHud {
     if (viewerInterrupted(snapshot)) {
       this.#interruptUntil = now + INTERRUPT_FLASH_MS;
     }
+    this.#blows ??= new BlowClock();
+    this.#blows.observe(snapshot);
     this.#feed ??= new CombatTextFeed();
     for (const text of this.#feed.observe(snapshot)) {
       this.#floatText(text.kind, text.text, now);
@@ -603,8 +607,14 @@ export class ClassHud {
       setText(view.name, bar.name);
       setText(view.time, `${bar.remaining}s`);
       setStyle(view.fill, "--fill", `${(bar.fill * 100).toFixed(1)}%`);
+      // Whether the cast finishes in time to dodge the target's pending blow (#1770).
+      const timing = this.#blows?.timing(snapshot) ?? null;
+      view.mark.hidden = timing === null;
+      setData(view.mark, "timing", timing?.kind ?? null);
+      setStyle(view.mark, "--at", `${((timing?.kind === "blow" ? timing.at : 1) * 100).toFixed(1)}%`);
     } else if (flashing) {
       setText(view.name, "Interrupted");
+      view.mark.hidden = true;
       setText(view.time, "");
       setStyle(view.fill, "--fill", "100%");
     }

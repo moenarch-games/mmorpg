@@ -391,6 +391,8 @@ pub struct CanonicalCreatureSnapshot {
     pub combat_timer: u16,
     /// Ticks it still guards its flank after one was struck (#949).
     pub wary_ticks: u16,
+    /// Ticks it still stands winded after a missed charge or heavy attack (#1770).
+    pub winded: u16,
     pub tapped_by: Option<PlayerId>,
     /// Tick of the claim. Older layouts retain reward ownership with no attempt stamp.
     pub claimed_at: Option<u64>,
@@ -742,6 +744,7 @@ impl ZoneSimulation {
                     attack: creature.attack,
                     combat_timer: creature.combat_timer,
                     wary_ticks: creature.wary_ticks,
+                    winded: creature.winded,
                     tapped_by: creature.tapped_by,
                     claimed_at: creature.claimed_at,
                     environmental_damage_until: if creature.environmental_damage_until > self.tick {
@@ -1313,6 +1316,7 @@ impl ZoneSimulation {
         }
         if !(template.min_level..=template.max_level).contains(&record.level)
             || record.wary_ticks > crate::FLANK_WARY_TICKS
+            || record.winded > crate::content::greyhaven_vale::combat_tuning::winded().max_ticks()
             || record.health > scaled_max_health(&content, template, &record)
             || record.threat.len() > MAX_THREAT_ENTRIES
             || record
@@ -1468,6 +1472,7 @@ impl ZoneSimulation {
                 attack: record.attack,
                 combat_timer: record.combat_timer,
                 wary_ticks: record.wary_ticks,
+                winded: record.winded,
                 tapped_by: record.tapped_by,
                 claimed_at: record.claimed_at,
                 environmental_damage_until: record.environmental_damage_until,

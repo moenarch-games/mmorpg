@@ -320,6 +320,18 @@ const BADGER_CLIPS: Clips = Clips {
     ..WILD_CLIPS
 };
 
+/// The wildlife release's boar (#1770): the beasts' clip set and hit reactions, but it charges like
+/// the ram: it paws and stamps in `Alert` through each charge's warning, then gores in `Attack_B`, whose
+/// contact is the zone's and whose tail is its recovery. Its quick `Attack_A` bite goes unused.
+const BOAR_CLIPS: Clips = Clips {
+    bites: Some(BiteClips {
+        attacks: ["Alert", "Alert"],
+        alert: "Alert",
+        follow: Some(("Attack_B", None)),
+    }),
+    ..BEAST_CLIPS
+};
+
 /// The wildlife release's highland ram (#999, asset-tooling #782): it grazes in `Eat` out of a
 /// fight, lowers its head and stamps in `Alert` as its fight starts and through each rush's
 /// warning, then rushes in `Attack_B`, whose root travel the zone's rush follows, whose butt lands
@@ -1517,9 +1529,8 @@ impl Kind {
             },
             // The wildlife release's beasts (#889) share one clip set, with their own hit
             // reactions (#1672).
-            Self::Wolf | Self::Rat | Self::Boar | Self::Bear | Self::Spider | Self::Lurker => {
-                BEAST_CLIPS
-            }
+            Self::Wolf | Self::Rat | Self::Bear | Self::Spider | Self::Lurker => BEAST_CLIPS,
+            Self::Boar => BOAR_CLIPS,
             Self::Lynx => LYNX_CLIPS,
             Self::Adder => ADDER_CLIPS,
             Self::Bat => BAT_CLIPS,

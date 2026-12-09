@@ -28,6 +28,7 @@ use crate::{
 use egui::{Align2, Color32, RichText, Vec2};
 use minimap::Minimap;
 use mmorpg_client_model::{
+    blow_clock::CastTiming,
     chat::{self, LineKind, Logs},
     frames::{self, GuardState},
     front_end::{self, MenuAction, Mode, Platform},
@@ -226,6 +227,8 @@ pub struct GameUi {
     /// The entered local character's name, shown in the player frame.
     pub character_name: Option<String>,
     floating: world_labels::FloatingTexts,
+    /// When the target's pending blow lands, for the cast bar's marker (#1770).
+    blows: mmorpg_client_model::blow_clock::BlowClock,
     dismissed_loot: Option<LootClaim>,
 }
 
@@ -307,6 +310,7 @@ impl GameUi {
             },
             character_name: None,
             floating: world_labels::FloatingTexts::default(),
+            blows: mmorpg_client_model::blow_clock::BlowClock::default(),
             dismissed_loot: None,
         }
     }
@@ -422,6 +426,7 @@ impl GameUi {
     /// A new connection epoch: sheets and pending interface choices restart.
     pub fn reset(&mut self) {
         self.floating.clear();
+        self.blows.reset();
         self.sheets = Sheets::default();
         self.tracked_quests.begin_session();
         self.selected_bag = None;
@@ -456,6 +461,7 @@ impl GameUi {
             self.dismissed_loot = None;
         }
         self.floating.observe(snapshot, now);
+        self.blows.observe(snapshot);
     }
 
     /// Whether chat, a new character's name or the invitation field owns the keyboard.
@@ -1146,12 +1152,14 @@ impl GameUi {
         intents: &mut Vec<UiIntent>,
     ) {
         let panel = self.hud.frame();
+        let timing = self.blows.timing(snapshot);
         self.hud
             .area(ctx, HudWidget::ActionBar, ACTION_BAR)
             .show(ctx, |ui| {
                 panel.show(ui, |ui| {
                     if let Some(cast) = snapshot.viewer.cast {
-                        cast_bar(ui, cast);
+                        let rect = cast_bar(ui, cast);
+                        cast_timing(ui, rect, timing);
                     }
                     ui.horizontal(|ui| {
                         let slots = frame.hud.map(|hud| hud.slots.as_slice()).unwrap_or(&[]);
@@ -1755,7 +1763,7 @@ fn party_can_invite(snapshot: &ZoneSnapshot) -> bool {
 
 /// A unit frame bar: the nameplates' bar shape at frame size (#1651), its value written over it
 /// in outlined small text.
-fn bar(ui: &mut egui::Ui, fill: f32, text: String, color: Color32) {
+fn bar(ui: &mut egui::Ui, fill: f32, text: String, color: Color32) -> egui::Rect {
     let (rect, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0), egui::Sense::hover());
     let painter = ui.painter();
@@ -1768,6 +1776,7 @@ fn bar(ui: &mut egui::Ui, fill: f32, text: String, color: Color32) {
     );
     let at = rect.center() - galley.size() / 2.0;
     world_labels::outlined(painter, at, &galley, 1.0);
+    rect
 }
 
 /// A unit frame's heading (#1651): the name strong in its colour, and to the right the level
@@ -1792,11 +1801,30 @@ fn frame_heading(ui: &mut egui::Ui, name: String, color: Color32, level: Option<
     });
 }
 
-fn cast_bar(ui: &mut egui::Ui, cast: mmorpg_core::CastView) {
+fn cast_bar(ui: &mut egui::Ui, cast: mmorpg_core::CastView) -> egui::Rect {
     let view = hud::cast_bar(cast);
     let name = ability_by_id(cast.ability).map_or("Casting", |a| a.name);
     let color = theme::color(theme::game().cast(view.channel));
-    bar(ui, view.fill, name.to_owned(), color);
+    bar(ui, view.fill, name.to_owned(), color)
+}
+
+/// The cast bar's timing marker (#1770, `blow_clock`): a red notch where the target's pending
+/// blow lands before the cast is done, or a small green notch at the end when the cast finishes
+/// with time to dodge it. The browser's cast bar shows the same.
+fn cast_timing(ui: &egui::Ui, rect: egui::Rect, timing: Option<CastTiming>) {
+    let (at, color, width) = match timing {
+        None => return,
+        Some(CastTiming::Safe) => (1.0, Color32::from_rgb(120, 220, 130), 2.0),
+        Some(CastTiming::Blow(at)) => (at, theme::color(theme::shared().color.danger), 3.0),
+    };
+    let x = rect.left() + rect.width() * at;
+    ui.painter().line_segment(
+        [
+            egui::pos2(x, rect.top() - 2.0),
+            egui::pos2(x, rect.bottom() + 2.0),
+        ],
+        egui::Stroke::new(width, color),
+    );
 }
 
 /// A unit frame's auras (`mmorpg_client_model::hud::aura_rows`): buffs on one line, debuffs on

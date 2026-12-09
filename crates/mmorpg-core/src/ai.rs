@@ -580,7 +580,9 @@ impl ZoneSimulation {
             (CreatureAi::Engaged, Some(_), Some(lunge)) if !leashed => match creature.attack {
                 Some(pending) if pending.leaping(template.family) => crate::flight::Phase::Stoop,
                 Some(_) => crate::flight::Phase::Cruise,
-                None if recovering(creature, template, lunge) => crate::flight::Phase::Recover,
+                None if recovering(creature, template, lunge) || creature.winded > 0 => {
+                    crate::flight::Phase::Recover
+                }
                 None => crate::flight::Phase::Cruise,
             },
             _ => crate::flight::Phase::Roost,
@@ -649,6 +651,9 @@ impl ZoneSimulation {
                         },
                     )
                 }
+                // Winded after a missed charge or heavy attack (#1770), it stands still, its facing
+                // too: the opening to hit it, flank it or get away.
+                Some(_) if creature.winded > 0 => ([0, 0], None),
                 Some(_) if patrol.is_some() => patrol.unwrap_or(([0, 0], None)),
                 Some((_, _)) if route.is_some() => {
                     let (dx, dz) = offset(here, route.unwrap_or(here));

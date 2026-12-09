@@ -263,6 +263,7 @@ impl crate::ZoneSimulation {
         // the end of its recovery.
         if template.family.guard_drops_to_attack()
             && (creature.attack.is_some()
+                || creature.winded > 0
                 || crate::lunge(template.family)
                     .is_some_and(|lunge| crate::ai::recovering(creature, template, lunge)))
         {

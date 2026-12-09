@@ -59,6 +59,14 @@
 //!   A butt that lands also shoves its target [`RAM_SHOVE_UNITS`] along the ram's facing, an
 //!   ordinary forced move (walls stop it, immunity follows). Stepping aside as it rushes
 //!   dodges it; its recovery is the opening.
+//! - **Boar charge.** The boar (#1770), the starter beast, charges like the ram instead of
+//!   biting: from [`BOAR_RUSH_UNITS`] beyond its reach it paws and stamps through its `Alert`
+//!   ([`BOAR_ALERT_TICKS`]), turning toward its target, then rushes along its facing over
+//!   [`BOAR_RUSH_TICKS`] to `Attack_B`'s gore and stands through [`BOAR_RECOVER_TICKS`].
+//! - **Winded.** A set-piece attack (every family above) or an ordinary beast's heavy attack
+//!   that misses, dodged or missed by the hit table, leaves the beast winded
+//!   ([`winded_ticks`], #1770): it holds still and begins nothing, and every blow on it deals
+//!   the combat tuning's extra damage, the punish window.
 //! - **Hop and spit.** The bog toad (#1000) fights at two ranges. Its Bog Spit is a creature
 //!   ability: within 12 m and in sight it stands and casts for `Attack_A`'s 0.542 s up to the
 //!   spit, and a green glob carries the bolt (`projectile`), so cover or a raised shield stops
@@ -258,6 +266,29 @@ pub const RAM_RECOVER_TICKS: u16 = crate::ticks_from_ms(1_250 - 542);
 /// creature's shove (#297).
 pub const RAM_SHOVE_UNITS: i32 = crate::SHOVE_UNITS;
 
+/// The boar's charge (#1770), from the wildlife descriptor's `greyhaven.wild.boar` clips: it
+/// paws and stamps through one 0.833 s `Alert`, then its `Attack_B` (1 s) gores on its contact
+/// 0.625 s in. The clip holds its body in place; the zone rushes it along its facing from
+/// 0.25 s into `Attack_B` to that contact. Its quick `Attack_A` bite goes unused: the starter
+/// beast teaches reading a wind-up and stepping out of its line.
+const BOAR_ALERT_MS: u32 = 833;
+const BOAR_CONTACT_MS: u32 = BOAR_ALERT_MS + 625;
+const BOAR_RUSH_START_MS: u32 = BOAR_ALERT_MS + 250;
+/// The boar's warning: the ticks it paws and stamps before it rushes.
+pub const BOAR_ALERT_TICKS: u16 = crate::ticks_from_ms(BOAR_ALERT_MS);
+/// How far beyond its reach (units) the boar begins its charge: 1.4 m, a short rush the
+/// stamping warns of.
+pub const BOAR_RUSH_UNITS: i32 = 140;
+/// The last ticks of the charge's wind-up, from its take-off to its gore, in which the boar
+/// rushes along its facing.
+pub const BOAR_RUSH_TICKS: u16 =
+    crate::ticks_from_ms(BOAR_CONTACT_MS) - crate::ticks_from_ms(BOAR_RUSH_START_MS);
+/// The rush's top speed, enough to cover [`BOAR_RUSH_UNITS`] in [`BOAR_RUSH_TICKS`] (4.5 m/s);
+/// like every leap it closes only the gap to its reach.
+pub const BOAR_RUSH_SPEED_SUBUNITS_PER_TICK: i32 = crate::subunits_per_tick(450);
+/// Ticks after its gore the boar stands still, the rest of `Attack_B`.
+pub const BOAR_RECOVER_TICKS: u16 = crate::ticks_from_ms(1_000 - 625);
+
 /// The bog toad's hop (#1000), from the wildlife descriptor's `greyhaven.wild.bog-toad` clips:
 /// its `Attack_B` (1 s) crouches and hops, its root travelling 0.6 m between 0.25 s and the
 /// slam's contact 0.583 s in. Its `Attack_A` is the spit, a creature ability (Bog Spit).
@@ -344,6 +375,13 @@ pub const fn lunge(family: CreatureFamily) -> Option<Lunge> {
             recover_ticks: RAM_RECOVER_TICKS,
             approach_speed: crate::CREATURE_WALK_SPEED_SUBUNITS_PER_TICK,
         }),
+        CreatureFamily::Boar => Some(Lunge {
+            leap_units: BOAR_RUSH_UNITS,
+            leap_ticks: BOAR_RUSH_TICKS,
+            leap_speed: BOAR_RUSH_SPEED_SUBUNITS_PER_TICK,
+            recover_ticks: BOAR_RECOVER_TICKS,
+            approach_speed: crate::CREATURE_WALK_SPEED_SUBUNITS_PER_TICK,
+        }),
         CreatureFamily::Toad => Some(Lunge {
             leap_units: TOAD_HOP_UNITS,
             leap_ticks: TOAD_HOP_TICKS,
@@ -370,6 +408,27 @@ pub const fn follow_up(
         )),
         _ => None,
     }
+}
+
+/// How long a `family` beast stands winded after its `attack` missed (#1770, Atlas 5.2.i1770),
+/// dodged or missed by the hit table: a set-piece attacker's charge, pounce or dive for the
+/// combat tuning's `charge_ms`, an ordinary beast's heavy attack for its `heavy_ms`. A quick
+/// bite and a flurry's first blow (#998), whose next one still follows, wind nothing. Both
+/// clients read it to show the window the zone opened.
+#[must_use]
+pub fn winded_ticks(family: CreatureFamily, attack: CreatureAttack) -> Option<u16> {
+    if follow_up(family, attack).is_some() {
+        return None;
+    }
+    let tuning = crate::content::greyhaven_vale::combat_tuning::winded();
+    let ticks = if lunge(family).is_some() {
+        tuning.charge_ticks
+    } else if attack == CreatureAttack::Heavy && contact_ticks(family, attack).is_some() {
+        tuning.heavy_ticks
+    } else {
+        return None;
+    };
+    (ticks > 0).then_some(ticks)
 }
 
 /// Ticks from the start of `family`'s set-piece attack to its last contact: a flurry's last
@@ -426,7 +485,8 @@ impl CreatureAttack {
 pub const fn contact_ticks(family: CreatureFamily, attack: CreatureAttack) -> Option<u16> {
     let [quick, heavy] = match family {
         CreatureFamily::Wolf => [375, 583],
-        CreatureFamily::Boar => [375, 625],
+        // The boar (#1770) charges only: its `Alert`, then `Attack_B`'s gore.
+        CreatureFamily::Boar => [BOAR_CONTACT_MS, BOAR_CONTACT_MS],
         CreatureFamily::Vermin => [417, 500],
         CreatureFamily::Bear => [458, 833],
         CreatureFamily::Spider => [375, 583],

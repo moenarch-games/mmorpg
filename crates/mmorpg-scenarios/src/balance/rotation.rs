@@ -7,13 +7,16 @@
 //! casters stand and cast, step back from a rooted foe, and swing their staff only at a foe
 //! hugging them or when they cannot afford their filler.
 
+use std::collections::BTreeMap;
+
 use mmorpg_core::ability::{AbilityRange, ability_by_id};
 use mmorpg_core::{
-    AbilityId, AuraKind, EntityKind, EntityRef, FamilyMelee, PlayerClass, WeaponFamily,
-    ZoneCommand, ZoneSimulation, ZoneSnapshot, trig,
+    AbilityEffect, AbilityId, AbilityUser, AuraKind, CreatureFamily, EntityKind, EntityRef,
+    FamilyMelee, PlayerClass, WeaponFamily, ZoneCommand, ZoneEvent, ZoneSimulation, ZoneSnapshot,
+    trig,
 };
 
-use super::PLAYER;
+use super::{PLAYER, Skill};
 
 /// When a rule fires, beyond the ability being learned, ready and affordable.
 #[derive(Clone, Copy, Debug)]
@@ -157,6 +160,49 @@ const HUG_UNITS: i64 = 150;
 const KITE_NEAR_UNITS: i64 = 700;
 /// … until it is this far.
 const KITE_FAR_UNITS: i64 = 1_300;
+/// A skilled bot (#1770) rolls when a dodgeable blow is this many ticks from its contact: the
+/// roll starts a tick later, so the contact falls inside its invulnerable window (#1763) while
+/// it carries the bot sideways out of the blow's path.
+const DODGE_PRESS_TICKS: u64 = 13;
+/// It answers blows from attackers within this distance (10 m).
+const DODGE_RANGE_UNITS: i64 = 1_000;
+/// The player body's radius, which a footprint reaching it strikes.
+const PLAYER_RADIUS: i64 = mmorpg_core::PLAYER_HALF_EXTENTS_UNITS[0] as i64;
+/// It walks this far beyond a footprint's edge (1 m).
+const FOOTPRINT_MARGIN_UNITS: i64 = 100;
+/// A cast must finish this long before a dodgeable blow lands to be started (0.25 s), the
+/// cast bar's safe mark (`mmorpg-client-model::blow_clock`).
+const DODGE_LEAD_TICKS: u64 = mmorpg_core::ticks_from_ms(250) as u64;
+
+/// What a skilled bot (#1770) expects of a creature: a dodgeable blow or a special with a
+/// ground footprint, landing at a zone tick.
+#[derive(Clone, Copy, Debug)]
+enum Threat {
+    Blow { due: u64 },
+    Footprint { due: u64, reach: i64 },
+}
+
+impl Threat {
+    const fn due(self) -> u64 {
+        match self {
+            Self::Blow { due } | Self::Footprint { due, .. } => due,
+        }
+    }
+}
+
+/// The reach (units) of creature special `ability`'s ground footprint, if it strikes a fixed
+/// area: a ring's radius, or a smash's range (its arc taken as the whole ring, to be safe).
+fn footprint_reach(ability: AbilityId) -> Option<i64> {
+    let ability = ability_by_id(ability)?;
+    if !matches!(ability.user, AbilityUser::Creature) {
+        return None;
+    }
+    match ability.effect {
+        AbilityEffect::Stomp { radius, .. } => Some(i64::from(radius)),
+        AbilityEffect::Smash { range, .. } => Some(i64::from(range)),
+        _ => None,
+    }
+}
 
 pub struct Bot {
     class: PlayerClass,
@@ -173,8 +219,16 @@ pub struct Bot {
     kiting: bool,
     /// The foe turns frontal blows (a shield or shell): circle it while striking.
     flank: bool,
+    /// The foes' family, whose dodgeable attacks a skilled bot rolls from.
+    family: CreatureFamily,
+    skill: Skill,
+    /// What each creature is about to do, from the projection's events (skilled only).
+    threats: BTreeMap<EntityRef, Threat>,
+    /// The zone tick of the last roll pressed.
+    last_roll: Option<u64>,
     pub abilities_used: u32,
     pub swings: u32,
+    pub rolls: u32,
 }
 
 struct Situation {
@@ -186,7 +240,7 @@ struct Situation {
 
 impl Bot {
     #[must_use]
-    pub fn new(class: PlayerClass, flank: bool) -> Self {
+    pub fn new(class: PlayerClass, flank: bool, family: CreatureFamily, skill: Skill) -> Self {
         let (style, rules) = rotation(class);
         Self {
             class,
@@ -200,9 +254,127 @@ impl Bot {
             strafe: 0,
             kiting: false,
             flank,
+            family,
+            skill,
+            threats: BTreeMap::new(),
+            last_roll: None,
             abilities_used: 0,
             swings: 0,
+            rolls: 0,
         }
+    }
+
+    /// Reads the projection's events for what the creatures are about to do (#1770): a beast
+    /// beginning an attack that would leave it winded if missed (a charge or heavy attack), and
+    /// a creature beginning a special with a ground footprint. Forgets what landed, was
+    /// interrupted or died.
+    fn watch(&mut self, view: &ZoneSnapshot) {
+        for event in &view.events {
+            match *event {
+                ZoneEvent::CreatureAttackBegan {
+                    source,
+                    attack,
+                    contact,
+                } if mmorpg_core::winded_ticks(self.family, attack).is_some() => {
+                    self.threats.insert(
+                        source,
+                        Threat::Blow {
+                            due: view.tick + u64::from(contact),
+                        },
+                    );
+                }
+                ZoneEvent::CastStarted {
+                    source: source @ EntityRef::Creature(_),
+                    ability,
+                    ticks,
+                    ..
+                } => {
+                    if let Some(reach) = footprint_reach(ability) {
+                        self.threats.insert(
+                            source,
+                            Threat::Footprint {
+                                due: view.tick + u64::from(ticks),
+                                reach,
+                            },
+                        );
+                    }
+                }
+                ZoneEvent::Interrupted { target, .. } => {
+                    self.threats.remove(&target);
+                }
+                ZoneEvent::Died { entity, .. } => {
+                    self.threats.remove(&entity);
+                }
+                _ => {}
+            }
+        }
+        self.threats.retain(|_, threat| threat.due() >= view.tick);
+    }
+
+    /// A skilled bot's answer to the threats (#1770): walk out of a footprint about to land, or
+    /// roll sideways from a charge or heavy blow about to land. True when it moved this tick.
+    fn evade(&mut self, zone: &mut ZoneSimulation, view: &ZoneSnapshot, me: [i32; 3]) -> bool {
+        let position = |source: EntityRef| {
+            view.entities
+                .iter()
+                .find(|unit| unit.entity() == source && !unit.flags.dead)
+                .map(|unit| unit.position)
+        };
+        // A footprint first: the bot walks straight away from its caster until clear of it.
+        let footprint = self
+            .threats
+            .iter()
+            .find_map(|(&source, threat)| match *threat {
+                Threat::Footprint { reach, .. } => position(source).filter(|&at| {
+                    distance(me, at) <= (reach + PLAYER_RADIUS + FOOTPRINT_MARGIN_UNITS).pow(2)
+                }),
+                Threat::Blow { .. } => None,
+            });
+        if let Some(at) = footprint {
+            let away = trig::yaw_from_vector(me[0] - at[0], me[2] - at[2]).unwrap_or(self.held.1);
+            self.hold(zone, 1, away);
+            return true;
+        }
+        let ready = self.last_roll.is_none_or(|tick| {
+            view.tick
+                > tick
+                    + u64::from(mmorpg_core::roll::ROLL_TICKS)
+                    + u64::from(mmorpg_core::roll::ROLL_COOLDOWN_TICKS)
+        });
+        if !ready {
+            return false;
+        }
+        let blow = self
+            .threats
+            .iter()
+            .find_map(|(&source, threat)| match *threat {
+                Threat::Blow { due }
+                    if (5..=DODGE_PRESS_TICKS).contains(&due.saturating_sub(view.tick)) =>
+                {
+                    position(source).filter(|&at| distance(me, at) <= DODGE_RANGE_UNITS.pow(2))
+                }
+                _ => None,
+            });
+        let Some(at) = blow else {
+            return false;
+        };
+        // Sideways to the attacker: the roll follows the held strafe.
+        let facing = trig::yaw_from_vector(at[0] - me[0], at[2] - me[2]).unwrap_or(self.held.1);
+        self.hold_strafe(zone, 0, 1, facing);
+        self.send(zone, ZoneCommand::Roll);
+        self.last_roll = Some(view.tick);
+        self.rolls += 1;
+        true
+    }
+
+    /// Whether a skilled bot holds a cast of `ticks`: a dodgeable blow or footprint would land
+    /// before it finished with time to dodge (#1770).
+    fn holds_cast(&self, view: &ZoneSnapshot, ticks: u16) -> bool {
+        self.skill == Skill::Skilled
+            && self
+                .threats
+                .values()
+                .any(|threat| threat.due() < view.tick + u64::from(ticks) + DODGE_LEAD_TICKS)
     }
 
     pub fn send(&mut self, zone: &mut ZoneSimulation, command: ZoneCommand) {
@@ -282,6 +454,19 @@ impl Bot {
         let Some(situation) = self.situation(view) else {
             return;
         };
+        // A skilled player reads wind-ups and footprints first, even mid-cast (#1770).
+        // One with an interrupt ready closes in on its target's special and interrupts it
+        // instead of walking out.
+        if self.skill == Skill::Skilled {
+            self.watch(view);
+            let interrupting = view.target_detail.cast.is_some()
+                && self.rules.iter().any(|rule| {
+                    matches!(rule.when, When::TargetCasting) && self.usable(view, rule.ability, 0)
+                });
+            if !interrupting && self.evade(zone, view, situation.me) {
+                return;
+            }
+        }
         let Some((target, _)) = situation.target else {
             self.hold(zone, 0, self.held.1);
             return;
@@ -452,7 +637,11 @@ impl Bot {
                         .any(|unit| unit.kind == EntityKind::Minion && !unit.flags.dead),
                     When::Within(units) => situation.distance <= units.pow(2),
                 };
-                wanted && self.usable(view, id, situation.distance)
+                // A skilled caster holds a cast a blow would land on before it finished.
+                let held = ability_by_id(AbilityId::new(id)).is_some_and(|ability| {
+                    ability.cast.ticks() > 0 && self.holds_cast(view, ability.cast.ticks())
+                });
+                wanted && !held && self.usable(view, id, situation.distance)
             })
             .map(|rule| rule.ability)
     }

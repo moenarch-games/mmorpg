@@ -20,6 +20,7 @@
 #![forbid(unsafe_code)]
 
 pub mod account;
+pub mod blow_clock;
 pub mod camera;
 pub mod character_name;
 pub mod chat;

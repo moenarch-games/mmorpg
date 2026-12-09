@@ -327,7 +327,10 @@ fn the_confirmed_wolf_contact_follows_its_root_and_expires() {
     )
     .unwrap();
     let mut moved = None;
-    for _ in 0..50 {
+    // Walking away makes the wolf's pending heavy bite miss, and it stands winded through the
+    // punish window (#1770) before it follows: wait that out too.
+    let winded = u32::from(mmorpg_core::greyhaven_vale::combat_tuning::winded().heavy_ticks);
+    for _ in 0..50 + winded {
         zone.advance_tick().unwrap();
         let snapshot = zone.snapshot_for_player(1).unwrap();
         let actual = snapshot

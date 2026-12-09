@@ -18,6 +18,7 @@ the path starts at `content/`:
 | `loot/<family>.json` | `loot` | `greyhaven_vale/economy.rs` |
 | `spawns/<area>.json` | `spawns` | `greyhaven_vale/spawns.rs` |
 | `practice-yard.json` | `practice-yard` | `greyhaven_vale/practice_yard.rs` |
+| `combat.json` | `combat` | `greyhaven_vale/combat_tuning.rs` |
 | `incidents/<incident>.json` | `incident-<incident>` | `content/incidents.rs` |
 | `waystones.json` | `waystones` | `greyhaven_vale/waystones.rs` |
 | `items/finds.json` | `item-finds` | `greyhaven_vale/finds.rs` |

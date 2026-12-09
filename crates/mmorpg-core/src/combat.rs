@@ -1186,6 +1186,17 @@ impl ZoneSimulation {
         if creature.ai != CreatureAi::Engaged && self.is_boss(creature_id)? {
             self.engage(creature_id, source, true)?;
         }
+        // A beast standing winded after its missed charge or heavy attack (#1770) is the opening:
+        // it takes the punish window's extra damage.
+        let amount = if self
+            .creatures
+            .get(&creature_id)
+            .is_some_and(|creature| creature.winded > 0)
+        {
+            crate::content::greyhaven_vale::combat_tuning::winded().punish(amount)
+        } else {
+            amount
+        };
         let amount = self.absorb(target, source, amount);
         self.update_player(player_id, |player| {
             player.combat_timer = COMBAT_LINGER_TICKS;
@@ -1405,6 +1416,7 @@ impl ZoneSimulation {
         };
         creature.swing_timer = creature.swing_timer.saturating_sub(1);
         creature.combat_timer = creature.combat_timer.saturating_sub(1);
+        creature.winded = creature.winded.saturating_sub(1);
         // Casting and stunned creatures hold their ready swing, and drop a beast's bite
         // winding up (#889).
         let held = creature.ai != CreatureAi::Engaged
@@ -1439,7 +1451,8 @@ impl ZoneSimulation {
             }
             return Ok(());
         }
-        if held || creature.swing_timer > 0 {
+        // A winded beast (#1770) begins nothing until it has its breath back.
+        if held || creature.swing_timer > 0 || creature.winded > 0 {
             return Ok(());
         }
         let Some((target, victim)) = self.creature_victim(creature_id, None) else {
@@ -1601,11 +1614,36 @@ impl ZoneSimulation {
             creature.combat_timer = COMBAT_LINGER_TICKS;
         }
         let heavy = pending.attack == crate::CreatureAttack::Heavy;
-        if self.combat_blocked(source, target) || !self.blow_lands(source, target, heavy) {
+        // A roll timed into the contact passes through it on its invulnerable window (#1763):
+        // the blow misses like one stepped out of, and the beast stands winded (#1770).
+        let rolled_through = matches!(victim, Ok(player_id) if self
+            .players
+            .get(&player_id)
+            .is_some_and(|player| player.roll.invulnerable(self.content.movement_feel())));
+        if rolled_through
+            || self.combat_blocked(source, target)
+            || !self.blow_lands(source, target, heavy)
+        {
             self.creature_whiffs(source, (target, victim));
+            self.wind(creature_id, template.family, pending.attack);
             return Ok(());
         }
         self.creature_blow(creature_id, template, (target, victim), pending.attack)
+    }
+
+    /// A beast's `attack` missed (#1770): [`crate::winded_ticks`] leave it winded for the punish
+    /// window.
+    fn wind(
+        &mut self,
+        creature_id: CreatureId,
+        family: crate::CreatureFamily,
+        attack: crate::CreatureAttack,
+    ) {
+        if let Some(ticks) = crate::winded_ticks(family, attack)
+            && let Some(creature) = self.creatures.get_mut(&creature_id)
+        {
+            creature.winded = ticks;
+        }
     }
 
     /// A creature's blow lands on `target` through the hit table: a miss, a block, or its
@@ -1637,6 +1675,10 @@ impl ZoneSimulation {
         };
         if let Some(creature) = self.creatures.get_mut(&creature_id) {
             creature.combat_timer = COMBAT_LINGER_TICKS;
+        }
+        // A charge or heavy attack the hit table turns aside misses like a dodged one (#1770).
+        if matches!(swing, Swing::Miss) {
+            self.wind(creature_id, template.family, attack);
         }
         let player_id = match victim {
             Ok(player_id) => player_id,

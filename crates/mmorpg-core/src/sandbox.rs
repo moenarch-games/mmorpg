@@ -219,6 +219,8 @@ pub fn content(opponents: &[Opponent]) -> Result<Arc<ZoneContent>, ZoneError> {
     .with_timed_combat(crate::TimedCombat::ARENA)?
     .with_creature_abilities(crate::greyhaven_vale::units::creature_abilities())?
     .with_shielded(crate::greyhaven_vale::units::greyhaven_shielded())?
+    // Greyhaven's movement feel, so a roll passes through a charge as it does there (#1770).
+    .with_movement_feel(crate::movement_feel().walk)
     // Greyhaven travellers keep their quest logs here; the quests wait.
     .with_carried_quests(crate::greyhaven_vale::quests::quests());
     Ok(Arc::new(content))

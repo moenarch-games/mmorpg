@@ -1,0 +1,69 @@
+{
+  "$defs": {
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "WindedSource": {
+      "additionalProperties": false,
+      "properties": {
+        "charge_ms": {
+          "description": "How long a set-piece attacker stands winded after its missed charge, pounce or dive,\nfrom its contact (at most 5 s).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "damage_percent": {
+          "description": "Damage a winded beast takes, in percent of the blow (100 to 300).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "heavy_ms": {
+          "description": "How long an ordinary beast stands winded after its missed heavy attack, from its contact\n(at most 5 s).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "damage_percent",
+        "charge_ms",
+        "heavy_ms"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "winded": {
+      "$ref": "#/$defs/WindedSource"
+    }
+  },
+  "required": [
+    "version",
+    "winded"
+  ],
+  "title": "Greyhaven combat file",
+  "type": "object"
+}
