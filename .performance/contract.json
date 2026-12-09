@@ -73,6 +73,17 @@
       ]
     },
     {
+      "id": "load-graph-tracking",
+      "description": "The load graph (#1810, ADR 0024): the shared tracker the WebGL 2, WebGPU and native loaders report into, and the overlay's summary of it (at most four a second while shown). Each report is one plan lookup; a summary visits every node of the plan three times however many reports came before; the timeline keeps at most 8192 state changes. Measured by mmorpg-presentation's presentation_work example over the Outpost spawn's WebGL 2 plan.",
+      "dimensions": { "reports": { "description": "state reports before one summary" } },
+      "scalePoints": [{ "reports": 64 }, { "reports": 512 }, { "reports": 4096 }, { "reports": 16384 }],
+      "metrics": [
+        { "name": "plan_nodes", "unit": "nodes", "signal": "operation-count", "budget": { "max": 400 }, "growth": [{ "dimension": "reports", "bound": "constant" }] },
+        { "name": "summary_node_visits", "unit": "visits", "signal": "operation-count", "budget": { "max": 1200 }, "growth": [{ "dimension": "reports", "bound": "constant" }] },
+        { "name": "events_kept", "unit": "events", "signal": "operation-count", "budget": { "max": 8192 }, "growth": [{ "dimension": "reports", "bound": "linear" }] }
+      ]
+    },
+    {
       "id": "draw-training-guides",
       "description": "Draw the visible training guides before and during a basic strike, reusing unchanged projection geometry across frames.",
       "dimensions": { "frames": { "description": "rendered frames split between the standing and winding projections" } },

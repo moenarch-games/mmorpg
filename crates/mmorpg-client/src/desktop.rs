@@ -192,6 +192,7 @@ pub fn run(
             frames,
             rendered: 0,
             next_frame: Instant::now(),
+            load_capture: LoadCapture::from_env(),
         },
         scene: SceneState {
             world,
@@ -377,6 +378,45 @@ struct DisplayState {
     frames: Option<u32>,
     rendered: u32,
     next_frame: Instant,
+    /// `MMORPG_LOAD_CAPTURE` (#1810): the load graph overlay captured with its export at the
+    /// picker and after entry.
+    load_capture: Option<LoadCapture>,
+}
+
+/// Captures the window with the load graph overlay and writes the graph's export, once 240
+/// frames into the picker and once 240 frames into the world, as `native-picker` and
+/// `native-entered` `.png` and `.json` in its directory (`MMORPG_LOAD_CAPTURE`).
+struct LoadCapture {
+    directory: std::path::PathBuf,
+    picker: u32,
+    world: u32,
+}
+
+impl LoadCapture {
+    fn from_env() -> Option<Self> {
+        std::env::var_os("MMORPG_LOAD_CAPTURE").map(|directory| Self {
+            directory: directory.into(),
+            picker: 0,
+            world: 0,
+        })
+    }
+
+    /// Where this frame is captured, if it is: `picking` while the stage shows unentered,
+    /// `world` once the zone draws.
+    fn next(&mut self, picking: bool, world: bool) -> Option<std::path::PathBuf> {
+        let name = if picking {
+            self.picker += 1;
+            (self.picker == 240).then_some("native-picker")
+        } else if world {
+            self.world += 1;
+            (self.world == 240).then_some("native-entered")
+        } else {
+            None
+        }?;
+        let _ = std::fs::create_dir_all(&self.directory);
+        let _ = mmorpg_client::load_graph::export(&self.directory.join(format!("{name}.json")));
+        Some(self.directory.join(format!("{name}.png")))
+    }
 }
 
 struct SceneState {
@@ -2300,6 +2340,10 @@ impl ApplicationHandler for App {
                             // The stage keeps showing until the zone's first frame is resident.
                             if let Some(stage) = &mut self.scene.stage {
                                 stage.entered = true;
+                                // A character chosen on the command line enters without the picker.
+                                mmorpg_client::load_graph::phase(
+                                    mmorpg_presentation::load_graph::Phase::Entering,
+                                );
                                 mmorpg_client::load_graph::report(
                                     "derived:first-upload",
                                     mmorpg_presentation::load_graph::NodeState::Fetching,
@@ -2542,13 +2586,21 @@ impl ApplicationHandler for App {
                     .egui
                     .as_mut()
                     .map(|egui| &mut egui.paint as &mut dyn mmorpg_client::graphics::Overlay);
+                let picking = self.scene.stage.as_ref().is_some_and(|stage| !stage.entered);
+                let load_capture = self
+                    .display
+                    .load_capture
+                    .as_mut()
+                    .and_then(|capture| capture.next(picking, zone_drawn));
                 if let Some(renderer) = &mut self.display.renderer {
-                    let capture_path = capture_view.and_then(|_| {
-                        self.scene
-                            .smoke
-                            .as_ref()
-                            .and_then(smoke::Smoke::capture_path)
-                    });
+                    let capture_path = capture_view
+                        .and_then(|_| {
+                            self.scene
+                                .smoke
+                                .as_ref()
+                                .and_then(smoke::Smoke::capture_path)
+                        })
+                        .or(load_capture.as_deref());
                     let rendered = renderer.render(
                         &frame,
                         &[],
