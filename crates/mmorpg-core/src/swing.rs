@@ -492,7 +492,10 @@ impl ZoneSimulation {
                     self.update_player(player_id, |player| player.swing = Some(swing));
                 }
                 for &victim in &victims {
+                    self.pending_contact =
+                        self.directed_contact(player_id, victim, swing.slice(tick), swing.rewind);
                     self.strike_resolves(player_id, swing.ability, Some(victim), swing.aim, now)?;
+                    self.pending_contact = None;
                 }
                 if last && hits == 0 && victims.is_empty() {
                     self.strike_resolves(player_id, swing.ability, None, swing.aim, now)?;

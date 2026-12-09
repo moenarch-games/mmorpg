@@ -394,8 +394,10 @@ pub fn event_line(
     };
     let combat = |text: String| Some((LineKind::Combat, text));
     match *event {
-        // A basic strike's or a beast's wind-up (#885, #889) shows on the body, not in words.
+        // A basic strike's or a beast's wind-up (#885, #889) and where a blow landed (#1817) show on
+        // the body, not in words.
         ZoneEvent::AttackPerformed { .. }
+        | ZoneEvent::StrikeContact { .. }
         | ZoneEvent::StrikeBegan { .. }
         | ZoneEvent::CreatureAttackBegan { .. }
         | ZoneEvent::DamageObserved { .. } => None,

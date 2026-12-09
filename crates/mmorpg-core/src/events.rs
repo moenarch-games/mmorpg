@@ -273,6 +273,18 @@ pub enum ZoneEvent {
         target: Option<EntityRef>,
         ability: AbilityId,
     },
+    /// `source`'s sword met `target` (#1817): where on its struck volume, as an offset in units
+    /// from the body's centre where the zone tested it, which `part` that volume is, and the
+    /// blade's direction there: `yaw` in 1/1024 turns (yaw 0 faces +Z) and `rise` in 1/64 of a
+    /// half turn (positive up). Sent with the blow, so the clients mark the hit where it landed.
+    StrikeContact {
+        source: EntityRef,
+        target: EntityRef,
+        offset: [i16; 3],
+        part: crate::hurt::BodyPart,
+        yaw: u16,
+        rise: i8,
+    },
     /// `source` swept a directed strike of `ability` toward `aim` (#154);
     /// `target` is the creature its coverage struck, `None` a whiff.
     StrikeSwept {
@@ -408,6 +420,9 @@ impl ZoneEvent {
             {
                 Some([Some(source), target])
             }
+            Self::StrikeContact { source, target, .. } if source != own && target != own => {
+                Some([Some(source), Some(target)])
+            }
             Self::SwingBegan { source, .. } if source != own => Some([Some(source), None]),
             Self::StrikeBegan { source, .. } if source != own => Some([Some(source), None]),
             Self::CreatureAttackBegan { source, .. } => Some([Some(source), None]),
@@ -438,6 +453,7 @@ impl ZoneEvent {
             Self::CastStarted { .. }
             | Self::AbilityUsed { .. }
             | Self::StrikeSwept { .. }
+            | Self::StrikeContact { .. }
             | Self::SwingBegan { .. }
             | Self::StrikeBegan { .. }
             | Self::StrikeRewarded { .. }

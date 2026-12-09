@@ -1790,6 +1790,15 @@ pub(crate) mod tests {
                 startup: 18,
                 active: 9,
             },
+            // Where a sword blow landed (#1817): offsets of both signs, a part code and a cut.
+            ZoneEvent::StrikeContact {
+                source,
+                target,
+                offset: [-37, 52, 255],
+                part: mmorpg_core::hurt::BodyPart::Arm,
+                yaw: 1_023,
+                rise: -31,
+            },
         ];
         view
     }

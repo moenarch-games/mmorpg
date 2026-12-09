@@ -67,6 +67,70 @@ impl ZoneSimulation {
     }
 }
 
+/// A sword blow's contact, worked out before the blow and announced once it lands (#1817).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PendingContact {
+    pub(crate) target: EntityRef,
+    pub(crate) event: crate::ZoneEvent,
+}
+
+impl ZoneSimulation {
+    /// Where `trace`'s `frames`, swung by `player_id` from `facing` and aimed `aim`, meet
+    /// `target`'s body (where it stood `rewind` ticks ago, as the hit test placed it): the
+    /// [`crate::ZoneEvent::StrikeContact`] its landed blow announces (#1817). `None` when the
+    /// body has no volumes.
+    pub(crate) fn blade_contact(
+        &self,
+        player_id: PlayerId,
+        target: EntityRef,
+        (trace, facing, aim): (&crate::combat::BasicTrace, u16, Option<i16>),
+        frames: std::ops::Range<usize>,
+        rewind: u16,
+    ) -> Option<PendingContact> {
+        let [x, y, z] = self.player_feet(player_id).ok()?;
+        let feet = crate::physics::Vec3i::new(x, y, z);
+        let body = self.world.body(crate::entity::body_id(target))?;
+        let centre = self.rewound_centre(target, rewind).map_or_else(
+            || body.position(),
+            |[x, y, z]| crate::physics::Vec3i::new(x, y, z),
+        );
+        let hurt = self.hurt_for_at(target, centre, |_| true)??;
+        let mut work = sim_combat::hurt::HurtWork::default();
+        let (contact, travel) = trace.contact(feet, facing, aim, &hurt, frames, &mut work)?;
+        let offset = [
+            contact.point[0] - centre.x,
+            contact.point[1] - centre.y,
+            contact.point[2] - centre.z,
+        ]
+        .map(|v| i16::try_from(v.clamp(-255, 255)).unwrap_or(0));
+        let [dx, dy, dz] = travel;
+        let yaw = crate::trig::yaw_from_vector(dx, dz).unwrap_or(facing) / 64;
+        let across = i32::try_from(crate::trig::xz_length(dx, dz)).unwrap_or(i32::MAX);
+        // The rise as a yaw-like angle of (up, across), signed: up is a quarter turn.
+        #[allow(clippy::cast_possible_wrap)]
+        let rise = crate::trig::yaw_from_vector(dy, across).map_or(0, |angle| angle as i16) / 512;
+        Some(PendingContact {
+            target,
+            event: crate::ZoneEvent::StrikeContact {
+                source: EntityRef::Player(player_id),
+                target,
+                offset,
+                part: contact.part,
+                yaw,
+                rise: i8::try_from(rise.clamp(-31, 31)).unwrap_or(0),
+            },
+        })
+    }
+
+    /// Announces a landed blow's contact (#1817) to the striker, the struck unit and those
+    /// watching.
+    pub(crate) fn announce_contact(&mut self, contact: PendingContact) {
+        if let crate::ZoneEvent::StrikeContact { source, target, .. } = contact.event {
+            self.notify_units([Some(source), Some(target)], contact.event);
+        }
+    }
+}
+
 /// The XZ direction a strike of `row` facing `facing` throws a body (Q16 components, not
 /// normalised): straight ahead, carried toward the striker's left or right by the cut's
 /// sideways share.

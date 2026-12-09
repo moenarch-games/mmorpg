@@ -98,6 +98,7 @@ const STRIKE_BEGAN: u8 = 26;
 const CREATURE_ATTACK_BEGAN: u8 = 27;
 const STRIKE_REWARDED: u8 = 28;
 const FLANKED: u8 = 29;
+const STRIKE_CONTACT: u8 = 30;
 const CRITICAL_FLAG: u32 = 1;
 
 pub(crate) const fn entity_kind_code(kind: EntityKind) -> u8 {
@@ -829,6 +830,30 @@ fn encode_event(payload: &mut Vec<u8>, event: &ZoneEvent) {
         ),
         // A flanking Sinister Strike (#949).
         ZoneEvent::Flanked { source, target } => (FLANKED, 0, Some(source), Some(target), 0),
+        // Where a sword blow landed (#1817): the offset from the struck body's centre, each axis
+        // nine bits biased by 256, and the part code in the flags; the blade's yaw (ten bits) and
+        // rise (six, biased by 32) in the amount.
+        ZoneEvent::StrikeContact {
+            source,
+            target,
+            offset,
+            part,
+            yaw,
+            rise,
+        } => (
+            STRIKE_CONTACT,
+            offset
+                .iter()
+                .enumerate()
+                .map(|(axis, &v)| {
+                    (u32::from((v.clamp(-256, 255) + 256).cast_unsigned()) & 0x1ff) << (9 * axis)
+                })
+                .sum::<u32>()
+                | u32::from(part.code()) << 27,
+            Some(source),
+            Some(target),
+            (yaw & 0x3ff) << 6 | u16::from((rise.clamp(-32, 31) + 32).cast_unsigned()),
+        ),
         // A beast's attack (#889): the attack code in the flags, the contact countdown in the
         // amount.
         ZoneEvent::CreatureAttackBegan {
@@ -1121,6 +1146,28 @@ fn decode_event(payload: &[u8], offset: &mut usize) -> Result<ZoneEvent, Protoco
                 source: source.ok_or_else(invalid)?,
                 reward: mmorpg_core::StrikeReward::from_code(code()?).ok_or_else(invalid)?,
                 ticks: amount,
+            }
+        }
+        STRIKE_CONTACT => {
+            let (source, target) = pair()?;
+            let axis = |index: u32| -> i16 {
+                // Nine bits at most, so the cast is lossless.
+                #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+                let value = ((flags >> (9 * index)) & 0x1ff) as i16;
+                value - 256
+            };
+            #[allow(clippy::cast_possible_truncation)]
+            let part =
+                mmorpg_core::hurt::BodyPart::from_code((flags >> 27) as u8).ok_or_else(invalid)?;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+            let rise = (amount & 0x3f) as i8 - 32;
+            ZoneEvent::StrikeContact {
+                source,
+                target,
+                offset: [axis(0), axis(1), axis(2)],
+                part,
+                yaw: amount >> 6,
+                rise,
             }
         }
         FLANKED => {

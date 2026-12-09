@@ -459,6 +459,9 @@ pub struct ZoneSimulation {
     pub(crate) hurt_counters: crate::hurt_volume::HurtCounters,
     /// The combat decisions this tick made, while a replay explains it (#1785); never canonical.
     pub(crate) explain: Option<Vec<crate::explain::Explained>>,
+    /// A directed blow's contact, worked out before the blow and announced if it lands (#1817);
+    /// never canonical.
+    pub(crate) pending_contact: Option<crate::cleave::PendingContact>,
     /// Reused buffers of the creature tick (#1086); never canonical state.
     pub(crate) creature_scratch: crate::creature_store::CreatureScratch,
     /// Door states by ID; absent means closed and never moved (#158).
@@ -700,6 +703,7 @@ impl ZoneSimulation {
             tick_work: ZoneTickWork::default(),
             hurt_counters: crate::hurt_volume::HurtCounters::default(),
             explain: None,
+            pending_contact: None,
             creature_scratch: crate::creature_store::CreatureScratch::default(),
             doors: crate::revisioned::Revisioned::default(),
             projectiles: BTreeMap::new(),

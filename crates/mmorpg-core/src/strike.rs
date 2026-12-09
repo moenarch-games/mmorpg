@@ -219,7 +219,10 @@ impl ZoneSimulation {
             self.strike_resolves(player_id, ability.id, None, aim, now)?;
         }
         for victim in victims {
+            self.pending_contact =
+                self.directed_contact(player_id, victim, Sweep::full(facing, aim), 0);
             self.strike_resolves(player_id, ability.id, Some(victim), aim, now)?;
+            self.pending_contact = None;
         }
         Ok(None)
     }
@@ -275,8 +278,16 @@ impl ZoneSimulation {
             self.player_melee_hits_at(player_id, victim, amount, false, now, Some(aim.height))?;
             let taken = before.saturating_sub(self.struck_health(victim));
             self.combo_leech(player_id, row, payoff, taken);
-            // The body reacts as the strike table's row says, along the cut (#1802).
+            // The body reacts as the strike table's row says, along the cut (#1802), and the blow
+            // announces where it landed (#1817).
             if taken > 0 || self.training_hits(player_id) > practice_before {
+                if let Some(contact) = self
+                    .pending_contact
+                    .take()
+                    .filter(|contact| contact.target == victim)
+                {
+                    self.announce_contact(contact);
+                }
                 let facing = self
                     .players
                     .get(&player_id)
@@ -315,6 +326,25 @@ impl ZoneSimulation {
             }
         }
         Ok(())
+    }
+
+    /// Where `sweep`'s blade meets `victim` (#1817), as its hit test placed the body `rewind`
+    /// ticks back.
+    pub(crate) fn directed_contact(
+        &self,
+        player_id: PlayerId,
+        victim: EntityRef,
+        sweep: Sweep,
+        rewind: u16,
+    ) -> Option<crate::cleave::PendingContact> {
+        let trace = crate::combat::BasicTrace::directed(sweep.aim);
+        self.blade_contact(
+            player_id,
+            victim,
+            (&trace, sweep.facing, Some(DIRECTED_PITCH)),
+            usize::from(sweep.frames[0])..usize::from(sweep.frames[1]),
+            rewind,
+        )
     }
 
     pub(crate) fn struck_health(&self, target: EntityRef) -> u32 {
