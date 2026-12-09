@@ -385,7 +385,7 @@ impl KitEffects {
                     let p = contacts
                         .get(&(source, target))
                         .map_or([to.feet[0], to.centre + CHEST, to.feet[2]], |landed| {
-                            landed.point([to.feet[0], to.centre, to.feet[2]])
+                            landed.shown([to.feet[0], to.centre, to.feet[2]])
                         });
                     self.spawn(
                         schools.get(&source).copied().unwrap_or(IMPACT_BURST),

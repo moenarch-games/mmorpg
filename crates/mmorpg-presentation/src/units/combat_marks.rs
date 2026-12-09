@@ -99,6 +99,10 @@ pub(super) struct Landed {
     pub rise: i8,
 }
 
+/// How far a contact's marks sit outside the struck hurt volume, metres: about the drawn body's
+/// armour and cloth over it.
+const SKIN: f64 = 0.08;
+
 impl Landed {
     /// The blade's direction of travel at the contact, a unit vector.
     pub fn cut(self) -> V {
@@ -110,6 +114,17 @@ impl Landed {
     /// The contact point for a body centred at `centre` (metres).
     pub fn point(self, centre: V) -> V {
         add(centre, self.offset.map(|v| f64::from(v) / 100.))
+    }
+
+    /// Where a mark of the contact shows: the point pushed [`SKIN`] out from the body's upright
+    /// axis, so it sits on the drawn armour over the hurt volume instead of inside it.
+    pub fn shown(self, centre: V) -> V {
+        let point = self.point(centre);
+        let out = [point[0] - centre[0], 0., point[2] - centre[2]];
+        if length(out) < 1e-3 {
+            return point;
+        }
+        add(point, norm(out).map(|v| v * SKIN))
     }
 
     /// The mark's contact on `record`'s body: at the point, facing out of the body, running along

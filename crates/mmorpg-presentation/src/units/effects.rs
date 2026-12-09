@@ -1961,7 +1961,7 @@ impl Effects {
                 // sparks flying on along it.
                 Visual::Contact { landed } => {
                     if let Some(d) = target {
-                        let point = landed.point([d.feet[0], d.centre, d.feet[2]]);
+                        let point = landed.shown([d.feet[0], d.centre, d.feet[2]]);
                         let cut = landed.cut();
                         let along = super::sword::between([0., 0., 1.], cut);
                         let fade = (1. - t) as f32;
@@ -2133,12 +2133,12 @@ impl Effects {
             let Some(d) = anchors.get(&kept.target) else {
                 continue;
             };
-            let point = kept.landed.point([d.feet[0], d.centre, d.feet[2]]);
+            let point = kept.landed.shown([d.feet[0], d.centre, d.feet[2]]);
             let along = super::sword::between([0., 0., 1.], kept.landed.cut());
             let colour = part_colour(kept.part);
             for (suffix, shape, q) in [
-                ("dot", Primitive::Ball(0.035), IQ),
-                ("cut", Primitive::Box([0.012, 0.012, 0.2]), along),
+                ("dot", Primitive::Ball(0.06), IQ),
+                ("cut", Primitive::Box([0.025, 0.025, 0.36]), along),
             ] {
                 let mut draw = r.primitive(
                     format!("fx-hit-{index}-{suffix}"),
