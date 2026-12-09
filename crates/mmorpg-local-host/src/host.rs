@@ -14,12 +14,12 @@ use std::sync::Arc;
 use crate::action_lab::LabSetup;
 use crate::sandbox::{self as sandbox_fight, Behaviour, Fight};
 use crate::scenario::Scenario;
-use mmorpg_core::sandbox::{self as sandbox_zone, SandboxMove};
 use mmorpg_characters::{CharacterLease, CharacterStore, EntryBackend, LeaseHolder, StoreError};
 use mmorpg_control_plane::instance::{
     InstanceDirectory, SlotReport, ThresholdAnswer, ThresholdHolds, entry_candidates,
 };
 use mmorpg_core::redbrand_depths::{self, is_depths_zone};
+use mmorpg_core::sandbox::{self as sandbox_zone, SandboxMove};
 use mmorpg_core::{
     Appearance, CharacterId, CharacterLocation, ClassChoice, EphemeralCharacterBuild, Physique,
     PlayerId, TransferId, ZoneContent, ZoneDefinition, ZoneError, ZoneId, ZoneSimulation,
@@ -818,9 +818,9 @@ impl LocalZoneHost {
         let (player, entry) = (session.player, session.entry.clone());
         let character = self.character_of(player).map_err(zone_error)?;
         let transfer = self.fresh_transfer().map_err(zone_error)?;
-        let Ok(mut frozen) = self
-            .zone
-            .freeze_for_transfer(player, character, transfer, entry.location)
+        let Ok(mut frozen) =
+            self.zone
+                .freeze_for_transfer(player, character, transfer, entry.location)
         else {
             return self.refuse_move(player);
         };
@@ -1448,7 +1448,10 @@ mod tests {
     fn a_trainee_enters_the_sandbox_spars_and_leaves_unchanged() {
         let content = hosted_content();
         let yard = content.training_yard().unwrap();
-        let centre = [(yard.min[0] + yard.max[0]) / 2, (yard.min[2] + yard.max[2]) / 2];
+        let centre = [
+            (yard.min[0] + yard.max[0]) / 2,
+            (yard.min[2] + yard.max[2]) / 2,
+        ];
         let record = crate::scenario::fresh_record(
             &content,
             ClassChoice {
@@ -1473,8 +1476,13 @@ mod tests {
             wolf.get()
         ))
         .unwrap();
-        let entered = host.zone.capture_character(player, CharacterId::new("local-character").unwrap()).unwrap();
-        let enter = encode_command(ZoneCommand::Training(mmorpg_core::training::Control::EnterSandbox));
+        let entered = host
+            .zone
+            .capture_character(player, CharacterId::new("local-character").unwrap())
+            .unwrap();
+        let enter = encode_command(ZoneCommand::Training(
+            mmorpg_core::training::Control::EnterSandbox,
+        ));
         host.submit(player, 1, &enter).unwrap();
         host.tick().unwrap();
         assert_eq!(host.zone_id(), sandbox_zone::ZONE_ID);
@@ -1497,12 +1505,17 @@ mod tests {
         };
         assert_eq!(run(&mut host), run(&mut host));
 
-        let leave = encode_command(ZoneCommand::Training(mmorpg_core::training::Control::LeaveSandbox));
+        let leave = encode_command(ZoneCommand::Training(
+            mmorpg_core::training::Control::LeaveSandbox,
+        ));
         host.submit(player, 2, &leave).unwrap();
         host.tick().unwrap();
         assert_eq!(host.zone_id(), LOCAL_ZONE_ID);
         assert_eq!(host.sandbox_partner(), None);
-        let back = host.zone.capture_character(player, CharacterId::new("local-character").unwrap()).unwrap();
+        let back = host
+            .zone
+            .capture_character(player, CharacterId::new("local-character").unwrap())
+            .unwrap();
         assert_eq!(back.experience, entered.experience);
         assert_eq!(back.health, entered.health);
         assert!(host.zone.in_training_yard(player));

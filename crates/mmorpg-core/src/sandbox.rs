@@ -163,14 +163,9 @@ fn spawns(
             .iter()
             .find(|template| template.id == opponent.template)
             .ok_or_else(|| {
-                ZoneError::new(format!(
-                    "no creature template {}",
-                    opponent.template.get()
-                ))
+                ZoneError::new(format!("no creature template {}", opponent.template.get()))
             })?;
-        let level = opponent
-            .level
-            .clamp(template.min_level, template.max_level);
+        let level = opponent.level.clamp(template.min_level, template.max_level);
         let (centre, facing) = placement(opponent.distance, opponent.bearing);
         // Abreast: across the line from the start, perpendicular to the bearing.
         let (across_x, across_z) = trig::direction(facing.wrapping_add(16_384));
