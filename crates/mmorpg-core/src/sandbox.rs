@@ -113,6 +113,16 @@ pub fn placement(distance: u16, bearing: i16) -> ([i32; 2], u16) {
     (at, yaw.wrapping_add(32_768))
 }
 
+/// Whether a body `half` units across standing with its centre at `at` (XZ) is wholly on the
+/// fight floor: inside its palisades, not in them or in the spawn-slot pen behind (#1794).
+#[must_use]
+pub const fn on_floor(at: [i32; 2], half: i32) -> bool {
+    at[0] >= -HALF_WIDTH + half
+        && at[0] <= HALF_WIDTH - half
+        && at[1] >= NORTH + half
+        && at[1] <= SOUTH - half
+}
+
 /// Greyhaven's creature templates, each spawnable from its own minimum level up to the highest
 /// player level (#1783): above its authored range it keeps its per-level growth, as far as its
 /// swing damage stays in range.
@@ -179,13 +189,24 @@ fn spawns(
             }
             let offset = (2 * index - (count - 1)) * spacing / 2;
             let id = u32::try_from(spawns.len() + 1).unwrap_or(u32::MAX);
+            let position = [
+                centre[0] + trig::checked_scale(offset, across_x).unwrap_or(0),
+                centre[1] + trig::checked_scale(offset, across_z).unwrap_or(0),
+            ];
+            // The pen behind the south palisade is open floor the content accepts, but walled
+            // off from the fight (#1794).
+            let half = template.half_extents[0].max(template.half_extents[2]);
+            if !on_floor(position, half) {
+                return Err(ZoneError::new(format!(
+                    "{} {} stands off the fight floor",
+                    template.name,
+                    index + 1
+                )));
+            }
             spawns.push(CreatureSpawn {
                 id: CreatureId::new(id),
                 template: template.id,
-                position: [
-                    centre[0] + trig::checked_scale(offset, across_x).unwrap_or(0),
-                    centre[1] + trig::checked_scale(offset, across_z).unwrap_or(0),
-                ],
+                position,
                 facing,
                 wander_radius: 0,
                 levels: Some([level, level]),
@@ -400,6 +421,9 @@ mod tests {
     fn a_placement_inside_a_wall_or_too_many_creatures_is_refused() {
         let boar = template("Young Boar");
         assert!(content(&[opponent(boar, 1, 3_000, 180)]).is_err());
+        // Wholly inside the walled pen behind the south palisade (#1794).
+        assert!(content(&[opponent(boar, 1, 2_000, 180)]).is_err());
+        assert!(content(&[opponent(boar, 1, 800, 180)]).is_ok());
         assert!(content(&[opponent(boar, 33, 2_000, 0)]).is_err());
         assert!(content(&[opponent(99_999, 1, 1_000, 0)]).is_err());
     }
