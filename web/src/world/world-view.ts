@@ -293,6 +293,7 @@ export class WorldView {
   readonly #hitboxes = new HitboxOverlay();
   readonly #sticks = new StickFigures();
   #stickFigures = false;
+  #hitMarks = false;
   /** A played-back sandbox fight's free camera (#1784) and the point a detached one holds. */
   #review: (ReviewCamera & { point: Vec3 | null }) | null = null;
   /** The strike and spell effect bundles (#894), drawn where the shared presenter places them. */
@@ -1227,6 +1228,13 @@ export class WorldView {
     return this.#bodyOverlay;
   }
 
+  /** Keeps every landed sword blow's contact on its target (#1817), as the combat sandbox reads a fight. */
+  setHitMarks(kept: boolean): void {
+    if (this.#hitMarks === kept) { return; }
+    this.#hitMarks = kept;
+    this.#units?.units.setHitMarks(kept);
+  }
+
   /** Shows or hides each unit's authoritative body over its model (#39); kept for every later presenter. */
   setBodyOverlay(shown: boolean): void {
     this.#bodyOverlay = shown;
@@ -1394,6 +1402,7 @@ export class WorldView {
       for (const [kind, clips, descriptor] of this.#loadedModels) { units.modelReady(kind, clips, descriptor); }
       if (this.#blend) { units.setBlend(this.#blend); }
       if (this.#bodyOverlay) { units.setBodyOverlay(true); }
+      if (this.#hitMarks) { units.setHitMarks(true); }
       if (this.#trainingGeometry) { units.setTrainingGeometry(true); }
       units.setLodBias(this.#lodBias);
       this.#units = { viewerId: projection.viewerId, units, pushed: null, residents: false, kitPlatforms: false, effectKits: false };

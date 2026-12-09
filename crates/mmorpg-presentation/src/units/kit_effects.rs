@@ -1,12 +1,11 @@
 //! Strike and spell effects from asset-tooling's rolling `strike-effects` and `spell-effects`
 //! releases (#894), placed for both clients.
 //!
-//! A basic strike (#885) shows its arc or thrust at the zone's contact, a jumping strike's
-//! landing slams the ground and a running strike kicks up dust as it starts. Every hit on a body
-//! bursts, a spell missile's end plays its school's impact, Frost Nova rings out, heals rise in
-//! motes, and the shots and missiles the zone projects fly as the bundle's meshes. A directed
-//! slash that strikes a second unit sweeps the wide cleave fan instead of its arc (#963), and
-//! while the viewer's cleave follow-up window is open its sword glints. One-shot
+//! A basic strike's slash is its measured trace's trail, never an authored arc (#1817); a jumping
+//! strike's landing slams the ground and a running strike kicks up dust as it starts. Every hit on
+//! a body bursts (a sword blow where the zone says it landed, #1817), a spell missile's end plays its school's impact, Frost Nova rings out, heals rise in
+//! motes, and the shots and missiles the zone projects fly as the bundle's meshes. While the viewer's cleave
+//! follow-up window is open its sword glints. One-shot
 //! effects are pooled here and dropped once their `Play` clip ends; reduced motion skips them.
 //! Clients draw each [`Instance`]: the entry `key` under `model`, its `clip` at `time` (a `Loop`
 //! clip wraps), recoloured through its material's base and emissive colour by `tint`. Nothing
@@ -16,14 +15,13 @@ use super::{
     kit::{Frame, IQ, model, qa, qm},
 };
 use crate::geometry::V;
-use crate::geometry::metres;
 use mmorpg_core::{
-    AbilityId, ComboPhase, EntityRef, ProjectileKind, StrikeSide, StrikeVariant, TICK_HZ,
-    WeaponFamily, ZoneEvent, ZoneSnapshot, ability::ids,
+    AbilityId, ComboPhase, EntityRef, ProjectileKind, StrikeVariant, TICK_HZ, ZoneEvent,
+    ZoneSnapshot, ability::ids,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    f64::consts::{FRAC_PI_2, PI, TAU},
+    f64::consts::TAU,
 };
 
 /// The rolling releases, their bundle names and where `scripts/fetch-bundles.sh` places them
@@ -85,13 +83,6 @@ pub const ENTRIES: [(&str, Option<&str>, f64); 27] = [
     (FROST_HOLD_END, Some("Play"), 0.35),
 ];
 
-/// The arcs' authored swing radii (the descriptor's `swingRadius`): each is scaled so its contact
-/// lies at its strike's reach ahead of the striker's chest, the arc curving back round its body.
-const CUT_RADIUS: f64 = 1.15;
-const HEAVY_RADIUS: f64 = 1.55;
-const CLEAVE_RADIUS: f64 = 1.6;
-/// A directed slash's side turns its sweep this far off the facing (the primitive sweep's).
-const SIDE_TURN: f64 = std::f64::consts::FRAC_PI_4;
 /// Where the sword held in its guard glints, from the body centre: ahead, to the right and up.
 const GUARD_BLADE: [f64; 3] = [0.45, 0.3, 0.35];
 /// The chest above the body centre, where strikes contact.
@@ -135,11 +126,7 @@ struct Spawned {
 #[derive(Clone, Copy, Debug)]
 struct Pending {
     source: EntityRef,
-    key: &'static str,
-    backhand: bool,
     slam: bool,
-    /// How far its weapon reaches from the striker's axis, in metres (#1249).
-    tip: f64,
     at: f64,
 }
 
@@ -159,24 +146,10 @@ pub struct KitEffects {
     spawned: Vec<Spawned>,
     pending: Vec<Pending>,
     flights: BTreeMap<u16, Flight>,
-    /// The units each running directed slash has struck so far (#909).
-    struck: BTreeMap<EntityRef, u8>,
     /// The viewer whose cleave follow-up window (#910) is open, and when its glint next plays.
     glint: Option<(EntityRef, f64)>,
     next: u64,
     last_tick: Option<u64>,
-}
-
-/// The arc or thrust of `family`'s `variant`: the thrust for spears and daggers, the heavy arc
-/// for finishers, jumping strikes, maces, staves and great weapons, the cut arc for the other chain hits.
-#[must_use]
-pub fn strike_key(family: WeaponFamily, variant: StrikeVariant) -> &'static str {
-    match (family, variant) {
-        (WeaponFamily::Spear | WeaponFamily::Dagger, _) => THRUST,
-        (_, StrikeVariant::Finisher | StrikeVariant::Jumping)
-        | (WeaponFamily::Mace | WeaponFamily::Staff | WeaponFamily::TwoHanded, _) => ARC_HEAVY,
-        _ => ARC_CUT,
-    }
 }
 
 /// The flying mesh of a projectile kind and its school's impact; flasks and bombs have none.
@@ -322,6 +295,25 @@ impl KitEffects {
                 now,
             );
         }
+        // Where the zone says each sword blow landed (#1817).
+        let contacts: BTreeMap<(EntityRef, EntityRef), super::combat_marks::Landed> = s
+            .events
+            .iter()
+            .filter_map(|event| match *event {
+                ZoneEvent::StrikeContact {
+                    source,
+                    target,
+                    offset,
+                    yaw,
+                    rise,
+                    ..
+                } => Some((
+                    (source, target),
+                    super::combat_marks::Landed { offset, yaw, rise },
+                )),
+                _ => None,
+            })
+            .collect();
         let schools: BTreeMap<EntityRef, &'static str> = s
             .events
             .iter()
@@ -336,7 +328,6 @@ impl KitEffects {
             match *event {
                 ZoneEvent::StrikeBegan {
                     source,
-                    family,
                     variant,
                     contact,
                     ..
@@ -354,29 +345,11 @@ impl KitEffects {
                             now,
                         );
                     }
+                    // A jumping strike's landing slams the ground at its contact. Every blade's
+                    // slash is drawn from its measured trace instead of an authored arc (#1817).
                     self.pending.push(Pending {
                         source,
-                        key: strike_key(family, variant),
-                        backhand: variant == StrikeVariant::Second,
                         slam: variant == StrikeVariant::Jumping,
-                        // The tip of the weapon drawn (#1378): a named or great weapon's own.
-                        tip: metres(
-                            mmorpg_core::strike_geometry(
-                                family,
-                                variant,
-                                s.entities
-                                    .iter()
-                                    .find(|unit| unit.entity() == source)
-                                    .and_then(|unit| {
-                                        mmorpg_core::WeaponLook::of(
-                                            unit.flags.named_weapon,
-                                            unit.flags.great_weapon,
-                                        )
-                                    }),
-                            )
-                            .0
-                            .tip_units,
-                        ),
                         at: now + f64::from(contact) / f64::from(TICK_HZ),
                     });
                 }
@@ -407,50 +380,18 @@ impl KitEffects {
                         continue;
                     };
                     let yaw = (to.feet[0] - from.feet[0]).atan2(to.feet[2] - from.feet[2]);
+                    // A sword blow bursts where the zone says it landed (#1817), any other hit at
+                    // the chest.
+                    let p = contacts
+                        .get(&(source, target))
+                        .map_or([to.feet[0], to.centre + CHEST, to.feet[2]], |landed| {
+                            landed.shown([to.feet[0], to.centre, to.feet[2]])
+                        });
                     self.spawn(
                         schools.get(&source).copied().unwrap_or(IMPACT_BURST),
-                        Frame {
-                            p: [to.feet[0], to.centre + CHEST, to.feet[2]],
-                            q: heading(yaw),
-                        },
+                        Frame { p, q: heading(yaw) },
                         now,
                     );
-                }
-                // A directed slash (#909) counts the units it strikes; the second turns its
-                // sweep into the cleave's wide fan.
-                ZoneEvent::SwingBegan { source, .. } => {
-                    self.struck.insert(source, 0);
-                }
-                ZoneEvent::StrikeSwept {
-                    source,
-                    target: Some(_),
-                    aim,
-                    ..
-                } => {
-                    let struck = self.struck.entry(source).or_default();
-                    *struck = struck.saturating_add(1);
-                    if *struck != 2 {
-                        continue;
-                    }
-                    let Some(a) = anchors.get(&source) else {
-                        continue;
-                    };
-                    let yaw = a.yaw
-                        + match aim.side {
-                            StrikeSide::Left => SIDE_TURN,
-                            StrikeSide::Centre => 0.,
-                            StrikeSide::Right => -SIDE_TURN,
-                        };
-                    // Like an arc: local −X back at the striker, +Z across the body.
-                    let frame = Frame {
-                        p: [
-                            a.feet[0] + yaw.sin() * CLEAVE_RADIUS,
-                            a.centre + CHEST,
-                            a.feet[2] + yaw.cos() * CLEAVE_RADIUS,
-                        ],
-                        q: heading(yaw - FRAC_PI_2),
-                    };
-                    self.spawn(CLEAVE_SWEEP, frame, now);
                 }
                 ZoneEvent::AbilityUsed {
                     source, ability, ..
@@ -505,39 +446,6 @@ impl KitEffects {
             if now - strike.at > LATE {
                 continue;
             }
-            let forward = [a.yaw.sin(), 0., a.yaw.cos()];
-            let chest = [a.feet[0], a.centre + CHEST, a.feet[2]];
-            let ahead = |reach: f64| std::array::from_fn(|i| chest[i] + forward[i] * reach);
-            // The arc or thrust meets the strike's reach (#1249): where its weapon's tip gets, as
-            // the zone hits, an arc scaled from its authored swing radius to that reach.
-            let (frame, scale) = match strike.key {
-                // The thrust's +Z runs along the facing, its trail back toward the striker.
-                THRUST => (
-                    Frame {
-                        p: ahead(strike.tip),
-                        q: heading(a.yaw),
-                    },
-                    1.,
-                ),
-                // An arc's local −X points back at its swing centre, the striker; its +Z sweeps
-                // across the body, the other way on a backhand.
-                key => {
-                    let q = heading(a.yaw - FRAC_PI_2);
-                    let radius = if key == ARC_HEAVY {
-                        HEAVY_RADIUS
-                    } else {
-                        CUT_RADIUS
-                    };
-                    (
-                        Frame {
-                            p: ahead(strike.tip),
-                            q: if strike.backhand { qm(q, qa(0, PI)) } else { q },
-                        },
-                        strike.tip / radius,
-                    )
-                }
-            };
-            self.spawn_scaled(strike.key, frame, strike.at, scale);
             if strike.slam {
                 self.spawn(
                     GROUND_SLAM,

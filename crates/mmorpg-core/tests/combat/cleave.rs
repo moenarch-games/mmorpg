@@ -169,6 +169,30 @@ fn one_slash_cleaves_two_wolves_and_spares_the_excluded_units() {
     for wolf in [1, 2] {
         assert!(swept.contains(&Some(EntityRef::Creature(CreatureId::new(wolf)))));
     }
+    // Each landed blow says where the blade met the body (#1817): one contact per struck wolf,
+    // on its volumes (within its 40 × 45 × 40 cm half extents of its centre), none on the
+    // others.
+    for wolf in 1..=5 {
+        let contacts: Vec<_> = events
+            .iter()
+            .filter_map(|event| match *event {
+                ZoneEvent::StrikeContact {
+                    source: EntityRef::Player(1),
+                    target,
+                    offset,
+                    ..
+                } if target == EntityRef::Creature(CreatureId::new(wolf)) => Some(offset),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(contacts.len(), hits_on(&events, wolf), "wolf {wolf}");
+        for [x, y, z] in contacts {
+            assert!(
+                x.abs() <= 40 && y.abs() <= 45 && z.abs() <= 60,
+                "wolf {wolf}: {x} {y} {z}"
+            );
+        }
+    }
     // The same input replays identically, also through a mid-sweep restore.
     assert_eq!(slash(false), (events.clone(), state.clone()));
     assert_eq!(slash(true), (events, state));

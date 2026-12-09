@@ -470,6 +470,18 @@ impl ZoneSimulation {
         // lands on as its row says (#1802); other families strike every body their blade meets.
         let row = sword_row(pending.family, pending.variant);
         let cap = row.map_or(STRIKE_HITS, |row| usize::from(row.cleave));
+        // The blade's frames this tick, as the hit test swept them: where each blow lands is
+        // announced with it (#1817).
+        let trace = crate::combat::BasicTrace::new(
+            pending.family,
+            pending.variant,
+            self.main_hand(player_id),
+            profile,
+        );
+        let frames = sim_combat::trace::tick_frames(
+            pending.contact,
+            PendingStrike::countdown(pending.family, pending.variant),
+        );
         let mut slammed = 0;
         for &target in victims {
             // A slam strikes every unit its area covers, up to the cap; a blade keeps count of
@@ -490,10 +502,25 @@ impl ZoneSimulation {
             }
             let before = self.struck_health(target);
             let practice_before = self.training_hits(player_id);
+            let contact = (pending.variant != StrikeVariant::Jumping)
+                .then(|| {
+                    self.blade_contact(
+                        player_id,
+                        target,
+                        (&trace, facing, pending.aim),
+                        frames.clone(),
+                        0,
+                    )
+                })
+                .flatten();
             self.attack_unit(player_id, target, damage, pending.stance, now)?;
+            let landed = self.struck_health(target) < before
+                || self.training_hits(player_id) > practice_before;
+            if landed && let Some(contact) = contact {
+                self.announce_contact(contact);
+            }
             if let Some(row) = row
-                && (self.struck_health(target) < before
-                    || self.training_hits(player_id) > practice_before)
+                && landed
             {
                 self.cleave_reaction(player_id, target, row, facing);
             }

@@ -1367,6 +1367,17 @@ pub enum ZoneEvent {
         source: EntityRef,
         target: EntityRef,
     },
+    /// `source`'s sword met `target` (#1817): the offset in units from its centre, the struck
+    /// volume's `part` code (0 head, 1 torso, 2 arm, 3 leg, 4 tail, 5 wing), and the blade's yaw
+    /// (1/1024 turns) and rise (1/64 of a half turn) there.
+    StrikeContact {
+        source: EntityRef,
+        target: EntityRef,
+        offset: [i16; 3],
+        part: u8,
+        yaw: u16,
+        rise: i8,
+    },
     /// A beast `source` began its `attack` (#889), biting `contact` ticks from now.
     CreatureAttackBegan {
         source: EntityRef,
@@ -1574,6 +1585,21 @@ impl From<core::ZoneEvent> for ZoneEvent {
             E::Flanked { source, target } => Self::Flanked {
                 source: source.into(),
                 target: target.into(),
+            },
+            E::StrikeContact {
+                source,
+                target,
+                offset,
+                part,
+                yaw,
+                rise,
+            } => Self::StrikeContact {
+                source: source.into(),
+                target: target.into(),
+                offset,
+                part: part.code(),
+                yaw,
+                rise,
             },
             E::CreatureAttackBegan {
                 source,
@@ -1825,6 +1851,21 @@ impl From<ZoneEvent> for core::ZoneEvent {
             E::Flanked { source, target } => Self::Flanked {
                 source: source.into(),
                 target: target.into(),
+            },
+            E::StrikeContact {
+                source,
+                target,
+                offset,
+                part,
+                yaw,
+                rise,
+            } => Self::StrikeContact {
+                source: source.into(),
+                target: target.into(),
+                offset,
+                part: core::hurt::BodyPart::from_code(part).unwrap_or(core::hurt::BodyPart::Torso),
+                yaw,
+                rise,
             },
             E::CreatureAttackBegan {
                 source,

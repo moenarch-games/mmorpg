@@ -1206,7 +1206,7 @@ fn a_resident_getting_up_plays_the_wake_and_a_directing_line_points() {
 }
 
 #[test]
-fn bundle_strikes_spawn_at_contact_and_go_when_their_clip_ends() {
+fn bundle_strikes_burst_where_the_blade_landed_and_go_when_their_clip_ends() {
     use mmorpg_presentation::units::kit_effects::{ARC_CUT, IMPACT_BURST, LUNGE_DUST};
     let mut scene = scene();
     scene.presenter.set_effect_kits(true);
@@ -1229,30 +1229,46 @@ fn bundle_strikes_spawn_at_contact_and_go_when_their_clip_ends() {
             amount: 5,
             critical: false,
         },
+        ZoneEvent::StrikeContact {
+            source: viewer,
+            target: scene.wolf,
+            offset: [0, 20, -30],
+            part: mmorpg_core::hurt::BodyPart::Torso,
+            yaw: 256,
+            rise: -8,
+        },
     ];
     scene.presenter.push(&scene.snapshot, 1.);
     let keys = |frame: &UnitFrame| frame.effects.iter().map(|e| e.key).collect::<Vec<_>>();
-    // The running start's dust and the hit's burst play at once; the arc waits for contact.
+    // The running start's dust and the hit's burst play at once; the blade's slash is its
+    // measured trail, never an authored arc (#1817), and the hit marks where it landed.
     let started = frame(&mut scene, 1.05);
     assert!(keys(&started).contains(&LUNGE_DUST), "{:?}", keys(&started));
     assert!(keys(&started).contains(&IMPACT_BURST));
-    assert!(!keys(&started).contains(&ARC_CUT));
+    assert!(
+        effects(&started)
+            .iter()
+            .any(|id| id.ends_with("-contact-streak"))
+    );
     let contacted = frame(&mut scene, 1.25);
-    let arc = contacted
-        .effects
-        .iter()
-        .find(|e| e.key == ARC_CUT)
-        .expect("the arc plays at contact");
-    assert_eq!(arc.clip, Some("Play"));
-    assert!(arc.time < 0.1, "{}", arc.time);
+    assert!(
+        !keys(&contacted).contains(&ARC_CUT),
+        "{:?}",
+        keys(&contacted)
+    );
     // Every one-shot is dropped once its clip ends; nothing of the primitive flash remains.
     let later = frame(&mut scene, 2.);
     assert!(later.effects.is_empty(), "{:?}", keys(&later));
-    assert!(effects(&contacted).iter().all(|id| !id.ends_with("-flash")));
+    // The hit's own flash is the contact mark's, where the blade landed (#1817).
+    assert!(
+        effects(&contacted)
+            .iter()
+            .all(|id| !id.ends_with("-flash") || id.ends_with("-contact-flash"))
+    );
 }
 
 #[test]
-fn a_cleaving_slash_sweeps_the_cleave_fan_and_its_open_window_glints() {
+fn a_cleaving_slash_keeps_its_trail_and_its_open_window_glints() {
     use mmorpg_presentation::units::kit_effects::{CLEAVE_SWEEP, COMBO_GLINT};
     let mut scene = scene();
     scene.presenter.set_effect_kits(true);
@@ -1283,15 +1299,18 @@ fn a_cleaving_slash_sweeps_the_cleave_fan_and_its_open_window_glints() {
     scene.presenter.push(&scene.snapshot, 1.);
     let one = frame(&mut scene, 1.05);
     assert!(!keys(&one).contains(&CLEAVE_SWEEP));
-    assert!(effects(&one).iter().any(|id| id.ends_with("-slash")));
-    // Its second unit makes it a cleave: the fan replaces the sweep, and the follow-up window
-    // the zone opens glints on the sword.
+    // Its second unit makes it a cleave: no flat fan (#1817), the swing's measured trail stays,
+    // and the follow-up window the zone opens glints on the sword.
     scene.snapshot.tick += 1;
     scene.snapshot.events = vec![swept(EntityRef::Player(2))];
     scene.snapshot.viewer.combo = Some(mmorpg_core::ComboPhase::CleaveOpen);
     scene.presenter.push(&scene.snapshot, 1.1);
     let cleave = frame(&mut scene, 1.15);
-    assert!(keys(&cleave).contains(&CLEAVE_SWEEP), "{:?}", keys(&cleave));
+    assert!(
+        !keys(&cleave).contains(&CLEAVE_SWEEP),
+        "{:?}",
+        keys(&cleave)
+    );
     assert!(keys(&cleave).contains(&COMBO_GLINT), "{:?}", keys(&cleave));
     assert!(effects(&cleave).iter().all(|id| !id.contains("-sweep-")));
     // The glint keeps playing while the window stays open, and stops once it closes.

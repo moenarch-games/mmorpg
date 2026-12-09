@@ -62,6 +62,38 @@ pub enum BodyPart {
 }
 
 impl BodyPart {
+    /// Every part, in code order.
+    pub const ALL: [Self; 6] = [
+        Self::Head,
+        Self::Torso,
+        Self::Arm,
+        Self::Leg,
+        Self::Tail,
+        Self::Wing,
+    ];
+
+    /// The wire code (#1817): its place in [`Self::ALL`].
+    #[must_use]
+    pub const fn code(self) -> u8 {
+        match self {
+            Self::Head => 0,
+            Self::Torso => 1,
+            Self::Arm => 2,
+            Self::Leg => 3,
+            Self::Tail => 4,
+            Self::Wing => 5,
+        }
+    }
+
+    #[must_use]
+    pub const fn from_code(code: u8) -> Option<Self> {
+        if (code as usize) < Self::ALL.len() {
+            Some(Self::ALL[code as usize])
+        } else {
+            None
+        }
+    }
+
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -666,6 +698,30 @@ fn wide(point: [i32; 3]) -> P {
     point.map(i64::from)
 }
 
+/// The point of the segment `a`–`b` nearest `p`.
+fn nearest_on_segment(p: P, a: P, b: P) -> P {
+    let (d, ap) = (sub(b, a), sub(p, a));
+    let length = dot(d, d);
+    let along = dot(ap, d);
+    if length == 0 || along <= 0 {
+        return a;
+    }
+    if along >= length {
+        return b;
+    }
+    [0, 1, 2].map(|axis| a[axis] + d[axis] * along / length)
+}
+
+/// Where a weapon's slash frame comes nearest a body (#1817): [`PlacedHurt::segment_contact`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SegmentContact {
+    /// On the surface of the nearest volume, toward the blade, in the body's world units.
+    pub point: [i32; 3],
+    pub part: BodyPart,
+    /// The squared gap between the blade's and the volume's surfaces: 0 where they overlap.
+    pub gap_squared: i64,
+}
+
 /// The squared distance from `p` to the segment `a`–`b`.
 fn point_segment_squared(p: P, a: P, b: P) -> i64 {
     let (d, ap) = (sub(b, a), sub(p, a));
@@ -813,6 +869,45 @@ impl PlacedHurt {
             work.distance_evaluations += 40;
             distance <= reach * reach
         })
+    }
+
+    /// Where the segment `ends` (a weapon's slash frame, `radius` thick) comes nearest the body
+    /// (#1817): the point on the surface of its nearest volume, toward the blade, that volume's
+    /// part and the squared gap between the blade's surface and the volume's (0 where they
+    /// overlap). `None` for a body without volumes.
+    #[must_use]
+    pub fn segment_contact(
+        &self,
+        ends: [[i32; 3]; 2],
+        radius: i32,
+        work: &mut HurtWork,
+    ) -> Option<SegmentContact> {
+        let [a, b] = ends.map(wide);
+        (0..usize::from(self.len))
+            .map(|index| {
+                work.volume_tests += 1;
+                work.distance_evaluations += 40;
+                let capsule = self.volumes[index];
+                let [c, d] = capsule.ends.map(wide);
+                let (step, _) = nearest_step(a, b, c, d);
+                let blade = along(a, b, step);
+                let axis = nearest_on_segment(blade, c, d);
+                let toward = sub(blade, axis);
+                let length = dot(toward, toward).isqrt();
+                let surface = if length == 0 {
+                    axis
+                } else {
+                    [0, 1, 2].map(|i| axis[i] + toward[i] * i64::from(capsule.radius) / length)
+                };
+                let gap = (length - i64::from(radius) - i64::from(capsule.radius)).max(0);
+                (gap * gap, index, surface)
+            })
+            .min()
+            .map(|(gap, index, surface)| SegmentContact {
+                point: surface.map(|v| i32::try_from(v).unwrap_or(0)),
+                part: self.parts[index],
+                gap_squared: gap,
+            })
     }
 
     /// Whether a ball at `centre` of `radius` touches any volume (a creature's striking part).

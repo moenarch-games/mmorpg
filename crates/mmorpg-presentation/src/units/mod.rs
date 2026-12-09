@@ -567,6 +567,12 @@ impl UnitPresenter {
         self.training_guides.set_shown(shown);
     }
 
+    /// Keeps every landed sword blow's contact on its target (#1817), as the combat sandbox reads a
+    /// fight afterwards, or lets them go. Presentation only.
+    pub fn set_hit_marks(&mut self, kept: bool) {
+        self.effects.keep_hits(kept);
+    }
+
     /// Whether the body overlay is shown.
     #[must_use]
     pub const fn body_overlay(&self) -> bool {
@@ -789,6 +795,7 @@ impl UnitPresenter {
                         centre: f64::from(p[1]),
                         yaw: f64::from(e.facing) / 65536. * std::f64::consts::TAU,
                         channel: None,
+                        strike_pitch: None,
                     },
                 )
             })
@@ -2437,6 +2444,7 @@ impl UnitPresenter {
                     centre: f64::from(unit.centre[1]),
                     yaw,
                     channel: self.channel_origins.get(&entity).copied(),
+                    strike_pitch: self.aims.get(&entity).map(strike_aim::StrikeAim::pitch),
                 },
             );
             // The projected velocity is in units per tick; the animators read metres per second

@@ -174,6 +174,48 @@ impl BasicTrace {
         self.covers_frames(feet, facing, aim, body, 0..usize::MAX, work)
     }
 
+    /// Where the slash's `frames` meet `body` (#1817): the first frame whose blade touches one of
+    /// its volumes, else (a hit the forgiveness reached, #1764) the frame that comes nearest; the
+    /// point on that volume's surface toward the blade, its part, and the blade tip's direction
+    /// of travel through that frame.
+    pub(crate) fn contact(
+        &self,
+        feet: Vec3i,
+        facing: u16,
+        aim: Option<i16>,
+        body: &PlacedHurt,
+        frames: std::ops::Range<usize>,
+        work: &mut HurtWork,
+    ) -> Option<(sim_combat::hurt::SegmentContact, [i32; 3])> {
+        let slash = self.placed(feet, facing, aim, body);
+        let count = slash.segments.len();
+        let frames = frames.start.min(count)..frames.end.min(count);
+        let (index, contact) = frames
+            .clone()
+            .filter_map(|index| {
+                body.segment_contact(slash.segments[index], slash.radius, work)
+                    .map(|contact| (index, contact))
+            })
+            .find(|(_, contact)| contact.gap_squared == 0)
+            .or_else(|| {
+                frames
+                    .filter_map(|index| {
+                        body.segment_contact(slash.segments[index], slash.radius, work)
+                            .map(|contact| (index, contact))
+                    })
+                    .min_by_key(|(index, contact)| (contact.gap_squared, *index))
+            })?;
+        let tip = |index: usize| slash.segments[index][1];
+        let (from, to) = if index > 0 {
+            (tip(index - 1), tip(index))
+        } else if count > 1 {
+            (tip(0), tip(1))
+        } else {
+            (tip(0), tip(0))
+        };
+        Some((contact, [0, 1, 2].map(|axis| to[axis] - from[axis])))
+    }
+
     /// Whether the slash's `frames` (#1618: the ones its blade passes this tick,
     /// [`sim_combat::trace::tick_frames`]) pass within its thickness of one of `body`'s volumes.
     pub(crate) fn covers_frames(

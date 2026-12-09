@@ -173,6 +173,13 @@ impl ZoneSimulation {
             {
                 debug.strikes.push(strike);
             }
+            // A timed directed swing's blade too (#1817): stick figures and the overlay follow it.
+            if let Some(strike) = player
+                .swing
+                .and_then(|swing| self.swing_area(player_id, swing))
+            {
+                debug.strikes.push(strike);
+            }
             debug.bodies.push(unit);
         }
         for (&creature_id, creature) in &self.creatures {
@@ -214,6 +221,47 @@ impl ZoneSimulation {
             }
         }
         debug
+    }
+
+    /// Player `player_id`'s timed directed swing as it stands now (#1817): the measured slash its
+    /// blade strikes with ([`crate::DIRECTED_FRAMES`]) at the clip's own height, and how far along
+    /// it the blade is; the sector's fields describe the aim's parry arc.
+    fn swing_area(&self, player_id: PlayerId, swing: crate::Swing) -> Option<StrikeArea> {
+        let [x, y, z] = self.player_feet(player_id).ok()?;
+        let feet = sim_foundation::physics::Vec3i::new(x, y, z);
+        let trace = sim_combat::melee::directed_trace(crate::strike_cell(swing.aim));
+        let frames = trace.segments.len().min(crate::DIRECTED_FRAMES);
+        let trace = sim_combat::trace::StrikeTrace {
+            segments: &trace.segments[..frames],
+            ..trace
+        };
+        let slash = sim_combat::trace::place(
+            feet,
+            swing.facing,
+            &trace,
+            crate::DIRECTED_PITCH,
+            sim_combat::trace::TraceScale::ONE,
+        );
+        let swept = if swing.elapsed <= swing.startup {
+            0
+        } else {
+            usize::from(swing.slice(swing.elapsed - swing.startup - 1).frames[1])
+        };
+        let contact =
+            crate::swing_contact_ticks(swing.startup, swing.active).saturating_sub(swing.elapsed);
+        Some(StrikeArea {
+            player: player_id,
+            family: crate::WeaponFamily::Sword,
+            variant: StrikeVariant::First,
+            feet: [x, y, z],
+            facing: swing.facing,
+            reach: crate::unit::PLAYER_REACH_UNITS,
+            half_width: crate::STRIKE_ARC_HALF_WIDTH,
+            band: swing.aim.height.band(),
+            contact,
+            slash,
+            swept,
+        })
     }
 
     /// Player `player_id`'s strike `pending` as it stands now: its sector, its slash and how far

@@ -1069,6 +1069,7 @@ function frame(now: number) {
       sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog);
       sandboxTimeline.update(projection, activeWorld.source, wasm.sandboxZoneId());
       // The hitbox debug overlay (#1311) and the sandbox's stick figures (#1783): the local zone's own hit geometry.
+      worldView.setHitMarks(sandboxPanel.hitMarks);
       const sticks = sandboxPanel.stickFigures;
       const view = hitboxesOn || sticks ? activeWorld.source.hitboxDebug?.() ?? null : null;
       // An inspected marker's geometry and a compared recording's ghosts draw with or without `?hitboxes` (#1785).

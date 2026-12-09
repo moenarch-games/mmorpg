@@ -15,7 +15,7 @@ use mmorpg_core::{
     PlayerClass, StrikeAim, StrikeHeight, TICK_HZ, ZoneEvent, ZoneSnapshot,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     f64::consts::{PI, TAU},
 };
 
@@ -63,6 +63,11 @@ enum Visual {
     Sweep {
         aim: StrikeAim,
         hit: bool,
+    },
+    /// Where a sword blow landed on its target (#1817): a flash, sparks along the cut and a short
+    /// streak at the point the zone announced, on the struck volume.
+    Contact {
+        landed: super::combat_marks::Landed,
     },
     /// A player's basic strike (#885) winding up to its contact `contact` seconds after it began: its
     /// trail is the measured slash the zone traces (#1802), aimed at the camera's `aim` or level.
@@ -232,6 +237,9 @@ pub struct Anchor {
     /// Where its spell starts, the staff's head or the palm (#612); `None` outside the caster
     /// clips or before its client posed one.
     pub channel: Option<V>,
+    /// The full bend of the basic strike it draws, radians up (#1315): its slash trail bends the
+    /// same (#1817). `None` while it draws none.
+    pub strike_pitch: Option<f64>,
 }
 
 impl Anchor {
@@ -269,6 +277,13 @@ fn facing(yaw: f64) -> u16 {
     #[allow(clippy::cast_possible_truncation)]
     let facing = (facing % 65_536) as u16;
     facing
+}
+
+/// A bend in radians as a trace's pitch units (a quarter turn is 16 384).
+fn pitch_units(radians: f64) -> i16 {
+    #[allow(clippy::cast_possible_truncation)]
+    let pitch = (radians / TAU * 65_536.).round() as i16;
+    pitch
 }
 
 /// A measured slash's ribbon `geometry` as a glowing, double-sided draw (#1802).
@@ -345,6 +360,38 @@ pub struct Effects {
     attacks: BTreeMap<EntityRef, CreatureAttack>,
     last_tick: Option<u64>,
     session: Option<(u32, u32, u64)>,
+    /// Every landed sword blow's contact kept on its target (#1817): the combat sandbox reads a
+    /// fight from them afterwards. Empty unless [`Self::keep_hits`] keeps them.
+    kept: VecDeque<Kept>,
+    keep_hits: bool,
+    /// Until when each unit's timed swing (#679) draws its own trail.
+    timed: BTreeMap<EntityRef, f64>,
+}
+
+/// A landed blow's contact kept on its target (#1817).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Kept {
+    source: EntityRef,
+    target: EntityRef,
+    landed: super::combat_marks::Landed,
+    part: mmorpg_core::hurt::BodyPart,
+}
+
+/// The most contacts kept at once; older ones give way.
+const MAX_KEPT: usize = 96;
+/// How long a landed blow's mark shows in play, in seconds.
+const CONTACT_SECONDS: f64 = 0.45;
+
+/// The colour a struck part's kept mark takes: head red, torso amber, limbs green, tail and wing
+/// blue.
+const fn part_colour(part: mmorpg_core::hurt::BodyPart) -> u32 {
+    use mmorpg_core::hurt::BodyPart::{Arm, Head, Leg, Tail, Torso, Wing};
+    match part {
+        Head => 0xff4a4a,
+        Torso => 0xffb23e,
+        Arm | Leg => 0x6be06b,
+        Tail | Wing => 0x6bb8ff,
+    }
 }
 
 /// Each ability's caster pose, visual and accent colour.
@@ -704,6 +751,17 @@ impl Effects {
         self.attacks.retain(|e, _| !gone(e));
         self.effects
             .retain(|e| !gone(&e.source) && e.target.is_none_or(|t| !gone(&t)));
+        self.kept.retain(|kept| !gone(&kept.target));
+        self.timed.retain(|unit, _| !gone(unit));
+        // Blows whose contact the zone announced (#1817) flash where they landed, not at the chest.
+        let contacted: BTreeSet<(EntityRef, EntityRef)> = s
+            .events
+            .iter()
+            .filter_map(|event| match *event {
+                ZoneEvent::StrikeContact { source, target, .. } => Some((source, target)),
+                _ => None,
+            })
+            .collect();
         for event in &s.events {
             match *event {
                 // A player's basic strike swings from its wind-up (#885), not again on contact.
@@ -711,6 +769,45 @@ impl Effects {
                     source: EntityRef::Player(_),
                     ..
                 } => {}
+                ZoneEvent::SwingBegan {
+                    source,
+                    startup,
+                    active,
+                    ..
+                } => {
+                    let ticks = f64::from(startup) + f64::from(active);
+                    self.timed
+                        .insert(source, now + ticks / f64::from(TICK_HZ) + 0.4);
+                }
+                ZoneEvent::StrikeContact {
+                    source,
+                    target,
+                    offset,
+                    part,
+                    yaw,
+                    rise,
+                } => {
+                    let landed = super::combat_marks::Landed { offset, yaw, rise };
+                    self.add(
+                        Visual::Contact { landed },
+                        0,
+                        source,
+                        Some(target),
+                        Some(CONTACT_SECONDS),
+                        now,
+                    );
+                    if self.keep_hits {
+                        if self.kept.len() == MAX_KEPT {
+                            self.kept.pop_front();
+                        }
+                        self.kept.push_back(Kept {
+                            source,
+                            target,
+                            landed,
+                            part,
+                        });
+                    }
+                }
                 ZoneEvent::StrikeBegan {
                     source: source @ EntityRef::Player(_),
                     family,
@@ -719,7 +816,8 @@ impl Effects {
                     aim,
                 } => {
                     // The blade's trail follows its measured slash to the contact and through
-                    // its follow-through (#1802).
+                    // its follow-through (#1802), bent as the drawn clip bends (#1817): at the
+                    // camera's aim, else as the presenter aims the strike at what it meets.
                     let contact = f64::from(contact) / f64::from(TICK_HZ);
                     self.add(
                         Visual::Slash {
@@ -953,6 +1051,7 @@ impl Effects {
                     amount,
                     critical,
                 } if amount > 0
+                    && !contacted.contains(&(source, target))
                     && (source != EntityRef::Player(s.viewer_id)
                         || !material_contacts.contains(&Some(target))) =>
                 {
@@ -1235,6 +1334,24 @@ impl Effects {
     /// client draws the strike and spell bundles (#894): beams go there as stretched segments,
     /// roots and freezes as their hold loop and end (#956), and the hit flashes and Frost Nova's
     /// ring leave to their pooled effects.
+    /// Keeps every landed blow's contact on its target (#1817), or lets them go: the combat
+    /// sandbox keeps them so a fight reads afterwards.
+    pub fn keep_hits(&mut self, keep: bool) {
+        self.keep_hits = keep;
+        if !keep {
+            self.kept.clear();
+        }
+    }
+
+    /// The contacts kept (#1817): striker, target, its struck part and where on it, oldest first.
+    #[must_use]
+    pub fn kept_hits(&self) -> Vec<(EntityRef, EntityRef, mmorpg_core::hurt::BodyPart, [i16; 3])> {
+        self.kept
+            .iter()
+            .map(|kept| (kept.source, kept.target, kept.part, kept.landed.offset))
+            .collect()
+    }
+
     pub fn nodes(
         &mut self,
         r: &mut Resources,
@@ -1253,23 +1370,13 @@ impl Effects {
                     || matches!(e.visual, Visual::Bubble | Visual::Guard { .. })
             }
         });
-        // A slash striking several units sweeps the kit's cleave fan instead (#963).
-        let mut hits = BTreeMap::<EntityRef, u8>::new();
-        for e in &self.effects {
-            if kit.is_some() && matches!(e.visual, Visual::Sweep { hit: true, .. }) {
-                let n = hits.entry(e.source).or_default();
-                *n = n.saturating_add(1);
-            }
-        }
         let mut out = Vec::new();
         // The measured slashes' trails (#1802), drawn after the primitives.
         let mut trails = Vec::new();
         for e in &self.effects {
             if kit.is_some()
                 && (matches!(e.visual, Visual::Impact { .. })
-                    || (e.visual == Visual::Ring && e.ability == FROST_NOVA)
-                    || (matches!(e.visual, Visual::Sweep { .. })
-                        && hits.get(&e.source).is_some_and(|&n| n >= 2)))
+                    || (e.visual == Visual::Ring && e.ability == FROST_NOVA))
             {
                 continue;
             }
@@ -1843,6 +1950,51 @@ impl Effects {
                         }
                     }
                 }
+                // Where the blade met the body (#1817): a flash, a bright streak along the cut and
+                // sparks flying on along it.
+                Visual::Contact { landed } => {
+                    if let Some(d) = target {
+                        let point = landed.shown([d.feet[0], d.centre, d.feet[2]]);
+                        let cut = landed.cut();
+                        let along = super::sword::between([0., 0., 1.], cut);
+                        let fade = (1. - t) as f32;
+                        add(
+                            "contact-flash",
+                            Primitive::Ball(0.05 + 0.14 * t),
+                            0xfff4d6,
+                            point,
+                            IQ,
+                            0.95 * fade,
+                            true,
+                        );
+                        add(
+                            "contact-streak",
+                            Primitive::Box([0.02, 0.02, 0.42 * (1. - 0.4 * t)]),
+                            0xffffff,
+                            point,
+                            along,
+                            fade,
+                            true,
+                        );
+                        for i in 0..5 {
+                            let spread = f64::from(i) - 2.;
+                            let reach = 0.08 + 0.5 * t;
+                            add(
+                                &format!("contact-spark-{i}"),
+                                Primitive::Box([0.02, 0.02, 0.1]),
+                                0xffd36b,
+                                [
+                                    point[0] + cut[0] * reach + spread * 0.03,
+                                    point[1] + cut[1] * reach + spread.abs() * 0.02,
+                                    point[2] + cut[2] * reach - spread * 0.03,
+                                ],
+                                along,
+                                0.9 * fade,
+                                true,
+                            );
+                        }
+                    }
+                }
                 Visual::Impact { critical } => {
                     if let Some(d) = target {
                         let glow = if critical { 0xffe6a3 } else { 0xffb376 };
@@ -1876,10 +2028,15 @@ impl Effects {
                     }
                 }
                 Visual::Sweep { aim, hit } => {
-                    if let Some(s) = source {
+                    // A timed swing draws its own trail as its blade passes (#679, #1802); a hit
+                    // marks where it landed from the zone's contact (#1817).
+                    let timed = self
+                        .timed
+                        .get(&e.source)
+                        .is_some_and(|&until| e.start <= until);
+                    if let Some(s) = source.filter(|_| !timed) {
                         // The measured slash the zone traced for the aim (#1802), at its clip's own
-                        // height: the trail is the sweep is the hit. A hit flashes and
-                        // throws sparks along the cut at the contact.
+                        // height: the trail is the sweep is the hit.
                         let trace = super::sword::striking(aim);
                         let placed = super::sword::placed(
                             &trace,
@@ -1894,34 +2051,6 @@ impl Effects {
                             tint,
                             (0.6 * (1. - t)) as f32,
                         ));
-                        if hit && let Some((tip, along)) = super::sword::contact_point(&placed) {
-                            add(
-                                "flash",
-                                Primitive::Ball(0.1 + 0.25 * t),
-                                0xfff4d6,
-                                tip,
-                                IQ,
-                                (0.95 * (1. - t)) as f32,
-                                true,
-                            );
-                            for i in 0..5 {
-                                let spread = f64::from(i) - 2.;
-                                let reach = 0.15 + 0.6 * t;
-                                add(
-                                    &format!("spark-{i}"),
-                                    Primitive::Box([0.03, 0.03, 0.14]),
-                                    0xffd36b,
-                                    [
-                                        tip[0] + along[0] * reach + spread * 0.04,
-                                        tip[1] + along[1] * reach + spread.abs() * 0.03 * t,
-                                        tip[2] + along[2] * reach - spread * 0.04,
-                                    ],
-                                    qa(1, along[0].atan2(along[2])),
-                                    (0.9 * (1. - t)) as f32,
-                                    true,
-                                );
-                            }
-                        }
                     }
                 }
                 Visual::Slash {
@@ -1935,7 +2064,11 @@ impl Effects {
                         if let Some(trail) = super::sword::trail(
                             &prefix,
                             &trace,
-                            (s.feet, facing(s.yaw), aim.unwrap_or(0)),
+                            (
+                                s.feet,
+                                facing(s.yaw),
+                                aim.unwrap_or_else(|| pitch_units(s.strike_pitch.unwrap_or(0.))),
+                            ),
                             e.start + contact,
                             now,
                             0xe6efff,
@@ -1991,6 +2124,29 @@ impl Effects {
             }
         }
         out.extend(trails);
+        // The sandbox keeps every landed blow's contact on its target (#1817): a dot in its struck
+        // part's colour and a short line along the cut.
+        for (index, kept) in self.kept.iter().enumerate() {
+            let Some(d) = anchors.get(&kept.target) else {
+                continue;
+            };
+            let point = kept.landed.shown([d.feet[0], d.centre, d.feet[2]]);
+            let along = super::sword::between([0., 0., 1.], kept.landed.cut());
+            let colour = part_colour(kept.part);
+            for (suffix, shape, q) in [
+                ("dot", Primitive::Ball(0.06), IQ),
+                ("cut", Primitive::Box([0.025, 0.025, 0.36]), along),
+            ] {
+                let mut draw = r.primitive(
+                    format!("fx-hit-{index}-{suffix}"),
+                    shape,
+                    colour,
+                    Frame { p: point, q },
+                );
+                draw.material.unlit = true;
+                out.push(draw);
+            }
+        }
         out
     }
 }
@@ -2043,6 +2199,7 @@ mod tests {
                 centre: 1.,
                 yaw: 0.,
                 channel: None,
+                strike_pitch: None,
             },
         )]);
         let draws = effects.nodes(&mut Resources::default(), now, &anchors, None);

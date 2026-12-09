@@ -1723,6 +1723,12 @@ impl UnitPresenter {
         self.0.set_training_geometry(shown);
     }
 
+    /// Keeps every landed sword blow's contact on its target (#1817): the combat sandbox's marks.
+    #[wasm_bindgen(js_name = setHitMarks)]
+    pub fn set_hit_marks(&mut self, kept: bool) {
+        self.0.set_hit_marks(kept);
+    }
+
     /// The graphics preset's level-of-detail bias (#1704): a larger one draws the monsters'
     /// coarser levels nearer. Presentation only.
     #[wasm_bindgen(js_name = setLodBias)]
