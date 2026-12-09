@@ -187,7 +187,10 @@ fn one_slash_cleaves_two_wolves_and_spares_the_excluded_units() {
             .collect();
         assert_eq!(contacts.len(), hits_on(&events, wolf), "wolf {wolf}");
         for [x, y, z] in contacts {
-            assert!(x.abs() <= 40 && y.abs() <= 45 && z.abs() <= 60, "wolf {wolf}: {x} {y} {z}");
+            assert!(
+                x.abs() <= 40 && y.abs() <= 45 && z.abs() <= 60,
+                "wolf {wolf}: {x} {y} {z}"
+            );
         }
     }
     // The same input replays identically, also through a mid-sweep restore.

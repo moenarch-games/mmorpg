@@ -286,13 +286,6 @@ fn pitch_units(radians: f64) -> i16 {
     pitch
 }
 
-/// Metres as the zone's units.
-fn units(metres: f64) -> i32 {
-    #[allow(clippy::cast_possible_truncation)]
-    let units = (metres * f64::from(mmorpg_core::UNITS_PER_METRE)).round() as i32;
-    units
-}
-
 /// A measured slash's ribbon `geometry` as a glowing, double-sided draw (#1802).
 fn slash_draw(
     prefix: &str,
@@ -2071,7 +2064,11 @@ impl Effects {
                         if let Some(trail) = super::sword::trail(
                             &prefix,
                             &trace,
-                            (s.feet, facing(s.yaw), aim.unwrap_or_else(|| pitch_units(s.strike_pitch.unwrap_or(0.)))),
+                            (
+                                s.feet,
+                                facing(s.yaw),
+                                aim.unwrap_or_else(|| pitch_units(s.strike_pitch.unwrap_or(0.))),
+                            ),
                             e.start + contact,
                             now,
                             0xe6efff,

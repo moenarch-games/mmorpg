@@ -1245,9 +1245,17 @@ fn bundle_strikes_burst_where_the_blade_landed_and_go_when_their_clip_ends() {
     let started = frame(&mut scene, 1.05);
     assert!(keys(&started).contains(&LUNGE_DUST), "{:?}", keys(&started));
     assert!(keys(&started).contains(&IMPACT_BURST));
-    assert!(effects(&started).iter().any(|id| id.ends_with("-contact-streak")));
+    assert!(
+        effects(&started)
+            .iter()
+            .any(|id| id.ends_with("-contact-streak"))
+    );
     let contacted = frame(&mut scene, 1.25);
-    assert!(!keys(&contacted).contains(&ARC_CUT), "{:?}", keys(&contacted));
+    assert!(
+        !keys(&contacted).contains(&ARC_CUT),
+        "{:?}",
+        keys(&contacted)
+    );
     // Every one-shot is dropped once its clip ends; nothing of the primitive flash remains.
     let later = frame(&mut scene, 2.);
     assert!(later.effects.is_empty(), "{:?}", keys(&later));
@@ -1298,7 +1306,11 @@ fn a_cleaving_slash_keeps_its_trail_and_its_open_window_glints() {
     scene.snapshot.viewer.combo = Some(mmorpg_core::ComboPhase::CleaveOpen);
     scene.presenter.push(&scene.snapshot, 1.1);
     let cleave = frame(&mut scene, 1.15);
-    assert!(!keys(&cleave).contains(&CLEAVE_SWEEP), "{:?}", keys(&cleave));
+    assert!(
+        !keys(&cleave).contains(&CLEAVE_SWEEP),
+        "{:?}",
+        keys(&cleave)
+    );
     assert!(keys(&cleave).contains(&COMBO_GLINT), "{:?}", keys(&cleave));
     assert!(effects(&cleave).iter().all(|id| !id.contains("-sweep-")));
     // The glint keeps playing while the window stays open, and stops once it closes.
