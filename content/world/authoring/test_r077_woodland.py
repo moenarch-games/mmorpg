@@ -190,3 +190,41 @@ class WoodlandTests(unittest.TestCase):
             radius = size * {"1": 1.0, "2": 1.2, "3": 0.8}[path.parent.name[-1]]
             distances = np.min(np.hypot(x[:, None] - supplemental[:, 0], z[:, None] - supplemental[:, 1]), axis=1)
             self.assertTrue(np.all(distances >= radius + 0.9))
+
+    def test_mix_swaps_only_eligible_published_models_at_settled_transforms(self):
+        opts = {"woodland_density": 125, "shrub_budget": 45}
+        baseline, _ = self.scatter(**opts)
+        eligible = {"Broadleaf", "Conifer", "Supplemental Broadleaf", "Supplemental Conifer"}
+
+        def mixed(batches):
+            return {tuple(row): path.parent.name.rsplit(".", 1)[-1]
+                    for path, name, rows in batches if name.split(" / ")[0] in eligible for row in rows}
+
+        original = mixed(baseline)
+        previous = set()
+        for share in (0, 25, 70, 100):
+            batches, metadata = self.scatter(conifer_share=share, **opts)
+            self.assertEqual(self.scatter(conifer_share=share, **opts), (batches, metadata))
+            self.assertEqual([batch for batch in batches if batch[1].split(" / ")[0] not in eligible],
+                             [batch for batch in baseline if batch[1].split(" / ")[0] not in eligible])
+            selected = mixed(batches)
+            self.assertEqual(selected.keys(), original.keys())
+            conifers = {position for position, family in selected.items() if family == "conifer"}
+            self.assertLessEqual(previous, conifers)
+            if share in (0, 100):
+                self.assertEqual(set(selected.values()), {"broadleaf" if share == 0 else "conifer"})
+            previous = conifers
+
+    def test_fern_density_selects_a_nested_subset_without_changing_other_layers(self):
+        opts = {"woodland_density": 125, "shrub_budget": 20, "conifer_share": 70}
+        baseline, expected_counts = self.scatter(**opts)
+        previous = set()
+        for density in (0, 40, 100):
+            batches, metadata = self.scatter(fern_density=density, **opts)
+            self.assertEqual([batch for batch in batches if not batch[1].startswith("Understory ")],
+                             [batch for batch in baseline if not batch[1].startswith("Understory ")])
+            ferns = {(path, tuple(row)) for path, name, rows in batches if name.startswith("Understory ") for row in rows}
+            self.assertEqual(len(ferns), expected_counts["understoryInstances"] * density // 100)
+            self.assertEqual(len(ferns), metadata["understoryInstances"])
+            self.assertLessEqual(previous, ferns)
+            previous = ferns
