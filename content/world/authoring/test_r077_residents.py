@@ -3,7 +3,6 @@ import unittest
 
 import numpy as np
 
-from r077_glb import Scene
 from r077_residents import add_residents, place_residents, street_route
 from r077_surface import Surface
 
@@ -28,10 +27,16 @@ class ResidentsTest(unittest.TestCase):
                                  {'mouth': [50, 0, 100]})
         self.assertEqual([p['id'] for p in people], ['resident_forge_01', 'resident_hall_07'])
         self.assertIn('south', people[1]['dialogue'])
-        scene = Scene()
+        class ModelScene:
+            def __init__(self):
+                self.models = []
+            def model(self, path, name, **options):
+                self.models.append((path, name, options))
+        scene = ModelScene()
         add_residents(scene, people)
-        self.assertEqual([n['name'] for n in scene.doc['nodes']], [p['id'] for p in people])
-        self.assertEqual(scene.doc['nodes'][0]['translation'], people[0]['route'][0])
+        self.assertEqual([entry[1] for entry in scene.models], [p['id'] for p in people])
+        self.assertEqual(scene.models[0][2]['translation'], people[0]['route'][0])
+        self.assertIn('outfit.tanner.gltf', scene.models[0][0])
         self.town['buildings'].reverse()
         reordered = place_residents(self.grid, self.land, self.surface, self.town, None)
         self.assertEqual({p['id']: p['name'] for p in people}, {p['id']: p['name'] for p in reordered})

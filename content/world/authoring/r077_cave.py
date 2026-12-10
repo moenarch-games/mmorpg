@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from math import atan2
+from math import atan2, cos, sin
 
 import numpy as np
 import shapely
@@ -344,58 +344,28 @@ def add_limestone(geometry, inside, direction):
 
 
 def add_survey_fixtures(scene, surface, cave, mouth, direction):
-    from r077_scene import box, tube
-
-    timber = Geometry()
-    iron = Geometry()
-    flame = Geometry()
-    right = np.array([direction[1], 0, -direction[0]])
-    along = np.array([direction[0], 0, direction[1]])
-
-    def local_box(geometry, origin, size, colour):
-        part = Geometry()
-        box(part, (0, 0, 0), size, colour)
-        axes = np.stack((right, [0, 1, 0], along))
-        geometry.add(np.asarray(part.vertices) @ axes + origin, part.faces, part.colours)
-
-    for s, side in ((2.5, 1), (7.5, -1), (12.5, 1)):
+    yaw = atan2(direction[0], direction[1])
+    for i, (s, side) in enumerate(((2.5, 1), (7.5, -1), (12.5, 1)), 1):
         width, _, bend = inner_profile(s)
         xz = frame(mouth, direction, bend + side * max(1.37, width * 0.63), s)
-        base = np.array([xz[0], floor_y(surface, xz, 0.13), xz[1]])
-        tube(timber, base, base + [0, 1.46, 0], 0.088, 0.041, (0.51, 0.34, 0.21), sides=5)
-        local_box(timber, base + [0, 1.24, 0], (0.51, 0.14, 0.09), (0.74, 0.57, 0.34))
-        local_box(timber, base + [0, 1.25, 0] - along * 0.053, (0.11, 0.085, 0.012), (0.87, 0.78, 0.51))
-        local_box(timber, base + [0, 1.12, 0], (0.30, 0.065, 0.07), (0.67, 0.46, 0.28))
+        scene.model("scenery/settlement.props/scenes/settlement.props.fingerpost/default.gltf",
+                    f"{cave['id']} survey post {i}",
+                    translation=[float(xz[0]), float(floor_y(surface, xz, 0.13)), float(xz[1])],
+                    rotation=[0, sin(yaw / 2), 0, cos(yaw / 2)], scale=[0.38, 0.48, 0.38])
 
     lantern = np.asarray(cave["lantern"])
-    post = lantern + right * 0.41
-    base = post.copy()
-    base[1] = floor_y(surface, base[[0, 2]], 0.10)
-    head = post + [0, 0.42, 0]
-    tube(timber, base, head, 0.14, 0.115, (0.52, 0.35, 0.21), sides=6)
-    tube(timber, head + right * 0.08, lantern - right * 0.05 + [0, 0.42, 0], 0.055, 0.042, (0.58, 0.37, 0.22))
-    tube(iron, lantern + [0, 0.22, 0], lantern + [0, 0.43, 0], 0.018, 0.018, (0.22, 0.17, 0.11))
-    for y, lower, upper in ((-0.18, 0.16, 0.17), (0.13, 0.19, 0.11)):
-        tube(iron, lantern + [0, y, 0], lantern + [0, y + 0.09, 0], lower, upper, (0.26, 0.18, 0.11))
-    for angle in np.linspace(0, 2 * np.pi, 6, endpoint=False):
-        radial = (np.cos(angle) * right + np.sin(angle) * along) * 0.15
-        tube(iron, lantern + radial - [0, 0.17, 0], lantern + radial + [0, 0.16, 0], 0.017, 0.017, (0.20, 0.16, 0.1))
-    tube(flame, lantern - [0, 0.09, 0], lantern + [0, 0.10, 0], 0.118, 0.097, (1.0, 0.82, 0.32))
-    for name, shape in (("cave-01 timber survey stakes", timber), ("cave-01 lantern ironwork", iron)):
-        scene.node(name, shape.mesh(scene, name))
-    material = 0
-    if hasattr(scene, "doc"):
-        materials = scene.doc["materials"]
-        material = len(materials)
-        materials.append({"name": "Warm lantern", "emissiveFactor": [1, 0.46, 0.10],
-                          "pbrMetallicRoughness": {"metallicFactor": 0, "roughnessFactor": 0.8}})
-    name = "cave-01 lantern glass"
-    scene.node(name, scene.mesh(name, flame.vertices, flame.faces, flame.colours, material))
+    right = np.array([direction[1], 0, -direction[0]])
+    # The published horn panes are centred at local (0, 2.525, 0.55) m.
+    # Turn the arm inward and keep that centre at the viewer's warm light anchor.
+    model_scale = 0.727
+    base = lantern + right * 0.55 * model_scale - [0, 2.525 * model_scale, 0]
+    yaw = atan2(-right[0], -right[2])
+    scene.model("scenery/settlement.props/scenes/settlement.props.lantern-post/default.gltf",
+                f"{cave['id']} lantern post", translation=base.tolist(),
+                rotation=[0, sin(yaw / 2), 0, cos(yaw / 2)], scale=[model_scale] * 3)
 
 
 def add_summit_details(scene, surface, cave, support, direction):
-    from r077_scene import lobe
-
     points = np.asarray(cave["summitPath"])[:, [0, 2]]
     tangent = np.gradient(points, axis=0)
     right = tangent[:, [1, 0]] * [1, -1] / np.linalg.norm(tangent, axis=1)[:, None]
@@ -412,14 +382,15 @@ def add_summit_details(scene, surface, cave, support, direction):
               np.tile(colours, (len(points), 1)))
     name = "cave-01 summit footpath"
     scene.node(name, trail.mesh(scene, name))
-    cairn = Geometry()
-    rng = np.random.default_rng(128)
     right = np.array([direction[1], -direction[0]])
     cairn_xz = np.asarray(cave["summit"])[[0, 2]] + right * 1.76 - direction * 0.50
     y = hill_height(surface, support, cairn_xz[None])[0]
-    for i, (height, radius) in enumerate(((0.13, 0.56), (0.39, 0.43), (0.62, 0.34), (0.81, 0.27), (0.98, 0.16))):
-        x, z = cairn_xz + rng.uniform(-0.09, 0.09, 2)
-        colour = np.array([0.65, 0.62, 0.53]) * (0.92 + 0.035 * i)
-        lobe(cairn, (x, y + height, z), (radius, 0.19, radius * 0.84), colour, rng, sides=7)
-    name = "cave-01 summit cairn"
-    scene.node(name, cairn.mesh(scene, name))
+    parent = scene.group(f"{cave['id']} summit cairn", translation=[float(cairn_xz[0]), float(y), float(cairn_xz[1])])
+    rock = "scenery/limestone-rocks.kit/scenes/limestone-rocks.kit.block-3/default.gltf"
+    for i, (rise, width, height) in enumerate(((0.10, 0.34, 0.2), (0.34, 0.27, 0.17),
+                                              (0.55, 0.21, 0.15), (0.73, 0.16, 0.13),
+                                              (0.87, 0.11, 0.10)), 1):
+        angle = i * 0.74
+        scene.model(rock, f"Cairn stone {i}", parent=parent,
+                    translation=[0.03 * sin(angle), rise, 0.04 * cos(angle)],
+                    rotation=[0, sin(angle / 2), 0, cos(angle / 2)], scale=[width, height, width])

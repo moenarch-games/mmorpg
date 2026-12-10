@@ -1,7 +1,10 @@
-"""Indexed, vertex-coloured geometry and tiled GPU instances for the r077 review GLB."""
+"""Regional geometry and placements of published models for the r077 review GLB."""
 from collections import defaultdict
 import json
 import struct
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -16,6 +19,7 @@ class Scene:
 
     def __init__(self):
         self.binary = bytearray()
+        self.bindings = []
         self.doc = {
             "asset": {"version": "2.0", "generator": "MMORPG r077 candidate"},
             "scene": 0,
@@ -79,32 +83,45 @@ class Scene:
         self.doc["scenes"][0]["nodes"].append(len(self.doc["nodes"]))
         self.doc["nodes"].append({"name": name, "mesh": mesh, **fields})
 
-    def instances(self, name, mesh, placements):
-        # Split GPU instance groups by 512 m blocks so a viewer can cull distant groups.
-        groups = defaultdict(list)
+    def group(self, name, *, parent=None, **transform):
+        index = len(self.doc["nodes"])
+        if parent is None:
+            self.doc["scenes"][0]["nodes"].append(index)
+        else:
+            ancestor = self.doc["nodes"][parent]
+            ancestor.setdefault("children", []).append(index)
+            name = f"{ancestor['name']} / {name}"
+        self.doc["nodes"].append({"name": name, **transform})
+        return index
+
+    def model(self, path, name, *, parent=None, **transform):
+        index = self.group(name, parent=parent, **transform)
+        self.bindings.append({"node": self.doc["nodes"][index]["name"], "path": path})
+        return index
+
+    def model_instances(self, path, name, placements):
+        # Tile forest and quarry batches so the renderer can cull distant areas.
+        tiles = defaultdict(list)
         for x, y, z, yaw, sx, sy, sz in placements:
-            groups[int(np.floor(x / 512)), int(np.floor(z / 512))].append((x, y, z, yaw, sx, sy, sz))
-        for (ix, iz), values in sorted(groups.items()):
-            values = np.asarray(values)
-            if len(values) == 1:
-                x, y, z, yaw, sx, sy, sz = values[0]
-                self.node(name, mesh, translation=[x, y, z],
-                          rotation=[0, np.sin(yaw / 2), 0, np.cos(yaw / 2)], scale=[sx, sy, sz])
-                continue
-            origin = np.array([ix * 512, 0, iz * 512])
-            offsets = values[:, :3] - origin
-            zeros = np.zeros(len(values))
-            yaw = values[:, 3] * 0.5
-            rotations = np.c_[zeros, np.sin(yaw), zeros, np.cos(yaw)]
-            attributes = {
-                "TRANSLATION": self.accessor(offsets, "<f4", "VEC3", 5126, 34962),
-                "ROTATION": self.accessor(rotations, "<f4", "VEC4", 5126, 34962),
-                "SCALE": self.accessor(values[:, 4:], "<f4", "VEC3", 5126, 34962),
-            }
-            extension = "EXT_mesh_gpu_instancing"
-            self.doc["extensionsUsed"] = self.doc["extensionsRequired"] = [extension]
-            self.node(f"{name} / {ix}, {iz}", mesh, translation=origin.tolist(),
-                      extensions={extension: {"attributes": attributes}})
+            ix, iz = int(x // 128), int(z // 128)
+            tiles[ix, iz].append([x - ix * 128, y, z - iz * 128, yaw, sx, sy, sz])
+        for (ix, iz), values in sorted(tiles.items()):
+            self.model(path, f"{name} / {ix},{iz}", translation=[ix * 128, 0, iz * 128])
+            self.bindings[-1]["placements"] = values
+
+    def compose(self, path, public, asset_tooling):
+        """Delegate asset loading, material handling and instancing to the producer."""
+        command = Path(asset_tooling).resolve() / "scripts" / "compose-published-scene.ts"
+        if not command.is_file():
+            raise ValueError(f"Missing {command}. Pass --asset-tooling pointing to the producer checkout.")
+        with TemporaryDirectory(dir=path.parent) as tmp:
+            directory = Path(tmp)
+            base, bindings, receipt = (directory / n for n in ("ground.glb", "bindings.json", "receipt.json"))
+            self.write(base)
+            bindings.write_text(json.dumps(self.bindings, separators=(",", ":"), allow_nan=False))
+            subprocess.run(["bun", str(command), str(base), str(public.resolve()), str(bindings),
+                            str(path.resolve()), str(receipt)], check=True)
+            return json.loads(receipt.read_text())
 
     def write(self, path):
         self.binary.extend(bytes(-len(self.binary) % 4))

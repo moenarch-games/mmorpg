@@ -8,12 +8,14 @@ import argparse
 from collections import defaultdict, deque
 import hashlib
 import json
-from math import dist, inf
+from math import cos, dist, inf, sin
 from pathlib import Path
 import struct
 
 import numpy as np
 import shapely
+
+from check_r077_models import accessor_values, check_published_models
 
 
 def require(condition, message):
@@ -96,29 +98,69 @@ class ReviewMesh:
             size, chunk = struct.unpack("<I4s", stream.read(8))
             require(chunk == b"BIN\x00", "GLB has no binary mesh chunk")
             self.binary = stream.read(size)
-        self.nodes = {node["name"]: node for node in self.doc["nodes"] if "name" in node}
+        roots = self.doc["scenes"][self.doc.get("scene", 0)]["nodes"]
+        self.nodes = {self.doc["nodes"][i]["name"]: i for i in roots if "name" in self.doc["nodes"][i]}
 
-    def _values(self, index, dimension, dtype):
-        accessor = self.doc["accessors"][index]
-        view = self.doc["bufferViews"][accessor["bufferView"]]
-        offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
-        return np.frombuffer(self.binary, dtype, accessor["count"] * dimension, offset)
+    def _values(self, index, dimension):
+        return accessor_values(self.doc, [self.binary], index, dimension)
+
+    @staticmethod
+    def _transform(node):
+        if "matrix" in node:
+            return np.asarray(node["matrix"]).reshape(4, 4).T
+        x, y, z, w = node.get("rotation", [0, 0, 0, 1])
+        matrix = np.identity(4)
+        matrix[:3, :3] = [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
+        matrix[:3, :3] *= node.get("scale", [1, 1, 1])
+        matrix[:3, 3] = node.get("translation", [0, 0, 0])
+        return matrix
+
+    def _branch(self, index, parent):
+        node = self.doc["nodes"][index]
+        transform = parent @ self._transform(node)
+        yield node, transform
+        for child in node.get("children", []):
+            yield from self._branch(child, transform)
+
+    def _named_branch(self, name):
+        require(name in self.nodes, f"GLB is missing {name}")
+        return self._branch(self.nodes[name], np.identity(4))
+
+    def _instances(self, node):
+        data = node.get("extensions", {}).get("EXT_mesh_gpu_instancing")
+        if data is None:
+            yield np.identity(4)
+            return
+        attributes = data["attributes"]
+        fields = {semantic.lower(): self._values(index, 4 if semantic == "ROTATION" else 3)
+                  for semantic, index in attributes.items() if semantic in {"TRANSLATION", "ROTATION", "SCALE"}}
+        for i in range(len(next(iter(fields.values())))):
+            yield self._transform({kind: values[i] for kind, values in fields.items()})
+
+    def triangle_parts(self, name):
+        for node, transform in self._named_branch(name):
+            if "mesh" not in node:
+                continue
+            for instance in self._instances(node):
+                world = transform @ instance
+                for mesh in self.doc["meshes"][node["mesh"]]["primitives"]:
+                    require(mesh.get("mode", 4) == 4, f"Expected triangles on {name}")
+                    points = self._values(mesh["attributes"]["POSITION"], 3)
+                    points = points @ world[:3, :3].T + world[:3, 3]
+                    indices = self._values(mesh["indices"], 1) if "indices" in mesh else np.arange(len(points))
+                    yield points[indices.reshape(-1, 3)]
 
     def triangles(self, name):
-        require(name in self.nodes, f"GLB is missing {name}")
-        node = self.nodes[name]
-        parts = []
-        for mesh in self.doc["meshes"][node["mesh"]]["primitives"]:
-            points = self._values(mesh["attributes"]["POSITION"], 3, "<f4").reshape(-1, 3).astype(float)
-            indices = self._values(mesh["indices"], 1, "<u4").reshape(-1, 3)
-            rx, ry, rz, rw = node.get("rotation", [0, 0, 0, 1])
-            require(abs(rx) < 1e-7 and abs(rz) < 1e-7, f"Expected a yaw-only review transform on {name}")
-            cosine, sine = 1 - 2 * ry ** 2, 2 * ry * rw
-            points *= node.get("scale", [1, 1, 1])
-            points[:, [0, 2]] = points[:, [0, 2]] @ [[cosine, -sine], [sine, cosine]]
-            points += node.get("translation", [0, 0, 0])
-            parts.append(points[indices])
+        parts = list(self.triangle_parts(name))
+        require(parts, f"GLB node {name} has no geometry")
         return np.concatenate(parts)
+
+    def anchors(self, building, name):
+        return [transform[:3, 3] for node, transform in self._named_branch(building) if node.get("name") == name]
 
 
 class VerticalHits:
@@ -161,11 +203,12 @@ def grade_percent(path):
     return float(100 * max(abs(changes[:, 1]) / run))
 
 
-def check_mesh(scene, district, terrain):
+def check_mesh(scene, district, terrain, tracks):
     town, cave = district["town"], district["cave"]
     for person in district["residents"]:
-        node = scene.nodes.get(person["id"])
-        require(node and node.get("translation") == person["route"][0], f"Missing or misplaced resident {person['id']}")
+        index = scene.nodes.get(person["id"])
+        require(index is not None and scene.doc["nodes"][index].get("translation") == person["route"][0],
+                f"Missing or misplaced resident {person['id']}")
     cave_id = cave["id"]
     floor = scene.triangles(f"{cave_id} approach and floor")
     routes = VerticalHits(np.concatenate((floor, scene.triangles("Rutted haul tracks"),
@@ -201,12 +244,52 @@ def check_mesh(scene, district, terrain):
     region = shapely.Polygon(outer, holes)
     water_triangles = scene.triangles("Atlas water")[:, :, [0, 2]]
     water = shapely.STRtree(shapely.polygons(water_triangles))
+    haul_walk = shapely.MultiLineString([[(x, z) for x, _, z in path] for path in tracks]).buffer(2.45)
+    worksite_models = [name for name in scene.nodes if name.startswith("Workings / ")]
+    require(worksite_models, "GLB has no published worksite props")
+    for label in worksite_models:
+        for part in scene.triangle_parts(label):
+            position = shapely.MultiPoint(part[:, :, [0, 2]].reshape(-1, 2)).convex_hull
+            require(region.covers(position) and not len(water.query(position, predicate="intersects")),
+                    f"{label} leaves dry ground within the atlas")
+            require(haul_walk.disjoint(position), f"{label} blocks a fitted haul track")
+    interior_walk = shapely.LineString([(x, z) for x, _, z in interior]).buffer(0.65)
+    summit_walk = shapely.LineString([(x, z) for x, _, z in summit]).buffer(0.65)
+    fixtures = [name for name in scene.nodes if name.startswith(f"{cave_id} survey post ")]
+    fixtures.append(f"{cave_id} lantern post")
+    for label in fixtures:
+        plan = scene.triangles(label)[:, :, [0, 2]].reshape(-1, 2)
+        require(interior_walk.disjoint(shapely.MultiPoint(plan).convex_hull),
+                f"{label} blocks the cave walk corridor")
+    cairn = scene.triangles(f"{cave_id} summit cairn")[:, :, [0, 2]].reshape(-1, 2)
+    require(summit_walk.disjoint(shapely.MultiPoint(cairn).convex_hull), "Cairn blocks the summit walk corridor")
+
+    home_routes = {station(resident["route"][0]): resident["route"] for resident in district["residents"]}
     footprints = []
     for building in town["buildings"]:
         label = f"Town {building['id']}"
-        require(scene.nodes.get(label, {}).get("translation") == [building["x"], building["height"], building["z"]],
+        root = scene.doc["nodes"][scene.nodes[label]]
+        require(root.get("translation") == [building["x"], building["height"], building["z"]],
                 f"Built scene position disagrees with {label}")
-        plan = scene.triangles(label)[:, :, [0, 2]].reshape(-1, 2)
+        hinges = scene.anchors(label, "door.hinge")
+        require(len(hinges) == 1, f"{label} is missing the authored doorway hinge")
+        offset = np.asarray(building["door"]) - hinges[0]
+        yaw = building["yaw"]
+        front = sin(yaw) * offset[0] + cos(yaw) * offset[2]
+        lateral = cos(yaw) * offset[0] - sin(yaw) * offset[2]
+        require(0 < front < 0.9 and abs(lateral) < 0.9 and abs(offset[1]) < 0.22,
+                f"The walk-up point no longer reaches {label}'s authored doorway")
+        triangles = scene.triangles(label)
+        approach = home_routes[station(building["door"])]
+        bodies = VerticalHits(triangles)
+        for a, b in zip(approach[:4], approach[1:4]):
+            for point in np.linspace(a, b, 5):
+                # Probe the walk-up band's centre and sides up to the exact doorstep.
+                for side in (-0.35, 0.0, 0.35):
+                    body = point + [side * cos(yaw), 0, -side * sin(yaw)]
+                    hits = bodies.at(body) - body[1]
+                    require(not np.any((hits > 0.20) & (hits < 1.8)), f"{label} obstructs its door approach")
+        plan = triangles[:, :, [0, 2]].reshape(-1, 2)
         footprint = shapely.MultiPoint(plan).convex_hull
         require(region.covers(footprint), f"{label} extends beyond the atlas region")
         require(not len(water.query(footprint, predicate="intersects")), f"{label} touches exported water")
@@ -218,7 +301,9 @@ def check_mesh(scene, district, terrain):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path, help="directory produced by atlas.py r077-candidate")
-    directory = parser.parse_args().candidate
+    parser.add_argument("--public", type=Path, help="compare model hierarchies and embedded textures with fetched bundles")
+    args = parser.parse_args()
+    directory = args.candidate
 
     def load(name):
         return json.loads((directory / name).read_text())
@@ -230,10 +315,16 @@ def main():
         for name, hexdigest in report["sha256"].items():
             actual = hashlib.sha256((directory / name).read_bytes()).hexdigest()
             require(actual == hexdigest, f"Manifest checksum differs for {name}")
+        require(report["sha256"]["region.glb"] == report["scene"]["greyhavenKit"]["sha256"],
+                "Composition receipt describes a different region GLB")
         district = load("district.json")
-        metres = check_routes(district, load("tracks.json"))
-        support, clearance, grade, summit_support = check_mesh(ReviewMesh(directory / "region.glb"), district,
-                                                               load("terrain.json"))
+        tracks = load("tracks.json")
+        metres = check_routes(district, tracks)
+        scene = ReviewMesh(directory / "region.glb")
+        support, clearance, grade, summit_support = check_mesh(scene, district, load("terrain.json"), tracks)
+        if args.public:
+            assets, images = check_published_models(scene, report["scene"]["greyhavenKit"], args.public)
+            print(f"Matched {assets} published models against the baked scene, including {images} embedded images.")
     except (OSError, KeyError, ValueError, struct.error) as error:
         parser.exit(1, f"r077 district check failed: {error}\n")
 

@@ -232,7 +232,7 @@ def build_candidate(args):
     out.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out) as directory:
         stage = Path(directory)
-        scene = build_scene(reviewed, land, args.vegetation_seed, stage, args.public)
+        scene = build_scene(reviewed, land, args.vegetation_seed, stage, args.public, args.asset_tooling)
         render_map(reviewed, land, stage)
         bend = render_track_detail(coarse_tracks, land["lanes"], stage)
         bend["height"] = float(surface.height_at(bend["x"], bend["z"]))

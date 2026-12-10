@@ -29,6 +29,18 @@ def intersections(start, end, triangles):
     return t[hit]
 
 
+class CaveMeshReader(MeshReader):
+    def __init__(self):
+        super().__init__()
+        self.models = {}
+
+    def group(self, name, **transform):
+        return name
+
+    def model(self, path, name, **transform):
+        self.models[name] = (path, transform)
+
+
 class CaveTests(unittest.TestCase):
     def test_enterable_arch_chamber_and_connected_summit(self):
         coords = np.arange(0., 201., 10.)
@@ -58,16 +70,17 @@ class CaveTests(unittest.TestCase):
         water_cells = shapely.box(x[water] - 5, z[water] - 5, x[water] + 5, z[water] + 5)
         self.assertFalse(shapely.intersects(hill, water_cells).any())
 
-        scene = MeshReader()
+        scene = CaveMeshReader()
         add_cave(scene, surface, cave)
         roof = scene.parts["cave-01 hillside"]
         walls = scene.parts["cave-01 arch and chamber"]
         floor = scene.parts["cave-01 approach and floor"]
         ledges = scene.parts["cave-01 limestone ledges and mineral seams"]
-        fixtures = [scene.parts[name] for name in ("cave-01 timber survey stakes", "cave-01 lantern ironwork",
-                                                    "cave-01 lantern glass", "cave-01 summit cairn")]
         solids = np.vstack([roof, walls, ledges])
-        obstructions = np.vstack([solids, *fixtures])
+        lantern_path, lantern = scene.models["cave-01 lantern post"]
+        self.assertIn("settlement.props.lantern-post", lantern_path)
+        camp_posts = [transform for name, (_, transform) in scene.models.items() if "survey post" in name]
+        self.assertEqual(len(camp_posts), 3)
         route = np.asarray(cave["path"])
         east, south = cave["direction"]
         right = np.array([south, 0, -east])
@@ -75,7 +88,14 @@ class CaveTests(unittest.TestCase):
             for height in (0.27, 1.0, 1.65):
                 walking_band = route + right * lateral + [0, height, 0]
                 for start, end in zip(walking_band[:-1], walking_band[1:]):
-                    self.assertFalse(len(intersections(start, end, obstructions)))
+                    self.assertFalse(len(intersections(start, end, solids)))
+        # Check the conservative imported prop envelopes at their actual local transforms.
+        track_line = shapely.LineString(route[:, [0, 2]])
+        for post in camp_posts:
+            x, _, z = post["translation"]
+            self.assertGreater(track_line.distance(shapely.Point(x, z)), 0.6 + 1.12 * post["scale"][0])
+        x, _, z = lantern["translation"]
+        self.assertGreater(track_line.distance(shapely.Point(x, z)), 0.6 + 0.71 * lantern["scale"][0])
         eye = route[cave["mouthIndex"] + 17] + [0, 1.65, 0]
         self.assertFalse(len(intersections(eye, np.asarray(cave["lantern"]), solids)))
         for feet in np.asarray(cave["path"])[cave["mouthIndex"]:]:

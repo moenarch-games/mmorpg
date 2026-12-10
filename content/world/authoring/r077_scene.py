@@ -5,31 +5,15 @@ from __future__ import annotations
 from collections import defaultdict
 from pathlib import Path
 
+import hashlib
+import json
+
 import numpy as np
 import shapely
 
 from r077_glb import Geometry, Scene
 from r077_surface import GROUND, Surface
-from r077_tracks import TRACK_HALF_WIDTH, track_taper
-
-
-def tube(shape, start, end, lower, upper, colour, sides=6):
-    start, end = np.asarray(start), np.asarray(end)
-    axis = end - start
-    axis = axis / np.linalg.norm(axis)
-    tangent = np.cross(axis, (0, 0, 1) if abs(axis[2]) < 0.8 else (0, 1, 0))
-    tangent /= np.linalg.norm(tangent)
-    normal = np.cross(axis, tangent)
-    angles = np.arange(sides) * (2 * np.pi / sides)
-    ring = np.cos(angles)[:, None] * tangent + np.sin(angles)[:, None] * normal
-    points = np.concatenate((start + lower * ring, end + upper * ring, [start, end]))
-    colours = np.array(colour) * (0.91 + 0.11 * np.cos(angles))[:, None]
-    for i in range(sides):
-        j = (i + 1) % sides
-        shape.add(points[[i, j, j + sides, i + sides]], [[0, 1, 2], [0, 2, 3]], colours[[i, j, j, i]])
-    ends = [[2 * sides, (i + 1) % sides, i] for i in range(sides)]
-    ends.extend([[2 * sides + 1, sides + i, sides + (i + 1) % sides] for i in range(sides)])
-    shape.add(points, ends, np.asarray(colour) * 1.16)
+from r077_tracks import TRACK_HALF_WIDTH, sample_hermite, track_taper
 
 
 def ring_faces(sides, rings):
@@ -43,54 +27,6 @@ def ring_faces(sides, rings):
             faces.extend(((a, a + sides, b), (b, a + sides, b + sides)))
         faces.append((last_ring + i, last_ring + sides, last_ring + j))
     return faces
-
-
-def lobe(shape, centre, radii, colour, rng, sides=8, conifer=False):
-    # Broadleaf crowns overlap several rounded lobes; pine boughs flare lower down.
-    angles = np.arange(sides) * 2 * np.pi / sides + rng.uniform(0, 2 * np.pi)
-    skew, ripple = rng.uniform(0, 2 * np.pi, 2)
-    outline = 1 + 0.1 * np.sin(2 * angles + skew) + 0.07 * np.cos(3 * angles + ripple)
-    profile = ((-0.64, 0.83), (-0.20, 1.0), (0.36, 0.67), (0.73, 0.33)) if conifer else (
-        (-0.67, 0.69), (-0.23, 0.98), (0.31, 0.92), (0.70, 0.59))
-    rings = []
-    for i, (level, width) in enumerate(profile):
-        phi = angles + 0.09 * (i % 2)
-        height = level + 0.055 * np.sin(angles + ripple + 0.42 * i)
-        rings.extend(np.c_[np.cos(phi) * width * outline, height, np.sin(phi) * width * outline])
-    points = np.array([(0, -0.93, 0), *rings, (0.09, 0.95, -0.07)])
-    lighting = (0.93 + 0.10 * points[:, 1])[:, None]
-    pigment = np.array(colour) * lighting * rng.uniform(0.94, 1.07, (len(points), 1))
-    shape.add(np.asarray(centre) + points * np.asarray(radii), ring_faces(sides, len(profile)), pigment)
-
-
-def tree(rng, family, colour):
-    shape = Geometry()
-    bark = (0.34, 0.30, 0.23)
-    if family == "coppice":
-        tube(shape, (0, -0.22, 0), (0, 0.58, 0), 0.49, 0.38, bark)
-        for phase in np.linspace(0, 2 * np.pi, 4, endpoint=False):
-            stem = np.array([np.sin(phase), 0, np.cos(phase)])
-            tip = stem * rng.uniform(0.7, 1.4) + (0, rng.uniform(3.2, 4.9), 0)
-            tube(shape, stem * 0.24 + (0, 0.2, 0), tip, 0.15, 0.045, bark, sides=5)
-            lobe(shape, tip, (1.3, 1.58, 1.25), colour, rng, sides=7)
-        return shape
-    if family == "pine":
-        tube(shape, (0, -0.35, 0), (0.13, 10.5, 0), 0.31, 0.075, bark)
-        for h, width in ((4.7, 2.8), (6.6, 2.43), (8.2, 1.9), (9.5, 1.34), (11.0, 0.84)):
-            lobe(shape, (0, h, 0), (width, 2.05, width * 0.94), colour, rng, sides=7, conifer=True)
-        return shape
-    willow = family == "willow"
-    crown = np.array([0.24, 6.7 if willow else 8.7, -0.25])
-    knee = crown * 0.54
-    tube(shape, (0, -0.6, 0), knee, 0.54, 0.35, bark)
-    tube(shape, knee, crown, 0.35, 0.12, bark)
-    lobe(shape, crown + (0, 1.1, 0), (2.65, 2.75, 2.45), colour, rng)
-    for phase in np.linspace(0, 2 * np.pi, 3, endpoint=False):
-        distance = 2.7 if willow else 2.15
-        tip = crown + (np.sin(phase) * distance, rng.uniform(-1.6, 0), np.cos(phase) * distance)
-        tube(shape, knee, tip, 0.22, 0.08, bark, sides=5)
-        lobe(shape, tip + (0, 0.3, 0), (1.67, 2.68 if willow else 1.8, 1.65), colour, rng, sides=7)
-    return shape
 
 
 def local_to_world(site, points):
@@ -159,64 +95,9 @@ def add_tracks(scene, surface, lanes, connections):
     return density_samples
 
 
-def box(shape, centre, size, colour):
-    x, y, z = np.asarray(size) / 2
-    points = np.array([[-x, -y, -z], [x, -y, -z], [x, -y, z], [-x, -y, z],
-                       [-x, y, -z], [x, y, -z], [x, y, z], [-x, y, z]]) + centre
-    for n, face in enumerate(((0, 1, 2, 3), (0, 4, 5, 1), (1, 5, 6, 2),
-                              (2, 6, 7, 3), (3, 7, 4, 0), (4, 7, 6, 5))):
-        shape.quad(points[list(face)], np.array(colour) * (0.86 + n * 0.03))
-
-
-def work_shelter():
-    shape = Geometry()
-    wood = (0.41, 0.29, 0.19)
-    for x in (-2.18, 2.18):
-        for z in (-1.53, 1.53):
-            box(shape, (x, 1.18, z), (0.22, 2.76, 0.22), wood)
-            tube(shape, (x, 1.65, z), (x * 0.63, 2.48, z), 0.084, 0.084, wood, sides=4)
-    for z in (-1.53, 1.53):
-        box(shape, (0, 2.48, z), (4.72, 0.22, 0.2), wood)
-    for x in np.linspace(-2.42, 2.42, 21):
-        for sign in (-1, 1):
-            eave = 2.51 + 0.028 * np.sin(x * 13 + sign)
-            ridge = 3.64 + 0.026 * np.cos(x * 5 + sign)
-            width = 0.12
-            edge = sign * 2.04
-            quad = [(x - width, ridge, 0), (x + width, ridge, 0),
-                    (x + width, eave, edge), (x - width, eave, edge)]
-            tone = 0.88 + 0.15 * np.cos(x * 4 + sign) ** 2
-            shape.quad(quad if sign < 0 else quad[::-1], np.array([0.49, 0.40, 0.29]) * tone)
-            tube(shape, (x, ridge, 0), (x, eave, edge), 0.032, 0.038, wood, sides=4)
-    return shape
-
-
-def woodpile(rng):
-    shape = Geometry()
-    for layer, count in enumerate([8, 7, 6, 4]):
-        for i in range(count):
-            x = (i - (count - 1) / 2) * 0.38
-            z = rng.uniform(-0.15, 0.15)
-            radius = rng.uniform(0.17, 0.22)
-            base = rng.uniform(0.26, 0.37)
-            tube(shape, (x, 0.14 + layer * 0.34, z - 1.25),
-                 (x + rng.uniform(-0.08, 0.08), 0.14 + layer * 0.34, z + 1.25),
-                 radius, radius * 0.85, (base, base * 0.8, base * 0.54), sides=7)
-    return shape
-
-
 def quarry_outline(points):
     controls = np.asarray(points, dtype=float)
-    tangent = np.gradient(controls, axis=0)
-    samples = [controls[0]]
-    for i, (a, b) in enumerate(zip(controls[:-1], controls[1:])):
-        count = max(3, int(np.ceil(np.linalg.norm(b - a) / 1.4)))
-        for t in np.linspace(0, 1, count + 1)[1:]:
-            ca = (1 + 2 * t) * (1 - t) ** 2
-            cb = t ** 2 * (3 - 2 * t)
-            samples.append(a * ca + b * cb + t * (1 - t) ** 2 * tangent[i]
-                           - t ** 2 * (1 - t) * tangent[i + 1])
-    return np.asarray(samples)
+    return sample_hermite(controls, np.arange(len(controls), dtype=float), {}, step=1.4)
 
 
 def rock_face(shape, site, surface, outline, rise, rng):
@@ -283,17 +164,28 @@ def charcoal_clamp(shape, surface, x, z, size, colour, rng):
     shape.add(points, ring_faces(sides, len(profile)), pigment)
 
 
-def add_sites(scene, surface, sites, rng):
+def add_sites(scene, surface, sites, rng, lanes=()):
     ground = Geometry()
-    rocks = Geometry()
+    faces = Geometry()
     mounds = Geometry()
-    shelter, stack = work_shelter(), woodpile(rng)
-    shelter_mesh = shelter.mesh(scene, "Open timber working shelter") if any(s["kind"] == "charcoal" for s in sites) else None
-    stack_mesh = stack.mesh(scene, "Split wood stack") if shelter_mesh is not None else None
+    batches = defaultdict(list)
+    roads = shapely.MultiLineString(lanes)
     for site in sites:
         radius = site["radius"]
         quarry = site["kind"] == "quarry"
         soil = (0.63, 0.56, 0.45) if quarry else (0.33, 0.28, 0.21)
+        occupied = []
+
+        def place(kit, prop, lx, lz, yaw, scale, radial_extent):
+            x, y, z, azimuth, *_ = site_placement(site, surface, lx, lz, yaw)
+            extent = radial_extent * max(scale[0], scale[2])
+            if (np.hypot(lx, lz) + extent > radius or
+                    (not roads.is_empty and roads.distance(shapely.Point(x, z)) < TRACK_HALF_WIDTH + extent + 0.15) or
+                    any(np.hypot(x - ox, z - oz) < extent + spacing for ox, oz, spacing in occupied)):
+                return
+            occupied.append((x, z, extent))
+            batches[kit, prop].append((x, y, z, azimuth, *scale))
+
         for _ in range(70 if quarry else 46):
             spread = rng.uniform((-0.57, -0.57), (0.57, 0.43)) * radius
             if abs(spread[0]) < 2.8 and spread[1] > 0:
@@ -304,74 +196,56 @@ def add_sites(scene, surface, sites, rng):
             wall = [(-0.55, -0.09), (-0.53, -0.38), (-0.35, -0.58),
                     (-0.12, -0.64), (0.14, -0.66), (0.41, -0.54), (0.55, -0.32)]
             for scale, rise in ((1.0, 2.45), (1.24, 2.1)):
-                points = np.asarray(wall) * radius * scale
-                rock_face(rocks, site, surface, points, rise, rng)
-            for i in range(24):
-                side = -1 if i < 12 else 1
-                lx = side * radius * rng.uniform(0.35, 0.61)
+                rock_face(faces, site, surface, np.asarray(wall) * radius * scale, rise, rng)
+            place("settlement.props", "wheelbarrow", 6.7, -3.4, 0.2, (1, 1, 1), 1.1)
+            for i in range(18):
+                side = -1 if i < 9 else 1
+                lx = side * radius * rng.uniform(0.34, 0.64)
                 lz = radius * rng.uniform(-0.24, 0.32)
-                x, y, z, *_ = site_placement(site, surface, lx, lz)
-                size = rng.uniform(0.18, 1.0) ** 2
-                tone = rng.uniform(0.85, 1.10)
-                lobe(rocks, (x, y + size * 0.33, z), np.array([1.62, 1.35, 1.28]) * size,
-                     np.array([0.64, 0.58, 0.50]) * tone, rng, sides=6)
-            for i in range(6):
-                x, y, z, yaw, *_ = site_placement(site, surface, 6.7 + 1.22 * (i % 3), -3 + 0.94 * (i // 3))
-                # Straight dressed blocks distinguish the worked stone from the loose spoil.
-                block = Geometry()
-                box(block, (0, 0.34, 0), (1.09, 0.7, 0.82), (0.68, 0.61, 0.51))
-                positions = np.asarray(block.vertices)
-                xz = local_to_world({"x": x, "z": z, "yaw": yaw}, positions[:, [0, 2]])
-                rocks.add(np.c_[xz[:, 0], positions[:, 1] + y, xz[:, 1]], block.faces, block.colours)
+                size = rng.uniform(0.26, 0.76)
+                entry = "scree-2" if i % 3 == 0 else "block-3"
+                place("limestone-rocks.kit", entry, lx, lz, rng.uniform(-np.pi, np.pi),
+                      (size, size, size), 2.65 if entry == "scree-2" else 1.87)
             continue
         for i, (lx, lz, size) in enumerate(((-4.3, -1.7, 1), (2.9, -4.7, 0.84))):
             x, z = local_to_world(site, (lx, lz))
             colour = (0.26, 0.24, 0.19) if i == 0 else (0.37, 0.32, 0.24)
             charcoal_clamp(mounds, surface, x, z, size, colour, rng)
-            for j in range(8):
-                angle = 2 * np.pi * j / 8 + rng.uniform(0, 0.18)
-                px, pz = x + np.cos(angle) * size * 2.9, z + np.sin(angle) * size * 2.9
-                base = surface.height_at(px, pz)
-                lobe(mounds, (px, base + 0.09, pz), (0.46, 0.25, 0.31), (0.48, 0.41, 0.33), rng, sides=5)
-        for name, mesh, (lx, lz, rotation) in [
-            ("Working shelter", shelter_mesh, (5.0, 3.8, -0.16)),
-            ("Wood stack", stack_mesh, (6.6, -1.0, 0.25)),
-            ("Wood stack", stack_mesh, (8.5, 1.4, 1.27)),
-        ]:
-            x, y, z, yaw, *_ = site_placement(site, surface, lx, lz, rotation)
-            scene.node(f"{site['id']} / {name}", mesh, translation=[x, y, z],
-                       rotation=[0, np.sin(yaw / 2), 0, np.cos(yaw / 2)])
+            occupied.append((x, z, 3.9 * size))
+        place("settlement.props", "stall-awning", 5.9, 3.8, -0.16, (1.12, 1.12, 1.20), 1.75)
+        place("settlement.props", "firewood", 7.5, 0.0, 0.25, (1.04, 1, 1.15), 1.08)
+        place("settlement.props", "log-stack", 9.0, 1.8, 1.27, (1.45, 1.25, 1.45), 0.69)
+        place("settlement.props", "crate-stack", 11.0, 3.6, 0.2, (0.83, 0.83, 0.83), 1.32)
+    for (kit, prop), placements in sorted(batches.items()):
+        scene.model_instances(f"scenery/{kit}/scenes/{kit}.{prop}/default.gltf", f"Workings / {prop}", placements)
     scene.node("Working-floor gravel and charcoal", ground.mesh(scene, "Working-floor gravel and charcoal"))
-    scene.node("Hewn quarry benches and spoil", rocks.mesh(scene, "Hewn quarry benches and spoil"))
+    scene.node("Hewn quarry benches", faces.mesh(scene, "Hewn quarry benches"))
     scene.node("Earth-covered charcoal clamps", mounds.mesh(scene, "Earth-covered charcoal clamps"))
 
 
 def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=()):
-    # Route samples at sub-metre intervals make the clearing mask independent of DEM resolution.
+    """Place the production nature trees, with foliage cards near the walkable paths."""
+    # The input samples are at metre intervals. A tile and its neighbours cover the
+    # entire close-range LOD corridor without scanning every route for every tree.
     route_tiles = defaultdict(list)
-    tile = 10
+    tile = 24
     for x, z in lane_samples:
         route_tiles[int(np.floor(x / tile)), int(np.floor(z / tile))].append((x, z))
     route_tiles = {key: np.asarray(points) for key, points in route_tiles.items()}
 
-    def clear_of_routes(x, z, clearance):
+    def route_distance2(x, z):
         ix, iz = int(np.floor(x / tile)), int(np.floor(z / tile))
+        nearest = np.inf
         for dx in (-1, 0, 1):
             for dz in (-1, 0, 1):
                 points = route_tiles.get((ix + dx, iz + dz))
-                if points is not None and np.any(np.sum((points - [x, z]) ** 2, axis=1) < clearance ** 2):
-                    return False
-        return True
+                if points is not None:
+                    nearest = min(nearest, np.min(np.sum((points - [x, z]) ** 2, axis=1)))
+        return nearest
 
-    families = {
-        "Oak": ("oak", (0.32, 0.41, 0.23)),
-        "Beech": ("oak", (0.45, 0.49, 0.26)),
-        "Scots pine": ("pine", (0.27, 0.37, 0.27)),
-        "Coppice stool": ("coppice", (0.41, 0.48, 0.27)),
-        "Wet woodland willow": ("willow", (0.42, 0.49, 0.31)),
-    }
     batches = defaultdict(list)
-    mask = grid["mask"] & np.isin(surface.cover, [1, 3, 4]) & ~grid["water"]
+    cover = np.asarray(surface.cover)
+    mask = grid["mask"] & np.isin(cover, [1, 3, 4]) & ~grid["water"] & ~grid["road"]
     r, c = np.where(mask)
     step = max(1, round(surface.cell / 7.5))
     count = len(r) * step ** 2
@@ -382,44 +256,47 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
     z = surface.z0 + (r + (micro[1] + jitter[1]) / step) * surface.cell
     clearing = 0.15 * np.cos(x / 34.0 + np.sin(z / 53.0)) * np.sin(z / 47.0 + np.cos(x / 63.0))
     effective_slope = np.clip((grid["slope"][r, c] - 25) / 55, 0, 0.52)
-    cover = surface.cover[r, c]
+    cover = cover[r, c]
     density = np.take([0, 0.83, 0, 0.96, 0.72, 0], cover) + clearing - effective_slope
     allowed = rng.random(count) < density * min(1, 18_000 / max(count, 1))
-    for cx, cz, radius in [*((s["x"], s["z"], s["radius"]) for s in sites), *clearings]:
-        allowed &= np.hypot(x - cx, z - cz) >= radius + 2.8
-    for i in np.flatnonzero(allowed):
-        if cover[i] == 3:
-            name = "Coppice stool"
-        elif cover[i] == 4:
-            name = "Wet woodland willow"
-        else:
-            sample = rng.random()
-            name = "Scots pine" if sample < 0.21 else "Beech" if sample < 0.49 else "Oak"
-        if not clear_of_routes(x[i], z[i], 4.8 if name == "Coppice stool" else 6.6):
-            continue
-        size = rng.uniform(0.65, 1.21)
-        height = rng.uniform(0.83, 1.27) * size
-        yaw = rng.uniform(-np.pi, np.pi)
-        batches[name].append((x[i], 0, z[i], yaw, size, height, size * rng.uniform(0.84, 1.12)))
     outline = shapely.Polygon(grid["rings"][0], grid["rings"][1:])
-    for name, placements in sorted(batches.items()):
+    allowed &= shapely.contains_xy(outline, x, z)
+    protected = np.asarray([*((s["x"], s["z"], s["radius"]) for s in sites), *clearings]).reshape(-1, 3)
+    for i in np.flatnonzero(allowed):
+        family = "conifer" if cover[i] == 1 and rng.random() < 0.25 else "broadleaf"
+        grow = rng.uniform(0.85, 1.25)
+        size = (0.86 if family == "conifer" else 0.8) * grow
+        height = size * rng.uniform(1.15, 1.60)
+        name = family.capitalize()
+        if cover[i] == 3:
+            name = "Coppice broadleaf"
+            size *= 0.75
+            height *= 0.56
+        elif cover[i] == 4:
+            name = "Wet woodland broadleaf"
+            size *= 0.88
+        # 4.7 m encloses the radial extent of both published LOD1 tree bounds,
+        # including their root translations. It also covers their tighter LOD2s.
+        footprint = 4.7 * size
+        distance2 = route_distance2(x[i], z[i])
+        if distance2 < (footprint + 3.2) ** 2:
+            continue
+        if np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + footprint):
+            continue
+        lod = "lod1" if distance2 <= 22 ** 2 else "lod2"
+        yaw = rng.uniform(-np.pi, np.pi)
+        batches[name, family, lod].append((x[i], 0, z[i], yaw, size, height, size))
+    counts = defaultdict(int)
+    for (name, family, lod), placements in sorted(batches.items()):
         values = np.asarray(placements)
-        inside = shapely.contains_xy(outline, values[:, 0], values[:, 2])
-        values = values[inside]
-        batches[name] = values
         values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
-        family, colour = families[name]
-        variants = 3 if family == "oak" else 2
-        for i in range(variants):
-            part = values[i::variants]
-            if not len(part):
-                continue
-            mesh = tree(rng, family, np.array(colour) * (0.93 + i * 0.035)).mesh(scene, f"{name} {i + 1}")
-            scene.instances(name, mesh, part)
-    return {name: len(batches[name]) for name in sorted(batches)}
+        key = f"greyhaven.nature.tree.{family}"
+        scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
+        counts[name] += len(values)
+    return dict(counts)
 
 
-def build_scene(grid, land, seed, out, public=None):
+def build_scene(grid, land, seed, out, public, asset_tooling):
     """Export independently viewable GLB and counts from a candidate raster and site plan."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -429,7 +306,7 @@ def build_scene(grid, land, seed, out, public=None):
     terrain_triangles = surface.add_terrain(scene, grid)
     lane_samples = add_tracks(scene, surface, land["lanes"], land["connections"])
     site_seed, wood_seed, kit_seed = np.random.SeedSequence(seed).spawn(3)
-    add_sites(scene, surface, sites, np.random.default_rng(site_seed))
+    add_sites(scene, surface, sites, np.random.default_rng(site_seed), land["lanes"])
     from r077_town import add_town
     from r077_cave import add_cave
     from r077_residents import add_residents
@@ -444,18 +321,29 @@ def build_scene(grid, land, seed, out, public=None):
             lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
     trees = scatter_woodland(scene, surface, grid, sites, lane_samples, np.random.default_rng(wood_seed),
                              [*town["clearings"], *cave["clearings"]])
-    kit = None
-    if public is not None:
-        from r077_kit import add_kit
-        kit = add_kit(scene, surface, grid, land, public, kit_seed)
-    scene.write(out / "region.glb")
+    from r077_kit import add_kit
+    scatter = add_kit(scene, surface, grid, land, kit_seed)
+    kit = scene.compose(out / "region.glb", public, asset_tooling)
+    clips = {}
+    for sex in ("male", "female"):
+        family = f"humanoid.ranger.{sex}"
+        bundle = public / "characters" / family
+        index = json.loads((bundle / f"humanoid-ranger-{sex}.index.json").read_text())
+        base = next(clip for clip in index["clips"]["families"] if clip["family"] == "base")
+        path = bundle / base["file"]
+        data = path.read_bytes()
+        if len(data) != base["bytes"]:
+            raise ValueError(f"Base animation file disagrees with {family} release index")
+        clips[sex] = {"path": path.relative_to(public).as_posix(), "sha256": hashlib.sha256(data).hexdigest()}
     return {
         "terrainTriangles": terrain_triangles,
         "greyhavenKit": kit,
+        "quarryScatter": scatter,
+        "residentClips": clips,
         "treeInstances": sum(trees.values()),
         "treesByType": trees,
         "quarries": sum(site["kind"] == "quarry" for site in sites),
         "charcoalWorkings": sum(site["kind"] == "charcoal" for site in sites),
-        "meshPrototypes": len(scene.doc["meshes"]),
-        "nodes": len(scene.doc["nodes"]),
+        "meshPrototypes": kit["meshes"],
+        "nodes": kit["nodes"],
     }

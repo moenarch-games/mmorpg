@@ -8,14 +8,15 @@ A small working town stands on one of those tracks. Four houses, a forge, a stor
 
 ## Inspect the region
 
-From the repository root, use the game's fetched asset kits and the atlas's locked environment.
+Run from the MMORPG repository with an Asset Tooling checkout alongside it. The composer comes from [Asset Tooling #1090](https://github.com/moritzbrantner/asset-tooling/pull/1090). The game’s bundle fetcher retrieves the published models and matching animation libraries.
 
 ```sh
 scripts/fetch-bundles.sh
-uv run --locked content/world/authoring/atlas.py r077-candidate --public web/public
+bun install --cwd ../asset-tooling --frozen-lockfile
+uv run --locked content/world/authoring/atlas.py r077-candidate --public web/public --asset-tooling ../asset-tooling
 bun install --cwd web --frozen-lockfile
 bun web/scripts/r077-review/build.ts artifacts/world-atlas/r077
-uv run content/world/authoring/check_r077_district.py artifacts/world-atlas/r077
+uv run content/world/authoring/check_r077_district.py artifacts/world-atlas/r077 --public web/public
 ```
 
 Open `artifacts/world-atlas/r077/explore.html` directly. It starts at the town square.
@@ -25,7 +26,21 @@ Open `artifacts/world-atlas/r077/explore.html` directly. It starts at the town s
 - Select **Hill summit** and **Climb from the trail fork** to follow the surface route above the cave.
 - Open the regional map to find the town, summit and cave in relation to both border approaches. **Spline detail** opens the bend with the largest measured departure from the grid route.
 
-The page carries its own model, maps and viewer. `region.glb` also opens in Blender. Omitting `--public` builds the basic landscape without the optional limestone and bush kit instances. The kit adapter uses solid mesh geometry and vertex colour. Textured leaf cards are omitted.
+The page embeds the GLB, maps, locomotion clips and texture decoder. Open it directly without a server. The standalone GLB retains its skinned figures, textured models and instanced trees. Walking and conversations run in the regional viewer.
+
+## Published models in this district
+
+| In the region | Existing asset or assembly |
+| --- | --- |
+| Four homes, forge and storehouse | The game’s house, farmhouse and smithy layouts from `content/greyhaven/authoring/outpost-buildings.json`, assembled with published Outpost walls, doors, roofs and fittings |
+| Town hall | Greyhaven inn shell, roof, ceiling, furniture and door fitted to the hall lot |
+| Seven residents | Three dressed Ranger variants from the male and female releases, with their matching idle and walk clips |
+| Woodland | Greyhaven Nature broadleaf and conifer trees, with foliage cards along walking routes and the published distant foliage elsewhere |
+| Working and survey equipment | Settlement Props and Limestone Rocks supply timber stacks, an awning, posts, the lantern, stone blocks, scree and cairn stones |
+
+MMORPG owns the terrain, route network, placement, dialogue and survey. Asset Tooling supplies the model geometry, rigs, materials and textures. In the exported GLB each model placement carries its source path in `extras.publishedScene`. In `candidate.json`, `scene.greyhavenKit.assets` records the source scene hash, resource hashes and instance count for every selected entry. The hall and resident outfits are casting choices for this candidate.
+
+![Cora outside the forge in the published work outfit](smith.jpg)
 
 ![The limestone chamber and survey lantern](chamber.jpg)
 
@@ -59,13 +74,13 @@ The example uses work-placement seed 77 and scenery seed 733177. Use `--seed` an
 | Steepest 10 m run along the final centreline | 18.93% |
 | Steepest local segment between adjacent spline samples | 24.26% |
 | Ground-height samples changed to form working floors | 70 |
-| Trees and coppice stools | 10,505 |
-| Placed limestone and bush kit instances | 90 |
+| Instances of the two published woodland tree models | 10,473 |
+| Rocks and bushes scattered at the quarry edges | 78 |
 
-The terrain mesh is clipped to the actual atlas polygon, and the quarry terraces and charcoal mounds have continuous outlines. Two bakes produced the same artifact hashes. All five centrelines are simple and meet only at declared junctions. GEOS checked the four working footprints against the atlas polygon. A separate read of the exported GLB found zero road surface outside the region or overlapping water. Across the branches, the 95th-percentile angle between consecutive 5 m chords fell from 23.8° to 5.6° when sampled every half metre. The glTF validator reported zero errors and warnings on the core format. The offline browser loaded the instancing extension and exercised working selection, regional map and track tour. These checks cover geometric consistency. In-game traversal, harvesting, player collision and cross-zone handoff remain open.
+The terrain mesh is clipped to the actual atlas polygon, and the quarry terraces and charcoal mounds have continuous outlines. Two bakes produced the same artifact hashes. All five centrelines are simple and meet only at declared junctions. GEOS checked the four working footprints against the atlas polygon. A separate read of the exported GLB found zero road surface outside the region or overlapping water. Across the branches, the 95th-percentile angle between consecutive 5 m chords fell from 23.8° to 5.6° when sampled every half metre. Khronos glTF Validator reported zero errors. Its 143 warnings cover KTX2 MIME and image decoding support, generated tangents, and skinned meshes below placement nodes. The offline browser loaded the instancing extension and exercised working selection, regional map and track tour. These checks cover geometric consistency. In-game traversal, harvesting, player collision and cross-zone handoff remain open.
 
-The district checker reads the exported JSON and GLB independently. It reconstructs the road graph, checks shortest distance with FIFO label correction, projects building meshes into the region and shoots vertical rays through the finished surfaces. The walk samples have supporting geometry within 0.11 m. The cave centreline samples show 3.42 m minimum headroom, and all seven projected building footprints are disjoint, dry and inside the region.
+With `--public`, the checker compares each selected model’s drawn primitive counts, skin joint counts, material texture bindings and embedded images against the release. It also compares vertex positions and indices for the uncompressed sources. It checks all 45 source entries and 40 embedded images. Changing one byte of an embedded limestone texture caused this comparison to reject the export. The district checker reads the exported JSON and GLB independently. It reconstructs the road graph, checks shortest distance with FIFO label correction, projects building meshes into the region and shoots vertical rays through the finished surfaces. The walk samples have supporting geometry within 0.11 m. The fitted doorways retain an unobstructed approach across a 0.70 m body band. The cave centreline samples show 3.42 m minimum headroom, and all seven projected building footprints are disjoint, dry and inside the region.
 
-`district.json` contains buildings, street geometry, resident identities and routes, cave geometry controls, climb samples and the square-to-chamber itinerary. Building interiors and the hill's multi-level collision are outside this review build. The closed building doors are destinations for residents. The cave can be entered.
+`district.json` contains buildings, street geometry, resident identities and routes, cave geometry controls, climb samples and the square-to-chamber itinerary. The closed building doors are destinations for residents. The cave can be entered. Building interactions and authoritative multi-level collision remain game integration work.
 
 `candidate.json` records atlas and kit identities, seeds, site coordinates, border approaches, metrics and SHA-256 digests. `terrain.json` contains the graded rectangular heightfield and region rings in atlas centimetres. Its rectangular halo supports interpolation at the boundary. `tracks.json` records the centreline samples in world metres with Y up. The review camera uses those heights. The live game continues to use its accepted zone content.
