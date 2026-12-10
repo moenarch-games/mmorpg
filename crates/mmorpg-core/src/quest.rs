@@ -419,6 +419,34 @@ impl DecisionOption {
 }
 
 impl Quest {
+    /// An already shown piece of evidence can confront its NPC again while a later
+    /// objective still needs that foe. No more evidence is consumed on a retry.
+    #[must_use]
+    pub fn retry_confrontation(
+        &self,
+        current: &[u8],
+        content: &ZoneContent,
+        npc: NpcId,
+    ) -> Option<QuestObjective> {
+        let confrontation = content.confrontation(npc)?;
+        let item = confrontation.evidence?;
+        let template = content.creature_spawn(confrontation.foe)?.template;
+        let objective = QuestObjective::UseItem { item, npc };
+        let index = self.objectives.iter().position(|candidate| *candidate == objective)?;
+        if *current.get(index)? < objective.required() {
+            return None;
+        }
+        let unfinished = self.objectives[index + 1..]
+            .iter()
+            .zip(current.get(index + 1..)?)
+            .any(|(later, count)| {
+                *count < later.required()
+                    && matches!(*later, QuestObjective::Kill { template: wanted, .. }
+                        | QuestObjective::Collect { source: wanted, .. } if wanted == template)
+            });
+        unfinished.then_some(objective)
+    }
+
     /// The decide objective at `npc` whose chosen option acts in the world but has not yet settled
     /// the quest (#1019): with `current` progress (a decide objective's is the chosen option), an
     /// option that [`DecisionOption::acts`] while a later objective is still open. Its index and

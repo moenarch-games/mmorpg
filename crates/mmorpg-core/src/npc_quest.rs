@@ -343,6 +343,23 @@ impl ZoneSimulation {
                 if let Some(option) = unresolved {
                     return self.carry_out(player_id, npc, &option);
                 }
+                // Showing evidence consumed the item, but a failed fight must be retryable.
+                if let Some(confrontation) = content.confrontation(npc).copied()
+                    && player.quests.entries.iter().any(|entry| {
+                        content.quest(entry.quest).is_some_and(|quest| {
+                            let current = crate::quest::progress(
+                                quest,
+                                entry,
+                                &player.inventory,
+                                *player.depths,
+                            );
+                            quest.retry_confrontation(&current, &content, npc).is_some()
+                        })
+                    })
+                {
+                    self.confront(confrontation, player_id)?;
+                    return Ok(None);
+                }
             }
             return Ok(Some((ErrorCode::InvalidQuest, target)));
         };

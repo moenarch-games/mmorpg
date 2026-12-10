@@ -906,14 +906,40 @@ pub fn quest_action_at(
     entries: &[QuestEntry],
     npc: NpcId,
 ) -> Option<QuestObjective> {
-    open_action_at(content, entries, npc).or_else(|| {
-        entries.iter().find_map(|entry| {
-            let quest = content.quest(entry.quest)?;
-            quest
-                .unresolved_decision(&entry.progress, npc)
-                .map(|(index, _)| quest.objectives[index])
+    open_action_at(content, entries, npc)
+        .or_else(|| {
+            entries.iter().find_map(|entry| {
+                let quest = content.quest(entry.quest)?;
+                quest
+                    .unresolved_decision(&entry.progress, npc)
+                    .map(|(index, _)| quest.objectives[index])
+            })
         })
-    })
+        .or_else(|| {
+            entries.iter().find_map(|entry| {
+                content.quest(entry.quest)?.retry_confrontation(
+                    &entry.progress,
+                    content,
+                    npc,
+                )
+            })
+        })
+}
+
+/// Interact's shared action label, including a retry that needs no new evidence.
+#[must_use]
+pub fn quest_action_label_at(
+    content: &ZoneContent,
+    entries: &[QuestEntry],
+    npc: NpcId,
+) -> Option<String> {
+    let objective = quest_action_at(content, entries, npc)?;
+    if matches!(objective, QuestObjective::UseItem { .. })
+        && open_action_at(content, entries, npc).is_none()
+    {
+        return Some(format!("Confront {} again", objective_npc(content, npc)));
+    }
+    Some(objective_label(objective, content))
 }
 
 fn open_action_at(
@@ -1026,6 +1052,20 @@ mod tests {
 
     fn content() -> Arc<ZoneContent> {
         greyhaven_vale::content()
+    }
+
+    #[test]
+    fn a_consumed_confrontation_can_be_retried_only_while_its_kill_is_open() {
+        let content = content();
+        let courier = mmorpg_core::greyhaven_vale::quests::npc_named("Courier Wat Ferrow");
+        let quest = mmorpg_core::greyhaven_vale::quests::quest_named("The Man at the Gate");
+        assert_eq!(
+            quest_action_label_at(&content, &[entry(quest, &[1, 1, 0])], courier),
+            Some("Confront Courier Wat Ferrow again".into())
+        );
+        assert!(
+            quest_action_at(&content, &[entry(quest, &[1, 1, 1])], courier).is_none()
+        );
     }
 
     #[test]

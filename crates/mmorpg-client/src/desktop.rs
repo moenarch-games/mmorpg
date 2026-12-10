@@ -805,17 +805,13 @@ impl App {
                     Press::SheatheFirst => self.panels.npc_context.feedback = SHEATHE_FIRST.into(),
                     Press::Interact(Interaction::Command(command)) => {
                         if let mmorpg_core::ZoneCommand::QuestAction { npc } = command
-                            && let Some(objective) = mmorpg_client_model::quest::quest_action_at(
+                            && let Some(label) = mmorpg_client_model::quest::quest_action_label_at(
                                 self.scene.presentation.content(),
                                 entries,
                                 npc,
                             )
                         {
-                            self.panels.npc_context.feedback =
-                                mmorpg_client_model::quest::objective_label(
-                                    objective,
-                                    self.scene.presentation.content(),
-                                );
+                            self.panels.npc_context.feedback = label;
                         }
                         self.send_interaction(command);
                     }

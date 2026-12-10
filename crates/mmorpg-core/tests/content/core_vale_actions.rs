@@ -418,6 +418,30 @@ fn the_courier_turns_hostile_when_shown_his_pass_and_is_back_after_his_fall() {
         foe.threat
     );
 
+    // A lost confrontation returns its NPC. The consumed pass must not strand the quest.
+    world.beside(1, quests::npc_named("Marshal Elden Greywatch"));
+    world.restore(|state| {
+        let foe = state
+            .creatures
+            .iter_mut()
+            .find(|creature| creature.creature_id == quests::COURIER_FOE)
+            .unwrap();
+        foe.threat.clear();
+        foe.ai = mmorpg_core::CreatureAi::Idle {
+            timer: 0,
+            destination: None,
+        };
+        foe.combat_timer = 0;
+    });
+    world.ticks(5);
+    assert!(!world.zone.npc_hidden(courier));
+    assert_eq!(world.progress(1, quest), [1, 1, 0]);
+    world.beside(1, courier);
+    assert_eq!(refusal(&world.act(1, courier)), None);
+    assert!(world.zone.npc_hidden(courier));
+    assert_eq!(world.carries(1, quests::item_named("Forged Toll Pass")), 0);
+    assert_eq!(world.progress(1, quest), [1, 1, 0]);
+
     // Felled (a restored zone keeps the fight), he counts for the quest's kill.
     world.restore(|state| {
         let foe = state
@@ -450,6 +474,8 @@ fn the_courier_turns_hostile_when_shown_his_pass_and_is_back_after_his_fall() {
     assert!(!world.zone.npc_hidden(courier));
     world.beside(1, courier);
     assert!(world.npc_seen(1, courier));
+    assert_eq!(refusal(&world.act(1, courier)), Some(ErrorCode::InvalidQuest));
+    assert!(!world.zone.npc_hidden(courier));
 }
 
 #[test]
