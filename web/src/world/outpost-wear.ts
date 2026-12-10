@@ -17,23 +17,9 @@ const KINDS: Readonly<Record<string, { kind: number; mask: string }>> = {
   "outpost-slate": { kind: 3, mask: "slate" },
 };
 
-/**
- * Ages a sampled material by the draw's wear in [0, 1] (`vWear`) from its texture's mask: R when plaster reveals its
- * undercoat or a roof unit's id, G how much full wear darkens it, B the undercoat tone or when moss settles, and A
- * (roofs) how far a pixel turns to the recess when its unit is gone. Plaster keeps a subdued undercoat (#801): nearly
- * black pixels without missing geometry read as rendering corruption. A roof's missing unit instead leaves the kit's
- * soft-edged brown recess, often with a broken stub (asset-tooling docs/outpost-kit.md#wear-masks, #1396).
- */
-const WEAR_FRAGMENT = /* glsl */ `
-uniform sampler2D wearMask;
-in float vWear;
-#if OUTPOST_WEAR_KIND == 3
-flat in uint vPlacement;
-// The share of roof units missing at full wear (the recipe's MISSING_SHARE), the ids a mask holds, and the A from which
-// a missing unit is a hole rather than the broken piece that stays (RECESS_HOLE).
-#define MISSING_SHARE 0.07
+/** Shared Outpost roof identifiers. The caller supplies the linear-data wearMask sampler. */
+export const OUTPOST_ROOF_UNITS_GLSL = /* glsl */ `
 #define UNIT_IDS 64.0
-#define RECESS_HOLE 0.75
 // An avalanching 32-bit integer hash (Chris Wellons' lowbias32), as roofUnitHash below.
 uint lowbias32(uint v) { v ^= v >> 16; v *= 0x7feb352du; v ^= v >> 15; v *= 0x846ca68bu; v ^= v >> 16; return v; }
 // A roof unit's id (R, unfiltered). UASTC blurs R across joints, so a pixel or two there decodes to a foreign id (1-3 %
@@ -48,6 +34,37 @@ uint roofUnitAt(ivec2 t, ivec2 size) {
     if (r == d || r == up) return r;
     return d == up ? d : c;
 }
+uint roofOccurrenceHash(vec2 vUv, uint vPlacement) {
+    ivec2 size = textureSize(wearMask, 0);
+    ivec2 texel = clamp(ivec2(fract(vUv) * vec2(size)), ivec2(0), size - 1);
+    uint unit = roofUnitAt(texel, size);
+    // The unit at the row's u = 0 straddles the 1 m seam: key both its halves by the seam's tile, or they drop apart.
+    // The kit's roofs run V on down the slope (asset-tooling#898), so floor(uv) tells a roof's tiles apart.
+    float u = unit == roofUnitAt(ivec2(0, texel.y), size) ? floor(vUv.x + 0.5) : floor(vUv.x);
+    uvec2 tile = uvec2(ivec2(int(u), int(floor(vUv.y))) + 32768);
+    // Nested, not XORed products: a linear mix of the keys drops units in lattices (runs and columns of holes).
+    uint h = lowbias32(unit ^ lowbias32(tile.x ^ lowbias32(tile.y ^ lowbias32(vPlacement))));
+    return h;
+}
+`;
+
+/**
+ * Ages a sampled material by the draw's wear in [0, 1] (`vWear`) from its texture's mask: R when plaster reveals its
+ * undercoat or a roof unit's id, G how much full wear darkens it, B the undercoat tone or when moss settles, and A
+ * (roofs) how far a pixel turns to the recess when its unit is gone. Plaster keeps a subdued undercoat (#801): nearly
+ * black pixels without missing geometry read as rendering corruption. A roof's missing unit instead leaves the kit's
+ * soft-edged brown recess, often with a broken stub (asset-tooling docs/outpost-kit.md#wear-masks, #1396).
+ */
+const WEAR_FRAGMENT = /* glsl */ `
+uniform sampler2D wearMask;
+in float vWear;
+#if OUTPOST_WEAR_KIND == 3
+flat in uint vPlacement;
+// The share of roof units missing at full wear (the recipe's MISSING_SHARE) and the A from which
+// a missing unit is a hole rather than the broken piece that stays (RECESS_HOLE).
+#define MISSING_SHARE 0.07
+#define RECESS_HOLE 0.75
+${OUTPOST_ROOF_UNITS_GLSL}
 #endif
 
 MaterialSample sampleMaterial() {
@@ -76,15 +93,7 @@ MaterialSample sampleMaterial() {
     // Roofs: each occurrence of a unit (its id, its 1 m tile, its module) goes missing at its own random wear, so the
     // holes scatter instead of repeating with the tile, and more wear only adds holes. The id is read unfiltered:
     // filtering would blend neighbouring ids at the joints.
-    ivec2 size = textureSize(wearMask, 0);
-    ivec2 texel = clamp(ivec2(fract(vUv) * vec2(size)), ivec2(0), size - 1);
-    uint unit = roofUnitAt(texel, size);
-    // The unit at the row's u = 0 straddles the 1 m seam: key both its halves by the seam's tile, or they drop apart.
-    // The kit's roofs run V on down the slope (asset-tooling#898), so floor(uv) tells a roof's tiles apart.
-    float u = unit == roofUnitAt(ivec2(0, texel.y), size) ? floor(vUv.x + 0.5) : floor(vUv.x);
-    uvec2 tile = uvec2(ivec2(int(u), int(floor(vUv.y))) + 32768);
-    // Nested, not XORed products: a linear mix of the keys drops units in lattices (runs and columns of holes).
-    uint h = lowbias32(unit ^ lowbias32(tile.x ^ lowbias32(tile.y ^ lowbias32(vPlacement))));
+    uint h = roofOccurrenceHash(vUv, vPlacement);
     if (float(h >> 8) / 16777216.0 < MISSING_SHARE * wear) {
         // Towards the recess (the shadowed underlayment) by A, filtered, so its edges stay soft: 0.3-0.46 x the kit's
         // shingle colour (#806b59) in sRGB, darker or lighter per occurrence. Up to 0.3 is the broken stub that stays;
