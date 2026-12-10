@@ -59,7 +59,9 @@ const kits = [
     recipe: data => ({ layers: { forest: { normalScale: data.forestNormalScale } } }) },
   { key: 'greyhaven-meadow.kit' },
   { key: 'greyhaven-trees.kit', growthInput: 'growth', script: 'build-greyhaven-trees.ts',
-    workspace: 'greyhaven-trees', args: ['--simulated-only'], settings: value => ({ seedOffset: value.seedOffset, branchAngleMultiplier: value.branchAngleMultiplier }) },
+    workspace: 'greyhaven-trees', args: ['--simulated-only'],
+    settings: value => ({ seedOffset: value.seedOffset, branchAngleMultiplier: value.branchAngleMultiplier,
+      ...(value.crownShape && { crownShape: value.crownShape }) }) },
   { key: 'woodland-bushes.kit', growthInput: 'shrubGrowth', script: 'build-woodland-bushes.ts',
     workspace: 'woodland-bushes', args: [], settings: value => ({ seedOffset: value.seedOffset, spreadMultiplier: value.spreadMultiplier }) },
 ];
