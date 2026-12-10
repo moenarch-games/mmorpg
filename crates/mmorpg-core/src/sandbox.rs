@@ -275,6 +275,25 @@ impl ZoneSimulation {
         self.transfers.sandbox_entry_enabled = true;
     }
 
+    /// Starts a sandbox fighter combat-ready (#1838): its weapon drawn, as a draw command would,
+    /// but before the fight's first snapshot and without a command sequence. The host calls it
+    /// as a fighter enters, resets or joins as the partner; threat and combat stay untouched,
+    /// and the fighter may sheathe as anywhere.
+    ///
+    /// # Errors
+    /// Outside sandbox content, or for a player not in the zone.
+    pub fn ready_sandbox_fighter(&mut self, player_id: PlayerId) -> Result<(), ZoneError> {
+        if !self.content.is_sandbox() {
+            return Err(ZoneError::new("only a sandbox readies its fighters"));
+        }
+        let player = self
+            .players
+            .get_mut(&player_id)
+            .ok_or_else(|| ZoneError::new("the sandbox fighter is absent"))?;
+        player.weapon_drawn = player.is_alive();
+        Ok(())
+    }
+
     /// Whether a player is alive; `None` for one not in the zone. A sandbox partner reads it.
     #[must_use]
     pub fn player_is_alive(&self, player_id: PlayerId) -> Option<bool> {

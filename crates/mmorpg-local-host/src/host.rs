@@ -182,6 +182,8 @@ struct SandboxSession {
     home: ZoneSimulation,
     player: PlayerId,
     entry: mmorpg_core::CharacterRecord,
+    /// Whether the trainee's weapon was drawn as it entered, restored as it leaves (#1838).
+    entry_drawn: bool,
     partner: Option<(PlayerId, Behaviour)>,
     partner_sequence: u32,
     recorder: Option<Recorder>,
@@ -798,6 +800,8 @@ impl LocalZoneHost {
         let mut zone = self.fight.zone(self.world_seed)?;
         zone.admit_character(session.player, &sandbox_fight::fighter(&session.entry))
             .map_err(LocalZoneError::Zone)?;
+        zone.ready_sandbox_fighter(session.player)
+            .map_err(LocalZoneError::Zone)?;
         if let Some((partner, _)) = session.partner.take() {
             self.last_sequences.remove(&partner);
         }
@@ -826,6 +830,9 @@ impl LocalZoneHost {
             .ok_or(LocalZoneError::PlayerIdsExhausted)?;
         self.zone
             .admit_character(player_id, &record)
+            .map_err(LocalZoneError::Zone)?;
+        self.zone
+            .ready_sandbox_fighter(player_id)
             .map_err(LocalZoneError::Zone)?;
         self.last_sequences.insert(player_id, 0);
         if let Some(session) = self.sandbox.as_mut() {
@@ -900,16 +907,20 @@ impl LocalZoneHost {
             return self.refuse_move(player);
         };
         frozen.record = sandbox_fight::fighter(&entry);
+        let entry_drawn = frozen.motion.weapon_drawn;
         sandbox.stage_transfer(frozen).map_err(zone_error)?;
         sandbox
             .activate_transfer(transfer, player)
             .map_err(zone_error)?;
+        // Combat-ready from the fight's first snapshot (#1838), whatever the yard's posture.
+        sandbox.ready_sandbox_fighter(player).map_err(zone_error)?;
         self.zone.retire_transfer(transfer);
         let home = std::mem::replace(&mut self.zone, sandbox);
         self.sandbox = Some(Box::new(SandboxSession {
             home,
             player,
             entry,
+            entry_drawn,
             partner: None,
             partner_sequence: 0,
             recorder: None,
@@ -924,7 +935,8 @@ impl LocalZoneHost {
         let Some(session) = self.sandbox.as_ref() else {
             return Ok(());
         };
-        let (player, entry) = (session.player, session.entry.clone());
+        let (player, entry, entry_drawn) =
+            (session.player, session.entry.clone(), session.entry_drawn);
         // The recording's last tick is the one the trainee leaves in, as it stood (#1784).
         let last_tick = session
             .recorder
@@ -942,6 +954,8 @@ impl LocalZoneHost {
             return self.refuse_move(player);
         };
         frozen.record = entry;
+        // The yard gets the posture that entered, not the sandbox's (#1838).
+        frozen.motion.weapon_drawn = entry_drawn;
         let tick = self.zone.current_tick();
         if let Some(recorder) = self
             .sandbox
@@ -1640,9 +1654,47 @@ mod tests {
         let enter = encode_command(ZoneCommand::Training(
             mmorpg_core::training::Control::EnterSandbox,
         ));
+        // The projected weapon mode (#1838): drawn, apart from being in combat.
+        let mode = |host: &LocalZoneHost, id: PlayerId| {
+            let viewer = decode_snapshot(&host.projection(id).unwrap())
+                .unwrap()
+                .viewer;
+            (viewer.weapon_drawn, viewer.in_combat)
+        };
+        assert_eq!(
+            mode(&host, player),
+            (false, false),
+            "the yard starts sheathed"
+        );
         host.submit(player, 1, &enter).unwrap();
         host.tick().unwrap();
         assert_eq!(host.zone_id(), sandbox_zone::ZONE_ID);
+        let partner = host.sandbox_partner().unwrap();
+        // Both fighters start combat-ready from the first snapshot, without threat.
+        let start = host.sandbox_recording().unwrap().start;
+        let start = mmorpg_protocol::decode_canonical_snapshot(&start).unwrap();
+        assert!(
+            start
+                .players
+                .iter()
+                .all(|fighter| fighter.combat.weapon_drawn)
+        );
+        assert_eq!(mode(&host, player), (true, false));
+        assert!(mode(&host, partner).0);
+        // The trainee may still sheathe as anywhere.
+        host.submit(
+            player,
+            2,
+            &encode_command(ZoneCommand::SetWeaponDrawn(false)),
+        )
+        .unwrap();
+        host.tick().unwrap();
+        assert!(!mode(&host, player).0);
+        host.reset_sandbox().unwrap();
+        assert!(mode(&host, player).0, "a reset readies the trainee again");
+        assert!(mode(&host, host.sandbox_partner().unwrap()).0);
+        host.set_sandbox_fight(host.fight.clone()).unwrap();
+        assert!(mode(&host, player).0, "so does changing the fight");
         let partner = host.sandbox_partner().unwrap();
         for _ in 0..120 {
             host.tick().unwrap();
@@ -1665,10 +1717,14 @@ mod tests {
         let leave = encode_command(ZoneCommand::Training(
             mmorpg_core::training::Control::LeaveSandbox,
         ));
-        host.submit(player, 2, &leave).unwrap();
+        host.submit(player, 3, &leave).unwrap();
         host.tick().unwrap();
         assert_eq!(host.zone_id(), LOCAL_ZONE_ID);
         assert_eq!(host.sandbox_partner(), None);
+        assert!(
+            !mode(&host, player).0,
+            "the yard gets the sheathed trainee back"
+        );
         let back = host
             .zone
             .capture_character(player, CharacterId::new("local-character").unwrap())
