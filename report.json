@@ -1,0 +1,440 @@
+{
+ "shots": [
+  {
+   "name": "no-weapon-sheathed",
+   "clipTime": [
+    0.2085,
+    0.2085
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "idle",
+    "distance": 300,
+    "bearing": 0,
+    "className": "warden",
+    "gear": "none"
+   },
+   "zone": {
+    "centre": [
+     0,
+     0.8999999761581421,
+     7
+    ],
+    "facing": 0,
+    "carried": {
+     "mainHand": null,
+     "offHand": null,
+     "weaponDrawn": false
+    }
+   }
+  },
+  {
+   "name": "no-weapon-drawn",
+   "clipTime": [
+    0.7999,
+    0.7999
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "spar",
+    "distance": 300,
+    "bearing": 0,
+    "className": "warden",
+    "gear": "none"
+   },
+   "zone": {
+    "centre": [
+     -0.27000001072883606,
+     0.8999999761581421,
+     11.300000190734863
+    ],
+    "facing": 2.86538028717041,
+    "carried": {
+     "mainHand": null,
+     "offHand": null,
+     "weaponDrawn": true
+    }
+   }
+  },
+  {
+   "name": "one-handed-shield-sheathed",
+   "clipTime": [
+    0.1752,
+    0.1752
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "idle",
+    "distance": 300,
+    "bearing": 0,
+    "className": "warden",
+    "gear": "standard"
+   },
+   "zone": {
+    "centre": [
+     0,
+     0.8999999761581421,
+     7
+    ],
+    "facing": 0,
+    "carried": {
+     "mainHand": 3,
+     "offHand": 5,
+     "weaponDrawn": false
+    }
+   }
+  },
+  {
+   "name": "one-handed-shield-drawn",
+   "clipTime": [
+    0.7999,
+    0.7999
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "spar",
+    "distance": 300,
+    "bearing": 0,
+    "className": "warden",
+    "gear": "standard"
+   },
+   "zone": {
+    "centre": [
+     -0.27000001072883606,
+     0.8999999761581421,
+     11.300000190734863
+    ],
+    "facing": 2.86538028717041,
+    "carried": {
+     "mainHand": 3,
+     "offHand": 5,
+     "weaponDrawn": true
+    }
+   }
+  },
+  {
+   "name": "offhand-non-shield-sheathed",
+   "clipTime": [
+    0.1918,
+    0.1918
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "idle",
+    "distance": 300,
+    "bearing": 0,
+    "className": "arcanist",
+    "gear": "standard"
+   },
+   "zone": {
+    "centre": [
+     0,
+     0.8999999761581421,
+     7
+    ],
+    "facing": 0,
+    "carried": {
+     "mainHand": 4,
+     "offHand": 5,
+     "weaponDrawn": false
+    }
+   }
+  },
+  {
+   "name": "offhand-non-shield-drawn",
+   "clipTime": [
+    0.7127,
+    0.7127
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "spar",
+    "distance": 300,
+    "bearing": 0,
+    "className": "arcanist",
+    "gear": "standard"
+   },
+   "zone": {
+    "centre": [
+     0.3400000035762787,
+     0.8999999761581421,
+     10.729999542236328
+    ],
+    "facing": 3.4633452892303467,
+    "carried": {
+     "mainHand": 4,
+     "offHand": 5,
+     "weaponDrawn": true
+    }
+   }
+  },
+  {
+   "name": "cleric-wand-staff-sheathed",
+   "clipTime": [
+    0.1918,
+    0.1918
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "idle",
+    "distance": 300,
+    "bearing": 0,
+    "className": "cleric",
+    "gear": "standard"
+   },
+   "zone": {
+    "centre": [
+     0,
+     0.8999999761581421,
+     7
+    ],
+    "facing": 0,
+    "carried": {
+     "mainHand": 4,
+     "offHand": 5,
+     "weaponDrawn": false
+    }
+   }
+  },
+  {
+   "name": "cleric-wand-staff-drawn",
+   "clipTime": [
+    0.6833,
+    0.6833
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "spar",
+    "distance": 300,
+    "bearing": 0,
+    "className": "cleric",
+    "gear": "standard"
+   },
+   "zone": {
+    "centre": [
+     0.17000000178813934,
+     0.8999999761581421,
+     10.75
+    ],
+    "facing": 3.0155186653137207,
+    "carried": {
+     "mainHand": 4,
+     "offHand": 5,
+     "weaponDrawn": true
+    }
+   }
+  },
+  {
+   "name": "two-handed-sheathed",
+   "clipTime": [
+    0.2086,
+    0.2086
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "idle",
+    "distance": 300,
+    "bearing": 0,
+    "className": "warden",
+    "gear": "standard",
+    "mainHand": 32
+   },
+   "zone": {
+    "centre": [
+     0,
+     0.8999999761581421,
+     7
+    ],
+    "facing": 0,
+    "carried": {
+     "mainHand": 32,
+     "offHand": null,
+     "weaponDrawn": false
+    }
+   }
+  },
+  {
+   "name": "two-handed-drawn",
+   "clipTime": [
+    0.3083,
+    0.3083
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "spar",
+    "distance": 300,
+    "bearing": 0,
+    "className": "warden",
+    "gear": "standard",
+    "mainHand": 32
+   },
+   "zone": {
+    "centre": [
+     -0.18000000715255737,
+     0.8999999761581421,
+     11.579999923706055
+    ],
+    "facing": 3.03277587890625,
+    "carried": {
+     "mainHand": 32,
+     "offHand": null,
+     "weaponDrawn": true
+    }
+   }
+  },
+  {
+   "name": "ranged-sheathed",
+   "clipTime": [
+    1.1919,
+    1.1919
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "idle",
+    "distance": 300,
+    "bearing": 0,
+    "className": "ranger",
+    "gear": "standard"
+   },
+   "zone": {
+    "centre": [
+     0,
+     0.8999999761581421,
+     7
+    ],
+    "facing": 0,
+    "carried": {
+     "mainHand": 2,
+     "offHand": 5,
+     "weaponDrawn": false
+    }
+   }
+  },
+  {
+   "name": "ranged-drawn",
+   "clipTime": [
+    0.9793,
+    0.9793
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "spar",
+    "distance": 300,
+    "bearing": 0,
+    "className": "ranger",
+    "gear": "standard"
+   },
+   "zone": {
+    "centre": [
+     0.8700000047683716,
+     0.8999999761581421,
+     10.600000381469727
+    ],
+    "facing": 4.028713226318359,
+    "carried": {
+     "mainHand": 2,
+     "offHand": 5,
+     "weaponDrawn": true
+    }
+   }
+  },
+  {
+   "name": "staff-sheathed",
+   "clipTime": [
+    0.1919,
+    0.1919
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "idle",
+    "distance": 300,
+    "bearing": 0,
+    "className": "druid",
+    "gear": "standard"
+   },
+   "zone": {
+    "centre": [
+     0,
+     0.8999999761581421,
+     7
+    ],
+    "facing": 0,
+    "carried": {
+     "mainHand": 4,
+     "offHand": 5,
+     "weaponDrawn": false
+    }
+   }
+  },
+  {
+   "name": "staff-drawn",
+   "clipTime": [
+    0.6833,
+    0.6833
+   ],
+   "partner": {
+    "level": 6,
+    "behaviour": "spar",
+    "distance": 300,
+    "bearing": 0,
+    "className": "druid",
+    "gear": "standard"
+   },
+   "zone": {
+    "centre": [
+     0.17000000178813934,
+     0.8999999761581421,
+     10.75
+    ],
+    "facing": 3.0155186653137207,
+    "carried": {
+     "mainHand": 4,
+     "offHand": 5,
+     "weaponDrawn": true
+    }
+   }
+  },
+  {
+   "name": "swap-before",
+   "clipTime": [
+    0.6252,
+    0.6252
+   ],
+   "zone": {
+    "centre": [
+     0,
+     0.8999999761581421,
+     10
+    ],
+    "facing": 0,
+    "carried": {
+     "mainHand": null,
+     "offHand": null,
+     "weaponDrawn": true
+    }
+   }
+  },
+  {
+   "name": "swap-after",
+   "clipTime": [
+    1.2585,
+    1.2585
+   ],
+   "zone": {
+    "centre": [
+     0,
+     0.8999999761581421,
+     10
+    ],
+    "facing": 0,
+    "carried": {
+     "mainHand": 2,
+     "offHand": null,
+     "weaponDrawn": true
+    }
+   },
+   "bagSlot": 1
+  }
+ ],
+ "errors": []
+}
