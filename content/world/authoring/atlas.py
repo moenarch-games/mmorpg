@@ -2159,7 +2159,7 @@ def main() -> int:
         s.add_argument("--previews", default=None, help="also write compact previews here, e.g. docs/images/world")
         s.add_argument("--checks", action="store_true", help="run the consistency checks during build")
     from r077_parameters import (
-        DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_RELIEF_AMPLITUDE,
+        DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
         GARDEN_BED_COUNTS, HAYSTACK_COUNTS, hamlet_size, hay_meadow_size_argument, meadow_budget,
         percentage, relief_amplitude, shrub_budget, woodland_density,
     )
@@ -2187,6 +2187,7 @@ def main() -> int:
     s.add_argument("--hay-meadow", action=argparse.BooleanOptionalAction, default=False, help="fit a working hay meadow beside a track")
     s.add_argument("--haystacks", type=int, choices=HAYSTACK_COUNTS, default=DEFAULT_HAYSTACKS, help="number of haystacks in the fitted field")
     s.add_argument("--meadow-size", type=hay_meadow_size_argument, default=DEFAULT_MEADOW_SIZE, help="scale both field dimensions (0.8–1.4)")
+    s.add_argument("--mown-percent", type=percentage, default=DEFAULT_MOWN_PERCENT, help="percent of the meadow to mow (0–100)")
     s.add_argument("--hamlet-size", type=hamlet_size, default=0, help="additional roadside houses (0–3), with working outbuildings")
     s.add_argument("--fenced-yards", action=argparse.BooleanOptionalAction, default=True, help="fit fences around the hamlet houses")
     s.add_argument("--include-tower", action=argparse.BooleanOptionalAction, default=True, help="add the quarry lookout")

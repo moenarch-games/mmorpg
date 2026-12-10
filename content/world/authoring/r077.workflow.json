@@ -449,6 +449,18 @@
               "min": 0,
               "max": 1
             }
+          },
+          {
+            "id": "mownPercent",
+            "label": "Mown area (%)",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
           }
         ],
         "outputs": [
@@ -471,7 +483,8 @@
         "data": {
           "hayMeadow": true,
           "haystacks": 3,
-          "meadowSize": 1
+          "meadowSize": 1,
+          "mownPercent": 40
         }
       },
       {

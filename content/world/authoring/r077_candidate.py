@@ -11,7 +11,9 @@ import numpy as np
 import atlas
 import atlas_gis
 from r077_groundcover import GrassProfile
-from r077_parameters import DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_RELIEF_AMPLITUDE
+from r077_parameters import (
+    DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
+)
 
 
 def region_grid(world):
@@ -286,7 +288,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                       fenced_yards=True, include_tower=True, include_hut=True,
                       grass_profile=GrassProfile(), conifer_share=25, fern_density=100,
                       enable_grown_shrubs=False, kitchen_garden=False, garden_beds=4,
-                      hay_meadow=False, haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE):
+                      hay_meadow=False, haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE,
+                      mown_percent=DEFAULT_MOWN_PERCENT):
     """Dress a verified terrain candidate and publish its ordinary review artifact set."""
     from r077_map import render_map, render_track_detail
     from r077_scene import build_scene
@@ -306,7 +309,7 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                             fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut,
                             grass_profile=grass_profile, conifer_share=conifer_share, fern_density=fern_density,
                             enable_grown_shrubs=enable_grown_shrubs, kitchen_garden=kitchen_garden, garden_beds=garden_beds,
-                            hay_meadow=hay_meadow, haystacks=haystacks, meadow_size=meadow_size)
+                            hay_meadow=hay_meadow, haystacks=haystacks, meadow_size=meadow_size, mown_percent=mown_percent)
         if hamlet := scene.get("hamlet"):
             from r077_residents import street_route
             for structure in hamlet["structures"]:
@@ -336,7 +339,7 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         if kitchen_garden:
             parameters.update(kitchenGarden=True, gardenBeds=garden_beds)
         if hay_meadow:
-            parameters.update(hayMeadow=True, haystacks=haystacks, meadowSize=meadow_size)
+            parameters.update(hayMeadow=True, haystacks=haystacks, meadowSize=meadow_size, mownPercent=mown_percent)
         if enable_grown_trees:
             parameters["grownTrees"] = True
         if woodland_density != 100:
@@ -385,6 +388,6 @@ def build_candidate(args):
                                fenced_yards=args.fenced_yards, include_tower=args.include_tower, include_hut=args.include_hut,
                                grass_profile=grass, conifer_share=args.conifer_share, fern_density=args.fern_density,
                                enable_grown_shrubs=args.grown_shrubs, kitchen_garden=args.kitchen_garden, garden_beds=args.garden_beds,
-                               hay_meadow=args.hay_meadow, haystacks=args.haystacks, meadow_size=args.meadow_size)
+                               hay_meadow=args.hay_meadow, haystacks=args.haystacks, meadow_size=args.meadow_size, mown_percent=args.mown_percent)
     print(f"Built {out} with {len(report['sites'])} workings and {report['verification']['uniqueTrackMetres']} m of haul track")
     return 0

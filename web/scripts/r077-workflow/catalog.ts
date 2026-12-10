@@ -64,7 +64,7 @@ export type R077NodeData = {
   "r077.verify": Record<string, never>;
   "r077.viewer": { shingleVariation: number };
   "r077.garden": { bedPairs: number };
-  "r077.hayMeadow": { hayMeadow: boolean; haystacks: number; meadowSize: number };
+  "r077.hayMeadow": { hayMeadow: boolean; haystacks: number; meadowSize: number; mownPercent: number };
   "r077.growth": { seedOffset: number; branchAngleMultiplier: number };
   "r077.shrubGrowth": { seedOffset: number; spreadMultiplier: number };
   "r077.hamlet": {
@@ -120,7 +120,7 @@ const defaults: R077NodeData = {
   "r077.verify": {},
   "r077.viewer": { shingleVariation: 0.6 },
   "r077.garden": { bedPairs: 2 },
-  "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1 },
+  "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
   "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
@@ -180,6 +180,8 @@ function port(id: keyof typeof artifacts): WorkflowEditorPort {
 function inputNumber(id: string, label: string): WorkflowEditorPort {
   return { id, label, type: { kind: "number" }, optional: true, cardinality: { min: 0, max: 1 } };
 }
+
+const mownAreaInput = inputNumber("mownPercent", "Mown area (%)");
 
 const growthInput: WorkflowEditorPort = { ...port("growth"), optional: true, cardinality: { min: 0, max: 1 } };
 
@@ -359,12 +361,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     label: "Fit a hay meadow",
     category: "District tools",
     data: defaults["r077.hayMeadow"],
-    inputs: [inputNumber("haystacks", "Haystacks"), inputNumber("meadowSize", "Meadow size scale")],
+    inputs: [inputNumber("haystacks", "Haystacks"), inputNumber("meadowSize", "Meadow size scale"), mownAreaInput],
     outputs: [port("hayMeadow")],
     inspectorFields: [
       booleanField("hayMeadow", "Include hay meadow", defaults["r077.hayMeadow"].hayMeadow),
       numberField("haystacks", "Haystacks", defaults["r077.hayMeadow"].haystacks, maxHaystacks, "Number of haystacks inside the fitted meadow.", 1),
       numberField("meadowSize", "Meadow size scale", defaults["r077.hayMeadow"].meadowSize, maxMeadowSize, "Scale the length and width of the field before fitting it to the terrain.", minMeadowSize),
+      numberField("mownPercent", mownAreaInput.label, defaults["r077.hayMeadow"].mownPercent, 100, "Percent of the field to mow into strips. Use 0 for standing grass and 100 to cut the whole field."),
     ],
   },
   "r077.hamlet": {
@@ -521,6 +524,12 @@ export function upgradeR077WorkflowDocument<EdgeData>(
       }
       return node;
     }
+    if (node.kind === "r077.hayMeadow") {
+      const inputs = node.inputs ?? [];
+      return inputs.some((input) => input.id === mownAreaInput.id)
+        ? node
+        : { ...node, inputs: [...inputs, mownAreaInput] };
+    }
     if (node.kind !== "r077.dress") {
       return node;
     }
@@ -604,6 +613,7 @@ const decoders: {
     hayMeadow: booleanValue(data.hayMeadow, "Include hay meadow"),
     haystacks: numberValue(data.haystacks, "Haystacks", maxHaystacks, true, 1),
     meadowSize: numberValue(data.meadowSize, "Meadow size scale", maxMeadowSize, false, minMeadowSize),
+    mownPercent: numberValue(data.mownPercent, "Mown area", 100, true),
   }),
   "r077.hamlet": (data) => {
     const form = houseForms.find(option => option.value === data.houseForm);
