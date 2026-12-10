@@ -59,7 +59,7 @@ const maxReliefAmplitude = 2;
 const maxForestNormalScale = 2;
 const maxMeadowBudget = 3200;
 const maxHamletSize = 3;
-const maxWoodlandDensity = 100;
+const maxWoodlandDensity = 150;
 const maxShrubBudget = 400;
 const terrainMaterialOptions = [
   { value: "published", label: "Published material" },
@@ -266,7 +266,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Woodland density (%)",
         defaults["r077.woodland"].woodlandDensity,
         maxWoodlandDensity,
-        "Percentage of the district’s standard woodland density.",
+        "100% keeps the original woodland population. Higher values add trees at suitable sites.",
       ),
       numberField(
         "shrubBudget",
