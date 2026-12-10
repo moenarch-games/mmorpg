@@ -102,6 +102,10 @@ try {
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Plan the woodland", exact: true }).click();
   assert.equal(await offline.getByLabel("Shrub budget *", { exact: true }).inputValue(), "160");
+  const density = offline.getByLabel("Woodland density (%) *", { exact: true });
+  assert.equal(await density.inputValue(), "100");
+  await density.fill("150");
+  await offline.getByRole("button", { name: "Apply", exact: true }).click();
   const downloading = offline.waitForEvent("download");
   await offline.getByRole("button", { name: "Save workflow" }).click();
   const download = await downloading;
@@ -115,6 +119,10 @@ try {
   assert.equal(
     file.document.nodes.find((node: { id: string }) => node.id === "hamlet").data.hamletSize,
     3,
+  );
+  assert.equal(
+    file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.woodlandDensity,
+    150,
   );
   assert.ok(
     file.document.edges.some(
