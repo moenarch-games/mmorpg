@@ -1069,11 +1069,14 @@ publishTopbarEdge(document);
 // Every sandbox fight is recorded and plays back here (#1784): its timeline, speed, steps and free camera.
 /** Whether the sandbox analysis overlay drew last frame, so it is hidden once when it ends (#1785). */
 let analysisShown = false;
+// Without storage (a denied or private browser) fights are not saved; reading `localStorage` there threw before the
+// page started (#1852).
+const sandboxStorage = browserStorage();
 const sandboxTimeline = new SandboxTimeline(document.body, {
   createReplay: (json) => new wasm.SandboxReplay(json),
   setReviewCamera: (camera) => worldView?.setReviewCamera(camera),
   restartUnits: () => worldView?.restartUnits(),
-  storage: window.localStorage,
+  ...(sandboxStorage ? { storage: sandboxStorage } : {}),
 });
 function frame(now: number) {
   // Re-arm first: one failed frame must never stop the render loop.
