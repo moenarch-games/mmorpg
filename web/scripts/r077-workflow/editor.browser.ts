@@ -98,6 +98,10 @@ try {
   await offline.getByRole("button", { name: "Plan the hamlet", exact: true }).click();
   const hamletSize = offline.getByLabel("Hamlet size *", { exact: true });
   assert.equal(await hamletSize.inputValue(), "2");
+  const tower = offline.getByLabel("Include tower", { exact: true });
+  assert.equal(await tower.getAttribute("aria-checked"), "true");
+  await tower.click();
+  assert.equal(await tower.getAttribute("aria-checked"), "false");
   await hamletSize.fill("3");
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Plan the woodland", exact: true }).click();
@@ -116,10 +120,12 @@ try {
     1.25,
   );
   assert.ok(file.document.edges.some((edge: { id: string }) => edge.id === "relief-to-terrain"));
-  assert.equal(
-    file.document.nodes.find((node: { id: string }) => node.id === "hamlet").data.hamletSize,
-    3,
-  );
+  assert.deepEqual(file.document.nodes.find((node: { id: string }) => node.id === "hamlet").data, {
+    hamletSize: 3,
+    fencedYards: true,
+    includeTower: false,
+    includeHut: true,
+  });
   assert.equal(
     file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.woodlandDensity,
     150,
