@@ -8,11 +8,13 @@ from pathlib import Path
 import numpy as np
 import shapely
 
+from r077_foundations import FOUNDATION_BURIAL, FootingFitError, fit_foundation_parts
 from r077_glb import Geometry
 from r077_house import (
     DEFAULT_HOUSE_SEED,
     FLOOR_TILE,
     HOUSE_FRAME,
+    HOUSE_FOUNDATIONS,
     HOUSE_RECIPE_SCHEMA,
     add_outpost_structure,
     compose_house,
@@ -21,8 +23,10 @@ from r077_house import (
     house_requests,
     plan_houses,
     measure_parts,
+    outpost_descriptor,
     select_house_forms,
 )
+from r077_parameters import MAX_HAMLET_FOOTING
 from r077_town import OUTPOST_RECIPES, _building_parts, _height, _perimeter, _rotation, _spaced, _street, _world
 from r077_tracks import TRACK_HALF_WIDTH, _dry_region
 
@@ -42,8 +46,7 @@ def _position(surface, point):
     return [float(x), float(surface.height_at(x, z)), float(z)]
 
 
-def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, house_attachment, house_entry, house_floor, include_tower, include_hut):
-    measured = {}
+def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, house_attachment, house_entry, house_floor, include_tower, include_hut, measured):
     plans = []
     forms = select_house_forms(house_form, house_seed, size)
     planned = plan_houses(asset_tooling, house_requests(house_form, house_seed, size, house_roof, house_attachment, house_entry, house_floor))
@@ -102,7 +105,7 @@ def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, hous
         yield key, kind, site, scale, parts, door, form, footprint, bed, supports, porch_cover, porch_eaves, entry, floor
 
 
-def _lots(origin, yaw, surface, plans):
+def _lots(origin, yaw, surface, plans, *, stepped=False):
     for key, kind, (u, v, turn, join), scale, parts, door, form, outline, bed, supports, porch_cover, porch_eaves, entry, floor in plans:
         x, z = _world(*origin, yaw, (u, v))
         facing = yaw + turn
@@ -114,11 +117,15 @@ def _lots(origin, yaw, surface, plans):
         approach = _position(surface, apron)
         heights = _height(surface, _world(x, z, facing, bed))
         spread = np.ptp(heights)
+        drop = 0.0
         if kind in {"house", "hut"}:
             # Keep the doorstep near the actual kit threshold while seating the stone plinth.
             spot[1] = approach[1] - 0.09
-            max_drop = 0.47 if kind == "house" else 0.24
-            if spread > 0.99 or np.min(heights) < spot[1] - max_drop or np.max(heights) > spot[1] + 0.7:
+            is_stepped = stepped and kind == "house"
+            max_drop = (MAX_HAMLET_FOOTING - FOUNDATION_BURIAL if is_stepped
+                        else 0.47 if kind == "house" else 0.24)
+            drop = float(spot[1] - np.min(heights))
+            if (not is_stepped and spread > 0.99) or drop > max_drop or np.max(heights) > spot[1] + 0.7:
                 return
         else:
             if spread > 0.85:
@@ -127,7 +134,7 @@ def _lots(origin, yaw, surface, plans):
         if supports:
             support_plan = np.asarray(supports)
             support_height = _height(surface, _world(x, z, facing, support_plan[:, :2]))
-            if np.any(support_height < spot[1] + support_plan[:, 2] + 0.03):
+            if not stepped and np.any(support_height < spot[1] + support_plan[:, 2] + 0.03):
                 return
             cover_samples = np.r_[_spaced(porch_cover, .65), [shapely.Polygon(porch_cover).centroid.coords[0]]]
             cover_height = _height(surface, _world(x, z, facing, cover_samples))
@@ -160,7 +167,7 @@ def _lots(origin, yaw, surface, plans):
             record["floor"] = {"material": floor["material"], "elevation": elevation, "wallInset": floor["wallInset"],
                                "tiles": len(floor["tiles"]), "outline": outline.tolist(),
                                "threshold": [float(threshold[0]), spot[1] + ty * scale[1], float(threshold[1])]}
-        yield record, branch, join, float(spread)
+        yield record, branch, join, float(spread), drop
 
 
 def fit_fence_lines(surface, segments, prefix, *, max_grade=0.28):
@@ -202,8 +209,8 @@ def _fences(houses, surface):
     return fit_fence_lines(surface, segments, "Hamlet fence-")
 
 
-def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans):
-    lots = list(_lots(origin, yaw, surface, plans))
+def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans, *, stepped=False):
+    lots = list(_lots(origin, yaw, surface, plans, stepped=stepped))
     if len(lots) != len(plans):
         return None
     last = max(lot[2] for lot in lots)
@@ -214,7 +221,7 @@ def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans):
                all(foot.disjoint(other) for other in feet[:i]) for i, foot in enumerate(feet)):
         return None
     paths, walk, grades = [], [], []
-    for i, stations in enumerate([trunk, *[np.asarray([trunk[join], *approach]) for _, approach, join, _ in lots]]):
+    for i, stations in enumerate([trunk, *[np.asarray([trunk[join], *approach]) for _, approach, join, _, _ in lots]]):
         footprint = shapely.LineString(stations).buffer(1.05 if i == 0 else 0.85, cap_style="flat")
         after_join = shapely.LineString(stations[1:]).buffer(1.05, cap_style="flat") if i == 0 else footprint
         if (not open_ground.covers(footprint) or not road.disjoint(after_join)
@@ -240,14 +247,20 @@ def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans):
                 or any(shape.intersects(foot) for foot in feet)):
             return None
     score = sum(item[3] for item in lots) + max(grades) * 7
-    return score, structures, paths, fence, float(max(grades))
+    exposed_bank = stepped and any(drop >= 0.55 and item["kind"] == "house" for item, _, _, _, drop in lots)
+    return score, exposed_bank, structures, paths, fence, float(max(grades))
 
 
 def hamlet_plans(grid, land, surface, size, *, public, asset_tooling, fenced_yards=True, include_tower=True, include_hut=True,
-                 house_form="mixed", house_seed=DEFAULT_HOUSE_SEED, house_roof="family", house_attachment="none", house_entry="flush", house_floor="earth"):
+                 house_form="mixed", house_seed=DEFAULT_HOUSE_SEED, house_roof="family", house_attachment="none",
+                 house_entry="flush", house_floor="earth", house_foundation="stock"):
     """Yield fitted roadside house lots in score order for dependent plots to evaluate."""
+    if house_foundation not in HOUSE_FOUNDATIONS:
+        raise ValueError(f"Unknown house foundation {house_foundation}")
+    stepped = house_foundation == "stepped"
+    measured = {}
     plans = list(_plans(size, public, asset_tooling, house_form, house_seed, house_roof,
-                        house_attachment, house_entry, house_floor, include_tower, include_hut))
+                        house_attachment, house_entry, house_floor, include_tower, include_hut, measured))
     district = land["district"]
     town, cave = district["town"], district["cave"]
     region, water = _dry_region(grid)
@@ -271,15 +284,36 @@ def hamlet_plans(grid, land, surface, size, *, public, asset_tooling, fenced_yar
             heading = lane[i + 3] - lane[i - 3]
             angle = atan2(heading[0], heading[1])
             for turn in (pi / 2, -pi / 2, pi * 0.40, -pi * 0.40, pi * 0.60, -pi * 0.60):
-                fit = _fit(point, angle + turn, surface, open_ground, road, fenced_yards, plans)
+                fit = _fit(point, angle + turn, surface, open_ground, road, fenced_yards, plans, stepped=stepped)
                 if fit is None:
                     continue
-                score = fit[0] + distance / 49
-                fitted.append((score, fit[1:]))
+                score, exposed_bank, *layout = fit
+                fitted.append(((not exposed_bank, score + distance / 49), layout))
     if not fitted:
         raise ValueError(f"No dry roadside footprint fits {size} hamlet house(s) and the selected supporting features")
-    for _, fit in sorted(fitted, key=lambda candidate: candidate[0]):
-        yield _hamlet_layout(size, *fit)
+    depths = {}
+    if stepped:
+        for asset in outpost_descriptor(public)["assets"]:
+            footing = asset.get("footing")
+            if footing and footing["height"] <= MAX_HAMLET_FOOTING:
+                depths.setdefault(footing["kind"], []).append(footing["height"])
+    footprints = {path: hull for path, (hull, _) in measured.items()}
+    yielded = False
+    for _, (structures, paths, fence, grade) in sorted(fitted, key=lambda candidate: candidate[0]):
+        if stepped:
+            try:
+                for item in structures:
+                    if item["kind"] != "house":
+                        continue
+                    item["parts"], item["foundations"] = fit_foundation_parts(
+                        surface, item["position"], item["yaw"], item["scale"], item["parts"], footprints, depths,
+                    )
+            except FootingFitError:
+                continue
+        yielded = True
+        yield _hamlet_layout(size, structures, paths, fence, grade)
+    if not yielded:
+        raise ValueError("No roadside hamlet fits the published stepped foundation depths")
 
 
 def place_hamlet(grid, land, surface, size, **settings):

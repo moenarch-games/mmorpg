@@ -42,6 +42,11 @@ const houseFloors = [
   { value: "planks", label: "Timber planks" },
 ] as const;
 
+const houseFoundations = [
+  { value: "stock", label: "Standard stone plinth" },
+  { value: "stepped", label: "Stepped hillside stone" },
+] as const;
+
 const houseEntries = [
   { value: "family", label: "From house family" },
   { value: "flush", label: "Flush with the façade" },
@@ -70,6 +75,7 @@ export type R077NodeData = {
   "r077.hamlet": {
     houseForm: (typeof houseForms)[number]["value"];
     houseFloor: (typeof houseFloors)[number]["value"];
+    houseFoundation: (typeof houseFoundations)[number]["value"];
     houseEntry: (typeof houseEntries)[number]["value"];
     houseAttachment: (typeof houseAttachments)[number]["value"];
     houseRoof: (typeof houseRoofs)[number]["value"];
@@ -131,7 +137,7 @@ const defaults: R077NodeData = {
   "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
-  "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
+  "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
     settlementTreeBudget: r077UnwiredDressTools.settlementTreeBudget,
@@ -405,6 +411,8 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
       { path: "houseForm", label: "House form", kind: "select", defaultValue: "mixed", options: [...houseForms], required: true },
       { path: "houseAttachment", label: "House footprint", kind: "select", defaultValue: "none", options: [...houseAttachments], required: true },
       { path: "houseFloor", label: "Interior floor", kind: "select", defaultValue: "earth", options: [...houseFloors], required: true },
+      { path: "houseFoundation", label: "House foundation", kind: "select", defaultValue: "stock",
+        options: [...houseFoundations], required: true, description: "Fit deeper stone courses where the terrain drops away from the house." },
       { path: "houseEntry", label: "Front entrance", kind: "select", defaultValue: "flush", options: [...houseEntries], required: true },
       { path: "houseRoof", label: "Roof covering", kind: "select", defaultValue: "family", options: [...houseRoofs], required: true },
       numberField("houseSeed", "House seed", 1402, maxSeed, "Vary framing and openings independently of the terrain and trees."),
@@ -670,6 +678,8 @@ const decoders: {
     if (!attachment) throw new RangeError("Choose a house footprint.");
     const floor = houseFloors.find(option => option.value === data.houseFloor);
     if (!floor) throw new RangeError("Choose an interior floor.");
+    const foundation = houseFoundations.find(option => option.value === data.houseFoundation);
+    if (!foundation) throw new RangeError("Choose a house foundation.");
     const entry = houseEntries.find(option => option.value === data.houseEntry);
     if (!entry) throw new RangeError("Choose a front entrance.");
     const roof = houseRoofs.find(option => option.value === data.houseRoof);
@@ -678,6 +688,7 @@ const decoders: {
       houseForm: form.value,
       houseRoof: roof.value,
       houseFloor: floor.value,
+      houseFoundation: foundation.value,
       houseEntry: entry.value,
       houseAttachment: attachment.value,
       houseSeed: numberValue(data.houseSeed, "House seed", maxSeed, true),

@@ -5,6 +5,8 @@ import unittest
 import numpy as np
 
 from check_r077_district import VerticalHits
+from check_r077_floors import FloorTerrain
+from check_r077_foundations import check_foundation_contact
 from check_r077_hamlet import _check_porch_contacts, check_access, check_house_geometry, check_recessed_entry
 
 
@@ -81,6 +83,28 @@ class PorchContactChecks(unittest.TestCase):
             _check_porch_contacts("fixture", roof, [post + shift], [footing + shift], VerticalHits)
         with self.assertRaisesRegex(ValueError, "not seated on its footing"):
             _check_porch_contacts("fixture", roof, [post], [footing + shift], VerticalHits)
+
+
+class FoundationContactChecks(unittest.TestCase):
+    def test_baked_height_and_entire_terrain_projection_are_checked(self):
+        stone = np.array([[[0, 0, 0], [1, 0, 0], [1, -.5, .2]],
+                          [[0, 0, 0], [1, -.5, .2], [0, -.5, .2]]])
+        land = np.array([[[0, -.3, 0], [1, -.2, 0], [1, -.2, 1]],
+                         [[0, -.3, 0], [1, -.2, 1], [0, -.3, 1]]])
+
+        def verify(surface, depth=.5, surveyed=-.3):
+            return check_foundation_contact("fixture", stone, FloorTerrain(surface),
+                                            top=0, nominal_depth=depth, ground_min=surveyed)
+
+        self.assertAlmostEqual(verify(land), .20)
+        with self.assertRaisesRegex(ValueError, "stands outside|extends outside"):
+            verify(land[1:])
+        with self.assertRaisesRegex(ValueError, "exposed"):
+            verify(land - [0, .24, 0])
+        with self.assertRaisesRegex(ValueError, "authored footing height"):
+            verify(land, depth=1)
+        with self.assertRaisesRegex(ValueError, "disagrees with its baked terrain"):
+            verify(land, surveyed=-.35)
 
 
 class RecessedEntryChecks(unittest.TestCase):

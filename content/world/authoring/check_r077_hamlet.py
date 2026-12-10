@@ -7,7 +7,8 @@ import numpy as np
 import shapely
 
 from check_r077_floors import FloorTerrain, check_house_floor
-from r077_house import (DEFAULT_HOUSE_SEED, FLOOR_TILE, PORCH_PREFIX, door_open_angle, house_parts, house_requests,
+from check_r077_foundations import check_house_foundations, same_footing_family
+from r077_house import (DEFAULT_HOUSE_SEED, FLOOR_TILE, HOUSE_FOUNDATIONS, PORCH_PREFIX, door_open_angle, house_parts, house_requests,
                         plan_houses, resolved_house_entry, select_house_forms)
 
 
@@ -254,6 +255,10 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                                                            hut=int(parameters.get("includeHut", True))):
         raise ValueError("Incorrect hamlet building mix")
     houses = [s for s in structures if s["kind"] == "house"]
+    foundation = parameters.get("houseFoundation", "stock")
+    stepped = foundation == "stepped"
+    if foundation not in HOUSE_FOUNDATIONS or any(("foundations" in house) != stepped for house in houses):
+        raise ValueError("Hamlet foundations disagree with the saved settlement plan")
     seed = parameters.get("houseSeed", DEFAULT_HOUSE_SEED)
     forms = select_house_forms(parameters.get("houseForm", "mixed"), seed, requested)
     if [house.get("houseForm") for house in houses] != forms:
@@ -287,7 +292,9 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                 leaf["yaw"] = saved_leaf["yaw"]
             saved = house["parts"]
             if (len(planned) != len(saved) or any(
-                actual["name"] != wanted["name"] or actual["path"] != wanted["path"]
+                actual["name"] != wanted["name"]
+                or (actual["path"] != wanted["path"]
+                    and not (stepped and same_footing_family(actual["path"], wanted["path"])))
                 or not np.allclose(actual["position"], wanted["position"], atol=1e-5, rtol=0)
                 or abs(actual["yaw"] - wanted["yaw"]) > 1e-5
                 or not np.allclose(actual.get("scale", [1, 1, 1]), wanted.get("scale", [1, 1, 1]), atol=1e-5, rtol=0)
@@ -316,9 +323,10 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     roots = {name for name in scene.nodes if name.startswith("Hamlet ")} - {hamlet["trackNode"]}
     if len(names) != len(objects) or roots != names:
         raise ValueError("Hamlet manifest disagrees with the exported object set")
-    atlas_ground = scene.triangles("Atlas relief") if attachment == "side-porch" or floor == "planks" else None
+    atlas_ground = scene.triangles("Atlas relief") if attachment == "side-porch" or floor == "planks" or stepped else None
     ground = vertical_hits(atlas_ground) if attachment == "side-porch" else None
-    floor_terrain = FloorTerrain(atlas_ground) if floor == "planks" else None
+    terrain_index = FloorTerrain(atlas_ground) if floor == "planks" or stepped else None
+    foundation_count = 0
     for item in objects:
         name = item["node"]
         triangles = scene.triangles(name)
@@ -345,8 +353,10 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                     parts, _, walls = expected[name]
                     _check_house_parts(scene, root, item, parts)
                     check_house_geometry(item, triangles, hinges[0], walls, vertical_hits)
-                    if floor_terrain is not None:
-                        check_house_floor(scene, item, hinges[0], walls, floor_terrain, vertical_hits)
+                    if floor == "planks":
+                        check_house_floor(scene, item, hinges[0], walls, terrain_index, vertical_hits)
+                    if stepped:
+                        foundation_count += check_house_foundations(scene, item, terrain_index)
                     if item.get("houseEntry") == "recessed":
                         check_recessed_entry(item, triangles, hinges[0], walls, walking_surface, vertical_hits)
             for route in hamlet["paths"]:
@@ -357,6 +367,7 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     recesses = sum(house.get("houseEntry") == "recessed" for house in houses)
     entries = f" Verified the covered metre to each of {recesses} inset thresholds." if recesses > 1 else (
         " Verified the covered metre to the inset threshold." if recesses else "")
-    floors = f" Verified {len(houses)} plank floor meshes and their terrain openings." if floor_terrain is not None else ""
+    floors = f" Verified {len(houses)} plank floor meshes and their terrain openings." if floor == "planks" else ""
+    foundations = f" Verified terrain contact for {foundation_count} stepped stone footings." if stepped else ""
     return (f"Checked {len(structures)} roadside structures and {len(hamlet['fences'])} fence sections. "
-            f"Connected approaches reach a {grade:.2f}% maximum grade." + entries + floors)
+            f"Connected approaches reach a {grade:.2f}% maximum grade." + entries + floors + foundations)

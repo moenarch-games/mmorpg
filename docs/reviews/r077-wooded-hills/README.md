@@ -32,6 +32,12 @@ Choose **House entrances** in the viewpoint menu to inspect the doorway at stand
 
 **Interior floor** in **Plan the hamlet** selects **Earth** or **Timber planks**. New regional workflows use planks. Older workflows keep earth until edited. The Outpost planner fits the boards to the inside faces of the walls and follows the turn of a recessed doorway. R077 cuts the rendered terrain under the fitted floor and keeps the outdoor terrain in the entrance recess and work porch. At the floor edge, an 18 cm band of earth tapers to board height. Recessed entries use the kit’s corner post at each interior wall return. Select **House interiors** to see the floor area and look across the boards toward the doorway.
 
+Set **House foundation** to **Stepped hillside stone** to fit an Outpost house to a bank. The fitter prefers suitable sloping lots, keeps each doorstep close to its walking surface and chooses among the published 0.5 m, 1.0 m and 1.5 m stone pieces. It measures the lowest surveyed ground over each footing’s complete projected footprint, so a dip between corners can require a deeper piece. The verifier checks actual contact against the exported terrain after the floor openings are cut. **Inspect house footprint** marks the deeper parts in purple. **Standard stone plinth** remains the default for earlier graphs.
+
+The relief-2 hamlet with the garden and hay meadow fitted 48 footings, three of them 1.0 m deep at the gabled house’s downhill corner. Its standalone recipe replays the selected meshes without a terrain input. The two views use corresponding cameras relative to the house at the two fitted sites.
+
+![The standard stone plinth and the stepped hillside footings on the same modular gabled house](stepped-foundations.jpg)
+
 ![Planks meeting the stone base of the timber post inside the gabled house; the covered approach beyond the sill stays earthen](house-interior.jpg)
 
 **Build the viewer → Shingle variation** saves the timber tone range in the workflow. The default is 0.6. Use the slider in the house view to audition changes from 0 to 100%. The shader uses the published roof mask to identify whole shingles and continues their tone across adjoining bays. Slate keeps its released finish. Generic GLB viewers display the original material.

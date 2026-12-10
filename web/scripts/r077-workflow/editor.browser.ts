@@ -142,6 +142,8 @@ try {
   assert.match(await interiorFloor.innerText(), /Timber planks/);
   await interiorFloor.click();
   await offline.getByRole("option", { name: "Earth", exact: true }).click();
+  await offline.getByLabel("House foundation *", { exact: true }).click();
+  await offline.getByRole("option", { name: "Stepped hillside stone", exact: true }).click();
   await frontEntrance.click();
   await offline.getByRole("option", { name: "Recessed doorway", exact: true }).click();
   await offline.getByLabel("Roof covering *", { exact: true }).click();
@@ -209,6 +211,7 @@ try {
     houseAttachment: "none",
     houseEntry: "recessed",
     houseFloor: "earth",
+    houseFoundation: "stepped",
     houseSeed: 773,
     fencedYards: true,
     includeTower: false,

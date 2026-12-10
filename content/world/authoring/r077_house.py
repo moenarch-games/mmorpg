@@ -17,6 +17,7 @@ HOUSE_FORMS = ("cottage", "longhouse", "gabled")
 HOUSE_ATTACHMENTS = ("none", "side-porch")
 HOUSE_ENTRIES = ("family", "flush", "recessed")
 HOUSE_FLOORS = ("earth", "planks")
+HOUSE_FOUNDATIONS = ("stock", "stepped")
 FLOOR_TILE = "buildings/outpost-floor.kit/scenes/outpost-floor.kit.tile/default.gltf"
 PORCH_PREFIX = "porch-"
 DEFAULT_HOUSE_SEED = 1402
@@ -102,7 +103,7 @@ def plan_houses(asset_tooling, requests):
     return plans
 
 
-def door_open_angle(public):
+def outpost_descriptor(public):
     root = Path(public) / KIT
     manifest = json.loads((root / "manifest.json").read_text())
     descriptor, = [attachment for asset in manifest["assets"] for attachment in asset["attachments"]
@@ -110,7 +111,11 @@ def door_open_angle(public):
     payload = (root / "attachments" / (descriptor["sha256"] + ".json")).read_bytes()
     if sha256(payload).hexdigest() != descriptor["sha256"]:
         raise ValueError("Outpost descriptor hash mismatch")
-    data = json.loads(payload)
+    return json.loads(payload)
+
+
+def door_open_angle(public):
+    data = outpost_descriptor(public)
     door, = [asset for asset in data["assets"] if asset["key"] == "outpost.kit.door"]
     return door["hinge"]["openAngle"]
 
