@@ -917,11 +917,9 @@ pub fn quest_action_at(
         })
         .or_else(|| {
             entries.iter().find_map(|entry| {
-                content.quest(entry.quest)?.retry_confrontation(
-                    &entry.progress,
-                    content,
-                    npc,
-                )
+                content
+                    .quest(entry.quest)?
+                    .retry_confrontation(&entry.progress, content, npc)
             })
         })
 }
@@ -1063,9 +1061,7 @@ mod tests {
             quest_action_label_at(&content, &[entry(quest, &[1, 1, 0])], courier),
             Some("Confront Courier Wat Ferrow again".into())
         );
-        assert!(
-            quest_action_at(&content, &[entry(quest, &[1, 1, 1])], courier).is_none()
-        );
+        assert!(quest_action_at(&content, &[entry(quest, &[1, 1, 1])], courier).is_none());
     }
 
     #[test]

@@ -474,7 +474,10 @@ fn the_courier_turns_hostile_when_shown_his_pass_and_is_back_after_his_fall() {
     assert!(!world.zone.npc_hidden(courier));
     world.beside(1, courier);
     assert!(world.npc_seen(1, courier));
-    assert_eq!(refusal(&world.act(1, courier)), Some(ErrorCode::InvalidQuest));
+    assert_eq!(
+        refusal(&world.act(1, courier)),
+        Some(ErrorCode::InvalidQuest)
+    );
     assert!(!world.zone.npc_hidden(courier));
 }
 

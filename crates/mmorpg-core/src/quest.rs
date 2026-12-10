@@ -432,7 +432,10 @@ impl Quest {
         let item = confrontation.evidence?;
         let template = content.creature_spawn(confrontation.foe)?.template;
         let objective = QuestObjective::UseItem { item, npc };
-        let index = self.objectives.iter().position(|candidate| *candidate == objective)?;
+        let index = self
+            .objectives
+            .iter()
+            .position(|candidate| *candidate == objective)?;
         if *current.get(index)? < objective.required() {
             return None;
         }
