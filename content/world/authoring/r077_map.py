@@ -22,7 +22,7 @@ def _font(size, bold=False):
         return ImageFont.load_default()
 
 
-def render_map(grid, land, out):
+def render_map(grid, land, out, *, hamlet=None):
     """Write a north-up cartographic overview to ``out/region.png``."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -129,13 +129,21 @@ def render_map(grid, land, out):
 
         # Place compact callouts on distinct sides of their actual feature anchors.
         occupied = []
-        for label, anchor, offsets in (
+        callouts = [
             ('Town', sq, ((50,-85), (-170,-85), (50,35), (-170,35))),
             ('Cave', point((cave['mouth'][0], cave['mouth'][2])),
              ((65,30), (-180,30), (65,-85), (-180,-85))),
             ('Summit', point((cave['summit'][0], cave['summit'][2])),
              ((65,-85), (-180,-85), (65,35), (-180,35))),
-        ):
+        ]
+        if hamlet:
+            for path in hamlet["paths"]:
+                draw.line([point((x, z)) for x, _, z in path], fill=(230, 215, 181), width=4, joint="curve")
+            for structure in hamlet["structures"]:
+                draw.polygon([point(p) for p in structure["footprint"]], fill=(128, 91, 70), outline=INK, width=2)
+            x, _, z = hamlet["connection"]
+            callouts.append(("Quarry hamlet", point((x, z)), ((45, -85), (-220, -85), (45, 50), (-220, 50))))
+        for label, anchor, offsets in callouts:
             font = _font(23, True)
             bounds = draw.textbbox((0, 0), label, font=font)
             w, h = bounds[2] + 20, bounds[3] - bounds[1] + 16

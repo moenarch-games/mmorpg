@@ -11,7 +11,9 @@ import { conversations } from './conversations';
 import { assetSources, type SourceEntry } from './asset-sources';
 
 type Working = { id: string; kind: string; x: number; z: number; grade: number; yaw: number; radius: number };
-type Region = { clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type HamletBuilding = { id: string; kind: 'house' | 'hut' | 'tower'; position: Point; approach: Point; walkFromRoad: Point[] };
+type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
+type Region = { clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { hamlet?: Hamlet; shrubInstances?: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -117,6 +119,13 @@ async function explore() {
   const people = townResidents(region, district.residents, animations);
   const showConversation = conversations(district);
   choices('District', [['Town square','town'],['Town overview','town-overview'],['Cave mouth','mouth'],['Inside the cave','chamber'],['Hill summit','summit']]);
+  const hamlet = candidate.scene.hamlet;
+  const buildingLabels = { house: 'Quarry house', hut: 'Working hut', tower: 'Lookout tower' };
+  const buildings = new Map(hamlet?.structures.map(building => ['hamlet-' + building.id, {
+    building, route: walkingRoute(building.walkFromRoad),
+    label: buildingLabels[building.kind] + (building.kind === 'house' ? ' ' + Number(building.id.split('-').at(-1)) : ''),
+  }] as const));
+  if (hamlet) choices('Quarry hamlet', [...buildings].map(([id, entry]) => [entry.label, id]));
   choices('Residents', people.map(({person}) => [person.name + ' · ' + person.role, person.id]));
   select.add(new Option('Spline detail', 'bend'));
   for (const site of candidate.sites) {
@@ -233,6 +242,30 @@ async function explore() {
     showConversation(select.value);
     atmosphere(select.value === 'chamber');
     const resident = people.find(p => p.person.id === select.value);
+    const hamletView = buildings.get(select.value);
+    if (hamletView) {
+      const { building, route, label } = hamletView;
+      const target = new Vector3(...building.position);
+      const outward = new Vector3(...building.approach).sub(target);
+      outward.y = 0;
+      outward.normalize();
+      const high = building.kind === 'tower';
+      const offset = outward.clone().multiplyScalar(high ? 23 : 15);
+      // Look in from the approach and show the walls and the gate in profile.
+      offset.x += outward.z * 7;
+      offset.z -= outward.x * 7;
+      offset.y = high ? 10 : 5;
+      target.y += high ? 4 : 1.8;
+      place(target, offset);
+      active = route;
+      destination = select.value;
+      tourLabel = 'Walk from the haul road';
+      travel.textContent = tourLabel;
+      status.textContent = label + ' · ' + Math.round(route.length) + ' m from the haul road';
+      showRoute();
+      draw();
+      return;
+    }
     const districtView = ['town', 'town-overview', 'mouth', 'summit', 'chamber'].includes(select.value) || resident;
     if (districtView) {
       const [dx, dz] = cave.direction;
@@ -350,7 +383,8 @@ async function explore() {
     const resident = hit && people.find(p => p.node === hit.object || p.node.getObjectById(hit.object.id));
     if (resident && hit.distance < 90) { select.value = resident.person.id; focus(); }
   });
-  select.value = 'town';
+  const linkedView = location.hash.slice(1);
+  select.value = [...select.options].some(option => option.value === linkedView) && linkedView ? linkedView : 'town';
   select.onchange = focus;
   controls.addEventListener('start', () => { if (moving) stop(); });
   function resize() {

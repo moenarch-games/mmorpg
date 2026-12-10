@@ -15,6 +15,8 @@ import struct
 import numpy as np
 import shapely
 
+from check_r077_shrubs import check_shrubs
+from check_r077_hamlet import check_hamlet
 from check_r077_models import accessor_values, check_published_models
 
 
@@ -337,7 +339,14 @@ def main():
         tracks = load("tracks.json")
         metres = check_routes(district, tracks)
         scene = ReviewMesh(directory / "region.glb")
-        support, clearance, grade, summit_support = check_mesh(scene, district, load("terrain.json"), tracks)
+        terrain = load("terrain.json")
+        support, clearance, grade, summit_support = check_mesh(scene, district, terrain, tracks)
+        hamlet = check_hamlet(scene, report, district, terrain, tracks, VerticalHits)
+        if hamlet:
+            print(hamlet)
+        shrubs = check_shrubs(scene, report, district, terrain, tracks)
+        if shrubs:
+            print(shrubs)
         if args.public:
             assets, images = check_published_models(scene, report["scene"]["greyhavenKit"], args.public)
             print(f"Matched {assets} published model and material entries against the baked scene, including {images} embedded images.")

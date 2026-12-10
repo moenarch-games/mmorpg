@@ -8,13 +8,20 @@ import subprocess
 import sys
 
 from r077_candidate import artifact_destination, prepare_candidate, publish_candidate
-from r077_parameters import meadow_budget, relief_amplitude
+from r077_parameters import hamlet_size, meadow_budget, relief_amplitude, shrub_budget, woodland_density
 
 
 def _seed(request, key):
     value = request[key]
     if type(value) is not int or value < 0:
         raise ValueError(f"{key} must be a non-negative integer")
+    return value
+
+
+def _include(request, key):
+    value = request.get(key, True)
+    if type(value) is not bool:
+        raise ValueError(f"{key} must be a boolean")
     return value
 
 
@@ -41,9 +48,16 @@ def serve(args, requests, responses):
                 public = Path(request["public"]).resolve()
                 budget = meadow_budget(str(request["meadowBudget"]))
                 result = publish_candidate(terrain, out, public, args.asset_tooling,
-                                           _seed(request, "vegetationSeed"), budget)
+                                           _seed(request, "vegetationSeed"), budget,
+                                           hamlet_size=hamlet_size(str(request.get("hamletSize", 0))),
+                                           woodland_density=woodland_density(str(request.get("woodlandDensity", 100))),
+                                           shrub_budget=shrub_budget(str(request.get("shrubBudget", 0))),
+                                           fenced_yards=_include(request, "fencedYards"),
+                                           include_tower=_include(request, "includeTower"),
+                                           include_hut=_include(request, "includeHut"))
                 scene = result["scene"]
-                metrics = {"sha256": result["sha256"], "treeInstances": scene["treeInstances"],
+                metrics = {"shrubInstances": scene.get("shrubInstances", 0),
+                           "hamlet": scene.get("hamlet"), "sha256": result["sha256"], "treeInstances": scene["treeInstances"],
                            "understoryInstances": scene["understoryInstances"],
                            "vergePatchesByAsset": scene["vergePatchesByAsset"],
                            "meadowPatches": sum(scene["vergePatchesByAsset"].values())}

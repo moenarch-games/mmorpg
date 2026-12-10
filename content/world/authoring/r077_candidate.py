@@ -279,7 +279,9 @@ def prepare_candidate(works_seed, relief_amplitude, public):
     return TerrainCandidate(shaped, land, coarse_tracks, tracks, terrain_text, report, relief_amplitude)
 
 
-def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget):
+def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget, *,
+                      hamlet_size=0, woodland_density=100, shrub_budget=0,
+                      fenced_yards=True, include_tower=True, include_hut=True):
     """Dress a verified terrain candidate and publish its ordinary review artifact set."""
     from r077_map import render_map, render_track_detail
     from r077_scene import build_scene
@@ -292,8 +294,14 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
     surface = Surface(shaped, land["cover"])
     with TemporaryDirectory(dir=out) as directory:
         stage = Path(directory)
-        scene = build_scene(shaped, land, vegetation_seed, stage, public, asset_tooling, meadow_budget=meadow_budget)
-        render_map(shaped, land, stage)
+        scene = build_scene(shaped, land, vegetation_seed, stage, public, asset_tooling, meadow_budget=meadow_budget,
+                            hamlet_size=hamlet_size, woodland_density=woodland_density, shrub_budget=shrub_budget,
+                            fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut)
+        if hamlet := scene.get("hamlet"):
+            from r077_residents import street_route
+            for structure in hamlet["structures"]:
+                structure["walkFromRoad"] = street_route(hamlet["paths"], hamlet["connection"], structure["approach"])
+        render_map(shaped, land, stage, hamlet=hamlet)
         bend = render_track_detail(prepared.coarse_tracks, land["lanes"], stage)
         bend["height"] = float(surface.height_at(bend["x"], bend["z"]))
         report = {**prepared.report, "scene": scene}
@@ -304,6 +312,13 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
             parameters["reliefAmplitude"] = prepared.relief_amplitude
         if meadow_budget != DEFAULT_MEADOW_BUDGET:
             parameters["meadowBudget"] = meadow_budget
+        if hamlet_size:
+            parameters["hamletSize"] = hamlet_size
+            parameters.update(fencedYards=fenced_yards, includeTower=include_tower, includeHut=include_hut)
+        if woodland_density != 100:
+            parameters["woodlandDensity"] = woodland_density
+        if shrub_budget:
+            parameters["shrubBudget"] = shrub_budget
         if parameters:
             report["parameters"] = parameters
         district = land["district"]
@@ -323,6 +338,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
 def build_candidate(args):
     out = artifact_destination(args.out)
     prepared = prepare_candidate(args.seed, args.relief_amplitude, args.public)
-    report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget)
+    report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget,
+                               hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,
+                               fenced_yards=args.fenced_yards, include_tower=args.include_tower, include_hut=args.include_hut)
     print(f"Built {out} with {len(report['sites'])} workings and {report['verification']['uniqueTrackMetres']} m of haul track")
     return 0

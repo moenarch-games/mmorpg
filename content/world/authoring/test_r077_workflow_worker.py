@@ -29,7 +29,9 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertEqual(responses[1]["metrics"]["terrainSha256"], "digest")
         self.assertEqual(responses[2]["metrics"]["meadowPatches"], 3)
         prepare.assert_called_once_with(77, 0.5, base)
-        publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3)
+        publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3,
+                                        hamlet_size=0, woodland_density=100, shrub_budget=0,
+                                        fenced_yards=True, include_tower=True, include_hut=True)
 
 
 if __name__ == "__main__":

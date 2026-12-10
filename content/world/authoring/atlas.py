@@ -2158,7 +2158,8 @@ def main() -> int:
         s.add_argument("--out", default=str(OUT))
         s.add_argument("--previews", default=None, help="also write compact previews here, e.g. docs/images/world")
         s.add_argument("--checks", action="store_true", help="run the consistency checks during build")
-    from r077_parameters import DEFAULT_MEADOW_BUDGET, DEFAULT_RELIEF_AMPLITUDE, meadow_budget, relief_amplitude
+    from r077_parameters import (DEFAULT_MEADOW_BUDGET, DEFAULT_RELIEF_AMPLITUDE, hamlet_size,
+                                 meadow_budget, relief_amplitude, shrub_budget, woodland_density)
 
     s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
     worker = sub.add_parser("r077-workflow-worker", help="serve the local r077 workflow over JSON lines")
@@ -2171,6 +2172,12 @@ def main() -> int:
     s.add_argument("--vegetation-seed", type=int, default=733177, help="independent scene dressing seed")
     s.add_argument("--relief-amplitude", type=relief_amplitude, default=DEFAULT_RELIEF_AMPLITUDE,
                    help="scale regional height changes (0 restores the pre-relief surface, default %(default)s)")
+    s.add_argument("--hamlet-size", type=hamlet_size, default=0, help="additional roadside houses (0–3), with working outbuildings")
+    s.add_argument("--fenced-yards", action=argparse.BooleanOptionalAction, default=True, help="fit fences around the hamlet houses")
+    s.add_argument("--include-tower", action=argparse.BooleanOptionalAction, default=True, help="add the quarry lookout")
+    s.add_argument("--include-hut", action=argparse.BooleanOptionalAction, default=True, help="add the working hut")
+    s.add_argument("--woodland-density", type=woodland_density, default=100, help="canopy density percentage (0–150, 100 keeps the original population)")
+    s.add_argument("--shrub-budget", type=shrub_budget, default=0, help="maximum additional woodland-edge bushes (0–400)")
     s.add_argument("--meadow-budget", type=meadow_budget, default=DEFAULT_MEADOW_BUDGET,
                    help="maximum published meadow patches on verges (default %(default)s)")
     sub.add_parser("seed-regions")
