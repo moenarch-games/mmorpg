@@ -21,13 +21,16 @@ const html = await readFile(artifact);
 const errors: string[] = [];
 let submitted: unknown;
 let polls = 0;
+const restoredId = "15b45c83-d436-46ce-86a3-4f0e2bb617e3";
+let posts = 0;
 const server = createServer(async (request, response) => {
-  if (request.url === "/studio" && request.method === "GET") {
+  if (request.url?.split("?")[0] === "/studio" && request.method === "GET") {
     response.writeHead(200, { "content-type": "text/html" }).end(html);
     return;
   }
   response.setHeader("content-type", "application/json");
   if (request.url === "/api/runs" && request.method === "POST") {
+    posts++;
     const chunks: Buffer[] = [];
     for await (const chunk of request) {
       chunks.push(chunk);
@@ -57,6 +60,24 @@ const server = createServer(async (request, response) => {
               ],
             },
       ),
+    );
+    return;
+  }
+  if (request.url === `/api/runs/${restoredId}` && request.method === "GET") {
+    response.end(
+      JSON.stringify({
+        status: "succeeded",
+        events: [],
+        viewer: `/runs/${restoredId}/explore.html`,
+        receipt: `/runs/${restoredId}/workflow.receipt.json`,
+        assetOutputs: [
+          {
+            key: "greyhaven.terrain",
+            archive: `/runs/${restoredId}/assets/greyhaven.terrain.tar`,
+            recipe: `/runs/${restoredId}/assets/recipe.json`,
+          },
+        ],
+      }),
     );
     return;
   }
@@ -237,6 +258,27 @@ try {
   );
   assert.ok(polls >= 2);
   assert.deepEqual((submitted as typeof file).document, file.document);
+
+  const returning = await browser.newPage({ viewport: { width: 1440, height: 940 } });
+  watch(returning);
+  await returning.goto(`${origin}/studio?run=${restoredId}`);
+  await returning
+    .getByRole("status")
+    .filter({ hasText: "Restored completed regional candidate." })
+    .waitFor();
+  assert.equal(
+    await returning
+      .getByRole("link", { name: "Download greyhaven.terrain", exact: true })
+      .getAttribute("href"),
+    `${origin}/runs/${restoredId}/assets/greyhaven.terrain.tar`,
+  );
+  assert.equal(
+    await returning
+      .getByRole("link", { name: "greyhaven.terrain recipe", exact: true })
+      .getAttribute("href"),
+    `${origin}/runs/${restoredId}/assets/recipe.json`,
+  );
+  assert.equal(posts, 1, "Restoring links does not start another bake");
 
   // Older drafts did not define these optional ports at all.
   const legacy = JSON.parse(saved.toString());
