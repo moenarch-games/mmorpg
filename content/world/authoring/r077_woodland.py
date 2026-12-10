@@ -16,7 +16,7 @@ GROWN_VARIANTS = ("oak", "oak-2", "oak-3", "beech", "beech-2", "beech-3")
 BUSHES = tuple(item for item in SCATTER if item[1].startswith("greyhaven.nature.bush."))
 
 
-def grown_tree_radius(public):
+def grown_tree_descriptor(public):
     """Bound every selected crown from the hash-verified published descriptor."""
     bundle = Path(public) / "scenery" / "greyhaven-trees.kit"
     manifest = json.loads((bundle / "manifest.json").read_bytes())
@@ -30,20 +30,24 @@ def grown_tree_radius(public):
         raise ValueError("Grown tree descriptor hash differs from manifest")
     assets = {asset["key"]: asset for asset in json.loads(data)["assets"]}
     radii = []
+    specimens = {}
     for variant in GROWN_VARIANTS:
         bounds = assets[f"greyhaven-trees.kit.{variant}"]["bounds"]
         x = max(abs(bounds["min"][0]), abs(bounds["max"][0]))
         z = max(abs(bounds["min"][2]), abs(bounds["max"][2]))
         radii.append(np.hypot(x, z))
+        growth = assets[f"greyhaven-trees.kit.{variant}"]["growth"]
+        specimens[variant] = {"unscaledHeight": bounds["max"][1] - bounds["min"][1],
+                              "seasons": growth["seasons"], "leafyShoots": growth["leafyShoots"]}
     radius = max(radii)
     if not np.isfinite(radius) or radius <= 0:
         raise ValueError("Invalid grown tree bounds")
-    return radius + 0.01
+    return radius + 0.01, specimens
 
 
 def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *,
                      understory=True, woodland_density=100, shrub_budget=0, conifer_share=25, fern_density=100,
-                     extra_clearings=(), extra_paths=(), grown_trees=None, grown_radius=11.5):
+                     extra_clearings=(), extra_paths=(), grown_trees=None, grown_radius=11.5, grown_specimens=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
@@ -209,7 +213,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
     counts = defaultdict(int)
     placed = {key: retained(rows, 4.7) for key, rows in sorted(batches.items())}
     counts.update(_emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share,
-                                     stand=stand, eligible=eligible, grown_trees=grown_trees))
+                                     stand=stand, eligible=eligible, grown_trees=grown_trees,
+                                     grown_specimens=grown_specimens))
     for species, placements in sorted(old_batches.items()):
         values = retained(placements, 12.5)
         if not len(values):
@@ -288,7 +293,7 @@ def _density_selection(count, percent, state, purpose):
 
 
 def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, prefix="", *,
-                       stand=None, eligible=(), grown_trees=None):
+                       stand=None, eligible=(), grown_trees=None, grown_specimens=None):
     if mixed_rolls:
         # Keep the existing batch ranks for thinning and shrub anchors. Only change
         # the source model, after the transforms and exclusions are already settled.
@@ -341,7 +346,8 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
         if grown_trees is not None:
             grown_trees.extend({"species": variant.split("-")[0], "model": key,
                                 "path": path, "position": row[:3].tolist(), "yaw": float(row[3]),
-                                "scale": row[4:7].tolist(), "inspectionStand": in_stand}
+                                "scale": row[4:7].tolist(), "inspectionStand": in_stand,
+                                **(grown_specimens or {}).get(variant, {})}
                                for row, in_stand in entries)
     return counts
 
