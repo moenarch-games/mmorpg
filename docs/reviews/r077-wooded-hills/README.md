@@ -10,7 +10,7 @@ A small working town stands on one of those tracks. Four houses, a forge, a stor
 
 ## Edit and regenerate r077
 
-The regional workflow opens in the shared Workflow Editor. It contains two editable numbers and five executable stages. Survey terrain generates the 5 m surface. Prepare assets reads the fetched releases or runs the Greyhaven producers. Dress the district consumes both results. Verify the district checks the exported geometry and its source assets before Build the viewer publishes the scene.
+The regional workflow opens in the shared Workflow Editor. The default graph connects two editable numbers and the Hamlet and Woodland operators to five required build stages. Survey terrain generates the 5 m surface. Prepare assets reads the fetched releases or runs the Greyhaven producers. Dress the district consumes both results. Verify the district checks the exported geometry and its source assets before Build the viewer publishes the scene.
 
 Place the MMORPG, Asset Tooling, Workflow Editor and Workflow Runner checkouts alongside each other. Use the Asset Tooling version from [the companion PR](https://github.com/moritzbrantner/asset-tooling/pull/1090). From the MMORPG repository, prepare the dependencies and start the local studio.
 
@@ -25,6 +25,12 @@ bun web/scripts/r077-workflow/cli.mjs studio
 
 Open the printed local address. Select **Relief amplitude** or **Meadow budget**, edit **Value** in the inspector and choose **Bake district**. A connected number supplies the corresponding stage input. Disconnect it to use the setting on the stage itself. Survey terrain also exposes the workings seed. Dress the district exposes the vegetation seed. Choose **Save workflow** to keep your graph, including its wiring. **Open workflow** restores it.
 
+![The editable regional graph with separate hamlet and woodland inputs](workflow.jpg)
+
+Select **Plan the hamlet** to set the number of houses (0–3) and independently include fenced yards, a lookout tower and an enclosed working hut. **Plan the woodland** controls canopy density (0–150%) and up to 400 additional shrubs. At 100% the original trees occupy the site outside the new plots. Higher densities fill suitable openings with younger trees. The two plans connect to separate inputs on **Dress the district**. Disconnect a plan to restore that layer’s original regional settings. The default example adds two houses, the hut and tower, fenced yards and 160 shrubs.
+
+The fitter searches actual haul-road stations for a dry site with enough room for the selected structures, their entrances and a connected spur. The houses and hut use the game’s Outpost building recipes. The lookout uses the released Fortress corner tower. The fence segments follow the height and direction between adjacent ground samples. In the viewer, choose a building under **Quarry hamlet**, then **Walk from the haul road** to follow its generated approach. The tower tour reaches its base.
+
 Under **Prepare assets**, select **Rebuild from the material recipe** to edit the forest normal scale or **Rebuild from the meadow recipe** to edit tall-grass height. The studio calls the original Asset Tooling builders, records each recipe and composes their outputs with the other fetched assets. Kit rebuilds require the producer’s source files and local build tools. See the [terrain producer](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/greyhaven-terrain.md) and [meadow producer](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/greyhaven-meadow.md).
 
 Each successful run has its own directory under `artifacts/r077-studio/runs`. Open **Open regional viewer** for the scene or **Open run receipt** for resolved parameters, repository revisions, timings, kit and artifact digests, and the independent district checks. The viewer’s **Edit generation workflow** link returns to the graph used to build it. Copied together, `explore.html` and `workflow.html` also work offline. The offline editor saves graphs for a workstation with the generator installed.
@@ -35,7 +41,19 @@ Replay a saved graph headlessly with the same compiler, runner and producers. Us
 bun web/scripts/r077-workflow/cli.mjs bake --workflow r077.workflow.json
 ```
 
-The default graph reproduced all seven district artifacts byte for byte. An edited graph with relief 0.55, meadow budget 900, forest normal scale 0.35 and tall-grass scale 1.38 rebuilt both kits. The dry-ground slope at the 90th percentile measured 16.65° and the district contained 900 meadow patches. The town layout, haul routes and 3.24 m minimum cave headroom matched the default build.
+The original saved graph with neither optional plan connected reproduced all seven pre-hamlet district artifacts byte for byte. An edited graph with relief 0.55, meadow budget 900, forest normal scale 0.35 and tall-grass scale 1.38 rebuilt both kits. The dry-ground slope at the 90th percentile measured 16.65° and the district contained 900 meadow patches. The town layout, haul routes and 3.24 m minimum cave headroom matched the default build.
+
+![An enclosed working hut and the quarry lookout in the baked three-house variant](hamlet.jpg)
+
+Three checked workflow runs illustrate the independent controls. All three kept byte-identical terrain, tracks and town layout.
+
+| Workflow | Houses / huts / towers | Fence sections | Canopy trees | Additional shrubs |
+| --- | ---: | ---: | ---: | ---: |
+| Forester’s house, 45% canopy | 1 / 0 / 0 | 0 | 6,433 | 30 |
+| Default roadside hamlet, 100% canopy | 2 / 1 / 1 | 28 | 14,287 | 160 |
+| Larger hamlet and grove, 125% canopy | 3 / 1 / 1 | 42 | 17,858 | 300 |
+
+Each walk ends at its own lot. The independent geometry checks found a maximum approach grade of 3.81% in the larger hamlet and counted 73 source model and material entries. The hut and houses have working-model doorway anchors. The viewer supports exterior inspection and the approach walks.
 
 ## Explore the outdoor beta
 
@@ -44,7 +62,7 @@ Run from the MMORPG repository with an Asset Tooling checkout alongside it. The 
 ```sh
 scripts/fetch-bundles.sh
 bun install --cwd ../asset-tooling --frozen-lockfile
-uv run --locked content/world/authoring/atlas.py r077-candidate --public web/public --asset-tooling ../asset-tooling
+uv run --locked content/world/authoring/atlas.py r077-candidate --public web/public --asset-tooling ../asset-tooling --hamlet-size 2 --shrub-budget 160
 bun install --cwd web --frozen-lockfile
 bun web/scripts/r077-review/build.ts artifacts/world-atlas/r077
 uv run content/world/authoring/check_r077_district.py artifacts/world-atlas/r077 --public web/public
@@ -65,6 +83,7 @@ The page embeds the GLB, maps, locomotion clips and texture decoder. Open it dir
 | In the region | Existing asset or assembly |
 | --- | --- |
 | Four homes, forge and storehouse | The game’s house, farmhouse and smithy layouts from `content/greyhaven/authoring/outpost-buildings.json`, assembled with published Outpost walls, doors, roofs and fittings |
+| Quarry hamlet | Outpost house and farmhouse assemblies, a small enclosed workshop, a Fortress corner tower, and fitted Settlement Props fence sections |
 | Town hall | Greyhaven inn shell, roof, ceiling, furniture and door fitted to the hall lot |
 | Seven residents | Three dressed Ranger variants from the male and female releases, with their matching idle and walk clips |
 | Woodland | Greyhaven Nature broadleaf and conifer trees, including the foliage-card variants in the distance, old-growth oak and beech, and two fern species from the old-growth release. |
@@ -103,7 +122,9 @@ Town placement rotates the seven lots against surveyed haul-track vertices and s
 
 The example uses work-placement seed 77 and scenery seed 733177. Use `--seed` and `--vegetation-seed` to change those layers independently. They are separate from the atlas spatial anchor at (−1000, 900) m.
 
-## Review evidence
+## Original district measurements
+
+These measurements describe the original district before the optional hamlet and woodland operators.
 
 | Measurement | Result |
 | --- | ---: |

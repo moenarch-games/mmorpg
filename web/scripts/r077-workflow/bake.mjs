@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { readR077NodeData, r077NodeTemplates, r077StageKinds } from './catalog.ts';
+import { readR077NodeData, r077NodeTemplates, r077StageKinds, r077UnwiredDressTools, upgradeR077WorkflowDocument } from './catalog.ts';
 import { command, prepareAssets, save, sha256, terrainWorker } from './native.mjs';
 
 export const maxDocumentBytes = 256 * 1024;
@@ -18,7 +18,7 @@ export async function loadWorkflowTools(config) {
 export function compileDocument(text, tools) {
   if (Buffer.byteLength(text) > maxDocumentBytes) throw new Error('Regional workflow exceeds 256 KiB');
   const file = tools.parseWorkflowEditorDocumentFile(text);
-  const { document } = tools.restoreWorkflowEditorDocumentFile(file);
+  const document = upgradeR077WorkflowDocument(tools.restoreWorkflowEditorDocumentFile(file).document);
   if (document.nodes.length > 64 || document.edges.length > 128) throw new Error('Regional workflow is too large');
   const nodes = new Map();
   for (const node of document.nodes) {
@@ -82,11 +82,15 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
     for (const kind of templates.keys()) {
       runner.registerExecutor(kind, async ({ node, inputs }) => {
         const data = readR077NodeData(kind, node.data ?? {}, inputs);
+        let parameters = data;
         const start = performance.now();
         onEvent(node.label);
         let port, value;
         if (kind === 'r077.number') {
           port = 'value'; value = data.value;
+        } else if (kind === 'r077.hamlet' || kind === 'r077.woodland') {
+          port = kind === 'r077.hamlet' ? 'hamlet' : 'woodland';
+          value = { kind, ...data };
         } else if (kind === 'r077.terrain') {
           worker = terrainWorker(config, stage);
           port = 'terrain'; value = { kind, ...await worker.stage({ kind: 'terrain', ...data }) };
@@ -98,7 +102,10 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           if (!worker || !publicRoot || inputs.terrain.kind !== 'r077.terrain' || inputs.assets.kind !== 'r077.assets') {
             throw new Error('Dressing requires the prepared terrain and assets');
           }
-          port = 'candidate'; value = { kind: 'r077.candidate', ...await worker.stage({ kind: 'dress', public: publicRoot, ...data }) };
+          parameters = { ...data, hamletSize: inputs.hamlet?.hamletSize ?? r077UnwiredDressTools.hamletSize,
+            fencedYards: inputs.hamlet?.fencedYards ?? true, includeTower: inputs.hamlet?.includeTower ?? true,
+            includeHut: inputs.hamlet?.includeHut ?? true, woodlandDensity: inputs.woodland?.woodlandDensity ?? r077UnwiredDressTools.woodlandDensity, shrubBudget: inputs.woodland?.shrubBudget ?? r077UnwiredDressTools.shrubBudget };
+          port = 'candidate'; value = { kind: 'r077.candidate', ...await worker.stage({ kind: 'dress', public: publicRoot, ...parameters }) };
         } else if (kind === 'r077.verify') {
           const checks = await command(['uv', 'run', config.checker, stage, '--public', publicRoot], { cwd: config.repo });
           port = 'verified'; value = { kind: 'r077.verified', checks, candidateSha256: inputs.candidate.sha256['region.glb'] };
@@ -106,7 +113,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           await command(['bun', config.viewer, stage, '--public', publicRoot, '--workflow'], { cwd: config.repo });
           port = 'viewer'; value = { kind, file: 'explore.html', sha256: sha256(await readFile(join(stage, 'explore.html'))) };
         }
-        measurements[node.id] = { parameters: data, elapsedMs: Math.round(performance.now() - start) };
+        measurements[node.id] = { parameters, elapsedMs: Math.round(performance.now() - start) };
         return { outputs: { [port]: value } };
       });
     }

@@ -21,4 +21,13 @@ assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'ass
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').inputs[0].optional = false; }), /Invalid port/);
 assert.throws(() => compileWith(doc => { const { inputs } = doc.nodes.find(node => node.id === 'dress'); inputs[0] = inputs[1]; }), /port/i);
 assert.throws(() => compileWith(doc => { doc.nodes.push({ ...doc.nodes.find(node => node.id === 'terrain'), id: 'terrain-copy' }); }), /single region/);
-console.log('Compiled the saved regional workflow and rejected six invalid variants before execution.');
+const legacy = compileWith(doc => {
+  const optional = new Set(['hamlet', 'woodland']);
+  doc.nodes = doc.nodes.filter(node => !optional.has(node.id));
+  doc.edges = doc.edges.filter(edge => !optional.has(edge.targetPortId));
+  const dress = doc.nodes.find(node => node.kind === 'r077.dress');
+  dress.inputs = dress.inputs.filter(port => !optional.has(port.id));
+});
+assert.ok(!legacy.graph.nodes.some(node => node.kind === 'r077.hamlet'));
+assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.kind === 'r077.woodland').data.woodlandDensity = 151; }), /Woodland density/);
+console.log('Compiled current and legacy regional graphs and rejected seven invalid variants before execution.');

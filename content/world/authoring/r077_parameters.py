@@ -14,8 +14,24 @@ def relief_amplitude(argument):
     return value
 
 
-def meadow_budget(argument):
+def _integer_in_range(argument, maximum):
     value = int(argument)
-    if not 0 <= value <= DEFAULT_MEADOW_BUDGET:
-        raise argparse.ArgumentTypeError(f"must be an integer from 0 to {DEFAULT_MEADOW_BUDGET}")
+    if not 0 <= value <= maximum:
+        raise argparse.ArgumentTypeError(f"must be an integer from 0 to {maximum}")
     return value
+
+
+def meadow_budget(argument):
+    return _integer_in_range(argument, DEFAULT_MEADOW_BUDGET)
+
+
+def hamlet_size(argument):
+    return _integer_in_range(argument, 3)
+
+
+def woodland_density(argument):
+    return _integer_in_range(argument, 150)
+
+
+def shrub_budget(argument):
+    return _integer_in_range(argument, 400)
