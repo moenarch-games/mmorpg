@@ -10,7 +10,7 @@ A small working town stands on one of those tracks. Four houses, a forge, a stor
 
 ## Edit and regenerate r077
 
-The regional workflow opens in the shared Workflow Editor. The default graph connects two editable numbers and the Hamlet and Woodland operators to five required build stages. Survey terrain generates the 5 m surface. Prepare assets reads the fetched releases or runs the Greyhaven producers. Dress the district consumes both results. Verify the district checks the exported geometry and its source assets before Build the viewer publishes the scene.
+The regional workflow opens in the shared Workflow Editor. The default graph connects two editable numbers and the Hamlet, Woodland and Grass operators to five required build stages. Survey terrain generates the 5 m surface. Prepare assets reads the fetched releases or runs the Greyhaven producers. Dress the district consumes both results. Verify the district checks the exported geometry and its source assets before Build the viewer publishes the scene.
 
 Place the MMORPG, Asset Tooling, Workflow Editor and Workflow Runner checkouts alongside each other. Use the Asset Tooling version from [the companion PR](https://github.com/moritzbrantner/asset-tooling/pull/1090). From the MMORPG repository, prepare the dependencies and start the local studio.
 
@@ -32,6 +32,14 @@ Select **Plan the hamlet** to set the number of houses (0–3) and independently
 The fitter searches actual haul-road stations for a dry site with enough room for the selected structures, their entrances and a connected spur. The houses and hut use the game’s Outpost building recipes. The lookout uses the released Fortress corner tower. The fence segments follow the height and direction between adjacent ground samples. In the viewer, choose a building under **Quarry hamlet**, then **Walk from the haul road** to follow its generated approach. The tower tour reaches its base.
 
 Under **Prepare assets**, select **Rebuild from the material recipe** to edit the forest normal scale or **Rebuild from the meadow recipe** to edit tall-grass height. The studio calls the original Asset Tooling builders, records each recipe and composes their outputs with the other fetched assets. Kit rebuilds require the producer’s source files and local build tools. See the [terrain producer](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/greyhaven-terrain.md) and [meadow producer](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/greyhaven-meadow.md).
+
+**Plan the grass** controls regional placement. Choose the habitat mix to let exposure and yard conditions select species, or choose short grass, tall grass, dry grass or tussocks. Flowering is independent. A density of zero removes every meadow patch. Below one, the field and its population limit both thin. Above one, more of the sparse pockets qualify up to the existing meadow budget. Patch scale multiplies the whole placed model from 0.5× to 1.5×. The fitter uses the published model dimensions and tests the surrounding slope for resized patches.
+
+**Plan the woodland** also controls the share of conifers in mixed stands and the percentage of fern patches to keep. Wet woodland, managed coppice and old-growth retain their own species rules. In the viewer, choose **Grass verge** or **Woodland track** to inspect variants from matching stations on the generated routes.
+
+**Prepare assets** can rebuild the meadow kit itself. Choose **Rebuild from the meadow recipe**, then adjust tall-grass height or grass dryness. Dryness blends living blade colours toward the producer’s straw palette at both levels of detail. The Blender recipe retains blade geometry, flower-head colours and the texture atlas for a dryness-only edit. After the bake, the studio offers the original producer archive and recipe JSON for download. Reopen the run to retrieve them later. The same archive feeds regional scene composition and can be consumed independently by existing kit tools.
+
+![Three workflows at matched positions on the town verge and woodland track](foliage.jpg)
 
 Each successful run has its own directory under `artifacts/r077-studio/runs`. Open **Open regional viewer** for the scene or **Open run receipt** for resolved parameters, repository revisions, timings, kit and artifact digests, and the independent district checks. The viewer’s **Edit generation workflow** link returns to the graph used to build it. Copied together, `explore.html` and `workflow.html` also work offline. The offline editor saves graphs for a workstation with the generator installed.
 

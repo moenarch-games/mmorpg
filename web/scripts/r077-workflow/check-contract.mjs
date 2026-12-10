@@ -22,7 +22,7 @@ assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'ass
 assert.throws(() => compileWith(doc => { const { inputs } = doc.nodes.find(node => node.id === 'dress'); inputs[0] = inputs[1]; }), /port/i);
 assert.throws(() => compileWith(doc => { doc.nodes.push({ ...doc.nodes.find(node => node.id === 'terrain'), id: 'terrain-copy' }); }), /single region/);
 const legacy = compileWith(doc => {
-  const optional = new Set(['hamlet', 'woodland']);
+  const optional = new Set(['hamlet', 'woodland', 'groundcover']);
   doc.nodes = doc.nodes.filter(node => !optional.has(node.id));
   doc.edges = doc.edges.filter(edge => !optional.has(edge.targetPortId));
   const dress = doc.nodes.find(node => node.kind === 'r077.dress');
@@ -30,4 +30,9 @@ const legacy = compileWith(doc => {
 });
 assert.ok(!legacy.graph.nodes.some(node => node.kind === 'r077.hamlet'));
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.kind === 'r077.woodland').data.woodlandDensity = 151; }), /Woodland density/);
-console.log('Compiled current and legacy regional graphs and rejected seven invalid variants before execution.');
+assert.throws(() => compileWith(doc => {
+  const edge = doc.edges.find(edge => edge.targetPortId === 'groundcover');
+  edge.sourceNodeId = 'relief';
+  edge.sourcePortId = 'value';
+}), /Incompatible workflow connection/);
+console.log('Compiled current and legacy regional graphs and rejected eight invalid variants before execution.');

@@ -3,16 +3,16 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { readR077NodeData, r077NodeTemplates, r077StageKinds, r077UnwiredDressTools, upgradeR077WorkflowDocument } from './catalog.ts';
-import { command, prepareAssets, save, sha256, terrainWorker } from './native.mjs';
+import { assetProducts, command, prepareAssets, save, sha256, terrainWorker } from './native.mjs';
 
 export const maxDocumentBytes = 256 * 1024;
 const templates = new Map(r077NodeTemplates.map(template => [template.kind, template]));
 
 export async function loadWorkflowTools(config) {
   const load = (repo, name) => import(pathToFileURL(join(repo, 'dist', name + '.js')).href);
-  const [persistence, compiler, runtime] = await Promise.all([load(config.editor, 'persistence'),
-    load(config.editor, 'compiler'), load(config.runner, 'index')]);
-  return { ...persistence, ...compiler, ...runtime };
+  const [persistence, compiler, core, runtime] = await Promise.all([load(config.editor, 'persistence'),
+    load(config.editor, 'compiler'), load(config.editor, 'core'), load(config.runner, 'index')]);
+  return { ...persistence, ...compiler, ...runtime, analyzeWorkflowEditorPortTypes: core.analyzeWorkflowEditorPortTypes };
 }
 
 export function compileDocument(text, tools) {
@@ -41,6 +41,8 @@ export function compileDocument(text, tools) {
   for (const kind of r077StageKinds) {
     if (document.nodes.filter(n => n.kind === kind).length !== 1) throw new Error('A single region needs one ' + templates.get(kind).label + ' stage');
   }
+  const incompatible = tools.analyzeWorkflowEditorPortTypes(document).find(item => item.type === 'incompatible-port-type');
+  if (incompatible) throw new Error('Incompatible workflow connection: ' + incompatible.message);
   const graph = tools.compileWorkflowEditorDocument(document);
   for (const node of document.nodes) {
     const parameters = {};
@@ -65,6 +67,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
   await mkdir(stage);
   let worker;
   let publicRoot;
+  let products = [];
   const measurements = {};
   const runner = tools.createWorkflowRunner();
   const revisions = {};
@@ -88,8 +91,8 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
         let port, value;
         if (kind === 'r077.number') {
           port = 'value'; value = data.value;
-        } else if (kind === 'r077.hamlet' || kind === 'r077.woodland') {
-          port = kind === 'r077.hamlet' ? 'hamlet' : 'woodland';
+        } else if (['r077.hamlet', 'r077.woodland', 'r077.groundcover'].includes(kind)) {
+          port = kind.slice('r077.'.length);
           value = { kind, ...data };
         } else if (kind === 'r077.terrain') {
           worker = terrainWorker(config, stage);
@@ -97,14 +100,19 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
         } else if (kind === 'r077.assets') {
           const prepared = await prepareAssets(config, stage, data, onEvent);
           publicRoot = prepared.publicRoot;
-          port = 'assets'; value = { kind, sources: prepared.sources };
+          products = assetProducts(prepared.sources);
+          port = 'assets'; value = { kind, sources: prepared.sources, products };
         } else if (kind === 'r077.dress') {
           if (!worker || !publicRoot || inputs.terrain.kind !== 'r077.terrain' || inputs.assets.kind !== 'r077.assets') {
             throw new Error('Dressing requires the prepared terrain and assets');
           }
-          parameters = { ...data, hamletSize: inputs.hamlet?.hamletSize ?? r077UnwiredDressTools.hamletSize,
-            fencedYards: inputs.hamlet?.fencedYards ?? true, includeTower: inputs.hamlet?.includeTower ?? true,
-            includeHut: inputs.hamlet?.includeHut ?? true, woodlandDensity: inputs.woodland?.woodlandDensity ?? r077UnwiredDressTools.woodlandDensity, shrubBudget: inputs.woodland?.shrubBudget ?? r077UnwiredDressTools.shrubBudget };
+          parameters = { ...r077UnwiredDressTools, ...data, fencedYards: true, includeTower: true, includeHut: true };
+          for (const input of ['hamlet', 'woodland', 'groundcover']) {
+            if (inputs[input]) {
+              const { kind: planKind, ...settings } = inputs[input];
+              Object.assign(parameters, readR077NodeData(planKind, settings));
+            }
+          }
           port = 'candidate'; value = { kind: 'r077.candidate', ...await worker.stage({ kind: 'dress', public: publicRoot, ...parameters }) };
         } else if (kind === 'r077.verify') {
           const checks = await command(['uv', 'run', config.checker, stage, '--public', publicRoot], { cwd: config.repo });
@@ -124,7 +132,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
       throw new Error('The saved workflow did not produce the region viewer');
     }
     await save(join(stage, 'workflow.json'), file);
-    await save(join(stage, 'workflow.receipt.json'), { evidence, measurements, revisions, documentSha256: sha256(await readFile(join(stage, 'workflow.json'))) });
+    await save(join(stage, 'workflow.receipt.json'), { evidence, measurements, revisions, assetOutputs: products, documentSha256: sha256(await readFile(join(stage, 'workflow.json'))) });
     await Bun.write(join(stage, 'workflow.html'), author(file));
     await worker?.close();
     worker = undefined;

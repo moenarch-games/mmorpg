@@ -13,7 +13,7 @@ import { assetSources, type SourceEntry } from './asset-sources';
 type Working = { id: string; kind: string; x: number; z: number; grade: number; yaw: number; radius: number };
 type HamletBuilding = { id: string; kind: 'house' | 'hut' | 'tower'; position: Point; approach: Point; walkFromRoad: Point[] };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { hamlet?: Hamlet; shrubInstances?: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; vergePatchesByAsset: Record<string, number>; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -126,6 +126,7 @@ async function explore() {
     label: buildingLabels[building.kind] + (building.kind === 'house' ? ' ' + Number(building.id.split('-').at(-1)) : ''),
   }] as const));
   if (hamlet) choices('Quarry hamlet', [...buildings].map(([id, entry]) => [entry.label, id]));
+  choices('Foliage', [['Grass verge', 'grass-verge'], ['Woodland track', 'woodland-track']]);
   choices('Residents', people.map(({person}) => [person.name + ' · ' + person.role, person.id]));
   select.add(new Option('Spline detail', 'bend'));
   for (const site of candidate.sites) {
@@ -154,7 +155,7 @@ async function explore() {
   document.querySelector<HTMLButtonElement>('#walk-forward')!.onclick = () => stepRoute(3);
   let destination = '';
   let tourLabel = 'Follow haul track';
-  let active = routes[0];
+  let active: ReturnType<typeof walkingRoute> | undefined = routes[0];
   const draw = () => {
     sky.position.copy(camera.position);
     for (const {mesh, meadow} of forest) {
@@ -241,6 +242,33 @@ async function explore() {
     progress.hidden = true;
     showConversation(select.value);
     atmosphere(select.value === 'chamber');
+    if (select.value === 'grass-verge' || select.value === 'woodland-track') {
+      // Anchor review cameras to the network so variants can be inspected from the same station.
+      if (select.value === 'grass-verge') {
+        const street = walkingRoute(town.streets[0]!);
+        const here = street.at(street.length * 0.25);
+        const heading = street.at(street.length * 0.25 + 1).sub(here).setY(0).normalize();
+        const towardsVerge = new Vector3(-heading.z, 0, heading.x);
+        const eye = here.clone().addScaledVector(towardsVerge, 2).addScaledVector(heading, -1.5);
+        eye.y += 1.2;
+        const target = here.addScaledVector(towardsVerge, 6);
+        target.y += .30;
+        place(target, eye.sub(target));
+        const count = Object.values(candidate.scene.vergePatchesByAsset).reduce((a, b) => a + b, 0);
+        status.textContent = 'Town verge · ' + count.toLocaleString() + ' meadow patches across the district';
+      } else {
+        const line = tracks[Math.min(3, tracks.length - 1)]!;
+        const eye = new Vector3(...line[Math.round((line.length - 1) * 0.585)]!).add(eyeHeight);
+        const target = new Vector3(...line[Math.round((line.length - 1) * 0.555)]!).add(eyeHeight);
+        place(target, eye.sub(target));
+        status.textContent = 'Woodland track · ' + candidate.scene.treeInstances.toLocaleString() + ' trees · '
+          + candidate.scene.understoryInstances.toLocaleString() + ' fern patches across the district';
+      }
+      active = undefined;
+      travel.disabled = true;
+      travel.textContent = 'Follow haul track';
+      return;
+    }
     const resident = people.find(p => p.person.id === select.value);
     const hamletView = buildings.get(select.value);
     if (hamletView) {

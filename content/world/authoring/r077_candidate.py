@@ -10,6 +10,7 @@ import numpy as np
 
 import atlas
 import atlas_gis
+from r077_groundcover import GrassProfile
 from r077_parameters import DEFAULT_MEADOW_BUDGET, DEFAULT_RELIEF_AMPLITUDE
 
 
@@ -281,7 +282,8 @@ def prepare_candidate(works_seed, relief_amplitude, public):
 
 def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget, *,
                       hamlet_size=0, woodland_density=100, shrub_budget=0,
-                      fenced_yards=True, include_tower=True, include_hut=True):
+                      fenced_yards=True, include_tower=True, include_hut=True,
+                      grass_profile=GrassProfile(), conifer_share=25, fern_density=100):
     """Dress a verified terrain candidate and publish its ordinary review artifact set."""
     from r077_map import render_map, render_track_detail
     from r077_scene import build_scene
@@ -296,7 +298,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         stage = Path(directory)
         scene = build_scene(shaped, land, vegetation_seed, stage, public, asset_tooling, meadow_budget=meadow_budget,
                             hamlet_size=hamlet_size, woodland_density=woodland_density, shrub_budget=shrub_budget,
-                            fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut)
+                            fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut,
+                            grass_profile=grass_profile, conifer_share=conifer_share, fern_density=fern_density)
         if hamlet := scene.get("hamlet"):
             from r077_residents import street_route
             for structure in hamlet["structures"]:
@@ -319,6 +322,13 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
             parameters["woodlandDensity"] = woodland_density
         if shrub_budget:
             parameters["shrubBudget"] = shrub_budget
+        if grass_profile != GrassProfile():
+            parameters["groundcover"] = {"grassDensity": grass_profile.density, "grassMix": grass_profile.mix,
+                                         "flowersEnabled": grass_profile.flowers_enabled, "grassPatchScale": grass_profile.patch_scale}
+        if conifer_share != 25:
+            parameters["coniferShare"] = conifer_share
+        if fern_density != 100:
+            parameters["fernDensity"] = fern_density
         if parameters:
             report["parameters"] = parameters
         district = land["district"]
@@ -337,9 +347,12 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
 
 def build_candidate(args):
     out = artifact_destination(args.out)
+    grass = GrassProfile(density=args.grass_density, mix=args.grass_mix, flowers_enabled=args.flowers_enabled,
+                        patch_scale=args.grass_patch_scale)
     prepared = prepare_candidate(args.seed, args.relief_amplitude, args.public)
     report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget,
                                hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,
-                               fenced_yards=args.fenced_yards, include_tower=args.include_tower, include_hut=args.include_hut)
+                               fenced_yards=args.fenced_yards, include_tower=args.include_tower, include_hut=args.include_hut,
+                               grass_profile=grass, conifer_share=args.conifer_share, fern_density=args.fern_density)
     print(f"Built {out} with {len(report['sites'])} workings and {report['verification']['uniqueTrackMetres']} m of haul track")
     return 0

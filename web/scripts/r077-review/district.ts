@@ -3,7 +3,7 @@ import { AnimationClip, AnimationMixer, Box3, LinearInterpolant, Object3D, Vecto
 export type Point = [number, number, number];
 type Resident = { rig: 'male' | 'female'; id: string; name: string; role: string; dialogue: string; route: Point[] };
 export type District = {
-  town: { x: number; height: number; z: number; buildings: unknown[] };
+  town: { x: number; height: number; z: number; buildings: unknown[]; streets: Point[][] };
   cave: { mouth: Point; lantern: Point; chamber: Point; summit: Point; direction: [number, number]; mouthIndex: number;
     path: Point[]; summitPath: Point[]; minHeadroomMetres: number };
   residents: Resident[]; townToChamber: Point[]; townToChamberMetres: number;
