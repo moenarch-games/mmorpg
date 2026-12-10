@@ -67,6 +67,16 @@ A successful Studio run provides the tree archive and the complete resolved spec
 bun scripts/build-greyhaven-trees.ts --simulated-only --recipe recipe.json --out dist/replayed-woodland
 ```
 
+## Kitchen gardens
+
+**Fit a kitchen garden** takes a hamlet plan and attaches a plot to a fitted house. **Bed pairs** selects one, two or three pairs of the released Greyhaven cabbage and carrot bed. Set it to zero or connect the hamlet straight to the dressing stage to omit the plot. The generator fits a break in the rail fence to the approach, leaves working space between the beds, and keeps the household path connected to the existing road. The published vegetable bed includes its crops as one model. Crop growth and harvesting belong to the game.
+
+![The kitchen garden viewed from its gate with the longhouse behind it](kitchen-garden.jpg)
+
+The default four-bed plot occupies 29.45 m² and has 1.83 m of measured gate clearance. Choose **Vegetable beds** or **Garden gate** to inspect the site or walk there from the road. Spacing the beds around a working path gives access to the plants without crossing the planted soil. [Raised bed layout guidance](https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/raised-bed-gardens)
+
+The shared workbench is in [Procgen Studio](https://github.com/moritzbrantner/procgen-studio). This repository owns the R077 node catalog, execution adapter, regional viewer and release checks. From the Studio checkout, launch the adapter with `bun src/cli.mjs studio --project ../mmorpg/web/scripts/r077-workflow/project.mjs`, adding the checkout and output flags below as needed. The game-local command also accepts `--procgen-studio DIR` or `PROCGEN_STUDIO_ROOT` for a non-sibling installation.
+
 ## Woodland shrubs
 
 **Grow woodland shrubs** connects Asset Tooling’s woodland bush kit to **Prepare assets**. The seed varies the shape of the two individuals for each of the six species. **Spread multiplier** changes crown width and depth at the producer while retaining each species’ authored height. **Plan the woodland** controls how many bushes the region can place. Disconnect the growth node to use Greyhaven's original nature-kit shrubs.

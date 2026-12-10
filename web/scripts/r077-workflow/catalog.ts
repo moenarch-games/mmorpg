@@ -14,7 +14,7 @@ export const r077StageKinds = [
 ] as const;
 const dressToolIds = ["hamlet", "woodland", "groundcover"] as const;
 export const r077ToolKinds = dressToolIds.map((id) => `r077.${id}` as const);
-export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.growth", "r077.shrubGrowth", "r077.number"] as const;
+export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.garden", "r077.growth", "r077.shrubGrowth", "r077.number"] as const;
 export type R077NodeKind = (typeof r077NodeKinds)[number];
 
 const grassMixOptions = [
@@ -63,6 +63,7 @@ export type R077NodeData = {
   "r077.dress": { vegetationSeed: number; meadowBudget: number };
   "r077.verify": Record<string, never>;
   "r077.viewer": { shingleVariation: number };
+  "r077.garden": { bedPairs: number };
   "r077.growth": { seedOffset: number; branchAngleMultiplier: number };
   "r077.shrubGrowth": { seedOffset: number; spreadMultiplier: number };
   "r077.hamlet": {
@@ -117,6 +118,7 @@ const defaults: R077NodeData = {
   "r077.dress": { vegetationSeed: 733177, meadowBudget: 3200 },
   "r077.verify": {},
   "r077.viewer": { shingleVariation: 0.6 },
+  "r077.garden": { bedPairs: 2 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
   "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
@@ -331,6 +333,18 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     inspectorFields: [
       numberField("seedOffset", "Growth seed offset", 0, 10000, "Vary shrub growth seeds.", -10000),
       numberField("spreadMultiplier", "Spread multiplier", 1, 1.35, "Scale the shrub canopy spread.", 0.75),
+    ],
+  },
+  "r077.garden": {
+    id: "r077.garden",
+    kind: "r077.garden",
+    label: "Fit a kitchen garden",
+    category: "District tools",
+    data: defaults["r077.garden"],
+    inputs: [port("hamlet"), inputNumber("bedPairs", "Bed pairs")],
+    outputs: [port("hamlet")],
+    inspectorFields: [
+      numberField("bedPairs", "Bed pairs", 2, 3, "Place one vegetable bed on each side of the garden path per pair. Zero omits the garden."),
     ],
   },
   "r077.hamlet": {
@@ -565,6 +579,7 @@ const decoders: {
     seedOffset: numberValue(data.seedOffset, "Shrub growth seed offset", 10000, true, -10000),
     spreadMultiplier: numberValue(data.spreadMultiplier, "Spread multiplier", 1.35, false, 0.75),
   }),
+  "r077.garden": (data) => ({ bedPairs: numberValue(data.bedPairs, "Bed pairs", 3, true) }),
   "r077.hamlet": (data) => {
     const form = houseForms.find(option => option.value === data.houseForm);
     if (!form) throw new RangeError("Choose a house form.");
@@ -671,7 +686,8 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
       node("r077.growth", "growth", 24, 268),
       node("r077.shrubGrowth", "shrub-growth", 24, 450),
       node("r077.assets", "assets", 368, 267),
-      node("r077.hamlet", "hamlet", 368, 504, { houseAttachment: "side-porch", houseEntry: "family", houseFloor: "planks" }),
+      node("r077.hamlet", "hamlet", 24, 628, { houseAttachment: "side-porch", houseEntry: "family", houseFloor: "planks" }),
+      node("r077.garden", "garden", 368, 504),
       node("r077.woodland", "woodland", 368, 680),
       node("r077.groundcover", "groundcover", 368, 856),
       node("r077.number", "meadow", 368, 1032, { value: maxMeadowBudget }, "Meadow budget"),
@@ -711,8 +727,15 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
         targetPortId: "assets",
       },
       {
-        id: "hamlet-to-dress",
+        id: "hamlet-to-garden",
         sourceNodeId: "hamlet",
+        sourcePortId: "hamlet",
+        targetNodeId: "garden",
+        targetPortId: "hamlet",
+      },
+      {
+        id: "garden-to-dress",
+        sourceNodeId: "garden",
         sourcePortId: "hamlet",
         targetNodeId: "dress",
         targetPortId: "hamlet",

@@ -148,6 +148,11 @@ try {
   await offline.getByRole("option", { name: "Slate", exact: true }).click();
   await offline.getByLabel("House seed *", { exact: true }).fill("773");
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
+  await offline.getByRole("button", { name: "Fit a kitchen garden", exact: true }).click();
+  const beds = offline.getByLabel("Bed pairs *", { exact: true });
+  assert.equal(await beds.inputValue(), "2");
+  await beds.fill("3");
+  await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Build the viewer", exact: true }).click();
   const shingleVariation = offline.getByLabel("Shingle variation *", { exact: true });
   assert.equal(await shingleVariation.inputValue(), "0.6");
@@ -186,6 +191,7 @@ try {
   const download = await downloading;
   const saved = await readFile((await download.path())!);
   const file = JSON.parse(saved.toString());
+  assert.equal(file.document.nodes.find((node: { id: string }) => node.id === "garden").data.bedPairs, 3);
   assert.equal(file.document.nodes.find((node: { id: string }) => node.id === "viewer").data.shingleVariation, 0);
   assert.equal(
     file.document.nodes.find((node: { id: string }) => node.id === "relief").data.value,
