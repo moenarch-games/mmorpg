@@ -56,8 +56,10 @@ const kits = [
   { key: 'greyhaven.terrain', mode: 'terrainMaterial', script: 'build-greyhaven-terrain.ts',
     recipe: data => ({ layers: { forest: { normalScale: data.forestNormalScale } } }) },
   { key: 'greyhaven-meadow.kit' },
-  { key: 'greyhaven-trees.kit', generatedTrees: true },
-  { key: 'woodland-bushes.kit', generatedShrubs: true },
+  { key: 'greyhaven-trees.kit', growthInput: 'growth', script: 'build-greyhaven-trees.ts',
+    workspace: 'greyhaven-trees', args: ['--simulated-only'], settings: value => ({ seedOffset: value.seedOffset, branchAngleMultiplier: value.branchAngleMultiplier }) },
+  { key: 'woodland-bushes.kit', growthInput: 'shrubGrowth', script: 'build-woodland-bushes.ts',
+    workspace: 'woodland-bushes', args: [], settings: value => ({ seedOffset: value.seedOffset, spreadMultiplier: value.spreadMultiplier }) },
 ];
 
 // Paths are relative to the completed run and name archives produced by the kit CLIs.
@@ -80,8 +82,9 @@ export function houseProducts(houses = []) {
 // A private release tree overrides only kits rebuilt by this workflow. Other
 // kits resolve to the original fetched files and keep their producer identities.
 export async function prepareAssets(config, out, data, report, growth, shrubGrowth) {
-  const activeKits = kits.filter(kit => (!kit.generatedTrees || growth) && (!kit.generatedShrubs || shrubGrowth));
-  const selected = activeKits.filter(kit => kit.generatedTrees || kit.generatedShrubs || (kit.mode && data[kit.mode] === 'rebuild'));
+  const growthInputs = { growth, shrubGrowth };
+  const activeKits = kits.filter(kit => !kit.growthInput || growthInputs[kit.growthInput]);
+  const selected = activeKits.filter(kit => kit.growthInput || (kit.mode && data[kit.mode] === 'rebuild'));
   let publicRoot = config.public;
   if (selected.length) {
     publicRoot = join(out, 'assets', 'public');
@@ -103,23 +106,14 @@ export async function prepareAssets(config, out, data, report, growth, shrubGrow
       const bundle = join(out, 'assets', kit.key);
       await mkdir(bundle, { recursive: true });
       const recipeFile = join(bundle, 'recipe.json');
-      if (kit.generatedTrees) {
-        const settings = { seedOffset: growth.seedOffset, branchAngleMultiplier: growth.branchAngleMultiplier };
+      if (kit.growthInput) {
         const settingsFile = join(bundle, 'growth-settings.json');
-        await save(settingsFile, settings);
-        const workspace = join(config.out, '.asset-workspaces', 'greyhaven-trees');
+        await save(settingsFile, kit.settings(growthInputs[kit.growthInput]));
+        const workspace = join(config.out, '.asset-workspaces', kit.workspace);
         await mkdir(workspace, { recursive: true });
-        await command(['flock', join(workspace, '.build.lock'), 'bun', join(import.meta.dir, 'grow-trees.mjs'),
-          config.assets, workspace, settingsFile, bundle], { cwd: config.repo }, line => {
-          if (line.startsWith('[greyhaven-trees] ')) report(line.slice('[greyhaven-trees] '.length));
-        });
-      } else if (kit.generatedShrubs) {
-        const settingsFile = join(bundle, 'growth-settings.json');
-        await save(settingsFile, { seedOffset: shrubGrowth.seedOffset, spreadMultiplier: shrubGrowth.spreadMultiplier });
-        const workspace = join(config.out, '.asset-workspaces', 'woodland-bushes');
-        await mkdir(workspace, { recursive: true });
-        await command(['flock', join(workspace, '.build.lock'), 'bun', join(import.meta.dir, 'grow-shrubs.mjs'),
-          config.assets, workspace, settingsFile, bundle], { cwd: config.repo }, report);
+        await command(['flock', join(workspace, '.build.lock'), 'bun', join(import.meta.dir, 'grow-kit.mjs'),
+          config.assets, workspace, settingsFile, bundle, kit.script, kit.key, ...kit.args],
+        { cwd: config.repo }, report);
       } else {
         await save(recipeFile, kit.recipe(data));
         const tmp = await mkdtemp(join(bundle, 'tmp-'));
