@@ -1,3 +1,4 @@
+import { applyGrownTreeMaterials } from './tree-materials';
 import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { applyGroundSampling } from './ground';
@@ -12,9 +13,10 @@ import { conversations } from './conversations';
 import { assetSources, type SourceEntry } from './asset-sources';
 
 type Working = { id: string; kind: string; x: number; z: number; grade: number; yaw: number; radius: number };
-type HamletBuilding = { id: string; kind: 'house' | 'hut' | 'tower'; position: Point; approach: Point; walkFromRoad: Point[] };
+type GrownTree = { path: string; unscaledHeight: number; seasons: number; leafyShoots: number; species: string; model: string; position: Point; scale: Point; inspectionStand: boolean };
+type HamletBuilding = { node: string; houseForm?: string; id: string; kind: 'house' | 'hut' | 'tower'; position: Point; approach: Point; walkFromRoad: Point[] };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -84,6 +86,7 @@ async function explore() {
       forest.push({ mesh: object, meadow });
     }
   });
+  const grownTreeMaterials = applyGrownTreeMaterials(region, candidate.scene.grownTrees ?? []);
   applyGroundSampling(region);
   scene.add(region);
   const grassPreview = await reviewGrass(grass, scene);
@@ -127,9 +130,14 @@ async function explore() {
   const buildingLabels = { house: 'Quarry house', hut: 'Working hut', tower: 'Lookout tower' };
   const buildings = new Map(hamlet?.structures.map(building => ['hamlet-' + building.id, {
     building, route: walkingRoute(building.walkFromRoad),
-    label: buildingLabels[building.kind] + (building.kind === 'house' ? ' ' + Number(building.id.split('-').at(-1)) : ''),
+    label: (building.houseForm ? building.houseForm.charAt(0).toUpperCase() + building.houseForm.slice(1) : buildingLabels[building.kind]) + (building.kind === 'house' ? ' ' + Number(building.id.split('-').at(-1)) : ''),
   }] as const));
   if (hamlet) choices('Quarry hamlet', [...buildings].map(([id, entry]) => [entry.label, id]));
+  const stand = new Map<string, GrownTree>((candidate.scene.grownTrees ?? []).filter(tree => tree.inspectionStand)
+    .map(tree => ['grown-' + tree.model.split('.').at(-1), tree] as const));
+  if (stand.size) {
+    choices('Grown woodland', Array.from(stand, ([id, tree]) => [tree.model.split('.').at(-1)!, id]));
+  }
   choices('Foliage', [['Grass verge', 'grass-verge'], ['Woodland track', 'woodland-track']]);
   choices('Residents', people.map(({person}) => [person.name + ' · ' + person.role, person.id]));
   select.add(new Option('Spline detail', 'bend'));
@@ -157,6 +165,27 @@ async function explore() {
   station.oninput = () => { distance = station.valueAsNumber; previous = performance.now(); if (!moving) lookAlongRoute(); };
   document.querySelector<HTMLButtonElement>('#walk-back')!.onclick = () => stepRoute(-3);
   document.querySelector<HTMLButtonElement>('#walk-forward')!.onclick = () => stepRoute(3);
+  const isolate = document.querySelector<HTMLInputElement>('#isolate-asset')!;
+  const isolateLabel = document.getElementById('isolate-label')!;
+  const hiddenDuringStudy = new Set<typeof region.children[number]>();
+  function updateIsolation() {
+    for (const child of hiddenDuringStudy) child.visible = true;
+    hiddenDuringStudy.clear();
+    const tree = stand.get(select.value);
+    const building = buildings.get(select.value)?.building;
+    const specimen = region.children.find(child =>
+      (tree && child.userData.publishedScene === tree.path) || (building && child.userData.name === building.node));
+    isolateLabel.hidden = !specimen;
+    if (!specimen) isolate.checked = false;
+    if (specimen && isolate.checked) {
+      for (const child of region.children) {
+        if (child !== specimen && child.visible) {
+          hiddenDuringStudy.add(child);
+          child.visible = false;
+        }
+      }
+    }
+  }
   let destination = '';
   let tourLabel = 'Follow haul track';
   let active: ReturnType<typeof walkingRoute> | undefined = routes[0];
@@ -169,7 +198,7 @@ async function explore() {
       if (meadow) mesh.visible = distance2 < (60 + (mesh.boundingSphere?.radius ?? 0)) ** 2;
       mesh.castShadow = distance2 < (meadow ? 75 : 280) ** 2;
     }
-    grassPreview.render(renderer, camera, outdoors);
+    grassPreview.render(renderer, camera, outdoors, !isolate.checked);
   };
   grassPreview.onChange(draw);
   controls.addEventListener('change', draw);
@@ -239,6 +268,7 @@ async function explore() {
   }
   const compare = document.querySelector<HTMLButtonElement>('#open-fit')!;
   function focus() {
+    updateIsolation();
     compare.hidden = select.value !== 'bend';
     destination = '';
     tourLabel = 'Follow haul track';
@@ -247,6 +277,28 @@ async function explore() {
     progress.hidden = true;
     showConversation(select.value);
     atmosphere(select.value === 'chamber');
+    const specimen = stand.get(select.value);
+    if (specimen) {
+      const root = new Vector3(...specimen.position);
+      let nearest = tracks[0]![0]!;
+      const groundDistance = ([x,,z]: Point) => (root.x - x) ** 2 + (root.z - z) ** 2;
+      for (const track of tracks) for (const station of track) {
+        if (groundDistance(station) < groundDistance(nearest)) nearest = station;
+      }
+      const towardRoad = new Vector3(...nearest).sub(root).setY(0).normalize();
+      const height = specimen.unscaledHeight * specimen.scale[1];
+      const target = root.clone().add(new Vector3(0, height * 0.53, 0));
+      const distance = height * 0.66 / Math.tan(camera.fov * Math.PI / 360);
+      const eye = root.clone().addScaledVector(towardRoad, distance);
+      eye.y = Math.max(root.y + height * 0.4, nearest[1] + 3);
+      place(target, eye.sub(target));
+      status.textContent = specimen.model + ' · ' + specimen.seasons + ' growth seasons · '
+        + specimen.leafyShoots.toLocaleString() + ' leafy shoots · ' + height.toFixed(1) + ' m';
+      active = undefined;
+      travel.disabled = true;
+      travel.textContent = 'Follow haul track';
+      return;
+    }
     if (select.value === 'grass-verge' || select.value === 'woodland-track') {
       // Anchor review cameras to the network so variants can be inspected from the same station.
       if (select.value === 'grass-verge') {
@@ -365,6 +417,10 @@ async function explore() {
     }
   }
   travel.onclick = () => {
+    if (isolate.checked) {
+      isolate.checked = false;
+      updateIsolation();
+    }
     if (moving) { focus(); return; }
     if (!destination && !select.value.startsWith('track-')) {
       const site = candidate.sites.find(s => s.id === select.value);
@@ -417,6 +473,10 @@ async function explore() {
   });
   const linkedView = location.hash.slice(1);
   select.value = [...select.options].some(option => option.value === linkedView) && linkedView ? linkedView : 'town';
+  isolate.onchange = () => {
+    updateIsolation();
+    draw();
+  };
   select.onchange = focus;
   controls.addEventListener('start', () => { if (moving) stop(); });
   function resize() {
@@ -471,7 +531,7 @@ async function explore() {
         if (nearTown) {
           for (const p of people) p.advance(elapsed, !moving && p.person.id === select.value);
         }
-        if (!moving && (nearTown || grassPreview.animates())) { draw(); }
+        if (!moving && (nearTown || grassPreview.animates() || (outdoors && grownTreeMaterials && select.value.startsWith('grown-')))) { draw(); }
       }
     }
     requestAnimationFrame(animatePeople);
