@@ -447,13 +447,26 @@ def _add_supplemental_trees(scene, surface, grid, outline, canopy, canopy_radii,
 
 def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protected, outside_hamlet, rng, budget,
                 *, radii, specimens):
-    # Use one draw order independent of the requested cap. Successive budgets add
-    # to the same branches of the margin instead of redistributing the existing shrubs.
-    anchors = np.repeat(canopy, 3, axis=0)
-    rng.shuffle(anchors)
+    # Use one draw order independent of the requested cap. Keep the historical
+    # scatter for older workflows and try multiple neighbours per new kit anchor.
+    if radii is None:
+        anchors = np.repeat(canopy, 3, axis=0)
+        rng.shuffle(anchors)
+    else:
+        anchors = canopy[rng.permutation(len(canopy))[:1600]]
     angles = rng.uniform(-np.pi, np.pi, len(anchors))
     distances = rng.uniform(2.8, 7.5, len(anchors))
-    x, z = (anchors + distances[:, None] * np.column_stack((np.cos(angles), np.sin(angles)))).T
+    centers = anchors + distances[:, None] * np.column_stack((np.cos(angles), np.sin(angles)))
+    if radii is None:
+        x, z = centers.T
+        group_sizes = None
+    else:
+        attempts = 32
+        angles = rng.uniform(-np.pi, np.pi, (len(centers), attempts))
+        distances = 5.2 * np.sqrt(rng.random(angles.shape))
+        offsets = distances[..., None] * np.stack((np.cos(angles), np.sin(angles)), axis=-1)
+        x, z = (centers[:, None, :] + offsets).reshape(-1, 2).T
+        group_sizes = rng.integers(3, 7, len(centers))
     points = shapely.points(x, z)
     stems = shapely.STRtree(shapely.points(canopy))
     if radii is None:
@@ -463,8 +476,8 @@ def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protecte
     else:
         keys, habitats = shrub_habitat(surface, grid, stems, points, x, z, rng)
         assets = [(SHRUB_KIT, key, radii[key]) for key in keys]
-    sizes = rng.uniform(0.7, 1.15, len(anchors))
-    yaws = rng.uniform(-np.pi, np.pi, len(anchors))
+    sizes = rng.uniform(0.7, 1.15, len(points))
+    yaws = rng.uniform(-np.pi, np.pi, len(points))
     footprints = sizes * np.asarray([radius for _, _, radius in assets])
     woodland_cover = (1, 3) if radii is None else (1, 3, 4)
     valid = _dry_crowns(surface, grid, outline, x, z, footprints, woodland_cover=woodland_cover)
@@ -475,42 +488,80 @@ def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protecte
     near_stem = stems.query(points[indices], predicate="dwithin", distance=footprints[indices] + 0.9)[0]
     valid[indices[near_stem]] = False
 
-    batches = defaultdict(list)
-    occupied = np.empty((budget, 3))
-    inspected = set()
-    counts = defaultdict(int)
-    count = 0
-    for i in np.flatnonzero(valid):
-        radius = footprints[i]
-        if route_distance2(x[i], z[i]) < (3.2 + radius) ** 2:
-            continue
-        if np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + radius):
-            continue
-        existing = occupied[:count]
-        if np.any(np.hypot(x[i] - existing[:, 0], z[i] - existing[:, 1]) < radius + existing[:, 2] + 0.8):
-            continue
-        size = sizes[i]
-        kit, key, _ = assets[i]
-        name = f"Shrub margin {key}"
-        if specimens is not None and (species := key.removeprefix(SHRUB_KIT + ".").rsplit("-", 1)[0]) not in inspected:
-            inspected.add(species)
-            path = f"scenery/{kit}/scenes/{key}/default.gltf"
-            node = f"{name} / default"
-            position = [float(x[i]), float(surface.height_at(x[i], z[i]) - 0.06 * size), float(z[i])]
-            yaw = float(yaws[i])
-            scale = [float(size)] * 3
-            scene.model(path, node, translation=position, rotation=[0, np.sin(yaw / 2), 0, np.cos(yaw / 2)], scale=scale)
-            specimens.append({"species": species, "model": key, "path": path, "node": node,
-                              "position": position, "yaw": yaw, "scale": scale,
-                              "habitat": str(habitats[i]), "crownRadius": float(radius)})
-        else:
-            batches[kit, key].append((x[i], 0, z[i], yaws[i], size, size, size))
-        counts[name] += 1
-        occupied[count] = (x[i], z[i], radius)
-        count += 1
-        if count == budget:
+    reservations = np.column_stack((x, z, footprints))
+
+    def eligible(i):
+        px, pz, radius = reservations[i]
+        return (route_distance2(px, pz) >= (3.2 + radius) ** 2 and
+                not np.any(np.hypot(px - protected[:, 0], pz - protected[:, 1]) < protected[:, 2] + radius))
+
+    def no_overlap(i, placed):
+        px, pz, radius = reservations[i]
+        others = reservations[placed]
+        return not np.any(np.hypot(px - others[:, 0], pz - others[:, 1]) < radius + others[:, 2] + 0.8)
+
+    def choose():
+        placed = []
+        if group_sizes is not None:
+            # Give each group its own pocket of the canopy margin. Accept an
+            # entire group before consuming the budget, even for the final prefix.
+            accepted_centers = []
+            for group, target in enumerate(group_sizes):
+                if accepted_centers and np.any(np.linalg.norm(centers[accepted_centers] - centers[group], axis=1) < 12):
+                    continue
+                start = group * attempts
+                kept = []
+                for i in np.flatnonzero(valid[start:start + attempts]) + start:
+                    if eligible(i) and no_overlap(i, placed) and no_overlap(i, kept):
+                        kept.append(i)
+                        if len(kept) == target:
+                            break
+                if len(kept) >= 3:
+                    accepted_centers.append(group)
+                    placed.extend(kept)
+                    yield kept
+        # A small or fragmented tract may only have room for individual bushes.
+        for i in np.flatnonzero(valid):
+            if eligible(i) and no_overlap(i, placed):
+                placed.append(i)
+                yield [i]
+
+    # Trim only the final pocket. Specimens describe the members actually
+    # placed, even when the budget cuts a full pocket down to one shrub.
+    pockets = []
+    remaining = budget
+    for pocket in choose():
+        pockets.append(pocket[:remaining])
+        remaining -= len(pockets[-1])
+        if not remaining:
             break
 
+    batches = defaultdict(list)
+    inspected = set()
+    counts = defaultdict(int)
+    for pocket in pockets:
+        patch_positions = np.column_stack((x[pocket],
+            surface.height_at(x[pocket], z[pocket]) - 0.06 * sizes[pocket], z[pocket])).tolist() if specimens is not None else []
+        for j, i in enumerate(pocket):
+            radius = footprints[i]
+            size = sizes[i]
+            kit, key, _ = assets[i]
+            name = f"Shrub margin {key}"
+            if specimens is not None and (species := key.removeprefix(SHRUB_KIT + ".").rsplit("-", 1)[0]) not in inspected:
+                inspected.add(species)
+                path = f"scenery/{kit}/scenes/{key}/default.gltf"
+                node = f"{name} / default"
+                position = patch_positions[j]
+                yaw = float(yaws[i])
+                scale = [float(size)] * 3
+                scene.model(path, node, translation=position, rotation=[0, np.sin(yaw / 2), 0, np.cos(yaw / 2)], scale=scale)
+                specimens.append({"species": species, "model": key, "path": path, "node": node,
+                                  "position": position, "yaw": yaw, "scale": scale,
+                                  "habitat": str(habitats[i]), "crownRadius": float(radius),
+                                  "patchPositions": patch_positions})
+            else:
+                batches[kit, key].append((x[i], 0, z[i], yaws[i], size, size, size))
+            counts[name] += 1
     for (kit, key), placements in sorted(batches.items()):
         name = f"Shrub margin {key}"
         values = np.asarray(placements)
