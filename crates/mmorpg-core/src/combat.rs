@@ -229,54 +229,6 @@ impl BasicTrace {
     }
 }
 
-#[cfg(test)]
-mod contact_tests {
-    use super::*;
-    use sim_combat::trace::{StrikeTrace, TraceScale};
-
-    #[test]
-    fn contact_uses_the_first_intersecting_frame_not_a_grazing_miss() {
-        let trace = BasicTrace {
-            trace: StrikeTrace::new(
-                [0, 0],
-                [0, 0],
-                1,
-                &[[11, 1, 0, 11, 1, 0], [10, 0, 0, 10, 0, 0]],
-            ),
-            scale: TraceScale::ONE,
-        };
-        let body = PlacedHurt::from_box([0, 0, 0], [10, 10, 10]);
-        let mut work = HurtWork::default();
-        assert!(
-            trace
-                .contact(Vec3i::ZERO, 0, Some(0), &body, 0..1, &mut work)
-                .is_none()
-        );
-        let (contact, _) = trace
-            .contact(Vec3i::ZERO, 0, Some(0), &body, 0..2, &mut work)
-            .unwrap();
-        assert_eq!(contact.point, [10, 0, 0]);
-    }
-
-    #[test]
-    fn a_contact_uses_the_yaw_and_radius_that_admitted_it() {
-        let trace = BasicTrace {
-            trace: StrikeTrace::new([0, 0], [0, 100], 1, &[[0, 0, 100, 0, 0, 100]]),
-            scale: TraceScale::ONE,
-        };
-        let body = PlacedHurt::from_box([100, 0, 7], [5, 5, 5]);
-        let mut work = HurtWork::default();
-        let hit = |trace: &BasicTrace, facing, work: &mut HurtWork| {
-            trace.contact(Vec3i::ZERO, facing, Some(0), &body, 0..1, work)
-        };
-        assert!(hit(&trace, 16_384, &mut work).is_none());
-        let trace = trace.with_tolerance(2);
-        assert!(hit(&trace, 0, &mut work).is_none());
-        let (contact, _) = hit(&trace, 16_384, &mut work).unwrap();
-        assert_eq!(contact.point, [100, 0, 2]);
-    }
-}
-
 impl ZoneSimulation {
     /// Step 1: every player's queued intents in `(player id, sequence)` order.
     pub(crate) fn consume_intents(&mut self) -> Result<(), ZoneError> {
@@ -2484,5 +2436,53 @@ impl ZoneSimulation {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod contact_tests {
+    use super::*;
+    use sim_combat::trace::{StrikeTrace, TraceScale};
+
+    #[test]
+    fn contact_uses_the_first_intersecting_frame_not_a_grazing_miss() {
+        let trace = BasicTrace {
+            trace: StrikeTrace::new(
+                [0, 0],
+                [0, 0],
+                1,
+                &[[11, 1, 0, 11, 1, 0], [10, 0, 0, 10, 0, 0]],
+            ),
+            scale: TraceScale::ONE,
+        };
+        let body = PlacedHurt::from_box([0, 0, 0], [10, 10, 10]);
+        let mut work = HurtWork::default();
+        assert!(
+            trace
+                .contact(Vec3i::ZERO, 0, Some(0), &body, 0..1, &mut work)
+                .is_none()
+        );
+        let (contact, _) = trace
+            .contact(Vec3i::ZERO, 0, Some(0), &body, 0..2, &mut work)
+            .unwrap();
+        assert_eq!(contact.point, [10, 0, 0]);
+    }
+
+    #[test]
+    fn a_contact_uses_the_yaw_and_radius_that_admitted_it() {
+        let trace = BasicTrace {
+            trace: StrikeTrace::new([0, 0], [0, 100], 1, &[[0, 0, 100, 0, 0, 100]]),
+            scale: TraceScale::ONE,
+        };
+        let body = PlacedHurt::from_box([100, 0, 7], [5, 5, 5]);
+        let mut work = HurtWork::default();
+        let hit = |trace: &BasicTrace, facing, work: &mut HurtWork| {
+            trace.contact(Vec3i::ZERO, facing, Some(0), &body, 0..1, work)
+        };
+        assert!(hit(&trace, 16_384, &mut work).is_none());
+        let trace = trace.with_tolerance(2);
+        assert!(hit(&trace, 0, &mut work).is_none());
+        let (contact, _) = hit(&trace, 16_384, &mut work).unwrap();
+        assert_eq!(contact.point, [100, 0, 2]);
     }
 }
