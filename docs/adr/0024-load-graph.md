@@ -1,6 +1,6 @@
 # One load graph for every client: a shared plan with tiers, a tracker and its overlay
 
-Status: accepted (owner direction 2026-12-09, #1810). Steps 1 and 2 of 3 are implemented: the plan, the tracker, the overlays and the export (#1810), and the entry tier first (#1811, below); step 3 (#1812) completes its pipeline coverage. Atlas 6.3.i1810 records the decision.
+Status: accepted (owner direction 2026-12-09, #1810). All three steps are implemented: the plan, the tracker, the overlays and the export (#1810), the entry tier first (#1811) and the programs warmed on the picker (#1812), below; the persistent native pipeline cache waits on render-engine#391. Atlas 6.3.i1810 records the decision.
 
 ## Context
 
@@ -54,6 +54,12 @@ This step changes what is tracked and shown, not what loads when. For #1811 (own
 - **The native client prepares on the stage.** It builds the zone's scenery, static world and nature and ground libraries off the window thread from the moment the selection stage shows. Before, it did so from Enter World on. It composes the first view only once Enter World names the look and the zone's first projection has arrived.
 - **Budgets as data.** `LOAD_BUDGETS` holds today's values: background pieces in flight (1), the entry-kit padding (50 m) and the native upload share per stage frame (8 ms). The browser's `ArtPrefetch` and the native stage read them from there.
 - **Left with their own issues:** building the terrain tiles once for both Wasm modules is #1807. The WebGPU path's unit art and pipelines are not reported to the graph yet. All the WebGL 2 programs still compile on the first world frame, which #1812 covers.
+
+### Step 3: every program the entry draws, warmed on the picker (#1812)
+
+- **Programs by family.** The browser classifies each three.js program by the defines in its vertex shader: `USE_SKINNING` is skinned, `USE_BATCHING` or `USE_INSTANCING` is batched, and the rest go by name (grass, water, terrain) or count as static. Before, every program counted as static. The export lists every program created, with its features and the phase it was created in. `scripts/check-load-graph.py` reports and limits the ones created between Enter World and the first world frame.
+- **The entry's figures are warmed on the picker.** The local host's expected entry is a throwaway projection: what the selected character sees on joining, which the WebGPU world already warms with (6.3.i1455). The prebuild presents it through a throwaway unit presenter and creates its figures (residents, creatures, the viewer) hidden, through the world's own imported-model path. It then compiles them in the world's lighting passes together with the world's roots. The figures are drawn nowhere. They stay until 15 s after the world's first frame, so their programs stay alive until the world's own units hold them. Before, Enter World's prepare compiled about 35 skinned programs while the selection screen waited.
+- **The native pipeline cache is render-engine's.** render-engine creates every pipeline with `cache: None`. moritzbrantner/render-engine#391 asks for a `wgpu::PipelineCache` passed to all of them, with the bytes stored by the application. Until then a second launch gains only from the driver's own disk cache. The step 3 evidence measures that.
 
 ## Consequences
 

@@ -707,3 +707,15 @@ There was one batched GPU run, under the gpu-timing lease, in Chromium (1440×90
 | WebGL 2 | 2.5 s, 2.0 s | 2.3 s, 2.8 s | T1 49/76 and 40/76 done before, 67/73 after (all but the pipeline families no loader reports); T2 99/137 before, 137/137 after. The kits around the spawn no longer arrive after entry. Program compiles still dominate the first frame (1.2–1.8 s, #1812). |
 | WebGPU | 6.3 s, 8.9 s | 6.3 s, 7.8 s | Unchanged path: its own entry and warm-up; terrain tiles are built twice (#1807). |
 | Native (debug) | 26.6 s, 28.7 s (`immediate`) | 14.4 s, 10.5 s (`prepared`) | The scenery, static world and libraries (13–16 s, 3.5 s) are built on the stage. What remains is the composed first view (6.5–8 s) and its upload (3–5 s). |
+
+### The entry's programs warmed on the picker (#1812, 2026-12-10)
+
+This was one batched GPU run under the gpu-timing lease, in Chromium at 1440×900, WebGL 2. Runs alternated a dist without the picker's figure warm-up (`before`) and with it (`after`), each entered 6 s after Enter World was enabled. The native client was a debug build, launched twice against one fresh driver shader cache. **The timings are contaminated:** the desktop browser's GPU process ran throughout. Evidence is on the `evidence/1812-load-graph` branch; `scripts/check-load-graph.py EXPORT` reports the late programs of an export.
+
+| | Before | After |
+| --- | --- | --- |
+| WebGL 2: Enter World → playable | 2411 ms, 2297 ms | 1478 ms, 1451 ms |
+| Programs compiled by Enter World's prepare | 35 | 0 |
+| Programs compiled on the first world frame | 22 | 16 (instanced, batched and a few skinned variants) |
+| Programs warmed on the picker (skinned) | 27 | 59 |
+| Native pipeline warm-up (first launch / second launch, driver cache only) | 4961 ms | 1125 ms |
