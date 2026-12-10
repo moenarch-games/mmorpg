@@ -124,6 +124,26 @@ class HamletTest(unittest.TestCase):
             x, _, z = house["approach"]
             self.assertTrue(outline.buffer(.5).covers(shapely.Point(x, z)))
 
+    def test_family_entry_keeps_the_longhouse_flush_and_walks_into_the_gabled_recess(self):
+        fit = dict(public=PUBLIC, asset_tooling=ASSET_TOOLING, house_attachment="side-porch")
+        baseline = place_hamlet(self.grid, self.land, self.surface, 2, **fit)
+        family = place_hamlet(self.grid, self.land, self.surface, 2, house_entry="family", **fit)
+        first, gabled = family["structures"][:2]
+        self.assertNotIn("entry", first)
+        self.assertEqual(first["parts"], baseline["structures"][0]["parts"])
+        self.assertEqual(gabled["houseEntry"], "recessed")
+        self.assertEqual(gabled["houseAttachment"], "side-porch")
+        entry = gabled["entry"]
+        self.assertAlmostEqual(np.linalg.norm(np.asarray(entry["mouth"])[[0, 2]]
+                                              - np.asarray(entry["threshold"])[[0, 2]]), 1.0)
+        np.testing.assert_allclose(np.asarray(gabled["approach"])[[0, 2]], np.asarray(entry["threshold"])[[0, 2]])
+        self.assertIn(entry["mouth"], family["paths"][2][:-1])
+        self.assertEqual(family["paths"][2][-1], gabled["approach"])
+        full = shapely.Polygon(gabled["footprint"])
+        recess = shapely.Polygon(entry["footprint"])
+        self.assertTrue(full.buffer(1e-6).covers(recess))
+        self.assertLess(shapely.Polygon(gabled["enclosedFootprint"]).intersection(recess).area, 1e-6)
+
     @unittest.skipUnless((ASSET_TOOLING / "scripts/compose-published-scene.ts").is_file(),
                          "requires the Asset Tooling published composer")
     def test_house_download_replays_the_fitted_parts_in_a_local_frame(self):

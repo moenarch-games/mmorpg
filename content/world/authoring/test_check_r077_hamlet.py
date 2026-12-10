@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from check_r077_district import VerticalHits
-from check_r077_hamlet import _check_porch_contacts, check_access, check_house_geometry
+from check_r077_hamlet import _check_porch_contacts, check_access, check_house_geometry, check_recessed_entry
 
 
 class HamletWalkChecks(unittest.TestCase):
@@ -81,3 +81,41 @@ class PorchContactChecks(unittest.TestCase):
             _check_porch_contacts("fixture", roof, [post + shift], [footing + shift], VerticalHits)
         with self.assertRaisesRegex(ValueError, "not seated on its footing"):
             _check_porch_contacts("fixture", roof, [post], [footing + shift], VerticalHits)
+
+
+class RecessedEntryChecks(unittest.TestCase):
+    def setUp(self):
+        def quad(a, b, c, d):
+            return np.array([[a, b, c], [a, c, d]])
+
+        self.roof = quad([-1, 3, 0], [1, 3, 0], [1, 3, 1.3], [-1, 3, 1.3])
+        self.sides = np.concatenate([quad([x, 0, 0], [x, 3, 0], [x, 3, 1], [x, 0, 1]) for x in (-1, 1)])
+        self.blocker = quad([-1, 0, .55], [1, 0, .55], [1, 2, .55], [-1, 2, .55])
+        self.floor = quad([-.6, .065, -.1], [.6, .065, -.1], [.6, .065, 1.2], [-.6, .065, 1.2])
+        self.hinge = [-.58, .01, -.12]
+        self.item = {"node": "Test", "position": [0, 0, 0], "yaw": 0,
+                     "entry": {"mouth": [0, 0, 1], "threshold": [0, 0, 0], "depth": 1,
+                               "footprint": [[-1, 0], [1, 0], [1, 1], [-1, 1]]},
+                     "enclosedFootprint": [[-2, -2], [2, -2], [2, 1], [1, 1],
+                                           [1, 0], [-1, 0], [-1, 1], [-2, 1]],
+                     "walkFromRoad": [[0, 0, z] for z in [3, 1, .8, .6, .4, .2, 0]]}
+
+    def check_recess(self, *meshes, floor=None):
+        check_recessed_entry(self.item, np.concatenate(meshes), self.hinge, [[-2, -2], [2, 1]],
+                             VerticalHits(self.floor if floor is None else floor), VerticalHits)
+
+    def test_covered_walk_reaches_its_inset_threshold(self):
+        self.check_recess(self.roof, self.sides)
+        self.item["walkFromRoad"].pop()
+        with self.assertRaisesRegex(ValueError, "stops before the inset threshold"):
+            self.check_recess(self.roof, self.sides)
+
+    def test_rejects_vertical_barrier_under_the_roof(self):
+        with self.assertRaisesRegex(ValueError, "blocked along the walking route"):
+            self.check_recess(self.roof, self.sides, self.blocker)
+
+    def test_rejects_missing_roof_or_approach_surface(self):
+        with self.assertRaisesRegex(ValueError, "lacks a roof"):
+            self.check_recess(self.sides)
+        with self.assertRaisesRegex(ValueError, "lacks a supported walking surface"):
+            self.check_recess(self.roof, self.sides, floor=self.floor + [0, 0, 2])

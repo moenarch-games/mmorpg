@@ -37,11 +37,11 @@ def _position(surface, point):
     return [float(x), float(surface.height_at(x, z)), float(z)]
 
 
-def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, house_attachment, include_tower, include_hut):
+def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, house_attachment, house_entry, include_tower, include_hut):
     measured = {}
     plans = []
     forms = select_house_forms(house_form, house_seed, size)
-    planned = plan_houses(asset_tooling, house_requests(house_form, house_seed, size, house_roof, house_attachment))
+    planned = plan_houses(asset_tooling, house_requests(house_form, house_seed, size, house_roof, house_attachment, house_entry))
     open_angle = door_open_angle(public) if planned else 0
     for i, (lot, form, plan) in enumerate(zip(HOUSES, forms, planned), 1):
         parts, door, walls = house_parts(plan, open_angle)
@@ -50,17 +50,26 @@ def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, hous
             # between the projecting roofs and fenced yards on that side.
             u, v, turn, join = lot
             lot = (u, v + 4, turn, join)
-        plans.append((f"house-{i:02}", "house", lot, [1, 1, 1], parts, door, form, walls))
+        layout = plan["plan"]
+        entry = layout.get("entry")
+        if entry:
+            opening = shapely.box(entry["left"], entry["threshold"][2], entry["right"], entry["facadeZ"])
+            enclosure = shapely.Polygon(layout["footprint"]["enclosedOutline"])
+            if not enclosure.is_valid:
+                raise ValueError("Invalid enclosed wall outline in recessed Outpost plan")
+            entry = {**entry, "footprint": np.asarray(opening.exterior.coords)[:-1],
+                     "enclosure": np.asarray(enclosure.exterior.coords)[:-1]}
+        plans.append((f"house-{i:02}", "house", lot, [1, 1, 1], parts, door, form, walls, entry))
     if include_hut:
         templates = json.loads(OUTPOST_RECIPES.read_text())["templates"]
         parts = [{"path": path, "name": name, "position": position, "yaw": angle}
                  for path, name, position, angle in _building_parts("smithy", templates)]
         plans.append(("hut-01", "hut", (8.5, 24, -pi / 2, 3), [0.72, 0.8, 0.61], parts,
-                      (0, 2.31), None, None))
+                      (0, 2.31), None, None, None))
     if include_tower:
         plans.append(("tower-01", "tower", (0, 35, pi, 4), [0.53, 0.43, 0.53],
-                      [{"path": TOWER, "position": [0, 0, 0], "yaw": 0}], (0, 3.7), None, None))
-    for key, kind, site, scale, parts, door, form, walls in plans:
+                      [{"path": TOWER, "position": [0, 0, 0], "yaw": 0}], (0, 3.7), None, None, None))
+    for key, kind, site, scale, parts, door, form, walls, entry in plans:
         body, outline, supports, porch_cover, porch_eaves = measure_parts(public, parts, scale, measured)
         footprint = np.asarray(outline.exterior.coords)[:-1]
         if kind == "tower":
@@ -72,16 +81,17 @@ def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, hous
             bed = np.r_[_spaced(wall_ring, 0.7), np.asarray(body.exterior.coords)[:-1], [[0, 0]]]
         else:
             bed = footprint
-        yield key, kind, site, scale, parts, door, form, footprint, bed, supports, porch_cover, porch_eaves
+        yield key, kind, site, scale, parts, door, form, footprint, bed, supports, porch_cover, porch_eaves, entry
 
 
 def _lots(origin, yaw, surface, plans):
-    for key, kind, (u, v, turn, join), scale, parts, door, form, outline, bed, supports, porch_cover, porch_eaves in plans:
+    for key, kind, (u, v, turn, join), scale, parts, door, form, outline, bed, supports, porch_cover, porch_eaves, entry in plans:
         x, z = _world(*origin, yaw, (u, v))
         facing = yaw + turn
         footprint = _world(x, z, facing, outline)
         apron = _world(x, z, facing, door)
-        walk_up = _world(x, z, facing, (door[0], door[1] + 1.0))
+        facade = entry["facadeZ"] if entry else door[1]
+        walk_up = _world(x, z, facing, (door[0], facade + 1.0))
         spot = _position(surface, (x, z))
         approach = _position(surface, apron)
         heights = _height(surface, _world(x, z, facing, bed))
@@ -114,7 +124,17 @@ def _lots(origin, yaw, surface, plans):
         if supports:
             record["houseAttachment"] = "side-porch"
             record["porchFootprint"] = _world(x, z, facing, porch_cover[:-1]).tolist()
-        yield record, (walk_up, apron) if kind != "tower" else (apron,), join, float(spread)
+        branch = (walk_up, apron) if kind != "tower" else (apron,)
+        if entry:
+            mouth_x, _, mouth_z = entry["outerThreshold"]
+            mouth = _world(x, z, facing, (mouth_x, mouth_z))
+            branch = (walk_up, *_spaced(np.array([mouth, apron]), .2))
+            record["houseEntry"] = "recessed"
+            record["entry"] = {"mouth": _position(surface, mouth),
+                               "threshold": [float(apron[0]), spot[1] + entry["threshold"][1], float(apron[1])],
+                               "footprint": _world(x, z, facing, entry["footprint"]).tolist(), "depth": entry["depth"]}
+            record["enclosedFootprint"] = _world(x, z, facing, entry["enclosure"]).tolist()
+        yield record, branch, join, float(spread)
 
 
 def _fences(houses, surface):
@@ -190,10 +210,10 @@ def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans):
 
 
 def place_hamlet(grid, land, surface, size, *, public, asset_tooling, fenced_yards=True, include_tower=True, include_hut=True,
-                 house_form="mixed", house_seed=DEFAULT_HOUSE_SEED, house_roof="family", house_attachment="none"):
+                 house_form="mixed", house_seed=DEFAULT_HOUSE_SEED, house_roof="family", house_attachment="none", house_entry="flush"):
     """Fit the requested house lots and any selected supporting features by the haul track."""
     plans = list(_plans(size, public, asset_tooling, house_form, house_seed, house_roof,
-                        house_attachment, include_tower, include_hut))
+                        house_attachment, house_entry, include_tower, include_hut))
     district = land["district"]
     town, cave = district["town"], district["cave"]
     region, water = _dry_region(grid)
@@ -242,8 +262,9 @@ def place_hamlet(grid, land, surface, size, *, public, asset_tooling, fenced_yar
 def add_hamlet(scene, surface, hamlet):
     """Place the fetched Outpost, fortress and settlement assets on the fitted footprints."""
     ground = Geometry()
-    coverage = [_street(ground, surface, line, 0.95 if i == 0 else 0.73, (0.95, 0.92, 0.88))
-                for i, line in enumerate(hamlet["paths"])]
+    widths = [0.95, *(0.62 if item.get("houseEntry") == "recessed" else 0.73 for item in hamlet["structures"])]
+    coverage = [_street(ground, surface, line, width, (0.95, 0.92, 0.88))
+                for line, width in zip(hamlet["paths"], widths)]
     scene.node(TRACK_NODE, ground.mesh(scene, TRACK_NODE, alpha=np.concatenate(coverage)), extras={"terrainOverlay": True})
     scene.terrain_material(TRACK_NODE, "path")
     for item in hamlet["structures"]:
@@ -287,6 +308,7 @@ def export_houses(stage, hamlet, public, asset_tooling):
         approach = _local(item["approach"], item["position"], item["yaw"])
         data = {"schema": HOUSE_RECIPE_SCHEMA, "id": item["id"], "form": item["houseForm"],
                 **({"attachment": item["houseAttachment"]} if "houseAttachment" in item else {}),
+                **({"entryProfile": item["houseEntry"]} if "houseEntry" in item else {}),
                 "frame": HOUSE_FRAME,
                 "root": {"name": name, "scale": item["scale"]},
                 "entrance": {"hinge": hinge.round(8).tolist(), "approach": approach.round(8).tolist(),
