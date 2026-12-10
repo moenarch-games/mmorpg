@@ -1,3 +1,4 @@
+import { entranceCamera, exteriorCamera } from './house-camera';
 import { drawHousePlan, type HouseSite } from './house-plan';
 import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
@@ -141,6 +142,10 @@ async function explore() {
     label: (building.houseForm ? building.houseForm.charAt(0).toUpperCase() + building.houseForm.slice(1) : buildingLabels[building.kind]) + (building.kind === 'house' ? ' ' + Number(building.id.split('-').at(-1)) : ''),
   }] as const));
   if (hamlet) choices('Quarry hamlet', [...buildings].map(([id, entry]) => [entry.label, id]));
+  const entrances = new Map([...buildings.values()].filter(({ building }) => building.kind === 'house')
+    .map(entry => ['entry-' + entry.building.id, entry] as const));
+  if (entrances.size) choices('House entrances', [...entrances].map(([id, entry]) => [entry.label + ' entrance', id]));
+  const selectedBuilding = () => buildings.get(select.value) ?? entrances.get(select.value);
   const stand = new Map<string, GrownTree>((candidate.scene.grownTrees ?? []).filter(tree => tree.inspectionStand)
     .map(tree => ['grown-' + tree.model.split('.').at(-1), tree] as const));
   if (stand.size) {
@@ -194,18 +199,19 @@ async function explore() {
   const hiddenDuringStudy = new Set<typeof region.children[number]>();
   function selectedSpecimen() {
     const tree = stand.get(select.value);
-    const node = shrubs.get(select.value)?.node ?? buildings.get(select.value)?.building.node;
+    const node = shrubs.get(select.value)?.node ?? selectedBuilding()?.building.node;
     return region.children.find(child =>
       (node && child.userData.name === node) || (tree && child.userData.publishedScene === tree.path));
   }
   const planButton = document.querySelector<HTMLButtonElement>('#open-house-plan')!;
   const planDialog = document.querySelector<HTMLDialogElement>('#house-plan')!;
   planButton.onclick = () => {
-    const entry = buildings.get(select.value);
+    const entry = selectedBuilding();
     if (!entry?.building.footprint?.length) return;
     const site = entry.building;
     document.getElementById('house-plan-title')!.textContent = entry.label + ' · footprint';
     document.getElementById('house-plan-key')!.textContent = (site.porchFootprint?.length ? 'Ochre shows the covered porch. ' : '')
+      + (site.entry ? 'Blue shows the covered entrance recess. ' : '')
       + 'The dashed walk connects the road (square) to the entrance approach (dot).';
     drawHousePlan(document.querySelector<HTMLCanvasElement>('#house-plan-canvas')!, site);
     planDialog.showModal();
@@ -328,10 +334,10 @@ async function explore() {
   }
   function focus() {
     updateIsolation();
-    const house = buildings.get(select.value)?.building;
+    const house = selectedBuilding()?.building;
     planButton.hidden = house?.kind !== 'house' || !house.footprint?.length;
     if (shingleControls) {
-      const building = buildings.has(select.value) && selectedSpecimen();
+      const building = house && selectedSpecimen();
       shingleControls.hidden = !setShingleVariation || !(select.value === 'town' || select.value === 'town-overview'
         || (building && hasTimberShingles(building)));
     }
@@ -417,39 +423,25 @@ async function explore() {
       return;
     }
     const resident = people.find(p => p.person.id === select.value);
-    const hamletView = buildings.get(select.value);
+    const hamletView = selectedBuilding();
     if (hamletView) {
       const { building, route, label } = hamletView;
-      const target = new Vector3(...building.position);
-      const outward = new Vector3(...building.approach).sub(target);
-      outward.y = 0;
-      outward.normalize();
-      const high = building.kind === 'tower';
-      const offset = outward.clone().multiplyScalar(high ? 23 : 15);
-      // Look in from the approach and show the walls and the gate in profile.
-      offset.x += outward.z * 7;
-      offset.z -= outward.x * 7;
-      offset.y = high ? 10 : 5;
-      target.y += high ? 4 : 1.8;
-      let porch: Vector3 | undefined;
-      if (building.porchFootprint?.length) {
-        const canopy = new Box3().setFromPoints(building.porchFootprint.map(([x, z]) => new Vector3(x, target.y, z)));
-        porch = canopy.getCenter(new Vector3());
-        const front = new Vector3(Math.sin(building.yaw), 0, Math.cos(building.yaw));
-        const side = new Vector3(front.z, 0, -front.x);
-        const direction = side.dot(porch.clone().sub(target)) >= 0 ? 1 : -1;
-        offset.copy(front).multiplyScalar(12).addScaledVector(side, direction * 16);
-        offset.y = 7;
+      if (entrances.has(select.value)) {
+        const { target, offset } = entranceCamera(building, camera.aspect);
+        place(target, offset);
+        status.textContent = label + (building.entry ? ' · ' + building.entry.depth.toFixed(2) + ' m recessed entrance' : ' · flush entrance');
+      } else {
+        const { target, offset, porch } = exteriorCamera(building, building.kind === 'tower');
+        const buildingNode = selectedSpecimen();
+        place(target, buildingNode && !isolate.checked
+          ? buildingOffset(buildingNode, region, target, offset, new Vector3(...building.approach), porch)
+          : offset);
+        status.textContent = label + ' · ' + Math.round(route.length) + ' m from the haul road';
       }
-      const buildingNode = selectedSpecimen();
-      place(target, buildingNode && !isolate.checked
-        ? buildingOffset(buildingNode, region, target, offset, new Vector3(...building.approach), porch)
-        : offset);
       active = route;
       destination = select.value;
       tourLabel = 'Walk from the haul road';
       travel.textContent = tourLabel;
-      status.textContent = label + ' · ' + Math.round(route.length) + ' m from the haul road';
       showRoute();
       draw();
       return;

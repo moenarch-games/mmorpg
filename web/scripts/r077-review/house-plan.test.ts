@@ -14,3 +14,17 @@ test('drawing a turned house in its own frame retains the re-entrant corner and 
   expect(view.walk.map(round)).toEqual([[2, 8], [2, 3]]);
   expect(round(view.approach)).toEqual([2, 3]);
 });
+
+test('the recessed entrance is distinct from the covered outline on a turned footprint', () => {
+  const ring: [number, number][] = [[14, 21], [14, 19], [13, 19], [13, 21]];
+  const plan = housePlan({
+    position: [10, 0, 20], yaw: Math.PI / 2,
+    approach: [13, 0, 20], walkFromRoad: [], footprint: [[14, 17], [14, 23], [6, 23], [6, 17]],
+    enclosedFootprint: [[14, 17], [14, 19], [13, 19], [13, 21], [14, 21], [14, 23], [6, 23], [6, 17]],
+    entry: { mouth: [14, 0, 20], threshold: [13, 0, 20], depth: 1, footprint: ring },
+  });
+  const rounded = (p: number[]) => p.map(n => Math.round(n));
+  expect(plan.recess.map(rounded)).toEqual([[-1, 4], [1, 4], [1, 3], [-1, 3]]);
+  expect(plan.enclosed.length).toBe(8);
+  expect(plan.footprint.length).toBe(4);
+});
