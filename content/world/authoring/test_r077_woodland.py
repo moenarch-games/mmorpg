@@ -94,6 +94,11 @@ class WoodlandTests(unittest.TestCase):
         def transforms(batches):
             return sorted(tuple(row) for _, name, rows in batches if not name.startswith("Understory ") for row in rows)
         self.assertEqual(transforms(baseline), transforms(scene.batches))
+        replay, replay_receipt = TreePlacements(), []
+        scatter_woodland(replay, *self.args, np.random.default_rng(70), self.clearings,
+                         grown_trees=replay_receipt)
+        self.assertEqual(grown, replay_receipt)
+        self.assertEqual(scene.batches, replay.batches)
         self.assertEqual([batch for batch in baseline if batch[1].startswith("Understory ")],
                          [batch for batch in scene.batches if batch[1].startswith("Understory ")])
 

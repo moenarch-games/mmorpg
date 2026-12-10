@@ -1,0 +1,84 @@
+"""Exercise receipt, transform and baked crown corruption detection."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import numpy as np
+import shapely
+
+from check_r077_district import ReviewMesh
+from check_r077_grown_trees import check_grown_trees
+
+
+class Scene:
+    _transform = staticmethod(ReviewMesh._transform)
+
+    def __init__(self):
+        self.nodes = {"Grown oak / lod1 / 0,0": 0}
+        self.doc = {"nodes": [{"extras": {"publishedScene": PATH}, "children": [1]},
+                               {"mesh": 0}],
+                    "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}]}
+        self.matrix = np.identity(4)
+        self.vertices = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 1]])
+
+    def _named_branch(self, name):
+        yield self.doc["nodes"][1], np.identity(4)
+
+    def _instances(self, node):
+        yield self.matrix
+
+    def _values(self, index, dimension):
+        return self.vertices
+
+
+PATH = "scenery/greyhaven-trees.kit/scenes/greyhaven-trees.kit.oak/lod1.gltf"
+
+
+class GrownTreesCheck(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        file = Path(self.tmp.name) / PATH
+        file.parent.mkdir(parents=True)
+        file.write_text(json.dumps({"scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0}]}))
+        self.scene = Scene()
+        self.item = {"species": "oak", "model": "greyhaven-trees.kit.oak", "path": PATH,
+                     "position": [0, 0, 0], "yaw": 0, "scale": [1, 1, 1], "inspectionStand": False}
+        self.report = {"scene": {"grownTrees": [self.item], "treesByType": {"Grown oak": 1}}}
+        self.region = shapely.box(-10, -10, 10, 10)
+        self.obstacles = shapely.STRtree([])
+
+    def check(self):
+        return check_grown_trees(self.scene, self.report, self.region, self.obstacles, self.tmp.name)
+
+    def test_receipt_matches_scene(self):
+        self.assertIn("1 grown trees", self.check())
+
+    def test_transform_and_source_corruption_fail(self):
+        self.scene.matrix[0, 3] = 2
+        with self.assertRaisesRegex(ValueError, "transform"):
+            self.check()
+        self.scene.matrix[0, 3] = 0
+        self.scene.doc["nodes"][0]["extras"]["publishedScene"] = "wrong"
+        with self.assertRaisesRegex(ValueError, "published asset"):
+            self.check()
+
+    def test_actual_geometry_intersection_fails(self):
+        self.scene.vertices[1, 0] = 12
+        with self.assertRaisesRegex(ValueError, "protected surface"):
+            self.check()
+
+    def test_receipt_species_and_count_corruption_fail(self):
+        self.item["species"] = "beech"
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            self.check()
+        self.item["species"] = "oak"
+        self.report["scene"]["treesByType"]["Grown oak"] = 2
+        with self.assertRaisesRegex(ValueError, "counts"):
+            self.check()
+
+
+if __name__ == "__main__":
+    unittest.main()

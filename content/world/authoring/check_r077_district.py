@@ -17,6 +17,7 @@ import shapely
 
 from check_r077_foliage import check_grass_field, check_meadow, foliage_clearances
 from check_r077_shrubs import check_shrubs
+from check_r077_grown_trees import check_grown_trees
 from check_r077_hamlet import check_hamlet
 from check_r077_models import accessor_values, check_published_models
 
@@ -351,6 +352,9 @@ def main():
         shrubs = check_shrubs(scene, report, region, obstacles)
         if shrubs:
             print(shrubs)
+        grown = check_grown_trees(scene, report, region, obstacles, args.public)
+        if grown:
+            print(grown)
         if args.public:
             assets, images = check_published_models(scene, report["scene"]["greyhavenKit"], args.public)
             print(f"Matched {assets} published model and material entries against the baked scene, including {images} embedded images.")

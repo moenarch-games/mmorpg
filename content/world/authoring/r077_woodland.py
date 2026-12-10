@@ -3,6 +3,7 @@
 from collections import defaultdict
 import hashlib
 import json
+from pathlib import Path
 
 import numpy as np
 import shapely
@@ -15,9 +16,34 @@ GROWN_VARIANTS = ("oak", "oak-2", "oak-3", "beech", "beech-2", "beech-3")
 BUSHES = tuple(item for item in SCATTER if item[1].startswith("greyhaven.nature.bush."))
 
 
+def grown_tree_radius(public):
+    """Bound every selected crown from the hash-verified published descriptor."""
+    bundle = Path(public) / "scenery" / "greyhaven-trees.kit"
+    manifest = json.loads((bundle / "manifest.json").read_bytes())
+    descriptors = [attachment for asset in manifest["assets"] for attachment in asset["attachments"]
+                   if attachment["name"] == "greyhaven-trees-descriptor"]
+    if len(descriptors) != 1:
+        raise ValueError("Expected one published grown tree descriptor")
+    descriptor = descriptors[0]
+    data = (bundle / descriptor["path"]).read_bytes()
+    if hashlib.sha256(data).hexdigest() != descriptor["sha256"]:
+        raise ValueError("Grown tree descriptor hash differs from manifest")
+    assets = {asset["key"]: asset for asset in json.loads(data)["assets"]}
+    radii = []
+    for variant in GROWN_VARIANTS:
+        bounds = assets[f"greyhaven-trees.kit.{variant}"]["bounds"]
+        x = max(abs(bounds["min"][0]), abs(bounds["max"][0]))
+        z = max(abs(bounds["min"][2]), abs(bounds["max"][2]))
+        radii.append(np.hypot(x, z))
+    radius = max(radii)
+    if not np.isfinite(radius) or radius <= 0:
+        raise ValueError("Invalid grown tree bounds")
+    return radius + 0.01
+
+
 def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *,
                      understory=True, woodland_density=100, shrub_budget=0, conifer_share=25, fern_density=100,
-                     extra_clearings=(), extra_paths=(), grown_trees=None):
+                     extra_clearings=(), extra_paths=(), grown_trees=None, grown_radius=11.5):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
@@ -153,16 +179,37 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
     candidates = [row for (name, family, lod), rows in sorted(batches.items())
                   if family == "broadleaf" and name == "Broadleaf" and lod == "lod1"
                   for row in rows]
+    # The producer's crowns are wider than the legacy broadleaf. Keep only
+    # existing placements with room for their full descriptor-derived unscaled radial bound.
+    eligible = set()
+    if grown_trees is not None and candidates:
+        rows = np.asarray(candidates)
+        radius = grown_radius * rows[:, 4]
+        safe = _dry_crowns(surface, grid, outline, rows[:, 0], rows[:, 2], radius)
+        safe &= outside_hamlet(rows[:, 0], rows[:, 2], radius)
+        for i in np.flatnonzero(safe):
+            x0, z0 = rows[i, 0], rows[i, 2]
+            if (route_distance2(x0, z0) >= (radius[i] + 3.2) ** 2 and
+                    not np.any(np.hypot(x0 - protected[:, 0], z0 - protected[:, 1]) <
+                               protected[:, 2] + radius[i])):
+                eligible.add((x0, z0))
+        candidates = [row for row in candidates if (row[0], row[2]) in eligible]
     stand = {}
     if candidates:
-        anchor = min(candidates, key=lambda row: (row[0], row[2]))
+        # Select a compact walkable stand rather than the first isolated tree
+        # at a region edge. Break population ties by coordinates for replay.
+        points = shapely.points([(row[0], row[2]) for row in candidates])
+        neighbours = shapely.STRtree(points).query(points, predicate="dwithin", distance=45)[0]
+        density = np.bincount(neighbours, minlength=len(candidates))
+        anchor = candidates[min(range(len(candidates)),
+                                key=lambda i: (-density[i], candidates[i][0], candidates[i][2]))]
         nearest = sorted(candidates, key=lambda row: ((row[0] - anchor[0]) ** 2 +
                                                        (row[2] - anchor[2]) ** 2, row[0], row[2]))[:6]
         stand = {(row[0], row[2]): variant for row, variant in zip(nearest, GROWN_VARIANTS)}
     counts = defaultdict(int)
     placed = {key: retained(rows, 4.7) for key, rows in sorted(batches.items())}
     counts.update(_emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share,
-                                     stand=stand, grown_trees=grown_trees))
+                                     stand=stand, eligible=eligible, grown_trees=grown_trees))
     for species, placements in sorted(old_batches.items()):
         values = retained(placements, 12.5)
         if not len(values):
@@ -241,7 +288,7 @@ def _density_selection(count, percent, state, purpose):
 
 
 def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, prefix="", *,
-                       stand=None, grown_trees=None):
+                       stand=None, eligible=(), grown_trees=None):
     if mixed_rolls:
         # Keep the existing batch ranks for thinning and shrub anchors. Only change
         # the source model, after the transforms and exclusions are already settled.
@@ -268,6 +315,8 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
         if grown_trees is not None and family == "broadleaf" and name == "Broadleaf" and lod == "lod1":
             for i, row in enumerate(values):
                 point = (row[0], row[2])
+                if point not in eligible:
+                    continue
                 variant = stand.get(point)
                 if variant is None:
                     digest = hashlib.sha256(f"{row[0]:.6f},{row[2]:.6f}".encode()).digest()
@@ -275,7 +324,7 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
                         variant = GROWN_VARIANTS[digest[1] % len(GROWN_VARIANTS)]
                 if variant is not None:
                     keep[i] = False
-                    grown[variant].append((row.copy(), point in stand))
+                    grown[variant, "default" if point in stand else "lod1"].append((row.copy(), point in stand))
         values = values[keep]
         if not len(values):
             continue
@@ -283,15 +332,16 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
         name = f"{prefix}{name}"
         scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
         counts[name] += len(values)
-    for variant, entries in sorted(grown.items()):
+    for (variant, lod), entries in sorted(grown.items()):
         values = np.asarray([row for row, _ in entries])
         key = f"greyhaven-trees.kit.{variant}"
-        path = f"scenery/greyhaven-trees.kit/scenes/{key}/lod1.gltf"
-        scene.model_instances(path, f"Grown {variant} / lod1", values)
+        path = f"scenery/greyhaven-trees.kit/scenes/{key}/{lod}.gltf"
+        scene.model_instances(path, f"Grown {variant} / {lod}", values)
         counts[f"Grown {variant}"] += len(values)
         if grown_trees is not None:
             grown_trees.extend({"species": variant.split("-")[0], "model": key,
-                                "path": path, "position": row[:3].tolist(), "inspectionStand": in_stand}
+                                "path": path, "position": row[:3].tolist(), "yaw": float(row[3]),
+                                "scale": row[4:7].tolist(), "inspectionStand": in_stand}
                                for row, in_stand in entries)
     return counts
 
