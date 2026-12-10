@@ -24,6 +24,7 @@ type RunStatus = {
   error?: string;
   viewer?: string;
   receipt?: string;
+  offline?: string;
   assetOutputs?: AssetOutput[];
 };
 
@@ -88,7 +89,7 @@ function readAssetOutputs(value: unknown): AssetOutput[] {
       return [];
     }
     const { key, archive, recipe } = entry;
-    if (typeof key !== "string" || !/^(?:greyhaven-meadow\.kit|greyhaven-trees\.kit|greyhaven\.terrain|house-0[1-3])$/.test(key)) {
+    if (typeof key !== "string" || !/^(?:greyhaven-meadow\.kit|greyhaven-trees\.kit|woodland-bushes\.kit|greyhaven\.terrain|house-0[1-3])$/.test(key)) {
       return [];
     }
     return [
@@ -102,7 +103,7 @@ function readAssetOutputs(value: unknown): AssetOutput[] {
 }
 
 function readStatus(value: Record<string, unknown>): RunStatus {
-  const { status, events, error, viewer, receipt, assetOutputs } = value;
+  const { status, events, error, viewer, receipt, offline, assetOutputs } = value;
   if (status !== "running" && status !== "succeeded" && status !== "failed") {
     throw new TypeError("The local bake server returned an unknown status.");
   }
@@ -118,6 +119,7 @@ function readStatus(value: Record<string, unknown>): RunStatus {
     ...(typeof error === "string" ? { error } : {}),
     ...(typeof viewer === "string" ? { viewer } : {}),
     ...(typeof receipt === "string" ? { receipt } : {}),
+    ...(typeof offline === "string" ? { offline } : {}),
     assetOutputs: readAssetOutputs(assetOutputs),
   };
 }
@@ -280,6 +282,7 @@ function R077Editor({
 
   const viewer = outcome?.status === "succeeded" ? localLink(outcome.viewer) : undefined;
   const receipt = outcome?.status === "succeeded" ? localLink(outcome.receipt) : undefined;
+  const offline = outcome?.status === "succeeded" ? localLink(outcome.offline) : undefined;
   const assetOutputs = outcome?.status === "succeeded" ? (outcome.assetOutputs ?? []) : [];
   const running = outcome?.status === "running";
   return (
@@ -324,6 +327,7 @@ function R077Editor({
             Open regional viewer
           </a>
         )}
+        {offline && <a href={offline} download>Download offline district</a>}
         {receipt && (
           <a href={receipt} target="_blank" rel="noopener">
             Open run receipt

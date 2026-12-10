@@ -2,6 +2,7 @@ import { parseArgs } from 'node:util';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { assetProducts, houseProducts } from './native.mjs';
+import { offlineDistrict } from './offline.mjs';
 import { buildAuthor } from './author.mjs';
 import { bake, compileDocument, loadWorkflowTools, maxDocumentBytes } from './bake.mjs';
 
@@ -56,7 +57,7 @@ async function completedRun(out, id) {
   const products = [...assetProducts(source?.outputs.assets.sources), ...houseProducts(dressed?.outputs.candidate.houseOutputs)].map(product => ({
     ...product, archive: prefix + product.archive, recipe: prefix + product.recipe,
   }));
-  return { status: 'succeeded', events: [], viewer: prefix + 'explore.html', receipt: prefix + 'workflow.receipt.json', assetOutputs: products };
+  return { status: 'succeeded', events: [], viewer: prefix + 'explore.html', receipt: prefix + 'workflow.receipt.json', offline: prefix + 'offline-district.zip', assetOutputs: products };
 }
 
 function serve(config, tools, author, initial, port) {
@@ -97,6 +98,16 @@ function serve(config, tools, author, initial, port) {
       if (req.method === 'GET' && poll) {
         const job = jobs.get(poll[1]) ?? await completedRun(config.out, poll[1]);
         return job ? json(job) : json({ error: 'Unknown run' }, 404);
+      }
+      const offline = /^\/runs\/([\da-f-]{36})\/offline-district\.zip$/.exec(url.pathname);
+      if (req.method === 'GET' && offline) {
+        const run = await completedRun(config.out, offline[1]);
+        if (!run) return json({ error: 'Unknown run' }, 404);
+        const archive = await offlineDistrict(config.out, offline[1], run.assetOutputs);
+        return new Response(Bun.file(archive), { headers: {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': 'attachment; filename="r077-offline-district.zip"',
+        } });
       }
       const product = /^\/runs\/([\da-f-]{36})\/(?:assets\/|house-0[1-3]\.(?:glb|recipe\.json)$)/.exec(url.pathname);
       if (req.method === 'GET' && product) {
