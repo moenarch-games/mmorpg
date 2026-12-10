@@ -255,6 +255,14 @@
           "growth": [{ "dimension": "recipients", "bound": "constant" }]
         },
         {
+          "name": "largest_recipient_ranked",
+          "unit": "units",
+          "signal": "operation-count",
+          "notes": "Units the largest recipient's projection put in full priority order (ProjectionWork::units_ranked, #1871): the priority cap. The crowd beyond it is split off by one selection instead of being sorted (every unit inside the interest radius before: 256 and more at the largest point).",
+          "budget": { "max": 64 },
+          "growth": [{ "dimension": "recipients", "bound": "constant" }]
+        },
+        {
           "name": "zone_views_built",
           "unit": "builds",
           "signal": "operation-count",

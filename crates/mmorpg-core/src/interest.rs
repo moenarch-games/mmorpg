@@ -108,18 +108,35 @@ impl InterestIndex {
 
     /// Candidates for the interest radius around `(x, z)`, in `EntityRef` order.
     pub(crate) fn candidates(&self, x: i32, z: i32) -> (Vec<EntityRef>, InterestQueryStats) {
+        let (mut candidates, stats) = self.candidates_by_cell(x, z);
+        candidates.sort_unstable();
+        (candidates, stats)
+    }
+
+    /// [`Self::candidates`] cell by cell instead of in `EntityRef` order (#1871): the same
+    /// units, for a caller that puts them in its own total order, as a projection's priority
+    /// ranking does. The order is still a fixed one (the nine cells in turn, each in
+    /// `EntityRef` order), never a hash order.
+    pub(crate) fn candidates_by_cell(
+        &self,
+        x: i32,
+        z: i32,
+    ) -> (Vec<EntityRef>, InterestQueryStats) {
         let (center_x, center_z) = Self::cell(x, z);
-        let mut candidates = Vec::new();
         let mut stats = InterestQueryStats::default();
         // Cell width equals the interest radius: all relevant centers are in these
         // nine cells. Use i64 and floor division for negative/extreme coordinates.
+        let mut cells: [&[EntityRef]; 9] = [&[]; 9];
         for cell_x in center_x - 1..=center_x + 1 {
             for cell_z in center_z - 1..=center_z + 1 {
+                cells[stats.cells_visited] = self.bucket((cell_x, cell_z));
                 stats.cells_visited += 1;
-                candidates.extend_from_slice(self.bucket((cell_x, cell_z)));
             }
         }
-        candidates.sort_unstable();
+        let mut candidates = Vec::with_capacity(cells.iter().map(|cell| cell.len()).sum());
+        for cell in cells {
+            candidates.extend_from_slice(cell);
+        }
         stats.candidates_tested = candidates.len();
         (candidates, stats)
     }
