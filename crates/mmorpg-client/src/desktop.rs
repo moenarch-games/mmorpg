@@ -2298,6 +2298,15 @@ impl ApplicationHandler for App {
                         self.scene.presentation.toggle_body_overlay();
                         return;
                     }
+                    // Debug builds: F6 opens the feel panel (#1763).
+                    if cfg!(debug_assertions)
+                        && code == KeyCode::F6
+                        && event.state == ElementState::Pressed
+                        && !event.repeat
+                    {
+                        self.panels.ui.toggle_feel_panel();
+                        return;
+                    }
                     if event.state == ElementState::Pressed {
                         let actions = self.control.controls.key_down_with_modifiers(
                             code,
