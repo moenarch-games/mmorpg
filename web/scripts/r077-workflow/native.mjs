@@ -2,14 +2,24 @@ import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const save = (path, value) => writeFile(path, JSON.stringify(value, null, 2) + '\n');
 
-export async function command(argv, options = {}) {
+async function readDiagnostics(stream, notify) {
+  let tail = '';
+  for await (const line of createInterface({ input: Readable.fromWeb(stream), crlfDelay: Infinity })) {
+    tail = (tail + line + '\n').slice(-2800);
+    notify(line);
+  }
+  return tail;
+}
+
+export async function command(argv, options = {}, notify) {
   const child = Bun.spawn(argv, { ...options, stdout: 'pipe', stderr: 'pipe' });
-  const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), notify ? readDiagnostics(child.stderr, notify) : new Response(child.stderr).text()]);
   if (code !== 0) throw new Error(`${argv[0]} exited with code ${code}: ${(stderr || stdout).slice(-2800)}`);
   return stdout.trim();
 }
@@ -99,7 +109,9 @@ export async function prepareAssets(config, out, data, report, growth) {
         const workspace = join(config.out, '.asset-workspaces', 'greyhaven-trees');
         await mkdir(workspace, { recursive: true });
         await command(['flock', join(workspace, '.build.lock'), 'bun', join(import.meta.dir, 'grow-trees.mjs'),
-          config.assets, workspace, settingsFile, bundle], { cwd: config.repo });
+          config.assets, workspace, settingsFile, bundle], { cwd: config.repo }, line => {
+          if (line.startsWith('[greyhaven-trees] ')) report(line.slice('[greyhaven-trees] '.length));
+        });
       } else {
         await save(recipeFile, kit.recipe(data));
         const tmp = await mkdtemp(join(bundle, 'tmp-'));

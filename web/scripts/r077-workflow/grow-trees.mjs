@@ -10,7 +10,7 @@ await mkdir(temporary, { recursive: true });
 const built = JSON.parse(await command([
   'bun', join(producer, 'scripts', 'build-greyhaven-trees.ts'),
   '--simulated-only', '--growth-settings', settings, '--out', workspace,
-], { cwd: producer, env: { ...process.env, TMPDIR: temporary } }));
+], { cwd: producer, env: { ...process.env, TMPDIR: temporary } }, line => console.error(line)));
 const archive = 'greyhaven-trees.kit.tar';
 await copyFile(join(workspace, archive), join(destination, archive));
 if (sha256(await readFile(join(destination, archive))) !== built.tarSha256) {
