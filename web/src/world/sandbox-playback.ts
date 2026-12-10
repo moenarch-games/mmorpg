@@ -22,6 +22,7 @@ export type ReplayHandle = {
   seek(target: number, budget: number): boolean;
   projection(player: number): Uint8Array;
   hitboxDebug(): HitboxView;
+  hitContacts(): string;
   inspect(tick: number, units: string): string;
   inspectedGeometry(): HitboxView;
   summary(): string;
@@ -195,6 +196,9 @@ export class SandboxPlayback {
     const behind = this.#replay.tick - this.#playhead;
     return interpolated(this.#playing && behind > 0 && behind < 1 ? 2 - behind : Number.POSITIVE_INFINITY);
   }
+
+  /** Retained confirmed contacts at the verified replay tick, even if intermediate projections were skipped. */
+  hitContacts(): string { return this.#replay.hitContacts(); }
 
   /** The hit geometry at the replay's tick, for the hitbox overlay and stick figures. */
   hitboxDebug(): HitboxView {

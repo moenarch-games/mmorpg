@@ -26,6 +26,7 @@ export type UnitPresenterHandle = {
   setBodyOverlay(shown: boolean): void;
   setTrainingGeometry(shown: boolean): void;
   setHitMarks(kept: boolean): void;
+  replaceHitMarks?(history: string): void;
   /** The graphics preset's level-of-detail bias (#1704). */
   setLodBias(bias: number): void;
   setInteraction(lootWindow: boolean, npc: number | undefined): void;
@@ -407,6 +408,10 @@ export class SharedUnits {
   /** Keeps every landed sword blow's contact on its target (#1817): the combat sandbox's marks. */
   setHitMarks(kept: boolean): void {
     this.#handle.setHitMarks(kept);
+  }
+
+  replaceHitMarks(history: string): void {
+    this.#handle.replaceHitMarks?.(history);
   }
 
   /** The graphics preset's level-of-detail bias (#1704): a larger one draws the monsters' coarser levels nearer. */

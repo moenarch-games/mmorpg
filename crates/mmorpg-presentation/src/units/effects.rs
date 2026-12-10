@@ -378,7 +378,7 @@ struct Kept {
 }
 
 /// The most contacts kept at once; older ones give way.
-const MAX_KEPT: usize = 96;
+pub const MAX_KEPT: usize = 96;
 /// How long a landed blow's mark shows in play, in seconds.
 const CONTACT_SECONDS: f64 = 0.45;
 
@@ -490,6 +490,7 @@ impl Effects {
     pub fn clear(&mut self) {
         *self = Self {
             next: self.next,
+            keep_hits: self.keep_hits,
             ..Self::default()
         };
     }
@@ -796,17 +797,12 @@ impl Effects {
                         Some(CONTACT_SECONDS),
                         now,
                     );
-                    if self.keep_hits {
-                        if self.kept.len() == MAX_KEPT {
-                            self.kept.pop_front();
-                        }
-                        self.kept.push_back(Kept {
-                            source,
-                            target,
-                            landed,
-                            part,
-                        });
-                    }
+                    self.retain_contact(Kept {
+                        source,
+                        target,
+                        landed,
+                        part,
+                    });
                 }
                 ZoneEvent::StrikeBegan {
                     source: source @ EntityRef::Player(_),
@@ -1340,6 +1336,39 @@ impl Effects {
         self.keep_hits = keep;
         if !keep {
             self.kept.clear();
+        }
+    }
+
+    fn retain_contact(&mut self, contact: Kept) {
+        if self.keep_hits {
+            if self.kept.len() == MAX_KEPT {
+                self.kept.pop_front();
+            }
+            self.kept.push_back(contact);
+        }
+    }
+
+    /// Replaces only the retained debug history, never spawning transient flashes or reactions.
+    /// Playback calls this after its newest projection, including after a backward seek.
+    pub(super) fn replace_hit_marks(&mut self, events: &[ZoneEvent]) {
+        self.kept.clear();
+        for &event in events {
+            if let ZoneEvent::StrikeContact {
+                source,
+                target,
+                offset,
+                part,
+                yaw,
+                rise,
+            } = event
+            {
+                self.retain_contact(Kept {
+                    source,
+                    target,
+                    landed: super::combat_marks::Landed { offset, yaw, rise },
+                    part,
+                });
+            }
         }
     }
 
@@ -2209,6 +2238,35 @@ mod tests {
 
     fn push(effects: &mut Effects, s: &ZoneSnapshot, now: f64) {
         effects.push(s, now, &BTreeMap::new(), &[], |_| None);
+    }
+
+    #[test]
+    fn replay_history_replaces_marks_without_replaying_flashes() {
+        let mut effects = Effects::default();
+        effects.keep_hits(true);
+        push(&mut effects, &projection(10, vec![]), 0.);
+        let contact = |offset| ZoneEvent::StrikeContact {
+            source: EntityRef::Player(1),
+            target: BRUTE,
+            offset,
+            part: mmorpg_core::hurt::BodyPart::Arm,
+            yaw: 0,
+            rise: 0,
+        };
+        let first = contact([10, 0, 0]);
+        let second = contact([20, 0, 0]);
+        effects.replace_hit_marks(&[first, second]);
+        assert_eq!(effects.kept_hits().len(), 2);
+        assert!(effects.effects.is_empty());
+        // Re-seeking does not accumulate duplicate marks; rewinding removes future marks.
+        effects.replace_hit_marks(&[first, second]);
+        assert_eq!(effects.kept_hits().len(), 2);
+        effects.replace_hit_marks(&[first]);
+        assert_eq!(effects.kept_hits()[0].3, [10, 0, 0]);
+        assert_eq!(effects.kept_hits().len(), 1);
+        effects.keep_hits(false);
+        effects.replace_hit_marks(&[first]);
+        assert!(effects.kept_hits().is_empty());
     }
 
     #[test]
