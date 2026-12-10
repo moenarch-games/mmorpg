@@ -266,7 +266,10 @@ fn a_wounded_watchman_is_bandaged_and_led_home_and_a_lost_escort_is_retried() {
 
     // A successfully used supply is no longer due even while the escort is open.
     world.beside(1, giver);
-    assert_eq!(refusal(&world.send(1, request)), Some(ErrorCode::InvalidQuest));
+    assert_eq!(
+        refusal(&world.send(1, request)),
+        Some(ErrorCode::InvalidQuest)
+    );
     assert_eq!(world.carries(1, bandage), 0);
     assert_eq!(world.progress(1, quest), [1, 0]);
     world.beside(1, tam);

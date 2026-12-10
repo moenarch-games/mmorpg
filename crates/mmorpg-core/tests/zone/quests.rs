@@ -327,12 +327,15 @@ fn content_validates_quests_and_binds_them_to_its_identity() {
                 area: AreaId::new(2),
             };
         }),
-        ("quest-only consumable without a replacement source", |quests| {
-            quests[0].objectives = vec![QuestObjective::UseItem {
-                item: greyhaven_vale::quests::item_named("Clean Bandage"),
-                npc: GUARD,
-            }];
-        }),
+        (
+            "quest-only consumable without a replacement source",
+            |quests| {
+                quests[0].objectives = vec![QuestObjective::UseItem {
+                    item: greyhaven_vale::quests::item_named("Clean Bandage"),
+                    npc: GUARD,
+                }];
+            },
+        ),
         ("saleable quest supply", |quests| {
             quests[0].supplies.push(mmorpg_core::QuestSupply {
                 item: BOOTS,
@@ -428,8 +431,10 @@ fn abandoning_a_carried_quest_reclaims_its_supplies() {
     });
     run.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
     assert!(
-        run.act(ZoneCommand::AbandonQuest { quest: ERRAND.get() })
-            .is_empty()
+        run.act(ZoneCommand::AbandonQuest {
+            quest: ERRAND.get()
+        })
+        .is_empty()
     );
     assert!(run.player().quests.entry(ERRAND).is_none());
     assert_eq!(run.player().inventory.count(bandage), 0);

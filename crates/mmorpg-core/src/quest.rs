@@ -495,10 +495,13 @@ impl Quest {
                     | QuestObjective::Lay { item, .. } if item == supply.item)
             };
             let consumed_by_objective = self.objectives.iter().any(consumes);
-            self.objectives.iter().enumerate().any(|(index, objective)| {
-                (!consumed_by_objective || consumes(objective))
-                    && current.get(index).copied().unwrap_or(0) < objective.required()
-            })
+            self.objectives
+                .iter()
+                .enumerate()
+                .any(|(index, objective)| {
+                    (!consumed_by_objective || consumes(objective))
+                        && current.get(index).copied().unwrap_or(0) < objective.required()
+                })
         })
     }
 }
