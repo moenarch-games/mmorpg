@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=2", "pillow>=10.1"]
+# dependencies = ["numpy>=2", "pillow>=10.1", "shapely>=2.1,<3"]
 # ///
 """Continent atlas: composes the editable layers in content/world/ into elevation, water,
 climate, biomes, natural regions, kingdom claims and roads, renders previews and checks

@@ -3,7 +3,7 @@
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 
 PAPER = (242, 235, 214)
@@ -36,8 +36,8 @@ def render_map(grid, land, out):
               z[r0] - cell / 2, z[r1 - 1] + cell / 2)
     width, height = 2200, 2200
     left, top, right, bottom = 105, 235, 2095, 1940
-    scale = min((right - left) / (extent[1] - extent[0]),
-                (bottom - top) / (extent[3] - extent[2]))
+    scale = float(min((right - left) / (extent[1] - extent[0]),
+                (bottom - top) / (extent[3] - extent[2])))
     map_w = round((extent[1] - extent[0]) * scale)
     map_h = round((extent[3] - extent[2]) * scale)
     left += (right - left - map_w) // 2
@@ -55,20 +55,31 @@ def render_map(grid, land, out):
     colors = COVER[np.clip(np.asarray(land['cover'], dtype=int), 0, 5)] * shade[..., None]
     colors[~mask] = PAPER
     colors[np.asarray(grid['water'], dtype=bool) & mask] = (106, 157, 164)
-    # Fine elevation contours help read relief without obscuring cover.
-    levels = np.floor(elevation / 20)
-    contours = ((levels != np.roll(levels, 1, axis=0)) |
-                (levels != np.roll(levels, 1, axis=1))) & mask
-    colors[contours] *= 0.91
+    # Interpolate cover and relief before drawing contours: quantising the source
+    # cells first makes the contour lines follow the raster grid instead of terrain.
     raster = Image.fromarray(np.uint8(np.clip(colors[r0:r1, c0:c1], 0, 255)), 'RGB')
-    raster = raster.resize((map_w, map_h), Image.Resampling.BILINEAR)
+    raster = raster.resize((map_w, map_h), Image.Resampling.BICUBIC)
+    raster = raster.filter(ImageFilter.GaussianBlur(radius=max(0.7, cell * scale * 0.18)))
+    relief = Image.fromarray(elevation[r0:r1, c0:c1].astype(np.float32), 'F')
+    relief = np.asarray(relief.resize((map_w, map_h), Image.Resampling.BICUBIC))
+    # Distance to a 20 m contour in screen pixels, with an antialiased edge.
+    gy, gx = np.gradient(relief)
+    gradient = np.maximum(np.hypot(gx, gy), 1e-5)
+    distance = np.abs((relief + 10) % 20 - 10) / gradient
+    contour_alpha = np.clip(1.2 - distance, 0, 1) * 0.12
+    region = Image.fromarray(np.uint8(mask[r0:r1, c0:c1]) * 255)
+    region = np.asarray(region.resize((map_w, map_h), Image.Resampling.BILINEAR)) / 255
+    contour_alpha *= region
+    pixels = np.asarray(raster, dtype=float)
+    raster = Image.fromarray(np.uint8(pixels * (1 - contour_alpha[..., None])), 'RGB')
     canvas = Image.new('RGB', (width, height), PAPER)
     canvas.paste(raster, (left, top))
     draw = ImageDraw.Draw(canvas)
 
     # The atlas road raster is distinct from the locally authored lanes.
     road = Image.fromarray(np.uint8(np.asarray(grid['road'], dtype=bool)[r0:r1, c0:c1] & mask[r0:r1, c0:c1]) * 255)
-    road = road.resize((map_w, map_h), Image.Resampling.NEAREST)
+    road = road.resize((map_w, map_h), Image.Resampling.BICUBIC)
+    road = road.filter(ImageFilter.GaussianBlur(radius=max(0.7, cell * scale * 0.15)))
     canvas.paste((158, 111, 74), (left, top), road)
     draw = ImageDraw.Draw(canvas)
     for lane in land['lanes']:
@@ -125,3 +136,41 @@ def render_map(grid, land, out):
         px, py = point((connection['x'], connection['z']))
         draw.polygon([(px, py-9), (px+9, py), (px, py+9), (px-9, py)], fill=PAPER, outline=INK, width=3)
     canvas.save(out / 'region.png')
+
+
+def render_track_detail(raw, fitted, out):
+    """Show the largest measured departure from the grid routing, with both paths in metres."""
+    from shapely import LineString, distance, points
+
+    best = -1
+    for branch, (cells, curve) in enumerate(zip(raw, fitted)):
+        offsets = distance(points(curve), LineString(cells))
+        index = int(np.argmax(offsets))
+        if offsets[index] > best:
+            best = float(offsets[index])
+            cx, cz = curve[index]
+            selected = branch
+    # Draw once at 2x scale then downsample to antialias both sets of measured lines.
+    width, height = 1400, 780
+    img = Image.new("RGB", (width, height), PAPER)
+    draw = ImageDraw.Draw(img)
+    scale = 5
+    def pixel(p):
+        return (round(width / 2 + (p[0] - cx) * scale), round(height / 2 + (p[1] - cz) * scale))
+    for curves, colour, weight in [(raw, (167, 107, 71), 4), (fitted, (26, 93, 79), 7)]:
+        for line in curves:
+            draw.line([pixel(p) for p in line], fill=colour, width=weight, joint="curve")
+    for line in raw:
+        for p in line:
+            x, y = pixel(p)
+            draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill=(167, 107, 71))
+    draw.rectangle((0, 0, width, 87), fill=PAPER)
+    draw.text((34, 20), f"Haul track {selected + 1}", font=_font(42, True), fill=INK)
+    for x, label, colour in [(646, "10 m search grid", (167, 107, 71)), (1038, "Fitted spline", (26, 93, 79))]:
+        draw.line((x, 47, x + 45, 47), fill=colour, width=6)
+        draw.text((x + 59, 30), label, font=_font(26), fill=INK)
+    draw.rectangle((24, height-74, 175, height-12), fill=PAPER)
+    draw.line((37, height-57, 137, height-57), fill=INK, width=4)
+    draw.text((37, height-51), "20 m", font=_font(22), fill=INK)
+    img.resize((1050, 585), Image.Resampling.LANCZOS).save(out / "track-fit.png")
+    return {"branch": selected, "x": cx, "z": cz, "lateralOffsetMetres": round(best, 2)}

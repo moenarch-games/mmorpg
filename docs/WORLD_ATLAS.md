@@ -23,7 +23,7 @@ blender --python content/world/authoring/atlas_blender.py -- import         # ed
 blender --background artifacts/world-atlas/continent.blend --python content/world/authoring/atlas_blender.py -- export
 ```
 
-`uv` resolves the generator's two dependencies (numpy, Pillow) from the script header. Blender
+`uv` resolves the generator's authoring dependencies (NumPy, Pillow and Shapely) from the script header. Blender
 5.2.2 LTS is optional, as for the Outpost layout bridge (`scripts/dev-blender.sh`).
 
 ### Regional landscape candidates
