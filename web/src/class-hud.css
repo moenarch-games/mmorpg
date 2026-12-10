@@ -459,9 +459,10 @@
 .training-log { max-height: 6rem; overflow: auto; white-space: pre-line; font-variant-numeric: tabular-nums; }
 .training-panel label { display: block; margin: .3rem 0; }
 
-/* The combat sandbox's recording and playback bar (#1784): top centre, above the world. */
+/* The combat sandbox's recording and playback bar (#1784): top centre, just below the world's top bar
+   (`--topbar-bottom`, measured by the timeline) so the toolbar stays usable. */
 .sandbox-timeline {
-  position: fixed; left: 50%; top: .6rem; transform: translateX(-50%); z-index: 8;
+  position: fixed; left: 50%; top: calc(var(--topbar-bottom, 0px) + .5rem); transform: translateX(-50%); z-index: 8;
   width: min(54rem, 70vw); padding: .4rem .55rem; border: 1px solid #8a7956; border-radius: .4rem;
   background: rgba(25, 28, 29, .92); color: #eee1bf; font: .78rem/1.3 system-ui, sans-serif; pointer-events: auto;
 }
