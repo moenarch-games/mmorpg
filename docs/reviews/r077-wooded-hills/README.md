@@ -65,6 +65,10 @@ At the default meadow gate, a beech fits when its crown is rotated to the existi
 
 ![Meadow gate before and after the woodland fit, from the same walking-height camera](settlement-trees.jpg)
 
+The gate beech uses the producer’s reduced mesh and baked bark. In the earlier build, faces on the lower trunk sampled normals from other branches. After correcting the bark texture coordinates, the median agreement between the sampled normal and lower-trunk face normal rose from 0.35 to 0.93 on this mesh. The paired capture uses the same tree, light and camera in both builds.
+
+![The lower trunk of the gate beech before and after fixing its bark texture coordinates](meadow-beech-bark.jpg)
+
 To compare a budget of zero with an edited copy of the same graph, use the staged producer assets from the bake. The checker reads both GLBs, recovers planted stems from each source model's transform and checks retained models, replacement positions and the other district products.
 
 ```sh
