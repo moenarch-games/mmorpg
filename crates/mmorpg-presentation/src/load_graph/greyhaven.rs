@@ -158,6 +158,8 @@ pub struct ZoneArt {
     placed_kits: Vec<String>,
     /// The area the inn stands in.
     pub inn_area: Option<u32>,
+    /// Each area's index in [`Self::areas`], by area.
+    area_index: BTreeMap<u32, usize>,
 }
 
 /// Per area in area order, the imported unit models its creature spawns use, and `residents`
@@ -246,9 +248,26 @@ impl ZoneArt {
                 .filter_map(|model| area_of_model(areas, &model))
                 .collect()
         };
-        let outpost_areas = in_areas(&mut outpost.iter().map(|part| part.model));
-        let settlement_areas = in_areas(&mut settlement.iter().map(|part| part.model));
-        let ambient_areas = in_areas(&mut ambient.iter().map(|pose| pose.model));
+        // The kit pieces standing in each area, in the order the browser loads them.
+        let mut kit_areas: BTreeMap<u32, Vec<&'static str>> = BTreeMap::new();
+        for (piece, placed) in [
+            (
+                "outpost",
+                in_areas(&mut outpost.iter().map(|part| part.model)),
+            ),
+            (
+                "settlement",
+                in_areas(&mut settlement.iter().map(|part| part.model)),
+            ),
+            (
+                "ambient",
+                in_areas(&mut ambient.iter().map(|pose| pose.model)),
+            ),
+        ] {
+            for area in placed {
+                kit_areas.entry(area).or_default().push(piece);
+            }
+        }
         let area_art = |area: &Area| {
             let id = area.id().get();
             let mut pieces = vec![Kind::Ranger.name().to_owned()];
@@ -259,16 +278,16 @@ impl ZoneArt {
                     .flatten()
                     .map(|&name| name.to_owned()),
             );
-            for (piece, here) in [
-                ("inn", inn_area == Some(id)),
-                ("outpost", outpost_areas.contains(&id)),
-                ("settlement", settlement_areas.contains(&id)),
-                ("ambient", ambient_areas.contains(&id)),
-            ] {
-                if here {
-                    pieces.push(piece.to_owned());
-                }
+            if inn_area == Some(id) {
+                pieces.push("inn".to_owned());
             }
+            pieces.extend(
+                kit_areas
+                    .get(&id)
+                    .into_iter()
+                    .flatten()
+                    .map(|&piece| piece.to_owned()),
+            );
             AreaArt {
                 id,
                 name: area.name().to_owned(),
@@ -303,8 +322,15 @@ impl ZoneArt {
         .into_iter()
         .map(|(kit, list)| (kit.to_owned(), list))
         .collect();
+        let areas: Vec<AreaArt> = areas.areas().iter().map(area_art).collect();
+        let area_index = areas
+            .iter()
+            .enumerate()
+            .map(|(index, area)| (area.id, index))
+            .collect();
         Self {
-            areas: areas.areas().iter().map(area_art).collect(),
+            areas,
+            area_index,
             all_pieces,
             kit_entries,
             // The browser's placed kits: the climbing, crag and gather kits beside the inventory's.
@@ -332,16 +358,18 @@ impl ZoneArt {
     /// The pieces area `id` needs, empty for an unknown area.
     #[must_use]
     pub fn pieces(&self, id: u32) -> &[String] {
-        self.areas
-            .iter()
-            .find(|area| area.id == id)
-            .map_or(&[], |area| &area.pieces)
+        self.area(id).map_or(&[], |area| &area.pieces)
+    }
+
+    /// Area `id`'s art, if the zone has that area.
+    fn area(&self, id: u32) -> Option<&AreaArt> {
+        self.area_index.get(&id).map(|&index| &self.areas[index])
     }
 
     /// The areas within [`STREAM_RADIUS_UNITS`] of area `id`'s bounds, in area order.
     #[must_use]
     pub fn neighbours(&self, id: u32) -> Vec<u32> {
-        let Some(home) = self.areas.iter().find(|area| area.id == id) else {
+        let Some(home) = self.area(id) else {
             return Vec::new();
         };
         self.areas
@@ -523,7 +551,7 @@ mod tests {
             .through(Tier::Entry)
             .map(|node| node.id.as_str())
             .collect();
-        for id in [
+        for node in [
             "file:characters/humanoid.body.male/humanoid.body.male.default.gltf",
             "file:characters/humanoid.body.male/tex-1.ktx2",
             "decoded:humanoid.body.male.default",
@@ -538,7 +566,7 @@ mod tests {
             "derived:physics-prewarm",
             "part:terrain",
         ] {
-            assert!(entry.contains(id), "T1 lacks {id}");
+            assert!(entry.contains(node), "T1 lacks {node}");
         }
         assert_eq!(
             plan.get("part:viewer").map(|node| node.tier),
@@ -598,7 +626,11 @@ mod tests {
             let unique: BTreeSet<&str> = area.pieces.iter().map(String::as_str).collect();
             assert_eq!(unique.len(), area.pieces.len());
             assert!(unique.is_subset(&known), "{} lists {unique:?}", area.name);
-            assert!(!art.neighbours(area.id).contains(&area.id));
+            assert!(
+                art.neighbours(area.id)
+                    .iter()
+                    .all(|&other| other != area.id)
+            );
         }
         assert!(art.pieces(outpost(&art)).contains(&"outpost".to_owned()));
     }
