@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>r077 regional workflow</title>
+    <style>
+      body { margin: 0; background: #e9eee8; color: #17241c; font: 15px/1.5 system-ui, sans-serif; }
+      .r077-shell { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 100dvh; }
+      .r077-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: 1rem 1.25rem; background: #17241c; color: #eef4ed; border-bottom: 1px solid #364b3c; }
+      .r077-header h1 { margin: 0; font-size: 1.2rem; font-weight: 650; letter-spacing: -.025em; }
+      .r077-actions, .r077-status { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+      .r077-actions button, .r077-status a { border: 1px solid #48614e; border-radius: .45rem; padding: .5rem .85rem; background: #222f25; color: #eef4ed; font: inherit; font-weight: 600; }
+      .r077-actions button:hover:not(:disabled), .r077-status a:hover { background: #304637; }
+      .r077-actions button:focus-visible, .r077-status a:focus-visible, .r077-status summary:focus-visible { outline: 2px solid #9de0aa; outline-offset: 3px; }
+      .r077-actions .r077-run { background: #b7dfae; color: #102015; border-color: #b7dfae; }
+      .r077-actions .r077-run:hover:not(:disabled) { background: #d1f6c6; }
+      .r077-actions button:disabled { opacity: .6; cursor: default; }
+      .r077-status { min-height: 2.85rem; padding: .45rem 1.25rem; color: #304337; }
+      .r077-status p { margin: 0; overflow-wrap: anywhere; }
+      .r077-status [role=alert] { color: #922f25; }
+      .r077-status details { flex: 1 1 100%; }
+      .r077-status summary { cursor: pointer; }
+      .r077-events { max-height: 10rem; overflow: auto; margin: .25rem 0 0; padding: .6rem .85rem .6rem 2rem; background: #dce6db; overflow-wrap: anywhere; }
+      .r077-canvas { min-width: 0; min-height: 34rem; height: 100%; padding: 0 1rem 1rem; box-sizing: border-box; }
+      .r077-canvas [data-slot=workbench-layout] { min-width: 0; height: 100%; }
+      .r077-fatal { margin: 1rem; }
+      @media (max-width: 640px) {
+        .r077-header, .r077-status { padding-inline: .75rem; }
+        .r077-canvas { padding-inline: .4rem; }
+      }
+    </style>
+  </head>
+  <body>
+    <main id="workflow-root"></main>
+    <script type="application/json" id="workflow-data"><!-- workflow-data --></script>
+    <!-- application -->
+  </body>
+</html>

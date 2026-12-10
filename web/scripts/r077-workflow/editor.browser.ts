@@ -1,0 +1,169 @@
+// Run with Node and a Playwright installation that has Chromium available.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { AddressInfo } from "node:net";
+import type { Page } from "playwright";
+
+const [artifact, playwrightRoot] = process.argv.slice(2);
+if (!artifact || !playwrightRoot) {
+  throw new Error(
+    "Usage: node editor.browser.ts <workflow.html> <directory-with-playwright-installed>",
+  );
+}
+const { chromium } = createRequire(join(resolve(playwrightRoot), "package.json"))(
+  "playwright",
+) as typeof import("playwright");
+const html = await readFile(artifact);
+const errors: string[] = [];
+let submitted: unknown;
+let polls = 0;
+const server = createServer(async (request, response) => {
+  if (request.url === "/studio" && request.method === "GET") {
+    response.writeHead(200, { "content-type": "text/html" }).end(html);
+    return;
+  }
+  response.setHeader("content-type", "application/json");
+  if (request.url === "/api/runs" && request.method === "POST") {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) {
+      chunks.push(chunk);
+    }
+    submitted = JSON.parse(Buffer.concat(chunks).toString());
+    response.writeHead(202).end(JSON.stringify({ id: "local-test-run" }));
+    return;
+  }
+  if (request.url === "/api/runs/local-test-run") {
+    polls++;
+    response.end(
+      JSON.stringify(
+        polls === 1
+          ? { status: "running", events: ["Survey terrain"] }
+          : {
+              status: "succeeded",
+              events: ["Survey terrain", "Verify the district"],
+              viewer: "/viewer.html",
+              receipt: "/receipt.json",
+            },
+      ),
+    );
+    return;
+  }
+  response.writeHead(404).end(JSON.stringify({ error: "Not found" }));
+});
+await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+const address = server.address() as AddressInfo;
+const origin = `http://127.0.0.1:${address.port}`;
+
+function watch(page: Page) {
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(10_000);
+}
+
+const selectRelief = (page: Page) =>
+  page.getByRole("button", { name: "Relief amplitude", exact: true });
+const relief = (page: Page) => page.getByLabel("Value *", { exact: true });
+
+const browser = await chromium.launch();
+try {
+  const offline = await browser.newPage({ offline: true, viewport: { width: 1440, height: 940 } });
+  watch(offline);
+  const network: string[] = [];
+  offline.on("request", (request) => {
+    if (/^https?:/u.test(request.url())) {
+      network.push(request.url());
+    }
+  });
+  await offline.goto(pathToFileURL(resolve(artifact)).href);
+  await selectRelief(offline).click();
+  assert.equal(await offline.getByRole("button", { name: "Bake district" }).count(), 0);
+  await relief(offline).fill("1.25");
+  await offline.getByRole("button", { name: "Apply", exact: true }).click();
+  const source = await offline
+    .getByRole("button", { name: "Start Meadow budget Value", exact: true })
+    .boundingBox();
+  const target = await offline
+    .getByRole("button", { name: "Connect to Dress the district Vegetation seed", exact: true })
+    .boundingBox();
+  assert.ok(source && target);
+  await offline.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await offline.mouse.down();
+  await offline.mouse.move(target.x + target.width / 2, target.y + target.height / 2, {
+    steps: 12,
+  });
+  await offline.mouse.up();
+  const downloading = offline.waitForEvent("download");
+  await offline.getByRole("button", { name: "Save workflow" }).click();
+  const download = await downloading;
+  const saved = await readFile((await download.path())!);
+  const file = JSON.parse(saved.toString());
+  assert.equal(
+    file.document.nodes.find((node: { id: string }) => node.id === "relief").data.value,
+    1.25,
+  );
+  assert.ok(file.document.edges.some((edge: { id: string }) => edge.id === "relief-to-terrain"));
+  assert.ok(
+    file.document.edges.some(
+      (edge: { sourceNodeId: string; targetNodeId: string; targetPortId: string }) =>
+        edge.sourceNodeId === "meadow" &&
+        edge.targetNodeId === "dress" &&
+        edge.targetPortId === "vegetationSeed",
+    ),
+  );
+  assert.deepEqual(network, []);
+
+  const online = await browser.newPage({ viewport: { width: 1440, height: 940 } });
+  watch(online);
+  await online.goto(`${origin}/studio`);
+  await online
+    .getByLabel("Workflow file")
+    .setInputFiles({ name: "edited.workflow.json", mimeType: "application/json", buffer: saved });
+  await online.getByRole("status").filter({ hasText: "Opened edited.workflow.json." }).waitFor();
+  await selectRelief(online).click();
+  assert.equal(await relief(online).inputValue(), "1.25");
+  await online.getByRole("button", { name: "Bake district" }).click();
+  await online
+    .getByRole("status")
+    .filter({ hasText: "Verified regional candidate built." })
+    .waitFor();
+  assert.equal(
+    await online.getByRole("link", { name: "Open regional viewer" }).getAttribute("href"),
+    `${origin}/viewer.html`,
+  );
+  assert.equal(
+    await online.getByRole("link", { name: "Open run receipt" }).getAttribute("href"),
+    `${origin}/receipt.json`,
+  );
+  assert.ok(polls >= 2);
+  assert.deepEqual((submitted as typeof file).document, file.document);
+
+  const mobile = await browser.newPage({
+    offline: true,
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  watch(mobile);
+  await mobile.goto(pathToFileURL(resolve(artifact)).href);
+  await selectRelief(mobile).tap();
+  await mobile.getByRole("button", { name: "Show Inspector", exact: true }).tap();
+  await relief(mobile).waitFor();
+  assert.equal(await relief(mobile).inputValue(), "1");
+  await relief(mobile).scrollIntoViewIfNeeded();
+  await relief(mobile).fill("1.2");
+  await mobile.getByRole("button", { name: "Apply", exact: true }).tap();
+  assert.equal(await relief(mobile).inputValue(), "1.2");
+  assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(errors, []);
+  console.log(
+    "WorkflowWorkbench inspector edit, native rewiring, save and reopen, same-origin run controls, and mobile inspection passed.",
+  );
+} finally {
+  await browser.close();
+  await new Promise<void>((resolve, reject) =>
+    server.close((error) => (error ? reject(error) : resolve())),
+  );
+}
