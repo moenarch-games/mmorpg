@@ -1067,7 +1067,12 @@ mod tests {
         let grazing = [[11, 1, 0]; 2];
         let mut work = HurtWork::default();
         assert!(!body.touches_segment(grazing, 1, &mut work));
-        assert!(body.segment_contact(grazing, 1, &mut work).unwrap().gap_squared > 0);
+        assert!(
+            body.segment_contact(grazing, 1, &mut work)
+                .unwrap()
+                .gap_squared
+                > 0
+        );
 
         body.len = 2;
         body.volumes[1] = Capsule {
