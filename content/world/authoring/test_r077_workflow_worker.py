@@ -34,11 +34,24 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertEqual(responses[2]["metrics"]["grassSamplesBySpecies"], {"short": 2})
         prepare.assert_called_once_with(77, 0.5, base)
         publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3,
-                                        hamlet_size=0, house_form="mixed", house_seed=1402, house_roof="slate",
+                                        hamlet_size=0, kitchen_garden=False, garden_beds=4, house_form="mixed", house_seed=1402, house_roof="slate",
                                         house_attachment="side-porch", house_entry="family", house_floor="planks", enable_grown_trees=False,
                                         enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
                                         fenced_yards=True, include_tower=True, include_hut=True,
                                         conifer_share=25, fern_density=100, grass_profile=GrassProfile())
+
+    def test_garden_rejects_missing_house_before_scene_dressing(self):
+        args = SimpleNamespace(out=Path("protocol-artifacts"), public=Path("base-public"), asset_tooling=Path("asset-tooling"))
+        terrain = SimpleNamespace(metrics=lambda: {"terrainSha256": "digest"})
+        requests = [{"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5},
+                    {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": "base-public",
+                     "hamletSize": 0, "kitchenGarden": True, "gardenBeds": 6}]
+        lines = StringIO()
+        with (patch("r077_workflow_worker.prepare_candidate", return_value=terrain),
+              patch("r077_workflow_worker.publish_candidate") as publish):
+            self.assertEqual(0, serve(args, map(json.dumps, requests), lines))
+        self.assertIn("at least one fitted hamlet house", json.loads(lines.getvalue().splitlines()[-1])["error"])
+        publish.assert_not_called()
 
 
 if __name__ == "__main__":

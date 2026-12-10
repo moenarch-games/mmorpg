@@ -7,7 +7,7 @@ import numpy as np
 import shapely
 
 
-def foliage_clearances(scene, district, terrain, tracks, hamlet):
+def foliage_clearances(scene, district, terrain, tracks, hamlet, *, garden=None):
     outer, *holes = [np.asarray(ring) / 100 for ring in terrain["ringsCm"]]
     region = shapely.Polygon(outer, holes)
     paths = [*tracks, *district["town"]["streets"], district["cave"]["path"],
@@ -17,6 +17,9 @@ def foliage_clearances(scene, district, terrain, tracks, hamlet):
                  *[item["node"] for item in hamlet.get("structures", [])],
                  *[fence["node"] for fence in hamlet.get("fences", [])]]:
         blockers.append(shapely.MultiPoint(scene.triangles(name)[:, :, [0, 2]].reshape(-1, 2)).convex_hull)
+    if garden:
+        blockers.extend([shapely.Polygon(garden["footprint"]),
+                         shapely.LineString(np.asarray(garden["path"])[:, [0, 2]]).buffer(0.7)])
     obstacles = shapely.STRtree([*blockers, *shapely.polygons(scene.triangles("Atlas water")[:, :, [0, 2]])])
     return region, obstacles
 

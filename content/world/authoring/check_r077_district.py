@@ -17,6 +17,7 @@ import shapely
 
 from check_r077_foliage import check_grass_field, check_meadow, foliage_clearances
 from check_r077_shrubs import check_shrubs
+from check_r077_garden import check_garden
 from check_r077_grown_trees import check_grown_trees
 from check_r077_hamlet import check_hamlet
 from check_r077_models import accessor_values, check_published_models
@@ -366,7 +367,11 @@ def main():
         hamlet = check_hamlet(scene, report, district, terrain, tracks, VerticalHits, args.asset_tooling, args.public)
         if hamlet:
             print(hamlet)
-        region, obstacles = foliage_clearances(scene, district, terrain, tracks, report["scene"].get("hamlet", {}))
+        garden = check_garden(scene, report, district, terrain, tracks, VerticalHits)
+        if garden:
+            print(garden)
+        region, obstacles = foliage_clearances(scene, district, terrain, tracks, report["scene"].get("hamlet", {}),
+                                               garden=report["scene"].get("kitchenGarden"))
         print(check_meadow(scene, report, region, obstacles))
         print(check_grass_field(load("grass-field.json"), report, terrain["terrain"], region, obstacles))
         clearings = [*district["town"]["clearings"], *district["cave"]["clearings"],

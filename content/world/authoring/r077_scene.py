@@ -216,7 +216,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 hamlet_size=0, shrub_budget=0, woodland_density=100,
                 house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush", house_floor="earth", enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
-                grass_profile=None, conifer_share=25, fern_density=100, enable_grown_shrubs=False):
+                grass_profile=None, conifer_share=25, fern_density=100, enable_grown_shrubs=False,
+                kitchen_garden=False, garden_beds=4):
     """Export independently viewable GLB and counts from a candidate raster and site plan."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -226,6 +227,9 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     district = land["district"]
     town, cave = district["town"], district["cave"]
     floors = []
+    if kitchen_garden and not hamlet_size:
+        raise ValueError("The kitchen garden needs at least one fitted hamlet house")
+    garden = None
     hamlet_paths, hamlet_clearings = [], []
     hamlet = None
     if hamlet_size:
@@ -237,6 +241,12 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                               fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut)
         hamlet_paths, hamlet_clearings = hamlet["paths"], hamlet["clearings"]
         floors = [item["floor"] for item in hamlet["structures"] if "floor" in item]
+    if kitchen_garden:
+        from r077_garden import add_garden, garden_clearances, place_garden
+
+        garden = place_garden(grid, land, surface, hamlet, garden_beds)
+        hamlet_paths = [*hamlet_paths, garden["path"]]
+        hamlet_clearings = [*hamlet_clearings, *garden_clearances(garden)]
     terrain_triangles = surface.add_terrain(scene, grid, [cave["terrainCutout"]], floors=floors)
     lane_samples = add_tracks(scene, surface, land["lanes"], land["connections"])
     if len(lane_samples):
@@ -252,6 +262,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     add_residents(scene, district["residents"])
     if hamlet:
         add_hamlet(scene, surface, hamlet)
+    if garden:
+        add_garden(scene, surface, garden)
     for line in [*town["streets"], cave["path"], cave.get("summitPath", [])]:
         if line:
             lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
@@ -305,4 +317,5 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         "meshPrototypes": kit["meshes"],
         "nodes": kit["nodes"],
         **({"hamlet": hamlet} if hamlet is not None else {}),
+        **({"kitchenGarden": garden} if garden is not None else {}),
     }
