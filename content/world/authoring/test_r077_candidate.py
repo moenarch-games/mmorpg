@@ -5,7 +5,7 @@ from copy import deepcopy
 
 import numpy as np
 
-from r077_candidate import check_layout
+from r077_candidate import check_junctions, check_layout
 
 
 class CandidateChecks(unittest.TestCase):
@@ -41,3 +41,11 @@ class CandidateChecks(unittest.TestCase):
         self.layout["cover"][3, 4] = 5
         with self.assertRaisesRegex(ValueError, "enters atlas water"):
             check_layout(self.grid, self.layout)
+
+
+class JunctionChecks(unittest.TestCase):
+    def test_accidental_crossing_before_declared_join(self):
+        first = [[0, 0], [10, 0], [20, 0]]
+        routed = [first, [[2, 4], [10, 0]]]
+        with self.assertRaisesRegex(ValueError, "changed their junctions"):
+            check_junctions(routed, [first, [[2, 4], [6, -1], [10, 0]]])

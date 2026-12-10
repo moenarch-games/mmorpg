@@ -6,110 +6,11 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
-
+import shapely
 
 from r077_glb import Geometry, Scene
-
-
-GROUND = np.array([
-    (0.38, 0.34, 0.26), (0.35, 0.41, 0.26), (0.61, 0.54, 0.43),
-    (0.46, 0.47, 0.27), (0.48, 0.58, 0.38), (0.31, 0.45, 0.42),
-])
-
-
-class Surface:
-    def __init__(self, grid, cover):
-        self.cell = grid["cell"]
-        self.x0 = grid["x"][0] - self.cell / 2
-        self.z0 = grid["z"][0] - self.cell / 2
-        self.height = np.asarray(grid["height"], dtype=float)
-        self.rows, self.cols = self.height.shape
-        self.corners = self.corner_mean(self.height)
-        self.cover = cover
-
-    @staticmethod
-    def corner_mean(raster):
-        pad = [(1, 1), (1, 1)] + [(0, 0)] * (raster.ndim - 2)
-        p = np.pad(raster, pad, mode="edge")
-        return (p[:-1, :-1] + p[1:, :-1] + p[:-1, 1:] + p[1:, 1:]) / 4
-
-    def cell_position(self, x, z):
-        u = np.clip((np.asarray(x) - self.x0) / self.cell, 0, self.cols)
-        v = np.clip((np.asarray(z) - self.z0) / self.cell, 0, self.rows)
-        c = np.minimum(u.astype(int), self.cols - 1)
-        r = np.minimum(v.astype(int), self.rows - 1)
-        return r, c, u - c, v - r
-
-    def height_at(self, x, z):
-        """Interpolate the same four triangles per cell used by the exported terrain."""
-        r, c, u, v = self.cell_position(x, z)
-        centre = self.height[r, c]
-        nw, ne = self.corners[r, c], self.corners[r, c + 1]
-        sw, se = self.corners[r + 1, c], self.corners[r + 1, c + 1]
-        east, south = u > v, u + v > 1
-        return np.select(
-            [east & ~south, east & south, ~east & south],
-            [(1 - u - v) * nw + (u - v) * ne + 2 * v * centre,
-             (u - v) * ne + (u + v - 1) * se + 2 * (1 - u) * centre,
-             (v - u) * sw + (u + v - 1) * se + 2 * (1 - v) * centre],
-            (1 - u - v) * nw + (v - u) * sw + 2 * u * centre,
-        )
-
-    def add_terrain(self, scene, grid):
-        r, c = np.indices(self.height.shape)
-        x = self.x0 + (c + 0.5) * self.cell
-        z = self.z0 + (r + 0.5) * self.cell
-        r_edge, c_edge = np.indices(self.corners.shape)
-        corner_positions = np.stack((self.x0 + c_edge * self.cell, self.corners,
-                                     self.z0 + r_edge * self.cell), axis=-1).reshape(-1, 3)
-        centres = np.stack((x, self.height, z), axis=-1).reshape(-1, 3)
-        vertices = np.concatenate((corner_positions, centres))
-        # Gently broken soil colours follow coherent variation and steep exposed parts.
-        grain = 0.026 * np.sin(x / 67 + np.sin(z / 179) * 2) * np.cos(z / 83 + np.sin(x / 161))
-        slope = np.clip((grid["slope"] - 19) / 44, 0, 0.62)[..., None]
-        coloured = GROUND[self.cover] * (1 - slope) + np.array([0.54, 0.47, 0.35]) * slope
-        colours = coloured + grain[..., None]
-        # Neighbours outside the mask lend their nearby inside cell's colour to the edge.
-        pad = np.pad(colours * grid["mask"][..., None], ((1, 1), (1, 1), (0, 0)))
-        totals = pad[:-1, :-1] + pad[1:, :-1] + pad[:-1, 1:] + pad[1:, 1:]
-        # corner_mean extends a crop edge; pad the count as in the numerator instead.
-        mask = np.pad(grid["mask"].astype(int), 1)
-        samples = mask[:-1, :-1] + mask[1:, :-1] + mask[:-1, 1:] + mask[1:, 1:]
-        corner_colour = totals / np.maximum(samples, 1)[..., None]
-        colours = np.concatenate((corner_colour.reshape(-1, 3), colours.reshape(-1, 3)))
-        corners = np.arange(len(corner_positions)).reshape(self.corners.shape)
-        nw, ne, sw, se = corners[:-1, :-1], corners[:-1, 1:], corners[1:, :-1], corners[1:, 1:]
-        middle = len(corner_positions) + np.arange(len(centres)).reshape(r.shape)
-        triangles = np.stack((np.stack((nw, middle, ne), -1), np.stack((ne, middle, se), -1),
-                              np.stack((se, middle, sw), -1), np.stack((sw, middle, nw), -1)), -2)
-        water = grid["mask"] & grid["water"]
-        land = grid["mask"] & ~water
-        scene.node("Atlas relief", scene.mesh("Atlas relief", vertices, triangles[land].reshape(-1, 3), colours))
-        if water.any():
-            water_vertices = vertices.copy()
-            water_vertices[:, 1] += 0.08
-            water_colour = np.where((np.sin(vertices[:, 0] / 17 + vertices[:, 2] / 113) > 0)[:, None],
-                                    (0.31, 0.47, 0.43), (0.31, 0.45, 0.41))
-            scene.node("Atlas water", scene.mesh("Atlas water", water_vertices, triangles[water].reshape(-1, 3),
-                                                  water_colour, material=1))
-        self.add_edge(scene, grid["mask"], corner_positions, (nw, ne, se, sw))
-        return int(grid["mask"].sum()) * 4
-
-    def add_edge(self, scene, mask, corners, indices):
-        padded = np.pad(mask, 1)
-        neighbours = (padded[:-2, 1:-1], padded[1:-1, 2:], padded[2:, 1:-1], padded[1:-1, :-2])
-        edge_vertices = []
-        for i, neighbour in enumerate(neighbours):
-            outside = mask & ~neighbour
-            top_a, top_b = (corners[indices[j][outside]] for j in (i, (i + 1) % 4))
-            bottom_a, bottom_b = top_a.copy(), top_b.copy()
-            bottom_a[:, 1] -= self.cell * 0.7
-            bottom_b[:, 1] -= self.cell * 0.7
-            edge_vertices.append(np.stack((top_a, top_b, bottom_b, bottom_a), axis=1))
-        quads = np.concatenate(edge_vertices)
-        faces = np.arange(quads.size // 3).reshape(-1, 4)[:, [[0, 1, 2], [0, 2, 3]]]
-        colours = np.tile([(0.40, 0.35, 0.26)] * 2 + [(0.29, 0.25, 0.19)] * 2, (len(quads), 1))
-        scene.node("Region cut edge", scene.mesh("Region cut edge", quads.reshape(-1, 3), faces.reshape(-1, 3), colours))
+from r077_surface import GROUND, Surface
+from r077_tracks import TRACK_HALF_WIDTH, track_taper
 
 
 def tube(shape, start, end, lower, upper, colour, sides=6):
@@ -131,27 +32,35 @@ def tube(shape, start, end, lower, upper, colour, sides=6):
     shape.add(points, ends, np.asarray(colour) * 1.16)
 
 
-def lobe(shape, centre, radii, colour, rng, sides=7):
-    # The two offset rings give crowns, spoil and boulders a broken silhouette.
-    angles = np.arange(sides) * 2 * np.pi / sides + rng.uniform(0, 2 * np.pi)
-    rings = []
-    for phase, level, width in ((0, -0.31, 0.8), (0.19, 0.16, 1.0), (0.38, 0.63, 0.66)):
-        ring = np.c_[np.cos(angles + phase) * width, np.full(sides, level),
-                     np.sin(angles + phase) * width]
-        rings.extend(ring * rng.uniform(0.82, 1.2, (sides, 3)))
-    points = np.array([(0, -0.79, 0), *rings, (0.11, 0.94, -0.09)])
+def ring_faces(sides, rings):
     faces = []
+    last_ring = 1 + (rings - 1) * sides
     for i in range(sides):
         j = (i + 1) % sides
-        a, b = 1 + i, 1 + j
-        faces.append((0, a, b))
-        for k in (0, sides):
-            c, d = a + k, b + k
-            faces.extend(((c, c + sides, d), (d, c + sides, d + sides)))
-        faces.append((a + 2 * sides, len(points) - 1, b + 2 * sides))
-    lighting = (0.91 + 0.13 * points[:, 1])[:, None]
-    pigment = np.array(colour) * lighting * rng.uniform(0.87, 1.12, (len(points), 1))
-    shape.add(np.asarray(centre) + points * np.asarray(radii), faces, pigment)
+        faces.append((0, 1 + i, 1 + j))
+        for start in range(1, last_ring, sides):
+            a, b = start + i, start + j
+            faces.extend(((a, a + sides, b), (b, a + sides, b + sides)))
+        faces.append((last_ring + i, last_ring + sides, last_ring + j))
+    return faces
+
+
+def lobe(shape, centre, radii, colour, rng, sides=8, conifer=False):
+    # Broadleaf crowns overlap several rounded lobes; pine boughs flare lower down.
+    angles = np.arange(sides) * 2 * np.pi / sides + rng.uniform(0, 2 * np.pi)
+    skew, ripple = rng.uniform(0, 2 * np.pi, 2)
+    outline = 1 + 0.1 * np.sin(2 * angles + skew) + 0.07 * np.cos(3 * angles + ripple)
+    profile = ((-0.64, 0.83), (-0.20, 1.0), (0.36, 0.67), (0.73, 0.33)) if conifer else (
+        (-0.67, 0.69), (-0.23, 0.98), (0.31, 0.92), (0.70, 0.59))
+    rings = []
+    for i, (level, width) in enumerate(profile):
+        phi = angles + 0.09 * (i % 2)
+        height = level + 0.055 * np.sin(angles + ripple + 0.42 * i)
+        rings.extend(np.c_[np.cos(phi) * width * outline, height, np.sin(phi) * width * outline])
+    points = np.array([(0, -0.93, 0), *rings, (0.09, 0.95, -0.07)])
+    lighting = (0.93 + 0.10 * points[:, 1])[:, None]
+    pigment = np.array(colour) * lighting * rng.uniform(0.94, 1.07, (len(points), 1))
+    shape.add(np.asarray(centre) + points * np.asarray(radii), ring_faces(sides, len(profile)), pigment)
 
 
 def tree(rng, family, colour):
@@ -163,12 +72,12 @@ def tree(rng, family, colour):
             stem = np.array([np.sin(phase), 0, np.cos(phase)])
             tip = stem * rng.uniform(0.7, 1.4) + (0, rng.uniform(3.2, 4.9), 0)
             tube(shape, stem * 0.24 + (0, 0.2, 0), tip, 0.15, 0.045, bark, sides=5)
-            lobe(shape, tip, (1.3, 1.58, 1.25), colour, rng, sides=6)
+            lobe(shape, tip, (1.3, 1.58, 1.25), colour, rng, sides=7)
         return shape
     if family == "pine":
         tube(shape, (0, -0.35, 0), (0.13, 10.5, 0), 0.31, 0.075, bark)
         for h, width in ((4.7, 2.8), (6.6, 2.43), (8.2, 1.9), (9.5, 1.34), (11.0, 0.84)):
-            lobe(shape, (0, h, 0), (width, 2.05, width * 0.94), colour, rng, sides=6)
+            lobe(shape, (0, h, 0), (width, 2.05, width * 0.94), colour, rng, sides=7, conifer=True)
         return shape
     willow = family == "willow"
     crown = np.array([0.24, 6.7 if willow else 8.7, -0.25])
@@ -180,7 +89,7 @@ def tree(rng, family, colour):
         distance = 2.7 if willow else 2.15
         tip = crown + (np.sin(phase) * distance, rng.uniform(-1.6, 0), np.cos(phase) * distance)
         tube(shape, knee, tip, 0.22, 0.08, bark, sides=5)
-        lobe(shape, tip + (0, 0.3, 0), (1.67, 2.68 if willow else 1.8, 1.65), colour, rng, sides=6)
+        lobe(shape, tip + (0, 0.3, 0), (1.67, 2.68 if willow else 1.8, 1.65), colour, rng, sides=7)
     return shape
 
 
@@ -197,36 +106,39 @@ def path_samples(path, step):
     points = np.asarray(path, dtype=float).reshape(-1, 2)
     if len(points) < 2:
         return np.empty((0, 2))
-    d = np.linalg.norm(np.diff(points, axis=0), axis=1)
-    valid = np.r_[True, d > 0.001]
-    points = points[valid]
-    if len(points) < 2:
-        return np.empty((0, 2))
-    d = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
-    # Keep every corner and subdivide long slopes to hug the relief.
-    samples = np.union1d(d, np.arange(0, d[-1], step))
-    return np.column_stack([np.interp(samples, d, points[:, i]) for i in (0, 1)])
+    lengths = np.linalg.norm(np.diff(points, axis=0), axis=1)
+    # Preserve the routed curve and every waypoint. Subdivide only long spans to drape the terrain.
+    sampled = [points[0]]
+    for a, b, length in zip(points[:-1], points[1:], lengths):
+        if length == 0:
+            continue
+        segments = int(np.ceil(length / step))
+        sampled.extend(a + ((b - a) * (i / segments)) for i in range(1, segments))
+        sampled.append(b)
+    return np.asarray(sampled)
 
 
-def add_tracks(scene, surface, lanes):
+
+def add_tracks(scene, surface, lanes, connections):
     tracks = Geometry()
     density_samples = []
-    cross_section = np.array([-2.2, -1.45, -1.23, -0.71, 0, 0.71, 1.23, 1.45, 2.2])
+    portals = {(connection["x"], connection["z"]) for connection in connections
+               if connection["kind"] == "greyhaven-boundary"}
+    section = np.array([-2.2, -1.45, -1.23, -0.71, 0, 0.71, 1.23, 1.45, 2.2])
+    cross_section = section * (TRACK_HALF_WIDTH / (1.10 * section[-1]))
     palette = np.array([[0.39, 0.42, 0.28], [0.46, 0.43, 0.32], [0.59, 0.51, 0.38],
                         [0.55, 0.47, 0.34], [0.46, 0.47, 0.32], [0.55, 0.47, 0.34],
                         [0.59, 0.51, 0.38], [0.46, 0.43, 0.32], [0.39, 0.42, 0.28]])
     for lane in lanes:
-        points = path_samples(lane, 0.9)
+        points = path_samples(lane, 1.25)
         if len(points) < 2:
             continue
-        # Round the small kinks introduced by the routing grid without moving connections.
-        for _ in range(3):
-            points[1:-1] = (points[:-2] + 2 * points[1:-1] + points[2:]) / 4
         density_samples.extend(points)
         direction = np.gradient(points, axis=0)
         norm = np.linalg.norm(direction, axis=1)
         right = direction[:, [1, 0]] * [1, -1] / np.maximum(norm, 1e-8)[:, None]
         spread = 1 + 0.10 * np.cos(points[:, 0] / 12 + points[:, 1] / 15)
+        spread *= track_taper(points, portals)
         rows = points[:, None, :] + (right * spread[:, None])[:, None, :] * cross_section[None, :, None]
         x, z = rows.transpose(2, 0, 1)
         y = surface.height_at(x, z) + 0.11
@@ -236,8 +148,10 @@ def add_tracks(scene, surface, lanes):
         rows = rows.reshape(-1, 2)
         edge_a = rows[faces[:, 1]] - rows[faces[:, 0]]
         edge_b = rows[faces[:, 2]] - rows[faces[:, 0]]
-        turned = edge_a[:, 1] * edge_b[:, 0] < edge_a[:, 0] * edge_b[:, 1]
+        winding = edge_a[:, 1] * edge_b[:, 0] - edge_a[:, 0] * edge_b[:, 1]
+        turned = winding < 0
         faces[turned] = faces[turned, ::-1]
+        faces = faces[np.abs(winding) > 1e-8]
         grain = 0.020 * np.sin(points[:, 0] / 4.6 + points[:, 1] / 5.3)
         tracks.add(np.stack((x, y, z), -1).reshape(-1, 3), faces,
                    (palette + grain[:, None, None]).reshape(-1, 3))
@@ -291,24 +205,38 @@ def woodpile(rng):
     return shape
 
 
-def rock_face(shape, site, surface, start, end, rise, rng):
-    # Individual hewn shelves overlap the terrain at their rear and bury their toes at the floor.
-    a, b = np.asarray(start), np.asarray(end)
-    along = b - a
-    width = np.linalg.norm(along)
-    normal = np.array([along[1], -along[0]]) / width
-    n = max(3, int(width // 1.6))
-    coordinates = np.linspace(a, b, n)
-    breaks = rng.uniform(-0.45, 0.45, n)
+def quarry_outline(points):
+    controls = np.asarray(points, dtype=float)
+    tangent = np.gradient(controls, axis=0)
+    samples = [controls[0]]
+    for i, (a, b) in enumerate(zip(controls[:-1], controls[1:])):
+        count = max(3, int(np.ceil(np.linalg.norm(b - a) / 1.4)))
+        for t in np.linspace(0, 1, count + 1)[1:]:
+            ca = (1 + 2 * t) * (1 - t) ** 2
+            cb = t ** 2 * (3 - 2 * t)
+            samples.append(a * ca + b * cb + t * (1 - t) ** 2 * tangent[i]
+                           - t ** 2 * (1 - t) * tangent[i + 1])
+    return np.asarray(samples)
+
+
+def rock_face(shape, site, surface, outline, rise, rng):
+    # The shelves follow one continuous outline. The rows retain faceted, worked faces.
+    coordinates = quarry_outline(outline)
+    along = np.gradient(coordinates, axis=0)
+    normal = along[:, [1, 0]] * [1, -1] / np.linalg.norm(along, axis=1)[:, None]
+    distance = np.r_[0, np.cumsum(np.linalg.norm(np.diff(coordinates, axis=0), axis=1))]
+    extent = np.minimum(distance, distance[-1] - distance)
+    taper = 0.15 + 0.85 * np.clip(extent / 6.5, 0, 1)
+    breaks = 0.21 * np.sin(distance / 1.7) + rng.uniform(-0.15, 0.15, len(distance))
     rows = []
-    for shift, gain in ((-0.18, -0.4), (0, 0.4), (0.40, 0.47), (0.72, 0.81), (1.21, 1.0), (4.2, 0.38)):
+    for shift, gain in ((-0.18, -0.4), (0, 0.4), (0.46, 0.49), (0.70, 0.81), (1.21, 1.0), (3.4, -0.24)):
         xz = local_to_world(site, coordinates + normal * (shift + breaks)[:, None])
         ground = surface.height_at(xz[:, 0], xz[:, 1])
-        y = ground + rise * gain * rng.uniform(0.81, 1.12, n)
+        y = ground + rise * gain * taper * rng.uniform(0.91, 1.07, len(distance))
         rows.append(np.c_[xz[:, 0], y, xz[:, 1]])
     for band, (low, high) in enumerate(zip(rows[:-1], rows[1:])):
-        for i in range(n - 1):
-            shade = rng.uniform(0.82, 1.11) * (0.76 if band in (1, 3) else 1)
+        for i in range(len(distance) - 1):
+            shade = rng.uniform(0.84, 1.11) * (0.78 if band in (1, 3) else 1)
             stone = shade * np.array([0.67, 0.61, 0.53])
             shape.quad([high[i], low[i], low[i + 1], high[i + 1]], stone)
 
@@ -319,14 +247,40 @@ def site_placement(site, surface, local_x, local_z, yaw=0, size=(1, 1, 1)):
 
 
 def disturbed_ground(shape, surface, x, z, radius, colour, rng):
-    angles = np.arange(8) * (np.pi / 4)
-    distance = radius * rng.uniform(0.5, 1.3, len(angles))
+    sides = 12
+    angles = np.arange(sides) * (2 * np.pi / sides)
+    phase = rng.uniform(0, 2 * np.pi)
+    distance = radius * (1 + 0.23 * np.sin(2 * angles + phase) + 0.12 * np.cos(3 * angles + phase))
     xs = np.r_[x, x + np.cos(angles) * distance]
     zs = np.r_[z, z + np.sin(angles) * distance]
-    ys = surface.height_at(xs, zs) + 0.04
-    triangles = [(0, (i + 1) % len(angles) + 1, i + 1) for i in range(len(angles))]
-    tint = np.asarray(colour) * rng.uniform(0.87, 1.08, (len(xs), 1))
+    ys = surface.height_at(xs, zs) + 0.05
+    triangles = [(0, (i + 1) % sides + 1, i + 1) for i in range(sides)]
+    r, c, _, _ = surface.cell_position(x, z)
+    base = GROUND[surface.cover[r, c]]
+    tint = np.vstack([np.asarray(colour), np.tile((base * 0.55 + np.asarray(colour) * 0.45), (sides, 1))])
     shape.add(np.c_[xs, ys, zs], triangles, tint)
+
+
+def charcoal_clamp(shape, surface, x, z, size, colour, rng):
+    # One low dome with a flared base, shaped like the earthen covering of a charcoal pile.
+    sides = 24
+    angles = np.arange(sides) * (2 * np.pi / sides)
+    phase = rng.uniform(0, 2 * np.pi)
+    outline = 1 + 0.08 * np.sin(3 * angles + phase) + 0.05 * np.cos(2 * angles - phase)
+    profile = ((3.48, -0.17), (3.30, 0.08), (2.99, 0.36), (2.65, 0.70),
+               (2.19, 1.13), (1.61, 1.53), (0.88, 1.79), (0.36, 1.88))
+    height = float(surface.height_at(x, z))
+    points = [(x, height - 0.23, z)]
+    for radius, rise in profile:
+        xs = x + radius * size * np.cos(angles) * outline
+        zs = z + radius * size * np.sin(angles) * outline * 0.93
+        ground = surface.height_at(xs, zs)
+        ys = ground + size * (rise + 0.04 * np.sin(angles * 3 + phase) * radius)
+        points.extend(np.c_[xs, ys, zs])
+    points.append((x, height + 1.9 * size, z))
+    points = np.asarray(points)
+    pigment = np.asarray(colour) * rng.uniform(0.93, 1.08, (len(points), 1))
+    shape.add(points, ring_faces(sides, len(profile)), pigment)
 
 
 def add_sites(scene, surface, sites, rng):
@@ -351,8 +305,7 @@ def add_sites(scene, surface, sites, rng):
                     (-0.12, -0.64), (0.14, -0.66), (0.41, -0.54), (0.55, -0.32)]
             for scale, rise in ((1.0, 2.45), (1.24, 2.1)):
                 points = np.asarray(wall) * radius * scale
-                for a, b in zip(points[:-1], points[1:]):
-                    rock_face(rocks, site, surface, a, b, rise, rng)
+                rock_face(rocks, site, surface, points, rise, rng)
             for i in range(24):
                 side = -1 if i < 12 else 1
                 lx = side * radius * rng.uniform(0.35, 0.61)
@@ -372,11 +325,9 @@ def add_sites(scene, surface, sites, rng):
                 rocks.add(np.c_[xz[:, 0], positions[:, 1] + y, xz[:, 1]], block.faces, block.colours)
             continue
         for i, (lx, lz, size) in enumerate(((-4.3, -1.7, 1), (2.9, -4.7, 0.84))):
-            x, y, z, *_ = site_placement(site, surface, lx, lz)
-            lobe(mounds, (x, y + 0.02, z), (3.4 * size, 1.7 * size, 3.2 * size),
-                 (0.24, 0.22, 0.18) if i == 0 else (0.34, 0.31, 0.23), rng, sides=16)
-            lobe(mounds, (x, y + 0.63 * size, z), (2.05 * size, 1.7 * size, 2.04 * size),
-                 (0.26, 0.24, 0.19) if i == 0 else (0.38, 0.33, 0.24), rng, sides=14)
+            x, z = local_to_world(site, (lx, lz))
+            colour = (0.26, 0.24, 0.19) if i == 0 else (0.37, 0.32, 0.24)
+            charcoal_clamp(mounds, surface, x, z, size, colour, rng)
             for j in range(8):
                 angle = 2 * np.pi * j / 8 + rng.uniform(0, 0.18)
                 px, pz = x + np.cos(angle) * size * 2.9, z + np.sin(angle) * size * 2.9
@@ -451,8 +402,12 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng):
         height = rng.uniform(0.83, 1.27) * size
         yaw = rng.uniform(-np.pi, np.pi)
         batches[name].append((x[i], 0, z[i], yaw, size, height, size * rng.uniform(0.84, 1.12)))
+    outline = shapely.Polygon(grid["rings"][0], grid["rings"][1:])
     for name, placements in sorted(batches.items()):
         values = np.asarray(placements)
+        inside = shapely.contains_xy(outline, values[:, 0], values[:, 2])
+        values = values[inside]
+        batches[name] = values
         values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
         family, colour = families[name]
         variants = 3 if family == "oak" else 2
@@ -473,7 +428,7 @@ def build_scene(grid, land, seed, out, public=None):
     sites = land["sites"]
     surface = Surface(grid, land["cover"])
     terrain_triangles = surface.add_terrain(scene, grid)
-    lane_samples = add_tracks(scene, surface, land["lanes"])
+    lane_samples = add_tracks(scene, surface, land["lanes"], land["connections"])
     site_seed, wood_seed, kit_seed = np.random.SeedSequence(seed).spawn(3)
     add_sites(scene, surface, sites, np.random.default_rng(site_seed))
     trees = scatter_woodland(scene, surface, grid, sites, lane_samples, np.random.default_rng(wood_seed))
