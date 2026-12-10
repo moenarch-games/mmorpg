@@ -67,6 +67,8 @@ const kits = [
 const floorKit = 'outpost-floor.kit';
 const gardenBed = 'settlement.props.vegetable-bed';
 const haystack = 'settlement.props.haystack';
+const cottageTableKey = 'settlement.props.table';
+const settlementPropScript = 'build-settlement-props.ts';
 const cottageFurniture = ['bed', 'table', 'chair', 'chest'];
 const furnitureKeys = cottageFurniture.map(prop => 'settlement.props.' + prop);
 
@@ -132,7 +134,7 @@ async function stageReusedProduct(reuse, key, bundle, dir, report) {
   return source;
 }
 
-async function buildSupportingAsset(config, stage, dir, report, { key, script, args = [], label, reusable }, reuse) {
+async function buildSupportingAsset(config, stage, dir, report, { key, script, args = [], label, reusable, verifyRecipe }, reuse) {
   const bundle = join(stage, 'assets', key);
   const previous = reuse?.sources.get(key);
   if (previous && reusable(previous.recipe)) return stageReusedProduct(reuse, key, bundle, dir, report);
@@ -142,6 +144,9 @@ async function buildSupportingAsset(config, stage, dir, report, { key, script, a
     { cwd: config.assets }, report));
   const built = await unpackProduct(bundle, key, dir);
   if (result.tarSha256 !== built.archiveSha256) throw new Error(label + ' archive hash mismatch');
+  if (verifyRecipe && !verifyRecipe(built.recipe)) {
+    throw new Error(label + ' recipe differs from the requested settings');
+  }
   return verifySource(dir, key, built);
 }
 
@@ -155,7 +160,18 @@ export async function prepareFloorKit(config, stage, base, report, reuse) {
   return { publicRoot, sources: { [floorKit]: source } };
 }
 
-export async function prepareSettlementProps(config, stage, base, report, { kitchenGarden, hayMeadow, gardenCropSeed, furnishHouses }, reuse) {
+async function resolveCottageTable(config, settings) {
+  const catalog = JSON.parse(await command(['bun', join(config.assets, 'scripts', settlementPropScript), 'catalog'],
+    { cwd: config.assets }));
+  const schema = catalog.assets?.find(asset => asset.key === cottageTableKey)?.parameterSchema;
+  if (catalog.schema !== 'settlement-prop-catalog-v1' || schema?.['x-opt-in'] !== true || !schema.properties) {
+    throw new Error('Configured cottage tables require furniture settings in the Asset Tooling settlement catalogue');
+  }
+  const defaults = Object.fromEntries(Object.entries(schema.properties).map(([field, definition]) => [field, definition.default]));
+  return { ...defaults, ...settings };
+}
+
+export async function prepareSettlementProps(config, stage, base, report, { kitchenGarden, hayMeadow, gardenCropSeed, furnishHouses, cottageTable }, reuse) {
   const selected = [];
   if (kitchenGarden) {
     selected.push({ key: gardenBed, args: ['--prop', 'vegetable-bed', '--crop-seed', String(gardenCropSeed)],
@@ -164,10 +180,15 @@ export async function prepareSettlementProps(config, stage, base, report, { kitc
   if (hayMeadow) {
     selected.push({ key: haystack, args: ['--prop', 'haystack'], label: 'the Greyhaven haystack' });
   }
+  let tableRecipe;
   if (furnishHouses) {
     selected.push(...cottageFurniture.map(prop => ({
       key: 'settlement.props.' + prop, args: ['--prop', prop], label: 'the Greyhaven cottage ' + prop,
     })));
+    if (cottageTable !== undefined) {
+      tableRecipe = await resolveCottageTable(config, cottageTable);
+      selected.find(prop => prop.key === cottageTableKey).args.push('--settings', JSON.stringify(cottageTable));
+    }
   }
   if (!selected.length) {
     return { publicRoot: base, sources: {} };
@@ -177,11 +198,13 @@ export async function prepareSettlementProps(config, stage, base, report, { kitc
   const sources = {};
   for (const prop of selected) {
     const dir = join(publicRoot, 'scenery', prop.key);
+    const matchesRecipe = recipe => recipe.schema === 'settlement-prop-recipe-v1'
+      && recipe.prop === prop.args[1] && recipe.cropSeed === (prop.key === gardenBed ? gardenCropSeed : undefined)
+      && (prop.key !== cottageTableKey || isDeepStrictEqual(recipe.furniture, tableRecipe));
     sources[prop.key] = await buildSupportingAsset(config, stage, dir, report, {
-      ...prop, script: 'build-settlement-props.ts',
-      reusable: recipe => recipe.schema === 'settlement-prop-recipe-v1'
-        && recipe.prop === prop.args[1] && recipe.cropSeed === (prop.key === gardenBed ? gardenCropSeed : undefined)
-        && (prop.key !== gardenBed || reuse?.dressParameters.gardenCropSeed === gardenCropSeed),
+      ...prop, script: settlementPropScript,
+      verifyRecipe: prop.key === cottageTableKey ? matchesRecipe : undefined,
+      reusable: recipe => matchesRecipe(recipe) && (prop.key !== gardenBed || reuse?.dressParameters.gardenCropSeed === gardenCropSeed),
     }, reuse);
   }
   return { publicRoot, sources };
