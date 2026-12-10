@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 
 import numpy as np
 
-from r077_scene import scatter_woodland, woodland_metadata
+from r077_woodland import scatter_woodland, woodland_metadata
 from r077_surface import Surface
 
 
@@ -18,7 +18,7 @@ class TreePlacements:
 
 
 class WoodlandTests(unittest.TestCase):
-    def test_existing_tree_lods_are_grounded_and_respect_clearings(self):
+    def setUp(self):
         axis = np.arange(5., 200., 10.)
         x, z = np.meshgrid(axis, axis)
         height = 300 + 0.02 * x - 0.015 * z
@@ -32,6 +32,18 @@ class WoodlandTests(unittest.TestCase):
         workings = [{"x": 141, "z": 111, "radius": 19}]
         clearing = [(42, 91, 13)]
         surface = Surface(grid, cover)
+        self.args = (surface, grid, workings, track)
+        self.clearings = clearing
+
+    def scatter(self, **options):
+        scene = TreePlacements()
+        counts = scatter_woodland(scene, *self.args, np.random.default_rng(70), self.clearings, **options)
+        return scene.batches, woodland_metadata(counts)
+
+    def test_existing_tree_lods_are_grounded_and_respect_clearings(self):
+        surface, grid, workings, track = self.args
+        clearing = self.clearings
+        water, road = grid["water"], grid["road"]
         first, replay = TreePlacements(), TreePlacements()
         for scene in (first, replay):
             counts = scatter_woodland(scene, surface, grid, workings, track, np.random.default_rng(70), clearing)
@@ -66,3 +78,115 @@ class WoodlandTests(unittest.TestCase):
             self.assertTrue(np.all(np.hypot(x - 42, z - 91) >= 13 + footprint))
             if path.stem == "lod1" and not is_fern:
                 self.assertTrue(np.all(np.abs(x - 95) <= 22))
+
+    def test_canopy_density_is_an_exact_nested_subset(self):
+        full, baseline = self.scatter()
+        self.assertEqual(self.scatter(woodland_density=100, shrub_budget=0), (full, baseline))
+        def canopy(batches):
+            return {(path, name, tuple(row)) for path, name, rows in batches if not name.startswith("Understory ")
+                    for row in rows}
+        previous = set()
+        for density in (0, 25, 50, 75, 100):
+            batches, metadata = self.scatter(woodland_density=density)
+            trees = canopy(batches)
+            self.assertLessEqual(previous, trees)
+            self.assertEqual(metadata["treeInstances"], baseline["treeInstances"] * density // 100)
+            self.assertEqual(metadata["understoryByType"], baseline["understoryByType"])
+            self.assertEqual([batch for batch in batches if batch[1].startswith("Understory ")],
+                             [batch for batch in full if batch[1].startswith("Understory ")])
+            previous = trees
+        self.assertEqual(previous, canopy(full))
+
+    def test_shrub_budget_dresses_dry_canopy_margins_and_scales_without_reordering(self):
+        surface, grid, _, _ = self.args
+        baseline, _ = self.scatter(woodland_density=55)
+        few, few_counts = self.scatter(woodland_density=55, shrub_budget=15)
+        many, many_counts = self.scatter(woodland_density=55, shrub_budget=90)
+        self.assertEqual(self.scatter(woodland_density=55, shrub_budget=90), (many, many_counts))
+        self.assertEqual([batch for batch in many if not batch[1].startswith("Shrub margin ")], baseline)
+        self.assertEqual(few_counts["shrubInstances"], 15)
+        self.assertEqual(sum(many_counts["shrubsByType"].values()), many_counts["shrubInstances"])
+        self.assertEqual(many_counts["shrubInstances"], 90)
+        self.assertEqual(set(many_counts["shrubsByType"]), {f"greyhaven.nature.bush.{i}" for i in range(1, 4)})
+        smaller = {path: {tuple(row) for row in rows} for path, name, rows in few if name.startswith("Shrub margin ")}
+        tree_positions = np.array([row for _, name, rows in baseline if not name.startswith("Understory ")
+                                   for row in rows])[:, [0, 2]]
+        for path, name, rows in many:
+            if not name.startswith("Shrub margin "):
+                continue
+            self.assertEqual(path.stem, "lod1")
+            self.assertLessEqual(smaller[path], {tuple(row) for row in rows})
+            x, y, z, _, size, _, _ = np.asarray(rows).T
+            np.testing.assert_allclose(y + 0.06 * size, surface.height_at(x, z))
+            r, c, _, _ = surface.cell_position(x, z)
+            self.assertTrue(np.isin(surface.cover[r, c], [1, 3]).all())
+            self.assertFalse(grid["road"][r, c].any() or grid["water"][r, c].any())
+            radius = size * {"1": 1.0, "2": 1.2, "3": 0.8}[path.parent.name[-1]]
+            self.assertTrue(np.all(np.abs(x - 95) >= 3.19 + radius))
+            self.assertTrue(np.all(np.hypot(x - 141, z - 111) >= 19 + radius))
+            self.assertTrue(np.all(np.hypot(x - 42, z - 91) >= 13 + radius))
+            distances = np.min(np.hypot(x[:, None] - tree_positions[:, 0], z[:, None] - tree_positions[:, 1]), axis=1)
+            self.assertTrue(np.all((distances >= radius + 0.9) & (distances <= 7.5)))
+        self.assertEqual(self.scatter(woodland_density=0, shrub_budget=15)[1]["shrubInstances"], 15)
+
+    def test_rejects_out_of_range_ecology_controls(self):
+        for options in ({"woodland_density": -1}, {"woodland_density": 151}, {"woodland_density": True},
+                        {"shrub_budget": -1}, {"shrub_budget": 401}, {"shrub_budget": 1.5}):
+            with self.assertRaises(ValueError):
+                self.scatter(**options)
+
+    def test_hamlet_only_removes_intersecting_canopy_and_ferns(self):
+        baseline, _ = self.scatter(woodland_density=80)
+        clipped, _ = self.scatter(woodland_density=80, extra_clearings=[(129, 110, 14)],
+                                  extra_paths=[[(130, 0), (130, 200)]])
+        expected = []
+        removed = 0
+        for path, name, rows in baseline:
+            retained = []
+            for row in rows:
+                x, _, z, _, size, _, _ = row
+                radius = 1 if name.startswith("Understory ") else size * (12.5 if name.startswith("Old-growth ") else 4.7)
+                if np.hypot(x - 129, z - 110) >= 14 + radius and abs(x - 130) >= 1.5 + radius:
+                    retained.append(row)
+                else:
+                    removed += 1
+            if retained:
+                expected.append((path, name, retained))
+        self.assertGreater(removed, 0)
+        self.assertEqual(clipped, expected)
+
+    def test_supplemental_ranks_fill_dry_openings_without_moving_existing_trees(self):
+        surface, grid, _, _ = self.args
+        baseline, counts = self.scatter()
+        previous = set()
+        for density in (110, 125, 150):
+            batches, metadata = self.scatter(woodland_density=density)
+            self.assertEqual([batch for batch in batches if not batch[1].startswith("Supplemental ")], baseline)
+            additional = {(path, name, tuple(row)) for path, name, rows in batches
+                          if name.startswith("Supplemental ") for row in rows}
+            self.assertLessEqual(previous, additional)
+            previous = additional
+            self.assertGreater(metadata["treeInstances"], counts["treeInstances"])
+            self.assertLessEqual(len(additional), counts["treeInstances"] * (density - 100) // 100)
+            x, y, z, _, size, _, _ = np.asarray([row for _, _, row in additional]).T
+            np.testing.assert_allclose(y, surface.height_at(x, z))
+            r, c, _, _ = surface.cell_position(x, z)
+            self.assertTrue(np.isin(surface.cover[r, c], [1, 3]).all())
+            self.assertFalse(grid["road"][r, c].any() or grid["water"][r, c].any())
+            self.assertTrue(np.all(np.abs(x - 95) >= 3.19 + size * 4.7))
+
+    def test_shrub_margins_include_surviving_supplemental_tree_stems(self):
+        batches, metadata = self.scatter(woodland_density=150, shrub_budget=90,
+                                         extra_clearings=[(129, 110, 14)],
+                                         extra_paths=[[(130, 0), (130, 200)]])
+        self.assertEqual(metadata["shrubInstances"], 90)
+        supplemental = np.asarray([row for _, name, rows in batches if name.startswith("Supplemental ")
+                                   for row in rows])[:, [0, 2]]
+        self.assertGreater(len(supplemental), 0)
+        for path, name, rows in batches:
+            if not name.startswith("Shrub margin "):
+                continue
+            x, _, z, _, size, _, _ = np.asarray(rows).T
+            radius = size * {"1": 1.0, "2": 1.2, "3": 0.8}[path.parent.name[-1]]
+            distances = np.min(np.hypot(x[:, None] - supplemental[:, 0], z[:, None] - supplemental[:, 1]), axis=1)
+            self.assertTrue(np.all(distances >= radius + 0.9))

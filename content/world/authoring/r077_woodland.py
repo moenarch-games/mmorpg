@@ -1,0 +1,365 @@
+"""Place published tree and understory models on the r077 terrain."""
+
+from collections import defaultdict
+import hashlib
+import json
+
+import numpy as np
+import shapely
+
+from r077_kit import SCATTER
+
+
+BUSHES = tuple(item for item in SCATTER if item[1].startswith("greyhaven.nature.bush."))
+
+
+def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *,
+                     understory=True, woodland_density=100, shrub_budget=0, extra_clearings=(), extra_paths=()):
+    """Place published woodland and optionally thin its canopy or dress dry margins."""
+    if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
+        raise ValueError("woodland_density must be an integer from 0 to 150")
+    if type(shrub_budget) is not int or not 0 <= shrub_budget <= 400:
+        raise ValueError("shrub_budget must be an integer from 0 to 400")
+    # The input samples are at metre intervals. A tile and its neighbours cover the
+    # entire close-range LOD corridor without scanning every route for every tree.
+    route_tiles = defaultdict(list)
+    tile = 24
+    for x, z in lane_samples:
+        route_tiles[int(np.floor(x / tile)), int(np.floor(z / tile))].append((x, z))
+    route_tiles = {key: np.asarray(points) for key, points in route_tiles.items()}
+
+    def route_distance2(x, z):
+        ix, iz = int(np.floor(x / tile)), int(np.floor(z / tile))
+        nearest = np.inf
+        for dx in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                points = route_tiles.get((ix + dx, iz + dz))
+                if points is not None:
+                    nearest = min(nearest, np.min(np.sum((points - [x, z]) ** 2, axis=1)))
+        return nearest
+
+    # Independent stream: enabling ground cover never changes the canopy sequence.
+    state = json.dumps(rng.bit_generator.state, sort_keys=True).encode()
+    detail_rng = np.random.default_rng(int.from_bytes(hashlib.sha256(state).digest()[:8], 'little'))
+    batches = defaultdict(list)
+    old_batches = defaultdict(list)
+    cover = np.asarray(surface.cover)
+    mask = grid["mask"] & np.isin(cover, [1, 3, 4]) & ~grid["water"] & ~grid["road"]
+    r, c = np.where(mask)
+    step = max(1, round(surface.cell / 7.5))
+    count = len(r) * step ** 2
+    r, c = np.repeat(r, step ** 2), np.repeat(c, step ** 2)
+    micro = np.tile(np.indices((step, step)).reshape(2, -1), len(r) // step ** 2)
+    jitter = rng.uniform(0.13, 0.87, (2, count))
+    x = surface.x0 + (c + (micro[0] + jitter[0]) / step) * surface.cell
+    z = surface.z0 + (r + (micro[1] + jitter[1]) / step) * surface.cell
+    clearing = 0.15 * np.cos(x / 34.0 + np.sin(z / 53.0)) * np.sin(z / 47.0 + np.cos(x / 63.0))
+    effective_slope = np.clip((grid["slope"][r, c] - 25) / 55, 0, 0.52)
+    cover = cover[r, c]
+    density = np.take([0, 0.83, 0, 0.96, 0.72, 0], cover) + clearing - effective_slope
+    allowed = rng.random(count) < density * min(1, 18_000 / max(count, 1))
+    outline = shapely.Polygon(grid["rings"][0], grid["rings"][1:])
+    allowed &= shapely.contains_xy(outline, x, z)
+    protected = np.asarray([*((s["x"], s["z"], s["radius"]) for s in sites), *clearings]).reshape(-1, 3)
+    rain = np.asarray(grid.get("rain", np.ones_like(surface.height)))
+    moist_threshold = np.percentile(rain[mask], 55) if mask.any() else 0
+    for i in np.flatnonzero(allowed):
+        family = "conifer" if cover[i] == 1 and rng.random() < 0.25 else "broadleaf"
+        grow = rng.uniform(0.85, 1.25)
+        size = (0.86 if family == "conifer" else 0.8) * grow
+        height = size * rng.uniform(1.15, 1.60)
+        name = family.capitalize()
+        if cover[i] == 3:
+            name = "Coppice broadleaf"
+            size *= 0.75
+            height *= 0.56
+        elif cover[i] == 4:
+            name = "Wet woodland broadleaf"
+            size *= 0.88
+        # 4.7 m encloses the radial extent of both published LOD1 tree bounds,
+        # including their root translations. It also covers the distant foliage cards.
+        footprint = 4.7 * size
+        distance2 = route_distance2(x[i], z[i])
+        if distance2 < (footprint + 3.2) ** 2:
+            continue
+        if np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + footprint):
+            continue
+        lod = "lod1" if distance2 <= 22 ** 2 else "cards"
+        yaw = rng.uniform(-np.pi, np.pi)
+        placement = (x[i], 0, z[i], yaw, size, height, size)
+        # Mature trees replace a small fraction of moist broadleaf candidates; a
+        # separate stream keeps the existing canopy's placement choices stable.
+        mature = (family == "broadleaf" and cover[i] in (1, 4) and
+                  rain[r[i], c[i]] >= moist_threshold and detail_rng.random() < 0.045)
+        old_size = size * 0.92
+        old_radius = 12.5 * old_size
+        if (mature and distance2 >= (old_radius + 3.2) ** 2 and
+                not np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + old_radius)):
+            species = "ancient-oak" if detail_rng.random() < 0.55 else "ancient-beech"
+            old_batches[species].append((x[i], 0, z[i], yaw, old_size, old_size, old_size))
+        else:
+            batches[name, family, lod].append(placement)
+    # Select a nested subset after every baseline tree and its LOD are settled.
+    # This leaves neighbouring transforms and the independent fern stream intact.
+    hamlet_circles = np.asarray(extra_clearings, dtype=float).reshape(-1, 3)
+    hamlet_paths = shapely.MultiLineString([line for line in extra_paths if len(line) > 1])
+
+    def outside_hamlet(x, z, footprints):
+        x, z = np.asarray(x), np.asarray(z)
+        keep = np.ones(x.shape, dtype=bool)
+        for cx, cz, radius in hamlet_circles:
+            keep &= np.hypot(x - cx, z - cz) >= radius + footprints
+        if not hamlet_paths.is_empty:
+            keep &= shapely.distance(shapely.points(x, z), hamlet_paths) >= 1.5 + footprints
+        return keep
+
+    baseline = None
+    retain = None
+    if woodland_density != 100 or shrub_budget:
+        canopy_batches = [*sorted(batches.items()), *sorted(old_batches.items())]
+        baseline = np.asarray([placement for _, rows in canopy_batches for placement in rows]).reshape(-1, 7)
+        retain = np.ones(len(baseline), dtype=bool)
+        if woodland_density < 100:
+            ranks = _variant_rng(state, b"canopy-density").permutation(len(baseline))
+            retain[ranks[len(baseline) * woodland_density // 100:]] = False
+
+    count_offset = 0
+    canopy_centers = []
+
+    def retained(placements, radius):
+        nonlocal count_offset
+        values = np.asarray(placements)
+        if retain is not None:
+            end = count_offset + len(values)
+            values = values[retain[count_offset:end]]
+            count_offset = end
+        if len(hamlet_circles) or not hamlet_paths.is_empty:
+            values = values[outside_hamlet(values[:, 0], values[:, 2], radius * values[:, 4])]
+        if shrub_budget and len(values):
+            canopy_centers.append(values[:, [0, 2]])
+        return values
+
+    counts = defaultdict(int)
+    for (name, family, lod), placements in sorted(batches.items()):
+        values = retained(placements, 4.7)
+        if not len(values):
+            continue
+        values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
+        key = f"greyhaven.nature.tree.{family}"
+        scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
+        counts[name] += len(values)
+    for species, placements in sorted(old_batches.items()):
+        values = retained(placements, 12.5)
+        if not len(values):
+            continue
+        values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
+        scene.model_instances(f"scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit.{species}/lod2.gltf",
+                              f"Old-growth {species} / lod2", values)
+        counts[f"Old-growth {species}"] += len(values)
+
+    if understory:
+        # A few near-path fern patches make the ground legible without scattering
+        # invisible high-detail cards across the whole region.
+        detail = defaultdict(list)
+        candidates = np.flatnonzero(allowed & np.isin(cover, [1, 4]) & (rain[r, c] >= moist_threshold))
+        detail_rng.shuffle(candidates)
+        for i in candidates:
+            if sum(map(len, detail.values())) >= 1200:
+                break
+            if detail_rng.random() > 0.75:
+                continue
+            distance2 = route_distance2(x[i], z[i])
+            if not 6 ** 2 <= distance2 <= 55 ** 2:
+                continue
+            if np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + 1):
+                continue
+            species = "fern-polypody" if detail_rng.random() < 0.5 else "fern-hartstongue"
+            size = detail_rng.uniform(0.85, 1.2)
+            detail[species].append((x[i], float(surface.height_at(x[i], z[i])), z[i],
+                                    detail_rng.uniform(-np.pi, np.pi), size, size, size))
+        for species, placements in sorted(detail.items()):
+            values = np.asarray(placements)
+            if len(hamlet_circles) or not hamlet_paths.is_empty:
+                values = values[outside_hamlet(values[:, 0], values[:, 2], 1)]
+            if len(values):
+                scene.model_instances(f"scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit.{species}/lod1.gltf",
+                                      f"Understory {species} / lod1", values)
+                counts[f"Understory {species}"] += len(values)
+    if woodland_density > 100:
+        regular_count = sum(map(len, batches.values()))
+        radii = baseline[:, 4] * np.where(np.arange(len(baseline)) < regular_count, 4.7, 12.5)
+        added, supplemental_centers = _add_supplemental_trees(scene, surface, grid, outline, baseline[:, [0, 2]], radii,
+                                        route_distance2, protected, outside_hamlet,
+                                        _variant_rng(state, b"canopy-infill"),
+                                        len(baseline) * (woodland_density - 100) // 100)
+        counts.update(added)
+        if len(supplemental_centers):
+            canopy_centers.append(supplemental_centers)
+    if shrub_budget:
+        # Keep the latent habitat only when the author explicitly hides the canopy.
+        if woodland_density == 0 and len(baseline):
+            canopy_centers.append(baseline[:, [0, 2]])
+        if canopy_centers:
+            shrubs = _add_shrubs(scene, surface, grid, outline, np.concatenate(canopy_centers), route_distance2,
+                                 protected, outside_hamlet, _variant_rng(state, b"shrub-margins"), shrub_budget)
+            counts.update(shrubs)
+    return dict(counts)
+
+
+def _variant_rng(state, purpose):
+    digest = hashlib.sha256(purpose + state).digest()
+    return np.random.default_rng(int.from_bytes(digest[:8], "little"))
+
+
+def _dry_crowns(surface, grid, outline, x, z, footprints):
+    dry = grid["mask"] & np.isin(surface.cover, [1, 3]) & ~grid["water"] & ~grid["road"]
+    dry &= grid["slope"] <= 30
+    bad_rows, bad_cols = np.where(~dry)
+    x0 = surface.x0 + bad_cols * surface.cell
+    z0 = surface.z0 + bad_rows * surface.cell
+    blocked = shapely.STRtree(shapely.box(x0, z0, x0 + surface.cell, z0 + surface.cell))
+    points = shapely.points(x, z)
+    valid = shapely.contains_xy(outline, x, z) & (shapely.distance(points, outline.boundary) >= footprints)
+    indices = np.flatnonzero(valid)
+    bad = blocked.query(points[indices], predicate="dwithin", distance=footprints[indices])[0]
+    valid[indices[bad]] = False
+    return valid
+
+
+def _add_supplemental_trees(scene, surface, grid, outline, canopy, canopy_radii,
+                            route_distance2, protected, outside_hamlet, rng, budget):
+    if not budget:
+        return {}, np.empty((0, 2))
+    # Young trees can fill small openings between mature crowns. Sample each dry cell
+    # twice because its baseline tree may occupy only one side of the opening.
+    r, c = np.where(grid["mask"] & np.isin(surface.cover, [1, 3]) & ~grid["water"] & ~grid["road"])
+    r, c = np.repeat(r, 2), np.repeat(c, 2)
+    order = rng.permutation(len(r))
+    r, c = r[order], c[order]
+    x = surface.x0 + (c + rng.uniform(0.1, 0.9, len(r))) * surface.cell
+    z = surface.z0 + (r + rng.uniform(0.1, 0.9, len(r))) * surface.cell
+    coppice = surface.cover[r, c] == 3
+    conifer = ~coppice & (rng.random(len(r)) < 0.25)
+    sizes = rng.uniform(0.43, 0.66, len(r))
+    heights = sizes * rng.uniform(1.05, 1.4, len(r)) * np.where(coppice, 0.67, 1)
+    yaws = rng.uniform(-np.pi, np.pi, len(r))
+    footprints = sizes * 4.7
+    valid = _dry_crowns(surface, grid, outline, x, z, footprints)
+
+    # Leave separation from existing crowns, especially around ancient trees.
+    # Young crowns can share their outer fringes without packing the stems together.
+    stems = shapely.STRtree(shapely.points(canopy))
+    indices = np.flatnonzero(valid)
+    search = canopy_radii.max() * 0.65 + footprints[indices] * 0.35
+    query_points = shapely.points(x[indices], z[indices])
+    point, neighbours = stems.query(query_points, predicate="dwithin", distance=np.maximum(search, 2.8))
+    current = indices[point]
+    opening = np.maximum(2.8, canopy_radii[neighbours] * 0.65 + footprints[current] * 0.35)
+    distance = np.hypot(x[current] - canopy[neighbours, 0], z[current] - canopy[neighbours, 1])
+    valid[current[distance < opening]] = False
+
+    count = 0
+    batches = defaultdict(list)
+    planted = defaultdict(list)
+    for i in np.flatnonzero(valid):
+        radius = footprints[i]
+        route2 = route_distance2(x[i], z[i])
+        if route2 < (3.2 + radius) ** 2:
+            continue
+        if np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + radius):
+            continue
+        tile = 3.2
+        ix, iz = int(np.floor(x[i] / tile)), int(np.floor(z[i] / tile))
+        if any(np.hypot(x[i] - px, z[i] - pz) < tile
+               for dx in (-1, 0, 1) for dz in (-1, 0, 1)
+               for px, pz in planted.get((ix + dx, iz + dz), ())):
+            continue
+        planted[ix, iz].append((x[i], z[i]))
+        family = "conifer" if conifer[i] else "broadleaf"
+        name = "Coppice broadleaf" if coppice[i] else family.capitalize()
+        lod = "lod1" if route2 <= 22 ** 2 else "cards"
+        batches[name, family, lod].append((x[i], 0, z[i], yaws[i], sizes[i], heights[i], sizes[i]))
+        count += 1
+        if count == budget:
+            break
+
+    counts = defaultdict(int)
+    centers = []
+    for (name, family, lod), placements in sorted(batches.items()):
+        values = np.asarray(placements)
+        values = values[outside_hamlet(values[:, 0], values[:, 2], 4.7 * values[:, 4])]
+        if not len(values):
+            continue
+        values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
+        key = f"greyhaven.nature.tree.{family}"
+        name = f"Supplemental {name}"
+        scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
+        counts[name] += len(values)
+        centers.append(values[:, [0, 2]])
+    return counts, np.concatenate(centers) if centers else np.empty((0, 2))
+
+
+def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protected, outside_hamlet, rng, budget):
+    # Use one draw order independent of the requested cap. Successive budgets add
+    # to the same branches of the margin instead of redistributing the existing shrubs.
+    anchors = np.repeat(canopy, 3, axis=0)
+    rng.shuffle(anchors)
+    angles = rng.uniform(-np.pi, np.pi, len(anchors))
+    distances = rng.uniform(2.8, 7.5, len(anchors))
+    x, z = (anchors + distances[:, None] * np.column_stack((np.cos(angles), np.sin(angles)))).T
+    variants = rng.integers(len(BUSHES), size=len(anchors))
+    sizes = rng.uniform(0.7, 1.15, len(anchors))
+    yaws = rng.uniform(-np.pi, np.pi, len(anchors))
+    footprints = sizes * np.asarray([asset[2] for asset in BUSHES])[variants]
+
+    points = shapely.points(x, z)
+    valid = _dry_crowns(surface, grid, outline, x, z, footprints)
+    valid &= outside_hamlet(x, z, footprints)
+
+    # A shrub should read as a mantle between tree stems, not overlap a trunk.
+    indices = np.flatnonzero(valid)
+    stems = shapely.STRtree(shapely.points(canopy))
+    near_stem = stems.query(points[indices], predicate="dwithin", distance=footprints[indices] + 0.9)[0]
+    valid[indices[near_stem]] = False
+
+    batches = defaultdict(list)
+    occupied = np.empty((budget, 3))
+    count = 0
+    for i in np.flatnonzero(valid):
+        radius = footprints[i]
+        if route_distance2(x[i], z[i]) < (3.2 + radius) ** 2:
+            continue
+        if np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + radius):
+            continue
+        existing = occupied[:count]
+        if np.any(np.hypot(x[i] - existing[:, 0], z[i] - existing[:, 1]) < radius + existing[:, 2] + 0.8):
+            continue
+        size = sizes[i]
+        batches[variants[i]].append((x[i], 0, z[i], yaws[i], size, size, size))
+        occupied[count] = (x[i], z[i], radius)
+        count += 1
+        if count == budget:
+            break
+
+    counts = {}
+    for variant, placements in sorted(batches.items()):
+        kit, key, _ = BUSHES[variant]
+        name = f"Shrub margin {key}"
+        values = np.asarray(placements)
+        values[:, 1] = surface.height_at(values[:, 0], values[:, 2]) - 0.06 * values[:, 4]
+        scene.model_instances(f"scenery/{kit}/scenes/{key}/lod1.gltf", f"{name} / lod1", values)
+        counts[name] = len(values)
+    return counts
+
+
+def woodland_metadata(counts):
+    """Report canopy and walk-through understory as separate populations."""
+    trees = {name: count for name, count in counts.items() if not name.startswith(("Understory ", "Shrub margin "))}
+    understory = {name: count for name, count in counts.items() if name.startswith("Understory ")}
+    shrubs = {name.removeprefix("Shrub margin "): count for name, count in counts.items()
+              if name.startswith("Shrub margin ")}
+    result = {"treeInstances": sum(trees.values()), "treesByType": trees,
+              "understoryInstances": sum(understory.values()), "understoryByType": understory}
+    if shrubs:
+        result.update(shrubInstances=sum(shrubs.values()), shrubsByType=shrubs)
+    return result
