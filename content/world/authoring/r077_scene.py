@@ -15,6 +15,7 @@ from r077_glb import Geometry, Scene
 from r077_parameters import DEFAULT_MEADOW_BUDGET
 from r077_surface import Surface
 from r077_tracks import TRACK_HALF_WIDTH, sample_hermite, track_taper
+from r077_shrubs import woodland_bush_radii
 from r077_woodland import grown_tree_descriptor, scatter_woodland, woodland_metadata
 
 
@@ -215,7 +216,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 hamlet_size=0, shrub_budget=0, woodland_density=100,
                 house_form="mixed", house_seed=1402, enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
-                grass_profile=None, conifer_share=25, fern_density=100):
+                grass_profile=None, conifer_share=25, fern_density=100, enable_grown_shrubs=False):
     """Export independently viewable GLB and counts from a candidate raster and site plan."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -251,6 +252,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         if line:
             lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
     hamlet_paths_xz = [np.asarray(path)[:, [0, 2]] for path in hamlet_paths]
+    shrub_radii = woodland_bush_radii(public) if enable_grown_shrubs else None
+    shrub_specimens = [] if enable_grown_shrubs else None
     grown_trees = []
     grown_radius, grown_specimens = grown_tree_descriptor(public) if enable_grown_trees else (0, {})
     trees = scatter_woodland(scene, surface, grid, sites, lane_samples, np.random.default_rng(wood_seed),
@@ -259,7 +262,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              conifer_share=conifer_share, fern_density=fern_density,
                              extra_clearings=hamlet_clearings,
                              extra_paths=hamlet_paths_xz, grown_trees=grown_trees if enable_grown_trees else None,
-                             grown_radius=grown_radius, grown_specimens=grown_specimens)
+                             grown_radius=grown_radius, grown_specimens=grown_specimens,
+                             shrub_radii=shrub_radii, shrub_specimens=shrub_specimens)
     from r077_kit import add_hill_scrub, add_kit
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=hamlet_clearings, extra_paths=hamlet_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
@@ -291,6 +295,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         "residentClips": clips,
         **woodland_metadata(trees),
         "grownTrees": grown_trees,
+        **({"woodlandShrubs": shrub_specimens, "woodlandShrubRadii": shrub_radii} if enable_grown_shrubs else {}),
         "quarries": sum(site["kind"] == "quarry" for site in sites),
         "charcoalWorkings": sum(site["kind"] == "charcoal" for site in sites),
         "meshPrototypes": kit["meshes"],

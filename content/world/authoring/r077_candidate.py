@@ -284,7 +284,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                       hamlet_size=0, woodland_density=100, shrub_budget=0,
                       house_form="mixed", house_seed=1402, enable_grown_trees=False,
                       fenced_yards=True, include_tower=True, include_hut=True,
-                      grass_profile=GrassProfile(), conifer_share=25, fern_density=100):
+                      grass_profile=GrassProfile(), conifer_share=25, fern_density=100,
+                      enable_grown_shrubs=False):
     """Dress a verified terrain candidate and publish its ordinary review artifact set."""
     from r077_map import render_map, render_track_detail
     from r077_scene import build_scene
@@ -301,7 +302,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                             hamlet_size=hamlet_size, woodland_density=woodland_density, shrub_budget=shrub_budget,
                             house_form=house_form, house_seed=house_seed, enable_grown_trees=enable_grown_trees,
                             fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut,
-                            grass_profile=grass_profile, conifer_share=conifer_share, fern_density=fern_density)
+                            grass_profile=grass_profile, conifer_share=conifer_share, fern_density=fern_density,
+                            enable_grown_shrubs=enable_grown_shrubs)
         if hamlet := scene.get("hamlet"):
             from r077_residents import street_route
             for structure in hamlet["structures"]:
@@ -326,6 +328,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
             parameters["grownTrees"] = True
         if woodland_density != 100:
             parameters["woodlandDensity"] = woodland_density
+        if enable_grown_shrubs:
+            parameters["grownShrubs"] = True
         if shrub_budget:
             parameters["shrubBudget"] = shrub_budget
         if grass_profile != GrassProfile():
@@ -363,6 +367,7 @@ def build_candidate(args):
                                hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,
                                house_form=args.house_form, house_seed=args.house_seed, enable_grown_trees=args.grown_trees,
                                fenced_yards=args.fenced_yards, include_tower=args.include_tower, include_hut=args.include_hut,
-                               grass_profile=grass, conifer_share=args.conifer_share, fern_density=args.fern_density)
+                               grass_profile=grass, conifer_share=args.conifer_share, fern_density=args.fern_density,
+                               enable_grown_shrubs=args.grown_shrubs)
     print(f"Built {out} with {len(report['sites'])} workings and {report['verification']['uniqueTrackMetres']} m of haul track")
     return 0
