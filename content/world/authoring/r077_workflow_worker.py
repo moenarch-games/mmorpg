@@ -53,6 +53,7 @@ def serve(args, requests, responses):
                                            hamlet_size=hamlet_size(str(request.get("hamletSize", 0))),
                                            house_form=request.get("houseForm", "mixed"),
                                            house_seed=request.get("houseSeed", 1402),
+                                           house_roof=request.get("houseRoof", "family"),
                                            enable_grown_trees=_include(request, "grownTrees", False),
                                            enable_grown_shrubs=_include(request, "grownShrubs", False),
                                            woodland_density=woodland_density(str(request.get("woodlandDensity", 100))),

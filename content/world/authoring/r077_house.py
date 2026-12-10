@@ -1,6 +1,8 @@
 """Compose roadside homes from measured Outpost wall, foundation and roof modules."""
 
 import json
+from hashlib import sha256
+import subprocess
 from math import pi
 from pathlib import Path
 
@@ -48,65 +50,71 @@ def select_house_forms(form, seed, size):
     return [form] * size
 
 
-def house_parts(form, seed, lot):
-    """Lay out each facing wall in full/half bays and match the pitch, end caps and eaves."""
-    width, depth = {"cottage": (6, 6), "longhouse": (10, 7), "gabled": (6, 8)}[form]
-    rng = np.random.default_rng([seed, lot])
-    # Shift the opening by at most one metre while keeping a full bay on each side.
-    door = int(rng.integers(-1, 2))
-    variant = "slate" if form == "gabled" else "default"
+def house_requests(form, seed, size, roof="family"):
+    if roof not in {"family", "shingle", "slate"}:
+        raise ValueError(f"Unknown house roof {roof}")
+    requests = []
+    for i, family in enumerate(select_house_forms(form, seed, size), 1):
+        settings = {
+            "cottage": {"length": 6, "span": 6, "roofline": "eaves-front", "elevations.left": {"windows": 0}, "chimney": "left"},
+            "longhouse": {"length": 10, "span": 7, "roofline": "eaves-front"},
+            "gabled": {"length": 8, "span": 6, "roofline": "gable-front", "chimney": "back"},
+        }[family].copy()
+        settings["roof"] = ("slate" if family == "gabled" else "shingle") if roof == "family" else roof
+        settings["doorway"] = "leaf"
+        requests.append({"set": settings, "seeds": {"layout": (seed + i) % (2 ** 31)}})
+    return requests
+
+
+def plan_houses(asset_tooling, requests):
+    if not requests:
+        return []
+    result = subprocess.run(["bun", str(Path(asset_tooling) / "scripts/build-outpost-house.ts"), "plan"],
+                            input=json.dumps({"requests": requests}), text=True, capture_output=True, check=False)
+    if result.returncode:
+        raise ValueError(f"Outpost house planner failed: {result.stderr.strip()}")
+    plans = json.loads(result.stdout)["plans"]
+    if len(plans) != len(requests):
+        raise ValueError("Outpost house planner returned the wrong number of plans")
+    return plans
+
+
+def door_open_angle(public):
+    root = Path(public) / KIT
+    manifest = json.loads((root / "manifest.json").read_text())
+    descriptor, = [attachment for asset in manifest["assets"] for attachment in asset["attachments"]
+                   if attachment["name"] == "outpost-descriptor"]
+    payload = (root / "attachments" / (descriptor["sha256"] + ".json")).read_bytes()
+    if sha256(payload).hexdigest() != descriptor["sha256"]:
+        raise ValueError("Outpost descriptor hash mismatch")
+    data = json.loads(payload)
+    door, = [asset for asset in data["assets"] if asset["key"] == "outpost.kit.door"]
+    return door["hinge"]["openAngle"]
+
+
+def house_parts(planned, open_angle):
+    """Adapt canonical module transforms to the regional scene and fit 0.5 m footings."""
+    plan, roof = planned["plan"], planned["roof"]
     parts, walls = [], []
-    for side, length in enumerate((width, depth, width, depth)):
-        normal = (depth if side % 2 == 0 else width) / 2
-        intervals = [(-length / 2, length / 2)]
-        if side == 0:
-            intervals = [(-length / 2, door - 1), (door - 1, door + 1), (door + 1, length / 2)]
-        for i, (start, end) in enumerate(intervals):
-            bays = [2] * (int(end - start) // 2) + [1] * (int(end - start) % 2)
-            window = int(rng.integers(max(1, bays.count(2))))
-            for j, bay in enumerate(bays):
-                local_x = start + bay / 2
-                x, z = _world(0, 0, side * pi / 2, (local_x, normal))
-                label = f"{side + 1}-{i + 1}-{j + 1}"
-                is_door = side == 0 and i == 1
-                if is_door:
-                    key = "wall-door"
-                elif bay == 1:
-                    key = "wall-half"
-                else:
-                    key = "wall-window" if j == window else "wall"
-                parts.append(kit_part(key, f"{key}-{label}", float(x), float(z), side))
-                if not is_door:
-                    skirt = "foundation-half-050" if bay == 1 else "foundation-050"
-                    parts.append(kit_part(skirt, f"foundation-{label}", float(x), float(z), side))
-                    walls.append([float(x), float(z)])
-                start += bay
-
-    for i, (x, z) in enumerate(((width / 2, depth / 2), (width / 2, -depth / 2),
-                                (-width / 2, -depth / 2), (-width / 2, depth / 2))):
-        parts.append(kit_part("corner", f"corner-{i + 1}", x, z, i))
-        parts.append(kit_part("foundation-corner-050", f"foundation-corner-{i + 1}", x, z, i))
-        walls.append([x, z])
-
-    # The leaf opens inward on the same socket specified in the published house recipe.
-    parts.append(kit_part("door", "door-open", door - 0.58, depth / 2 - 0.12, 1, y=0.01))
-    ridge_turn = 3 if form == "gabled" else 0
-    ridge_length = depth if form == "gabled" else width
-    is_wide = form == "longhouse"
-    roof = "roof-wide" if is_wide else "roof"
-    gable = "gable-wide" if is_wide else "gable"
-    for i, along in enumerate(np.arange(1 - ridge_length / 2, ridge_length / 2, 2)):
-        x, z = _world(0, 0, ridge_turn * pi / 2, (along, 0))
-        parts.append(kit_part(roof, f"roof-bay-{i + 1}", float(x), float(z), ridge_turn, variant=variant))
-    for end, sign in enumerate((1, -1)):
-        x, z = _world(0, 0, ridge_turn * pi / 2, (sign * ridge_length / 2, 0))
-        parts.append(kit_part(gable, f"gable-{end + 1}", float(x), float(z), ridge_turn + 1 + 2 * end))
-        parts.append(kit_part(f"{roof}-verge", f"roof-verge-{end + 1}", float(x), float(z),
-                              ridge_turn + 2 * end, variant=variant))
-        # Put the chimney on the end wall away from the narrow gabled entrance.
-        if sign == -1:
-            parts.append(kit_part("chimney", "chimney", float(x), float(z), ridge_turn + 1 + 2 * end))
-    return parts, (door, depth / 2 + 0.22), np.asarray(walls)
+    for index, item in enumerate(plan["items"]):
+        key = item["key"].removeprefix("outpost.kit.")
+        yaw = item["yawDegrees"] * pi / 180
+        if key == "door":
+            yaw += open_angle
+        variant = "slate" if roof == "slate" and item["key"] in planned["roofParts"] else "default"
+        parts.append({"name": f"{key}-{index + 1}", "path": f"{KIT}/scenes/{item['key']}/{variant}.gltf",
+                      "position": item["translation"], "yaw": yaw})
+    for index, footing in enumerate(plan["foundations"]):
+        x, y, z = footing["translation"]
+        key = footing["module"] + "-050"
+        parts.append({"name": f"footing-{index + 1}", "path": f"{KIT}/scenes/outpost.kit.{key}/default.gltf",
+                      "position": [x, y, z], "yaw": footing["yawDegrees"] * pi / 180})
+        if footing["module"] != "foundation-chimney":
+            walls.append([x, z])
+    step, = plan["steps"]
+    door = step["translation"]
+    # Front doors face +Z in the canonical house frame.
+    return parts, (door[0], door[2] + 0.22), np.asarray(walls)
 
 
 def measure_parts(public, parts, scale, cache):

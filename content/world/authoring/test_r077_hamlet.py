@@ -39,8 +39,8 @@ class HamletTest(unittest.TestCase):
 
     def test_house_cluster_uses_a_dry_spur_from_the_haul_track(self):
         grid, land, track, surface = self.grid, self.land, self.track, self.surface
-        hamlet = place_hamlet(grid, land, surface, 3, public=PUBLIC)
-        self.assertEqual(hamlet, place_hamlet(grid, land, surface, 3, public=PUBLIC))
+        hamlet = place_hamlet(grid, land, surface, 3, public=PUBLIC, asset_tooling=ASSET_TOOLING)
+        self.assertEqual(hamlet, place_hamlet(grid, land, surface, 3, public=PUBLIC, asset_tooling=ASSET_TOOLING))
         self.assertEqual([x["kind"] for x in hamlet["structures"]], ["house", "house", "house", "hut", "tower"])
         houses = hamlet["structures"][:3]
         self.assertEqual([lot["houseForm"] for lot in houses], ["longhouse", "gabled", "cottage"])
@@ -78,27 +78,35 @@ class HamletTest(unittest.TestCase):
         self.assertTrue(any(part["node"].startswith("Hamlet hut-01 / roof-slate") for part in scene.bindings))
         self.assertEqual(sum("wall-door" in part["path"] for part in scene.bindings), 4)
 
-        house_only = place_hamlet(grid, land, surface, 1, public=PUBLIC, fenced_yards=False, include_tower=False, include_hut=False)
+        house_only = place_hamlet(grid, land, surface, 1, public=PUBLIC, asset_tooling=ASSET_TOOLING, fenced_yards=False, include_tower=False, include_hut=False)
         self.assertEqual([x["kind"] for x in house_only["structures"]], ["house"])
         self.assertFalse(house_only["fences"])
         self.assertEqual(len(house_only["paths"]), 2)
         trunk, porch = house_only["paths"]
         self.assertEqual(trunk[-1], porch[0])
         self.assertEqual(porch[-1], house_only["structures"][0]["approach"])
+        slate = place_hamlet(grid, land, surface, 1, public=PUBLIC, asset_tooling=ASSET_TOOLING,
+                             house_roof="slate", fenced_yards=False, include_tower=False, include_hut=False)
+        self.assertEqual(slate["paths"], house_only["paths"])
+        for original, edited in zip(house_only["structures"][0]["parts"], slate["structures"][0]["parts"]):
+            self.assertEqual({k: v for k, v in original.items() if k != "path"},
+                             {k: v for k, v in edited.items() if k != "path"})
+            if original["path"] != edited["path"]:
+                self.assertIn("/outpost.kit.roof", original["path"])
         bare = Scene()
         add_hamlet(bare, surface, house_only)
         self.assertFalse(any("fence" in part["path"] or "tower" in part["path"] for part in bare.bindings))
         for seed in range(3):
-            alternate = place_hamlet(grid, land, surface, 3, public=PUBLIC, house_form="gabled", house_seed=seed)
+            alternate = place_hamlet(grid, land, surface, 3, public=PUBLIC, asset_tooling=ASSET_TOOLING, house_form="gabled", house_seed=seed)
             self.assertTrue(all(lot["houseForm"] == "gabled" for lot in alternate["structures"][:3]))
-        changed = place_hamlet(grid, land, surface, 1, public=PUBLIC, house_form="longhouse", house_seed=7)
+        changed = place_hamlet(grid, land, surface, 1, public=PUBLIC, asset_tooling=ASSET_TOOLING, house_form="longhouse", house_seed=7)
         self.assertNotEqual(changed["structures"][0]["parts"], house_only["structures"][0]["parts"])
 
 
     @unittest.skipUnless((ASSET_TOOLING / "scripts/compose-published-scene.ts").is_file(),
                          "requires the Asset Tooling published composer")
     def test_house_download_replays_the_fitted_parts_in_a_local_frame(self):
-        hamlet = place_hamlet(self.grid, self.land, self.surface, 2, public=PUBLIC)
+        hamlet = place_hamlet(self.grid, self.land, self.surface, 2, public=PUBLIC, asset_tooling=ASSET_TOOLING)
         regional = Scene()
         add_hamlet(regional, self.surface, hamlet)
         with TemporaryDirectory() as output:
@@ -131,7 +139,7 @@ class HamletTest(unittest.TestCase):
 
             edited_recipe = stage / "edited.recipe.json"
             recipe = json.loads(recipe_path.read_text())
-            chimney, = [part for part in recipe["parts"] if part["name"] == "chimney"]
+            chimney, = [part for part in recipe["parts"] if "/outpost.kit.chimney/" in part["path"]]
             chimney["position"][1] += 0.4
             edited_recipe.write_text(json.dumps(recipe))
             shifted = stage / "shifted.glb"

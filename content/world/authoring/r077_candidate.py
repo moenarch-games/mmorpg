@@ -282,7 +282,7 @@ def prepare_candidate(works_seed, relief_amplitude, public):
 
 def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget, *,
                       hamlet_size=0, woodland_density=100, shrub_budget=0,
-                      house_form="mixed", house_seed=1402, enable_grown_trees=False,
+                      house_form="mixed", house_seed=1402, house_roof="family", enable_grown_trees=False,
                       fenced_yards=True, include_tower=True, include_hut=True,
                       grass_profile=GrassProfile(), conifer_share=25, fern_density=100,
                       enable_grown_shrubs=False):
@@ -300,7 +300,7 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         stage = Path(directory)
         scene = build_scene(shaped, land, vegetation_seed, stage, public, asset_tooling, meadow_budget=meadow_budget,
                             hamlet_size=hamlet_size, woodland_density=woodland_density, shrub_budget=shrub_budget,
-                            house_form=house_form, house_seed=house_seed, enable_grown_trees=enable_grown_trees,
+                            house_form=house_form, house_seed=house_seed, house_roof=house_roof, enable_grown_trees=enable_grown_trees,
                             fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut,
                             grass_profile=grass_profile, conifer_share=conifer_share, fern_density=fern_density,
                             enable_grown_shrubs=enable_grown_shrubs)
@@ -322,7 +322,7 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         if meadow_budget != DEFAULT_MEADOW_BUDGET:
             parameters["meadowBudget"] = meadow_budget
         if hamlet_size:
-            parameters.update(hamletSize=hamlet_size, houseForm=house_form, houseSeed=house_seed)
+            parameters.update(hamletSize=hamlet_size, houseForm=house_form, houseSeed=house_seed, houseRoof=house_roof)
             parameters.update(fencedYards=fenced_yards, includeTower=include_tower, includeHut=include_hut)
         if enable_grown_trees:
             parameters["grownTrees"] = True
@@ -365,7 +365,7 @@ def build_candidate(args):
     prepared = prepare_candidate(args.seed, args.relief_amplitude, args.public)
     report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget,
                                hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,
-                               house_form=args.house_form, house_seed=args.house_seed, enable_grown_trees=args.grown_trees,
+                               house_form=args.house_form, house_seed=args.house_seed, house_roof=args.house_roof, enable_grown_trees=args.grown_trees,
                                fenced_yards=args.fenced_yards, include_tower=args.include_tower, include_hut=args.include_hut,
                                grass_profile=grass, conifer_share=args.conifer_share, fern_density=args.fern_density,
                                enable_grown_shrubs=args.grown_shrubs)

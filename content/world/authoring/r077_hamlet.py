@@ -14,7 +14,10 @@ from r077_house import (
     HOUSE_RECIPE_SCHEMA,
     add_outpost_structure,
     compose_house,
+    door_open_angle,
     house_parts,
+    house_requests,
+    plan_houses,
     measure_parts,
     select_house_forms,
 )
@@ -34,11 +37,14 @@ def _position(surface, point):
     return [float(x), float(surface.height_at(x, z)), float(z)]
 
 
-def _plans(size, public, house_form, house_seed, include_tower, include_hut):
+def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, include_tower, include_hut):
     measured = {}
     plans = []
-    for i, (lot, form) in enumerate(zip(HOUSES, select_house_forms(house_form, house_seed, size)), 1):
-        parts, door, walls = house_parts(form, house_seed, i)
+    forms = select_house_forms(house_form, house_seed, size)
+    planned = plan_houses(asset_tooling, house_requests(house_form, house_seed, size, house_roof))
+    open_angle = door_open_angle(public) if planned else 0
+    for i, (lot, form, plan) in enumerate(zip(HOUSES, forms, planned), 1):
+        parts, door, walls = house_parts(plan, open_angle)
         plans.append((f"house-{i:02}", "house", lot, [1, 1, 1], parts, door, form, walls))
     if include_hut:
         templates = json.loads(OUTPOST_RECIPES.read_text())["templates"]
@@ -165,10 +171,10 @@ def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans):
     return score, structures, paths, fence, float(max(grades))
 
 
-def place_hamlet(grid, land, surface, size, *, public, fenced_yards=True, include_tower=True, include_hut=True,
-                 house_form="mixed", house_seed=DEFAULT_HOUSE_SEED):
+def place_hamlet(grid, land, surface, size, *, public, asset_tooling, fenced_yards=True, include_tower=True, include_hut=True,
+                 house_form="mixed", house_seed=DEFAULT_HOUSE_SEED, house_roof="family"):
     """Fit the requested house lots and any selected supporting features by the haul track."""
-    plans = list(_plans(size, public, house_form, house_seed, include_tower, include_hut))
+    plans = list(_plans(size, public, asset_tooling, house_form, house_seed, house_roof, include_tower, include_hut))
     district = land["district"]
     town, cave = district["town"], district["cave"]
     region, water = _dry_region(grid)
