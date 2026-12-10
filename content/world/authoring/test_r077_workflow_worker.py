@@ -20,7 +20,8 @@ class WorkflowWorkerTests(unittest.TestCase):
                      "scene": {"treeInstances": 15, "understoryInstances": 8, "vergePatchesByAsset": {"flowers-white": 1},
                                "grassSamplesBySpecies": {"short": 2}, "grassFieldTiles": 1}}
         layout = {"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5}
-        dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": str(overlay)}
+        dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": str(overlay),
+                 "grownShrubs": True, "shrubBudget": 20}
         requests = [dress, layout, dress, {**layout, "reliefAmplitude": 9}, dress]
         response_lines = StringIO()
         with (patch("r077_workflow_worker.prepare_candidate", return_value=terrain) as prepare,
@@ -33,7 +34,8 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertEqual(responses[2]["metrics"]["grassSamplesBySpecies"], {"short": 2})
         prepare.assert_called_once_with(77, 0.5, base)
         publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3,
-                                        hamlet_size=0, house_form="mixed", house_seed=1402, enable_grown_trees=False, woodland_density=100, shrub_budget=0,
+                                        hamlet_size=0, house_form="mixed", house_seed=1402, enable_grown_trees=False,
+                                        enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
                                         fenced_yards=True, include_tower=True, include_hut=True,
                                         conifer_share=25, fern_density=100, grass_profile=GrassProfile())
 
