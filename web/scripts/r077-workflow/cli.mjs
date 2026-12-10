@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { assetProducts } from './native.mjs';
+import { assetProducts, houseProducts } from './native.mjs';
 import { buildAuthor } from './author.mjs';
 import { bake, compileDocument, loadWorkflowTools, maxDocumentBytes } from './bake.mjs';
 
@@ -52,7 +52,8 @@ async function completedRun(out, id) {
   // Derive served paths from the producer registry. Older local bakes carry the same source receipts.
   const source = Object.values(record.evidence.results).find(node => node.outputs?.assets?.kind === 'r077.assets');
   const prefix = '/runs/' + id + '/';
-  const products = assetProducts(source?.outputs.assets.sources).map(product => ({
+  const dressed = Object.values(record.evidence.results).find(node => node.outputs?.candidate?.kind === 'r077.candidate');
+  const products = [...assetProducts(source?.outputs.assets.sources), ...houseProducts(dressed?.outputs.candidate.houseOutputs)].map(product => ({
     ...product, archive: prefix + product.archive, recipe: prefix + product.recipe,
   }));
   return { status: 'succeeded', events: [], viewer: prefix + 'explore.html', receipt: prefix + 'workflow.receipt.json', assetOutputs: products };
@@ -97,7 +98,7 @@ function serve(config, tools, author, initial, port) {
         const job = jobs.get(poll[1]) ?? await completedRun(config.out, poll[1]);
         return job ? json(job) : json({ error: 'Unknown run' }, 404);
       }
-      const product = /^\/runs\/([\da-f-]{36})\/assets\//.exec(url.pathname);
+      const product = /^\/runs\/([\da-f-]{36})\/(?:assets\/|house-0[1-3]\.(?:glb|recipe\.json)$)/.exec(url.pathname);
       if (req.method === 'GET' && product) {
         const run = await completedRun(config.out, product[1]);
         const found = run?.assetOutputs.find(item => [item.archive, item.recipe].includes(url.pathname));
@@ -105,7 +106,7 @@ function serve(config, tools, author, initial, port) {
           const relative = url.pathname.slice(('/runs/' + product[1] + '/').length);
           const file = Bun.file(join(config.out, 'runs', product[1], relative));
           if (await file.exists()) return new Response(file, { headers: {
-            'Content-Disposition': 'attachment; filename="' + found.key + (url.pathname === found.archive ? '.tar"' : '.recipe.json"'),
+            'Content-Disposition': 'attachment; filename="' + relative.split('/').at(-1).replace(/^recipe\.json$/, found.key + '.recipe.json') + '"',
           } });
         }
         return json({ error: 'Unknown asset product' }, 404);

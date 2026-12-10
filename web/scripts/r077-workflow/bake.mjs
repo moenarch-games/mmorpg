@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { readR077NodeData, r077NodeTemplates, r077StageKinds, r077UnwiredDressTools, upgradeR077WorkflowDocument } from './catalog.ts';
-import { assetProducts, command, prepareAssets, save, sha256, terrainWorker } from './native.mjs';
+import { assetProducts, houseProducts, command, prepareAssets, save, sha256, terrainWorker } from './native.mjs';
 
 export const maxDocumentBytes = 256 * 1024;
 const templates = new Map(r077NodeTemplates.map(template => [template.kind, template]));
@@ -91,14 +91,14 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
         let port, value;
         if (kind === 'r077.number') {
           port = 'value'; value = data.value;
-        } else if (['r077.hamlet', 'r077.woodland', 'r077.groundcover'].includes(kind)) {
+        } else if (['r077.hamlet', 'r077.woodland', 'r077.groundcover', 'r077.growth'].includes(kind)) {
           port = kind.slice('r077.'.length);
           value = { kind, ...data };
         } else if (kind === 'r077.terrain') {
           worker = terrainWorker(config, stage);
           port = 'terrain'; value = { kind, ...await worker.stage({ kind: 'terrain', ...data }) };
         } else if (kind === 'r077.assets') {
-          const prepared = await prepareAssets(config, stage, data, onEvent);
+          const prepared = await prepareAssets(config, stage, data, onEvent, inputs.growth);
           publicRoot = prepared.publicRoot;
           products = assetProducts(prepared.sources);
           port = 'assets'; value = { kind, sources: prepared.sources, products };
@@ -106,7 +106,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           if (!worker || !publicRoot || inputs.terrain.kind !== 'r077.terrain' || inputs.assets.kind !== 'r077.assets') {
             throw new Error('Dressing requires the prepared terrain and assets');
           }
-          parameters = { ...r077UnwiredDressTools, ...data, fencedYards: true, includeTower: true, includeHut: true };
+          parameters = { ...r077UnwiredDressTools, ...data, grownTrees: Boolean(inputs.assets.sources['greyhaven-trees.kit']), fencedYards: true, includeTower: true, includeHut: true };
           for (const input of ['hamlet', 'woodland', 'groundcover']) {
             if (inputs[input]) {
               const { kind: planKind, ...settings } = inputs[input];
@@ -114,6 +114,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
             }
           }
           port = 'candidate'; value = { kind: 'r077.candidate', ...await worker.stage({ kind: 'dress', public: publicRoot, ...parameters }) };
+          products = [...products, ...houseProducts(value.houseOutputs)];
         } else if (kind === 'r077.verify') {
           const checks = await command(['uv', 'run', config.checker, stage, '--public', publicRoot], { cwd: config.repo });
           port = 'verified'; value = { kind: 'r077.verified', checks, candidateSha256: inputs.candidate.sha256['region.glb'] };

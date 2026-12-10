@@ -88,8 +88,8 @@ export async function reviewGrass(data: GrassPayload, scene: Scene) {
   document.getElementById('altitude')!.after(label, select, stats);
   const enabled = () => select.value !== 'off';
   return {
-    render(renderer: WebGLRenderer, camera: PerspectiveCamera, outdoors: boolean) {
-      grass.root.visible = enabled() && outdoors;
+    render(renderer: WebGLRenderer, camera: PerspectiveCamera, outdoors: boolean, showGrass = true) {
+      grass.root.visible = enabled() && outdoors && showGrass;
       if (grass.root.visible) {
         camera.updateMatrixWorld();
         grass.update(camera, renderer.domElement.height);

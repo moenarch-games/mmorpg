@@ -14,7 +14,7 @@ import { r077NodeKinds, r077NodeTemplates, upgradeR077WorkflowDocument } from ".
 type WorkflowData = Record<string, unknown>;
 type WorkflowFile = ReturnType<typeof parseWorkflowEditorDocumentFile<WorkflowData, WorkflowData>>;
 type AssetOutput = {
-  key: "greyhaven-meadow.kit" | "greyhaven.terrain";
+  key: string;
   archive?: string;
   recipe?: string;
 };
@@ -88,7 +88,7 @@ function readAssetOutputs(value: unknown): AssetOutput[] {
       return [];
     }
     const { key, archive, recipe } = entry;
-    if (key !== "greyhaven-meadow.kit" && key !== "greyhaven.terrain") {
+    if (typeof key !== "string" || !/^(?:greyhaven-meadow\.kit|greyhaven-trees\.kit|greyhaven\.terrain|house-0[1-3])$/.test(key)) {
       return [];
     }
     return [

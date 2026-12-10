@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { readR077NodeData } from './catalog.ts';
 import { compileDocument, loadWorkflowTools } from './bake.mjs';
 import { assetProducts } from './native.mjs';
 
@@ -16,6 +17,16 @@ function compileWith(edit) {
 }
 
 assert.equal(compileWith(() => {}).graph.nodes.length, fixture.document.nodes.length);
+assert.throws(() => readR077NodeData('r077.growth', { branchAngleMultiplier: 9 }), /Branch angle/);
+assert.throws(() => readR077NodeData('r077.hamlet', { houseForm: 'unknown' }), /house form/);
+const beforeGrowth = compileWith(doc => {
+  doc.nodes = doc.nodes.filter(node => node.kind !== 'r077.growth');
+  doc.edges = doc.edges.filter(edge => edge.id !== 'growth-to-assets');
+  const assets = doc.nodes.find(node => node.id === 'assets');
+  assets.inputs = assets.inputs.filter(port => port.id !== 'growth');
+});
+assert.ok(beforeGrowth.file.document.nodes.find(node => node.id === 'assets').inputs.some(port => port.id === 'growth'));
+assert.ok(!beforeGrowth.file.document.edges.some(edge => edge.targetPortId === 'growth'));
 assert.throws(() => compileWith(doc => { doc.edges = doc.edges.filter(edge => edge.id !== 'verified-to-viewer'); }), /connect/i);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'relief').data.value = 3; }), /Relief amplitude/);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').data.forestNormalScale = 1.1; }), /material recipe/);
