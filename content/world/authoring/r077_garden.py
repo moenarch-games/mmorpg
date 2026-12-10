@@ -6,7 +6,7 @@ import numpy as np
 import shapely
 
 from r077_glb import Geometry
-from r077_hamlet import FENCE, MAX_GRADE, _position, fit_fence_lines
+from r077_hamlet import FENCE, MAX_GRADE, PLOT_FENCE_MAX_GRADE, _position, fit_fence_lines
 from r077_parameters import kitchen_garden_beds
 from r077_residents import street_route
 from r077_settlement_props import settlement_prop_model
@@ -19,6 +19,10 @@ SOIL_NODE = "Kitchen garden cultivated soil"
 PATH_NODE = "Kitchen garden approach"
 HALF_WIDTH = 3.1
 GATE_HALF_WIDTH = 0.94
+
+
+class GardenFitError(ValueError):
+    """The hamlet has no suitable plot with a walkable approach."""
 
 
 def _shape(count):
@@ -65,7 +69,7 @@ def _plot(surface, x, z, yaw, count, available, occupied, walks):
         [(-side, -front), (-side, front)], [(-side, front), (-gate, front)],
         [(gate, front), (side, front)],
     ]]
-    fences = fit_fence_lines(surface, edges, "Kitchen garden fence-")
+    fences = fit_fence_lines(surface, edges, "Kitchen garden fence-", max_grade=PLOT_FENCE_MAX_GRADE)
     if fences is None:
         return None
     access = world([[0, front + 1.0], [0, front], [0, -front + .75]])
@@ -144,7 +148,7 @@ def place_garden(grid, land, surface, hamlet, count):
                               "trackNode": PATH_NODE, "soilNode": SOIL_NODE, "beds": beds, "fences": fences}
                     best = score, garden
     if best is None:
-        raise ValueError("No dry, walkable kitchen garden fits the hamlet; try fewer beds or change the works seed")
+        raise GardenFitError("No dry, walkable kitchen garden fits the hamlet; try fewer beds or change the works seed")
     garden = best[1]
     paths = [*hamlet["paths"], garden["path"]]
     garden["walkFromRoad"] = street_route(paths, hamlet["connection"], garden["approach"])

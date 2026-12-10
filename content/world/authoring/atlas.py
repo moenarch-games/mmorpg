@@ -2161,7 +2161,7 @@ def main() -> int:
     from r077_parameters import (
         DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
         GARDEN_BED_COUNTS, HAYSTACK_COUNTS, hamlet_size, hay_meadow_size_argument, meadow_budget,
-        percentage, relief_amplitude, settlement_tree_budget, shrub_budget, woodland_density,
+        conifer_detail_budget, percentage, relief_amplitude, settlement_tree_budget, shrub_budget, woodland_density,
     )
 
     s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
@@ -2198,6 +2198,8 @@ def main() -> int:
                    help="maximum additional grown broadleaves per occupied place with --grown-trees (0–16)")
     s.add_argument("--shrub-budget", type=shrub_budget, default=0, help="maximum additional woodland-edge bushes (0–400)")
     s.add_argument("--conifer-share", type=percentage, default=25, help="conifer percentage threshold in mixed woodland")
+    s.add_argument("--conifer-detail-budget", type=conifer_detail_budget, default=0,
+                   help="maximum existing stems to dress with the staged Greyhaven pines kit (0–64)")
     s.add_argument("--fern-density", type=percentage, default=100, help="percentage of fern patches to keep")
     s.add_argument("--grass-density", type=float, default=1.0, help="relative verge density (0–2), within the meadow budget")
     s.add_argument("--grass-mix", choices=["habitat", "short", "tall", "dry", "clumps"], default="habitat")

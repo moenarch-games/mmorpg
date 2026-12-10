@@ -56,6 +56,23 @@ class GrownTreesCheck(unittest.TestCase):
     def test_receipt_matches_scene(self):
         self.assertIn("1 grown trees", self.check())
 
+    def test_pine_and_broadleaf_reports_are_checked_against_their_batches(self):
+        scene = self.scene
+        scene.nodes["Grown conifer spruce / default / 0,0"] = len(scene.doc["nodes"])
+        model = "greyhaven-pines.kit.spruce"
+        path = f"scenery/greyhaven-pines.kit/scenes/{model}/default.gltf"
+        scene.doc["nodes"].append({"extras": {"publishedScene": path}, "children": [1]})
+        pine = {"species": "spruce", "model": model, "path": path, "position": [0, 0, 0],
+                "yaw": 0, "scale": [1, 1, 1], "lod": "default", "routeDistance": 12, "crownRadius": 7}
+        self.report["scene"]["grownConifers"] = [pine]
+        self.report["scene"]["treesByType"]["Grown conifer spruce"] = 1
+        self.report["parameters"] = {"coniferDetailBudget": 1}
+        self.assertIn("1 grown trees", self.check())
+        self.assertIn("1 grown conifers", check_grown_trees(scene, self.report, self.region, self.obstacles, None, conifers=True))
+        pine["routeDistance"] = 8
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            check_grown_trees(scene, self.report, self.region, self.obstacles, None, conifers=True)
+
     def test_bare_mode_checks_geometry_and_counts_without_published_bundle(self):
         def check():
             return check_grown_trees(self.scene, self.report, self.region, self.obstacles, None)

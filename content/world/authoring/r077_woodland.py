@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import shapely
 
+from r077_conifers import CONIFER_KIT, plan_conifers
+from r077_parameters import MAX_CONIFER_DETAIL
 from r077_kit import SCATTER
 from r077_shrubs import KIT as SHRUB_KIT, shrub_habitat
 
@@ -53,7 +55,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                      understory=True, woodland_density=100, shrub_budget=0, conifer_share=25, fern_density=100,
                      extra_clearings=(), extra_paths=(), grown_trees=None, grown_radius=11.5, grown_specimens=None,
                      shrub_radii=None, shrub_specimens=None, meadow_reservation=None,
-                     settlement_features=None, settlement_tree_budget=0):
+                     settlement_features=None, settlement_tree_budget=0,
+                     conifer_specimens=None, conifer_budget=0, grown_conifers=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
@@ -64,6 +67,10 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             raise ValueError(f"{setting} must be an integer from 0 to 100")
     if type(settlement_tree_budget) is not int or not 0 <= settlement_tree_budget <= 16:
         raise ValueError("settlement_tree_budget must be an integer from 0 to 16")
+    if type(conifer_budget) is not int or not 0 <= conifer_budget <= MAX_CONIFER_DETAIL:
+        raise ValueError(f"conifer_budget must be an integer from 0 to {MAX_CONIFER_DETAIL}")
+    if conifer_budget and not conifer_specimens:
+        raise ValueError("conifer_budget requires published Greyhaven pine specimens")
     settlement_features = settlement_features if settlement_tree_budget and grown_trees is not None else None
     # The input samples are at metre intervals. A tile and its neighbours cover the
     # entire close-range LOD corridor without scanning every route for every tree.
@@ -243,11 +250,28 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             grown_radius, grown_specimens, forest, route_distance2, protected,
         )
     counts = defaultdict(int)
-    placed = {key: retained(rows, 4.7, grown_trees is not None and key[1:] == ("broadleaf", "lod1"))
-              for key, rows in sorted(batches.items())}
+    placed = {}
+    conifer_rows = []
+    for key, rows in sorted(batches.items()):
+        name, family, lod = key
+        if conifer_budget and name in ("Broadleaf", "Conifer") and lod == "lod1":
+            selected = rows if retain is None else np.asarray(rows)[retain[count_offset:count_offset + len(rows)]]
+            conifer_rows.extend(row for row in selected
+                                if mixed_rolls.get((row[0], row[2]), float(family == "broadleaf")) < conifer_share / 100)
+        placed[key] = retained(rows, 4.7, grown_trees is not None and key[1:] == ("broadleaf", "lod1"))
+    conifers = {}
+    if conifer_rows:
+        choices = plan_conifers(surface, grid, conifer_rows, route_distance2, protected,
+                                lambda x, z, radii: _dry_crowns(surface, grid, outline, x, z, radii),
+                                conifer_specimens, conifer_budget)
+        for (cx, cz), choice in choices.items():
+            radius = choice["crownRadius"]
+            if outside_hamlet(cx, cz, radius) and (meadow_reservation is None or clear_of_meadow(cx, cz, radius)):
+                conifers[cx, cz] = choice
     counts.update(_emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share,
                                      stand=stand, forest=forest, grown_trees=grown_trees,
-                                     grown_specimens=grown_specimens, settlement=settlement))
+                                     grown_specimens=grown_specimens, settlement=settlement,
+                                     conifers=conifers, grown_conifers=grown_conifers))
     for species, placements in sorted(old_batches.items()):
         values = retained(placements, 12.5)
         if not len(values):
@@ -331,7 +355,7 @@ def _density_selection(count, percent, state, purpose):
 
 def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, prefix="", *,
                        stand=None, forest=None, grown_trees=None, grown_specimens=None,
-                       settlement=None):
+                       settlement=None, conifers=None, grown_conifers=None):
     if mixed_rolls:
         # Keep the existing batch ranks for thinning and shrub anchors. Only change
         # the source model, after the transforms and exclusions are already settled.
@@ -351,6 +375,7 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
     settlement = settlement or {}
     grown_specimens = grown_specimens or {}
     grown = defaultdict(list)
+    planted_conifers = defaultdict(list)
     for (name, family, lod), values in sorted(batches.items()):
         if not len(values):
             continue
@@ -371,6 +396,20 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
                 specimen = row.copy()
                 specimen[5] = specimen[4]
                 grown[variant, "default" if in_stand else "lod1"].append((specimen, in_stand, features))
+        if conifers and family == "conifer":
+            for i, row in enumerate(values):
+                choice = conifers.get((row[0], row[2]))
+                if choice is None:
+                    continue
+                keep[i] = False
+                specimen = row.copy()
+                specimen[5] = specimen[4]
+                planted_conifers[choice["model"], choice["lod"]].append(specimen)
+                if grown_conifers is not None:
+                    model, level = choice["model"], choice["lod"]
+                    path = f"scenery/{CONIFER_KIT}/scenes/{model}/{level}.gltf"
+                    grown_conifers.append({**choice, "path": path, "position": specimen[:3].tolist(),
+                                           "yaw": float(specimen[3]), "scale": specimen[4:7].tolist()})
         values = values[keep]
         if not len(values):
             continue
@@ -378,6 +417,11 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
         name = f"{prefix}{name}"
         scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
         counts[name] += len(values)
+    for (model, lod), rows in sorted(planted_conifers.items()):
+        path = f"scenery/{CONIFER_KIT}/scenes/{model}/{lod}.gltf"
+        name = f"Grown conifer {model.removeprefix(CONIFER_KIT + '.')}"
+        scene.model_instances(path, f"{name} / {lod}", np.asarray(rows))
+        counts[name] += len(rows)
     for (variant, lod), entries in sorted(grown.items()):
         values = np.asarray([row for row, _, _ in entries])
         key = f"greyhaven-trees.kit.{variant}"

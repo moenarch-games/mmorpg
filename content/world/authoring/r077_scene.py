@@ -17,6 +17,7 @@ from r077_surface import Surface
 from r077_tracks import TRACK_HALF_WIDTH, sample_hermite, track_taper
 from r077_shrubs import woodland_bush_radii
 from r077_woodland import grown_tree_descriptor, scatter_woodland, woodland_metadata
+from r077_conifers import conifer_descriptor
 
 
 def ring_faces(sides, rings):
@@ -212,11 +213,31 @@ def add_sites(scene, surface, sites, rng, lanes=()):
     scene.node("Earth-covered charcoal clamps", mounds.mesh(scene, "Earth-covered charcoal clamps"))
 
 
+def _fit_settlement(grid, land, surface, hamlet_size, house_settings, garden_beds, meadow_settings):
+    """Evaluate the requested facilities before committing to a roadside layout."""
+    from r077_garden import GardenFitError, place_garden
+    from r077_hamlet import hamlet_plans
+    from r077_meadow import MeadowFitError, place_meadow
+
+    plans = hamlet_plans(grid, land, surface, hamlet_size, **house_settings) if hamlet_size else (None,)
+    first_rejection = None
+    for hamlet in plans:
+        try:
+            garden = place_garden(grid, land, surface, hamlet, garden_beds) if garden_beds is not None else None
+            meadow = place_meadow(grid, land, surface, hamlet, garden, **meadow_settings) if meadow_settings else None
+        except (GardenFitError, MeadowFitError) as error:
+            if first_rejection is None:
+                first_rejection = error
+            continue
+        return hamlet, garden, meadow
+    raise ValueError(f"No roadside layout fits all selected facilities. {first_rejection}") from first_rejection
+
+
 def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=DEFAULT_MEADOW_BUDGET,
                 hamlet_size=0, shrub_budget=0, woodland_density=100,
                 house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush", house_floor="earth", enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
-                grass_profile=None, conifer_share=25, fern_density=100, enable_grown_shrubs=False,
+                grass_profile=None, conifer_share=25, conifer_budget=0, fern_density=100, enable_grown_shrubs=False,
                 kitchen_garden=False, garden_beds=4, garden_bed_source="published", hay_meadow=False,
                 haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE, mown_percent=DEFAULT_MOWN_PERCENT,
                 haystack_source="published", settlement_tree_budget=0):
@@ -231,31 +252,29 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     floors = []
     if kitchen_garden and not hamlet_size:
         raise ValueError("The kitchen garden needs at least one fitted hamlet house")
-    garden = None
-    hamlet_paths, hamlet_clearings = [], []
-    hamlet = None
-    if hamlet_size:
-        from r077_hamlet import add_hamlet, place_hamlet
+    from r077_garden import add_garden, garden_clearances
+    from r077_hamlet import add_hamlet
+    from r077_meadow import add_meadow, meadow_clearances
 
-        hamlet = place_hamlet(grid, land, surface, hamlet_size, public=public, asset_tooling=asset_tooling,
-                              house_form=house_form, house_roof=house_roof, house_seed=house_seed,
-                              house_attachment=house_attachment, house_entry=house_entry, house_floor=house_floor,
-                              fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut)
+    house_settings = {"public": public, "asset_tooling": asset_tooling, "house_form": house_form, "house_roof": house_roof,
+                      "house_seed": house_seed, "house_attachment": house_attachment, "house_entry": house_entry,
+                      "house_floor": house_floor, "fenced_yards": fenced_yards, "include_tower": include_tower,
+                      "include_hut": include_hut}
+    hamlet, garden, meadow = _fit_settlement(
+        grid, land, surface, hamlet_size, house_settings,
+        garden_beds if kitchen_garden else None,
+        {"scale": meadow_size, "count": haystacks} if hay_meadow else None,
+    )
+    hamlet_paths, hamlet_clearings = [], []
+    if hamlet:
         hamlet_paths, hamlet_clearings = hamlet["paths"], hamlet["clearings"]
         floors = [item["floor"] for item in hamlet["structures"] if "floor" in item]
-    if kitchen_garden:
-        from r077_garden import add_garden, garden_clearances, place_garden
-
-        garden = place_garden(grid, land, surface, hamlet, garden_beds)
+    if garden:
         hamlet_paths = [*hamlet_paths, garden["path"]]
         hamlet_clearings = [*hamlet_clearings, *garden_clearances(garden)]
-    meadow = None
     wooded_paths, wooded_clearings = hamlet_paths, hamlet_clearings
     meadow_reservation = None
-    if hay_meadow:
-        from r077_meadow import add_meadow, meadow_clearances, place_meadow
-
-        meadow = place_meadow(grid, land, surface, hamlet, garden, scale=meadow_size, count=haystacks)
+    if meadow:
         meadow["mownPercent"] = mown_percent
         meadow_reservation = shapely.union_all([shapely.Polygon(meadow["footprint"]).buffer(.6),
                                                 shapely.LineString(np.asarray(meadow["path"])[:, [0, 2]]).buffer(1.35)])
@@ -287,6 +306,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     shrub_radii = woodland_bush_radii(public) if enable_grown_shrubs else None
     shrub_specimens = [] if enable_grown_shrubs else None
     grown_trees = []
+    grown_conifers = []
+    conifer_specimens = conifer_descriptor(public) if conifer_budget else None
     settlement_features = {}
     if settlement_tree_budget and enable_grown_trees:
         def paths_footprints(paths, width):
@@ -312,7 +333,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              extra_paths=hamlet_paths_xz, grown_trees=grown_trees if enable_grown_trees else None,
                              grown_radius=grown_radius, grown_specimens=grown_specimens,
                              shrub_radii=shrub_radii, shrub_specimens=shrub_specimens,
-                             settlement_features=settlement_features, settlement_tree_budget=settlement_tree_budget)
+                             settlement_features=settlement_features, settlement_tree_budget=settlement_tree_budget,
+                             conifer_specimens=conifer_specimens, conifer_budget=conifer_budget, grown_conifers=grown_conifers)
     from r077_kit import add_hill_scrub, add_kit
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=wooded_clearings, extra_paths=wooded_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
@@ -344,6 +366,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         "residentClips": clips,
         **woodland_metadata(trees),
         "grownTrees": grown_trees,
+        **({"grownConifers": grown_conifers} if conifer_budget else {}),
         **({"woodlandShrubs": shrub_specimens, "woodlandShrubRadii": shrub_radii} if enable_grown_shrubs else {}),
         "quarries": sum(site["kind"] == "quarry" for site in sites),
         "charcoalWorkings": sum(site["kind"] == "charcoal" for site in sites),

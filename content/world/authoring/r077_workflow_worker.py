@@ -10,7 +10,7 @@ import sys
 from r077_candidate import artifact_destination, prepare_candidate, publish_candidate
 from r077_groundcover import GrassProfile
 from r077_parameters import (
-    DEFAULT_CROP_SEED, DEFAULT_HAYSTACKS, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, crop_seed, hamlet_size,
+    DEFAULT_CROP_SEED, DEFAULT_HAYSTACKS, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, conifer_detail_budget, crop_seed, hamlet_size,
     hay_meadow_size, haystack_count,
     kitchen_garden_beds, meadow_budget, percentage, relief_amplitude, settlement_prop_source, settlement_tree_budget, shrub_budget, woodland_density,
 )
@@ -86,6 +86,7 @@ def serve(args, requests, responses):
                                            include_tower=_include(request, "includeTower"),
                                            include_hut=_include(request, "includeHut"),
                                            conifer_share=percentage(str(request.get("coniferShare", 25))),
+                                           conifer_budget=conifer_detail_budget(str(request.get("coniferDetailBudget", 0))),
                                            fern_density=percentage(str(request.get("fernDensity", 100))),
                                            grass_profile=GrassProfile(density=request.get("grassDensity", 1.0),
                                                                      mix=request.get("grassMix", "habitat"),
@@ -95,6 +96,7 @@ def serve(args, requests, responses):
                 metrics = {**({"kitchenGarden": scene["kitchenGarden"]} if garden else {}),
                            **({"hayMeadow": scene["hayMeadow"]} if hay_meadow else {}),
                            "houseOutputs": result["houseOutputs"], "shrubInstances": scene.get("shrubInstances", 0),
+                           **({"grownConifers": len(scene["grownConifers"])} if "grownConifers" in scene else {}),
                            "hamlet": scene.get("hamlet"), "sha256": result["sha256"], "treeInstances": scene["treeInstances"],
                            "understoryInstances": scene["understoryInstances"],
                            "vergePatchesByAsset": scene["vergePatchesByAsset"],

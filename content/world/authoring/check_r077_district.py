@@ -386,6 +386,9 @@ def main():
         grown = check_grown_trees(scene, report, region, obstacles, args.public)
         if grown:
             print(grown)
+        conifers = check_grown_trees(scene, report, region, obstacles, args.public, conifers=True)
+        if conifers:
+            print(conifers)
         if args.public:
             assets, images = check_published_models(scene, report["scene"]["greyhavenKit"], args.public)
             print(f"Matched {assets} published model and material entries against the baked scene, including {images} embedded images.")

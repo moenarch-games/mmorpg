@@ -26,12 +26,20 @@ def source_mesh_transforms(scene, file):
     return leaves
 
 
-def check_grown_trees(scene, report, region, obstacles, public):
+def check_grown_trees(scene, report, region, obstacles, public, *, conifers=False):
     summary = report["scene"]
-    entries = summary.get("grownTrees", [])
-    names = {name for name in scene.nodes if name.startswith("Grown ")}
+    prefix = "Grown conifer " if conifers else "Grown "
+    kit = "greyhaven-pines.kit" if conifers else "greyhaven-trees.kit"
+    entries = summary.get("grownConifers" if conifers else "grownTrees", [])
+
+    def matches(name):
+        return name.startswith(prefix) and (conifers or not name.startswith("Grown conifer "))
+
+    names = {name for name in scene.nodes if matches(name)}
     if not entries and not names:
         return None
+    if conifers and len(entries) > report.get("parameters", {}).get("coniferDetailBudget", 0):
+        raise ValueError("Grown conifers exceed the detailed placement budget")
     meadow = summary.get("hayMeadow")
     field = shapely.Polygon(meadow["footprint"]) if meadow else None
     stems = set()
@@ -49,12 +57,20 @@ def check_grown_trees(scene, report, region, obstacles, public):
             raise ValueError("Multiple grown trees occupy the same stem")
         stems.add(stem)
         model = item["model"]
-        variant = model.removeprefix("greyhaven-trees.kit.")
-        lod = "default" if item["inspectionStand"] else "lod1"
-        path = f"scenery/greyhaven-trees.kit/scenes/{model}/{lod}.gltf"
-        if (variant not in VARIANTS or model != f"greyhaven-trees.kit.{variant}"
-                or item["species"] != variant.split("-")[0] or item["path"] != path
-                or type(item["inspectionStand"]) is not bool):
+        variant = model.removeprefix(f"{kit}.")
+        species = item["species"]
+        if conifers:
+            lod = item["lod"]
+            valid = (species in ("scots-pine", "scots-pine-windswept", "spruce")
+                     and variant in (species, f"{species}-2", f"{species}-3")
+                     and item["crownRadius"] > 0 and item["crownRadius"] + 3.2 <= item["routeDistance"] <= 22
+                     and lod == ("default" if item["routeDistance"] <= 16 else "lod1")
+                     and np.allclose(scale, scale[0], rtol=0, atol=1e-8))
+        else:
+            lod = "default" if item["inspectionStand"] else "lod1"
+            valid = variant in VARIANTS and species == variant.split("-")[0] and type(item["inspectionStand"]) is bool
+        path = f"scenery/{kit}/scenes/{model}/{lod}.gltf"
+        if not valid or model != f"{kit}.{variant}" or item["path"] != path:
             raise ValueError("Invalid grown tree receipt")
         features = item.get("settlementFeatures", [])
         if (not isinstance(features, list) or any(not isinstance(name, str) or name not in occupied for name in features)
@@ -64,16 +80,16 @@ def check_grown_trees(scene, report, region, obstacles, public):
         by_variant[variant, lod].append(item)
     if any(count > report.get("parameters", {}).get("settlementTreeBudget", 0) for count in feature_counts.values()):
         raise ValueError("Grown trees exceed the budget for an occupied place")
-    expected_names = {f"Grown {variant} / {lod} / {int(item['position'][0] // 128)},{int(item['position'][2] // 128)}"
+    expected_names = {f"{prefix}{variant} / {lod} / {int(item['position'][0] // 128)},{int(item['position'][2] // 128)}"
                       for (variant, lod), items in by_variant.items() for item in items}
     if names != expected_names:
         raise ValueError("Grown tree receipt disagrees with rendered model batches")
-    stand = [item["model"] for item in entries if item["inspectionStand"]]
+    stand = [item["model"] for item in entries if item.get("inspectionStand")]
     if len(stand) != len(set(stand)) or len(stand) > 6:
         raise ValueError("Inspection stand repeats a variant")
     counts = Counter()
     for name in sorted(names):
-        variant = name.split(" / ")[0].removeprefix("Grown ")
+        variant = name.split(" / ")[0].removeprefix(prefix)
         lod, tile = name.split(" / ")[1:]
         items = [item for item in by_variant[variant, lod] if
                  f"{int(item['position'][0] // 128)},{int(item['position'][2] // 128)}" == tile]
@@ -122,10 +138,11 @@ def check_grown_trees(scene, report, region, obstacles, public):
                 raise ValueError(f"{name} crown intersects a protected surface")
             if field is not None and field.intersects(hull):
                 raise ValueError(f"{name} crown extends over the hay meadow")
-        counts[f"Grown {variant}"] += len(items)
-    reported = {key: value for key, value in report["scene"]["treesByType"].items() if key.startswith("Grown ")}
+        counts[f"{prefix}{variant}"] += len(items)
+    reported = {key: value for key, value in report["scene"]["treesByType"].items() if matches(key)}
     if dict(counts) != reported:
         raise ValueError("Grown tree counts disagree with receipt")
+    label = "grown conifers" if conifers else "grown trees"
     if public is None:
-        return f"Checked {len(entries)} grown tree instance counts and baked crown clearances."
-    return f"Checked {len(entries)} grown trees, their published transforms and baked crown clearances."
+        return f"Checked {len(entries)} {label}, instance counts and baked crown clearances."
+    return f"Checked {len(entries)} {label}, their published transforms and baked crown clearances."

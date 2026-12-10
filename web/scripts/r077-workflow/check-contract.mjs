@@ -20,6 +20,9 @@ const woodland = fixture.document.nodes.find(node => node.kind === 'r077.woodlan
 const { settlementTreeBudget, ...oldWoodland } = woodland.data;
 assert.ok(settlementTreeBudget > 0);
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).settlementTreeBudget, 0);
+assert.equal(readR077NodeData(woodland.kind, oldWoodland).coniferDetailBudget, 0);
+assert.equal(readR077NodeData(woodland.kind, { ...oldWoodland, coniferDetailBudget: 32 }).coniferDetailBudget, 32);
+assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, coniferDetailBudget: 65 }), /Detailed conifers near routes/);
 for (const value of [-1, 0.5, 17]) {
   assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, settlementTreeBudget: value }), /Grown trees per occupied place/);
 }

@@ -131,11 +131,17 @@ bun web/scripts/r077-workflow/cli.mjs studio
 
 Open the printed local address. Select **Relief amplitude** or **Meadow budget**, edit **Value** in the inspector and choose **Bake district**. A connected number supplies the corresponding stage input. Disconnect it to use the setting on the stage itself. Survey terrain also exposes the workings seed. Dress the district exposes the vegetation seed. Choose **Save workflow** to keep your graph, including its wiring. **Open workflow** restores it.
 
+Set **Relief amplitude** to 2 for steeper ridges and deeper valleys with the same seeds. Survey terrain reshapes the surrounding slopes while holding the surveyed road, bank and border elevations. The dressing stage fits the hamlet, woodland, kitchen garden and hay meadow against the rebuilt terrain before the region verifier runs.
+
+The [Wooded ridges workflow](wooded-ridges.workflow.json) combines relief 2 with 32 detailed conifers. In this build, the 90th-percentile dry slope increased from 20.65° to 30.22°. Dry terrain at or above 25° covered 0.254 km², up from 0.047 km². The fitter moved the hamlet to a site that can hold both houses, four planted beds and the three-stack meadow. The paired views use the same camera positions.
+
+![R077 relief 1 and relief 2 from matched town and woodland cameras](stronger-relief.jpg)
+
 ![The editable regional graph with separate hamlet and woodland inputs](workflow.jpg)
 
 Select **Plan the hamlet** to set the number of houses (0–3) and independently include fenced yards, a lookout tower and an enclosed working hut. **Plan the woodland** controls canopy density (0–150%) and up to 400 additional shrubs. At 100% the original trees occupy the site outside the new plots. Higher densities fill suitable openings with younger trees. The two plans connect to separate inputs on **Dress the district**. Disconnect a plan to restore that layer’s original regional settings. The default example adds two houses, the hut and tower, fenced yards and 160 shrubs.
 
-The fitter searches actual haul-road stations for a dry site with enough room for the selected structures, their entrances and a connected spur. The houses and hut use the game’s Outpost modules. The lookout uses the released Fortress corner tower. The fence segments follow the height and direction between adjacent ground samples. In the viewer, choose a building under **Quarry hamlet**, then **Walk from the haul road** to follow its generated approach. The tower tour reaches its base.
+The fitter searches actual haul-road stations for a dry site with enough room for the selected structures, their entrances and a connected spur. It also checks the requested garden and meadow before choosing the site. If a plot cannot fit, it tries the next ranked hamlet with the same requested buildings and access criteria. The houses and hut use the game’s Outpost modules. The lookout uses the released Fortress corner tower. The fence segments follow the height and direction between adjacent ground samples. In the viewer, choose a building under **Quarry hamlet**, then **Walk from the haul road** to follow its generated approach. The tower tour reaches its base.
 
 Choose **Grass verge** in the regional viewer to inspect the blades up close. The viewer uses the game's GrassField renderer, Greyhaven's four blade species and its wind response. The region GLB carries the terrain, trees, shrubs and optional flowers. Open `explore.html` to see the animated blades generated from `grass-field.json`. [Greyhaven foliage decision](https://github.com/moenarch-games/mmorpg/issues/1760)
 
@@ -146,6 +152,19 @@ Choose **Grass verge** in the regional viewer to inspect the blades up close. Th
 In the default two-house hamlet the bake produced 2,978 grass source patches across 674 tiles, plus 197 flowers. At Medium detail the renderer reported 11,468 blades at **Grass verge** and 1,520 at **Woodland track** after streaming settled. These are counts at those camera positions on the RTX 3060 Ti.
 
 **Plan the woodland** adjusts conifer share and fern density. Wet woodland, managed coppice and old-growth retain their own species rules. Use the **Woodland track** viewpoint to compare these settings.
+
+**Detailed conifers near routes** upgrades up to 64 existing mixed-woodland stems with Asset Tooling's grown Scots pines, windswept pines or spruces. It chooses the family by slope, exposure and moisture, then fits the measured crown around paths, working clearings and the meadow. A value of 0 retains the original palette. Try 32 to review the different silhouettes in a single district. [Greyhaven pines and spruces](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/greyhaven-pines.md)
+
+The setting uses the released `greyhaven-pines` kit. Stage it in the chosen public asset directory before baking a graph that uses it:
+
+```sh
+bundle_dir="$(mktemp -d)"
+gh release download greyhaven-pines --repo moritzbrantner/asset-tooling \
+  --pattern greyhaven-pines.kit.tar --pattern greyhaven-pines.kit.tar.sha256 --dir "$bundle_dir"
+(cd "$bundle_dir" && sha256sum --check greyhaven-pines.kit.tar.sha256)
+mkdir -p web/public/scenery/greyhaven-pines.kit
+tar -xf "$bundle_dir/greyhaven-pines.kit.tar" -C web/public/scenery/greyhaven-pines.kit
+```
 
 **Prepare assets** can rebuild the forest material from its Asset Tooling recipe. The local studio makes that producer's archive and recipe available for download. Saved workflows from the earlier grass-card preview migrate when opened. [Terrain producer](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/greyhaven-terrain.md)
 

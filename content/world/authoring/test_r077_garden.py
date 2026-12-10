@@ -2,14 +2,18 @@
 
 from copy import deepcopy
 import unittest
+from unittest.mock import patch
+from unittest.mock import patch
 
 import numpy as np
 import shapely
 
 from check_r077_garden import check_gate
 from check_r077_hamlet import check_access
-from r077_garden import BED, add_garden, place_garden
+from r077_garden import BED, GardenFitError, _plot, add_garden, place_garden
 from r077_glb import Scene
+from r077_scene import _fit_settlement
+from r077_scene import _fit_settlement
 from r077_surface import Surface
 
 
@@ -37,6 +41,15 @@ class KitchenGardenTest(unittest.TestCase):
                                        "approach": house_walk[-1], "walkFromRoad": house_walk}]}
         self.track = [[xyz(*point) for point in track]]
         self.args = grid, land, surface
+
+    def test_settlement_tries_the_next_hamlet_if_the_garden_cannot_fit(self):
+        infeasible = deepcopy(self.hamlet)
+        infeasible["structures"][0]["position"][0] = 65
+        with patch("r077_hamlet.hamlet_plans", return_value=iter((infeasible, self.hamlet))):
+            hamlet, garden, meadow = _fit_settlement(*self.args, 1, {}, 4, None)
+        self.assertIs(hamlet, self.hamlet)
+        self.assertEqual(len(garden["beds"]), 4)
+        self.assertIsNone(meadow)
 
     def test_bed_count_changes_baked_placements_without_changing_the_hamlet(self):
         unchanged = deepcopy(self.hamlet)
@@ -67,8 +80,34 @@ class KitchenGardenTest(unittest.TestCase):
                 self.assertFalse(any(binding["path"] == BED for binding in rebuilt.bindings))
 
     def test_no_garden_can_be_fitted_without_a_house(self):
-        with self.assertRaisesRegex(ValueError, "at least one fitted hamlet house"):
+        with self.assertRaisesRegex(ValueError, "at least one fitted hamlet house") as failure:
             place_garden(*self.args, None, 4)
+        self.assertNotIsInstance(failure.exception, GardenFitError)
+
+    def test_no_available_plot_reports_a_fit_failure(self):
+        grid, land, surface = self.args
+        flooded = {**grid, "water": np.ones_like(grid["water"])}
+        with self.assertRaisesRegex(GardenFitError, "No dry, walkable kitchen garden"):
+            place_garden(flooded, land, surface, self.hamlet, 4)
+
+    def test_settlement_uses_next_hamlet_if_the_first_has_no_garden_plot(self):
+        blocked = {**self.hamlet, "fences": [{"footprint": [[-20, -20], [20, -20], [20, 20], [-20, 20]]}]}
+        with patch("r077_hamlet.hamlet_plans", return_value=iter([blocked, self.hamlet])):
+            hamlet, garden, _ = _fit_settlement(*self.args, 1, {}, 4, None)
+        self.assertIs(hamlet, self.hamlet)
+        self.assertEqual(len(garden["beds"]), 4)
+        self.assertIn(garden["gate"], garden["path"])
+
+    def test_plot_rejects_fence_posts_that_tilt_too_far_past_rail_ends(self):
+        grid, _, _ = self.args
+        x, z = np.meshgrid(grid["x"], grid["z"])
+        available = shapely.box(-10, -10, 10, 10)
+        empty = shapely.Polygon()
+        for grade in (.09, .115):
+            with self.subTest(grade=grade):
+                surface = Surface({**grid, "height": 300 + grade * z}, None)
+                fitted = _plot(surface, 0, 0, 0, 4, available, empty, empty)
+                self.assertEqual(fitted is not None, grade == .09)
 
     def test_gate_verifier_rejects_an_extra_gap_or_a_blocked_gate(self):
         plot = shapely.box(-3, -3, 3, 3)
