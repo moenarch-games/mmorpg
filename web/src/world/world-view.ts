@@ -1508,6 +1508,7 @@ export class WorldView {
     }
     for (const received of frame.received) {
       this.#classHud.receive(received, now);
+      this.#combatHud.receive(received, now);
       if (frame.connected) { this.#pushProjection(units, received); }
     }
     const pushed = this.#units.pushed;
