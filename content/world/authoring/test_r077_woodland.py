@@ -79,6 +79,24 @@ class WoodlandTests(unittest.TestCase):
             if path.stem == "lod1" and not is_fern:
                 self.assertTrue(np.all(np.abs(x - 95) <= 22))
 
+    def test_grown_variants_replace_existing_trees_and_report_inspection_stand(self):
+        baseline, _ = self.scatter()
+        scene, grown = TreePlacements(), []
+        counts = scatter_woodland(scene, *self.args, np.random.default_rng(70), self.clearings,
+                                  grown_trees=grown)
+        stand = [item for item in grown if item["inspectionStand"]]
+        self.assertEqual({item["model"] for item in stand},
+                         {f"greyhaven-trees.kit.{name}" for name in
+                          ("oak", "oak-2", "oak-3", "beech", "beech-2", "beech-3")})
+        self.assertEqual(len(grown), sum(count for name, count in counts.items() if name.startswith("Grown ")))
+        emitted = {(str(path), tuple(row[:3])) for path, _, rows in scene.batches for row in rows}
+        self.assertTrue(all((item["path"], tuple(item["position"])) in emitted for item in grown))
+        def transforms(batches):
+            return sorted(tuple(row) for _, name, rows in batches if not name.startswith("Understory ") for row in rows)
+        self.assertEqual(transforms(baseline), transforms(scene.batches))
+        self.assertEqual([batch for batch in baseline if batch[1].startswith("Understory ")],
+                         [batch for batch in scene.batches if batch[1].startswith("Understory ")])
+
     def test_canopy_density_is_an_exact_nested_subset(self):
         full, baseline = self.scatter()
         self.assertEqual(self.scatter(woodland_density=100, shrub_budget=0), (full, baseline))
