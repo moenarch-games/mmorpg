@@ -39,3 +39,30 @@ test('patch camera rotates away from an intervening trunk while keeping its dist
   }
   expect(offset.z).toBeLessThan(8 / Math.hypot(1, .55));
 });
+
+test('large surface prefilter picks the same angles as direct triangle raycasts', () => {
+  const region = new Group();
+  const surface = new Mesh(new BoxGeometry(4, 9, .8, 80, 80, 2));
+  surface.position.set(.3, 0, 3.2);
+  surface.rotation.y = Math.PI / 8;
+  surface.scale.set(1.2, 1, .75);
+  const specimen = new Mesh(new BoxGeometry(1.8, 2.5, 1.8));
+  region.add(surface, specimen);
+  region.updateMatrixWorld(true);
+  const camera = new PerspectiveCamera(43, .48, .35, 9000);
+  const target = new Vector3(0, 1, 0);
+  const plants = [new Vector3(-1, 0, 0), new Vector3(1, 0, 0), new Vector3(5, 0, 1)];
+  const towardWall = () => new Vector3(0, 0, 1);
+  const cast = () => [
+    shrubCamera(specimen, region, towardWall(), camera).offset.toArray(),
+    shrubPatchOffset(region, target, towardWall(), 4, plants).toArray(),
+    shrubPatchOffset(region, target, towardWall(), 8, plants).toArray(),
+  ];
+
+  const accelerated = cast();
+  // Retain Three's unmodified triangle loop and bypass the local prefilter.
+  surface.raycast = (ray, hits) => Mesh.prototype.raycast.call(surface, ray, hits);
+  expect(accelerated).toEqual(cast());
+  region.remove(surface);
+  expect(accelerated).not.toEqual(cast());
+});
