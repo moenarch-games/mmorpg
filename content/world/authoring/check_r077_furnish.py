@@ -27,8 +27,19 @@ def check_room_access(floor, threshold, inward, obstacles, targets):
     if entry is None:
         raise ValueError("The entrance has no body-width passage")
 
+    # Refine only when the coarse lattice cannot certify the route. A narrow
+    # passage can fall between its samples even when the continuous path is clear.
+    for step in (WALK_GRID, WALK_GRID / 2):
+        reached_centre, reached_targets = _check_walk_grid(floor, entry, centre, obstacles, targets, step)
+        if reached_centre and reached_targets:
+            return
+    if not reached_centre:
+        raise ValueError("No verified body-width path from entrance to room centre")
+    raise ValueError("No verified body-width path from entrance to a furniture use point")
+
+
+def _check_walk_grid(floor, entry, centre, obstacles, targets, step):
     left, back, right, front = floor.bounds
-    step = WALK_GRID
     xs = np.arange(np.ceil(left / step), np.floor(right / step) + 1) * step
     zs = np.arange(np.ceil(back / step), np.floor(front / step) + 1) * step
     x, z = np.meshgrid(xs, zs)
@@ -56,10 +67,7 @@ def check_room_access(floor, threshold, inward, obstacles, targets):
     visited = np.zeros_like(clear)
     for index in reached:
         visited[index] = True
-    if not nearby(centre, visited):
-        raise ValueError("The entrance has no body-width path to the room centre")
-    if not all(nearby(target, visited) for target in targets):
-        raise ValueError("Furniture use point is unreachable from the room's entrance")
+    return bool(nearby(centre, visited)), all(nearby(target, visited) for target in targets)
 
 
 def check_house_furniture(scene, item, hinge):

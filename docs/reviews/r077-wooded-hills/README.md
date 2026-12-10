@@ -18,6 +18,8 @@ With **House footprint → Main house only**, switching the mixed hamlet to slat
 
 **Longhouse length** gives the longhouse four, five or six 2 m bays along the ridge (8, 10 or 12 m). The Outpost planner lays out the matching walls, openings, roof, floor and footings, then R077 checks the new footprint and access against the hillside. In a mixed hamlet the setting applies only to the longhouses. Saved graphs without a length keep the five-bay layout. The direct authoring CLI accepts the same choices as `--longhouse-length 8m|10m|12m`.
 
+The furnished 8 m and 12 m runs reused the verified district's terrain and asset archives. The compact house fit at the original lot with 56 floor tiles. The extended house has 84 floor tiles. Its larger footprint moved the hamlet to another bench along the haul track. If the entrance sits off-centre, the furnishing fitter keeps a walk around the open door and the verifier checks routes from the entrance to each piece.
+
 **House footprint → Covered work porch** adds a lower roof and two timber supports against the rear portion of a side wall. The new regional graph chooses this profile. Earlier house recipes and graphs retain their original outline. The main front door, its approach and the chimney constrain the attachment. The regional fitter reserves the projected house and porch together and checks the porch footings against the terrain.
 
 ![The new covered work porches on the two modular hamlet houses](house-extensions.jpg)
