@@ -49,7 +49,7 @@ import { RaidSigns } from "./raid-signs";
 import { useBundleKtx2Loader } from "./static-bundle";
 import { setFoliageLook, setPlantFoliage } from "./instanced-levels";
 import { SkyLayer } from "./sky";
-import { SharedUnits, type AnimationBlend, type ImportedModelKind, type Loadout, type ViewerAnimation, type ViewerLook } from "./unit-presenter";
+import { SharedUnits, type AnimationBlend, type ImportedModelKind, type ImportedRequest, type Loadout, type ViewerAnimation, type ViewerLook } from "./unit-presenter";
 
 import { BagsPanel, type BagsElements } from "./units/bags-panel";
 import { CharacterPane, type CharacterElements } from "./units/character-pane";
@@ -300,6 +300,8 @@ export class WorldView {
   readonly #hitboxes = new HitboxOverlay();
   readonly #sticks = new StickFigures();
   #stickFigures = false;
+  /** The imported models the last frame posed (#1839): stick figures draw their carried items. */
+  #imported: readonly ImportedRequest[] = [];
   #hitMarks = false;
   /** A played-back sandbox fight's free camera (#1784) and the point a detached one holds. */
   #review: (ReviewCamera & { point: Vec3 | null }) | null = null;
@@ -669,7 +671,12 @@ export class WorldView {
       this.#rootRegistry.markDirty();
     }
     if (view) {
-      this.#sticks.update(view, viewer);
+      // Each player's items as its full model carries them this frame (#1839): the same request, pose and placements.
+      const imported = this.#imported;
+      this.#sticks.update(view, viewer, (player) => {
+        const request = imported.find((unit) => unit.entity.kind === "player" && unit.entity.id === player);
+        return request ? this.#models.carried(request.id) : null;
+      });
     } else {
       this.#sticks.hide();
     }
@@ -1592,6 +1599,7 @@ export class WorldView {
       // taken so none are kept for later.
       units.takeImpacts();
       frame.unitNodes = NO_NODES;
+      this.#imported = [];
     } else {
       this.#drawUnits(frame, units, presented);
     }
@@ -1607,6 +1615,7 @@ export class WorldView {
     const { world, projection, now, look, animate } = frame;
     const { scenery } = world;
     // The posed casters' spell origins: the next frames' beams leave the staff's head from there (#612).
+    this.#imported = presented.imported;
     units.setChannelOrigins(this.#models.update(presented.imported, { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex }));
     const intensity = animate ? "strong" : "subtle";
     this.#impacts.preload(intensity);

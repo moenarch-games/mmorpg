@@ -2212,6 +2212,39 @@
       ]
     },
     {
+      "id": "stick-figure-frame",
+      "description": "The combat sandbox's stick figures each frame (#1783, #1839): every unit's hurt capsules (a rod and two balls each) and facing arrow, each strike's trace, and each player's carried items as boxes of their measured bounds where its posed figure carries them (QuaterniusUnits.carried, by the shared imported::placements). An item's bounds are measured once per item key when its first copy is hung on a figure, never on a frame. Measured over QuaterniusUnits.carried and StickFigures.update with stand-in figures by web/tests/support/work/stick-figures.ts: asserted by web/tests/stick-figures.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "dimensions": {
+        "players": { "description": "posed players drawn as stick figures, ten capsules and up to four shown items each" }
+      },
+      "scalePoints": [{ "players": 1 }, { "players": 8 }, { "players": 32 }],
+      "metrics": [
+        {
+          "name": "largest_frame_instances",
+          "unit": "instances",
+          "signal": "operation-count",
+          "notes": "Instances one frame drew: 35 a player (30 capsule parts, an arrow, up to four items) and one strike trace.",
+          "budget": { "max": 1121 },
+          "growth": [{ "dimension": "players", "bound": "linear" }]
+        },
+        {
+          "name": "largest_frame_item_boxes",
+          "unit": "boxes",
+          "signal": "operation-count",
+          "notes": "Carried item boxes one frame drew: only the items the figures show.",
+          "budget": { "max": 128 },
+          "growth": [{ "dimension": "players", "bound": "linear" }]
+        },
+        {
+          "name": "warm_frame_items_measured",
+          "unit": "items",
+          "signal": "operation-count",
+          "notes": "Item bounds measured on a frame after the first: none.",
+          "budget": { "max": 0 }
+        }
+      ]
+    },
+    {
       "id": "unit-pose-frame",
       "description": "Browser imported units posed each frame (#1089): each unit looks its sword arm, upper-body root, channel hands and its held items' sockets up once, places its held items by the unit frame's placements (imported::placements) without copied socket tables, and a unit asking the pose it has (same layers, aim, swing, chains, bow draw and placements) poses nothing; its tint compares by value. Before, every unit ran a sword pose with three name lookups and five new matrices, a bend with a lookup and the channel with a lookup every frame. Measured over QuaterniusUnits.update with stand-in figures by web/tests/support/work/unit-pose.ts: asserted by web/tests/unit-pose.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": {
