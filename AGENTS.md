@@ -83,7 +83,7 @@ MMORPG_DIAGNOSTICS_DIR=DIR mmorpg-zone-host  # opt-in playtest diagnostics on a 
 ./scripts/dev-native.sh              # full local native dev environment
 ./scripts/run-native.sh              # build an optimised standalone game into dist/mmorpg-native and launch it (for playing; Host World starts its own host)
 python3 scripts/smoke-browser.py     # real Chromium against the built web/dist (needs Playwright)
-python3 scripts/smoke-browser-online.py  # two Chromium pages join one real zone host over WebTransport
+python3 scripts/smoke-browser-online.py  # two Chromium pages join one real zone host over WebTransport; on the GPU by default, `MMORPG_SMOKE_RENDERER=swiftshader` for software (#1863)
 uv run --with playwright scripts/smoke-graphics-backends.py  # ?renderer=webgl2|webgpu|auto with and without a WebGPU adapter, device and context loss, on a GPU machine (#1382)
 python3 scripts/profile-browser.py --out artifacts/profile/report.json --trace artifacts/profile  # opt-in Greyhaven frame phases, input latency, GPU time (#546)
 python3 scripts/profile-browser.py --no-sweep --budgets .performance/runtime.json --baseline .performance/browser-baseline.json  # browser runtime budgets on a GPU machine (#1256)
