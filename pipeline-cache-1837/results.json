@@ -1,0 +1,52 @@
+{
+ "cold-no-cache": {
+  "exit": -11,
+  "seconds": 116.1,
+  "cacheFiles": [],
+  "warmUpMs": 6922
+ },
+ "first-launch": {
+  "exit": -11,
+  "seconds": 114.7,
+  "cacheFiles": [
+   [
+    "wgpu_pipeline_cache_vulkan_4318_9353",
+    3459426
+   ]
+  ],
+  "warmUpMs": 6940
+ },
+ "second-launch": {
+  "exit": -11,
+  "seconds": 104.2,
+  "cacheFiles": [
+   [
+    "wgpu_pipeline_cache_vulkan_4318_9353",
+    3459426
+   ]
+  ],
+  "warmUpMs": 1859
+ },
+ "cold-no-cache-2": {
+  "exit": -11,
+  "seconds": 114.7,
+  "cacheFiles": [
+   [
+    "wgpu_pipeline_cache_vulkan_4318_9353",
+    3459426
+   ]
+  ],
+  "warmUpMs": 6765
+ },
+ "third-launch": {
+  "exit": -11,
+  "seconds": 104.0,
+  "cacheFiles": [
+   [
+    "wgpu_pipeline_cache_vulkan_4318_9353",
+    3459426
+   ]
+  ],
+  "warmUpMs": 1885
+ }
+}
