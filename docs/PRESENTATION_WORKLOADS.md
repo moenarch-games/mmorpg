@@ -697,3 +697,13 @@ One plan of what each client loads, prepares and warms on the way into the world
 - **Browser:** `?loading` shows the overlay, F2 toggles it, Shift+F2 saves the JSON export. `loadingReport().loadGraph` (under `?debug`) holds the export; `scripts/profile-browser.py` stores each checkpoint's as `load-graph-<visit>-<checkpoint>.json` beside `--out` and keeps the summary in the report.
 - **Native:** F2 or `MMORPG_LOAD_OVERLAY=1`; Shift+F2 writes `MMORPG_LOAD_REPORT` (default `load-graph.json`), which the first world frame also writes when the variable is set.
 - **Work:** `load-graph-tracking` in `.performance/contract.json`, measured by `mmorpg-presentation`'s `presentation_work` example: a summary visits every plan node a fixed number of times however many reports came before, and the timeline keeps at most 8 192 state changes. Per frame the page checks the three.js program list's length and, while the overlay shows, summarises at most four times a second.
+
+### Entry tier first (#1811, 2026-12-10)
+
+There was one batched GPU run, under the gpu-timing lease, in Chromium (1440×900). It compared a dist built from main (`before`) with this change (`after`), each entered as soon as Enter World was enabled, with two runs per side. The native client was a debug build against a local host, and Enter World was pressed after 2 stage frames (`immediate`, as main prepares only from Enter World) or after 1500 (`prepared`). **The timings are contaminated:** the desktop browser's GPU process ran throughout. Evidence is on the `evidence/1811-load-graph` branch.
+
+| Client | Enter World → first world frame, before | after | What changed at Enter World |
+| --- | --- | --- | --- |
+| WebGL 2 | 2.5 s, 2.0 s | 2.3 s, 2.8 s | T1 49/76 and 40/76 done before, 67/73 after (all but the pipeline families no loader reports); T2 99/137 before, 137/137 after. The kits around the spawn no longer arrive after entry. Program compiles still dominate the first frame (1.2–1.8 s, #1812). |
+| WebGPU | 6.3 s, 8.9 s | 6.3 s, 7.8 s | Unchanged path: its own entry and warm-up; terrain tiles are built twice (#1807). |
+| Native (debug) | 26.6 s, 28.7 s (`immediate`) | 14.4 s, 10.5 s (`prepared`) | The scenery, static world and libraries (13–16 s, 3.5 s) are built on the stage. What remains is the composed first view (6.5–8 s) and its upload (3–5 s). |

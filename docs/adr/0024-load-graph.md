@@ -1,6 +1,6 @@
 # One load graph for every client: a shared plan with tiers, a tracker and its overlay
 
-Status: accepted (owner direction 2026-12-09, #1810). Step 1 of 3 is implemented: the plan, the tracker, the overlays and the export. Step 2 (#1811) schedules loading over the plan; step 3 (#1812) completes its pipeline coverage. Atlas 6.3.i1810 records the decision.
+Status: accepted (owner direction 2026-12-09, #1810). Steps 1 and 2 of 3 are implemented: the plan, the tracker, the overlays and the export (#1810), and the entry tier first (#1811, below); step 3 (#1812) completes its pipeline coverage. Atlas 6.3.i1810 records the decision.
 
 ## Context
 
@@ -45,6 +45,15 @@ Both clients show the same summary: the graph by tier coloured by state with tot
 ### What it does not do yet
 
 This step changes what is tracked and shown, not what loads when. For #1811 (owner decision 2026-12-09): **Enter World waits only for T1**; the scheduler works T1 → T2 → T3 through the plan in idle time during the title, picker and creator, with per-frame budgets as data, and T2+ stream in behind fog and a fade-in, never a stand-in. For #1812: the plan lists every program and pipeline variant a tier needs and the overlay shows which compiled late. The plan's gaps are recorded as such: the WebGPU path reports files, derived work and phases but not its unit parts or pipelines, the native plan does not know the selected look's entries, and the browser knows file closures only for the figure and equipment releases.
+
+
+### Step 2: the entry tier first (#1811)
+
+- **What T1 holds.** A placed kit belongs to the entry tier when one of its placements stands within 50 m of the spawn area's bounds (`kitNearArea`'s padding, `ZoneArt::place_kits`), to T3 when near a neighbouring area, and to T4 otherwise. T1 is the figure and look, the derived work and static world the first frame needs, the spawn area's inn and these kits.
+- **Enter World waits for T1 only.** The browser (WebGL 2) enables Enter World once the inn and the entry kits (`entryKits`) have settled. Before, it waited for the inn alone, and the kits around the spawn arrived after entry. The spawn area's creatures, residents and other kits (T2) and the neighbours (T3) keep loading in idle time during the picker and stream in after entry, as before. Kits and buildings fade in, and nothing stands in for a unit (Atlas 6.2.i1470). The WebGPU world keeps its own entry: its essential bundles, then the warm-up (6.3.i1455, 6.3.i1470).
+- **The native client prepares on the stage.** It builds the zone's scenery, static world and nature and ground libraries off the window thread from the moment the selection stage shows. Before, it did so from Enter World on. It composes the first view only once Enter World names the look and the zone's first projection has arrived.
+- **Budgets as data.** `LOAD_BUDGETS` holds today's values: background pieces in flight (1), the entry-kit padding (50 m) and the native upload share per stage frame (8 ms). The browser's `ArtPrefetch` and the native stage read them from there.
+- **Left with their own issues:** building the terrain tiles once for both Wasm modules is #1807. The WebGPU path's unit art and pipelines are not reported to the graph yet. All the WebGL 2 programs still compile on the first world frame, which #1812 covers.
 
 ## Consequences
 
