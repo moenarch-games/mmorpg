@@ -228,11 +228,12 @@ async function explore() {
     if (!entry?.building.footprint?.length) return;
     const site = entry.building;
     document.getElementById('house-plan-title')!.textContent = entry.label + ' · footprint';
+    const deepest = drawHousePlan(document.querySelector<HTMLCanvasElement>('#house-plan-canvas')!, site);
     document.getElementById('house-plan-key')!.textContent = (site.porchFootprint?.length ? 'Ochre shows the covered porch. ' : '')
       + (site.floor ? 'The pale timber area shows the fitted boards. ' : '')
       + (site.entry ? 'Blue shows the covered entrance recess. ' : '')
+      + (deepest ? 'Purple dots show deeper stone footings, up to ' + deepest.toFixed(1) + ' m. ' : '')
       + 'The dashed walk connects the road (square) to the entrance approach (dot).';
-    drawHousePlan(document.querySelector<HTMLCanvasElement>('#house-plan-canvas')!, site);
     planDialog.showModal();
   };
   const shingleControls = document.getElementById('shingle-controls');

@@ -77,6 +77,7 @@ def serve(args, requests, responses):
                                            house_attachment=request.get("houseAttachment", "none"),
                                            house_entry=request.get("houseEntry", "flush"),
                                            house_floor=request.get("houseFloor", "earth"),
+                                           house_foundation=request.get("houseFoundation", "stock"),
                                            enable_grown_trees=_include(request, "grownTrees", False),
                                            enable_grown_shrubs=_include(request, "grownShrubs", False),
                                            woodland_density=woodland_density(str(request.get("woodlandDensity", 100))),

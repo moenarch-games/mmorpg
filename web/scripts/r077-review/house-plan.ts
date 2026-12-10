@@ -9,6 +9,8 @@ export type HouseSite = {
   enclosedFootprint?: XZ[];
   entry?: { mouth: Point; threshold: Point; footprint: XZ[]; depth: number };
   floor?: { material: 'planks'; elevation: number; threshold: Point; outline: XZ[] };
+  foundations?: { name: string; depthMetres: number }[];
+  parts?: { name: string; position: Point }[];
   approach: Point;
   walkFromRoad: Point[];
 };
@@ -20,6 +22,13 @@ export function housePlan(site: HouseSite) {
     const dx = x - site.position[0], dz = z - site.position[2];
     return [c * dx - s * dz, s * dx + c * dz];
   };
+  const modules = new Map(site.parts?.map(part => [part.name, part.position]));
+  const deepFootings = (site.foundations ?? []).flatMap(footing => {
+    const position = modules.get(footing.name);
+    if (!position || footing.depthMetres <= .5) return [];
+    const point: XZ = [position[0], position[2]];
+    return [{ point, depth: footing.depthMetres }];
+  });
   return {
     footprint: site.footprint.map(local),
     porch: site.porchFootprint?.map(local) ?? [],
@@ -28,13 +37,14 @@ export function housePlan(site: HouseSite) {
     recess: site.entry?.footprint.map(local) ?? [],
     walk: site.walkFromRoad.map(([x, , z]) => local([x, z])),
     approach: local([site.approach[0], site.approach[2]]),
+    deepFootings,
   };
 }
 
 export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const { footprint, enclosed, floor, porch, recess, walk, approach } = housePlan(site);
+  const { footprint, enclosed, floor, porch, recess, walk, approach, deepFootings } = housePlan(site);
   const points = [...footprint, ...walk, approach];
   const xs = points.map(p => p[0]), zs = points.map(p => p[1]);
   const x = Math.min(...xs), z = Math.min(...zs);
@@ -62,6 +72,12 @@ export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
   shape(floor, '#f2dbac', '#8e7456');
   shape(recess, '#a7c7cb', '#355b64');
   shape(porch, '#d7a367', '#724c27');
+  ctx.fillStyle = '#735580';
+  for (const { point, depth } of deepFootings) {
+    ctx.beginPath();
+    ctx.arc(...xy(point), 3 + depth * 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
   if (walk.length) {
     ctx.beginPath();
     ctx.moveTo(...xy(walk[0]!));
@@ -91,4 +107,5 @@ export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
   ctx.fillStyle = '#38433a';
   ctx.font = '20px system-ui, sans-serif';
   ctx.fillText('2 m', 24, height - 39);
+  return Math.max(0, ...deepFootings.map(footing => footing.depth));
 }

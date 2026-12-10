@@ -91,6 +91,9 @@ assert.throws(() => readR077NodeData('r077.hamlet', { houseForm: 'unknown' }), /
 assert.equal(readR077NodeData('r077.hamlet', {}).houseFloor, 'earth');
 assert.equal(readR077NodeData('r077.hamlet', { houseFloor: 'planks' }).houseFloor, 'planks');
 assert.throws(() => readR077NodeData('r077.hamlet', { houseFloor: 'tiles' }), /interior floor/);
+assert.equal(readR077NodeData('r077.hamlet', {}).houseFoundation, 'stock');
+assert.equal(readR077NodeData('r077.hamlet', { houseFoundation: 'stepped' }).houseFoundation, 'stepped');
+assert.throws(() => readR077NodeData('r077.hamlet', { houseFoundation: 'bricks' }), /house foundation/);
 assert.equal(readR077NodeData('r077.hamlet', {}).houseEntry, 'flush');
 assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'family' }).houseEntry, 'family');
 assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'recessed' }).houseEntry, 'recessed');
