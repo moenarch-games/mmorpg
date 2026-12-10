@@ -184,3 +184,9 @@ class VergeTests(unittest.TestCase):
         np.testing.assert_array_equal(coverage(0, 0)[:, -1], coverage(5, 0)[:, 0])
         np.testing.assert_array_equal(coverage(0, 0)[-1], coverage(0, 5)[0])
         np.testing.assert_array_equal(coverage(5, 5)[0, 0], [230, 0, 0, 0])
+
+        # Analytic samples of the production kernel, with positive half-up rounding.
+        tile = coverage(5, 5)
+        step = 5 / 20
+        for k, expected in ((2, 171), (4, 47), (6, 0)):
+            self.assertEqual(tile[0, k, 0], expected, f"sample {k * step} m from the card root")
