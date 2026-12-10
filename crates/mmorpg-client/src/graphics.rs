@@ -1,5 +1,6 @@
 //! Native wgpu adapter. The same submitted mesh frames drive presentation and picking.
 mod frame;
+pub mod pipeline_cache;
 pub(crate) use frame::EMISSIVE_NITS;
 /// Greyhaven's frame-time views in a browser (#1291).
 #[cfg(target_arch = "wasm32")]
@@ -77,6 +78,34 @@ impl SceneRenderer {
         width: u32,
         height: u32,
     ) -> Result<Self, ClientError> {
+        Self::build(adapter, format, width, height, false).await
+    }
+
+    /// The window's renderer: [`Self::new`] with the persistent pipeline cache where the adapter
+    /// offers one (#1837, Vulkan).
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    async fn persistent(
+        adapter: &wgpu::Adapter,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, ClientError> {
+        Self::build(adapter, format, width, height, true).await
+    }
+
+    async fn build(
+        adapter: &wgpu::Adapter,
+        format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+        persistent: bool,
+    ) -> Result<Self, ClientError> {
+        // The persistent pipeline cache (#1837): its feature where the adapter has it.
+        let cached = if persistent {
+            adapter.features() & wgpu::Features::PIPELINE_CACHE
+        } else {
+            wgpu::Features::empty()
+        };
         // render-engine's sky needs filterable float LUTs; unclipped shadow depth and the
         // sky's dual-source blend are used where the adapter has them, and timestamp queries
         // for the manual frame-time measurement (#692).
@@ -97,14 +126,27 @@ impl SceneRenderer {
                         // Bloom's chain in Bevy's format, and the ambient occlusion's R16Float
                         // depth chain (#1698).
                         | wgpu::Features::RG11B10UFLOAT_RENDERABLE
-                        | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES),
+                        | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+                    | cached,
                 // The five storage textures per stage the ambient occlusion needs, where the
                 // adapter has them.
                 required_limits: render_engine::renderer::renderer_limits(&adapter.limits()),
                 ..Default::default()
             })
             .await?;
-        let frame = frame::FrameRenderer::new(&device, &queue, format, [width, height]);
+        // The cache file of this adapter and driver, read into the device's pipeline cache; none
+        // off Vulkan or without the feature.
+        let cache = (!cached.is_empty())
+            .then(|| pipeline_cache::PipelineCacheFile::for_adapter(&adapter.get_info()))
+            .flatten()
+            .and_then(|file| pipeline_cache::create(&device, &file).map(|cache| (cache, file)));
+        let frame = frame::FrameRenderer::with_pipeline_cache(
+            &device,
+            &queue,
+            format,
+            [width, height],
+            cache,
+        );
         Ok(Self {
             device,
             queue,
@@ -243,7 +285,7 @@ impl WindowRenderer {
             config.format = format;
         }
         let renderer =
-            SceneRenderer::new(&adapter, config.format, config.width, config.height).await?;
+            SceneRenderer::persistent(&adapter, config.format, config.width, config.height).await?;
         surface.configure(&renderer.device, &config);
         Ok(Self {
             surface,
@@ -307,6 +349,11 @@ impl WindowRenderer {
             self.renderer.frame.training_meshes(),
         )
     }
+    /// Stores the persistent pipeline cache (#1837) now: the window calls it on exit.
+    pub fn save_pipeline_cache(&self) {
+        self.renderer.frame.save_pipeline_cache();
+    }
+
     /// Uploads what `frame` will draw without presenting it, until `deadline`; true once all of
     /// it is resident (#726). The window keeps presenting other frames meanwhile.
     pub fn preload(&mut self, frame: &WorldFrame, deadline: std::time::Instant) -> bool {

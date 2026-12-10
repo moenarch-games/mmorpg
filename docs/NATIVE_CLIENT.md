@@ -217,6 +217,16 @@ F2 shows the load graph: per tier (T0 picker to T4 rest) every planned node colo
 
 From the moment the selection stage shows, the client builds the zone's scenery, static world and nature and ground libraries off the window thread (#1811). Once Enter World names the look and the zone's first projection arrives, it composes the first view. A player who waits on the stage therefore enters with the zone already built. `MMORPG_LOAD_CAPTURE=<dir>` saves the window with the overlay and the export as `native-picker` (after `MMORPG_LOAD_CAPTURE_PICKER_FRAMES` stage frames, default 240) and `native-entered` (240 world frames in). With `MMORPG_LOAD_CAPTURE_ENTER=1` it also presses Enter World for the selected character right after the picker capture. These are the before/after runs of ADR 0024's step 2.
 
+
+### Persistent pipeline cache (#1837)
+
+On Vulkan the client creates its pipelines through a persistent pipeline cache (render-engine#391), so a second launch's warm-up loads compiled pipelines instead of compiling them.
+- **Where:** the file is named by adapter, driver and wgpu version and kept in `$MMORPG_PIPELINE_CACHE_DIR`, otherwise the platform cache directory plus `mmorpg/pipelines` (`~/.cache/mmorpg/pipelines` on Linux).
+- **When it's written:** atomically, after the warm-up and on exit.
+- **Fallback:** a damaged or foreign file is replaced by a fresh cache, and other backends run without one.
+- **Off switch:** `MMORPG_PIPELINE_CACHE=off` turns it off.
+
+With the driver's disk cache off (`__GL_SHADER_DISK_CACHE=0`), the debug client's warm-up took 6.8–6.9 s without the cache and 1.86–1.89 s from it.
 ## Connection interruptions
 
 While the window remains open, a transport timeout/local connection loss or five seconds without advancing snapshots triggers one resume attempt. The title shows “reconnecting to world” while the last known scene remains visible. Resume uses the same TLS configuration and endpoint, keeps the same player, retains command sequencing, and resets interpolation. It sends a stopped movement intent (keeping the last facing) and waits for acknowledgement before sending the current held input again. Jump presses made during the interruption are dropped.

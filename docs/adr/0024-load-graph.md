@@ -1,6 +1,6 @@
 # One load graph for every client: a shared plan with tiers, a tracker and its overlay
 
-Status: accepted (owner direction 2026-12-09, #1810). All three steps are implemented: the plan, the tracker, the overlays and the export (#1810), the entry tier first (#1811) and the programs warmed on the picker (#1812), below; the persistent native pipeline cache waits on render-engine#391. Atlas 6.3.i1810 records the decision.
+Status: accepted (owner direction 2026-12-09, #1810). All three steps are implemented: the plan, the tracker, the overlays and the export (#1810), the entry tier first (#1811) and the programs warmed on the picker (#1812), below, with the native pipeline cache (#1837). Atlas 6.3.i1810 records the decision.
 
 ## Context
 
@@ -59,7 +59,7 @@ This step changes what is tracked and shown, not what loads when. For #1811 (own
 
 - **Programs by family.** The browser classifies each three.js program by the defines in its vertex shader: `USE_SKINNING` is skinned, `USE_BATCHING` or `USE_INSTANCING` is batched, and the rest go by name (grass, water, terrain) or count as static. Before, every program counted as static. The export lists every program created, with its features and the phase it was created in. `scripts/check-load-graph.py` reports and limits the ones created between Enter World and the first world frame.
 - **The entry's figures are warmed on the picker.** The local host's expected entry is a throwaway projection: what the selected character sees on joining, which the WebGPU world already warms with (6.3.i1455). The prebuild presents it through a throwaway unit presenter and creates its figures (residents, creatures, the viewer) hidden, through the world's own imported-model path. It then compiles them in the world's lighting passes together with the world's roots. The figures are drawn nowhere. They stay until 15 s after the world's first frame, so their programs stay alive until the world's own units hold them. Before, Enter World's prepare compiled about 35 skinned programs while the selection screen waited.
-- **The native pipeline cache is render-engine's.** render-engine creates every pipeline with `cache: None`. moritzbrantner/render-engine#391 asks for a `wgpu::PipelineCache` passed to all of them, with the bytes stored by the application. Until then a second launch gains only from the driver's own disk cache. The step 3 evidence measures that.
+- **The native pipeline cache (#1837).** render-engine passes a `wgpu::PipelineCache` to every pipeline it creates (render-engine#391). The native client keeps one cache file per Vulkan adapter, driver and wgpu version in its cache directory (`wgpu::util::pipeline_cache_key`). It writes the file atomically after the warm-up and on exit. A missing, truncated or foreign file starts an empty cache, and other backends run without one. With the driver's own disk cache off, the debug client's warm-up took 6.8–6.9 s without the cache and 1.86–1.89 s from it on later launches.
 
 ## Consequences
 

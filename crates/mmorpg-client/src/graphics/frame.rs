@@ -1492,6 +1492,8 @@ impl NatureGpu {
 
 pub(super) struct FrameRenderer {
     renderer: Renderer,
+    /// Where the renderer's pipeline cache is stored (#1837); None without one.
+    pipeline_cache_file: Option<super::pipeline_cache::PipelineCacheFile>,
     world: World,
     /// The GPU particle effects (#769); independent of camera visibility and zone gameplay.
     effects: Effects,
@@ -1584,13 +1586,31 @@ pub(super) struct FrameRenderer {
 }
 
 impl FrameRenderer {
+    /// A renderer without a pipeline cache: the browser's WebGPU page.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
-        [width, height]: [u32; 2],
+        size: [u32; 2],
     ) -> Self {
-        let renderer = Renderer::new(device, queue, format);
+        Self::with_pipeline_cache(device, queue, format, size, None)
+    }
+
+    /// [`Self::new`] creating every pipeline through `cache` (#1837, render-engine#391), whose
+    /// data is stored in its file after the warm-up and on [`Self::save_pipeline_cache`].
+    pub fn with_pipeline_cache(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        [width, height]: [u32; 2],
+        cache: Option<(
+            wgpu::PipelineCache,
+            super::pipeline_cache::PipelineCacheFile,
+        )>,
+    ) -> Self {
+        let (cache, pipeline_cache_file) = cache.unzip();
+        let renderer = Renderer::with_pipeline_cache(device, queue, format, cache);
         // In the browser the kits' pipelines compile in the background (render-engine #322,
         // #1758): a draw whose pipeline is not ready yet is skipped, and the page holds its
         // loading state until none is compiling ([`Self::pipelines_compiling`]). Natively this
@@ -1647,7 +1667,7 @@ impl FrameRenderer {
                 })],
             }),
             multiview_mask: None,
-            cache: None,
+            cache: renderer.pipeline_cache(),
         });
         let quality = QualityProfile::High.resolve(&renderer.capabilities());
         // High's local reflections on water (#1530); `set_quality` keeps them to the profile.
@@ -1657,6 +1677,7 @@ impl FrameRenderer {
         let greyhaven = mmorpg_presentation::look::Look::greyhaven();
         let mut frame = Self {
             renderer,
+            pipeline_cache_file,
             world,
             effects: Effects::default(),
             nature: NatureGpu::default(),
@@ -1784,6 +1805,23 @@ impl FrameRenderer {
         self.renderer.warm_up(&self.viewport, &self.kit_warmup());
         for family in FAMILIES {
             crate::load_graph::report(family, NodeState::Warmed, 0);
+        }
+        // What the warm-up compiled goes to the pipeline cache's file at once (#1837).
+        self.save_pipeline_cache();
+    }
+
+    /// Stores the pipeline cache's data in its file (#1837): after the warm-up and on exit.
+    /// Nothing without a cache; a failed write is reported and the next launch compiles anew.
+    pub(super) fn save_pipeline_cache(&self) {
+        let (Some(file), Some(cache)) = (&self.pipeline_cache_file, self.renderer.pipeline_cache())
+        else {
+            return;
+        };
+        if let Err(error) = file.write(cache) {
+            eprintln!(
+                "pipeline cache not written to {}: {error}",
+                file.path().display()
+            );
         }
     }
 
