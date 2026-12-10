@@ -89,8 +89,8 @@ def add_tracks(scene, surface, lanes, connections):
         faces[turned] = faces[turned, ::-1]
         faces = faces[np.abs(winding) > 1e-8]
         grain = 0.020 * np.sin(points[:, 0] / 4.6 + points[:, 1] / 5.3)
-        tracks.add(np.stack((x, y, z), -1).reshape(-1, 3), faces,
-                   (palette + grain[:, None, None]).reshape(-1, 3))
+        tint = 1 - (1 - palette - grain[:, None, None]) * 0.50
+        tracks.add(np.stack((x, y, z), -1).reshape(-1, 3), faces, tint.reshape(-1, 3))
     scene.node("Rutted haul tracks", tracks.mesh(scene, "Rutted haul tracks"))
     return density_samples
 
@@ -223,7 +223,7 @@ def add_sites(scene, surface, sites, rng, lanes=()):
     scene.node("Earth-covered charcoal clamps", mounds.mesh(scene, "Earth-covered charcoal clamps"))
 
 
-def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=()):
+def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *, understory=True):
     """Place the production nature trees, with foliage cards near the walkable paths."""
     # The input samples are at metre intervals. A tile and its neighbours cover the
     # entire close-range LOD corridor without scanning every route for every tree.
@@ -243,7 +243,11 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                     nearest = min(nearest, np.min(np.sum((points - [x, z]) ** 2, axis=1)))
         return nearest
 
+    # Independent stream: enabling ground cover never changes the canopy sequence.
+    state = json.dumps(rng.bit_generator.state, sort_keys=True).encode()
+    detail_rng = np.random.default_rng(int.from_bytes(hashlib.sha256(state).digest()[:8], 'little'))
     batches = defaultdict(list)
+    old_batches = defaultdict(list)
     cover = np.asarray(surface.cover)
     mask = grid["mask"] & np.isin(cover, [1, 3, 4]) & ~grid["water"] & ~grid["road"]
     r, c = np.where(mask)
@@ -262,6 +266,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
     outline = shapely.Polygon(grid["rings"][0], grid["rings"][1:])
     allowed &= shapely.contains_xy(outline, x, z)
     protected = np.asarray([*((s["x"], s["z"], s["radius"]) for s in sites), *clearings]).reshape(-1, 3)
+    rain = np.asarray(grid.get("rain", np.ones_like(surface.height)))
+    moist_threshold = np.percentile(rain[mask], 55) if mask.any() else 0
     for i in np.flatnonzero(allowed):
         family = "conifer" if cover[i] == 1 and rng.random() < 0.25 else "broadleaf"
         grow = rng.uniform(0.85, 1.25)
@@ -285,7 +291,19 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             continue
         lod = "lod1" if distance2 <= 22 ** 2 else "lod2"
         yaw = rng.uniform(-np.pi, np.pi)
-        batches[name, family, lod].append((x[i], 0, z[i], yaw, size, height, size))
+        placement = (x[i], 0, z[i], yaw, size, height, size)
+        # Mature trees replace a small fraction of moist broadleaf candidates; a
+        # separate stream keeps the existing canopy's placement choices stable.
+        mature = (family == "broadleaf" and cover[i] in (1, 4) and
+                  rain[r[i], c[i]] >= moist_threshold and detail_rng.random() < 0.045)
+        old_size = size * 0.92
+        old_radius = 12.5 * old_size
+        if (mature and distance2 >= (old_radius + 3.2) ** 2 and
+                not np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + old_radius)):
+            species = "ancient-oak" if detail_rng.random() < 0.55 else "ancient-beech"
+            old_batches[species].append((x[i], 0, z[i], yaw, old_size, old_size, old_size))
+        else:
+            batches[name, family, lod].append(placement)
     counts = defaultdict(int)
     for (name, family, lod), placements in sorted(batches.items()):
         values = np.asarray(placements)
@@ -293,7 +311,46 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         key = f"greyhaven.nature.tree.{family}"
         scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
         counts[name] += len(values)
+    for species, placements in sorted(old_batches.items()):
+        values = np.asarray(placements)
+        values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
+        scene.model_instances(f"scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit.{species}/lod2.gltf",
+                              f"Old-growth {species} / lod2", values)
+        counts[f"Old-growth {species}"] += len(values)
+
+    if understory:
+        # A few near-path fern patches make the ground legible without scattering
+        # invisible high-detail cards across the whole region.
+        detail = defaultdict(list)
+        candidates = np.flatnonzero(allowed & np.isin(cover, [1, 4]) & (rain[r, c] >= moist_threshold))
+        detail_rng.shuffle(candidates)
+        for i in candidates:
+            if sum(map(len, detail.values())) >= 1200:
+                break
+            if detail_rng.random() > 0.75:
+                continue
+            distance2 = route_distance2(x[i], z[i])
+            if not 6 ** 2 <= distance2 <= 55 ** 2:
+                continue
+            if np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + 1):
+                continue
+            species = "fern-polypody" if detail_rng.random() < 0.5 else "fern-hartstongue"
+            size = detail_rng.uniform(0.85, 1.2)
+            detail[species].append((x[i], float(surface.height_at(x[i], z[i])), z[i],
+                                    detail_rng.uniform(-np.pi, np.pi), size, size, size))
+        for species, placements in sorted(detail.items()):
+            scene.model_instances(f"scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit.{species}/lod1.gltf",
+                                  f"Understory {species} / lod1", np.asarray(placements))
+            counts[f"Understory {species}"] += len(placements)
     return dict(counts)
+
+
+def woodland_metadata(counts):
+    """Report canopy and walk-through understory as separate populations."""
+    trees = {name: count for name, count in counts.items() if not name.startswith("Understory ")}
+    understory = {name: count for name, count in counts.items() if name.startswith("Understory ")}
+    return {"treeInstances": sum(trees.values()), "treesByType": trees,
+            "understoryInstances": sum(understory.values()), "understoryByType": understory}
 
 
 def build_scene(grid, land, seed, out, public, asset_tooling):
@@ -303,8 +360,11 @@ def build_scene(grid, land, seed, out, public, asset_tooling):
     scene = Scene()
     sites = land["sites"]
     surface = Surface(grid, land["cover"])
-    terrain_triangles = surface.add_terrain(scene, grid)
+    terrain_triangles = surface.add_terrain(scene, grid, [land["district"]["cave"]["terrainCutout"]])
     lane_samples = add_tracks(scene, surface, land["lanes"], land["connections"])
+    scene.terrain_material("Atlas relief", "forest")
+    if len(lane_samples):
+        scene.terrain_material("Rutted haul tracks", "path")
     site_seed, wood_seed, kit_seed = np.random.SeedSequence(seed).spawn(3)
     add_sites(scene, surface, sites, np.random.default_rng(site_seed), land["lanes"])
     from r077_town import add_town
@@ -340,8 +400,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling):
         "greyhavenKit": kit,
         "quarryScatter": scatter,
         "residentClips": clips,
-        "treeInstances": sum(trees.values()),
-        "treesByType": trees,
+        **woodland_metadata(trees),
         "quarries": sum(site["kind"] == "quarry" for site in sites),
         "charcoalWorkings": sum(site["kind"] == "charcoal" for site in sites),
         "meshPrototypes": kit["meshes"],

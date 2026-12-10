@@ -24,6 +24,10 @@
     dialog{padding:10px;border:0;border-radius:4px;background:#faf8ef;color:#24271e}
     dialog img{display:block;max-width:90vw;max-height:78dvh;object-fit:contain}
     dialog img[hidden]{display:none}dialog::backdrop{background:#233327aa}
+    #sources{width:min(590px,94vw);padding:20px;max-height:85dvh;overflow:auto}
+    #sources h2{margin:0 0 12px;font:500 24px Georgia,serif}
+    #sources code{display:block;overflow-wrap:anywhere;font-size:12px}
+    #sources ul{padding-left:20px;max-height:22dvh;overflow:auto;overflow-wrap:anywhere;font-size:12px}
     @media(max-width:550px){
       .panel{inset:auto 8px 8px;width:auto;max-height:43dvh;padding:10px 12px}
       .panel h1{font-size:24px}.panel p{font-size:13px;margin:6px 0}
@@ -52,12 +56,23 @@
     </section>
     <p id="note" role="status" class="note"></p>
     <button id="open-map">Open regional map</button>
+    <button id="open-sources">Inspect published assets</button>
     <button id="open-fit" hidden>Compare grid route and spline</button>
   </section>
   <dialog id="map" aria-label="Regional map">
     <img src="MAP_IMAGE" alt="Relief, town, cave, summit, workplaces and routes through r077">
     <img id="fit-image" hidden src="FIT_IMAGE" alt="Measured grid route and fitted spline at their widest separation">
     <form method="dialog"><button>Close map</button></form>
+  </dialog>
+  <dialog id="sources" aria-labelledby="sources-title">
+    <h2 id="sources-title">Published assets</h2>
+    <label for="source-choice">Asset or material</label>
+    <select id="source-choice"></select>
+    <p id="source-uses"></p>
+    <strong>Published file</strong><code id="source-path"></code>
+    <strong>Source SHA-256</strong><code id="source-digest"></code>
+    <strong>Referenced files</strong><ul id="source-resources"></ul>
+    <form method="dialog"><button>Close assets</button></form>
   </dialog>
   <footer>Drag to orbit · scroll or pinch to zoom · right-drag to pan</footer>
   <details><summary>Three.js license</summary><pre><!-- license --></pre></details>

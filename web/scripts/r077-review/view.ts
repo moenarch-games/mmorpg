@@ -6,14 +6,16 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 
 import { townResidents, walkingRoute, type District, type Point } from './district';
 import { conversations } from './conversations';
+import { assetSources, type SourceEntry } from './asset-sources';
 
 type Working = { id: string; kind: string; x: number; z: number; grade: number; yaw: number; radius: number };
-type Region = { clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
 async function explore() {
   const { model, tracks, district, candidate, clips, basis } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
+  assetSources(candidate.scene.greyhavenKit.assets);
   const renderer = new WebGLRenderer({ canvas: document.querySelector<HTMLCanvasElement>('#view')!, antialias: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
@@ -48,7 +50,7 @@ async function explore() {
     let ancestor: typeof object | null = object;
     let woodland = false;
     while (ancestor && ancestor !== region) {
-      if (/broadleaf|conifer/i.test(ancestor.name)) { woodland = true; break; }
+      if (/broadleaf|conifer|old-growth|understory/i.test(ancestor.name)) { woodland = true; break; }
       ancestor = ancestor.parent;
     }
     if (object instanceof InstancedMesh && woodland) {

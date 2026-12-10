@@ -22,11 +22,12 @@ class DistrictRouteTests(unittest.TestCase):
 
     def build(self):
         # Stub only placement. The real district assembly, access checks and Dijkstra run.
-        with (patch("r077_district.place_town", return_value=self.town),
+        with (patch("r077_district.cave_kit", return_value={}),
+              patch("r077_district.place_town", return_value=self.town),
               patch("r077_district.place_cave", return_value=self.cave),
               patch("r077_district.place_residents", return_value=self.residents)):
             tracks = [[[x, 0, z] for x, z in line] for line in self.land["lanes"]]
-            return build_district(self.grid, self.land, None, tracks)
+            return build_district(self.grid, self.land, None, tracks, None)
 
     def test_takes_shorter_haul_branch_and_respects_vertical_separation(self):
         expected = [[0, 0, 0], [1, 0, 0], [2, 0, 0], [3, 0, 0], [4, 0, 0],

@@ -5,7 +5,7 @@ from pathlib import PurePosixPath
 
 import numpy as np
 
-from r077_scene import scatter_woodland
+from r077_scene import scatter_woodland, woodland_metadata
 from r077_surface import Surface
 
 
@@ -37,9 +37,18 @@ class WoodlandTests(unittest.TestCase):
             counts = scatter_woodland(scene, surface, grid, workings, track, np.random.default_rng(70), clearing)
             self.assertEqual(sum(counts.values()), sum(len(batch) for _, _, batch in scene.batches))
         self.assertEqual(first.batches, replay.batches)
+        metadata = woodland_metadata(counts)
+        self.assertEqual(metadata['treeInstances'], sum(metadata['treesByType'].values()))
+        self.assertEqual(metadata['understoryInstances'], sum(metadata['understoryByType'].values()))
+        self.assertTrue(all(not name.startswith('Understory ') for name in metadata['treesByType']))
+        self.assertTrue(all(name.startswith('Understory ') for name in metadata['understoryByType']))
+        self.assertGreater(metadata['understoryInstances'], 0)
         self.assertEqual({path.stem for path, _, _ in first.batches}, {"lod1", "lod2"})
-        self.assertEqual({path.parent.name for path, _, _ in first.batches},
-                         {"greyhaven.nature.tree.broadleaf", "greyhaven.nature.tree.conifer"})
+        self.assertTrue({'greyhaven.nature.tree.broadleaf', 'greyhaven.nature.tree.conifer'}.issubset(
+            {path.parent.name for path, _, _ in first.batches}))
+        canopy_only = TreePlacements()
+        scatter_woodland(canopy_only, surface, grid, workings, track, np.random.default_rng(70), clearing, understory=False)
+        self.assertEqual([b for b in first.batches if not b[1].startswith('Understory')], canopy_only.batches)
         self.assertIn("Coppice broadleaf", counts)
         self.assertIn("Wet woodland broadleaf", counts)
         for path, _, batch in first.batches:
@@ -47,8 +56,12 @@ class WoodlandTests(unittest.TestCase):
             np.testing.assert_allclose(y, surface.height_at(x, z))
             r, c, _, _ = surface.cell_position(x, z)
             self.assertFalse(water[r, c].any() or road[r, c].any())
-            self.assertTrue(np.all(np.abs(x - 95) >= 3.19 + 4.7 * size))
-            self.assertTrue(np.all(np.hypot(x - 141, z - 111) >= 19 + 4.7 * size))
-            self.assertTrue(np.all(np.hypot(x - 42, z - 91) >= 13 + 4.7 * size))
-            if path.stem == "lod1":
+            is_fern = 'fern-' in path.parent.name
+            is_old = 'ancient-' in path.parent.name
+            footprint = 1 if is_fern else (12.5 * size if is_old else 4.7 * size)
+            route = 6 if is_fern else 3.19 + footprint
+            self.assertTrue(np.all(np.abs(x - 95) >= route))
+            self.assertTrue(np.all(np.hypot(x - 141, z - 111) >= 19 + footprint))
+            self.assertTrue(np.all(np.hypot(x - 42, z - 91) >= 13 + footprint))
+            if path.stem == "lod1" and not is_fern:
                 self.assertTrue(np.all(np.abs(x - 95) <= 22))

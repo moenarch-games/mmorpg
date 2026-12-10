@@ -5,7 +5,7 @@ import math
 from shapely import LineString, Point, Polygon
 
 from r077_town import place_town
-from r077_cave import place_cave
+from r077_cave import cave_kit, place_cave
 from r077_residents import place_residents, street_route
 
 
@@ -14,9 +14,9 @@ def _station(point):
     return tuple(round(float(v), 6) for v in point)
 
 
-def build_district(grid, land, surface, tracks):
+def build_district(grid, land, surface, tracks, public):
     town = place_town(grid, land, surface)
-    cave = place_cave(grid, land, surface, town)
+    cave = place_cave(grid, land, surface, town, cave_kit(public))
     people = place_residents(grid, land, surface, town, cave)
     haul = [[_station(v) for v in line] for line in tracks]
     local_paths = [*town["streets"], cave["path"]]

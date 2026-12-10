@@ -210,9 +210,10 @@ def check_mesh(scene, district, terrain, tracks):
         require(index is not None and scene.doc["nodes"][index].get("translation") == person["route"][0],
                 f"Missing or misplaced resident {person['id']}")
     cave_id = cave["id"]
-    floor = scene.triangles(f"{cave_id} approach and floor")
-    routes = VerticalHits(np.concatenate((floor, scene.triangles("Rutted haul tracks"),
-                                          scene.triangles("Town streets and stone square"))))
+    approach = scene.triangles(f"{cave_id} approach")
+    modules = np.concatenate([scene.triangles(f"{cave_id} module {part['part']}") for part in cave["modules"]])
+    routes = VerticalHits(np.concatenate((approach, modules, scene.triangles("Rutted haul tracks"),
+                                          scene.triangles("Town streets"), scene.triangles("Town stone square"))))
     route_error = routes.support_error([district["townToChamber"], *[p["route"] for p in district["residents"]]])
     require(route_error <= 0.15, f"Walking surface and route differ by {route_error:.3f} m")
     interior = cave["path"][cave["mouthIndex"]:]
@@ -220,13 +221,29 @@ def check_mesh(scene, district, terrain, tracks):
     for path, key in ((cave["path"][:cave["mouthIndex"] + 1], "maxApproachGradePercent"),
                       (interior, "maxInteriorGradePercent")):
         require(abs(grade_percent(path) - cave[key]) <= 0.01, f"Cave grade disagrees with {key}")
-    arch = VerticalHits(scene.triangles(f"{cave_id} arch and chamber"))
+    kit = VerticalHits(modules)
+    require(kit.support_error([interior]) < 0.035, "Cave walk does not follow the published module floor")
+    relief = scene.triangles("Atlas relief")
+    overburden = scene.triangles(f"{cave_id} hillside")
+    terrain_mesh = VerticalHits(relief)
+    entrance_rocks = [scene.triangles(name) for name in scene.nodes if name.startswith(f"{cave_id} entrance rock ")]
+    require(entrance_rocks, "The cave threshold has no authored limestone surround")
+    outside = VerticalHits(np.concatenate((overburden, *entrance_rocks)))
     clearances = []
+    east, south = cave["direction"]
+    right = np.array([south, 0, -east])
     for point in interior[1:]:
-        ceiling = arch.at(point)
-        overhead = ceiling[ceiling > point[1]]
-        require(len(overhead) > 0, f"Cave is missing its roof at {point}")
-        clearances.append(min(overhead) - point[1])
+        require(not len(terrain_mesh.at(point)), f"Atlas floor remains beneath published cave at {point}")
+        for lateral in (-0.55, 0, 0.55):
+            column = np.asarray(point) + right * lateral
+            hits = kit.at(column) - column[1]
+            require(np.any(abs(hits) <= 0.11), f"Cave has no walk support at {column}")
+            overhead = hits[hits > 0.12]
+            require(len(overhead) and min(overhead) >= 2.32, f"Cave ceiling or seam obstructs the walk at {column}")
+            hill = outside.at(column) - column[1]
+            require(not np.any((hill > 0.12) & (hill < 2.32)), f"Surface hill intrudes into the cave at {column}")
+            if lateral == 0:
+                clearances.append(min(overhead))
     clearance = min(clearances)
     require(clearance + 0.05 >= cave["minHeadroomMetres"], "Cave has less baked headroom than its profile")
 
@@ -235,8 +252,7 @@ def check_mesh(scene, district, terrain, tracks):
             "No connected walking route reaches the summit")
     summit_grade = grade_percent(summit)
     require(abs(summit_grade - cave["maxSummitGradePercent"]) <= 0.01, "Summit grade disagrees with its profile")
-    hill = VerticalHits(np.concatenate((floor, scene.triangles("Atlas relief"),
-                                        scene.triangles(f"{cave_id} hillside"))))
+    hill = VerticalHits(np.concatenate((approach, relief, overburden)))
     summit_error = hill.support_error([summit])
     require(summit_error <= 0.15, f"Summit route and surface differ by {summit_error:.3f} m")
 
@@ -324,7 +340,7 @@ def main():
         support, clearance, grade, summit_support = check_mesh(scene, district, load("terrain.json"), tracks)
         if args.public:
             assets, images = check_published_models(scene, report["scene"]["greyhavenKit"], args.public)
-            print(f"Matched {assets} published models against the baked scene, including {images} embedded images.")
+            print(f"Matched {assets} published model and material entries against the baked scene, including {images} embedded images.")
     except (OSError, KeyError, ValueError, struct.error) as error:
         parser.exit(1, f"r077 district check failed: {error}\n")
 

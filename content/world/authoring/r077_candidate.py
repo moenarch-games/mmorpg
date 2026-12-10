@@ -228,7 +228,7 @@ def build_candidate(args):
     for lane in land["lanes"]:
         x, z = np.asarray(lane).T
         tracks.append(np.column_stack((x, surface.height_at(x, z), z)).tolist())
-    land["district"] = build_district(reviewed, land, surface, tracks)
+    land["district"] = build_district(reviewed, land, surface, tracks, args.public)
     out.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out) as directory:
         stage = Path(directory)

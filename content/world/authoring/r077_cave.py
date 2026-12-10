@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+from hashlib import sha256
 from math import atan2, cos, sin
+from pathlib import Path
 
 import numpy as np
 import shapely
@@ -13,14 +16,14 @@ from r077_tracks import sample_hermite
 EXTERIOR_STATIONS = np.array([0, 3, 7, 11, 16, 20, 25, 32, 41, 49])
 EXTERIOR_WIDTH = np.array([8.5, 10.1, 13.0, 15.0, 16.0, 15.5, 14.0, 11.0, 6.5, 0])
 EXTERIOR_HEIGHT = np.array([4.75, 5.9, 7.5, 9.0, 9.85, 9.45, 7.9, 5.6, 2.45, 0])
-INNER_STATIONS = np.linspace(0, 25, 51)
-PROFILE_STATIONS = [0, 2, 5, 9, 13, 17, 20, 23, 25]
+CAVE_BUNDLE = "limestone-caves.kit"
 ACCESS_WIDTH = 0.94
 MAX_WALK_GRADE = 0.23
 MAX_SUMMIT_GRADE = 0.55
 CROWN_STATION = 16.0
 ROOF_ANGLES = np.linspace(0, np.pi, 25)
-ROOF_STATIONS = np.arange(0, EXTERIOR_STATIONS[-1], 0.5)
+ROOF_STATIONS = np.arange(1.0, EXTERIOR_STATIONS[-1], 0.5)
+CREST_INDEX = int(np.searchsorted(ROOF_STATIONS, CROWN_STATION))
 
 
 def frame(origin, direction, x, s):
@@ -28,11 +31,105 @@ def frame(origin, direction, x, s):
     return np.asarray(origin) + np.asarray(x)[..., None] * right + np.asarray(s)[..., None] * direction
 
 
-def inner_profile(s):
-    width = np.interp(s, PROFILE_STATIONS, [2.26, 2.21, 2.19, 2.34, 3.28, 4.65, 5.55, 4.62, 3.45])
-    crown = np.interp(s, PROFILE_STATIONS, [3.65, 3.60, 3.42, 3.75, 4.06, 4.90, 5.30, 4.90, 4.10])
-    bend = np.interp(s, PROFILE_STATIONS, [0, 0.05, 0.44, 1.23, 1.58, 0.78, -0.65, -1.17, -1.34])
-    return width, crown, bend
+def vertical_profile(triangles, points):
+    """Return the heights where each vertical column crosses the source triangles."""
+    xz = triangles[..., [0, 2]]
+    ab, ac = xz[:, 1] - xz[:, 0], xz[:, 2] - xz[:, 0]
+    det = ab[:, 0] * ac[:, 1] - ab[:, 1] * ac[:, 0]
+    denominator = np.where(np.abs(det) > 1e-10, det, 1)
+    offsets = points[:, None, :] - xz[None, :, 0]
+    u = (offsets[..., 0] * ac[:, 1] - offsets[..., 1] * ac[:, 0]) / denominator
+    v = (ab[:, 0] * offsets[..., 1] - ab[:, 1] * offsets[..., 0]) / denominator
+    inside = (np.abs(det) > 1e-10) & (u >= -1e-7) & (v >= -1e-7) & (u + v <= 1 + 1e-7)
+    height = triangles[:, 0, 1] + u * (triangles[:, 1, 1] - triangles[:, 0, 1]) + v * (triangles[:, 2, 1] - triangles[:, 0, 1])
+    return np.where(inside, height, np.nan)
+
+
+def cave_kit(public):
+    """Use published sockets and measure a continuous walk on the actual default-level GLTF meshes."""
+    import trimesh
+    from trimesh.resolvers import ZipResolver
+
+    kit = (Path(public) / "scenery" / CAVE_BUNDLE).resolve()
+    manifest = json.loads((kit / "manifest.json").read_text())
+    attachment = next(attachment for item in manifest["assets"] for attachment in item["attachments"]
+                      if attachment["name"] == "limestone-caves-descriptor")
+    payload = (kit / attachment["path"]).read_bytes()
+    if sha256(payload).hexdigest() != attachment["sha256"]:
+        raise ValueError("The published cave opening descriptor differs from the bundle manifest")
+    descriptor = json.loads(payload)
+    assets = {asset["key"]: asset for asset in descriptor["assets"]}
+    files = {item["key"]: item["path"] for item in manifest["assets"] if item["variant"] == "default"}
+    modules, geometry, cutouts = [], [], []
+
+    def rotate(vector, angle):
+        x, y, z = np.moveaxis(np.asarray(vector), -1, 0)
+        return np.stack((cos(angle) * x + sin(angle) * z, y, -sin(angle) * x + cos(angle) * z), axis=-1)
+
+    def place(key, label, offset, yaw):
+        file = files[f"{CAVE_BUNDLE}.{key}"]
+        path = kit / file
+        buffers = {}
+        for entry in json.loads(path.read_text())["buffers"]:
+            uri = entry["uri"]
+            resource = (path.parent / uri).resolve()
+            if not resource.is_relative_to(kit):
+                raise ValueError(f"Cave buffer escapes its published bundle: {uri}")
+            buffers[uri] = resource.read_bytes()
+        model = trimesh.load_scene(path, resolver=ZipResolver(buffers), skip_materials=True, process=False).to_mesh()
+        triangles = rotate(model.triangles, yaw) + offset
+        geometry.append(triangles)
+        modules.append({"part": label, "offset": offset.tolist(), "yaw": yaw,
+                        "asset": f"scenery/{CAVE_BUNDLE}/{file}"})
+        # Cut only under the published walk floor. The rest of the terrain still
+        # meets the rock shoulders and retained surface hill.
+        on_floor = (model.face_normals[:, 1] > 0.6) & (model.triangles[:, :, 1].max(axis=1) < 0.24)
+        plan = shapely.union_all(shapely.polygons(triangles[on_floor][:, :, [0, 2]]))
+        if label == "entrance":
+            plan = plan.intersection(shapely.box(-2.4, 0, 2.4, 8.3))
+        cutouts.append(plan)
+        return offset, yaw
+
+    def sockets(key):
+        return {entry["name"]: entry for entry in assets[f"{CAVE_BUNDLE}.{key}"]["openings"]}
+
+    def join(parent, outgoing, child, label):
+        offset, yaw = parent
+        incoming = sockets(child)["south"]
+        if incoming["width"] != outgoing["width"] or incoming["height"] != outgoing["height"]:
+            raise ValueError(f"Published cave sockets disagree at {label}")
+        centre = offset + rotate(outgoing["position"], yaw)
+        facing = rotate(outgoing["facing"], yaw)
+        direction = atan2(-facing[0], -facing[2])
+        if not np.allclose(rotate(incoming["facing"], direction), -facing, atol=1e-8):
+            raise ValueError(f"Published cave socket faces the wrong direction at {label}")
+        return place(child, label, centre - rotate(incoming["position"], direction), direction)
+
+    # The published mound extends behind its socket into the chamber. Use the kit's
+    # open tunnel instead, with a rock-framed threshold under the regional hill.
+    tunnel_sockets = sockets("tunnel")
+    entrance = place("tunnel", "entrance", -rotate(tunnel_sockets["south"]["position"], np.pi), np.pi)
+    room_sockets = sockets("room-small")
+    room, room_yaw = join(entrance, tunnel_sockets["north"], "room-small", "chamber")
+    for side in ("east", "north", "west"):
+        join((room, room_yaw), room_sockets[side], "cap", f"cap-{side}")
+
+    geometry = np.concatenate(geometry)
+    end = room[2]
+    steps = np.linspace(0, end, int(np.ceil(end / 0.25)) + 1)
+    profile = vertical_profile(geometry, np.c_[np.zeros(len(steps)), steps])
+    floor = np.max(np.where(np.isfinite(profile) & (np.abs(profile) < 0.55), profile, -np.inf), axis=1)
+    head = np.min(np.where(np.isfinite(profile) & (profile > floor[:, None] + 0.12), profile, np.inf), axis=1)
+    headroom = float(np.min(head - floor))
+    if np.any(~np.isfinite(floor)) or np.any(~np.isfinite(head[steps >= 0.65])) or headroom < 2.4:
+        raise ValueError("Published cave kit has a floor or roof gap along the chamber walk")
+    opening = shapely.union_all(cutouts).buffer(0.06).buffer(-0.06).simplify(0.025)
+    floor_cut = max(shapely.get_parts(opening), key=lambda polygon: polygon.area)
+    return {"modules": modules, "stations": steps, "floor": floor, "headroom": headroom,
+            "cutout": np.asarray(floor_cut.exterior.coords),
+            "mouthWidth": tunnel_sockets["south"]["width"],
+            "chamberWidth": assets[f"{CAVE_BUNDLE}.room-small"]["bounds"]["max"][0]
+                            - assets[f"{CAVE_BUNDLE}.room-small"]["bounds"]["min"][0]}
 
 
 def footprint(mouth, direction):
@@ -47,17 +144,17 @@ def floor_y(surface, xz, lift):
     return surface.height_at(xz[..., 0], xz[..., 1]) + lift
 
 
-def walk_profile(anchor, mouth, direction, run, surface):
+def walk_profile(anchor, mouth, direction, run, surface, kit):
     s = np.linspace(-run, 0, int(np.ceil(run / 0.5)) + 1)
     xz = frame(mouth, direction, s * 0, s)
     xz[0] = anchor
-    y = floor_y(surface, xz, np.interp(s, [-run, 0], [0.11, 0.15]))
-    approach = np.c_[xz[:, 0], y, xz[:, 1]]
-    s = INNER_STATIONS[INNER_STATIONS <= 20]
-    _, _, bend = inner_profile(s)
-    xz = frame(mouth, direction, bend, s)
-    y = floor_y(surface, xz, 0.15)
-    return np.vstack([approach, np.c_[xz[1:, 0], y[1:], xz[1:, 1]]]), len(approach) - 1
+    y = floor_y(surface, xz, 0.11)
+    level = y[-1] - kit["floor"][0]
+    chamber = kit["stations"]
+    xz_inner = frame(mouth, direction, chamber * 0, chamber)
+    y_inner = level + kit["floor"]
+    return np.vstack([np.c_[xz[:, 0], y, xz[:, 1]],
+                      np.c_[xz_inner[1:, 0], y_inner[1:], xz_inner[1:, 1]]]), len(s) - 1, float(level)
 
 
 
@@ -68,7 +165,7 @@ def summit_route(path, mouth_index, mouth, direction, surface, clear, hill):
     outside = roof(surface, mouth, direction, ROOF_ANGLES)
     support = hill_triangles(surface, outside, mouth, direction)
     center = len(ROOF_ANGLES) // 2
-    crest = 2 * int(CROWN_STATION)
+    crest = CREST_INDEX
     ridge = outside[crest:, center][:, [0, 2]][::-1]
     taper = np.sin(np.linspace(0, np.pi, len(ridge))) ** 1.2
     sideways = 2.4 * taper * np.sin(np.linspace(0, 3.5 * np.pi, len(ridge)))
@@ -104,7 +201,7 @@ def summit_route(path, mouth_index, mouth, direction, surface, clear, hill):
     return None, None
 
 
-def place_cave(grid, land, surface, town):
+def place_cave(grid, land, surface, town, kit):
     """Find a dry hill footprint with a walkable approach from an exact haul-track point."""
     outline, *holes = grid["rings"]
     district = shapely.Polygon(outline, holes).buffer(-4)
@@ -139,10 +236,10 @@ def place_cave(grid, land, surface, town):
                 direction = tangent * np.cos(angle) + np.array([tangent[1], -tangent[0]]) * np.sin(angle)
                 for run in (19.0, 24.0, 29.0):
                     mouth = anchor + direction * run
-                    path, mouth_index = walk_profile(anchor, mouth, direction, run, surface)
+                    path, mouth_index, level = walk_profile(anchor, mouth, direction, run, surface, kit)
                     span = np.linalg.norm(np.diff(path[:, [0, 2]], axis=0), axis=1)
                     grades = np.abs(np.diff(path[:, 1])) / span
-                    if np.max(grades) > MAX_WALK_GRADE:
+                    if np.max(grades[:mouth_index]) > MAX_WALK_GRADE or np.max(grades[mouth_index:]) > 0.55:
                         continue
                     hill = footprint(mouth, direction)
                     spur = shapely.LineString([anchor, mouth]).buffer(ACCESS_WIDTH + 0.2)
@@ -157,25 +254,28 @@ def place_cave(grid, land, surface, town):
                         continue
                     summit, summit_grade = summit_route(path, mouth_index, mouth, direction, surface, clear, hill)
                     if summit is not None:
-                        best = score, mouth, direction, path, mouth_index, grades, run, summit, summit_grade
+                        best = score, mouth, direction, path, mouth_index, grades, run, summit, summit_grade, level
     if best is None:
         raise ValueError("No dry, walkable cave footprint with a connected summit path fits beside an r077 haul track")
-    _, mouth, direction, path, mouth_index, grades, run, summit_path, summit_grade = best
+    _, mouth, direction, path, mouth_index, grades, run, summit_path, summit_grade, level = best
     hills = frame(mouth, direction, np.zeros(len(EXTERIOR_STATIONS)), EXTERIOR_STATIONS)
     apron = path[:mouth_index:5, [0, 2]]
     clearings = [*np.c_[hills, EXTERIOR_WIDTH + 2.0].tolist(), *np.c_[apron, np.full(len(apron), 2.5)].tolist()]
-    summit = roof(surface, mouth, direction, np.array([np.pi / 2]))[2 * int(CROWN_STATION), 0]
+    summit = roof(surface, mouth, direction, np.array([np.pi / 2]))[CREST_INDEX, 0]
     clearings.extend([x, z, 2.4] for x, _, z in summit_path[::7])
-    widths, ceilings, _ = inner_profile(INNER_STATIONS)
+    end = kit["stations"][-1]
+    cutout = frame(mouth, direction, kit["cutout"][:, 0], kit["cutout"][:, 1])
+    lantern = frame(mouth, direction, 0.94, end - 0.4)
     return {
         "id": "cave-01", "kind": "cave", "x": float(mouth[0]), "z": float(mouth[1]),
         "yaw": atan2(direction[0], direction[1]), "direction": direction.tolist(), "run": run,
-        "lantern": lantern_position(surface, mouth, direction).tolist(),
+        "lantern": [float(lantern[0]), level + float(kit["floor"][-1]) + 1.84, float(lantern[1])],
+        "moduleHeight": level, "modules": kit["modules"], "terrainCutout": cutout.tolist(),
         "roadAnchor": path[0].tolist(), "mouth": path[mouth_index].tolist(), "mouthIndex": mouth_index,
         "chamber": path[-1].tolist(), "summit": summit.tolist(), "path": path.tolist(), "clearings": clearings,
         "summitPath": summit_path.tolist(), "maxSummitGradePercent": round(summit_grade * 100, 2),
-        "minHeadroomMetres": float(ceilings.min()), "mouthWidthMetres": float(widths[0] * 2),
-        "chamberWidthMetres": float(widths.max() * 2),
+        "minHeadroomMetres": kit["headroom"], "mouthWidthMetres": kit["mouthWidth"],
+        "chamberWidthMetres": kit["chamberWidth"],
         "maxApproachGradePercent": round(float(np.max(grades[:mouth_index])) * 100, 2),
         "maxInteriorGradePercent": round(float(np.max(grades[mouth_index:])) * 100, 2),
     }
@@ -220,42 +320,17 @@ def hill_triangles(surface, outside, mouth, direction):
 
 def hill_height(surface, tris, points):
     """Sample the actual upper roof triangles, with atlas height outside the hill."""
-    xz = tris[..., [0, 2]]
-    edge_ab, edge_ac = xz[:, 1] - xz[:, 0], xz[:, 2] - xz[:, 0]
-    det = edge_ab[:, 0] * edge_ac[:, 1] - edge_ab[:, 1] * edge_ac[:, 0]
-    weights = np.where(np.abs(det) > 1e-10, det, 1)
-    offsets = points[:, None, :] - xz[None, :, 0]
-    u = (offsets[..., 0] * edge_ac[:, 1] - offsets[..., 1] * edge_ac[:, 0]) / weights
-    v = (edge_ab[:, 0] * offsets[..., 1] - edge_ab[:, 1] * offsets[..., 0]) / weights
-    hit = (np.abs(det) > 1e-10) & (u >= -1e-7) & (v >= -1e-7) & (u + v <= 1 + 1e-7)
-    elevation = tris[:, 0, 1] + u * (tris[:, 1, 1] - tris[:, 0, 1]) + v * (tris[:, 2, 1] - tris[:, 0, 1])
-    return np.maximum(floor_y(surface, points, 0), np.max(np.where(hit, elevation, -np.inf), axis=1))
-
-
-def inner_arch(surface, mouth, direction, angles):
-    s = INNER_STATIONS[:, None]
-    width, crown, bend = inner_profile(s)
-    fluting = 1 + 0.13 * np.sin(s * 0.83 + 4 * angles) * np.sin(angles) ** 2
-    x = bend + width * np.cos(angles) * fluting
-    xz = frame(mouth, direction, x, s)
-    # Irregular limestone ribs taper before the crown and floor, preserving walk clearance.
-    relief = (0.25 * np.sin(s / 2.7 + 5.5 * angles) + 0.12 * np.cos(s * 0.79 - 7 * angles))
-    relief *= np.sin(2 * angles) ** 2
-    lift = crown * np.sin(angles) ** 0.59 + relief
-    y = floor_y(surface, xz, 0.15 + lift)
-    return np.dstack((xz[..., 0], y, xz[..., 1]))
+    hits = vertical_profile(tris, points)
+    return np.maximum(floor_y(surface, points, 0), np.max(np.where(np.isfinite(hits), hits, -np.inf), axis=1))
 
 
 def add_cave(scene, surface, cave):
-    """Emit the hill, open stone arch, tunnel, chamber floor and access track in atlas space."""
+    """Dress a regional hill and open-air approach around the published cave modules."""
     mouth = np.array([cave["x"], cave["z"]])
     direction = np.asarray(cave["direction"])
     angles = ROOF_ANGLES
     outside = roof(surface, mouth, direction, angles)
-    inside = inner_arch(surface, mouth, direction, angles)
-    hill = Geometry()
-    stone = Geometry()
-    walking = Geometry()
+    hill, walking = Geometry(), Geometry()
     temper = np.sin(outside[..., 0] / 3.3) * np.cos(outside[..., 2] / 2.7)
     greenery = np.clip((np.sin(angles)[None, :] ** 2 + temper * 0.16 - 0.23) / 0.48, 0, 1)[..., None]
     outer_colour = (1 - greenery) * np.array([0.49, 0.46, 0.37]) + greenery * np.array([0.43, 0.47, 0.29])
@@ -263,100 +338,60 @@ def add_cave(scene, surface, cave):
     hill.add(outside.reshape(-1, 3), run_faces(*outside.shape[:2]), outer_colour.reshape(-1, 3))
     rear, faces = rear_cap(surface, outside, mouth, direction)
     hill.add(rear, faces, (0.38, 0.38, 0.27))
-    # Several uneven rock shelves bridge the roof brow to the open tunnel ring.
-    face_rings = []
-    for t, ledge in ((0, 0), (0.21, 0.68), (0.43, 0.24), (0.66, 0.53), (0.84, 0.24), (1, 0)):
-        ring = outside[0] * (1 - t) + inside[0] * t
-        crag = (0.71 + 0.30 * np.sin(7 * angles + 5 * t)) * np.sin(angles) ** 0.45
-        ring[:, [0, 2]] -= (crag * ledge)[:, None] * direction
-        ring[:, 1] += ledge * 0.21 * np.sin(11 * angles + 6 * t) * np.sin(angles)
-        face_rings.append(ring)
-    front = np.asarray(face_rings).reshape(-1, 3)
-    beds = 0.052 * np.sin(front[:, 1] * 8 + front[:, 0] * 0.31 + front[:, 2] * 0.19)
-    clefts = beds + np.tile(0.056 * np.sin(angles * 19), len(face_rings))
-    tint = np.array([0.62, 0.58, 0.50]) + clefts[:, None]
-    stone.add(front, run_faces(len(face_rings), len(angles))[:, ::-1], tint)
-    depth = np.clip(INNER_STATIONS / 11, 0, 1)[:, None, None]
-    stripes = (0.039 * np.sin(inside[..., 1] * 9 + inside[..., 0] * 0.43 + inside[..., 2] * 0.24)
-               + 0.023 * np.sin(angles[None, :] * 31 - INNER_STATIONS[:, None] / 1.8))[..., None]
-    inner_colour = np.array([0.56, 0.51, 0.43]) - depth * np.array([0.14, 0.13, 0.10]) + stripes
-    stone.add(inside.reshape(-1, 3), run_faces(*inside.shape[:2])[:, ::-1], inner_colour.reshape(-1, 3))
-    end_bend = inner_profile(INNER_STATIONS[-1])[2]
-    tip = frame(mouth, direction, end_bend, INNER_STATIONS[-1] + 1.7)
-    back = [tip[0], float(floor_y(surface, tip, 0.15)), tip[1]]
-    stone.add([back, *inside[-1]], [(0, i + 1, i) for i in range(1, len(angles))], (0.30, 0.27, 0.23))
+    name = f"{cave['id']} hillside"
+    scene.node(name, hill.mesh(scene, name))
+
     path = np.asarray(cave["path"])
-    mouth_index = cave["mouthIndex"]
-    widths, _, bend = inner_profile(INNER_STATIONS)
-    lateral = bend[:, None] + widths[:, None] * np.linspace(1, -1, 13)
-    xz = frame(mouth, direction, lateral, INNER_STATIONS[:, None])
-    floor = np.dstack((xz[..., 0], floor_y(surface, xz, 0.15), xz[..., 1]))
-    walking.add(floor.reshape(-1, 3), run_faces(*floor.shape[:2]), (0.39, 0.35, 0.28))
-    cap = len(floor[-1])
-    walking.add([*floor[-1], back], [(i, i + 1, cap) for i in range(cap - 1)], (0.37, 0.34, 0.27))
-    approach = path[:mouth_index + 1]
+    approach = path[:cave["mouthIndex"] + 1]
     right = np.array([direction[1], -direction[0]])
     sides = np.array([ACCESS_WIDTH, 0, -ACCESS_WIDTH])
-    approach_xz = approach[:, [0, 2]]
-    strip = approach_xz[:, None, :] + sides[None, :, None] * right
-    y = np.c_[floor_y(surface, strip[:, 0], 0.10), approach[:, 1], floor_y(surface, strip[:, 2], 0.10)]
+    strip = approach[:, None, [0, 2]] + sides[None, :, None] * right
+    y = floor_y(surface, strip, 0.11)
+    y[:, 1] = approach[:, 1]
+    y[-1] = approach[-1, 1]
     walking.add(np.dstack((strip[..., 0], y, strip[..., 1])).reshape(-1, 3), run_faces(len(approach), 3),
                 np.tile([[0.39, 0.38, 0.30], [0.51, 0.46, 0.36], [0.39, 0.38, 0.30]], (len(approach), 1)))
-    limestone = Geometry()
-    add_limestone(limestone, inside, direction)
-    for name, geometry in [("cave-01 hillside", hill), ("cave-01 arch and chamber", stone),
-                           ("cave-01 limestone ledges and mineral seams", limestone),
-                           ("cave-01 approach and floor", walking)]:
-        scene.node(name, geometry.mesh(scene, name))
-    add_survey_fixtures(scene, surface, cave, mouth, direction)
+    name = f"{cave['id']} approach"
+    scene.node(name, walking.mesh(scene, name))
+    for module in cave["modules"]:
+        x, y, z = module["offset"]
+        xz = frame(mouth, direction, x, z)
+        yaw = cave["yaw"] + module["yaw"]
+        scene.model(module["asset"], f"{cave['id']} module {module['part']}",
+                    translation=[float(xz[0]), cave["moduleHeight"] + y, float(xz[1])],
+                    rotation=[0, sin(yaw / 2), 0, cos(yaw / 2)])
+    add_entrance_rocks(scene, surface, cave, mouth, direction)
+    add_survey_fixtures(scene, cave, mouth, direction)
     add_summit_details(scene, surface, cave, hill_triangles(surface, outside, mouth, direction), direction)
 
 
-def lantern_position(surface, mouth, direction):
-    s = 17.5
-    width, _, bend = inner_profile(s)
-    xz = frame(mouth, direction, bend + width * 0.43, s)
-    return np.array([xz[0], float(floor_y(surface, xz, 1.94)), xz[1]])
+def add_entrance_rocks(scene, surface, cave, mouth, direction):
+    yaw = cave["yaw"]
+    for i, (part, across, forward, scale, lift) in enumerate((
+            ("block-1", -3.70, 0.38, [0.83, 1.34, 0.77], 0.32),
+            ("block-1", 3.88, 0.64, [0.86, 1.38, 0.80], 0.37),
+            ("ledge", 0.15, 0.50, [0.75, 0.89, 0.64], 3.61)), 1):
+        xz = frame(mouth, direction, across, forward)
+        base = cave["moduleHeight"] if part == "ledge" else float(floor_y(surface, xz, 0.0))
+        scene.model(f"scenery/limestone-rocks.kit/scenes/limestone-rocks.kit.{part}/default.gltf",
+                    f"{cave['id']} entrance rock {i}",
+                    translation=[float(xz[0]), base + lift, float(xz[1])],
+                    rotation=[0, sin(yaw / 2), 0, cos(yaw / 2)], scale=scale)
 
 
-def add_limestone(geometry, inside, direction):
-    right = np.array([direction[1], 0, -direction[0]])
-    # Limestone beds run for unequal stretches on either wall, with a bright calcite lip.
-    for first, last, edge, side in ((1, 21, 2, 1), (12, 39, 5, 1), (26, 50, 3, 1),
-                                    (3, 30, 20, -1), (18, 49, 17, -1), (23, 50, 21, -1)):
-        stations = np.arange(first, last + 1)
-        top = inside[stations, edge].copy()
-        base = inside[stations, edge - side].copy()
-        growth = np.sin(np.linspace(0, np.pi, len(stations))) ** 0.7
-        rough = 0.75 + 0.18 * np.sin(stations * 0.84 + edge) + 0.14 * np.cos(stations * 1.58)
-        reach = growth * rough
-        lip = top - side * right * (0.36 * reach[:, None])
-        lip[:, 1] -= 0.06 + reach * 0.19
-        rim = lip * 0.94 + base * 0.06
-        folded = np.stack((base, rim, lip, top), axis=1)
-        if side < 0:
-            folded = folded[:, ::-1]
-        shade = 0.86 + 0.11 * np.sin(stations * 1.16 + edge)[:, None, None]
-        beds = np.array([[0.44, 0.42, 0.36], [0.55, 0.52, 0.45],
-                         [0.78, 0.73, 0.62], [0.51, 0.48, 0.41]])
-        colours = (beds if side > 0 else beds[::-1]) * shade
-        geometry.add(folded.reshape(-1, 3), run_faces(*folded.shape[:2])[:, ::-1], colours.reshape(-1, 3))
-
-
-def add_survey_fixtures(scene, surface, cave, mouth, direction):
-    yaw = atan2(direction[0], direction[1])
+def add_survey_fixtures(scene, cave, mouth, direction):
+    yaw = cave["yaw"]
+    path = np.asarray(cave["path"][cave["mouthIndex"]:])
+    stations = (path[:, [0, 2]] - mouth) @ direction
     for i, (s, side) in enumerate(((2.5, 1), (7.5, -1), (12.5, 1)), 1):
-        width, _, bend = inner_profile(s)
-        xz = frame(mouth, direction, bend + side * max(1.37, width * 0.63), s)
+        xz = frame(mouth, direction, side * 1.35, s)
         scene.model("scenery/settlement.props/scenes/settlement.props.fingerpost/default.gltf",
                     f"{cave['id']} survey post {i}",
-                    translation=[float(xz[0]), float(floor_y(surface, xz, 0.13)), float(xz[1])],
+                    translation=[float(xz[0]), float(np.interp(s, stations, path[:, 1])), float(xz[1])],
                     rotation=[0, sin(yaw / 2), 0, cos(yaw / 2)], scale=[0.38, 0.48, 0.38])
-
     lantern = np.asarray(cave["lantern"])
     right = np.array([direction[1], 0, -direction[0]])
     # The published horn panes are centred at local (0, 2.525, 0.55) m.
-    # Turn the arm inward and keep that centre at the viewer's warm light anchor.
     model_scale = 0.727
     base = lantern + right * 0.55 * model_scale - [0, 2.525 * model_scale, 0]
     yaw = atan2(-right[0], -right[2])
