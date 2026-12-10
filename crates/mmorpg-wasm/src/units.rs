@@ -165,6 +165,27 @@ impl Units {
         self.layout.bow_draws(descriptor)
     }
 
+    /// The art the newest projection's units are drawn with that has not loaded (#1821): the
+    /// imported kinds' names, then `residents` while their appearance presets are missing,
+    /// comma-separated, empty when everything shown is drawable. A runtime spawn (the combat
+    /// sandbox's) needs art its area's spawn list never named.
+    #[must_use]
+    pub fn unloaded_art(&self) -> String {
+        let Some(snapshot) = self.latest.as_deref() else {
+            return String::new();
+        };
+        let mut names: Vec<&str> = self
+            .presenter
+            .unloaded_kinds(snapshot)
+            .into_iter()
+            .map(Kind::name)
+            .collect();
+        if self.presenter.awaits_residents(snapshot) {
+            names.push("residents");
+        }
+        names.join(",")
+    }
+
     /// The shared presenter, for the local wind-up (Atlas 6.6.10).
     pub fn presenter_mut(&mut self) -> &mut UnitPresenter {
         &mut self.presenter

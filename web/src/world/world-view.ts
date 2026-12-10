@@ -1437,8 +1437,14 @@ export class WorldView {
       this.#classHud.receive(received, now);
       if (frame.connected) { this.#pushProjection(units, received); }
     }
+    const pushed = this.#units.pushed;
     // The join projection (and a paused source's) reaches the presenter without an advance.
     if (this.#units.pushed !== projection) { this.#pushProjection(units, projection); }
+    // A unit whose art no area named (a sandbox spawn) fetches it where it stands (#1821).
+    if (this.#units.pushed !== pushed || frame.received.length > 0) {
+      const wanted = units.unloadedArt();
+      if (wanted.length > 0) { this.#zone?.requestUnitArt(wanted); }
+    }
     if (combat) {
       units.predictCombat(combat, this.#seconds);
       if (this.#gpuDrawn) { this.#gpu?.predictCombat(combat); }

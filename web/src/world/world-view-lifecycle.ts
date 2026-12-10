@@ -132,6 +132,11 @@ class RegionArt {
     ];
   }
 
+  /** Starts `pieces` (model kinds, `residents`) now, keeping the queued plan (#1821). */
+  request(pieces: readonly string[]): void {
+    this.#prefetch.request(pieces);
+  }
+
   /** Starts area `id`'s pieces now (every area's for `null`). */
   fetch(id: number | null): void {
     this.#prefetch.request(this.#pieces(id));
@@ -313,6 +318,14 @@ class PresentedZone {
     if (!this.#avatarPrepared || !area || !(this.#regions?.entryReady(area.id) ?? false) || selection !== null) { return; }
     this.#loadKitsForArea(area);
     void this.fortifications.load();
+  }
+
+  /**
+   * Art the shown units need wherever they stand (#1821): model kinds and `residents` no area's
+   * spawn list named, such as the combat sandbox's runtime spawns. Each starts once.
+   */
+  requestUnitArt(pieces: readonly string[]): void {
+    this.#regions?.request(pieces);
   }
 
   approach(at: [number, number] | null): void {

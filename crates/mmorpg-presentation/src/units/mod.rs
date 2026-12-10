@@ -699,6 +699,18 @@ impl UnitPresenter {
             .collect()
     }
 
+    /// Whether `snapshot` shows a unit drawn in a resident's appearance preset (a named
+    /// resident, a humanoid enemy) before the presets are loaded (#1821): a client that loads
+    /// its art piece by piece fetches them next, wherever the unit stands.
+    #[must_use]
+    pub fn awaits_residents(&self, snapshot: &ZoneSnapshot) -> bool {
+        !self.residents
+            && snapshot.entities.iter().any(|record| {
+                self.art(record.entity(), record)
+                    .is_some_and(|(_, resident)| resident.is_some())
+            })
+    }
+
     /// An imported model's `humanoid-clips` traversal data (#500): its climb loops' speeds and
     /// its mantles' ledge heights and authored root paths. Until then the climb loops play at
     /// the zone's speeds and the mantles stay on the projected body.

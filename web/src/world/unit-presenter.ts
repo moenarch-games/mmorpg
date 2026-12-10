@@ -21,6 +21,7 @@ export type UnitPresenterHandle = {
   modelReady(kind: string, clips: string): void;
   modelMotions(kind: string, descriptor: string): void;
   residentsReady(): void;
+  unloadedArt(): string;
   setBlend(lowerSeconds: number, upperSeconds: number, lowerWeight: number, upperWeight: number): void;
   setBodyOverlay(shown: boolean): void;
   setTrainingGeometry(shown: boolean): void;
@@ -381,6 +382,12 @@ export class SharedUnits {
   /** The residents' appearance presets loaded (#418): named residents become Rangers. */
   residentsReady(): void {
     this.#handle.residentsReady();
+  }
+
+  /** The art the newest projection's units need that has not loaded (#1821): model kinds and `residents`. */
+  unloadedArt(): string[] {
+    const names = this.#handle.unloadedArt();
+    return names === "" ? [] : names.split(",");
   }
 
   /** Tunes the layered blend; the presenter clamps it. Presentation only. */
