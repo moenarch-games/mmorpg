@@ -242,6 +242,9 @@ pub fn content(opponents: &[Opponent]) -> Result<Arc<ZoneContent>, ZoneError> {
     .with_shielded(crate::greyhaven_vale::units::greyhaven_shielded())?
     // Greyhaven's movement feel, so a roll passes through a charge as it does there (#1770).
     .with_movement_feel(crate::movement_feel().walk)
+    // Greyhaven's queue window, aim magnetism and reach tolerance (#1840), so the sandbox is
+    // the shipped combat feel; a feel panel still retunes it live (#1834).
+    .with_combat_rules(crate::combat_feel().rules)?
     // Greyhaven travellers keep their quest logs here; the quests wait.
     .with_carried_quests(crate::greyhaven_vale::quests::quests());
     Ok(Arc::new(content))
@@ -405,6 +408,18 @@ mod tests {
         assert_eq!(a.creature_spawns().len(), 3);
         assert!(a.is_sandbox());
         assert_ne!(empty().revision(), a.revision());
+    }
+
+    #[test]
+    fn every_fight_moves_and_fights_by_greyhavens_shipped_feel() {
+        // #1840: the sandbox is the shipped combat feel, not the code default.
+        let greyhaven = crate::greyhaven_vale::content();
+        assert_ne!(greyhaven.combat_rules(), crate::CombatRules::NONE);
+        let boars = [opponent(template("Young Boar"), 2, 1_000, 0)];
+        for sandbox in [empty(), content(&boars).unwrap()] {
+            assert_eq!(sandbox.combat_rules(), greyhaven.combat_rules());
+            assert_eq!(sandbox.movement_feel(), greyhaven.movement_feel());
+        }
     }
 
     #[test]
