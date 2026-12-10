@@ -205,7 +205,31 @@ def write_world(out: Path, spec: dict, masonry: dict) -> None:
     subprocess.run([sys.executable, str(HERE / "collision.py"), "--candidate", str(out)], cwd=REPO, check=True)
 
 
-def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
+def read_captured_fixture(path: Path, area: str, margin_metres: int) -> bytes:
+    """Bind the exact export to its declared geography before passing it to worldgen."""
+    try:
+        text = path.read_bytes()
+        snapshot = json.loads(text)
+        recorded = snapshot.pop("fingerprint")
+        subject = snapshot["subject"]
+        canonical = json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode()
+        matches = (
+            snapshot["format"] == "mmorpg.greyhaven.geography-fixture"
+            and snapshot["version"] == 1
+            and sha256(canonical) == recorded
+            and subject["name"] == area
+            and subject["margin"] == 100 * margin_metres
+        )
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as error:
+        raise Refused(f"invalid captured fixture {path}: {error}") from error
+    if not matches:
+        raise Refused("captured fixture format, digest, area or margin differs from the requested geography")
+    return text
+
+
+def bake(spec_path: Path, worldgen: Path, out: Path, *, fixture: Path | None = None,
+         workflow: Path | None = None, editor: Path | None = None,
+         runner: Path | None = None, rerun_from: Path | None = None) -> int:
     spec_bytes = spec_path.read_bytes()
     spec = json.loads(spec_bytes)
     if spec.get("version") != 1:
@@ -220,7 +244,15 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     if replaces and (spec.get("keepAdopted") or "channel" in spec or "waterside" in spec):
         raise Refused("a candidate that replaces a refinement has no keepAdopted, channel or waterside stage")
 
+    if fixture and replaces:
+        raise Refused("a replacement needs both accepted and unrefined exports; omit --fixture")
+
     def export(folder: Path, unrefined: bool) -> None:
+        if fixture:
+            text = read_captured_fixture(fixture, spec["area"], spec["marginMetres"])
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "fixture.json").write_bytes(text)
+            return
         subprocess.run(["uv", "run", str(HERE / "geography_fixture.py"), "--area", spec["area"],
                         "--margin", str(spec["marginMetres"]), "--out", str(folder)]
                        + (["--unrefined"] if unrefined else []), cwd=REPO, check=True)
@@ -229,8 +261,6 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
     start = time.monotonic()
     export(fixture_dir, False)
     cost["fixtureSeconds"] = round(time.monotonic() - start, 2)
-    doc = json.loads((fixture_dir / "fixture.json").read_text())
-    w = doc["window"]
     # The fixture worldgen generates from: the accepted ground's, or the ground before the
     # refinement a candidate replaces (base/).
     base_dir = fixture_dir
@@ -240,8 +270,12 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
         export(base_dir, True)
         cost["baseFixtureSeconds"] = round(time.monotonic() - start, 2)
     fixture_path = base_dir / "fixture.json"
-    base_doc = json.loads(fixture_path.read_text())
 
+    if workflow:
+        import terrain_workflow
+        if terrain_workflow.dispatch(spec_path, worldgen, out, workflow, editor, runner, rerun_from, cost):
+            raise Refused("the refinement workflow failed; see stage diagnostics above")
+        return 0
     examples = worldgen_examples(worldgen)
     amplified_dir, eroded_dir = out / "amplified", out / "eroded"
     for folder in (amplified_dir, eroded_dir):
@@ -266,6 +300,18 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
         if (Path(again) / "eroded.bin").read_bytes() != (eroded_dir / "eroded.bin").read_bytes():
             raise Refused("two erosion bakes of the same inputs differ")
 
+    return package_candidate(spec_path, worldgen, out, fixture_dir, fixture_path, amplified_dir, eroded_dir, cost)
+
+
+def package_candidate(spec_path: Path, worldgen: Path, out: Path, fixture_dir: Path, fixture_path: Path,
+                      amplified_dir: Path, eroded_dir: Path, cost: dict) -> int:
+    """The common quantization, protection, diagnostic and candidate file boundary."""
+    spec_bytes = spec_path.read_bytes()
+    spec = json.loads(spec_bytes)
+    replaces = spec.get("replaces")
+    doc = json.loads((fixture_dir / "fixture.json").read_text())
+    w = doc["window"]
+    base_doc = json.loads(fixture_path.read_text()) if replaces else doc
     eroded_header, eroded_mm = read_body(eroded_dir, "eroded")
     lattice = eroded_header["lattice"]
     if [lattice["origin"], lattice["step"], lattice["columns"], lattice["rows"]] != \
@@ -414,7 +460,7 @@ def bake(spec_path: Path, worldgen: Path, out: Path) -> int:
             "fixtureSha256": sha256((fixture_dir / "fixture.json").read_bytes()),
             "worldgenCommit": git(worldgen, "rev-parse", "HEAD"),
             "worldgenDirty": bool(git(worldgen, "status", "--porcelain")),
-            "spec": str(spec_path.relative_to(REPO)),
+            "spec": str(spec_path.relative_to(REPO)) if spec_path.is_relative_to(REPO) else spec_path.name,
             "specSha256": sha256(spec_bytes),
         },
         "area": doc["subject"],
@@ -1068,6 +1114,12 @@ def main() -> int:
     p.add_argument("--verify", type=Path, help="check a candidate build of this folder's candidate")
     p.add_argument("--adopt", type=Path, help="import this folder's reviewed candidate as an adopted refinement")
     p.add_argument("--check-adopted", metavar="NAME", help="check an adopted refinement against the current content")
+    p.add_argument("--fixture", type=Path, help="replay an exact captured geography fixture for this area and margin")
+    p.add_argument("--workflow", type=Path, nargs="?", const=SPECS / "refinement.workflow.json",
+                   help="bake through a saved workflow-editor document (default: Delving Heights refinement)")
+    p.add_argument("--workflow-editor", type=Path, help="built workflow-editor checkout")
+    p.add_argument("--workflow-runner", type=Path, help="built workflow-runner checkout")
+    p.add_argument("--rerun-from", type=Path, help="same-input candidate supplying runner evidence for a new erosion bake")
     args = p.parse_args()
     try:
         if args.adopt:
@@ -1078,7 +1130,30 @@ def main() -> int:
             return verify(args.verify)
         if not (args.out and args.worldgen):
             p.error("give --out DIR with --worldgen CHECKOUT, --verify DIR, --adopt DIR or --check-adopted NAME")
-        return bake(args.spec.resolve(), args.worldgen.resolve(), args.out.resolve())
+        if args.workflow and not (args.workflow_editor and args.workflow_runner):
+            p.error("--workflow requires --workflow-editor and --workflow-runner")
+        if args.rerun_from and not args.workflow:
+            p.error("--rerun-from requires --workflow")
+        if args.workflow and (args.out.exists() or args.out.is_symlink()):
+            raise Refused("the workflow output must be a new candidate directory")
+        if args.workflow:
+            # Publish the candidate only after both bakes and the shared checks succeed.
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=args.out.parent) as scratch:
+                staging = Path(scratch) / "candidate"
+                result = bake(args.spec.resolve(), args.worldgen.resolve(), staging.resolve(),
+                              fixture=args.fixture, workflow=args.workflow.resolve(),
+                              editor=args.workflow_editor.resolve(), runner=args.workflow_runner.resolve(),
+                              rerun_from=args.rerun_from.resolve() if args.rerun_from else None)
+                if result == 0:
+                    if args.out.exists() or args.out.is_symlink():
+                        raise Refused("the workflow output appeared during the bake")
+                    try:
+                        staging.rename(args.out)
+                    except OSError as error:
+                        raise Refused(f"could not publish workflow candidate: {error}") from error
+                return result
+        return bake(args.spec.resolve(), args.worldgen.resolve(), args.out.resolve(), fixture=args.fixture)
     except Refused as refusal:
         print(f"refused: {refusal}", file=sys.stderr)
         return 1
