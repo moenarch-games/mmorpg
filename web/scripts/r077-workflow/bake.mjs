@@ -113,7 +113,18 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           value = { kind, ...data, ...(inputs.furniture && { cottageTable: readR077NodeData('r077.furniture', inputs.furniture.settings) }) };
         } else if (kind === 'r077.furniture') {
           port = 'furniture'; value = { kind, settings: data };
-        } else if ([...r077ToolKinds, 'r077.growth', 'r077.shrubGrowth'].includes(kind)) {
+        } else if (kind === 'r077.growth') {
+          port = 'growth';
+          const crownShape = {};
+          for (const [piece, input] of [['oak', inputs.oakCrown], ['beech', inputs.beechCrown]]) {
+            if (input) crownShape[piece] = input.settings;
+          }
+          value = { kind, ...data, ...(Object.keys(crownShape).length && { crownShape }) };
+        } else if (kind === 'r077.crown') {
+          port = 'crown';
+          value = { kind, settings: { 'Crown starts at': data.startsAt, 'Crown shift X': data.shiftX,
+            'Crown shift Y': data.shiftY, 'Crown width': data.width } };
+        } else if ([...r077ToolKinds, 'r077.shrubGrowth'].includes(kind)) {
           port = kind.slice('r077.'.length);
           value = { kind, ...data };
         } else if (kind === 'r077.terrain') {

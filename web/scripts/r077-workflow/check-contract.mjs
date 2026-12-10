@@ -80,6 +80,19 @@ assert.ok(beforeHayMeadow.file.document.nodes.find(node => node.id === 'dress').
 assert.ok(!beforeHayMeadow.graph.nodes.some(node => node.kind === 'r077.hayMeadow'));
 assert.ok(!beforeHayMeadow.graph.edges.some(edge => edge.id === 'hay-meadow-to-dress'));
 assert.throws(() => readR077NodeData('r077.growth', { branchAngleMultiplier: 9 }), /Branch angle/);
+assert.deepEqual(readR077NodeData('r077.crown', { shiftX: 2.7, width: 0.9 }), {
+  startsAt: 0.18, shiftX: 2.7, shiftY: 0, width: 0.9,
+});
+assert.throws(() => readR077NodeData('r077.crown', { width: 0 }), /Crown width scale/);
+const crownGraph = compileWith(doc => {
+  const growth = doc.nodes.find(node => node.kind === 'r077.growth');
+  const template = r077NodeTemplates.find(node => node.kind === 'r077.crown');
+  doc.nodes.push({ id: 'ridge-oak', kind: template.kind, label: template.label, x: 0, y: 0,
+    data: { shiftX: 2.7, width: 0.9 }, inputs: [], outputs: template.outputs });
+  doc.edges.push({ id: 'ridge-oak-growth', sourceNodeId: 'ridge-oak', sourcePortId: 'crown',
+    targetNodeId: growth.id, targetPortId: 'oakCrown' });
+});
+assert.ok(crownGraph.graph.edges.some(edge => edge.id === 'ridge-oak-growth'));
 assert.deepEqual(readR077NodeData('r077.shrubGrowth', {}), { seedOffset: 0, spreadMultiplier: 1 });
 assert.throws(() => readR077NodeData('r077.shrubGrowth', { seedOffset: 10001 }), /seed offset/);
 assert.throws(() => readR077NodeData('r077.shrubGrowth', { spreadMultiplier: 1.36 }), /Spread multiplier/);

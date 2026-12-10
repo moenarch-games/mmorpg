@@ -14,7 +14,7 @@ export const r077StageKinds = [
 ] as const;
 const dressToolIds = ["hamlet", "woodland", "groundcover", "hayMeadow"] as const;
 export const r077ToolKinds = dressToolIds.map((id) => `r077.${id}` as const);
-export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.garden", "r077.growth", "r077.shrubGrowth", "r077.furniture", "r077.number"] as const;
+export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.garden", "r077.growth", "r077.crown", "r077.shrubGrowth", "r077.furniture", "r077.number"] as const;
 export type R077NodeKind = (typeof r077NodeKinds)[number];
 
 const grassMixOptions = [
@@ -77,6 +77,7 @@ export type R077NodeData = {
   "r077.garden": { bedPairs: number; cropSeed: number };
   "r077.hayMeadow": { hayMeadow: boolean; haystacks: number; meadowSize: number; mownPercent: number };
   "r077.growth": { seedOffset: number; branchAngleMultiplier: number };
+  "r077.crown": { startsAt: number; shiftX: number; shiftY: number; width: number };
   "r077.shrubGrowth": { seedOffset: number; spreadMultiplier: number };
   "r077.furniture": { length: number; width: number; seed: number; runner: boolean };
   "r077.hamlet": {
@@ -152,6 +153,7 @@ const defaults: R077NodeData = {
   "r077.garden": { bedPairs: 2, cropSeed: 1402 },
   "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
+  "r077.crown": { startsAt: 0.18, shiftX: 0, shiftY: 0, width: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
   "r077.furniture": { length: 1.4, width: 0.72, seed: 1402, runner: false },
   "r077.hamlet": { houseForm: "mixed", longhouseLength: "10m", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
@@ -200,6 +202,7 @@ const artifacts = {
   terrain: "Surveyed terrain",
   assets: "Prepared assets",
   growth: "Tree growth settings",
+  crown: "Crown shape",
   shrubGrowth: "Shrub growth settings",
   furniture: "Cottage table recipe",
   candidate: "Baked district",
@@ -231,6 +234,10 @@ const mownAreaInput = inputNumber("mownPercent", "Mown area (%)");
 const quarryDepthInput = inputNumber("quarryCutDepth", "Quarry cut depth");
 
 const growthInput: WorkflowEditorPort = { ...port("growth"), optional: true, cardinality: { min: 0, max: 1 } };
+const crownInputs: WorkflowEditorPort[] = [
+  { ...port("crown"), id: "oakCrown", label: "Oak crown", optional: true, cardinality: { min: 0, max: 1 } },
+  { ...port("crown"), id: "beechCrown", label: "Beech crown", optional: true, cardinality: { min: 0, max: 1 } },
+];
 
 const shrubGrowthInput: WorkflowEditorPort = { ...port("shrubGrowth"), optional: true, cardinality: { min: 0, max: 1 } };
 const cottageTableInput: WorkflowEditorPort = { ...port("furniture"), optional: true, cardinality: { min: 0, max: 1 } };
@@ -379,11 +386,26 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     label: "Grow oak and beech",
     category: "Asset tools",
     data: defaults["r077.growth"],
-    inputs: [inputNumber("seedOffset", "Growth seed offset")],
+    inputs: [inputNumber("seedOffset", "Growth seed offset"), ...crownInputs],
     outputs: [port("growth")],
     inspectorFields: [
       numberField("seedOffset", "Growth seed offset", 0, 1000000, "Change individual trees while preserving the oak and beech species recipes."),
       numberField("branchAngleMultiplier", "Branch angle multiplier", 1, 1.2, "Multiply each species' branching angle during seasonal growth.", 0.6),
+    ],
+  },
+  "r077.crown": {
+    id: "r077.crown",
+    kind: "r077.crown",
+    label: "Shape a tree crown",
+    category: "Asset tools",
+    data: defaults["r077.crown"],
+    inputs: [],
+    outputs: [port("crown")],
+    inspectorFields: [
+      numberField("startsAt", "Start height fraction", 0.18, 0.9, "The part of the tree below this height stays in place."),
+      numberField("shiftX", "Crown shift X (m)", 0, 20, "Shift the upper crown along local X.", -20),
+      numberField("shiftY", "Crown shift Y (m)", 0, 20, "Shift the upper crown along local Y in Blender.", -20),
+      numberField("width", "Crown width scale", 1, 1.7, "Scale the width of the crown around the trunk.", 0.5),
     ],
   },
   "r077.shrubGrowth": {
@@ -661,11 +683,12 @@ export function upgradeR077WorkflowDocument<EdgeData>(
         ? node
         : { ...node, inputs: [...inputs, currentPort] };
     }
-    if (node.kind !== "r077.dress") {
+    if (node.kind !== "r077.dress" && node.kind !== "r077.growth") {
       return node;
     }
     const inputs = node.inputs ?? [];
-    const missing = optionalDressTools.filter(
+    const optionalInputs = node.kind === "r077.growth" ? crownInputs : optionalDressTools;
+    const missing = optionalInputs.filter(
       (port) => !inputs.some((input) => input.id === port.id),
     );
     return missing.length ? { ...node, inputs: [...inputs, ...missing] } : node;
@@ -735,6 +758,12 @@ const decoders: {
   "r077.growth": (data) => ({
     seedOffset: numberValue(data.seedOffset, "Growth seed offset", 1000000, true),
     branchAngleMultiplier: numberValue(data.branchAngleMultiplier, "Branch angle multiplier", 1.2, false, 0.6),
+  }),
+  "r077.crown": (data) => ({
+    startsAt: numberValue(data.startsAt, "Start height fraction", 0.9),
+    shiftX: numberValue(data.shiftX, "Crown shift X", 20, false, -20),
+    shiftY: numberValue(data.shiftY, "Crown shift Y", 20, false, -20),
+    width: numberValue(data.width, "Crown width scale", 1.7, false, 0.5),
   }),
   "r077.shrubGrowth": (data) => ({
     seedOffset: numberValue(data.seedOffset, "Shrub growth seed offset", 10000, true, -10000),
