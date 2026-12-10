@@ -226,6 +226,9 @@ pub struct SheetStamps {
 /// Deterministic work one projection did beyond its interest query (#1056).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProjectionWork {
+    /// Relevant units put in full priority order (#1871): at most the priority cap, however
+    /// many stand inside the interest radius. The others are only split off.
+    pub units_ranked: usize,
     /// Entity records built: the relevant units within the priority cap, never every
     /// candidate.
     pub entity_records_built: usize,
@@ -360,9 +363,10 @@ impl ZoneSimulation {
         let center = self.player_position(player_id)?;
         let threatened = self.threatened_players();
 
-        let radius = i128::from(INTEREST_RADIUS_UNITS);
+        let radius = u64::from(INTEREST_RADIUS_UNITS.unsigned_abs());
         let radius_squared = radius * radius;
-        let (candidates, mut stats) = self.interest.candidates(center.x, center.z);
+        // The ranking below is a total order, so the candidates need none of their own (#1871).
+        let (candidates, mut stats) = self.interest.candidates_by_cell(center.x, center.z);
         let self_entity = EntityRef::Player(player_id);
         // The cheap position test runs first; records are built only for the units that
         // survive the radius and the priority cap (#1056).
@@ -371,9 +375,11 @@ impl ZoneSimulation {
             let Some([x, z]) = self.entity_xz(candidate)? else {
                 continue;
             };
-            let dx = i128::from(x) - i128::from(center.x);
-            let dz = i128::from(z) - i128::from(center.z);
-            let distance_squared = (dx * dx) + (dz * dz);
+            // Exact for every unit inside the radius: a distance too far for `u64` saturates
+            // above it and is left out like any other.
+            let dx = (i64::from(x) - i64::from(center.x)).unsigned_abs();
+            let dz = (i64::from(z) - i64::from(center.z)).unsigned_abs();
+            let distance_squared = dx.saturating_mul(dx).saturating_add(dz.saturating_mul(dz));
             if distance_squared <= radius_squared {
                 let class = if candidate == self_entity {
                     0
@@ -390,9 +396,15 @@ impl ZoneSimulation {
         }
         stats.relevant = relevant.len();
         // Relevance policy: the viewer, its target, then the nearest units.
-        // Kind and ID are unique together, so this is a total order.
+        // Kind and ID are unique together, so this is a total order. Only the units within the
+        // priority cap are put in that order: a crowd beyond it is split off first, unordered,
+        // which leaves the same first `MAX_VISIBLE_ENTITIES` (#1871).
+        if relevant.len() > MAX_VISIBLE_ENTITIES {
+            relevant.select_nth_unstable(MAX_VISIBLE_ENTITIES);
+            relevant.truncate(MAX_VISIBLE_ENTITIES);
+        }
         relevant.sort_unstable();
-        relevant.truncate(MAX_VISIBLE_ENTITIES);
+        let units_ranked = relevant.len();
         let mut entities = Vec::with_capacity(relevant.len());
         for (_, _, candidate) in relevant {
             if let Some(entity) = self.entity_snapshot(candidate, player_id, &threatened)? {
@@ -400,6 +412,7 @@ impl ZoneSimulation {
             }
         }
         let mut work = ProjectionWork {
+            units_ranked,
             entity_records_built: entities.len(),
             sheets_built: 0,
             looks_listed: 0,
@@ -597,7 +610,11 @@ impl ZoneSimulation {
                 },
                 projectiles: self.projectile_views([center.x, center.y, center.z]),
                 debris: self.debris_views([center.x, center.y, center.z]),
-                loads: self.visible_loads(player_id, [center.x, center.z], radius_squared),
+                loads: self.visible_loads(
+                    player_id,
+                    [center.x, center.z],
+                    i128::from(radius_squared),
+                ),
                 pieces: if build_world {
                     views.pieces.clone()
                 } else {
