@@ -53,7 +53,12 @@ class CaveTests(unittest.TestCase):
         land = {"lanes": [track], "sites": [], "cover": cover}
         town = {"clearings": [[48., 66., 16.]]}
         surface = Surface(grid, cover)
-        cave = place_cave(grid, land, surface, town)
+        kit = {"modules": [{"part": "entrance", "asset": "tunnel.gltf", "offset": [0, 0, 4.0], "yaw": np.pi},
+                           {"part": "chamber", "asset": "room.gltf", "offset": [0, 0, 13.8], "yaw": np.pi}],
+               "stations": np.linspace(0, 13.8, 57), "floor": np.zeros(57), "headroom": 2.8,
+               "mouthWidth": 4, "chamberWidth": 12,
+               "cutout": np.array([[-2, 0], [2, 0], [2, 18], [-2, 18], [-2, 0]])}
+        cave = place_cave(grid, land, surface, town, kit)
         self.assertIn(cave["roadAnchor"][::2], track)
         self.assertEqual(cave["path"][cave["mouthIndex"]], cave["mouth"])
         self.assertIn(cave["summitPath"][0], cave["path"])
@@ -73,35 +78,34 @@ class CaveTests(unittest.TestCase):
         scene = CaveMeshReader()
         add_cave(scene, surface, cave)
         roof = scene.parts["cave-01 hillside"]
-        walls = scene.parts["cave-01 arch and chamber"]
-        floor = scene.parts["cave-01 approach and floor"]
-        ledges = scene.parts["cave-01 limestone ledges and mineral seams"]
-        solids = np.vstack([roof, walls, ledges])
+        approach = scene.parts["cave-01 approach"]
+        self.assertNotIn("cave-01 approach and floor", scene.parts)
+        self.assertEqual(scene.models["cave-01 module entrance"][0], "tunnel.gltf")
+        self.assertEqual(scene.models["cave-01 module chamber"][0], "room.gltf")
         lantern_path, lantern = scene.models["cave-01 lantern post"]
         self.assertIn("settlement.props.lantern-post", lantern_path)
         camp_posts = [transform for name, (_, transform) in scene.models.items() if "survey post" in name]
         self.assertEqual(len(camp_posts), 3)
         route = np.asarray(cave["path"])
-        east, south = cave["direction"]
-        right = np.array([south, 0, -east])
-        for lateral in (-0.60, 0, 0.60):
-            for height in (0.27, 1.0, 1.65):
-                walking_band = route + right * lateral + [0, height, 0]
-                for start, end in zip(walking_band[:-1], walking_band[1:]):
-                    self.assertFalse(len(intersections(start, end, solids)))
-        # Check the conservative imported prop envelopes at their actual local transforms.
+        delta = np.diff(route[cave["mouthIndex"]:], axis=0)
+        self.assertTrue(np.allclose(delta[:, 1], 0))
+        feet = route[cave["mouthIndex"]]
+        self.assertTrue(len(intersections(feet - [0, 0.02, 0], feet + [0, 0.02, 0], approach)))
+
+        terrain_scene = MeshReader()
+        full_grid = {**grid, "mask": np.ones_like(water), "slope": np.zeros_like(x)}
+        surface.add_terrain(terrain_scene, full_grid, [cave["terrainCutout"]])
+        terrain = terrain_scene.parts["Atlas relief"]
+        for feet in route[cave["mouthIndex"] + 2:]:
+            self.assertFalse(len(intersections(feet - [0, 1, 0], feet + [0, 1, 0], terrain)))
+            self.assertFalse(len(intersections(feet + [0, 0.02, 0], feet + [0, 2.4, 0], roof)))
+
         track_line = shapely.LineString(route[:, [0, 2]])
         for post in camp_posts:
             x, _, z = post["translation"]
             self.assertGreater(track_line.distance(shapely.Point(x, z)), 0.6 + 1.12 * post["scale"][0])
         x, _, z = lantern["translation"]
         self.assertGreater(track_line.distance(shapely.Point(x, z)), 0.6 + 0.71 * lantern["scale"][0])
-        eye = route[cave["mouthIndex"] + 17] + [0, 1.65, 0]
-        self.assertFalse(len(intersections(eye, np.asarray(cave["lantern"]), solids)))
-        for feet in np.asarray(cave["path"])[cave["mouthIndex"]:]:
-            self.assertTrue(len(intersections(feet - [0, 0.02, 0], feet + [0, 0.02, 0], floor)))
-            self.assertFalse(len(intersections(feet + [0, 0.01, 0], feet + [0, 3.39, 0], solids)))
-            self.assertTrue(len(intersections(feet + [0, 3.39, 0], feet + [0, 5.32, 0], walls)))
         summit = np.asarray(cave["summit"])
         self.assertTrue(len(intersections(summit - [0, 0.01, 0], summit + [0, 0.01, 0], roof)))
         trail = scene.parts["cave-01 summit footpath"]

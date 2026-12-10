@@ -175,6 +175,13 @@
       "about": "The optional discoveries' hunter's cache, Redbrand lookout and fen supply cache (#913, asset-tooling#764)."
     },
     {
+      "dest": "scenery/limestone-caves.kit",
+      "release": "limestone-caves",
+      "archive": "limestone-caves.kit",
+      "native": false,
+      "about": "Published modular passages and chambers for the r077 offline region candidate (#1402, asset-tooling#559)."
+    },
+    {
       "dest": "scenery/limestone-rocks.kit",
       "release": "limestone-rocks",
       "archive": "limestone-rocks.kit",

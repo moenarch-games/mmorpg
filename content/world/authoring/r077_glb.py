@@ -99,6 +99,11 @@ class Scene:
         self.bindings.append({"node": self.doc["nodes"][index]["name"], "path": path})
         return index
 
+    def terrain_material(self, name, layer):
+        key = f"greyhaven.terrain.{layer}"
+        self.bindings.append({"node": name, "path": f"scenery/greyhaven.terrain/scenes/{key}/default.gltf",
+                              "material": True})
+
     def model_instances(self, path, name, placements):
         # Tile forest and quarry batches so the renderer can cull distant areas.
         tiles = defaultdict(list)

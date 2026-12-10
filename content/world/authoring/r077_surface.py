@@ -47,7 +47,7 @@ class Surface:
             (1 - u - v) * nw + (v - u) * sw + 2 * u * centre,
         )
 
-    def add_terrain(self, scene, grid):
+    def add_terrain(self, scene, grid, cutouts=()):
         import shapely
 
         r, c = np.indices(self.height.shape)
@@ -80,6 +80,8 @@ class Surface:
         # planar terrain triangle with the exact atlas ring, including any holes.
         outline, *holes = grid["rings"]
         border = shapely.Polygon(outline, holes)
+        cuts = shapely.union_all([shapely.Polygon(ring) for ring in cutouts])
+        border = border.difference(cuts)
         shapely.prepare(border)
         squares = shapely.box(x - self.cell / 2, z - self.cell / 2, x + self.cell / 2, z + self.cell / 2)
         inside = shapely.covers(border, squares)
@@ -114,18 +116,30 @@ class Surface:
             colours = np.vstack((colours, extra_colours))
         faces = [np.vstack((triangles[inside & (classes == wet)].reshape(-1, 3),
                             np.asarray(clipped[wet], dtype=int).reshape(-1, 3))) for wet in (0, 1)]
-        scene.node("Atlas relief", scene.mesh("Atlas relief", vertices, faces[0], colours))
+        self.add_dry_ground(scene, vertices, faces[0], colours)
         if len(faces[1]):
             water_colour = np.where((np.sin(vertices[:, 0] / 17 + vertices[:, 2] / 113) > 0)[:, None],
                                     (0.31, 0.47, 0.43), (0.31, 0.45, 0.41))
             scene.node("Atlas water", scene.mesh("Atlas water", vertices, faces[1], water_colour, material=1))
-        self.add_edge(scene, vertices, np.vstack(faces))
+        self.add_edge(scene, vertices, np.vstack(faces), cuts.boundary)
         return len(faces[0]) + len(faces[1])
 
-    def add_edge(self, scene, vertices, faces):
+    def add_dry_ground(self, scene, vertices, faces, colours):
+        # The published forest-floor scan supplies the dominant colour and surface detail.
+        # Keep a light atlas tint so the original soft cover transitions remain visible.
+        tint = 1 - (1 - colours) * 0.30
+        scene.node("Atlas relief", scene.mesh("Atlas relief", vertices, faces, tint))
+
+    def add_edge(self, scene, vertices, faces, cut_edges):
+        import shapely
+
         edges = np.vstack((faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]))
         _, first, counts = np.unique(np.sort(edges, axis=1), axis=0, return_index=True, return_counts=True)
         a, b = edges[first[counts == 1]].T
+        if cut_edges is not None and not cut_edges.is_empty:
+            middle = (vertices[a][:, [0, 2]] + vertices[b][:, [0, 2]]) / 2
+            keep = ~shapely.dwithin(cut_edges, shapely.points(middle), 1e-5)
+            a, b = a[keep], b[keep]
         drop = np.array([0, self.cell * 0.7, 0])
         quads = np.stack((vertices[b], vertices[a], vertices[a] - drop, vertices[b] - drop), axis=1)
         sides = np.arange(quads.size // 3).reshape(-1, 4)[:, [[0, 1, 2], [0, 2, 3]]]

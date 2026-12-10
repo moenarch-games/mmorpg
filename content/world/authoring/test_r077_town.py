@@ -63,7 +63,8 @@ class TownTests(unittest.TestCase):
         scene = RecordingScene()
         add_town(scene, surface, town)
         self.assertEqual(len(scene.groups), len(plots))
-        self.assertEqual(len(scene.doc["nodes"]), 1)
+        self.assertEqual([node["name"] for node in scene.doc["nodes"]], ["Town streets", "Town stone square"])
+        self.assertEqual([entry["node"] for entry in scene.bindings if entry.get("material")], ["Town streets"])
         for i, building in enumerate(town["buildings"]):
             name, transform = scene.groups[i]
             self.assertEqual(name, f"Town {building['id']}")

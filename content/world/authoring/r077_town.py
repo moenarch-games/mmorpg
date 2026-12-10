@@ -209,9 +209,12 @@ def add_town(scene, surface, town):
     """Export the town streets, stone square and individual dressed buildings to the scene."""
     ground = Geometry()
     for i, street in enumerate(town["streets"]):
-        _street(ground, surface, street, 1.72 if i == 0 else 0.87, (0.63, 0.55, 0.43))
-    _square(ground, surface, town["square"])
-    scene.node("Town streets and stone square", ground.mesh(scene, "Town streets and stone square"))
+        _street(ground, surface, street, 1.72 if i == 0 else 0.87, (0.95, 0.92, 0.88))
+    scene.node("Town streets", ground.mesh(scene, "Town streets"))
+    scene.terrain_material("Town streets", "path")
+    square = Geometry()
+    _square(square, surface, town["square"])
+    scene.node("Town stone square", square.mesh(scene, "Town stone square"))
     templates = json.loads(OUTPOST_RECIPES.read_text())["templates"]
     for building in town["buildings"]:
         assembly = building["assetAssembly"]
