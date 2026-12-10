@@ -109,6 +109,27 @@ try {
   const density = offline.getByLabel("Woodland density (%) *", { exact: true });
   assert.equal(await density.inputValue(), "100");
   await density.fill("150");
+  const conifers = offline.getByLabel("Conifer share (%) *", { exact: true });
+  const ferns = offline.getByLabel("Fern density (%) *", { exact: true });
+  assert.equal(await conifers.inputValue(), "25");
+  assert.equal(await ferns.inputValue(), "100");
+  await conifers.fill("40");
+  await ferns.fill("80");
+  await offline.getByRole("button", { name: "Apply", exact: true }).click();
+  await offline.getByRole("button", { name: "Plan the grass", exact: true }).click();
+  await offline.getByLabel("Grass density *", { exact: true }).fill("1.5");
+  await offline.getByLabel("Grass patch scale *", { exact: true }).fill("1.25");
+  await offline.getByLabel("Include flowers", { exact: true }).click();
+  await offline.getByRole("combobox", { name: "Grass mix *", exact: true }).click();
+  await offline.getByRole("option", { name: "Tall grass", exact: true }).click();
+  await offline.getByRole("button", { name: "Apply", exact: true }).click();
+  await offline.getByRole("button", { name: "Prepare assets", exact: true }).click();
+  assert.equal(await offline.getByLabel("Grass dryness *", { exact: true }).inputValue(), "0");
+  await offline.getByRole("combobox", { name: "Meadow kit *", exact: true }).click();
+  await offline
+    .getByRole("option", { name: "Rebuild from the meadow recipe", exact: true })
+    .click();
+  await offline.getByLabel("Grass dryness *", { exact: true }).fill("0.4");
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   const downloading = offline.waitForEvent("download");
   await offline.getByRole("button", { name: "Save workflow" }).click();
@@ -130,6 +151,28 @@ try {
     file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.woodlandDensity,
     150,
   );
+  assert.equal(
+    file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.coniferShare,
+    40,
+  );
+  assert.equal(
+    file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.fernDensity,
+    80,
+  );
+  assert.deepEqual(
+    file.document.nodes.find((node: { id: string }) => node.id === "groundcover").data,
+    {
+      grassDensity: 1.5,
+      grassMix: "tall",
+      flowersEnabled: false,
+      grassPatchScale: 1.25,
+    },
+  );
+  assert.ok(file.document.edges.some((edge: { id: string }) => edge.id === "groundcover-to-dress"));
+  assert.equal(
+    file.document.nodes.find((node: { id: string }) => node.id === "assets").data.grassDryness,
+    0.4,
+  );
   assert.ok(
     file.document.edges.some(
       (edge: { sourceNodeId: string; targetNodeId: string; targetPortId: string }) =>
@@ -149,6 +192,12 @@ try {
   await online.getByRole("status").filter({ hasText: "Opened edited.workflow.json." }).waitFor();
   await selectRelief(online).click();
   assert.equal(await relief(online).inputValue(), "1.25");
+  await online.getByRole("button", { name: "Plan the grass", exact: true }).click();
+  assert.equal(await online.getByLabel("Grass density *", { exact: true }).inputValue(), "1.5");
+  assert.equal(
+    await online.getByLabel("Include flowers", { exact: true }).getAttribute("aria-checked"),
+    "false",
+  );
   await online.getByRole("button", { name: "Bake district" }).click();
   await online
     .getByRole("status")
@@ -167,7 +216,7 @@ try {
 
   // Older drafts did not define these optional ports at all.
   const legacy = JSON.parse(saved.toString());
-  const tools = new Set(["hamlet", "woodland"]);
+  const tools = new Set(["hamlet", "woodland", "groundcover"]);
   legacy.document.nodes = legacy.document.nodes.filter(
     (node: { id: string }) => !tools.has(node.id),
   );
@@ -197,6 +246,7 @@ try {
     [
       ["hamlet", true],
       ["woodland", true],
+      ["groundcover", true],
     ],
   );
 

@@ -12,9 +12,18 @@ export const r077StageKinds = [
   "r077.verify",
   "r077.viewer",
 ] as const;
-export const r077ToolKinds = ["r077.hamlet", "r077.woodland"] as const;
+const dressToolIds = ["hamlet", "woodland", "groundcover"] as const;
+export const r077ToolKinds = dressToolIds.map((id) => `r077.${id}` as const);
 export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.number"] as const;
 export type R077NodeKind = (typeof r077NodeKinds)[number];
+
+const grassMixOptions = [
+  { value: "habitat", label: "Match habitat" },
+  { value: "short", label: "Short turf" },
+  { value: "tall", label: "Tall grass" },
+  { value: "dry", label: "Dry grass" },
+  { value: "clumps", label: "Grass clumps" },
+] as const;
 
 export type R077NodeData = {
   "r077.terrain": { worksSeed: number; reliefAmplitude: number };
@@ -23,6 +32,7 @@ export type R077NodeData = {
     terrainMaterial: "published" | "rebuild";
     meadowKit: "published" | "rebuild";
     grassTallHeightScale: number;
+    grassDryness: number;
   };
   "r077.dress": { vegetationSeed: number; meadowBudget: number };
   "r077.verify": Record<string, never>;
@@ -33,14 +43,35 @@ export type R077NodeData = {
     includeTower: boolean;
     includeHut: boolean;
   };
-  "r077.woodland": { woodlandDensity: number; shrubBudget: number };
+  "r077.woodland": {
+    woodlandDensity: number;
+    shrubBudget: number;
+    coniferShare: number;
+    fernDensity: number;
+  };
+  "r077.groundcover": {
+    grassDensity: number;
+    grassMix: (typeof grassMixOptions)[number]["value"];
+    flowersEnabled: boolean;
+    grassPatchScale: number;
+  };
   "r077.number": { value: number };
 };
+
+export const r077GroundcoverDefaults = {
+  grassDensity: 1,
+  grassMix: "habitat",
+  flowersEnabled: true,
+  grassPatchScale: 1,
+} as const satisfies R077NodeData["r077.groundcover"];
 
 export const r077UnwiredDressTools = {
   hamletSize: 0,
   woodlandDensity: 100,
   shrubBudget: 0,
+  coniferShare: 25,
+  fernDensity: 100,
+  ...r077GroundcoverDefaults,
 } as const;
 
 const defaults: R077NodeData = {
@@ -50,12 +81,19 @@ const defaults: R077NodeData = {
     terrainMaterial: "published",
     meadowKit: "published",
     grassTallHeightScale: 1,
+    grassDryness: 0,
   },
   "r077.dress": { vegetationSeed: 733177, meadowBudget: 3200 },
   "r077.verify": {},
   "r077.viewer": {},
   "r077.hamlet": { hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
-  "r077.woodland": { woodlandDensity: r077UnwiredDressTools.woodlandDensity, shrubBudget: 160 },
+  "r077.woodland": {
+    woodlandDensity: r077UnwiredDressTools.woodlandDensity,
+    shrubBudget: 160,
+    coniferShare: r077UnwiredDressTools.coniferShare,
+    fernDensity: r077UnwiredDressTools.fernDensity,
+  },
+  "r077.groundcover": r077GroundcoverDefaults,
   "r077.number": { value: 1 },
 };
 
@@ -66,6 +104,9 @@ const maxMeadowBudget = 3200;
 const maxHamletSize = 3;
 const maxWoodlandDensity = 150;
 const maxShrubBudget = 400;
+const maxGrassDensity = 2;
+const minGrassPatchScale = 0.5;
+const maxGrassPatchScale = 1.5;
 const terrainMaterialOptions = [
   { value: "published", label: "Published material" },
   { value: "rebuild", label: "Rebuild from the material recipe" },
@@ -79,6 +120,7 @@ const artifacts = {
   viewer: "Regional viewer",
   hamlet: "Hamlet plan",
   woodland: "Woodland plan",
+  groundcover: "Grass plan",
 };
 
 function port(id: keyof typeof artifacts): WorkflowEditorPort {
@@ -96,8 +138,8 @@ function inputNumber(id: string, label: string): WorkflowEditorPort {
   return { id, label, type: { kind: "number" }, optional: true, cardinality: { min: 0, max: 1 } };
 }
 
-const optionalDressTools: WorkflowEditorPort[] = r077ToolKinds.map((kind) => ({
-  ...port(kind === "r077.hamlet" ? "hamlet" : "woodland"),
+const optionalDressTools: WorkflowEditorPort[] = dressToolIds.map((id) => ({
+  ...port(id),
   optional: true,
   cardinality: { min: 0, max: 1 },
 }));
@@ -196,6 +238,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Scale tall grass geometry when rebuilding. Published meadow kit requires 1.",
         0.5,
       ),
+      numberField(
+        "grassDryness",
+        "Grass dryness",
+        defaults["r077.assets"].grassDryness,
+        1,
+        "Blend the grass palette toward straw when rebuilding. Published meadow kit requires 0.",
+      ),
     ],
   },
   "r077.dress": {
@@ -291,6 +340,55 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         maxShrubBudget,
         "Maximum number of shrub placements. Set to 0 to omit shrubs.",
       ),
+      numberField(
+        "coniferShare",
+        "Conifer share (%)",
+        defaults["r077.woodland"].coniferShare,
+        100,
+        "Share of woodland trees to dress as conifers.",
+      ),
+      numberField(
+        "fernDensity",
+        "Fern density (%)",
+        defaults["r077.woodland"].fernDensity,
+        100,
+        "100% keeps the original fern density. Lower values leave more ground clear.",
+      ),
+    ],
+  },
+  "r077.groundcover": {
+    id: "r077.groundcover",
+    kind: "r077.groundcover",
+    label: "Plan the grass",
+    category: "District tools",
+    data: defaults["r077.groundcover"],
+    inputs: [],
+    outputs: [port("groundcover")],
+    inspectorFields: [
+      numberField(
+        "grassDensity",
+        "Grass density",
+        r077GroundcoverDefaults.grassDensity,
+        maxGrassDensity,
+        "Multiply the usual number of grass placements. Set to 0 to omit grass.",
+      ),
+      {
+        path: "grassMix",
+        label: "Grass mix",
+        kind: "select",
+        required: true,
+        defaultValue: r077GroundcoverDefaults.grassMix,
+        options: [...grassMixOptions],
+      },
+      booleanField("flowersEnabled", "Include flowers", r077GroundcoverDefaults.flowersEnabled),
+      numberField(
+        "grassPatchScale",
+        "Grass patch scale",
+        r077GroundcoverDefaults.grassPatchScale,
+        maxGrassPatchScale,
+        "Scale the spread of a grass patch.",
+        minGrassPatchScale,
+      ),
     ],
   },
   "r077.number": {
@@ -382,6 +480,7 @@ const decoders: {
       false,
       0.5,
     );
+    const grassDryness = numberValue(data.grassDryness, "Grass dryness", 1);
     if (terrainMaterial === "published" && forestNormalScale !== 1) {
       throw new RangeError(
         "Select Rebuild from the material recipe to change forest normal scale.",
@@ -392,7 +491,10 @@ const decoders: {
         "Select Rebuild from the meadow recipe to change tall grass height scale.",
       );
     }
-    return { terrainMaterial, forestNormalScale, meadowKit, grassTallHeightScale };
+    if (meadowKit === "published" && grassDryness !== 0) {
+      throw new RangeError("Select Rebuild from the meadow recipe to change grass dryness.");
+    }
+    return { terrainMaterial, forestNormalScale, meadowKit, grassTallHeightScale, grassDryness };
   },
   "r077.dress": (data) => ({
     vegetationSeed: numberValue(data.vegetationSeed, "Vegetation seed", maxSeed, true),
@@ -414,7 +516,27 @@ const decoders: {
       true,
     ),
     shrubBudget: numberValue(data.shrubBudget, "Shrub budget", maxShrubBudget, true),
+    coniferShare: numberValue(data.coniferShare, "Conifer share", 100, true),
+    fernDensity: numberValue(data.fernDensity, "Fern density", 100, true),
   }),
+  "r077.groundcover": (data) => {
+    const mix = grassMixOptions.find((option) => option.value === data.grassMix);
+    if (!mix) {
+      throw new RangeError("Choose a grass mix.");
+    }
+    return {
+      grassDensity: numberValue(data.grassDensity, "Grass density", maxGrassDensity),
+      grassMix: mix.value,
+      flowersEnabled: booleanValue(data.flowersEnabled, "Include flowers"),
+      grassPatchScale: numberValue(
+        data.grassPatchScale,
+        "Grass patch scale",
+        maxGrassPatchScale,
+        false,
+        minGrassPatchScale,
+      ),
+    };
+  },
   "r077.number": (data) => ({ value: numberValue(data.value, "Value", maxSeed) }),
 };
 
@@ -464,11 +586,12 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
   return {
     nodes: [
       node("r077.number", "relief", 24, 96, { value: 1 }, "Relief amplitude"),
-      node("r077.number", "meadow", 368, 856, { value: maxMeadowBudget }, "Meadow budget"),
       node("r077.terrain", "terrain", 368, 30),
       node("r077.assets", "assets", 368, 267),
       node("r077.hamlet", "hamlet", 368, 504),
       node("r077.woodland", "woodland", 368, 680),
+      node("r077.groundcover", "groundcover", 368, 856),
+      node("r077.number", "meadow", 368, 1032, { value: maxMeadowBudget }, "Meadow budget"),
       node("r077.dress", "dress", 712, 249),
       node("r077.verify", "verify", 1056, 249),
       node("r077.viewer", "viewer", 1400, 249),
@@ -517,6 +640,13 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
         targetPortId: "woodland",
       },
       {
+        id: "groundcover-to-dress",
+        sourceNodeId: "groundcover",
+        sourcePortId: "groundcover",
+        targetNodeId: "dress",
+        targetPortId: "groundcover",
+      },
+      {
         id: "dress-to-verify",
         sourceNodeId: "dress",
         sourcePortId: "candidate",
@@ -531,6 +661,6 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
         targetPortId: "verified",
       },
     ],
-    viewport: { x: 8, y: 16, zoom: 0.64 },
+    viewport: { x: 8, y: 8, zoom: 0.55 },
   };
 }
