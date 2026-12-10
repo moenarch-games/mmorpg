@@ -12,7 +12,8 @@ export const r077StageKinds = [
   "r077.verify",
   "r077.viewer",
 ] as const;
-export const r077NodeKinds = [...r077StageKinds, "r077.number"] as const;
+export const r077ToolKinds = ["r077.hamlet", "r077.woodland"] as const;
+export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.number"] as const;
 export type R077NodeKind = (typeof r077NodeKinds)[number];
 
 export type R077NodeData = {
@@ -26,8 +27,16 @@ export type R077NodeData = {
   "r077.dress": { vegetationSeed: number; meadowBudget: number };
   "r077.verify": Record<string, never>;
   "r077.viewer": Record<string, never>;
+  "r077.hamlet": { hamletSize: number };
+  "r077.woodland": { woodlandDensity: number; shrubBudget: number };
   "r077.number": { value: number };
 };
+
+export const r077UnwiredDressTools = {
+  hamletSize: 0,
+  woodlandDensity: 100,
+  shrubBudget: 0,
+} as const;
 
 const defaults: R077NodeData = {
   "r077.terrain": { worksSeed: 77, reliefAmplitude: 1 },
@@ -40,6 +49,8 @@ const defaults: R077NodeData = {
   "r077.dress": { vegetationSeed: 733177, meadowBudget: 3200 },
   "r077.verify": {},
   "r077.viewer": {},
+  "r077.hamlet": { hamletSize: 2 },
+  "r077.woodland": { woodlandDensity: r077UnwiredDressTools.woodlandDensity, shrubBudget: 160 },
   "r077.number": { value: 1 },
 };
 
@@ -47,6 +58,9 @@ const maxSeed = 0xffffffff;
 const maxReliefAmplitude = 2;
 const maxForestNormalScale = 2;
 const maxMeadowBudget = 3200;
+const maxHamletSize = 3;
+const maxWoodlandDensity = 100;
+const maxShrubBudget = 400;
 const terrainMaterialOptions = [
   { value: "published", label: "Published material" },
   { value: "rebuild", label: "Rebuild from the material recipe" },
@@ -58,6 +72,8 @@ const artifacts = {
   candidate: "Baked district",
   verified: "Verified district",
   viewer: "Regional viewer",
+  hamlet: "Hamlet plan",
+  woodland: "Woodland plan",
 };
 
 function port(id: keyof typeof artifacts): WorkflowEditorPort {
@@ -74,6 +90,12 @@ function port(id: keyof typeof artifacts): WorkflowEditorPort {
 function inputNumber(id: string, label: string): WorkflowEditorPort {
   return { id, label, type: { kind: "number" }, optional: true, cardinality: { min: 0, max: 1 } };
 }
+
+const optionalDressTools: WorkflowEditorPort[] = r077ToolKinds.map((kind) => ({
+  ...port(kind === "r077.hamlet" ? "hamlet" : "woodland"),
+  optional: true,
+  cardinality: { min: 0, max: 1 },
+}));
 
 function numberField(
   path: string,
@@ -173,6 +195,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     inputs: [
       port("terrain"),
       port("assets"),
+      ...optionalDressTools,
       inputNumber("vegetationSeed", "Vegetation seed"),
       inputNumber("meadowBudget", "Meadow budget"),
     ],
@@ -211,6 +234,49 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     inputs: [port("verified")],
     outputs: [port("viewer")],
   },
+  "r077.hamlet": {
+    id: "r077.hamlet",
+    kind: "r077.hamlet",
+    label: "Plan the hamlet",
+    category: "District tools",
+    data: defaults["r077.hamlet"],
+    inputs: [],
+    outputs: [port("hamlet")],
+    inspectorFields: [
+      numberField(
+        "hamletSize",
+        "Hamlet size",
+        defaults["r077.hamlet"].hamletSize,
+        maxHamletSize,
+        "Number of buildings to add to the outlying hamlet. Set to 0 to omit the hamlet.",
+      ),
+    ],
+  },
+  "r077.woodland": {
+    id: "r077.woodland",
+    kind: "r077.woodland",
+    label: "Plan the woodland",
+    category: "District tools",
+    data: defaults["r077.woodland"],
+    inputs: [],
+    outputs: [port("woodland")],
+    inspectorFields: [
+      numberField(
+        "woodlandDensity",
+        "Woodland density (%)",
+        defaults["r077.woodland"].woodlandDensity,
+        maxWoodlandDensity,
+        "Percentage of the district’s standard woodland density.",
+      ),
+      numberField(
+        "shrubBudget",
+        "Shrub budget",
+        defaults["r077.woodland"].shrubBudget,
+        maxShrubBudget,
+        "Maximum number of shrub placements. Set to 0 to omit shrubs.",
+      ),
+    ],
+  },
   "r077.number": {
     id: "r077.number",
     kind: "r077.number",
@@ -232,6 +298,24 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
 };
 
 export const r077NodeTemplates = r077NodeKinds.map((kind) => templates[kind]);
+
+export function upgradeR077WorkflowDocument<NodeData, EdgeData>(
+  document: WorkflowEditorDocument<NodeData, EdgeData>,
+): WorkflowEditorDocument<NodeData, EdgeData> {
+  const nodes = document.nodes.map((node) => {
+    if (node.kind !== "r077.dress") {
+      return node;
+    }
+    const inputs = node.inputs ?? [];
+    const missing = optionalDressTools.filter(
+      (port) => !inputs.some((input) => input.id === port.id),
+    );
+    return missing.length ? { ...node, inputs: [...inputs, ...missing] } : node;
+  });
+  return nodes.some((node, index) => node !== document.nodes[index])
+    ? { ...document, nodes }
+    : document;
+}
 
 function numberValue(value: unknown, label: string, max: number, integer = false, min = 0): number {
   if (
@@ -293,6 +377,18 @@ const decoders: {
   }),
   "r077.verify": () => ({}),
   "r077.viewer": () => ({}),
+  "r077.hamlet": (data) => ({
+    hamletSize: numberValue(data.hamletSize, "Hamlet size", maxHamletSize, true),
+  }),
+  "r077.woodland": (data) => ({
+    woodlandDensity: numberValue(
+      data.woodlandDensity,
+      "Woodland density",
+      maxWoodlandDensity,
+      true,
+    ),
+    shrubBudget: numberValue(data.shrubBudget, "Shrub budget", maxShrubBudget, true),
+  }),
   "r077.number": (data) => ({ value: numberValue(data.value, "Value", maxSeed) }),
 };
 
@@ -311,7 +407,7 @@ export function readR077NodeData<Kind extends R077NodeKind>(
   }
   const resolved: Record<string, unknown> = { ...defaults[kind], ...data };
   for (const port of templates[kind].inputs ?? []) {
-    if (port.optional && inputs[port.id] !== undefined) {
+    if (port.optional && port.type.kind === "number" && inputs[port.id] !== undefined) {
       resolved[port.id] = inputs[port.id];
     }
   }
@@ -342,12 +438,14 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
   return {
     nodes: [
       node("r077.number", "relief", 24, 96, { value: 1 }, "Relief amplitude"),
-      node("r077.number", "meadow", 368, 608, { value: maxMeadowBudget }, "Meadow budget"),
-      node("r077.terrain", "terrain", 368, 82),
-      node("r077.assets", "assets", 368, 355),
-      node("r077.dress", "dress", 712, 190),
-      node("r077.verify", "verify", 1056, 190),
-      node("r077.viewer", "viewer", 1400, 190),
+      node("r077.number", "meadow", 368, 856, { value: maxMeadowBudget }, "Meadow budget"),
+      node("r077.terrain", "terrain", 368, 30),
+      node("r077.assets", "assets", 368, 267),
+      node("r077.hamlet", "hamlet", 368, 504),
+      node("r077.woodland", "woodland", 368, 680),
+      node("r077.dress", "dress", 712, 249),
+      node("r077.verify", "verify", 1056, 249),
+      node("r077.viewer", "viewer", 1400, 249),
     ],
     edges: [
       {
@@ -379,6 +477,20 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
         targetPortId: "assets",
       },
       {
+        id: "hamlet-to-dress",
+        sourceNodeId: "hamlet",
+        sourcePortId: "hamlet",
+        targetNodeId: "dress",
+        targetPortId: "hamlet",
+      },
+      {
+        id: "woodland-to-dress",
+        sourceNodeId: "woodland",
+        sourcePortId: "woodland",
+        targetNodeId: "dress",
+        targetPortId: "woodland",
+      },
+      {
         id: "dress-to-verify",
         sourceNodeId: "dress",
         sourcePortId: "candidate",
@@ -393,6 +505,6 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
         targetPortId: "verified",
       },
     ],
-    viewport: { x: 8, y: 24, zoom: 0.72 },
+    viewport: { x: 8, y: 16, zoom: 0.64 },
   };
 }

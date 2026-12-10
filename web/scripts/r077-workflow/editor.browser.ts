@@ -95,6 +95,13 @@ try {
     steps: 12,
   });
   await offline.mouse.up();
+  await offline.getByRole("button", { name: "Plan the hamlet", exact: true }).click();
+  const hamletSize = offline.getByLabel("Hamlet size *", { exact: true });
+  assert.equal(await hamletSize.inputValue(), "2");
+  await hamletSize.fill("3");
+  await offline.getByRole("button", { name: "Apply", exact: true }).click();
+  await offline.getByRole("button", { name: "Plan the woodland", exact: true }).click();
+  assert.equal(await offline.getByLabel("Shrub budget *", { exact: true }).inputValue(), "160");
   const downloading = offline.waitForEvent("download");
   await offline.getByRole("button", { name: "Save workflow" }).click();
   const download = await downloading;
@@ -105,6 +112,10 @@ try {
     1.25,
   );
   assert.ok(file.document.edges.some((edge: { id: string }) => edge.id === "relief-to-terrain"));
+  assert.equal(
+    file.document.nodes.find((node: { id: string }) => node.id === "hamlet").data.hamletSize,
+    3,
+  );
   assert.ok(
     file.document.edges.some(
       (edge: { sourceNodeId: string; targetNodeId: string; targetPortId: string }) =>
@@ -140,6 +151,41 @@ try {
   assert.ok(polls >= 2);
   assert.deepEqual((submitted as typeof file).document, file.document);
 
+  // Older drafts did not define these optional ports at all.
+  const legacy = JSON.parse(saved.toString());
+  const tools = new Set(["hamlet", "woodland"]);
+  legacy.document.nodes = legacy.document.nodes.filter(
+    (node: { id: string }) => !tools.has(node.id),
+  );
+  legacy.document.edges = legacy.document.edges.filter(
+    (edge: { sourceNodeId: string }) => !tools.has(edge.sourceNodeId),
+  );
+  const dress = legacy.document.nodes.find((node: { id: string }) => node.id === "dress");
+  dress.inputs = dress.inputs.filter((port: { id: string }) => !tools.has(port.id));
+  await online.getByLabel("Workflow file").setInputFiles({
+    name: "legacy.workflow.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(legacy)),
+  });
+  await online.getByRole("status").filter({ hasText: "Opened legacy.workflow.json." }).waitFor();
+  await online
+    .getByRole("button", { name: "Connect to Dress the district Hamlet plan", exact: true })
+    .waitFor();
+  const downloadingLegacy = online.waitForEvent("download");
+  await online.getByRole("button", { name: "Save workflow" }).click();
+  const upgraded = JSON.parse(await readFile((await (await downloadingLegacy).path())!, "utf8"));
+  assert.deepEqual(upgraded.document.edges, legacy.document.edges);
+  assert.deepEqual(
+    upgraded.document.nodes
+      .find((node: { id: string }) => node.id === "dress")
+      .inputs.filter((port: { id: string }) => tools.has(port.id))
+      .map((port: { id: string; optional: boolean }) => [port.id, port.optional]),
+    [
+      ["hamlet", true],
+      ["woodland", true],
+    ],
+  );
+
   const mobile = await browser.newPage({
     offline: true,
     viewport: { width: 390, height: 844 },
@@ -159,7 +205,7 @@ try {
   assert.ok(await mobile.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);
   console.log(
-    "WorkflowWorkbench inspector edit, native rewiring, save and reopen, same-origin run controls, and mobile inspection passed.",
+    "WorkflowWorkbench inspector edit, native rewiring, legacy import, same-origin run controls, and mobile inspection passed.",
   );
 } finally {
   await browser.close();
