@@ -2,6 +2,7 @@
 
 from base64 import b64decode
 from collections import defaultdict
+import json
 import unittest
 from unittest.mock import patch
 
@@ -41,6 +42,14 @@ class VergeTests(unittest.TestCase):
                 self.rows[path].extend(placements.tolist())
 
         self.grid, self.land, self.surface, self.Scene = grid, land, surface, Scene
+
+    def test_cli_and_graph_numeric_scales_serialize_identically(self):
+        surface = Surface(self.grid, None)
+        region = Polygon(self.grid["rings"][0])
+        def field_text(scale):
+            field, _ = terrain_grass_field(surface, region, {}, GrassProfile(patch_scale=scale))
+            return json.dumps(field)
+        self.assertEqual(field_text(1), field_text(1.0))
 
     def test_patch_roots_follow_ground_and_leave_water_and_access_clear(self):
         grid, land, surface, Scene = self.grid, self.land, self.surface, self.Scene

@@ -149,4 +149,4 @@ def terrain_grass_field(surface, ground, grass, profile):
             tiles.append({"x": x0, "z": z0, "size": size, "samples": samples,
                           "heights": b64encode(height.tobytes()).decode("ascii"),
                           "coverage": b64encode(packed.tobytes()).decode("ascii")})
-    return {"version": 1, "species": list(FIELD_SPECIES), "patchScale": profile.patch_scale, "tiles": tiles}, counts
+    return {"version": 1, "species": list(FIELD_SPECIES), "patchScale": float(profile.patch_scale), "tiles": tiles}, counts
