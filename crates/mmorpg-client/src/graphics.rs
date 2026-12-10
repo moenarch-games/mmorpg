@@ -6973,60 +6973,6 @@ mod tests {
             println!("combat HUD changed {shown} GPU pixels, half the mana {drained}");
         });
     }
-
-    #[test]
-    #[ignore = "requires a GPU; scripts/smoke-native.py runs this explicitly"]
-    fn projected_health_bars_change_gpu_pixels() {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let content = greyhaven_vale::content();
-            let mut zone =
-                ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
-            zone.add_player(1).unwrap();
-            let mut state = zone.snapshot().unwrap();
-            state.players[0].position = mmorpg_core::physics::from_units([0, 90, -2_000]);
-            state.creatures[0].position = mmorpg_core::physics::from_units([180, 45, -1_700]);
-            let scenery = greyhaven_vale_scenery();
-            let world = WorldScene::new(&scenery);
-            let now = Instant::now();
-            let mut frames = Vec::new();
-            for damaged in [false, true] {
-                let mut checkpoint = state.clone();
-                if damaged {
-                    checkpoint.creatures[0].health /= 2;
-                }
-                let restored =
-                    ZoneSimulation::from_snapshot(checkpoint, Arc::clone(&content)).unwrap();
-                let projection = restored.snapshot_for_player(1).unwrap();
-                assert!(projection.entities.iter().any(|entity| {
-                    entity.entity()
-                        == mmorpg_core::EntityRef::Creature(state.creatures[0].creature_id)
-                        && entity.health_percent == if damaged { 50 } else { 100 }
-                }));
-                let mut presentation =
-                    Presentation::new(1, scenery.clone(), Arc::clone(&content), now).unwrap();
-                presentation.push(projection, now).unwrap();
-                let view = presentation.camera_view(&mut OrbitCamera::default(), &world, now);
-                let frame = world.frame(0.0, false, view.eye, None);
-                let units = presentation.unit_draws(now, view);
-                let pixels = offscreen_frame_pixels(&frame, &units, view).await.unwrap();
-                save_smoke_frame(if damaged { "damaged.ppm" } else { "full.ppm" }, &pixels);
-                frames.push(pixels);
-            }
-            let changed = frames[0]
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .zip(frames[1].as_chunks::<4>().0)
-                .filter(|(full, damaged)| full != damaged)
-                .count();
-            assert!(
-                changed >= 10,
-                "projected damage must visibly shorten the bar: {changed} pixels"
-            );
-            println!("projected creature damage changed {changed} GPU pixels");
-        });
-    }
 }
 
 #[cfg(test)]

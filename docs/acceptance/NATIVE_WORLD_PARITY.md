@@ -136,9 +136,9 @@ The actual-window pointer fixture now supplies its same wall, roof and triangle
 through `WorldScene.additional_draws`, with identical positions, dimensions and
 triangle winding; the projection of pointer coordinates uses the same grounded
 session camera as App. Existing occlusion assertions remain unchanged. The
-existing `projected_health_bars_change_gpu_pixels` test now renders actual
-`unit_draws` through `offscreen_frame_pixels`; its pixel-change assertion is
-unchanged.
+`projected_health_bars_change_gpu_pixels` test that rendered `unit_draws`
+through `offscreen_frame_pixels` was removed with the world health bars
+(#1651); its nameplate successor is #1860.
 
 `cargo test -p mmorpg-client --test presentation native_presentation_resources:: --locked`
 checks dynamic Barrier radius geometry with Weak resource handles: old unused

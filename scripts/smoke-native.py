@@ -55,6 +55,9 @@ def main():
         ], cwd=root, env=environment, check=True, timeout=1800)
         return
     subprocess.run(["cargo", "build", "--locked", "-p", "mmorpg-client", "-p", "mmorpg-game-server"], cwd=root, check=True, timeout=600)
+    # The GPU tests below run under 120 s limits each; compile their binaries first, so the limits bound the runs.
+    subprocess.run(["cargo", "test", "--locked", "-p", "mmorpg-client", "--lib", "--test", "client", "--no-run"],
+                   cwd=root, check=True, timeout=1800)
     metadata = json.loads(subprocess.check_output(["cargo", "metadata", "--no-deps", "--locked", "--format-version", "1"], cwd=root, timeout=30))
     suffix = ".exe" if os.name == "nt" else ""
     binaries = Path(metadata["target_directory"]) / "debug"
@@ -76,7 +79,8 @@ def main():
         with (directory / "server.log").open("w+") as log:
             server = subprocess.Popen([str(binaries / f"mmorpg-zone-host{suffix}")], cwd=root, env=environment, stdout=log, stderr=log)
             try:
-                deadline = time.monotonic() + 10
+                # The debug host builds Greyhaven's zone before /readyz answers: 11.8 s on the dev machine (2026-12-10).
+                deadline = time.monotonic() + 60
                 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 while True:
                     if server.poll() is not None:
@@ -92,10 +96,7 @@ def main():
                     time.sleep(0.05)
                 command = [str(binaries / f"mmorpg-client{suffix}"), "--url", f"https://127.0.0.1:{port}/game/matches/zone-1", "--certificate", str(certificate)]
                 client_step(root, [*command, "--smoke"], "native client --smoke", args.client_timeout)
-                subprocess.run([
-                    "cargo", "test", "--locked", "-p", "mmorpg-client", "--lib",
-                    "projected_health_bars_change_gpu_pixels", "--", "--ignored", "--nocapture",
-                ], cwd=root, check=True, timeout=120)
+                # The world health-bar pixel check went with the world bars (#1651); its nameplate successor is #1860.
                 subprocess.run([
                     "cargo", "test", "--locked", "-p", "mmorpg-client", "--lib",
                     "the_projected_combat_hud_changes_gpu_pixels", "--", "--ignored", "--nocapture",
