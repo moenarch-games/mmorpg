@@ -60,6 +60,26 @@ describe("combat sandbox playback (#1784)", () => {
     }
   }, 60_000);
 
+  test("retained blade contacts survive seeks and do not leak from the future", () => {
+    const json = sparred(700);
+    const playback = new SandboxPlayback(new wasm.SandboxReplay(json), json, () => 0);
+    try {
+      expect(JSON.parse(playback.hitContacts())).toEqual([]);
+      playback.seek(playback.end);
+      playback.advance(0);
+      const end = JSON.parse(playback.hitContacts()) as unknown[];
+      expect(end.length).toBeGreaterThan(0);
+      playback.seek(playback.start);
+      playback.advance(0);
+      expect(JSON.parse(playback.hitContacts())).toEqual([]);
+      playback.seek(playback.end);
+      playback.advance(0);
+      expect(JSON.parse(playback.hitContacts())).toEqual(end);
+    } finally {
+      playback.dispose();
+    }
+  }, 60_000);
+
   test("a recording that no longer reproduces stops before the tick and says why", () => {
     const json = sparred(200);
     const recording = JSON.parse(json) as { digests: string };

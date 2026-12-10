@@ -214,6 +214,10 @@ impl Units {
         self.presenter.set_hit_marks(kept);
     }
 
+    pub fn replace_hit_marks(&mut self, events: &[mmorpg_core::ZoneEvent]) {
+        self.presenter.replace_hit_marks(events);
+    }
+
     /// The graphics preset's level-of-detail bias, for the monsters' levels (#1704).
     pub fn set_lod_bias(&mut self, bias: f64) {
         self.presenter.set_lod_bias(bias);

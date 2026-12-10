@@ -573,6 +573,11 @@ impl UnitPresenter {
         self.effects.keep_hits(kept);
     }
 
+    /// The verified replay's retained contacts through its current tick.
+    pub fn replace_hit_marks(&mut self, events: &[ZoneEvent]) {
+        self.effects.replace_hit_marks(events);
+    }
+
     /// Whether the body overlay is shown.
     #[must_use]
     pub const fn body_overlay(&self) -> bool {

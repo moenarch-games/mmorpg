@@ -328,7 +328,7 @@ export class WorldView {
   /** Models loaded so far with their clip lengths, replayed into each new presenter. */
   readonly #loadedModels: [ImportedModelKind, [string, number][], string | null][] = [];
   /** The shared unit presenter (#184) of the current viewer. */
-  #units: { viewerId: number; units: SharedUnits; pushed: ProjectionView | null; residents: boolean; kitPlatforms: boolean; effectKits: boolean } | null = null;
+  #units: { viewerId: number; units: SharedUnits; pushed: ProjectionView | null; replayMarks: ProjectionView | null; residents: boolean; kitPlatforms: boolean; effectKits: boolean } | null = null;
   /** Combat sounds (#447), once the bundle loaded; silent until then. */
   #sound: WorldSound | null = null;
   #audioPreferences: AudioPreferences | null = null;
@@ -1305,7 +1305,10 @@ export class WorldView {
   setHitMarks(kept: boolean): void {
     if (this.#hitMarks === kept) { return; }
     this.#hitMarks = kept;
-    this.#units?.units.setHitMarks(kept);
+    if (this.#units) {
+      this.#units.units.setHitMarks(kept);
+      this.#units.replayMarks = null;
+    }
   }
 
   /** Shows or hides each unit's authoritative body over its model (#39); kept for every later presenter. */
@@ -1481,7 +1484,7 @@ export class WorldView {
       if (this.#hitMarks) { units.setHitMarks(true); }
       if (this.#trainingGeometry) { units.setTrainingGeometry(true); }
       units.setLodBias(this.#lodBias);
-      this.#units = { viewerId: projection.viewerId, units, pushed: null, residents: false, kitPlatforms: false, effectKits: false };
+      this.#units = { viewerId: projection.viewerId, units, pushed: null, replayMarks: null, residents: false, kitPlatforms: false, effectKits: false };
     }
     const units = this.#units.units;
     const combat = source.combatOverlay?.();
@@ -1517,6 +1520,13 @@ export class WorldView {
     const pushed = this.#units.pushed;
     // The join projection (and a paused source's) reaches the presenter without an advance.
     if (this.#units.pushed !== projection) { this.#pushProjection(units, projection); }
+    // A replay can seek past any number of contact events. Replace only its retained marks
+    // from the verified tick's prefix, once per projection or after toggling the marks.
+    const playback = source.playback?.();
+    if (!this.#gpuDrawn && this.#hitMarks && playback && this.#units.replayMarks !== projection) {
+      units.replaceHitMarks(playback.hitContacts());
+      this.#units.replayMarks = projection;
+    }
     // A unit whose art no area named (a sandbox spawn) fetches it where it stands (#1821).
     if (this.#units.pushed !== pushed || frame.received.length > 0) {
       const wanted = units.unloadedArt();

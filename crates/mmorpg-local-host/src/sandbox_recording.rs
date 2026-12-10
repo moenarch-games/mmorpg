@@ -17,7 +17,7 @@
 //! `advance_tick`, and the host's own sandbox settlement is mirrored exactly (moves refused,
 //! except the trainee's leave that ended a recording).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use mmorpg_core::sandbox::SandboxMove;
@@ -533,6 +533,13 @@ pub struct Mismatch {
     pub reason: String,
 }
 
+/// A verified restore point also remembers the bounded contact history of its prefix.
+/// Neither the history nor the checkpoint changes canonical state or the recording format.
+struct RestorePoint {
+    bytes: Vec<u8>,
+    contacts: VecDeque<ZoneEvent>,
+}
+
 /// A recording played back (#1784): a private sandbox zone restored from the recording's start
 /// and driven by its commands, every tick checked against the recorded digest.
 pub struct Replay {
@@ -543,7 +550,9 @@ pub struct Replay {
     /// The next recorded command to apply.
     next: usize,
     /// Canonical snapshots every [`CHECKPOINT_TICKS`] from the start, by tick.
-    restore: BTreeMap<u64, Vec<u8>>,
+    restore: BTreeMap<u64, RestorePoint>,
+    contact_limit: usize,
+    contacts: VecDeque<ZoneEvent>,
     mismatch: Option<Mismatch>,
 }
 
@@ -551,6 +560,12 @@ impl Replay {
     /// Prepares `recording` for playback at its first tick. Fails for a recording of another
     /// protocol or content, or a malformed one.
     pub fn new(recording: Recording) -> Result<Self, String> {
+        Self::with_contact_history(recording, 0)
+    }
+
+    /// The same verified replay, retaining at most `limit` confirmed contacts for inspection.
+    /// The presentation caller supplies its existing display limit; zero disables history.
+    pub fn with_contact_history(recording: Recording, limit: usize) -> Result<Self, String> {
         if recording.protocol_id != PROTOCOL_ID {
             return Err(format!(
                 "the recording's commands are protocol {:#08x}, this build reads {PROTOCOL_ID:#08x}",
@@ -589,7 +604,13 @@ impl Replay {
             return Err("the recording's start does not match its first digest".to_owned());
         }
         let mut restore_points = BTreeMap::new();
-        restore_points.insert(recording.start_tick, recording.start.clone());
+        restore_points.insert(
+            recording.start_tick,
+            RestorePoint {
+                bytes: recording.start.clone(),
+                contacts: VecDeque::new(),
+            },
+        );
         Ok(Self {
             recording,
             digests,
@@ -597,6 +618,8 @@ impl Replay {
             zone,
             next: 0,
             restore: restore_points,
+            contact_limit: limit,
+            contacts: VecDeque::new(),
             mismatch: None,
         })
     }
@@ -637,6 +660,12 @@ impl Replay {
             })
     }
 
+    /// Confirmed contacts through the current verified tick, oldest first. Seeking restores
+    /// the checkpoint's prefix before re-simulating; future or failing ticks never leak in.
+    pub fn contacts(&self) -> impl Iterator<Item = ZoneEvent> + '_ {
+        self.contacts.iter().copied()
+    }
+
     /// How many restore points it holds: bounded by the recording's length.
     #[must_use]
     pub fn restore_points(&self) -> usize {
@@ -674,12 +703,13 @@ impl Replay {
 
     /// Restores the latest restore point at or before `tick`.
     fn restore_before(&mut self, tick: u64) -> Result<(), String> {
-        let (&at, bytes) = self
+        let (&at, point) = self
             .restore
             .range(..=tick)
             .next_back()
             .ok_or("no restore point precedes the tick")?;
-        self.zone = restore(bytes, &self.content)?;
+        self.zone = restore(&point.bytes, &self.content)?;
+        self.contacts.clone_from(&point.contacts);
         if self.zone.current_tick() != at {
             return Err("a restore point is at the wrong tick".to_owned());
         }
@@ -726,8 +756,22 @@ impl Replay {
                 "the canonical digest is {actual:016x}, the recording has {expected:016x}"
             ));
         }
+        // Only a tick whose canonical digest matched may contribute a kept contact.
+        if self.contact_limit > 0 {
+            for &event in self.zone.player_events(self.recording.viewer) {
+                if matches!(event, ZoneEvent::StrikeContact { .. }) {
+                    if self.contacts.len() == self.contact_limit {
+                        self.contacts.pop_front();
+                    }
+                    self.contacts.push_back(event);
+                }
+            }
+        }
         if (tick - self.recording.start_tick).is_multiple_of(CHECKPOINT_TICKS) {
-            self.restore.entry(tick).or_insert(bytes);
+            self.restore.entry(tick).or_insert_with(|| RestorePoint {
+                bytes,
+                contacts: self.contacts.clone(),
+            });
         }
         Ok(())
     }
@@ -871,6 +915,48 @@ mod tests {
         assert_eq!(super::canonical(replay.zone()).unwrap(), end);
         // A budget moves only so far.
         assert!(!replay.seek(3, 0).unwrap() || replay.tick() == 3);
+    }
+
+    #[test]
+    fn retained_contacts_follow_the_verified_tick_not_the_seek_path() {
+        let (host, _, _) = fight(2 * CHECKPOINT_TICKS + 77);
+        let recording = host.sandbox_recording().unwrap();
+        let mut sequential = Replay::new(recording.clone()).unwrap();
+        let mut expected = VecDeque::new();
+        // Compare with raw authoritative events, without relying on the history implementation.
+        while sequential.tick() < recording.end_tick {
+            assert!(sequential.seek(sequential.tick() + 1, 1).unwrap());
+            for &event in sequential.zone().player_events(recording.viewer) {
+                if matches!(event, ZoneEvent::StrikeContact { .. }) {
+                    if expected.len() == 3 {
+                        expected.pop_front();
+                    }
+                    expected.push_back(event);
+                }
+            }
+        }
+        assert!(
+            !expected.is_empty(),
+            "the recording must contain blade contacts"
+        );
+        let mut jumped = Replay::with_contact_history(recording.clone(), 3).unwrap();
+        assert!(jumped.seek(recording.end_tick, u32::MAX).unwrap());
+        assert_eq!(
+            jumped.contacts().collect::<Vec<_>>(),
+            expected.iter().copied().collect::<Vec<_>>()
+        );
+        assert!(jumped.seek(recording.start_tick, u32::MAX).unwrap());
+        assert_eq!(jumped.contacts().count(), 0);
+        assert!(
+            jumped
+                .seek(recording.start_tick + CHECKPOINT_TICKS, u32::MAX)
+                .unwrap()
+        );
+        assert!(jumped.seek(recording.end_tick, u32::MAX).unwrap());
+        assert_eq!(
+            jumped.contacts().collect::<Vec<_>>(),
+            expected.into_iter().collect::<Vec<_>>()
+        );
     }
 
     #[test]

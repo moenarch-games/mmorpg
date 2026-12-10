@@ -842,7 +842,12 @@ impl SandboxReplay {
     #[wasm_bindgen(constructor)]
     pub fn new(recording: &str) -> Result<SandboxReplay, JsError> {
         let recording = sandbox_recording::Recording::parse(recording)
-            .and_then(sandbox_recording::Replay::new)
+            .and_then(|recording| {
+                sandbox_recording::Replay::with_contact_history(
+                    recording,
+                    mmorpg_presentation::units::effects::MAX_KEPT,
+                )
+            })
             .map_err(|error| JsError::new(&error))?;
         Ok(Self {
             replay: recording,
@@ -920,6 +925,14 @@ impl SandboxReplay {
         mmorpg_protocol::pack_snapshot(&snapshot)
             .map(|packed| packed.payload)
             .map_err(|error| JsError::new(&format!("{error:?}")))
+    }
+
+    /// Bounded confirmed contacts from verified replay ticks. Reuse the projection event DTO;
+    /// these are retained inspection marks, not a second projection or a network message.
+    #[wasm_bindgen(js_name = hitContacts)]
+    pub fn hit_contacts(&self) -> String {
+        let contacts: Vec<_> = self.replay.contacts().map(wire::ZoneEvent::from).collect();
+        serde_json::json!(contacts).to_string()
     }
 
     /// The hit geometry at the tick it stands at, for the hitbox overlay and stick figures.
@@ -1721,6 +1734,20 @@ impl UnitPresenter {
     #[wasm_bindgen(js_name = setHitMarks)]
     pub fn set_hit_marks(&mut self, kept: bool) {
         self.0.set_hit_marks(kept);
+    }
+
+    /// Sets only retained debug marks from a verified replay's existing event DTOs.
+    #[wasm_bindgen(js_name = replaceHitMarks)]
+    pub fn replace_hit_marks(&mut self, history: &str) -> Result<(), JsError> {
+        let events: Vec<wire::ZoneEvent> =
+            serde_json::from_str(history).map_err(|error| JsError::new(&error.to_string()))?;
+        let contacts: Vec<_> = events
+            .into_iter()
+            .filter(|event| matches!(event, wire::ZoneEvent::StrikeContact { .. }))
+            .map(Into::into)
+            .collect();
+        self.0.replace_hit_marks(&contacts);
+        Ok(())
     }
 
     /// The graphics preset's level-of-detail bias (#1704): a larger one draws the monsters'
