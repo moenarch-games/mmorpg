@@ -1,4 +1,6 @@
-import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh } from 'three';
+import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping } from 'three';
+import { Sky } from 'three/examples/jsm/objects/Sky.js';
+import { applyGroundSampling } from './ground';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
@@ -22,6 +24,23 @@ async function explore() {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const scene = new Scene();
   scene.background = new Color(0xe0e5df);
+  const sky = new Sky();
+  sky.scale.setScalar(8000);
+  sky.material.uniforms.turbidity!.value = 7;
+  sky.material.uniforms.rayleigh!.value = 3;
+  sky.material.uniforms.cloudCoverage!.value = .15;
+  sky.material.uniforms.mieCoefficient!.value = .006;
+  sky.material.uniforms.mieDirectionalG!.value = .8;
+  sky.material.uniforms.sunPosition!.value.set(-.7, .3, .6).normalize();
+  scene.add(sky);
+  const haze = new Fog(0xbcc9c1, 550, 5000);
+  const atmosphere = (inside: boolean) => {
+    sky.visible = !inside;
+    scene.fog = inside ? null : haze;
+    renderer.toneMapping = inside ? NoToneMapping : ACESFilmicToneMapping;
+    renderer.toneMappingExposure = inside ? 1 : .65;
+  };
+  atmosphere(false);
   scene.add(new HemisphereLight(0xfff2d9, 0x8c9383, 1.65));
   const sunlight = new DirectionalLight(0xffe6bf, 2.45);
   sunlight.position.set(-0.7, 1.0, 0.6);
@@ -43,27 +62,30 @@ async function explore() {
   const clipEntries = await Promise.all(Object.entries(clips).map(async ([sex, bytes]) =>
     [sex, (await loader.parseAsync(decode(bytes).buffer, '')).animations] as const));
   const animations = new Map(clipEntries);
-  const forest: InstancedMesh[] = [];
+  const forest: { mesh: InstancedMesh; meadow: boolean }[] = [];
   region.traverse(object => {
     object.castShadow = true;
     object.receiveShadow = true;
     let ancestor: typeof object | null = object;
-    let woodland = false;
+    let woodland = false, meadow = false;
     while (ancestor && ancestor !== region) {
+      if (/meadow verge/i.test(ancestor.name)) { woodland = true; meadow = true; break; }
       if (/broadleaf|conifer|old-growth|understory/i.test(ancestor.name)) { woodland = true; break; }
       ancestor = ancestor.parent;
     }
     if (object instanceof InstancedMesh && woodland) {
       object.computeBoundingSphere();
       object.frustumCulled = true;
-      forest.push(object);
+      forest.push({ mesh: object, meadow });
     }
   });
+  applyGroundSampling(region);
   scene.add(region);
   const camera = new PerspectiveCamera(43, 1, 0.35, 9000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.maxPolarAngle = Math.PI * 0.49;
-  controls.minDistance = 3;
+  controls.minDistance = 1.5;
+  controls.enablePan = false;
   controls.maxDistance = 5500;
   const eyeHeight = new Vector3(0, 1.65, 0);
   const altitude = document.querySelector<HTMLSelectElement>('#altitude')!;
@@ -94,7 +116,7 @@ async function explore() {
   }
   const people = townResidents(region, district.residents, animations);
   const showConversation = conversations(district);
-  choices('District', [['Town square','town'],['Cave mouth','mouth'],['Inside the cave','chamber'],['Hill summit','summit']]);
+  choices('District', [['Town square','town'],['Town overview','town-overview'],['Cave mouth','mouth'],['Inside the cave','chamber'],['Hill summit','summit']]);
   choices('Residents', people.map(({person}) => [person.name + ' · ' + person.role, person.id]));
   select.add(new Option('Spline detail', 'bend'));
   for (const site of candidate.sites) {
@@ -118,14 +140,20 @@ async function explore() {
   const progress = document.querySelector<HTMLElement>('#tour-progress')!;
   const station = document.querySelector<HTMLInputElement>('#station')!;
   const mileage = document.querySelector<HTMLOutputElement>('#mileage')!;
-  station.oninput = () => { distance = station.valueAsNumber; previous = performance.now(); };
+  station.oninput = () => { distance = station.valueAsNumber; previous = performance.now(); if (!moving) lookAlongRoute(); };
+  document.querySelector<HTMLButtonElement>('#walk-back')!.onclick = () => stepRoute(-3);
+  document.querySelector<HTMLButtonElement>('#walk-forward')!.onclick = () => stepRoute(3);
   let destination = '';
   let tourLabel = 'Follow haul track';
   let active = routes[0];
   const draw = () => {
-    for (const tile of forest) {
-      const centre = tile.boundingSphere?.center.clone().applyMatrix4(tile.matrixWorld);
-      tile.castShadow = !!centre && camera.position.distanceToSquared(centre) < 280 ** 2;
+    sky.position.copy(camera.position);
+    for (const {mesh, meadow} of forest) {
+      const centre = mesh.boundingSphere?.center.clone().applyMatrix4(mesh.matrixWorld);
+      const distance2 = centre ? camera.position.distanceToSquared(centre) : Infinity;
+      // Account for tile radius so nearby grass at the edge does not disappear.
+      if (meadow) mesh.visible = distance2 < (60 + (mesh.boundingSphere?.radius ?? 0)) ** 2;
+      mesh.castShadow = distance2 < (meadow ? 75 : 280) ** 2;
     }
     renderer.render(scene, camera);
   };
@@ -134,24 +162,65 @@ async function explore() {
   let moving = false;
   let previous = 0;
   let frame = 0;
-  function place(target: Vector3, offset: Vector3) {
-    const span = Math.max(50, Math.min(1400, offset.length()));
+  const sunDirection = new Vector3(-.7, 1, .6);
+  function lightAt(target: Vector3, span: number) {
     const shadow = sunlight.shadow.camera;
     shadow.left = shadow.bottom = -span;
     shadow.right = shadow.top = span;
     shadow.far = span * 6;
     shadow.updateProjectionMatrix();
     sunlight.target.position.copy(target);
-    sunlight.position.copy(target).addScaledVector(new Vector3(-.7, 1, .6), span * 2);
+    sunlight.position.copy(target).addScaledVector(sunDirection, span * 2);
+  }
+  function place(target: Vector3, offset: Vector3) {
+    lightAt(target, Math.max(50, Math.min(1400, offset.length())));
     controls.target.copy(target);
     camera.position.copy(target).add(offset);
     controls.update();
   }
   function stop() {
-    progress.hidden = true;
     moving = false;
     cancelAnimationFrame(frame);
     travel.textContent = tourLabel;
+  }
+  function inCaveRoute() {
+    return active === passage || active === fromTown && distance >= fromTown.length - passage.length - 4 ||
+      active === toTown && distance < passage.length + 4;
+  }
+  function lookAlongRoute(reverse = false) {
+    if (!active) return;
+    atmosphere(inCaveRoute());
+    const eye = active.at(distance).add(eyeHeight);
+    let ahead = active.at(reverse ? Math.max(0, distance - 4) : Math.min(active.length, distance + 4));
+    if (ahead.distanceToSquared(active.at(distance)) < .01) {
+      const back = active.at(Math.max(0, distance - 4));
+      ahead = active.at(distance).multiplyScalar(2).sub(back);
+    }
+    // Look slightly down from human eye height so the immediate walking surface is visible.
+    ahead.y += 0.9;
+    lightAt(ahead, 50);
+    controls.target.copy(ahead);
+    camera.position.copy(eye);
+    camera.lookAt(ahead);
+    controls.update();
+    draw();
+  }
+  function stepRoute(metres: number) {
+    if (!active) return;
+    if (moving) stop();
+    distance = Math.min(active.length, Math.max(0, distance + metres));
+    station.value = String(distance);
+    mileage.value = Math.round(distance) + ' / ' + Math.round(active.length) + ' m';
+    progress.hidden = false;
+    lookAlongRoute();
+  }
+  function showRoute() {
+    if (!active) { progress.hidden = true; return; }
+    distance = 0;
+    station.max = String(active.length);
+    station.value = '0';
+    mileage.value = '0 / ' + Math.round(active.length) + ' m';
+    progress.hidden = false;
   }
   const compare = document.querySelector<HTMLButtonElement>('#open-fit')!;
   function focus() {
@@ -160,9 +229,11 @@ async function explore() {
     tourLabel = 'Follow haul track';
     travel.disabled = false;
     stop();
+    progress.hidden = true;
     showConversation(select.value);
+    atmosphere(select.value === 'chamber');
     const resident = people.find(p => p.person.id === select.value);
-    const districtView = ['town', 'mouth', 'summit', 'chamber'].includes(select.value) || resident;
+    const districtView = ['town', 'town-overview', 'mouth', 'summit', 'chamber'].includes(select.value) || resident;
     if (districtView) {
       const [dx, dz] = cave.direction;
       if (select.value === 'mouth') {
@@ -185,13 +256,23 @@ async function explore() {
           const face = resident.node.rotation.y;
           place(resident.node.position.clone().add(new Vector3(0, 1, 0)), new Vector3(Math.sin(face + .28)*4.5, 1.3, Math.cos(face + .28)*4.5));
           status.textContent = resident.person.name + ' has stopped to talk.';
-        } else {
+        } else if (select.value === 'town-overview') {
           place(new Vector3(town.x, town.height + 2, town.z + 8), new Vector3(36, 34, 43));
+          status.textContent = 'Town and surrounding streets';
+        } else {
           status.textContent = town.buildings.length + ' buildings · ' + people.length + ' residents · ' + (fromTown.length / 1000).toFixed(2) + ' km to the cave by road';
         }
         active = fromTown; destination = 'chamber'; tourLabel = 'Walk from town to the cave';
       }
       travel.textContent = tourLabel;
+      if (!resident) showRoute();
+      if (select.value === 'town' && active) {
+        // Start just beyond the busy square on the connected street, clear of residents.
+        distance = Math.min(28, active.length);
+        station.value = String(distance);
+        mileage.value = Math.round(distance) + ' / ' + Math.round(active.length) + ' m';
+        lookAlongRoute(true);
+      }
       draw();
       return;
     }
@@ -212,6 +293,7 @@ async function explore() {
       const size = b.getSize(new Vector3()).length();
       place(b.getCenter(new Vector3()), new Vector3(.3, 1, .6).multiplyScalar(Math.max(100, size)));
       status.textContent = 'Haul track · ' + Math.round(active.length) + ' m';
+      showRoute();
     } else {
       place(middle, overviewOffset());
       status.textContent = (candidate.areaM2 / 1e6).toFixed(3) + ' km² · ' + candidate.sites.length + ' workings';
@@ -233,15 +315,17 @@ async function explore() {
       }
       select.value = 'track-' + nearest;
     }
+    const startingRoute = active;
+    const startingDistance = distance;
     focus();
     if (!active) return;
     document.querySelector<HTMLElement>('#conversation')!.hidden = true;
     previous = performance.now();
-    distance = 0;
+    distance = active === startingRoute ? Math.min(startingDistance, active.length) : 0;
     moving = true;
     station.max = String(active.length);
-    station.value = '0';
-    mileage.value = '0 / ' + Math.round(active.length) + ' m';
+    station.value = String(distance);
+    mileage.value = Math.round(distance) + ' / ' + Math.round(active.length) + ' m';
     progress.hidden = false;
     travel.textContent = 'Stop tour';
     frame = requestAnimationFrame(tick);
@@ -280,10 +364,10 @@ async function explore() {
   focus();
   function tick(time: number) {
     if (!moving || !active) return;
-    const inPassage = (active === passage || active === fromTown && distance >= active.length - passage.length - 4 ||
-      active === toTown && distance < passage.length + 4);
+    const inPassage = inCaveRoute();
+    atmosphere(inPassage);
     const groundLevel = altitude.value === 'ground' || inPassage;
-    distance += (groundLevel ? 6.3 : 30) * Math.min(.5, (time - previous) / 1000);
+    distance += (groundLevel ? 1.5 : 30) * Math.min(.5, (time - previous) / 1000);
     previous = time;
     const length = active.length;
     station.value = String(distance);
@@ -302,8 +386,7 @@ async function explore() {
       camera.position.copy(point);
       controls.target.copy(ahead);
       camera.lookAt(ahead);
-      sunlight.target.position.copy(ahead);
-      sunlight.position.copy(ahead).add(new Vector3(-75, 110, 65));
+      lightAt(ahead, 50);
       draw();
     } else {
       const dir = ahead.sub(point).normalize();

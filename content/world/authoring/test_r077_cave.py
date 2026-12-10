@@ -7,6 +7,7 @@ import shapely
 
 from r077_cave import add_cave, footprint, place_cave
 from r077_surface import Surface
+from r077_kit import SCATTER, add_hill_scrub
 from test_r077_surface import MeshReader
 
 
@@ -33,6 +34,10 @@ class CaveMeshReader(MeshReader):
     def __init__(self):
         super().__init__()
         self.models = {}
+        self.batches = {}
+
+    def model_instances(self, path, name, placements):
+        self.batches[path] = placements
 
     def group(self, name, **transform):
         return name
@@ -76,7 +81,21 @@ class CaveTests(unittest.TestCase):
         self.assertFalse(shapely.intersects(hill, water_cells).any())
 
         scene = CaveMeshReader()
-        add_cave(scene, surface, cave)
+        support = add_cave(scene, surface, cave)
+        counts = add_hill_scrub(scene, support, cave, 77)
+        self.assertTrue(any("bush" in key for key in counts))
+        self.assertTrue(any("outcrop" in key for key in counts))
+        trails = shapely.MultiLineString([np.asarray(cave[key])[:, [0, 2]] for key in ("path", "summitPath")])
+        radii = {asset: r for _, asset, r in SCATTER}
+        for path, group in scene.batches.items():
+            asset = path.split("/")[-2]
+            for x0, y0, z0, _, scale, _, _ in group:
+                self.assertGreater(trails.distance(shapely.Point(x0, z0)), radii[asset] * scale + 1.34)
+                low, high = np.array([x0, y0 - 0.01, z0]), np.array([x0, y0 + scale, z0])
+                self.assertTrue(len(intersections(low, high, support)))
+
+        self.assertEqual(scene.materials, {"cave-01 hillside": "forest", "Summit grass": "grass",
+                                          "cave-01 approach": "path", "cave-01 summit footpath": "path"})
         roof = scene.parts["cave-01 hillside"]
         approach = scene.parts["cave-01 approach"]
         self.assertNotIn("cave-01 approach and floor", scene.parts)

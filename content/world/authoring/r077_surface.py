@@ -2,6 +2,8 @@
 
 import numpy as np
 
+from r077_glb import mesh_normals
+
 
 GROUND = np.array([
     (0.38, 0.34, 0.26), (0.35, 0.41, 0.26), (0.61, 0.54, 0.43),
@@ -9,15 +11,31 @@ GROUND = np.array([
 ])
 
 
+def add_ground_overlay(scene, name, layer, vertices, faces, normals, tint, weight):
+    weight = np.clip((weight - 0.13) / 0.75, 0, 1)
+    alpha = weight ** 2 * (3 - 2 * weight)
+    candidates = np.max(alpha[faces], axis=1) > 0.49
+    if not np.any(candidates):
+        return
+    # Keep continuous solid ground beneath the alpha-tested scan, whose compressed
+    # heights can drop below the cutoff even in the middle of a painted area.
+    p = vertices.copy()
+    p[np.unique(faces[candidates]), 1] += 0.018
+    mesh = scene.mesh(name, p, faces[candidates], tint, normals=normals, alpha=alpha)
+    scene.node(name, mesh, extras={"terrainOverlay": True})
+    scene.terrain_material(name, layer)
+
+
 class Surface:
-    def __init__(self, grid, cover):
+    def __init__(self, grid, cover, ground_sites=()):
         self.cell = grid["cell"]
         self.x0 = grid["x"][0] - self.cell / 2
         self.z0 = grid["z"][0] - self.cell / 2
         self.height = np.asarray(grid["height"], dtype=float)
         self.rows, self.cols = self.height.shape
-        self.corners = self.corner_mean(self.height)
+        self.corners = grid["height_corners"] if "height_corners" in grid else self.corner_mean(self.height)
         self.cover = cover
+        self.ground_sites = ground_sites
 
     @staticmethod
     def corner_mean(raster):
@@ -124,11 +142,45 @@ class Surface:
         self.add_edge(scene, vertices, np.vstack(faces), cuts.boundary)
         return len(faces[0]) + len(faces[1])
 
+    def _habitat_weights(self, mask, x, z):
+        """Feather the authored habitat in world space before sampling it at mesh vertices."""
+        weights = mask.astype(float)
+        for axis in (0, 1):
+            padding = [(0, 0), (0, 0)]
+            padding[axis] = (2, 2)
+            pad = np.moveaxis(np.pad(weights, padding, mode="edge"), axis, 0)
+            # A binomial filter rounds the source cell steps without changing large habitat interiors.
+            weights = np.moveaxis((pad[:-4] + 4 * pad[1:-3] + 6 * pad[2:-2] + 4 * pad[3:-1] + pad[4:]) / 16, 0, axis)
+        u = np.clip((x - self.x0) / self.cell - 0.5, 0, self.cols - 1)
+        v = np.clip((z - self.z0) / self.cell - 0.5, 0, self.rows - 1)
+        i, j = u.astype(int), v.astype(int)
+        ni, nj = np.minimum(i + 1, self.cols - 1), np.minimum(j + 1, self.rows - 1)
+        fx, fz = u - i, v - j
+        row0 = weights[j, i] * (1 - fx) + weights[j, ni] * fx
+        row1 = weights[nj, i] * (1 - fx) + weights[nj, ni] * fx
+        return row0 * (1 - fz) + row1 * fz
+
     def add_dry_ground(self, scene, vertices, faces, colours):
-        # The published forest-floor scan supplies the dominant colour and surface detail.
-        # Keep a light atlas tint so the original soft cover transitions remain visible.
+        # The published scans store height in base-colour alpha. Like the game
+        # terrain, draw each context's feathered mask over a common forest floor:
+        # higher texels show first under the source material's alpha cutoff.
+        x, z = vertices[:, 0], vertices[:, 2]
+        charcoal = np.zeros(len(vertices))
+        for site in self.ground_sites:
+            if site["kind"] == "charcoal":
+                radius = site["radius"]
+                distance = np.hypot(x - site["x"], z - site["z"])
+                charcoal = np.maximum(charcoal, np.clip((0.89 * radius - distance) / (0.32 * radius), 0, 1))
         tint = 1 - (1 - colours) * 0.30
-        scene.node("Atlas relief", scene.mesh("Atlas relief", vertices, faces, tint))
+        normals = mesh_normals(vertices, faces)
+        layers = [("Quarry gravel floors", "gravel", 2), ("Coppice grass", "grass", 3), ("Wet woodland soil", "mud", 4)]
+        overlays = [(name, layer, self._habitat_weights(self.cover == cover, x, z) * (1 - charcoal), (1, 1, 1))
+                    for name, layer, cover in layers if np.any(self.cover == cover)]
+        overlays.append(("Charcoal working soil", "mud", charcoal, (0.73, 0.69, 0.66)))
+        for name, layer, weight, modulation in overlays:
+            add_ground_overlay(scene, name, layer, vertices, faces, normals, tint * modulation, weight)
+        scene.node("Atlas relief", scene.mesh("Atlas relief", vertices, faces, tint, normals=normals))
+        scene.terrain_material("Atlas relief", "forest")
 
     def add_edge(self, scene, vertices, faces, cut_edges):
         import shapely

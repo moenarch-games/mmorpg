@@ -32,6 +32,8 @@ import json
 import math
 import pathlib
 
+from meadow_cover import mix, noise, select_meadow_cover, unit
+
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONTEXT = ROOT / 'artifacts/outpost-style/site.json'
 SPAWNS = ROOT / 'content/greyhaven/spawns/greyhaven-outpost.json'
@@ -54,40 +56,12 @@ CLEAR, SHORT = 1.2, 4.0
 
 COVER_STEP = 80
 FLOOR_STEP = 130
-MEADOW = 'greyhaven-meadow.kit.'
 OLD_GROWTH = 'greyhaven-old-growth.kit.'
 GRASS_LUSH = ['grass-tall', 'grass-clump', 'grass-tall', 'grass-clump', 'grass-short']
 GRASS_OPEN = ['grass-short', 'grass-clump', 'grass-short', 'grass-dry']
 GRASS_EDGE = ['grass-dry', 'grass-short', 'grass-dry']
-FLOWERS = ['flowers-yellow', 'flowers-white', 'flowers-mixed', 'flowers-red', 'flowers-white']
 FERNS = ['fern-hartstongue', 'fern-polypody', 'fern-hartstongue-small', 'fern-polypody']
 TINT = [-4, 0, 4]
-
-
-def mix(*values):
-    """A stable 64-bit hash of integers (splitmix64 steps), as `wolfrun_ruins.py`."""
-    h = 0x9E3779B97F4A7C15
-    for v in values:
-        h = (h ^ (v & 0xFFFFFFFFFFFFFFFF)) * 0xBF58476D1CE4E5B9 & 0xFFFFFFFFFFFFFFFF
-        h = (h ^ (h >> 27)) * 0x94D049BB133111EB & 0xFFFFFFFFFFFFFFFF
-        h ^= h >> 31
-    return h
-
-
-def unit(*values):
-    return mix(*values) / 2 ** 64
-
-
-def noise(x, z, cell, seed):
-    """Smooth value noise in [0, 1] over cells of `cell` units."""
-    gx, gz = x / cell, z / cell
-    ix, iz = math.floor(gx), math.floor(gz)
-    fx, fz = gx - ix, gz - iz
-    sx, sz = fx * fx * (3 - 2 * fx), fz * fz * (3 - 2 * fz)
-    corner = lambda a, b: unit(seed, ix + a, iz + b)
-    top = corner(0, 0) + (corner(1, 0) - corner(0, 0)) * sx
-    bottom = corner(0, 1) + (corner(1, 1) - corner(0, 1)) * sx
-    return top + (bottom - top) * sz
 
 
 def context():
@@ -194,30 +168,7 @@ def cover_candidates(site):
 
 
 def ground_cover(site):
-    candidates = cover_candidates(site)
-    # Thin every density by one factor so the cards fit the budget: the walls, verges and banks
-    # stay the lushest, the yards' patches stay patches.
-    def picked(k):
-        return [c for c in candidates if unit(3, c[0], c[1]) < c[4] * k]
-    low, high = 0.0, 1.0
-    if len(picked(1.0)) > BUDGET:
-        for _ in range(30):
-            mid = (low + high) / 2
-            low, high = (mid, high) if len(picked(mid)) <= BUDGET else (low, mid)
-    else:
-        low = 1.0
-    out = []
-    for i, j, x, z, _, pool, flower, near_post in picked(low):
-        if flower and unit(4, i, j) < 0.5:
-            kind, scale = FLOWERS[mix(5, i, j) % len(FLOWERS)], 800 + int(unit(6, i, j) * 400)
-        else:
-            kind, scale = pool[mix(5, i, j) % len(pool)], 650 + int(unit(6, i, j) * 450)
-            if near_post:
-                scale = min(scale, 750)
-        out.append({'id': f'outpost-ground:cover:{i}:{j}', 'asset': MEADOW + kind,
-                    'position': [x, 0, z], 'yaw': mix(7, i, j) % 65536,
-                    'scale': [scale] * 3, 'groundDetail': True})
-    return out
+    return select_meadow_cover(cover_candidates(site), BUDGET, 'outpost-ground')
 
 
 def forest_floor(site):

@@ -14,7 +14,7 @@
     p{margin:0 0 14px}label{display:block;font-weight:600;margin:8px 0 4px}
     select,button{width:100%;padding:8px;font:inherit;background:#fdfcf8;color:inherit;border:1px solid #acb2a1;border-radius:3px}
     button{margin-top:7px;cursor:pointer}select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #345941}
-    #tour-progress{margin-top:10px;font-size:13px}#station{width:100%;accent-color:#345941}#mileage{float:right}
+    #tour-progress{margin-top:10px;font-size:13px}.walk-buttons{display:flex;gap:6px}.walk-buttons button{flex:1}#station{width:100%;accent-color:#345941}#mileage{float:right}
     .conversation{border-top:1px solid #c1c6b6;margin-top:12px;padding-top:10px}
     .conversation p{margin:5px 0}.conversation button,#travel{background:#304d3c;color:#fff}
     .note{font-size:13px;font-weight:600;color:#40523c;margin:8px 0}.note:empty{display:none}
@@ -31,7 +31,8 @@
     @media(max-width:550px){
       .panel{inset:auto 8px 8px;width:auto;max-height:43dvh;padding:10px 12px}
       .panel h1{font-size:24px}.panel p{font-size:13px;margin:6px 0}
-      footer{left:8px;top:8px;bottom:auto;font-size:10px}details{bottom:auto;top:8px}
+      footer{display:none}details{bottom:auto;top:8px}
+      .panel{max-height:48dvh;scrollbar-width:thin}
     }
     @media(max-height:520px){.panel{padding:9px 14px}h1{font-size:22px}.region{display:none}}
   </style>
@@ -45,11 +46,12 @@
     <label for="viewpoint">Viewpoint</label>
     <select disabled id="viewpoint"><option value="region">Whole region</option></select>
     <label for="altitude">Tour camera</label>
-    <select id="altitude"><option value="ground">Ground level · 6.3 m/s</option><option value="raised">Raised view · 30 m/s</option></select>
-    <button disabled id="travel">Follow haul track</button>
+    <select id="altitude"><option value="ground">Walking · 1.5 m/s</option><option value="raised">Raised view · 30 m/s</option></select>
+    <button disabled id="travel">Start guided walk</button>
     <div hidden id="tour-progress">
       <label for="station">Along route <output id="mileage" for="station"></output></label>
-      <input id="station" type="range" min="0" step="any" value="0">
+      <input id="station" type="range" min="0" step="any" value="0" aria-label="Position along walking route">
+      <div class="walk-buttons"><button id="walk-back" type="button">← Back</button><button id="walk-forward" type="button">Forward →</button></div>
     </div>
     <section hidden class="conversation" id="conversation" aria-live="polite">
       <strong id="speaker"></strong><p id="reply"></p><button id="action" hidden></button>
@@ -74,7 +76,7 @@
     <strong>Referenced files</strong><ul id="source-resources"></ul>
     <form method="dialog"><button>Close assets</button></form>
   </dialog>
-  <footer>Drag to orbit · scroll or pinch to zoom · right-drag to pan</footer>
+  <footer>Drag to look around · scroll or pinch to zoom · use route controls to walk</footer>
   <details><summary>Three.js license</summary><pre><!-- license --></pre></details>
   <!-- application -->
 </body>

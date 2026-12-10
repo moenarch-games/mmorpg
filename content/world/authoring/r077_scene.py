@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 
 from r077_glb import Geometry, Scene
-from r077_surface import GROUND, Surface
+from r077_surface import Surface
 from r077_tracks import TRACK_HALF_WIDTH, sample_hermite, track_taper
 
 
@@ -65,11 +65,23 @@ def add_tracks(scene, surface, lanes, connections):
     palette = np.array([[0.39, 0.42, 0.28], [0.46, 0.43, 0.32], [0.59, 0.51, 0.38],
                         [0.55, 0.47, 0.34], [0.46, 0.47, 0.32], [0.55, 0.47, 0.34],
                         [0.59, 0.51, 0.38], [0.46, 0.43, 0.32], [0.39, 0.42, 0.28]])
-    for lane in lanes:
+    opacity = []
+    lines = [shapely.LineString(lane) if len(lane) >= 2 else None for lane in lanes]
+    for index, lane in enumerate(lanes):
         points = path_samples(lane, 1.25)
         if len(points) < 2:
             continue
         density_samples.extend(points)
+        station = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
+        fade = np.ones(len(points))
+        for endpoint, distance in ((points[0], station), (points[-1], station[-1] - station)):
+            if tuple(endpoint) in portals:
+                continue
+            if any(line is not None and line.distance(shapely.Point(endpoint)) < 0.05
+                   for other, line in enumerate(lines) if other != index):
+                continue
+            fade *= np.clip(distance / 3, 0, 1)
+        opacity.extend((fade[:, None] * [0, 0.61, 0.93, 1, 1, 1, 0.93, 0.61, 0]).ravel())
         direction = np.gradient(points, axis=0)
         norm = np.linalg.norm(direction, axis=1)
         right = direction[:, [1, 0]] * [1, -1] / np.maximum(norm, 1e-8)[:, None]
@@ -91,55 +103,42 @@ def add_tracks(scene, surface, lanes, connections):
         grain = 0.020 * np.sin(points[:, 0] / 4.6 + points[:, 1] / 5.3)
         tint = 1 - (1 - palette - grain[:, None, None]) * 0.50
         tracks.add(np.stack((x, y, z), -1).reshape(-1, 3), faces, tint.reshape(-1, 3))
-    scene.node("Rutted haul tracks", tracks.mesh(scene, "Rutted haul tracks"))
+    scene.node("Rutted haul tracks", tracks.mesh(scene, "Rutted haul tracks", alpha=np.asarray(opacity)),
+               extras={"terrainOverlay": True})
     return density_samples
 
 
-def quarry_outline(points):
-    controls = np.asarray(points, dtype=float)
-    return sample_hermite(controls, np.arange(len(controls), dtype=float), {}, step=1.4)
-
-
-def rock_face(shape, site, surface, outline, rise, rng):
-    # The shelves follow one continuous outline. The rows retain faceted, worked faces.
-    coordinates = quarry_outline(outline)
-    along = np.gradient(coordinates, axis=0)
-    normal = along[:, [1, 0]] * [1, -1] / np.linalg.norm(along, axis=1)[:, None]
-    distance = np.r_[0, np.cumsum(np.linalg.norm(np.diff(coordinates, axis=0), axis=1))]
-    extent = np.minimum(distance, distance[-1] - distance)
-    taper = 0.15 + 0.85 * np.clip(extent / 6.5, 0, 1)
-    breaks = 0.21 * np.sin(distance / 1.7) + rng.uniform(-0.15, 0.15, len(distance))
-    rows = []
-    for shift, gain in ((-0.18, -0.4), (0, 0.4), (0.46, 0.49), (0.70, 0.81), (1.21, 1.0), (3.4, -0.24)):
-        xz = local_to_world(site, coordinates + normal * (shift + breaks)[:, None])
-        ground = surface.height_at(xz[:, 0], xz[:, 1])
-        y = ground + rise * gain * taper * rng.uniform(0.91, 1.07, len(distance))
-        rows.append(np.c_[xz[:, 0], y, xz[:, 1]])
-    for band, (low, high) in enumerate(zip(rows[:-1], rows[1:])):
-        for i in range(len(distance) - 1):
-            shade = rng.uniform(0.84, 1.11) * (0.78 if band in (1, 3) else 1)
-            stone = shade * np.array([0.67, 0.61, 0.53])
-            shape.quad([high[i], low[i], low[i + 1], high[i + 1]], stone)
+def quarry_beds(site, surface, roads, batches, rng):
+    """Expose the kit's level limestone beds across the uphill edge of the excavation."""
+    radius = site["radius"]
+    trace = np.array([[-0.66, -0.02], [-0.62, -0.34], [-0.31, -0.58], [0.03, -0.63],
+                      [0.32, -0.54], [0.55, -0.40], [0.67, -0.18]]) * radius
+    trace = sample_hermite(trace, np.arange(len(trace), dtype=float), {}, step=0.6)
+    station = np.r_[0, np.cumsum(np.linalg.norm(np.diff(trace, axis=0), axis=1))]
+    occupied = []
+    # The scanned outcrops include detached scree in their bounding boxes.
+    # Overlap the solid portions so the cut reads as a continuous rock bed.
+    for i, along in enumerate(np.arange(2.5, station[-1] - 1, 4.35)):
+        k = min(np.searchsorted(station, along), len(trace) - 2)
+        lx, lz = trace[k]
+        dx, dz = trace[k + 1] - trace[k - 1]
+        prop = ("ledge", "outcrop-2", "outcrop-1", "ledge")[i % 4]
+        # Actual LOD0 bounds, including the offset of the mesh origin.
+        extent = {"ledge": 6.9, "outcrop-2": 5.7, "outcrop-1": 7.6}[prop]
+        scale = rng.uniform(0.90, 1.08)
+        extent *= scale
+        x, y, z, yaw, *_ = site_placement(site, surface, lx, lz, np.arctan2(-dz, dx))
+        if (np.hypot(lx, lz) + extent > radius or
+                roads.distance(shapely.Point(x, z)) < TRACK_HALF_WIDTH + extent + 0.15):
+            continue
+        batches["limestone-rocks.kit", prop].append((x, y - 0.15, z, yaw, scale, scale, scale))
+        occupied.append((x, z, extent))
+    return occupied
 
 
 def site_placement(site, surface, local_x, local_z, yaw=0, size=(1, 1, 1)):
     x, z = local_to_world(site, (local_x, local_z))
     return x, float(surface.height_at(x, z)), z, site["yaw"] + yaw, *size
-
-
-def disturbed_ground(shape, surface, x, z, radius, colour, rng):
-    sides = 12
-    angles = np.arange(sides) * (2 * np.pi / sides)
-    phase = rng.uniform(0, 2 * np.pi)
-    distance = radius * (1 + 0.23 * np.sin(2 * angles + phase) + 0.12 * np.cos(3 * angles + phase))
-    xs = np.r_[x, x + np.cos(angles) * distance]
-    zs = np.r_[z, z + np.sin(angles) * distance]
-    ys = surface.height_at(xs, zs) + 0.05
-    triangles = [(0, (i + 1) % sides + 1, i + 1) for i in range(sides)]
-    r, c, _, _ = surface.cell_position(x, z)
-    base = GROUND[surface.cover[r, c]]
-    tint = np.vstack([np.asarray(colour), np.tile((base * 0.55 + np.asarray(colour) * 0.45), (sides, 1))])
-    shape.add(np.c_[xs, ys, zs], triangles, tint)
 
 
 def charcoal_clamp(shape, surface, x, z, size, colour, rng):
@@ -165,15 +164,12 @@ def charcoal_clamp(shape, surface, x, z, size, colour, rng):
 
 
 def add_sites(scene, surface, sites, rng, lanes=()):
-    ground = Geometry()
-    faces = Geometry()
     mounds = Geometry()
     batches = defaultdict(list)
     roads = shapely.MultiLineString(lanes)
     for site in sites:
         radius = site["radius"]
         quarry = site["kind"] == "quarry"
-        soil = (0.63, 0.56, 0.45) if quarry else (0.33, 0.28, 0.21)
         occupied = []
 
         def place(kit, prop, lx, lz, yaw, scale, radial_extent):
@@ -186,18 +182,10 @@ def add_sites(scene, surface, sites, rng, lanes=()):
             occupied.append((x, z, extent))
             batches[kit, prop].append((x, y, z, azimuth, *scale))
 
-        for _ in range(70 if quarry else 46):
-            spread = rng.uniform((-0.57, -0.57), (0.57, 0.43)) * radius
-            if abs(spread[0]) < 2.8 and spread[1] > 0:
-                continue
-            x, z = local_to_world(site, spread)
-            disturbed_ground(ground, surface, x, z, rng.uniform(0.13, 1.41), soil, rng)
         if quarry:
-            wall = [(-0.55, -0.09), (-0.53, -0.38), (-0.35, -0.58),
-                    (-0.12, -0.64), (0.14, -0.66), (0.41, -0.54), (0.55, -0.32)]
-            for scale, rise in ((1.0, 2.45), (1.24, 2.1)):
-                rock_face(faces, site, surface, np.asarray(wall) * radius * scale, rise, rng)
+            occupied.extend(quarry_beds(site, surface, roads, batches, rng))
             place("settlement.props", "wheelbarrow", 6.7, -3.4, 0.2, (1, 1, 1), 1.1)
+            place("settlement.props", "cart", -8.0, 7.8, -0.22, (1, 1, 1), 2.4)
             for i in range(18):
                 side = -1 if i < 9 else 1
                 lx = side * radius * rng.uniform(0.34, 0.64)
@@ -218,8 +206,6 @@ def add_sites(scene, surface, sites, rng, lanes=()):
         place("settlement.props", "crate-stack", 11.0, 3.6, 0.2, (0.83, 0.83, 0.83), 1.32)
     for (kit, prop), placements in sorted(batches.items()):
         scene.model_instances(f"scenery/{kit}/scenes/{kit}.{prop}/default.gltf", f"Workings / {prop}", placements)
-    scene.node("Working-floor gravel and charcoal", ground.mesh(scene, "Working-floor gravel and charcoal"))
-    scene.node("Hewn quarry benches", faces.mesh(scene, "Hewn quarry benches"))
     scene.node("Earth-covered charcoal clamps", mounds.mesh(scene, "Earth-covered charcoal clamps"))
 
 
@@ -282,14 +268,14 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             name = "Wet woodland broadleaf"
             size *= 0.88
         # 4.7 m encloses the radial extent of both published LOD1 tree bounds,
-        # including their root translations. It also covers their tighter LOD2s.
+        # including their root translations. It also covers the distant foliage cards.
         footprint = 4.7 * size
         distance2 = route_distance2(x[i], z[i])
         if distance2 < (footprint + 3.2) ** 2:
             continue
         if np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + footprint):
             continue
-        lod = "lod1" if distance2 <= 22 ** 2 else "lod2"
+        lod = "lod1" if distance2 <= 22 ** 2 else "cards"
         yaw = rng.uniform(-np.pi, np.pi)
         placement = (x[i], 0, z[i], yaw, size, height, size)
         # Mature trees replace a small fraction of moist broadleaf candidates; a
@@ -359,10 +345,9 @@ def build_scene(grid, land, seed, out, public, asset_tooling):
     out.mkdir(parents=True, exist_ok=True)
     scene = Scene()
     sites = land["sites"]
-    surface = Surface(grid, land["cover"])
+    surface = Surface(grid, land["cover"], ground_sites=sites)
     terrain_triangles = surface.add_terrain(scene, grid, [land["district"]["cave"]["terrainCutout"]])
     lane_samples = add_tracks(scene, surface, land["lanes"], land["connections"])
-    scene.terrain_material("Atlas relief", "forest")
     if len(lane_samples):
         scene.terrain_material("Rutted haul tracks", "path")
     site_seed, wood_seed, kit_seed = np.random.SeedSequence(seed).spawn(3)
@@ -374,15 +359,18 @@ def build_scene(grid, land, seed, out, public, asset_tooling):
     district = land["district"]
     town, cave = district["town"], district["cave"]
     add_town(scene, surface, town)
-    add_cave(scene, surface, cave)
+    hill = add_cave(scene, surface, cave)
     add_residents(scene, district["residents"])
     for line in [*town["streets"], cave["path"], cave.get("summitPath", [])]:
         if line:
             lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
     trees = scatter_woodland(scene, surface, grid, sites, lane_samples, np.random.default_rng(wood_seed),
                              [*town["clearings"], *cave["clearings"]])
-    from r077_kit import add_kit
+    from r077_kit import add_hill_scrub, add_kit
     scatter = add_kit(scene, surface, grid, land, kit_seed)
+    hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
+    from r077_verges import add_verges
+    verges = add_verges(scene, surface, grid, land, seed)
     kit = scene.compose(out / "region.glb", public, asset_tooling)
     clips = {}
     for sex in ("male", "female"):
@@ -399,6 +387,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling):
         "terrainTriangles": terrain_triangles,
         "greyhavenKit": kit,
         "quarryScatter": scatter,
+        "hillScatter": hillside,
+        "vergePatchesByAsset": verges,
         "residentClips": clips,
         **woodland_metadata(trees),
         "quarries": sum(site["kind"] == "quarry" for site in sites),

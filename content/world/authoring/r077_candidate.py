@@ -197,6 +197,7 @@ def build_candidate(args):
     from r077_district import build_district
     from r077_landscape import generate, cut_site_pads
     from r077_map import render_map, render_track_detail
+    from r077_relief import refine_relief, verify_relief
     from r077_tracks import fit_tracks
     from r077_surface import Surface
     from r077_scene import build_scene
@@ -229,21 +230,27 @@ def build_candidate(args):
         x, z = np.asarray(lane).T
         tracks.append(np.column_stack((x, surface.height_at(x, z), z)).tolist())
     land["district"] = build_district(reviewed, land, surface, tracks, args.public)
+    shaped, cover = refine_relief(reviewed, land, args.seed)
+    evidence["relief"] = verify_relief(reviewed, shaped, land)
+    land["cover"] = cover
+    surface = Surface(shaped, cover)
+    # The nested surface is the physical ground for every exported object and path.
+    evidence.update(check_layout(shaped, land, surface=surface))
     out.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out) as directory:
         stage = Path(directory)
-        scene = build_scene(reviewed, land, args.vegetation_seed, stage, args.public, args.asset_tooling)
-        render_map(reviewed, land, stage)
+        scene = build_scene(shaped, land, args.vegetation_seed, stage, args.public, args.asset_tooling)
+        render_map(shaped, land, stage)
         bend = render_track_detail(coarse_tracks, land["lanes"], stage)
         bend["height"] = float(surface.height_at(bend["x"], bend["z"]))
         cover_names = ("outside", "woodland", "quarryRock", "coppice", "wetWoodland", "water")
         report = {"region": "r077", "status": "offline landscape candidate", "atlasSource": atlas.source_digest(),
                   "seeds": {"continent": layers["atlas"]["seed"], "works": args.seed, "scenery": args.vegetation_seed},
-                  "atlasSpacingMetres": layers["atlas"]["cell"], "reviewSpacingMetres": grid["cell"],
-                  "areaM2": int(grid["mask"].sum() * grid["cell"]**2),
+                  "atlasSpacingMetres": layers["atlas"]["cell"], "reviewSpacingMetres": shaped["cell"],
+                  "areaM2": int(shaped["mask"].sum() * shaped["cell"]**2),
                   "atlasElevationMetres": [round(float(f(grid["height"][grid["mask"]])), 2) for f in (np.min, np.max)],
                   "reviewBend": bend, "atlasRoutes": grid["route_ids"], "borders": [{k: b[k] for k in ("id", "neighbour")} for b in grid["borders"]],
-                  "coverM2": {name: int((land["cover"] == code).sum() * grid["cell"]**2)
+                  "coverM2": {name: int((land["cover"] == code).sum() * shaped["cell"]**2)
                               for code, name in enumerate(cover_names) if code},
                   "sites": land["sites"], "connections": land["connections"], "verification": evidence, "scene": scene}
         district = land["district"]
@@ -254,9 +261,10 @@ def build_candidate(args):
         # alongside the rectangular grid so downstream tools can identify the halo.
         terrain = {"region": "r077", "referenceElevationMetres": 0,
                    "ringsCm": [[[round(x * 100), round(z * 100)] for x, z in ring] for ring in grid["rings"]],
-                   "terrain": {"origin": [round(grid["x"][0] * 100), round(grid["z"][0] * 100)],
-                               "rows": len(grid["z"]), "columns": len(grid["x"]), "step": round(grid["cell"] * 100),
-                               "heights": np.rint(reviewed["height"] * 100).astype(int).tolist()}}
+                   "terrain": {"origin": [round(shaped["x"][0] * 100), round(shaped["z"][0] * 100)],
+                               "rows": len(shaped["z"]), "columns": len(shaped["x"]), "step": round(shaped["cell"] * 100),
+                               "heights": np.rint(shaped["height"] * 100).astype(int).tolist(),
+                               "cornerHeights": np.rint(surface.corners * 100).astype(int).tolist()}}
         (stage / "terrain.json").write_text(json.dumps(terrain, separators=(",", ":"), allow_nan=False) + "\n")
         (stage / "tracks.json").write_text(json.dumps(tracks, allow_nan=False) + "\n")
         report["sha256"] = {name: hashlib.sha256((stage / name).read_bytes()).hexdigest()
