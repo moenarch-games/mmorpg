@@ -41,14 +41,15 @@ def _buffers(paths, radius):
     return shapely.MultiLineString(paths).simplify(0.3).buffer(radius) if paths else shapely.Polygon()
 
 
-def _protection(coarse, land):
+def terrain_protection(coarse, land, *, protect_quarries=True):
     outer, *holes = coarse["rings"]
     region = shapely.Polygon(outer, holes)
     r, c = np.where(coarse["water"] | coarse["road"])
     x, z = coarse["x"][c], coarse["z"][r]
     halo = coarse["cell"] / 2
     water = shapely.coverage_union_all(shapely.box(x - halo, z - halo, x + halo, z + halo))
-    work = [shapely.Point(site["x"], site["z"]).buffer(site["radius"] + 2.5) for site in land["sites"]]
+    work = [shapely.Point(site["x"], site["z"]).buffer(site["radius"] + 2.5)
+            for site in land["sites"] if protect_quarries or site["kind"] != "quarry"]
     town, cave = land["district"]["town"], land["district"]["cave"]
     for house in town["buildings"]:
         w, d = house["width"] / 2 + 1.8, house["depth"] / 2 + 1.8
@@ -83,7 +84,7 @@ def refine_relief(coarse, land, seed, *, amplitude=DEFAULT_RELIEF_AMPLITUDE):
     axes = [np.sort(np.r_[centre, corner]) for centre, corner in ((x, xc), (z, zc))]
     ax, az = np.meshgrid(*axes)
     source_height = source.height_at(ax, az)
-    region, water, contacts = _protection(coarse, land)
+    region, water, contacts = terrain_protection(coarse, land)
     shaped = source_height
     if amplitude != 0:
         r, c, u, v = source.cell_position(ax, az)
@@ -123,7 +124,7 @@ def refine_relief(coarse, land, seed, *, amplitude=DEFAULT_RELIEF_AMPLITUDE):
 def verify_relief(coarse, fine, land):
     """Measure the actual mesh surfaces at independent off-lattice control and landform points."""
     old, new = Surface(coarse, None), Surface(fine, None)
-    region, water, _ = _protection(coarse, land)
+    region, water, _ = terrain_protection(coarse, land)
     # Independently compare centres, shoulder offsets, and midpoint stations.
     tracks = []
     for line in [*land["lanes"], *[np.asarray(path)[:, [0, 2]] for path in

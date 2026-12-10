@@ -129,6 +129,15 @@ assert.ok(beforeGrowth.file.document.nodes.find(node => node.id === 'assets').in
 assert.ok(!beforeGrowth.file.document.edges.some(edge => edge.targetPortId === 'growth'));
 assert.throws(() => compileWith(doc => { doc.edges = doc.edges.filter(edge => edge.id !== 'verified-to-viewer'); }), /connect/i);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'relief').data.value = 3; }), /Relief amplitude/);
+const beforeQuarryDepth = compileWith(doc => {
+  const terrain = doc.nodes.find(node => node.id === 'terrain');
+  terrain.inputs = terrain.inputs.filter(port => port.id !== 'quarryCutDepth');
+  delete terrain.data.quarryCutDepth;
+});
+assert.ok(beforeQuarryDepth.file.document.nodes.find(node => node.id === 'terrain').inputs.some(port => port.id === 'quarryCutDepth'));
+assert.equal(readR077NodeData('r077.terrain', {}).quarryCutDepth, 0);
+assert.equal(readR077NodeData('r077.terrain', { quarryCutDepth: 3 }, { quarryCutDepth: 5.5 }).quarryCutDepth, 5.5);
+assert.throws(() => readR077NodeData('r077.terrain', { quarryCutDepth: 6.01 }), /Quarry cut depth/);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').data.forestNormalScale = 1.1; }), /material recipe/);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').inputs[0].optional = false; }), /Invalid port/);
 assert.throws(() => compileWith(doc => { const { inputs } = doc.nodes.find(node => node.id === 'dress'); inputs[0] = inputs[1]; }), /port/i);

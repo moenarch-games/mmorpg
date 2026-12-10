@@ -11,6 +11,7 @@ from r077_groundcover import (
     GRASS_MIXES, GrassProfile, fit_scaled_patches, published_patch_radii, terrain_grass_field,
 )
 from r077_parameters import DEFAULT_MEADOW_BUDGET, WOODLAND_GRASS_REACH
+from r077_surface import Surface
 from r077_town import _perimeter
 
 # Greyhaven's ordinary ground-dressing authoring scripts are standalone Python files.
@@ -77,9 +78,14 @@ def verge_placements(surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET,
     x = (gx + np.fromiter((unit(int(seed), 1, int(i), int(j)) - 0.5 for i, j in zip(gx, gz)), float) * 0.9) * step
     z = (gz + np.fromiter((unit(int(seed), 2, int(i), int(j)) - 0.5 for i, j in zip(gx, gz)), float) * 0.9) * step
     valid = shapely.contains_xy(habitat, x, z)
-    # A horizontal grass patch bridges a steep face. Leave those surfaces exposed.
-    dx = surface.height_at(x + 0.5, z) - surface.height_at(x - 0.5, z)
-    dz = surface.height_at(x, z + 0.5) - surface.height_at(x, z - 0.5)
+    # Allocate the shared verge budget against the survey before any local
+    # quarry cut. The emitted field still masks slopes on the finished surface.
+    survey = surface
+    if "before_quarry" in grid:
+        height, corners = grid["before_quarry"]
+        survey = Surface({**grid, "height": height, "height_corners": corners}, surface.cover)
+    dx = survey.height_at(x + 0.5, z) - survey.height_at(x - 0.5, z)
+    dz = survey.height_at(x, z + 0.5) - survey.height_at(x, z - 0.5)
     valid &= np.hypot(dx, dz) < 0.24
     in_yard = shapely.contains_xy(yards, x, z)
     candidates = []

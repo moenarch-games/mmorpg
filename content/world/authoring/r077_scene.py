@@ -112,7 +112,7 @@ def add_tracks(scene, surface, lanes, connections):
     return density_samples
 
 
-def quarry_beds(site, surface, roads, batches, rng):
+def quarry_beds(site, surface, roads, batches, rng, *, excavated=False):
     """Expose the kit's level limestone beds across the uphill edge of the excavation."""
     radius = site["radius"]
     trace = np.array([[-0.66, -0.02], [-0.62, -0.34], [-0.31, -0.58], [0.03, -0.63],
@@ -120,6 +120,10 @@ def quarry_beds(site, surface, roads, batches, rng):
     trace = sample_hermite(trace, np.arange(len(trace), dtype=float), {}, step=0.6)
     station = np.r_[0, np.cumsum(np.linalg.norm(np.diff(trace, axis=0), axis=1))]
     occupied = []
+    fitted = {
+        1: (-0.38, -0.81, "ledge"), 3: (-0.02, -0.83, "outcrop-2"), 4: (0.37, -0.82, "ledge"),
+        7: (-0.36, -1.42, "outcrop-2"), 9: (0.02, -1.44, "ledge"), 11: (0.37, -1.42, "outcrop-2"),
+    }
     # The scanned outcrops include detached scree in their bounding boxes.
     # Overlap the solid portions so the cut reads as a continuous rock bed.
     for i, along in enumerate(np.arange(2.5, station[-1] - 1, 4.35)):
@@ -127,14 +131,26 @@ def quarry_beds(site, surface, roads, batches, rng):
         lx, lz = trace[k]
         dx, dz = trace[k + 1] - trace[k - 1]
         prop = ("ledge", "outcrop-2", "outcrop-1", "ledge")[i % 4]
-        # Actual LOD0 bounds, including the offset of the mesh origin.
-        extent = {"ledge": 6.9, "outcrop-2": 5.7, "outcrop-1": 7.6}[prop]
         scale = rng.uniform(0.90, 1.08)
-        extent *= scale
+        if excavated:
+            # Keep the random stream shared with the existing cart and works
+            # dressing. A few buried fragments mark the feet of the real cuts.
+            if i not in fitted:
+                continue
+            lx, lz, prop = fitted[i]
+            lx, lz = lx * radius, lz * radius
+            dx, dz = 1, np.clip(lx / radius, -0.4, 0.4) * 0.45
+            scale *= 0.82
+        # Actual LOD0 bounds, including the offset of the mesh origin.
+        extent = {"ledge": 6.9, "outcrop-2": 5.7, "outcrop-1": 7.6}[prop] * scale
         x, y, z, yaw, *_ = site_placement(site, surface, lx, lz, np.arctan2(-dz, dx))
-        if (np.hypot(lx, lz) + extent > radius or
+        if ((not excavated and np.hypot(lx, lz) + extent > radius) or
                 roads.distance(shapely.Point(x, z)) < TRACK_HALF_WIDTH + extent + 0.15):
             continue
+        if excavated:
+            probe = scale * np.array([[0, 0], [1.5, 0], [-1.5, 0], [0, 1], [0, -1]])
+            probe = local_to_world(site, probe + [lx, lz])
+            y = float(np.min(surface.height_at(*probe.T)))
         batches["limestone-rocks.kit", prop].append((x, y - 0.15, z, yaw, scale, scale, scale))
         occupied.append((x, z, extent))
     return occupied
@@ -167,7 +183,7 @@ def charcoal_clamp(shape, surface, x, z, size, colour, rng):
     shape.add(points, ring_faces(sides, len(profile)), pigment)
 
 
-def add_sites(scene, surface, sites, rng, lanes=()):
+def add_sites(scene, surface, sites, rng, lanes=(), *, cut_quarries=()):
     mounds = Geometry()
     batches = defaultdict(list)
     roads = shapely.MultiLineString(lanes)
@@ -187,7 +203,7 @@ def add_sites(scene, surface, sites, rng, lanes=()):
             batches[kit, prop].append((x, y, z, azimuth, *scale))
 
         if quarry:
-            occupied.extend(quarry_beds(site, surface, roads, batches, rng))
+            occupied.extend(quarry_beds(site, surface, roads, batches, rng, excavated=site["id"] in cut_quarries))
             place("settlement.props", "wheelbarrow", 6.7, -3.4, 0.2, (1, 1, 1), 1.1)
             place("settlement.props", "cart", -8.0, 7.8, -0.22, (1, 1, 1), 2.4)
             for i in range(18):
@@ -291,7 +307,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     if len(lane_samples):
         scene.terrain_material("Rutted haul tracks", "path")
     site_seed, wood_seed, kit_seed = np.random.SeedSequence(seed).spawn(3)
-    add_sites(scene, surface, sites, np.random.default_rng(site_seed), land["lanes"])
+    add_sites(scene, surface, sites, np.random.default_rng(site_seed), land["lanes"],
+              cut_quarries=grid.get("cut_quarries", ()))
     from r077_town import add_town
     from r077_cave import add_cave
     from r077_residents import add_residents

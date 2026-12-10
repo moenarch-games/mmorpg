@@ -60,7 +60,7 @@ const houseRoofs = [
 ] as const;
 
 export type R077NodeData = {
-  "r077.terrain": { worksSeed: number; reliefAmplitude: number };
+  "r077.terrain": { worksSeed: number; reliefAmplitude: number; quarryCutDepth: number };
   "r077.assets": {
     forestNormalScale: number;
     terrainMaterial: "published" | "rebuild";
@@ -133,7 +133,7 @@ export const r077UnwiredDressTools = {
 } as const;
 
 const defaults: R077NodeData = {
-  "r077.terrain": { worksSeed: 77, reliefAmplitude: 1 },
+  "r077.terrain": { worksSeed: 77, reliefAmplitude: 1, quarryCutDepth: 0 },
   "r077.assets": {
     forestNormalScale: 1,
     terrainMaterial: "published",
@@ -163,6 +163,7 @@ const defaults: R077NodeData = {
 
 const maxSeed = 0xffffffff;
 const maxReliefAmplitude = 2;
+const maxQuarryCutDepth = 6;
 const maxForestNormalScale = 2;
 const maxMeadowBudget = 3200;
 const maxHaystacks = 5;
@@ -215,6 +216,7 @@ function inputNumber(id: string, label: string): WorkflowEditorPort {
 
 const cropSeedInput = inputNumber("cropSeed", "Crop seed");
 const mownAreaInput = inputNumber("mownPercent", "Mown area (%)");
+const quarryDepthInput = inputNumber("quarryCutDepth", "Quarry cut depth");
 
 const growthInput: WorkflowEditorPort = { ...port("growth"), optional: true, cardinality: { min: 0, max: 1 } };
 
@@ -256,6 +258,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     inputs: [
       inputNumber("worksSeed", "Workings seed"),
       inputNumber("reliefAmplitude", "Relief amplitude"),
+      quarryDepthInput,
     ],
     inspectorFields: [
       numberField(
@@ -271,6 +274,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         defaults["r077.terrain"].reliefAmplitude,
         maxReliefAmplitude,
         "Scale the additional rocky relief on the slopes.",
+      ),
+      numberField(
+        "quarryCutDepth",
+        "Quarry cut depth (m)",
+        defaults["r077.terrain"].quarryCutDepth,
+        maxQuarryCutDepth,
+        "Cut two working levels into the surveyed hillside. Zero keeps the original quarry pads.",
       ),
     ],
   },
@@ -611,8 +621,9 @@ export function upgradeR077WorkflowDocument<EdgeData>(
       }
       return node;
     }
-    if (node.kind === "r077.hayMeadow" || node.kind === "r077.garden") {
-      const currentPort = node.kind === "r077.hayMeadow" ? mownAreaInput : cropSeedInput;
+    if (node.kind === "r077.hayMeadow" || node.kind === "r077.garden" || node.kind === "r077.terrain") {
+      const currentPort = node.kind === "r077.terrain" ? quarryDepthInput
+        : node.kind === "r077.hayMeadow" ? mownAreaInput : cropSeedInput;
       const inputs = node.inputs ?? [];
       return inputs.some((input) => input.id === currentPort.id)
         ? node
@@ -664,6 +675,7 @@ const decoders: {
   "r077.terrain": (data) => ({
     worksSeed: numberValue(data.worksSeed, "Workings seed", maxSeed, true),
     reliefAmplitude: numberValue(data.reliefAmplitude, "Relief amplitude", maxReliefAmplitude),
+    quarryCutDepth: numberValue(data.quarryCutDepth, "Quarry cut depth", maxQuarryCutDepth),
   }),
   "r077.assets": (data) => {
     const { terrainMaterial } = data;

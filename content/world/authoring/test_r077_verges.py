@@ -51,6 +51,17 @@ class VergeTests(unittest.TestCase):
             return json.dumps(field)
         self.assertEqual(field_text(1), field_text(1.0))
 
+    def test_quarry_regrades_sites_without_rerolling_the_verge_budget(self):
+        baseline, _ = verge_placements(self.surface, self.grid, self.land, 73, budget=70)
+        height = self.grid["height"].copy()
+        height[11:14, 11:15] -= 3
+        edited = {**self.grid, "height": height,
+                  "before_quarry": (self.surface.height, self.surface.corners)}
+        final, _ = verge_placements(Surface(edited, None), edited, self.land, 73, budget=70)
+        roots = lambda batches: {k: [row[:1] + row[2:] for row in rows] for k, rows in batches.items()}
+        self.assertEqual(roots(baseline), roots(final))
+        self.assertNotEqual(baseline, final)
+
     def test_patch_roots_follow_ground_and_leave_water_and_access_clear(self):
         grid, land, surface, Scene = self.grid, self.land, self.surface, self.Scene
         first, replay = Scene(), Scene()
