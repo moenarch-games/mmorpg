@@ -73,7 +73,7 @@ bun scripts/build-greyhaven-trees.ts --simulated-only --recipe recipe.json --out
 
 ![The kitchen garden viewed from its gate with the longhouse behind it](kitchen-garden.jpg)
 
-The default four-bed plot occupies 29.45 m² and has 1.83 m of measured gate clearance. Choose **Vegetable beds** or **Garden gate** to inspect the site or walk there from the road. Spacing the beds around a working path gives access to the plants without crossing the planted soil. [Raised bed layout guidance](https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/raised-bed-gardens)
+The default four-bed plot occupies 29.45 m² and has 1.83 m of measured gate clearance. Choose **Vegetable beds** or **Garden gate** to inspect the site or walk there from the road. **Cabbage and carrot foliage** looks across a planted bed from the central aisle at player eye height. Spacing the beds around a working path gives access to the plants without crossing the planted soil. [Raised bed layout guidance](https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/raised-bed-gardens)
 
 The shared workbench is in [Procgen Studio](https://github.com/moritzbrantner/procgen-studio). This repository owns the R077 node catalog, execution adapter, regional viewer and release checks. From the Studio checkout, launch the adapter with `bun src/cli.mjs studio --project ../mmorpg/web/scripts/r077-workflow/project.mjs`, adding the checkout and output flags below as needed. The game-local command also accepts `--procgen-studio DIR` or `PROCGEN_STUDIO_ROOT` for a non-sibling installation.
 
