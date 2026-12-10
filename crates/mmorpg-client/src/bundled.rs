@@ -24,6 +24,9 @@ pub struct Art {
     /// The bundle paths code reads without asking per entry, once [`Files::base_ready`]
     /// answered yes: a figure's descriptors and shared animation clips.
     pub base: &'static [&'static str],
+    /// The bundle's directory under the site's root (`web/public/`): a bundle path's site path
+    /// is `<site>/<path>`, which the load graph names files by (#1810).
+    pub site: &'static str,
 }
 
 impl Art {
@@ -32,6 +35,7 @@ impl Art {
         optional: false,
         closures: &[],
         base: &[],
+        site: "",
     };
 }
 
@@ -81,15 +85,14 @@ impl Files {
     pub fn get(self, path: &str) -> Option<&'static [u8]> {
         match self.inner {
             Inner::Held(files) => {
-                let bytes = files
-                    .iter()
-                    .find(|(name, _)| *name == path)
-                    .map(|(_, bytes)| *bytes)?;
+                let (name, bytes) = files.iter().find(|(name, _)| *name == path)?;
                 #[cfg(not(mmorpg_provided_bundles))]
                 assert!(
                     !self.art.optional || withheld::at_hand(bytes, false),
                     "the bundle file {path} was read before it was asked for"
                 );
+                // The load graph (#1810): each file's first read, with its bundle's closures.
+                crate::load_graph::file_read(name, bytes.len(), self.art);
                 Some(bytes)
             }
             #[cfg(mmorpg_provided_bundles)]

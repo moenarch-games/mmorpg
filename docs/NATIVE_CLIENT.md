@@ -211,6 +211,10 @@ cargo run --locked -p mmorpg-client -- \
 
 For publicly trusted server certificates, omit `--certificate`; system certificate trust is then used. The client never disables certificate verification. `--smoke` connects, resumes the same session, and verifies a single offscreen GPU frame; `--frames N` limits a window run for lifecycle checks. Invalid configuration, incompatible tick rates/content, and failed connections exit nonzero.
 
+### Load graph overlay (#1810)
+
+F2 shows the load graph: per tier (T0 picker to T4 rest) every planned node coloured by state, the tier's totals, the loads still pending, unplanned loads the plan should have predicted, what held up the first world frame and a timeline of the longest loads. `MMORPG_LOAD_OVERLAY=1` opens it from the start. Shift+F2 writes the JSON export to `MMORPG_LOAD_REPORT` (default `load-graph.json` in the working directory); with the variable set, the first world frame writes it too. The native client reports `prepare_zone`'s steps, each bundle file's first read, the pipeline warm-up and the first frame's upload ([ADR 0024](adr/0024-load-graph.md)).
+
 ## Connection interruptions
 
 While the window remains open, a transport timeout/local connection loss or five seconds without advancing snapshots triggers one resume attempt. The title shows “reconnecting to world” while the last known scene remains visible. Resume uses the same TLS configuration and endpoint, keeps the same player, retains command sequencing, and resets interpolation. It sends a stopped movement intent (keeping the last facing) and waits for acknowledgement before sending the current held input again. Jump presses made during the interruption are dropped.

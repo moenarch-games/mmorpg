@@ -1165,10 +1165,22 @@ fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>, ar
         });
     }
     code.push_str("];\n");
+    // The bundle's directory under `web/public`: its files' site paths, which the load graph
+    // names them by (#1810).
+    let site = bundle
+        .canonicalize()
+        .ok()
+        .and_then(|bundle| {
+            bundle
+                .strip_prefix(&public)
+                .ok()
+                .and_then(|site| site.to_str().map(|site| site.replace('\\', "/")))
+        })
+        .unwrap_or_default();
     match art {
-        Art::Essential => {
-            code.push_str("const ART: crate::bundled::Art = crate::bundled::Art::ESSENTIAL;\n")
-        }
+        Art::Essential => code.push_str(&format!(
+            "const ART: crate::bundled::Art = crate::bundled::Art {{ site: {site:?}, ..crate::bundled::Art::ESSENTIAL }};\n"
+        )),
         Art::Optional { closures, base } => {
             code.push_str(
                 "const ART: crate::bundled::Art = crate::bundled::Art {\n    optional: true,\n    closures: &[\n",
@@ -1176,7 +1188,9 @@ fn write(name: &str, bundle: &Path, mut code: String, mut files: Vec<String>, ar
             for (entry, closure) in closures {
                 code.push_str(&format!("        ({entry:?}, &{closure:?}),\n"));
             }
-            code.push_str(&format!("    ],\n    base: &{base:?},\n}};\n"));
+            code.push_str(&format!(
+                "    ],\n    base: &{base:?},\n    site: {site:?},\n}};\n"
+            ));
         }
     }
     code.push_str(if embed {

@@ -1768,7 +1768,23 @@ impl FrameRenderer {
             return;
         }
         self.warmed = Some(key);
+        // The load graph (#1810): one warm-up compiles every family the zone draws with.
+        use mmorpg_presentation::load_graph::NodeState;
+        const FAMILIES: [&str; 6] = [
+            "pipeline:static",
+            "pipeline:batched",
+            "pipeline:skinned",
+            "pipeline:terrain",
+            "pipeline:water",
+            "pipeline:grass",
+        ];
+        for family in FAMILIES {
+            crate::load_graph::report(family, NodeState::Fetching, 0);
+        }
         self.renderer.warm_up(&self.viewport, &self.kit_warmup());
+        for family in FAMILIES {
+            crate::load_graph::report(family, NodeState::Warmed, 0);
+        }
     }
 
     /// Pipelines still compiling in the background (#1758); always 0 natively.

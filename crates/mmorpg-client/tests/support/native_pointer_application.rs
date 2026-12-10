@@ -222,6 +222,7 @@ impl NativeApplication {
                 frames: None,
                 rendered: 0,
                 next_frame: Instant::now(),
+                load_capture: None,
             },
             scene: SceneState {
                 world: WorldScene::new(&scenery),
@@ -280,6 +281,7 @@ impl NativeApplication {
                 ui: GameUi::new(&mmorpg_scenery::greyhaven_vale_scenery()),
                 egui: None,
                 choosing: false,
+                load_overlay: false,
                 chat_focused: false,
                 pad_ui: Vec::new(),
                 prompt: mmorpg_client::interaction::InteractPrompt::default(),

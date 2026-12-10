@@ -659,8 +659,18 @@ def entry_visits(browser, url, args, server):
     session = Session(browser, url, *args.size, 1, renderer=args.renderer, entry=True)
     page = session.page
 
-    def checkpoint():
+    def checkpoint(name):
         tasks = page.evaluate("window.__longTasks.splice(0)")
+        loading = page.evaluate("window.__valeDebug.loadingReport()")
+        # The load graph's whole export (#1810) is stored beside the report; the report keeps its summary.
+        graph = loading.pop("loadGraph", None)
+        if graph is not None:
+            loading["loadGraph"] = graph.get("summary")
+            if args.out:
+                path = args.out.parent / f"load-graph-{name}.json"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(graph))
+                loading["loadGraphFile"] = str(path)
         with server.transfer_lock:
             transferred = dict(server.transfer)
         graphics = page.evaluate(GRAPHICS)
@@ -668,7 +678,7 @@ def entry_visits(browser, url, args, server):
             "transferBytes": transferred,
             "longTasks": {"count": len(tasks), "maxMs": round(max(tasks, default=0), 2),
                           "totalMs": round(sum(tasks), 2)},
-            "worldLoading": page.evaluate("window.__valeDebug.loadingReport()"),
+            "worldLoading": loading,
             "backend": graphics["backend"],
             "webgpuWarmup": graphics["gpu"]["entry"]["warm"] if graphics["gpu"] else None,
             "webgpuPendingArt": graphics["gpu"]["pendingArt"] if graphics["gpu"] else None,
@@ -685,7 +695,7 @@ def entry_visits(browser, url, args, server):
                     for kind in server.transfer:
                         server.transfer[kind] = 0
                 selection = session.navigate(reload=True)
-            picker = checkpoint()
+            picker = checkpoint(f"{visit}-picker")
             started_waiting = time.monotonic()
             if args.entry == "warmed":
                 if args.renderer == "webgpu":
@@ -700,9 +710,9 @@ def entry_visits(browser, url, args, server):
             session.enter_world()
             page.wait_for_function("window.__valeDebug.loadingReport().playableMs !== null")
             from_enter = time.monotonic() - clicked
-            entered = checkpoint()
+            entered = checkpoint(f"{visit}-first-frame")
             page.wait_for_timeout(8_000)
-            later = checkpoint()
+            later = checkpoint(f"{visit}-after-8s")
             if later["backend"] != args.renderer:
                 raise RuntimeError(f"Requested {args.renderer}, drew with {later['backend']}")
             visits[visit] = {

@@ -30,6 +30,7 @@ pub mod hosting;
 pub mod hud;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod interaction;
+pub mod load_graph;
 pub mod nature;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod network;

@@ -41,6 +41,7 @@ pub mod front_end;
 pub mod garments;
 pub mod hitboxes;
 pub mod hud_layout;
+pub mod load_graph;
 pub mod nameplates;
 pub mod page_frame;
 pub mod panels;
@@ -457,47 +458,14 @@ pub fn loadout_attachments() -> String {
 /// `[{"area": id, "models": ["Wolf", …]}]` in area order (#240).
 #[wasm_bindgen(js_name = regionModels)]
 pub fn region_models() -> String {
-    use mmorpg_presentation::units::imported::{Kind, Resident};
     let content = mmorpg_core::greyhaven_vale::content();
-    let regions: Vec<_> = mmorpg_core::greyhaven_vale::areas()
-        .areas()
-        .iter()
-        .map(|area| {
-            let inside = |[x, z]: [i32; 2]| {
-                mmorpg_core::greyhaven_vale::area_at(x, z).is_some_and(|at| at.id() == area.id())
-            };
-            let mut models: Vec<_> = content
-                .creature_spawns()
-                .iter()
-                .filter(|spawn| inside(spawn.position))
-                .filter_map(|spawn| {
-                    let family = content.creature_template(spawn.template)?.family;
-                    Kind::of_family(family)
-                })
-                .collect();
-            models.sort();
-            models.dedup();
-            let mut names: Vec<_> = models.iter().map(|model| model.name()).collect();
-            let enemies = content.creature_spawns().iter().any(|spawn| {
-                inside(spawn.position)
-                    && content
-                        .creature_template(spawn.template)
-                        .is_some_and(|template| Resident::of_creature(&template.name).is_some())
-            });
-            if enemies
-                || content
-                    .npcs()
-                    .iter()
-                    .any(|npc| inside(npc.position) && Resident::of_name(&npc.name).is_some())
-            {
-                names.push("residents");
-            }
-            serde_json::json!({
-                "area": area.id().get(),
-                "models": names,
-            })
-        })
-        .collect();
+    let regions: Vec<_> = mmorpg_presentation::load_graph::region_models(
+        &content,
+        mmorpg_core::greyhaven_vale::areas(),
+    )
+    .into_iter()
+    .map(|(area, models)| serde_json::json!({ "area": area, "models": models }))
+    .collect();
     serde_json::Value::Array(regions).to_string()
 }
 

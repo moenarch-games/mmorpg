@@ -762,6 +762,13 @@ export class WorldView {
     return this.#selectionLoading() !== null;
   }
 
+  /** The entries the selected look `look` loads, for the load plan's picker tier (#1810). */
+  selectionLookEntries(look: ViewerLook): string[] {
+    if (!this.#figureKnown) { return []; }
+    return this.#models.playerLookEntries(look.sex, look.classId ?? null, look.classId ? CLASS_LOADOUTS[look.classId] : null,
+      viewerHeadwear(look), viewerHair(look));
+  }
+
   /** What of the selected look still loads (`QuaterniusUnits.playerLookLoad`), null once it all has. */
   #selectionLoading(): "figure" | "dress" | null {
     const look = this.#selectionLook;
