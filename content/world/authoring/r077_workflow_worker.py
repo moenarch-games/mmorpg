@@ -9,7 +9,10 @@ import sys
 
 from r077_candidate import artifact_destination, prepare_candidate, publish_candidate
 from r077_groundcover import GrassProfile
-from r077_parameters import hamlet_size, kitchen_garden_beds, meadow_budget, percentage, relief_amplitude, shrub_budget, woodland_density
+from r077_parameters import (
+    DEFAULT_HAYSTACKS, DEFAULT_MEADOW_SIZE, hamlet_size, hay_meadow_size, haystack_count,
+    kitchen_garden_beds, meadow_budget, percentage, relief_amplitude, shrub_budget, woodland_density,
+)
 
 
 def _seed(request, key):
@@ -53,9 +56,13 @@ def serve(args, requests, responses):
                 if garden and not houses:
                     raise ValueError("The kitchen garden needs at least one fitted hamlet house")
                 beds = kitchen_garden_beds(request.get("gardenBeds", 4))
+                hay_meadow = _include(request, "hayMeadow", False)
+                haystacks = haystack_count(request.get("haystacks", DEFAULT_HAYSTACKS))
+                meadow_size = hay_meadow_size(request.get("meadowSize", DEFAULT_MEADOW_SIZE))
                 result = publish_candidate(terrain, out, public, args.asset_tooling,
                                            _seed(request, "vegetationSeed"), budget,
                                            hamlet_size=houses, kitchen_garden=garden, garden_beds=beds,
+                                           hay_meadow=hay_meadow, haystacks=haystacks, meadow_size=meadow_size,
                                            house_form=request.get("houseForm", "mixed"),
                                            house_seed=request.get("houseSeed", 1402),
                                            house_roof=request.get("houseRoof", "family"),
@@ -77,6 +84,7 @@ def serve(args, requests, responses):
                                                                      patch_scale=request.get("grassPatchScale", 1.0)))
                 scene = result["scene"]
                 metrics = {**({"kitchenGarden": scene["kitchenGarden"]} if garden else {}),
+                           **({"hayMeadow": scene["hayMeadow"]} if hay_meadow else {}),
                            "houseOutputs": result["houseOutputs"], "shrubInstances": scene.get("shrubInstances", 0),
                            "hamlet": scene.get("hamlet"), "sha256": result["sha256"], "treeInstances": scene["treeInstances"],
                            "understoryInstances": scene["understoryInstances"],
