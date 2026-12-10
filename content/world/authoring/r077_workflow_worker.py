@@ -92,7 +92,8 @@ def serve(args, requests, responses):
                                            grass_profile=GrassProfile(density=request.get("grassDensity", 1.0),
                                                                      mix=request.get("grassMix", "habitat"),
                                                                      flowers_enabled=_include(request, "flowersEnabled"),
-                                                                     patch_scale=request.get("grassPatchScale", 1.0)))
+                                                                     patch_scale=request.get("grassPatchScale", 1.0),
+                                                                     woodland_cover=request.get("woodlandGrassCover", 0)))
                 scene = result["scene"]
                 metrics = {**({"kitchenGarden": scene["kitchenGarden"]} if garden else {}),
                            **({"hayMeadow": scene["hayMeadow"]} if hay_meadow else {}),
@@ -103,6 +104,8 @@ def serve(args, requests, responses):
                            "understoryInstances": scene["understoryInstances"],
                            "vergePatchesByAsset": scene["vergePatchesByAsset"],
                            "grassSamplesBySpecies": scene["grassSamplesBySpecies"],
+                           **({"woodlandSamplesBySpecies": scene["woodlandSamplesBySpecies"]}
+                              if "woodlandSamplesBySpecies" in scene else {}),
                            "grassFieldTiles": scene["grassFieldTiles"],
                            "flowerPatches": sum(scene["vergePatchesByAsset"].values())}
             else:

@@ -310,6 +310,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     conifer_specimens = conifer_descriptor(public) if conifer_budget else None
     floor_specimens = []
     floor_bounds = None
+    retained_canopy = [] if grass_profile and grass_profile.woodland_cover and grass_profile.density else None
     if forest_floor_budget:
         from r077_forest_floor import forest_floor_bounds
 
@@ -342,14 +343,15 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              settlement_features=settlement_features, settlement_tree_budget=settlement_tree_budget,
                              conifer_specimens=conifer_specimens, conifer_budget=conifer_budget, grown_conifers=grown_conifers,
                              forest_floor_budget=forest_floor_budget, forest_floor_bounds=floor_bounds,
-                             forest_floor_specimens=floor_specimens)
+                             forest_floor_specimens=floor_specimens, retained_canopy=retained_canopy)
     from r077_kit import add_hill_scrub, add_kit
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=wooded_clearings, extra_paths=wooded_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
     from r077_verges import add_verges
     verges, field, grass = add_verges(scene, surface, grid, land, seed, budget=meadow_budget,
                                      profile=grass_profile, public=public,
-                                     extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz, meadow=meadow)
+                                     extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz, meadow=meadow,
+                                     canopy=retained_canopy)
     (out / "grass-field.json").write_text(json.dumps(field, separators=(",", ":"), allow_nan=False) + "\n")
     kit = scene.compose(out / "region.glb", public, asset_tooling)
     clips = {}
@@ -385,4 +387,5 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         **({"kitchenGarden": garden} if garden is not None else {}),
         **({"hayMeadow": meadow} if meadow is not None else {}),
         **({"meadowSamplesBySpecies": field["meadowSamplesBySpecies"]} if "meadowSamplesBySpecies" in field else {}),
+        **({"woodlandSamplesBySpecies": field["woodlandSamplesBySpecies"]} if "woodlandSamplesBySpecies" in field else {}),
     }

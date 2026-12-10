@@ -6,6 +6,8 @@ from collections import Counter
 import numpy as np
 import shapely
 
+from r077_parameters import MAX_WOODLAND_GRASS_SOURCES
+
 
 def foliage_clearances(scene, district, terrain, tracks, hamlet, *, garden=None, meadow=None):
     outer, *holes = [np.asarray(ring) / 100 for ring in terrain["ringsCm"]]
@@ -105,11 +107,21 @@ def check_grass_field(field, report, terrain, region, obstacles):
     meadow_sources = field.get("meadowSamplesBySpecies", {})
     if meadow_sources != report["scene"].get("meadowSamplesBySpecies", {}):
         raise ValueError("Meadow source counts disagree with the receipt")
-    if (set(sources) - set(species) or set(meadow_sources) - set(species)
+    woodland_sources = field.get("woodlandSamplesBySpecies", {})
+    if woodland_sources != report["scene"].get("woodlandSamplesBySpecies", {}):
+        raise ValueError("Woodland source counts disagree with the receipt")
+    cover = grass.get("woodlandGrassCover", 0)
+    if type(cover) is not int or not 0 <= cover <= 100 or (not cover and woodland_sources):
+        raise ValueError("Woodland sources disagree with the grass cover setting")
+    woodland_limit = round(MAX_WOODLAND_GRASS_SOURCES * (cover / 100))
+    if (set(sources) - set(species) or (set(meadow_sources) | set(woodland_sources)) - set(species)
             or any(type(n) is not int or n <= 0 for n in sources.values())
-            or any(type(n) is not int or n <= 0 or n > sources.get(key, 0) for key, n in meadow_sources.items())
+            or any(type(n) is not int or n <= 0 for population in (meadow_sources, woodland_sources) for n in population.values())
+            or any(meadow_sources.get(key, 0) + woodland_sources.get(key, 0) > sources.get(key, 0) for key in species)
             or sum(meadow_sources.values()) > 6000
-            or sum(sources.values()) - sum(meadow_sources.values()) + flowers > settings.get("meadowBudget", 3200)
+            or sum(woodland_sources.values()) > woodland_limit
+            or sum(sources.values()) - sum(meadow_sources.values()) - sum(woodland_sources.values()) + flowers
+            > settings.get("meadowBudget", 3200)
             or (grass.get("grassDensity") == 0 and (sources or flowers))):
         raise ValueError("Grass field source counts disagree with its workflow budget")
     mix = grass.get("grassMix", "habitat")

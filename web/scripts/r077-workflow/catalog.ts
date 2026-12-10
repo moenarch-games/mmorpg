@@ -93,6 +93,7 @@ export type R077NodeData = {
     grassMix: (typeof grassMixOptions)[number]["value"];
     flowersEnabled: boolean;
     grassPatchScale: number;
+    woodlandGrassCover: number;
   };
   "r077.number": { value: number };
 };
@@ -102,6 +103,7 @@ export const r077GroundcoverDefaults = {
   grassMix: "habitat",
   flowersEnabled: true,
   grassPatchScale: 1,
+  woodlandGrassCover: 0,
 } as const satisfies R077NodeData["r077.groundcover"];
 
 export const r077UnwiredDressTools = {
@@ -487,6 +489,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         maxGrassDensity,
         "Scale the density of procedural grass fields. Set to 0 to omit grass blades.",
       ),
+      numberField(
+        "woodlandGrassCover",
+        "Woodland grass cover",
+        r077GroundcoverDefaults.woodlandGrassCover,
+        100,
+        "Add broken grass cover along wooded slopes. Zero uses the original verge and meadow coverage.",
+      ),
       {
         path: "grassMix",
         label: "Grass mix",
@@ -701,6 +710,7 @@ const decoders: {
       grassDensity: numberValue(data.grassDensity, "Grass density", maxGrassDensity),
       grassMix: mix.value,
       flowersEnabled: booleanValue(data.flowersEnabled, "Include flowers"),
+      woodlandGrassCover: numberValue(data.woodlandGrassCover, "Woodland grass cover", 100, true),
       grassPatchScale: numberValue(
         data.grassPatchScale,
         "Grass patch scale",

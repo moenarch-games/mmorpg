@@ -177,6 +177,7 @@ try {
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Plan the grass", exact: true }).click();
   await offline.getByLabel("Grass density *", { exact: true }).fill("1.5");
+  await offline.getByLabel("Woodland grass cover *", { exact: true }).fill("80");
   await offline.getByLabel("Grass patch scale *", { exact: true }).fill("1.25");
   await offline.getByLabel("Include flowers", { exact: true }).click();
   await offline.getByRole("combobox", { name: "Grass mix *", exact: true }).click();
@@ -233,6 +234,7 @@ try {
       grassMix: "tall",
       flowersEnabled: false,
       grassPatchScale: 1.25,
+      woodlandGrassCover: 80,
     },
   );
   assert.ok(file.document.edges.some((edge: { id: string }) => edge.id === "groundcover-to-dress"));
@@ -261,6 +263,7 @@ try {
   assert.equal(await relief(online).inputValue(), "1.25");
   await online.getByRole("button", { name: "Plan the grass", exact: true }).click();
   assert.equal(await online.getByLabel("Grass density *", { exact: true }).inputValue(), "1.5");
+  assert.equal(await online.getByLabel("Woodland grass cover *", { exact: true }).inputValue(), "80");
   assert.equal(
     await online.getByLabel("Include flowers", { exact: true }).getAttribute("aria-checked"),
     "false",
