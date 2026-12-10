@@ -99,7 +99,8 @@ FIELD_SUBDIVISIONS = 20
 
 def terrain_grass_field(surface, ground, grass, profile):
     """Project authored meadow densities with Greyhaven's card-to-field kernel."""
-    size = surface.cell
+    # Group refined cells into ordinary 10 m tiles without losing their aligned edges.
+    size = 2 * surface.cell
     step = size / FIELD_SUBDIVISIONS
     local = np.arange(FIELD_SUBDIVISIONS + 1) * step
     by_tile = defaultdict(list)

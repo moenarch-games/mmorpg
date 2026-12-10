@@ -170,9 +170,9 @@ class VergeTests(unittest.TestCase):
 
     def test_native_field_kernel_and_tile_edges_share_exact_samples(self):
         surface = self.surface
-        centre = [5, surface.height_at(5, 5), 5, 0, 1, 1, 1]
+        centre = [10, surface.height_at(10, 10), 10, 0, 1, 1, 1]
         grass = {"greyhaven-meadow.kit.grass-short": [centre]}
-        field, _ = terrain_grass_field(surface, Polygon([(0, 0), (10, 0), (10, 10), (0, 10)]),
+        field, _ = terrain_grass_field(surface, Polygon([(0, 0), (20, 0), (20, 20), (0, 20)]),
                                        grass, GrassProfile())
         tiles = {(tile["x"], tile["z"]): tile for tile in field["tiles"]}
 
@@ -181,12 +181,12 @@ class VergeTests(unittest.TestCase):
             n = tile["samples"]
             return np.frombuffer(b64decode(tile["coverage"]), np.uint8).reshape(n, n, 4)
 
-        np.testing.assert_array_equal(coverage(0, 0)[:, -1], coverage(5, 0)[:, 0])
-        np.testing.assert_array_equal(coverage(0, 0)[-1], coverage(0, 5)[0])
-        np.testing.assert_array_equal(coverage(5, 5)[0, 0], [230, 0, 0, 0])
+        np.testing.assert_array_equal(coverage(0, 0)[:, -1], coverage(10, 0)[:, 0])
+        np.testing.assert_array_equal(coverage(0, 0)[-1], coverage(0, 10)[0])
+        np.testing.assert_array_equal(coverage(10, 10)[0, 0], [230, 0, 0, 0])
 
         # Analytic samples of the production kernel, with positive half-up rounding.
-        tile = coverage(5, 5)
-        step = 5 / 20
-        for k, expected in ((2, 171), (4, 47), (6, 0)):
+        tile = coverage(10, 10)
+        step = 10 / 20
+        for k, expected in ((1, 171), (2, 47), (3, 0)):
             self.assertEqual(tile[0, k, 0], expected, f"sample {k * step} m from the card root")
