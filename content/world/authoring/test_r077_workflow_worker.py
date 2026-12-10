@@ -35,7 +35,8 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertEqual(responses[2]["metrics"]["grassSamplesBySpecies"], {"short": 2})
         prepare.assert_called_once_with(77, 0.5, base)
         publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3,
-                                        hamlet_size=0, kitchen_garden=False, garden_beds=4, hay_meadow=False, haystacks=3,
+                                        hamlet_size=0, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
+                                        garden_crop_seed=1402, hay_meadow=False, haystacks=3, haystack_source="published",
                                         meadow_size=1, mown_percent=40, house_form="mixed", house_seed=1402, house_roof="slate",
                                         house_attachment="side-porch", house_entry="family", house_floor="planks", enable_grown_trees=False,
                                         enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
@@ -50,7 +51,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                      "scene": {"hayMeadow": meadow, "treeInstances": 15, "understoryInstances": 8,
                                "vergePatchesByAsset": {}, "grassSamplesBySpecies": {}, "grassFieldTiles": 1}}
         dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": "base-public",
-                 "hayMeadow": True, "haystacks": 5, "meadowSize": 1.25, "mownPercent": 0}
+                 "hayMeadow": True, "haystacks": 5, "meadowSize": 1.25, "mownPercent": 0, "haystackSource": "rebuilt"}
         requests = [{"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5},
                     {**dress, "haystacks": 2.5}, {**dress, "meadowSize": 1.5},
                     {**dress, "hayMeadow": "true"}, {**dress, "mownPercent": 101}, dress, {**dress, "mownPercent": 100}]
@@ -69,7 +70,29 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertEqual([0, 100], [call.kwargs["mown_percent"] for call in publish.call_args_list])
         self.assertTrue(publish.call_args.kwargs["hay_meadow"])
         self.assertEqual(publish.call_args.kwargs["haystacks"], 5)
+        self.assertEqual(publish.call_args.kwargs["haystack_source"], "rebuilt")
         self.assertEqual(publish.call_args.kwargs["meadow_size"], 1.25)
+
+    def test_garden_forwards_the_rebuilt_bed_source_and_crop_seed(self):
+        args = SimpleNamespace(out=Path("protocol-artifacts"), public=Path("base-public"), asset_tooling=Path("asset-tooling"))
+        terrain = SimpleNamespace(metrics=lambda: {"terrainSha256": "digest"})
+        published = {"houseOutputs": [], "sha256": {},
+                     "scene": {"kitchenGarden": {"beds": []}, "treeInstances": 15, "understoryInstances": 8,
+                               "vergePatchesByAsset": {}, "grassSamplesBySpecies": {}, "grassFieldTiles": 1}}
+        dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": "base-public",
+                 "hamletSize": 1, "kitchenGarden": True, "gardenBedSource": "rebuilt", "gardenCropSeed": 23}
+        requests = [{"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5},
+                    {**dress, "gardenCropSeed": -1}, dress]
+        lines = StringIO()
+        with (patch("r077_workflow_worker.prepare_candidate", return_value=terrain),
+              patch("r077_workflow_worker.publish_candidate", return_value=published) as publish):
+            self.assertEqual(0, serve(args, map(json.dumps, requests), lines))
+        rows = [json.loads(line) for line in lines.getvalue().splitlines()]
+        self.assertEqual([True, False, True], [row["ok"] for row in rows])
+        self.assertIn("Crop seed", rows[1]["error"])
+        publish.assert_called_once()
+        self.assertEqual(publish.call_args.kwargs["garden_bed_source"], "rebuilt")
+        self.assertEqual(publish.call_args.kwargs["garden_crop_seed"], 23)
 
     def test_garden_rejects_missing_house_before_scene_dressing(self):
         args = SimpleNamespace(out=Path("protocol-artifacts"), public=Path("base-public"), asset_tooling=Path("asset-tooling"))

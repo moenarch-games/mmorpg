@@ -7,12 +7,13 @@ import shapely
 
 from r077_glb import Geometry
 from r077_hamlet import FENCE, MAX_GRADE, _position, fit_fence_lines
+from r077_settlement_props import settlement_prop_model
 from r077_parameters import hay_meadow_size, haystack_count
 from r077_town import _height, _spaced, _street, _world
 from r077_tracks import TRACK_HALF_WIDTH, _dry_region
 
 
-HAYSTACK = "scenery/settlement.props/scenes/settlement.props.haystack/default.gltf"
+HAYSTACK = settlement_prop_model("haystack")
 PATH_NODE = "Hay meadow approach"
 GATE_HALF_WIDTH = 1.60
 PATH_HALF_WIDTH = 1.20
@@ -182,11 +183,12 @@ def meadow_clearances(meadow):
     return [(x, z, float(np.linalg.norm(meadow["size"]) / 2))]
 
 
-def add_meadow(scene, surface, meadow):
+def add_meadow(scene, surface, meadow, haystack_source="published"):
     walkway = Geometry()
     alpha = _street(walkway, surface, meadow["path"], PATH_HALF_WIDTH, (.91, .86, .77), edge_waver=0)
     scene.node(PATH_NODE, walkway.mesh(scene, PATH_NODE, alpha=alpha), extras={"terrainOverlay": True})
     scene.terrain_material(PATH_NODE, "path")
-    for path, items in [(HAYSTACK, meadow["haystacks"]), (FENCE, meadow["fences"])]:
+    haystack_model = settlement_prop_model("haystack", haystack_source)
+    for path, items in [(haystack_model, meadow["haystacks"]), (FENCE, meadow["fences"])]:
         for item in items:
             scene.model(path, item["node"], translation=item["position"], rotation=item["rotation"], scale=item["scale"])

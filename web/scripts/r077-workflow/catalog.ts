@@ -63,7 +63,7 @@ export type R077NodeData = {
   "r077.dress": { vegetationSeed: number; meadowBudget: number };
   "r077.verify": Record<string, never>;
   "r077.viewer": { shingleVariation: number };
-  "r077.garden": { bedPairs: number };
+  "r077.garden": { bedPairs: number; cropSeed: number };
   "r077.hayMeadow": { hayMeadow: boolean; haystacks: number; meadowSize: number; mownPercent: number };
   "r077.growth": { seedOffset: number; branchAngleMultiplier: number };
   "r077.shrubGrowth": { seedOffset: number; spreadMultiplier: number };
@@ -119,7 +119,7 @@ const defaults: R077NodeData = {
   "r077.dress": { vegetationSeed: 733177, meadowBudget: 3200 },
   "r077.verify": {},
   "r077.viewer": { shingleVariation: 0.6 },
-  "r077.garden": { bedPairs: 2 },
+  "r077.garden": { bedPairs: 2, cropSeed: 1402 },
   "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
@@ -181,6 +181,7 @@ function inputNumber(id: string, label: string): WorkflowEditorPort {
   return { id, label, type: { kind: "number" }, optional: true, cardinality: { min: 0, max: 1 } };
 }
 
+const cropSeedInput = inputNumber("cropSeed", "Crop seed");
 const mownAreaInput = inputNumber("mownPercent", "Mown area (%)");
 
 const growthInput: WorkflowEditorPort = { ...port("growth"), optional: true, cardinality: { min: 0, max: 1 } };
@@ -349,10 +350,11 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     label: "Fit a kitchen garden",
     category: "District tools",
     data: defaults["r077.garden"],
-    inputs: [port("hamlet"), inputNumber("bedPairs", "Bed pairs")],
+    inputs: [port("hamlet"), inputNumber("bedPairs", "Bed pairs"), cropSeedInput],
     outputs: [port("hamlet")],
     inspectorFields: [
       numberField("bedPairs", "Bed pairs", 2, 3, "Place one vegetable bed on each side of the garden path per pair. Zero omits the garden."),
+      numberField("cropSeed", cropSeedInput.label, defaults["r077.garden"].cropSeed, maxSeed, "Vary the crops in each bed while keeping the fitted bed positions."),
     ],
   },
   "r077.hayMeadow": {
@@ -524,11 +526,12 @@ export function upgradeR077WorkflowDocument<EdgeData>(
       }
       return node;
     }
-    if (node.kind === "r077.hayMeadow") {
+    if (node.kind === "r077.hayMeadow" || node.kind === "r077.garden") {
+      const currentPort = node.kind === "r077.hayMeadow" ? mownAreaInput : cropSeedInput;
       const inputs = node.inputs ?? [];
-      return inputs.some((input) => input.id === mownAreaInput.id)
+      return inputs.some((input) => input.id === currentPort.id)
         ? node
-        : { ...node, inputs: [...inputs, mownAreaInput] };
+        : { ...node, inputs: [...inputs, currentPort] };
     }
     if (node.kind !== "r077.dress") {
       return node;
@@ -608,7 +611,10 @@ const decoders: {
     seedOffset: numberValue(data.seedOffset, "Shrub growth seed offset", 10000, true, -10000),
     spreadMultiplier: numberValue(data.spreadMultiplier, "Spread multiplier", 1.35, false, 0.75),
   }),
-  "r077.garden": (data) => ({ bedPairs: numberValue(data.bedPairs, "Bed pairs", 3, true) }),
+  "r077.garden": (data) => ({
+    bedPairs: numberValue(data.bedPairs, "Bed pairs", 3, true),
+    cropSeed: numberValue(data.cropSeed, "Crop seed", maxSeed, true),
+  }),
   "r077.hayMeadow": (data) => ({
     hayMeadow: booleanValue(data.hayMeadow, "Include hay meadow"),
     haystacks: numberValue(data.haystacks, "Haystacks", maxHaystacks, true, 1),

@@ -6,6 +6,7 @@ DEFAULT_RELIEF_AMPLITUDE = 1.0
 MAX_RELIEF_AMPLITUDE = 2.0
 DEFAULT_MEADOW_BUDGET = 3200
 GARDEN_BED_COUNTS = (2, 4, 6)
+DEFAULT_CROP_SEED = 1402
 HAYSTACK_COUNTS = range(1, 6)
 DEFAULT_HAYSTACKS = 3
 DEFAULT_MEADOW_SIZE = 1.0
@@ -69,3 +70,15 @@ def hay_meadow_size_argument(argument):
         return hay_meadow_size(float(argument))
     except ValueError as error:
         raise argparse.ArgumentTypeError("must be a number from 0.8 to 1.4") from error
+
+
+def settlement_prop_source(value):
+    if value not in ("published", "rebuilt"):
+        raise ValueError("Choose a published or rebuilt settlement prop source")
+    return value
+
+
+def crop_seed(value):
+    if type(value) is not int or not 0 <= value <= 0xffffffff:
+        raise ValueError("Crop seed must be a whole number from 0 to 4294967295")
+    return value

@@ -63,10 +63,12 @@ const kits = [
 ];
 
 const floorKit = 'outpost-floor.kit';
+const gardenBed = 'settlement.props.vegetable-bed';
+const haystack = 'settlement.props.haystack';
 
 // Paths are relative to the completed run and name archives produced by the kit CLIs.
 export function assetProducts(sources) {
-  return [...kits.map(kit => kit.key), floorKit].filter(key => sources?.[key]?.source === 'rebuilt').map(key => ({
+  return [...kits.map(kit => kit.key), floorKit, gardenBed, haystack].filter(key => sources?.[key]?.source === 'rebuilt').map(key => ({
     key, archive: `assets/${key}/${key}.tar`, recipe: `assets/${key}/recipe.json`,
     sha256: sources[key].archiveSha256,
   }));
@@ -114,18 +116,48 @@ async function verifySource(dir, key, built) {
   return { source: built ? 'rebuilt' : 'published', manifestSha256: ref.sha256, ...built };
 }
 
+async function buildSupportingAsset(config, stage, dir, report, { key, script, args = [], label }) {
+  const bundle = join(stage, 'assets', key);
+  await mkdir(bundle);
+  report('Building ' + label + ' with Asset Tooling');
+  const result = JSON.parse(await command(['bun', join(config.assets, 'scripts', script), '--out', bundle, ...args],
+    { cwd: config.assets }, report));
+  const built = await unpackProduct(bundle, key, dir);
+  if (result.tarSha256 !== built.archiveSha256) throw new Error(label + ' archive hash mismatch');
+  return verifySource(dir, key, built);
+}
+
 export async function prepareFloorKit(config, stage, base, report) {
   const publicRoot = join(stage, 'assets', 'house-public');
   await overlayCategory(base, publicRoot, 'buildings', [floorKit], base !== config.public);
-  const bundle = join(stage, 'assets', floorKit);
-  await mkdir(bundle);
-  report('Building the Outpost timber floor with Asset Tooling');
-  const result = JSON.parse(await command(['bun', join(config.assets, 'scripts', 'build-outpost-floor.ts'), '--out', bundle],
-    { cwd: config.assets }, report));
-  const dir = join(publicRoot, 'buildings', floorKit);
-  const built = await unpackProduct(bundle, floorKit, dir);
-  if (result.tarSha256 !== built.archiveSha256) throw new Error('Outpost floor archive hash mismatch');
-  return { publicRoot, sources: { [floorKit]: await verifySource(dir, floorKit, built) } };
+  const source = await buildSupportingAsset(config, stage, join(publicRoot, 'buildings', floorKit), report, {
+    key: floorKit, script: 'build-outpost-floor.ts', label: 'the Outpost timber floor',
+  });
+  return { publicRoot, sources: { [floorKit]: source } };
+}
+
+export async function prepareSettlementProps(config, stage, base, report, { kitchenGarden, hayMeadow, gardenCropSeed }) {
+  const selected = [];
+  if (kitchenGarden) {
+    selected.push({ key: gardenBed, args: ['--prop', 'vegetable-bed', '--crop-seed', String(gardenCropSeed)],
+      label: 'the Greyhaven vegetable bed' });
+  }
+  if (hayMeadow) {
+    selected.push({ key: haystack, args: ['--prop', 'haystack'], label: 'the Greyhaven haystack' });
+  }
+  if (!selected.length) {
+    return { publicRoot: base, sources: {} };
+  }
+  const publicRoot = join(stage, 'assets', 'settlement-public');
+  await overlayCategory(base, publicRoot, 'scenery', selected.map(prop => prop.key), base !== config.public);
+  const sources = {};
+  for (const prop of selected) {
+    const dir = join(publicRoot, 'scenery', prop.key);
+    sources[prop.key] = await buildSupportingAsset(config, stage, dir, report, {
+      ...prop, script: 'build-settlement-props.ts',
+    });
+  }
+  return { publicRoot, sources };
 }
 
 export async function prepareAssets(config, out, data, report, growth, shrubGrowth) {

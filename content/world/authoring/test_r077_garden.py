@@ -60,6 +60,11 @@ class KitchenGardenTest(unittest.TestCase):
                 add_garden(scene, self.args[-1], garden)
                 self.assertEqual(sum(binding["path"] == BED for binding in scene.bindings), beds)
                 self.assertIn(garden["soilNode"], [node["name"] for node in scene.doc["nodes"]])
+                rebuilt = Scene()
+                add_garden(rebuilt, self.args[-1], garden, "rebuilt")
+                new_bed = BED.replace("settlement.props/scenes", "settlement.props.vegetable-bed/scenes")
+                self.assertEqual(sum(binding["path"] == new_bed for binding in rebuilt.bindings), beds)
+                self.assertFalse(any(binding["path"] == BED for binding in rebuilt.bindings))
 
     def test_no_garden_can_be_fitted_without_a_house(self):
         with self.assertRaisesRegex(ValueError, "at least one fitted hamlet house"):

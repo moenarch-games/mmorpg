@@ -9,11 +9,12 @@ from r077_glb import Geometry
 from r077_hamlet import FENCE, MAX_GRADE, _position, fit_fence_lines
 from r077_parameters import kitchen_garden_beds
 from r077_residents import street_route
+from r077_settlement_props import settlement_prop_model
 from r077_town import _height, _perimeter, _spaced, _street, _world
 from r077_tracks import TRACK_HALF_WIDTH, _dry_region
 
 
-BED = "scenery/settlement.props/scenes/settlement.props.vegetable-bed/default.gltf"
+BED = settlement_prop_model("vegetable-bed")
 SOIL_NODE = "Kitchen garden cultivated soil"
 PATH_NODE = "Kitchen garden approach"
 HALF_WIDTH = 3.1
@@ -155,7 +156,8 @@ def garden_clearances(garden):
     return [(x, z, float(np.linalg.norm(garden["size"]) / 2))]
 
 
-def add_garden(scene, surface, garden):
+def add_garden(scene, surface, garden, bed_source="published"):
+    bed_model = settlement_prop_model("vegetable-bed", bed_source)
     x, _, z = garden["center"]
     yaw = garden["yaw"]
     width, depth = garden["size"]
@@ -175,6 +177,6 @@ def add_garden(scene, surface, garden):
     scene.node(PATH_NODE, walkway.mesh(scene, PATH_NODE, alpha=alpha), extras={"terrainOverlay": True})
     scene.terrain_material(PATH_NODE, "path")
     for item in garden["beds"]:
-        scene.model(BED, item["node"], translation=item["position"], rotation=[0, np.sin(yaw / 2), 0, np.cos(yaw / 2)])
+        scene.model(bed_model, item["node"], translation=item["position"], rotation=[0, np.sin(yaw / 2), 0, np.cos(yaw / 2)])
     for item in garden["fences"]:
         scene.model(FENCE, item["node"], translation=item["position"], rotation=item["rotation"], scale=item["scale"])
