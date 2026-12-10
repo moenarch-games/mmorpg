@@ -34,7 +34,11 @@ character above the roof cannot make it disappear. The zone content hash and rec
 include both meshes.
 
 An interior presenter also supplies sky occlusion / exposure (`lighting`) and a
-steady warm 1,800 lm lamp above the room centre (`light`). The browser building
+steady warm 1,800 lm lamp above the room centre (`light`). Only an enclosed room
+that no daylight reaches (the mausoleum) darkens the scene as a cave does. A
+walk-in cottage or farmhouse leaves the world's light, exposure and grade alone
+(#1878): its roof is cut away for the camera and its doorway and windows stand
+open, so stepping in or out changes nothing but its lamp. The browser building
 collection composes these with scenery lights; the native world uses the same
 building collection as its camera and draws. New placements must enter that
 shared collection so their transforms, room, camera and lighting stay together.
