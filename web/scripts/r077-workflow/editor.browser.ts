@@ -47,6 +47,14 @@ const server = createServer(async (request, response) => {
               events: ["Survey terrain", "Verify the district"],
               viewer: "/viewer.html",
               receipt: "/receipt.json",
+              assetOutputs: [
+                {
+                  key: "greyhaven-meadow.kit",
+                  archive: "/assets/greyhaven-meadow.kit.tar",
+                  recipe: "/assets/recipe.json",
+                },
+                { key: "greyhaven.terrain", archive: "https://example.invalid/terrain.tar" },
+              ],
             },
       ),
     );
@@ -210,6 +218,22 @@ try {
   assert.equal(
     await online.getByRole("link", { name: "Open run receipt" }).getAttribute("href"),
     `${origin}/receipt.json`,
+  );
+  assert.equal(
+    await online
+      .getByRole("link", { name: "Download greyhaven-meadow.kit", exact: true })
+      .getAttribute("href"),
+    `${origin}/assets/greyhaven-meadow.kit.tar`,
+  );
+  assert.equal(
+    await online
+      .getByRole("link", { name: "greyhaven-meadow.kit recipe", exact: true })
+      .getAttribute("href"),
+    `${origin}/assets/recipe.json`,
+  );
+  assert.equal(
+    await online.getByRole("link", { name: "Download greyhaven.terrain", exact: true }).count(),
+    0,
   );
   assert.ok(polls >= 2);
   assert.deepEqual((submitted as typeof file).document, file.document);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { WorkflowEditorDocument } from "@moritzbrantner/workflow-editor/core";
 import {
@@ -13,12 +13,18 @@ import { r077NodeKinds, r077NodeTemplates, upgradeR077WorkflowDocument } from ".
 
 type WorkflowData = Record<string, unknown>;
 type WorkflowFile = ReturnType<typeof parseWorkflowEditorDocumentFile<WorkflowData, WorkflowData>>;
+type AssetOutput = {
+  key: "greyhaven-meadow.kit" | "greyhaven.terrain";
+  archive?: string;
+  recipe?: string;
+};
 type RunStatus = {
   status: "running" | "succeeded" | "failed";
   events: string[];
   error?: string;
   viewer?: string;
   receipt?: string;
+  assetOutputs?: AssetOutput[];
 };
 
 const maxWorkflowBytes = 256 * 1024;
@@ -73,8 +79,30 @@ async function request(
   return result;
 }
 
+function readAssetOutputs(value: unknown): AssetOutput[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.flatMap((entry): AssetOutput[] => {
+    if (!entry || typeof entry !== "object") {
+      return [];
+    }
+    const { key, archive, recipe } = entry;
+    if (key !== "greyhaven-meadow.kit" && key !== "greyhaven.terrain") {
+      return [];
+    }
+    return [
+      {
+        key,
+        ...(typeof archive === "string" ? { archive } : {}),
+        ...(typeof recipe === "string" ? { recipe } : {}),
+      },
+    ];
+  });
+}
+
 function readStatus(value: Record<string, unknown>): RunStatus {
-  const { status, events, error, viewer, receipt } = value;
+  const { status, events, error, viewer, receipt, assetOutputs } = value;
   if (status !== "running" && status !== "succeeded" && status !== "failed") {
     throw new TypeError("The local bake server returned an unknown status.");
   }
@@ -90,6 +118,7 @@ function readStatus(value: Record<string, unknown>): RunStatus {
     ...(typeof error === "string" ? { error } : {}),
     ...(typeof viewer === "string" ? { viewer } : {}),
     ...(typeof receipt === "string" ? { receipt } : {}),
+    assetOutputs: readAssetOutputs(assetOutputs),
   };
 }
 
@@ -213,6 +242,7 @@ function R077Editor({ initial, hosted }: { initial: WorkflowFile; hosted: boolea
 
   const viewer = outcome?.status === "succeeded" ? localLink(outcome.viewer) : undefined;
   const receipt = outcome?.status === "succeeded" ? localLink(outcome.receipt) : undefined;
+  const assetOutputs = outcome?.status === "succeeded" ? (outcome.assetOutputs ?? []) : [];
   const running = outcome?.status === "running";
   return (
     <div className="r077-shell">
@@ -261,6 +291,24 @@ function R077Editor({ initial, hosted }: { initial: WorkflowFile; hosted: boolea
             Open run receipt
           </a>
         )}
+        {assetOutputs.map(({ key, archive, recipe }) => {
+          const archiveLink = localLink(archive);
+          const recipeLink = localLink(recipe);
+          return (
+            <Fragment key={key}>
+              {archiveLink && (
+                <a href={archiveLink} download>
+                  Download {key}
+                </a>
+              )}
+              {recipeLink && (
+                <a href={recipeLink} target="_blank" rel="noopener">
+                  {key} recipe
+                </a>
+              )}
+            </Fragment>
+          );
+        })}
         {outcome && outcome.events.length > 0 && (
           <details>
             <summary>Run events ({outcome.events.length})</summary>
