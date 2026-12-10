@@ -16,6 +16,12 @@ A small working town stands on one of those tracks. Four houses, a forge, a stor
 
 In the mixed hamlet, switching to slate changes the longhouse’s five roof sections and two verges. Its walls, door and footings keep their transforms. The neighbouring gabled house already uses slate and retains an identical GLB.
 
+**Build the viewer → Shingle variation** saves the timber tone range in the workflow. The default is 0.6. Use the slider in the house view to audition changes from 0 to 100%. The shader uses the published roof mask to identify whole shingles and continues their tone across adjoining bays. Slate keeps its released finish. Generic GLB viewers display the original material.
+
+![Timber shingles with the published finish and with 60 percent tone variation on the same roof](shingle-variation.jpg)
+
+In a fixed orthographic view of the longhouse at 140 pixels per metre, horizontal luminance correlation one tile apart fell from 1.000 to 0.831. Mean luminance changed by −0.13 on a 0–255 scale. Mean absolute change across the four bay joins was 2.88 levels, compared with 3.02 across interior tile boundaries. The zero-strength render matched the released finish pixel for pixel.
+
 To rebuild one downloaded house, use its recipe and the fetched source bundles. The recipe records the local frame, entrances, part transforms and source digests. Positions are metres and yaw is radians. Choose a new output file for each edit.
 
 ```sh

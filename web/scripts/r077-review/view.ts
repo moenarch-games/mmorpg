@@ -1,3 +1,4 @@
+import { drawHousePlan, type HouseSite } from './house-plan';
 import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
 import { applyGrownTreeMaterials } from './tree-materials';
@@ -17,7 +18,7 @@ import { assetSources, type SourceEntry } from './asset-sources';
 type Working = { id: string; kind: string; x: number; z: number; grade: number; yaw: number; radius: number };
 type GrownTree = { path: string; unscaledHeight: number; seasons: number; leafyShoots: number; species: string; model: string; position: Point; scale: Point; inspectionStand: boolean };
 type WoodlandShrub = { node: string; species: string; model: string; habitat: string; position: Point; patchPositions?: Point[] };
-type HamletBuilding = { node: string; houseForm?: string; id: string; kind: 'house' | 'hut' | 'tower'; position: Point; approach: Point; walkFromRoad: Point[] };
+type HamletBuilding = HouseSite & { node: string; houseForm?: string; id: string; kind: 'house' | 'hut' | 'tower'; };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
 type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
@@ -197,6 +198,18 @@ async function explore() {
     return region.children.find(child =>
       (node && child.userData.name === node) || (tree && child.userData.publishedScene === tree.path));
   }
+  const planButton = document.querySelector<HTMLButtonElement>('#open-house-plan')!;
+  const planDialog = document.querySelector<HTMLDialogElement>('#house-plan')!;
+  planButton.onclick = () => {
+    const entry = buildings.get(select.value);
+    if (!entry?.building.footprint?.length) return;
+    const site = entry.building;
+    document.getElementById('house-plan-title')!.textContent = entry.label + ' · footprint';
+    document.getElementById('house-plan-key')!.textContent = (site.porchFootprint?.length ? 'Ochre shows the covered porch. ' : '')
+      + 'The dashed walk connects the road (square) to the entrance approach (dot).';
+    drawHousePlan(document.querySelector<HTMLCanvasElement>('#house-plan-canvas')!, site);
+    planDialog.showModal();
+  };
   const shingleControls = document.getElementById('shingle-controls');
   const shingleSlider = document.querySelector<HTMLInputElement>('#shingle-variation');
   const shingleValue = document.querySelector<HTMLOutputElement>('#shingle-value');
@@ -315,6 +328,8 @@ async function explore() {
   }
   function focus() {
     updateIsolation();
+    const house = buildings.get(select.value)?.building;
+    planButton.hidden = house?.kind !== 'house' || !house.footprint?.length;
     if (shingleControls) {
       const building = buildings.has(select.value) && selectedSpecimen();
       shingleControls.hidden = !setShingleVariation || !(select.value === 'town' || select.value === 'town-overview'

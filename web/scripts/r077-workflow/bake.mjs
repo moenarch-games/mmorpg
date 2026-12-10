@@ -119,7 +119,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           const checks = await command(['uv', 'run', config.checker, stage, '--public', publicRoot, '--asset-tooling', config.assets], { cwd: config.repo });
           port = 'verified'; value = { kind: 'r077.verified', checks, candidateSha256: inputs.candidate.sha256['region.glb'] };
         } else {
-          await command(['bun', config.viewer, stage, '--public', publicRoot, '--workflow'], { cwd: config.repo });
+          await command(['bun', config.viewer, stage, '--public', publicRoot, '--workflow', '--shingle-variation', String(data.shingleVariation)], { cwd: config.repo });
           port = 'viewer'; value = { kind, file: 'explore.html', sha256: sha256(await readFile(join(stage, 'explore.html'))) };
         }
         measurements[node.id] = { parameters, elapsedMs: Math.round(performance.now() - start) };

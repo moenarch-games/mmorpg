@@ -34,14 +34,20 @@ uint roofUnitAt(ivec2 t, ivec2 size) {
     if (r == d || r == up) return r;
     return d == up ? d : c;
 }
-uint roofOccurrenceHash(vec2 vUv, uint vPlacement) {
+uint roofOccurrence(vec2 vUv, out ivec2 tile) {
     ivec2 size = textureSize(wearMask, 0);
     ivec2 texel = clamp(ivec2(fract(vUv) * vec2(size)), ivec2(0), size - 1);
     uint unit = roofUnitAt(texel, size);
     // The unit at the row's u = 0 straddles the 1 m seam: key both its halves by the seam's tile, or they drop apart.
     // The kit's roofs run V on down the slope (asset-tooling#898), so floor(uv) tells a roof's tiles apart.
     float u = unit == roofUnitAt(ivec2(0, texel.y), size) ? floor(vUv.x + 0.5) : floor(vUv.x);
-    uvec2 tile = uvec2(ivec2(int(u), int(floor(vUv.y))) + 32768);
+    tile = ivec2(int(u), int(floor(vUv.y)));
+    return unit;
+}
+uint roofOccurrenceHash(vec2 vUv, uint vPlacement) {
+    ivec2 origin;
+    uint unit = roofOccurrence(vUv, origin);
+    uvec2 tile = uvec2(origin + 32768);
     // Nested, not XORed products: a linear mix of the keys drops units in lattices (runs and columns of holes).
     uint h = lowbias32(unit ^ lowbias32(tile.x ^ lowbias32(tile.y ^ lowbias32(vPlacement))));
     return h;

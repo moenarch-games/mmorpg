@@ -271,6 +271,7 @@
         "data": {
           "houseForm": "mixed",
           "houseRoof": "family",
+          "houseAttachment": "side-porch",
           "houseSeed": 1402,
           "hamletSize": 2,
           "fencedYards": true,
@@ -586,7 +587,9 @@
             }
           }
         ],
-        "data": {}
+        "data": {
+          "shingleVariation": 0.6
+        }
       }
     ],
     "edges": [

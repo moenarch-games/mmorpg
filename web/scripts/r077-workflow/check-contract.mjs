@@ -35,6 +35,12 @@ assert.throws(() => readR077NodeData('r077.hamlet', { houseForm: 'unknown' }), /
 assert.equal(readR077NodeData('r077.hamlet', {}).houseRoof, 'family');
 assert.equal(readR077NodeData('r077.hamlet', { houseRoof: 'slate' }).houseRoof, 'slate');
 assert.throws(() => readR077NodeData('r077.hamlet', { houseRoof: 'metal' }), /roof covering/);
+assert.equal(readR077NodeData('r077.hamlet', {}).houseAttachment, 'none');
+assert.equal(readR077NodeData('r077.hamlet', { houseAttachment: 'side-porch' }).houseAttachment, 'side-porch');
+assert.throws(() => readR077NodeData('r077.hamlet', { houseAttachment: 'annex' }), /house footprint/);
+assert.equal(readR077NodeData('r077.viewer', {}).shingleVariation, 0.6);
+assert.equal(readR077NodeData('r077.viewer', { shingleVariation: 0 }).shingleVariation, 0);
+assert.throws(() => readR077NodeData('r077.viewer', { shingleVariation: 1.01 }), /Shingle variation/);
 const beforeGrowth = compileWith(doc => {
   doc.nodes = doc.nodes.filter(node => node.kind !== 'r077.growth');
   doc.edges = doc.edges.filter(edge => edge.id !== 'growth-to-assets');
