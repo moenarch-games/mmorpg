@@ -1,12 +1,13 @@
 """Fit a small optional working hamlet beside an existing quarry haul track."""
 
+from hashlib import sha256
 import json
 from math import atan2, cos, pi, sin
 
 import numpy as np
 import shapely
 
-from r077_glb import Geometry
+from r077_glb import Geometry, Scene
 from r077_house import DEFAULT_HOUSE_SEED, house_parts, measure_parts, select_house_forms
 from r077_town import OUTPOST_RECIPES, _building_parts, _height, _perimeter, _rotation, _spaced, _street, _world
 from r077_tracks import TRACK_HALF_WIDTH, _dry_region
@@ -204,6 +205,13 @@ def place_hamlet(grid, land, surface, size, *, public, fenced_yards=True, includ
             "structures": structures, "fences": fences, "clearings": clearings, "maxGradePercent": round(100 * grade, 2)}
 
 
+def _add_kit_structure(scene, item, position, yaw):
+    parent = scene.group(item["node"], translation=position, rotation=_rotation(yaw), scale=item["scale"])
+    for part in item["parts"]:
+        scene.model(part["path"], part["name"], parent=parent, translation=part["position"],
+                    rotation=_rotation(part["yaw"]))
+
+
 def add_hamlet(scene, surface, hamlet):
     """Place the fetched Outpost, fortress and settlement assets on the fitted footprints."""
     ground = Geometry()
@@ -214,12 +222,57 @@ def add_hamlet(scene, surface, hamlet):
     for item in hamlet["structures"]:
         name, position, yaw = item["node"], item["position"], item["yaw"]
         if item["kind"] != "tower":
-            parent = scene.group(name, translation=position, rotation=_rotation(yaw), scale=item["scale"])
-            for part in item["parts"]:
-                scene.model(part["path"], part["name"], parent=parent, translation=part["position"],
-                            rotation=_rotation(part["yaw"]))
+            _add_kit_structure(scene, item, position, yaw)
         else:
             scene.model(TOWER, name, translation=position, rotation=_rotation(yaw),
                         scale=item["scale"])
     for fence in hamlet["fences"]:
         scene.model(FENCE, fence["node"], translation=fence["position"], rotation=fence["rotation"], scale=fence["scale"])
+
+
+def export_houses(stage, hamlet, public, asset_tooling):
+    """Stage local, textured GLBs and replay recipes for the houses in the regional bake."""
+    if not hamlet:
+        return []
+    from check_r077_district import ReviewMesh
+    from check_r077_hamlet import _local
+    from check_r077_models import check_published_models
+
+    region = ReviewMesh(stage / "region.glb")
+    outputs = []
+    for item in hamlet["structures"]:
+        if item["kind"] != "house":
+            continue
+        model, recipe = f"{item['id']}.glb", f"{item['id']}.recipe.json"
+        scene = Scene()
+        scene.doc["scenes"][0]["name"] = item["id"]
+        scene.doc["asset"]["generator"] = "MMORPG r077 modular house"
+        _add_kit_structure(scene, item, [0, 0, 0], 0)
+        receipt = scene.compose(stage / model, public, asset_tooling)
+
+        local_scene = ReviewMesh(stage / model)
+        name = item["node"]
+        if set(local_scene.nodes) != {name}:
+            raise ValueError(f"{model} has unexpected root nodes")
+        check_published_models(local_scene, receipt, public)
+        regional_triangles = _local(region.triangles(name), item["position"], item["yaw"])
+        local_triangles = local_scene.triangles(name)
+        if (local_triangles.shape != regional_triangles.shape
+                or not np.allclose(local_triangles, regional_triangles, atol=0.00025, rtol=0)):
+            raise ValueError(f"{model} geometry disagrees with the fitted regional house")
+        hinge, = local_scene.anchors(name, "door.hinge")
+        approach = _local(item["approach"], item["position"], item["yaw"])
+        data = {"schema": "r077.house-recipe/v1", "id": item["id"], "form": item["houseForm"],
+                "frame": {"units": "metres", "up": "+Y", "entranceFaces": "+Z", "yawUnits": "radians",
+                          "origin": "centre of wall footprint at wall base"},
+                "root": {"name": name, "scale": item["scale"]},
+                "entrance": {"hinge": hinge.round(8).tolist(), "approach": approach.round(8).tolist(),
+                             "leaf": "open-inward"},
+                "parts": item["parts"], "sources": receipt["assets"],
+                "model": {"file": model, "sha256": receipt["sha256"]}}
+        recipe_text = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+        (stage / recipe).write_text(recipe_text, encoding="utf-8", newline="\n")
+        outputs.append({"id": item["id"], "form": item["houseForm"], "glb": model, "recipe": recipe,
+                        "sha256": {model: receipt["sha256"],
+                                   recipe: sha256(recipe_text.encode("utf-8")).hexdigest()}})
+    return outputs

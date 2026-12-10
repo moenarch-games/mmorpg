@@ -1,23 +1,30 @@
 """Check fitted optional hamlet access and published placements on an analytical hillside."""
 
 from collections import defaultdict
+from hashlib import sha256
+import json
+from os import environ
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
 import shapely
 
 from r077_glb import Scene
-from r077_hamlet import MAX_GRADE, add_hamlet, place_hamlet
+from check_r077_district import ReviewMesh
+from r077_hamlet import MAX_GRADE, add_hamlet, export_houses, place_hamlet
 from r077_surface import Surface
 
 
-PUBLIC = Path(__file__).resolve().parents[3] / "web/public"
+REPO = Path(__file__).resolve().parents[3]
+PUBLIC = REPO / "web/public"
+ASSET_TOOLING = Path(environ.get("MMORPG_ASSET_TOOLING", REPO.parent / "asset-tooling"))
 
 
 @unittest.skipUnless((PUBLIC / "buildings/outpost.kit/manifest.json").is_file(), "requires published Outpost bundle")
 class HamletTest(unittest.TestCase):
-    def test_house_cluster_uses_a_dry_spur_from_the_haul_track(self):
+    def setUp(self):
         x = z = np.arange(2.5, 245.0, 5.0)
         zz, xx = np.meshgrid(z, x, indexing="ij")
         inside = np.ones_like(xx, dtype=bool)
@@ -27,7 +34,10 @@ class HamletTest(unittest.TestCase):
         track = [[x0, 113.0] for x0 in range(25, 197)]
         land = {"lanes": [track], "sites": [{"kind": "quarry", "x": 27, "z": 94, "radius": 15}],
                 "district": {"town": {"clearings": [[89, 84, 16]]}, "cave": {"clearings": [[77, 51, 18]]}}}
-        surface = Surface(grid, None)
+        self.grid, self.land, self.track, self.surface = grid, land, track, Surface(grid, None)
+
+    def test_house_cluster_uses_a_dry_spur_from_the_haul_track(self):
+        grid, land, track, surface = self.grid, self.land, self.track, self.surface
         hamlet = place_hamlet(grid, land, surface, 3, public=PUBLIC)
         self.assertEqual(hamlet, place_hamlet(grid, land, surface, 3, public=PUBLIC))
         self.assertEqual([x["kind"] for x in hamlet["structures"]], ["house", "house", "house", "hut", "tower"])
@@ -82,6 +92,31 @@ class HamletTest(unittest.TestCase):
             self.assertTrue(all(lot["houseForm"] == "gabled" for lot in alternate["structures"][:3]))
         changed = place_hamlet(grid, land, surface, 1, public=PUBLIC, house_form="longhouse", house_seed=7)
         self.assertNotEqual(changed["structures"][0]["parts"], house_only["structures"][0]["parts"])
+
+
+    @unittest.skipUnless((ASSET_TOOLING / "scripts/compose-published-scene.ts").is_file(),
+                         "requires the Asset Tooling published composer")
+    def test_house_download_replays_the_fitted_parts_in_a_local_frame(self):
+        hamlet = place_hamlet(self.grid, self.land, self.surface, 2, public=PUBLIC)
+        regional = Scene()
+        add_hamlet(regional, self.surface, hamlet)
+        with TemporaryDirectory() as output:
+            stage = Path(output)
+            regional.compose(stage / "region.glb", PUBLIC, ASSET_TOOLING)
+            files = export_houses(stage, hamlet, PUBLIC, ASSET_TOOLING)
+            self.assertEqual(len(files), 2)
+            self.assertEqual(files, export_houses(stage, hamlet, PUBLIC, ASSET_TOOLING))
+            for product, house in zip(files, hamlet["structures"]):
+                for name, digest in product["sha256"].items():
+                    self.assertEqual(sha256((stage / name).read_bytes()).hexdigest(), digest)
+                asset = ReviewMesh(stage / product["glb"])
+                recipe = json.loads((stage / product["recipe"]).read_text())
+                self.assertEqual(set(asset.nodes), {house["node"]})
+                self.assertEqual(recipe["parts"], house["parts"])
+                self.assertEqual(recipe["frame"]["entranceFaces"], "+Z")
+                self.assertEqual(recipe["model"]["sha256"], product["sha256"][product["glb"]])
+                self.assertGreater(len(asset.doc["images"]), 0)
+                self.assertLess(float(np.abs(asset.triangles(house["node"])).max()), 8)
 
 
 if __name__ == "__main__":
