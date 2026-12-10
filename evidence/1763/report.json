@@ -1,0 +1,23 @@
+{
+ "accelerate": [
+  "400 ms",
+  "",
+  "\u00b7 edited"
+ ],
+ "hit_stop": [
+  "8 frames",
+  "",
+  "\u00b7 edited"
+ ],
+ "refused": [
+  "2 frames",
+  "feel/combat.json: hit_stop.frames 8 is outside 10\u201310 frames (rising)",
+  "\u00b7 edited"
+ ],
+ "max_lag": [
+  "1.20 m",
+  "",
+  "\u00b7 edited"
+ ],
+ "errors": []
+}
