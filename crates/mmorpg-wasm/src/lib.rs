@@ -2102,7 +2102,7 @@ impl WalkInSet {
 /// (#917), or any ordinary placed kit of the shared inventory ([`placed_kits`]): the limestone
 /// blocks, river stones, meadow, Wolfrun Den, discoveries, Sunken Shrine and any kit registered
 /// after them.
-fn placed_kit(
+pub(crate) fn placed_kit(
     kit: &str,
 ) -> Result<
     (

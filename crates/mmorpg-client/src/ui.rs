@@ -189,6 +189,9 @@ pub struct GameUi {
     invitation_focused: bool,
     pub hosting: crate::hosting::Hosting,
     enter_hosted_when_ready: bool,
+    /// Enter World with the selected character on the next picker pass, as its button does
+    /// (`MMORPG_LOAD_CAPTURE`'s scripted entry, #1811).
+    pub enter_requested: bool,
     next_host_probe: Instant,
     ability_art: ability_art::AbilityArt,
     pub settings: settings::SettingsWindow,
@@ -263,6 +266,7 @@ impl GameUi {
             invitation_problem: None,
             invitation_focused: false,
             enter_hosted_when_ready: false,
+            enter_requested: false,
             next_host_probe: Instant::now() + Duration::from_secs(1),
             hud: hud_layout::HudArrangement::new(settings.preferences.hud_layout()),
             settings,
@@ -839,6 +843,9 @@ impl GameUi {
             .and_then(|index| window.roster.characters.get(index))
             .cloned();
         let mut open_settings = false;
+        if std::mem::take(&mut self.enter_requested) && chosen.is_some() {
+            entered.clone_from(&chosen);
+        }
         if self.enter_hosted_when_ready {
             match self.hosting.state() {
                 crate::hosting::State::Ready(..) => {

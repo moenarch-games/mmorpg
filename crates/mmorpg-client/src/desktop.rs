@@ -44,10 +44,30 @@ use winit::{
 };
 
 /// A zone's scenery and static world built off the window thread for Enter World.
-type Preparing = (ZoneId, std::thread::JoinHandle<(Scenery, WorldScene)>);
+struct Preparing {
+    zone: ZoneId,
+    build: std::thread::JoinHandle<(Scenery, WorldScene)>,
+    /// Set at Enter World to the viewer's headwear: the first view is composed from then on.
+    choice: Arc<std::sync::OnceLock<Option<&'static str>>>,
+}
+
+impl Preparing {
+    /// Starts building zone `zone` off the window thread ([`prepare_zone`]).
+    fn start(zone: ZoneId, updates: &watch::Receiver<NetworkUpdate>) -> Self {
+        let choice = Arc::new(std::sync::OnceLock::new());
+        let updates = updates.clone();
+        let chosen = Arc::clone(&choice);
+        Self {
+            zone,
+            build: std::thread::spawn(move || prepare_zone(zone, updates, chosen)),
+            choice,
+        }
+    }
+}
 
 /// How long one stage frame may spend uploading the zone's first frame after entry (#726).
-const UPLOAD_SHARE: Duration = Duration::from_millis(8);
+const UPLOAD_SHARE: Duration =
+    Duration::from_millis(mmorpg_presentation::load_graph::LOAD_BUDGETS.native_upload_ms);
 
 /// The selection stage, shown instead of the zone from the window's start until the zone's
 /// first frame is resident on the GPU.
@@ -58,15 +78,17 @@ struct Stage {
     entered: bool,
 }
 
-/// Builds zone `zone`'s scenery and static world off the window thread for Enter World. Once
-/// the zone's first projection arrives (or after 30 s without one) it also composes one frame
+/// Builds zone `zone`'s scenery and static world off the window thread from the selection stage
+/// on (#1811: the entry tier is prepared while the player chooses). Once Enter World set
+/// `choice` (the viewer's headwear) and the zone's first projection arrives (or 30 s after Enter
+/// World without one) it also composes one frame
 /// of the zone around the viewer (#726): that imports the trees, rocks, buildings and unit
 /// models the frame draws and lowers the static scenery around the viewer into the returned
 /// world, so the window thread's first zone frame only uploads.
 fn prepare_zone(
     zone: ZoneId,
     updates: watch::Receiver<NetworkUpdate>,
-    headwear: Option<&'static str>,
+    choice: Arc<std::sync::OnceLock<Option<&'static str>>>,
 ) -> (Scenery, WorldScene) {
     use mmorpg_client::load_graph;
     // The load graph (#1810) times each step of the preparation it plans.
@@ -79,6 +101,16 @@ fn prepare_zone(
         let _ = mmorpg_client::nature::library();
     });
     load_graph::span("derived:ground-library", mmorpg_client::ground::library);
+    // The rest waits for Enter World; a window closed first ends the preparation.
+    let headwear = loop {
+        if let Some(headwear) = choice.get() {
+            break *headwear;
+        }
+        if updates.has_changed().is_err() {
+            return (scenery, world);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
     let waited = Instant::now() + Duration::from_secs(30);
     let snapshot = loop {
         if let NetworkUpdate::Snapshot { snapshot, .. } = &*updates.borrow()
@@ -190,6 +222,8 @@ pub fn run(
     if let Some((class, _)) = character {
         presentation.set_default_appearance(class);
     }
+    // The zone builds from the selection stage on (#1811): the entry tier is ready sooner.
+    let preparing = stage.is_some().then(|| Preparing::start(zone_id, &updates));
     let mut app = App {
         display: DisplayState {
             window: None,
@@ -206,7 +240,7 @@ pub fn run(
             world,
             presentation,
             stage,
-            preparing: None,
+            preparing,
             zone_id,
             zone: None,
             hud: None,
@@ -398,6 +432,11 @@ struct LoadCapture {
     directory: std::path::PathBuf,
     picker: u32,
     world: u32,
+    /// The picker frame captured (`MMORPG_LOAD_CAPTURE_PICKER_FRAMES`, default 240).
+    picker_frames: u32,
+    /// Enter World with the selected character right after the picker's capture
+    /// (`MMORPG_LOAD_CAPTURE_ENTER=1`, #1811): the same entry its button makes.
+    enter: bool,
 }
 
 impl LoadCapture {
@@ -406,6 +445,11 @@ impl LoadCapture {
             directory: directory.into(),
             picker: 0,
             world: 0,
+            picker_frames: std::env::var("MMORPG_LOAD_CAPTURE_PICKER_FRAMES")
+                .ok()
+                .and_then(|frames| frames.parse().ok())
+                .unwrap_or(240),
+            enter: std::env::var_os("MMORPG_LOAD_CAPTURE_ENTER").is_some(),
         })
     }
 
@@ -414,7 +458,7 @@ impl LoadCapture {
     fn next(&mut self, picking: bool, world: bool) -> Option<std::path::PathBuf> {
         let name = if picking {
             self.picker += 1;
-            (self.picker == 240).then_some("native-picker")
+            (self.picker == self.picker_frames).then_some("native-picker")
         } else if world {
             self.world += 1;
             (self.world == 240).then_some("native-entered")
@@ -1515,19 +1559,20 @@ impl App {
                     .stage
                     .as_ref()
                     .is_some_and(|stage| !stage.entered)
-                    && self.scene.preparing.is_none()
                 {
-                    // The zone's world builds while the session connects and claims.
                     mmorpg_client::load_graph::phase(
                         mmorpg_presentation::load_graph::Phase::Entering,
                     );
-                    let zone = self.scene.zone_id;
-                    let updates = self.session.updates.clone();
-                    let headwear = headwear.style();
-                    self.scene.preparing = Some((
-                        zone,
-                        std::thread::spawn(move || prepare_zone(zone, updates, headwear)),
-                    ));
+                    // The zone's world was building since the stage showed (#1811); one taken
+                    // already (a second entry) starts again, and builds while the session
+                    // connects and claims.
+                    if self.scene.preparing.is_none() {
+                        self.scene.preparing =
+                            Some(Preparing::start(self.scene.zone_id, &self.session.updates));
+                    }
+                    if let Some(preparing) = &self.scene.preparing {
+                        let _ = preparing.choice.set(headwear.style());
+                    }
                 }
                 self.retire_held_input();
                 self.panels.ui.settings.bindings.select_character(Some(&id));
@@ -2307,7 +2352,7 @@ impl ApplicationHandler for App {
                                 .scene
                                 .preparing
                                 .as_ref()
-                                .is_some_and(|(_, build)| !build.is_finished()) =>
+                                .is_some_and(|preparing| !preparing.build.is_finished()) =>
                     {
                         // The zone's world is still building: the stage stays and the window
                         // keeps drawing; the latest projection is taken once the world is ready.
@@ -2335,8 +2380,8 @@ impl ApplicationHandler for App {
                                 .scene
                                 .preparing
                                 .take()
-                                .filter(|(prepared, _)| *prepared == zone)
-                                .and_then(|(_, build)| build.join().ok());
+                                .filter(|preparing| preparing.zone == zone)
+                                .and_then(|preparing| preparing.build.join().ok());
                             let (scenery, world) = prepared.unwrap_or_else(|| {
                                 use mmorpg_client::load_graph::span;
                                 let scenery = span("derived:scenery-build", || {
@@ -2614,6 +2659,17 @@ impl ApplicationHandler for App {
                     .load_capture
                     .as_mut()
                     .and_then(|capture| capture.next(picking, zone_drawn));
+                // The scripted entry follows the picker's capture (#1811).
+                if load_capture.is_some()
+                    && picking
+                    && self
+                        .display
+                        .load_capture
+                        .as_ref()
+                        .is_some_and(|capture| capture.enter)
+                {
+                    self.panels.ui.enter_requested = true;
+                }
                 if let Some(renderer) = &mut self.display.renderer {
                     let capture_path = capture_view
                         .and_then(|_| {

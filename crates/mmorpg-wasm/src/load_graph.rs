@@ -19,7 +19,24 @@ fn zone_art() -> &'static ZoneArt {
             &mmorpg_core::greyhaven_vale::content(),
             mmorpg_core::greyhaven_vale::areas(),
         );
-        ZoneArt::new(regions, scenery::hosted_areas(), scenery::hosted_scenery())
+        let mut art = ZoneArt::new(regions, scenery::hosted_areas(), scenery::hosted_scenery());
+        // Where each placed kit stands, as the page's kits place it (#1811): its tier.
+        let kits: Vec<(String, Vec<[f32; 16]>)> = art
+            .placed_kits()
+            .iter()
+            .filter_map(|kit| {
+                let (_, placements) = crate::placed_kit(kit).ok()?;
+                Some((
+                    kit.clone(),
+                    placements.iter().map(|placement| placement.model).collect(),
+                ))
+            })
+            .collect();
+        art.place_kits(
+            kits.iter()
+                .map(|(kit, models)| (kit.as_str(), models.as_slice())),
+        );
+        art
     })
 }
 
@@ -157,4 +174,23 @@ impl LoadGraph {
     pub fn report_json(&mut self) -> String {
         self.tracker.report_json().to_string()
     }
+}
+
+/// The placed kits of area `spawn`'s surroundings, which Enter World waits for with the rest of
+/// the entry tier (#1811, `ZoneArt::entry_kits`).
+#[wasm_bindgen(js_name = entryKits)]
+#[must_use]
+pub fn entry_kits(spawn: u32) -> Vec<String> {
+    zone_art()
+        .entry_kits(spawn)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The clients' load budgets (#1811, `LOAD_BUDGETS`) as JSON.
+#[wasm_bindgen(js_name = loadBudgets)]
+#[must_use]
+pub fn load_budgets() -> String {
+    serde_json::to_string(&mmorpg_presentation::load_graph::LOAD_BUDGETS).unwrap_or_default()
 }
