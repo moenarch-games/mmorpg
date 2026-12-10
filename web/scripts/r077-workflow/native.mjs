@@ -45,8 +45,7 @@ export function terrainWorker(config, out) {
 const kits = [
   { key: 'greyhaven.terrain', mode: 'terrainMaterial', script: 'build-greyhaven-terrain.ts',
     recipe: data => ({ layers: { forest: { normalScale: data.forestNormalScale } } }) },
-  { key: 'greyhaven-meadow.kit', mode: 'meadowKit', script: 'build-greyhaven-meadow.ts',
-    recipe: data => ({ grassTallHeightScale: data.grassTallHeightScale, ...(data.grassDryness ? { grassDryness: data.grassDryness } : {}) }) },
+  { key: 'greyhaven-meadow.kit' },
 ];
 
 // Paths are relative to the completed run and name archives produced by the kit CLIs.
@@ -60,7 +59,7 @@ export function assetProducts(sources) {
 // A private release tree overrides only kits rebuilt by this workflow. Other
 // kits resolve to the original fetched files and keep their producer identities.
 export async function prepareAssets(config, out, data, report) {
-  const selected = kits.filter(kit => data[kit.mode] === 'rebuild');
+  const selected = kits.filter(kit => kit.mode && data[kit.mode] === 'rebuild');
   let publicRoot = config.public;
   if (selected.length) {
     publicRoot = join(out, 'assets', 'public');

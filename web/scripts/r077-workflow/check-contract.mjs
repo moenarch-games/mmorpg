@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { compileDocument, loadWorkflowTools } from './bake.mjs';
+import { assetProducts } from './native.mjs';
 
 const repo = resolve(import.meta.dir, '../../..');
 const [editor = resolve(repo, '../workflow-editor'), runner = resolve(repo, '../workflow-runner')] = process.argv.slice(2);
@@ -17,7 +18,7 @@ function compileWith(edit) {
 assert.equal(compileWith(() => {}).graph.nodes.length, fixture.document.nodes.length);
 assert.throws(() => compileWith(doc => { doc.edges = doc.edges.filter(edge => edge.id !== 'verified-to-viewer'); }), /connect/i);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'relief').data.value = 3; }), /Relief amplitude/);
-assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').data.grassTallHeightScale = 1.1; }), /meadow recipe/);
+assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').data.forestNormalScale = 1.1; }), /material recipe/);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').inputs[0].optional = false; }), /Invalid port/);
 assert.throws(() => compileWith(doc => { const { inputs } = doc.nodes.find(node => node.id === 'dress'); inputs[0] = inputs[1]; }), /port/i);
 assert.throws(() => compileWith(doc => { doc.nodes.push({ ...doc.nodes.find(node => node.id === 'terrain'), id: 'terrain-copy' }); }), /single region/);
@@ -29,6 +30,21 @@ const legacy = compileWith(doc => {
   dress.inputs = dress.inputs.filter(port => !optional.has(port.id));
 });
 assert.ok(!legacy.graph.nodes.some(node => node.kind === 'r077.hamlet'));
+const priorMeadow = compileWith(doc => {
+  const assets = doc.nodes.find(node => node.id === 'assets');
+  Object.assign(assets.data, { terrainMaterial: 'rebuild', forestNormalScale: 1.25, meadowKit: 'rebuild',
+    grassTallHeightScale: 1.4, grassDryness: 0.9 });
+  assets.inputs.push({ id: 'grassTallHeightScale', label: 'Tall grass height scale',
+    type: { kind: 'number' }, optional: true, cardinality: { min: 0, max: 1 } });
+  doc.edges.push({ id: 'retired-card-height', sourceNodeId: 'meadow', sourcePortId: 'value',
+    targetNodeId: 'assets', targetPortId: 'grassTallHeightScale' });
+});
+assert.deepEqual(priorMeadow.graph.nodes.find(node => node.id === 'assets').data,
+  { terrainMaterial: 'rebuild', forestNormalScale: 1.25 });
+assert.ok(priorMeadow.graph.nodes.some(node => node.id === 'meadow'));
+assert.ok(!priorMeadow.graph.edges.some(edge => edge.id === 'retired-card-height'));
+assert.equal(assetProducts({ 'greyhaven-meadow.kit': { source: 'rebuilt', archiveSha256: 'archived' } })[0].archive,
+  'assets/greyhaven-meadow.kit/greyhaven-meadow.kit.tar');
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.kind === 'r077.woodland').data.woodlandDensity = 151; }), /Woodland density/);
 assert.throws(() => compileWith(doc => {
   const edge = doc.edges.find(edge => edge.targetPortId === 'groundcover');
