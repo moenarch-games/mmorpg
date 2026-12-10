@@ -1,4 +1,6 @@
-#![forbid(unsafe_code)]
+// Unsafe code is denied: the one exception is the persistent pipeline cache (#1837), whose bytes
+// wgpu can only take from the caller's word that they are its own (`graphics::pipeline_cache`).
+#![deny(unsafe_code)]
 //! On `wasm32` only the presentation, rendering and picking modules build (#1291, #1382): what
 //! `graphics::SceneRenderer` needs to draw a zone from its projections, without the window,
 //! input, interface, audio, network or settings of the desktop application. The browser page

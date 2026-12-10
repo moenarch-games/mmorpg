@@ -1976,6 +1976,10 @@ impl App {
 impl ApplicationHandler for App {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.control.wheels.save();
+        // Pipelines compiled since the warm-up (#1837).
+        if let Some(renderer) = &self.display.renderer {
+            renderer.save_pipeline_cache();
+        }
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
