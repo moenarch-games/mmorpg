@@ -7,7 +7,9 @@ import sys
 import numpy as np
 import shapely
 
-from r077_groundcover import GRASS_MIXES, GrassProfile, fit_scaled_patches, published_patch_radii
+from r077_groundcover import (
+    GRASS_MIXES, GrassProfile, fit_scaled_patches, published_patch_radii, terrain_grass_field,
+)
 from r077_parameters import DEFAULT_MEADOW_BUDGET
 from r077_town import _perimeter
 
@@ -41,20 +43,23 @@ def verge_habitat(grid, land, *, margin=1.6, eaves=0):
     return (ground.buffer(-margin) if margin else ground), plot_zone
 
 
-def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET,
-               extra_clearings=(), extra_paths=(), profile=None, public=None):
+def verge_placements(surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET,
+                     extra_clearings=(), extra_paths=(), profile=None, public=None):
     profile = GrassProfile() if profile is None else profile
     quota = profile.quota(budget)
+    # Town lot dimensions measure walls; the published eaves project up to one metre.
+    ground, yards = verge_habitat(grid, land, margin=0, eaves=1)
+    cutout = land["district"]["cave"].get("terrainCutout")
+    if cutout:
+        ground = ground.difference(shapely.Polygon(cutout))
     if quota == 0:
-        return {}
+        return {}, ground
     if profile.patch_scale == 1:
         habitat, yards = verge_habitat(grid, land)
     else:
-        # The town lot dimensions describe the walls. The published roofs extend up to one metre beyond.
-        ground, yards = verge_habitat(grid, land, margin=0, eaves=1)
         habitat = ground.buffer(-1.6)
     if habitat.is_empty:
-        return {}
+        return {}, ground
     # Start on a world-anchored lattice. Adjacent runs share the same patch field.
     step = 1.15
     x0, z0, x1, z1 = habitat.bounds
@@ -88,10 +93,9 @@ def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET
         areas.extend(shapely.LineString(path).buffer(3.1) for path in extra_paths)
         reserve = shapely.union_all(areas)
         shapely.prepare(reserve)
-        if profile.patch_scale != 1:
-            yard_reserves = [shapely.Point(x, z).buffer(radius) for x, z, radius in extra_clearings]
-            yard_reserves.extend(shapely.LineString(path).buffer(1.5) for path in extra_paths)
-            ground = ground.difference(shapely.union_all(yard_reserves))
+        yard_reserves = [shapely.Point(x, z).buffer(radius) for x, z, radius in extra_clearings]
+        yard_reserves.extend(shapely.LineString(path).buffer(1.5) for path in extra_paths)
+        ground = ground.difference(shapely.union_all(yard_reserves))
     patches = select_meadow_cover(candidates, quota, "r077-verge")
     if profile.patch_scale != 1:
         patches = fit_scaled_patches(surface, ground, patches, published_patch_radii(public), profile.patch_scale)
@@ -103,7 +107,22 @@ def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET
         scale = patch["scale"][0] / 1000 * profile.patch_scale
         batches[patch["asset"]].append([px, float(surface.height_at(px, pz)), pz,
                                         patch["yaw"] * (2 * np.pi / 65536), scale, scale, scale])
-    for key, placements in sorted(batches.items()):
+    return dict(sorted(batches.items())), ground
+
+
+def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET,
+               extra_clearings=(), extra_paths=(), profile=None, public=None):
+    """Drape blades procedurally from the meadow field and place only the published flowers."""
+    profile = GrassProfile() if profile is None else profile
+    batches, ground = verge_placements(surface, grid, land, seed, budget=budget,
+                                       extra_clearings=extra_clearings, extra_paths=extra_paths,
+                                       profile=profile, public=public)
+    flowers = {}
+    for key, placements in batches.items():
+        if not key.startswith("greyhaven-meadow.kit.flowers-"):
+            continue
+        flowers[key] = len(placements)
         scene.model_instances(f"scenery/greyhaven-meadow.kit/scenes/{key}/lod1.gltf",
                               f"Meadow verge / {key}", np.asarray(placements))
-    return {key: len(rows) for key, rows in sorted(batches.items())}
+    field, counts = terrain_grass_field(surface, ground, batches, profile)
+    return flowers, field, counts

@@ -1,5 +1,6 @@
 """Check the actual placed meadow instances against an analytical inclined site."""
 
+from base64 import b64decode
 from collections import defaultdict
 import unittest
 from unittest.mock import patch
@@ -7,9 +8,15 @@ from unittest.mock import patch
 import numpy as np
 from shapely import LineString, Point, Polygon
 
-from r077_groundcover import GrassProfile, fit_scaled_patches
+from r077_groundcover import GrassProfile, fit_scaled_patches, terrain_grass_field
 from r077_surface import Surface
-from r077_verges import add_verges
+from r077_verges import add_verges, verge_placements
+
+
+def collect_placements(scene, *args, **kwargs):
+    batches, _ground = verge_placements(*args, **kwargs)
+    scene.rows = batches
+    return {key: len(rows) for key, rows in batches.items()}
 
 
 class VergeTests(unittest.TestCase):
@@ -38,21 +45,21 @@ class VergeTests(unittest.TestCase):
     def test_patch_roots_follow_ground_and_leave_water_and_access_clear(self):
         grid, land, surface, Scene = self.grid, self.land, self.surface, self.Scene
         first, replay = Scene(), Scene()
-        counts = add_verges(first, surface, grid, land, 73)
-        self.assertEqual(counts, add_verges(replay, surface, grid, land, 73))
+        counts = collect_placements(first, surface, grid, land, 73)
+        self.assertEqual(counts, collect_placements(replay, surface, grid, land, 73))
         self.assertEqual(first.rows, replay.rows)
         self.assertGreater(sum(counts.values()), 40)
         thin, absent = Scene(), Scene()
-        reduced = add_verges(thin, surface, grid, land, 73, budget=18)
+        reduced = collect_placements(thin, surface, grid, land, 73, budget=18)
         self.assertEqual(sum(reduced.values()), 18)
         for path, rows in thin.rows.items():
             self.assertTrue(all(row in first.rows[path] for row in rows))
-        self.assertEqual(add_verges(absent, surface, grid, land, 73, budget=0), {})
+        self.assertEqual(collect_placements(absent, surface, grid, land, 73, budget=0), {})
         self.assertFalse(absent.rows)
         reserved = Scene()
         original_rows = [(path, tuple(row)) for path, rows in first.rows.items() for row in rows]
         _, (reserve_x, _, reserve_z, *_rest) = original_rows[0]
-        add_verges(reserved, surface, grid, land, 73, extra_clearings=[[reserve_x, reserve_z, 2]])
+        collect_placements(reserved, surface, grid, land, 73, extra_clearings=[[reserve_x, reserve_z, 2]])
         survivors = {(path, tuple(row)) for path, rows in reserved.rows.items() for row in rows}
         expect = {(path, row) for path, row in original_rows if np.hypot(row[0] - reserve_x, row[2] - reserve_z) > 3.6}
         self.assertEqual(survivors, expect)
@@ -71,11 +78,11 @@ class VergeTests(unittest.TestCase):
         grid, land, surface, Scene = self.grid, self.land, self.surface, self.Scene
         original, lower, fuller, tall, empty = [Scene() for _ in range(5)]
         common = (surface, grid, land, 73)
-        default = add_verges(original, *common, budget=42)
-        reduced = add_verges(lower, *common, budget=42, profile=GrassProfile(density=0.5))
-        enriched = add_verges(fuller, *common, budget=42, profile=GrassProfile(density=2))
-        mix = add_verges(tall, *common, budget=42, profile=GrassProfile(mix="tall", flowers_enabled=False))
-        self.assertEqual(add_verges(empty, *common, budget=42, profile=GrassProfile(density=0)), {})
+        default = collect_placements(original, *common, budget=42)
+        reduced = collect_placements(lower, *common, budget=42, profile=GrassProfile(density=0.5))
+        enriched = collect_placements(fuller, *common, budget=42, profile=GrassProfile(density=2))
+        mix = collect_placements(tall, *common, budget=42, profile=GrassProfile(mix="tall", flowers_enabled=False))
+        self.assertEqual(collect_placements(empty, *common, budget=42, profile=GrassProfile(density=0)), {})
         self.assertEqual(sum(default.values()), 42)
         self.assertEqual(sum(reduced.values()), 21)
         self.assertEqual(sum(enriched.values()), 42)
@@ -94,13 +101,13 @@ class VergeTests(unittest.TestCase):
         surface = Surface(grid, None)
         sparse, flowering, scaled = self.Scene(), self.Scene(), self.Scene()
         base = (surface, grid, self.land, 73)
-        short = add_verges(sparse, *base, profile=GrassProfile(mix="short", flowers_enabled=False))
-        mixed = add_verges(flowering, *base, profile=GrassProfile(mix="short"))
+        short = collect_placements(sparse, *base, profile=GrassProfile(mix="short", flowers_enabled=False))
+        mixed = collect_placements(flowering, *base, profile=GrassProfile(mix="short"))
         self.assertEqual(list(short), ["greyhaven-meadow.kit.grass-short"])
         self.assertTrue(any("flowers-" in name for name in mixed))
         self.assertEqual(sum(mixed.values()), sum(short.values()))
         with patch("r077_verges.published_patch_radii", return_value={"greyhaven-meadow.kit.grass-short": 1.1}):
-            add_verges(scaled, *base, profile=GrassProfile(mix="short", flowers_enabled=False, patch_scale=1.5))
+            collect_placements(scaled, *base, profile=GrassProfile(mix="short", flowers_enabled=False, patch_scale=1.5))
         old = {(row[0], row[2]): row for values in sparse.rows.values() for row in values}
         rows = [row for values in scaled.rows.values() for row in values]
         self.assertGreater(len(rows), 20)
@@ -128,3 +135,52 @@ class VergeTests(unittest.TestCase):
         for fields in ({"density": float("nan")}, {"mix": "random"}, {"patch_scale": 0}, {"flowers_enabled": 1}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 GrassProfile(**fields)
+
+
+    def test_grass_coverage_is_deterministic_and_only_flowers_use_glb_instances(self):
+        grid = {**self.grid, "height": self.grid["height"] * 0.3}
+        surface = Surface(grid, None)
+        scene, replay = self.Scene(), self.Scene()
+        profile = GrassProfile(mix="tall")
+        kwargs = {"profile": profile, "extra_paths": [[[0, 60], [110, 60]]]}
+        args = (surface, grid, self.land, 73)
+        flowers, field, counts = add_verges(scene, *args, **kwargs)
+        self.assertEqual((flowers, field, counts), add_verges(replay, *args, **kwargs))
+        self.assertTrue(scene.rows)
+        self.assertTrue(all(".flowers-" in source for source in scene.rows))
+        self.assertEqual(list(counts), ["tall"])
+        self.assertTrue(field["tiles"])
+        covered = 0
+        for tile in field["tiles"]:
+            n, size = tile["samples"], tile["size"]
+            heights = np.frombuffer(b64decode(tile["heights"]), "<f4").reshape(n, n)
+            rgba = np.frombuffer(b64decode(tile["coverage"]), np.uint8).reshape(n, n, 4)
+            self.assertFalse(np.any(rgba[..., [0, 2, 3]]))
+            span = np.linspace(0, size, n)
+            x, z = np.meshgrid(tile["x"] + span, tile["z"] + span)
+            np.testing.assert_allclose(heights, surface.height_at(x, z), atol=1e-6)
+            active = rgba[..., 1] > 0
+            self.assertTrue(np.all(x[active] < 95))
+            self.assertTrue(np.all(abs(z[active] - 60) > 1.5))
+            covered += int(active.sum())
+        self.assertGreater(covered, counts["tall"])
+        empty, no_tiles, no_counts = add_verges(self.Scene(), *args, profile=GrassProfile(density=0))
+        self.assertEqual((empty, no_tiles["tiles"], no_counts), ({}, [], {}))
+
+
+    def test_native_field_kernel_and_tile_edges_share_exact_samples(self):
+        surface = self.surface
+        centre = [5, surface.height_at(5, 5), 5, 0, 1, 1, 1]
+        grass = {"greyhaven-meadow.kit.grass-short": [centre]}
+        field, _ = terrain_grass_field(surface, Polygon([(0, 0), (10, 0), (10, 10), (0, 10)]),
+                                       grass, GrassProfile())
+        tiles = {(tile["x"], tile["z"]): tile for tile in field["tiles"]}
+
+        def coverage(x, z):
+            tile = tiles[x, z]
+            n = tile["samples"]
+            return np.frombuffer(b64decode(tile["coverage"]), np.uint8).reshape(n, n, 4)
+
+        np.testing.assert_array_equal(coverage(0, 0)[:, -1], coverage(5, 0)[:, 0])
+        np.testing.assert_array_equal(coverage(0, 0)[-1], coverage(0, 5)[0])
+        np.testing.assert_array_equal(coverage(5, 5)[0, 0], [230, 0, 0, 0])

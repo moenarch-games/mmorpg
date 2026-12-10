@@ -1,5 +1,7 @@
 """Native meadow profile and world-space fit for the published grass cards."""
 
+from base64 import b64encode
+from collections import defaultdict
 from dataclasses import dataclass
 import hashlib
 import json
@@ -85,3 +87,56 @@ def fit_scaled_patches(surface, habitat, patches, radii, scale):
         height = surface.height_at(probe[:, :, 0], probe[:, :, 1])
         inside &= np.all(abs(height - origin[:, None]) <= distance[:, None] * 0.24, axis=1)
     return [patch for patch, clear in zip(patches, inside) if clear]
+
+
+# Same channel order, reach, and gain as mmorpg_presentation::grass. The
+# authoring surface is regional, so its fine lattice is sampled from Surface.
+FIELD_SPECIES = ("short", "tall", "clump", "dry")
+CARD_REACH = (1.35, 1.25, 0.85, 1.3)
+CARD_GAIN = 0.9
+FIELD_SUBDIVISIONS = 20
+
+
+def terrain_grass_field(surface, ground, grass, profile):
+    """Project authored meadow densities with Greyhaven's card-to-field kernel."""
+    size = surface.cell
+    step = size / FIELD_SUBDIVISIONS
+    local = np.arange(FIELD_SUBDIVISIONS + 1) * step
+    by_tile = defaultdict(list)
+    counts = {}
+    for channel, species in enumerate(FIELD_SPECIES):
+        rows = grass.get("greyhaven-meadow.kit.grass-" + species, ())
+        if rows:
+            counts[species] = len(rows)
+        for x, _, z, _, scale, *_ in rows:
+            reach = CARD_REACH[channel] * scale
+            min_x, max_x = np.floor((np.array([x - reach, x + reach]) - surface.x0) / size).astype(int)
+            min_z, max_z = np.floor((np.array([z - reach, z + reach]) - surface.z0) / size).astype(int)
+            for tz in range(min_z, max_z + 1):
+                for tx in range(min_x, max_x + 1):
+                    by_tile[tz, tx].append((channel, x, z, reach))
+
+    # Blades may be emitted anywhere in an incident lattice triangle, even
+    # when only one vertex has coverage. Reserve its maximum horizontal span.
+    safe = ground.buffer(-step * np.sqrt(2))
+    shapely.prepare(safe)
+    tiles = []
+    for (tz, tx), patches in sorted(by_tile.items()):
+        x0, z0 = surface.x0 + tx * size, surface.z0 + tz * size
+        x, z = np.meshgrid(x0 + local, z0 + local)
+        coverage = np.zeros((*x.shape, len(FIELD_SPECIES)))
+        for channel, px, pz, reach in patches:
+            d2 = ((x - px) ** 2 + (z - pz) ** 2) / reach ** 2
+            coverage[..., channel] += CARD_GAIN * np.maximum(0, 1 - d2) ** 2
+        valid = shapely.contains_xy(safe, x, z)
+        dx = surface.height_at(x + step, z) - surface.height_at(x - step, z)
+        dz = surface.height_at(x, z + step) - surface.height_at(x, z - step)
+        valid &= np.hypot(dx, dz) < 0.24 * (2 * step)
+        coverage *= valid[..., None] * max(1, profile.density)
+        packed = np.round(np.minimum(coverage, 1) * 255).astype(np.uint8)
+        if np.any(packed):
+            height = np.asarray(surface.height_at(x, z), dtype="<f4")
+            tiles.append({"x": x0, "z": z0, "size": size, "samples": len(local),
+                          "heights": b64encode(height.tobytes()).decode("ascii"),
+                          "coverage": b64encode(packed.tobytes()).decode("ascii")})
+    return {"version": 1, "species": list(FIELD_SPECIES), "patchScale": profile.patch_scale, "tiles": tiles}, counts
