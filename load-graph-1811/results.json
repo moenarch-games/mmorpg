@@ -1,0 +1,882 @@
+{
+ "browser-webgl2-before-picker": {
+  "tiers": {
+   "T0": [
+    67,
+    162
+   ],
+   "T1": [
+    8,
+    76
+   ],
+   "T2": [
+    0,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    128,
+    865
+   ],
+   "unplanned": [
+    1002,
+    1002
+   ]
+  },
+  "findings": 5,
+  "enterToFirstFrameMs": null,
+  "playableMs": null,
+  "blockers": null,
+  "entryMissing": null
+ },
+ "browser-webgl2-before-entered": {
+  "tiers": {
+   "T0": [
+    71,
+    162
+   ],
+   "T1": [
+    49,
+    76
+   ],
+   "T2": [
+    99,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    214,
+    911
+   ],
+   "unplanned": [
+    1861,
+    1861
+   ]
+  },
+  "findings": 26,
+  "enterToFirstFrameMs": 2549,
+  "playableMs": 2549,
+  "blockers": [
+   [
+    "pipeline:static",
+    1808
+   ],
+   [
+    "part:static-scenery",
+    244
+   ],
+   [
+    "file:scenery/discoveries.kit/resources/a062529508d8f721177987a11ba364a440d2210ad34a227fb334156a469743be.ktx2",
+    205
+   ],
+   [
+    "file:scenery/discoveries.kit/resources/750a940aa7af1e8f1214fbf96e365e2f559b40482d2e5e5481c34d7cb33de5a6.ktx2",
+    204
+   ],
+   [
+    "file:scenery/greyhaven-masonry.kit/resources/9af1d9ba3dcf371b8d97ec1637304c73e052efbbbc8b04a1a128a25968d73f23.ktx2",
+    177
+   ],
+   [
+    "file:scenery/greyhaven-masonry.kit/resources/ac8028e2b49b63b78d6fc4d5a6a5c56b8e8c88df33eb425fa152084c03f5582d.bin",
+    157
+   ]
+  ],
+  "entryMissing": 152
+ },
+ "browser-webgpu-before-picker": {
+  "tiers": {
+   "T0": [
+    10,
+    11
+   ],
+   "T1": [
+    4,
+    74
+   ],
+   "T2": [
+    0,
+    0
+   ],
+   "T3": [
+    0,
+    0
+   ],
+   "T4": [
+    1,
+    234
+   ],
+   "unplanned": [
+    202,
+    202
+   ]
+  },
+  "findings": 0,
+  "enterToFirstFrameMs": null,
+  "playableMs": null,
+  "blockers": null,
+  "entryMissing": null
+ },
+ "browser-webgpu-before-entered": {
+  "tiers": {
+   "T0": [
+    10,
+    11
+   ],
+   "T1": [
+    8,
+    77
+   ],
+   "T2": [
+    0,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    1,
+    52
+   ],
+   "unplanned": [
+    1029,
+    1029
+   ]
+  },
+  "findings": 0,
+  "enterToFirstFrameMs": 6263,
+  "playableMs": 6263,
+  "blockers": [
+   [
+    "derived:terrain-tiles",
+    397
+   ],
+   [
+    "file:scenery/discoveries.kit/resources/a50e137d2b45a9f48bbe23c3de0a2bf1d1f9949e1f376487abd773d581dd0121.ktx2",
+    175
+   ],
+   [
+    "file:scenery/discoveries.kit/resources/1a10303dd6dbbf05cba10e34bb987281cdafed87795a201ac047174b5498ca76.ktx2",
+    171
+   ],
+   [
+    "file:sounds/combat-sounds/assets/754ebfd57750ea842565fd04af37b3497311a919a4cac2e85b0348ea3d58b2c8.wav",
+    150
+   ],
+   [
+    "file:sounds/combat-sounds/assets/ad53555b4d252a8a372927a6923365e622d9ca392c7dde4252061d63e0a801e0.wav",
+    150
+   ],
+   [
+    "file:sounds/combat-sounds/assets/d68996fc3fc81f1ef1db3ff74f14b2c79e6efef823aa73a46cc92b78a2c0f8b7.wav",
+    150
+   ]
+  ],
+  "entryMissing": 70
+ },
+ "browser-webgl2-after-picker": {
+  "tiers": {
+   "T0": [
+    69,
+    162
+   ],
+   "T1": [
+    67,
+    73
+   ],
+   "T2": [
+    137,
+    137
+   ],
+   "T3": [
+    1,
+    42
+   ],
+   "T4": [
+    168,
+    868
+   ],
+   "unplanned": [
+    1649,
+    1649
+   ]
+  },
+  "findings": 5,
+  "enterToFirstFrameMs": null,
+  "playableMs": null,
+  "blockers": null,
+  "entryMissing": null
+ },
+ "browser-webgl2-after-entered": {
+  "tiers": {
+   "T0": [
+    74,
+    162
+   ],
+   "T1": [
+    67,
+    73
+   ],
+   "T2": [
+    137,
+    137
+   ],
+   "T3": [
+    1,
+    42
+   ],
+   "T4": [
+    229,
+    914
+   ],
+   "unplanned": [
+    1911,
+    1911
+   ]
+  },
+  "findings": 54,
+  "enterToFirstFrameMs": 2311,
+  "playableMs": 2311,
+  "blockers": [
+   [
+    "pipeline:static",
+    1202
+   ]
+  ],
+  "entryMissing": 99
+ },
+ "browser-webgpu-after-picker": {
+  "tiers": {
+   "T0": [
+    10,
+    11
+   ],
+   "T1": [
+    4,
+    29
+   ],
+   "T2": [
+    0,
+    0
+   ],
+   "T3": [
+    0,
+    0
+   ],
+   "T4": [
+    1,
+    279
+   ],
+   "unplanned": [
+    202,
+    202
+   ]
+  },
+  "findings": 0,
+  "enterToFirstFrameMs": null,
+  "playableMs": null,
+  "blockers": null,
+  "entryMissing": null
+ },
+ "browser-webgpu-after-entered": {
+  "tiers": {
+   "T0": [
+    10,
+    11
+   ],
+   "T1": [
+    8,
+    74
+   ],
+   "T2": [
+    0,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    1,
+    55
+   ],
+   "unplanned": [
+    1029,
+    1029
+   ]
+  },
+  "findings": 0,
+  "enterToFirstFrameMs": 6312,
+  "playableMs": 6313,
+  "blockers": [
+   [
+    "derived:terrain-tiles",
+    399
+   ],
+   [
+    "file:sounds/combat-sounds/assets/ad53555b4d252a8a372927a6923365e622d9ca392c7dde4252061d63e0a801e0.wav",
+    154
+   ],
+   [
+    "file:sounds/combat-sounds/assets/754ebfd57750ea842565fd04af37b3497311a919a4cac2e85b0348ea3d58b2c8.wav",
+    154
+   ],
+   [
+    "file:sounds/combat-sounds/assets/d68996fc3fc81f1ef1db3ff74f14b2c79e6efef823aa73a46cc92b78a2c0f8b7.wav",
+    154
+   ],
+   [
+    "file:buildings/greyhaven.marshal-house/resources/782fce4590cbd1a3cf5ae71579990e6692a18207c7dad0ece8ad38d873106eec.bin",
+    85
+   ],
+   [
+    "file:buildings/greyhaven.marshal-house/resources/8b509c16a755ff9878cd909f0c61ac5d981c652313be404699a730eacda7f5d0.ktx2",
+    84
+   ]
+  ],
+  "entryMissing": 67
+ },
+ "browser-webgl2-before2-picker": {
+  "tiers": {
+   "T0": [
+    67,
+    162
+   ],
+   "T1": [
+    8,
+    76
+   ],
+   "T2": [
+    0,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    128,
+    865
+   ],
+   "unplanned": [
+    1167,
+    1167
+   ]
+  },
+  "findings": 5,
+  "enterToFirstFrameMs": null,
+  "playableMs": null,
+  "blockers": null,
+  "entryMissing": null
+ },
+ "browser-webgl2-before2-entered": {
+  "tiers": {
+   "T0": [
+    71,
+    162
+   ],
+   "T1": [
+    40,
+    76
+   ],
+   "T2": [
+    99,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    214,
+    911
+   ],
+   "unplanned": [
+    1860,
+    1860
+   ]
+  },
+  "findings": 26,
+  "enterToFirstFrameMs": 2034,
+  "playableMs": 2034,
+  "blockers": [
+   [
+    "pipeline:static",
+    1587
+   ],
+   [
+    "part:static-scenery",
+    265
+   ],
+   [
+    "file:scenery/ivy.kit/resources/1d77b030ccbd6b8be1fef637eed07d8f74edc3473224ec9f113e24daa3d97057.ktx2",
+    38
+   ],
+   [
+    "file:scenery/greyhaven-old-growth.kit/resources/e04aa6b6a3fe7f506fae2f0ceb7f2fbe33faf006b2357bdca2e6c1cc0b6a266d.ktx2",
+    37
+   ],
+   [
+    "file:scenery/climbing.kit/resources/66e387c09b6d01e305fafe4d3a3887fc0badd0ce78bfe456d8829e020d6f48be.ktx2",
+    26
+   ],
+   [
+    "file:scenery/greyhaven-meadow.kit/resources/af0e9674fa19bcde921ac08edd8659dbff8582e06d6a353e4a80d0c867387dcd.ktx2",
+    26
+   ]
+  ],
+  "entryMissing": 152
+ },
+ "browser-webgpu-before2-picker": {
+  "tiers": {
+   "T0": [
+    10,
+    11
+   ],
+   "T1": [
+    7,
+    74
+   ],
+   "T2": [
+    0,
+    0
+   ],
+   "T3": [
+    0,
+    0
+   ],
+   "T4": [
+    1,
+    234
+   ],
+   "unplanned": [
+    202,
+    202
+   ]
+  },
+  "findings": 0,
+  "enterToFirstFrameMs": null,
+  "playableMs": null,
+  "blockers": null,
+  "entryMissing": null
+ },
+ "browser-webgpu-before2-entered": {
+  "tiers": {
+   "T0": [
+    10,
+    11
+   ],
+   "T1": [
+    8,
+    77
+   ],
+   "T2": [
+    0,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    1,
+    52
+   ],
+   "unplanned": [
+    898,
+    898
+   ]
+  },
+  "findings": 0,
+  "enterToFirstFrameMs": 8872,
+  "playableMs": 8872,
+  "blockers": [
+   [
+    "derived:terrain-tiles",
+    678
+   ],
+   [
+    "file:sounds/combat-sounds/assets/ad53555b4d252a8a372927a6923365e622d9ca392c7dde4252061d63e0a801e0.wav",
+    235
+   ],
+   [
+    "file:sounds/combat-sounds/assets/754ebfd57750ea842565fd04af37b3497311a919a4cac2e85b0348ea3d58b2c8.wav",
+    235
+   ],
+   [
+    "file:scenery/greyhaven-masonry.kit/resources/091d0015de6c346768b11897f38411ecba4285fa91b226f2a58cf2e92e3bb8a8.ktx2",
+    124
+   ],
+   [
+    "file:scenery/greyhaven-masonry.kit/resources/b19e4ad085064f329d08162ad394efb21b472054d86612b481f7295ef85fca62.ktx2",
+    117
+   ],
+   [
+    "file:scenery/greyhaven-old-growth.kit/resources/226b4a6c6bf3417adbfe7a7b84fcd23dd40ab9a8aca742b40c1180148b6f489b.ktx2",
+    117
+   ]
+  ],
+  "entryMissing": 70
+ },
+ "browser-webgl2-after2-picker": {
+  "tiers": {
+   "T0": [
+    69,
+    162
+   ],
+   "T1": [
+    67,
+    73
+   ],
+   "T2": [
+    137,
+    137
+   ],
+   "T3": [
+    1,
+    42
+   ],
+   "T4": [
+    168,
+    868
+   ],
+   "unplanned": [
+    1649,
+    1649
+   ]
+  },
+  "findings": 5,
+  "enterToFirstFrameMs": null,
+  "playableMs": null,
+  "blockers": null,
+  "entryMissing": null
+ },
+ "browser-webgl2-after2-entered": {
+  "tiers": {
+   "T0": [
+    74,
+    162
+   ],
+   "T1": [
+    67,
+    73
+   ],
+   "T2": [
+    137,
+    137
+   ],
+   "T3": [
+    1,
+    42
+   ],
+   "T4": [
+    229,
+    914
+   ],
+   "unplanned": [
+    1911,
+    1911
+   ]
+  },
+  "findings": 54,
+  "enterToFirstFrameMs": 2828,
+  "playableMs": 2828,
+  "blockers": [
+   [
+    "pipeline:static",
+    1513
+   ]
+  ],
+  "entryMissing": 99
+ },
+ "browser-webgpu-after2-picker": {
+  "tiers": {
+   "T0": [
+    10,
+    11
+   ],
+   "T1": [
+    4,
+    29
+   ],
+   "T2": [
+    0,
+    0
+   ],
+   "T3": [
+    0,
+    0
+   ],
+   "T4": [
+    1,
+    279
+   ],
+   "unplanned": [
+    202,
+    202
+   ]
+  },
+  "findings": 0,
+  "enterToFirstFrameMs": null,
+  "playableMs": null,
+  "blockers": null,
+  "entryMissing": null
+ },
+ "browser-webgpu-after2-entered": {
+  "tiers": {
+   "T0": [
+    10,
+    11
+   ],
+   "T1": [
+    8,
+    74
+   ],
+   "T2": [
+    0,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    1,
+    55
+   ],
+   "unplanned": [
+    903,
+    903
+   ]
+  },
+  "findings": 0,
+  "enterToFirstFrameMs": 7818,
+  "playableMs": 7818,
+  "blockers": [
+   [
+    "derived:grass-seed",
+    724
+   ],
+   [
+    "derived:terrain-far",
+    722
+   ],
+   [
+    "derived:static-scene",
+    625
+   ],
+   [
+    "derived:terrain-tiles",
+    535
+   ],
+   [
+    "file:scenery/discoveries.kit/resources/1a10303dd6dbbf05cba10e34bb987281cdafed87795a201ac047174b5498ca76.ktx2",
+    337
+   ],
+   [
+    "file:buildings/greyhaven.marshal-house/resources/8b509c16a755ff9878cd909f0c61ac5d981c652313be404699a730eacda7f5d0.ktx2",
+    143
+   ]
+  ],
+  "entryMissing": 67
+ },
+ "native-immediate": {
+  "tiers": {
+   "T0": [
+    73,
+    99
+   ],
+   "T1": [
+    11,
+    74
+   ],
+   "T2": [
+    0,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    249,
+    1148
+   ],
+   "unplanned": [
+    1790,
+    1790
+   ]
+  },
+  "findings": 412,
+  "enterToFirstFrameMs": 26601,
+  "playableMs": null,
+  "blockers": [
+   [
+    "derived:world-build",
+    13161
+   ],
+   [
+    "derived:first-view",
+    6462
+   ],
+   [
+    "derived:nature-library",
+    3610
+   ],
+   [
+    "derived:first-upload",
+    3221
+   ],
+   [
+    "derived:ground-library",
+    107
+   ]
+  ],
+  "entryMissing": 89
+ },
+ "native-prepared": {
+  "tiers": {
+   "T0": [
+    73,
+    99
+   ],
+   "T1": [
+    11,
+    74
+   ],
+   "T2": [
+    0,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    249,
+    1148
+   ],
+   "unplanned": [
+    1790,
+    1790
+   ]
+  },
+  "findings": 412,
+  "enterToFirstFrameMs": 14376,
+  "playableMs": null,
+  "blockers": [
+   [
+    "derived:first-view",
+    8143
+   ],
+   [
+    "derived:first-upload",
+    5216
+   ]
+  ],
+  "entryMissing": 89
+ },
+ "native-immediate2": {
+  "tiers": {
+   "T0": [
+    73,
+    99
+   ],
+   "T1": [
+    11,
+    74
+   ],
+   "T2": [
+    0,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    253,
+    1148
+   ],
+   "unplanned": [
+    1790,
+    1790
+   ]
+  },
+  "findings": 412,
+  "enterToFirstFrameMs": 28704,
+  "playableMs": null,
+  "blockers": [
+   [
+    "derived:world-build",
+    15571
+   ],
+   [
+    "derived:first-view",
+    6444
+   ],
+   [
+    "derived:nature-library",
+    3525
+   ],
+   [
+    "derived:first-upload",
+    3019
+   ],
+   [
+    "derived:ground-library",
+    108
+   ]
+  ],
+  "entryMissing": 89
+ },
+ "native-prepared2": {
+  "tiers": {
+   "T0": [
+    73,
+    99
+   ],
+   "T1": [
+    11,
+    74
+   ],
+   "T2": [
+    0,
+    137
+   ],
+   "T3": [
+    0,
+    42
+   ],
+   "T4": [
+    253,
+    1148
+   ],
+   "unplanned": [
+    1790,
+    1790
+   ]
+  },
+  "findings": 412,
+  "enterToFirstFrameMs": 10532,
+  "playableMs": null,
+  "blockers": [
+   [
+    "derived:first-view",
+    6524
+   ],
+   [
+    "derived:first-upload",
+    2969
+   ]
+  ],
+  "entryMissing": 89
+ }
+}
