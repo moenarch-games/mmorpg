@@ -141,7 +141,8 @@ class VergeTests(unittest.TestCase):
         self.assertEqual(fit_scaled_patches(ground, habitat, patches, radii, 0.5), patches)
 
     def test_profile_rejects_out_of_domain_controls(self):
-        for fields in ({"density": float("nan")}, {"mix": "random"}, {"patch_scale": 0}, {"flowers_enabled": 1}):
+        for fields in ({"density": float("nan")}, {"mix": "random"}, {"patch_scale": 0},
+                       {"flowers_enabled": 1}, {"woodland_cover": 1.5}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 GrassProfile(**fields)
 
@@ -195,6 +196,32 @@ class VergeTests(unittest.TestCase):
         self.assertTrue(field["tiles"])
         self.assertGreater(counts["tall"], 0)
         self.assertGreater(counts["short"], 0)
+
+    def test_woodland_grass_follows_a_steep_plane_and_cuts_the_whole_path_width(self):
+        x, z = np.meshgrid(self.grid["x"], self.grid["z"])
+        cx, cz = np.meshgrid(np.arange(0, 121, 5), np.arange(0, 121, 5))
+        grid = {**self.grid, "height": 20 + 0.4 * x + 0.1 * z, "height_corners": 20 + 0.4 * cx + 0.1 * cz,
+                "mask": np.ones_like(x, dtype=bool), "road": np.zeros_like(x, dtype=bool)}
+        surface = Surface(grid, np.ones_like(x, dtype=int))
+        args = (surface, grid, self.land, 73)
+        default = add_verges(self.Scene(), *args)
+        self.assertEqual(default[1]["tiles"], [])
+        flowers, field, counts = add_verges(self.Scene(), *args, profile=GrassProfile(woodland_cover=100, mix="short"))
+        self.assertEqual(flowers, {})
+        self.assertGreater(counts["short"], 0)
+        self.assertEqual(field["woodlandSamplesBySpecies"], counts)
+        road = LineString([(10, 50), (115, 50)])
+        for tile in field["tiles"]:
+            heights = np.frombuffer(b64decode(tile["heights"]), "<f4").reshape(21, 21)
+            rgba = np.frombuffer(b64decode(tile["coverage"]), np.uint8).reshape(21, 21, 4)
+            zz, xx = np.where(rgba[..., 0])
+            px, pz = tile["x"] + xx * 0.5, tile["z"] + zz * 0.5
+            np.testing.assert_allclose(heights[zz, xx], 20 + 0.4 * px + 0.1 * pz, atol=1e-5)
+            for a, b in zip(px, pz):
+                distance = road.distance(Point(a, b))
+                self.assertGreater(distance, 2.6 + np.sqrt(0.5))
+                self.assertLess(distance, 30)
+                self.assertLess(a, 95)
 
     def test_swaths_follow_contours_and_stay_continuous(self):
         meadow = {"footprint": [[-30, -30], [30, -30], [30, 30], [-30, 30]], "yaw": 0.6}

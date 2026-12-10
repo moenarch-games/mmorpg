@@ -23,6 +23,7 @@ class GrassProfile:
     mix: str = "habitat"
     flowers_enabled: bool = True
     patch_scale: float = 1.0
+    woodland_cover: int = 0
 
     def __post_init__(self):
         if type(self.density) not in (int, float) or not 0 <= self.density <= 2:
@@ -33,6 +34,8 @@ class GrassProfile:
             raise ValueError("Flowers enabled must be boolean")
         if type(self.patch_scale) not in (int, float) or not 0.5 <= self.patch_scale <= 1.5:
             raise ValueError("Grass patch scale must be finite and between 0.5 and 1.5")
+        if type(self.woodland_cover) is not int or not 0 <= self.woodland_cover <= 100:
+            raise ValueError("Woodland grass cover must be an integer from 0 to 100")
 
     def probability(self, weight):
         if self.density <= 1:
@@ -116,13 +119,8 @@ def project_grass(surface, size, samples, cards, gain):
         yield tx, tz, tile.reshape(samples, samples, len(FIELD_SPECIES)).copy()
 
 
-def terrain_grass_field(surface, ground, grass, profile):
-    """Apply regional terrain support and clearances to Greyhaven's card-to-field coverage."""
-    # Group refined cells into ordinary 10 m tiles without losing their aligned edges.
-    size = 2 * surface.cell
-    step = size / FIELD_SUBDIVISIONS
-    samples = FIELD_SUBDIVISIONS + 1
-    local = np.arange(samples) * step
+def _coverage_tiles(surface, ground, grass, size, local, density, *, verge_slope_limit=False):
+    """Project and mask one population before it can affect other habitats."""
     counts, cards = {}, []
     for species in FIELD_SPECIES:
         asset = "greyhaven-meadow.kit.grass-" + species
@@ -133,20 +131,47 @@ def terrain_grass_field(surface, ground, grass, profile):
 
     # Blades may be emitted anywhere in an incident lattice triangle, even
     # when only one vertex has coverage. Reserve its maximum horizontal span.
+    step = local[1] - local[0]
     safe = ground.buffer(-step * np.sqrt(2))
     shapely.prepare(safe)
-    tiles = []
-    for tx, tz, packed in project_grass(surface, size, samples, cards, max(1, profile.density)):
+    tiles = {}
+    for tx, tz, packed in project_grass(surface, size, len(local), cards, max(1, density)):
         x0, z0 = surface.x0 + tx * size, surface.z0 + tz * size
         x, z = np.meshgrid(x0 + local, z0 + local)
         valid = shapely.contains_xy(safe, x, z)
-        dx = surface.height_at(x + step, z) - surface.height_at(x - step, z)
-        dz = surface.height_at(x, z + step) - surface.height_at(x, z - step)
-        valid &= np.hypot(dx, dz) < 0.24 * (2 * step)
+        if verge_slope_limit:
+            dx = surface.height_at(x + step, z) - surface.height_at(x - step, z)
+            dz = surface.height_at(x, z + step) - surface.height_at(x, z - step)
+            valid &= np.hypot(dx, dz) < 0.24 * (2 * step)
         packed[~valid] = 0
         if np.any(packed):
-            height = np.asarray(surface.height_at(x, z), dtype="<f4")
-            tiles.append({"x": x0, "z": z0, "size": size, "samples": samples,
-                          "heights": b64encode(height.tobytes()).decode("ascii"),
-                          "coverage": b64encode(packed.tobytes()).decode("ascii")})
-    return {"version": 1, "species": list(FIELD_SPECIES), "patchScale": float(profile.patch_scale), "tiles": tiles}, counts
+            tiles[tz, tx] = packed
+    return tiles, counts
+
+
+def terrain_grass_field(surface, ground, grass, profile, *, woodland=None):
+    """Encode the cleared verge, field and woodland populations on one shared lattice."""
+    # Group refined cells into ordinary 10 m tiles without losing their aligned edges.
+    size = 2 * surface.cell
+    step = size / FIELD_SUBDIVISIONS
+    samples = FIELD_SUBDIVISIONS + 1
+    local = np.arange(samples) * step
+    coverage, counts = _coverage_tiles(surface, ground, grass, size, local, profile.density, verge_slope_limit=True)
+    field = {"version": 1, "species": list(FIELD_SPECIES), "patchScale": float(profile.patch_scale), "tiles": []}
+    if woodland is not None:
+        woodland_grass, woodland_ground = woodland
+        # This ground has already been clipped to supported woodland triangles.
+        wooded, woodland_counts = _coverage_tiles(surface, woodland_ground, woodland_grass, size, local, profile.density)
+        field["woodlandSamplesBySpecies"] = woodland_counts
+        for species, count in woodland_counts.items():
+            counts[species] = counts.get(species, 0) + count
+        for index, tile in wooded.items():
+            coverage[index] = np.maximum(coverage[index], tile) if index in coverage else tile
+    for (tz, tx), packed in sorted(coverage.items()):
+        x0, z0 = surface.x0 + tx * size, surface.z0 + tz * size
+        x, z = np.meshgrid(x0 + local, z0 + local)
+        height = np.asarray(surface.height_at(x, z), dtype="<f4")
+        field["tiles"].append({"x": x0, "z": z0, "size": size, "samples": samples,
+                               "heights": b64encode(height.tobytes()).decode("ascii"),
+                               "coverage": b64encode(packed.tobytes()).decode("ascii")})
+    return field, counts

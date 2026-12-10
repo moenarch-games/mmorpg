@@ -147,6 +147,12 @@ Choose **Grass verge** in the regional viewer to inspect the blades up close. Th
 
 **Plan the grass** controls the habitat mix, field density, patch scale and flowering. The default chooses short, tall, clumping and dry-site blades by habitat. Pick a single species to compare it at the same camera station. Reducing density thins the source population. Increasing it fills sparse pockets up to the meadow budget. A density of zero clears both blades and flowers. The checker reads the exported blade coverage, terrain heights, neighbouring tile edges, flower footprints and published model identities.
 
+Set **Woodland grass cover** on **Plan the grass** to grow irregular drifts outside the haul tracks and cave trails. The control ranges from 0 to 100 and defaults to 0 in existing workflows. The sampler uses the fitted slopes, canopy stems, local rainfall and atlas cover to choose among the same Greyhaven blades. It keeps populated cells within 30 m of those routes and screens all four terrain triangles in each cell. The existing meadow and verge populations keep their own budgets and placement rules.
+
+The view below compares 0 and 100 using the [Wooded ridges with forest floor workflow](woodland-floor.workflow.json). The terrain, trail, buildings, canopy and fern kit are the same in both runs. Comparing exported coverage at the same world coordinates found increases at 126,845 half-metre samples, of which 33,436 lie on slopes above the original 13.5° verge limit. The comparison found no increase inside the baked haul-track mesh.
+
+![The same woodland track with woodland grass cover at zero on the left and 100 on the right](woodland-slopes.jpg)
+
 ![Procedural foliage at the r077 grass verge](foliage.jpg)
 
 In the default two-house hamlet the bake produced 2,978 grass source patches across 674 tiles, plus 197 flowers. At Medium detail the renderer reported 11,468 blades at **Grass verge** and 1,520 at **Woodland track** after streaming settled. These are counts at those camera positions on the RTX 3060 Ti.

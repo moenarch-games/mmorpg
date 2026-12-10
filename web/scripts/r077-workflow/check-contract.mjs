@@ -159,6 +159,9 @@ assert.deepEqual(assetProducts({ 'woodland-bushes.kit': { source: 'rebuilt', arc
   recipe: 'assets/woodland-bushes.kit/recipe.json', sha256: 'shrub-hash',
 }]);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.kind === 'r077.woodland').data.woodlandDensity = 151; }), /Woodland density/);
+assert.equal(readR077NodeData('r077.groundcover', {}).woodlandGrassCover, 0);
+assert.equal(readR077NodeData('r077.groundcover', { woodlandGrassCover: 80 }).woodlandGrassCover, 80);
+assert.throws(() => readR077NodeData('r077.groundcover', { woodlandGrassCover: 100.5 }), /Woodland grass cover/);
 assert.throws(() => compileWith(doc => {
   const edge = doc.edges.find(edge => edge.targetPortId === 'groundcover');
   edge.sourceNodeId = 'relief';

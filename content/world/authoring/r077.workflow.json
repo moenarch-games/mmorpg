@@ -410,7 +410,8 @@
           "grassDensity": 1,
           "grassMix": "habitat",
           "flowersEnabled": true,
-          "grassPatchScale": 1
+          "grassPatchScale": 1,
+          "woodlandGrassCover": 0
         }
       },
       {

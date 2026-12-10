@@ -58,7 +58,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                      shrub_radii=None, shrub_specimens=None, meadow_reservation=None,
                      settlement_features=None, settlement_tree_budget=0,
                      conifer_specimens=None, conifer_budget=0, grown_conifers=None,
-                     forest_floor_budget=0, forest_floor_bounds=None, forest_floor_specimens=None):
+                     forest_floor_budget=0, forest_floor_bounds=None, forest_floor_specimens=None,
+                     retained_canopy=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
@@ -278,14 +279,15 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                                      stand=stand, forest=forest, grown_trees=grown_trees,
                                      grown_specimens=grown_specimens, settlement=settlement,
                                      conifers=conifers, grown_conifers=grown_conifers))
-    floor_canopy = []
-    if forest_floor_budget:
+    floor_canopy = None if not forest_floor_budget and retained_canopy is None else (
+        retained_canopy if retained_canopy is not None else [])
+    if floor_canopy is not None:
         for (_, family, _), values in sorted(placed.items()):
             floor_canopy.extend((x, z, _is_conifer(family, mixed_rolls.get((x, z)), conifer_share))
                                 for x, _, z, *_ in values)
     for species, placements in sorted(old_batches.items()):
         values = retained(placements, 12.5)
-        if forest_floor_budget:
+        if floor_canopy is not None:
             floor_canopy.extend((x, z, False) for x, _, z, *_ in values)
         if not len(values):
             continue
@@ -341,7 +343,7 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         counts.update(added)
         if len(supplemental_stems):
             canopy_centers.append(supplemental_stems[:, :2])
-            if forest_floor_budget:
+            if floor_canopy is not None:
                 floor_canopy.extend(supplemental_stems)
     if shrub_budget:
         # Keep the latent habitat only when the author explicitly hides the canopy.

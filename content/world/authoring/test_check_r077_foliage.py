@@ -84,6 +84,22 @@ class GrassFieldEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "height"):
             self.verify()
 
+    def test_woodland_sources_require_a_matching_active_setting_and_budget(self):
+        population = {"tall": 1}
+        self.field["woodlandSamplesBySpecies"] = population
+        self.report["scene"]["woodlandSamplesBySpecies"] = population
+        with self.assertRaisesRegex(ValueError, "grass cover setting"):
+            self.verify()
+        self.report["parameters"]["groundcover"]["woodlandGrassCover"] = 100
+        self.report["parameters"]["meadowBudget"] = 0
+        self.verify()
+        self.field["woodlandSamplesBySpecies"] = {"tall": 2}
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            self.verify()
+        self.report["scene"]["woodlandSamplesBySpecies"] = self.field["woodlandSamplesBySpecies"]
+        with self.assertRaisesRegex(ValueError, "budget"):
+            self.verify()
+
     def test_wrong_species_channel(self):
         self.cover[5, 6, 3] = 63
         with self.assertRaisesRegex(ValueError, "channels"):

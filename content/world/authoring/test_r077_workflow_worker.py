@@ -19,25 +19,27 @@ class WorkflowWorkerTests(unittest.TestCase):
         published = {"houseOutputs": [], "sha256": {"region.glb": "scene"},
                      "scene": {"treeInstances": 15, "understoryInstances": 8, "vergePatchesByAsset": {"flowers-white": 1},
                                "grassSamplesBySpecies": {"short": 2}, "grassFieldTiles": 1, "grownConifers": [{}],
-                               "forestFloorInstances": 120}}
+                               "forestFloorInstances": 120, "woodlandSamplesBySpecies": {"short": 1}}}
         layout = {"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5}
         dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": str(overlay),
                  "grownTrees": True, "settlementTreeBudget": 3, "grownShrubs": True, "shrubBudget": 20,
                  "coniferDetailBudget": 32, "forestFloorBudget": 1200, "houseRoof": "slate", "houseAttachment": "side-porch",
-                 "houseEntry": "family", "houseFloor": "planks"}
-        requests = [dress, layout, dress, {**layout, "reliefAmplitude": 9}, dress]
+                 "houseEntry": "family", "houseFloor": "planks", "woodlandGrassCover": 80}
+        requests = [dress, layout, {**dress, "woodlandGrassCover": 101}, dress, {**layout, "reliefAmplitude": 9}, dress]
         response_lines = StringIO()
         with (patch("r077_workflow_worker.prepare_candidate", return_value=terrain) as prepare,
               patch("r077_workflow_worker.publish_candidate", return_value=published) as publish):
             self.assertEqual(0, serve(args, map(json.dumps, requests), response_lines))
         responses = [json.loads(line) for line in response_lines.getvalue().splitlines()]
-        self.assertEqual([False, True, True, False, False], [row["ok"] for row in responses])
+        self.assertEqual([False, True, False, True, False, False], [row["ok"] for row in responses])
         self.assertEqual(responses[1]["metrics"]["terrainSha256"], "digest")
-        self.assertNotIn("hayMeadow", responses[2]["metrics"])
-        self.assertEqual(responses[2]["metrics"]["flowerPatches"], 1)
-        self.assertEqual(responses[2]["metrics"]["grownConifers"], 1)
-        self.assertEqual(responses[2]["metrics"]["forestFloorInstances"], 120)
-        self.assertEqual(responses[2]["metrics"]["grassSamplesBySpecies"], {"short": 2})
+        self.assertIn("Woodland grass cover", responses[2]["error"])
+        self.assertNotIn("hayMeadow", responses[3]["metrics"])
+        self.assertEqual(responses[3]["metrics"]["flowerPatches"], 1)
+        self.assertEqual(responses[3]["metrics"]["grownConifers"], 1)
+        self.assertEqual(responses[3]["metrics"]["forestFloorInstances"], 120)
+        self.assertEqual(responses[3]["metrics"]["grassSamplesBySpecies"], {"short": 2})
+        self.assertEqual(responses[3]["metrics"]["woodlandSamplesBySpecies"], {"short": 1})
         prepare.assert_called_once_with(77, 0.5, base)
         publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3,
                                         hamlet_size=0, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
@@ -47,7 +49,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                                         enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
                                         fenced_yards=True, include_tower=True, include_hut=True,
                                         conifer_share=25, conifer_budget=32, fern_density=100, forest_floor_budget=1200,
-                                        grass_profile=GrassProfile())
+                                        grass_profile=GrassProfile(woodland_cover=80))
 
     def test_dress_forwards_hay_meadow_controls_and_rejects_invalid_settings(self):
         args = SimpleNamespace(out=Path("protocol-artifacts"), public=Path("base-public"), asset_tooling=Path("asset-tooling"))
