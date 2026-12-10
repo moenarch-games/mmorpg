@@ -478,7 +478,6 @@ impl Quest {
     /// Class-appropriate quest supplies that may still be needed. A consumed item
     /// is due only for an open objective that uses it; reusable supplies are due
     /// while objectives remain, and a loan is due even at turn-in.
-    #[must_use]
     pub fn replacement_supplies<'a>(
         &'a self,
         current: &'a [u8],
@@ -655,6 +654,12 @@ pub(crate) fn validate_quests(
         if quest.objectives.is_empty() || quest.objectives.len() > MAX_QUEST_OBJECTIVES {
             return Err(QuestContentError::InvalidObjective);
         }
+        // Quest-only consumables need an authored recovery source at their giver.
+        // Ordinary catalog items can instead be acquired from the world/economy.
+        let recoverable_consumable = |item: ItemId| {
+            crate::item_value(item).is_none_or(|value| value.category != crate::ItemCategory::Quest)
+                || quest.supplies.iter().any(|supply| supply.item == item)
+        };
         for (index, objective) in quest.objectives.iter().enumerate() {
             let valid = match *objective {
                 QuestObjective::Kill { template, count } => {
@@ -707,6 +712,7 @@ pub(crate) fn validate_quests(
                 // the quest's order (bandage, then escort). A used item is a plain bag item.
                 QuestObjective::UseItem { item, npc } => {
                     content.npc(npc).is_some()
+                        && recoverable_consumable(item)
                         && item_template(item).is_some_and(|template| template.slot.is_none())
                         && !quest.objectives[..index].contains(objective)
                 }
@@ -800,6 +806,7 @@ pub(crate) fn validate_quests(
                 }
                 QuestObjective::Lay { spot, item } => {
                     content.evidence_spot(spot).is_some()
+                        && recoverable_consumable(item)
                         && item_template(item).is_some_and(|template| template.slot.is_none())
                         && !quest.objectives[..index].iter().any(|earlier| {
                             matches!(*earlier, QuestObjective::Lay { spot: other, .. } if other == spot)
@@ -849,14 +856,14 @@ pub(crate) fn validate_quests(
             crate::item_value(supply.item)
                 .is_some_and(|value| value.category == crate::ItemCategory::Quest)
                 && item_template(supply.item).is_some_and(|template| {
-                template.weapon.is_none_or(|family| {
-                    !supply.classes.is_empty()
-                        && supply
-                            .classes
-                            .iter()
-                            .all(|class| family.wielded_by(Some(*class)))
+                    template.weapon.is_none_or(|family| {
+                        !supply.classes.is_empty()
+                            && supply
+                                .classes
+                                .iter()
+                                .all(|class| family.wielded_by(Some(*class)))
+                    })
                 })
-            })
         };
         if supplies.len() > MAX_QUEST_SUPPLIES
             || supplies

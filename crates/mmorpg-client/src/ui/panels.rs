@@ -374,13 +374,14 @@ impl GameUi {
             .show(ctx, |ui| {
                 // A row is the same navigation the keyboard context uses, so
                 // every click names the same command its keys would.
-                let act = |context: &mut NpcContext, row: usize, sell: bool, intents: &mut Vec<UiIntent>| {
-                    context.row = row;
-                    if let Some(command) = context.action(content, sell) {
-                        context.feedback = "request sent".into();
-                        intents.push(UiIntent::Command(command));
-                    }
-                };
+                let act =
+                    |context: &mut NpcContext, row: usize, sell: bool, intents: &mut Vec<UiIntent>| {
+                        context.row = row;
+                        if let Some(command) = context.action(content, sell) {
+                            context.feedback = "request sent".into();
+                            intents.push(UiIntent::Command(command));
+                        }
+                    };
                 match npc.role {
                     NpcRole::QuestGiver => {
                         let Some(sheet) = context.quests.clone() else {

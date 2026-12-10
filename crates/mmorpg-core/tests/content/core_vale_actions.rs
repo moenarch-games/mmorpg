@@ -238,14 +238,20 @@ fn a_wounded_watchman_is_bandaged_and_led_home_and_a_lost_escort_is_retried() {
     world.restore(|state| {
         state.players[0].inventory.remove_item(bandage, 1).unwrap();
     });
-    let request = ZoneCommand::AcceptQuest { npc: giver, quest: quest.get() };
+    let request = ZoneCommand::AcceptQuest {
+        npc: giver,
+        quest: quest.get(),
+    };
     world.beside(1, tam);
-    assert_eq!(refusal(&world.send(1, request.clone())), Some(ErrorCode::OutOfRange));
+    assert_eq!(
+        refusal(&world.send(1, request)),
+        Some(ErrorCode::OutOfRange)
+    );
     assert_eq!(world.carries(1, bandage), 0);
     world.beside(1, giver);
-    assert_eq!(refusal(&world.send(1, request.clone())), None);
+    assert_eq!(refusal(&world.send(1, request)), None);
     assert_eq!(world.carries(1, bandage), 1);
-    assert_eq!(refusal(&world.send(1, request.clone())), None);
+    assert_eq!(refusal(&world.send(1, request)), None);
     assert_eq!(world.carries(1, bandage), 1);
     assert_eq!(world.progress(1, quest), [0, 0]);
     assert_eq!(refusal(&world.act(1, tam)), Some(ErrorCode::OutOfRange));
@@ -640,11 +646,20 @@ fn the_smiths_trial_counts_kills_with_the_loaned_weapon_and_takes_it_back() {
     let giver = quests::npc_named("Marshal Elden Greywatch");
     world.accept(2, giver, quest);
     assert_eq!(world.progress(2, quest), [2, 1]);
-    assert_eq!(world.carries(2, quests::item_named("Wulfric's Trial Staff")), 1);
-    assert_eq!(world.carries(2, quests::item_named("Wulfric's Trial Blade")), 0);
+    assert_eq!(
+        world.carries(2, quests::item_named("Wulfric's Trial Staff")),
+        1
+    );
+    assert_eq!(
+        world.carries(2, quests::item_named("Wulfric's Trial Blade")),
+        0
+    );
     assert_eq!(refusal(&world.turn_in(2, giver, quest)), None);
     assert!(world.log(2).is_completed(quest));
-    assert_eq!(world.carries(2, quests::item_named("Wulfric's Trial Staff")), 0);
+    assert_eq!(
+        world.carries(2, quests::item_named("Wulfric's Trial Staff")),
+        0
+    );
 }
 
 #[test]

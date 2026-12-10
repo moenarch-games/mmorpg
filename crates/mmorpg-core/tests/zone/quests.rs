@@ -327,6 +327,12 @@ fn content_validates_quests_and_binds_them_to_its_identity() {
                 area: AreaId::new(2),
             };
         }),
+        ("quest-only consumable without a replacement source", |quests| {
+            quests[0].objectives = vec![QuestObjective::UseItem {
+                item: greyhaven_vale::quests::item_named("Clean Bandage"),
+                npc: GUARD,
+            }];
+        }),
         ("saleable quest supply", |quests| {
             quests[0].supplies.push(mmorpg_core::QuestSupply {
                 item: BOOTS,
@@ -365,6 +371,46 @@ fn content_validates_quests_and_binds_them_to_its_identity() {
 }
 
 #[test]
+fn replacement_with_a_full_bag_is_atomic_and_retryable() {
+    let bandage = greyhaven_vale::quests::item_named("Clean Bandage");
+    let mut definition = quest(
+        ERRAND,
+        FARAWAY,
+        vec![QuestObjective::UseItem {
+            item: bandage,
+            npc: GUARD,
+        }],
+    );
+    definition.supplies.push(mmorpg_core::QuestSupply {
+        item: bandage,
+        classes: Vec::new(),
+    });
+    let content = Arc::new(base_content().with_quests(vec![definition]).unwrap());
+    let mut run = Run::with(Arc::clone(&content));
+    assert!(run.accept(ERRAND).is_empty());
+    let mut state = run.zone.snapshot().unwrap();
+    let mut bag = mmorpg_core::Inventory::default();
+    bag.insert(BOOTS, mmorpg_core::INVENTORY_SLOTS as u16)
+        .unwrap();
+    state.players[0].inventory = bag.clone();
+    run.zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+
+    let log = run.player().quests;
+    assert_eq!(
+        run.accept(ERRAND),
+        [error(ErrorCode::InventoryFull, Some(GIVER))]
+    );
+    assert_eq!(run.player().inventory, bag);
+    assert_eq!(run.player().quests, log);
+    let mut state = run.zone.snapshot().unwrap();
+    state.players[0].inventory.remove_item(BOOTS, 1).unwrap();
+    run.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+    assert!(run.accept(ERRAND).is_empty());
+    assert_eq!(run.player().inventory.count(bandage), 1);
+    assert_eq!(run.player().quests, log);
+}
+
+#[test]
 fn abandoning_a_carried_quest_reclaims_its_supplies() {
     let bandage = greyhaven_vale::quests::item_named("Clean Bandage");
     let mut definition = quest(ERRAND, FARAWAY, vec![QuestObjective::Talk { npc: FARAWAY }]);
@@ -381,7 +427,10 @@ fn abandoning_a_carried_quest_reclaims_its_supplies() {
         progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
     });
     run.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
-    assert!(run.act(ZoneCommand::AbandonQuest { quest: ERRAND.get() }).is_empty());
+    assert!(
+        run.act(ZoneCommand::AbandonQuest { quest: ERRAND.get() })
+            .is_empty()
+    );
     assert!(run.player().quests.entry(ERRAND).is_none());
     assert_eq!(run.player().inventory.count(bandage), 0);
 }

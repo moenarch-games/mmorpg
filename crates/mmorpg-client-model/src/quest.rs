@@ -41,7 +41,10 @@ pub fn replacement_available(sheet: &QuestSheet, quest: &Quest, npc: NpcId, rest
         && quest.giver == npc
         && sheet.entries.iter().any(|entry| {
             entry.quest == quest.id
-                && quest.replacement_supplies(&entry.progress, sheet.class).next().is_some()
+                && quest
+                    .replacement_supplies(&entry.progress, sheet.class)
+                    .next()
+                    .is_some()
         })
 }
 
@@ -1134,9 +1137,17 @@ mod tests {
         let id = greyhaven_vale::quests::quest_named("A Guard's Last Watch");
         let quest = content.quest(id).unwrap();
         let active = sheet(&[], vec![entry(id, &[0, 0])]);
-        assert!(dialog_view(&active, &content, quest.giver, false).replacements.contains(&id));
+        assert!(
+            dialog_view(&active, &content, quest.giver, false)
+                .replacements
+                .contains(&id)
+        );
         let used = sheet(&[], vec![entry(id, &[1, 0])]);
-        assert!(!dialog_view(&used, &content, quest.giver, false).replacements.contains(&id));
+        assert!(
+            !dialog_view(&used, &content, quest.giver, false)
+                .replacements
+                .contains(&id)
+        );
         assert!(!replacement_available(&active, quest, quest.giver, true));
     }
 

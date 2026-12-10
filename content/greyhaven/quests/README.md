@@ -40,9 +40,6 @@ in the loader's `FILES`.
   no generic kind covers is a named hook, `{"hook": "apprenticeship.cleave"}`; the code defines the
   hooks and loading refuses any other name.
 - `supplies`: items the giver hands over on accepting, optionally only to some `classes`.
-  Use unsellable quest-catalog items for supplies. An active quest's original giver can
-  replace a missing loan or a still-needed supply; consumed completed steps never request
-  another item, and replacements do not reset progress or duplicate held items.
 - A consumed `use_item` that triggers a confrontation can be retried at its NPC while a later
   kill or collect objective still needs that foe; the evidence is not consumed a second time.
 - `decision`: a decide objective's options, a plain label or `{label, copper, reward, hands,
@@ -55,3 +52,11 @@ Code names a few quests, NPCs, evidence spots and load sources by ID where a rul
 Depths' qualifying quest, the apprenticeship's drills, the lures' stakes, the constructions'
 timber); loading checks each still has the name it expects (`QUEST_HANDLES`, `NPC_HANDLES`,
 `SPOT_HANDLES`, `LOAD_HANDLES`), so rename one only together with its handle.
+
+### Recoverability
+
+Use unsellable quest-catalog items for supplies. A quest-only consumable in a
+`use_item` or `lay` objective must name its supply in the same quest. An active
+quest's original giver can replace a missing loan or a still-needed supply;
+completed consumption does not request another item. Replacements neither
+reset progress nor duplicate held items.
