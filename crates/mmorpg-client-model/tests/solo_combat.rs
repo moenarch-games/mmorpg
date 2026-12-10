@@ -115,9 +115,13 @@ fn the_aimed_slash_predicts_contact_and_only_suppresses_its_matching_visual_conf
     zone.apply_command(1, 1, slash(0)).unwrap();
     zone.advance_tick().unwrap();
     let confirmed = zone.snapshot_for_player(1).unwrap();
-    assert!(confirmed.events.iter().any(|event| matches!(
-        event, ZoneEvent::StrikeContact { target: WOLF, .. }
-    )), "authority still supplies the landed contact");
+    assert!(
+        confirmed
+            .events
+            .iter()
+            .any(|event| matches!(event, ZoneEvent::StrikeContact { target: WOLF, .. })),
+        "authority still supplies the landed contact"
+    );
     let presented = client.observe_combat(&confirmed);
     assert!(matches!(
         confirmed.events[presented.start.unwrap().0],

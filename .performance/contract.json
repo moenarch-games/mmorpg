@@ -1934,8 +1934,8 @@
           "name": "combat_overlay_values",
           "unit": "values",
           "signal": "size",
-          "notes": "Numeric components copied across a Wasm boundary for the one active provisional overlay: twelve for the strike, seven for a pressed ability's predicted start (#1764: its press sequence, ability, cast length and elapsed, channel and global cooldown, and a refused press's sequence). The inactive overlay is empty.",
-          "budget": { "max": 19 },
+          "notes": "Numeric components copied across a Wasm boundary for the one active provisional overlay: twelve for the strike, seven for a pressed ability's predicted start (#1764: its press sequence, ability, cast length and elapsed, channel and global cooldown, and a refused press's sequence), and six for the predicted contact's geometry (#1817: its offset, body part, yaw and rise). The inactive overlay is empty.",
+          "budget": { "max": 25 },
           "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
         }
       ]

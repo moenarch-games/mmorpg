@@ -265,7 +265,11 @@ impl MovementPredictor {
                             .map(|witness| (turned, witness))
                     })?;
                 let [low, high] = sim_combat::melee::scaled_damage(weapon, profile.damage_percent);
-                (u32::midpoint(low.into(), high.into()), contact_facing, witness)
+                (
+                    u32::midpoint(low.into(), high.into()),
+                    contact_facing,
+                    witness,
+                )
             }
             PredictedStrike::Directed { aim } => {
                 let sweep = match (self.directed_timing(), slice) {
@@ -306,7 +310,11 @@ impl MovementPredictor {
         Some(PredictedContact {
             damage: u16::try_from(damage.min(health.saturating_sub(1))).unwrap_or(u16::MAX),
             health_percent: crate::unit::health_percent(staged, max).min(wolf.health_percent),
-            geometry: crate::BladeContact::from_witness(Vec3i::new(x, y, z), contact_facing, witness),
+            geometry: crate::BladeContact::from_witness(
+                Vec3i::new(x, y, z),
+                contact_facing,
+                witness,
+            ),
         })
     }
 

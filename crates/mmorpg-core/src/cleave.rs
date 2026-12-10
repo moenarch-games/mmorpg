@@ -126,8 +126,12 @@ impl StrikeVictim {
         facing: u16,
         witness: (sim_combat::hurt::SegmentContact, [i32; 3]),
     ) -> Self {
-        let BladeContact { offset, part, yaw, rise } =
-            BladeContact::from_witness(centre, facing, witness);
+        let BladeContact {
+            offset,
+            part,
+            yaw,
+            rise,
+        } = BladeContact::from_witness(centre, facing, witness);
         Self {
             target,
             event: Some(crate::ZoneEvent::StrikeContact {

@@ -2319,19 +2319,29 @@ mod tests {
             offset: [10, 30, 5],
             ..guess
         };
-        let confirmed = projection(11, vec![
-            ZoneEvent::DamageDealt { source, target: BRUTE, amount: 5, critical: false },
-            ZoneEvent::StrikeContact {
-                source,
-                target: BRUTE,
-                offset: actual.offset,
-                part: mmorpg_core::hurt::BodyPart::Arm,
-                yaw: actual.yaw,
-                rise: actual.rise,
-            },
-        ]);
+        let confirmed = projection(
+            11,
+            vec![
+                ZoneEvent::DamageDealt {
+                    source,
+                    target: BRUTE,
+                    amount: 5,
+                    critical: false,
+                },
+                ZoneEvent::StrikeContact {
+                    source,
+                    target: BRUTE,
+                    offset: actual.offset,
+                    part: mmorpg_core::hurt::BodyPart::Arm,
+                    yaw: actual.yaw,
+                    rise: actual.rise,
+                },
+            ],
+        );
         effects.push(&confirmed, 0.2, &BTreeMap::new(), &[], |_| None, Some(0));
-        let contacts: Vec<_> = effects.effects.iter()
+        let contacts: Vec<_> = effects
+            .effects
+            .iter()
             .filter(|effect| matches!(effect.visual, Visual::Contact { .. }))
             .collect();
         assert_eq!(contacts.len(), 1);
@@ -2343,9 +2353,14 @@ mod tests {
         effects.predict_contact(source, BRUTE, guess, 0.3);
         effects.clear_provisional_contact();
         assert_eq!(effects.kept_hits().len(), 1);
-        assert_eq!(effects.effects.iter()
-            .filter(|effect| matches!(effect.visual, Visual::Contact { .. }))
-            .count(), 1);
+        assert_eq!(
+            effects
+                .effects
+                .iter()
+                .filter(|effect| matches!(effect.visual, Visual::Contact { .. }))
+                .count(),
+            1
+        );
     }
 
     #[test]
