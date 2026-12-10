@@ -56,6 +56,23 @@ class GrownTreesCheck(unittest.TestCase):
     def test_receipt_matches_scene(self):
         self.assertIn("1 grown trees", self.check())
 
+    def test_route_detail_must_match_exported_path_and_fit_budget(self):
+        routes = shapely.LineString([(-10, 8), (10, 8)])
+        self.item["routeDetail"] = {"distance": 8.3, "habitat": "Dry or exposed woodland"}
+        self.report["parameters"] = {"broadleafDetailBudget": 1}
+
+        def check():
+            return check_grown_trees(self.scene, self.report, self.region, self.obstacles, self.tmp.name, routes=routes)
+
+        self.assertIn("1 broadleaf upgrades", check())
+        self.item["routeDetail"]["distance"] = 9
+        with self.assertRaisesRegex(ValueError, "disagrees with exported paths"):
+            check()
+        self.item["routeDetail"]["distance"] = 8.3
+        self.report["parameters"]["broadleafDetailBudget"] = 0
+        with self.assertRaisesRegex(ValueError, "route detail budget"):
+            check()
+
     def test_pine_and_broadleaf_reports_are_checked_against_their_batches(self):
         scene = self.scene
         scene.nodes["Grown conifer spruce / default / 0,0"] = len(scene.doc["nodes"])

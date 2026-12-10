@@ -19,11 +19,13 @@ class WorkflowWorkerTests(unittest.TestCase):
         published = {"houseOutputs": [], "sha256": {"region.glb": "scene"},
                      "scene": {"treeInstances": 15, "understoryInstances": 8, "vergePatchesByAsset": {"flowers-white": 1},
                                "grassSamplesBySpecies": {"short": 2}, "grassFieldTiles": 1, "grownConifers": [{}],
-                               "forestFloorInstances": 120, "woodlandSamplesBySpecies": {"short": 1}}}
+                               "forestFloorInstances": 120, "woodlandSamplesBySpecies": {"short": 1},
+                               "grownTrees": [{"routeDetail": {"distance": 10}}]}}
         layout = {"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5}
         dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": str(overlay),
                  "grownTrees": True, "settlementTreeBudget": 3, "grownShrubs": True, "shrubBudget": 20,
-                 "coniferDetailBudget": 32, "forestFloorBudget": 1200, "houseRoof": "slate", "houseAttachment": "side-porch",
+                 "coniferDetailBudget": 32, "broadleafDetailBudget": 128, "forestFloorBudget": 1200,
+                 "houseRoof": "slate", "houseAttachment": "side-porch",
                  "houseEntry": "family", "houseFloor": "planks", "houseFoundation": "stepped", "furnishHouses": True,
                  "furnitureSeed": 8372, "woodlandGrassCover": 80}
         requests = [dress, layout, {**dress, "woodlandGrassCover": 101}, dress, {**layout, "reliefAmplitude": 9}, dress]
@@ -38,6 +40,7 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertNotIn("hayMeadow", responses[3]["metrics"])
         self.assertEqual(responses[3]["metrics"]["flowerPatches"], 1)
         self.assertEqual(responses[3]["metrics"]["grownConifers"], 1)
+        self.assertEqual(responses[3]["metrics"]["grownRouteBroadleaves"], 1)
         self.assertEqual(responses[3]["metrics"]["forestFloorInstances"], 120)
         self.assertEqual(responses[3]["metrics"]["grassSamplesBySpecies"], {"short": 2})
         self.assertEqual(responses[3]["metrics"]["woodlandSamplesBySpecies"], {"short": 1})
@@ -51,7 +54,8 @@ class WorkflowWorkerTests(unittest.TestCase):
                                         enable_grown_trees=True, settlement_tree_budget=3,
                                         enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
                                         fenced_yards=True, include_tower=True, include_hut=True,
-                                        conifer_share=25, conifer_budget=32, fern_density=100, forest_floor_budget=1200,
+                                        conifer_share=25, conifer_budget=32, broadleaf_budget=128,
+                                        fern_density=100, forest_floor_budget=1200,
                                         grass_profile=GrassProfile(woodland_cover=80))
 
     def test_dress_forwards_hay_meadow_controls_and_rejects_invalid_settings(self):

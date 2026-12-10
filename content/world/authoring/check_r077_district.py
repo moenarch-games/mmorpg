@@ -387,7 +387,12 @@ def main():
         shrubs = check_shrubs(scene, report, region, obstacles, args.public, clearings=clearings)
         if shrubs:
             print(shrubs)
-        grown = check_grown_trees(scene, report, region, obstacles, args.public)
+        tree_routes = None
+        if report.get("parameters", {}).get("broadleafDetailBudget"):
+            cave = district["cave"]
+            lines = [*tracks, *district["town"]["streets"], cave["path"], cave["summitPath"]]
+            tree_routes = shapely.MultiLineString([np.asarray(line)[:, [0, 2]] for line in lines if len(line) > 1])
+        grown = check_grown_trees(scene, report, region, obstacles, args.public, routes=tree_routes)
         if grown:
             print(grown)
         conifers = check_grown_trees(scene, report, region, obstacles, args.public, conifers=True)

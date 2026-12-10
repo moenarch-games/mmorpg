@@ -63,6 +63,15 @@ class CanopyComparisonTests(unittest.TestCase):
                     finally:
                         file.write_bytes(original)
 
+    def test_route_comparison_counts_only_route_detail_receipts(self):
+        routed = self.export("routed", GROWN, [
+            {"position": [1, 0, 2], "path": GROWN, "routeDetail": {"habitat": "Moist sheltered woodland"}},
+        ])
+        self.assertEqual(compare(self.before, routed, self.root, route_details=True)["placementsByHabitat"],
+                         {"Moist sheltered woodland": 1})
+        with self.assertRaisesRegex(ValueError, "replacement count"):
+            compare(self.before, self.after, self.root, route_details=True)
+
     def test_manifests_cannot_claim_a_file_outside_the_export(self):
         external = self.root / "shared-file"
         external.write_bytes(b"outside")

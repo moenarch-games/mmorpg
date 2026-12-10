@@ -153,6 +153,8 @@ Set **Relief amplitude** to 2 for steeper ridges and deeper valleys with the sam
 
 The [Wooded ridges workflow](wooded-ridges.workflow.json) combines relief 2 with 32 detailed conifers. In this build, the 90th-percentile dry slope increased from 20.65° to 30.22°. Dry terrain at or above 25° covered 0.254 km², up from 0.047 km². The fitter moved the hamlet to a site that can hold both houses, four planted beds and the three-stack meadow. The paired views use the same camera positions.
 
+The furnished workflow also replays at both relief settings with the same seeds and asset recipes. In a one-parameter comparison the surveyed tracks and district layout exports were byte-identical. The higher relief moved the fitted hamlet about 97 m and changed the exported woodland and grass coverage. Both runs passed district verification.
+
 ![R077 relief 1 and relief 2 from matched town and woodland cameras](stronger-relief.jpg)
 
 ![The editable regional graph with separate hamlet and woodland inputs](workflow.jpg)
@@ -178,6 +180,8 @@ In the default two-house hamlet the bake produced 2,978 grass source patches acr
 **Plan the woodland** adjusts conifer share and fern density. Wet woodland, managed coppice and old-growth retain their own species rules. Use the **Woodland track** viewpoint to compare these settings.
 
 **Detailed conifers near routes** upgrades up to 64 existing mixed-woodland stems with Asset Tooling's grown Scots pines, windswept pines or spruces. It chooses the family by slope, exposure and moisture, then fits the measured crown around paths, working clearings and the meadow. A value of 0 retains the original palette. Try 32 to review the different silhouettes in a single district. [Greyhaven pines and spruces](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/greyhaven-pines.md)
+
+**Detailed broadleaves near routes** uses the connected **Grow oak and beech** kit to upgrade up to 192 existing broadleaf stems near tracks and walks. It keeps existing stem positions and spreads the replacements across route sectors, with a minimum 7 m between upgraded trees. Drier, exposed ground favours oak and sheltered, moist ground favours beech. A value of 0 uses the original route trees. The furnished relief-2 run upgraded 128 stems with the saved kit. The independent checker measures distance to the exported paths and checks baked crown clearance.
 
 **Forest-floor patch budget** replaces the legacy ferns with habitat-dependent groups of ferns, bracken, bluebells, wood anemones, mushrooms and leaf litter from Asset Tooling's Greyhaven kit. The fitter uses existing tree stems, slope, rainfall and distance from trails. It keeps whole patches out of the tracks, the meadow and nearby works, and tilts leaf litter to the ground. A value of 0 uses **Fern density**. The [Wooded ridges with forest floor workflow](woodland-floor.workflow.json) places 1,200 patches alongside tracks on the relief-2 terrain. [Greyhaven forest-floor producer](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/greyhaven-forest-floor.md)
 

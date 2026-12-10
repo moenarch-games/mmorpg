@@ -238,7 +238,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush",
                 house_floor="earth", house_foundation="stock", furnish_houses=False, furniture_seed=0, enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
-                grass_profile=None, conifer_share=25, conifer_budget=0, fern_density=100, forest_floor_budget=0, enable_grown_shrubs=False,
+                grass_profile=None, conifer_share=25, conifer_budget=0, broadleaf_budget=0,
+                fern_density=100, forest_floor_budget=0, enable_grown_shrubs=False,
                 kitchen_garden=False, garden_beds=4, garden_bed_source="published", hay_meadow=False,
                 haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE, mown_percent=DEFAULT_MOWN_PERCENT,
                 haystack_source="published", settlement_tree_budget=0):
@@ -319,7 +320,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
 
         floor_bounds = forest_floor_bounds(public)
     settlement_features = {}
-    if settlement_tree_budget and enable_grown_trees:
+    if (settlement_tree_budget or broadleaf_budget) and enable_grown_trees:
         def paths_footprints(paths, width):
             return [shapely.LineString(np.asarray(path)[:, [0, 2]]).buffer(width) for path in paths]
 
@@ -345,6 +346,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              shrub_radii=shrub_radii, shrub_specimens=shrub_specimens,
                              settlement_features=settlement_features, settlement_tree_budget=settlement_tree_budget,
                              conifer_specimens=conifer_specimens, conifer_budget=conifer_budget, grown_conifers=grown_conifers,
+                             broadleaf_budget=broadleaf_budget,
                              forest_floor_budget=forest_floor_budget, forest_floor_bounds=floor_bounds,
                              forest_floor_specimens=floor_specimens, retained_canopy=retained_canopy)
     from r077_kit import add_hill_scrub, add_kit

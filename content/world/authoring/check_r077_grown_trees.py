@@ -26,7 +26,7 @@ def source_mesh_transforms(scene, file):
     return leaves
 
 
-def check_grown_trees(scene, report, region, obstacles, public, *, conifers=False):
+def check_grown_trees(scene, report, region, obstacles, public, *, conifers=False, routes=None):
     summary = report["scene"]
     prefix = "Grown conifer " if conifers else "Grown "
     kit = "greyhaven-pines.kit" if conifers else "greyhaven-trees.kit"
@@ -43,6 +43,7 @@ def check_grown_trees(scene, report, region, obstacles, public, *, conifers=Fals
     meadow = summary.get("hayMeadow")
     field = shapely.Polygon(meadow["footprint"]) if meadow else None
     stems = set()
+    detailed_stems = []
     feature_counts = Counter()
     occupied = {name for name in ("hamlet", "kitchenGarden", "hayMeadow") if summary.get(name)}
     by_variant = defaultdict(list)
@@ -77,9 +78,27 @@ def check_grown_trees(scene, report, region, obstacles, public, *, conifers=Fals
                 or len(features) != len(set(features)) or (features and item["inspectionStand"])):
             raise ValueError("Invalid occupied place in grown tree receipt")
         feature_counts.update(features)
+        if "routeDetail" in item:
+            detail = item["routeDetail"]
+            if (conifers or features or item["inspectionStand"] or routes is None or not isinstance(detail, dict)
+                    or detail.get("habitat") not in ("Dry or exposed woodland", "Moist sheltered woodland")
+                    or type(detail.get("distance")) not in (int, float)
+                    or not 0 <= detail["distance"] <= 22):
+                raise ValueError("Invalid route detail in grown broadleaf receipt")
+            measured = routes.distance(shapely.Point(stem))
+            if not measured - 0.01 <= detail["distance"] <= measured + 0.65:
+                raise ValueError("Grown broadleaf route distance disagrees with exported paths")
+            detailed_stems.append(stem)
         by_variant[variant, lod].append(item)
     if any(count > report.get("parameters", {}).get("settlementTreeBudget", 0) for count in feature_counts.values()):
         raise ValueError("Grown trees exceed the budget for an occupied place")
+    if len(detailed_stems) > report.get("parameters", {}).get("broadleafDetailBudget", 0):
+        raise ValueError("Grown broadleaves exceed the route detail budget")
+    if detailed_stems:
+        points = shapely.points(detailed_stems)
+        near = shapely.STRtree(points).query(points, predicate="dwithin", distance=6.998)
+        if np.any(near[0] != near[1]):
+            raise ValueError("Detailed broadleaves are too close to each other")
     expected_names = {f"{prefix}{variant} / {lod} / {int(item['position'][0] // 128)},{int(item['position'][2] // 128)}"
                       for (variant, lod), items in by_variant.items() for item in items}
     if names != expected_names:
@@ -143,6 +162,7 @@ def check_grown_trees(scene, report, region, obstacles, public, *, conifers=Fals
     if dict(counts) != reported:
         raise ValueError("Grown tree counts disagree with receipt")
     label = "grown conifers" if conifers else "grown trees"
+    routes_message = f" Verified route distance and spacing for {len(detailed_stems)} broadleaf upgrades." if detailed_stems else ""
     if public is None:
-        return f"Checked {len(entries)} {label}, instance counts and baked crown clearances."
-    return f"Checked {len(entries)} {label}, their published transforms and baked crown clearances."
+        return f"Checked {len(entries)} {label}, instance counts and baked crown clearances." + routes_message
+    return f"Checked {len(entries)} {label}, their published transforms and baked crown clearances." + routes_message

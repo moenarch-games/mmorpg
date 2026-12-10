@@ -2161,7 +2161,8 @@ def main() -> int:
     from r077_parameters import (
         DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
         GARDEN_BED_COUNTS, HAYSTACK_COUNTS, hamlet_size, hay_meadow_size_argument, meadow_budget,
-        conifer_detail_budget, forest_floor_budget, percentage, relief_amplitude, settlement_tree_budget, shrub_budget, woodland_density,
+        broadleaf_detail_budget, conifer_detail_budget, forest_floor_budget, percentage, relief_amplitude,
+        settlement_tree_budget, shrub_budget, woodland_density,
     )
 
     s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
@@ -2203,6 +2204,8 @@ def main() -> int:
     s.add_argument("--conifer-share", type=percentage, default=25, help="conifer percentage threshold in mixed woodland")
     s.add_argument("--conifer-detail-budget", type=conifer_detail_budget, default=0,
                    help="maximum existing stems to dress with the staged Greyhaven pines kit (0–64)")
+    s.add_argument("--broadleaf-detail-budget", type=broadleaf_detail_budget, default=0,
+                   help="maximum existing route stems to upgrade to grown oak or beech (0–192)")
     s.add_argument("--fern-density", type=percentage, default=100, help="percentage of fern patches to keep")
     s.add_argument("--forest-floor-budget", type=forest_floor_budget, default=0,
                    help="maximum habitat-fitted forest-floor pieces from the staged kit (0–2400)")

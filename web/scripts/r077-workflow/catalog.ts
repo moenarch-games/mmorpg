@@ -93,6 +93,7 @@ export type R077NodeData = {
     shrubBudget: number;
     coniferShare: number;
     coniferDetailBudget: number;
+    broadleafDetailBudget: number;
     fernDensity: number;
     forestFloorBudget: number;
   };
@@ -121,6 +122,7 @@ export const r077UnwiredDressTools = {
   shrubBudget: 0,
   coniferShare: 25,
   coniferDetailBudget: 0,
+  broadleafDetailBudget: 0,
   fernDensity: 100,
   forestFloorBudget: 0,
   ...r077GroundcoverDefaults,
@@ -146,6 +148,7 @@ const defaults: R077NodeData = {
     shrubBudget: 160,
     coniferShare: r077UnwiredDressTools.coniferShare,
     coniferDetailBudget: r077UnwiredDressTools.coniferDetailBudget,
+    broadleafDetailBudget: r077UnwiredDressTools.broadleafDetailBudget,
     fernDensity: r077UnwiredDressTools.fernDensity,
     forestFloorBudget: r077UnwiredDressTools.forestFloorBudget,
   },
@@ -165,6 +168,7 @@ const maxWoodlandDensity = 150;
 const maxShrubBudget = 400;
 const maxSettlementTreeBudget = 16;
 const maxConiferDetailBudget = 64;
+const maxBroadleafDetailBudget = 192;
 const maxForestFloorBudget = 2400;
 const maxGrassDensity = 2;
 const minGrassPatchScale = 0.5;
@@ -470,6 +474,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Use grown Scots pine and spruce at this many existing stems. Requires the staged Greyhaven pines kit.",
       ),
       numberField(
+        "broadleafDetailBudget",
+        "Detailed broadleaves near routes",
+        defaults["r077.woodland"].broadleafDetailBudget,
+        maxBroadleafDetailBudget,
+        "Fit grown oak and beech at existing stems around paths. Requires Grow the trees.",
+      ),
+      numberField(
         "fernDensity",
         "Fern density (%)",
         defaults["r077.woodland"].fernDensity,
@@ -719,6 +730,7 @@ const decoders: {
     shrubBudget: numberValue(data.shrubBudget, "Shrub budget", maxShrubBudget, true),
     coniferShare: numberValue(data.coniferShare, "Conifer share", 100, true),
     coniferDetailBudget: numberValue(data.coniferDetailBudget, "Detailed conifers near routes", maxConiferDetailBudget, true),
+    broadleafDetailBudget: numberValue(data.broadleafDetailBudget, "Detailed broadleaves near routes", maxBroadleafDetailBudget, true),
     fernDensity: numberValue(data.fernDensity, "Fern density", 100, true),
     forestFloorBudget: numberValue(data.forestFloorBudget, "Forest-floor patch budget", maxForestFloorBudget, true),
   }),
