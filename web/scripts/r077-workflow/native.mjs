@@ -4,6 +4,8 @@ import { join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { copyReusedProduct } from './asset-reuse.ts';
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 export const save = (path, value) => writeFile(path, JSON.stringify(value, null, 2) + '\n');
@@ -102,10 +104,10 @@ async function overlayCategory(base, root, category, replacements, sibling = fal
   }
 }
 
-async function unpackProduct(bundle, key, dir) {
-  const recipe = JSON.parse(await readFile(join(bundle, 'recipe.json'), 'utf8'));
+async function unpackProduct(bundle, key, dir, verified) {
   const tar = join(bundle, key + '.tar');
-  const archiveSha256 = sha256(await readFile(tar));
+  const recipe = verified?.recipe ?? JSON.parse(await readFile(join(bundle, 'recipe.json'), 'utf8'));
+  const archiveSha256 = verified?.archiveSha256 ?? sha256(await readFile(tar));
   await mkdir(dir);
   await command(['tar', '-xf', tar, '-C', dir, '--no-same-owner']);
   return { recipe, archiveSha256 };
@@ -118,8 +120,22 @@ async function verifySource(dir, key, built) {
   return { source: built ? 'rebuilt' : 'published', manifestSha256: ref.sha256, ...built };
 }
 
-async function buildSupportingAsset(config, stage, dir, report, { key, script, args = [], label }) {
+async function stageReusedProduct(reuse, key, bundle, dir, report) {
+  await mkdir(bundle, { recursive: true });
+  const expected = await copyReusedProduct(reuse, key, bundle);
+  const built = await unpackProduct(bundle, key, dir, expected);
+  const source = await verifySource(dir, key, { ...built, reusedFrom: reuse.id });
+  if (source.manifestSha256 !== expected.manifestSha256) {
+    throw new Error('Reused bundle manifest differs from the saved run: ' + key);
+  }
+  report('Reusing ' + key + ' from the saved run');
+  return source;
+}
+
+async function buildSupportingAsset(config, stage, dir, report, { key, script, args = [], label, reusable }, reuse) {
   const bundle = join(stage, 'assets', key);
+  const previous = reuse?.sources.get(key);
+  if (previous && reusable(previous.recipe)) return stageReusedProduct(reuse, key, bundle, dir, report);
   await mkdir(bundle);
   report('Building ' + label + ' with Asset Tooling');
   const result = JSON.parse(await command(['bun', join(config.assets, 'scripts', script), '--out', bundle, ...args],
@@ -129,16 +145,17 @@ async function buildSupportingAsset(config, stage, dir, report, { key, script, a
   return verifySource(dir, key, built);
 }
 
-export async function prepareFloorKit(config, stage, base, report) {
+export async function prepareFloorKit(config, stage, base, report, reuse) {
   const publicRoot = join(stage, 'assets', 'house-public');
   await overlayCategory(base, publicRoot, 'buildings', [floorKit], base !== config.public);
   const source = await buildSupportingAsset(config, stage, join(publicRoot, 'buildings', floorKit), report, {
     key: floorKit, script: 'build-outpost-floor.ts', label: 'the Outpost timber floor',
-  });
+    reusable: recipe => recipe.schema === 'outpost-floor-recipe-v1',
+  }, reuse);
   return { publicRoot, sources: { [floorKit]: source } };
 }
 
-export async function prepareSettlementProps(config, stage, base, report, { kitchenGarden, hayMeadow, gardenCropSeed, furnishHouses }) {
+export async function prepareSettlementProps(config, stage, base, report, { kitchenGarden, hayMeadow, gardenCropSeed, furnishHouses }, reuse) {
   const selected = [];
   if (kitchenGarden) {
     selected.push({ key: gardenBed, args: ['--prop', 'vegetable-bed', '--crop-seed', String(gardenCropSeed)],
@@ -162,12 +179,15 @@ export async function prepareSettlementProps(config, stage, base, report, { kitc
     const dir = join(publicRoot, 'scenery', prop.key);
     sources[prop.key] = await buildSupportingAsset(config, stage, dir, report, {
       ...prop, script: 'build-settlement-props.ts',
-    });
+      reusable: recipe => recipe.schema === 'settlement-prop-recipe-v1'
+        && recipe.prop === prop.args[1] && recipe.cropSeed === (prop.key === gardenBed ? gardenCropSeed : undefined)
+        && (prop.key !== gardenBed || reuse?.dressParameters.gardenCropSeed === gardenCropSeed),
+    }, reuse);
   }
   return { publicRoot, sources };
 }
 
-export async function prepareAssets(config, out, data, report, growth, shrubGrowth) {
+export async function prepareAssets(config, out, data, report, growth, shrubGrowth, reuse) {
   const growthInputs = { growth, shrubGrowth };
   const activeKits = kits.filter(kit => !kit.growthInput || growthInputs[kit.growthInput]);
   const selected = activeKits.filter(kit => kit.growthInput || (kit.mode && data[kit.mode] === 'rebuild'));
@@ -181,13 +201,25 @@ export async function prepareAssets(config, out, data, report, growth, shrubGrow
     const dir = join(publicRoot, 'scenery', kit.key);
     let built;
     if (selected.includes(kit)) {
-      report('Building ' + kit.key + ' with Asset Tooling');
       const bundle = join(out, 'assets', kit.key);
+      const previous = reuse?.sources.get(kit.key);
+      const settings = kit.growthInput ? kit.settings(growthInputs[kit.growthInput]) : undefined;
+      const reusedGrowth = kit.growthInput && reuse?.assetInputs[kit.growthInput];
+      const reusable = kit.growthInput
+        ? reusedGrowth && isDeepStrictEqual(kit.settings(reusedGrowth), settings)
+        : previous && reuse?.assetParameters[kit.mode] === data[kit.mode]
+          && isDeepStrictEqual(kit.recipe(data), previous.recipe);
+      if (previous && reusable) {
+        sources[kit.key] = await stageReusedProduct(reuse, kit.key, bundle, dir, report);
+        if (settings) await save(join(bundle, 'growth-settings.json'), settings);
+        continue;
+      }
+      report('Building ' + kit.key + ' with Asset Tooling');
       await mkdir(bundle, { recursive: true });
       const recipeFile = join(bundle, 'recipe.json');
       if (kit.growthInput) {
         const settingsFile = join(bundle, 'growth-settings.json');
-        await save(settingsFile, kit.settings(growthInputs[kit.growthInput]));
+        await save(settingsFile, settings);
         const workspace = join(config.out, '.asset-workspaces', kit.workspace);
         await mkdir(workspace, { recursive: true });
         await command(['flock', join(workspace, '.build.lock'), 'bun', join(import.meta.dir, 'grow-kit.mjs'),

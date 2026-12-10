@@ -79,6 +79,7 @@ def serve(args, requests, responses):
                                            house_floor=request.get("houseFloor", "earth"),
                                            house_foundation=request.get("houseFoundation", "stock"),
                                            furnish_houses=request.get("furnishHouses", False),
+                                           furniture_seed=request.get("furnitureSeed", 0),
                                            enable_grown_trees=_include(request, "grownTrees", False),
                                            enable_grown_shrubs=_include(request, "grownShrubs", False),
                                            woodland_density=woodland_density(str(request.get("woodlandDensity", 100))),
