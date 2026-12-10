@@ -16,6 +16,9 @@ function compileWith(edit) {
   return compileDocument(JSON.stringify(file), tools);
 }
 
+assert.equal(readR077NodeData('r077.garden', {}).bedPairs, 2);
+assert.throws(() => readR077NodeData('r077.garden', { bedPairs: 1.5 }), /Bed pairs/);
+assert.throws(() => compileWith(doc => { doc.nodes.find(n => n.id === 'hamlet').data.hamletSize = 0; }), /at least one hamlet house/);
 assert.equal(compileWith(() => {}).graph.nodes.length, fixture.document.nodes.length);
 assert.throws(() => readR077NodeData('r077.growth', { branchAngleMultiplier: 9 }), /Branch angle/);
 assert.deepEqual(readR077NodeData('r077.shrubGrowth', {}), { seedOffset: 0, spreadMultiplier: 1 });
@@ -63,7 +66,7 @@ assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'ass
 assert.throws(() => compileWith(doc => { const { inputs } = doc.nodes.find(node => node.id === 'dress'); inputs[0] = inputs[1]; }), /port/i);
 assert.throws(() => compileWith(doc => { doc.nodes.push({ ...doc.nodes.find(node => node.id === 'terrain'), id: 'terrain-copy' }); }), /single region/);
 const legacy = compileWith(doc => {
-  const optional = new Set(['hamlet', 'woodland', 'groundcover']);
+  const optional = new Set(['garden', 'hamlet', 'woodland', 'groundcover']);
   doc.nodes = doc.nodes.filter(node => !optional.has(node.id));
   doc.edges = doc.edges.filter(edge => !optional.has(edge.targetPortId));
   const dress = doc.nodes.find(node => node.kind === 'r077.dress');

@@ -248,8 +248,8 @@
         "id": "hamlet",
         "kind": "r077.hamlet",
         "label": "Plan the hamlet",
-        "x": 368,
-        "y": 504,
+        "x": 24,
+        "y": 628,
         "inputs": [],
         "outputs": [
           {
@@ -270,15 +270,71 @@
         ],
         "data": {
           "houseForm": "mixed",
-          "houseRoof": "family",
           "houseAttachment": "side-porch",
           "houseEntry": "family",
           "houseFloor": "planks",
+          "houseRoof": "family",
           "houseSeed": 1402,
           "hamletSize": 2,
           "fencedYards": true,
           "includeTower": true,
           "includeHut": true
+        }
+      },
+      {
+        "id": "garden",
+        "kind": "r077.garden",
+        "label": "Fit a kitchen garden",
+        "x": 368,
+        "y": 504,
+        "inputs": [
+          {
+            "id": "hamlet",
+            "label": "Hamlet plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.hamlet"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "bedPairs",
+            "label": "Bed pairs",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "hamlet",
+            "label": "Hamlet plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.hamlet"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "bedPairs": 2
         }
       },
       {
@@ -638,8 +694,15 @@
         "targetPortId": "assets"
       },
       {
-        "id": "hamlet-to-dress",
+        "id": "hamlet-to-garden",
         "sourceNodeId": "hamlet",
+        "sourcePortId": "hamlet",
+        "targetNodeId": "garden",
+        "targetPortId": "hamlet"
+      },
+      {
+        "id": "garden-to-dress",
+        "sourceNodeId": "garden",
         "sourcePortId": "hamlet",
         "targetNodeId": "dress",
         "targetPortId": "hamlet"

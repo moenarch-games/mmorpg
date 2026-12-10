@@ -55,7 +55,15 @@ export function compileDocument(text, tools) {
         parameters[input.id] = readR077NodeData(source.kind, source.data).value;
       }
     }
-    readR077NodeData(node.kind, node.data ?? {}, parameters);
+    const resolved = readR077NodeData(node.kind, node.data ?? {}, parameters);
+    if (node.kind === 'r077.garden') {
+      const feed = document.edges.find(edge => edge.targetNodeId === node.id && edge.targetPortId === 'hamlet');
+      const hamlet = nodes.get(feed?.sourceNodeId);
+      if (hamlet?.kind !== 'r077.hamlet') throw new Error('Connect a hamlet plan to the kitchen garden');
+      if (resolved.bedPairs && !readR077NodeData(hamlet.kind, hamlet.data ?? {}).hamletSize) {
+        throw new Error('A kitchen garden needs at least one hamlet house');
+      }
+    }
   }
   return { file: { ...file, document }, graph };
 }
@@ -71,7 +79,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
   const measurements = {};
   const runner = tools.createWorkflowRunner();
   const revisions = {};
-  for (const [name, dir] of Object.entries({ mmorpg: config.repo, assetTooling: config.assets,
+  for (const [name, dir] of Object.entries({ mmorpg: config.repo, procgenStudio: config.studio, assetTooling: config.assets,
     workflowEditor: config.editor, workflowRunner: config.runner })) {
     // Collected for inspection, not used as a substitute for artifact hashes.
     const git = (...args) => command(['git', '-C', dir, ...args]);
@@ -91,6 +99,9 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
         let port, value;
         if (kind === 'r077.number') {
           port = 'value'; value = data.value;
+        } else if (kind === 'r077.garden') {
+          port = 'hamlet';
+          value = { ...inputs.hamlet, ...(data.bedPairs > 0 && { gardenBeds: 2 * data.bedPairs }) };
         } else if (['r077.hamlet', 'r077.woodland', 'r077.groundcover', 'r077.growth', 'r077.shrubGrowth'].includes(kind)) {
           port = kind.slice('r077.'.length);
           value = { kind, ...data };
@@ -109,7 +120,8 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           parameters = { ...r077UnwiredDressTools, ...data, grownTrees: Boolean(inputs.assets.sources['greyhaven-trees.kit']), grownShrubs: Boolean(inputs.assets.sources['woodland-bushes.kit']), fencedYards: true, includeTower: true, includeHut: true };
           for (const input of ['hamlet', 'woodland', 'groundcover']) {
             if (inputs[input]) {
-              const { kind: planKind, ...settings } = inputs[input];
+              const { kind: planKind, gardenBeds, ...settings } = inputs[input];
+              if (gardenBeds) Object.assign(parameters, { kitchenGarden: true, gardenBeds });
               Object.assign(parameters, readR077NodeData(planKind, settings));
             }
           }

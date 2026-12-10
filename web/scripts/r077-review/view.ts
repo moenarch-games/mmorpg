@@ -20,8 +20,12 @@ type Working = { id: string; kind: string; x: number; z: number; grade: number; 
 type GrownTree = { path: string; unscaledHeight: number; seasons: number; leafyShoots: number; species: string; model: string; position: Point; scale: Point; inspectionStand: boolean };
 type WoodlandShrub = { node: string; species: string; model: string; habitat: string; position: Point; patchPositions?: Point[] };
 type HamletBuilding = HouseSite & { node: string; houseForm?: string; id: string; kind: 'house' | 'hut' | 'tower'; };
+type KitchenGarden = {
+  house: string; center: Point; gate: Point; size: [number, number]; beds: { crops: string[] }[];
+  walkFromRoad: Point[]; maxGradePercent: number;
+};
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -136,6 +140,9 @@ async function explore() {
   const showConversation = conversations(district);
   choices('District', [['Town square','town'],['Town overview','town-overview'],['Cave mouth','mouth'],['Inside the cave','chamber'],['Hill summit','summit']]);
   const hamlet = candidate.scene.hamlet;
+  const garden = candidate.scene.kitchenGarden;
+  if (garden) choices('Kitchen garden', [['Vegetable beds', 'garden'], ['Garden gate', 'garden-gate']]);
+  const gardenWalk = garden && walkingRoute(garden.walkFromRoad);
   const buildingLabels = { house: 'Quarry house', hut: 'Working hut', tower: 'Lookout tower' };
   const buildings = new Map(hamlet?.structures.map(building => ['hamlet-' + building.id, {
     building, route: walkingRoute(building.walkFromRoad),
@@ -424,6 +431,27 @@ async function explore() {
       active = undefined;
       travel.disabled = true;
       travel.textContent = 'Follow haul track';
+      return;
+    }
+    if (garden && gardenWalk && (select.value === 'garden' || select.value === 'garden-gate')) {
+      const centre = new Vector3(...garden.center);
+      const outward = new Vector3(...garden.gate).sub(centre).setY(0).normalize();
+      const sideways = new Vector3(outward.z, 0, -outward.x);
+      const atGate = select.value === 'garden-gate';
+      const offset = outward.multiplyScalar(garden.size[1] / 2 + (atGate ? 3.2 : 5.2));
+      offset.addScaledVector(sideways, atGate ? -0.5 : -1.6);
+      offset.y = atGate ? 1.24 : 3.95;
+      centre.y += atGate ? 0.45 : 0.25;
+      place(centre, offset);
+      const crops = [...new Set(garden.beds.flatMap(bed => bed.crops))].join(' and ');
+      status.textContent = garden.beds.length + ' ' + crops + ' beds · '
+        + (garden.size[0] * garden.size[1]).toFixed(2) + ' m² · ' + garden.maxGradePercent.toFixed(2) + '% approach grade';
+      active = gardenWalk;
+      destination = select.value;
+      tourLabel = 'Walk to the kitchen garden';
+      travel.textContent = tourLabel;
+      showRoute();
+      draw();
       return;
     }
     const resident = people.find(p => p.person.id === select.value);
