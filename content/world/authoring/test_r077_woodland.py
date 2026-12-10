@@ -182,16 +182,35 @@ class WoodlandTests(unittest.TestCase):
             self.assertEqual(len(shrubs), metadata["shrubInstances"])
             return shrubs, specimens, [batch for batch in batches if not batch[1].startswith("Shrub margin ")]
 
+        first, _, _ = place(3)
         few, few_samples, canopy = place(5)
         many, many_samples, many_canopy = place(100)
         self.assertEqual((many, many_samples, many_canopy), place(100))
         self.assertLessEqual(few, many)
-        self.assertEqual(few_samples, many_samples[:len(few_samples)])
+        for few_sample, many_sample in zip(few_samples, many_samples):
+            self.assertEqual({k: v for k, v in few_sample.items() if k != "patchPositions"},
+                             {k: v for k, v in many_sample.items() if k != "patchPositions"})
+            self.assertEqual(few_sample["patchPositions"], many_sample["patchPositions"][:len(few_sample["patchPositions"])])
         self.assertEqual(canopy, self.scatter()[0])
         self.assertEqual(many_canopy, canopy)
         self.assertEqual(len(many), 100)
+
+        # At minimum budget, a complete pocket yields three neighbours. Most
+        # of the full scatter must have at least two neighbours within its span.
+        first_centers = np.array([row for _, _, row in first])[:, [0, 2]]
+        self.assertLessEqual(np.linalg.norm(first_centers[:, None] - first_centers, axis=2).max(), 10.4)
+        transforms = np.array([row for _, _, row in many])
+        centers = transforms[:, [0, 2]]
+        distances = np.linalg.norm(centers[:, None] - centers, axis=2)
+        np.fill_diagonal(distances, np.inf)
+        self.assertGreaterEqual(((distances <= 10.4).sum(axis=1) >= 2).sum(), 95)
+        crown_radii = 1.15 * transforms[:, 4]
+        self.assertTrue((distances >= crown_radii[:, None] + crown_radii + 0.8).all())
         self.assertEqual({item["species"] for item in many_samples}, set(SPECIES))
+        placed = {tuple(row[:3]) for _, _, row in many}
         for item in many_samples:
+            self.assertIn(item["position"], item["patchPositions"])
+            self.assertLessEqual({tuple(position) for position in item["patchPositions"]}, placed)
             by_node = [(path, row) for path, name, row in many if name == item["node"]]
             self.assertEqual(len(by_node), 1)
             path, row = by_node[0]

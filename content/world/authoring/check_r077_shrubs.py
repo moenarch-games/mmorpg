@@ -36,6 +36,7 @@ def check_shrubs(scene, report, region, obstacles, public=None, *, clearings=())
                             *clearings]).reshape(-1, 3)
     counts = Counter()
     clearance_circles = []
+    actual_positions = []
     for name in names:
         key, lod, *tile = name.removeprefix("Shrub margin ").split(" / ")
         source = scene.doc["nodes"][scene.nodes[name]].get("extras", {}).get("publishedScene", "")
@@ -80,10 +81,23 @@ def check_shrubs(scene, report, region, obstacles, public=None, *, clearings=())
                     if np.linalg.norm(center - other) < radius + other_radius + 0.8 - 1e-4:
                         raise ValueError(f"{name} overlaps another shrub clearance")
                 clearance_circles.append((center, radius))
+                actual_positions.append(matrix[:3, 3])
             count += 1
         if not count or (item is not None and count != 1):
             raise ValueError(f"{name} has an unexpected instance count")
         counts[key] += count
+    for item in specimens:
+        if "patchPositions" not in item:
+            continue
+        members = np.asarray(item["patchPositions"])
+        if (members.ndim != 2 or members.shape[1] != 3 or not 1 <= len(members) <= 6
+                or len(np.unique(members, axis=0)) != len(members)
+                or not np.isclose(members, item["position"], rtol=0, atol=1e-4).all(axis=1).any()):
+            raise ValueError(f"{item['node']} has an invalid woodland patch receipt")
+        distances = np.linalg.norm(members[:, None, [0, 2]] - members[None, :, [0, 2]], axis=2)
+        if (distances.max() > 10.4 + 1e-4 or
+                not np.isclose(members[:, None], actual_positions, rtol=0, atol=1e-4).all(axis=2).any(axis=1).all()):
+            raise ValueError(f"{item['node']} patch positions differ from the GLB")
     if (dict(counts) != summary.get("shrubsByType", {}) or counts.total() != summary.get("shrubInstances", 0)
             or counts.total() > parameters.get("shrubBudget", 0)):
         raise ValueError("Rendered woodland shrubs disagree with the budget or placement counts")
