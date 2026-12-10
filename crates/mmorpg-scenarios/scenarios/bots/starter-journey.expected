@@ -126,7 +126,7 @@ t=1223 recruit p1 e1 ack31 (-450,90,912) sees[] hp33/50 target=creature:3400 in_
 t=1250 recruit p1 e1 ack31 (-450,90,912) sees[] hp33/50 target=creature:3400 in_combat rage12/100
 t=1285 recruit swing -> applied seq=32 epoch=1 entity=creature:3400 facing=50192
 t=1286 recruit p1 e1 ack32 (-450,90,912) sees[] hp33/50 target=creature:3400 in_combat rage12/100 events[strike:recruit:Sword:1+12]
-t=1297 recruit p1 e1 ack32 (-450,90,912) sees[] hp33/50 target=creature:3400 in_combat rage18/100 events[attack:recruit>creature:3400,dealt:creature:3400:3,contact:recruit>creature:3400:head]
+t=1297 recruit p1 e1 ack32 (-450,90,912) sees[] hp33/50 target=creature:3400 in_combat rage18/100 events[attack:recruit>creature:3400,dealt:creature:3400:3,contact:recruit>creature:3400:torso]
 t=1298 recruit p1 e1 ack32 (-450,90,912) sees[] hp33/50 target=creature:3400 in_combat rage18/100 events[reward:recruit:1+18]
 t=1300 recruit p1 e1 ack32 (-450,90,912) sees[] hp33/50 target=creature:3400 in_combat rage18/100
 t=1309 recruit use_ability -> applied seq=33 epoch=1 ability=1 entity=none
