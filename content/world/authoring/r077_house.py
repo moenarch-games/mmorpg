@@ -14,6 +14,8 @@ from r077_town import _rotation, _world
 
 KIT = "buildings/outpost.kit"
 HOUSE_FORMS = ("cottage", "longhouse", "gabled")
+HOUSE_ATTACHMENTS = ("none", "side-porch")
+PORCH_PREFIX = "porch-"
 DEFAULT_HOUSE_SEED = 1402
 HOUSE_RECIPE_SCHEMA = "r077.house-recipe/v1"
 HOUSE_FRAME = {"units": "metres", "up": "+Y", "entranceFaces": "+Z", "yawUnits": "radians",
@@ -24,7 +26,7 @@ def add_outpost_structure(scene, item, position, yaw):
     parent = scene.group(item["node"], translation=position, rotation=_rotation(yaw), scale=item["scale"])
     for part in item["parts"]:
         scene.model(part["path"], part["name"], parent=parent, translation=part["position"],
-                    rotation=_rotation(part["yaw"]))
+                    rotation=_rotation(part["yaw"]), **({"scale": part["scale"]} if "scale" in part else {}))
 
 
 def compose_house(path, item, public, asset_tooling):
@@ -50,9 +52,11 @@ def select_house_forms(form, seed, size):
     return [form] * size
 
 
-def house_requests(form, seed, size, roof="family"):
+def house_requests(form, seed, size, roof="family", attachment="none"):
     if roof not in {"family", "shingle", "slate"}:
         raise ValueError(f"Unknown house roof {roof}")
+    if attachment not in HOUSE_ATTACHMENTS:
+        raise ValueError(f"Unknown house attachment {attachment}")
     requests = []
     for i, family in enumerate(select_house_forms(form, seed, size), 1):
         settings = {
@@ -62,6 +66,8 @@ def house_requests(form, seed, size, roof="family"):
         }[family].copy()
         settings["roof"] = ("slate" if family == "gabled" else "shingle") if roof == "family" else roof
         settings["doorway"] = "leaf"
+        if attachment != "none":
+            settings["attachment"] = attachment
         requests.append({"set": settings, "seeds": {"layout": (seed + i) % (2 ** 31)}})
     return requests
 
@@ -102,14 +108,18 @@ def house_parts(planned, open_angle):
         if key == "door":
             yaw += open_angle
         variant = "slate" if roof == "slate" and item["key"] in planned["roofParts"] else "default"
-        parts.append({"name": f"{key}-{index + 1}", "path": f"{KIT}/scenes/{item['key']}/{variant}.gltf",
-                      "position": item["translation"], "yaw": yaw})
+        prefix = PORCH_PREFIX if item.get("attachment") == "side-porch" else ""
+        parts.append({"name": f"{prefix}{key}-{index + 1}", "path": f"{KIT}/scenes/{item['key']}/{variant}.gltf",
+                      "position": item["translation"], "yaw": yaw,
+                      **({"scale": item["scale"]} if "scale" in item else {})})
     for index, footing in enumerate(plan["foundations"]):
         x, y, z = footing["translation"]
         key = footing["module"] + "-050"
-        parts.append({"name": f"footing-{index + 1}", "path": f"{KIT}/scenes/outpost.kit.{key}/default.gltf",
-                      "position": [x, y, z], "yaw": footing["yawDegrees"] * pi / 180})
-        if footing["module"] != "foundation-chimney":
+        prefix = PORCH_PREFIX if footing.get("attachment") == "side-porch" else ""
+        parts.append({"name": f"{prefix}footing-{index + 1}", "path": f"{KIT}/scenes/outpost.kit.{key}/default.gltf",
+                      "position": [x, y, z], "yaw": footing["yawDegrees"] * pi / 180,
+                      **({"scale": footing["scale"]} if "scale" in footing else {})})
+        if not prefix and footing["module"] != "foundation-chimney":
             walls.append([x, z])
     step, = plan["steps"]
     door = step["translation"]
@@ -118,11 +128,11 @@ def house_parts(planned, open_angle):
 
 
 def measure_parts(public, parts, scale, cache):
-    """Measure projected hulls from the actual source meshes after each part's transform."""
+    """Measure separate body and porch hulls plus the porch's supports and headroom."""
     import trimesh
     from trimesh.resolvers import ZipResolver
 
-    hulls = []
+    body, porch, roofs, footings, eaves = [], [], [], [], []
     for part in parts:
         source = part["path"]
         if source not in cache:
@@ -131,8 +141,27 @@ def measure_parts(public, parts, scale, cache):
             resources = {entry["uri"]: (path.parent / entry["uri"]).read_bytes() for entry in doc["buffers"]}
             mesh = trimesh.load_scene(path, resolver=ZipResolver(resources), skip_materials=True,
                                       process=False).to_mesh()
-            cache[source] = shapely.MultiPoint(mesh.vertices[:, [0, 2]]).convex_hull
-        hull = np.asarray(cache[source].exterior.coords)
-        x, _, z = part["position"]
-        hulls.extend(_world(x, z, part["yaw"], hull) * np.asarray(scale)[[0, 2]])
-    return np.asarray(shapely.MultiPoint(hulls).convex_hull.exterior.coords)[:-1]
+            cache[source] = (shapely.MultiPoint(mesh.vertices[:, [0, 2]]).convex_hull, mesh.bounds[0, 1])
+        hull, bottom = cache[source]
+        x, y, z = part["position"]
+        part_scale = np.asarray(part.get("scale", [1, 1, 1]))
+        local = np.asarray(hull.exterior.coords) * part_scale[[0, 2]]
+        points = _world(x, z, part["yaw"], local) * np.asarray(scale)[[0, 2]]
+        if part.get("name", "").startswith(PORCH_PREFIX):
+            porch.extend(points)
+            low = float((bottom * part_scale[1] + y) * scale[1])
+            if part["name"].startswith(f"{PORCH_PREFIX}footing-"):
+                footings.extend((px, pz, low) for px, pz in points[:-1])
+            if part["name"].startswith(f"{PORCH_PREFIX}roof"):
+                roofs.extend(points)
+                eaves.append(low)
+        else:
+            body.extend(points)
+    base = shapely.MultiPoint(body).convex_hull
+    if not porch:
+        return base, base, (), (), None
+    outline = base.union(shapely.MultiPoint(porch).convex_hull)
+    if outline.geom_type != "Polygon" or outline.convex_hull.area - outline.area < 0.1 or not footings or not eaves:
+        raise ValueError("Outpost side porch lacks a joined, offset footprint or supported roof")
+    cover = shapely.MultiPoint(roofs).convex_hull
+    return base, outline, footings, np.asarray(cover.exterior.coords), min(eaves)

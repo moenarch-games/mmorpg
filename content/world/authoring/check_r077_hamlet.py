@@ -6,7 +6,7 @@ from math import cos, dist, sin
 import numpy as np
 import shapely
 
-from r077_house import DEFAULT_HOUSE_SEED, door_open_angle, house_parts, house_requests, plan_houses, select_house_forms
+from r077_house import DEFAULT_HOUSE_SEED, PORCH_PREFIX, door_open_angle, house_parts, house_requests, plan_houses, select_house_forms
 
 
 def check_access(hamlet, tracks):
@@ -91,9 +91,78 @@ def _check_house_parts(scene, root, item, expected):
         if (child.get("extras", {}).get("publishedScene") != part["path"]
                 or not np.allclose(child.get("translation", [0, 0, 0]), part["position"], atol=1e-5)
                 or not np.allclose(child.get("rotation", [0, 0, 0, 1]), [0, sin(yaw / 2), 0, cos(yaw / 2)], atol=1e-5)
-                or not np.allclose(child.get("scale", [1, 1, 1]), [1, 1, 1])
+                or not np.allclose(child.get("scale", [1, 1, 1]), part.get("scale", [1, 1, 1]), atol=1e-5, rtol=0)
                 or "matrix" in child):
             raise ValueError(f"{label} has a misplaced building module: {part['name']}")
+
+
+def _projection(triangles):
+    return shapely.MultiPoint(triangles[:, :, [0, 2]].reshape(-1, 2)).convex_hull
+
+
+def _check_porch_contacts(name, roof, supports, footings, vertical_hits):
+    roof_hits = vertical_hits(roof)
+    available = [(_projection(footing), footing[:, :, 1].max()) for footing in footings]
+    for support in supports:
+        points = np.unique(support.reshape(-1, 3), axis=0)
+        base_y, peak_y = points[:, 1].min(), points[:, 1].max()
+        base = shapely.MultiPoint(points[points[:, 1] < base_y + 0.02][:, [0, 2]]).convex_hull
+        matches = [i for i, (footing, height) in enumerate(available)
+                   if abs(base_y - height) < 0.025 and base.area > 0
+                   and footing.intersection(base).area >= base.area * 0.8]
+        if len(matches) != 1:
+            raise ValueError(f"{name} porch support is not seated on its footing")
+        available.pop(matches[0])
+        peak = points[points[:, 1] > peak_y - 0.025]
+        # Check the sloped soffit directly at the post. A global eave height
+        # would miss a post shifted inward under a higher part of the roof.
+        if not any(np.any(np.abs(roof_hits.at(point) - point[1]) <= 0.04)
+                   for point in np.vstack((peak, peak.mean(axis=0)))):
+            raise ValueError(f"{name} porch support does not meet the roof")
+
+
+def _porch_hull(scene, item, ground, walking_band, vertical_hits):
+    name = item["node"]
+    body, porch, roofs, supports, footings = [], [], [], [], []
+    for part in item["parts"]:
+        label = part["name"]
+        geometry = np.concatenate(list(scene.triangle_parts(name, child=f"{name} / {label}")))
+        if not label.startswith(PORCH_PREFIX):
+            body.append(geometry)
+            continue
+        porch.append(geometry)
+        if label.startswith(f"{PORCH_PREFIX}roof"):
+            roofs.append(geometry)
+        if label.startswith(f"{PORCH_PREFIX}footing-"):
+            footings.append(geometry)
+        if label.startswith(f"{PORCH_PREFIX}corner"):
+            supports.append(geometry)
+    if len(footings) != 2 or len(supports) != 2 or not roofs:
+        raise ValueError(f"{name} porch has no verified roof and pair of supports")
+    projection = _projection(np.concatenate(porch))
+    hull = _projection(np.concatenate(body)).union(projection)
+    if hull.geom_type != "Polygon" or hull.convex_hull.area - hull.area < 0.1:
+        raise ValueError(f"{name} porch is missing a joined, offset footprint")
+    roof = np.concatenate(roofs)
+    cover = _projection(roof)
+    if "porchFootprint" not in item or cover.hausdorff_distance(shapely.Polygon(item["porchFootprint"])) > 0.025:
+        raise ValueError(f"{name} baked porch disagrees with its fitted footprint")
+    if walking_band.intersects(projection):
+        raise ValueError(f"{name} porch blocks a hamlet approach")
+    underside = roof[:, :, 1].min()
+    for x, z in [*cover.exterior.coords, cover.centroid.coords[0]]:
+        hits = ground.at([x, 0, z])
+        if not len(hits) or max(hits) > underside - 1.98:
+            raise ValueError(f"{name} porch roof has insufficient ground clearance")
+    for footing in footings:
+        foot = _projection(footing)
+        bottom = footing[:, :, 1].min()
+        for x, z in [*foot.exterior.coords, foot.centroid.coords[0]]:
+            hits = ground.at([x, 0, z])
+            if not len(hits) or max(hits) < bottom - 0.03:
+                raise ValueError(f"{name} porch footing is suspended above ground")
+    _check_porch_contacts(name, roof, supports, footings, vertical_hits)
+    return hull
 
 
 def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_tooling, public):
@@ -116,13 +185,16 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     if [house.get("houseForm") for house in houses] != forms:
         raise ValueError("Hamlet house forms disagree with the saved settlement plan")
     # The saved module list and actual triangles are sufficient for offline review.
+    attachment = parameters.get("houseAttachment", "none")
+    if any(house.get("houseAttachment", "none") != attachment for house in houses):
+        raise ValueError("Hamlet house attachments disagree with the saved settlement plan")
     expected = {house["node"]: (house["parts"], None, np.asarray([
         [part["position"][0], part["position"][2]] for part in house["parts"]
-        if "foundation" in part["path"] and "chimney" not in part["path"]
+        if "foundation" in part["path"] and "chimney" not in part["path"] and not part["name"].startswith(PORCH_PREFIX)
     ])) for house in houses}
     if asset_tooling and "houseRoof" in parameters:
         plans = plan_houses(asset_tooling, house_requests(parameters.get("houseForm", "mixed"), seed, requested,
-                                                           parameters["houseRoof"]))
+                                                           parameters["houseRoof"], attachment))
         for house, plan in zip(houses, plans):
             # Without the source kit, the geometry checks below independently prove the leaf is open.
             angle = door_open_angle(public) if public else 0
@@ -136,6 +208,7 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                 actual["name"] != wanted["name"] or actual["path"] != wanted["path"]
                 or not np.allclose(actual["position"], wanted["position"], atol=1e-5, rtol=0)
                 or abs(actual["yaw"] - wanted["yaw"]) > 1e-5
+                or not np.allclose(actual.get("scale", [1, 1, 1]), wanted.get("scale", [1, 1, 1]), atol=1e-5, rtol=0)
                 for actual, wanted in zip(saved, planned)
             )):
                 raise ValueError(f"{house['node']} disagrees with the canonical Outpost plan")
@@ -152,7 +225,7 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     walking_band = paths.buffer(0.35)
 
     def mesh_hull(name):
-        return shapely.MultiPoint(scene.triangles(name)[:, :, [0, 2]].reshape(-1, 2)).convex_hull
+        return _projection(scene.triangles(name))
 
     buildings = [mesh_hull("Town " + lot["id"]) for lot in district["town"]["buildings"]]
     objects = [*structures, *hamlet["fences"]]
@@ -160,10 +233,12 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     roots = {name for name in scene.nodes if name.startswith("Hamlet ")} - {hamlet["trackNode"]}
     if len(names) != len(objects) or roots != names:
         raise ValueError("Hamlet manifest disagrees with the exported object set")
+    ground = vertical_hits(scene.triangles("Atlas relief")) if attachment == "side-porch" else None
     for item in objects:
         name = item["node"]
         triangles = scene.triangles(name)
-        hull = shapely.MultiPoint(triangles[:, :, [0, 2]].reshape(-1, 2)).convex_hull
+        hull = (_porch_hull(scene, item, ground, walking_band, vertical_hits)
+                if item.get("houseAttachment") == "side-porch" else _projection(triangles))
         if not region.covers(hull) or len(water.query(hull, predicate="intersects")):
             raise ValueError(f"{name} leaves dry ground")
         if not haul.disjoint(hull) or any(hull.intersects(other) for other in buildings):
