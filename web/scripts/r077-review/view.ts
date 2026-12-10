@@ -1,6 +1,7 @@
 import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
+import { applyShingleVariation, hasTimberShingles } from './shingle-material';
 import { applyGrownTreeMaterials } from './tree-materials';
-import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping } from 'three';
+import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping, type Texture } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { applyGroundSampling } from './ground';
 import { reviewGrass, type GrassPayload } from './grass';
@@ -18,12 +19,12 @@ type GrownTree = { path: string; unscaledHeight: number; seasons: number; leafyS
 type WoodlandShrub = { node: string; species: string; model: string; habitat: string; position: Point; patchPositions?: Point[] };
 type HamletBuilding = { node: string; houseForm?: string; id: string; kind: 'house' | 'hut' | 'tower'; position: Point; approach: Point; walkFromRoad: Point[] };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
 async function explore() {
-  const { model, tracks, district, candidate, clips, basis, grass } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
+  const { model, tracks, district, candidate, clips, basis, grass, shingles } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
   assetSources(candidate.scene.greyhavenKit.assets);
   const renderer = new WebGLRenderer({ canvas: document.querySelector<HTMLCanvasElement>('#view')!, antialias: true });
   renderer.shadowMap.enabled = true;
@@ -68,6 +69,10 @@ async function explore() {
   const ktx = new KTX2Loader(manager).setTranscoderPath('basis/').detectSupport(renderer);
   const loader = new GLTFLoader(manager).setKTX2Loader(ktx).setMeshoptDecoder(MeshoptDecoder);
   const region = (await loader.parseAsync(decode(model).buffer, '')).scene;
+  const shingleMask = shingles && await new Promise<Texture>((resolve, reject) => {
+    ktx.parse(decode(shingles.mask).buffer, resolve, reject);
+  });
+  const setShingleVariation = shingles && shingleMask && applyShingleVariation(region, shingleMask, shingles.variation);
   const clipEntries = await Promise.all(Object.entries(clips).map(async ([sex, bytes]) =>
     [sex, (await loader.parseAsync(decode(bytes).buffer, '')).animations] as const));
   const animations = new Map(clipEntries);
@@ -192,6 +197,18 @@ async function explore() {
     return region.children.find(child =>
       (node && child.userData.name === node) || (tree && child.userData.publishedScene === tree.path));
   }
+  const shingleControls = document.getElementById('shingle-controls');
+  const shingleSlider = document.querySelector<HTMLInputElement>('#shingle-variation');
+  const shingleValue = document.querySelector<HTMLOutputElement>('#shingle-value');
+  if (shingles && setShingleVariation && shingleSlider && shingleValue) {
+    shingleSlider.value = String(Math.round(shingles.variation * 100));
+    shingleValue.value = shingleSlider.value + '%';
+    shingleSlider.oninput = () => {
+      setShingleVariation(shingleSlider.valueAsNumber / 100);
+      shingleValue.value = shingleSlider.value + '%';
+      draw();
+    };
+  }
   function updateIsolation() {
     for (const child of hiddenDuringStudy) child.visible = true;
     hiddenDuringStudy.clear();
@@ -298,6 +315,11 @@ async function explore() {
   }
   function focus() {
     updateIsolation();
+    if (shingleControls) {
+      const building = buildings.has(select.value) && selectedSpecimen();
+      shingleControls.hidden = !setShingleVariation || !(select.value === 'town' || select.value === 'town-overview'
+        || (building && hasTimberShingles(building)));
+    }
     compare.hidden = select.value !== 'bend';
     destination = '';
     tourLabel = 'Follow haul track';
