@@ -1,0 +1,195 @@
+"""Fit a small optional working hamlet beside an existing quarry haul track."""
+
+import json
+from math import atan2, cos, pi, sin
+
+import numpy as np
+import shapely
+
+from r077_glb import Geometry
+from r077_town import OUTPOST_RECIPES, _building_parts, _height, _perimeter, _rotation, _spaced, _street, _world
+from r077_tracks import TRACK_HALF_WIDTH, _dry_region
+
+TRACK_NODE = "Hamlet access paths"
+MAX_GRADE = 0.22
+TOWER = "scenery/fortress.kit/scenes/fortress.kit.corner-tower/default.gltf"
+FENCE = "scenery/settlement.props/scenes/settlement.props.fence/default.gltf"
+# Bounds include roof overhangs and the tower's battered foot, after placement scaling.
+HOUSES = ((-7.5, 12, pi / 2, 2, "house", 7.6, 3.21, [1, 1, 1]),
+          (8.5, 13, -pi / 2, 2, "farmhouse", 8.7, 3.71, [1, 1, 1]),
+          (-7.5, 24, pi / 2, 3, "house", 7.8, 3.33, [0.94, 1, 1.04]))
+TRUNK = [[0, 0], [0, 6], [0.4, 12], [0, 23], [0, 28.5]]
+
+
+def _position(surface, point):
+    x, z = point
+    return [float(x), float(surface.height_at(x, z)), float(z)]
+
+
+def _lots(origin, yaw, size, surface, include_tower, include_hut):
+    plans = [(f"house-{i + 1:02}", "house", x, z, turn, join, 9.7, depth, door, assembly, scale)
+             for i, (x, z, turn, join, assembly, depth, door, scale) in enumerate(HOUSES[:size])]
+    if include_hut:
+        plans.append(("hut-01", "hut", 8.5, 24, -pi / 2, 3, 5.1, 5.4, 2.31, "smithy", [0.72, 0.8, 0.61]))
+    if include_tower:
+        plans.append(("tower-01", "tower", 0, 35, pi, 4, 6.4, 6.4, 3.7, None, [0.53, 0.43, 0.53]))
+    for key, kind, u, v, turn, join, width, depth, door, assembly, scale in plans:
+        x, z = _world(*origin, yaw, (u, v))
+        facing = yaw + turn
+        footprint = _perimeter(x, z, facing, width, depth)
+        apron = _world(x, z, facing, (0, door))
+        spot = _position(surface, (x, z))
+        approach = _position(surface, apron)
+        bed = _height(surface, footprint)
+        spread = np.ptp(bed)
+        if kind in {"house", "hut"}:
+            # Keep the doorstep near the actual kit threshold while seating the stone plinth.
+            spot[1] = approach[1] - 0.09
+            if spread > 0.99 or np.min(bed) < spot[1] - 0.24 or np.max(bed) > spot[1] + 0.7:
+                return
+        else:
+            if spread > 0.85:
+                return
+            spot[1] = float(np.min(bed) - 0.03)
+        yield ({"id": key, "kind": kind, "node": f"Hamlet {key}", "position": spot, "yaw": facing,
+                "footprint": footprint.tolist(), "approach": approach, "assetAssembly": assembly,
+                "scale": scale}, apron, join, float(spread))
+
+
+def _fences(houses, surface):
+    result = []
+    for house in houses:
+        x, _, z = house["position"]
+        yaw = house["yaw"]
+        # Enclose the house's rear and leave the lane and front door fully open.
+        side = 5.2
+        for segment in ([(-side, -4.7), (side, -4.7)], [(-side, -4.7), (-side, 2.9)],
+                        [(side, -4.7), (side, 2.9)]):
+            points = _spaced(_world(x, z, yaw, segment), 2)
+            for a, b in zip(points, points[1:]):
+                ax, ay, az = _position(surface, a)
+                bx, by, bz = _position(surface, b)
+                dx, dz = bx - ax, bz - az
+                run = np.hypot(dx, dz)
+                if abs(by - ay) / run > 0.28:
+                    return None
+                angle = atan2(-dz, dx)
+                tilt = atan2(by - ay, run) / 2
+                sy, cy, sz, cz = sin(angle / 2), cos(angle / 2), sin(tilt), cos(tilt)
+                centre = ((ax + bx) / 2, (az + bz) / 2)
+                plan = _perimeter(*centre, angle, run, 0.18)
+                result.append({"node": f"Hamlet fence-{len(result) + 1:02}", "footprint": plan.tolist(),
+                               "position": [centre[0], (ay + by) / 2, centre[1]],
+                               "rotation": [sy * sz, sy * cz, cy * sz, cy * cz],
+                               "scale": [float(np.hypot(run, by - ay) / 2), 1, 1]})
+    return result
+
+
+def _fit(origin, yaw, size, surface, open_ground, road, fenced_yards, include_tower, include_hut):
+    lots = list(_lots(origin, yaw, size, surface, include_tower, include_hut))
+    if len(lots) != size + int(include_tower) + int(include_hut):
+        return None
+    last = max(lot[2] for lot in lots)
+    trunk = _world(*origin, yaw, TRUNK[:last + 1])
+    structures = [item[0] for item in lots]
+    feet = [shapely.Polygon(item["footprint"]) for item in structures]
+    if not all(open_ground.covers(foot) and road.disjoint(foot) and
+               all(foot.disjoint(other) for other in feet[:i]) for i, foot in enumerate(feet)):
+        return None
+    paths, walk, grades = [], [], []
+    for i, stations in enumerate([trunk, *[np.asarray([trunk[join], apron]) for _, apron, join, _ in lots]]):
+        footprint = shapely.LineString(stations).buffer(1.05 if i == 0 else 0.85, cap_style="flat")
+        after_join = shapely.LineString(stations[1:]).buffer(1.05, cap_style="flat") if i == 0 else footprint
+        if (not open_ground.covers(footprint) or not road.disjoint(after_join)
+                or any(footprint.intersects(foot) for j, foot in enumerate(feet, 1) if i != j)):
+            return None
+        plan = _spaced(stations, 1.1)
+        heights = _height(surface, plan)
+        grade = np.max(abs(np.diff(heights)) / np.linalg.norm(np.diff(plan, axis=0), axis=1))
+        if grade > MAX_GRADE:
+            return None
+        grades.append(grade)
+        walk.append(footprint)
+        paths.append(np.c_[plan[:, 0], heights, plan[:, 1]].tolist())
+    for i, item in enumerate(structures, 1):
+        item["approach"] = paths[i][-1]
+    fence = _fences([item for item in structures if item["kind"] == "house"], surface) if fenced_yards else []
+    if fence is None:
+        return None
+    walk_union = shapely.union_all(walk)
+    for line in fence:
+        shape = shapely.Polygon(line["footprint"])
+        if (not open_ground.covers(shape) or not road.disjoint(shape) or not walk_union.disjoint(shape)
+                or any(shape.intersects(foot) for foot in feet)):
+            return None
+    score = sum(item[3] for item in lots) + max(grades) * 7
+    return score, structures, paths, fence, float(max(grades))
+
+
+def place_hamlet(grid, land, surface, size, *, fenced_yards=True, include_tower=True, include_hut=True):
+    """Fit the requested house lots and any selected supporting features by the haul track."""
+    district = land["district"]
+    town, cave = district["town"], district["cave"]
+    region, water = _dry_region(grid)
+    roads = shapely.MultiLineString(land["lanes"])
+    road = roads.buffer(TRACK_HALF_WIDTH + 0.25)
+    workings = [shapely.Point(site["x"], site["z"]).buffer(site["radius"] + 5.5) for site in land["sites"]]
+    quarries = [np.array([site["x"], site["z"]]) for site in land["sites"] if site["kind"] == "quarry"]
+    protected = [*workings, *[shapely.Point(x, z).buffer(radius + 6.0)
+                              for x, z, radius in [*town["clearings"], *cave["clearings"]]]]
+    open_ground = region.buffer(-2).difference(water.buffer(3)).difference(shapely.union_all(protected))
+    shapely.prepare(open_ground)
+    best = None
+    for line in land["lanes"]:
+        lane = np.asarray(line)
+        station = np.r_[0, np.cumsum(np.linalg.norm(np.diff(lane, axis=0), axis=1))]
+        for i in np.unique(np.searchsorted(station, np.arange(15, station[-1] - 15, 5))):
+            point = lane[i]
+            distance = min(np.linalg.norm(point - quarry) for quarry in quarries)
+            if not 35 < distance < 420 or not open_ground.covers(shapely.Point(point)):
+                continue
+            heading = lane[i + 3] - lane[i - 3]
+            angle = atan2(heading[0], heading[1])
+            for turn in (pi / 2, -pi / 2, pi * 0.40, -pi * 0.40, pi * 0.60, -pi * 0.60):
+                fit = _fit(point, angle + turn, size, surface, open_ground, road,
+                           fenced_yards, include_tower, include_hut)
+                if fit is None:
+                    continue
+                score = fit[0] + distance / 49
+                if best is None or score < best[0]:
+                    best = score, fit[1:]
+    if best is None:
+        raise ValueError(f"No dry roadside footprint fits {size} hamlet house(s) and the selected supporting features")
+    structures, paths, fences, grade = best[1]
+    clearings = []
+    for structure in structures:
+        x, _, z = structure["position"]
+        radius = np.max(np.linalg.norm(np.asarray(structure["footprint"]) - [x, z], axis=1))
+        clearings.append([x, z, float(radius + 0.8)])
+    for f in fences:
+        x, _, z = f["position"]
+        clearings.append([x, z, 1.2])
+    clearings.extend([x, z, 2.1] for path in paths for x, _, z in path[::3])
+    return {"size": size, "trackNode": TRACK_NODE, "connection": paths[0][0], "paths": paths,
+            "structures": structures, "fences": fences, "clearings": clearings, "maxGradePercent": round(100 * grade, 2)}
+
+
+def add_hamlet(scene, surface, hamlet):
+    """Place the fetched Outpost, fortress and settlement assets on the fitted footprints."""
+    ground = Geometry()
+    coverage = [_street(ground, surface, line, 0.95 if i == 0 else 0.73, (0.95, 0.92, 0.88))
+                for i, line in enumerate(hamlet["paths"])]
+    scene.node(TRACK_NODE, ground.mesh(scene, TRACK_NODE, alpha=np.concatenate(coverage)), extras={"terrainOverlay": True})
+    scene.terrain_material(TRACK_NODE, "path")
+    templates = json.loads(OUTPOST_RECIPES.read_text())["templates"]
+    for item in hamlet["structures"]:
+        name, position, yaw = item["node"], item["position"], item["yaw"]
+        if item["assetAssembly"]:
+            parent = scene.group(name, translation=position, rotation=_rotation(yaw), scale=item["scale"])
+            for path, part, translation, angle in _building_parts(item["assetAssembly"], templates):
+                scene.model(path, part, parent=parent, translation=translation, rotation=_rotation(angle))
+        else:
+            scene.model(TOWER, name, translation=position, rotation=_rotation(yaw),
+                        scale=item["scale"])
+    for fence in hamlet["fences"]:
+        scene.model(FENCE, fence["node"], translation=fence["position"], rotation=fence["rotation"], scale=fence["scale"])

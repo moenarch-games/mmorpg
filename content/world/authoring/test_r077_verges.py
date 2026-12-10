@@ -43,6 +43,13 @@ class VergeTests(unittest.TestCase):
             self.assertTrue(all(row in first.rows[path] for row in rows))
         self.assertEqual(add_verges(absent, surface, grid, land, 73, budget=0), {})
         self.assertFalse(absent.rows)
+        reserved = Scene()
+        original_rows = [(path, tuple(row)) for path, rows in first.rows.items() for row in rows]
+        _, (reserve_x, _, reserve_z, *_rest) = original_rows[0]
+        add_verges(reserved, surface, grid, land, 73, extra_clearings=[[reserve_x, reserve_z, 2]])
+        survivors = {(path, tuple(row)) for path, rows in reserved.rows.items() for row in rows}
+        expect = {(path, row) for path, row in original_rows if np.hypot(row[0] - reserve_x, row[2] - reserve_z) > 3.6}
+        self.assertEqual(survivors, expect)
         yard = Polygon([(40, 55.5), (50, 55.5), (50, 62.5), (40, 62.5)])
         road = LineString([(10, 50), (115, 50)])
         for rows in first.rows.values():

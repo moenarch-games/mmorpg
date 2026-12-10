@@ -28,16 +28,16 @@ def _clear(x, z, lanes, clearance):
     return True
 
 
-def add_kit(scene, surface, grid, land, seed):
+def add_kit(scene, surface, grid, land, seed, *, extra_clearings=(), extra_paths=()):
     rng = np.random.default_rng(seed)
     placements = [[] for _ in SCATTER]
     cover = np.asarray(land['cover'])
     mask = np.asarray(grid['mask'], dtype=bool)
     road = np.asarray(grid['road'], dtype=bool)
     town, cave = land['district']['town'], land['district']['cave']
-    clearings = [*town['clearings'], *cave['clearings']]
+    clearings = [*town['clearings'], *cave['clearings'], *extra_clearings]
     paths = [*land['lanes'], *(np.asarray(line)[:, [0, 2]] for line in
-             [*town['streets'], cave['path'], cave['summitPath']] if line)]
+             [*town['streets'], cave['path'], cave['summitPath'], *extra_paths] if line)]
     occupied = []
     for site in land['sites']:
         if site['kind'] != 'quarry':

@@ -15,6 +15,7 @@ from r077_glb import Geometry, Scene
 from r077_parameters import DEFAULT_MEADOW_BUDGET
 from r077_surface import Surface
 from r077_tracks import TRACK_HALF_WIDTH, sample_hermite, track_taper
+from r077_woodland import scatter_woodland, woodland_metadata
 
 
 def ring_faces(sides, rings):
@@ -210,137 +211,9 @@ def add_sites(scene, surface, sites, rng, lanes=()):
     scene.node("Earth-covered charcoal clamps", mounds.mesh(scene, "Earth-covered charcoal clamps"))
 
 
-def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *, understory=True):
-    """Place the production nature trees, with foliage cards near the walkable paths."""
-    # The input samples are at metre intervals. A tile and its neighbours cover the
-    # entire close-range LOD corridor without scanning every route for every tree.
-    route_tiles = defaultdict(list)
-    tile = 24
-    for x, z in lane_samples:
-        route_tiles[int(np.floor(x / tile)), int(np.floor(z / tile))].append((x, z))
-    route_tiles = {key: np.asarray(points) for key, points in route_tiles.items()}
-
-    def route_distance2(x, z):
-        ix, iz = int(np.floor(x / tile)), int(np.floor(z / tile))
-        nearest = np.inf
-        for dx in (-1, 0, 1):
-            for dz in (-1, 0, 1):
-                points = route_tiles.get((ix + dx, iz + dz))
-                if points is not None:
-                    nearest = min(nearest, np.min(np.sum((points - [x, z]) ** 2, axis=1)))
-        return nearest
-
-    # Independent stream: enabling ground cover never changes the canopy sequence.
-    state = json.dumps(rng.bit_generator.state, sort_keys=True).encode()
-    detail_rng = np.random.default_rng(int.from_bytes(hashlib.sha256(state).digest()[:8], 'little'))
-    batches = defaultdict(list)
-    old_batches = defaultdict(list)
-    cover = np.asarray(surface.cover)
-    mask = grid["mask"] & np.isin(cover, [1, 3, 4]) & ~grid["water"] & ~grid["road"]
-    r, c = np.where(mask)
-    step = max(1, round(surface.cell / 7.5))
-    count = len(r) * step ** 2
-    r, c = np.repeat(r, step ** 2), np.repeat(c, step ** 2)
-    micro = np.tile(np.indices((step, step)).reshape(2, -1), len(r) // step ** 2)
-    jitter = rng.uniform(0.13, 0.87, (2, count))
-    x = surface.x0 + (c + (micro[0] + jitter[0]) / step) * surface.cell
-    z = surface.z0 + (r + (micro[1] + jitter[1]) / step) * surface.cell
-    clearing = 0.15 * np.cos(x / 34.0 + np.sin(z / 53.0)) * np.sin(z / 47.0 + np.cos(x / 63.0))
-    effective_slope = np.clip((grid["slope"][r, c] - 25) / 55, 0, 0.52)
-    cover = cover[r, c]
-    density = np.take([0, 0.83, 0, 0.96, 0.72, 0], cover) + clearing - effective_slope
-    allowed = rng.random(count) < density * min(1, 18_000 / max(count, 1))
-    outline = shapely.Polygon(grid["rings"][0], grid["rings"][1:])
-    allowed &= shapely.contains_xy(outline, x, z)
-    protected = np.asarray([*((s["x"], s["z"], s["radius"]) for s in sites), *clearings]).reshape(-1, 3)
-    rain = np.asarray(grid.get("rain", np.ones_like(surface.height)))
-    moist_threshold = np.percentile(rain[mask], 55) if mask.any() else 0
-    for i in np.flatnonzero(allowed):
-        family = "conifer" if cover[i] == 1 and rng.random() < 0.25 else "broadleaf"
-        grow = rng.uniform(0.85, 1.25)
-        size = (0.86 if family == "conifer" else 0.8) * grow
-        height = size * rng.uniform(1.15, 1.60)
-        name = family.capitalize()
-        if cover[i] == 3:
-            name = "Coppice broadleaf"
-            size *= 0.75
-            height *= 0.56
-        elif cover[i] == 4:
-            name = "Wet woodland broadleaf"
-            size *= 0.88
-        # 4.7 m encloses the radial extent of both published LOD1 tree bounds,
-        # including their root translations. It also covers the distant foliage cards.
-        footprint = 4.7 * size
-        distance2 = route_distance2(x[i], z[i])
-        if distance2 < (footprint + 3.2) ** 2:
-            continue
-        if np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + footprint):
-            continue
-        lod = "lod1" if distance2 <= 22 ** 2 else "cards"
-        yaw = rng.uniform(-np.pi, np.pi)
-        placement = (x[i], 0, z[i], yaw, size, height, size)
-        # Mature trees replace a small fraction of moist broadleaf candidates; a
-        # separate stream keeps the existing canopy's placement choices stable.
-        mature = (family == "broadleaf" and cover[i] in (1, 4) and
-                  rain[r[i], c[i]] >= moist_threshold and detail_rng.random() < 0.045)
-        old_size = size * 0.92
-        old_radius = 12.5 * old_size
-        if (mature and distance2 >= (old_radius + 3.2) ** 2 and
-                not np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + old_radius)):
-            species = "ancient-oak" if detail_rng.random() < 0.55 else "ancient-beech"
-            old_batches[species].append((x[i], 0, z[i], yaw, old_size, old_size, old_size))
-        else:
-            batches[name, family, lod].append(placement)
-    counts = defaultdict(int)
-    for (name, family, lod), placements in sorted(batches.items()):
-        values = np.asarray(placements)
-        values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
-        key = f"greyhaven.nature.tree.{family}"
-        scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
-        counts[name] += len(values)
-    for species, placements in sorted(old_batches.items()):
-        values = np.asarray(placements)
-        values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
-        scene.model_instances(f"scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit.{species}/lod2.gltf",
-                              f"Old-growth {species} / lod2", values)
-        counts[f"Old-growth {species}"] += len(values)
-
-    if understory:
-        # A few near-path fern patches make the ground legible without scattering
-        # invisible high-detail cards across the whole region.
-        detail = defaultdict(list)
-        candidates = np.flatnonzero(allowed & np.isin(cover, [1, 4]) & (rain[r, c] >= moist_threshold))
-        detail_rng.shuffle(candidates)
-        for i in candidates:
-            if sum(map(len, detail.values())) >= 1200:
-                break
-            if detail_rng.random() > 0.75:
-                continue
-            distance2 = route_distance2(x[i], z[i])
-            if not 6 ** 2 <= distance2 <= 55 ** 2:
-                continue
-            if np.any(np.hypot(x[i] - protected[:, 0], z[i] - protected[:, 1]) < protected[:, 2] + 1):
-                continue
-            species = "fern-polypody" if detail_rng.random() < 0.5 else "fern-hartstongue"
-            size = detail_rng.uniform(0.85, 1.2)
-            detail[species].append((x[i], float(surface.height_at(x[i], z[i])), z[i],
-                                    detail_rng.uniform(-np.pi, np.pi), size, size, size))
-        for species, placements in sorted(detail.items()):
-            scene.model_instances(f"scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit.{species}/lod1.gltf",
-                                  f"Understory {species} / lod1", np.asarray(placements))
-            counts[f"Understory {species}"] += len(placements)
-    return dict(counts)
-
-
-def woodland_metadata(counts):
-    """Report canopy and walk-through understory as separate populations."""
-    trees = {name: count for name, count in counts.items() if not name.startswith("Understory ")}
-    understory = {name: count for name, count in counts.items() if name.startswith("Understory ")}
-    return {"treeInstances": sum(trees.values()), "treesByType": trees,
-            "understoryInstances": sum(understory.values()), "understoryByType": understory}
-
-
-def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=DEFAULT_MEADOW_BUDGET):
+def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=DEFAULT_MEADOW_BUDGET,
+                hamlet_size=0, shrub_budget=0, woodland_density=100,
+                fenced_yards=True, include_tower=True, include_hut=True):
     """Export independently viewable GLB and counts from a candidate raster and site plan."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -362,16 +235,30 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     add_town(scene, surface, town)
     hill = add_cave(scene, surface, cave)
     add_residents(scene, district["residents"])
+    hamlet_paths, hamlet_clearings = [], []
+    hamlet = None
+    if hamlet_size:
+        from r077_hamlet import add_hamlet, place_hamlet
+
+        hamlet = place_hamlet(grid, land, surface, hamlet_size, fenced_yards=fenced_yards,
+                              include_tower=include_tower, include_hut=include_hut)
+        add_hamlet(scene, surface, hamlet)
+        hamlet_paths, hamlet_clearings = hamlet["paths"], hamlet["clearings"]
     for line in [*town["streets"], cave["path"], cave.get("summitPath", [])]:
         if line:
             lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
+    hamlet_paths_xz = [np.asarray(path)[:, [0, 2]] for path in hamlet_paths]
     trees = scatter_woodland(scene, surface, grid, sites, lane_samples, np.random.default_rng(wood_seed),
-                             [*town["clearings"], *cave["clearings"]])
+                             [*town["clearings"], *cave["clearings"]],
+                             woodland_density=woodland_density, shrub_budget=shrub_budget,
+                             extra_clearings=hamlet_clearings,
+                             extra_paths=hamlet_paths_xz)
     from r077_kit import add_hill_scrub, add_kit
-    scatter = add_kit(scene, surface, grid, land, kit_seed)
+    scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=hamlet_clearings, extra_paths=hamlet_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
     from r077_verges import add_verges
-    verges = add_verges(scene, surface, grid, land, seed, budget=meadow_budget)
+    verges = add_verges(scene, surface, grid, land, seed, budget=meadow_budget,
+                        extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz)
     kit = scene.compose(out / "region.glb", public, asset_tooling)
     clips = {}
     for sex in ("male", "female"):
@@ -396,4 +283,5 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         "charcoalWorkings": sum(site["kind"] == "charcoal" for site in sites),
         "meshPrototypes": kit["meshes"],
         "nodes": kit["nodes"],
+        **({"hamlet": hamlet} if hamlet is not None else {}),
     }
