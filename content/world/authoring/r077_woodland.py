@@ -10,12 +10,14 @@ import shapely
 from r077_kit import SCATTER
 
 
+GROWN_VARIANTS = ("oak", "oak-2", "oak-3", "beech", "beech-2", "beech-3")
+
 BUSHES = tuple(item for item in SCATTER if item[1].startswith("greyhaven.nature.bush."))
 
 
 def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *,
                      understory=True, woodland_density=100, shrub_budget=0, conifer_share=25, fern_density=100,
-                     extra_clearings=(), extra_paths=()):
+                     extra_clearings=(), extra_paths=(), grown_trees=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
@@ -146,9 +148,21 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             canopy_centers.append(values[:, [0, 2]])
         return values
 
+    # Choose the inspection stand from the settled baseline, before thinning. Its
+    # members retain their species when density or other decoration changes.
+    candidates = [row for (name, family, lod), rows in sorted(batches.items())
+                  if family == "broadleaf" and name == "Broadleaf" and lod == "lod1"
+                  for row in rows]
+    stand = {}
+    if candidates:
+        anchor = min(candidates, key=lambda row: (row[0], row[2]))
+        nearest = sorted(candidates, key=lambda row: ((row[0] - anchor[0]) ** 2 +
+                                                       (row[2] - anchor[2]) ** 2, row[0], row[2]))[:6]
+        stand = {(row[0], row[2]): variant for row, variant in zip(nearest, GROWN_VARIANTS)}
     counts = defaultdict(int)
     placed = {key: retained(rows, 4.7) for key, rows in sorted(batches.items())}
-    counts.update(_emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share))
+    counts.update(_emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share,
+                                     stand=stand, grown_trees=grown_trees))
     for species, placements in sorted(old_batches.items()):
         values = retained(placements, 12.5)
         if not len(values):
@@ -226,7 +240,8 @@ def _density_selection(count, percent, state, purpose):
     return selected
 
 
-def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, prefix=""):
+def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, prefix="", *,
+                       stand=None, grown_trees=None):
     if mixed_rolls:
         # Keep the existing batch ranks for thinning and shrub anchors. Only change
         # the source model, after the transforms and exclusions are already settled.
@@ -241,14 +256,43 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
                     regrouped[target.capitalize(), target, lod].append(row)
         batches = {key: np.asarray(rows) for key, rows in regrouped.items()}
     counts = defaultdict(int)
+    stand = stand or {}
+    grown = defaultdict(list)
     for (name, family, lod), values in sorted(batches.items()):
         if not len(values):
             continue
         values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
+        # Only replace existing near-path broadleaves: no extra placements, random
+        # draws, or changes to canopy thinning and unrelated vegetation.
+        keep = np.ones(len(values), dtype=bool)
+        if grown_trees is not None and family == "broadleaf" and name == "Broadleaf" and lod == "lod1":
+            for i, row in enumerate(values):
+                point = (row[0], row[2])
+                variant = stand.get(point)
+                if variant is None:
+                    digest = hashlib.sha256(f"{row[0]:.6f},{row[2]:.6f}".encode()).digest()
+                    if digest[0] < 24:
+                        variant = GROWN_VARIANTS[digest[1] % len(GROWN_VARIANTS)]
+                if variant is not None:
+                    keep[i] = False
+                    grown[variant].append((row.copy(), point in stand))
+        values = values[keep]
+        if not len(values):
+            continue
         key = f"greyhaven.nature.tree.{family}"
         name = f"{prefix}{name}"
         scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
         counts[name] += len(values)
+    for variant, entries in sorted(grown.items()):
+        values = np.asarray([row for row, _ in entries])
+        key = f"greyhaven-trees.kit.{variant}"
+        path = f"scenery/greyhaven-trees.kit/scenes/{key}/lod1.gltf"
+        scene.model_instances(path, f"Grown {variant} / lod1", values)
+        counts[f"Grown {variant}"] += len(values)
+        if grown_trees is not None:
+            grown_trees.extend({"species": variant.split("-")[0], "model": key,
+                                "path": path, "position": row[:3].tolist(), "inspectionStand": in_stand}
+                               for row, in_stand in entries)
     return counts
 
 
