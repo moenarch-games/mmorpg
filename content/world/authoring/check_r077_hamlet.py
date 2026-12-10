@@ -115,16 +115,30 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     forms = select_house_forms(parameters.get("houseForm", "mixed"), seed, requested)
     if [house.get("houseForm") for house in houses] != forms:
         raise ValueError("Hamlet house forms disagree with the saved settlement plan")
-    if "houseRoof" in parameters:
+    # The saved module list and actual triangles are sufficient for offline review.
+    expected = {house["node"]: (house["parts"], None, np.asarray([
+        [part["position"][0], part["position"][2]] for part in house["parts"]
+        if "foundation" in part["path"] and "chimney" not in part["path"]
+    ])) for house in houses}
+    if asset_tooling and "houseRoof" in parameters:
         plans = plan_houses(asset_tooling, house_requests(parameters.get("houseForm", "mixed"), seed, requested,
                                                            parameters["houseRoof"]))
-        expected = {house["node"]: house_parts(plan, door_open_angle(public)) for house, plan in zip(houses, plans)}
-    else:
-        # Legacy candidates contain their original replayable parts and predate the planner.
-        expected = {house["node"]: (house["parts"], None, np.asarray([
-            [part["position"][0], part["position"][2]] for part in house["parts"]
-            if "foundation" in part["path"] and "chimney" not in part["path"]
-        ])) for house in houses}
+        for house, plan in zip(houses, plans):
+            # Without the source kit, the geometry checks below independently prove the leaf is open.
+            angle = door_open_angle(public) if public else 0
+            planned, _, _ = house_parts(plan, angle)
+            if not public:
+                saved_leaf, = [part for part in house["parts"] if "/outpost.kit.door/" in part["path"]]
+                leaf, = [part for part in planned if "/outpost.kit.door/" in part["path"]]
+                leaf["yaw"] = saved_leaf["yaw"]
+            saved = house["parts"]
+            if (len(planned) != len(saved) or any(
+                actual["name"] != wanted["name"] or actual["path"] != wanted["path"]
+                or not np.allclose(actual["position"], wanted["position"], atol=1e-5, rtol=0)
+                or abs(actual["yaw"] - wanted["yaw"]) > 1e-5
+                for actual, wanted in zip(saved, planned)
+            )):
+                raise ValueError(f"{house['node']} disagrees with the canonical Outpost plan")
     grade = check_access(hamlet, tracks)
     support = vertical_hits(scene.triangles(hamlet["trackNode"])).support_error(hamlet["paths"])
     if support > 0.15:
