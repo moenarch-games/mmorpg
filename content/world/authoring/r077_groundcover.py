@@ -1,12 +1,13 @@
 """Native meadow profile and world-space fit for the published grass cards."""
 
 from base64 import b64encode
-from collections import defaultdict
 from dataclasses import dataclass
 import hashlib
 import json
 from math import hypot
 from pathlib import Path
+from struct import unpack_from
+import subprocess
 
 import numpy as np
 import shapely
@@ -89,55 +90,63 @@ def fit_scaled_patches(surface, habitat, patches, radii, scale):
     return [patch for patch, clear in zip(patches, inside) if clear]
 
 
-# Same channel order, reach, and gain as mmorpg_presentation::grass. The
-# authoring surface is regional, so its fine lattice is sampled from Surface.
+# Renderer coverage channel order. The production projector owns species
+# influence, while the regional Surface resolves its heights and exclusions.
 FIELD_SPECIES = ("short", "tall", "clump", "dry")
-CARD_REACH = (1.35, 1.25, 0.85, 1.3)
-CARD_GAIN = 0.9
 FIELD_SUBDIVISIONS = 20
 
 
+def project_grass(surface, size, samples, cards, gain):
+    """Run the presentation library's authoring example once for the candidate."""
+    if not cards:
+        return
+    root = Path(__file__).resolve().parents[3]
+    payload = json.dumps({"origin": [surface.x0, surface.z0], "size": size,
+                          "samples": samples, "gain": gain, "cards": cards}, allow_nan=False)
+    result = subprocess.run(
+        ["cargo", "run", "--quiet", "--locked", "-p", "mmorpg-presentation", "--example", "project-grass-field"],
+        cwd=root, input=payload.encode("utf-8"), stdout=subprocess.PIPE, check=True,
+    )
+    tile_bytes = 8 + samples * samples * len(FIELD_SPECIES)
+    if len(result.stdout) % tile_bytes:
+        raise ValueError("Invalid grass tile output from the presentation projector")
+    for offset in range(0, len(result.stdout), tile_bytes):
+        tx, tz = unpack_from("<ii", result.stdout, offset)
+        tile = np.frombuffer(result.stdout, offset=offset + 8, count=tile_bytes - 8, dtype=np.uint8)
+        yield tx, tz, tile.reshape(samples, samples, len(FIELD_SPECIES)).copy()
+
+
 def terrain_grass_field(surface, ground, grass, profile):
-    """Project authored meadow densities with Greyhaven's card-to-field kernel."""
+    """Apply regional terrain support and clearances to Greyhaven's card-to-field coverage."""
     # Group refined cells into ordinary 10 m tiles without losing their aligned edges.
     size = 2 * surface.cell
     step = size / FIELD_SUBDIVISIONS
-    local = np.arange(FIELD_SUBDIVISIONS + 1) * step
-    by_tile = defaultdict(list)
-    counts = {}
-    for channel, species in enumerate(FIELD_SPECIES):
-        rows = grass.get("greyhaven-meadow.kit.grass-" + species, ())
+    samples = FIELD_SUBDIVISIONS + 1
+    local = np.arange(samples) * step
+    counts, cards = {}, []
+    for species in FIELD_SPECIES:
+        asset = "greyhaven-meadow.kit.grass-" + species
+        rows = grass.get(asset, ())
         if rows:
             counts[species] = len(rows)
-        for x, _, z, _, scale, *_ in rows:
-            reach = CARD_REACH[channel] * scale
-            min_x, max_x = np.floor((np.array([x - reach, x + reach]) - surface.x0) / size).astype(int)
-            min_z, max_z = np.floor((np.array([z - reach, z + reach]) - surface.z0) / size).astype(int)
-            for tz in range(min_z, max_z + 1):
-                for tx in range(min_x, max_x + 1):
-                    by_tile[tz, tx].append((channel, x, z, reach))
+        cards.extend((asset, x, z, scale) for x, _, z, _, scale, *_ in rows)
 
     # Blades may be emitted anywhere in an incident lattice triangle, even
     # when only one vertex has coverage. Reserve its maximum horizontal span.
     safe = ground.buffer(-step * np.sqrt(2))
     shapely.prepare(safe)
     tiles = []
-    for (tz, tx), patches in sorted(by_tile.items()):
+    for tx, tz, packed in project_grass(surface, size, samples, cards, max(1, profile.density)):
         x0, z0 = surface.x0 + tx * size, surface.z0 + tz * size
         x, z = np.meshgrid(x0 + local, z0 + local)
-        coverage = np.zeros((*x.shape, len(FIELD_SPECIES)))
-        for channel, px, pz, reach in patches:
-            d2 = ((x - px) ** 2 + (z - pz) ** 2) / reach ** 2
-            coverage[..., channel] += CARD_GAIN * np.maximum(0, 1 - d2) ** 2
         valid = shapely.contains_xy(safe, x, z)
         dx = surface.height_at(x + step, z) - surface.height_at(x - step, z)
         dz = surface.height_at(x, z + step) - surface.height_at(x, z - step)
         valid &= np.hypot(dx, dz) < 0.24 * (2 * step)
-        coverage *= valid[..., None] * max(1, profile.density)
-        packed = np.floor(np.minimum(coverage, 1) * 255 + 0.5).astype(np.uint8)
+        packed[~valid] = 0
         if np.any(packed):
             height = np.asarray(surface.height_at(x, z), dtype="<f4")
-            tiles.append({"x": x0, "z": z0, "size": size, "samples": len(local),
+            tiles.append({"x": x0, "z": z0, "size": size, "samples": samples,
                           "heights": b64encode(height.tobytes()).decode("ascii"),
                           "coverage": b64encode(packed.tobytes()).decode("ascii")})
     return {"version": 1, "species": list(FIELD_SPECIES), "patchScale": profile.patch_scale, "tiles": tiles}, counts
