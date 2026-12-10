@@ -24,7 +24,7 @@ class WorkflowWorkerTests(unittest.TestCase):
         layout = {"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5}
         dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": str(overlay),
                  "grownTrees": True, "settlementTreeBudget": 3, "grownShrubs": True, "shrubBudget": 20,
-                 "coniferDetailBudget": 32, "broadleafDetailBudget": 128, "forestFloorBudget": 1200,
+                 "coniferDetailBudget": 32, "broadleafDetailBudget": 128, "oldGrowthDetailReach": 220, "forestFloorBudget": 1200,
                  "houseRoof": "slate", "houseAttachment": "side-porch",
                  "houseEntry": "family", "houseFloor": "planks", "houseFoundation": "stepped", "furnishHouses": True,
                  "furnitureSeed": 8372, "woodlandGrassCover": 80}
@@ -55,7 +55,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                                         enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
                                         fenced_yards=True, include_tower=True, include_hut=True,
                                         conifer_share=25, conifer_budget=32, broadleaf_budget=128,
-                                        fern_density=100, forest_floor_budget=1200,
+                                        old_growth_detail_reach=220, fern_density=100, forest_floor_budget=1200,
                                         grass_profile=GrassProfile(woodland_cover=80))
 
     def test_dress_forwards_hay_meadow_controls_and_rejects_invalid_settings(self):

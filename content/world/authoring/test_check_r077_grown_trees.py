@@ -8,7 +8,7 @@ import unittest
 import numpy as np
 import shapely
 
-from check_r077_district import ReviewMesh
+from check_r077_district import ReviewMesh, check_old_growth_detail
 from check_r077_grown_trees import check_grown_trees
 
 
@@ -71,6 +71,31 @@ class GrownTreesCheck(unittest.TestCase):
         self.item["routeDetail"]["distance"] = 8.3
         self.report["parameters"]["broadleafDetailBudget"] = 0
         with self.assertRaisesRegex(ValueError, "route detail budget"):
+            check()
+
+    def test_old_growth_validator_reads_actual_crown_and_route(self):
+        self.scene.nodes = {"Old-growth ancient-oak / lod1 / 0,0": 0}
+        self.scene.doc["nodes"][0]["extras"]["publishedScene"] = (
+            "scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit.ancient-oak/lod1.gltf"
+        )
+        report = {"scene": {"oldGrowthDetailBySpecies": {"ancient-oak": 1}},
+                  "parameters": {"oldGrowthDetailReach": 5}}
+        routes = shapely.LineString([(-4, 4), (4, 4)])
+
+        def check():
+            return check_old_growth_detail(self.scene, report, routes, self.region, self.obstacles)
+
+        self.assertEqual(check(), 1)
+        report["scene"]["oldGrowthDetailBySpecies"]["ancient-oak"] = 2
+        with self.assertRaisesRegex(ValueError, "counts differ"):
+            check()
+        report["scene"]["oldGrowthDetailBySpecies"]["ancient-oak"] = 1
+        report["parameters"]["oldGrowthDetailReach"] = 3
+        with self.assertRaisesRegex(ValueError, "exceeds the old-growth reach"):
+            check()
+        report["parameters"]["oldGrowthDetailReach"] = 5
+        self.obstacles = shapely.STRtree([shapely.box(0.7, -0.5, 1.5, 1.5)])
+        with self.assertRaisesRegex(ValueError, "crown intersects"):
             check()
 
     def test_pine_and_broadleaf_reports_are_checked_against_their_batches(self):

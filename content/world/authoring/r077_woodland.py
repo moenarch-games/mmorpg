@@ -8,15 +8,17 @@ from pathlib import Path
 import numpy as np
 import shapely
 
-from r077_broadleaves import GROWN_VARIANTS, plan_broadleaves
+from r077_broadleaves import GROWN_VARIANTS, ROUTE_CLEARANCE, plan_broadleaves
 from r077_conifers import CONIFER_KIT, plan_conifers
 from r077_forest_floor import scatter_forest_floor
-from r077_parameters import MAX_BROADLEAF_DETAIL, MAX_CONIFER_DETAIL, MAX_FOREST_FLOOR
+from r077_parameters import MAX_BROADLEAF_DETAIL, MAX_CONIFER_DETAIL, MAX_FOREST_FLOOR, MAX_OLD_GROWTH_DETAIL_REACH
 from r077_kit import SCATTER
 from r077_shrubs import KIT as SHRUB_KIT, shrub_habitat
 
 
 BUSHES = tuple(item for item in SCATTER if item[1].startswith("greyhaven.nature.bush."))
+OLD_GROWTH_KIT = "greyhaven-old-growth.kit"
+OLD_GROWTH_SPECIES = ("ancient-oak", "ancient-beech")
 
 
 def grown_tree_descriptor(public):
@@ -51,6 +53,22 @@ def grown_tree_descriptor(public):
     return max(radii), specimens
 
 
+def old_growth_radii(public):
+    """Measure the full horizontal radius of each published leafy model."""
+    import trimesh
+
+    root = Path(public) / "scenery" / OLD_GROWTH_KIT / "scenes"
+    radii = {}
+    for species in OLD_GROWTH_SPECIES:
+        path = root / f"{OLD_GROWTH_KIT}.{species}" / "lod1.gltf"
+        mesh = trimesh.load_scene(path, skip_materials=True, process=False).to_mesh()
+        radius = np.linalg.norm(mesh.vertices[:, [0, 2]], axis=1).max(initial=0)
+        if not np.isfinite(radius) or radius <= 0:
+            raise ValueError(f"Invalid leafy old-growth crown in {path}")
+        radii[species] = float(radius) + 0.01
+    return radii
+
+
 def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *,
                      understory=True, woodland_density=100, shrub_budget=0, conifer_share=25, fern_density=100,
                      extra_clearings=(), extra_paths=(), grown_trees=None, grown_radius=11.5, grown_specimens=None,
@@ -58,6 +76,7 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                      settlement_features=None, settlement_tree_budget=0,
                      conifer_specimens=None, conifer_budget=0, grown_conifers=None,
                      broadleaf_budget=0,
+                     old_growth_detail_reach=0, leafy_crown_radii=None, old_growth_detail=None,
                      forest_floor_budget=0, forest_floor_bounds=None, forest_floor_specimens=None,
                      retained_canopy=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
@@ -78,6 +97,10 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         raise ValueError(f"broadleaf_budget must be an integer from 0 to {MAX_BROADLEAF_DETAIL}")
     if broadleaf_budget and (grown_trees is None or not grown_specimens):
         raise ValueError("Connect Grow oak and beech to Prepare assets for detailed broadleaves")
+    if type(old_growth_detail_reach) is not int or not 0 <= old_growth_detail_reach <= MAX_OLD_GROWTH_DETAIL_REACH:
+        raise ValueError(f"Leafy old-growth reach must be an integer from 0 to {MAX_OLD_GROWTH_DETAIL_REACH}")
+    if old_growth_detail_reach and not leafy_crown_radii:
+        raise ValueError("Leafy old-growth crowns require the published Greyhaven old-growth kit")
     if type(forest_floor_budget) is not int or not 0 <= forest_floor_budget <= MAX_FOREST_FLOOR:
         raise ValueError(f"forest_floor_budget must be an integer from 0 to {MAX_FOREST_FLOOR}")
     if forest_floor_budget and not forest_floor_bounds:
@@ -314,6 +337,7 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         for (_, family, _), values in sorted(placed.items()):
             floor_canopy.extend((x, z, _is_conifer(family, mixed_rolls.get((x, z)), conifer_share))
                                 for x, _, z, *_ in values)
+    old_growth_routes = shapely.MultiPoint(lane_samples) if old_growth_detail_reach and len(lane_samples) else None
     for species, placements in sorted(old_batches.items()):
         values = retained(placements, 12.5)
         if floor_canopy is not None:
@@ -321,9 +345,27 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         if not len(values):
             continue
         values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
-        scene.model_instances(f"scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit.{species}/lod2.gltf",
-                              f"Old-growth {species} / lod2", values)
         counts[f"Old-growth {species}"] += len(values)
+        directory = f"scenery/{OLD_GROWTH_KIT}/scenes/{OLD_GROWTH_KIT}.{species}"
+        if old_growth_routes is not None:
+            stem_x, _, stem_z, _, size, *_ = values.T
+            radius = size * leafy_crown_radii[species]
+            distance = shapely.distance(shapely.points(stem_x, stem_z), old_growth_routes)
+            leafy = (distance <= old_growth_detail_reach) & (distance >= radius + ROUTE_CLEARANCE)
+            leafy &= outside_hamlet(stem_x, stem_z, radius)
+            leafy &= _dry_crowns(surface, grid, outline, stem_x, stem_z, radius,
+                                woodland_cover=(1, 3, 4), max_slope=np.inf)
+            for cx, cz, resource_radius in protected:
+                leafy &= np.hypot(stem_x - cx, stem_z - cz) >= resource_radius + radius
+            if meadow_reservation is not None:
+                leafy &= clear_of_meadow(stem_x, stem_z, radius)
+            if leafy.any():
+                scene.model_instances(f"{directory}/lod1.gltf", f"Old-growth {species} / lod1", values[leafy])
+                if old_growth_detail is not None:
+                    old_growth_detail[species] = int(leafy.sum())
+                values = values[~leafy]
+        if len(values):
+            scene.model_instances(f"{directory}/lod2.gltf", f"Old-growth {species} / lod2", values)
 
     if understory and not forest_floor_budget:
         # A few near-path fern patches make the ground legible without scattering
@@ -584,9 +626,9 @@ def _crown_footprints(rows, bounds):
 
 
 
-def _dry_crowns(surface, grid, outline, x, z, footprints, *, woodland_cover=(1, 3)):
+def _dry_crowns(surface, grid, outline, x, z, footprints, *, woodland_cover=(1, 3), max_slope=30):
     dry = grid["mask"] & np.isin(surface.cover, woodland_cover) & ~grid["water"] & ~grid["road"]
-    dry &= grid["slope"] <= 30
+    dry &= grid["slope"] <= max_slope
     bad_rows, bad_cols = np.where(~dry)
     x0 = surface.x0 + bad_cols * surface.cell
     z0 = surface.z0 + bad_rows * surface.cell

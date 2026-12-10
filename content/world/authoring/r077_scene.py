@@ -16,7 +16,7 @@ from r077_parameters import DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_ME
 from r077_surface import Surface
 from r077_tracks import TRACK_HALF_WIDTH, sample_hermite, track_taper
 from r077_shrubs import woodland_bush_radii
-from r077_woodland import grown_tree_descriptor, scatter_woodland, woodland_metadata
+from r077_woodland import grown_tree_descriptor, old_growth_radii, scatter_woodland, woodland_metadata
 from r077_conifers import conifer_descriptor
 
 
@@ -239,7 +239,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 house_floor="earth", house_foundation="stock", furnish_houses=False, furniture_seed=0, enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
                 grass_profile=None, conifer_share=25, conifer_budget=0, broadleaf_budget=0,
-                fern_density=100, forest_floor_budget=0, enable_grown_shrubs=False,
+                old_growth_detail_reach=0, fern_density=100, forest_floor_budget=0, enable_grown_shrubs=False,
                 kitchen_garden=False, garden_beds=4, garden_bed_source="published", hay_meadow=False,
                 haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE, mown_percent=DEFAULT_MOWN_PERCENT,
                 haystack_source="published", settlement_tree_budget=0):
@@ -311,6 +311,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     shrub_specimens = [] if enable_grown_shrubs else None
     grown_trees = []
     grown_conifers = []
+    old_growth_detail = {}
+    leafy_crown_radii = old_growth_radii(public) if old_growth_detail_reach else None
     conifer_specimens = conifer_descriptor(public) if conifer_budget else None
     floor_specimens = []
     floor_bounds = None
@@ -347,6 +349,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              settlement_features=settlement_features, settlement_tree_budget=settlement_tree_budget,
                              conifer_specimens=conifer_specimens, conifer_budget=conifer_budget, grown_conifers=grown_conifers,
                              broadleaf_budget=broadleaf_budget,
+                             old_growth_detail_reach=old_growth_detail_reach, leafy_crown_radii=leafy_crown_radii,
+                             old_growth_detail=old_growth_detail,
                              forest_floor_budget=forest_floor_budget, forest_floor_bounds=floor_bounds,
                              forest_floor_specimens=floor_specimens, retained_canopy=retained_canopy)
     from r077_kit import add_hill_scrub, add_kit
@@ -382,6 +386,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         **woodland_metadata(trees),
         "grownTrees": grown_trees,
         **({"grownConifers": grown_conifers} if conifer_budget else {}),
+        **({"oldGrowthDetailBySpecies": old_growth_detail} if old_growth_detail_reach else {}),
         **({"forestFloorPlacements": floor_specimens} if forest_floor_budget else {}),
         **({"woodlandShrubs": shrub_specimens, "woodlandShrubRadii": shrub_radii} if enable_grown_shrubs else {}),
         "quarries": sum(site["kind"] == "quarry" for site in sites),

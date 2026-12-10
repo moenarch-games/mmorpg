@@ -49,6 +49,39 @@ class WoodlandTests(unittest.TestCase):
         counts = scatter_woodland(scene, *self.args, np.random.default_rng(seed), self.clearings, **options)
         return scene.batches, woodland_metadata(counts)
 
+    def test_leafy_old_growth_changes_only_safe_model_levels(self):
+        baseline, before = self.scatter()
+        radii = {"ancient-oak": 15., "ancient-beech": 13.5}
+
+        def grown(reach):
+            counts = {}
+            batches, metadata = self.scatter(old_growth_detail_reach=reach, leafy_crown_radii=radii,
+                                             old_growth_detail=counts)
+            self.assertEqual(metadata, before)
+            return batches, counts
+
+        def stems(batches):
+            return {(path.parent.name, tuple(row)): path.stem
+                    for path, group, rows in batches if group.startswith("Old-growth ") for row in rows}
+
+        updated, counts = grown(55)
+        narrow, _ = grown(40)
+        original, final = stems(baseline), stems(updated)
+        self.assertEqual(original.keys(), final.keys())
+        self.assertEqual({value for value in original.values()}, {"lod2"})
+        self.assertEqual([batch for batch in baseline if not batch[1].startswith("Old-growth ")],
+                         [batch for batch in updated if not batch[1].startswith("Old-growth ")])
+        leafy = {key for key, level in final.items() if level == "lod1"}
+        self.assertTrue(leafy)
+        self.assertLess(len(leafy), len(final))
+        self.assertLessEqual({key for key, level in stems(narrow).items() if level == "lod1"}, leafy)
+        self.assertEqual(sum(counts.values()), len(leafy))
+        for model, (x, _, z, _, size, _, _) in leafy:
+            radius = size * radii[model.split(".")[-1]]
+            self.assertGreaterEqual(abs(x - 95), radius + 3.2)
+            self.assertLessEqual(abs(x - 95), 55)
+            self.assertGreaterEqual(np.hypot(x - 141, z - 111), 19 + radius)
+
     def test_published_floor_replaces_ferns_without_reseeding_canopy(self):
         surface, grid, workings, _ = self.args
         x, _ = np.meshgrid(grid["x"], grid["z"])

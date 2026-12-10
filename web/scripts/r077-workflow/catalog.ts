@@ -94,6 +94,7 @@ export type R077NodeData = {
     coniferShare: number;
     coniferDetailBudget: number;
     broadleafDetailBudget: number;
+    oldGrowthDetailReach: number;
     fernDensity: number;
     forestFloorBudget: number;
   };
@@ -123,6 +124,7 @@ export const r077UnwiredDressTools = {
   coniferShare: 25,
   coniferDetailBudget: 0,
   broadleafDetailBudget: 0,
+  oldGrowthDetailReach: 0,
   fernDensity: 100,
   forestFloorBudget: 0,
   ...r077GroundcoverDefaults,
@@ -149,6 +151,7 @@ const defaults: R077NodeData = {
     coniferShare: r077UnwiredDressTools.coniferShare,
     coniferDetailBudget: r077UnwiredDressTools.coniferDetailBudget,
     broadleafDetailBudget: r077UnwiredDressTools.broadleafDetailBudget,
+    oldGrowthDetailReach: r077UnwiredDressTools.oldGrowthDetailReach,
     fernDensity: r077UnwiredDressTools.fernDensity,
     forestFloorBudget: r077UnwiredDressTools.forestFloorBudget,
   },
@@ -169,6 +172,7 @@ const maxShrubBudget = 400;
 const maxSettlementTreeBudget = 16;
 const maxConiferDetailBudget = 64;
 const maxBroadleafDetailBudget = 192;
+const maxOldGrowthDetailReach = 1000;
 const maxForestFloorBudget = 2400;
 const maxGrassDensity = 2;
 const minGrassPatchScale = 0.5;
@@ -478,7 +482,14 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Detailed broadleaves near routes",
         defaults["r077.woodland"].broadleafDetailBudget,
         maxBroadleafDetailBudget,
-        "Fit grown oak and beech at existing stems around paths. Requires Grow the trees.",
+        "Fit grown oak and beech at existing stems around paths. Requires Grow oak and beech.",
+      ),
+      numberField(
+        "oldGrowthDetailReach",
+        "Leafy old-growth reach (m)",
+        defaults["r077.woodland"].oldGrowthDetailReach,
+        maxOldGrowthDetailReach,
+        "Use the published leafy crowns within this distance of a route where the larger trees fit. Zero keeps the coarse crowns.",
       ),
       numberField(
         "fernDensity",
@@ -731,6 +742,7 @@ const decoders: {
     coniferShare: numberValue(data.coniferShare, "Conifer share", 100, true),
     coniferDetailBudget: numberValue(data.coniferDetailBudget, "Detailed conifers near routes", maxConiferDetailBudget, true),
     broadleafDetailBudget: numberValue(data.broadleafDetailBudget, "Detailed broadleaves near routes", maxBroadleafDetailBudget, true),
+    oldGrowthDetailReach: numberValue(data.oldGrowthDetailReach, "Leafy old-growth reach", maxOldGrowthDetailReach, true),
     fernDensity: numberValue(data.fernDensity, "Fern density", 100, true),
     forestFloorBudget: numberValue(data.forestFloorBudget, "Forest-floor patch budget", maxForestFloorBudget, true),
   }),
