@@ -24,6 +24,12 @@ Choose a house in **Quarry hamlet**, then **Inspect house footprint** to see its
 
 ![Fitted outlines and walks from the haul road for the longhouse and gabled house](house-footprints.jpg)
 
+**Front entrance** controls the wall line under the main roof independently of its covering and the work porch. **From house family** gives the gabled house a recessed entrance and the cottage and longhouse flush entrances. Older graphs open with flush entrances. Choose **Recessed doorway** or **Flush with the façade** to apply that profile to every modular house.
+
+![Gabled house from the lane, with a flush entrance and a one-metre recessed entrance](house-entrance.jpg)
+
+Choose **House entrances** in the viewpoint menu to inspect the doorway at standing height. **Inspect house footprint** shows the entry recess in blue, the enclosed walls, the work porch where present and the walk from the haul road. In the mixed hamlet the gabled house's door moved 1.00 m back under the existing roof. The exported frame measures 1.20 m wide by 2.20 m high above the threshold, with 1.15 m minimum clearance beside the open leaf. The longhouse retained its previous GLB and placement.
+
 **Build the viewer → Shingle variation** saves the timber tone range in the workflow. The default is 0.6. Use the slider in the house view to audition changes from 0 to 100%. The shader uses the published roof mask to identify whole shingles and continues their tone across adjoining bays. Slate keeps its released finish. Generic GLB viewers display the original material.
 
 ![Timber shingles with the published finish and with 60 percent tone variation on the same roof](shingle-variation.jpg)

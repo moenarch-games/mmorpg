@@ -136,6 +136,10 @@ try {
   assert.match(await footprint.innerText(), /Covered work porch/);
   await footprint.click();
   await offline.getByRole("option", { name: "Main house only", exact: true }).click();
+  const frontEntrance = offline.getByLabel("Front entrance *", { exact: true });
+  assert.match(await frontEntrance.innerText(), /From house family/);
+  await frontEntrance.click();
+  await offline.getByRole("option", { name: "Recessed doorway", exact: true }).click();
   await offline.getByLabel("Roof covering *", { exact: true }).click();
   await offline.getByRole("option", { name: "Slate", exact: true }).click();
   await offline.getByLabel("House seed *", { exact: true }).fill("773");
@@ -190,6 +194,7 @@ try {
     houseForm: "mixed",
     houseRoof: "slate",
     houseAttachment: "none",
+    houseEntry: "recessed",
     houseSeed: 773,
     fencedYards: true,
     includeTower: false,

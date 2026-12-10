@@ -37,6 +37,12 @@ const houseAttachments = [
   { value: "side-porch", label: "Covered work porch" },
 ] as const;
 
+const houseEntries = [
+  { value: "family", label: "From house family" },
+  { value: "flush", label: "Flush with the façade" },
+  { value: "recessed", label: "Recessed doorway" },
+] as const;
+
 const houseRoofs = [
   { value: "family", label: "From house family" },
   { value: "shingle", label: "Timber shingles" },
@@ -56,6 +62,7 @@ export type R077NodeData = {
   "r077.shrubGrowth": { seedOffset: number; spreadMultiplier: number };
   "r077.hamlet": {
     houseForm: (typeof houseForms)[number]["value"];
+    houseEntry: (typeof houseEntries)[number]["value"];
     houseAttachment: (typeof houseAttachments)[number]["value"];
     houseRoof: (typeof houseRoofs)[number]["value"];
     houseSeed: number;
@@ -106,7 +113,7 @@ const defaults: R077NodeData = {
   "r077.viewer": { shingleVariation: 0.6 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
-  "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
+  "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
     shrubBudget: 160,
@@ -338,6 +345,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
       ),
       { path: "houseForm", label: "House form", kind: "select", defaultValue: "mixed", options: [...houseForms], required: true },
       { path: "houseAttachment", label: "House footprint", kind: "select", defaultValue: "none", options: [...houseAttachments], required: true },
+      { path: "houseEntry", label: "Front entrance", kind: "select", defaultValue: "flush", options: [...houseEntries], required: true },
       { path: "houseRoof", label: "Roof covering", kind: "select", defaultValue: "family", options: [...houseRoofs], required: true },
       numberField("houseSeed", "House seed", 1402, maxSeed, "Vary framing and openings independently of the terrain and trees."),
       booleanField("fencedYards", "Fenced yards", defaults["r077.hamlet"].fencedYards),
@@ -555,11 +563,14 @@ const decoders: {
     if (!form) throw new RangeError("Choose a house form.");
     const attachment = houseAttachments.find(option => option.value === data.houseAttachment);
     if (!attachment) throw new RangeError("Choose a house footprint.");
+    const entry = houseEntries.find(option => option.value === data.houseEntry);
+    if (!entry) throw new RangeError("Choose a front entrance.");
     const roof = houseRoofs.find(option => option.value === data.houseRoof);
     if (!roof) throw new RangeError("Choose a roof covering.");
     return {
       houseForm: form.value,
       houseRoof: roof.value,
+      houseEntry: entry.value,
       houseAttachment: attachment.value,
       houseSeed: numberValue(data.houseSeed, "House seed", maxSeed, true),
       hamletSize: numberValue(data.hamletSize, "Hamlet size", maxHamletSize, true),
@@ -650,7 +661,7 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
       node("r077.growth", "growth", 24, 268),
       node("r077.shrubGrowth", "shrub-growth", 24, 450),
       node("r077.assets", "assets", 368, 267),
-      node("r077.hamlet", "hamlet", 368, 504, { houseAttachment: "side-porch" }),
+      node("r077.hamlet", "hamlet", 368, 504, { houseAttachment: "side-porch", houseEntry: "family" }),
       node("r077.woodland", "woodland", 368, 680),
       node("r077.groundcover", "groundcover", 368, 856),
       node("r077.number", "meadow", 368, 1032, { value: maxMeadowBudget }, "Meadow budget"),

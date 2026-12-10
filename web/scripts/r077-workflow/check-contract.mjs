@@ -32,6 +32,10 @@ assert.ok(!beforeShrubs.graph.nodes.some(node => node.kind === 'r077.shrubGrowth
 assert.ok(!beforeShrubs.file.document.edges.some(edge => edge.targetPortId === 'shrubGrowth'));
 assert.equal(compileWith(() => {}).graph.nodes.find(node => node.id === 'shrub-growth').data.spreadMultiplier, 1);
 assert.throws(() => readR077NodeData('r077.hamlet', { houseForm: 'unknown' }), /house form/);
+assert.equal(readR077NodeData('r077.hamlet', {}).houseEntry, 'flush');
+assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'family' }).houseEntry, 'family');
+assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'recessed' }).houseEntry, 'recessed');
+assert.throws(() => readR077NodeData('r077.hamlet', { houseEntry: 'rear' }), /front entrance/);
 assert.equal(readR077NodeData('r077.hamlet', {}).houseRoof, 'family');
 assert.equal(readR077NodeData('r077.hamlet', { houseRoof: 'slate' }).houseRoof, 'slate');
 assert.throws(() => readR077NodeData('r077.hamlet', { houseRoof: 'metal' }), /roof covering/);

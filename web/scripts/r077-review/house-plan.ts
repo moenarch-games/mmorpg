@@ -6,6 +6,8 @@ export type HouseSite = {
   yaw: number;
   footprint: XZ[];
   porchFootprint?: XZ[];
+  enclosedFootprint?: XZ[];
+  entry?: { mouth: Point; threshold: Point; footprint: XZ[]; depth: number };
   approach: Point;
   walkFromRoad: Point[];
 };
@@ -20,6 +22,8 @@ export function housePlan(site: HouseSite) {
   return {
     footprint: site.footprint.map(local),
     porch: site.porchFootprint?.map(local) ?? [],
+    enclosed: site.enclosedFootprint?.map(local) ?? [],
+    recess: site.entry?.footprint.map(local) ?? [],
     walk: site.walkFromRoad.map(([x, , z]) => local([x, z])),
     approach: local([site.approach[0], site.approach[2]]),
   };
@@ -28,7 +32,7 @@ export function housePlan(site: HouseSite) {
 export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const { footprint, porch, walk, approach } = housePlan(site);
+  const { footprint, enclosed, porch, recess, walk, approach } = housePlan(site);
   const points = [...footprint, ...walk, approach];
   const xs = points.map(p => p[0]), zs = points.map(p => p[1]);
   const x = Math.min(...xs), z = Math.min(...zs);
@@ -51,7 +55,9 @@ export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
     ctx.lineWidth = 3;
     ctx.stroke();
   };
-  shape(footprint, '#c2c9b8', '#475a4c');
+  shape(footprint, enclosed.length ? '#e5e5d7' : '#c2c9b8', '#475a4c');
+  shape(enclosed, '#c2c9b8', '#475a4c');
+  shape(recess, '#a7c7cb', '#355b64');
   shape(porch, '#d7a367', '#724c27');
   if (walk.length) {
     ctx.beginPath();
