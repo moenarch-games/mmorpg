@@ -1,3 +1,4 @@
+import { cameraFragment, readCameraFragment } from './camera-bookmark';
 import { entranceCamera, exteriorCamera, interiorCamera } from './house-camera';
 import { drawHousePlan, type HouseSite } from './house-plan';
 import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
@@ -24,8 +25,12 @@ type KitchenGarden = {
   house: string; center: Point; gate: Point; size: [number, number]; beds: { crops: string[] }[];
   walkFromRoad: Point[]; maxGradePercent: number;
 };
+type HayMeadow = {
+  center: Point; gate: Point; size: [number, number]; haystacks: { position: Point }[];
+  walkFromRoad: Point[]; maxGradePercent: number;
+};
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -143,6 +148,9 @@ async function explore() {
   const garden = candidate.scene.kitchenGarden;
   if (garden) choices('Kitchen garden', [['Vegetable beds', 'garden'], ['Garden gate', 'garden-gate']]);
   const gardenWalk = garden && walkingRoute(garden.walkFromRoad);
+  const meadow = candidate.scene.hayMeadow;
+  const meadowWalk = meadow && walkingRoute(meadow.walkFromRoad);
+  if (meadow) choices('Hay meadow', [['Mown swaths', 'hay-meadow'], ['Cart entrance', 'meadow-gate']]);
   const buildingLabels = { house: 'Quarry house', hut: 'Working hut', tower: 'Lookout tower' };
   const buildings = new Map(hamlet?.structures.map(building => ['hamlet-' + building.id, {
     building, route: walkingRoute(building.walkFromRoad),
@@ -454,6 +462,33 @@ async function explore() {
       draw();
       return;
     }
+    if (meadow && meadowWalk && (select.value === 'hay-meadow' || select.value === 'meadow-gate')) {
+      const centre = new Vector3(...meadow.center);
+      const gate = new Vector3(...meadow.gate);
+      const outward = gate.clone().sub(centre).setY(0).normalize();
+      const side = new Vector3(outward.z, 0, -outward.x);
+      const [width, depth] = meadow.size;
+      if (select.value === 'meadow-gate') {
+        const eye = gate.clone().addScaledVector(outward, 1.4).add(eyeHeight);
+        centre.y += .65;
+        place(centre, eye.sub(centre));
+      } else {
+        const span = Math.max(width / Math.min(camera.aspect, 1.6), depth);
+        const offset = outward.multiplyScalar(depth * .48 + span * .74).addScaledVector(side, width * .39);
+        offset.y = span * .82;
+        place(centre, offset);
+      }
+      status.textContent = Math.round(width * depth) + ' m² of meadow · ' + meadow.haystacks.length
+        + (meadow.haystacks.length === 1 ? ' haystack' : ' haystacks') + ' · '
+        + meadow.maxGradePercent.toFixed(2) + '% approach grade';
+      active = meadowWalk;
+      destination = select.value;
+      tourLabel = 'Walk the cart track';
+      travel.textContent = tourLabel;
+      showRoute();
+      draw();
+      return;
+    }
     const resident = people.find(p => p.person.id === select.value);
     const hamletView = selectedBuilding();
     if (hamletView) {
@@ -604,8 +639,22 @@ async function explore() {
     const resident = hit && people.find(p => p.node === hit.object || p.node.getObjectById(hit.object.id));
     if (resident && hit.distance < 90) { select.value = resident.person.id; focus(); }
   });
-  const linkedView = location.hash.slice(1);
-  select.value = [...select.options].some(option => option.value === linkedView) && linkedView ? linkedView : 'town';
+  const bookmark = readCameraFragment(location.hash.slice(1));
+  const hasView = [...select.options].some(option => option.value === bookmark.view);
+  select.value = hasView ? bookmark.view : bookmark.pose ? 'region' : 'town';
+  const saveCamera = document.querySelector<HTMLButtonElement>('#save-camera')!;
+  saveCamera.onclick = async () => {
+    const url = new URL(location.href);
+    url.hash = cameraFragment(select.value, { eye: camera.position.toArray(), target: controls.target.toArray() });
+    history.replaceState(null, '', url.href);
+    const feedback = document.querySelector<HTMLOutputElement>('#camera-feedback')!;
+    try {
+      await navigator.clipboard.writeText(url.href);
+      feedback.value = 'Camera link copied.';
+    } catch {
+      feedback.value = 'Camera saved in the address bar.';
+    }
+  };
   isolate.onchange = () => {
     updateIsolation();
     draw();
@@ -621,6 +670,11 @@ async function explore() {
   window.addEventListener('resize', resize);
   resize();
   focus();
+  if (bookmark.pose) {
+    const target = new Vector3(...bookmark.pose.target);
+    place(target, new Vector3(...bookmark.pose.eye).sub(target));
+    if (!hasView) status.textContent = 'Saved camera position';
+  }
   function tick(time: number) {
     if (!moving || !active) return;
     const inPassage = inCaveRoute();

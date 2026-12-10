@@ -69,13 +69,19 @@ bun scripts/build-greyhaven-trees.ts --simulated-only --recipe recipe.json --out
 
 ## Kitchen gardens
 
-**Fit a kitchen garden** takes a hamlet plan and attaches a plot to a fitted house. **Bed pairs** selects one, two or three pairs of the released Greyhaven cabbage and carrot bed. Set it to zero or connect the hamlet straight to the dressing stage to omit the plot. The generator fits a break in the rail fence to the approach, leaves working space between the beds, and keeps the household path connected to the existing road. The published vegetable bed includes its crops as one model. Crop growth and harvesting belong to the game.
+**Fit a kitchen garden** takes a hamlet plan and attaches a plot to a fitted house. **Bed pairs** selects one, two or three pairs of the released Greyhaven cabbage and carrot bed. Set it to zero or connect the hamlet straight to the dressing stage to omit the plot. The generator fits a break in the rail fence to the approach, leaves working space between the beds, and keeps the household path connected to the existing road. Studio rebuilds the bed with Asset Tooling. **Crop seed** changes the leaf shapes and plant sizes while the timber frame and fitted plot stay in place. The archive and recipe are downloadable from each run. Crop growth and harvesting belong to the game.
 
 ![The kitchen garden viewed from its gate with the longhouse behind it](kitchen-garden.jpg)
 
 The default four-bed plot occupies 29.45 m² and has 1.83 m of measured gate clearance. Choose **Vegetable beds** or **Garden gate** to inspect the site or walk there from the road. Spacing the beds around a working path gives access to the plants without crossing the planted soil. [Raised bed layout guidance](https://extension.umn.edu/garden-and-home/yard-and-garden/gardening-in-minnesota/raised-bed-gardens)
 
 The shared workbench is in [Procgen Studio](https://github.com/moritzbrantner/procgen-studio). This repository owns the R077 node catalog, execution adapter, regional viewer and release checks. From the Studio checkout, launch the adapter with `bun src/cli.mjs studio --project ../mmorpg/web/scripts/r077-workflow/project.mjs`, adding the checkout and output flags below as needed. The game-local command also accepts `--procgen-studio DIR` or `PROCGEN_STUDIO_ROOT` for a non-sibling installation.
+
+## Hay meadow
+
+**Fit a hay meadow** adds a fenced field with a cart track off the haul road. **Meadow size scale** changes the area before the field is fitted. **Haystacks** sets the number of stacks; each uses the independently buildable settlement haystack prop. **Mown area** sets the target width of the mown bands as a percentage of the band spacing. Zero leaves the field standing and 100 cuts the field. Sloped sites follow a height field; near-level sites use the field frame. Short and dry grass represent cut growth, and tall and clumped grass form the standing bands. Regional grass density and patch scale apply to the meadow.
+
+In the viewer select **Mown swaths** or **Cart entrance**. **Copy camera link** saves the orbit and target in the URL. Open the same fragment on a second exported region to compare the same patch of ground, including when its meadow is disabled. The grass renders in the viewer using the production foliage field.
 
 ## Woodland shrubs
 

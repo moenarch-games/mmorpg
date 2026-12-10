@@ -49,7 +49,7 @@ def grown_tree_descriptor(public):
 def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *,
                      understory=True, woodland_density=100, shrub_budget=0, conifer_share=25, fern_density=100,
                      extra_clearings=(), extra_paths=(), grown_trees=None, grown_radius=11.5, grown_specimens=None,
-                     shrub_radii=None, shrub_specimens=None):
+                     shrub_radii=None, shrub_specimens=None, meadow_reservation=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
@@ -167,7 +167,10 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
     count_offset = 0
     canopy_centers = []
 
-    def retained(placements, radius):
+    def clear_of_meadow(x, z, radius):
+        return shapely.distance(shapely.points(x, z), meadow_reservation) > radius
+
+    def retained(placements, radius, grown=False):
         nonlocal count_offset
         values = np.asarray(placements)
         if retain is not None:
@@ -177,7 +180,12 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         if len(hamlet_circles) or not hamlet_paths.is_empty:
             values = values[outside_hamlet(values[:, 0], values[:, 2], radius * values[:, 4])]
         if shrub_budget and len(values):
+            # Habitat anchors describe the pre-clearing forest. Removing a local tree must
+            # never reseed the shrub pockets ranked across the rest of the region.
             canopy_centers.append(values[:, [0, 2]])
+        if meadow_reservation is not None and len(values):
+            extent = np.where([(x, z) in eligible for x, _, z, *_ in values], grown_radius, radius) if grown else radius
+            values = values[clear_of_meadow(values[:, 0], values[:, 2], extent * values[:, 4])]
         return values
 
     # Choose the inspection stand from the settled baseline, before thinning. Its
@@ -213,7 +221,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                                                        (row[2] - anchor[2]) ** 2, row[0], row[2]))[:6]
         stand = {(row[0], row[2]): variant for row, variant in zip(nearest, GROWN_VARIANTS)}
     counts = defaultdict(int)
-    placed = {key: retained(rows, 4.7) for key, rows in sorted(batches.items())}
+    placed = {key: retained(rows, 4.7, grown_trees is not None and key[1:] == ("broadleaf", "lod1"))
+              for key, rows in sorted(batches.items())}
     counts.update(_emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share,
                                      stand=stand, eligible=eligible, grown_trees=grown_trees,
                                      grown_specimens=grown_specimens))
@@ -257,6 +266,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                 offset = end
             if len(hamlet_circles) or not hamlet_paths.is_empty:
                 values = values[outside_hamlet(values[:, 0], values[:, 2], 1)]
+            if meadow_reservation is not None and len(values):
+                values = values[clear_of_meadow(values[:, 0], values[:, 2], 1)]
             if len(values):
                 scene.model_instances(f"scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit.{species}/lod1.gltf",
                                       f"Understory {species} / lod1", values)
@@ -278,7 +289,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         if canopy_centers:
             shrubs = _add_shrubs(scene, surface, grid, outline, np.concatenate(canopy_centers), route_distance2,
                                  protected, outside_hamlet, _variant_rng(state, b"shrub-margins"), shrub_budget,
-                                 radii=shrub_radii, specimens=shrub_specimens)
+                                 radii=shrub_radii, specimens=shrub_specimens,
+                                 local_clearance=clear_of_meadow if meadow_reservation is not None else None)
             counts.update(shrubs)
     return dict(counts)
 
@@ -446,7 +458,7 @@ def _add_supplemental_trees(scene, surface, grid, outline, canopy, canopy_radii,
 
 
 def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protected, outside_hamlet, rng, budget,
-                *, radii, specimens):
+                *, radii, specimens, local_clearance=None):
     # Use one draw order independent of the requested cap. Keep the historical
     # scatter for older workflows and try multiple neighbours per new kit anchor.
     if radii is None:
@@ -540,6 +552,9 @@ def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protecte
     inspected = set()
     counts = defaultdict(int)
     for pocket in pockets:
+        if local_clearance is not None:
+            pocket = np.asarray(pocket)
+            pocket = pocket[local_clearance(x[pocket], z[pocket], footprints[pocket])]
         patch_positions = np.column_stack((x[pocket],
             surface.height_at(x[pocket], z[pocket]) - 0.06 * sizes[pocket], z[pocket])).tolist() if specimens is not None else []
         for j, i in enumerate(pocket):
