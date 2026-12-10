@@ -155,7 +155,7 @@ pub use chat::{
     CHAT_INTERVAL_TICKS, ChatChannel, ChatLine, ChatMessage, ChatText, Emote, MAX_CHAT_BYTES,
     MAX_CHAT_PER_TICK, SAY_RANGE_UNITS, YELL_RANGE_UNITS,
 };
-pub use cleave::cut_direction;
+pub use cleave::{BladeContact, cut_direction};
 pub use climb::{ClimbSurfaces, Grip, Ledge, Traversal, TraversalView};
 pub use combo::{COMBO_IMPACT_TICKS, COMBO_WINDOW_TICKS, ComboOpening, ComboPhase};
 pub use construction::{

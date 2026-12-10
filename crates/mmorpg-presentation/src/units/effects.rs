@@ -364,6 +364,8 @@ pub struct Effects {
     /// fight from them afterwards. Empty unless [`Self::keep_hits`] keeps them.
     kept: VecDeque<Kept>,
     keep_hits: bool,
+    /// The one reversible local contact effect, never part of kept hit history.
+    provisional_contact: Option<u64>,
     /// Until when each unit's timed swing (#679) draws its own trail.
     timed: BTreeMap<EntityRef, f64>,
 }
@@ -525,6 +527,56 @@ impl Effects {
                 .unwrap_or(0);
             self.effects.remove(oldest);
         }
+    }
+
+    pub(super) fn predict_contact(
+        &mut self,
+        source: EntityRef,
+        target: EntityRef,
+        landed: super::combat_marks::Landed,
+        now: f64,
+    ) {
+        self.clear_provisional_contact();
+        self.add(
+            Visual::Contact { landed },
+            0,
+            source,
+            Some(target),
+            Some(CONTACT_SECONDS),
+            now,
+        );
+        self.provisional_contact = Some(self.next);
+    }
+
+    pub(super) fn clear_provisional_contact(&mut self) {
+        if let Some(id) = self.provisional_contact.take() {
+            self.effects.retain(|effect| effect.id != id);
+        }
+    }
+
+    /// Keep a still-visible predicted flash on confirmation, replacing its geometry with the
+    /// authoritative point without replaying the flash. Expired predictions get a fresh flash.
+    fn reconcile_contact(
+        &mut self,
+        source: EntityRef,
+        target: EntityRef,
+        landed: super::combat_marks::Landed,
+        now: f64,
+    ) -> bool {
+        let Some(id) = self.provisional_contact else {
+            return false;
+        };
+        let Some(effect) = self.effects.iter_mut().find(|effect| {
+            effect.id == id && effect.source == source && effect.target == Some(target)
+        }) else {
+            return false;
+        };
+        self.provisional_contact = None;
+        if now - effect.start >= CONTACT_SECONDS {
+            return false;
+        }
+        effect.visual = Visual::Contact { landed };
+        true
     }
 
     fn shards(
@@ -717,6 +769,7 @@ impl Effects {
         anchors: &BTreeMap<EntityRef, Anchor>,
         material_contacts: &[Option<EntityRef>],
         family: impl Fn(EntityRef) -> Option<CreatureFamily>,
+        matched_impact: Option<usize>,
     ) {
         let session = (s.zone_id.get(), s.viewer_id, s.content_revision);
         if self.session != Some(session) || self.last_tick.is_some_and(|tick| s.tick < tick) {
@@ -725,7 +778,7 @@ impl Effects {
         }
         if self.last_tick != Some(s.tick) {
             self.last_tick = Some(s.tick);
-            self.spawn(s, now, anchors, material_contacts);
+            self.spawn(s, now, anchors, material_contacts, matched_impact);
             self.beasts(s, now, &family);
         }
         self.sync(s, now, anchors);
@@ -737,7 +790,12 @@ impl Effects {
         now: f64,
         anchors: &BTreeMap<EntityRef, Anchor>,
         material_contacts: &[Option<EntityRef>],
+        matched_impact: Option<usize>,
     ) {
+        let matched = matched_impact.and_then(|index| match s.events.get(index).copied() {
+            Some(ZoneEvent::DamageDealt { source, target, .. }) => Some((source, target)),
+            _ => None,
+        });
         let visible: BTreeSet<_> = s.entities.iter().map(|e| e.entity()).collect();
         self.dead = s
             .entities
@@ -789,14 +847,18 @@ impl Effects {
                     rise,
                 } => {
                     let landed = super::combat_marks::Landed { offset, yaw, rise };
-                    self.add(
-                        Visual::Contact { landed },
-                        0,
-                        source,
-                        Some(target),
-                        Some(CONTACT_SECONDS),
-                        now,
-                    );
+                    if matched != Some((source, target))
+                        || !self.reconcile_contact(source, target, landed, now)
+                    {
+                        self.add(
+                            Visual::Contact { landed },
+                            0,
+                            source,
+                            Some(target),
+                            Some(CONTACT_SECONDS),
+                            now,
+                        );
+                    }
                     self.retain_contact(Kept {
                         source,
                         target,
@@ -2237,7 +2299,53 @@ mod tests {
     }
 
     fn push(effects: &mut Effects, s: &ZoneSnapshot, now: f64) {
-        effects.push(s, now, &BTreeMap::new(), &[], |_| None);
+        effects.push(s, now, &BTreeMap::new(), &[], |_| None, None);
+    }
+
+    #[test]
+    fn predicted_contact_is_replaced_once_and_only_confirmed_hits_are_kept() {
+        let mut effects = Effects::default();
+        let source = EntityRef::Player(1);
+        push(&mut effects, &projection(10, vec![]), 0.);
+        effects.keep_hits(true);
+        let guess = super::super::combat_marks::Landed {
+            offset: [15, 20, 0],
+            yaw: 10,
+            rise: 0,
+        };
+        effects.predict_contact(source, BRUTE, guess, 0.1);
+        assert!(effects.kept_hits().is_empty());
+        let actual = super::super::combat_marks::Landed {
+            offset: [10, 30, 5],
+            ..guess
+        };
+        let confirmed = projection(11, vec![
+            ZoneEvent::DamageDealt { source, target: BRUTE, amount: 5, critical: false },
+            ZoneEvent::StrikeContact {
+                source,
+                target: BRUTE,
+                offset: actual.offset,
+                part: mmorpg_core::hurt::BodyPart::Arm,
+                yaw: actual.yaw,
+                rise: actual.rise,
+            },
+        ]);
+        effects.push(&confirmed, 0.2, &BTreeMap::new(), &[], |_| None, Some(0));
+        let contacts: Vec<_> = effects.effects.iter()
+            .filter(|effect| matches!(effect.visual, Visual::Contact { .. }))
+            .collect();
+        assert_eq!(contacts.len(), 1);
+        assert!(contacts[0].visual == (Visual::Contact { landed: actual }));
+        assert!((contacts[0].start - 0.1).abs() < 1e-9);
+        assert_eq!(effects.kept_hits().len(), 1);
+        effects.clear_provisional_contact();
+        assert_eq!(effects.kept_hits()[0].3, actual.offset);
+        effects.predict_contact(source, BRUTE, guess, 0.3);
+        effects.clear_provisional_contact();
+        assert_eq!(effects.kept_hits().len(), 1);
+        assert_eq!(effects.effects.iter()
+            .filter(|effect| matches!(effect.visual, Visual::Contact { .. }))
+            .count(), 1);
     }
 
     #[test]

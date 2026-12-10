@@ -31,6 +31,7 @@ pub enum PredictedStrike {
 pub struct PredictedContact {
     pub damage: u16,
     pub health_percent: u8,
+    pub geometry: crate::BladeContact,
 }
 
 impl PredictedStrike {
@@ -231,7 +232,7 @@ impl MovementPredictor {
         {
             return None;
         }
-        let weapon = match attack {
+        let (weapon, contact_facing, witness) = match attack {
             PredictedStrike::Basic { aim } => {
                 let profile = crate::shaped_strike(WeaponFamily::Sword, StrikeVariant::First, hand);
                 // The zone's reach tolerance and aim magnetism (#1764), as it traces.
@@ -254,15 +255,17 @@ impl MovementPredictor {
                     [x - feet.x, z - feet.z],
                     rules.magnetism_yaw,
                 );
-                if !trace.covers_frames(feet, facing, aim, &body, frames.clone(), &mut work)
-                    && !turned.is_some_and(|turned| {
-                        trace.covers_frames(feet, turned, aim, &body, frames, &mut work)
-                    })
-                {
-                    return None;
-                }
+                let (contact_facing, witness) = trace
+                    .contact(feet, facing, aim, &body, frames.clone(), &mut work)
+                    .map(|witness| (facing, witness))
+                    .or_else(|| {
+                        let turned = turned?;
+                        trace
+                            .contact(feet, turned, aim, &body, frames, &mut work)
+                            .map(|witness| (turned, witness))
+                    })?;
                 let [low, high] = sim_combat::melee::scaled_damage(weapon, profile.damage_percent);
-                u32::midpoint(low.into(), high.into())
+                (u32::midpoint(low.into(), high.into()), contact_facing, witness)
             }
             PredictedStrike::Directed { aim } => {
                 let sweep = match (self.directed_timing(), slice) {
@@ -280,18 +283,19 @@ impl MovementPredictor {
                     (None, None) => crate::strike::Sweep::full(facing, aim),
                     _ => return None,
                 };
-                if !sweep.covers(feet, &body, &mut work)
-                    || !self
-                        .zone
-                        .sight_between([origin.x, origin.y, origin.z], wolf.position)
+                let witness = sweep.contact(feet, &body, &mut work)?;
+                if !self
+                    .zone
+                    .sight_between([origin.x, origin.y, origin.z], wolf.position)
                 {
                     return None;
                 }
                 let ability = crate::ability_by_id(crate::ability::ids::HEROIC_STRIKE)?;
-                crate::casting::weapon_strike_damage(
+                let damage = crate::casting::weapon_strike_damage(
                     u32::midpoint(weapon[0].into(), weapon[1].into()),
                     ability.effect,
-                )
+                );
+                (damage, facing, witness)
             }
         };
         let damage = crate::stance::scale(weapon, stance.damage_percent());
@@ -302,6 +306,7 @@ impl MovementPredictor {
         Some(PredictedContact {
             damage: u16::try_from(damage.min(health.saturating_sub(1))).unwrap_or(u16::MAX),
             health_percent: crate::unit::health_percent(staged, max).min(wolf.health_percent),
+            geometry: crate::BladeContact::from_witness(Vec3i::new(x, y, z), contact_facing, witness),
         })
     }
 
