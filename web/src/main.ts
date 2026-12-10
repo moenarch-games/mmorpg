@@ -733,7 +733,10 @@ function entryNote(): string {
 function updateEntryButton(): void {
   const { phase } = session.state;
   const ready = artReady();
-  if (scenarioEntry && !scenarioAutoEntered && phase === "selection" && ready) {
+  // Only once `enterWorld` would go ahead: since the entry tier holds the spawn's kits (#1811),
+  // the start area's pieces can finish first, and entering then returns at once, so a one-shot
+  // auto-entry left the scenario at the picker.
+  if (scenarioEntry && !scenarioAutoEntered && phase === "selection" && ready && figureReady() && entryArtReady()) {
     scenarioAutoEntered = true;
     void enterWorld();
     return;
