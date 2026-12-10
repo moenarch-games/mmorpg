@@ -14,7 +14,7 @@ export const r077StageKinds = [
 ] as const;
 const dressToolIds = ["hamlet", "woodland", "groundcover"] as const;
 export const r077ToolKinds = dressToolIds.map((id) => `r077.${id}` as const);
-export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.number"] as const;
+export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.growth", "r077.number"] as const;
 export type R077NodeKind = (typeof r077NodeKinds)[number];
 
 const grassMixOptions = [
@@ -23,6 +23,13 @@ const grassMixOptions = [
   { value: "tall", label: "Tall blades" },
   { value: "dry", label: "Dry-site blades" },
   { value: "clumps", label: "Clumping blades" },
+] as const;
+
+const houseForms = [
+  { value: "mixed", label: "Mixed timber houses" },
+  { value: "cottage", label: "Cottage" },
+  { value: "longhouse", label: "Longhouse" },
+  { value: "gabled", label: "Gabled house" },
 ] as const;
 
 export type R077NodeData = {
@@ -34,7 +41,10 @@ export type R077NodeData = {
   "r077.dress": { vegetationSeed: number; meadowBudget: number };
   "r077.verify": Record<string, never>;
   "r077.viewer": Record<string, never>;
+  "r077.growth": { seedOffset: number; branchAngleMultiplier: number };
   "r077.hamlet": {
+    houseForm: (typeof houseForms)[number]["value"];
+    houseSeed: number;
     hamletSize: number;
     fencedYards: boolean;
     includeTower: boolean;
@@ -80,7 +90,8 @@ const defaults: R077NodeData = {
   "r077.dress": { vegetationSeed: 733177, meadowBudget: 3200 },
   "r077.verify": {},
   "r077.viewer": {},
-  "r077.hamlet": { hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
+  "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
+  "r077.hamlet": { houseForm: "mixed", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
     shrubBudget: 160,
@@ -109,6 +120,7 @@ const terrainMaterialOptions = [
 const artifacts = {
   terrain: "Surveyed terrain",
   assets: "Prepared assets",
+  growth: "Tree growth settings",
   candidate: "Baked district",
   verified: "Verified district",
   viewer: "Regional viewer",
@@ -131,6 +143,8 @@ function port(id: keyof typeof artifacts): WorkflowEditorPort {
 function inputNumber(id: string, label: string): WorkflowEditorPort {
   return { id, label, type: { kind: "number" }, optional: true, cardinality: { min: 0, max: 1 } };
 }
+
+const growthInput: WorkflowEditorPort = { ...port("growth"), optional: true, cardinality: { min: 0, max: 1 } };
 
 const optionalDressTools: WorkflowEditorPort[] = dressToolIds.map((id) => ({
   ...port(id),
@@ -193,7 +207,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     category: "Region",
     data: defaults["r077.assets"],
     outputs: [port("assets")],
-    inputs: [inputNumber("forestNormalScale", "Forest normal scale")],
+    inputs: [inputNumber("forestNormalScale", "Forest normal scale"), growthInput],
     inspectorFields: [
       {
         path: "terrainMaterial",
@@ -261,6 +275,19 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     inputs: [port("verified")],
     outputs: [port("viewer")],
   },
+  "r077.growth": {
+    id: "r077.growth",
+    kind: "r077.growth",
+    label: "Grow oak and beech",
+    category: "Asset tools",
+    data: defaults["r077.growth"],
+    inputs: [inputNumber("seedOffset", "Growth seed offset")],
+    outputs: [port("growth")],
+    inspectorFields: [
+      numberField("seedOffset", "Growth seed offset", 0, 1000000, "Change individual trees while preserving the oak and beech species recipes."),
+      numberField("branchAngleMultiplier", "Branch angle multiplier", 1, 1.2, "Multiply each species' branching angle during seasonal growth.", 0.6),
+    ],
+  },
   "r077.hamlet": {
     id: "r077.hamlet",
     kind: "r077.hamlet",
@@ -277,6 +304,8 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         maxHamletSize,
         "Number of buildings to add to the outlying hamlet. Set to 0 to omit the hamlet.",
       ),
+      { path: "houseForm", label: "House form", kind: "select", defaultValue: "mixed", options: [...houseForms], required: true },
+      numberField("houseSeed", "House seed", 1402, maxSeed, "Vary framing and openings independently of the terrain and trees."),
       booleanField("fencedYards", "Fenced yards", defaults["r077.hamlet"].fencedYards),
       booleanField("includeTower", "Include tower", defaults["r077.hamlet"].includeTower),
       booleanField("includeHut", "Include hut", defaults["r077.hamlet"].includeHut),
@@ -392,9 +421,11 @@ export function upgradeR077WorkflowDocument<EdgeData>(
       assetNodes.add(node.id);
       const inputs = node.inputs ?? [];
       const currentInputs = inputs.filter((input) => input.id !== obsoleteMeadowInput);
+      const missingGrowth = !currentInputs.some((input) => input.id === "growth");
+      if (missingGrowth) currentInputs.push(growthInput);
       const entries = node.data && typeof node.data === "object" ? Object.entries(node.data) : [];
       const currentSettings = entries.filter(([key]) => !obsoleteMeadowSettings.has(key));
-      if (currentInputs.length !== inputs.length || currentSettings.length !== entries.length) {
+      if (missingGrowth || currentInputs.length !== inputs.length || currentSettings.length !== entries.length) {
         return {
           ...node,
           inputs: currentInputs,
@@ -475,12 +506,22 @@ const decoders: {
   }),
   "r077.verify": () => ({}),
   "r077.viewer": () => ({}),
-  "r077.hamlet": (data) => ({
-    hamletSize: numberValue(data.hamletSize, "Hamlet size", maxHamletSize, true),
-    fencedYards: booleanValue(data.fencedYards, "Fenced yards"),
-    includeTower: booleanValue(data.includeTower, "Include tower"),
-    includeHut: booleanValue(data.includeHut, "Include hut"),
+  "r077.growth": (data) => ({
+    seedOffset: numberValue(data.seedOffset, "Growth seed offset", 1000000, true),
+    branchAngleMultiplier: numberValue(data.branchAngleMultiplier, "Branch angle multiplier", 1.2, false, 0.6),
   }),
+  "r077.hamlet": (data) => {
+    const form = houseForms.find(option => option.value === data.houseForm);
+    if (!form) throw new RangeError("Choose a house form.");
+    return {
+      houseForm: form.value,
+      houseSeed: numberValue(data.houseSeed, "House seed", maxSeed, true),
+      hamletSize: numberValue(data.hamletSize, "Hamlet size", maxHamletSize, true),
+      fencedYards: booleanValue(data.fencedYards, "Fenced yards"),
+      includeTower: booleanValue(data.includeTower, "Include tower"),
+      includeHut: booleanValue(data.includeHut, "Include hut"),
+    };
+  },
   "r077.woodland": (data) => ({
     woodlandDensity: numberValue(
       data.woodlandDensity,
@@ -560,6 +601,7 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
     nodes: [
       node("r077.number", "relief", 24, 96, { value: 1 }, "Relief amplitude"),
       node("r077.terrain", "terrain", 368, 30),
+      node("r077.growth", "growth", 24, 268),
       node("r077.assets", "assets", 368, 267),
       node("r077.hamlet", "hamlet", 368, 504),
       node("r077.woodland", "woodland", 368, 680),
@@ -570,6 +612,7 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
       node("r077.viewer", "viewer", 1400, 249),
     ],
     edges: [
+      { id: "growth-to-assets", sourceNodeId: "growth", sourcePortId: "growth", targetNodeId: "assets", targetPortId: "growth" },
       {
         id: "relief-to-terrain",
         sourceNodeId: "relief",

@@ -19,8 +19,8 @@ def _seed(request, key):
     return value
 
 
-def _include(request, key):
-    value = request.get(key, True)
+def _include(request, key, default=True):
+    value = request.get(key, default)
     if type(value) is not bool:
         raise ValueError(f"{key} must be a boolean")
     return value
@@ -51,6 +51,9 @@ def serve(args, requests, responses):
                 result = publish_candidate(terrain, out, public, args.asset_tooling,
                                            _seed(request, "vegetationSeed"), budget,
                                            hamlet_size=hamlet_size(str(request.get("hamletSize", 0))),
+                                           house_form=request.get("houseForm", "mixed"),
+                                           house_seed=request.get("houseSeed", 1402),
+                                           enable_grown_trees=_include(request, "grownTrees", False),
                                            woodland_density=woodland_density(str(request.get("woodlandDensity", 100))),
                                            shrub_budget=shrub_budget(str(request.get("shrubBudget", 0))),
                                            fenced_yards=_include(request, "fencedYards"),
@@ -63,7 +66,7 @@ def serve(args, requests, responses):
                                                                      flowers_enabled=_include(request, "flowersEnabled"),
                                                                      patch_scale=request.get("grassPatchScale", 1.0)))
                 scene = result["scene"]
-                metrics = {"shrubInstances": scene.get("shrubInstances", 0),
+                metrics = {"houseOutputs": result["houseOutputs"], "shrubInstances": scene.get("shrubInstances", 0),
                            "hamlet": scene.get("hamlet"), "sha256": result["sha256"], "treeInstances": scene["treeInstances"],
                            "understoryInstances": scene["understoryInstances"],
                            "vergePatchesByAsset": scene["vergePatchesByAsset"],

@@ -8,9 +8,36 @@ A small working town stands on one of those tracks. Four houses, a forge, a stor
 
 ![Houses, workshops and residents around the stone square](town.jpg)
 
+## Modular houses and seasonally grown woodland
+
+**Plan the hamlet** fits cottages, longhouses and gabled houses from Greyhaven's Outpost kit. **House form** selects one family or a mixture. **House seed** varies the framing and openings. The fitter measures the projected geometry of the chosen modules before siting the house and connecting its entrance to the haul road. The default has a tiled longhouse with five roof bays and an end-on slate house with four bays. Each house has an open door and a separate mesh and part recipe available from its Studio run.
+
+![Slate gabled house beside the haul road](modular-house.jpg)
+
+To rebuild one downloaded house, use its recipe and the fetched source bundles. The recipe records the local frame, entrances, part transforms and source digests. Positions are metres and yaw is radians. Choose a new output file for each edit.
+
+```sh
+uv run content/world/authoring/r077_house_asset.py house-01.recipe.json \
+  --public web/public --asset-tooling ../asset-tooling --out artifacts/house-01.glb
+```
+
+**Grow oak and beech** feeds **Prepare assets**. The first bake runs Asset Tooling's seasonal growth, wood surface, foliage, detail levels and texture export for three individuals of each species. This requires the producer's Blender and KTX tools. The Studio keeps the producer's generation workspace under its output directory for subsequent bakes. The seed offset and branching angle multiplier apply relative to each species' recipe. For example, 0.9 takes the oak's 72° branch angle to 64.8°. Foliage and silhouette change with the resulting branch graph. [Asset Tooling tree producer](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/greyhaven-trees.md) · [Self-organizing tree growth research](https://algorithmicbotany.org/papers/selforg.sig2009.html)
+
+![The same oak seed with an authored branching angle and a narrower branching angle](oak-growth.jpg)
+
+The default district uses the six grown models at selected broadleaf locations. The inspector stand draws full-detail trees. Other grown placements use their first reduced-detail meshes. **Grown woodland** selects a specimen in the viewer. **Isolate selected asset** hides the surroundings so an artist can orbit the actual crown or inspect a house on its own. The displayed height, season count and leafy shoots come from the placed model and the producer descriptor.
+
+![The regional workflow and tree growth controls](growth-editor.jpg)
+
+A successful Studio run provides the tree archive and the complete resolved species recipe. To replay that producer output from Asset Tooling, use the same Blender and KTX versions recorded with the bake.
+
+```sh
+bun scripts/build-greyhaven-trees.ts --simulated-only --recipe recipe.json --out dist/replayed-woodland
+```
+
 ## Edit and regenerate r077
 
-The regional workflow opens in the shared Workflow Editor. The default graph connects two editable numbers and the Hamlet, Woodland and Grass operators to five required build stages. Survey terrain generates the 5 m surface. Prepare assets reads the fetched releases or runs the Greyhaven producers. Dress the district consumes both results. Verify the district checks the exported geometry and its source assets before Build the viewer publishes the scene.
+The regional workflow opens in the shared Workflow Editor. The default graph connects two editable numbers and the Growth, Hamlet, Woodland and Grass operators to five required build stages. Survey terrain generates the 5 m surface. Prepare assets reads the fetched releases or runs the Greyhaven producers. Dress the district consumes both results. Verify the district checks the exported geometry and its source assets before Build the viewer publishes the scene.
 
 Place the MMORPG, Asset Tooling, Workflow Editor and Workflow Runner checkouts alongside each other. Use the Asset Tooling version from [the companion PR](https://github.com/moritzbrantner/asset-tooling/pull/1090). Use the repository’s Rust toolchain for blade coverage projection and the browser species definitions. From the MMORPG repository, prepare the dependencies and start the local studio.
 
@@ -30,7 +57,7 @@ Open the printed local address. Select **Relief amplitude** or **Meadow budget**
 
 Select **Plan the hamlet** to set the number of houses (0–3) and independently include fenced yards, a lookout tower and an enclosed working hut. **Plan the woodland** controls canopy density (0–150%) and up to 400 additional shrubs. At 100% the original trees occupy the site outside the new plots. Higher densities fill suitable openings with younger trees. The two plans connect to separate inputs on **Dress the district**. Disconnect a plan to restore that layer’s original regional settings. The default example adds two houses, the hut and tower, fenced yards and 160 shrubs.
 
-The fitter searches actual haul-road stations for a dry site with enough room for the selected structures, their entrances and a connected spur. The houses and hut use the game’s Outpost building recipes. The lookout uses the released Fortress corner tower. The fence segments follow the height and direction between adjacent ground samples. In the viewer, choose a building under **Quarry hamlet**, then **Walk from the haul road** to follow its generated approach. The tower tour reaches its base.
+The fitter searches actual haul-road stations for a dry site with enough room for the selected structures, their entrances and a connected spur. The houses and hut use the game’s Outpost modules. The lookout uses the released Fortress corner tower. The fence segments follow the height and direction between adjacent ground samples. In the viewer, choose a building under **Quarry hamlet**, then **Walk from the haul road** to follow its generated approach. The tower tour reaches its base.
 
 Choose **Grass verge** in the regional viewer to inspect the blades up close. The viewer uses the game's GrassField renderer, Greyhaven's four blade species and its wind response. The region GLB carries the terrain, trees, shrubs and optional flowers. Open `explore.html` to see the animated blades generated from `grass-field.json`. [Greyhaven foliage decision](https://github.com/moenarch-games/mmorpg/issues/1760)
 
@@ -93,7 +120,7 @@ The page embeds the GLB, maps, locomotion clips and texture decoder. Open it dir
 | In the region | Existing asset or assembly |
 | --- | --- |
 | Four homes, forge and storehouse | The game’s house, farmhouse and smithy layouts from `content/greyhaven/authoring/outpost-buildings.json`, assembled with published Outpost walls, doors, roofs and fittings |
-| Quarry hamlet | Outpost house and farmhouse assemblies, a small enclosed workshop, a Fortress corner tower, and fitted Settlement Props fence sections |
+| Quarry hamlet | Parameterized Outpost timber houses, a small enclosed workshop, a Fortress corner tower, and fitted Settlement Props fence sections |
 | Town hall | Greyhaven inn shell, roof, ceiling, furniture and door fitted to the hall lot |
 | Seven residents | Three dressed Ranger variants from the male and female releases, with their matching idle and walk clips |
 | Woodland | Greyhaven Nature broadleaf and conifer trees, including the foliage-card variants in the distance, old-growth oak and beech, and two fern species from the old-growth release. |

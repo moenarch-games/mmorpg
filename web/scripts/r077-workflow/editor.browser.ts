@@ -132,6 +132,10 @@ try {
   await tower.click();
   assert.equal(await tower.getAttribute("aria-checked"), "false");
   await hamletSize.fill("3");
+  await offline.getByLabel("House seed *", { exact: true }).fill("773");
+  await offline.getByRole("button", { name: "Apply", exact: true }).click();
+  await offline.getByRole("button", { name: "Grow oak and beech", exact: true }).click();
+  await offline.getByLabel("Branch angle multiplier *", { exact: true }).fill("0.9");
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Plan the woodland", exact: true }).click();
   assert.equal(await offline.getByLabel("Shrub budget *", { exact: true }).inputValue(), "160");
@@ -167,9 +171,12 @@ try {
     file.document.nodes.find((node: { id: string }) => node.id === "relief").data.value,
     1.25,
   );
+  assert.equal(file.document.nodes.find((node: { id: string }) => node.id === "growth").data.branchAngleMultiplier, 0.9);
   assert.ok(file.document.edges.some((edge: { id: string }) => edge.id === "relief-to-terrain"));
   assert.deepEqual(file.document.nodes.find((node: { id: string }) => node.id === "hamlet").data, {
     hamletSize: 3,
+    houseForm: "mixed",
+    houseSeed: 773,
     fencedYards: true,
     includeTower: false,
     includeHut: true,
@@ -331,7 +338,7 @@ try {
   assert.deepEqual(upgradedAssets.data, { forestNormalScale: 1, terrainMaterial: "published" });
   assert.deepEqual(
     upgradedAssets.inputs.map((port: { id: string }) => port.id),
-    ["forestNormalScale"],
+    ["forestNormalScale", "growth"],
   );
   assert.deepEqual(
     upgraded.document.nodes

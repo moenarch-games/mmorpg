@@ -23,7 +23,7 @@
     pre{white-space:pre-wrap;max-width:min(420px,85vw);max-height:30vh;overflow:auto}
     dialog{padding:10px;border:0;border-radius:4px;background:#faf8ef;color:#24271e}
     dialog img{display:block;max-width:90vw;max-height:78dvh;object-fit:contain}
-    dialog img[hidden]{display:none}dialog::backdrop{background:#233327aa}
+    dialog img[hidden],#isolate-label[hidden]{display:none}dialog::backdrop{background:#233327aa}
     #sources{width:min(590px,94vw);padding:20px;max-height:85dvh;overflow:auto}
     .workflow-link{display:block;color:#304d3c;margin:8px 0;text-align:center}
     #sources h2{margin:0 0 12px;font:500 24px Georgia,serif}
@@ -46,6 +46,7 @@
     <p id="status" role="status">Loading the landscape…</p>
     <label for="viewpoint">Viewpoint</label>
     <select disabled id="viewpoint"><option value="region">Whole region</option></select>
+    <label id="isolate-label" hidden><input type="checkbox" id="isolate-asset"> Isolate selected asset</label>
     <label for="altitude">Tour camera</label>
     <select id="altitude"><option value="ground">Walking · 1.5 m/s</option><option value="raised">Raised view · 30 m/s</option></select>
     <button disabled id="travel">Start guided walk</button>

@@ -282,6 +282,7 @@ def prepare_candidate(works_seed, relief_amplitude, public):
 
 def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget, *,
                       hamlet_size=0, woodland_density=100, shrub_budget=0,
+                      house_form="mixed", house_seed=1402, enable_grown_trees=False,
                       fenced_yards=True, include_tower=True, include_hut=True,
                       grass_profile=GrassProfile(), conifer_share=25, fern_density=100):
     """Dress a verified terrain candidate and publish its ordinary review artifact set."""
@@ -298,16 +299,19 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         stage = Path(directory)
         scene = build_scene(shaped, land, vegetation_seed, stage, public, asset_tooling, meadow_budget=meadow_budget,
                             hamlet_size=hamlet_size, woodland_density=woodland_density, shrub_budget=shrub_budget,
+                            house_form=house_form, house_seed=house_seed, enable_grown_trees=enable_grown_trees,
                             fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut,
                             grass_profile=grass_profile, conifer_share=conifer_share, fern_density=fern_density)
         if hamlet := scene.get("hamlet"):
             from r077_residents import street_route
             for structure in hamlet["structures"]:
                 structure["walkFromRoad"] = street_route(hamlet["paths"], hamlet["connection"], structure["approach"])
+        from r077_hamlet import export_houses
+        house_outputs = export_houses(stage, hamlet, public, asset_tooling)
         render_map(shaped, land, stage, hamlet=hamlet)
         bend = render_track_detail(prepared.coarse_tracks, land["lanes"], stage)
         bend["height"] = float(surface.height_at(bend["x"], bend["z"]))
-        report = {**prepared.report, "scene": scene}
+        report = {**prepared.report, "scene": scene, "houseOutputs": house_outputs}
         report["seeds"] = {**report["seeds"], "scenery": vegetation_seed}
         report["reviewBend"] = bend
         parameters = {}
@@ -316,8 +320,10 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         if meadow_budget != DEFAULT_MEADOW_BUDGET:
             parameters["meadowBudget"] = meadow_budget
         if hamlet_size:
-            parameters["hamletSize"] = hamlet_size
+            parameters.update(hamletSize=hamlet_size, houseForm=house_form, houseSeed=house_seed)
             parameters.update(fencedYards=fenced_yards, includeTower=include_tower, includeHut=include_hut)
+        if enable_grown_trees:
+            parameters["grownTrees"] = True
         if woodland_density != 100:
             parameters["woodlandDensity"] = woodland_density
         if shrub_budget:
@@ -340,6 +346,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         report["sha256"] = {name: hashlib.sha256((stage / name).read_bytes()).hexdigest()
                             for name in ("region.glb", "region.png", "track-fit.png", "tracks.json", "terrain.json",
                                          "district.json", "grass-field.json")}
+        for product in house_outputs:
+            report["sha256"].update(product["sha256"])
         (stage / "candidate.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
         for name in (*report["sha256"], "candidate.json"):
             (stage / name).replace(out / name)
@@ -353,6 +361,7 @@ def build_candidate(args):
     prepared = prepare_candidate(args.seed, args.relief_amplitude, args.public)
     report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget,
                                hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,
+                               house_form=args.house_form, house_seed=args.house_seed, enable_grown_trees=args.grown_trees,
                                fenced_yards=args.fenced_yards, include_tower=args.include_tower, include_hut=args.include_hut,
                                grass_profile=grass, conifer_share=args.conifer_share, fern_density=args.fern_density)
     print(f"Built {out} with {len(report['sites'])} workings and {report['verification']['uniqueTrackMetres']} m of haul track")

@@ -16,7 +16,7 @@ class WorkflowWorkerTests(unittest.TestCase):
         base, overlay = Path("base-public"), Path("overlay-public").resolve()
         args = SimpleNamespace(out=Path("protocol-artifacts"), public=base, asset_tooling=Path("asset-tooling"))
         terrain = SimpleNamespace(metrics=lambda: {"terrainSha256": "digest"})
-        published = {"sha256": {"region.glb": "scene"},
+        published = {"houseOutputs": [], "sha256": {"region.glb": "scene"},
                      "scene": {"treeInstances": 15, "understoryInstances": 8, "vergePatchesByAsset": {"flowers-white": 1},
                                "grassSamplesBySpecies": {"short": 2}, "grassFieldTiles": 1}}
         layout = {"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5}
@@ -33,7 +33,7 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertEqual(responses[2]["metrics"]["grassSamplesBySpecies"], {"short": 2})
         prepare.assert_called_once_with(77, 0.5, base)
         publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3,
-                                        hamlet_size=0, woodland_density=100, shrub_budget=0,
+                                        hamlet_size=0, house_form="mixed", house_seed=1402, enable_grown_trees=False, woodland_density=100, shrub_budget=0,
                                         fenced_yards=True, include_tower=True, include_hut=True,
                                         conifer_share=25, fern_density=100, grass_profile=GrassProfile())
 

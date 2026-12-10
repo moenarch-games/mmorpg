@@ -46,6 +46,7 @@ const kits = [
   { key: 'greyhaven.terrain', mode: 'terrainMaterial', script: 'build-greyhaven-terrain.ts',
     recipe: data => ({ layers: { forest: { normalScale: data.forestNormalScale } } }) },
   { key: 'greyhaven-meadow.kit' },
+  { key: 'greyhaven-trees.kit', generatedTrees: true },
 ];
 
 // Paths are relative to the completed run and name archives produced by the kit CLIs.
@@ -56,10 +57,20 @@ export function assetProducts(sources) {
   }));
 }
 
+export function houseProducts(houses = []) {
+  return houses.map(house => {
+    if (!/^house-0[1-3]$/.test(house.id) || house.glb !== house.id + '.glb' || house.recipe !== house.id + '.recipe.json') {
+      throw new Error('Invalid regional house product');
+    }
+    return { key: house.id, archive: house.glb, recipe: house.recipe, sha256: house.sha256[house.glb] };
+  });
+}
+
 // A private release tree overrides only kits rebuilt by this workflow. Other
 // kits resolve to the original fetched files and keep their producer identities.
-export async function prepareAssets(config, out, data, report) {
-  const selected = kits.filter(kit => kit.mode && data[kit.mode] === 'rebuild');
+export async function prepareAssets(config, out, data, report, growth) {
+  const activeKits = kits.filter(kit => !kit.generatedTrees || growth);
+  const selected = activeKits.filter(kit => kit.generatedTrees || (kit.mode && data[kit.mode] === 'rebuild'));
   let publicRoot = config.public;
   if (selected.length) {
     publicRoot = join(out, 'assets', 'public');
@@ -73,21 +84,31 @@ export async function prepareAssets(config, out, data, report) {
     }
   }
   const sources = {};
-  for (const kit of kits) {
+  for (const kit of activeKits) {
     const dir = join(publicRoot, 'scenery', kit.key);
     let built;
     if (selected.includes(kit)) {
       report('Building ' + kit.key + ' with Asset Tooling');
-      const recipe = kit.recipe(data);
       const bundle = join(out, 'assets', kit.key);
       await mkdir(bundle, { recursive: true });
       const recipeFile = join(bundle, 'recipe.json');
-      await save(recipeFile, recipe);
-      const tmp = await mkdtemp(join(bundle, 'tmp-'));
-      try {
-        await command(['bun', join(config.assets, 'scripts', kit.script), '--out', bundle, '--recipe', recipeFile],
-          { cwd: config.assets, env: { ...process.env, TMPDIR: tmp } });
-      } finally { await rm(tmp, { recursive: true, force: true }); }
+      if (kit.generatedTrees) {
+        const settings = { seedOffset: growth.seedOffset, branchAngleMultiplier: growth.branchAngleMultiplier };
+        const settingsFile = join(bundle, 'growth-settings.json');
+        await save(settingsFile, settings);
+        const workspace = join(config.out, '.asset-workspaces', 'greyhaven-trees');
+        await mkdir(workspace, { recursive: true });
+        await command(['flock', join(workspace, '.build.lock'), 'bun', join(import.meta.dir, 'grow-trees.mjs'),
+          config.assets, workspace, settingsFile, bundle], { cwd: config.repo });
+      } else {
+        await save(recipeFile, kit.recipe(data));
+        const tmp = await mkdtemp(join(bundle, 'tmp-'));
+        try {
+          await command(['bun', join(config.assets, 'scripts', kit.script), '--out', bundle, '--recipe', recipeFile],
+            { cwd: config.assets, env: { ...process.env, TMPDIR: tmp } });
+        } finally { await rm(tmp, { recursive: true, force: true }); }
+      }
+      const recipe = JSON.parse(await readFile(recipeFile, 'utf8'));
       const tar = join(bundle, kit.key + '.tar');
       const digest = sha256(await readFile(tar));
       await mkdir(dir);

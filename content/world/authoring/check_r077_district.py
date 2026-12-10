@@ -331,6 +331,19 @@ def main():
     try:
         report = load("candidate.json")
         expected = {"region.glb", "region.png", "track-fit.png", "terrain.json", "tracks.json", "district.json", "grass-field.json"}
+        if "houseOutputs" in report:
+            houses = {row["id"]: row for row in report["scene"].get("hamlet", {}).get("structures", []) if row["kind"] == "house"}
+            products = report["houseOutputs"]
+            require(len(products) == len(houses) and {p["id"] for p in products} == set(houses), "Missing house export")
+            for house in products:
+                key = house["id"]
+                require(key in {"house-01", "house-02", "house-03"} and house["form"] == houses[key]["houseForm"],
+                        "Unexpected house export identity")
+                names = {key + ".glb", key + ".recipe.json"}
+                require(house["glb"] == key + ".glb" and house["recipe"] == key + ".recipe.json"
+                        and set(house["sha256"]) == names, "Unexpected house export files")
+                require(all(house["sha256"][n] == report["sha256"].get(n) for n in names), "Stale house export")
+                expected.update(names)
         require(set(report["sha256"]) == expected, "Manifest does not describe the complete district")
         for name, hexdigest in report["sha256"].items():
             actual = hashlib.sha256((directory / name).read_bytes()).hexdigest()
