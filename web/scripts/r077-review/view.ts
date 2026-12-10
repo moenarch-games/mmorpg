@@ -22,7 +22,7 @@ type GrownTree = { path: string; unscaledHeight: number; seasons: number; leafyS
 type WoodlandShrub = { node: string; species: string; model: string; habitat: string; position: Point; patchPositions?: Point[] };
 type HamletBuilding = HouseSite & { node: string; houseForm?: string; id: string; kind: 'house' | 'hut' | 'tower'; };
 type KitchenGarden = {
-  house: string; center: Point; gate: Point; size: [number, number]; beds: { crops: string[] }[];
+  house: string; center: Point; gate: Point; size: [number, number]; yaw: number; beds: { position: Point; crops: string[] }[];
   walkFromRoad: Point[]; maxGradePercent: number;
 };
 type HayMeadow = {
@@ -146,7 +146,7 @@ async function explore() {
   choices('District', [['Town square','town'],['Town overview','town-overview'],['Cave mouth','mouth'],['Inside the cave','chamber'],['Hill summit','summit']]);
   const hamlet = candidate.scene.hamlet;
   const garden = candidate.scene.kitchenGarden;
-  if (garden) choices('Kitchen garden', [['Vegetable beds', 'garden'], ['Garden gate', 'garden-gate']]);
+  if (garden) choices('Kitchen garden', [['Vegetable beds', 'garden'], ['Cabbage and carrot foliage', 'garden-crops'], ['Garden gate', 'garden-gate']]);
   const gardenWalk = garden && walkingRoute(garden.walkFromRoad);
   const meadow = candidate.scene.hayMeadow;
   const meadowWalk = meadow && walkingRoute(meadow.walkFromRoad);
@@ -439,6 +439,16 @@ async function explore() {
       active = undefined;
       travel.disabled = true;
       travel.textContent = 'Follow haul track';
+      return;
+    }
+    if (select.value === 'garden-crops' && garden?.beds.length) {
+      // From the central aisle, look into the last bed on the right of the gate.
+      const plant = new Vector3(...garden.beds[garden.beds.length - 1]!.position);
+      const offset = new Vector3(-1.36, 1.22, 1.48).applyAxisAngle(new Vector3(0, 1, 0), garden.yaw);
+      place(plant.add(new Vector3(0, .30, 0)), offset);
+      status.textContent = 'Cabbage and carrot foliage · eye-height view';
+      active = undefined;
+      travel.disabled = true;
       return;
     }
     if (garden && gardenWalk && (select.value === 'garden' || select.value === 'garden-gate')) {
