@@ -133,7 +133,7 @@ def terrain_grass_field(surface, ground, grass, profile):
         dz = surface.height_at(x, z + step) - surface.height_at(x, z - step)
         valid &= np.hypot(dx, dz) < 0.24 * (2 * step)
         coverage *= valid[..., None] * max(1, profile.density)
-        packed = np.round(np.minimum(coverage, 1) * 255).astype(np.uint8)
+        packed = np.floor(np.minimum(coverage, 1) * 255 + 0.5).astype(np.uint8)
         if np.any(packed):
             height = np.asarray(surface.height_at(x, z), dtype="<f4")
             tiles.append({"x": x0, "z": z0, "size": size, "samples": len(local),
