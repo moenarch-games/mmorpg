@@ -96,12 +96,14 @@ def _terrain_layer(file):
         raise ValueError(f"Different terrain descriptor for {file}")
     layer, = [row for row in json.loads(data)["layers"]
               if (row["key"], row["variant"]) == (entry["key"], entry["variant"])]
-    return layer["tileMetres"], descriptor["sha256"]
+    return layer, descriptor["sha256"]
 
 
-def _check_bound_materials(scene, nodes, transforms, images, signature, tile):
+def _check_bound_materials(scene, nodes, transforms, images, signature, tile, sampling=None):
     for node in nodes:
         hint = node["extras"]["publishedMaterial"]
+        if hint.get("sampling") != sampling:
+            raise ValueError(f"Different published terrain sampling on {node['name']}")
         if hint.get("projection") != "world-xz" or hint.get("tileMetres") != tile:
             raise ValueError(f"Incorrect projection or repeat distance on {node['name']}")
         world = transforms[id(node)]
@@ -164,12 +166,13 @@ def check_published_models(scene, receipt, public):
                           for mesh in model["meshes"] for primitive in mesh["primitives"]}
             if len(signatures) != 1:
                 raise ValueError(f"Ambiguous source terrain material for {path}")
-            tile, digest = _terrain_layer(file)
+            layer, digest = _terrain_layer(file)
             if source.get("materialDescriptorSha256") != digest or any(
                 n["extras"]["publishedMaterial"].get("descriptorSha256") != digest for n in materials[path]
             ):
                 raise ValueError(f"Different terrain descriptor identity for {path}")
-            _check_bound_materials(scene, materials[path], transforms, images, signatures.pop(), tile)
+            _check_bound_materials(scene, materials[path], transforms, images, signatures.pop(),
+                                   layer["tileMetres"], layer.get("sampling"))
         # Compressed Ranger sources carry no raw position stream. Their rig, primitive
         # structure and texture bindings can still be checked without the producer decoder.
         plain = "EXT_meshopt_compression" not in model.get("extensionsUsed", [])

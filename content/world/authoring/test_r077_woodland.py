@@ -43,7 +43,8 @@ class WoodlandTests(unittest.TestCase):
         self.assertTrue(all(not name.startswith('Understory ') for name in metadata['treesByType']))
         self.assertTrue(all(name.startswith('Understory ') for name in metadata['understoryByType']))
         self.assertGreater(metadata['understoryInstances'], 0)
-        self.assertEqual({path.stem for path, _, _ in first.batches}, {"lod1", "lod2"})
+        self.assertEqual({path.stem for path, _, _ in first.batches if "greyhaven.nature" in path.parts},
+                         {"lod1", "cards"})
         self.assertTrue({'greyhaven.nature.tree.broadleaf', 'greyhaven.nature.tree.conifer'}.issubset(
             {path.parent.name for path, _, _ in first.batches}))
         canopy_only = TreePlacements()

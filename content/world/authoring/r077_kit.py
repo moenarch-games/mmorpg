@@ -70,3 +70,43 @@ def add_kit(scene, surface, grid, land, seed):
     for (bundle, asset, _), batch in zip(SCATTER, placements):
         scene.model_instances(f"scenery/{bundle}/scenes/{asset}/default.gltf", asset, batch)
     return sum(map(len, placements))
+
+
+def add_hill_scrub(scene, triangles, cave, seed):
+    """Anchor weathered outcrops and scrub to the surveyed exterior hill triangles."""
+    rng = np.random.default_rng(seed)
+    cross = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    # Uniform in horizontal area even where the authoring rings converge at the summit.
+    areas = np.maximum(0, cross[:, 1])
+    indices = rng.choice(len(triangles), size=120, p=areas / areas.sum())
+    weights = rng.random((len(indices), 2))
+    reflected = weights.sum(axis=1) > 1
+    weights[reflected] = 1 - weights[reflected]
+    samples = triangles[indices]
+    points = samples[:, 0] + np.sum((samples[:, 1:] - samples[:, :1]) * weights[:, :, None], axis=1)
+    trails = [np.asarray(cave[key])[:, [0, 2]] for key in ("path", "summitPath")]
+    occupied = []
+    batches = [[] for _ in SCATTER]
+    for index, (x, y, z) in zip(indices, points):
+        up = cross[index, 1] / np.linalg.norm(cross[index])
+        if up < 0.53 or np.hypot(x - cave["x"], z - cave["z"]) < 9:
+            continue
+        rock = up < 0.80
+        variant = int(rng.integers(0, 2) if rock else rng.integers(4, 7))
+        scale = rng.uniform(0.31, 0.54) if rock else rng.uniform(0.80, 1.65)
+        radius = SCATTER[variant][2] * scale
+        if not _clear(x, z, trails, 1.35 + radius):
+            continue
+        if any(np.hypot(x - px, z - pz) < 1.4 + radius + pr for px, pz, pr in occupied):
+            continue
+        occupied.append((x, z, radius))
+        # Bed the outcrops across the slope. Shrub stems meet the sampled soil.
+        sink = 0.85 * scale if rock else 0.07 * scale
+        batches[variant].append((x, y - sink, z, rng.uniform(-np.pi, np.pi), scale, scale, scale))
+    counts = {}
+    for (bundle, asset, _), placements in zip(SCATTER, batches):
+        if placements:
+            scene.model_instances(f"scenery/{bundle}/scenes/{asset}/default.gltf",
+                                  f"Hillside / {asset}", placements)
+            counts[asset] = len(placements)
+    return counts

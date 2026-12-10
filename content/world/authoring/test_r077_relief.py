@@ -1,0 +1,58 @@
+"""The nested physical terrain must preserve contacts and change the surrounding hills."""
+
+import unittest
+
+import numpy as np
+
+from r077_relief import refine_relief, verify_relief
+
+
+class ReliefTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        x = z = np.arange(0.0, 410.0, 10.0)
+        zz, xx = np.meshgrid(z, x, indexing="ij")
+        mask = (15 < xx) & (xx < 385) & (15 < zz) & (zz < 385)
+        water = abs(xx - 80) <= 5
+        height = 300 + 18 * np.sin(xx / 58) + 10 * np.cos((zz + 0.3 * xx) / 39)
+        clear = np.zeros_like(mask)
+        cls.coarse = {"x": x, "z": z, "cell": 10.0, "height": height, "mask": mask,
+                      "water": water, "road": clear, "connection": clear, "gateways": {},
+                      "flow": np.where(water, 0.5, 0.004), "rain": np.ones_like(height),
+                      "rings": [[[15, 15], [385, 15], [385, 385], [15, 385]]]}
+        track = [[x0, 200 + np.sin(x0 / 22) * 2.3] for x0 in np.arange(110.3, 309.5, 0.89)]
+        street = [[260, 302, 220], [260, 300, 240]]
+        town = {"buildings": [], "square": {"x": 258, "z": 225, "radius": 8}, "streets": [street]}
+        cave = {"path": [], "summitPath": []}
+        cls.land = {"lanes": [track], "sites": [], "district": {"town": town, "cave": cave},
+                    "cover": np.where(mask, np.where(water, 5, 1), 0)}
+        cls.fine, cls.cover = refine_relief(cls.coarse, cls.land, 77)
+
+    def test_refined_hills_continue_against_exact_routes_banks_and_borders(self):
+        evidence = verify_relief(self.coarse, self.fine, self.land)
+        replay, cover = refine_relief(self.coarse, self.land, 77)
+        np.testing.assert_array_equal(replay["height"], self.fine["height"])
+        np.testing.assert_array_equal(cover, self.cover)
+        self.assertEqual(self.fine["cell"], 5)
+        self.assertEqual(evidence["protectedWalkMaxDeltaMetres"], 0)
+        self.assertGreater(evidence["changedDryAreaM2"], 20_000)
+        self.assertLess(evidence["heightDeltaMetres"][0], -2)
+        self.assertGreater(evidence["heightDeltaMetres"][1], 2)
+
+    def test_invalid_fine_corner_in_a_walk_or_water_lock_is_rejected(self):
+        fine = self.fine.copy()
+        original = self.fine["height_corners"]
+        candidate = original.copy()
+        fine["height_corners"] = candidate
+        # Cuts across the actual path between fine centres despite an untouched height array.
+        candidate[41, 46] += 0.8
+        with self.assertRaisesRegex(ValueError, "protected walking surface"):
+            verify_relief(self.coarse, fine, self.land)
+        candidate[:, :] = original
+        candidate[50, 17] -= 0.65
+        with self.assertRaisesRegex(ValueError, "water, border or halo"):
+            verify_relief(self.coarse, fine, self.land)
+
+
+if __name__ == "__main__":
+    unittest.main()

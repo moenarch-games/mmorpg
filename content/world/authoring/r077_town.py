@@ -178,6 +178,7 @@ def _street(shape, surface, street, width, colour):
     faces = np.stack((np.stack((a, c, b), -1), np.stack((a, d, c), -1)), -2).reshape(-1, 3)
     grain = 0.015 * np.sin(p[:, 0] * 2.3 + p[:, 1] * 1.7)
     shape.add(vertices, faces, (palette + grain[:, None, None]).reshape(-1, 3))
+    return np.broadcast_to([0, 0.93, 1, 0.93, 0], x.shape).ravel()
 
 
 def _square(shape, surface, square):
@@ -208,9 +209,10 @@ def _square(shape, surface, square):
 def add_town(scene, surface, town):
     """Export the town streets, stone square and individual dressed buildings to the scene."""
     ground = Geometry()
-    for i, street in enumerate(town["streets"]):
-        _street(ground, surface, street, 1.72 if i == 0 else 0.87, (0.95, 0.92, 0.88))
-    scene.node("Town streets", ground.mesh(scene, "Town streets"))
+    coverage = [_street(ground, surface, street, 1.72 if i == 0 else 0.87, (0.95, 0.92, 0.88))
+                for i, street in enumerate(town["streets"])]
+    scene.node("Town streets", ground.mesh(scene, "Town streets", alpha=np.concatenate(coverage)),
+               extras={"terrainOverlay": True})
     scene.terrain_material("Town streets", "path")
     square = Geometry()
     _square(square, surface, town["square"])

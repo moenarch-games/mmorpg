@@ -10,7 +10,8 @@ from pathlib import Path
 import numpy as np
 import shapely
 
-from r077_glb import Geometry
+from r077_glb import Geometry, mesh_normals
+from r077_surface import add_ground_overlay
 from r077_tracks import sample_hermite
 
 EXTERIOR_STATIONS = np.array([0, 3, 7, 11, 16, 20, 25, 32, 41, 49])
@@ -335,11 +336,21 @@ def add_cave(scene, surface, cave):
     greenery = np.clip((np.sin(angles)[None, :] ** 2 + temper * 0.16 - 0.23) / 0.48, 0, 1)[..., None]
     outer_colour = (1 - greenery) * np.array([0.49, 0.46, 0.37]) + greenery * np.array([0.43, 0.47, 0.29])
     outer_colour += temper[..., None] * 0.035
-    hill.add(outside.reshape(-1, 3), run_faces(*outside.shape[:2]), outer_colour.reshape(-1, 3))
+    tint = 1 - (1 - outer_colour) * 0.30
+    hill.add(outside.reshape(-1, 3), run_faces(*outside.shape[:2]), tint.reshape(-1, 3))
     rear, faces = rear_cap(surface, outside, mouth, direction)
-    hill.add(rear, faces, (0.38, 0.38, 0.27))
+    hill.add(rear, faces, (0.82, 0.82, 0.78))
     name = f"{cave['id']} hillside"
     scene.node(name, hill.mesh(scene, name))
+    scene.terrain_material(name, "forest")
+    # Mossy grass occupies the gentler crest, fading into the forest at the foot.
+    # Lift only its visual layer; the surveyed overburden supports the climb.
+    vertices = np.asarray(hill.vertices)
+    faces = np.asarray(hill.faces)
+    normals = mesh_normals(vertices, faces)
+    rise = vertices[:, 1] - surface.height_at(vertices[:, 0], vertices[:, 2])
+    coverage = np.clip((rise - 0.5) / 2.5, 0, 1) * np.clip((normals[:, 1] - 0.5) / 0.38, 0, 1)
+    add_ground_overlay(scene, "Summit grass", "grass", vertices, faces, normals, np.asarray(hill.colours), coverage)
 
     path = np.asarray(cave["path"])
     approach = path[:cave["mouthIndex"] + 1]
@@ -350,9 +361,11 @@ def add_cave(scene, surface, cave):
     y[:, 1] = approach[:, 1]
     y[-1] = approach[-1, 1]
     walking.add(np.dstack((strip[..., 0], y, strip[..., 1])).reshape(-1, 3), run_faces(len(approach), 3),
-                np.tile([[0.39, 0.38, 0.30], [0.51, 0.46, 0.36], [0.39, 0.38, 0.30]], (len(approach), 1)))
+                np.tile([[0.84, 0.80, 0.74], [0.96, 0.93, 0.88], [0.84, 0.80, 0.74]], (len(approach), 1)))
     name = f"{cave['id']} approach"
-    scene.node(name, walking.mesh(scene, name))
+    scene.node(name, walking.mesh(scene, name, alpha=np.tile([0.34, 1, 0.34], len(approach))),
+               extras={"terrainOverlay": True})
+    scene.terrain_material(name, "path")
     for module in cave["modules"]:
         x, y, z = module["offset"]
         xz = frame(mouth, direction, x, z)
@@ -362,7 +375,9 @@ def add_cave(scene, surface, cave):
                     rotation=[0, sin(yaw / 2), 0, cos(yaw / 2)])
     add_entrance_rocks(scene, surface, cave, mouth, direction)
     add_survey_fixtures(scene, cave, mouth, direction)
-    add_summit_details(scene, surface, cave, hill_triangles(surface, outside, mouth, direction), direction)
+    support = hill_triangles(surface, outside, mouth, direction)
+    add_summit_details(scene, surface, cave, support, direction)
+    return support
 
 
 def add_entrance_rocks(scene, surface, cave, mouth, direction):
@@ -414,9 +429,11 @@ def add_summit_details(scene, surface, cave, support, direction):
     colours = np.array([[0.46, 0.47, 0.30], [0.57, 0.52, 0.37], [0.63, 0.56, 0.43],
                         [0.57, 0.52, 0.37], [0.46, 0.47, 0.30]])
     trail.add(np.dstack((xz[..., 0], elevation, xz[..., 1])).reshape(-1, 3), run_faces(*xz.shape[:2]),
-              np.tile(colours, (len(points), 1)))
+              np.tile(1 - (1 - colours) * 0.25, (len(points), 1)))
     name = "cave-01 summit footpath"
-    scene.node(name, trail.mesh(scene, name))
+    scene.node(name, trail.mesh(scene, name, alpha=np.tile([0, 0.87, 1, 0.87, 0], len(points))),
+               extras={"terrainOverlay": True})
+    scene.terrain_material(name, "path")
     right = np.array([direction[1], -direction[0]])
     cairn_xz = np.asarray(cave["summit"])[[0, 2]] + right * 1.76 - direction * 0.50
     y = hill_height(surface, support, cairn_xz[None])[0]

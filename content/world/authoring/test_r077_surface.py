@@ -11,13 +11,17 @@ from r077_surface import Surface
 class MeshReader:
     def __init__(self):
         self.parts = {}
+        self.materials = {}
 
-    def mesh(self, name, vertices, faces, colours, material=0):
+    def mesh(self, name, vertices, faces, colours, material=0, *, normals=None, alpha=None):
         self.parts[name] = np.asarray(vertices)[np.asarray(faces, dtype=int)]
         return name
 
-    def node(self, name, mesh):
+    def node(self, name, mesh, **fields):
         pass
+
+    def terrain_material(self, name, layer):
+        self.materials[name] = layer
 
 
 class ClippedReliefTests(unittest.TestCase):

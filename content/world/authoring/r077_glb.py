@@ -14,6 +14,18 @@ def linear(rgb):
     return np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
 
 
+
+def mesh_normals(vertices, faces):
+    p = vertices[faces]
+    cross = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    normals = np.zeros_like(vertices)
+    for column in faces.T:
+        np.add.at(normals, column, cross)
+    lengths = np.linalg.norm(normals, axis=1)
+    normals[lengths == 0] = (0, 1, 0)
+    return normals / np.where(lengths > 0, lengths, 1)[:, None]
+
+
 class Scene:
     """The subset of binary glTF used by the review scene: indexed colours and shared meshes."""
 
@@ -49,7 +61,7 @@ class Scene:
         self.doc["accessors"].append(accessor)
         return len(self.doc["accessors"]) - 1
 
-    def mesh(self, name, vertices, faces, colours, material=0):
+    def mesh(self, name, vertices, faces, colours, material=0, *, normals=None, alpha=None):
         if not len(faces):
             return None
         faces = np.asarray(faces, dtype=np.intp)
@@ -58,16 +70,10 @@ class Scene:
         used, indices = np.unique(faces.ravel(), return_inverse=True)
         positions = vertices[used]
         faces = indices.reshape(-1, 3)
-        p = positions[faces]
-        cross = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
-        normals = np.zeros_like(positions)
-        for column in faces.T:
-            np.add.at(normals, column, cross)
-        lengths = np.linalg.norm(normals, axis=1)
-        normals[lengths == 0] = (0, 1, 0)
-        normals /= np.where(lengths > 0, lengths, 1)[:, None]
+        normals = mesh_normals(positions, faces) if normals is None else normals[used]
         rgb = np.rint(np.clip(linear(colours[used]), 0, 1) * 65535).astype("<u2")
-        rgba = np.c_[rgb, np.full(len(rgb), 65535, dtype="<u2")]
+        opacity = np.full(len(rgb), 65535, dtype="<u2") if alpha is None else (np.clip(alpha[used], 0, 1) * 65535).round().astype("<u2")
+        rgba = np.c_[rgb, opacity]
         primitive = {"attributes": {
             "POSITION": self.accessor(positions, "<f4", "VEC3", 5126, 34962),
             "NORMAL": self.accessor(normals, "<f4", "VEC3", 5126, 34962),
@@ -157,5 +163,5 @@ class Geometry:
     def quad(self, vertices, colour):
         self.add(vertices, [[0, 1, 2], [0, 2, 3]], colour)
 
-    def mesh(self, scene, name):
-        return scene.mesh(name, self.vertices, self.faces, self.colours)
+    def mesh(self, scene, name, **attributes):
+        return scene.mesh(name, self.vertices, self.faces, self.colours, **attributes)

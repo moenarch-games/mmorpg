@@ -5,6 +5,8 @@ import unittest
 import numpy as np
 from shapely import LineString, Point
 
+from r077_scene import add_tracks
+from r077_surface import Surface
 from r077_tracks import fit_tracks, track_taper
 
 
@@ -40,6 +42,28 @@ class TrackTests(unittest.TestCase):
         taper = track_taper(main, {tuple(raw[0])})
         self.assertEqual(taper[0], 0)
         self.assertEqual(taper[-1], 1)
+
+    def test_disturbed_road_fades_at_shoulders_and_ends_but_meets_at_a_junction(self):
+        class TrackSurface:
+            def mesh(self, name, vertices, faces, colours, *, alpha):
+                self.rows = np.array(vertices).reshape(-1, 9, 3)
+                self.cover = alpha.reshape(-1, 9)
+                return 0
+
+            def node(self, name, mesh, **fields):
+                self.fields = fields
+
+        scene = TrackSurface()
+        surface = Surface(self.grid(), None)
+        add_tracks(scene, surface, [[[10, 40], [40, 40]], [[25, 55], [25, 40]]], [])
+        self.assertTrue(scene.fields["extras"]["terrainOverlay"])
+        xy = scene.rows[:, 4][:, [0, 2]]
+        for point, expected in (([10, 40], 0), ([40, 40], 0), ([25, 55], 0), ([25, 40], 1)):
+            at_point = np.all(np.isclose(xy, point), axis=1)
+            self.assertTrue(at_point.any())
+            np.testing.assert_array_equal(scene.cover[at_point, 4], expected)
+        self.assertTrue(np.all(scene.cover[:, [0, -1]] == 0))
+        self.assertTrue(np.any((scene.cover[:, 4] > 0) & (scene.cover[:, 4] < 1)))
 
     def test_acute_merge_does_not_cross_before_the_junction(self):
         x = z = np.arange(-30.0, 291.0, 10.0)

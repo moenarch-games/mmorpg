@@ -29,16 +29,24 @@ class PublishedTerrainMaterialTests(unittest.TestCase):
         self.matrix = np.eye(4)
         self.matrix[:3, 3] = [8, 1, -2]
 
-    def check(self):
+    def check(self, sampling=None):
         self.scene.binary = self.positions.tobytes() + self.uv.tobytes()
         _check_bound_materials(self.scene, [self.node], {id(self.node): self.matrix},
-                               ["normal image digest"], self.signature, 2)
+                               ["normal image digest"], self.signature, 2, sampling)
 
     def test_world_projection_matches_the_measured_repeat_distance(self):
         self.check()
         self.uv[0] = [0, 0]
         with self.assertRaisesRegex(ValueError, "UVs"):
             self.check()
+
+    def test_viewer_sampling_settings_match_the_published_descriptor(self):
+        declared = {"stochastic": "hex", "rotation": "free", "macroMetres": 9}
+        self.node["extras"]["publishedMaterial"]["sampling"] = dict(declared)
+        self.check(declared)
+        self.node["extras"]["publishedMaterial"]["sampling"]["rotation"] = "none"
+        with self.assertRaisesRegex(ValueError, "published terrain sampling"):
+            self.check(declared)
 
     def test_sampler_and_normal_scale_survive_composition(self):
         self.scene.doc["samplers"][0]["wrapT"] = 33071
