@@ -8,9 +8,12 @@
 export type SandboxOpponent = { template: number; level: number; count: number; distance: number; bearing: number };
 export type SandboxGear = "starter" | "standard" | "none";
 export type SandboxBehaviour = "idle" | "spar";
-/** A second player built like an Action Lab character, standing idle or sparring. */
+/**
+ * A second player built like an Action Lab character, standing idle or sparring; `mainHand` a catalog item replacing its
+ * gear's weapon (#1839), absent keeping it.
+ */
 export type SandboxPartner = {
-  className: string; level: number; gear: SandboxGear; behaviour: SandboxBehaviour; distance: number; bearing: number;
+  className: string; level: number; gear: SandboxGear; mainHand?: number; behaviour: SandboxBehaviour; distance: number; bearing: number;
 };
 export type SandboxFight = { opponents: SandboxOpponent[]; partner: SandboxPartner | null };
 /** `LocalZone.sandboxFight()`: the fight, its seed (decimal) and whether a trainee is in the sandbox. */
@@ -71,10 +74,11 @@ export function describeOpponent(opponent: SandboxOpponent, templates: ReadonlyM
   return `${opponent.count} × ${name} (level ${opponent.level}) at ${placement(opponent)}`;
 }
 
-/** "sparring Warden 6 (standard) at 5 m, ahead". */
-export function describePartner(partner: SandboxPartner): string {
+/** "sparring Warden 6 (standard) at 5 m, ahead", with "holding <item>" for a chosen main hand (`items` names it). */
+export function describePartner(partner: SandboxPartner, items: ReadonlyMap<number, string> = new Map()): string {
   const name = partner.className.charAt(0).toUpperCase() + partner.className.slice(1);
-  return `${partner.behaviour === "spar" ? "sparring" : "idle"} ${name} ${partner.level} (${partner.gear}) at ${placement(partner)}`;
+  const held = partner.mainHand ? `, holding ${items.get(partner.mainHand) ?? `item ${partner.mainHand}`}` : "";
+  return `${partner.behaviour === "spar" ? "sparring" : "idle"} ${name} ${partner.level} (${partner.gear}${held}) at ${placement(partner)}`;
 }
 
 function placement({ distance, bearing }: { distance: number; bearing: number }): string {

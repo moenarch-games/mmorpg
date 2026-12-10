@@ -53,6 +53,10 @@ pub struct PartnerDto {
     pub level: u8,
     /// `starter`, `standard` or `none`, as the lab's.
     pub gear: String,
+    /// A main-hand catalog item replacing the gear's (#1839), as the lab's; absent keeps it. The
+    /// partner is equipped through the lab's validated `Equipment::from_slots`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_hand: Option<u32>,
     pub behaviour: Behaviour,
     pub distance: u16,
     pub bearing: i16,
@@ -113,7 +117,13 @@ impl Fight {
 }
 
 fn partner_setup(partner: &PartnerDto) -> Result<LabSetup, String> {
-    LabSetup::parse(&partner.class_name, partner.level, &partner.gear, 0, None)
+    LabSetup::parse(
+        &partner.class_name,
+        partner.level,
+        &partner.gear,
+        partner.main_hand.unwrap_or(0),
+        None,
+    )
 }
 
 /// A sandbox location at `[x, z]` facing `facing`, standing on the floor.
@@ -234,6 +244,31 @@ mod tests {
         let again: Fight = serde_json::from_str(&serde_json::to_string(&fight).unwrap()).unwrap();
         assert_eq!(again, fight);
         assert!(Fight::parse(r#"{"opponents":[],"partner":{"className":"bard","level":1,"gear":"none","behaviour":"idle","distance":500,"bearing":0}}"#).is_err());
+    }
+
+    /// A partner's chosen main hand (#1839) is equipped through the lab's validated equipment:
+    /// a great weapon clears the off hand, and an item no main hand holds is refused.
+    #[test]
+    fn a_partner_holds_its_chosen_main_hand_through_validated_equipment() {
+        use mmorpg_core::{EquipmentSlot, ItemId};
+        let partner = |main_hand: &str| {
+            format!(
+                r#"{{"opponents":[],"partner":{{"className":"warden","level":6,"gear":"standard",{main_hand}"behaviour":"idle","distance":500,"bearing":0}}}}"#
+            )
+        };
+        let maul = Fight::parse(&partner(r#""mainHand":32,"#)).unwrap();
+        let record = partner_record(maul.partner.as_ref().unwrap()).unwrap();
+        assert_eq!(
+            record.equipment.item(EquipmentSlot::MainHand),
+            Some(ItemId::new(32))
+        );
+        assert_eq!(record.equipment.item(EquipmentSlot::OffHand), None);
+        // The Pine Buckler is an off-hand item.
+        let buckler = Fight::parse(&partner(r#""mainHand":5,"#)).unwrap();
+        assert!(partner_record(buckler.partner.as_ref().unwrap()).is_err());
+        // Without one, the gear's own weapon, and the fight round-trips without the field.
+        let own = Fight::parse(&partner("")).unwrap();
+        assert!(!serde_json::to_string(&own).unwrap().contains("mainHand"));
     }
 
     /// A partner behind the south palisade, in the walled pen, could never reach the trainee:
