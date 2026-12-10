@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "greyhaven" / "auth
 from meadow_cover import noise, select_meadow_cover, unit
 
 
-def verge_habitat(grid, land, *, margin=1.6, eaves=0, woodland_routes=None):
+def verge_habitat(grid, land, *, margin=1.6, eaves=0, woodland_routes=None, hillside=False):
     town, cave = land["district"]["town"], land["district"]["cave"]
     yards = [shapely.Polygon(_perimeter(b["x"], b["z"], b["yaw"], b["width"], b["depth"]))
              for b in town["buildings"]]
@@ -36,7 +36,12 @@ def verge_habitat(grid, land, *, margin=1.6, eaves=0, woodland_routes=None):
     plot_zone = plots.convex_hull.buffer(20)
     habitat = shapely.union_all((plot_zone, works.buffer(10), lanes.buffer(7.5)))
     if woodland_routes is not None:
-        habitat = woodland_routes.buffer(WOODLAND_GRASS_REACH).difference(plot_zone.union(works.buffer(10)))
+        other_zones = plot_zone.union(works.buffer(10))
+        if hillside:
+            habitat = shapely.Polygon(outline, holes).difference(
+                other_zones.union(woodland_routes.buffer(WOODLAND_GRASS_REACH + 0.1)))
+        else:
+            habitat = woodland_routes.buffer(WOODLAND_GRASS_REACH).difference(other_zones)
     water_r, water_c = np.where(grid["water"])
     half = grid["cell"] / 2
     x, z = grid["x"][water_c], grid["z"][water_r]
@@ -211,14 +216,13 @@ def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET
         flowers[key] = len(placements)
         scene.model_instances(f"scenery/greyhaven-meadow.kit/scenes/{key}/lod1.gltf",
                               f"Meadow verge / {key}", np.asarray(placements))
-    woodland = None
-    if profile.woodland_cover and profile.density:
-        from r077_woodland_grass import woodland_grass_placements
+    woodland = hillside = hillside_ground = None
+    if (profile.woodland_cover or profile.hillside_cover) and profile.density:
+        from r077_woodland_grass import hillside_grass_placements, woodland_grass_placements
 
         cave = land["district"]["cave"]
         walks = [np.asarray(cave[name])[:, [0, 2]] for name in ("path", "summitPath")]
         routes = shapely.MultiLineString([*land["lanes"], *walks])
-        corridor, _ = verge_habitat(grid, land, margin=0, eaves=1, woodland_routes=routes)
         exclusions = [shapely.Point(x, z).buffer(radius) for x, z, radius in extra_clearings]
         exclusions.extend(shapely.LineString(path).buffer(1.5) for path in extra_paths)
         if cutout := cave.get("terrainCutout"):
@@ -227,10 +231,17 @@ def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET
             exclusions.append(shapely.Polygon(meadow["footprint"]).buffer(0.6))
             if meadow.get("path"):
                 exclusions.append(shapely.LineString(np.asarray(meadow["path"])[:, [0, 2]]).buffer(1.35))
-        corridor = corridor.difference(shapely.union_all(exclusions))
-        woodland = woodland_grass_placements(surface, grid, corridor, routes, canopy, seed, profile)
-    field, counts = terrain_grass_field(surface, ground, batches, profile, woodland=woodland)
+        exclusions = shapely.union_all(exclusions)
+        if profile.woodland_cover:
+            corridor, _ = verge_habitat(grid, land, margin=0, eaves=1, woodland_routes=routes)
+            woodland = woodland_grass_placements(surface, grid, corridor.difference(exclusions), routes, canopy, seed, profile)
+        if profile.hillside_cover:
+            reserve, _ = verge_habitat(grid, land, margin=0, eaves=1, woodland_routes=routes, hillside=True)
+            plants, support, strength = hillside_grass_placements(surface, grid, reserve.difference(exclusions), canopy, seed, profile)
+            hillside = plants, support
+            hillside_ground = support, strength
+    field, counts = terrain_grass_field(surface, ground, batches, profile, woodland=woodland, hillside=hillside)
     if meadow:
         field["meadowSamplesBySpecies"] = {key.rsplit("-", 1)[-1]: len(rows)
                                             for key, rows in meadow_batches.items()}
-    return flowers, field, counts
+    return flowers, field, counts, hillside_ground

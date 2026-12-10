@@ -6,7 +6,7 @@ from collections import Counter
 import numpy as np
 import shapely
 
-from r077_parameters import MAX_WOODLAND_GRASS_SOURCES
+from r077_parameters import MAX_HILLSIDE_GRASS_SOURCES, MAX_WOODLAND_GRASS_GRADE, MAX_WOODLAND_GRASS_SOURCES, WOODLAND_GRASS_REACH
 
 
 def foliage_clearances(scene, district, terrain, tracks, hamlet, *, garden=None, meadow=None):
@@ -110,17 +110,27 @@ def check_grass_field(field, report, terrain, region, obstacles):
     woodland_sources = field.get("woodlandSamplesBySpecies", {})
     if woodland_sources != report["scene"].get("woodlandSamplesBySpecies", {}):
         raise ValueError("Woodland source counts disagree with the receipt")
+    hillside_sources = field.get("hillsideSamplesBySpecies", {})
+    if hillside_sources != report["scene"].get("hillsideSamplesBySpecies", {}):
+        raise ValueError("Hillside source counts disagree with the receipt")
     cover = grass.get("woodlandGrassCover", 0)
     if type(cover) is not int or not 0 <= cover <= 100 or (not cover and woodland_sources):
         raise ValueError("Woodland sources disagree with the grass cover setting")
     woodland_limit = round(MAX_WOODLAND_GRASS_SOURCES * (cover / 100))
-    if (set(sources) - set(species) or (set(meadow_sources) | set(woodland_sources)) - set(species)
+    hillsides = grass.get("hillsideGrassCover", 0)
+    if type(hillsides) is not int or not 0 <= hillsides <= 100 or (not hillsides and hillside_sources):
+        raise ValueError("Hillside sources disagree with the grass cover setting")
+    hillside_limit = round(MAX_HILLSIDE_GRASS_SOURCES * (hillsides / 100))
+    hillside_limit = min(hillside_limit, round(hillside_limit * grass.get("grassDensity", 1)))
+    populations = (meadow_sources, woodland_sources, hillside_sources)
+    if (set(sources) - set(species) or any(set(population) - set(species) for population in populations)
             or any(type(n) is not int or n <= 0 for n in sources.values())
-            or any(type(n) is not int or n <= 0 for population in (meadow_sources, woodland_sources) for n in population.values())
-            or any(meadow_sources.get(key, 0) + woodland_sources.get(key, 0) > sources.get(key, 0) for key in species)
+            or any(type(n) is not int or n <= 0 for population in populations for n in population.values())
+            or any(sum(population.get(key, 0) for population in populations) > sources.get(key, 0) for key in species)
             or sum(meadow_sources.values()) > 6000
             or sum(woodland_sources.values()) > woodland_limit
-            or sum(sources.values()) - sum(meadow_sources.values()) - sum(woodland_sources.values()) + flowers
+            or sum(hillside_sources.values()) > hillside_limit
+            or sum(sources.values()) - sum(sum(population.values()) for population in populations) + flowers
             > settings.get("meadowBudget", 3200)
             or (grass.get("grassDensity") == 0 and (sources or flowers))):
         raise ValueError("Grass field source counts disagree with its workflow budget")
@@ -168,3 +178,41 @@ def check_grass_field(field, report, terrain, region, obstacles):
     if painted - set(sources) or len(tiles) != report["scene"]["grassFieldTiles"]:
         raise ValueError("Grass field channels or tile count disagree with the receipt")
     return f"Checked {len(tiles)} grass tiles against exported terrain and clearances for {sum(sources.values())} source samples."
+
+
+def check_hillside_overlay(scene, report, district, tracks, region, obstacles):
+    """Validate the actual distant grass surface against the exported scene."""
+    name = "Hillside grass openings"
+    if name not in scene.nodes:
+        return None
+    binding = scene.doc["nodes"][scene.nodes[name]].get("extras", {})
+    if (not report["scene"].get("hillsideSamplesBySpecies") or
+            binding.get("publishedScene") != "scenery/greyhaven.terrain/scenes/greyhaven.terrain.grass/default.gltf"):
+        raise ValueError("Hillside surface lacks its grass sources or published material")
+    triangles = scene.triangles(name)
+    if not len(triangles):
+        raise ValueError("Hillside grass surface is empty")
+    normals = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+    if np.any(np.linalg.norm(normals[:, [0, 2]], axis=1) > (MAX_WOODLAND_GRASS_GRADE + 0.001) * normals[:, 1]):
+        raise ValueError("Hillside grass surface crosses a steep terrain face")
+    footprints = shapely.polygons(triangles[:, :, [0, 2]])
+    cave, town = district["cave"], district["town"]
+    routes = shapely.MultiLineString([np.asarray(path)[:, [0, 2]] for path in [*tracks, cave["path"], cave["summitPath"]]])
+    square = shapely.Point(town["x"], town["z"]).buffer(town["square"]["radius"])
+    protected = [square, shapely.Polygon(cave["terrainCutout"])]
+    protected.extend(shapely.Point(site["x"], site["z"]).buffer(site["radius"]) for site in report["sites"])
+    if meadow := report["scene"].get("hayMeadow"):
+        protected.append(shapely.Polygon(meadow["footprint"]))
+    # Exported float32 mesh boundaries and the terrain ring can round to
+    # opposite sides of the same plane. Test them with a millimetre tolerance.
+    habitat = region.difference(shapely.union_all(protected)).buffer(0.001)
+    shapely.prepare(habitat)
+    if not shapely.covers(habitat, footprints).all():
+        raise ValueError("Hillside grass surface leaves its dry region or intersects a protected site")
+    faces, blocks = obstacles.query(footprints, predicate="intersects")
+    # A shared edge with a dry/wet boundary carries no painted area.
+    if np.any(shapely.relate_pattern(footprints[faces], obstacles.geometries[blocks], "T********")):
+        raise ValueError("Hillside grass surface intersects a protected surface")
+    if np.any(shapely.distance(footprints, routes) <= WOODLAND_GRASS_REACH):
+        raise ValueError("Hillside grass surface intersects the route corridor")
+    return f"Checked {len(triangles)} distant grass faces against the region and routes."

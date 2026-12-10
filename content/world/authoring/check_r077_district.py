@@ -15,7 +15,7 @@ import struct
 import numpy as np
 import shapely
 
-from check_r077_foliage import check_grass_field, check_meadow, foliage_clearances, groundcover_instances
+from check_r077_foliage import check_grass_field, check_hillside_overlay, check_meadow, foliage_clearances, groundcover_instances
 from check_r077_shrubs import check_shrubs
 from check_r077_forest_floor import check_forest_floor
 from check_r077_garden import check_garden
@@ -407,6 +407,9 @@ def main():
                                                garden=report["scene"].get("kitchenGarden"), meadow=report["scene"].get("hayMeadow"))
         print(check_meadow(scene, report, region, obstacles))
         print(check_grass_field(load("grass-field.json"), report, terrain["terrain"], region, obstacles))
+        hillside = check_hillside_overlay(scene, report, district, tracks, region, obstacles)
+        if hillside:
+            print(hillside)
         forest_floor = check_forest_floor(scene, report, terrain["terrain"], region, obstacles)
         if forest_floor:
             print(forest_floor)

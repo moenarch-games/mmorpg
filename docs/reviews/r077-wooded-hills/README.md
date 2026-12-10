@@ -169,6 +169,8 @@ Choose **Grass verge** in the regional viewer to inspect the blades up close. Th
 
 Set **Woodland grass cover** on **Plan the grass** to grow irregular drifts outside the haul tracks and cave trails. The control ranges from 0 to 100 and defaults to 0 in existing workflows. The sampler uses the fitted slopes, canopy stems, local rainfall and atlas cover to choose among the same Greyhaven blades. It keeps populated cells within 30 m of those routes and screens all four terrain triangles in each cell. The existing meadow and verge populations keep their own budgets and placement rules.
 
+**Hillside grass cover** grows separate glades beyond the 30 m route corridor. It looks for openings between trees, excludes steep terrain and protected features, and chooses the same Greyhaven blade species by moisture and exposure. The fitted source population also paints the published grass material beneath the glades for distant views. Zero preserves earlier bakes. At 100 in the furnished relief-2 region, the pass adds 12,000 sources and 138,219 distinct half-metre lattice samples. A paired bake found no change to the original coverage or to terrain heights, house and tree placements.
+
 The view below compares 0 and 100 using the [Wooded ridges with forest floor workflow](woodland-floor.workflow.json). The terrain, trail, buildings, canopy and fern kit are the same in both runs. Comparing exported coverage at the same world coordinates found increases at 126,845 half-metre samples, of which 33,436 lie on slopes above the original 13.5° verge limit. The comparison found no increase inside the baked haul-track mesh.
 
 ![The same woodland track with woodland grass cover at zero on the left and 100 on the right](woodland-slopes.jpg)
