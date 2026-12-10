@@ -1431,7 +1431,10 @@ export class WorldView {
   #replicationStage(frame: WorldFrame): void {
     const { source, catalog } = frame.world;
     const receivedProjections = source.advance(this.#holdWorld ? 0 : frame.deltaSeconds);
-    frame.received = receivedProjections;
+    // A frame handed more projections than the rules can still read (a stepped or paused source catching up) reads
+    // only the newest: the older views are gone, and reading one left the world with an error (#1852).
+    const readable = wasm.retainedProjections();
+    frame.received = receivedProjections.length > readable ? receivedProjections.slice(-readable) : receivedProjections;
     profilePhase("simulation");
     const connected = source.linkState() === "connected";
     frame.connected = connected;
@@ -1439,7 +1442,7 @@ export class WorldView {
       this.#resetUnits();
       this.#lastLinkConnected = connected;
     }
-    for (const received of receivedProjections) {
+    for (const received of frame.received) {
       this.#bags.update(received);
       this.#character.update(received);
       this.#loot.update(received);

@@ -58,6 +58,14 @@ extern "C" {
     fn frame(this: &ProjectionArg) -> Option<u32>;
 }
 
+/// How many of the newest projection views the client rules can read (`RETAINED_PROJECTIONS`):
+/// a frame handed more reads only these (#1852).
+#[wasm_bindgen(js_name = retainedProjections)]
+#[must_use]
+pub fn retained_projections() -> u32 {
+    u32::try_from(REMEMBERED_VIEWS).unwrap_or(u32::MAX)
+}
+
 /// How many projections the client rules deserialised from a page object since the page
 /// loaded: none for the views a projection store handed out (`projection-rules` in
 /// `.performance/contract.json`).
