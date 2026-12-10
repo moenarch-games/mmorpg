@@ -71,14 +71,18 @@ impl Harness {
     fn fixtures(&self, quest: &Quest) -> Vec<CharacterRecord> {
         let mut log = QuestLog::default();
         prerequisites(&self.content, quest, &mut log);
-        let all_classes = quest.supplies.iter().any(|supply| !supply.classes.is_empty());
+        let all_classes = quest
+            .supplies
+            .iter()
+            .any(|supply| !supply.classes.is_empty());
         let mut fixtures = Vec::new();
         for (&class, template) in &self.characters {
             let Some(level) = (1..=MAX_PLAYER_LEVEL).find(|&level| {
                 quest.open_to(Some(class), level)
-                    && log.completed.iter().all(|id| {
-                        self.content.quest(*id).unwrap().open_to(Some(class), level)
-                    })
+                    && log
+                        .completed
+                        .iter()
+                        .all(|id| self.content.quest(*id).unwrap().open_to(Some(class), level))
             }) else {
                 continue;
             };
@@ -109,8 +113,8 @@ impl Harness {
                 }
                 let mut record = record.clone();
                 let (x, z) = (x + dx, z + dz);
-                let y = self.content.definition().ground_at(x, z)
-                    + crate::PLAYER_HALF_EXTENTS_UNITS[1];
+                let y =
+                    self.content.definition().ground_at(x, z) + crate::PLAYER_HALF_EXTENTS_UNITS[1];
                 record.location.zone_id = ZONE;
                 record.location.position = [x, y, z];
                 self.zone.admit_character(PLAYER, &record).unwrap();
@@ -244,7 +248,12 @@ fn every_quest_accepts_abandons_and_can_be_accepted_again() {
             // Duplicate accept may be a harmless supply request (#1841), but
             // neither an extra item nor a new quest entry may appear.
             let _ = harness.accept(quest);
-            assert_eq!(harness.record(), accepted, "{}: repeated accept", quest.name);
+            assert_eq!(
+                harness.record(),
+                accepted,
+                "{}: repeated accept",
+                quest.name
+            );
             assert_eq!(harness.abandon(quest), None, "{}: abandon", quest.name);
             let abandoned = harness.record();
             assert!(abandoned.quests.entry(quest.id).is_none(), "{}", quest.name);
@@ -350,7 +359,11 @@ fn every_quest_can_turn_in_each_reward_and_decision_and_cannot_pay_twice() {
                         "{}: copper reward",
                         quest.name
                     );
-                    assert!(quest.techniques().all(|id| after.quests.taught.contains(&id)));
+                    assert!(
+                        quest
+                            .techniques()
+                            .all(|id| after.quests.taught.contains(&id))
+                    );
                     let reward = quest.rewards.choices.get(choice).copied();
                     for &item in &quest.rewards.choices {
                         assert_eq!(
@@ -440,7 +453,10 @@ fn every_talk_objective_advances_when_the_character_reaches_its_npc() {
                 if i < index { earlier.required() } else { 0 }
             });
             harness.beside(&before, npc, quest);
-            assert_eq!(harness.record().quests.entry(quest.id).unwrap().progress[index], 0);
+            assert_eq!(
+                harness.record().quests.entry(quest.id).unwrap().progress[index],
+                0
+            );
             harness.zone.advance_quest_objectives().unwrap();
             let after = harness.record();
             assert_eq!(
