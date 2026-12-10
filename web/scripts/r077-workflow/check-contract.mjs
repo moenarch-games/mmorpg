@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { readR077NodeData } from './catalog.ts';
 import { compileDocument, loadWorkflowTools } from './bake.mjs';
-import { assetProducts } from './native.mjs';
+import { assetProducts, candidateProducts } from './native.mjs';
 
 const repo = resolve(import.meta.dir, '../../..');
 const [editor = resolve(repo, '../workflow-editor'), runner = resolve(repo, '../workflow-runner')] = process.argv.slice(2);
@@ -32,6 +32,9 @@ assert.ok(!beforeShrubs.graph.nodes.some(node => node.kind === 'r077.shrubGrowth
 assert.ok(!beforeShrubs.file.document.edges.some(edge => edge.targetPortId === 'shrubGrowth'));
 assert.equal(compileWith(() => {}).graph.nodes.find(node => node.id === 'shrub-growth').data.spreadMultiplier, 1);
 assert.throws(() => readR077NodeData('r077.hamlet', { houseForm: 'unknown' }), /house form/);
+assert.equal(readR077NodeData('r077.hamlet', {}).houseFloor, 'earth');
+assert.equal(readR077NodeData('r077.hamlet', { houseFloor: 'planks' }).houseFloor, 'planks');
+assert.throws(() => readR077NodeData('r077.hamlet', { houseFloor: 'tiles' }), /interior floor/);
 assert.equal(readR077NodeData('r077.hamlet', {}).houseEntry, 'flush');
 assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'family' }).houseEntry, 'family');
 assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'recessed' }).houseEntry, 'recessed');
@@ -83,6 +86,11 @@ assert.deepEqual(priorMeadow.file.document.nodes.find(node => node.id === 'asset
 assert.ok(!priorMeadow.file.document.edges.some(edge => edge.id === 'retired-card-height'));
 assert.ok(priorMeadow.graph.nodes.some(node => node.id === 'meadow'));
 assert.ok(!priorMeadow.graph.edges.some(edge => edge.id === 'retired-card-height'));
+assert.deepEqual(candidateProducts({}), []);
+assert.deepEqual(candidateProducts({ supportingAssets: { 'outpost-floor.kit': { source: 'rebuilt', archiveSha256: 'floor-hash' } } }), [{
+  key: 'outpost-floor.kit', archive: 'assets/outpost-floor.kit/outpost-floor.kit.tar',
+  recipe: 'assets/outpost-floor.kit/recipe.json', sha256: 'floor-hash',
+}]);
 assert.equal(assetProducts({ 'greyhaven-meadow.kit': { source: 'rebuilt', archiveSha256: 'archived' } })[0].archive,
   'assets/greyhaven-meadow.kit/greyhaven-meadow.kit.tar');
 assert.deepEqual(assetProducts({ 'woodland-bushes.kit': { source: 'rebuilt', archiveSha256: 'shrub-hash' } }), [{

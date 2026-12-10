@@ -33,8 +33,9 @@ export async function offlineDistrict(out, id, products) {
     files.set(product.archive.slice(prefix.length), product.sha256);
     const recipeName = product.recipe.slice(prefix.length);
     files.set(recipeName, candidate.sha256?.[recipeName] ?? null);
-    const source = Object.values(receipt.evidence.results).find(node => node.outputs?.assets?.sources?.[product.key]);
-    const recipe = source?.outputs.assets.sources[product.key].recipe;
+    const recipe = Object.values(receipt.evidence.results)
+      .map(({ outputs }) => outputs?.assets?.sources?.[product.key] ?? outputs?.candidate?.supportingAssets?.[product.key])
+      .find(Boolean)?.recipe;
     if (recipe && !isDeepStrictEqual(JSON.parse(await readFile(join(root, recipeName), 'utf8')), recipe)) {
       throw new Error('Run recipe mismatch: ' + product.key);
     }

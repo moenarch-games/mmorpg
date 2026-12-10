@@ -1,4 +1,4 @@
-import { entranceCamera, exteriorCamera } from './house-camera';
+import { entranceCamera, exteriorCamera, interiorCamera } from './house-camera';
 import { drawHousePlan, type HouseSite } from './house-plan';
 import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
@@ -145,7 +145,10 @@ async function explore() {
   const entrances = new Map([...buildings.values()].filter(({ building }) => building.kind === 'house')
     .map(entry => ['entry-' + entry.building.id, entry] as const));
   if (entrances.size) choices('House entrances', [...entrances].map(([id, entry]) => [entry.label + ' entrance', id]));
-  const selectedBuilding = () => buildings.get(select.value) ?? entrances.get(select.value);
+  const interiors = new Map([...entrances.values()].filter(({ building }) => building.floor?.material === 'planks')
+    .map(entry => ['interior-' + entry.building.id, entry] as const));
+  if (interiors.size) choices('House interiors', [...interiors].map(([id, entry]) => [entry.label + ' interior', id]));
+  const selectedBuilding = () => buildings.get(select.value) ?? entrances.get(select.value) ?? interiors.get(select.value);
   const stand = new Map<string, GrownTree>((candidate.scene.grownTrees ?? []).filter(tree => tree.inspectionStand)
     .map(tree => ['grown-' + tree.model.split('.').at(-1), tree] as const));
   if (stand.size) {
@@ -211,6 +214,7 @@ async function explore() {
     const site = entry.building;
     document.getElementById('house-plan-title')!.textContent = entry.label + ' · footprint';
     document.getElementById('house-plan-key')!.textContent = (site.porchFootprint?.length ? 'Ochre shows the covered porch. ' : '')
+      + (site.floor ? 'The pale timber area shows the fitted boards. ' : '')
       + (site.entry ? 'Blue shows the covered entrance recess. ' : '')
       + 'The dashed walk connects the road (square) to the entrance approach (dot).';
     drawHousePlan(document.querySelector<HTMLCanvasElement>('#house-plan-canvas')!, site);
@@ -426,7 +430,11 @@ async function explore() {
     const hamletView = selectedBuilding();
     if (hamletView) {
       const { building, route, label } = hamletView;
-      if (entrances.has(select.value)) {
+      if (interiors.has(select.value) && building.floor) {
+        const { target, offset } = interiorCamera(building, building.floor);
+        place(target, offset);
+        status.textContent = label + ' · timber floor looking toward the entrance';
+      } else if (entrances.has(select.value)) {
         const { target, offset } = entranceCamera(building, camera.aspect);
         place(target, offset);
         status.textContent = label + (building.entry ? ' · ' + building.entry.depth.toFixed(2) + ' m recessed entrance' : ' · flush entrance');

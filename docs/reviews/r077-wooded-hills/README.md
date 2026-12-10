@@ -30,18 +30,26 @@ Choose a house in **Quarry hamlet**, then **Inspect house footprint** to see its
 
 Choose **House entrances** in the viewpoint menu to inspect the doorway at standing height. **Inspect house footprint** shows the entry recess in blue, the enclosed walls, the work porch where present and the walk from the haul road. In the mixed hamlet the gabled house's door moved 1.00 m back under the existing roof. The exported frame measures 1.20 m wide by 2.20 m high above the threshold, with 1.15 m minimum clearance beside the open leaf. The longhouse retained its previous GLB and placement.
 
+**Interior floor** in **Plan the hamlet** selects **Earth** or **Timber planks**. New regional workflows use planks. Older workflows keep earth until edited. The Outpost planner fits the boards to the inside faces of the walls and follows the turn of a recessed doorway. R077 cuts the rendered terrain under the fitted floor and keeps the outdoor terrain in the entrance recess and work porch. Select a viewpoint under **House interiors** to stand inside a finished house and look across the boards toward its doorway.
+
 **Build the viewer → Shingle variation** saves the timber tone range in the workflow. The default is 0.6. Use the slider in the house view to audition changes from 0 to 100%. The shader uses the published roof mask to identify whole shingles and continues their tone across adjoining bays. Slate keeps its released finish. Generic GLB viewers display the original material.
 
 ![Timber shingles with the published finish and with 60 percent tone variation on the same roof](shingle-variation.jpg)
 
 In a fixed orthographic view of the longhouse at 140 pixels per metre, horizontal luminance correlation one tile apart fell from 1.000 to 0.831. Mean luminance changed by −0.13 on a 0–255 scale. Mean absolute change across the four bay joins was 2.88 levels, compared with 3.02 across interior tile boundaries. The zero-strength render matched the released finish pixel for pixel.
 
-To rebuild one downloaded house, use its recipe and the fetched source bundles. The recipe records the local frame, entrances, part transforms and source digests. Positions are metres and yaw is radians. Choose a new output file for each edit.
+To rebuild one downloaded house, use its recipe and the fetched Outpost kit. The recipe records the local frame, entrances, part transforms and source digests. Positions are metres and yaw is radians. For a planked house, the Studio offline district includes the matching floor bundle in `assets/outpost-floor.kit/`. From the MMORPG checkout, set `district` to the extracted district directory and stage the two kits in a private directory.
 
 ```sh
-uv run content/world/authoring/r077_house_asset.py house-01.recipe.json \
-  --public web/public --asset-tooling ../asset-tooling --out artifacts/house-01.glb
+public=$(mktemp -d)
+mkdir -p "$public/buildings/outpost-floor.kit"
+ln -s "$PWD/web/public/buildings/outpost.kit" "$public/buildings/outpost.kit"
+tar -xf "$district/assets/outpost-floor.kit/outpost-floor.kit.tar" -C "$public/buildings/outpost-floor.kit"
+uv run content/world/authoring/r077_house_asset.py "$district/house-01.recipe.json" \
+  --public "$public" --asset-tooling ../asset-tooling --out artifacts/house-01.glb
 ```
+
+An earth-floor house uses `--public web/public` directly. Choose a new output file for each edit. To regenerate the floor tile itself from the matching Asset Tooling checkout, run `bun scripts/build-outpost-floor.ts --out dist/outpost-floor`. The output includes its archive and source recipe.
 
 **Grow oak and beech** feeds **Prepare assets**. The first bake runs Asset Tooling's seasonal growth, wood surface, foliage, detail levels and texture export for three individuals of each species. This requires the producer's Blender and KTX tools. The Studio keeps the producer's generation workspace under its output directory for subsequent bakes. The seed offset and branching angle multiplier apply relative to each species' recipe. For example, 0.9 takes the oak's 72° branch angle to 64.8°. Foliage and silhouette change with the resulting branch graph. [Asset Tooling tree producer](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/greyhaven-trees.md) · [Self-organizing tree growth research](https://algorithmicbotany.org/papers/selforg.sig2009.html)
 
