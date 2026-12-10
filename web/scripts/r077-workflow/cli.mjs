@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { assetProducts } from './native.mjs';
 import { buildAuthor } from './author.mjs';
 import { bake, compileDocument, loadWorkflowTools, maxDocumentBytes } from './bake.mjs';
 
@@ -44,6 +45,19 @@ async function main() {
   }
 }
 
+async function completedRun(out, id) {
+  const receipt = Bun.file(join(out, 'runs', id, 'workflow.receipt.json'));
+  if (!await receipt.exists()) return undefined;
+  const record = await receipt.json();
+  // Derive served paths from the producer registry. Older local bakes carry the same source receipts.
+  const source = Object.values(record.evidence.results).find(node => node.outputs?.assets?.kind === 'r077.assets');
+  const prefix = '/runs/' + id + '/';
+  const products = assetProducts(source?.outputs.assets.sources).map(product => ({
+    ...product, archive: prefix + product.archive, recipe: prefix + product.recipe,
+  }));
+  return { status: 'succeeded', events: [], viewer: prefix + 'explore.html', receipt: prefix + 'workflow.receipt.json', assetOutputs: products };
+}
+
 function serve(config, tools, author, initial, port) {
   const jobs = new Map();
   let active = false;
@@ -73,13 +87,29 @@ function serve(config, tools, author, initial, port) {
         const job = { status: 'running', events: [] };
         jobs.set(id, job);
         if (jobs.size > 64) jobs.delete(jobs.keys().next().value);
-        void bake(config, tools, author, compiled, id, label => job.events.push(label)).then(() => {
-          Object.assign(job, { status: 'succeeded', viewer: '/runs/' + id + '/explore.html', receipt: '/runs/' + id + '/workflow.receipt.json' });
-        }, error => Object.assign(job, { status: 'failed', error: errorText(error) })).finally(() => { active = false; });
+        void bake(config, tools, author, compiled, id, label => job.events.push(label)).then(async () => {
+          Object.assign(job, await completedRun(config.out, id), { events: job.events });
+        }).catch(error => Object.assign(job, { status: 'failed', error: errorText(error) })).finally(() => { active = false; });
         return json({ id }, 202);
       }
       const poll = /^\/api\/runs\/([\da-f-]{36})$/.exec(url.pathname);
-      if (req.method === 'GET' && poll) return jobs.has(poll[1]) ? json(jobs.get(poll[1])) : json({ error: 'Unknown run' }, 404);
+      if (req.method === 'GET' && poll) {
+        const job = jobs.get(poll[1]) ?? await completedRun(config.out, poll[1]);
+        return job ? json(job) : json({ error: 'Unknown run' }, 404);
+      }
+      const product = /^\/runs\/([\da-f-]{36})\/assets\//.exec(url.pathname);
+      if (req.method === 'GET' && product) {
+        const run = await completedRun(config.out, product[1]);
+        const found = run?.assetOutputs.find(item => [item.archive, item.recipe].includes(url.pathname));
+        if (found) {
+          const relative = url.pathname.slice(('/runs/' + product[1] + '/').length);
+          const file = Bun.file(join(config.out, 'runs', product[1], relative));
+          if (await file.exists()) return new Response(file, { headers: {
+            'Content-Disposition': 'attachment; filename="' + found.key + (url.pathname === found.archive ? '.tar"' : '.recipe.json"'),
+          } });
+        }
+        return json({ error: 'Unknown asset product' }, 404);
+      }
       const asset = /^\/runs\/([\da-f-]{36})\/(explore\.html|workflow\.html|workflow\.json|workflow\.receipt\.json)$/.exec(url.pathname);
       if (req.method === 'GET' && asset) {
         if (asset[2] === 'workflow.html') return Response.redirect(new URL('/studio?run=' + asset[1], server.url));

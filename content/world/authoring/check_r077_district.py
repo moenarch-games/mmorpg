@@ -15,6 +15,7 @@ import struct
 import numpy as np
 import shapely
 
+from check_r077_foliage import check_meadow, foliage_clearances
 from check_r077_shrubs import check_shrubs
 from check_r077_hamlet import check_hamlet
 from check_r077_models import accessor_values, check_published_models
@@ -344,7 +345,9 @@ def main():
         hamlet = check_hamlet(scene, report, district, terrain, tracks, VerticalHits)
         if hamlet:
             print(hamlet)
-        shrubs = check_shrubs(scene, report, district, terrain, tracks)
+        region, obstacles = foliage_clearances(scene, district, terrain, tracks, report["scene"].get("hamlet", {}))
+        print(check_meadow(scene, report, region, obstacles))
+        shrubs = check_shrubs(scene, report, region, obstacles)
         if shrubs:
             print(shrubs)
         if args.public:

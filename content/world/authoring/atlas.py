@@ -2159,7 +2159,7 @@ def main() -> int:
         s.add_argument("--previews", default=None, help="also write compact previews here, e.g. docs/images/world")
         s.add_argument("--checks", action="store_true", help="run the consistency checks during build")
     from r077_parameters import (DEFAULT_MEADOW_BUDGET, DEFAULT_RELIEF_AMPLITUDE, hamlet_size,
-                                 meadow_budget, relief_amplitude, shrub_budget, woodland_density)
+                                 meadow_budget, percentage, relief_amplitude, shrub_budget, woodland_density)
 
     s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
     worker = sub.add_parser("r077-workflow-worker", help="serve the local r077 workflow over JSON lines")
@@ -2178,6 +2178,12 @@ def main() -> int:
     s.add_argument("--include-hut", action=argparse.BooleanOptionalAction, default=True, help="add the working hut")
     s.add_argument("--woodland-density", type=woodland_density, default=100, help="canopy density percentage (0–150, 100 keeps the original population)")
     s.add_argument("--shrub-budget", type=shrub_budget, default=0, help="maximum additional woodland-edge bushes (0–400)")
+    s.add_argument("--conifer-share", type=percentage, default=25, help="conifer percentage threshold in mixed woodland")
+    s.add_argument("--fern-density", type=percentage, default=100, help="percentage of fern patches to keep")
+    s.add_argument("--grass-density", type=float, default=1.0, help="relative verge density (0–2), within the meadow budget")
+    s.add_argument("--grass-mix", choices=["habitat", "short", "tall", "dry", "clumps"], default="habitat")
+    s.add_argument("--flowers-enabled", action=argparse.BooleanOptionalAction, default=True, help="include flowers at suitable sites")
+    s.add_argument("--grass-patch-scale", type=float, default=1.0, help="scale meadow patches (0.5–1.5)")
     s.add_argument("--meadow-budget", type=meadow_budget, default=DEFAULT_MEADOW_BUDGET,
                    help="maximum published meadow patches on verges (default %(default)s)")
     sub.add_parser("seed-regions")

@@ -213,7 +213,8 @@ def add_sites(scene, surface, sites, rng, lanes=()):
 
 def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=DEFAULT_MEADOW_BUDGET,
                 hamlet_size=0, shrub_budget=0, woodland_density=100,
-                fenced_yards=True, include_tower=True, include_hut=True):
+                fenced_yards=True, include_tower=True, include_hut=True,
+                grass_profile=None, conifer_share=25, fern_density=100):
     """Export independently viewable GLB and counts from a candidate raster and site plan."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -251,13 +252,14 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     trees = scatter_woodland(scene, surface, grid, sites, lane_samples, np.random.default_rng(wood_seed),
                              [*town["clearings"], *cave["clearings"]],
                              woodland_density=woodland_density, shrub_budget=shrub_budget,
+                             conifer_share=conifer_share, fern_density=fern_density,
                              extra_clearings=hamlet_clearings,
                              extra_paths=hamlet_paths_xz)
     from r077_kit import add_hill_scrub, add_kit
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=hamlet_clearings, extra_paths=hamlet_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
     from r077_verges import add_verges
-    verges = add_verges(scene, surface, grid, land, seed, budget=meadow_budget,
+    verges = add_verges(scene, surface, grid, land, seed, budget=meadow_budget, profile=grass_profile, public=public,
                         extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz)
     kit = scene.compose(out / "region.glb", public, asset_tooling)
     clips = {}

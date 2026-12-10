@@ -82,6 +82,10 @@ def _draws(doc, roots, images, geometry):
             if geometry is not None:
                 layout = (geometry(primitive["attributes"]["POSITION"], 3),
                           geometry(primitive["indices"], 1) if "indices" in primitive else None)
+                colour = primitive["attributes"].get("COLOR_0")
+                if colour is not None:
+                    components = {"VEC3": 3, "VEC4": 4}[doc["accessors"][colour]["type"]]
+                    layout += (geometry(colour, components),)
             result[(_surface(doc, primitive, images), joints, layout)] += count
     return result
 

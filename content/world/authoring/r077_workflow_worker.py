@@ -8,7 +8,8 @@ import subprocess
 import sys
 
 from r077_candidate import artifact_destination, prepare_candidate, publish_candidate
-from r077_parameters import hamlet_size, meadow_budget, relief_amplitude, shrub_budget, woodland_density
+from r077_groundcover import GrassProfile
+from r077_parameters import hamlet_size, meadow_budget, percentage, relief_amplitude, shrub_budget, woodland_density
 
 
 def _seed(request, key):
@@ -54,7 +55,13 @@ def serve(args, requests, responses):
                                            shrub_budget=shrub_budget(str(request.get("shrubBudget", 0))),
                                            fenced_yards=_include(request, "fencedYards"),
                                            include_tower=_include(request, "includeTower"),
-                                           include_hut=_include(request, "includeHut"))
+                                           include_hut=_include(request, "includeHut"),
+                                           conifer_share=percentage(str(request.get("coniferShare", 25))),
+                                           fern_density=percentage(str(request.get("fernDensity", 100))),
+                                           grass_profile=GrassProfile(density=request.get("grassDensity", 1.0),
+                                                                     mix=request.get("grassMix", "habitat"),
+                                                                     flowers_enabled=_include(request, "flowersEnabled"),
+                                                                     patch_scale=request.get("grassPatchScale", 1.0)))
                 scene = result["scene"]
                 metrics = {"shrubInstances": scene.get("shrubInstances", 0),
                            "hamlet": scene.get("hamlet"), "sha256": result["sha256"], "treeInstances": scene["treeInstances"],

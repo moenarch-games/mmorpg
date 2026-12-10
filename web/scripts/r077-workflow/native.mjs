@@ -46,8 +46,16 @@ const kits = [
   { key: 'greyhaven.terrain', mode: 'terrainMaterial', script: 'build-greyhaven-terrain.ts',
     recipe: data => ({ layers: { forest: { normalScale: data.forestNormalScale } } }) },
   { key: 'greyhaven-meadow.kit', mode: 'meadowKit', script: 'build-greyhaven-meadow.ts',
-    recipe: data => ({ grassTallHeightScale: data.grassTallHeightScale }) },
+    recipe: data => ({ grassTallHeightScale: data.grassTallHeightScale, ...(data.grassDryness ? { grassDryness: data.grassDryness } : {}) }) },
 ];
+
+// Paths are relative to the completed run and name archives produced by the kit CLIs.
+export function assetProducts(sources) {
+  return kits.filter(kit => sources?.[kit.key]?.source === 'rebuilt').map(({ key }) => ({
+    key, archive: `assets/${key}/${key}.tar`, recipe: `assets/${key}/recipe.json`,
+    sha256: sources[key].archiveSha256,
+  }));
+}
 
 // A private release tree overrides only kits rebuilt by this workflow. Other
 // kits resolve to the original fetched files and keep their producer identities.

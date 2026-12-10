@@ -35,3 +35,7 @@ def woodland_density(argument):
 
 def shrub_budget(argument):
     return _integer_in_range(argument, 400)
+
+
+def percentage(argument):
+    return _integer_in_range(argument, 100)
