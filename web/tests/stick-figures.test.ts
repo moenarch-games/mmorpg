@@ -33,11 +33,12 @@ describe("stick figures carry what the zone and the full model carry (#1839)", (
     const zone = wasm.LocalZone.forScenario("sandbox-spar", 0n);
     try {
       const host = sandboxHost(zone)!;
-      // An empty-handed Warden carries nothing, though it strikes as its class's sword.
+      // An empty-handed Warden carries nothing, though it strikes as its class's sword; like every
+      // sandbox fighter it starts combat-ready (#1838).
       host.setFight({ opponents: [], partner: idle({ gear: "none" }) });
       zone.tick();
       const partner = host.state().partner!;
-      expect(hands(zone.hitboxDebug(), partner)).toEqual({ mainHand: null, offHand: null, weaponDrawn: false });
+      expect(hands(zone.hitboxDebug(), partner)).toEqual({ mainHand: null, offHand: null, weaponDrawn: true });
       // A great weapon through the lab's validated equipment takes both hands.
       host.setFight({ opponents: [], partner: idle({ mainHand: 32 }) });
       zone.tick();
