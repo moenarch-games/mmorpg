@@ -878,12 +878,15 @@ impl World {
             .map(|body| (body.id, body.velocity))
             .collect();
         let mut carried = BTreeMap::new();
+        // This diagnostic arm still asks every body that is not rising (#1869).
+        let mut platform_casts = 0;
         for &(platform, displacement) in &platforms {
             for body in self.bodies.values().filter(|body| body.is_moving()) {
-                if body.velocity[1] <= 0.0
-                    && !carried.contains_key(&body.id)
-                    && self.stands_on(body, platform)
-                {
+                if body.velocity[1] > 0.0 || carried.contains_key(&body.id) {
+                    continue;
+                }
+                platform_casts += 1;
+                if self.stands_on(body, platform) {
                     carried.insert(body.id, displacement);
                 }
             }
@@ -1038,6 +1041,7 @@ impl World {
                 .filter(|body| body.is_moving() || body.is_platform())
                 .count(),
             mover_pairs,
+            platform_casts,
         })
     }
 

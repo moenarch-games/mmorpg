@@ -694,6 +694,11 @@ pub struct StepStats {
     /// neighbour counts once per mover, the mover itself included. Asleep and still bodies examine
     /// none.
     pub mover_pairs: usize,
+    /// Support casts that asked whether a moving body stands on a moving platform (#1869, the
+    /// `grounded-reads` operation in `.performance/contract.json`): one per body beside a
+    /// platform that moves this step and not rising, none for the zone's other bodies and none
+    /// while every platform rests.
+    pub platform_casts: usize,
 }
 
 /// How [`World::grounded`] answered its reads since the world was built (#1148, the
