@@ -7,6 +7,7 @@ import sys
 import numpy as np
 import shapely
 
+from r077_groundcover import GRASS_MIXES, GrassProfile, fit_scaled_patches, published_patch_radii
 from r077_parameters import DEFAULT_MEADOW_BUDGET
 from r077_town import _perimeter
 
@@ -15,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "greyhaven" / "auth
 from meadow_cover import noise, select_meadow_cover, unit
 
 
-def verge_habitat(grid, land):
+def verge_habitat(grid, land, *, margin=1.6, eaves=0):
     town, cave = land["district"]["town"], land["district"]["cave"]
     yards = [shapely.Polygon(_perimeter(b["x"], b["z"], b["yaw"], b["width"], b["depth"]))
              for b in town["buildings"]]
@@ -25,7 +26,7 @@ def verge_habitat(grid, land):
     lanes = shapely.MultiLineString(land["lanes"])
     streets = [shapely.LineString(np.asarray(s)[:, [0, 2]]) for s in town["streets"]]
     footpaths = [shapely.LineString(np.asarray(cave[k])[:, [0, 2]]) for k in ("path", "summitPath")]
-    bare = shapely.union_all([plots, square, works, lanes.buffer(2.6), streets[0].buffer(1.95),
+    bare = shapely.union_all([plots.buffer(eaves) if eaves else plots, square, works, lanes.buffer(2.6), streets[0].buffer(1.95),
                               *[s.buffer(1.0) for s in streets[1:]], *[s.buffer(1.15) for s in footpaths],
                               *[shapely.Point(x, z).buffer(r) for x, z, r in cave["clearings"]]])
     outline, *holes = grid["rings"]
@@ -36,15 +37,22 @@ def verge_habitat(grid, land):
     half = grid["cell"] / 2
     x, z = grid["x"][water_c], grid["z"][water_r]
     water = shapely.union_all(shapely.box(x - half, z - half, x + half, z + half))
-    habitat = habitat.intersection(shapely.Polygon(outline, holes)).difference(bare.union(water)).buffer(-1.6)
-    return habitat, plot_zone
+    ground = habitat.intersection(shapely.Polygon(outline, holes)).difference(bare.union(water))
+    return (ground.buffer(-margin) if margin else ground), plot_zone
 
 
 def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET,
-               extra_clearings=(), extra_paths=()):
-    if budget == 0:
+               extra_clearings=(), extra_paths=(), profile=None, public=None):
+    profile = GrassProfile() if profile is None else profile
+    quota = profile.quota(budget)
+    if quota == 0:
         return {}
-    habitat, yards = verge_habitat(grid, land)
+    if profile.patch_scale == 1:
+        habitat, yards = verge_habitat(grid, land)
+    else:
+        # The town lot dimensions describe the walls. The published roofs extend up to one metre beyond.
+        ground, yards = verge_habitat(grid, land, margin=0, eaves=1)
+        habitat = ground.buffer(-1.6)
     if habitat.is_empty:
         return {}
     # Start on a world-anchored lattice. Adjacent runs share the same patch field.
@@ -67,9 +75,11 @@ def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET
         i, j = int(gx[k]), int(gz[k])
         patch = noise(x[k], z[k], 7.5, int(seed))
         dry = dx[k] - dz[k] > 0.09
-        density = max(0.0, patch - 0.22) * (1.45 if in_yard[k] else 0.9)
+        density = profile.probability(max(0.0, patch - 0.22) * (1.45 if in_yard[k] else 0.9))
         pool = ("grass-short", "grass-dry") if dry else ("grass-short", "grass-clump", "grass-tall")
-        flower = in_yard[k] and not dry and patch > 0.74
+        if profile.mix != "habitat":
+            pool = (GRASS_MIXES[profile.mix],)
+        flower = profile.flowers_enabled and in_yard[k] and not dry and patch > 0.74
         candidates.append((i, j, round(x[k] * 100), round(z[k] * 100), density, pool, flower, False))
     # Filter after the shared thinning step to keep all distant placements stable.
     reserve = None
@@ -78,12 +88,19 @@ def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET
         areas.extend(shapely.LineString(path).buffer(3.1) for path in extra_paths)
         reserve = shapely.union_all(areas)
         shapely.prepare(reserve)
+        if profile.patch_scale != 1:
+            yard_reserves = [shapely.Point(x, z).buffer(radius) for x, z, radius in extra_clearings]
+            yard_reserves.extend(shapely.LineString(path).buffer(1.5) for path in extra_paths)
+            ground = ground.difference(shapely.union_all(yard_reserves))
+    patches = select_meadow_cover(candidates, quota, "r077-verge")
+    if profile.patch_scale != 1:
+        patches = fit_scaled_patches(surface, ground, patches, published_patch_radii(public), profile.patch_scale)
     batches = defaultdict(list)
-    for patch in select_meadow_cover(candidates, budget, "r077-verge"):
+    for patch in patches:
         px, _, pz = np.asarray(patch["position"]) / 100
         if reserve is not None and shapely.intersects_xy(reserve, px, pz):
             continue
-        scale = patch["scale"][0] / 1000
+        scale = patch["scale"][0] / 1000 * profile.patch_scale
         batches[patch["asset"]].append([px, float(surface.height_at(px, pz)), pz,
                                         patch["yaw"] * (2 * np.pi / 65536), scale, scale, scale])
     for key, placements in sorted(batches.items()):
