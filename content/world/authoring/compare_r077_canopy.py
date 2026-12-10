@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["numpy>=2", "shapely>=2.1,<3"]
 # ///
-"""Compare two R077 exports of the same district with different settlement tree budgets."""
+"""Compare two R077 exports of the same district with different grown tree budgets."""
 
 import argparse
 from collections import Counter
@@ -53,7 +53,7 @@ def canopy(directory, public):
     return np.asarray(matrices), np.asarray(models), triangle_count
 
 
-def compare(before, after, public):
+def compare(before, after, public, *, route_details=False):
     original, candidate = [json.loads((d / "candidate.json").read_text()) for d in (before, after)]
     if original["sha256"].keys() != candidate["sha256"].keys():
         raise ValueError("The district exports contain different products")
@@ -87,9 +87,13 @@ def compare(before, after, public):
     same = old_models[i] == new_models[j]
     if not np.allclose(old[i[same]], new[j[same]], atol=0.002, rtol=0):
         raise ValueError("A retained model changed transform")
-    promoted = [t for t in candidate["scene"]["grownTrees"] if t.get("settlementFeatures")]
+    promotion_key = "routeDetail" if route_details else "settlementFeatures"
+    previous_stems = {tuple(t["position"][::2]) for t in original["scene"].get("grownTrees", [])
+                      if t.get(promotion_key)}
+    promoted = [t for t in candidate["scene"]["grownTrees"] if t.get(promotion_key)
+                and tuple(t["position"][::2]) not in previous_stems]
     if len(promoted) != int(sum(~same)):
-        raise ValueError("Tree replacement count disagrees with the occupied-place receipt")
+        raise ValueError("Tree replacement count disagrees with the selected promotion receipt")
     if promoted:
         if not np.allclose(old[i[~same], :3, ::2], new[j[~same], :3, ::2], atol=0.002, rtol=0):
             raise ValueError("A replacement changed yaw or horizontal scale")
@@ -100,15 +104,19 @@ def compare(before, after, public):
                     or "greyhaven-trees.kit/" not in new_models[target] or not new_models[target].endswith("/lod1.gltf")
                     or len(matches) != 1 or promoted[matches[0]]["path"] != new_models[target]):
                 raise ValueError("Changed tree is not a recorded replacement of a legacy broadleaf")
+    distribution = ({"placementsByHabitat": dict(Counter(t["routeDetail"]["habitat"] for t in promoted))}
+                    if route_details else
+                    {"placementsByPlace": dict(Counter(place for t in promoted for place in t["settlementFeatures"]))})
     return {"stems": len(old), "retainedModels": int(sum(same)), "replacedBroadleaves": int(sum(~same)),
             "instancedTreeTrianglesBeforeCulling": {"baseline": original_triangles, "candidate": candidate_triangles},
-            "placementsByPlace": dict(Counter(place for t in promoted for place in t["settlementFeatures"]))}
+            **distribution}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("baseline", type=Path, help="district with the occupied-place tree budget at zero")
+    parser.add_argument("baseline", type=Path, help="district with the lower tree promotion budget")
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--public", type=Path, required=True, help="staged producer assets used by both districts")
+    parser.add_argument("--route-details", action="store_true", help="compare roadside broadleaf upgrades")
     args = parser.parse_args()
-    print(json.dumps(compare(args.baseline, args.candidate, args.public), indent=2))
+    print(json.dumps(compare(args.baseline, args.candidate, args.public, route_details=args.route_details), indent=2))

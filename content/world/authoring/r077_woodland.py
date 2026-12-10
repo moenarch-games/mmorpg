@@ -8,14 +8,13 @@ from pathlib import Path
 import numpy as np
 import shapely
 
+from r077_broadleaves import GROWN_VARIANTS, plan_broadleaves
 from r077_conifers import CONIFER_KIT, plan_conifers
 from r077_forest_floor import scatter_forest_floor
-from r077_parameters import MAX_CONIFER_DETAIL, MAX_FOREST_FLOOR
+from r077_parameters import MAX_BROADLEAF_DETAIL, MAX_CONIFER_DETAIL, MAX_FOREST_FLOOR
 from r077_kit import SCATTER
 from r077_shrubs import KIT as SHRUB_KIT, shrub_habitat
 
-
-GROWN_VARIANTS = ("oak", "oak-2", "oak-3", "beech", "beech-2", "beech-3")
 
 BUSHES = tuple(item for item in SCATTER if item[1].startswith("greyhaven.nature.bush."))
 
@@ -58,6 +57,7 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                      shrub_radii=None, shrub_specimens=None, meadow_reservation=None,
                      settlement_features=None, settlement_tree_budget=0,
                      conifer_specimens=None, conifer_budget=0, grown_conifers=None,
+                     broadleaf_budget=0,
                      forest_floor_budget=0, forest_floor_bounds=None, forest_floor_specimens=None,
                      retained_canopy=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
@@ -74,10 +74,15 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         raise ValueError(f"conifer_budget must be an integer from 0 to {MAX_CONIFER_DETAIL}")
     if conifer_budget and not conifer_specimens:
         raise ValueError("conifer_budget requires published Greyhaven pine specimens")
+    if type(broadleaf_budget) is not int or not 0 <= broadleaf_budget <= MAX_BROADLEAF_DETAIL:
+        raise ValueError(f"broadleaf_budget must be an integer from 0 to {MAX_BROADLEAF_DETAIL}")
+    if broadleaf_budget and (grown_trees is None or not grown_specimens):
+        raise ValueError("Connect Grow oak and beech to Prepare assets for detailed broadleaves")
     if type(forest_floor_budget) is not int or not 0 <= forest_floor_budget <= MAX_FOREST_FLOOR:
         raise ValueError(f"forest_floor_budget must be an integer from 0 to {MAX_FOREST_FLOOR}")
     if forest_floor_budget and not forest_floor_bounds:
         raise ValueError("forest_floor_budget requires published Greyhaven forest-floor bounds")
+    occupied_features = settlement_features or {}
     settlement_features = settlement_features if settlement_tree_budget and grown_trees is not None else None
     # The input samples are at metre intervals. A tile and its neighbours cover the
     # entire close-range LOD corridor without scanning every route for every tree.
@@ -275,10 +280,34 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             radius = choice["crownRadius"]
             if outside_hamlet(cx, cz, radius) and (meadow_reservation is None or clear_of_meadow(cx, cz, radius)):
                 conifers[cx, cz] = choice
+    route_broadleaves = {}
+    if broadleaf_budget:
+        ordinary = [
+            row for (name, family, lod), values in placed.items()
+            if lod == "lod1" and name in ("Broadleaf", "Conifer")
+            for row in values if (row[0], row[2]) not in forest and (row[0], row[2]) not in settlement
+            and not _is_conifer(family, mixed_rolls.get((row[0], row[2])), conifer_share)
+        ]
+
+        def crown_fit(rows, radii):
+            x, z = rows[:, 0], rows[:, 2]
+            safe = _dry_crowns(surface, grid, outline, x, z, radii) & outside_hamlet(x, z, radii)
+            for cx, cz, resource_radius in protected:
+                safe &= np.hypot(x - cx, z - cz) >= resource_radius + radii
+            points = shapely.points(x, z)
+            for shape, _ in occupied_features.values():
+                safe &= shapely.distance(points, shape) > radii
+            if meadow_reservation is not None:
+                safe &= clear_of_meadow(x, z, radii)
+            return safe
+
+        route_broadleaves = plan_broadleaves(
+            surface, grid, ordinary, lane_samples, grown_specimens, broadleaf_budget, crown_fit,
+        )
     counts.update(_emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share,
                                      stand=stand, forest=forest, grown_trees=grown_trees,
                                      grown_specimens=grown_specimens, settlement=settlement,
-                                     conifers=conifers, grown_conifers=grown_conifers))
+                                     conifers=conifers, grown_conifers=grown_conifers, route_broadleaves=route_broadleaves))
     floor_canopy = None if not forest_floor_budget and retained_canopy is None else (
         retained_canopy if retained_canopy is not None else [])
     if floor_canopy is not None:
@@ -382,7 +411,7 @@ def _is_conifer(family, mixed_roll, share):
 
 def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, prefix="", *,
                        stand=None, forest=None, grown_trees=None, grown_specimens=None,
-                       settlement=None, conifers=None, grown_conifers=None):
+                       settlement=None, conifers=None, grown_conifers=None, route_broadleaves=None):
     if mixed_rolls:
         # Keep the existing batch ranks for thinning and shrub anchors. Only change
         # the source model, after the transforms and exclusions are already settled.
@@ -400,6 +429,7 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
     stand = stand or {}
     forest = forest or {}
     settlement = settlement or {}
+    route_broadleaves = route_broadleaves or {}
     grown_specimens = grown_specimens or {}
     grown = defaultdict(list)
     planted_conifers = defaultdict(list)
@@ -414,15 +444,18 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
             for i, row in enumerate(values):
                 point = (row[0], row[2])
                 variant, features = settlement.get(point, (None, ()))
+                route = route_broadleaves.get(point)
                 in_stand = lod == "lod1" and point in stand
                 if lod == "lod1":
                     variant = forest.get(point, variant)
+                if route is not None:
+                    variant = route["variant"]
                 if variant is None:
                     continue
                 keep[i] = False
                 specimen = row.copy()
                 specimen[5] = specimen[4]
-                grown[variant, "default" if in_stand else "lod1"].append((specimen, in_stand, features))
+                grown[variant, "default" if in_stand else "lod1"].append((specimen, in_stand, features, route))
         if conifers and family == "conifer":
             for i, row in enumerate(values):
                 choice = conifers.get((row[0], row[2]))
@@ -450,7 +483,7 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
         scene.model_instances(path, f"{name} / {lod}", np.asarray(rows))
         counts[name] += len(rows)
     for (variant, lod), entries in sorted(grown.items()):
-        values = np.asarray([row for row, _, _ in entries])
+        values = np.asarray([row for row, _, _, _ in entries])
         key = f"greyhaven-trees.kit.{variant}"
         path = f"scenery/greyhaven-trees.kit/scenes/{key}/{lod}.gltf"
         scene.model_instances(path, f"Grown {variant} / {lod}", values)
@@ -461,8 +494,10 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
                                 "scale": row[4:7].tolist(), "inspectionStand": in_stand,
                                 **{key: value for key, value in grown_specimens.get(variant, {}).items()
                                    if key not in ("crownRadius", "crownBounds")},
-                                **({"settlementFeatures": list(features)} if features else {})}
-                               for row, in_stand, features in entries)
+                                **({"settlementFeatures": list(features)} if features else {}),
+                                **({"routeDetail": {"distance": route["routeDistance"], "habitat": route["habitat"]}}
+                                   if route else {})}
+                               for row, in_stand, features, route in entries)
     return counts
 
 

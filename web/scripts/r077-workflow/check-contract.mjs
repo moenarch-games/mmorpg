@@ -23,6 +23,9 @@ assert.equal(readR077NodeData(woodland.kind, oldWoodland).settlementTreeBudget, 
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).coniferDetailBudget, 0);
 assert.equal(readR077NodeData(woodland.kind, { ...oldWoodland, coniferDetailBudget: 32 }).coniferDetailBudget, 32);
 assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, coniferDetailBudget: 65 }), /Detailed conifers near routes/);
+assert.equal(readR077NodeData(woodland.kind, oldWoodland).broadleafDetailBudget, 0);
+assert.equal(readR077NodeData(woodland.kind, { ...oldWoodland, broadleafDetailBudget: 128 }).broadleafDetailBudget, 128);
+assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, broadleafDetailBudget: 193 }), /Detailed broadleaves near routes/);
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).forestFloorBudget, 0);
 assert.equal(readR077NodeData(woodland.kind, { ...oldWoodland, forestFloorBudget: 1200 }).forestFloorBudget, 1200);
 assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, forestFloorBudget: 2401 }), /Forest-floor patch budget/);
