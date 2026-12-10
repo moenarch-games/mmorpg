@@ -34,10 +34,18 @@ pub struct HitBody {
     pub volumes: Vec<HitVolume>,
     /// Radians, as a strike's.
     pub facing: f32,
-    /// A player's weapon family (`sword`, `spear`, `twohanded`, …); null for other units.
-    pub weapon: Option<String>,
-    /// Whether a player carries an off-hand shield.
-    pub shield: bool,
+    /// A player's hands and weapon mode as the zone holds them (#1839); null for other units.
+    pub carried: Option<HitCarried>,
+}
+
+/// A player's actual hands (#1839): its main- and off-hand catalog item IDs, null for an empty
+/// hand (never a class stand-in), and whether its weapon is drawn.
+#[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct HitCarried {
+    pub main_hand: Option<u32>,
+    pub off_hand: Option<u32>,
+    pub weapon_drawn: bool,
 }
 
 /// A basic strike while it winds up: its weapon's slash, or a jumping strike's sector from the
@@ -149,10 +157,11 @@ pub fn of(debug: &mmorpg_core::HitboxDebug) -> HitboxView {
                         })
                         .collect(),
                     facing: radians(body.facing),
-                    weapon: body
-                        .weapon
-                        .map(|family| format!("{family:?}").to_lowercase()),
-                    shield: body.shield,
+                    carried: body.carried.map(|carried| HitCarried {
+                        main_hand: carried.main_hand.map(mmorpg_core::ItemId::get),
+                        off_hand: carried.off_hand.map(mmorpg_core::ItemId::get),
+                        weapon_drawn: carried.weapon_drawn,
+                    }),
                 }
             })
             .collect(),
