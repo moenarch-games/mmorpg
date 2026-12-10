@@ -286,7 +286,7 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                       hamlet_size=0, woodland_density=100, shrub_budget=0, settlement_tree_budget=0,
                       house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush", house_floor="earth", enable_grown_trees=False,
                       fenced_yards=True, include_tower=True, include_hut=True,
-                      grass_profile=GrassProfile(), conifer_share=25, conifer_budget=0, fern_density=100,
+                      grass_profile=GrassProfile(), conifer_share=25, conifer_budget=0, fern_density=100, forest_floor_budget=0,
                       enable_grown_shrubs=False, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
                       hay_meadow=False, haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE,
                       mown_percent=DEFAULT_MOWN_PERCENT, haystack_source="published", garden_crop_seed=DEFAULT_CROP_SEED):
@@ -307,7 +307,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                             house_form=house_form, house_seed=house_seed, house_roof=house_roof, house_attachment=house_attachment, house_entry=house_entry,
                             house_floor=house_floor, enable_grown_trees=enable_grown_trees, settlement_tree_budget=settlement_tree_budget,
                             fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut,
-                            grass_profile=grass_profile, conifer_share=conifer_share, conifer_budget=conifer_budget, fern_density=fern_density,
+                            grass_profile=grass_profile, conifer_share=conifer_share, conifer_budget=conifer_budget,
+                            fern_density=fern_density, forest_floor_budget=forest_floor_budget,
                             enable_grown_shrubs=enable_grown_shrubs, kitchen_garden=kitchen_garden, garden_beds=garden_beds,
                             garden_bed_source=garden_bed_source,
                             hay_meadow=hay_meadow, haystacks=haystacks, meadow_size=meadow_size, mown_percent=mown_percent,
@@ -365,6 +366,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
             parameters["coniferDetailBudget"] = conifer_budget
         if fern_density != 100:
             parameters["fernDensity"] = fern_density
+        if forest_floor_budget:
+            parameters["forestFloorBudget"] = forest_floor_budget
         if parameters:
             report["parameters"] = parameters
         district = land["district"]
@@ -396,7 +399,8 @@ def build_candidate(args):
                                house_form=args.house_form, house_seed=args.house_seed, house_roof=args.house_roof, house_attachment=args.house_attachment, house_entry=args.house_entry,
                                house_floor=args.house_floor, enable_grown_trees=args.grown_trees, settlement_tree_budget=args.settlement_tree_budget,
                                fenced_yards=args.fenced_yards, include_tower=args.include_tower, include_hut=args.include_hut,
-                               grass_profile=grass, conifer_share=args.conifer_share, conifer_budget=args.conifer_detail_budget, fern_density=args.fern_density,
+                               grass_profile=grass, conifer_share=args.conifer_share, conifer_budget=args.conifer_detail_budget,
+                               fern_density=args.fern_density, forest_floor_budget=args.forest_floor_budget,
                                enable_grown_shrubs=args.grown_shrubs, kitchen_garden=args.kitchen_garden, garden_beds=args.garden_beds,
                                hay_meadow=args.hay_meadow, haystacks=args.haystacks, meadow_size=args.meadow_size, mown_percent=args.mown_percent)
     print(f"Built {out} with {len(report['sites'])} workings and {report['verification']['uniqueTrackMetres']} m of haul track")
