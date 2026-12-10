@@ -9,9 +9,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use crate::{
     CharacterId, CharacterRecord, ClassChoice, DepthsRecord, EntityRef, ErrorCode, Inventory,
-    MAX_PLAYER_LEVEL, MAX_QUEST_OBJECTIVES, NpcId, PlayerClass, Quest, QuestEntry, QuestId, QuestLog,
-    QuestObjective, Sex, ZoneContent, ZoneId, ZoneSimulation, greyhaven_vale,
-    quest::QuestRequest,
+    MAX_PLAYER_LEVEL, MAX_QUEST_OBJECTIVES, NpcId, PlayerClass, Quest, QuestEntry, QuestLog,
+    QuestObjective, Sex, ZoneContent, ZoneId, ZoneSimulation, greyhaven_vale, quest::QuestRequest,
 };
 use strum::VariantArray;
 
@@ -323,6 +322,13 @@ fn every_quest_can_turn_in_each_reward_and_decision_and_cannot_pay_twice() {
                     harness.beside(&ready, quest.ender, quest);
                     let before = harness.record();
                     assert_eq!(
+                        harness.complete(quest, u8::MAX),
+                        Some(ErrorCode::InvalidQuest),
+                        "{}: invalid reward selection",
+                        quest.name
+                    );
+                    assert_eq!(harness.record(), before, "{}", quest.name);
+                    assert_eq!(
                         harness.complete(quest, choice as u8),
                         None,
                         "{}: decision {decision}, reward {choice}",
@@ -416,6 +422,33 @@ fn every_use_item_objective_requires_the_item_and_can_advance_with_it() {
             assert_eq!(after.inventory.count(item), 0, "{}", quest.name);
             let progress = after.quests.entry(quest.id).unwrap().progress;
             assert_eq!(progress[index], objective.required(), "{}", quest.name);
+        }
+    }
+}
+
+#[test]
+fn every_talk_objective_advances_when_the_character_reaches_its_npc() {
+    let mut harness = Harness::new();
+    let content = Arc::clone(&harness.content);
+    for quest in content.quests() {
+        for (index, objective) in quest.objectives.iter().enumerate() {
+            let QuestObjective::Talk { npc } = *objective else {
+                continue;
+            };
+            let base = harness.fixtures(quest).remove(0);
+            let before = active(&base, quest, 1, |i, earlier| {
+                if i < index { earlier.required() } else { 0 }
+            });
+            harness.beside(&before, npc, quest);
+            assert_eq!(harness.record().quests.entry(quest.id).unwrap().progress[index], 0);
+            harness.zone.advance_quest_objectives().unwrap();
+            let after = harness.record();
+            assert_eq!(
+                after.quests.entry(quest.id).unwrap().progress[index],
+                objective.required(),
+                "{}: talk",
+                quest.name
+            );
         }
     }
 }
