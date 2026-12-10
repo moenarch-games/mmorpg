@@ -7,6 +7,7 @@ import sys
 import numpy as np
 import shapely
 
+from r077_parameters import DEFAULT_MEADOW_BUDGET
 from r077_town import _perimeter
 
 # Greyhaven's ordinary ground-dressing authoring scripts are standalone Python files.
@@ -39,7 +40,9 @@ def verge_habitat(grid, land):
     return habitat, plot_zone
 
 
-def add_verges(scene, surface, grid, land, seed):
+def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET):
+    if budget == 0:
+        return {}
     habitat, yards = verge_habitat(grid, land)
     if habitat.is_empty:
         return {}
@@ -68,7 +71,7 @@ def add_verges(scene, surface, grid, land, seed):
         flower = in_yard[k] and not dry and patch > 0.74
         candidates.append((i, j, round(x[k] * 100), round(z[k] * 100), density, pool, flower, False))
     batches = defaultdict(list)
-    for patch in select_meadow_cover(candidates, 3200, "r077-verge"):
+    for patch in select_meadow_cover(candidates, budget, "r077-verge"):
         px, _, pz = np.asarray(patch["position"]) / 100
         scale = patch["scale"][0] / 1000
         batches[patch["asset"]].append([px, float(surface.height_at(px, pz)), pz,

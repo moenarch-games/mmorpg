@@ -1,0 +1,69 @@
+"""JSON-lines host adapter for the existing terrain and dressing stages."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+from r077_candidate import artifact_destination, prepare_candidate, publish_candidate
+from r077_parameters import meadow_budget, relief_amplitude
+
+
+def _seed(request, key):
+    value = request[key]
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{key} must be a non-negative integer")
+    return value
+
+
+def serve(args, requests, responses):
+    out = artifact_destination(args.out)
+    terrain = None
+    for line in requests:
+        try:
+            request = json.loads(line)
+            if not isinstance(request, dict):
+                raise ValueError("Expected a JSON object request")
+            kind = request.get("kind")
+            if kind == "terrain":
+                terrain = None
+                raw_amplitude = request["reliefAmplitude"]
+                if type(raw_amplitude) not in (int, float):
+                    raise ValueError("reliefAmplitude must be a number")
+                amplitude = relief_amplitude(raw_amplitude)
+                terrain = prepare_candidate(_seed(request, "worksSeed"), amplitude, args.public)
+                metrics = terrain.metrics()
+            elif kind == "dress":
+                if terrain is None:
+                    raise ValueError("Prepare terrain before dressing the scene")
+                public = Path(request["public"]).resolve()
+                budget = meadow_budget(str(request["meadowBudget"]))
+                result = publish_candidate(terrain, out, public, args.asset_tooling,
+                                           _seed(request, "vegetationSeed"), budget)
+                scene = result["scene"]
+                metrics = {"sha256": result["sha256"], "treeInstances": scene["treeInstances"],
+                           "understoryInstances": scene["understoryInstances"],
+                           "vergePatchesByAsset": scene["vergePatchesByAsset"],
+                           "meadowPatches": sum(scene["vergePatchesByAsset"].values())}
+            else:
+                raise ValueError("Unknown r077 workflow stage")
+            response = {"ok": True, "metrics": metrics}
+        except (argparse.ArgumentTypeError, KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError) as error:
+            response = {"ok": False, "error": str(error)}
+        print(json.dumps(response, separators=(",", ":"), allow_nan=False), file=responses, flush=True)
+    return 0
+
+
+def run_worker(args):
+    # Keep stdout exclusively for replies, even if a nested Bun subprocess prints status.
+    sys.stdout.flush()
+    descriptor = sys.stdout.fileno()
+    with os.fdopen(os.dup(descriptor), "w", encoding="utf-8") as responses:
+        os.dup2(sys.stderr.fileno(), descriptor)
+        try:
+            return serve(args, sys.stdin, responses)
+        finally:
+            sys.stdout.flush()
+            os.dup2(responses.fileno(), descriptor)

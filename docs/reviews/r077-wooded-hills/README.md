@@ -8,6 +8,35 @@ A small working town stands on one of those tracks. Four houses, a forge, a stor
 
 ![Houses, workshops and residents around the stone square](town.jpg)
 
+## Edit and regenerate r077
+
+The regional workflow opens in the shared Workflow Editor. It contains two editable numbers and five executable stages. Survey terrain generates the 5 m surface. Prepare assets reads the fetched releases or runs the Greyhaven producers. Dress the district consumes both results. Verify the district checks the exported geometry and its source assets before Build the viewer publishes the scene.
+
+Place the MMORPG, Asset Tooling, Workflow Editor and Workflow Runner checkouts alongside each other. Use the Asset Tooling version from [the companion PR](https://github.com/moritzbrantner/asset-tooling/pull/1090). From the MMORPG repository, prepare the dependencies and start the local studio.
+
+```sh
+scripts/fetch-bundles.sh
+bun install --cwd web --frozen-lockfile
+(cd ../asset-tooling && bun install --frozen-lockfile)
+(cd ../workflow-editor && bun install --frozen-lockfile && bun run build && bun run example:build)
+(cd ../workflow-runner && bun install --frozen-lockfile && bun run build)
+bun web/scripts/r077-workflow/cli.mjs studio
+```
+
+Open the printed local address. Select **Relief amplitude** or **Meadow budget**, edit **Value** in the inspector and choose **Bake district**. A connected number supplies the corresponding stage input. Disconnect it to use the setting on the stage itself. Survey terrain also exposes the workings seed. Dress the district exposes the vegetation seed. Choose **Save workflow** to keep your graph, including its wiring. **Open workflow** restores it.
+
+Under **Prepare assets**, select **Rebuild from the material recipe** to edit the forest normal scale or **Rebuild from the meadow recipe** to edit tall-grass height. The studio calls the original Asset Tooling builders, records each recipe and composes their outputs with the other fetched assets. Kit rebuilds require the producer’s source files and local build tools. See the [terrain producer](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/greyhaven-terrain.md) and [meadow producer](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/greyhaven-meadow.md).
+
+Each successful run has its own directory under `artifacts/r077-studio/runs`. Open **Open regional viewer** for the scene or **Open run receipt** for resolved parameters, repository revisions, timings, kit and artifact digests, and the independent district checks. The viewer’s **Edit generation workflow** link returns to the graph used to build it. Copied together, `explore.html` and `workflow.html` also work offline. The offline editor saves graphs for a workstation with the generator installed.
+
+Replay a saved graph headlessly with the same compiler, runner and producers. Use `--asset-tooling`, `--workflow-editor` and `--workflow-runner` when the checkouts have other locations.
+
+```sh
+bun web/scripts/r077-workflow/cli.mjs bake --workflow r077.workflow.json
+```
+
+The default graph reproduced all seven district artifacts byte for byte. An edited graph with relief 0.55, meadow budget 900, forest normal scale 0.35 and tall-grass scale 1.38 rebuilt both kits. The dry-ground slope at the 90th percentile measured 16.65° and the district contained 900 meadow patches. The town layout, haul routes and 3.24 m minimum cave headroom matched the default build.
+
 ## Explore the outdoor beta
 
 Run from the MMORPG repository with an Asset Tooling checkout alongside it. The composer comes from [Asset Tooling #1090](https://github.com/moritzbrantner/asset-tooling/pull/1090). The game’s bundle fetcher retrieves the published models and matching animation libraries.

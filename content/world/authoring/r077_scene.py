@@ -12,6 +12,7 @@ import numpy as np
 import shapely
 
 from r077_glb import Geometry, Scene
+from r077_parameters import DEFAULT_MEADOW_BUDGET
 from r077_surface import Surface
 from r077_tracks import TRACK_HALF_WIDTH, sample_hermite, track_taper
 
@@ -339,7 +340,7 @@ def woodland_metadata(counts):
             "understoryInstances": sum(understory.values()), "understoryByType": understory}
 
 
-def build_scene(grid, land, seed, out, public, asset_tooling):
+def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=DEFAULT_MEADOW_BUDGET):
     """Export independently viewable GLB and counts from a candidate raster and site plan."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -370,7 +371,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling):
     scatter = add_kit(scene, surface, grid, land, kit_seed)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
     from r077_verges import add_verges
-    verges = add_verges(scene, surface, grid, land, seed)
+    verges = add_verges(scene, surface, grid, land, seed, budget=meadow_budget)
     kit = scene.compose(out / "region.glb", public, asset_tooling)
     clips = {}
     for sex in ("male", "female"):

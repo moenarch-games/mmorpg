@@ -1,6 +1,7 @@
 """Build the r077 landscape review from the continent atlas, in its east/south metre frame."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import numpy as np
 
 import atlas
 import atlas_gis
+from r077_parameters import DEFAULT_MEADOW_BUDGET, DEFAULT_RELIEF_AMPLITUDE
 
 
 def region_grid(world):
@@ -193,22 +195,41 @@ def check_junctions(routed, fitted):
             raise ValueError(f"Haul tracks {i + 1} and {j + 1} changed their junctions")
 
 
-def build_candidate(args):
+@dataclass
+class TerrainCandidate:
+    grid: dict
+    land: dict
+    coarse_tracks: list
+    tracks: list
+    terrain_text: str
+    report: dict
+    relief_amplitude: float
+
+    def metrics(self):
+        return {"terrainSha256": hashlib.sha256(self.terrain_text.encode()).hexdigest(),
+                "reviewSpacingMetres": self.report["reviewSpacingMetres"], "areaM2": self.report["areaM2"],
+                "relief": self.report["verification"]["relief"],
+                "trackMetres": self.report["verification"]["uniqueTrackMetres"]}
+
+
+def artifact_destination(out):
+    out = Path(out).resolve()
+    if out.is_relative_to(atlas.REPO / "content"):
+        raise ValueError("Choose an artifact directory outside game content")
+    return out
+
+
+def prepare_candidate(works_seed, relief_amplitude, public):
+    """Lay out the region, verify the nested surface and retain it for scene dressing."""
     from r077_district import build_district
     from r077_landscape import generate, cut_site_pads
-    from r077_map import render_map, render_track_detail
     from r077_relief import refine_relief, verify_relief
     from r077_tracks import fit_tracks
     from r077_surface import Surface
-    from r077_scene import build_scene
-    from tempfile import TemporaryDirectory
 
-    out = Path(args.out).resolve()
-    if out.is_relative_to(atlas.REPO / "content"):
-        raise ValueError("Choose an artifact directory outside game content")
     layers = atlas.load_layers()
     grid = region_grid(atlas.build(layers))
-    land = generate(grid, args.seed)
+    land = generate(grid, works_seed)
     reviewed = cut_site_pads(grid, land["sites"])
     reviewed["slope"] = atlas.slope_degrees(reviewed["height"], grid["cell"])
     routed = check_layout(grid, land)
@@ -224,53 +245,84 @@ def build_candidate(args):
     protected = grid["water"] | ~grid["mask"] | grid["connection"]
     if np.any(delta[protected]):
         raise ValueError("Grading changed a protected border approach or water sample")
-    # Project the canonical spline samples onto the same triangulated ground as the mesh.
     tracks = []
     for lane in land["lanes"]:
         x, z = np.asarray(lane).T
         tracks.append(np.column_stack((x, surface.height_at(x, z), z)).tolist())
-    land["district"] = build_district(reviewed, land, surface, tracks, args.public)
-    shaped, cover = refine_relief(reviewed, land, args.seed)
+    land["district"] = build_district(reviewed, land, surface, tracks, public)
+    shaped, cover = refine_relief(reviewed, land, works_seed, amplitude=relief_amplitude)
     evidence["relief"] = verify_relief(reviewed, shaped, land)
     land["cover"] = cover
     surface = Surface(shaped, cover)
     # The nested surface is the physical ground for every exported object and path.
     evidence.update(check_layout(shaped, land, surface=surface))
+    cover_names = ("outside", "woodland", "quarryRock", "coppice", "wetWoodland", "water")
+    report = {"region": "r077", "status": "offline landscape candidate", "atlasSource": atlas.source_digest(),
+              "seeds": {"continent": layers["atlas"]["seed"], "works": works_seed},
+              "atlasSpacingMetres": layers["atlas"]["cell"], "reviewSpacingMetres": shaped["cell"],
+              "areaM2": int(shaped["mask"].sum() * shaped["cell"]**2),
+              "atlasElevationMetres": [round(float(f(grid["height"][grid["mask"]])), 2) for f in (np.min, np.max)],
+              "reviewBend": None, "atlasRoutes": grid["route_ids"],
+              "borders": [{k: b[k] for k in ("id", "neighbour")} for b in grid["borders"]],
+              "coverM2": {name: int((cover == code).sum() * shaped["cell"]**2)
+                          for code, name in enumerate(cover_names) if code},
+              "sites": land["sites"], "connections": land["connections"], "verification": evidence}
+    # Use the zone-export centimetres and X/Z frame, with explicit corner heights
+    # for the nested triangles. The worker's digest covers the exact published bytes.
+    terrain = {"region": "r077", "referenceElevationMetres": 0,
+               "ringsCm": [[[round(x * 100), round(z * 100)] for x, z in ring] for ring in grid["rings"]],
+               "terrain": {"origin": [round(shaped["x"][0] * 100), round(shaped["z"][0] * 100)],
+                           "rows": len(shaped["z"]), "columns": len(shaped["x"]), "step": round(shaped["cell"] * 100),
+                           "heights": np.rint(shaped["height"] * 100).astype(int).tolist(),
+                           "cornerHeights": np.rint(surface.corners * 100).astype(int).tolist()}}
+    terrain_text = json.dumps(terrain, separators=(",", ":"), allow_nan=False) + "\n"
+    return TerrainCandidate(shaped, land, coarse_tracks, tracks, terrain_text, report, relief_amplitude)
+
+
+def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget):
+    """Dress a verified terrain candidate and publish its ordinary review artifact set."""
+    from r077_map import render_map, render_track_detail
+    from r077_scene import build_scene
+    from r077_surface import Surface
+    from tempfile import TemporaryDirectory
+
+    out = artifact_destination(out)
     out.mkdir(parents=True, exist_ok=True)
+    shaped, land = prepared.grid, prepared.land
+    surface = Surface(shaped, land["cover"])
     with TemporaryDirectory(dir=out) as directory:
         stage = Path(directory)
-        scene = build_scene(shaped, land, args.vegetation_seed, stage, args.public, args.asset_tooling)
+        scene = build_scene(shaped, land, vegetation_seed, stage, public, asset_tooling, meadow_budget=meadow_budget)
         render_map(shaped, land, stage)
-        bend = render_track_detail(coarse_tracks, land["lanes"], stage)
+        bend = render_track_detail(prepared.coarse_tracks, land["lanes"], stage)
         bend["height"] = float(surface.height_at(bend["x"], bend["z"]))
-        cover_names = ("outside", "woodland", "quarryRock", "coppice", "wetWoodland", "water")
-        report = {"region": "r077", "status": "offline landscape candidate", "atlasSource": atlas.source_digest(),
-                  "seeds": {"continent": layers["atlas"]["seed"], "works": args.seed, "scenery": args.vegetation_seed},
-                  "atlasSpacingMetres": layers["atlas"]["cell"], "reviewSpacingMetres": shaped["cell"],
-                  "areaM2": int(shaped["mask"].sum() * shaped["cell"]**2),
-                  "atlasElevationMetres": [round(float(f(grid["height"][grid["mask"]])), 2) for f in (np.min, np.max)],
-                  "reviewBend": bend, "atlasRoutes": grid["route_ids"], "borders": [{k: b[k] for k in ("id", "neighbour")} for b in grid["borders"]],
-                  "coverM2": {name: int((land["cover"] == code).sum() * shaped["cell"]**2)
-                              for code, name in enumerate(cover_names) if code},
-                  "sites": land["sites"], "connections": land["connections"], "verification": evidence, "scene": scene}
+        report = {**prepared.report, "scene": scene}
+        report["seeds"] = {**report["seeds"], "scenery": vegetation_seed}
+        report["reviewBend"] = bend
+        parameters = {}
+        if prepared.relief_amplitude != DEFAULT_RELIEF_AMPLITUDE:
+            parameters["reliefAmplitude"] = prepared.relief_amplitude
+        if meadow_budget != DEFAULT_MEADOW_BUDGET:
+            parameters["meadowBudget"] = meadow_budget
+        if parameters:
+            report["parameters"] = parameters
         district = land["district"]
         report["district"] = {"buildings": len(district["town"]["buildings"]), "residents": len(district["residents"]),
                               "townToChamberMetres": district["townToChamberMetres"]}
         (stage / "district.json").write_text(json.dumps(district, allow_nan=False, separators=(",", ":")) + "\n")
-        # Match zone-export grid ordering, centimetres and X/Z frame. Keep the polygon
-        # alongside the rectangular grid so downstream tools can identify the halo.
-        terrain = {"region": "r077", "referenceElevationMetres": 0,
-                   "ringsCm": [[[round(x * 100), round(z * 100)] for x, z in ring] for ring in grid["rings"]],
-                   "terrain": {"origin": [round(shaped["x"][0] * 100), round(shaped["z"][0] * 100)],
-                               "rows": len(shaped["z"]), "columns": len(shaped["x"]), "step": round(shaped["cell"] * 100),
-                               "heights": np.rint(shaped["height"] * 100).astype(int).tolist(),
-                               "cornerHeights": np.rint(surface.corners * 100).astype(int).tolist()}}
-        (stage / "terrain.json").write_text(json.dumps(terrain, separators=(",", ":"), allow_nan=False) + "\n")
-        (stage / "tracks.json").write_text(json.dumps(tracks, allow_nan=False) + "\n")
+        (stage / "terrain.json").write_text(prepared.terrain_text, encoding="utf-8", newline="\n")
+        (stage / "tracks.json").write_text(json.dumps(prepared.tracks, allow_nan=False) + "\n")
         report["sha256"] = {name: hashlib.sha256((stage / name).read_bytes()).hexdigest()
                             for name in ("region.glb", "region.png", "track-fit.png", "tracks.json", "terrain.json", "district.json")}
         (stage / "candidate.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
         for name in (*report["sha256"], "candidate.json"):
             (stage / name).replace(out / name)
-    print(f"Built {out} with {len(land['sites'])} workings and {evidence['uniqueTrackMetres']} m of haul track")
+    return report
+
+
+def build_candidate(args):
+    out = artifact_destination(args.out)
+    prepared = prepare_candidate(args.seed, args.relief_amplitude, args.public)
+    report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget)
+    print(f"Built {out} with {len(report['sites'])} workings and {report['verification']['uniqueTrackMetres']} m of haul track")
     return 0
