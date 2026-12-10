@@ -1,0 +1,112 @@
+{
+ "browser-before": {
+  "playableMs": 2411,
+  "entryPrograms": 35,
+  "firstFramePrograms": 22,
+  "programsByPhase": {
+   "picker": {
+    "static": 32,
+    "skinned": 27,
+    "batched": 91,
+    "water": 1
+   },
+   "entering": {
+    "skinned": 37,
+    "static": 19,
+    "batched": 11
+   }
+  },
+  "lateBeforeFirstFrame": 36,
+  "lateByFamily": {
+   "skinned": 30,
+   "static": 6
+  },
+  "pageErrors": []
+ },
+ "browser-after": {
+  "playableMs": 1478,
+  "entryPrograms": 0,
+  "firstFramePrograms": 16,
+  "programsByPhase": {
+   "picker": {
+    "static": 37,
+    "skinned": 59,
+    "batched": 91,
+    "water": 1
+   },
+   "entering": {
+    "static": 10,
+    "skinned": 4,
+    "batched": 11
+   }
+  },
+  "lateBeforeFirstFrame": 17,
+  "lateByFamily": {
+   "static": 4,
+   "skinned": 2,
+   "batched": 11
+  },
+  "pageErrors": []
+ },
+ "browser-before2": {
+  "playableMs": 2297,
+  "entryPrograms": 35,
+  "firstFramePrograms": 22,
+  "programsByPhase": {
+   "picker": {
+    "static": 32,
+    "skinned": 27,
+    "batched": 91,
+    "water": 1
+   },
+   "entering": {
+    "skinned": 37,
+    "static": 18,
+    "batched": 11
+   }
+  },
+  "lateBeforeFirstFrame": 36,
+  "lateByFamily": {
+   "skinned": 30,
+   "static": 6
+  },
+  "pageErrors": []
+ },
+ "browser-after2": {
+  "playableMs": 1451,
+  "entryPrograms": 0,
+  "firstFramePrograms": 16,
+  "programsByPhase": {
+   "picker": {
+    "static": 37,
+    "skinned": 59,
+    "batched": 91,
+    "water": 1
+   },
+   "entering": {
+    "static": 10,
+    "skinned": 4,
+    "batched": 11
+   }
+  },
+  "lateBeforeFirstFrame": 17,
+  "lateByFamily": {
+   "static": 4,
+   "skinned": 2,
+   "batched": 11
+  },
+  "pageErrors": []
+ },
+ "native-first-launch": {
+  "exit": -11,
+  "seconds": 141.2,
+  "warmUpMs": 4961,
+  "enterToFirstFrameMs": 11039
+ },
+ "native-second-launch": {
+  "exit": -11,
+  "seconds": 126.2,
+  "warmUpMs": 1125,
+  "enterToFirstFrameMs": 16453
+ }
+}

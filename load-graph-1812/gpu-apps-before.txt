@@ -1,0 +1,3 @@
+147500, /usr/bin/resources
+483955, /opt/brave.com/brave/brave --type=gpu-process --gpu-recent-crash-count=0
+492642, /usr/bin/ptyxis

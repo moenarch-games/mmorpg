@@ -1,0 +1,474 @@
+warning: Missing auto-load script at offset 0 in section .debug_gdb_scripts
+of file /home/moenarch/moritzbrantner/.work/warm/mmorpg-3/target/debug/mmorpg-client.
+Use `info auto-load python-scripts [REGEXP]' to list them.
+
+This GDB supports auto-downloading debuginfo from the following URLs:
+  <https://debuginfod.ubuntu.com>
+Enable debuginfod for this session? (y or [n]) [answered N; input not from terminal]
+Debuginfod has been disabled.
+To make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/usr/lib/x86_64-linux-gnu/libthread_db.so.1".
+[New Thread 0x7ffff75ff6c0 (LWP 803812)]
+[New Thread 0x7fffef1ff6c0 (LWP 803813)]
+[New Thread 0x7ffff73fe6c0 (LWP 803814)]
+[New Thread 0x7ffff71fd6c0 (LWP 803815)]
+[New Thread 0x7ffff6ffc6c0 (LWP 803816)]
+[New Thread 0x7ffff6dfb6c0 (LWP 803817)]
+[New Thread 0x7ffff6bfa6c0 (LWP 803818)]
+[New Thread 0x7ffff69f96c0 (LWP 803819)]
+[New Thread 0x7ffff67f86c0 (LWP 803820)]
+[New Thread 0x7ffff65f76c0 (LWP 803821)]
+[New Thread 0x7ffff63f66c0 (LWP 803822)]
+[New Thread 0x7ffff61f56c0 (LWP 803823)]
+[New Thread 0x7ffff53e96c0 (LWP 804348)]
+[Thread 0x7ffff53e96c0 (LWP 804348) exited]
+[New Thread 0x7ffff53e96c0 (LWP 804349)]
+[New Thread 0x7ffff487d6c0 (LWP 804350)]
+[New Thread 0x7fffeffff6c0 (LWP 804351)]
+[Thread 0x7fffeffff6c0 (LWP 804351) exited]
+[Thread 0x7ffff487d6c0 (LWP 804350) exited]
+[New Thread 0x7ffff487d6c0 (LWP 804353)]
+[New Thread 0x7fffeffff6c0 (LWP 804354)]
+[New Thread 0x7fffeeffe6c0 (LWP 804355)]
+[New Thread 0x7fffee7fd6c0 (LWP 804356)]
+[New Thread 0x7fffef7156c0 (LWP 804358)]
+[New Thread 0x7fffef5146c0 (LWP 804360)]
+[New Thread 0x7fffedffc6c0 (LWP 804361)]
+[Detaching after vfork from child process 804362]
+[Detaching after vfork from child process 804363]
+[Detaching after vfork from child process 804367]
+[Detaching after vfork from child process 804368]
+[New Thread 0x7fffed7e86c0 (LWP 804371)]
+[New Thread 0x7fffa7ff46c0 (LWP 804372)]
+[Thread 0x7fffa7ff46c0 (LWP 804372) exited]
+[Thread 0x7fffed7e86c0 (LWP 804371) exited]
+[New Thread 0x7fffed7e86c0 (LWP 804373)]
+[New Thread 0x7fffa7ff46c0 (LWP 804374)]
+[New Thread 0x7fffa77f36c0 (LWP 804376)]
+[New Thread 0x7fffa6ff26c0 (LWP 804377)]
+[New Thread 0x7fffa63466c0 (LWP 804379)]
+[New Thread 0x7fffa59456c0 (LWP 804380)]
+[New Thread 0x7fffa42be6c0 (LWP 804381)]
+[New Thread 0x7fff9ffff6c0 (LWP 804382)]
+[New Thread 0x7fff9fdfe6c0 (LWP 804383)]
+[New Thread 0x7fff9fbfd6c0 (LWP 804387)]
+[New Thread 0x7fff93bff6c0 (LWP 804388)]
+[Thread 0x7fff93bff6c0 (LWP 804388) exited]
+[Thread 0x7fff9fbfd6c0 (LWP 804387) exited]
+[New Thread 0x7fff9fbfd6c0 (LWP 804421)]
+[New Thread 0x7fff93bff6c0 (LWP 804422)]
+[Thread 0x7fff93bff6c0 (LWP 804422) exited]
+[Thread 0x7fff9fbfd6c0 (LWP 804421) exited]
+[New Thread 0x7fff9fbfd6c0 (LWP 804443)]
+[New Thread 0x7fff93bff6c0 (LWP 804444)]
+[Thread 0x7fff93bff6c0 (LWP 804444) exited]
+[Thread 0x7fff9fbfd6c0 (LWP 804443) exited]
+[New Thread 0x7fff9fbfd6c0 (LWP 804460)]
+[New Thread 0x7fff93bff6c0 (LWP 804461)]
+[Thread 0x7fff93bff6c0 (LWP 804461) exited]
+[Thread 0x7fff9fbfd6c0 (LWP 804460) exited]
+[New Thread 0x7fff9fbfd6c0 (LWP 804462)]
+[New Thread 0x7fff93bff6c0 (LWP 804463)]
+[Thread 0x7fff93bff6c0 (LWP 804463) exited]
+[Thread 0x7fff9fbfd6c0 (LWP 804462) exited]
+[New Thread 0x7fff9fbfd6c0 (LWP 804464)]
+[New Thread 0x7fff93bff6c0 (LWP 804465)]
+audio: clip 0 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 1 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 2 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 3 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 4 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 5 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 6 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 7 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 8 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 9 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 10 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 11 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 12 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 13 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 14 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 15 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 16 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 17 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 18 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 19 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 20 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 21 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 22 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 23 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 24 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 25 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 26 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 27 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 28 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 29 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 30 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 31 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 32 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 33 failed to load: unsupported feature: core (codec): unsupported audio codec
+audio: clip 34 failed to load: unsupported feature: core (codec): unsupported audio codec
+[New Thread 0x7fff933fe6c0 (LWP 804466)]
+[New Thread 0x7fff813ff6c0 (LWP 804467)]
+[Thread 0x7fff813ff6c0 (LWP 804467) exited]
+[Thread 0x7fff933fe6c0 (LWP 804466) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804470)]
+[New Thread 0x7fff813ff6c0 (LWP 804472)]
+[Thread 0x7fff813ff6c0 (LWP 804472) exited]
+[Thread 0x7fff933fe6c0 (LWP 804470) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804550)]
+[New Thread 0x7fff813ff6c0 (LWP 804551)]
+[Thread 0x7fff813ff6c0 (LWP 804551) exited]
+[Thread 0x7fff933fe6c0 (LWP 804550) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804552)]
+[New Thread 0x7fff813ff6c0 (LWP 804553)]
+[Thread 0x7fff813ff6c0 (LWP 804553) exited]
+[Thread 0x7fff933fe6c0 (LWP 804552) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804554)]
+[New Thread 0x7fff813ff6c0 (LWP 804555)]
+[Thread 0x7fff813ff6c0 (LWP 804555) exited]
+[Thread 0x7fff933fe6c0 (LWP 804554) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804561)]
+[New Thread 0x7fff813ff6c0 (LWP 804562)]
+[Thread 0x7fff813ff6c0 (LWP 804562) exited]
+[Thread 0x7fff933fe6c0 (LWP 804561) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804563)]
+[New Thread 0x7fff813ff6c0 (LWP 804564)]
+[Thread 0x7fff813ff6c0 (LWP 804564) exited]
+[Thread 0x7fff933fe6c0 (LWP 804563) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804568)]
+[New Thread 0x7fff813ff6c0 (LWP 804569)]
+[Thread 0x7fff813ff6c0 (LWP 804569) exited]
+[Thread 0x7fff933fe6c0 (LWP 804568) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804594)]
+[New Thread 0x7fff813ff6c0 (LWP 804595)]
+[Thread 0x7fff813ff6c0 (LWP 804595) exited]
+[Thread 0x7fff933fe6c0 (LWP 804594) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804601)]
+[New Thread 0x7fff813ff6c0 (LWP 804602)]
+[Thread 0x7fff813ff6c0 (LWP 804602) exited]
+[Thread 0x7fff933fe6c0 (LWP 804601) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804603)]
+[New Thread 0x7fff813ff6c0 (LWP 804604)]
+[Thread 0x7fff813ff6c0 (LWP 804604) exited]
+[Thread 0x7fff933fe6c0 (LWP 804603) exited]
+[New Thread 0x7fff933fe6c0 (LWP 804611)]
+[New Thread 0x7fff813ff6c0 (LWP 804612)]
+[Thread 0x7fff813ff6c0 (LWP 804612) exited]
+[Thread 0x7fff933fe6c0 (LWP 804611) exited]
+[Thread 0x7fff9fbfd6c0 (LWP 804464) exited]
+
+Thread 47 "smithay-clipboa" received signal SIGSEGV, Segmentation fault.
+[Switching to Thread 0x7fff93bff6c0 (LWP 804465)]
+0x00007ffff7ee50b1 in ?? () from /usr/lib/x86_64-linux-gnu/libwayland-client.so.0
+
+Thread 47 (Thread 0x7fff93bff6c0 (LWP 804465) "smithay-clipboa"):
+#0  0x00007ffff7ee50b1 in ?? () from /usr/lib/x86_64-linux-gnu/libwayland-client.so.0
+#1  0x00007ffff7ee5221 in ?? () from /usr/lib/x86_64-linux-gnu/libwayland-client.so.0
+#2  0x00007ffff7ee6471 in wl_proxy_destroy () from /usr/lib/x86_64-linux-gnu/libwayland-client.so.0
+#3  0x0000555559c5e01c in <wayland_backend::sys::client_impl::InnerBackend>::destroy_object_inner ()
+#4  0x0000555559c5d609 in <wayland_backend::sys::client_impl::InnerBackend>::send_request ()
+#5  0x0000555559c18513 in <wayland_client::conn::Connection>::send_request::<wayland_protocols::wp::primary_selection::zv1::generated::client::zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1> ()
+#6  0x0000555559c1fa4c in <wayland_protocols::wp::primary_selection::zv1::generated::client::zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1>::destroy ()
+#7  0x00005555587fc7a8 in core::ptr::drop_glue::<smithay_clipboard::state::State> ()
+
+Thread 35 (Thread 0x7fff9fdfe6c0 (LWP 804383) "render-engine p"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d88c6 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::mutex::futex::Mutex::lock_contended () at library/std/src/sys/sync/mutex/futex.rs:61
+#3  0x0000555559615ad6 in std::sys::backtrace::__rust_begin_short_backtrace::<render_engine::renderer::pipeline_workers::run::{closure#0}::{closure#1}, ()> ()
+#4  0x00005555595a62df in <std::thread::lifecycle::spawn_unchecked<render_engine::renderer::pipeline_workers::run::{closure#0}::{closure#1}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#5  0x000055555b1fcb0f in alloc::boxed::{impl#31}::call_once<(), (dyn core::ops::function::FnOnce<(), Output=()> + core::marker::Send), alloc::alloc::Global> () at library/alloc/src/boxed.rs:2395
+#6  std::sys::thread::unix::{impl#2}::new::thread_start () at library/std/src/sys/thread/unix.rs:127
+#7  0x00007ffff76a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+
+Thread 34 (Thread 0x7fff9ffff6c0 (LWP 804382) "render-engine p"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d88c6 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::mutex::futex::Mutex::lock_contended () at library/std/src/sys/sync/mutex/futex.rs:61
+#3  0x0000555559615ad6 in std::sys::backtrace::__rust_begin_short_backtrace::<render_engine::renderer::pipeline_workers::run::{closure#0}::{closure#1}, ()> ()
+#4  0x00005555595a62df in <std::thread::lifecycle::spawn_unchecked<render_engine::renderer::pipeline_workers::run::{closure#0}::{closure#1}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#5  0x000055555b1fcb0f in alloc::boxed::{impl#31}::call_once<(), (dyn core::ops::function::FnOnce<(), Output=()> + core::marker::Send), alloc::alloc::Global> () at library/alloc/src/boxed.rs:2395
+#6  std::sys::thread::unix::{impl#2}::new::thread_start () at library/std/src/sys/thread/unix.rs:127
+#7  0x00007ffff76a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+
+Thread 33 (Thread 0x7fffa42be6c0 (LWP 804381) "render-engine p"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d88c6 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::mutex::futex::Mutex::lock_contended () at library/std/src/sys/sync/mutex/futex.rs:61
+#3  0x0000555559615ad6 in std::sys::backtrace::__rust_begin_short_backtrace::<render_engine::renderer::pipeline_workers::run::{closure#0}::{closure#1}, ()> ()
+#4  0x00005555595a62df in <std::thread::lifecycle::spawn_unchecked<render_engine::renderer::pipeline_workers::run::{closure#0}::{closure#1}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#5  0x000055555b1fcb0f in alloc::boxed::{impl#31}::call_once<(), (dyn core::ops::function::FnOnce<(), Output=()> + core::marker::Send), alloc::alloc::Global> () at library/alloc/src/boxed.rs:2395
+#6  std::sys::thread::unix::{impl#2}::new::thread_start () at library/std/src/sys/thread/unix.rs:127
+#7  0x00007ffff76a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+
+Thread 32 (Thread 0x7fffa59456c0 (LWP 804380) "render-engine p"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1e4c66 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::thread_parking::futex::Parker::park () at library/std/src/sys/sync/thread_parking/futex.rs:55
+#3  std::thread::thread::Thread::park () at library/std/src/thread/thread.rs:153
+#4  0x0000555559616179 in <std::sync::mpmc::list::Channel<alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send>>>::recv::{closure#1} ()
+#5  0x00005555596200e7 in <std::sync::mpmc::list::Channel<alloc::boxed::Box<dyn core::ops::function::FnOnce<(), Output = ()> + core::marker::Send>>>::recv ()
+#6  0x0000555559615a3f in std::sys::backtrace::__rust_begin_short_backtrace::<render_engine::renderer::pipeline_workers::run::{closure#0}::{closure#1}, ()> ()
+#7  0x00005555595a62df in <std::thread::lifecycle::spawn_unchecked<render_engine::renderer::pipeline_workers::run::{closure#0}::{closure#1}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+
+Thread 31 (Thread 0x7fffa63466c0 (LWP 804379) "mmorpg-client"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a03ec in __internal_syscall_cancel (a1=a1@entry=140735072439632, a2=<optimized out>, a3=a3@entry=0, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff76a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7fff70000d50, expected=0, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7fff70000d50, expected=0, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7fff70000d50, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x7fffa63458f0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff76a3462 in __pthread_cond_wait_common (cond=0x7fff70000d30, mutex=0x55557589b450, clockid=<optimized out>, abstime=0x7fffa63458f0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_timedwait64 (cond=0x7fff70000d30, mutex=0x55557589b450, abstime=0x7fffa63458f0) at ./nptl/pthread_cond_wait.c:478
+#7  0x00007fff909f56ec in ?? () from /usr/lib/x86_64-linux-gnu/libnvidia-glcore.so.595.112.07
+
+Thread 30 (Thread 0x7fffa6ff26c0 (LWP 804377) "[vkps] Update"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a03ec in __internal_syscall_cancel (a1=a1@entry=140735005330004, a2=<optimized out>, a3=a3@entry=1037950208, a4=a4@entry=3978705095045414912, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff76a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7fff6c000a54, expected=1037950208, op=393, abstime=0x3737333430380000, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7fff6c000a54, expected=1037950208, clockid=0, abstime=0x3737333430380000, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7fff6c000a54, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x7fffa6ff19d0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff76a3462 in __pthread_cond_wait_common (cond=0x7fff6c000a30, mutex=0x55557589a1f0, clockid=<optimized out>, abstime=0x7fffa6ff19d0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_timedwait64 (cond=0x7fff6c000a30, mutex=0x55557589a1f0, abstime=0x7fffa6ff19d0) at ./nptl/pthread_cond_wait.c:478
+#7  0x00007fff909f56ec in ?? () from /usr/lib/x86_64-linux-gnu/libnvidia-glcore.so.595.112.07
+
+Thread 29 (Thread 0x7fffa77f36c0 (LWP 804376) "[vkrt] Analysis"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a03ec in __internal_syscall_cancel (a1=a1@entry=140735206656592, a2=<optimized out>, a3=a3@entry=2801741824, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff76a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7fff78000a50, expected=2801741824, op=-1977924215, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7fff78000a50, expected=2801741824, clockid=562699076, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7fff78000a50, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x7fffa77f29e0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff76a3462 in __pthread_cond_wait_common (cond=0x7fff78000a30, mutex=0x55557589a180, clockid=<optimized out>, abstime=0x7fffa77f29e0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_timedwait64 (cond=0x7fff78000a30, mutex=0x55557589a180, abstime=0x7fffa77f29e0) at ./nptl/pthread_cond_wait.c:478
+#7  0x00007fff909f56ec in ?? () from /usr/lib/x86_64-linux-gnu/libnvidia-glcore.so.595.112.07
+
+Thread 28 (Thread 0x7fffa7ff46c0 (LWP 804374) "[vkcf] Analysis"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a03ec in __internal_syscall_cancel (a1=a1@entry=140735139547728, a2=<optimized out>, a3=a3@entry=2, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff76a07c7 in __futex_abstimed_wait_common64 (private=0, futex_word=0x7fff74000a50, expected=2, op=393, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7fff74000a50, expected=2, clockid=0, abstime=0x0, private=0, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7fff74000a50, expected=expected@entry=46, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff76a31a7 in __pthread_cond_wait_common (cond=<optimized out>, mutex=0x555575a27210, clockid=0, abstime=0x0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_wait (cond=<optimized out>, mutex=0x555575a27210) at ./nptl/pthread_cond_wait.c:453
+#7  0x00007fff909f568c in ?? () from /usr/lib/x86_64-linux-gnu/libnvidia-glcore.so.595.112.07
+
+Thread 27 (Thread 0x7fffed7e86c0 (LWP 804373) "mmorpg-client"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a03ec in __internal_syscall_cancel (a1=a1@entry=140735273765456, a2=<optimized out>, a3=a3@entry=3984488568, a4=a4@entry=140737177876592, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff76a07c7 in __futex_abstimed_wait_common64 (private=32767, futex_word=0x7fff7c000a50, expected=3984488568, op=8356214, abstime=0x7fffed7e7870, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7fff7c000a50, expected=3984488568, clockid=32767, abstime=0x7fffed7e7870, private=32767, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7fff7c000a50, expected=expected@entry=0, clockid=clockid@entry=0, abstime=abstime@entry=0x7fffed7e79b0, private=private@entry=0) at ./nptl/futex-internal.c:139
+#5  0x00007ffff76a3462 in __pthread_cond_wait_common (cond=0x7fff7c000a30, mutex=0x555575a1fe20, clockid=<optimized out>, abstime=0x7fffed7e79b0) at ./nptl/pthread_cond_wait.c:421
+#6  ___pthread_cond_timedwait64 (cond=0x7fff7c000a30, mutex=0x555575a1fe20, abstime=0x7fffed7e79b0) at ./nptl/pthread_cond_wait.c:478
+#7  0x00007fff909f56ec in ?? () from /usr/lib/x86_64-linux-gnu/libnvidia-glcore.so.595.112.07
+
+Thread 24 (Thread 0x7fffedffc6c0 (LWP 804361) "gilrs"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a03ec in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=a5@entry=0, a6=a6@entry=0, nr=230) at ./nptl/cancellation.c:49
+#2  0x00007ffff76f5bf2 in __GI___clock_nanosleep (clock_id=<optimized out>, flags=<optimized out>, req=<optimized out>, rem=<optimized out>) at ../sysdeps/unix/sysv/linux/clock_nanosleep.c:48
+#3  0x000055555b1f7877 in std::sys::thread::unix::sleep::nanosleep () at library/std/src/sys/thread/unix.rs:586
+#4  std::sys::thread::unix::sleep () at library/std/src/sys/thread/unix.rs:615
+#5  std::thread::functions::sleep () at library/std/src/thread/functions.rs:293
+#6  0x0000555559aa7a5f in gilrs::ff::server::run ()
+#7  0x0000555559a95af8 in std::sys::backtrace::__rust_begin_short_backtrace::<gilrs::ff::server::init::{closure#0}, ()> ()
+
+Thread 23 (Thread 0x7fffef5146c0 (LWP 804360) "gilrs"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a047c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=0, a5=0, a6=0, nr=7) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=0, nr=7) at ./nptl/cancellation.c:75
+#3  0x00007ffff7727d4e in __GI___poll (fds=<optimized out>, nfds=<optimized out>, timeout=<optimized out>) at ../sysdeps/unix/sysv/linux/poll.c:29
+#4  0x0000555559ab1a41 in gilrs_core::platform::platform::gamepad::handle_hotplug ()
+#5  0x0000555559ab39f3 in std::sys::backtrace::__rust_begin_short_backtrace::<<gilrs_core::platform::platform::gamepad::Gilrs>::new::{closure#9}, ()> ()
+#6  0x0000555559aba4c3 in <std::thread::lifecycle::spawn_unchecked<<gilrs_core::platform::platform::gamepad::Gilrs>::new::{closure#9}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+#7  0x000055555b1fcb0f in alloc::boxed::{impl#31}::call_once<(), (dyn core::ops::function::FnOnce<(), Output=()> + core::marker::Send), alloc::alloc::Global> () at library/alloc/src/boxed.rs:2395
+
+Thread 22 (Thread 0x7fffef7156c0 (LWP 804358) "cpal_alsa_out"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a047c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=0, a5=0, a6=0, nr=7) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=0, nr=7) at ./nptl/cancellation.c:75
+#3  0x00007ffff7727d4e in __GI___poll (fds=<optimized out>, nfds=<optimized out>, timeout=<optimized out>) at ../sysdeps/unix/sysv/linux/poll.c:29
+#4  0x000055555a40bb15 in alsa::poll::poll ()
+#5  0x000055555a401033 in cpal::host::alsa::poll_for_period ()
+#6  0x000055555a401519 in cpal::host::alsa::output_stream_worker ()
+#7  0x000055555a3ab29b in std::sys::backtrace::__rust_begin_short_backtrace::<<cpal::host::alsa::Stream>::new_output<cpal::host::monotonic_output_callback<<cpal::platform::platform_impl::Device as cpal::traits::DeviceTrait>::build_output_stream<f32, <kira::backend::cpal::desktop::stream_manager::StreamManager>::start_stream::{closure#0}, <kira::backend::cpal::desktop::stream_manager::StreamManager>::start_stream::{closure#1}>::{closure#0}>::{closure#0}, <kira::backend::cpal::desktop::stream_manager::StreamManager>::start_stream::{closure#1}>::{closure#0}, ()> ()
+
+Thread 21 (Thread 0x7fffee7fd6c0 (LWP 804356) "data-loop.0"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a047c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=0, a6=0, nr=232) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=a5@entry=0, a6=a6@entry=0, nr=232) at ./nptl/cancellation.c:75
+#3  0x00007ffff77379f5 in epoll_wait (epfd=<optimized out>, events=<optimized out>, maxevents=<optimized out>, timeout=<optimized out>) at ../sysdeps/unix/sysv/linux/epoll_wait.c:30
+#4  0x00007ffff7868629 in ?? () from /usr/lib/x86_64-linux-gnu/spa-0.2/support/libspa-support.so
+#5  0x00007ffff78529bb in ?? () from /usr/lib/x86_64-linux-gnu/spa-0.2/support/libspa-support.so
+#6  0x00007ffff78b5943 in ?? () from /usr/lib/x86_64-linux-gnu/libpipewire-0.3.so.0
+#7  0x00007ffff76a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+
+Thread 20 (Thread 0x7fffeeffe6c0 (LWP 804355) "alsa-pipewire"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a047c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=0, a6=0, nr=232) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=a5@entry=0, a6=a6@entry=0, nr=232) at ./nptl/cancellation.c:75
+#3  0x00007ffff77379f5 in epoll_wait (epfd=<optimized out>, events=<optimized out>, maxevents=<optimized out>, timeout=<optimized out>) at ../sysdeps/unix/sysv/linux/epoll_wait.c:30
+#4  0x00007ffff7868629 in ?? () from /usr/lib/x86_64-linux-gnu/spa-0.2/support/libspa-support.so
+#5  0x00007ffff78529bb in ?? () from /usr/lib/x86_64-linux-gnu/spa-0.2/support/libspa-support.so
+#6  0x00007ffff791b2c1 in ?? () from /usr/lib/x86_64-linux-gnu/libpipewire-0.3.so.0
+#7  0x00007ffff76a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+
+Thread 19 (Thread 0x7fffeffff6c0 (LWP 804354) "module-rt"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a047c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=0, a6=0, nr=232) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=a5@entry=0, a6=a6@entry=0, nr=232) at ./nptl/cancellation.c:75
+#3  0x00007ffff77379f5 in epoll_wait (epfd=<optimized out>, events=<optimized out>, maxevents=<optimized out>, timeout=<optimized out>) at ../sysdeps/unix/sysv/linux/epoll_wait.c:30
+#4  0x00007ffff7868629 in ?? () from /usr/lib/x86_64-linux-gnu/spa-0.2/support/libspa-support.so
+#5  0x00007ffff78529bb in ?? () from /usr/lib/x86_64-linux-gnu/spa-0.2/support/libspa-support.so
+#6  0x00007ffff791b2c1 in ?? () from /usr/lib/x86_64-linux-gnu/libpipewire-0.3.so.0
+#7  0x00007ffff76a3eda in start_thread (arg=<optimized out>) at ./nptl/pthread_create.c:454
+
+Thread 18 (Thread 0x7ffff487d6c0 (LWP 804353) "mmorpg-client"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a03ec in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=a5@entry=0, a6=a6@entry=0, nr=230) at ./nptl/cancellation.c:49
+#2  0x00007ffff76f5bf2 in __GI___clock_nanosleep (clock_id=<optimized out>, flags=<optimized out>, req=<optimized out>, rem=<optimized out>) at ../sysdeps/unix/sysv/linux/clock_nanosleep.c:48
+#3  0x000055555b1f7877 in std::sys::thread::unix::sleep::nanosleep () at library/std/src/sys/thread/unix.rs:586
+#4  std::sys::thread::unix::sleep () at library/std/src/sys/thread/unix.rs:615
+#5  std::thread::functions::sleep () at library/std/src/thread/functions.rs:293
+#6  0x000055555a3ab649 in std::sys::backtrace::__rust_begin_short_backtrace::<<kira::backend::cpal::desktop::stream_manager::StreamManager>::start::{closure#0}, ()> ()
+#7  0x000055555a396ea5 in <std::thread::lifecycle::spawn_unchecked<<kira::backend::cpal::desktop::stream_manager::StreamManager>::start::{closure#0}, ()>::{closure#1} as core::ops::function::FnOnce<()>>::call_once::{shim:vtable#0} ()
+
+Thread 15 (Thread 0x7ffff53e96c0 (LWP 804349) "mmorpg-client"):
+#0  0x000055555a1e769d in mmorpg_presentation::handholds::hit::{closure#1} () at crates/mmorpg-presentation/src/handholds.rs:401
+#1  0x0000555559f25976 in core::ops::try_trait::{impl#0}::wrap_mut_1::{closure#0}<f64, usize, mmorpg_presentation::handholds::hit::{closure_env#1}> () at /home/moenarch/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/try_trait.rs:415
+#2  0x0000555559fb9265 in core::array::try_from_fn_erased<core::ops::try_trait::NeverShortCircuit<f64>, core::ops::try_trait::{impl#0}::wrap_mut_1::{closure_env#0}<f64, usize, mmorpg_presentation::handholds::hit::{closure_env#1}>> () at /home/moenarch/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/array/mod.rs:930
+#3  0x0000555559fa9544 in core::array::try_from_fn<core::ops::try_trait::NeverShortCircuit<f64>, 3, core::ops::try_trait::{impl#0}::wrap_mut_1::{closure_env#0}<f64, usize, mmorpg_presentation::handholds::hit::{closure_env#1}>> () at /home/moenarch/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/array/mod.rs:154
+#4  0x0000555559fc6438 in core::array::from_fn<f64, 3, mmorpg_presentation::handholds::hit::{closure_env#1}> () at /home/moenarch/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/array/mod.rs:113
+#5  0x000055555a202e96 in mmorpg_presentation::handholds::hit () at crates/mmorpg-presentation/src/handholds.rs:401
+#6  0x000055555a1e285f in mmorpg_presentation::handholds::cliff::{closure#6}<mmorpg_presentation::props::cliff::{closure_env#0}> () at crates/mmorpg-presentation/src/handholds.rs:230
+#7  0x000055555a1e28c0 in mmorpg_presentation::handholds::cliff::{closure#7}<mmorpg_presentation::props::cliff::{closure_env#0}> () at crates/mmorpg-presentation/src/handholds.rs:233
+
+Thread 13 (Thread 0x7ffff61f56c0 (LWP 803823) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 12 (Thread 0x7ffff63f66c0 (LWP 803822) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 11 (Thread 0x7ffff65f76c0 (LWP 803821) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 10 (Thread 0x7ffff67f86c0 (LWP 803820) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 9 (Thread 0x7ffff69f96c0 (LWP 803819) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 8 (Thread 0x7ffff6bfa6c0 (LWP 803818) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 7 (Thread 0x7ffff6dfb6c0 (LWP 803817) "tokio-rt-worker"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a047c in __internal_syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=0, a6=0, nr=232) at ./nptl/cancellation.c:49
+#2  __syscall_cancel (a1=<optimized out>, a2=<optimized out>, a3=<optimized out>, a4=<optimized out>, a5=a5@entry=0, a6=a6@entry=0, nr=232) at ./nptl/cancellation.c:75
+#3  0x00007ffff77379f5 in epoll_wait (epfd=<optimized out>, events=<optimized out>, maxevents=<optimized out>, timeout=<optimized out>) at ../sysdeps/unix/sysv/linux/epoll_wait.c:30
+#4  0x000055555a6b7634 in <mio::poll::Poll>::poll ()
+#5  0x000055555a68d88b in <tokio::runtime::io::driver::Driver>::turn ()
+#6  0x000055555a68d27f in <tokio::runtime::time::Driver>::park_internal ()
+#7  0x000055555a6938ff in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_driver ()
+
+Thread 6 (Thread 0x7ffff6ffc6c0 (LWP 803816) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 5 (Thread 0x7ffff71fd6c0 (LWP 803815) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 4 (Thread 0x7ffff73fe6c0 (LWP 803814) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 3 (Thread 0x7fffef1ff6c0 (LWP 803813) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 2 (Thread 0x7ffff75ff6c0 (LWP 803812) "tokio-rt-worker"):
+#0  syscall () at ../sysdeps/unix/sysv/linux/x86_64/syscall.S:38
+#1  0x000055555b1d8eb5 in std::sys::sync::futex::unix::futex_wait () at library/std/src/sys/sync/futex/unix.rs:63
+#2  std::sys::sync::condvar::futex::Condvar::wait_optional_timeout () at library/std/src/sys/sync/condvar/futex.rs:49
+#3  std::sys::sync::condvar::futex::Condvar::wait () at library/std/src/sys/sync/condvar/futex.rs:33
+#4  0x000055555a693b76 in <tokio::runtime::scheduler::multi_thread::park::Inner>::park_condvar ()
+#5  0x000055555a69e7d5 in <tokio::runtime::scheduler::multi_thread::worker::Context>::park_internal ()
+#6  0x000055555a69b7b8 in <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}::{closure#0}, ()> ()
+#7  0x000055555a6959c8 in tokio::runtime::context::runtime::enter_runtime::<tokio::runtime::scheduler::multi_thread::worker::run::{closure#0}, ()> ()
+
+Thread 1 (Thread 0x7ffff7f1c540 (LWP 803804) "mmorpg-client"):
+#0  __syscall_cancel_arch () at ../sysdeps/unix/sysv/linux/x86_64/syscall_cancel.S:56
+#1  0x00007ffff76a03ec in __internal_syscall_cancel (a1=a1@entry=140735672220904, a2=<optimized out>, a3=<optimized out>, a4=a4@entry=0, a5=a5@entry=0, a6=a6@entry=4294967295, nr=202) at ./nptl/cancellation.c:49
+#2  0x00007ffff76a07c7 in __futex_abstimed_wait_common64 (private=128, futex_word=0x7fff93bffce8, expected=<optimized out>, op=265, abstime=0x0, cancel=true) at ./nptl/futex-internal.c:57
+#3  __futex_abstimed_wait_common (futex_word=0x7fff93bffce8, expected=<optimized out>, clockid=0, abstime=0x0, private=128, cancel=true) at ./nptl/futex-internal.c:87
+#4  __GI___futex_abstimed_wait_cancelable64 (futex_word=futex_word@entry=0x7fff93bffce8, expected=<optimized out>, clockid=clockid@entry=0, abstime=abstime@entry=0x0, private=private@entry=128) at ./nptl/futex-internal.c:139
+#5  0x00007ffff76a5eb9 in __pthread_clockjoin_ex (threadid=140735672219328, thread_return=0x0, clockid=0, abstime=0x0, cancel=<optimized out>) at ./nptl/pthread_join_common.c:66
+#6  0x000055555b1db731 in std::sys::thread::unix::Thread::join () at library/std/src/sys/thread/unix.rs:135
+#7  0x00005555587da305 in <std::thread::lifecycle::JoinInner<()>>::join ()
