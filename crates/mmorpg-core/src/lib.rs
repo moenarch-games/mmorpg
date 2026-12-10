@@ -684,3 +684,6 @@ pub fn set_live_feel(movement: Option<MovementFeel>, combat: Option<CombatFeel>)
 pub fn feel_sources() -> (&'static str, &'static str) {
     (content::feel::source(), content::combat_feel::source())
 }
+
+#[cfg(test)]
+mod quest_transition_tests;
