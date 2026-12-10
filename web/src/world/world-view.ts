@@ -1,4 +1,5 @@
 import { presentedCombat } from "./own-body-prediction";
+import { loadGraph } from "../load-graph/load-graph";
 import * as THREE from "three";
 import type {
   Matrix4Values,
@@ -10,7 +11,7 @@ import type {
   ThreeSceneRenderer,
 } from "@moritzbrantner/three-d-renderer";
 import { entityKey, type EntityRef } from "../entity-ref";
-import { ingestedProjection, viewerIndex, type ProjectionView, type UnitRecords } from "../replication";
+import { ProjectionDecoder, ingestedProjection, viewerIndex, type ProjectionView, type UnitRecords } from "../replication";
 import { DebugOverlay, FrameRate } from "./debug-overlay";
 import { ENVIRONMENT, environmentAt } from "./environment";
 import { wasm } from "../wasm";
@@ -70,7 +71,7 @@ import { WorldInteraction, type Intent, type WorldInput } from "./world-interact
 import type { InteractPrompt } from "./interaction";
 import { WorldPicking } from "./units/world-picking";
 import { carriedItems, QuaterniusUnits, type FaceFeature, type Hair, type Headwear } from "./units/quaternius-units";
-import type { WorldSource, ZoneWorld } from "./world-source";
+import { interpolated, type WorldSource, type ZoneWorld } from "./world-source";
 import { topDownHeight } from "./sandbox-playback";
 import type { AudioPreferences, WorldSound } from "./world-sound";
 import { profileFacts, profilePhase, profiling } from "./frame-profile";
@@ -287,6 +288,12 @@ export class WorldView {
   readonly #rootsCompiling = new WeakSet<THREE.Object3D>();
   /** A root the running selection prebuild prepare leaves out: the turntable's figure (`#prepareEntry`). */
   #prepareWithout: THREE.Object3D | null = null;
+  /** Roots the running selection prebuild prepare compiles besides the world's: the warm figures (#1812). */
+  #prepareAlso: readonly THREE.Object3D[] = [];
+  /** The entry the selected character would make (`expectedEntry`), whose units the picker warms (#1812). */
+  #expectedEntry: { key: string; projection(): Uint8Array } | null = null;
+  /** The warm figures of the expected entry and what they were made for. */
+  #warmUnits: { key: string; roots: THREE.Object3D[] } | null = null;
   /** Authored hit/block bursts (#52) on zone-confirmed events; one permanent imported root. */
   readonly #impacts = new ImpactEffects();
   /** The hitbox debug overlay (#1311), drawn only under `?hitboxes`. */
@@ -880,13 +887,64 @@ export class WorldView {
     return `${this.#zone?.sceneryBatches?.observe().resident ?? 0}|${this.#zone?.ground?.observe().resident ?? 0}|${this.#zone?.grass?.observe().tiles ?? 0}`;
   }
 
-  /** What a prebuild prepare covers besides its entry: whether the lighting has loaded, and the render roots. */
+  /**
+   * What a prebuild prepare covers besides its entry: whether the lighting has loaded, the render roots, and the
+   * expected entry's units with the unit models loaded so far (#1812): a model arriving warms its figures too.
+   */
   #entryPrepareKey(): string {
     if (this.#rootRegistry.refresh()) {
       this.#rootsStale = true;
       this.#rootsVersion += 1;
     }
-    return `${this.#lighting.ready}|${this.#rootsVersion}`;
+    return `${this.#lighting.ready}|${this.#rootsVersion}|${this.#warmUnitsKey()}`;
+  }
+
+  /** The entry the selected character would make, whose units the picker warms (#1812); null for none. */
+  setExpectedEntry(expected: { key: string; projection(): Uint8Array } | null): void {
+    this.#expectedEntry = this.#gpuDrawn ? null : expected;
+  }
+
+  /** The warm figures' programs are alive in the world's own units now: the world's first frame was drawn (#1812). */
+  releaseWarmUnits(): void {
+    this.#models.releaseWarm();
+    this.#warmUnits = null;
+  }
+
+  #warmUnitsKey(): string {
+    for (const loaded of this.#models.drainLoaded()) { this.#loadedModels.push(loaded); }
+    return `${this.#expectedEntry?.key ?? ""}|${this.#loadedModels.length}|${this.#models.residentsLoaded()}`;
+  }
+
+  /**
+   * The figures of the expected entry's projection (what the selected character sees on joining, the same throwaway
+   * projection the WebGPU world warms with, #1455), created hidden through the world's own unit path so the prebuild
+   * prepare compiles their skinned programs in the world's passes while the picker shows (#1812). Before, the entry's
+   * prepare compiled them after Enter World. They stay until the world's first frame keeps those programs alive.
+   */
+  #warmUnitRoots(world: ZoneWorld): readonly THREE.Object3D[] {
+    const expected = this.#expectedEntry;
+    const look = this.#selectionLook;
+    if (!expected || !look || this.#gpuDrawn) { return []; }
+    const key = this.#warmUnitsKey();
+    if (this.#warmUnits?.key === key) { return this.#warmUnits.roots; }
+    const projection = new ProjectionDecoder().decodeComplete(expected.projection());
+    const ingested = ingestedProjection(projection);
+    if (!ingested) { return []; }
+    const units = new SharedUnits(world.scenery.unitPresenter(projection.viewerId));
+    try {
+      for (const [kind, clips, descriptor] of this.#loadedModels) { units.modelReady(kind, clips, descriptor); }
+      if (this.#models.residentsLoaded()) { units.residentsReady(); }
+      units.push(ingested, 0, presentedCombat(projection));
+      const presented = units.frame(interpolated(0), projection, { seconds: 0, dt: 0, reducedMotion: true, barYaw: 0, look });
+      const roots = this.#models.warm(presented.imported, {
+        headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex,
+      });
+      this.#warmUnits = { key, roots };
+      loadGraph.report("derived:unit-warm", "warmed");
+      return roots;
+    } finally {
+      units.dispose();
+    }
   }
 
   /**
@@ -907,6 +965,13 @@ export class WorldView {
     // variants, three deleted the stage's, and the next turntable frame linked those again on the main thread (40–360 ms a
     // prepare). Enter World presents the player as a new unit, whose programs its own prepare links.
     this.#prepareWithout = this.#models.rootOf(SELECTION_PREVIEW);
+    // The expected entry's figures (#1812), hidden, compile with the world's roots; a failure leaves them to the entry.
+    try {
+      this.#prepareAlso = this.#warmUnitRoots(frame.world);
+    } catch (error) {
+      console.warn("Warming the entry's figures failed; Enter World compiles their programs.", error);
+      this.#prepareAlso = [];
+    }
     let pending: Promise<void>;
     markStartup("prebuild-prepare");
     try {
@@ -915,6 +980,7 @@ export class WorldView {
       pending = this.#lighting.pacedPrepare(() => this.#lifecycle.prepareDraw(() => this.#renderStage(frame)));
     } finally {
       this.#prepareWithout = null;
+      this.#prepareAlso = [];
     }
     // The prepare put the world's roots in the renderer's scene; the turntable submits its own again before it draws.
     this.#lifecycle.selectionRootsReplaced();
@@ -1815,7 +1881,8 @@ export class WorldView {
       // `prepare` (#547): the first world frame's programs and textures, without drawing it.
       const without = this.#prepareWithout;
       const prepared = without ? roots.filter((root) => root !== without) : roots.slice();
-      this.#lifecycle.preparation.pending.push(this.#renderer.prepare(rendererFrame, { roots: prepared }));
+      const compiled = this.#prepareAlso.length > 0 ? [...prepared, ...this.#prepareAlso] : prepared;
+      this.#lifecycle.preparation.pending.push(this.#renderer.prepare(rendererFrame, { roots: compiled }));
       // The prepare submitted these roots: the first drawn frame need not submit them again, which draws a whole extra
       // frame (#855). A selection frame drawn since detaches them, which the next world frame notices.
       this.#submittedRoots = new Set(prepared);

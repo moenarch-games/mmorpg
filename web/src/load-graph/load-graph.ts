@@ -57,7 +57,7 @@ export function programFamily(name: string, vertexSource: string | null = null):
 export type ProgramInfo = { name?: string; vertexShader?: WebGLShader };
 
 /** One program as it was created: its family, name, when and in which phase (#1812). */
-export type ProgramRecord = { family: string; name: string; at: number; phase: LoadPhase };
+export type ProgramRecord = { family: string; name: string; at: number; phase: LoadPhase; features: readonly string[] };
 
 /** How many created programs the page keeps for the export. */
 const PROGRAM_CAPACITY = 4_096;
@@ -151,7 +151,11 @@ export class LoadGraphLog {
       const name = program.name ?? "";
       const family = programFamily(name, source);
       this.report(`pipeline:${family}`, "warmed", 0, at);
-      if (this.#programLog.length < PROGRAM_CAPACITY) { this.#programLog.push({ family, name, at, phase: this.#phase }); }
+      if (this.#programLog.length < PROGRAM_CAPACITY) {
+        // The `USE_*` features three defined for it: what tells a late program's variant apart.
+        const features = source ? [...source.matchAll(/^#define (USE_\w+)/gm)].map((match) => match[1]!) : [];
+        this.#programLog.push({ family, name, at, phase: this.#phase, features });
+      }
     }
   }
 

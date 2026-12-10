@@ -783,6 +783,8 @@ let grassDerived = false;
 function prebuildEntry(): void {
   const target = chosenTarget();
   if (!target || !sceneDerived || session.state.phase !== "selection") { return; }
+  // The selected character's expected entry, whose figures the prebuild warms (#1812).
+  worldView?.setExpectedEntry(target.kind === "local" ? entry.expectedEntry() : null);
   worldView?.prebuild(target.world, target.kind === "local" ? entry.selectedEntry() : null, entryArtReady(), { far: farDerived, grass: grassDerived });
 }
 
@@ -1125,6 +1127,9 @@ function frame(now: number) {
         loading.firstFramePrograms = programsBefore === null ? null : programCount() - programsBefore;
         markStartup("first-frame");
         loadGraph.firstWorldFrame();
+        // The world's own units hold the programs the picker warmed by now; the warm figures go a while later, so units
+        // arriving soon after entry find their programs too (#1812).
+        setTimeout(() => worldView?.releaseWarmUnits(), 15_000);
         console.info(`Greyhaven playable ${loading.playableMs} ms after Enter World; ${loading.bytesBeforeEntry} bytes fetched before entry.`);
       }
     } catch (error) {

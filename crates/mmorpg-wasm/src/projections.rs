@@ -90,6 +90,20 @@ impl ProjectionStore {
         self.decode(payload)
     }
 
+    /// Keeps a complete snapshot (`encode_complete_snapshot`, the local host's expected entry,
+    /// `entryProjection`) as a projection: the picker presents it to warm the entry's figures
+    /// (#1812). It is never a received player projection, so the player budget does not apply.
+    ///
+    /// # Errors
+    ///
+    /// When the bytes are not a complete snapshot.
+    pub fn ingest_complete(&mut self, payload: &[u8]) -> Result<Ingested, String> {
+        let snapshot = mmorpg_protocol::decode_complete_snapshot(payload)
+            .map_err(|error| error.to_string())?;
+        self.work.decodes += 1;
+        Ok(self.keep(snapshot))
+    }
+
     fn decode(&mut self, payload: &[u8]) -> Result<Ingested, String> {
         let mut snapshot = self
             .decoder
