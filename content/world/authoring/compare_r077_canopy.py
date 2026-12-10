@@ -6,6 +6,7 @@
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 from pathlib import Path
 
@@ -56,9 +57,21 @@ def compare(before, after, public):
     original, candidate = [json.loads((d / "candidate.json").read_text()) for d in (before, after)]
     if original["sha256"].keys() != candidate["sha256"].keys():
         raise ValueError("The district exports contain different products")
+    if "region.glb" not in original["sha256"]:
+        raise ValueError("The district exports are missing region.glb checksums")
     for name, digest in original["sha256"].items():
         if name != "region.glb" and candidate["sha256"].get(name) != digest:
             raise ValueError(f"{name} changed with the tree budget")
+    for directory, report in ((before, original), (after, candidate)):
+        root = directory.resolve()
+        for name, expected in report["sha256"].items():
+            product = (root / name).resolve()
+            if not product.is_relative_to(root) or not product.is_file():
+                raise ValueError(f"{name} must be a file in the district export")
+            with product.open("rb") as stream:
+                actual = hashlib.file_digest(stream, "sha256").hexdigest()
+            if actual != expected:
+                raise ValueError(f"{directory}: manifest checksum differs for {name}")
     old, old_models, original_triangles = canopy(before, public)
     new, new_models, candidate_triangles = canopy(after, public)
     if not len(old) or len(old) != len(new):
