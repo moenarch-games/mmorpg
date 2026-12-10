@@ -4,7 +4,7 @@
  * choices only once that foreground work has settled, one piece at a time.
  *
  * Foreground pieces start at once and in parallel. Background pieces wait until no foreground
- * piece is in flight, then start one at a time in plan order. A new plan replaces every queued
+ * piece is in flight, then start in plan order, as many at a time as the load budgets allow (#1811). A new plan replaces every queued
  * background piece, so a selection change drops stale choices. Started loads cannot be aborted
  * (three.js loaders are not abortable); they finish and stay loaded. Each key starts once.
  */
@@ -24,10 +24,16 @@ export class ArtPrefetch {
   #foregroundInFlight = 0;
   #backgroundInFlight = 0;
 
-  /** `start` loads one piece; `onSettled` runs after each settles, `idle` once none is in flight. */
-  constructor(start: (key: string) => Promise<unknown>, onSettled: (idle: boolean) => void = () => {}) {
+  readonly #backgroundSlots: number;
+
+  /**
+   * `start` loads one piece; `onSettled` runs after each settles, `idle` once none is in flight. Up to `backgroundSlots`
+   * background pieces are in flight at a time (the load budgets' `backgroundPieces`, #1811).
+   */
+  constructor(start: (key: string) => Promise<unknown>, onSettled: (idle: boolean) => void = () => {}, backgroundSlots = 1) {
     this.#start = start;
     this.#onSettled = onSettled;
+    this.#backgroundSlots = Math.max(1, backgroundSlots);
   }
 
   /** Starts `plan.foreground` now and makes `plan.background` the whole background queue. */
@@ -63,8 +69,10 @@ export class ArtPrefetch {
   }
 
   #pump(): void {
-    if (this.#foregroundInFlight > 0 || this.#backgroundInFlight > 0) { return; }
-    const next = this.#queued.shift();
-    if (next !== undefined) { this.#launch(next, false); }
+    while (this.#foregroundInFlight === 0 && this.#backgroundInFlight < this.#backgroundSlots) {
+      const next = this.#queued.shift();
+      if (next === undefined) { return; }
+      this.#launch(next, false);
+    }
   }
 }

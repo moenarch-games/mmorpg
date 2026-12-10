@@ -160,7 +160,14 @@ pub struct ZoneArt {
     pub inn_area: Option<u32>,
     /// Each area's index in [`Self::areas`], by area.
     area_index: BTreeMap<u32, usize>,
+    /// Per placed kit whose placements are known ([`Self::place_kits`]), the areas within
+    /// [`KIT_PADDING_UNITS`] of one of them: where the kit belongs to the surroundings.
+    kit_areas: BTreeMap<String, BTreeSet<u32>>,
 }
+
+/// A placed kit belongs to an area's surroundings when one of its placements is within this
+/// distance of the area's bounds (50 m, in units): the browser's `kitNearArea` padding.
+pub const KIT_PADDING_UNITS: f64 = 5_000.;
 
 /// Per area in area order, the imported unit models its creature spawns use, and `residents`
 /// where a named resident (#418) or a humanoid enemy (#39) with an appearance preset stands
@@ -344,6 +351,7 @@ impl ZoneArt {
                 .map(str::to_owned)
                 .collect(),
             inn_area,
+            kit_areas: BTreeMap::new(),
         }
     }
 
@@ -353,6 +361,55 @@ impl ZoneArt {
         let areas = mmorpg_core::greyhaven_vale::areas();
         let content = mmorpg_core::greyhaven_vale::content();
         Self::new(region_models(&content, areas), areas, scenery)
+    }
+
+    /// The placed kits' names, as the browser's placed kits name them.
+    #[must_use]
+    pub fn placed_kits(&self) -> &[String] {
+        &self.placed_kits
+    }
+
+    /// Places the placed kits: each kit's name with its placements' model matrices (metres),
+    /// as the browser's `kitModels` lists them. A kit then belongs to the surroundings of the
+    /// areas one of its placements stands within [`KIT_PADDING_UNITS`] of (`kitNearArea`).
+    pub fn place_kits<'a>(&mut self, kits: impl IntoIterator<Item = (&'a str, &'a [[f32; 16]])>) {
+        let unit = f64::from(mmorpg_core::UNITS_PER_METRE);
+        for (kit, models) in kits {
+            let near = self
+                .areas
+                .iter()
+                .filter(|area| {
+                    models.iter().any(|model| {
+                        let (x, z) = (f64::from(model[12]) * unit, f64::from(model[14]) * unit);
+                        let dx = (f64::from(area.min_xz[0]) - x)
+                            .max(0.)
+                            .max(x - f64::from(area.max_xz[0]));
+                        let dz = (f64::from(area.min_xz[1]) - z)
+                            .max(0.)
+                            .max(z - f64::from(area.max_xz[1]));
+                        dx * dx + dz * dz <= KIT_PADDING_UNITS * KIT_PADDING_UNITS
+                    })
+                })
+                .map(|area| area.id)
+                .collect();
+            self.kit_areas.insert(kit.to_owned(), near);
+        }
+    }
+
+    /// The placed kits of the spawn area `spawn`'s surroundings ([`Self::place_kits`]), which
+    /// Enter World waits for with the rest of `T1` (#1811); empty while their placements are
+    /// not known.
+    #[must_use]
+    pub fn entry_kits(&self, spawn: u32) -> Vec<&str> {
+        self.placed_kits
+            .iter()
+            .filter(|kit| {
+                self.kit_areas
+                    .get(*kit)
+                    .is_some_and(|near| near.contains(&spawn))
+            })
+            .map(String::as_str)
+            .collect()
     }
 
     /// The pieces area `id` needs, empty for an unknown area.
@@ -453,7 +510,17 @@ impl ZoneArt {
         for part in client.world_parts() {
             plan.part(&part, Tier::Entry);
         }
+        // A placed kit is part of the entry's surroundings when it stands near the spawn area,
+        // a neighbour's when near one of those, else the rest; one whose placements are not
+        // known stays with the entry.
+        let neighbours = spawn.map(|id| self.neighbours(id)).unwrap_or_default();
         for kit in &self.placed_kits {
+            let tier = match self.kit_areas.get(kit) {
+                None => Tier::Entry,
+                Some(near) if spawn.is_some_and(|area| near.contains(&area)) => Tier::Entry,
+                Some(near) if neighbours.iter().any(|area| near.contains(area)) => Tier::Neighbours,
+                Some(_) => Tier::Rest,
+            };
             plan.part(
                 &PartSpec {
                     name: format!("kit:{kit}"),
@@ -462,7 +529,7 @@ impl ZoneArt {
                     pipelines: vec!["batched"],
                     derived: Vec::new(),
                 },
-                Tier::Entry,
+                tier,
             );
         }
         let area = |plan: &mut PlanBuilder, id: u32, tier: Tier| {
@@ -613,6 +680,53 @@ mod tests {
         assert_eq!(plan(Client::WebGl2), plan(Client::WebGl2));
         assert!(plan(Client::Native).get("derived:first-view").is_some());
         assert!(plan(Client::WebGpu).get("derived:first-view").is_none());
+    }
+
+    /// A placed kit standing in the spawn area is the entry's (`T1`, Enter World waits for it,
+    /// #1811); one standing far from it and its neighbours streams in with the rest.
+    #[test]
+    fn placed_kits_are_tiered_by_where_they_stand() {
+        let mut art = art();
+        let spawn = outpost(&art);
+        let home = art.area(spawn).expect("the Outpost").clone();
+        let metres = |units: i32| units as f32 / mmorpg_core::UNITS_PER_METRE as f32;
+        let at = |x: i32, z: i32| {
+            let mut model = [0.; 16];
+            model[12] = metres(x);
+            model[14] = metres(z);
+            model
+        };
+        let centre = at(
+            (home.min_xz[0] + home.max_xz[0]) / 2,
+            (home.min_xz[1] + home.max_xz[1]) / 2,
+        );
+        let far_area = art
+            .areas
+            .iter()
+            .filter(|area| area.id != spawn)
+            .filter(|area| art.neighbours(spawn).iter().all(|&near| near != area.id))
+            .max_by_key(|area| {
+                (area.min_xz[0] - home.min_xz[0]).abs() + (area.min_xz[1] - home.min_xz[1]).abs()
+            })
+            .expect("a far area")
+            .clone();
+        let far = at(far_area.min_xz[0] + 10, far_area.min_xz[1] + 10);
+        art.place_kits([("crag", &[centre][..]), ("climbing", &[far][..])]);
+        assert_eq!(art.entry_kits(spawn), vec!["crag"]);
+        let plan = art.plan(Client::WebGl2, &[], Some(spawn), Closures::new());
+        assert_eq!(
+            plan.get("part:kit:crag").map(|node| node.tier),
+            Some(Tier::Entry)
+        );
+        assert_eq!(
+            plan.get("part:kit:climbing").map(|node| node.tier),
+            Some(Tier::Rest)
+        );
+        // A kit whose placements are not known stays with the entry.
+        assert_eq!(
+            plan.get("part:kit:gather").map(|node| node.tier),
+            Some(Tier::Entry)
+        );
     }
 
     /// Each area's pieces start with the figure, list each piece once, and are pieces the

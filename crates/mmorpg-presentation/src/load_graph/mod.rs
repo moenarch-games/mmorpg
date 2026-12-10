@@ -8,7 +8,9 @@ mod greyhaven;
 mod plan;
 mod tracker;
 
-pub use greyhaven::{AreaArt, Client, STREAM_RADIUS_UNITS, ZoneArt, region_models};
+pub use greyhaven::{
+    AreaArt, Client, KIT_PADDING_UNITS, STREAM_RADIUS_UNITS, ZoneArt, region_models,
+};
 pub use plan::{Closures, LoadPlan, Node, NodeKind, PartSpec, PlanBuilder, Tier};
 pub use tracker::{
     Blocker, EVENT_CAPACITY, FirstFrame, LIST_LIMIT, LoadTracker, NodeState, Phase, Span, Summary,
@@ -53,3 +55,28 @@ pub fn index_closures(directory: &str, index: &serde_json::Value) -> Closures {
     closures.insert(format!("{release}.base"), base);
     closures
 }
+
+/// What each client's loading may spend while the player is not yet in the world (#1811), as
+/// data rather than constants scattered through the loaders. The values are today's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoadBudgets {
+    /// Background art pieces in flight at a time once the selection's foreground settled
+    /// (the browser's `ArtPrefetch`).
+    pub background_pieces: u32,
+    /// Placed kits of the entry's surroundings within this distance of the spawn area's bounds
+    /// are `T1` and hold Enter World, in units ([`KIT_PADDING_UNITS`]).
+    pub entry_kit_padding_units: u32,
+    /// Milliseconds of each stage frame the native client spends uploading the zone's first
+    /// frame after Enter World (#726).
+    pub native_upload_ms: u64,
+}
+
+/// The clients' load budgets.
+// `KIT_PADDING_UNITS` is whole units.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub const LOAD_BUDGETS: LoadBudgets = LoadBudgets {
+    background_pieces: 1,
+    entry_kit_padding_units: KIT_PADDING_UNITS as u32,
+    native_upload_ms: 8,
+};

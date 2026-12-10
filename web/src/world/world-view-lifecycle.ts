@@ -118,6 +118,8 @@ class RegionArt {
         if (idle) { THREE.Cache.clear(); }
         onProgress();
       },
+      // The load budgets (#1811): how many background pieces load at a time.
+      (JSON.parse(wasm.loadBudgets()) as { backgroundPieces: number }).backgroundPieces,
     );
   }
 
@@ -215,14 +217,19 @@ class RegionArt {
   }
 }
 
+/** A placed kit of the zone: whether its load was asked for and has settled. */
+type PlacedKitEntry = { kit: PlacedKit; source: PlacedKitSource; requested: boolean; settled: boolean };
+
 /** Starts a placed kit's load, reporting it to the load graph (#1810) as `part:kit:<name>`. */
-function loadPlacedKit(entry: { kit: PlacedKit; source: PlacedKitSource }): void {
+function loadPlacedKit(entry: PlacedKitEntry, onSettled: () => void): void {
   const id = `part:kit:${entry.source.kit}`;
   loadGraph.report(id, "fetching");
-  void entry.kit.load().then(
-    (drawn) => loadGraph.report(id, drawn ? "warmed" : "failed"),
-    () => loadGraph.report(id, "failed"),
-  );
+  const settle = (state: "warmed" | "failed") => {
+    entry.settled = true;
+    loadGraph.report(id, state);
+    onSettled();
+  };
+  void entry.kit.load().then((drawn) => settle(drawn ? "warmed" : "failed"), () => settle("failed"));
 }
 
 type SceneSettings = () =>{ detail: WorldDetail; anisotropy: number };
@@ -246,7 +253,10 @@ class PresentedZone {
   readonly crag: PlacedKit;
   readonly gather: PlacedKit;
   readonly kits: readonly PlacedKit[];
-  readonly #placedKits: { kit: PlacedKit; source: PlacedKitSource; requested: boolean }[];
+  readonly #placedKits: PlacedKitEntry[];
+  /** Each area's entry kits (#1811, `entryKits`): the placed kits Enter World waits for there. */
+  readonly #entryKits = new Map<number, ReadonlySet<string>>();
+  readonly #onProgress: () => void;
   readonly #regions: RegionArt | null;
   readonly buildMs: number;
   #pendingKitArea: Area | null = null;
@@ -267,6 +277,7 @@ class PresentedZone {
     onProgress: () => void,
   ) {
     const started = performance.now();
+    this.#onProgress = () => { if (!this.#lifetime.retired) { onProgress(); } };
     this.scenery = world.scenery;
     this.arena = world.arena ?? false;
     this.nature = this.#lifetime.own(new PlacedKit(world.scenery.nature));
@@ -275,11 +286,11 @@ class PresentedZone {
     this.gather = this.#lifetime.own(new PlacedKit(world.scenery.gather));
     this.kits = world.scenery.kits.map((source) => this.#lifetime.own(new PlacedKit(source)));
     this.#placedKits = [
-      { kit: this.nature, source: world.scenery.nature, requested: false },
-      { kit: this.climbing, source: world.scenery.climbing, requested: false },
-      { kit: this.crag, source: world.scenery.crag, requested: false },
-      { kit: this.gather, source: world.scenery.gather, requested: false },
-      ...this.kits.map((kit, index) => ({ kit, source: world.scenery.kits[index]!, requested: false })),
+      { kit: this.nature, source: world.scenery.nature, requested: false, settled: false },
+      { kit: this.climbing, source: world.scenery.climbing, requested: false, settled: false },
+      { kit: this.crag, source: world.scenery.crag, requested: false, settled: false },
+      { kit: this.gather, source: world.scenery.gather, requested: false, settled: false },
+      ...this.kits.map((kit, index) => ({ kit, source: world.scenery.kits[index]!, requested: false, settled: false })),
     ];
     this.inn = this.#lifetime.own(new WalkInBuildings(world.scenery.buildings.set()));
     const fortEntry = (key: string) => key.startsWith("greyhaven.fort.");
@@ -367,7 +378,19 @@ class PresentedZone {
   artProgress(id: number | null): { loaded: number; total: number } {
     return this.#regions?.progress(id) ?? { loaded: 0, total: 0 };
   }
-  entryArtReady(id: number): boolean { return this.#regions?.entryReady(id) ?? false; }
+  /**
+   * Whether area `id`'s entry tier (#1811) has settled: its inn (#395) and the placed kits of its surroundings, which the
+   * shared plan lists as `T1` (`entryKits`). The rest of the area and its neighbours stream in after Enter World.
+   */
+  entryArtReady(id: number): boolean {
+    if (!(this.#regions?.entryReady(id) ?? false)) { return false; }
+    let kits = this.#entryKits.get(id);
+    if (!kits) {
+      kits = new Set(wasm.entryKits(id));
+      this.#entryKits.set(id, kits);
+    }
+    return this.#placedKits.every((entry) => entry.settled || !kits.has(entry.source.kit));
+  }
 
   buildThrough(part: number): void {
     while (this.staticParts < part) { this.buildStaticPart(); }
@@ -379,7 +402,7 @@ class PresentedZone {
     for (const entry of this.#placedKits) {
       if (!entry.requested && kitNearArea(entry.source, area, units, 5_000)) {
         entry.requested = true;
-        loadPlacedKit(entry);
+        loadPlacedKit(entry, this.#onProgress);
       }
     }
   }
@@ -401,7 +424,7 @@ class PresentedZone {
     for (const entry of this.#placedKits) {
       if (!entry.requested && kitNearPoint(entry.source, at, units, STREAM_RADIUS_UNITS)) {
         entry.requested = true;
-        loadPlacedKit(entry);
+        loadPlacedKit(entry, this.#onProgress);
       }
     }
   }
