@@ -746,7 +746,7 @@ function updateEntryButton(): void {
   const target = chosenTarget();
   const server = chosenServer();
   if (ready) { markStartup("art-settled"); }
-  enterWorldButton.disabled = !target || phase !== "selection" || !figureReady() || !entryArtReady();
+  enterWorldButton.disabled = !target || phase !== "selection" || !figureReady() || !entryTierReady(target);
   if (!enterWorldButton.disabled) {
     markStartup("enter-enabled");
     // The local zone's terrain physics, so joining it does not prepare that on the way in (#855).
@@ -1209,6 +1209,15 @@ function entryArtReady(): boolean {
 }
 
 /**
+ * Whether `target`'s entry tier is ready (#1811): Greyhaven's (`entryArtReady`) for a world in the Vale; nothing for a
+ * Battle Royale match or practice, which enters its own arena and needs none of the Vale's art (#1852).
+ */
+function entryTierReady(target: SessionTarget | null): boolean {
+  if (target?.kind === "arena" || target?.kind === "practice") { return true; }
+  return entryArtReady();
+}
+
+/**
  * Resolves after the browser painted a frame, so a status set just before it shows before long synchronous work; at
  * most 100 ms later in a hidden tab, which paints no frames.
  */
@@ -1222,7 +1231,7 @@ function nextPaint(): Promise<void> {
 /** Joins the selected route. Admission failures leave selection visible and can be retried. */
 async function enterWorld(): Promise<void> {
   const target = chosenTarget();
-  if (!target || entry.screen().creating || session.state.phase !== "selection" || !figureReady() || !entryArtReady()) { return; }
+  if (!target || entry.screen().creating || session.state.phase !== "selection" || !figureReady() || !entryTierReady(target)) { return; }
   await session.enter(target, entry.joinCharacter(target.kind));
 }
 

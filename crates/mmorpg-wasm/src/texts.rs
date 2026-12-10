@@ -79,11 +79,22 @@ pub struct GuardHud {
     pub label: String,
 }
 
+/// The content a projection of zone `zone` names its units from: the Battle Royale practice
+/// arena's own (its training targets are template 1, Greyhaven's Timber Wolf, #1852), else the
+/// hosted content.
+fn names_content(zone: mmorpg_core::ZoneId) -> std::sync::Arc<mmorpg_core::ZoneContent> {
+    if zone == crate::host::ARENA_ZONE_ID {
+        mmorpg_local_host::arena::content()
+    } else {
+        hosted_content()
+    }
+}
+
 /// The combat HUD's lines for one projection; the page reads it once per projection.
 #[wasm_bindgen(js_name = hudTexts, unchecked_return_type = "HudTexts")]
 pub fn hud_texts(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
-    let content = hosted_content();
+    let content = names_content(snapshot.zone_id);
     let target = snapshot.viewer.target;
     let unit = target.and_then(|target| {
         snapshot
