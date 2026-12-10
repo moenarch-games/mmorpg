@@ -3,10 +3,13 @@
 from collections import defaultdict
 import hashlib
 import json
+from itertools import zip_longest
 from pathlib import Path
 
 import numpy as np
 import shapely
+
+from r077_broadleaves import SECTOR_SIZE
 
 
 KIT = "greyhaven-forest-floor.kit"
@@ -125,18 +128,31 @@ def scatter_forest_floor(scene, surface, grid, outline, canopy, lane_samples, pr
     x0 = surface.x0 + cols * surface.cell
     z0 = surface.z0 + rows * surface.cell
     blocked = shapely.STRtree(shapely.box(x0, z0, x0 + surface.cell, z0 + surface.cell))
-    lanes = shapely.STRtree(shapely.points(np.asarray(lane_samples)))
     centers = canopy[:, :2]
     stems = shapely.STRtree(shapely.points(centers))
     radii = {piece: float(np.hypot(*np.max(np.abs([value["min"], value["max"]]), axis=0)[[0, 2]]))
              for piece, value in bounds.items()}
     rain = np.asarray(grid.get("rain", np.ones_like(surface.height)))
     moist = np.percentile(rain[dry], 57)
-    _, distance = lanes.query_nearest(stems.geometries, all_matches=False, return_distance=True)
-    order = rng.permutation(np.flatnonzero(distance <= 45))
-    # Work from the first forest band outwards. Spatial patch spacing below
-    # leaves clear gaps even when several stems line the same stretch of trail.
-    order = order[np.argsort(np.minimum(distance[order] // 12, 4), kind="stable")]
+    # Match broadleaf upgrades' route sectors, resolving equidistant samples
+    # by coordinate so the same stem always belongs to the same sector.
+    lane_points = np.unique(np.asarray(lane_samples), axis=0)
+    lanes = shapely.STRtree(shapely.points(lane_points))
+    (anchors, samples), distances = lanes.query_nearest(stems.geometries, return_distance=True)
+    nearest = np.lexsort((samples, anchors))
+    anchors, first = np.unique(anchors[nearest], return_index=True)
+    nearest = nearest[first]
+    samples, distances = samples[nearest], distances[nearest]
+    eligible = np.flatnonzero(distances <= 45)
+    eligible = rng.permutation(eligible)
+    eligible = eligible[np.argsort(distances[eligible] // 12, kind="stable")]
+    sectors = np.floor(lane_points[samples] / SECTOR_SIZE).astype(int)
+    queues = defaultdict(list)
+    for i in eligible:
+        queues[tuple(sectors[i])].append(anchors[i])
+    # Round-robin sectors before taking another anchor from the same stretch.
+    order = (anchor for turn in zip_longest(*(queues[key] for key in sorted(queues)))
+             for anchor in turn if anchor is not None)
     accepted = []
     pockets = []
     occupied = defaultdict(list)
