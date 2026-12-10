@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Box3, BoxGeometry, Frustum, Group, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three';
-import { shrubCamera, shrubPatchOffset } from './shrub-camera';
+import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
 
 test('a wide bramble stays in the camera frustum in landscape and portrait', () => {
   const bramble = new Mesh(new BoxGeometry(3.2, 1, 2.2));
@@ -65,4 +65,24 @@ test('large surface prefilter picks the same angles as direct triangle raycasts'
   expect(accelerated).toEqual(cast());
   region.remove(surface);
   expect(accelerated).not.toEqual(cast());
+});
+
+test('building preserves a clear approach and repositions past a neighbouring gable', () => {
+  const subject = new Mesh(new BoxGeometry(10, 5, 6));
+  subject.position.y = 2.5;
+  const region = new Group().add(subject);
+  const target = new Vector3(0, 1.8, 0);
+  const approach = new Vector3(0, 0, 3.5);
+  const preferred = new Vector3(7, 5, 15);
+  expect(buildingOffset(subject, region, target, preferred, approach)).toEqual(preferred);
+
+  const gable = new Mesh(new BoxGeometry(5, 12, 4));
+  gable.position.set(6, 3, 10);
+  region.add(gable);
+  const offset = buildingOffset(subject, region, target, preferred, approach);
+  expect(offset).not.toEqual(preferred);
+  expect(offset.z).toBeGreaterThan(0);
+
+  gable.visible = false;
+  expect(buildingOffset(subject, region, target, preferred, approach)).toEqual(preferred);
 });

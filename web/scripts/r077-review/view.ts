@@ -1,4 +1,4 @@
-import { shrubCamera, shrubPatchOffset } from './shrub-camera';
+import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
 import { applyGrownTreeMaterials } from './tree-materials';
 import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
@@ -394,7 +394,10 @@ async function explore() {
       offset.z -= outward.x * 7;
       offset.y = high ? 10 : 5;
       target.y += high ? 4 : 1.8;
-      place(target, offset);
+      const buildingNode = selectedSpecimen();
+      place(target, buildingNode && !isolate.checked
+        ? buildingOffset(buildingNode, region, target, offset, new Vector3(...building.approach))
+        : offset);
       active = route;
       destination = select.value;
       tourLabel = 'Walk from the haul road';
