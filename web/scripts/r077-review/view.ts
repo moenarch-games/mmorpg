@@ -3,7 +3,7 @@ import { drawHousePlan, type HouseSite } from './house-plan';
 import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
 import { applyGrownTreeMaterials } from './tree-materials';
-import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping, type Texture } from 'three';
+import { Box3, Color, DirectionalLight, Raycaster, ShapeUtils, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping, type Texture } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { applyGroundSampling } from './ground';
 import { reviewGrass, type GrassPayload } from './grass';
@@ -433,7 +433,8 @@ async function explore() {
       if (interiors.has(select.value) && building.floor) {
         const { target, offset } = interiorCamera(building, building.floor);
         place(target, offset);
-        status.textContent = label + ' · timber floor looking toward the entrance';
+        const area = Math.abs(ShapeUtils.area(building.floor.outline.map(([x, z]) => new Vector2(x, z))));
+        status.textContent = label + ' · ' + area.toFixed(2) + ' m² timber floor looking toward the entrance';
       } else if (entrances.has(select.value)) {
         const { target, offset } = entranceCamera(building, camera.aspect);
         place(target, offset);
