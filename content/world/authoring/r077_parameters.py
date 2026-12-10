@@ -6,6 +6,9 @@ DEFAULT_RELIEF_AMPLITUDE = 1.0
 MAX_RELIEF_AMPLITUDE = 2.0
 DEFAULT_MEADOW_BUDGET = 3200
 GARDEN_BED_COUNTS = (2, 4, 6)
+HAYSTACK_COUNTS = range(1, 6)
+DEFAULT_HAYSTACKS = 3
+DEFAULT_MEADOW_SIZE = 1.0
 
 
 def relief_amplitude(argument):
@@ -46,3 +49,22 @@ def kitchen_garden_beds(value):
     if type(value) is not int or value not in GARDEN_BED_COUNTS:
         raise ValueError("Choose 2, 4 or 6 kitchen garden beds")
     return value
+
+
+def haystack_count(value):
+    if type(value) is not int or value not in HAYSTACK_COUNTS:
+        raise ValueError("Haystacks must be a whole number from 1 to 5")
+    return value
+
+
+def hay_meadow_size(value):
+    if type(value) not in (int, float) or not 0.8 <= value <= 1.4:
+        raise ValueError("Meadow size scale must be a number from 0.8 to 1.4")
+    return value
+
+
+def hay_meadow_size_argument(argument):
+    try:
+        return hay_meadow_size(float(argument))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be a number from 0.8 to 1.4") from error

@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { readR077NodeData, r077NodeTemplates, r077StageKinds, r077UnwiredDressTools, upgradeR077WorkflowDocument } from './catalog.ts';
+import { readR077NodeData, r077NodeTemplates, r077StageKinds, r077ToolKinds, r077UnwiredDressTools, upgradeR077WorkflowDocument } from './catalog.ts';
 import { assetProducts, candidateProducts, command, prepareAssets, prepareFloorKit, save, sha256, terrainWorker } from './native.mjs';
 
 export const maxDocumentBytes = 256 * 1024;
@@ -102,7 +102,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
         } else if (kind === 'r077.garden') {
           port = 'hamlet';
           value = { ...inputs.hamlet, ...(data.bedPairs > 0 && { gardenBeds: 2 * data.bedPairs }) };
-        } else if (['r077.hamlet', 'r077.woodland', 'r077.groundcover', 'r077.growth', 'r077.shrubGrowth'].includes(kind)) {
+        } else if ([...r077ToolKinds, 'r077.growth', 'r077.shrubGrowth'].includes(kind)) {
           port = kind.slice('r077.'.length);
           value = { kind, ...data };
         } else if (kind === 'r077.terrain') {
@@ -118,7 +118,8 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
             throw new Error('Dressing requires the prepared terrain and assets');
           }
           parameters = { ...r077UnwiredDressTools, ...data, grownTrees: Boolean(inputs.assets.sources['greyhaven-trees.kit']), grownShrubs: Boolean(inputs.assets.sources['woodland-bushes.kit']), fencedYards: true, includeTower: true, includeHut: true };
-          for (const input of ['hamlet', 'woodland', 'groundcover']) {
+          for (const toolKind of r077ToolKinds) {
+            const input = toolKind.slice('r077.'.length);
             if (inputs[input]) {
               const { kind: planKind, gardenBeds, ...settings } = inputs[input];
               if (gardenBeds) Object.assign(parameters, { kitchenGarden: true, gardenBeds });

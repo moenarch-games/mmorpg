@@ -420,6 +420,61 @@
         }
       },
       {
+        "id": "hay-meadow",
+        "kind": "r077.hayMeadow",
+        "label": "Fit a hay meadow",
+        "x": 368,
+        "y": 1208,
+        "inputs": [
+          {
+            "id": "haystacks",
+            "label": "Haystacks",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "meadowSize",
+            "label": "Meadow size scale",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "hayMeadow",
+            "label": "Hay meadow plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.hayMeadow"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "hayMeadow": true,
+          "haystacks": 3,
+          "meadowSize": 1
+        }
+      },
+      {
         "id": "dress",
         "kind": "r077.dress",
         "label": "Dress the district",
@@ -506,6 +561,26 @@
                   "type": {
                     "kind": "literal",
                     "value": "r077.groundcover"
+                  }
+                }
+              }
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "hayMeadow",
+            "label": "Hay meadow plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.hayMeadow"
                   }
                 }
               }
@@ -720,6 +795,13 @@
         "sourcePortId": "groundcover",
         "targetNodeId": "dress",
         "targetPortId": "groundcover"
+      },
+      {
+        "id": "hay-meadow-to-dress",
+        "sourceNodeId": "hay-meadow",
+        "sourcePortId": "hayMeadow",
+        "targetNodeId": "dress",
+        "targetPortId": "hayMeadow"
       },
       {
         "id": "dress-to-verify",

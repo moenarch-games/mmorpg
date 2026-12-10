@@ -20,6 +20,22 @@ assert.equal(readR077NodeData('r077.garden', {}).bedPairs, 2);
 assert.throws(() => readR077NodeData('r077.garden', { bedPairs: 1.5 }), /Bed pairs/);
 assert.throws(() => compileWith(doc => { doc.nodes.find(n => n.id === 'hamlet').data.hamletSize = 0; }), /at least one hamlet house/);
 assert.equal(compileWith(() => {}).graph.nodes.length, fixture.document.nodes.length);
+assert.deepEqual(readR077NodeData('r077.hayMeadow', {}), { hayMeadow: true, haystacks: 3, meadowSize: 1 });
+assert.deepEqual(readR077NodeData('r077.hayMeadow', { hayMeadow: false }, { haystacks: 5, meadowSize: 1.4 }),
+  { hayMeadow: false, haystacks: 5, meadowSize: 1.4 });
+assert.throws(() => readR077NodeData('r077.hayMeadow', { haystacks: 2.5 }), /Haystacks/);
+assert.throws(() => readR077NodeData('r077.hayMeadow', { meadowSize: 0.7 }), /Meadow size scale/);
+assert.throws(() => readR077NodeData('r077.hayMeadow', { hayMeadow: 'false' }), /Include hay meadow/);
+const beforeHayMeadow = compileWith(doc => {
+  doc.nodes = doc.nodes.filter(node => node.kind !== 'r077.hayMeadow');
+  doc.edges = doc.edges.filter(edge => edge.id !== 'hay-meadow-to-dress');
+  const dress = doc.nodes.find(node => node.id === 'dress');
+  dress.inputs = dress.inputs.filter(port => port.id !== 'hayMeadow');
+});
+assert.ok(beforeHayMeadow.file.document.nodes.find(node => node.id === 'dress').inputs
+  .some(port => port.id === 'hayMeadow' && port.optional));
+assert.ok(!beforeHayMeadow.graph.nodes.some(node => node.kind === 'r077.hayMeadow'));
+assert.ok(!beforeHayMeadow.graph.edges.some(edge => edge.id === 'hay-meadow-to-dress'));
 assert.throws(() => readR077NodeData('r077.growth', { branchAngleMultiplier: 9 }), /Branch angle/);
 assert.deepEqual(readR077NodeData('r077.shrubGrowth', {}), { seedOffset: 0, spreadMultiplier: 1 });
 assert.throws(() => readR077NodeData('r077.shrubGrowth', { seedOffset: 10001 }), /seed offset/);
@@ -66,7 +82,7 @@ assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'ass
 assert.throws(() => compileWith(doc => { const { inputs } = doc.nodes.find(node => node.id === 'dress'); inputs[0] = inputs[1]; }), /port/i);
 assert.throws(() => compileWith(doc => { doc.nodes.push({ ...doc.nodes.find(node => node.id === 'terrain'), id: 'terrain-copy' }); }), /single region/);
 const legacy = compileWith(doc => {
-  const optional = new Set(['garden', 'hamlet', 'woodland', 'groundcover']);
+  const optional = new Set(['garden', 'hamlet', 'woodland', 'groundcover', 'hay-meadow', 'hayMeadow']);
   doc.nodes = doc.nodes.filter(node => !optional.has(node.id));
   doc.edges = doc.edges.filter(edge => !optional.has(edge.targetPortId));
   const dress = doc.nodes.find(node => node.kind === 'r077.dress');
@@ -106,4 +122,4 @@ assert.throws(() => compileWith(doc => {
   edge.sourceNodeId = 'relief';
   edge.sourcePortId = 'value';
 }), /Incompatible workflow connection/);
-console.log('Compiled current and legacy regional graphs and rejected eight invalid variants before execution.');
+console.log('Compiled current and legacy regional graphs and rejected invalid variants before execution.');

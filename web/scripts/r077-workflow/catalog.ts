@@ -12,7 +12,7 @@ export const r077StageKinds = [
   "r077.verify",
   "r077.viewer",
 ] as const;
-const dressToolIds = ["hamlet", "woodland", "groundcover"] as const;
+const dressToolIds = ["hamlet", "woodland", "groundcover", "hayMeadow"] as const;
 export const r077ToolKinds = dressToolIds.map((id) => `r077.${id}` as const);
 export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.garden", "r077.growth", "r077.shrubGrowth", "r077.number"] as const;
 export type R077NodeKind = (typeof r077NodeKinds)[number];
@@ -64,6 +64,7 @@ export type R077NodeData = {
   "r077.verify": Record<string, never>;
   "r077.viewer": { shingleVariation: number };
   "r077.garden": { bedPairs: number };
+  "r077.hayMeadow": { hayMeadow: boolean; haystacks: number; meadowSize: number };
   "r077.growth": { seedOffset: number; branchAngleMultiplier: number };
   "r077.shrubGrowth": { seedOffset: number; spreadMultiplier: number };
   "r077.hamlet": {
@@ -119,6 +120,7 @@ const defaults: R077NodeData = {
   "r077.verify": {},
   "r077.viewer": { shingleVariation: 0.6 },
   "r077.garden": { bedPairs: 2 },
+  "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
   "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
@@ -136,6 +138,9 @@ const maxSeed = 0xffffffff;
 const maxReliefAmplitude = 2;
 const maxForestNormalScale = 2;
 const maxMeadowBudget = 3200;
+const maxHaystacks = 5;
+const minMeadowSize = 0.8;
+const maxMeadowSize = 1.4;
 const maxHamletSize = 3;
 const maxWoodlandDensity = 150;
 const maxShrubBudget = 400;
@@ -158,6 +163,7 @@ const artifacts = {
   hamlet: "Hamlet plan",
   woodland: "Woodland plan",
   groundcover: "Grass plan",
+  hayMeadow: "Hay meadow plan",
 };
 
 function port(id: keyof typeof artifacts): WorkflowEditorPort {
@@ -345,6 +351,20 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     outputs: [port("hamlet")],
     inspectorFields: [
       numberField("bedPairs", "Bed pairs", 2, 3, "Place one vegetable bed on each side of the garden path per pair. Zero omits the garden."),
+    ],
+  },
+  "r077.hayMeadow": {
+    id: "r077.hayMeadow",
+    kind: "r077.hayMeadow",
+    label: "Fit a hay meadow",
+    category: "District tools",
+    data: defaults["r077.hayMeadow"],
+    inputs: [inputNumber("haystacks", "Haystacks"), inputNumber("meadowSize", "Meadow size scale")],
+    outputs: [port("hayMeadow")],
+    inspectorFields: [
+      booleanField("hayMeadow", "Include hay meadow", defaults["r077.hayMeadow"].hayMeadow),
+      numberField("haystacks", "Haystacks", defaults["r077.hayMeadow"].haystacks, maxHaystacks, "Number of haystacks inside the fitted meadow.", 1),
+      numberField("meadowSize", "Meadow size scale", defaults["r077.hayMeadow"].meadowSize, maxMeadowSize, "Scale the length and width of the field before fitting it to the terrain.", minMeadowSize),
     ],
   },
   "r077.hamlet": {
@@ -580,6 +600,11 @@ const decoders: {
     spreadMultiplier: numberValue(data.spreadMultiplier, "Spread multiplier", 1.35, false, 0.75),
   }),
   "r077.garden": (data) => ({ bedPairs: numberValue(data.bedPairs, "Bed pairs", 3, true) }),
+  "r077.hayMeadow": (data) => ({
+    hayMeadow: booleanValue(data.hayMeadow, "Include hay meadow"),
+    haystacks: numberValue(data.haystacks, "Haystacks", maxHaystacks, true, 1),
+    meadowSize: numberValue(data.meadowSize, "Meadow size scale", maxMeadowSize, false, minMeadowSize),
+  }),
   "r077.hamlet": (data) => {
     const form = houseForms.find(option => option.value === data.houseForm);
     if (!form) throw new RangeError("Choose a house form.");
@@ -691,6 +716,7 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
       node("r077.woodland", "woodland", 368, 680),
       node("r077.groundcover", "groundcover", 368, 856),
       node("r077.number", "meadow", 368, 1032, { value: maxMeadowBudget }, "Meadow budget"),
+      node("r077.hayMeadow", "hay-meadow", 368, 1208),
       node("r077.dress", "dress", 712, 249),
       node("r077.verify", "verify", 1056, 249),
       node("r077.viewer", "viewer", 1400, 249),
@@ -753,6 +779,13 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
         sourcePortId: "groundcover",
         targetNodeId: "dress",
         targetPortId: "groundcover",
+      },
+      {
+        id: "hay-meadow-to-dress",
+        sourceNodeId: "hay-meadow",
+        sourcePortId: "hayMeadow",
+        targetNodeId: "dress",
+        targetPortId: "hayMeadow",
       },
       {
         id: "dress-to-verify",

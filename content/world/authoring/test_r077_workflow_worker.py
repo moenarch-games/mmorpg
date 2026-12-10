@@ -30,15 +30,44 @@ class WorkflowWorkerTests(unittest.TestCase):
         responses = [json.loads(line) for line in response_lines.getvalue().splitlines()]
         self.assertEqual([False, True, True, False, False], [row["ok"] for row in responses])
         self.assertEqual(responses[1]["metrics"]["terrainSha256"], "digest")
+        self.assertNotIn("hayMeadow", responses[2]["metrics"])
         self.assertEqual(responses[2]["metrics"]["flowerPatches"], 1)
         self.assertEqual(responses[2]["metrics"]["grassSamplesBySpecies"], {"short": 2})
         prepare.assert_called_once_with(77, 0.5, base)
         publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3,
-                                        hamlet_size=0, kitchen_garden=False, garden_beds=4, house_form="mixed", house_seed=1402, house_roof="slate",
+                                        hamlet_size=0, kitchen_garden=False, garden_beds=4, hay_meadow=False, haystacks=3,
+                                        meadow_size=1, house_form="mixed", house_seed=1402, house_roof="slate",
                                         house_attachment="side-porch", house_entry="family", house_floor="planks", enable_grown_trees=False,
                                         enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
                                         fenced_yards=True, include_tower=True, include_hut=True,
                                         conifer_share=25, fern_density=100, grass_profile=GrassProfile())
+
+    def test_dress_forwards_hay_meadow_controls_and_rejects_invalid_settings(self):
+        args = SimpleNamespace(out=Path("protocol-artifacts"), public=Path("base-public"), asset_tooling=Path("asset-tooling"))
+        terrain = SimpleNamespace(metrics=lambda: {"terrainSha256": "digest"})
+        meadow = {"size": [40, 30]}
+        published = {"houseOutputs": [], "sha256": {},
+                     "scene": {"hayMeadow": meadow, "treeInstances": 15, "understoryInstances": 8,
+                               "vergePatchesByAsset": {}, "grassSamplesBySpecies": {}, "grassFieldTiles": 1}}
+        dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": "base-public",
+                 "hayMeadow": True, "haystacks": 5, "meadowSize": 1.25}
+        requests = [{"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5},
+                    {**dress, "haystacks": 2.5}, {**dress, "meadowSize": 1.5},
+                    {**dress, "hayMeadow": "true"}, dress]
+        lines = StringIO()
+        with (patch("r077_workflow_worker.prepare_candidate", return_value=terrain),
+              patch("r077_workflow_worker.publish_candidate", return_value=published) as publish):
+            self.assertEqual(0, serve(args, map(json.dumps, requests), lines))
+        rows = [json.loads(line) for line in lines.getvalue().splitlines()]
+        self.assertEqual([True, False, False, False, True], [row["ok"] for row in rows])
+        self.assertIn("Haystacks", rows[1]["error"])
+        self.assertIn("Meadow size scale", rows[2]["error"])
+        self.assertIn("hayMeadow", rows[3]["error"])
+        self.assertEqual(rows[4]["metrics"]["hayMeadow"], meadow)
+        publish.assert_called_once()
+        self.assertTrue(publish.call_args.kwargs["hay_meadow"])
+        self.assertEqual(publish.call_args.kwargs["haystacks"], 5)
+        self.assertEqual(publish.call_args.kwargs["meadow_size"], 1.25)
 
     def test_garden_rejects_missing_house_before_scene_dressing(self):
         args = SimpleNamespace(out=Path("protocol-artifacts"), public=Path("base-public"), asset_tooling=Path("asset-tooling"))
