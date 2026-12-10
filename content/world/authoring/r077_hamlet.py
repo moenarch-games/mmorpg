@@ -160,8 +160,32 @@ def _lots(origin, yaw, surface, plans):
         yield record, branch, join, float(spread)
 
 
-def _fences(houses, surface):
+def fit_fence_lines(surface, segments, prefix):
+    """Fit the published two-metre rails to a set of open or closed plan edges."""
     result = []
+    for segment in segments:
+        points = _spaced(segment, 2)
+        for a, b in zip(points, points[1:]):
+            ax, ay, az = _position(surface, a)
+            bx, by, bz = _position(surface, b)
+            dx, dz = bx - ax, bz - az
+            run = np.hypot(dx, dz)
+            if abs(by - ay) / run > 0.28:
+                return None
+            angle = atan2(-dz, dx)
+            tilt = atan2(by - ay, run) / 2
+            sy, cy, sz, cz = sin(angle / 2), cos(angle / 2), sin(tilt), cos(tilt)
+            centre = ((ax + bx) / 2, (az + bz) / 2)
+            plan = _perimeter(*centre, angle, run, 0.18)
+            result.append({"node": f"{prefix}{len(result) + 1:02}", "footprint": plan.tolist(),
+                           "position": [centre[0], (ay + by) / 2, centre[1]],
+                           "rotation": [sy * sz, sy * cz, cy * sz, cy * cz],
+                           "scale": [float(np.hypot(run, by - ay) / 2), 1, 1]})
+    return result
+
+
+def _fences(houses, surface):
+    segments = []
     for house in houses:
         x, _, z = house["position"]
         yaw = house["yaw"]
@@ -171,24 +195,8 @@ def _fences(houses, surface):
         right, front = local.max(axis=0) + [0.65, -0.5]
         for segment in ([(left, rear), (right, rear)], [(left, rear), (left, front)],
                         [(right, rear), (right, front)]):
-            points = _spaced(_world(x, z, yaw, segment), 2)
-            for a, b in zip(points, points[1:]):
-                ax, ay, az = _position(surface, a)
-                bx, by, bz = _position(surface, b)
-                dx, dz = bx - ax, bz - az
-                run = np.hypot(dx, dz)
-                if abs(by - ay) / run > 0.28:
-                    return None
-                angle = atan2(-dz, dx)
-                tilt = atan2(by - ay, run) / 2
-                sy, cy, sz, cz = sin(angle / 2), cos(angle / 2), sin(tilt), cos(tilt)
-                centre = ((ax + bx) / 2, (az + bz) / 2)
-                plan = _perimeter(*centre, angle, run, 0.18)
-                result.append({"node": f"Hamlet fence-{len(result) + 1:02}", "footprint": plan.tolist(),
-                               "position": [centre[0], (ay + by) / 2, centre[1]],
-                               "rotation": [sy * sz, sy * cz, cy * sz, cy * cz],
-                               "scale": [float(np.hypot(run, by - ay) / 2), 1, 1]})
-    return result
+            segments.append(_world(x, z, yaw, segment))
+    return fit_fence_lines(surface, segments, "Hamlet fence-")
 
 
 def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans):

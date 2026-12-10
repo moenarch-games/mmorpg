@@ -2158,7 +2158,7 @@ def main() -> int:
         s.add_argument("--out", default=str(OUT))
         s.add_argument("--previews", default=None, help="also write compact previews here, e.g. docs/images/world")
         s.add_argument("--checks", action="store_true", help="run the consistency checks during build")
-    from r077_parameters import (DEFAULT_MEADOW_BUDGET, DEFAULT_RELIEF_AMPLITUDE, hamlet_size,
+    from r077_parameters import (DEFAULT_MEADOW_BUDGET, DEFAULT_RELIEF_AMPLITUDE, GARDEN_BED_COUNTS, hamlet_size,
                                  meadow_budget, percentage, relief_amplitude, shrub_budget, woodland_density)
 
     s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
@@ -2179,6 +2179,8 @@ def main() -> int:
     s.add_argument("--house-roof", choices=("family", "shingle", "slate"), default="family")
     s.add_argument("--house-seed", type=int, default=1402, help="seed for modular house forms and openings")
     s.add_argument("--grown-trees", action="store_true", help="use oak and beech from the staged Greyhaven trees kit")
+    s.add_argument("--kitchen-garden", action="store_true", help="fit one house's fenced kitchen garden beside the hamlet")
+    s.add_argument("--garden-beds", type=int, choices=GARDEN_BED_COUNTS, default=4, help="published planted beds in the kitchen garden")
     s.add_argument("--hamlet-size", type=hamlet_size, default=0, help="additional roadside houses (0–3), with working outbuildings")
     s.add_argument("--fenced-yards", action=argparse.BooleanOptionalAction, default=True, help="fit fences around the hamlet houses")
     s.add_argument("--include-tower", action=argparse.BooleanOptionalAction, default=True, help="add the quarry lookout")

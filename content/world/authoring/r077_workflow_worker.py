@@ -9,7 +9,7 @@ import sys
 
 from r077_candidate import artifact_destination, prepare_candidate, publish_candidate
 from r077_groundcover import GrassProfile
-from r077_parameters import hamlet_size, meadow_budget, percentage, relief_amplitude, shrub_budget, woodland_density
+from r077_parameters import hamlet_size, kitchen_garden_beds, meadow_budget, percentage, relief_amplitude, shrub_budget, woodland_density
 
 
 def _seed(request, key):
@@ -48,9 +48,14 @@ def serve(args, requests, responses):
                     raise ValueError("Prepare terrain before dressing the scene")
                 public = Path(request["public"]).resolve()
                 budget = meadow_budget(str(request["meadowBudget"]))
+                houses = hamlet_size(str(request.get("hamletSize", 0)))
+                garden = _include(request, "kitchenGarden", False)
+                if garden and not houses:
+                    raise ValueError("The kitchen garden needs at least one fitted hamlet house")
+                beds = kitchen_garden_beds(request.get("gardenBeds", 4))
                 result = publish_candidate(terrain, out, public, args.asset_tooling,
                                            _seed(request, "vegetationSeed"), budget,
-                                           hamlet_size=hamlet_size(str(request.get("hamletSize", 0))),
+                                           hamlet_size=houses, kitchen_garden=garden, garden_beds=beds,
                                            house_form=request.get("houseForm", "mixed"),
                                            house_seed=request.get("houseSeed", 1402),
                                            house_roof=request.get("houseRoof", "family"),
@@ -71,7 +76,8 @@ def serve(args, requests, responses):
                                                                      flowers_enabled=_include(request, "flowersEnabled"),
                                                                      patch_scale=request.get("grassPatchScale", 1.0)))
                 scene = result["scene"]
-                metrics = {"houseOutputs": result["houseOutputs"], "shrubInstances": scene.get("shrubInstances", 0),
+                metrics = {**({"kitchenGarden": scene["kitchenGarden"]} if garden else {}),
+                           "houseOutputs": result["houseOutputs"], "shrubInstances": scene.get("shrubInstances", 0),
                            "hamlet": scene.get("hamlet"), "sha256": result["sha256"], "treeInstances": scene["treeInstances"],
                            "understoryInstances": scene["understoryInstances"],
                            "vergePatchesByAsset": scene["vergePatchesByAsset"],

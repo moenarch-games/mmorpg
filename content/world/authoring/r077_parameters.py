@@ -5,6 +5,7 @@ import argparse
 DEFAULT_RELIEF_AMPLITUDE = 1.0
 MAX_RELIEF_AMPLITUDE = 2.0
 DEFAULT_MEADOW_BUDGET = 3200
+GARDEN_BED_COUNTS = (2, 4, 6)
 
 
 def relief_amplitude(argument):
@@ -39,3 +40,9 @@ def shrub_budget(argument):
 
 def percentage(argument):
     return _integer_in_range(argument, 100)
+
+
+def kitchen_garden_beds(value):
+    if type(value) is not int or value not in GARDEN_BED_COUNTS:
+        raise ValueError("Choose 2, 4 or 6 kitchen garden beds")
+    return value
