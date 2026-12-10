@@ -52,3 +52,11 @@ Code names a few quests, NPCs, evidence spots and load sources by ID where a rul
 Depths' qualifying quest, the apprenticeship's drills, the lures' stakes, the constructions'
 timber); loading checks each still has the name it expects (`QUEST_HANDLES`, `NPC_HANDLES`,
 `SPOT_HANDLES`, `LOAD_HANDLES`), so rename one only together with its handle.
+
+### Recoverability
+
+Use unsellable quest-catalog items for supplies. A quest-only consumable in a
+`use_item` or `lay` objective must name its supply in the same quest. An active
+quest's original giver can replace a missing loan or a still-needed supply;
+completed consumption does not request another item. Replacements neither
+reset progress nor duplicate held items.

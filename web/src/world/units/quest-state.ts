@@ -19,6 +19,7 @@ export type DialogView = {
   /** A woken private-home resident's line before its turn-ins (#158), else null. */
   greeting: string | null;
   offered: readonly QuestRecord[];
+  replacements: readonly QuestRecord[];
   ready: readonly QuestView[];
   inProgress: readonly QuestView[];
   /** The decision (#1019) this NPC awaits from the viewer: its quest and options (send option `index + 1`), else null. */
@@ -74,6 +75,7 @@ export function dialogView(sheet: QuestSheet, catalog: ContentCatalog, npc: Ques
     npc,
     greeting: view.greeting,
     offered: view.offered.map((quest) => record(catalog, quest)),
+    replacements: view.replacements.map((quest) => record(catalog, quest)),
     ready: view.ready.map((quest) => named(quest, catalog)),
     inProgress: view.inProgress.map((quest) => named(quest, catalog)),
     decision: view.decision ? { quest: record(catalog, view.decision.quest), options: view.decision.options } : null,
@@ -298,6 +300,17 @@ export class QuestState {
     }
     this.#request(npc.npc, "Accepting…");
     return { kind: "accept-quest", npc: npc.npc, quest };
+  }
+
+  replaceSupplies(npc: QuestNpc | null, quest: number): WorldCommand | null {
+    if (!this.#sheet?.entries.some((entry) => entry.quest === quest)) {
+      return null;
+    }
+    const command = this.accept(npc, quest);
+    if (command) {
+      this.#feedback = "Replacement requested; check your bag.";
+    }
+    return command;
   }
 
   complete(npc: QuestNpc | null, quest: number, choice: number): WorldCommand | null {

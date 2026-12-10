@@ -230,8 +230,30 @@ fn a_wounded_watchman_is_bandaged_and_led_home_and_a_lost_escort_is_retried() {
         ],
     )]);
     world.accept(1, quests::npc_named("Marshal Elden Greywatch"), quest);
-    // The Marshal hands over the bandage, once: abandoning takes it back, retaking gives one.
-    assert_eq!(world.carries(1, quests::item_named("Clean Bandage")), 1);
+    // The Marshal hands over a bandage. A lost item is replaceable without
+    // resetting the quest, but a second request never duplicates a held item.
+    let bandage = quests::item_named("Clean Bandage");
+    let giver = quests::npc_named("Marshal Elden Greywatch");
+    assert_eq!(world.carries(1, bandage), 1);
+    world.restore(|state| {
+        state.players[0].inventory.remove_item(bandage, 1).unwrap();
+    });
+    let request = ZoneCommand::AcceptQuest {
+        npc: giver,
+        quest: quest.get(),
+    };
+    world.beside(1, tam);
+    assert_eq!(
+        refusal(&world.send(1, request)),
+        Some(ErrorCode::OutOfRange)
+    );
+    assert_eq!(world.carries(1, bandage), 0);
+    world.beside(1, giver);
+    assert_eq!(refusal(&world.send(1, request)), None);
+    assert_eq!(world.carries(1, bandage), 1);
+    assert_eq!(refusal(&world.send(1, request)), None);
+    assert_eq!(world.carries(1, bandage), 1);
+    assert_eq!(world.progress(1, quest), [0, 0]);
     assert_eq!(refusal(&world.act(1, tam)), Some(ErrorCode::OutOfRange));
 
     // At Tam the action bandages him first: the escort waits for that step.
@@ -241,6 +263,16 @@ fn a_wounded_watchman_is_bandaged_and_led_home_and_a_lost_escort_is_retried() {
     assert_eq!(world.carries(1, quests::item_named("Clean Bandage")), 0);
     assert_eq!(world.progress(1, quest), [1, 0]);
     assert!(world.zone.escort(tam).is_none());
+
+    // A successfully used supply is no longer due even while the escort is open.
+    world.beside(1, giver);
+    assert_eq!(
+        refusal(&world.send(1, request)),
+        Some(ErrorCode::InvalidQuest)
+    );
+    assert_eq!(world.carries(1, bandage), 0);
+    assert_eq!(world.progress(1, quest), [1, 0]);
+    world.beside(1, tam);
 
     // Then he follows; running off fails the escort and he is back on his terrace.
     assert_eq!(refusal(&world.act(1, tam)), None);
@@ -613,6 +645,24 @@ fn the_smiths_trial_counts_kills_with_the_loaned_weapon_and_takes_it_back() {
     });
     let events = world.turn_in(2, quests::npc_named("Marshal Elden Greywatch"), quest);
     assert_eq!(refusal(&events), Some(ErrorCode::QuestIncomplete));
+    // Losing the loan after doing the work is recoverable at the original giver.
+    let giver = quests::npc_named("Marshal Elden Greywatch");
+    world.accept(2, giver, quest);
+    assert_eq!(world.progress(2, quest), [2, 1]);
+    assert_eq!(
+        world.carries(2, quests::item_named("Wulfric's Trial Staff")),
+        1
+    );
+    assert_eq!(
+        world.carries(2, quests::item_named("Wulfric's Trial Blade")),
+        0
+    );
+    assert_eq!(refusal(&world.turn_in(2, giver, quest)), None);
+    assert!(world.log(2).is_completed(quest));
+    assert_eq!(
+        world.carries(2, quests::item_named("Wulfric's Trial Staff")),
+        0
+    );
 }
 
 #[test]

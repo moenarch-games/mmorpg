@@ -608,7 +608,8 @@ pub enum ZoneCommand {
     },
     /// Performs one emote for the players in `/say` range (#69).
     Emote(Emote),
-    /// Accepts `quest` from its giver `npc` (#25).
+    /// Accepts `quest` from its giver `npc` (#25), or requests its missing supplies
+    /// if that quest is already active (#1841).
     AcceptQuest { npc: NpcId, quest: u32 },
     /// Turns `quest` in at its ender `npc`, taking reward `choice` (an
     /// index into the quest's choices; 0 when it offers none).
