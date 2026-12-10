@@ -431,9 +431,19 @@ async function explore() {
       offset.z -= outward.x * 7;
       offset.y = high ? 10 : 5;
       target.y += high ? 4 : 1.8;
+      let porch: Vector3 | undefined;
+      if (building.porchFootprint?.length) {
+        const canopy = new Box3().setFromPoints(building.porchFootprint.map(([x, z]) => new Vector3(x, target.y, z)));
+        porch = canopy.getCenter(new Vector3());
+        const front = new Vector3(Math.sin(building.yaw), 0, Math.cos(building.yaw));
+        const side = new Vector3(front.z, 0, -front.x);
+        const direction = side.dot(porch.clone().sub(target)) >= 0 ? 1 : -1;
+        offset.copy(front).multiplyScalar(12).addScaledVector(side, direction * 16);
+        offset.y = 7;
+      }
       const buildingNode = selectedSpecimen();
       place(target, buildingNode && !isolate.checked
-        ? buildingOffset(buildingNode, region, target, offset, new Vector3(...building.approach))
+        ? buildingOffset(buildingNode, region, target, offset, new Vector3(...building.approach), porch)
         : offset);
       active = route;
       destination = select.value;

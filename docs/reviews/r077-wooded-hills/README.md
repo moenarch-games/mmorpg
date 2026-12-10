@@ -14,7 +14,15 @@ A small working town stands on one of those tracks. Four houses, a forge, a stor
 
 ![The same Outpost longhouse with timber shingles and slate beside the haul road](modular-house.jpg)
 
-In the mixed hamlet, switching to slate changes the longhouse’s five roof sections and two verges. Its walls, door and footings keep their transforms. The neighbouring gabled house already uses slate and retains an identical GLB.
+With **House footprint → Main house only**, switching the mixed hamlet to slate changes the longhouse’s five roof sections and two verges. Its walls, door and footings keep their transforms. The neighbouring gabled house already uses slate and retains an identical GLB.
+
+**House footprint → Covered work porch** adds a lower roof and two timber supports against the rear portion of a side wall. The new regional graph chooses this profile. Earlier house recipes and graphs retain their original outline. The main front door, its approach and the chimney constrain the attachment. The regional fitter reserves the projected house and porch together and checks the porch footings against the terrain.
+
+![The new covered work porches on the two modular hamlet houses](house-extensions.jpg)
+
+Choose a house in **Quarry hamlet**, then **Inspect house footprint** to see its fitted outline, the covered work area and the walk from the road at a measured scale. These outlines reserve exterior space including projections and footings. The porch is an open work area.
+
+![Fitted outlines and walks from the haul road for the longhouse and gabled house](house-footprints.jpg)
 
 **Build the viewer → Shingle variation** saves the timber tone range in the workflow. The default is 0.6. Use the slider in the house view to audition changes from 0 to 100%. The shader uses the published roof mask to identify whole shingles and continues their tone across adjoining bays. Slate keeps its released finish. Generic GLB viewers display the original material.
 
