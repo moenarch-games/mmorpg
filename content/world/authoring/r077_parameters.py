@@ -39,6 +39,10 @@ def woodland_density(argument):
     return _integer_in_range(argument, 150)
 
 
+def settlement_tree_budget(argument):
+    return _integer_in_range(argument, 16)
+
+
 def shrub_budget(argument):
     return _integer_in_range(argument, 400)
 

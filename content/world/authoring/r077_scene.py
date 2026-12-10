@@ -219,7 +219,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 grass_profile=None, conifer_share=25, fern_density=100, enable_grown_shrubs=False,
                 kitchen_garden=False, garden_beds=4, garden_bed_source="published", hay_meadow=False,
                 haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE, mown_percent=DEFAULT_MOWN_PERCENT,
-                haystack_source="published"):
+                haystack_source="published", settlement_tree_budget=0):
     """Export independently viewable GLB and counts from a candidate raster and site plan."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -287,6 +287,22 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     shrub_radii = woodland_bush_radii(public) if enable_grown_shrubs else None
     shrub_specimens = [] if enable_grown_shrubs else None
     grown_trees = []
+    settlement_features = {}
+    if settlement_tree_budget and enable_grown_trees:
+        def paths_footprints(paths, width):
+            return [shapely.LineString(np.asarray(path)[:, [0, 2]]).buffer(width) for path in paths]
+
+        if hamlet:
+            plots = [shapely.Polygon(item["footprint"]).buffer(0.8)
+                     for item in [*hamlet["structures"], *hamlet["fences"]]]
+            settlement_features["hamlet"] = (shapely.union_all([*plots, *paths_footprints(hamlet["paths"], 1.5)]),
+                                             shapely.Point(np.asarray(hamlet["connection"])[[0, 2]]))
+        if garden:
+            plot = shapely.Polygon(garden["footprint"]).buffer(0.6)
+            settlement_features["kitchenGarden"] = (shapely.union_all([plot, *paths_footprints([garden["path"]], 1.5)]),
+                                                    shapely.Point(np.asarray(garden["gate"])[[0, 2]]))
+        if meadow:
+            settlement_features["hayMeadow"] = (meadow_reservation, shapely.Point(np.asarray(meadow["gate"])[[0, 2]]))
     grown_radius, grown_specimens = grown_tree_descriptor(public) if enable_grown_trees else (0, {})
     trees = scatter_woodland(scene, surface, grid, sites, lane_samples, np.random.default_rng(wood_seed),
                              [*town["clearings"], *cave["clearings"]],
@@ -295,7 +311,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              extra_clearings=hamlet_clearings, meadow_reservation=meadow_reservation,
                              extra_paths=hamlet_paths_xz, grown_trees=grown_trees if enable_grown_trees else None,
                              grown_radius=grown_radius, grown_specimens=grown_specimens,
-                             shrub_radii=shrub_radii, shrub_specimens=shrub_specimens)
+                             shrub_radii=shrub_radii, shrub_specimens=shrub_specimens,
+                             settlement_features=settlement_features, settlement_tree_budget=settlement_tree_budget)
     from r077_kit import add_hill_scrub, add_kit
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=wooded_clearings, extra_paths=wooded_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])

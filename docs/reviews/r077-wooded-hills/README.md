@@ -59,6 +59,18 @@ An earth-floor house uses `--public web/public` directly. Choose a new output fi
 
 The default district uses the six grown models at selected broadleaf locations. The inspector stand draws full-detail trees. Other grown placements use their first reduced-detail meshes. **Grown woodland** selects a specimen in the viewer. **Isolate selected asset** hides the surroundings so an artist can orbit the actual crown or inspect a house on its own. The displayed height, season count and leafy shoots come from the placed model and the producer descriptor.
 
+In **Plan the woodland**, **Grown trees per occupied place** sets how many existing broadleaves to replace near the hamlet, kitchen garden and hay meadow. The supplied graph allows up to six per place. A saved graph that predates the control replays at zero. The actual count depends on available stems and clearance. Connect **Grow oak and beech** to **Prepare assets** to supply the models.
+
+At the default meadow gate, a beech fits when its crown is rotated to the existing stem’s yaw. With the budget set to six, 13 of the district’s 14,280 tree models change. Some trees border two occupied places.
+
+![Meadow gate before and after the woodland fit, from the same walking-height camera](settlement-trees.jpg)
+
+To compare a budget of zero with an edited copy of the same graph, use the staged producer assets from the bake. The checker reads both GLBs, recovers planted stems from each source model's transform and checks retained models, replacement positions and the other district products.
+
+```sh
+uv run content/world/authoring/compare_r077_canopy.py "$baseline" "$candidate" --public "$public"
+```
+
 ![The regional workflow and tree growth controls](growth-editor.jpg)
 
 A successful Studio run provides the tree archive and the complete resolved species recipe. To replay that producer output from Asset Tooling, use the same Blender and KTX versions recorded with the bake.

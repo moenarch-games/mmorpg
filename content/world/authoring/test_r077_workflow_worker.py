@@ -21,7 +21,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                                "grassSamplesBySpecies": {"short": 2}, "grassFieldTiles": 1}}
         layout = {"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5}
         dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": str(overlay),
-                 "grownShrubs": True, "shrubBudget": 20, "houseRoof": "slate", "houseAttachment": "side-porch", "houseEntry": "family", "houseFloor": "planks"}
+                 "grownTrees": True, "settlementTreeBudget": 3, "grownShrubs": True, "shrubBudget": 20, "houseRoof": "slate", "houseAttachment": "side-porch", "houseEntry": "family", "houseFloor": "planks"}
         requests = [dress, layout, dress, {**layout, "reliefAmplitude": 9}, dress]
         response_lines = StringIO()
         with (patch("r077_workflow_worker.prepare_candidate", return_value=terrain) as prepare,
@@ -38,7 +38,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                                         hamlet_size=0, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
                                         garden_crop_seed=1402, hay_meadow=False, haystacks=3, haystack_source="published",
                                         meadow_size=1, mown_percent=40, house_form="mixed", house_seed=1402, house_roof="slate",
-                                        house_attachment="side-porch", house_entry="family", house_floor="planks", enable_grown_trees=False,
+                                        house_attachment="side-porch", house_entry="family", house_floor="planks", enable_grown_trees=True, settlement_tree_budget=3,
                                         enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
                                         fenced_yards=True, include_tower=True, include_hut=True,
                                         conifer_share=25, fern_density=100, grass_profile=GrassProfile())

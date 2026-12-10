@@ -11,7 +11,7 @@ import shapely
 VARIANTS = ("oak", "oak-2", "oak-3", "beech", "beech-2", "beech-3")
 
 
-def _source_leaves(scene, file):
+def source_mesh_transforms(scene, file):
     doc = json.loads(file.read_text())
     leaves = []
     def visit(index, parent):
@@ -27,12 +27,27 @@ def _source_leaves(scene, file):
 
 
 def check_grown_trees(scene, report, region, obstacles, public):
-    entries = report["scene"].get("grownTrees", [])
+    summary = report["scene"]
+    entries = summary.get("grownTrees", [])
     names = {name for name in scene.nodes if name.startswith("Grown ")}
     if not entries and not names:
         return None
+    meadow = summary.get("hayMeadow")
+    field = shapely.Polygon(meadow["footprint"]) if meadow else None
+    stems = set()
+    feature_counts = Counter()
+    occupied = {name for name in ("hamlet", "kitchenGarden", "hayMeadow") if summary.get(name)}
     by_variant = defaultdict(list)
     for item in entries:
+        position = np.asarray(item["position"], dtype=float)
+        scale = np.asarray(item["scale"], dtype=float)
+        if (position.shape != (3,) or not np.isfinite(position).all() or scale.shape != (3,)
+                or not np.isfinite(scale).all() or np.any(scale <= 0) or not np.isfinite(item["yaw"])):
+            raise ValueError("Invalid grown tree transform")
+        stem = (position[0], position[2])
+        if stem in stems:
+            raise ValueError("Multiple grown trees occupy the same stem")
+        stems.add(stem)
         model = item["model"]
         variant = model.removeprefix("greyhaven-trees.kit.")
         lod = "default" if item["inspectionStand"] else "lod1"
@@ -41,7 +56,14 @@ def check_grown_trees(scene, report, region, obstacles, public):
                 or item["species"] != variant.split("-")[0] or item["path"] != path
                 or type(item["inspectionStand"]) is not bool):
             raise ValueError("Invalid grown tree receipt")
+        features = item.get("settlementFeatures", [])
+        if (not isinstance(features, list) or any(not isinstance(name, str) or name not in occupied for name in features)
+                or len(features) != len(set(features)) or (features and item["inspectionStand"])):
+            raise ValueError("Invalid occupied place in grown tree receipt")
+        feature_counts.update(features)
         by_variant[variant, lod].append(item)
+    if any(count > report.get("parameters", {}).get("settlementTreeBudget", 0) for count in feature_counts.values()):
+        raise ValueError("Grown trees exceed the budget for an occupied place")
     expected_names = {f"Grown {variant} / {lod} / {int(item['position'][0] // 128)},{int(item['position'][2] // 128)}"
                       for (variant, lod), items in by_variant.items() for item in items}
     if names != expected_names:
@@ -62,7 +84,7 @@ def check_grown_trees(scene, report, region, obstacles, public):
         expected = [scene._transform({"translation": item["position"],
                     "rotation": [0, np.sin(item["yaw"] / 2), 0, np.cos(item["yaw"] / 2)],
                     "scale": item["scale"]}) for item in items]
-        leaves = _source_leaves(scene, Path(public) / path) if public is not None else None
+        leaves = source_mesh_transforms(scene, Path(public) / path) if public is not None else None
         children = [scene.doc["nodes"][i] for i in wrapper.get("children", [])]
         points = [[] for _ in items]
         if children and all(child.get("name") == "Placement" for child in children):
@@ -98,6 +120,8 @@ def check_grown_trees(scene, report, region, obstacles, public):
             hull = shapely.MultiPoint(np.concatenate(parts)[:, [0, 2]]).convex_hull
             if not region.covers(hull) or len(obstacles.query(hull, predicate="intersects")):
                 raise ValueError(f"{name} crown intersects a protected surface")
+            if field is not None and field.intersects(hull):
+                raise ValueError(f"{name} crown extends over the hay meadow")
         counts[f"Grown {variant}"] += len(items)
     reported = {key: value for key, value in report["scene"]["treesByType"].items() if key.startswith("Grown ")}
     if dict(counts) != reported:

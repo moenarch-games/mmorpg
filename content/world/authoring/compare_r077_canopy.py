@@ -1,0 +1,101 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["numpy>=2", "shapely>=2.1,<3"]
+# ///
+"""Compare two R077 exports of the same district with different settlement tree budgets."""
+
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+
+import numpy as np
+import shapely
+
+from check_r077_district import ReviewMesh
+from check_r077_grown_trees import source_mesh_transforms
+
+
+def canopy(directory, public):
+    scene = ReviewMesh(directory / "region.glb")
+    matrices, models = [], []
+    source_origins = {}
+    triangle_count = 0
+    for wrapper in scene.doc["nodes"]:
+        source = wrapper.get("extras", {}).get("publishedScene", "")
+        if not any(key in source for key in ("greyhaven.nature.tree.", "greyhaven-trees.kit.",
+                                              "greyhaven-old-growth.kit.ancient-")):
+            continue
+        children = [scene.doc["nodes"][index] for index in wrapper["children"]]
+        parent = scene._transform(wrapper)
+        if all(child.get("name") == "Placement" for child in children):
+            roots = [parent @ scene._transform(child) for child in children]
+        else:
+            # The batch stores the product of the placement and the source mesh's
+            # transform. Undo that source transform to recover the planted stem.
+            if source not in source_origins:
+                source_origins[source] = np.linalg.inv(source_mesh_transforms(scene, public / source)[0])
+            mesh, world = next((node, world) for node, world in scene._named_branch(wrapper["name"]) if "mesh" in node)
+            roots = [world @ instance @ source_origins[source] for instance in scene._instances(mesh)]
+        matrices.extend(roots)
+        models.extend([source] * len(roots))
+        for node, _ in scene._named_branch(wrapper["name"]):
+            if "mesh" not in node:
+                continue
+            batch = node.get("extensions", {}).get("EXT_mesh_gpu_instancing")
+            count = scene.doc["accessors"][next(iter(batch["attributes"].values()))]["count"] if batch else 1
+            for primitive in scene.doc["meshes"][node["mesh"]]["primitives"]:
+                if primitive.get("mode", 4) != 4:
+                    raise ValueError(f"{source} has a non-triangle primitive")
+                accessor = primitive.get("indices", primitive["attributes"]["POSITION"])
+                triangle_count += count * (scene.doc["accessors"][accessor]["count"] // 3)
+    return np.asarray(matrices), np.asarray(models), triangle_count
+
+
+def compare(before, after, public):
+    original, candidate = [json.loads((d / "candidate.json").read_text()) for d in (before, after)]
+    if original["sha256"].keys() != candidate["sha256"].keys():
+        raise ValueError("The district exports contain different products")
+    for name, digest in original["sha256"].items():
+        if name != "region.glb" and candidate["sha256"].get(name) != digest:
+            raise ValueError(f"{name} changed with the tree budget")
+    old, old_models, original_triangles = canopy(before, public)
+    new, new_models, candidate_triangles = canopy(after, public)
+    if not len(old) or len(old) != len(new):
+        raise ValueError(f"Tree count changed from {len(old)} to {len(new)}")
+    a = shapely.points(old[:, 0, 3], old[:, 2, 3])
+    b = shapely.points(new[:, 0, 3], new[:, 2, 3])
+    # Float32 mesh instances and JSON placement nodes round origins differently.
+    i, j = shapely.STRtree(b).query(a, predicate="dwithin", distance=0.002)
+    if len(i) != len(old) or len(set(i)) != len(old) or len(set(j)) != len(old):
+        raise ValueError("Stem locations differ or a stem is duplicated within 2 mm")
+    if not np.allclose(old[i, :3, 3], new[j, :3, 3], atol=0.002, rtol=0):
+        raise ValueError("A stem moved")
+    same = old_models[i] == new_models[j]
+    if not np.allclose(old[i[same]], new[j[same]], atol=0.002, rtol=0):
+        raise ValueError("A retained model changed transform")
+    promoted = [t for t in candidate["scene"]["grownTrees"] if t.get("settlementFeatures")]
+    if len(promoted) != int(sum(~same)):
+        raise ValueError("Tree replacement count disagrees with the occupied-place receipt")
+    if promoted:
+        if not np.allclose(old[i[~same], :3, ::2], new[j[~same], :3, ::2], atol=0.002, rtol=0):
+            raise ValueError("A replacement changed yaw or horizontal scale")
+        trees = shapely.STRtree(shapely.points([(t["position"][0], t["position"][2]) for t in promoted]))
+        for source, target in zip(i[~same], j[~same]):
+            matches = trees.query(b[target], predicate="dwithin", distance=0.002)
+            if ("greyhaven.nature.tree.broadleaf/" not in old_models[source]
+                    or "greyhaven-trees.kit/" not in new_models[target] or not new_models[target].endswith("/lod1.gltf")
+                    or len(matches) != 1 or promoted[matches[0]]["path"] != new_models[target]):
+                raise ValueError("Changed tree is not a recorded replacement of a legacy broadleaf")
+    return {"stems": len(old), "retainedModels": int(sum(same)), "replacedBroadleaves": int(sum(~same)),
+            "instancedTreeTrianglesBeforeCulling": {"baseline": original_triangles, "candidate": candidate_triangles},
+            "placementsByPlace": dict(Counter(place for t in promoted for place in t["settlementFeatures"]))}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("baseline", type=Path, help="district with the occupied-place tree budget at zero")
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("--public", type=Path, required=True, help="staged producer assets used by both districts")
+    args = parser.parse_args()
+    print(json.dumps(compare(args.baseline, args.candidate, args.public), indent=2))

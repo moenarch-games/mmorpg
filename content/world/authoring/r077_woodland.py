@@ -36,20 +36,24 @@ def grown_tree_descriptor(public):
         bounds = assets[f"greyhaven-trees.kit.{variant}"]["bounds"]
         x = max(abs(bounds["min"][0]), abs(bounds["max"][0]))
         z = max(abs(bounds["min"][2]), abs(bounds["max"][2]))
-        radii.append(np.hypot(x, z))
+        radius = float(np.hypot(x, z)) + 0.01
+        if not np.isfinite(radius) or radius <= 0.01:
+            raise ValueError(f"Invalid grown tree bounds for {variant}")
+        radii.append(radius)
         growth = assets[f"greyhaven-trees.kit.{variant}"]["growth"]
         specimens[variant] = {"unscaledHeight": bounds["max"][1] - bounds["min"][1],
-                              "seasons": growth["seasons"], "leafyShoots": growth["leafyShoots"]}
-    radius = max(radii)
-    if not np.isfinite(radius) or radius <= 0:
-        raise ValueError("Invalid grown tree bounds")
-    return radius + 0.01, specimens
+                              "seasons": growth["seasons"], "leafyShoots": growth["leafyShoots"],
+                              "crownRadius": radius,
+                              "crownBounds": ([bounds["min"][0], bounds["min"][2]],
+                                              [bounds["max"][0], bounds["max"][2]])}
+    return max(radii), specimens
 
 
 def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *,
                      understory=True, woodland_density=100, shrub_budget=0, conifer_share=25, fern_density=100,
                      extra_clearings=(), extra_paths=(), grown_trees=None, grown_radius=11.5, grown_specimens=None,
-                     shrub_radii=None, shrub_specimens=None, meadow_reservation=None):
+                     shrub_radii=None, shrub_specimens=None, meadow_reservation=None,
+                     settlement_features=None, settlement_tree_budget=0):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
@@ -58,6 +62,9 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
     for setting, value in (("conifer_share", conifer_share), ("fern_density", fern_density)):
         if type(value) is not int or not 0 <= value <= 100:
             raise ValueError(f"{setting} must be an integer from 0 to 100")
+    if type(settlement_tree_budget) is not int or not 0 <= settlement_tree_budget <= 16:
+        raise ValueError("settlement_tree_budget must be an integer from 0 to 16")
+    settlement_features = settlement_features if settlement_tree_budget and grown_trees is not None else None
     # The input samples are at metre intervals. A tile and its neighbours cover the
     # entire close-range LOD corridor without scanning every route for every tree.
     route_tiles = defaultdict(list)
@@ -184,7 +191,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             # never reseed the shrub pockets ranked across the rest of the region.
             canopy_centers.append(values[:, [0, 2]])
         if meadow_reservation is not None and len(values):
-            extent = np.where([(x, z) in eligible for x, _, z, *_ in values], grown_radius, radius) if grown else radius
+            extent = np.where([(x, z) in eligible for x, _, z, *_ in values],
+                              grown_radius, radius) if grown else radius
             values = values[clear_of_meadow(values[:, 0], values[:, 2], extent * values[:, 4])]
         return values
 
@@ -220,12 +228,26 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         nearest = sorted(candidates, key=lambda row: ((row[0] - anchor[0]) ** 2 +
                                                        (row[2] - anchor[2]) ** 2, row[0], row[2]))[:6]
         stand = {(row[0], row[2]): variant for row, variant in zip(nearest, GROWN_VARIANTS)}
+    forest = dict(stand)
+    for cx, cz in eligible - stand.keys():
+        digest = hashlib.sha256(f"{cx:.6f},{cz:.6f}".encode()).digest()
+        if digest[0] < 24:
+            forest[cx, cz] = GROWN_VARIANTS[digest[1] % len(GROWN_VARIANTS)]
+    settlement = {}
+    if settlement_features:
+        rows = [row for (name, family, _), batch in batches.items() if name in ("Broadleaf", "Conifer")
+                for row in batch
+                if mixed_rolls.get((row[0], row[2]), float(family == "broadleaf")) >= conifer_share / 100]
+        settlement = _settlement_trees(
+            surface, grid, outline, rows, settlement_features, settlement_tree_budget,
+            grown_radius, grown_specimens, forest, route_distance2, protected,
+        )
     counts = defaultdict(int)
     placed = {key: retained(rows, 4.7, grown_trees is not None and key[1:] == ("broadleaf", "lod1"))
               for key, rows in sorted(batches.items())}
     counts.update(_emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share,
-                                     stand=stand, eligible=eligible, grown_trees=grown_trees,
-                                     grown_specimens=grown_specimens))
+                                     stand=stand, forest=forest, grown_trees=grown_trees,
+                                     grown_specimens=grown_specimens, settlement=settlement))
     for species, placements in sorted(old_batches.items()):
         values = retained(placements, 12.5)
         if not len(values):
@@ -308,7 +330,8 @@ def _density_selection(count, percent, state, purpose):
 
 
 def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, prefix="", *,
-                       stand=None, eligible=(), grown_trees=None, grown_specimens=None):
+                       stand=None, forest=None, grown_trees=None, grown_specimens=None,
+                       settlement=None):
     if mixed_rolls:
         # Keep the existing batch ranks for thinning and shrub anchors. Only change
         # the source model, after the transforms and exclusions are already settled.
@@ -324,29 +347,30 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
         batches = {key: np.asarray(rows) for key, rows in regrouped.items()}
     counts = defaultdict(int)
     stand = stand or {}
+    forest = forest or {}
+    settlement = settlement or {}
+    grown_specimens = grown_specimens or {}
     grown = defaultdict(list)
     for (name, family, lod), values in sorted(batches.items()):
         if not len(values):
             continue
         values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
-        # Only replace existing near-path broadleaves: no extra placements, random
-        # draws, or changes to canopy thinning and unrelated vegetation.
+        # Keep each original broadleaf stem, including any distant stems promoted
+        # near occupied ground. Grown scale is uniform as in the original stand.
         keep = np.ones(len(values), dtype=bool)
-        if grown_trees is not None and family == "broadleaf" and name == "Broadleaf" and lod == "lod1":
+        if grown_trees is not None and name == "Broadleaf":
             for i, row in enumerate(values):
                 point = (row[0], row[2])
-                if point not in eligible:
-                    continue
-                variant = stand.get(point)
+                variant, features = settlement.get(point, (None, ()))
+                in_stand = lod == "lod1" and point in stand
+                if lod == "lod1":
+                    variant = forest.get(point, variant)
                 if variant is None:
-                    digest = hashlib.sha256(f"{row[0]:.6f},{row[2]:.6f}".encode()).digest()
-                    if digest[0] < 24:
-                        variant = GROWN_VARIANTS[digest[1] % len(GROWN_VARIANTS)]
-                if variant is not None:
-                    keep[i] = False
-                    specimen = row.copy()
-                    specimen[5] = specimen[4]
-                    grown[variant, "default" if point in stand else "lod1"].append((specimen, point in stand))
+                    continue
+                keep[i] = False
+                specimen = row.copy()
+                specimen[5] = specimen[4]
+                grown[variant, "default" if in_stand else "lod1"].append((specimen, in_stand, features))
         values = values[keep]
         if not len(values):
             continue
@@ -355,7 +379,7 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
         scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
         counts[name] += len(values)
     for (variant, lod), entries in sorted(grown.items()):
-        values = np.asarray([row for row, _ in entries])
+        values = np.asarray([row for row, _, _ in entries])
         key = f"greyhaven-trees.kit.{variant}"
         path = f"scenery/greyhaven-trees.kit/scenes/{key}/{lod}.gltf"
         scene.model_instances(path, f"Grown {variant} / {lod}", values)
@@ -364,9 +388,94 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
             grown_trees.extend({"species": variant.split("-")[0], "model": key,
                                 "path": path, "position": row[:3].tolist(), "yaw": float(row[3]),
                                 "scale": row[4:7].tolist(), "inspectionStand": in_stand,
-                                **(grown_specimens or {}).get(variant, {})}
-                               for row, in_stand in entries)
+                                **{key: value for key, value in grown_specimens.get(variant, {}).items()
+                                   if key not in ("crownRadius", "crownBounds")},
+                                **({"settlementFeatures": list(features)} if features else {})}
+                               for row, in_stand, features in entries)
     return counts
+
+
+def _settlement_trees(surface, grid, outline, rows, features, budget, grown_radius, grown_specimens,
+                      forest, route_distance2, protected):
+    """Promote nearby ordinary stems using each grown individual's crown clearance."""
+    if not rows:
+        return {}
+    rows = np.asarray(rows)
+    points = shapely.points(rows[:, 0], rows[:, 2])
+    # Compute each feature's choices against its own footprint first. Adding another
+    # plot can block a chosen crown but cannot reshuffle an existing plot's choices.
+    distances = {name: shapely.distance(points, shape) for name, (shape, _) in features.items()}
+    local = np.flatnonzero(np.any([distance <= 30 for distance in distances.values()], axis=0))
+    if not len(local):
+        return {}
+    variant_radii = np.array([(grown_specimens or {}).get(variant, {}).get("crownRadius", grown_radius)
+                              for variant in GROWN_VARIANTS])
+    radii = rows[local, 4, None] * variant_radii
+    safe = _dry_crowns(surface, grid, outline, np.repeat(rows[local, 0], len(GROWN_VARIANTS)),
+                       np.repeat(rows[local, 2], len(GROWN_VARIANTS)), radii.ravel()).reshape(radii.shape)
+    for i, row in enumerate(rows[local]):
+        x, _, z, *_ = row
+        safe[i] &= route_distance2(x, z) >= (radii[i] + 3.2) ** 2
+        if len(protected):
+            available = np.min(np.hypot(x - protected[:, 0], z - protected[:, 1]) - protected[:, 2])
+            safe[i] &= available >= radii[i]
+    occupied_clearance = {}
+    for name, (shape, _) in features.items():
+        clear = distances[name][local, None] > radii
+        for j, variant in enumerate(GROWN_VARIANTS):
+            bounds = (grown_specimens or {}).get(variant, {}).get("crownBounds")
+            near = np.flatnonzero(safe[:, j] & ~clear[:, j])
+            if bounds is not None and len(near):
+                crowns = _crown_footprints(rows[local[near]], bounds)
+                clear[near, j] = shapely.disjoint(shape, crowns)
+        occupied_clearance[name] = clear
+    clear_of_occupied = np.logical_and.reduce(list(occupied_clearance.values()))
+    choices = {}
+    local_stems = rows[local][:, [0, 2]]
+    for name, (_, entrance) in features.items():
+        distance = distances[name][local]
+        entrance_distance = shapely.distance(points[local], entrance)
+        # Favor crowns on the edge of occupied space while keeping them within
+        # view from the entrance. Coordinates break ties independently of batching.
+        order = np.lexsort((local_stems[:, 1], local_stems[:, 0], entrance_distance + 2 * distance))
+        candidates = [i for i in order if distance[i] <= 30 and tuple(local_stems[i]) not in forest]
+        accepted = {}
+        # First preserve choices that stand clear whether neighboring plots exist
+        # or not. Then refill any slots blocked by those plots without displacing
+        # the surviving choices.
+        for clearance in (occupied_clearance[name], clear_of_occupied):
+            selected = list(accepted)
+            for i in candidates:
+                if len(selected) == budget:
+                    break
+                x, z = local_stems[i]
+                if any(np.linalg.norm(local_stems[i] - local_stems[j]) < 8 for j in selected):
+                    continue
+                fits = np.flatnonzero(safe[i] & clearance[i])
+                if not len(fits):
+                    continue
+                digest = hashlib.sha256(f"{x:.6f},{z:.6f}".encode()).digest()
+                variant_index = fits[digest[1] % len(fits)]
+                selected.append(i)
+                if clear_of_occupied[i, variant_index]:
+                    accepted[i] = variant_index
+        for i, variant_index in accepted.items():
+            point = tuple(local_stems[i])
+            _, names = choices.setdefault(point, (GROWN_VARIANTS[variant_index], []))
+            names.append(name)
+    return choices
+
+
+def _crown_footprints(rows, bounds):
+    """Project the producer's conservative bounds through the emitted yaw and scale."""
+    (left, south), (right, north) = bounds
+    corners = np.array([[left, south], [right, south], [right, north], [left, north]])
+    x, _, z, yaw, scale, *_ = rows.T
+    cos, sin = np.cos(yaw), np.sin(yaw)
+    world_x = x[:, None] + scale[:, None] * (cos[:, None] * corners[:, 0] + sin[:, None] * corners[:, 1])
+    world_z = z[:, None] + scale[:, None] * (-sin[:, None] * corners[:, 0] + cos[:, None] * corners[:, 1])
+    return shapely.buffer(shapely.polygons(np.stack([world_x, world_z], axis=-1)), 0.01)
+
 
 
 def _dry_crowns(surface, grid, outline, x, z, footprints, *, woodland_cover=(1, 3)):
