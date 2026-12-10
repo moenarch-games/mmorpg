@@ -63,10 +63,9 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("Humanoid holding TwoHanded", "strike-Second", "hurt.outside"),
     ("Humanoid holding TwoHanded", "strike-Finisher", "hurt.outside"),
     // #1802's arc clips (asset-tooling#1066): the wind-ups of Sword_Arc_A and _B sit 17 and 23 cm
-    // off the zone's frame four ticks before contact, B's fast cut leaves the arm's volume outside
-    // the forearm a tick after it, and A's follow-through fits at p95 10 cm (limit 9).
+    // off the zone's frame four ticks before contact, and B's fast cut leaves the arm's volume
+    // outside the forearm a tick after it.
     ("Humanoid holding Sword", "strike-First", "strike"),
-    ("Humanoid holding Sword", "strike-First", "hurt.p95"),
     ("Humanoid holding Sword", "strike-Second", "hurt.outside"),
     ("Humanoid holding Sword", "strike-Second", "strike"),
     ("Rat", "walk", "hurt.outside"),
