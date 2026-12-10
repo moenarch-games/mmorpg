@@ -517,8 +517,8 @@ impl ZoneArt {
         for kit in &self.placed_kits {
             let tier = match self.kit_areas.get(kit) {
                 None => Tier::Entry,
-                Some(near) if spawn.is_some_and(|id| near.contains(&id)) => Tier::Entry,
-                Some(near) if neighbours.iter().any(|id| near.contains(id)) => Tier::Neighbours,
+                Some(near) if spawn.is_some_and(|area| near.contains(&area)) => Tier::Entry,
+                Some(near) if neighbours.iter().any(|area| near.contains(area)) => Tier::Neighbours,
                 Some(_) => Tier::Rest,
             };
             plan.part(
@@ -703,7 +703,8 @@ mod tests {
         let far_area = art
             .areas
             .iter()
-            .filter(|area| area.id != spawn && !art.neighbours(spawn).contains(&area.id))
+            .filter(|area| area.id != spawn)
+            .filter(|area| art.neighbours(spawn).iter().all(|&near| near != area.id))
             .max_by_key(|area| {
                 (area.min_xz[0] - home.min_xz[0]).abs() + (area.min_xz[1] - home.min_xz[1]).abs()
             })
