@@ -102,6 +102,11 @@ export class ProjectionDecoder {
     return this.#view(this.#store.ingest(payload));
   }
 
+  /** A complete snapshot as a projection: the local host's expected entry the picker warms with (#1812). */
+  decodeComplete(payload: Uint8Array): ProjectionView {
+    return this.#view(this.#store.ingestComplete(payload));
+  }
+
   /** The local zone's projection for `player`; a WASM zone's bytes never reach the page. */
   local(zone: ProjectingZone, player: number): ProjectionView {
     return this.#view(zone instanceof wasm.LocalZone ? this.#store.ingestLocal(zone, player) : this.#store.ingest(zone.projection(player)));

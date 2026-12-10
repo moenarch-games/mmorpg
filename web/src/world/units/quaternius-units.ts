@@ -2920,7 +2920,7 @@ export class QuaterniusUnits {
       }
     }
     for (const [id, instance] of this.#instances) {
-      if (!seen.has(id)) { this.#drop(id, instance); }
+      if (!seen.has(id) && !this.#keepDuring?.has(id)) { this.#drop(id, instance); }
     }
     return origins;
   }
@@ -3093,6 +3093,48 @@ export class QuaterniusUnits {
   }
 
 
+
+  /**
+   * Hidden figures the picker created to compile the entry's unit programs (#1812, `warm`): off the drawn roots and
+   * out of `clear`, so their materials keep those programs alive until `releaseWarm` after the world's first frame.
+   */
+  readonly #warm = new Map<string, Instance>();
+  /** Instances an update must not drop: the ones present when `warm` presents its figures through `update`. */
+  #keepDuring: ReadonlySet<string> | null = null;
+
+  /**
+   * Creates the figures `units` request (the expected entry's, #1812) as the world would, but hidden: their roots are
+   * returned for a prepare to compile and are never drawn. Replaces the previous warm figures.
+   */
+  warm(units: readonly ImportedRequest[], viewer: Parameters<QuaterniusUnits["update"]>[1]): THREE.Object3D[] {
+    this.releaseWarm();
+    const requests = units.map((unit) => ({ ...unit, id: `warm:${unit.id}` }));
+    this.#keepDuring = new Set(this.#instances.keys());
+    try {
+      this.update(requests, viewer);
+    } finally {
+      this.#keepDuring = null;
+    }
+    for (const { id } of requests) {
+      const instance = this.#instances.get(id);
+      if (!instance) { continue; }
+      this.#instances.delete(id);
+      this.#warm.set(id, instance);
+    }
+    this.#rootsChanged = true;
+    this.#rootsRevision += 1;
+    return [...this.#warm.values()].map((instance) => instance.root);
+  }
+
+  /** Drops the warm figures (`warm`); their materials are disposed two updates later, as a dropped unit's are. */
+  releaseWarm(): void {
+    for (const [id, instance] of this.#warm) {
+      instance.root.removeFromParent();
+      this.#instances.set(id, instance);
+      this.#drop(id, instance);
+    }
+    this.#warm.clear();
+  }
 
   /** The roots to draw, and whether the set changed since the last call. */
   roots(): { roots: THREE.Object3D[]; changed: boolean } {

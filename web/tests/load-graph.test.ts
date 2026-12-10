@@ -37,13 +37,20 @@ describe("load graph (#1810)", () => {
 
   test("programs count once each by family, and resources map to site paths", () => {
     const graph = new LoadGraphLog();
-    graph.programs([{ name: "MeshStandardMaterial [skin]" }, { name: "terrain" }]);
-    graph.programs([{ name: "MeshStandardMaterial [skin]" }, { name: "terrain" }]);
-    graph.programs([{ name: "MeshStandardMaterial [skin]" }, { name: "terrain" }, { name: "x [batch]" }]);
-    const report = graph.exportReport() as { nodes: { id: string; count: number }[] };
+    const [skin, terrain, batch, released] = [{ name: "MeshStandardMaterial [skin]" }, { name: "terrain" }, { name: "x [batch]" }, { name: "y" }];
+    graph.phase("picker", 0);
+    graph.programs([skin, terrain]);
+    graph.programs([skin, terrain]);
+    graph.phase("entering", 1);
+    // three appends a new program and drops a released one: the list need not grow.
+    graph.programs([released, terrain, batch]);
+    const report = graph.exportReport() as { nodes: { id: string; count: number }[]; programs: Record<string, Record<string, number>> };
     expect(report.nodes.find((node) => node.id === "pipeline:skinned")?.count).toBe(1);
     expect(report.nodes.find((node) => node.id === "pipeline:batched")?.count).toBe(1);
+    expect(report.programs).toEqual({ picker: { skinned: 1, terrain: 1 }, entering: { batched: 1 } });
     expect(programFamily("Grass")).toBe("grass");
+    expect(programFamily("MeshStandardMaterial", "#version 300 es\n#define USE_SKINNING\n")).toBe("skinned");
+    expect(programFamily("MeshStandardMaterial", "#define USE_BATCHING\n")).toBe("batched");
     expect(sitePath("https://x.test/mmorpg/characters/a.gltf?v=1", "https://x.test/mmorpg/")).toBe("characters/a.gltf");
     expect(sitePath("https://y.test/a.gltf", "https://x.test/mmorpg/")).toBeNull();
   });

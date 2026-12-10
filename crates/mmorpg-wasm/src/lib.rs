@@ -1509,6 +1509,24 @@ impl ProjectionStore {
         self.view(ingested)
     }
 
+    /// Ingests a complete snapshot, the local host's expected entry (`entryProjection`), which
+    /// the picker presents to warm the entry's figures (#1812).
+    ///
+    /// # Errors
+    ///
+    /// When the bytes are not a complete snapshot.
+    #[wasm_bindgen(js_name = ingestComplete)]
+    pub fn ingest_complete(
+        &mut self,
+        payload: &[u8],
+    ) -> Result<tsify::Ts<wire::IngestedProjection>, JsError> {
+        let ingested = self
+            .0
+            .ingest_complete(payload)
+            .map_err(|error| JsError::new(&error))?;
+        self.view(ingested)
+    }
+
     /// Ingests the local zone's projection for `player` without its bytes crossing to the page.
     #[wasm_bindgen(js_name = ingestLocal)]
     pub fn ingest_local(

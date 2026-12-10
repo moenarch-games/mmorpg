@@ -59,6 +59,8 @@ impl Client {
                 ("grass-seed", &["terrain-tiles"]),
                 ("world-build", &["scenery-build", "terrain-tiles"]),
                 ("physics-prewarm", &["world-build"]),
+                // The expected entry's figures, created hidden to compile their programs (#1812).
+                ("unit-warm", &["world-build"]),
             ],
             // The same, and the WebGPU world composing the zone ahead of entry (`warmStep`).
             Self::WebGpu => &[

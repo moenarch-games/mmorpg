@@ -20,7 +20,7 @@ import { browserStorage, errorMessage, requireElement } from "./page-shell";
 import "./styles.css";
 import { frameDeltaSeconds } from "./demo-clock";
 import { markStartup, startupMarks } from "./startup-marks";
-import { loadGraph } from "./load-graph/load-graph";
+import { loadGraph, type ProgramInfo } from "./load-graph/load-graph";
 import { LoadOverlay, saveLoadReport } from "./load-graph/load-overlay";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
@@ -783,6 +783,8 @@ let grassDerived = false;
 function prebuildEntry(): void {
   const target = chosenTarget();
   if (!target || !sceneDerived || session.state.phase !== "selection") { return; }
+  // The selected character's expected entry, whose figures the prebuild warms (#1812).
+  worldView?.setExpectedEntry(target.kind === "local" ? entry.expectedEntry() : null);
   worldView?.prebuild(target.world, target.kind === "local" ? entry.selectedEntry() : null, entryArtReady(), { far: farDerived, grass: grassDerived });
 }
 
@@ -1066,7 +1068,7 @@ function frame(now: number) {
   // Re-arm first: one failed frame must never stop the render loop.
   requestAnimationFrame(frame);
   // The load graph (#1810): programs three compiled since the last frame, and the overlay while shown.
-  loadGraph.programs(drawTarget?.info.programs as readonly { name?: string }[] | undefined);
+  loadGraph.programs(drawTarget?.info.programs as readonly ProgramInfo[] | undefined, drawTarget?.getContext() as WebGL2RenderingContext | undefined ?? null);
   loadOverlay.update(now);
   const active = session.active;
   if (!active) { trainingPanel.update(null); sandboxPanel.update(null, null, 0, null); sandboxTimeline.update(null, null, 0); }
@@ -1125,6 +1127,9 @@ function frame(now: number) {
         loading.firstFramePrograms = programsBefore === null ? null : programCount() - programsBefore;
         markStartup("first-frame");
         loadGraph.firstWorldFrame();
+        // The world's own units hold the programs the picker warmed by now; the warm figures go a while later, so units
+        // arriving soon after entry find their programs too (#1812).
+        setTimeout(() => worldView?.releaseWarmUnits(), 15_000);
         console.info(`Greyhaven playable ${loading.playableMs} ms after Enter World; ${loading.bytesBeforeEntry} bytes fetched before entry.`);
       }
     } catch (error) {
