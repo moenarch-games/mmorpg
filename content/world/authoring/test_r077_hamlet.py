@@ -103,6 +103,27 @@ class HamletTest(unittest.TestCase):
         self.assertNotEqual(changed["structures"][0]["parts"], house_only["structures"][0]["parts"])
 
 
+    def test_side_porch_adds_an_offset_projection_without_moving_the_entrance(self):
+        base = place_hamlet(self.grid, self.land, self.surface, 3, public=PUBLIC, asset_tooling=ASSET_TOOLING)
+        extended = place_hamlet(self.grid, self.land, self.surface, 3, public=PUBLIC, asset_tooling=ASSET_TOOLING,
+                                house_attachment="side-porch")
+        for original, house in zip(base["structures"][:3], extended["structures"][:3]):
+            self.assertEqual(house["houseAttachment"], "side-porch")
+            outline = shapely.Polygon(house["footprint"])
+            self.assertTrue(outline.is_valid)
+            self.assertGreater(outline.convex_hull.area - outline.area, 1)
+            porch = shapely.Polygon(house["porchFootprint"])
+            self.assertTrue(outline.buffer(1e-6).covers(porch))
+            self.assertLess(porch.area, 9.0)
+            self.assertGreater(outline.area, shapely.Polygon(original["footprint"]).area + 2)
+            self.assertEqual([part for part in house["parts"] if not part["name"].startswith("porch-")],
+                             original["parts"])
+            porch_roof, = [part for part in house["parts"] if part["name"].startswith("porch-roof")]
+            self.assertLess(porch_roof["scale"][2], 1)
+            self.assertEqual(sum(part["name"].startswith("porch-footing") for part in house["parts"]), 2)
+            x, _, z = house["approach"]
+            self.assertTrue(outline.buffer(.5).covers(shapely.Point(x, z)))
+
     @unittest.skipUnless((ASSET_TOOLING / "scripts/compose-published-scene.ts").is_file(),
                          "requires the Asset Tooling published composer")
     def test_house_download_replays_the_fitted_parts_in_a_local_frame(self):

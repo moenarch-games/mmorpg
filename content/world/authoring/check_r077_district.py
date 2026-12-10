@@ -145,8 +145,14 @@ class ReviewMesh:
         for i in range(len(next(iter(fields.values())))):
             yield self._transform({kind: values[i] for kind, values in fields.items()})
 
-    def triangle_parts(self, name):
-        for node, transform in self._named_branch(name):
+    def triangle_parts(self, name, *, child=None):
+        branch = self._named_branch(name)
+        if child is not None:
+            root, transform = next(branch)
+            matches = [i for i in root.get("children", []) if self.doc["nodes"][i].get("name") == child]
+            require(len(matches) == 1, f"GLB {name} has no unique child {child}")
+            branch = self._branch(matches[0], transform)
+        for node, transform in branch:
             if "mesh" not in node:
                 continue
             for instance in self._instances(node):

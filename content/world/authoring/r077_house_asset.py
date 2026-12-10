@@ -63,6 +63,8 @@ def _read_recipe(path):
             raise ValueError(f"Part {part['name']} must reference a pinned Outpost kit scene")
         if not _vector(part.get("position")) or not _number(part.get("yaw")):
             raise ValueError(f"Part {part['name']} needs a finite XYZ position and yaw")
+        if "scale" in part and (not _vector(part["scale"]) or any(value <= 0 for value in part["scale"])):
+            raise ValueError(f"Part {part['name']} needs three finite positive scales")
         names.add(part["name"])
         used_sources.add(part["path"])
     item = {"id": house_id, "node": root["name"], "scale": root["scale"], "parts": parts}

@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from check_r077_district import VerticalHits
-from check_r077_hamlet import check_access, check_house_geometry
+from check_r077_hamlet import _check_porch_contacts, check_access, check_house_geometry
 
 
 class HamletWalkChecks(unittest.TestCase):
@@ -61,3 +61,23 @@ class HouseGeometryChecks(unittest.TestCase):
         self.item["approach"][0] += 0.8
         with self.assertRaisesRegex(ValueError, "misses the generated doorway"):
             self.check_geometry(self.roof)
+
+
+class PorchContactChecks(unittest.TestCase):
+    def test_posts_must_touch_the_roof_and_their_own_footings(self):
+        def pad(x, y, width):
+            return np.array([[[x - width, y, -.2], [x + width, y, -.2], [x + width, y, .2]],
+                             [[x - width, y, -.2], [x + width, y, .2], [x - width, y, .2]]])
+
+        roof = np.array([[[-1, 3, -1], [1, 4, -1], [1, 4, 1]],
+                         [[-1, 3, -1], [1, 4, 1], [-1, 3, 1]]])
+        post = np.concatenate((pad(0, 0, .1), pad(0, 3.5, .1)))
+        footing = pad(0, 0, .13)
+        _check_porch_contacts("fixture", roof, [post], [footing], VerticalHits)
+        # Shift the entire supported post to a higher part of the roof. Its
+        # top still lies inside the roof projection but leaves a visible gap.
+        shift = np.array([.5, 0, 0])
+        with self.assertRaisesRegex(ValueError, "does not meet the roof"):
+            _check_porch_contacts("fixture", roof, [post + shift], [footing + shift], VerticalHits)
+        with self.assertRaisesRegex(ValueError, "not seated on its footing"):
+            _check_porch_contacts("fixture", roof, [post], [footing + shift], VerticalHits)

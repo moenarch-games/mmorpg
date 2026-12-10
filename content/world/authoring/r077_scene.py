@@ -214,7 +214,7 @@ def add_sites(scene, surface, sites, rng, lanes=()):
 
 def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=DEFAULT_MEADOW_BUDGET,
                 hamlet_size=0, shrub_budget=0, woodland_density=100,
-                house_form="mixed", house_seed=1402, house_roof="family", enable_grown_trees=False,
+                house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
                 grass_profile=None, conifer_share=25, fern_density=100, enable_grown_shrubs=False):
     """Export independently viewable GLB and counts from a candidate raster and site plan."""
@@ -244,7 +244,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         from r077_hamlet import add_hamlet, place_hamlet
 
         hamlet = place_hamlet(grid, land, surface, hamlet_size, public=public, asset_tooling=asset_tooling, house_form=house_form, house_roof=house_roof,
-                              house_seed=house_seed, fenced_yards=fenced_yards,
+                              house_seed=house_seed, house_attachment=house_attachment, fenced_yards=fenced_yards,
                               include_tower=include_tower, include_hut=include_hut)
         add_hamlet(scene, surface, hamlet)
         hamlet_paths, hamlet_clearings = hamlet["paths"], hamlet["clearings"]
