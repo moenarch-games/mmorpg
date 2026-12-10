@@ -36,8 +36,14 @@ export type LoadSummary = {
 /** How many log entries the page keeps; later reports are counted only. */
 const LOG_CAPACITY = 60_000;
 
-/** A pipeline family a three.js program draws with, by its name (`[skin]`, `[batch]`, #1806). */
-export function programFamily(name: string): string {
+/**
+ * The pipeline family a three.js program draws with (#1812): skinned or batched by the defines three put in its vertex
+ * shader (`USE_SKINNING`; `USE_BATCHING` or `USE_INSTANCING`), else the grass, water or terrain by its name, else static.
+ * Without the shader's source, by its name alone.
+ */
+export function programFamily(name: string, vertexSource: string | null = null): string {
+  if (vertexSource?.includes("#define USE_SKINNING")) { return "skinned"; }
+  if (vertexSource?.includes("#define USE_BATCHING") || vertexSource?.includes("#define USE_INSTANCING")) { return "batched"; }
   const lower = name.toLowerCase();
   if (lower.includes("skin")) { return "skinned"; }
   if (lower.includes("batch")) { return "batched"; }
@@ -46,6 +52,15 @@ export function programFamily(name: string): string {
   if (lower.includes("terrain") || lower.includes("ground")) { return "terrain"; }
   return "static";
 }
+
+/** A three.js program as `renderer.info.programs` lists it. */
+export type ProgramInfo = { name?: string; vertexShader?: WebGLShader };
+
+/** One program as it was created: its family, name, when and in which phase (#1812). */
+export type ProgramRecord = { family: string; name: string; at: number; phase: LoadPhase };
+
+/** How many created programs the page keeps for the export. */
+const PROGRAM_CAPACITY = 4_096;
 
 /** The site path of a same-origin resource URL below the page's base, or null. */
 export function sitePath(url: string, base = `${location.origin}${import.meta.env.BASE_URL}`): string | null {
@@ -62,7 +77,9 @@ export class LoadGraphLog {
   #applied = 0;
   #phase: LoadPhase = "boot";
   #selection = "";
-  #programs = 0;
+  #lastProgram: ProgramInfo | null = null;
+  readonly #seenPrograms = new WeakSet<ProgramInfo>();
+  readonly #programLog: ProgramRecord[] = [];
   #observer: PerformanceObserver | null = null;
 
   #push(entry: Entry): void {
@@ -112,17 +129,34 @@ export class LoadGraphLog {
   }
 
   /**
-   * Each three.js program compiled since the last call, as a warm of its family's pipeline: `programs` is the
-   * renderer's `info.programs`. Only a grown list is walked.
+   * Each three.js program created since the last call, as a warm of its family's pipeline, and kept for the export with
+   * its phase (#1812): `programs` is the renderer's `info.programs`, which appends new programs and drops released
+   * ones; `gl` reads each new program's vertex shader for its defines. A list whose last program is unchanged costs one
+   * comparison; otherwise only the programs not seen before are walked, from the end.
    */
-  programs(programs: readonly { name?: string }[] | undefined): void {
-    if (!programs || programs.length <= this.#programs) { return; }
-    const at = performance.now();
-    for (let index = this.#programs; index < programs.length; index += 1) {
-      this.report(`pipeline:${programFamily(programs[index]?.name ?? "")}`, "warmed", 0, at);
+  programs(programs: readonly ProgramInfo[] | undefined, gl: WebGL2RenderingContext | null = null): void {
+    const last = programs?.at(-1);
+    if (!programs || last === undefined || last === this.#lastProgram) { return; }
+    this.#lastProgram = last;
+    const fresh: ProgramInfo[] = [];
+    for (let index = programs.length - 1; index >= 0; index -= 1) {
+      const program = programs[index]!;
+      if (this.#seenPrograms.has(program)) { break; }
+      this.#seenPrograms.add(program);
+      fresh.push(program);
     }
-    this.#programs = programs.length;
+    const at = performance.now();
+    for (const program of fresh.reverse()) {
+      const source = gl && program.vertexShader ? gl.getShaderSource(program.vertexShader) : null;
+      const name = program.name ?? "";
+      const family = programFamily(name, source);
+      this.report(`pipeline:${family}`, "warmed", 0, at);
+      if (this.#programLog.length < PROGRAM_CAPACITY) { this.#programLog.push({ family, name, at, phase: this.#phase }); }
+    }
   }
+
+  /** The programs created so far, in order (#1812). */
+  get programLog(): readonly ProgramRecord[] { return this.#programLog; }
 
   /**
    * Observes every same-origin resource the page fetches as a file node: fetching at its start, decoded (bytes at
@@ -185,9 +219,19 @@ export class LoadGraphLog {
     const graph = this.#applyLog();
     if (!graph) { return null; }
     const report = JSON.parse(graph.reportJson()) as Record<string, unknown>;
-    return { ...report, logged: this.#log.length, logDropped: this.#dropped };
+    return { ...report, logged: this.#log.length, logDropped: this.#dropped, programs: programSummary(this.#programLog), programLog: this.#programLog };
   }
 }
 
 /** The page's one load graph. */
 export const loadGraph = new LoadGraphLog();
+
+/** Programs created per phase and family (#1812): those after `picker` are the ones the entry compiled late. */
+export function programSummary(records: readonly ProgramRecord[]): Record<string, Record<string, number>> {
+  const summary: Record<string, Record<string, number>> = {};
+  for (const { phase, family } of records) {
+    const families = (summary[phase] ??= {});
+    families[family] = (families[family] ?? 0) + 1;
+  }
+  return summary;
+}

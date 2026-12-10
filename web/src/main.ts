@@ -20,7 +20,7 @@ import { browserStorage, errorMessage, requireElement } from "./page-shell";
 import "./styles.css";
 import { frameDeltaSeconds } from "./demo-clock";
 import { markStartup, startupMarks } from "./startup-marks";
-import { loadGraph } from "./load-graph/load-graph";
+import { loadGraph, type ProgramInfo } from "./load-graph/load-graph";
 import { LoadOverlay, saveLoadReport } from "./load-graph/load-overlay";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
@@ -1066,7 +1066,7 @@ function frame(now: number) {
   // Re-arm first: one failed frame must never stop the render loop.
   requestAnimationFrame(frame);
   // The load graph (#1810): programs three compiled since the last frame, and the overlay while shown.
-  loadGraph.programs(drawTarget?.info.programs as readonly { name?: string }[] | undefined);
+  loadGraph.programs(drawTarget?.info.programs as readonly ProgramInfo[] | undefined, drawTarget?.getContext() as WebGL2RenderingContext | undefined ?? null);
   loadOverlay.update(now);
   const active = session.active;
   if (!active) { trainingPanel.update(null); sandboxPanel.update(null, null, 0, null); sandboxTimeline.update(null, null, 0); }
