@@ -1653,6 +1653,14 @@ impl UnitPresenter {
             .map_err(|error| JsError::new(&error))
     }
 
+    /// The art the newest projection's units need that has not loaded (#1821): model kinds
+    /// and `residents`, comma-separated; empty once everything shown is drawable.
+    #[wasm_bindgen(js_name = unloadedArt)]
+    #[must_use]
+    pub fn unloaded_art(&self) -> String {
+        self.0.unloaded_art()
+    }
+
     /// The residents' appearance presets loaded (#418): named residents become Rangers.
     #[wasm_bindgen(js_name = residentsReady)]
     pub fn residents_ready(&mut self) {
