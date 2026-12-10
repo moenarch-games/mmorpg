@@ -164,12 +164,12 @@ def _building_parts(assembly, templates):
         yield path, part["id"], [coordinate / 100 for coordinate in part["position"]], part["quarters"] * pi / 2
 
 
-def _street(shape, surface, street, width, colour):
+def _street(shape, surface, street, width, colour, *, edge_waver=.07):
     p = np.asarray(street)[:, [0, 2]]
     delta = np.gradient(p, axis=0)
     side = delta[:, [1, 0]] * [1, -1] / np.linalg.norm(delta, axis=1)[:, None]
     palette = np.asarray(colour) * np.array([0.87, 1, 1.06, 1, 0.86])[:, None]
-    waver = 1 + 0.07 * np.sin(p[:, 0] / 2.7 + p[:, 1] / 6.1)
+    waver = 1 + edge_waver * np.sin(p[:, 0] / 2.7 + p[:, 1] / 6.1)
     x, z = (p[:, None, :] + (side * waver[:, None])[:, None, :]
             * np.linspace(-width, width, 5)[None, :, None]).transpose(2, 0, 1)
     vertices = np.stack((x, surface.height_at(x, z) + 0.065, z), axis=-1).reshape(-1, 3)
