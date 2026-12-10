@@ -36,6 +36,13 @@ class VergeTests(unittest.TestCase):
         self.assertEqual(counts, add_verges(replay, surface, grid, land, 73))
         self.assertEqual(first.rows, replay.rows)
         self.assertGreater(sum(counts.values()), 40)
+        thin, absent = Scene(), Scene()
+        reduced = add_verges(thin, surface, grid, land, 73, budget=18)
+        self.assertEqual(sum(reduced.values()), 18)
+        for path, rows in thin.rows.items():
+            self.assertTrue(all(row in first.rows[path] for row in rows))
+        self.assertEqual(add_verges(absent, surface, grid, land, 73, budget=0), {})
+        self.assertFalse(absent.rows)
         yard = Polygon([(40, 55.5), (50, 55.5), (50, 62.5), (40, 62.5)])
         road = LineString([(10, 50), (115, 50)])
         for rows in first.rows.values():

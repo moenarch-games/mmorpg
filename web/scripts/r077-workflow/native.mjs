@@ -1,0 +1,96 @@
+import { spawn } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { createHash } from 'node:crypto';
+
+export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+export const save = (path, value) => writeFile(path, JSON.stringify(value, null, 2) + '\n');
+
+export async function command(argv, options = {}) {
+  const child = Bun.spawn(argv, { ...options, stdout: 'pipe', stderr: 'pipe' });
+  const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+  if (code !== 0) throw new Error(`${argv[0]} exited with code ${code}: ${(stderr || stdout).slice(-2800)}`);
+  return stdout.trim();
+}
+
+export function terrainWorker(config, out) {
+  const child = spawn('uv', ['run', '--locked', '--script', config.atlas, 'r077-workflow-worker',
+    '--out', out, '--public', config.public, '--asset-tooling', config.assets], { cwd: config.repo, stdio: ['pipe', 'pipe', 'pipe'] });
+  const ended = new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', resolve);
+  });
+  // An absent executable can close stdout before the first reply.
+  ended.catch(() => {});
+  let diagnostics = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { diagnostics = (diagnostics + chunk).slice(-3000); });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  return {
+    async stage(request) {
+      await new Promise((resolve, reject) => child.stdin.write(JSON.stringify(request) + '\n', error => error ? reject(error) : resolve()));
+      const next = await lines.next();
+      if (next.done) throw new Error(`Terrain worker stopped (${await ended}): ${diagnostics}`);
+      const reply = JSON.parse(next.value);
+      if (!reply.ok) throw new Error(reply.error ?? 'Terrain worker failed');
+      return reply.metrics;
+    },
+    async close() {
+      child.stdin.end();
+      await ended;
+    },
+  };
+}
+
+const kits = [
+  { key: 'greyhaven.terrain', mode: 'terrainMaterial', script: 'build-greyhaven-terrain.ts',
+    recipe: data => ({ layers: { forest: { normalScale: data.forestNormalScale } } }) },
+  { key: 'greyhaven-meadow.kit', mode: 'meadowKit', script: 'build-greyhaven-meadow.ts',
+    recipe: data => ({ grassTallHeightScale: data.grassTallHeightScale }) },
+];
+
+// A private release tree overrides only kits rebuilt by this workflow. Other
+// kits resolve to the original fetched files and keep their producer identities.
+export async function prepareAssets(config, out, data, report) {
+  const selected = kits.filter(kit => data[kit.mode] === 'rebuild');
+  let publicRoot = config.public;
+  if (selected.length) {
+    publicRoot = join(out, 'assets', 'public');
+    const scenery = join(publicRoot, 'scenery');
+    await mkdir(scenery, { recursive: true });
+    for (const entry of await readdir(config.public)) {
+      if (entry !== 'scenery') await symlink(join(config.public, entry), join(publicRoot, entry));
+    }
+    for (const entry of await readdir(join(config.public, 'scenery'))) {
+      if (!selected.some(kit => kit.key === entry)) await symlink(join(config.public, 'scenery', entry), join(scenery, entry));
+    }
+  }
+  const sources = {};
+  for (const kit of kits) {
+    const dir = join(publicRoot, 'scenery', kit.key);
+    let built;
+    if (selected.includes(kit)) {
+      report('Building ' + kit.key + ' with Asset Tooling');
+      const recipe = kit.recipe(data);
+      const bundle = join(out, 'assets', kit.key);
+      await mkdir(bundle, { recursive: true });
+      const recipeFile = join(bundle, 'recipe.json');
+      await save(recipeFile, recipe);
+      const tmp = await mkdtemp(join(bundle, 'tmp-'));
+      try {
+        await command(['bun', join(config.assets, 'scripts', kit.script), '--out', bundle, '--recipe', recipeFile],
+          { cwd: config.assets, env: { ...process.env, TMPDIR: tmp } });
+      } finally { await rm(tmp, { recursive: true, force: true }); }
+      const tar = join(bundle, kit.key + '.tar');
+      const digest = sha256(await readFile(tar));
+      await mkdir(dir);
+      await command(['tar', '-xf', tar, '-C', dir, '--no-same-owner']);
+      built = { recipe, archiveSha256: digest };
+    }
+    const manifest = await readFile(join(dir, 'manifest.json'));
+    const ref = JSON.parse(await readFile(join(dir, 'export.ref.json'), 'utf8'));
+    if (ref.sha256 !== sha256(manifest) || ref.byteLength !== manifest.length) throw new Error('Stale bundle manifest: ' + kit.key);
+    sources[kit.key] = { source: built ? 'rebuilt' : 'published', manifestSha256: ref.sha256, ...built };
+  }
+  return { publicRoot, sources };
+}

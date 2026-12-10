@@ -25,6 +25,7 @@
     dialog img{display:block;max-width:90vw;max-height:78dvh;object-fit:contain}
     dialog img[hidden]{display:none}dialog::backdrop{background:#233327aa}
     #sources{width:min(590px,94vw);padding:20px;max-height:85dvh;overflow:auto}
+    .workflow-link{display:block;color:#304d3c;margin:8px 0;text-align:center}
     #sources h2{margin:0 0 12px;font:500 24px Georgia,serif}
     #sources code{display:block;overflow-wrap:anywhere;font-size:12px}
     #sources ul{padding-left:20px;max-height:22dvh;overflow:auto;overflow-wrap:anywhere;font-size:12px}
@@ -57,6 +58,7 @@
       <strong id="speaker"></strong><p id="reply"></p><button id="action" hidden></button>
     </section>
     <p id="note" role="status" class="note"></p>
+    <!-- workflow link -->
     <button id="open-map">Open regional map</button>
     <button id="open-sources">Inspect published assets</button>
     <button id="open-fit" hidden>Compare grid route and spline</button>

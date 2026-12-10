@@ -2,9 +2,13 @@
 
 import unittest
 from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 
+import atlas
 from r077_candidate import check_junctions, check_layout
 
 
@@ -41,6 +45,22 @@ class CandidateChecks(unittest.TestCase):
         self.layout["cover"][3, 4] = 5
         with self.assertRaisesRegex(ValueError, "enters atlas water"):
             check_layout(self.grid, self.layout)
+
+
+class AtlasSourceChecks(unittest.TestCase):
+    def test_workflow_editor_files_are_independent_of_atlas_geography(self):
+        with TemporaryDirectory() as temporary:
+            world = Path(temporary)
+            with patch.object(atlas, "WORLD", world), patch.object(atlas, "EXPORT", world / "export"):
+                source = world / "atlas.json"
+                source.write_text('{"seed": 1}')
+                original = atlas.source_digest()
+                recipes = world / "authoring"
+                recipes.mkdir()
+                (recipes / "r077.workflow.json").write_text('{"terrainAmplitude": 2}')
+                self.assertEqual(original, atlas.source_digest())
+                source.write_text('{"seed": 2}')
+                self.assertNotEqual(original, atlas.source_digest())
 
 
 class JunctionChecks(unittest.TestCase):

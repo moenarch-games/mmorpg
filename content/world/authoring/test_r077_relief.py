@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 from r077_relief import refine_relief, verify_relief
+from r077_surface import Surface
 
 
 class ReliefTests(unittest.TestCase):
@@ -38,6 +39,22 @@ class ReliefTests(unittest.TestCase):
         self.assertGreater(evidence["changedDryAreaM2"], 20_000)
         self.assertLess(evidence["heightDeltaMetres"][0], -2)
         self.assertGreater(evidence["heightDeltaMetres"][1], 2)
+
+    def test_amplitude_only_scales_displacement_from_the_nested_original(self):
+        flat, flat_cover = refine_relief(self.coarse, self.land, 77, amplitude=0)
+        half, half_cover = refine_relief(self.coarse, self.land, 77, amplitude=0.5)
+        np.testing.assert_array_equal(flat_cover, self.cover)
+        np.testing.assert_array_equal(half_cover, self.cover)
+        self.assertEqual(flat["cell"], self.fine["cell"])
+        before, zero = Surface(self.coarse, None), Surface(flat, None)
+        x = np.arange(30.397, 371.50, 5.3)
+        z = np.arange(29.113, 366.70, 5.1)
+        xx, zz = np.meshgrid(x, z)
+        np.testing.assert_allclose(zero.height_at(xx, zz), before.height_at(xx, zz), rtol=0, atol=1e-10)
+        for field in ("height", "height_corners"):
+            expected = (self.fine[field] + flat[field]) / 2
+            np.testing.assert_allclose(half[field], expected, rtol=0, atol=1e-10)
+        self.assertEqual(verify_relief(self.coarse, flat, self.land)["changedDryAreaM2"], 0)
 
     def test_invalid_fine_corner_in_a_walk_or_water_lock_is_rejected(self):
         fine = self.fine.copy()

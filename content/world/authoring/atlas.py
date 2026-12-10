@@ -70,7 +70,9 @@ MAP_BUNDLE = EXPORT / "world-map.json"
 
 
 def source_files():
-    return [p for p in sorted(WORLD.rglob("*.json")) if EXPORT not in p.parents]
+    # Recipe/editor documents describe consumers of the Atlas, not geography inputs.
+    authoring = WORLD / "authoring"
+    return [p for p in sorted(WORLD.rglob("*.json")) if EXPORT not in p.parents and authoring not in p.parents]
 
 
 def source_digest() -> str:
@@ -2156,13 +2158,21 @@ def main() -> int:
         s.add_argument("--out", default=str(OUT))
         s.add_argument("--previews", default=None, help="also write compact previews here, e.g. docs/images/world")
         s.add_argument("--checks", action="store_true", help="run the consistency checks during build")
+    from r077_parameters import DEFAULT_MEADOW_BUDGET, DEFAULT_RELIEF_AMPLITUDE, meadow_budget, relief_amplitude
+
     s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
-    s.add_argument("--out", default=str(OUT / "r077"))
-    s.add_argument("--seed", type=int, default=77, help="placement seed for workings and tracks")
-    s.add_argument("--public", type=Path, default=REPO / "web/public", help="fetched game model bundles")
-    s.add_argument("--asset-tooling", type=Path, default=REPO.parent / "asset-tooling",
-                   help="Asset Tooling checkout with its installed Bun dependencies")
+    worker = sub.add_parser("r077-workflow-worker", help="serve the local r077 workflow over JSON lines")
+    for parser in (s, worker):
+        parser.add_argument("--out", default=str(OUT / "r077"))
+        parser.add_argument("--public", type=Path, default=REPO / "web/public", help="fetched game model bundles")
+        parser.add_argument("--asset-tooling", type=Path, default=REPO.parent / "asset-tooling",
+                            help="Asset Tooling checkout with its installed Bun dependencies")
+    s.add_argument("--seed", type=int, default=77, help="placement seed for workings, tracks and local relief variation")
     s.add_argument("--vegetation-seed", type=int, default=733177, help="independent scene dressing seed")
+    s.add_argument("--relief-amplitude", type=relief_amplitude, default=DEFAULT_RELIEF_AMPLITUDE,
+                   help="scale regional height changes (0 restores the pre-relief surface, default %(default)s)")
+    s.add_argument("--meadow-budget", type=meadow_budget, default=DEFAULT_MEADOW_BUDGET,
+                   help="maximum published meadow patches on verges (default %(default)s)")
     sub.add_parser("seed-regions")
     sub.add_parser("format")
     sub.add_parser("sync", help="bring borders.json in step with hand edits of borders or seeds")
@@ -2176,6 +2186,9 @@ def main() -> int:
     s = sub.add_parser("borders", help="trace borders.json from the region seeds (once)")
     s.add_argument("--replace", action="store_true", help="retrace an existing borders.json")
     args = p.parse_args()
+    if args.cmd == "r077-workflow-worker":
+        from r077_workflow_worker import run_worker
+        return run_worker(args)
     if args.cmd == "r077-candidate":
         from r077_candidate import build_candidate
         return build_candidate(args)

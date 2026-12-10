@@ -42,6 +42,7 @@ const script = (await entry.text()).replaceAll('</script', '<\\/script');
 const license = await Bun.file(join(import.meta.dir, '../../node_modules/three/LICENSE')).text();
 await Bun.write(join(dir, 'explore.html'), shell.replace('<!-- application -->', () =>
   '<script id="region-data" type="application/json">' + data + '</script><script type="module">' + script + '</script>')
+  .replace('<!-- workflow link -->', process.argv.includes('--workflow') ? '<a class="workflow-link" href="workflow.html">Edit generation workflow</a>' : '')
   .replace('MAP_IMAGE', () => 'data:image/png;base64,' + map)
   .replace('FIT_IMAGE', () => 'data:image/png;base64,' + fit)
   .replace('<!-- license -->', () => license.replaceAll('&', '&amp;').replaceAll('<', '&lt;')));

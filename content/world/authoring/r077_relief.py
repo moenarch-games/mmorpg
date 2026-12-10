@@ -4,6 +4,7 @@ import numpy as np
 import shapely
 
 from atlas import blur, fbm, slope_degrees, smoothstep
+from r077_parameters import DEFAULT_RELIEF_AMPLITUDE
 from r077_surface import Surface
 from r077_tracks import TRACK_HALF_WIDTH
 
@@ -69,7 +70,7 @@ def _protection(coarse, land):
     return region, water, contacts
 
 
-def refine_relief(coarse, land, seed):
+def refine_relief(coarse, land, seed, *, amplitude=DEFAULT_RELIEF_AMPLITUDE):
     """Return a nested 5 m review surface whose protected triangles match the site layout's base."""
     source = Surface(coarse, land["cover"])
     xc, zc = _samples(coarse, "x"), _samples(coarse, "z")
@@ -82,27 +83,29 @@ def refine_relief(coarse, land, seed):
     axes = [np.sort(np.r_[centre, corner]) for centre, corner in ((x, xc), (z, zc))]
     ax, az = np.meshgrid(*axes)
     source_height = source.height_at(ax, az)
-    r, c, u, v = source.cell_position(ax, az)
-    drainage = coarse["flow"]
-    # Bilinearly blend the original rainfall-weighted drainage at sample centres;
-    # the categorical Atlas water and bank geometry are held separately.
-    qx = np.clip(c + u - 0.5, 0, drainage.shape[1] - 1)
-    qz = np.clip(r + v - 0.5, 0, drainage.shape[0] - 1)
-    c0, r0 = qx.astype(int), qz.astype(int)
-    c1, r1 = np.minimum(c0 + 1, drainage.shape[1] - 1), np.minimum(r0 + 1, drainage.shape[0] - 1)
-    tx, tz = qx - c0, qz - r0
-    flow = (drainage[r0, c0] * (1 - tx) + drainage[r0, c1] * tx) * (1 - tz)
-    flow += (drainage[r1, c0] * (1 - tx) + drainage[r1, c1] * tx) * tz
     region, water, contacts = _protection(coarse, land)
-    points = shapely.points(ax, az)
-    inside = shapely.contains_xy(region, ax, az)
-    border = smoothstep(10, 104, shapely.distance(region.boundary, points))
-    # Empty masks are a valid case on synthetic dry grids.
-    banks = 1 if water.is_empty else smoothstep(14, 63, shapely.distance(water, points))
-    access = 1 if contacts.is_empty else smoothstep(0, 41, shapely.distance(contacts, points))
-    fade = inside * border * banks * access
-    delta = _landform_delta(source_height, flow, ax, az, coarse["cell"] / 4, seed)
-    shaped = source_height + fade * delta
+    shaped = source_height
+    if amplitude != 0:
+        r, c, u, v = source.cell_position(ax, az)
+        drainage = coarse["flow"]
+        # Bilinearly blend the original rainfall-weighted drainage at sample centres;
+        # the categorical Atlas water and bank geometry are held separately.
+        qx = np.clip(c + u - 0.5, 0, drainage.shape[1] - 1)
+        qz = np.clip(r + v - 0.5, 0, drainage.shape[0] - 1)
+        c0, r0 = qx.astype(int), qz.astype(int)
+        c1, r1 = np.minimum(c0 + 1, drainage.shape[1] - 1), np.minimum(r0 + 1, drainage.shape[0] - 1)
+        tx, tz = qx - c0, qz - r0
+        flow = (drainage[r0, c0] * (1 - tx) + drainage[r0, c1] * tx) * (1 - tz)
+        flow += (drainage[r1, c0] * (1 - tx) + drainage[r1, c1] * tx) * tz
+        points = shapely.points(ax, az)
+        inside = shapely.contains_xy(region, ax, az)
+        border = smoothstep(10, 104, shapely.distance(region.boundary, points))
+        # Empty masks are a valid case on synthetic dry grids.
+        banks = 1 if water.is_empty else smoothstep(14, 63, shapely.distance(water, points))
+        access = 1 if contacts.is_empty else smoothstep(0, 41, shapely.distance(contacts, points))
+        fade = inside * border * banks * access
+        delta = _landform_delta(source_height, flow, ax, az, coarse["cell"] / 4, seed)
+        shaped = source_height + (fade * delta) * amplitude
     height, corners = shaped[1::2, 1::2], shaped[::2, ::2]
     fine = {**coarse, "x": x, "z": z, "cell": coarse["cell"] / 2, "height": height, "height_corners": corners,
             "slope": slope_degrees(height, coarse["cell"] / 2), "mask": shapely.contains_xy(region, X, Z)}
