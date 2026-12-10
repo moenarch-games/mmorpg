@@ -366,6 +366,8 @@ pub struct Effects {
     keep_hits: bool,
     /// The one reversible local contact effect, never part of kept hit history.
     provisional_contact: Option<u64>,
+    /// ID, source and start of the basic trail that accompanied a provisional clip.
+    provisional_slash: Option<(u64, EntityRef, f64)>,
     /// Until when each unit's timed swing (#679) draws its own trail.
     timed: BTreeMap<EntityRef, f64>,
 }
@@ -526,6 +528,73 @@ impl Effects {
                 .position(|e| !matches!(e.visual, Visual::Condition(_)))
                 .unwrap_or(0);
             self.effects.remove(oldest);
+        }
+    }
+
+    fn begin_slash(
+        &mut self,
+        source: EntityRef,
+        family: mmorpg_core::WeaponFamily,
+        variant: mmorpg_core::StrikeVariant,
+        contact: u16,
+        aim: Option<i16>,
+        now: f64,
+    ) {
+        let contact = f64::from(contact) / f64::from(TICK_HZ);
+        self.add(
+            Visual::Slash {
+                family,
+                variant,
+                contact,
+                aim,
+            },
+            0,
+            source,
+            None,
+            Some(contact + SLASH_TAIL_SECONDS),
+            now,
+        );
+        self.actions.insert(
+            source,
+            ActorAction {
+                stance: Stance::Sword,
+                start: now,
+                duration: ACTION_SECONDS,
+                hold: false,
+                ability: 0,
+                release: false,
+                projected: None,
+            },
+        );
+    }
+
+    /// The local basic clip and trail start on the same presentation clock.
+    pub(super) fn predict_slash(&mut self, event: ZoneEvent, now: f64) {
+        if let ZoneEvent::StrikeBegan {
+            source,
+            family,
+            variant,
+            contact,
+            aim,
+        } = event
+        {
+            self.clear_provisional_slash();
+            self.begin_slash(source, family, variant, contact, aim, now);
+            self.provisional_slash = Some((self.next, source, now));
+        }
+    }
+
+    pub(super) fn clear_provisional_slash(&mut self) {
+        if let Some((id, source, started)) = self.provisional_slash.take() {
+            self.effects.retain(|effect| effect.id != id);
+            // Do not remove a later authoritative action on the same actor.
+            if self
+                .actions
+                .get(&source)
+                .is_some_and(|action| action.start.to_bits() == started.to_bits())
+            {
+                self.actions.remove(&source);
+            }
         }
     }
 
@@ -769,7 +838,7 @@ impl Effects {
         anchors: &BTreeMap<EntityRef, Anchor>,
         material_contacts: &[Option<EntityRef>],
         family: impl Fn(EntityRef) -> Option<CreatureFamily>,
-        matched_impact: Option<usize>,
+        matched: [Option<usize>; 2],
     ) {
         let session = (s.zone_id.get(), s.viewer_id, s.content_revision);
         if self.session != Some(session) || self.last_tick.is_some_and(|tick| s.tick < tick) {
@@ -778,7 +847,7 @@ impl Effects {
         }
         if self.last_tick != Some(s.tick) {
             self.last_tick = Some(s.tick);
-            self.spawn(s, now, anchors, material_contacts, matched_impact);
+            self.spawn(s, now, anchors, material_contacts, matched);
             self.beasts(s, now, &family);
         }
         self.sync(s, now, anchors);
@@ -790,7 +859,7 @@ impl Effects {
         now: f64,
         anchors: &BTreeMap<EntityRef, Anchor>,
         material_contacts: &[Option<EntityRef>],
-        matched_impact: Option<usize>,
+        [matched_start, matched_impact]: [Option<usize>; 2],
     ) {
         let matched = matched_impact.and_then(|index| match s.events.get(index).copied() {
             Some(ZoneEvent::DamageDealt { source, target, .. }) => Some((source, target)),
@@ -821,7 +890,7 @@ impl Effects {
                 _ => None,
             })
             .collect();
-        for event in &s.events {
+        for (index, event) in s.events.iter().enumerate() {
             match *event {
                 // A player's basic strike swings from its wind-up (#885), not again on contact.
                 ZoneEvent::AttackPerformed {
@@ -873,35 +942,19 @@ impl Effects {
                     contact,
                     aim,
                 } => {
-                    // The blade's trail follows its measured slash to the contact and through
-                    // its follow-through (#1802), bent as the drawn clip bends (#1817): at the
-                    // camera's aim, else as the presenter aims the strike at what it meets.
-                    let contact = f64::from(contact) / f64::from(TICK_HZ);
-                    self.add(
-                        Visual::Slash {
-                            family,
-                            variant,
-                            contact,
-                            aim,
-                        },
-                        0,
-                        source,
-                        None,
-                        Some(contact + SLASH_TAIL_SECONDS),
-                        now,
-                    );
-                    self.actions.insert(
-                        source,
-                        ActorAction {
-                            stance: Stance::Sword,
-                            start: now,
-                            duration: ACTION_SECONDS,
-                            hold: false,
-                            ability: 0,
-                            release: false,
-                            projected: None,
-                        },
-                    );
+                    // A matching acknowledgement adopts the existing trail. Restarting it
+                    // here would put the blade ribbon one network round trip behind the clip.
+                    if self
+                        .provisional_slash
+                        .is_some_and(|(_, actor, _)| actor == source)
+                    {
+                        if matched_start == Some(index) {
+                            self.provisional_slash = None;
+                            continue;
+                        }
+                        self.clear_provisional_slash();
+                    }
+                    self.begin_slash(source, family, variant, contact, aim, now);
                 }
                 ZoneEvent::AttackPerformed { source, .. }
                 | ZoneEvent::StrikeBegan { source, .. } => {
@@ -2299,7 +2352,48 @@ mod tests {
     }
 
     fn push(effects: &mut Effects, s: &ZoneSnapshot, now: f64) {
-        effects.push(s, now, &BTreeMap::new(), &[], |_| None, None);
+        effects.push(s, now, &BTreeMap::new(), &[], |_| None, [None, None]);
+    }
+
+    #[test]
+    fn confirmed_basic_trail_keeps_the_predicted_start_and_denials_remove_it() {
+        let mut effects = Effects::default();
+        let source = EntityRef::Player(1);
+        push(&mut effects, &projection(10, vec![]), 0.);
+        let event = ZoneEvent::StrikeBegan {
+            source,
+            family: mmorpg_core::WeaponFamily::Sword,
+            variant: mmorpg_core::StrikeVariant::First,
+            contact: 12,
+            aim: Some(0),
+        };
+        effects.predict_slash(event, 0.1);
+        let id = effects.provisional_slash.unwrap().0;
+        effects.push(
+            &projection(11, vec![event]),
+            0.25,
+            &BTreeMap::new(),
+            &[],
+            |_| None,
+            [Some(0), None],
+        );
+        let trails: Vec<_> = effects
+            .effects
+            .iter()
+            .filter(|effect| matches!(effect.visual, Visual::Slash { .. }))
+            .collect();
+        assert_eq!(trails.len(), 1);
+        assert_eq!(trails[0].id, id);
+        assert!((trails[0].start - 0.1).abs() < 1e-9);
+        assert!((effects.actions[&source].start - 0.1).abs() < 1e-9);
+        effects.clear_provisional_slash();
+        assert!(effects.effects.iter().any(|effect| effect.id == id));
+
+        effects.predict_slash(event, 0.3);
+        let denied = effects.provisional_slash.unwrap().0;
+        effects.clear_provisional_slash();
+        assert!(!effects.effects.iter().any(|effect| effect.id == denied));
+        assert!(!effects.actions.contains_key(&source));
     }
 
     #[test]
@@ -2338,7 +2432,14 @@ mod tests {
                 },
             ],
         );
-        effects.push(&confirmed, 0.2, &BTreeMap::new(), &[], |_| None, Some(0));
+        effects.push(
+            &confirmed,
+            0.2,
+            &BTreeMap::new(),
+            &[],
+            |_| None,
+            [None, Some(0)],
+        );
         let contacts: Vec<_> = effects
             .effects
             .iter()

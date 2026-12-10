@@ -843,12 +843,22 @@ impl UnitPresenter {
                 .map(|template| template.family),
             _ => None,
         };
+        let start = presented
+            .start
+            .filter(|&(_, sequence)| self.provisional_swing == Some(sequence))
+            .map(|(index, _)| index);
         let impact = presented
             .impact
             .filter(|&(_, sequence)| self.provisional_impact == Some(sequence))
             .map(|(index, _)| index);
-        self.effects
-            .push(snapshot, seconds, &anchors, contacts, family, impact);
+        self.effects.push(
+            snapshot,
+            seconds,
+            &anchors,
+            contacts,
+            family,
+            [start, impact],
+        );
         let scenery = &self.scenery;
         self.kit_effects
             .push(snapshot, seconds, &anchors, contacts, |position| {
@@ -864,7 +874,6 @@ impl UnitPresenter {
                 .filter(|&(_, predicted)| sequence == Some(predicted))
                 .map(|(index, _)| index)
         };
-        let start = skip(presented.start, self.provisional_swing);
         let cast = skip(
             presented.cast,
             self.provisional_cast
@@ -896,6 +905,9 @@ impl UnitPresenter {
     ) {
         use mmorpg_core::{PredictedStrike, StrikeVariant, WeaponFamily};
         let source = EntityRef::Player(snapshot.viewer_id);
+        if overlay.swing.is_none() {
+            self.effects.clear_provisional_slash();
+        }
         if let Some(swing) = overlay.swing
             && self.provisional_swing != Some(swing.sequence)
             && self.class_of(snapshot, source).is_some()
@@ -926,6 +938,7 @@ impl UnitPresenter {
                     aim,
                 },
             };
+            self.effects.predict_slash(event, seconds);
             self.animate_events(snapshot, std::iter::once(event), seconds);
         }
         // A pressed cast starts its clip at once (#1764); an instant's wind-up is the local
