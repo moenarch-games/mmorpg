@@ -104,24 +104,25 @@ export function shrubPatchOffset(region: Object3D, target: Vector3, towardRoad: 
 }
 
 /** Find an approach-side view of the entrance, wall span and roof. */
-export function buildingOffset(building: Object3D, region: Object3D, target: Vector3, preferred: Vector3, approach: Vector3) {
+export function buildingOffset(building: Object3D, region: Object3D, target: Vector3, preferred: Vector3, approach: Vector3, porch?: Vector3) {
   const box = new Box3().setFromObject(building);
   if (box.isEmpty()) return preferred;
   const centre = box.getCenter(new Vector3());
   const size = box.getSize(new Vector3());
   const door = approach.clone().addScaledVector(up, Math.min(1.2, size.y * .28));
   const outward = approach.clone().sub(target).setY(0);
+  const towardPorch = porch?.clone().sub(target).setY(0);
   const offsets = [preferred, ...[0, 4, 8].flatMap(rise =>
     [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5]
       .filter(turn => rise || turn)
       .map(turn => preferred.clone().applyAxisAngle(up, turn * Math.PI / 8).addScaledVector(up, rise))
-      .filter(offset => offset.dot(outward) > 0))];
+      .filter(offset => offset.dot(outward) > 0 && (!towardPorch || offset.dot(towardPorch) > 0)))];
   return clearOffset(region, target, offsets, node => node !== building && node.visible, offset => {
     const right = offset.clone().cross(up).normalize();
     const halfWidth = (Math.abs(right.x) * size.x + Math.abs(right.z) * size.z) / 2;
     const wall = centre.clone().setY(box.min.y + size.y * .35);
     const roof = centre.clone().setY(box.min.y + size.y * .82);
-    return [door, wall, roof,
+    return [...(porch ? [porch] : []), door, wall, roof,
       wall.clone().addScaledVector(right, halfWidth * .85), wall.clone().addScaledVector(right, -halfWidth * .85),
       roof.clone().addScaledVector(right, halfWidth * .65), roof.clone().addScaledVector(right, -halfWidth * .65)];
   });
