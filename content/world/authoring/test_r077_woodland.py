@@ -47,6 +47,19 @@ class WoodlandTests(unittest.TestCase):
         counts = scatter_woodland(scene, *self.args, np.random.default_rng(70), self.clearings, **options)
         return scene.batches, woodland_metadata(counts)
 
+    def test_local_field_clearing_does_not_replace_shrubs_on_other_hills(self):
+        def instances(batches):
+            return {(str(path), *row) for path, _, rows in batches for row in rows}
+        baseline, _ = self.scatter(shrub_budget=90)
+        shrubs = [row for path, name, rows in baseline if name.startswith("Shrub margin") for row in rows]
+        x, _, z, *_ = shrubs[len(shrubs) // 2]
+        field = shapely.box(x - 6, z - 8, x + 6, z + 8)
+        meadow, _ = self.scatter(shrub_budget=90, meadow_reservation=field)
+        before, after = instances(baseline), instances(meadow)
+        self.assertLess(len(after), len(before))
+        self.assertFalse(after - before)
+        self.assertTrue(all(field.distance(shapely.Point(row[1], row[3])) < 20 for row in before - after))
+
     def test_existing_tree_lods_are_grounded_and_respect_clearings(self):
         surface, grid, workings, track = self.args
         clearing = self.clearings

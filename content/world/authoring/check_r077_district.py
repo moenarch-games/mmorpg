@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=2", "shapely>=2.1,<3"]
+# dependencies = ["numpy>=2", "shapely>=2.1,<3", "trimesh>=4.12,<5"]
 # ///
 """Check a baked r077 district without importing its generator or reading source terrain."""
 
@@ -18,6 +18,7 @@ import shapely
 from check_r077_foliage import check_grass_field, check_meadow, foliage_clearances
 from check_r077_shrubs import check_shrubs
 from check_r077_garden import check_garden
+from check_r077_hay_meadow import check_hay_meadow
 from check_r077_grown_trees import check_grown_trees
 from check_r077_hamlet import check_hamlet
 from check_r077_models import accessor_values, check_published_models
@@ -367,11 +368,14 @@ def main():
         hamlet = check_hamlet(scene, report, district, terrain, tracks, VerticalHits, args.asset_tooling, args.public)
         if hamlet:
             print(hamlet)
-        garden = check_garden(scene, report, district, terrain, tracks, VerticalHits)
+        garden = check_garden(scene, report, district, terrain, tracks, VerticalHits, args.public)
         if garden:
             print(garden)
+        meadow = check_hay_meadow(scene, report, tracks, VerticalHits)
+        if meadow:
+            print(meadow)
         region, obstacles = foliage_clearances(scene, district, terrain, tracks, report["scene"].get("hamlet", {}),
-                                               garden=report["scene"].get("kitchenGarden"))
+                                               garden=report["scene"].get("kitchenGarden"), meadow=report["scene"].get("hayMeadow"))
         print(check_meadow(scene, report, region, obstacles))
         print(check_grass_field(load("grass-field.json"), report, terrain["terrain"], region, obstacles))
         clearings = [*district["town"]["clearings"], *district["cave"]["clearings"],
