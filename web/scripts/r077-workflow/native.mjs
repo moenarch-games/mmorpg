@@ -65,10 +65,12 @@ const kits = [
 const floorKit = 'outpost-floor.kit';
 const gardenBed = 'settlement.props.vegetable-bed';
 const haystack = 'settlement.props.haystack';
+const cottageFurniture = ['bed', 'table', 'chair', 'chest'];
+const furnitureKeys = cottageFurniture.map(prop => 'settlement.props.' + prop);
 
 // Paths are relative to the completed run and name archives produced by the kit CLIs.
 export function assetProducts(sources) {
-  return [...kits.map(kit => kit.key), floorKit, gardenBed, haystack].filter(key => sources?.[key]?.source === 'rebuilt').map(key => ({
+  return [...kits.map(kit => kit.key), floorKit, gardenBed, haystack, ...furnitureKeys].filter(key => sources?.[key]?.source === 'rebuilt').map(key => ({
     key, archive: `assets/${key}/${key}.tar`, recipe: `assets/${key}/recipe.json`,
     sha256: sources[key].archiveSha256,
   }));
@@ -136,7 +138,7 @@ export async function prepareFloorKit(config, stage, base, report) {
   return { publicRoot, sources: { [floorKit]: source } };
 }
 
-export async function prepareSettlementProps(config, stage, base, report, { kitchenGarden, hayMeadow, gardenCropSeed }) {
+export async function prepareSettlementProps(config, stage, base, report, { kitchenGarden, hayMeadow, gardenCropSeed, furnishHouses }) {
   const selected = [];
   if (kitchenGarden) {
     selected.push({ key: gardenBed, args: ['--prop', 'vegetable-bed', '--crop-seed', String(gardenCropSeed)],
@@ -144,6 +146,11 @@ export async function prepareSettlementProps(config, stage, base, report, { kitc
   }
   if (hayMeadow) {
     selected.push({ key: haystack, args: ['--prop', 'haystack'], label: 'the Greyhaven haystack' });
+  }
+  if (furnishHouses) {
+    selected.push(...cottageFurniture.map(prop => ({
+      key: 'settlement.props.' + prop, args: ['--prop', prop], label: 'the Greyhaven cottage ' + prop,
+    })));
   }
   if (!selected.length) {
     return { publicRoot: base, sources: {} };

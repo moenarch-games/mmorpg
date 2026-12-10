@@ -76,6 +76,7 @@ export type R077NodeData = {
     houseForm: (typeof houseForms)[number]["value"];
     houseFloor: (typeof houseFloors)[number]["value"];
     houseFoundation: (typeof houseFoundations)[number]["value"];
+    furnishHouses: boolean;
     houseEntry: (typeof houseEntries)[number]["value"];
     houseAttachment: (typeof houseAttachments)[number]["value"];
     houseRoof: (typeof houseRoofs)[number]["value"];
@@ -137,7 +138,7 @@ const defaults: R077NodeData = {
   "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
-  "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
+  "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
     settlementTreeBudget: r077UnwiredDressTools.settlementTreeBudget,
@@ -411,6 +412,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
       { path: "houseForm", label: "House form", kind: "select", defaultValue: "mixed", options: [...houseForms], required: true },
       { path: "houseAttachment", label: "House footprint", kind: "select", defaultValue: "none", options: [...houseAttachments], required: true },
       { path: "houseFloor", label: "Interior floor", kind: "select", defaultValue: "earth", options: [...houseFloors], required: true },
+      booleanField("furnishHouses", "Furnish the houses", defaults["r077.hamlet"].furnishHouses),
       { path: "houseFoundation", label: "House foundation", kind: "select", defaultValue: "stock",
         options: [...houseFoundations], required: true, description: "Fit deeper stone courses where the terrain drops away from the house." },
       { path: "houseEntry", label: "Front entrance", kind: "select", defaultValue: "flush", options: [...houseEntries], required: true },
@@ -678,6 +680,10 @@ const decoders: {
     if (!attachment) throw new RangeError("Choose a house footprint.");
     const floor = houseFloors.find(option => option.value === data.houseFloor);
     if (!floor) throw new RangeError("Choose an interior floor.");
+    const furnishHouses = booleanValue(data.furnishHouses, "Furnish the houses");
+    if (furnishHouses && floor.value !== "planks") {
+      throw new RangeError("Choose timber planks to furnish the houses.");
+    }
     const foundation = houseFoundations.find(option => option.value === data.houseFoundation);
     if (!foundation) throw new RangeError("Choose a house foundation.");
     const entry = houseEntries.find(option => option.value === data.houseEntry);
@@ -688,6 +694,7 @@ const decoders: {
       houseForm: form.value,
       houseRoof: roof.value,
       houseFloor: floor.value,
+      furnishHouses,
       houseFoundation: foundation.value,
       houseEntry: entry.value,
       houseAttachment: attachment.value,

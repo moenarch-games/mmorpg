@@ -94,6 +94,9 @@ assert.throws(() => readR077NodeData('r077.hamlet', { houseFloor: 'tiles' }), /i
 assert.equal(readR077NodeData('r077.hamlet', {}).houseFoundation, 'stock');
 assert.equal(readR077NodeData('r077.hamlet', { houseFoundation: 'stepped' }).houseFoundation, 'stepped');
 assert.throws(() => readR077NodeData('r077.hamlet', { houseFoundation: 'bricks' }), /house foundation/);
+assert.equal(readR077NodeData('r077.hamlet', {}).furnishHouses, false);
+assert.equal(readR077NodeData('r077.hamlet', { houseFloor: 'planks', furnishHouses: true }).furnishHouses, true);
+assert.throws(() => readR077NodeData('r077.hamlet', { houseFloor: 'earth', furnishHouses: true }), /timber planks/);
 assert.equal(readR077NodeData('r077.hamlet', {}).houseEntry, 'flush');
 assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'family' }).houseEntry, 'family');
 assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'recessed' }).houseEntry, 'recessed');
@@ -155,6 +158,8 @@ assert.deepEqual(candidateProducts({ supportingAssets: { 'outpost-floor.kit': { 
   key: 'outpost-floor.kit', archive: 'assets/outpost-floor.kit/outpost-floor.kit.tar',
   recipe: 'assets/outpost-floor.kit/recipe.json', sha256: 'floor-hash',
 }]);
+assert.equal(candidateProducts({ supportingAssets: { 'settlement.props.chair': { source: 'rebuilt', archiveSha256: 'chair-hash' } } })[0].archive,
+  'assets/settlement.props.chair/settlement.props.chair.tar');
 assert.equal(assetProducts({ 'greyhaven-meadow.kit': { source: 'rebuilt', archiveSha256: 'archived' } })[0].archive,
   'assets/greyhaven-meadow.kit/greyhaven-meadow.kit.tar');
 assert.deepEqual(assetProducts({ 'woodland-bushes.kit': { source: 'rebuilt', archiveSha256: 'shrub-hash' } }), [{

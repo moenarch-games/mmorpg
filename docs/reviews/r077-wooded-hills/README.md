@@ -38,6 +38,14 @@ The relief-2 hamlet with the garden and hay meadow fitted 48 footings, three of 
 
 ![The standard stone plinth and the stepped hillside footings on the same modular gabled house](stepped-foundations.jpg)
 
+Turn on **Furnish the houses** in **Plan the hamlet** with **Timber planks** selected. The workflow rebuilds Greyhaven's carved bed, trestle table with crockery, chair and chest through Asset Tooling. The fitter uses the finished floor outline, the door's sweep, the window bays and the published models' measured footprints. It puts the bed and chest by walls and faces the chair toward the table, with a preference for window light. It reserves a 0.70 m route from the door to the room centre and checks access to each piece. [Greyhaven furniture producer](https://github.com/moritzbrantner/asset-tooling/pull/1093)
+
+The verifier measures the actual exported meshes against the floor and tests access using an independent 5 cm walking grid. In the furnished stepped hamlet the eight new props fit the existing houses. The house locations, structural part transforms, floor geometry, routes, terrain and grass retained their previous results.
+
+![The gabled room from the same camera before and after the cottage furniture fit](furnished-cottage.jpg)
+
+Each furnished house's recipe pins the fitted pieces along with its structural modules. Completed runs expose the four furniture archives and their source recipes under **Generated assets**. To replay a furnished house on another workstation, extract each archive into `scenery/<asset-key>` beneath the public asset directory used by `r077_house_asset.py`, or point that command at the completed run's staged `assets/settlement-public`.
+
 ![Planks meeting the stone base of the timber post inside the gabled house; the covered approach beyond the sill stays earthen](house-interior.jpg)
 
 **Build the viewer → Shingle variation** saves the timber tone range in the workflow. The default is 0.6. Use the slider in the house view to audition changes from 0 to 100%. The shader uses the published roof mask to identify whole shingles and continues their tone across adjoining bays. Slate keeps its released finish. Generic GLB viewers display the original material.

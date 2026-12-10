@@ -285,7 +285,7 @@ def prepare_candidate(works_seed, relief_amplitude, public):
 def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget, *,
                       hamlet_size=0, woodland_density=100, shrub_budget=0, settlement_tree_budget=0,
                       house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush",
-                      house_floor="earth", house_foundation="stock", enable_grown_trees=False,
+                      house_floor="earth", house_foundation="stock", furnish_houses=False, enable_grown_trees=False,
                       fenced_yards=True, include_tower=True, include_hut=True,
                       grass_profile=GrassProfile(), conifer_share=25, conifer_budget=0, fern_density=100, forest_floor_budget=0,
                       enable_grown_shrubs=False, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
@@ -306,7 +306,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         scene = build_scene(shaped, land, vegetation_seed, stage, public, asset_tooling, meadow_budget=meadow_budget,
                             hamlet_size=hamlet_size, woodland_density=woodland_density, shrub_budget=shrub_budget,
                             house_form=house_form, house_seed=house_seed, house_roof=house_roof, house_attachment=house_attachment, house_entry=house_entry,
-                            house_floor=house_floor, house_foundation=house_foundation, enable_grown_trees=enable_grown_trees, settlement_tree_budget=settlement_tree_budget,
+                            house_floor=house_floor, house_foundation=house_foundation, furnish_houses=furnish_houses,
+                            enable_grown_trees=enable_grown_trees, settlement_tree_budget=settlement_tree_budget,
                             fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut,
                             grass_profile=grass_profile, conifer_share=conifer_share, conifer_budget=conifer_budget,
                             fern_density=fern_density, forest_floor_budget=forest_floor_budget,
@@ -341,6 +342,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                 parameters["houseFloor"] = house_floor
             if house_foundation != "stock":
                 parameters["houseFoundation"] = house_foundation
+            if furnish_houses:
+                parameters["furnishHouses"] = True
             parameters.update(fencedYards=fenced_yards, includeTower=include_tower, includeHut=include_hut)
         if kitchen_garden:
             parameters.update(kitchenGarden=True, gardenBeds=garden_beds)
@@ -403,6 +406,7 @@ def build_candidate(args):
                                hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,
                                house_form=args.house_form, house_seed=args.house_seed, house_roof=args.house_roof, house_attachment=args.house_attachment, house_entry=args.house_entry,
                                house_floor=args.house_floor, house_foundation=args.house_foundation,
+                               furnish_houses=args.furnish_houses,
                                enable_grown_trees=args.grown_trees, settlement_tree_budget=args.settlement_tree_budget,
                                fenced_yards=args.fenced_yards, include_tower=args.include_tower, include_hut=args.include_hut,
                                grass_profile=grass, conifer_share=args.conifer_share, conifer_budget=args.conifer_detail_budget,

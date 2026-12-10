@@ -273,6 +273,7 @@
           "houseAttachment": "side-porch",
           "houseEntry": "family",
           "houseFloor": "planks",
+          "furnishHouses": false,
           "houseFoundation": "stock",
           "houseRoof": "family",
           "houseSeed": 1402,

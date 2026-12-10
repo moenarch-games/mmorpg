@@ -19,6 +19,7 @@ from r077_house import (
     add_outpost_structure,
     compose_house,
     door_open_angle,
+    furnish_cottage,
     house_parts,
     house_requests,
     plan_houses,
@@ -46,7 +47,8 @@ def _position(surface, point):
     return [float(x), float(surface.height_at(x, z)), float(z)]
 
 
-def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, house_attachment, house_entry, house_floor, include_tower, include_hut, measured):
+def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, house_attachment,
+           house_entry, house_floor, furnish_houses, include_tower, include_hut, measured):
     plans = []
     forms = select_house_forms(house_form, house_seed, size)
     planned = plan_houses(asset_tooling, house_requests(house_form, house_seed, size, house_roof, house_attachment, house_entry, house_floor))
@@ -72,6 +74,8 @@ def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, hous
                     or not board_outline.contains(shapely.Point(interior))):
                 raise ValueError("Outpost plan contains an invalid plank floor or doorway access")
             floor = {**floor, "threshold": [tx, ty, tz]}
+            if furnish_houses:
+                parts = furnish_cottage(public, parts, floor, house_seed + i, measured)
         entry = layout.get("entry")
         if entry:
             opening = shapely.box(entry["left"], entry["threshold"][2], entry["right"], entry["facadeZ"])
@@ -253,14 +257,16 @@ def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans, *, steppe
 
 def hamlet_plans(grid, land, surface, size, *, public, asset_tooling, fenced_yards=True, include_tower=True, include_hut=True,
                  house_form="mixed", house_seed=DEFAULT_HOUSE_SEED, house_roof="family", house_attachment="none",
-                 house_entry="flush", house_floor="earth", house_foundation="stock"):
+                 house_entry="flush", house_floor="earth", house_foundation="stock", furnish_houses=False):
     """Yield fitted roadside house lots in score order for dependent plots to evaluate."""
     if house_foundation not in HOUSE_FOUNDATIONS:
         raise ValueError(f"Unknown house foundation {house_foundation}")
+    if type(furnish_houses) is not bool or (furnish_houses and house_floor != "planks"):
+        raise ValueError("Choose timber planks to furnish the houses")
     stepped = house_foundation == "stepped"
     measured = {}
     plans = list(_plans(size, public, asset_tooling, house_form, house_seed, house_roof,
-                        house_attachment, house_entry, house_floor, include_tower, include_hut, measured))
+                        house_attachment, house_entry, house_floor, furnish_houses, include_tower, include_hut, measured))
     district = land["district"]
     town, cave = district["town"], district["cave"]
     region, water = _dry_region(grid)
