@@ -1586,6 +1586,8 @@ pub(super) struct FrameRenderer {
 }
 
 impl FrameRenderer {
+    /// A renderer without a pipeline cache: the browser's WebGPU page.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,

@@ -105,16 +105,13 @@ mod tests {
     use super::*;
 
     fn vulkan() -> wgpu::AdapterInfo {
-        wgpu::AdapterInfo {
-            name: "Test GPU".into(),
-            vendor: 0x10de,
-            device: 0x2489,
-            device_type: wgpu::DeviceType::DiscreteGpu,
-            driver: "NVIDIA".into(),
-            driver_info: "595.99".into(),
-            backend: wgpu::Backend::Vulkan,
-            ..wgpu::AdapterInfo::default()
-        }
+        let mut info = wgpu::AdapterInfo::new(wgpu::DeviceType::DiscreteGpu, wgpu::Backend::Vulkan);
+        info.name = "Test GPU".into();
+        info.vendor = 0x10de;
+        info.device = 0x2489;
+        info.driver = "NVIDIA".into();
+        info.driver_info = "595.99".into();
+        info
     }
 
     /// The file is named by adapter, driver and backend in the cache directory; off Vulkan there
