@@ -29,8 +29,8 @@ def track_taper(points, portals):
     return width
 
 
-def _spline(controls, stations, terminal_tangents):
-    """Sample a C1 cubic Hermite spline with at most 1 m between points."""
+def sample_hermite(controls, stations, terminal_tangents, step=1.0):
+    """Sample a C1 cubic Hermite spline with at most step metres between points."""
     tangents = np.gradient(controls, stations, axis=0)
     for i, tangent in terminal_tangents.items():
         tangents[i] = tangent
@@ -40,7 +40,7 @@ def _spline(controls, stations, terminal_tangents):
         p1, p2 = p0 + tangents[i] * duration / 3, p3 - tangents[i + 1] * duration / 3
         bezier = np.array([p0, p1, p2, p3])
         max_speed = 3 * np.max(np.linalg.norm(np.diff(bezier, axis=0), axis=1))
-        t = np.linspace(0, 1, max(1, ceil(max_speed)) + 1)[:-1, None]
+        t = np.linspace(0, 1, max(1, ceil(max_speed / step)) + 1)[:-1, None]
         a = 1 - t
         pieces.append(a**3 * p0 + 3 * a**2 * t * p1 + 3 * a * t**2 * p2 + t**3 * p3)
     return np.concatenate([*pieces, controls[-1:]])
@@ -76,7 +76,7 @@ def _fit(raw, index, fixed, spacing, blur, local):
         directions[0] = (raw[1] - raw[0]) / index[1]
     if len(local) and fixed[-1] and index[-1] in local:
         directions[-1] = (raw[-1] - raw[-2]) / (index[-1] - index[-2])
-    return _spline(controls, knots, directions)
+    return sample_hermite(controls, knots, directions)
 
 
 def _dry_region(grid):

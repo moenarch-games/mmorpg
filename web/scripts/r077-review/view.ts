@@ -1,15 +1,17 @@
-import { Box3, Color, LinearInterpolant, DirectionalLight, HemisphereLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer } from 'three';
+import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
+import { townResidents, walkingRoute, type District, type Point } from './district';
+import { conversations } from './conversations';
+
 type Working = { id: string; kind: string; x: number; z: number; grade: number; yaw: number; radius: number };
-type Point = [number, number, number];
-type Region = { model: string; tracks: Point[][]; candidate: { areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { model: string; district: District; tracks: Point[][]; candidate: { areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
 async function explore() {
-  const { model, tracks, candidate } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
+  const { model, tracks, district, candidate } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
   const renderer = new WebGLRenderer({ canvas: document.querySelector<HTMLCanvasElement>('#view')!, antialias: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
@@ -33,6 +35,7 @@ async function explore() {
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.minDistance = 3;
   controls.maxDistance = 5500;
+  const eyeHeight = new Vector3(0, 1.65, 0);
   const altitude = document.querySelector<HTMLSelectElement>('#altitude')!;
   const bounds = new Box3().setFromObject(region);
   const middle = bounds.getCenter(new Vector3());
@@ -53,6 +56,16 @@ async function explore() {
     }
     return back.multiplyScalar(distance * 1.06);
   }
+  function choices(label: string, entries: [string, string][]) {
+    const group = document.createElement('optgroup');
+    group.label = label;
+    for (const [name, id] of entries) group.append(new Option(name, id));
+    select.append(group);
+  }
+  const people = townResidents(region, district.residents);
+  const showConversation = conversations(district);
+  choices('District', [['Town square','town'],['Cave mouth','mouth'],['Inside the cave','chamber'],['Hill summit','summit']]);
+  choices('Residents', people.map(({person}) => [person.name + ' · ' + person.role, person.id]));
   select.add(new Option('Spline detail', 'bend'));
   for (const site of candidate.sites) {
     select.add(new Option(site.id.replace('-', ' '), site.id));
@@ -62,20 +75,22 @@ async function explore() {
   }
   select.disabled = false;
   travel.disabled = tracks.length === 0;
-  const routes = tracks.map(line => {
-    const points = line.map(p => new Vector3(...p));
-    const stations = [];
-    let prior: Vector3 | undefined;
-    let length = 0;
-    for (const point of points) {
-      if (prior) length += prior.distanceTo(point);
-      stations.push(length);
-      prior = point;
-    }
-    const position = new LinearInterpolant(Float64Array.from(stations), Float64Array.from(line.flat()), 3);
-    const at = (metres: number) => new Vector3().fromArray(position.evaluate(metres));
-    return { at, length, bounds: new Box3().setFromPoints(points), points };
-  });
+  const routes = tracks.map(walkingRoute);
+  const { town, cave } = district;
+  const lamplight = new PointLight(0xffcb88, 55, 14, 2);
+  lamplight.position.set(...cave.lantern);
+  scene.add(lamplight);
+  const fromTown = walkingRoute(district.townToChamber);
+  const toTown = walkingRoute([...district.townToChamber].reverse());
+  const passage = walkingRoute(cave.path.slice(cave.mouthIndex));
+  const ascent = cave.summitPath.length ? walkingRoute(cave.summitPath) : undefined;
+  const townCentre = new Vector3(town.x, town.height, town.z);
+  const progress = document.querySelector<HTMLElement>('#tour-progress')!;
+  const station = document.querySelector<HTMLInputElement>('#station')!;
+  const mileage = document.querySelector<HTMLOutputElement>('#mileage')!;
+  station.oninput = () => { distance = station.valueAsNumber; previous = performance.now(); };
+  let destination = '';
+  let tourLabel = 'Follow haul track';
   let active = routes[0];
   const draw = () => renderer.render(scene, camera);
   controls.addEventListener('change', draw);
@@ -97,14 +112,53 @@ async function explore() {
     controls.update();
   }
   function stop() {
+    progress.hidden = true;
     moving = false;
     cancelAnimationFrame(frame);
-    travel.textContent = 'Follow haul track';
+    travel.textContent = tourLabel;
   }
   const compare = document.querySelector<HTMLButtonElement>('#open-fit')!;
   function focus() {
     compare.hidden = select.value !== 'bend';
+    destination = '';
+    tourLabel = 'Follow haul track';
+    travel.disabled = false;
     stop();
+    showConversation(select.value);
+    const resident = people.find(p => p.person.id === select.value);
+    const districtView = ['town', 'mouth', 'summit', 'chamber'].includes(select.value) || resident;
+    if (districtView) {
+      const [dx, dz] = cave.direction;
+      if (select.value === 'mouth') {
+        place(new Vector3(...cave.mouth).add(eyeHeight), new Vector3(-dx * 10, 1, -dz * 10));
+        active = passage; destination = 'chamber'; tourLabel = 'Enter the cave';
+        status.textContent = 'Stone arch · ' + Math.round(passage.length) + ' m to the chamber';
+      } else if (select.value === 'chamber') {
+        const eye = passage.at(passage.length * .45).add(eyeHeight);
+        const target = passage.at(passage.length).add(eyeHeight).lerp(new Vector3(...cave.lantern), .79);
+        place(target, eye.sub(target));
+        active = toTown; destination = 'town'; tourLabel = 'Return to the square';
+        status.textContent = 'Inside the hill · limestone chamber';
+      } else if (select.value === 'summit') {
+        place(new Vector3(...cave.summit), new Vector3(-dx * 25 + dz * 12, 12, -dz * 25 - dx * 12));
+        active = ascent; destination = 'summit'; tourLabel = 'Climb from the trail fork';
+        travel.disabled = !ascent;
+        status.textContent = ascent ? 'Hill summit · ' + Math.round(ascent.length) + ' m of hillside trail' : 'Hill summit';
+      } else {
+        if (resident) {
+          const face = resident.node.rotation.y;
+          place(resident.node.position.clone().add(new Vector3(0, 1, 0)), new Vector3(Math.sin(face + .28)*4.5, 1.3, Math.cos(face + .28)*4.5));
+          status.textContent = resident.person.name + ' has stopped to talk.';
+        } else {
+          place(new Vector3(town.x, town.height + 2, town.z + 8), new Vector3(36, 34, 43));
+          status.textContent = town.buildings.length + ' buildings · ' + people.length + ' residents · ' + (fromTown.length / 1000).toFixed(2) + ' km to the cave by road';
+        }
+        active = fromTown; destination = 'chamber'; tourLabel = 'Walk from town to the cave';
+      }
+      travel.textContent = tourLabel;
+      draw();
+      return;
+    }
     const site = candidate.sites.find(s => s.id === select.value);
     if (site) {
       const offset = new Vector3(Math.sin(site.yaw) * .85 + Math.cos(site.yaw) * .45, .68,
@@ -128,8 +182,8 @@ async function explore() {
     }
   }
   travel.onclick = () => {
-    if (moving) { stop(); return; }
-    if (!select.value.startsWith('track-')) {
+    if (moving) { focus(); return; }
+    if (!destination && !select.value.startsWith('track-')) {
       const site = candidate.sites.find(s => s.id === select.value);
       let nearest = select.value === 'bend' ? candidate.reviewBend.branch : 0;
       if (site) {
@@ -145,24 +199,40 @@ async function explore() {
     }
     focus();
     if (!active) return;
-    if (altitude.value === "ground") place(active.at(0), new Vector3(15, 15, 15));
+    document.querySelector<HTMLElement>('#conversation')!.hidden = true;
     previous = performance.now();
     distance = 0;
     moving = true;
+    station.max = String(active.length);
+    station.value = '0';
+    mileage.value = '0 / ' + Math.round(active.length) + ' m';
+    progress.hidden = false;
     travel.textContent = 'Stop tour';
     frame = requestAnimationFrame(tick);
   };
   const map = document.querySelector<HTMLDialogElement>('#map')!;
   function showMap(detail: boolean) {
-    stop();
+    if (moving) focus();
     map.querySelector<HTMLImageElement>('img')!.hidden = detail;
     map.querySelector<HTMLImageElement>('#fit-image')!.hidden = !detail;
     map.showModal();
   }
   document.querySelector<HTMLButtonElement>('#open-map')!.onclick = () => showMap(false);
   compare.onclick = () => showMap(true);
+  const ray = new Raycaster();
+  const canvas = renderer.domElement;
+  const pointer = new Vector2();
+  canvas.addEventListener('pointerdown', e => { pointer.set(e.clientX, e.clientY); });
+  canvas.addEventListener('pointerup', e => {
+    if (e.button || pointer.distanceTo(new Vector2(e.clientX, e.clientY)) > 4) return;
+    ray.setFromCamera(new Vector2(e.clientX / canvas.clientWidth * 2 - 1, 1 - e.clientY / canvas.clientHeight * 2), camera);
+    const hit = ray.intersectObjects(people.map(p => p.node))[0];
+    const resident = hit && people.find(p => p.node === hit.object || p.node.getObjectById(hit.object.id));
+    if (resident && hit.distance < 90) { select.value = resident.person.id; focus(); }
+  });
+  select.value = 'town';
   select.onchange = focus;
-  controls.addEventListener('start', stop);
+  controls.addEventListener('start', () => { if (moving) stop(); });
   function resize() {
     renderer.setSize(innerWidth, innerHeight, false);
     camera.aspect = innerWidth / innerHeight;
@@ -174,11 +244,19 @@ async function explore() {
   focus();
   function tick(time: number) {
     if (!moving || !active) return;
-    const groundLevel = altitude.value === "ground";
-    distance += (groundLevel ? 6.3 : 30) * Math.min(.1, (time - previous) / 1000);
+    const inPassage = (active === passage || active === fromTown && distance >= active.length - passage.length - 4 ||
+      active === toTown && distance < passage.length + 4);
+    const groundLevel = altitude.value === 'ground' || inPassage;
+    distance += (groundLevel ? 6.3 : 30) * Math.min(.5, (time - previous) / 1000);
     previous = time;
     const length = active.length;
-    if (distance >= length) { stop(); return; }
+    station.value = String(distance);
+    mileage.value = Math.min(Math.round(length), Math.round(distance)) + ' / ' + Math.round(length) + ' m';
+    if (distance >= length) {
+      stop();
+      if (destination) { select.value = destination; focus(); }
+      return;
+    }
     const point = active.at(distance);
     const ahead = active.at(Math.min(length, distance + 6));
     if (groundLevel) {
@@ -198,5 +276,18 @@ async function explore() {
     }
     frame = requestAnimationFrame(tick);
   }
+  let lastPopulationUpdate = performance.now();
+  function animatePeople(time: number) {
+    if (time - lastPopulationUpdate >= 80) {
+      const elapsed = Math.min(1, (time - lastPopulationUpdate) / 1000);
+      lastPopulationUpdate = time;
+      if (!map.open && camera.position.distanceToSquared(townCentre) < 160 ** 2) {
+        for (const p of people) if (moving || p.person.id !== select.value) p.advance(elapsed);
+        if (!moving) draw();
+      }
+    }
+    requestAnimationFrame(animatePeople);
+  }
+  requestAnimationFrame(animatePeople);
 }
 explore().catch(error => { status.textContent = 'Unable to display this 3D scene: ' + error.message; });

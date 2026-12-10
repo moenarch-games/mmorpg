@@ -127,6 +127,10 @@ def add_kit(scene, surface, grid, land, public, seed):
     cover = np.asarray(land['cover'])
     mask = np.asarray(grid['mask'], dtype=bool)
     road = np.asarray(grid['road'], dtype=bool)
+    town, cave = land['district']['town'], land['district']['cave']
+    clearings = [*town['clearings'], *cave['clearings']]
+    paths = [*land['lanes'], *(np.asarray(line)[:, [0, 2]] for line in
+             [*town['streets'], cave['path'], cave['summitPath']] if line)]
     occupied = []
     for site in land['sites']:
         if site['kind'] != 'quarry':
@@ -147,7 +151,9 @@ def add_kit(scene, surface, grid, land, public, seed):
             variant = i % 4 if cover[r, c] == 2 else 4 + i % 3
             size = rng.uniform(0.65, 1.15) if variant < 4 else rng.uniform(1.1, 1.8)
             footprint = radii[variant] * size
-            if distance < radius + footprint or not _clear(x, z, land['lanes'], 3 + footprint):
+            if distance < radius + footprint or not _clear(x, z, paths, 3 + footprint):
+                continue
+            if any(np.hypot(x - cx, z - cz) < radius + footprint for cx, cz, radius in clearings):
                 continue
             if any(np.hypot(x - px, z - pz) < footprint + other for px, pz, other in occupied):
                 continue

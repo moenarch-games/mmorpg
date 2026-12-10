@@ -194,6 +194,7 @@ def check_junctions(routed, fitted):
 
 
 def build_candidate(args):
+    from r077_district import build_district
     from r077_landscape import generate, cut_site_pads
     from r077_map import render_map, render_track_detail
     from r077_tracks import fit_tracks
@@ -222,6 +223,12 @@ def build_candidate(args):
     protected = grid["water"] | ~grid["mask"] | grid["connection"]
     if np.any(delta[protected]):
         raise ValueError("Grading changed a protected border approach or water sample")
+    # Project the canonical spline samples onto the same triangulated ground as the mesh.
+    tracks = []
+    for lane in land["lanes"]:
+        x, z = np.asarray(lane).T
+        tracks.append(np.column_stack((x, surface.height_at(x, z), z)).tolist())
+    land["district"] = build_district(reviewed, land, surface, tracks)
     out.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out) as directory:
         stage = Path(directory)
@@ -239,6 +246,10 @@ def build_candidate(args):
                   "coverM2": {name: int((land["cover"] == code).sum() * grid["cell"]**2)
                               for code, name in enumerate(cover_names) if code},
                   "sites": land["sites"], "connections": land["connections"], "verification": evidence, "scene": scene}
+        district = land["district"]
+        report["district"] = {"buildings": len(district["town"]["buildings"]), "residents": len(district["residents"]),
+                              "townToChamberMetres": district["townToChamberMetres"]}
+        (stage / "district.json").write_text(json.dumps(district, allow_nan=False, separators=(",", ":")) + "\n")
         # Match zone-export grid ordering, centimetres and X/Z frame. Keep the polygon
         # alongside the rectangular grid so downstream tools can identify the halo.
         terrain = {"region": "r077", "referenceElevationMetres": 0,
@@ -247,14 +258,9 @@ def build_candidate(args):
                                "rows": len(grid["z"]), "columns": len(grid["x"]), "step": round(grid["cell"] * 100),
                                "heights": np.rint(reviewed["height"] * 100).astype(int).tolist()}}
         (stage / "terrain.json").write_text(json.dumps(terrain, separators=(",", ":"), allow_nan=False) + "\n")
-        # Project the canonical spline samples onto the same triangulated ground as the mesh.
-        tracks = []
-        for lane in land["lanes"]:
-            x, z = np.asarray(lane).T
-            tracks.append(np.column_stack((x, surface.height_at(x, z), z)).tolist())
         (stage / "tracks.json").write_text(json.dumps(tracks, allow_nan=False) + "\n")
         report["sha256"] = {name: hashlib.sha256((stage / name).read_bytes()).hexdigest()
-                            for name in ("region.glb", "region.png", "track-fit.png", "tracks.json", "terrain.json")}
+                            for name in ("region.glb", "region.png", "track-fit.png", "tracks.json", "terrain.json", "district.json")}
         (stage / "candidate.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
         for name in (*report["sha256"], "candidate.json"):
             (stage / name).replace(out / name)

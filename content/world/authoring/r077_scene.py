@@ -346,7 +346,7 @@ def add_sites(scene, surface, sites, rng):
     scene.node("Earth-covered charcoal clamps", mounds.mesh(scene, "Earth-covered charcoal clamps"))
 
 
-def scatter_woodland(scene, surface, grid, sites, lane_samples, rng):
+def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=()):
     # Route samples at sub-metre intervals make the clearing mask independent of DEM resolution.
     route_tiles = defaultdict(list)
     tile = 10
@@ -385,9 +385,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng):
     cover = surface.cover[r, c]
     density = np.take([0, 0.83, 0, 0.96, 0.72, 0], cover) + clearing - effective_slope
     allowed = rng.random(count) < density * min(1, 18_000 / max(count, 1))
-    for site in sites:
-        distance = np.hypot(x - site["x"], z - site["z"])
-        allowed &= distance >= site["radius"] + 2.8
+    for cx, cz, radius in [*((s["x"], s["z"], s["radius"]) for s in sites), *clearings]:
+        allowed &= np.hypot(x - cx, z - cz) >= radius + 2.8
     for i in np.flatnonzero(allowed):
         if cover[i] == 3:
             name = "Coppice stool"
@@ -431,7 +430,20 @@ def build_scene(grid, land, seed, out, public=None):
     lane_samples = add_tracks(scene, surface, land["lanes"], land["connections"])
     site_seed, wood_seed, kit_seed = np.random.SeedSequence(seed).spawn(3)
     add_sites(scene, surface, sites, np.random.default_rng(site_seed))
-    trees = scatter_woodland(scene, surface, grid, sites, lane_samples, np.random.default_rng(wood_seed))
+    from r077_town import add_town
+    from r077_cave import add_cave
+    from r077_residents import add_residents
+
+    district = land["district"]
+    town, cave = district["town"], district["cave"]
+    add_town(scene, surface, town)
+    add_cave(scene, surface, cave)
+    add_residents(scene, district["residents"])
+    for line in [*town["streets"], cave["path"], cave.get("summitPath", [])]:
+        if line:
+            lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
+    trees = scatter_woodland(scene, surface, grid, sites, lane_samples, np.random.default_rng(wood_seed),
+                             [*town["clearings"], *cave["clearings"]])
     kit = None
     if public is not None:
         from r077_kit import add_kit

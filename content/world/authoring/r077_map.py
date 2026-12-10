@@ -96,6 +96,63 @@ def render_map(grid, land, out):
             draw.ellipse((px - 10, py - 10, px + 10, py + 10),
                          fill=(61, 58, 52), outline=(247, 234, 205), width=3)
 
+    # Town and cave are sampled in the same world frame as the map and terrain.
+    district = land.get('district')
+    if district:
+        town, cave = district['town'], district['cave']
+        for street in town['streets']:
+            if len(street) > 1:
+                pts = [point((p[0], p[2])) for p in street]
+                draw.line(pts, fill=(91, 77, 60), width=7, joint='curve')
+                draw.line(pts, fill=(230, 215, 181), width=4, joint='curve')
+        square = town['square']
+        sq = point((square['x'], square['z']))
+        radius = max(3, round(square['radius'] * scale))
+        draw.ellipse((sq[0]-radius, sq[1]-radius, sq[0]+radius, sq[1]+radius),
+                     fill=(225, 209, 175), outline=(91, 77, 60), width=2)
+        for building in town['buildings']:
+            angle = building['yaw']
+            cs, sn = np.cos(angle), np.sin(angle)
+            corners = []
+            for u, v in ((-1,-1), (1,-1), (1,1), (-1,1)):
+                u *= building['width'] / 2
+                v *= building['depth'] / 2
+                corners.append(point((building['x'] + cs*u + sn*v,
+                                      building['z'] - sn*u + cs*v)))
+            draw.polygon(corners, fill=(128, 91, 70), outline=(60, 53, 47), width=2)
+        for key in ('path', 'summitPath'):
+            path = cave.get(key, [])
+            if len(path) > 1:
+                pts = [point((p[0], p[2])) for p in path]
+                draw.line(pts, fill=(72, 64, 51), width=7, joint='curve')
+                draw.line(pts, fill=(238, 216, 167), width=4, joint='curve')
+
+        # Place compact callouts on distinct sides of their actual feature anchors.
+        occupied = []
+        for label, anchor, offsets in (
+            ('Town', sq, ((50,-85), (-170,-85), (50,35), (-170,35))),
+            ('Cave', point((cave['mouth'][0], cave['mouth'][2])),
+             ((65,30), (-180,30), (65,-85), (-180,-85))),
+            ('Summit', point((cave['summit'][0], cave['summit'][2])),
+             ((65,-85), (-180,-85), (65,35), (-180,35))),
+        ):
+            font = _font(23, True)
+            bounds = draw.textbbox((0, 0), label, font=font)
+            w, h = bounds[2] + 20, bounds[3] - bounds[1] + 16
+            for ox, oy in offsets:
+                bx = min(max(left + 5, anchor[0] + ox), left + map_w - w - 5)
+                by = min(max(top + 5, anchor[1] + oy), top + map_h - h - 5)
+                box = (bx, by, bx + w, by + h)
+                if all(box[2] + 8 < other[0] or box[0] > other[2] + 8 or
+                       box[3] + 8 < other[1] or box[1] > other[3] + 8 for other in occupied):
+                    break
+            occupied.append(box)
+            end = (min(max(anchor[0], box[0]), box[2]), min(max(anchor[1], box[1]), box[3]))
+            draw.line((anchor, end), fill=(66, 65, 53), width=2)
+            draw.ellipse((anchor[0]-4, anchor[1]-4, anchor[0]+4, anchor[1]+4), fill=(66, 65, 53))
+            draw.rounded_rectangle(box, radius=5, fill=PAPER, outline=(91, 94, 76), width=2)
+            draw.text((bx + 10, by + 5 - bounds[1]), label, font=font, fill=INK)
+
     names = {'Westmere Woods', 'Southwood'}
     for border in grid['borders']:
         pts = [point(p) for p in border['points']]
