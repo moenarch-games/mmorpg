@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { readR077NodeData, r077NodeTemplates, r077StageKinds, r077ToolKinds, r077UnwiredDressTools, upgradeR077WorkflowDocument } from './catalog.ts';
-import { assetProducts, candidateProducts, command, prepareAssets, prepareFloorKit, save, sha256, terrainWorker } from './native.mjs';
+import { assetProducts, candidateProducts, command, prepareAssets, prepareFloorKit, prepareSettlementProps, save, sha256, terrainWorker } from './native.mjs';
 
 export const maxDocumentBytes = 256 * 1024;
 const templates = new Map(r077NodeTemplates.map(template => [template.kind, template]));
@@ -101,7 +101,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           port = 'value'; value = data.value;
         } else if (kind === 'r077.garden') {
           port = 'hamlet';
-          value = { ...inputs.hamlet, ...(data.bedPairs > 0 && { gardenBeds: 2 * data.bedPairs }) };
+          value = { ...inputs.hamlet, ...(data.bedPairs > 0 && { gardenBeds: 2 * data.bedPairs, gardenCropSeed: data.cropSeed }) };
         } else if ([...r077ToolKinds, 'r077.growth', 'r077.shrubGrowth'].includes(kind)) {
           port = kind.slice('r077.'.length);
           value = { kind, ...data };
@@ -121,8 +121,8 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           for (const toolKind of r077ToolKinds) {
             const input = toolKind.slice('r077.'.length);
             if (inputs[input]) {
-              const { kind: planKind, gardenBeds, ...settings } = inputs[input];
-              if (gardenBeds) Object.assign(parameters, { kitchenGarden: true, gardenBeds });
+              const { kind: planKind, gardenBeds, gardenCropSeed, ...settings } = inputs[input];
+              if (gardenBeds) Object.assign(parameters, { kitchenGarden: true, gardenBeds, gardenCropSeed });
               const plan = readR077NodeData(planKind, settings);
               if (planKind !== 'r077.hayMeadow' || plan.hayMeadow) {
                 Object.assign(parameters, plan);
@@ -134,6 +134,13 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
             const floors = await prepareFloorKit(config, stage, publicRoot, onEvent);
             publicRoot = floors.publicRoot;
             supportingAssets = floors.sources;
+          }
+          if (parameters.kitchenGarden || parameters.hayMeadow) {
+            const props = await prepareSettlementProps(config, stage, publicRoot, onEvent, parameters);
+            publicRoot = props.publicRoot;
+            supportingAssets = { ...supportingAssets, ...props.sources };
+            if (parameters.kitchenGarden) parameters.gardenBedSource = 'rebuilt';
+            if (parameters.hayMeadow) parameters.haystackSource = 'rebuilt';
           }
           port = 'candidate'; value = { kind: 'r077.candidate', ...(supportingAssets && { supportingAssets }), ...await worker.stage({ kind: 'dress', public: publicRoot, ...parameters }) };
           products = [...products, ...candidateProducts(value)];

@@ -6,9 +6,10 @@ import numpy as np
 import shapely
 
 from check_r077_hamlet import check_access
-from r077_garden import BED, PATH_NODE, SOIL_NODE
+from r077_garden import PATH_NODE, SOIL_NODE
 from r077_parameters import GARDEN_BED_COUNTS
 from r077_hamlet import FENCE, MAX_GRADE
+from r077_settlement_props import settlement_prop_model
 
 
 def _hull(triangles):
@@ -39,7 +40,7 @@ def _grade(path):
     return float(np.max(abs(np.diff(points[:, 1])) / run))
 
 
-def check_garden(scene, report, district, terrain, tracks, vertical_hits):
+def check_garden(scene, report, district, terrain, tracks, vertical_hits, public=None):
     summary = report["scene"]
     parameters = report.get("parameters", {})
     garden = summary.get("kitchenGarden")
@@ -53,6 +54,12 @@ def check_garden(scene, report, district, terrain, tracks, vertical_hits):
     household = {item["id"]: item for item in hamlet["structures"] if item["kind"] == "house"}
     if not garden or garden["house"] not in household:
         raise ValueError("Kitchen garden is missing its fitted household")
+    bed_source = parameters.get("gardenBedSource", "published")
+    bed_model = settlement_prop_model("vegetable-bed", bed_source)
+    source_bounds = None
+    if public is not None and bed_source == "rebuilt":
+        import trimesh
+        source_bounds = trimesh.load_scene(public / bed_model, process=False, skip_materials=True).bounds[:, 1]
     beds, rail = garden["beds"], garden["fences"]
     expected = {SOIL_NODE, PATH_NODE, *[item["node"] for item in beds], *[item["node"] for item in rail]}
     if (len(beds) not in GARDEN_BED_COUNTS or len(beds) != parameters.get("gardenBeds", 4)
@@ -113,8 +120,8 @@ def check_garden(scene, report, district, terrain, tracks, vertical_hits):
         name = item["node"]
         wrapper = scene.doc["nodes"][scene.nodes[name]]
         is_bed = item in beds
-        if wrapper.get("extras", {}).get("publishedScene") != (BED if is_bed else FENCE):
-            raise ValueError(f"{name} uses the wrong published geometry")
+        if wrapper.get("extras", {}).get("publishedScene") != (bed_model if is_bed else FENCE):
+            raise ValueError(f"{name} uses the wrong settlement prop scene")
         triangles = scene.triangles(name)
         hull = _hull(triangles)
         footprint = shapely.Polygon(item["footprint"])
@@ -130,7 +137,10 @@ def check_garden(scene, report, district, terrain, tracks, vertical_hits):
                     or not np.allclose(wrapper.get("translation", [0, 0, 0]), item["position"], atol=1e-5, rtol=0)):
                 raise ValueError(f"{name} does not contain the measured full-size planted bed")
             low, high = triangles[:, :, 1].min(), triangles[:, :, 1].max()
-            if not .40 <= high - low <= .46:
+            if source_bounds is not None:
+                if not np.allclose([low, high], source_bounds + item["position"][1], rtol=0, atol=.015):
+                    raise ValueError(f"{name} has a different height from its rebuilt crop source")
+            elif bed_source == "published" and not .40 <= high - low <= .46:
                 raise ValueError(f"{name} has a different vegetable bed height")
             for x, z in [*hull.exterior.coords, hull.centroid.coords[0]]:
                 hits = ground.at([x, low, z])

@@ -10,8 +10,9 @@ import sys
 from r077_candidate import artifact_destination, prepare_candidate, publish_candidate
 from r077_groundcover import GrassProfile
 from r077_parameters import (
-    DEFAULT_HAYSTACKS, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, hamlet_size, hay_meadow_size, haystack_count,
-    kitchen_garden_beds, meadow_budget, percentage, relief_amplitude, shrub_budget, woodland_density,
+    DEFAULT_CROP_SEED, DEFAULT_HAYSTACKS, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, crop_seed, hamlet_size,
+    hay_meadow_size, haystack_count,
+    kitchen_garden_beds, meadow_budget, percentage, relief_amplitude, settlement_prop_source, shrub_budget, woodland_density,
 )
 
 
@@ -56,16 +57,20 @@ def serve(args, requests, responses):
                 if garden and not houses:
                     raise ValueError("The kitchen garden needs at least one fitted hamlet house")
                 beds = kitchen_garden_beds(request.get("gardenBeds", 4))
+                bed_source = settlement_prop_source(request.get("gardenBedSource", "published"))
+                garden_crop_seed = crop_seed(request.get("gardenCropSeed", DEFAULT_CROP_SEED))
                 hay_meadow = _include(request, "hayMeadow", False)
                 haystacks = haystack_count(request.get("haystacks", DEFAULT_HAYSTACKS))
+                haystack_source = settlement_prop_source(request.get("haystackSource", "published"))
                 meadow_size = hay_meadow_size(request.get("meadowSize", DEFAULT_MEADOW_SIZE))
                 mown_percent = request.get("mownPercent", DEFAULT_MOWN_PERCENT)
                 if type(mown_percent) is not int or not 0 <= mown_percent <= 100:
                     raise ValueError("Mown area must be a whole percentage from 0 to 100")
                 result = publish_candidate(terrain, out, public, args.asset_tooling,
                                            _seed(request, "vegetationSeed"), budget,
-                                           hamlet_size=houses, kitchen_garden=garden, garden_beds=beds,
-                                           hay_meadow=hay_meadow, haystacks=haystacks, meadow_size=meadow_size, mown_percent=mown_percent,
+                                           hamlet_size=houses, kitchen_garden=garden, garden_beds=beds, garden_bed_source=bed_source,
+                                           hay_meadow=hay_meadow, haystacks=haystacks, meadow_size=meadow_size,
+                                           mown_percent=mown_percent, haystack_source=haystack_source, garden_crop_seed=garden_crop_seed,
                                            house_form=request.get("houseForm", "mixed"),
                                            house_seed=request.get("houseSeed", 1402),
                                            house_roof=request.get("houseRoof", "family"),

@@ -18,6 +18,16 @@ function compileWith(edit) {
 
 assert.equal(readR077NodeData('r077.garden', {}).bedPairs, 2);
 assert.throws(() => readR077NodeData('r077.garden', { bedPairs: 1.5 }), /Bed pairs/);
+assert.throws(() => readR077NodeData('r077.garden', { cropSeed: -1 }), /Crop seed/);
+assert.equal(readR077NodeData('r077.garden', {}, { cropSeed: 11 }).cropSeed, 11);
+const beforeCropSeed = compileWith(doc => {
+  const garden = doc.nodes.find(node => node.kind === 'r077.garden');
+  garden.inputs = garden.inputs.filter(port => port.id !== 'cropSeed');
+  delete garden.data.cropSeed;
+});
+const restoredGarden = beforeCropSeed.file.document.nodes.find(node => node.kind === 'r077.garden');
+assert.ok(restoredGarden.inputs.some(port => port.id === 'cropSeed' && port.optional));
+assert.equal(readR077NodeData(restoredGarden.kind, restoredGarden.data).cropSeed, 1402);
 assert.throws(() => compileWith(doc => { doc.nodes.find(n => n.id === 'hamlet').data.hamletSize = 0; }), /at least one hamlet house/);
 assert.equal(compileWith(() => {}).graph.nodes.length, fixture.document.nodes.length);
 assert.deepEqual(readR077NodeData('r077.hayMeadow', {}), { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 });
@@ -120,6 +130,11 @@ assert.ok(!priorMeadow.file.document.edges.some(edge => edge.id === 'retired-car
 assert.ok(priorMeadow.graph.nodes.some(node => node.id === 'meadow'));
 assert.ok(!priorMeadow.graph.edges.some(edge => edge.id === 'retired-card-height'));
 assert.deepEqual(candidateProducts({}), []);
+const settlementKeys = ['settlement.props.vegetable-bed', 'settlement.props.haystack'];
+const supportingAssets = Object.fromEntries(settlementKeys.map(key => [key, { source: 'rebuilt', archiveSha256: key }]));
+assert.deepEqual(candidateProducts({ supportingAssets }), settlementKeys.map(key => ({
+  key, archive: `assets/${key}/${key}.tar`, recipe: `assets/${key}/recipe.json`, sha256: key,
+})));
 assert.deepEqual(candidateProducts({ supportingAssets: { 'outpost-floor.kit': { source: 'rebuilt', archiveSha256: 'floor-hash' } } }), [{
   key: 'outpost-floor.kit', archive: 'assets/outpost-floor.kit/outpost-floor.kit.tar',
   recipe: 'assets/outpost-floor.kit/recipe.json', sha256: 'floor-hash',

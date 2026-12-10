@@ -12,7 +12,7 @@ import atlas
 import atlas_gis
 from r077_groundcover import GrassProfile
 from r077_parameters import (
-    DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
+    DEFAULT_CROP_SEED, DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
 )
 
 
@@ -287,9 +287,9 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                       house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush", house_floor="earth", enable_grown_trees=False,
                       fenced_yards=True, include_tower=True, include_hut=True,
                       grass_profile=GrassProfile(), conifer_share=25, fern_density=100,
-                      enable_grown_shrubs=False, kitchen_garden=False, garden_beds=4,
+                      enable_grown_shrubs=False, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
                       hay_meadow=False, haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE,
-                      mown_percent=DEFAULT_MOWN_PERCENT):
+                      mown_percent=DEFAULT_MOWN_PERCENT, haystack_source="published", garden_crop_seed=DEFAULT_CROP_SEED):
     """Dress a verified terrain candidate and publish its ordinary review artifact set."""
     from r077_map import render_map, render_track_detail
     from r077_scene import build_scene
@@ -309,7 +309,9 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                             fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut,
                             grass_profile=grass_profile, conifer_share=conifer_share, fern_density=fern_density,
                             enable_grown_shrubs=enable_grown_shrubs, kitchen_garden=kitchen_garden, garden_beds=garden_beds,
-                            hay_meadow=hay_meadow, haystacks=haystacks, meadow_size=meadow_size, mown_percent=mown_percent)
+                            garden_bed_source=garden_bed_source,
+                            hay_meadow=hay_meadow, haystacks=haystacks, meadow_size=meadow_size, mown_percent=mown_percent,
+                            haystack_source=haystack_source)
         if hamlet := scene.get("hamlet"):
             from r077_residents import street_route
             for structure in hamlet["structures"]:
@@ -338,8 +340,12 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
             parameters.update(fencedYards=fenced_yards, includeTower=include_tower, includeHut=include_hut)
         if kitchen_garden:
             parameters.update(kitchenGarden=True, gardenBeds=garden_beds)
+            if garden_bed_source != "published":
+                parameters.update(gardenBedSource=garden_bed_source, gardenCropSeed=garden_crop_seed)
         if hay_meadow:
             parameters.update(hayMeadow=True, haystacks=haystacks, meadowSize=meadow_size, mownPercent=mown_percent)
+            if haystack_source != "published":
+                parameters["haystackSource"] = haystack_source
         if enable_grown_trees:
             parameters["grownTrees"] = True
         if woodland_density != 100:

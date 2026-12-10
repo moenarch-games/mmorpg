@@ -25,17 +25,25 @@ test('packages only verified artifacts and refuses changed or symlinked files', 
       hashes[name] = digest(name);
     }
     await writeFile(join(root, 'candidate.json'), JSON.stringify({ sha256: hashes }));
-    const key = 'outpost-floor.kit';
-    const floorDir = join(root, 'assets', key);
-    await mkdir(floorDir, { recursive: true });
-    const archivePath = 'assets/' + key + '/' + key + '.tar';
-    const recipePath = 'assets/' + key + '/recipe.json';
-    const floor = { material: 'planks' };
-    await writeFile(join(root, archivePath), 'boards');
-    await writeFile(join(root, recipePath), JSON.stringify(floor));
-    const products = [{ key, archive: '/runs/run/' + archivePath, recipe: '/runs/run/' + recipePath, sha256: digest('boards') }];
+    const kits = {
+      'outpost-floor.kit': { material: 'planks' },
+      'settlement.props.vegetable-bed': { cropSeed: 23 },
+      'settlement.props.haystack': { style: 'thatched' },
+    };
+    const products = [];
+    const supportingAssets = {};
+    for (const [key, recipe] of Object.entries(kits)) {
+      const dir = join('assets', key);
+      const archive = join(dir, key + '.tar');
+      const recipePath = join(dir, 'recipe.json');
+      await mkdir(join(root, dir), { recursive: true });
+      await writeFile(join(root, archive), key);
+      await writeFile(join(root, recipePath), JSON.stringify(recipe));
+      products.push({ key, archive: '/runs/run/' + archive, recipe: '/runs/run/' + recipePath, sha256: digest(key) });
+      supportingAssets[key] = { recipe };
+    }
     await writeFile(join(root, 'workflow.receipt.json'), JSON.stringify({ documentSha256: digest(workflow), evidence: { results: {
-      dress: { outputs: { candidate: { supportingAssets: { [key]: { recipe: floor } } } } },
+      dress: { outputs: { candidate: { supportingAssets } } },
       verify: { outputs: { verified: { kind: 'r077.verified', candidateSha256: digest(region) } } },
       viewer: { outputs: { viewer: { file: 'explore.html', sha256: digest(viewer) } } },
     } } }));
@@ -43,9 +51,14 @@ test('packages only verified artifacts and refuses changed or symlinked files', 
     const archive = await offlineDistrict(out, id, products);
     const names = await command(['unzip', '-Z1', archive]);
     expect(names).toContain('region.glb');
-    expect(names).toContain(archivePath);
-    expect(names).toContain(recipePath);
-    await writeFile(join(root, recipePath), '{}');
+    for (const product of products) {
+      expect(names).toContain(product.archive.replace('/runs/run/', ''));
+      expect(names).toContain(product.recipe.replace('/runs/run/', ''));
+    }
+    const cropRecipe = 'assets/settlement.props.vegetable-bed/recipe.json';
+    const replay = await command(['unzip', '-p', archive, cropRecipe]);
+    expect(JSON.parse(replay)).toEqual({ cropSeed: 23 });
+    await writeFile(join(root, cropRecipe), '{}');
     await expect(offlineDistrict(out, id, products)).rejects.toThrow('recipe mismatch');
     expect(names).not.toContain('unlisted-secret');
     await writeFile(join(root, 'terrain.json'), 'changed');
