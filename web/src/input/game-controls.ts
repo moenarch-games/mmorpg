@@ -233,11 +233,15 @@ export const GAME_ACTION_REGISTRY: ActionRegistry = {
 /** Text-like controls and the character turntable own every key. */
 const TEXT_LIKE_CONTROL_SELECTOR = "input, select, textarea, [contenteditable=true], [role=slider]";
 /**
- * Buttons and links own only their activation, focus and dismissal keys (panels close themselves
- * on Escape); other keys such as movement still reach gameplay while an overlay button has focus.
+ * Buttons and links own only their activation and focus keys; other keys such as movement still
+ * reach gameplay while an overlay button has focus. Escape belongs to a button only inside a native
+ * `<dialog>`, which closes itself on it. The HUD panels close themselves on Escape from their own
+ * keydown (and stop it there), so a focused toolbar or HUD toggle passes Escape on to close the
+ * topmost panel (#1831: a focused quest-log toggle left the world map open).
  */
 const BUTTON_LIKE_CONTROL_SELECTOR = "button, summary, a";
-const BUTTON_OWNED_CODES = new Set(["Enter", "NumpadEnter", "Space", "Tab", "Escape"]);
+const BUTTON_OWNED_CODES = new Set(["Enter", "NumpadEnter", "Space", "Tab"]);
+const ESCAPE_OWNING_CONTAINER_SELECTOR = "dialog";
 
 export type GameControlsTargets = {
   window: RuntimeEventTargetLike;
@@ -423,7 +427,8 @@ function ignoringNativeControls(target: RuntimeEventTargetLike): RuntimeEventTar
 function ownedByNativeControl(target: unknown, code: unknown): boolean {
   return (
     ownsEveryKey(target) ||
-    (matches(target, BUTTON_LIKE_CONTROL_SELECTOR) && typeof code === "string" && BUTTON_OWNED_CODES.has(code))
+    (matches(target, BUTTON_LIKE_CONTROL_SELECTOR) && typeof code === "string" &&
+      (BUTTON_OWNED_CODES.has(code) || (code === "Escape" && matches(target, ESCAPE_OWNING_CONTAINER_SELECTOR))))
   );
 }
 
