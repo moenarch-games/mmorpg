@@ -57,6 +57,8 @@ function key(code: string, target?: unknown, repeat = false) {
 
 /** A focused native control, as `closest` sees it. */
 const nativeButton = { closest: (selector: string) => (selector.startsWith("button") ? {} : null) };
+/** A button inside a native `<dialog>` (the game menu's). */
+const dialogButton = { closest: (selector: string) => (selector.startsWith("button") || selector === "dialog" ? {} : null) };
 const nativeSlider = { closest: (selector: string) => (selector.includes("role=slider") ? {} : null) };
 
 function harness(initial: ControlScreen = { phase: "world", panelOpen: false }) {
@@ -286,7 +288,7 @@ describe("MMORPG semantic controls", () => {
   test("native controls keep their own keys; focusing them releases held movement", () => {
     const app = harness();
     app.window.emit("keydown", key("Space", nativeButton));
-    app.window.emit("keydown", key("Escape", nativeButton));
+    app.window.emit("keydown", key("Escape", dialogButton));
     app.window.emit("keydown", key("ArrowLeft", nativeSlider));
     app.window.emit("keydown", key("KeyW", { tagName: "INPUT", type: "text", isContentEditable: false }));
     expect(app.actions).toEqual([]);
@@ -297,6 +299,12 @@ describe("MMORPG semantic controls", () => {
     expect(app.controls.heldIntent().strafe).toBe(1);
     app.document.emit("focusin", { target: nativeSlider });
     expect(app.controls.heldIntent().steering).toBe(false);
+  });
+
+  test("Escape from a focused toolbar or HUD button still closes the topmost panel (#1831)", () => {
+    const app = harness({ phase: "world", panelOpen: true });
+    app.window.emit("keydown", key("Escape", nativeButton));
+    expect(app.actions).toEqual(["ui.closePanel"]);
   });
 
   test("movement still reaches gameplay while an overlay's button has focus", () => {
