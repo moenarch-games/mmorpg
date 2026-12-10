@@ -25,26 +25,6 @@
         }
       },
       {
-        "id": "meadow",
-        "kind": "r077.number",
-        "label": "Meadow budget",
-        "x": 368,
-        "y": 856,
-        "inputs": [],
-        "outputs": [
-          {
-            "id": "value",
-            "label": "Value",
-            "type": {
-              "kind": "number"
-            }
-          }
-        ],
-        "data": {
-          "value": 3200
-        }
-      },
-      {
         "id": "terrain",
         "kind": "r077.terrain",
         "label": "Survey terrain",
@@ -151,7 +131,8 @@
           "forestNormalScale": 1,
           "terrainMaterial": "published",
           "meadowKit": "published",
-          "grassTallHeightScale": 1
+          "grassTallHeightScale": 1,
+          "grassDryness": 0
         }
       },
       {
@@ -211,7 +192,60 @@
         ],
         "data": {
           "woodlandDensity": 100,
-          "shrubBudget": 160
+          "shrubBudget": 160,
+          "coniferShare": 25,
+          "fernDensity": 100
+        }
+      },
+      {
+        "id": "groundcover",
+        "kind": "r077.groundcover",
+        "label": "Plan the grass",
+        "x": 368,
+        "y": 856,
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "groundcover",
+            "label": "Grass plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.groundcover"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "grassDensity": 1,
+          "grassMix": "habitat",
+          "flowersEnabled": true,
+          "grassPatchScale": 1
+        }
+      },
+      {
+        "id": "meadow",
+        "kind": "r077.number",
+        "label": "Meadow budget",
+        "x": 368,
+        "y": 1032,
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "value",
+            "label": "Value",
+            "type": {
+              "kind": "number"
+            }
+          }
+        ],
+        "data": {
+          "value": 3200
         }
       },
       {
@@ -281,6 +315,26 @@
                   "type": {
                     "kind": "literal",
                     "value": "r077.woodland"
+                  }
+                }
+              }
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "groundcover",
+            "label": "Grass plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.groundcover"
                   }
                 }
               }
@@ -467,6 +521,13 @@
         "targetPortId": "woodland"
       },
       {
+        "id": "groundcover-to-dress",
+        "sourceNodeId": "groundcover",
+        "sourcePortId": "groundcover",
+        "targetNodeId": "dress",
+        "targetPortId": "groundcover"
+      },
+      {
         "id": "dress-to-verify",
         "sourceNodeId": "dress",
         "sourcePortId": "candidate",
@@ -483,8 +544,8 @@
     ],
     "viewport": {
       "x": 8,
-      "y": 16,
-      "zoom": 0.64
+      "y": 8,
+      "zoom": 0.55
     }
   },
   "documentId": "r077-regional-bake",
