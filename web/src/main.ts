@@ -41,6 +41,7 @@ import { BattleRoyaleEntry, matchStatus } from "./world/battle-royale/entry";
 import { ModeTabs, labelGameMenu, resetCharacterButtonLabel, resetCharacterPrompt } from "./front-end";
 import { HudArrangement } from "./hud/hud-editor";
 import { layoutSettings } from "./hud/hud-layout";
+import { publishTopbarEdge } from "./hud/topbar-edge";
 import { createArenaWorld, createPracticeWorld } from "./world/battle-royale/world";
 import "./world/battle-royale/style.css";
 import { WorldSession, type SessionTarget } from "./world/active-session";
@@ -1063,6 +1064,8 @@ const feelPanel = import.meta.env.DEV || new URLSearchParams(location.search).ha
 const sandboxPanel = new SandboxPanel(document.body, () => JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[], (control) => {
   session.active?.world.source.sendCommand({ kind: "training", control });
 }, () => sandboxTimeline.close());
+// The HUD pieces under the top bar clear it when its toolbar wraps (#1849).
+publishTopbarEdge(document);
 // Every sandbox fight is recorded and plays back here (#1784): its timeline, speed, steps and free camera.
 /** Whether the sandbox analysis overlay drew last frame, so it is hidden once when it ends (#1785). */
 let analysisShown = false;
