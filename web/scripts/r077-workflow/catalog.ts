@@ -32,6 +32,12 @@ const houseForms = [
   { value: "gabled", label: "Gabled house" },
 ] as const;
 
+const houseRoofs = [
+  { value: "family", label: "From house family" },
+  { value: "shingle", label: "Timber shingles" },
+  { value: "slate", label: "Slate" },
+] as const;
+
 export type R077NodeData = {
   "r077.terrain": { worksSeed: number; reliefAmplitude: number };
   "r077.assets": {
@@ -45,6 +51,7 @@ export type R077NodeData = {
   "r077.shrubGrowth": { seedOffset: number; spreadMultiplier: number };
   "r077.hamlet": {
     houseForm: (typeof houseForms)[number]["value"];
+    houseRoof: (typeof houseRoofs)[number]["value"];
     houseSeed: number;
     hamletSize: number;
     fencedYards: boolean;
@@ -93,7 +100,7 @@ const defaults: R077NodeData = {
   "r077.viewer": {},
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
-  "r077.hamlet": { houseForm: "mixed", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
+  "r077.hamlet": { houseForm: "mixed", houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
     shrubBudget: 160,
@@ -323,6 +330,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Number of buildings to add to the outlying hamlet. Set to 0 to omit the hamlet.",
       ),
       { path: "houseForm", label: "House form", kind: "select", defaultValue: "mixed", options: [...houseForms], required: true },
+      { path: "houseRoof", label: "Roof covering", kind: "select", defaultValue: "family", options: [...houseRoofs], required: true },
       numberField("houseSeed", "House seed", 1402, maxSeed, "Vary framing and openings independently of the terrain and trees."),
       booleanField("fencedYards", "Fenced yards", defaults["r077.hamlet"].fencedYards),
       booleanField("includeTower", "Include tower", defaults["r077.hamlet"].includeTower),
@@ -537,8 +545,11 @@ const decoders: {
   "r077.hamlet": (data) => {
     const form = houseForms.find(option => option.value === data.houseForm);
     if (!form) throw new RangeError("Choose a house form.");
+    const roof = houseRoofs.find(option => option.value === data.houseRoof);
+    if (!roof) throw new RangeError("Choose a roof covering.");
     return {
       houseForm: form.value,
+      houseRoof: roof.value,
       houseSeed: numberValue(data.houseSeed, "House seed", maxSeed, true),
       hamletSize: numberValue(data.hamletSize, "Hamlet size", maxHamletSize, true),
       fencedYards: booleanValue(data.fencedYards, "Fenced yards"),

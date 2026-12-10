@@ -342,8 +342,8 @@ function R077Editor({
               return (
                 <div key={key}>
                   <span>{key} </span>
-                  {archiveLink && <a href={archiveLink} download>Download asset</a>}{" "}
-                  {recipeLink && <a href={recipeLink} download>Download recipe</a>}
+                  {archiveLink && <a href={archiveLink} aria-label={`Download ${key}`} download>Download asset</a>}{" "}
+                  {recipeLink && <a href={recipeLink} aria-label={`Download ${key} recipe`} download>Download recipe</a>}
                 </div>
               );
             })}
