@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { createRoot } from "react-dom/client";
 import type { WorkflowEditorDocument } from "@moritzbrantner/workflow-editor/core";
 import {
@@ -333,24 +333,22 @@ function R077Editor({
             Open run receipt
           </a>
         )}
-        {assetOutputs.map(({ key, archive, recipe }) => {
-          const archiveLink = localLink(archive);
-          const recipeLink = localLink(recipe);
-          return (
-            <Fragment key={key}>
-              {archiveLink && (
-                <a href={archiveLink} download>
-                  Download {key}
-                </a>
-              )}
-              {recipeLink && (
-                <a href={recipeLink} download>
-                  Download {key} recipe
-                </a>
-              )}
-            </Fragment>
-          );
-        })}
+        {assetOutputs.length > 0 && (
+          <details>
+            <summary>Generated assets ({assetOutputs.length})</summary>
+            {assetOutputs.map(({ key, archive, recipe }) => {
+              const archiveLink = localLink(archive);
+              const recipeLink = localLink(recipe);
+              return (
+                <div key={key}>
+                  <span>{key} </span>
+                  {archiveLink && <a href={archiveLink} download>Download asset</a>}{" "}
+                  {recipeLink && <a href={recipeLink} download>Download recipe</a>}
+                </div>
+              );
+            })}
+          </details>
+        )}
         {outcome && outcome.events.length > 0 && (
           <details>
             <summary>Run events ({outcome.events.length})</summary>

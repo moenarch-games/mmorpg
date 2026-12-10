@@ -19,7 +19,12 @@ test('packages only verified artifacts and refuses changed or symlinked files', 
     await writeFile(join(root, 'workflow.json'), workflow);
     await writeFile(join(root, 'workflow.html'), 'editor');
     await writeFile(join(root, 'explore.html'), viewer);
-    await writeFile(join(root, 'candidate.json'), JSON.stringify({ sha256: { 'region.glb': digest(region) } }));
+    const hashes = { 'region.glb': digest(region) };
+    for (const name of ['region.png', 'track-fit.png', 'tracks.json', 'terrain.json', 'district.json']) {
+      await writeFile(join(root, name), name);
+      hashes[name] = digest(name);
+    }
+    await writeFile(join(root, 'candidate.json'), JSON.stringify({ sha256: hashes }));
     await writeFile(join(root, 'workflow.receipt.json'), JSON.stringify({ documentSha256: digest(workflow), evidence: { results: {
       verify: { outputs: { verified: { kind: 'r077.verified', candidateSha256: digest(region) } } },
       viewer: { outputs: { viewer: { file: 'explore.html', sha256: digest(viewer) } } },
@@ -29,6 +34,9 @@ test('packages only verified artifacts and refuses changed or symlinked files', 
     const names = await command(['unzip', '-Z1', archive]);
     expect(names).toContain('region.glb');
     expect(names).not.toContain('unlisted-secret');
+    await writeFile(join(root, 'terrain.json'), 'changed');
+    await expect(offlineDistrict(out, id, [])).rejects.toThrow('hash mismatch');
+    await writeFile(join(root, 'terrain.json'), 'terrain.json');
     await writeFile(join(root, 'region.glb'), 'changed');
     await expect(offlineDistrict(out, id, [])).rejects.toThrow('hash mismatch');
     await rm(join(root, 'region.glb'));
