@@ -237,7 +237,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 hamlet_size=0, shrub_budget=0, woodland_density=100,
                 house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush", house_floor="earth", enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
-                grass_profile=None, conifer_share=25, conifer_budget=0, fern_density=100, enable_grown_shrubs=False,
+                grass_profile=None, conifer_share=25, conifer_budget=0, fern_density=100, forest_floor_budget=0, enable_grown_shrubs=False,
                 kitchen_garden=False, garden_beds=4, garden_bed_source="published", hay_meadow=False,
                 haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE, mown_percent=DEFAULT_MOWN_PERCENT,
                 haystack_source="published", settlement_tree_budget=0):
@@ -308,6 +308,12 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     grown_trees = []
     grown_conifers = []
     conifer_specimens = conifer_descriptor(public) if conifer_budget else None
+    floor_specimens = []
+    floor_bounds = None
+    if forest_floor_budget:
+        from r077_forest_floor import forest_floor_bounds
+
+        floor_bounds = forest_floor_bounds(public)
     settlement_features = {}
     if settlement_tree_budget and enable_grown_trees:
         def paths_footprints(paths, width):
@@ -334,7 +340,9 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              grown_radius=grown_radius, grown_specimens=grown_specimens,
                              shrub_radii=shrub_radii, shrub_specimens=shrub_specimens,
                              settlement_features=settlement_features, settlement_tree_budget=settlement_tree_budget,
-                             conifer_specimens=conifer_specimens, conifer_budget=conifer_budget, grown_conifers=grown_conifers)
+                             conifer_specimens=conifer_specimens, conifer_budget=conifer_budget, grown_conifers=grown_conifers,
+                             forest_floor_budget=forest_floor_budget, forest_floor_bounds=floor_bounds,
+                             forest_floor_specimens=floor_specimens)
     from r077_kit import add_hill_scrub, add_kit
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=wooded_clearings, extra_paths=wooded_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
@@ -367,6 +375,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         **woodland_metadata(trees),
         "grownTrees": grown_trees,
         **({"grownConifers": grown_conifers} if conifer_budget else {}),
+        **({"forestFloorPlacements": floor_specimens} if forest_floor_budget else {}),
         **({"woodlandShrubs": shrub_specimens, "woodlandShrubRadii": shrub_radii} if enable_grown_shrubs else {}),
         "quarries": sum(site["kind"] == "quarry" for site in sites),
         "charcoalWorkings": sum(site["kind"] == "charcoal" for site in sites),

@@ -86,6 +86,7 @@ export type R077NodeData = {
     coniferShare: number;
     coniferDetailBudget: number;
     fernDensity: number;
+    forestFloorBudget: number;
   };
   "r077.groundcover": {
     grassDensity: number;
@@ -111,6 +112,7 @@ export const r077UnwiredDressTools = {
   coniferShare: 25,
   coniferDetailBudget: 0,
   fernDensity: 100,
+  forestFloorBudget: 0,
   ...r077GroundcoverDefaults,
 } as const;
 
@@ -135,6 +137,7 @@ const defaults: R077NodeData = {
     coniferShare: r077UnwiredDressTools.coniferShare,
     coniferDetailBudget: r077UnwiredDressTools.coniferDetailBudget,
     fernDensity: r077UnwiredDressTools.fernDensity,
+    forestFloorBudget: r077UnwiredDressTools.forestFloorBudget,
   },
   "r077.groundcover": r077GroundcoverDefaults,
   "r077.number": { value: 1 },
@@ -152,6 +155,7 @@ const maxWoodlandDensity = 150;
 const maxShrubBudget = 400;
 const maxSettlementTreeBudget = 16;
 const maxConiferDetailBudget = 64;
+const maxForestFloorBudget = 2400;
 const maxGrassDensity = 2;
 const minGrassPatchScale = 0.5;
 const maxGrassPatchScale = 1.5;
@@ -456,7 +460,14 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Fern density (%)",
         defaults["r077.woodland"].fernDensity,
         100,
-        "100% keeps the original fern density. Lower values leave more ground clear.",
+        "Legacy fern density with a forest-floor budget of zero.",
+      ),
+      numberField(
+        "forestFloorBudget",
+        "Forest-floor patch budget",
+        defaults["r077.woodland"].forestFloorBudget,
+        maxForestFloorBudget,
+        "Grow the understory in trailside drifts from the staged Forest Floor kit. Zero uses the legacy ferns.",
       ),
     ],
   },
@@ -679,6 +690,7 @@ const decoders: {
     coniferShare: numberValue(data.coniferShare, "Conifer share", 100, true),
     coniferDetailBudget: numberValue(data.coniferDetailBudget, "Detailed conifers near routes", maxConiferDetailBudget, true),
     fernDensity: numberValue(data.fernDensity, "Fern density", 100, true),
+    forestFloorBudget: numberValue(data.forestFloorBudget, "Forest-floor patch budget", maxForestFloorBudget, true),
   }),
   "r077.groundcover": (data) => {
     const mix = grassMixOptions.find((option) => option.value === data.grassMix);

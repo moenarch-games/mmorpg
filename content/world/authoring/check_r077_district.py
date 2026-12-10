@@ -17,6 +17,7 @@ import shapely
 
 from check_r077_foliage import check_grass_field, check_meadow, foliage_clearances
 from check_r077_shrubs import check_shrubs
+from check_r077_forest_floor import check_forest_floor
 from check_r077_garden import check_garden
 from check_r077_hay_meadow import check_hay_meadow
 from check_r077_grown_trees import check_grown_trees
@@ -378,6 +379,9 @@ def main():
                                                garden=report["scene"].get("kitchenGarden"), meadow=report["scene"].get("hayMeadow"))
         print(check_meadow(scene, report, region, obstacles))
         print(check_grass_field(load("grass-field.json"), report, terrain["terrain"], region, obstacles))
+        forest_floor = check_forest_floor(scene, report, terrain["terrain"], region, obstacles)
+        if forest_floor:
+            print(forest_floor)
         clearings = [*district["town"]["clearings"], *district["cave"]["clearings"],
                      *report["scene"].get("hamlet", {}).get("clearings", [])]
         shrubs = check_shrubs(scene, report, region, obstacles, args.public, clearings=clearings)

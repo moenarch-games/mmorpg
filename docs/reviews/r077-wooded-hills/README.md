@@ -155,15 +155,23 @@ In the default two-house hamlet the bake produced 2,978 grass source patches acr
 
 **Detailed conifers near routes** upgrades up to 64 existing mixed-woodland stems with Asset Tooling's grown Scots pines, windswept pines or spruces. It chooses the family by slope, exposure and moisture, then fits the measured crown around paths, working clearings and the meadow. A value of 0 retains the original palette. Try 32 to review the different silhouettes in a single district. [Greyhaven pines and spruces](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/greyhaven-pines.md)
 
-The setting uses the released `greyhaven-pines` kit. Stage it in the chosen public asset directory before baking a graph that uses it:
+**Forest-floor patch budget** replaces the legacy ferns with habitat-dependent groups of ferns, bracken, bluebells, wood anemones, mushrooms and leaf litter from Asset Tooling's Greyhaven kit. The fitter uses existing tree stems, slope, rainfall and distance from trails. It keeps whole patches out of the tracks, the meadow and nearby works, and tilts leaf litter to the ground. A value of 0 uses **Fern density**. The [Wooded ridges with forest floor workflow](woodland-floor.workflow.json) places 1,200 patches alongside tracks on the relief-2 terrain. [Greyhaven forest-floor producer](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/greyhaven-forest-floor.md)
+
+![A matched woodland view with legacy ferns on the left and the published forest-floor kit on the right](forest-floor.jpg)
+
+Stage the optional conifer and forest-floor kits in the chosen public asset directory before baking a workflow that uses them. With the default public directory:
 
 ```sh
 bundle_dir="$(mktemp -d)"
-gh release download greyhaven-pines --repo moritzbrantner/asset-tooling \
-  --pattern greyhaven-pines.kit.tar --pattern greyhaven-pines.kit.tar.sha256 --dir "$bundle_dir"
-(cd "$bundle_dir" && sha256sum --check greyhaven-pines.kit.tar.sha256)
-mkdir -p web/public/scenery/greyhaven-pines.kit
-tar -xf "$bundle_dir/greyhaven-pines.kit.tar" -C web/public/scenery/greyhaven-pines.kit
+for release in greyhaven-pines greyhaven-forest-floor; do
+  archive="$release.kit.tar"
+  gh release download "$release" --repo moritzbrantner/asset-tooling \
+    --pattern "$archive" --pattern "$archive.sha256" --dir "$bundle_dir"
+  (cd "$bundle_dir" && sha256sum --check "$archive.sha256") || break
+  dest="web/public/scenery/$release.kit"
+  mkdir -p "$dest"
+  tar -xf "$bundle_dir/$archive" -C "$dest"
+done
 ```
 
 **Prepare assets** can rebuild the forest material from its Asset Tooling recipe. The local studio makes that producer's archive and recipe available for download. Saved workflows from the earlier grass-card preview migrate when opened. [Terrain producer](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/greyhaven-terrain.md)

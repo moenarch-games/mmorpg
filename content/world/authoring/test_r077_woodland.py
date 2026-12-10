@@ -7,6 +7,7 @@ import numpy as np
 import shapely
 
 from r077_conifers import CONIFER_KIT, SPECIES as CONIFER_SPECIES
+from r077_forest_floor import KIT as FLOOR_KIT, PIECES
 from r077_shrubs import KIT, SPECIES, shrub_habitat
 
 from r077_woodland import GROWN_VARIANTS, _crown_footprints, scatter_woodland, woodland_metadata
@@ -47,6 +48,89 @@ class WoodlandTests(unittest.TestCase):
         scene = TreePlacements()
         counts = scatter_woodland(scene, *self.args, np.random.default_rng(seed), self.clearings, **options)
         return scene.batches, woodland_metadata(counts)
+
+    def test_published_floor_replaces_ferns_without_reseeding_canopy(self):
+        surface, grid, workings, _ = self.args
+        x, _ = np.meshgrid(grid["x"], grid["z"])
+        grid["rain"] = np.where(x < 100, 1.0, 0.3)
+        grid["slope"][11:14, 8:11] = 38
+        meadow = shapely.box(102, 158, 116, 179)
+        house = (89, 39, 3)
+        path = ((71, 54), (95, 53), (119, 41))
+        dimensions = {
+            "fern": (1.2, 0.40, 0.65), "fern-large": (1.62, 0.84, 0.99),
+            "bracken": (2.67, 1.30, 1.28), "bluebells": (1.10, 0.43, 0.56),
+            "wood-anemone": (0.90, 0.18, 0.61), "mushrooms": (0.28, 0.10, 0.12),
+            "leaf-litter": (1.60, 0.019, 1.03),
+        }
+        bounds = {piece: {"min": [-width, 0.01 if piece == "leaf-litter" else -0.02, -depth],
+                          "max": [width, height, depth]}
+                  for piece, (width, height, depth) in dimensions.items()}
+        options = dict(conifer_share=45, meadow_reservation=meadow, extra_clearings=[house], extra_paths=[path])
+        legacy, legacy_meta = self.scatter(**options)
+        self.assertGreater(legacy_meta["understoryInstances"], 0)
+
+        def grow(budget):
+            placements = []
+            batches, actual = self.scatter(**options, forest_floor_bounds=bounds,
+                                           forest_floor_budget=budget, forest_floor_specimens=placements)
+            return batches, actual, placements
+
+        upgraded, meta, placements = grow(140)
+        self.assertEqual(len(placements), 140)
+        self.assertEqual(grow(140), (upgraded, meta, placements))
+        self.assertEqual(grow(30)[2], placements[:30])
+        self.assertEqual(meta["treeInstances"], legacy_meta["treeInstances"])
+        self.assertEqual(meta["understoryInstances"], 0)
+        self.assertEqual(meta["forestFloorInstances"], len(placements))
+        self.assertEqual(set(meta["forestFloorByType"]), set(PIECES))
+        self.assertEqual([item for item in legacy if not item[1].startswith("Understory ")],
+                         [item for item in upgraded if not item[1].startswith("Forest floor ")])
+        asset_batches = {(str(path), name) for path, name, _ in upgraded if path.parts[1] == FLOOR_KIT}
+        self.assertEqual(asset_batches, {(entry["path"], entry["node"]) for entry in placements
+                                         if entry["piece"] == "leaf-litter"} |
+                         {(entry["path"], entry["node"].rsplit(" / ", 1)[0]) for entry in placements
+                          if entry["piece"] != "leaf-litter"})
+
+        excluded = grid["road"] | grid["water"] | (grid["slope"] > 24)
+        squares = [shapely.box(ix * 10, iz * 10, (ix + 1) * 10, (iz + 1) * 10)
+                   for iz, ix in zip(*np.where(excluded))]
+        blocked = shapely.union_all(squares)
+        stems = {(row[0], row[2]): "conifer" if name.startswith("Conifer /") else "broadleaf"
+                 for _, name, rows in upgraded if not name.startswith("Forest floor ") for row in rows}
+        pockets = {}
+        for entry in placements:
+            px, py, pz = entry["position"]
+            point = shapely.Point(px, pz)
+            radius, size = entry["footprintRadius"], entry["scale"][0]
+            self.assertGreater(point.distance(blocked), radius)
+            self.assertGreater(point.distance(meadow), radius)
+            self.assertGreaterEqual(point.distance(shapely.LineString(path)), radius + 1.5)
+            self.assertGreaterEqual(abs(px - 95), radius + 3.2)
+            for cx, cz, protection in [house, *self.clearings, *(
+                    (work["x"], work["z"], work["radius"]) for work in workings)]:
+                self.assertGreaterEqual(np.hypot(px - cx, pz - cz), protection + radius)
+            stem = min(stems, key=lambda xz: np.hypot(px - xz[0], pz - xz[1]))
+            self.assertEqual(entry["habitat"], stems[stem])
+            piece = entry["piece"]
+            if piece == "mushrooms":
+                self.assertLessEqual(entry["stemDistance"], 1.75)
+            if piece in ("bluebells", "wood-anemone", "leaf-litter"):
+                self.assertEqual(stems[stem], "broadleaf")
+            if piece == "fern-large":
+                row, col, _, _ = surface.cell_position(px, pz)
+                self.assertTrue(surface.cover[row, col] == 4 or grid["rain"][row, col] == 1.)
+            if piece == "leaf-litter":
+                self.assertLessEqual(entry["supportError"], 0.012)
+                self.assertNotEqual(entry["rotation"][0], 0.)
+                self.assertAlmostEqual(py, surface.height_at(px, pz) - 0.004)
+            else:
+                self.assertLessEqual(entry["supportError"], min(0.30, bounds[piece]["max"][1] * size * 0.36))
+                self.assertAlmostEqual(py, surface.height_at(px, pz) - 0.02 * size)
+            pockets.setdefault(entry["patch"], []).append(entry)
+        self.assertGreater(sum(len(pocket) >= 3 for pocket in pockets.values()), 10)
+        self.assertTrue(all(len({entry["piece"] for entry in pocket}) == 1 for pocket in pockets.values()))
+        self.assertLess(np.median([entry["routeDistance"] for entry in placements]), 24)
 
     def test_pines_upgrade_only_original_conifers_with_stable_clearances(self):
         surface, grid, workings, _ = self.args
