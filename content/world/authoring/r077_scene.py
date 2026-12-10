@@ -12,7 +12,7 @@ import numpy as np
 import shapely
 
 from r077_glb import Geometry, Scene
-from r077_parameters import DEFAULT_MEADOW_BUDGET
+from r077_parameters import DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT
 from r077_surface import Surface
 from r077_tracks import TRACK_HALF_WIDTH, sample_hermite, track_taper
 from r077_shrubs import woodland_bush_radii
@@ -217,7 +217,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush", house_floor="earth", enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
                 grass_profile=None, conifer_share=25, fern_density=100, enable_grown_shrubs=False,
-                kitchen_garden=False, garden_beds=4):
+                kitchen_garden=False, garden_beds=4, hay_meadow=False,
+                haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE, mown_percent=DEFAULT_MOWN_PERCENT):
     """Export independently viewable GLB and counts from a candidate raster and site plan."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -247,6 +248,15 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         garden = place_garden(grid, land, surface, hamlet, garden_beds)
         hamlet_paths = [*hamlet_paths, garden["path"]]
         hamlet_clearings = [*hamlet_clearings, *garden_clearances(garden)]
+    meadow = None
+    wooded_paths, wooded_clearings = hamlet_paths, hamlet_clearings
+    if hay_meadow:
+        from r077_meadow import add_meadow, meadow_clearances, place_meadow
+
+        meadow = place_meadow(grid, land, surface, hamlet, garden, scale=meadow_size, count=haystacks)
+        meadow["mownPercent"] = mown_percent
+        wooded_paths = [*wooded_paths, meadow["path"]]
+        wooded_clearings = [*wooded_clearings, *meadow_clearances(meadow)]
     terrain_triangles = surface.add_terrain(scene, grid, [cave["terrainCutout"]], floors=floors)
     lane_samples = add_tracks(scene, surface, land["lanes"], land["connections"])
     if len(lane_samples):
@@ -264,10 +274,13 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         add_hamlet(scene, surface, hamlet)
     if garden:
         add_garden(scene, surface, garden)
+    if meadow:
+        add_meadow(scene, surface, meadow)
     for line in [*town["streets"], cave["path"], cave.get("summitPath", [])]:
         if line:
             lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
     hamlet_paths_xz = [np.asarray(path)[:, [0, 2]] for path in hamlet_paths]
+    wooded_paths_xz = [np.asarray(path)[:, [0, 2]] for path in wooded_paths]
     shrub_radii = woodland_bush_radii(public) if enable_grown_shrubs else None
     shrub_specimens = [] if enable_grown_shrubs else None
     grown_trees = []
@@ -276,17 +289,17 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              [*town["clearings"], *cave["clearings"]],
                              woodland_density=woodland_density, shrub_budget=shrub_budget,
                              conifer_share=conifer_share, fern_density=fern_density,
-                             extra_clearings=hamlet_clearings,
-                             extra_paths=hamlet_paths_xz, grown_trees=grown_trees if enable_grown_trees else None,
+                             extra_clearings=wooded_clearings,
+                             extra_paths=wooded_paths_xz, grown_trees=grown_trees if enable_grown_trees else None,
                              grown_radius=grown_radius, grown_specimens=grown_specimens,
                              shrub_radii=shrub_radii, shrub_specimens=shrub_specimens)
     from r077_kit import add_hill_scrub, add_kit
-    scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=hamlet_clearings, extra_paths=hamlet_paths)
+    scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=wooded_clearings, extra_paths=wooded_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
     from r077_verges import add_verges
     verges, field, grass = add_verges(scene, surface, grid, land, seed, budget=meadow_budget,
                                      profile=grass_profile, public=public,
-                                     extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz)
+                                     extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz, meadow=meadow)
     (out / "grass-field.json").write_text(json.dumps(field, separators=(",", ":"), allow_nan=False) + "\n")
     kit = scene.compose(out / "region.glb", public, asset_tooling)
     clips = {}
@@ -318,4 +331,6 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         "nodes": kit["nodes"],
         **({"hamlet": hamlet} if hamlet is not None else {}),
         **({"kitchenGarden": garden} if garden is not None else {}),
+        **({"hayMeadow": meadow} if meadow is not None else {}),
+        **({"meadowSamplesBySpecies": field["meadowSamplesBySpecies"]} if "meadowSamplesBySpecies" in field else {}),
     }
