@@ -107,8 +107,26 @@ impl WaterChannel {
 }
 
 impl WaterChannel {
+    /// Whether `(x, z)` lies within the half width of the centre line (its caps are round).
+    /// A point outside a segment's box grown by the half width is farther than that from the
+    /// segment, so it is passed over without the exact test (#1874): most lookups are of a
+    /// unit on dry land, far from every segment.
     #[must_use]
     pub fn contains(&self, x: i32, z: i32) -> bool {
+        let reach = i64::from(self.half_width).abs();
+        let (x, z) = (i64::from(x), i64::from(z));
+        self.points.windows(2).any(|p| {
+            let [ax, az] = p[0].map(i64::from);
+            let [bx, bz] = p[1].map(i64::from);
+            x >= ax.min(bx) - reach
+                && x <= ax.max(bx) + reach
+                && z >= az.min(bz) - reach
+                && z <= az.max(bz) + reach
+        }) && self.contains_exactly(x, z)
+    }
+
+    /// The exact test of [`Self::contains`] alone: every segment, in 128-bit integers.
+    fn contains_exactly(&self, x: i64, z: i64) -> bool {
         let radius = i128::from(self.half_width).pow(2);
         self.points.windows(2).any(|p| {
             let [ax, az] = p[0].map(i128::from);
@@ -153,6 +171,16 @@ impl WaterVolume {
         let dx = i128::from(x) - i128::from(self.centre[0]);
         let dz = i128::from(z) - i128::from(self.centre[1]);
         let (rx, rz) = (i128::from(self.radii[0]), i128::from(self.radii[1]));
+        // Outside the ellipse's box is outside the ellipse (#1874): with both radii non-zero
+        // one term alone already exceeds the right side.
+        if rx != 0 && rz != 0 && (dx.abs() > rx.abs() || dz.abs() > rz.abs()) {
+            return false;
+        }
+        Self::in_ellipse(dx, dz, rx, rz)
+    }
+
+    /// The exact ellipse test of [`Self::contains`] alone.
+    fn in_ellipse(dx: i128, dz: i128, rx: i128, rz: i128) -> bool {
         dx * dx * rz * rz + dz * dz * rx * rx <= rx * rx * rz * rz
     }
 
@@ -611,6 +639,66 @@ mod tests {
                 remaining: BREATH_REFILL_PER_TICK,
                 drowning: 0
             }
+        );
+    }
+
+    /// The exact maths alone, without the box test in front of it (#1874).
+    fn holds_exactly(water: &WaterVolume, x: i32, z: i32) -> bool {
+        match &water.channel {
+            Some(channel) => channel.contains_exactly(i64::from(x), i64::from(z)),
+            None => WaterVolume::in_ellipse(
+                i128::from(x) - i128::from(water.centre[0]),
+                i128::from(z) - i128::from(water.centre[1]),
+                i128::from(water.radii[0]),
+                i128::from(water.radii[1]),
+            ),
+        }
+    }
+
+    #[test]
+    fn the_box_test_never_changes_a_footprint_answer() {
+        let content = crate::greyhaven_vale::content();
+        let (mut inside, mut outside) = (0, 0);
+        for water in content.waters() {
+            // The footprint's own box, and as much again on every side.
+            let (xs, zs): (Vec<i32>, Vec<i32>) = match &water.channel {
+                Some(channel) => channel
+                    .points
+                    .iter()
+                    .map(|point| (point[0], point[1]))
+                    .unzip(),
+                None => (vec![water.centre[0]], vec![water.centre[1]]),
+            };
+            let reach = match &water.channel {
+                Some(channel) => [channel.half_width; 2],
+                None => water.radii,
+            };
+            let low = [
+                xs.iter().min().unwrap() - reach[0],
+                zs.iter().min().unwrap() - reach[1],
+            ];
+            let high = [
+                xs.iter().max().unwrap() + reach[0],
+                zs.iter().max().unwrap() + reach[1],
+            ];
+            let span = [high[0] - low[0], high[1] - low[1]];
+            for i in -24..=72 {
+                for j in -24..=72 {
+                    let x = low[0] + span[0] * i / 48;
+                    let z = low[1] + span[1] * j / 48;
+                    let held = holds_exactly(water, x, z);
+                    assert_eq!(water.contains(x, z), held, "{} at ({x}, {z})", water.name);
+                    if held {
+                        inside += 1;
+                    } else {
+                        outside += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            inside > 0 && outside > 0,
+            "{inside} inside, {outside} outside"
         );
     }
 
