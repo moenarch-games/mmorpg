@@ -17,6 +17,23 @@ const bundle = await Bun.build({ entrypoints: [join(import.meta.dir, 'view.ts')]
 const [entry] = bundle.outputs;
 if (!bundle.success || !entry) throw new Error(bundle.logs.join('\n'));
 const model = (await checked('region.glb')).toString('base64');
+const grass = await checkedGrass();
+async function checkedGrass() {
+  const wasmDir = join(import.meta.dir, '../../src/generated/mmorpg-wasm');
+  const module = Bun.file(join(wasmDir, 'mmorpg_wasm_bg.wasm'));
+  if (!await module.exists()) {
+    throw new Error('Production grass species unavailable. Run bun run build:wasm in web first.');
+  }
+  const { initSync, grassSpecies } = await import(join(wasmDir, 'mmorpg_wasm.js'));
+  initSync({ module: await module.arrayBuffer() });
+  const lutRoot = join(import.meta.dir, '../../node_modules/@moritzbrantner/three-lighting/src/luts');
+  const lut = async (name: string) => Buffer.from(await Bun.file(join(lutRoot, name)).arrayBuffer()).toString('base64');
+  return {
+    field: JSON.parse((await checked('grass-field.json')).toString()),
+    species: JSON.parse(grassSpecies()),
+    luts: { agx: await lut('AgX-default_contrast.ktx2'), tonyMcMapface: await lut('tony_mc_mapface.ktx2') },
+  };
+}
 const tracks = JSON.parse((await checked('tracks.json')).toString());
 const district = JSON.parse((await checked('district.json')).toString());
 const map = (await checked('region.png')).toString('base64');
@@ -37,7 +54,10 @@ const basis = {
   wasm: Buffer.from(await Bun.file(join(basisDir, 'basis_transcoder.wasm')).arrayBuffer()).toString('base64'),
 };
 const shell = await Bun.file(join(import.meta.dir, 'view.html')).text();
-const data = JSON.stringify({ candidate, tracks, district, model, clips, basis }).replaceAll('<', '\\u003c');
+const data = JSON.stringify({ candidate, tracks, district, model, clips, basis, grass }).replaceAll('<', '\\u003c');
+const lutLicenses = ['LICENSE-APACHE.bevy', 'LICENSE-MIT.bevy', 'LICENSE-MIT.tony-mc-mapface'];
+const lightingLicenses = await Promise.all(lutLicenses.map(name =>
+  Bun.file(join(import.meta.dir, '../../node_modules/@moritzbrantner/three-lighting/src/luts', name)).text()));
 const script = (await entry.text()).replaceAll('</script', '<\\/script');
 const license = await Bun.file(join(import.meta.dir, '../../node_modules/three/LICENSE')).text();
 await Bun.write(join(dir, 'explore.html'), shell.replace('<!-- application -->', () =>
@@ -45,4 +65,5 @@ await Bun.write(join(dir, 'explore.html'), shell.replace('<!-- application -->',
   .replace('<!-- workflow link -->', process.argv.includes('--workflow') ? '<a class="workflow-link" href="workflow.html">Edit generation workflow</a>' : '')
   .replace('MAP_IMAGE', () => 'data:image/png;base64,' + map)
   .replace('FIT_IMAGE', () => 'data:image/png;base64,' + fit)
-  .replace('<!-- license -->', () => license.replaceAll('&', '&amp;').replaceAll('<', '&lt;')));
+  .replace('Three.js license', 'Rendering licenses')
+  .replace('<!-- license -->', () => [license, ...lightingLicenses].join('\n\n').replaceAll('&', '&amp;').replaceAll('<', '&lt;')));
