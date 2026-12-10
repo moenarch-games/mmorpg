@@ -123,7 +123,10 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
             if (inputs[input]) {
               const { kind: planKind, gardenBeds, ...settings } = inputs[input];
               if (gardenBeds) Object.assign(parameters, { kitchenGarden: true, gardenBeds });
-              Object.assign(parameters, readR077NodeData(planKind, settings));
+              const plan = readR077NodeData(planKind, settings);
+              if (planKind !== 'r077.hayMeadow' || plan.hayMeadow) {
+                Object.assign(parameters, plan);
+              }
             }
           }
           let supportingAssets;

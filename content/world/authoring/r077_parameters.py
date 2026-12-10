@@ -9,6 +9,7 @@ GARDEN_BED_COUNTS = (2, 4, 6)
 HAYSTACK_COUNTS = range(1, 6)
 DEFAULT_HAYSTACKS = 3
 DEFAULT_MEADOW_SIZE = 1.0
+DEFAULT_MOWN_PERCENT = 40
 
 
 def relief_amplitude(argument):

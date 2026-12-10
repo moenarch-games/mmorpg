@@ -20,12 +20,26 @@ assert.equal(readR077NodeData('r077.garden', {}).bedPairs, 2);
 assert.throws(() => readR077NodeData('r077.garden', { bedPairs: 1.5 }), /Bed pairs/);
 assert.throws(() => compileWith(doc => { doc.nodes.find(n => n.id === 'hamlet').data.hamletSize = 0; }), /at least one hamlet house/);
 assert.equal(compileWith(() => {}).graph.nodes.length, fixture.document.nodes.length);
-assert.deepEqual(readR077NodeData('r077.hayMeadow', {}), { hayMeadow: true, haystacks: 3, meadowSize: 1 });
-assert.deepEqual(readR077NodeData('r077.hayMeadow', { hayMeadow: false }, { haystacks: 5, meadowSize: 1.4 }),
-  { hayMeadow: false, haystacks: 5, meadowSize: 1.4 });
+assert.deepEqual(readR077NodeData('r077.hayMeadow', {}), { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 });
+assert.deepEqual(readR077NodeData('r077.hayMeadow', { hayMeadow: false }, { haystacks: 5, meadowSize: 1.4, mownPercent: 0 }),
+  { hayMeadow: false, haystacks: 5, meadowSize: 1.4, mownPercent: 0 });
 assert.throws(() => readR077NodeData('r077.hayMeadow', { haystacks: 2.5 }), /Haystacks/);
 assert.throws(() => readR077NodeData('r077.hayMeadow', { meadowSize: 0.7 }), /Meadow size scale/);
 assert.throws(() => readR077NodeData('r077.hayMeadow', { hayMeadow: 'false' }), /Include hay meadow/);
+assert.throws(() => readR077NodeData('r077.hayMeadow', { mownPercent: 101 }), /Mown area/);
+assert.equal(readR077NodeData('r077.hayMeadow', { mownPercent: 100 }).mownPercent, 100);
+const beforeMownArea = compileWith(doc => {
+  const meadow = doc.nodes.find(node => node.kind === 'r077.hayMeadow');
+  meadow.inputs = meadow.inputs.filter(port => port.id !== 'mownPercent');
+  delete meadow.data.mownPercent;
+});
+const restoredMeadow = beforeMownArea.file.document.nodes.find(node => node.kind === 'r077.hayMeadow');
+assert.ok(restoredMeadow.inputs.some(port => port.id === 'mownPercent' && port.optional));
+assert.equal(readR077NodeData(restoredMeadow.kind, restoredMeadow.data).mownPercent, 40);
+assert.throws(() => compileWith(doc => {
+  doc.edges.push({ id: 'mown-area-number', sourceNodeId: 'meadow', sourcePortId: 'value',
+    targetNodeId: 'hay-meadow', targetPortId: 'mownPercent' });
+}), /Mown area/);
 const beforeHayMeadow = compileWith(doc => {
   doc.nodes = doc.nodes.filter(node => node.kind !== 'r077.hayMeadow');
   doc.edges = doc.edges.filter(edge => edge.id !== 'hay-meadow-to-dress');
