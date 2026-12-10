@@ -661,3 +661,26 @@ pub enum ZoneCommand {
     /// claimant, checked in the tick.
     ClaimDepthsDrop { run: u64, drop: u8 },
 }
+
+/// The authoritative feel a dev feel panel tunes live (#1763): the walk and the combat rules,
+/// while the panel set either. A client's local zones and its predictor retune to it
+/// ([`ZoneSimulation::retune`]) at the same tick boundary; network hosts never read it.
+#[must_use]
+pub fn live_tuning() -> Option<(WalkFeel, CombatRules)> {
+    (content::feel::live().is_some() || content::combat_feel::live().is_some())
+        .then(|| (movement_feel().walk, combat_feel().rules))
+}
+
+/// A dev feel panel's live movement and combat feel (#1763), `None` for the tuning file's. The
+/// presentation reads it at once; local zones and predictors retune to its authoritative part.
+pub fn set_live_feel(movement: Option<MovementFeel>, combat: Option<CombatFeel>) {
+    content::feel::set_live(movement);
+    content::combat_feel::set_live(combat);
+}
+
+/// The movement and combat feel files' text (#1763): what a feel panel starts from and saves
+/// over, the tuning loop's installed edit if any (#1591).
+#[must_use]
+pub fn feel_sources() -> (&'static str, &'static str) {
+    (content::feel::source(), content::combat_feel::source())
+}

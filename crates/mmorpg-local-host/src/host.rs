@@ -688,7 +688,24 @@ impl LocalZoneHost {
     /// directory answers the threshold and binds the run as it does for a network host
     /// (`mmorpg_control_plane::instance`), and the character moves by the same freeze, stage and
     /// activate, with no second authority to fence.
+    /// A dev feel panel's live tuning (#1763, [`mmorpg_core::live_tuning`]): every zone this host
+    /// keeps (the one played, the one away and the sandbox's home) plays the tick by it; the page's
+    /// prediction retunes to it at the same tick boundary. Nothing changes while no panel tunes.
+    fn follow_live_tuning(&mut self) {
+        let Some((walk, rules)) = mmorpg_core::live_tuning() else {
+            return;
+        };
+        let zones = std::iter::once(&mut self.zone)
+            .chain(self.away.as_mut())
+            .chain(self.sandbox.as_mut().map(|session| &mut session.home));
+        for zone in zones {
+            // A feel outside its bounds never reaches here: the panel parses it with the loaders.
+            let _ = zone.retune(walk, rules);
+        }
+    }
+
     pub fn tick(&mut self) -> Result<u64, LocalZoneError> {
+        self.follow_live_tuning();
         self.drive_partner()?;
         self.zone.advance_tick().map_err(LocalZoneError::Zone)?;
         self.record_depths().map_err(LocalZoneError::Zone)?;

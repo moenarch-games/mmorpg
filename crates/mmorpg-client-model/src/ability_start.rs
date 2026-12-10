@@ -162,6 +162,11 @@ impl AbilityStarts {
         }
     }
 
+    /// The zone's queue window changed (#1763, a dev feel panel's live tuning).
+    pub fn set_window(&mut self, window: u16) {
+        self.window = window;
+    }
+
     /// The client sent `command` under `sequence` after local tick `local`; an ability the zone
     /// would start begins predicted.
     pub fn sent(&mut self, sequence: u32, command: ZoneCommand, local: u64) {

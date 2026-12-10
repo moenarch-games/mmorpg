@@ -397,7 +397,7 @@ fn main() {
             other => panic!("unknown argument {other}; use --out PATH"),
         }
     }
-    let after = *mmorpg_core::movement_feel();
+    let after = mmorpg_core::movement_feel();
     let before = MovementFeel {
         camera: CameraFeel::RIGID,
         ..MovementFeel::INSTANT

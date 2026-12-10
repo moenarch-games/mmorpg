@@ -70,6 +70,19 @@ impl MovementPredictor {
         Ok(Self { zone, sequence: 0 })
     }
 
+    /// Predicts by `walk` and `rules` from now on, as the zone it predicts was retuned (#1763,
+    /// [`ZoneSimulation::retune`]). Returns whether anything changed.
+    ///
+    /// # Errors
+    /// When the walk or the rules are outside their bounds.
+    pub fn retune(
+        &mut self,
+        walk: sim_movement::Feel,
+        rules: crate::CombatRules,
+    ) -> Result<bool, ZoneError> {
+        self.zone.retune(walk, rules)
+    }
+
     /// Starts again from the zone's projection at `tick`: the own body's centre (units), its
     /// exact velocity (subunits per tick), facing and footing (#1763). Held movement intent stays as
     /// it was; the caller applies the movement the zone had acknowledged by then.

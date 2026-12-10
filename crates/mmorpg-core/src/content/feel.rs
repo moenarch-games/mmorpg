@@ -4,7 +4,7 @@
 //! part of the content revision); the drawn body's turn and the camera's follow are presentation
 //! only and stay out of the revision.
 
-use std::sync::LazyLock;
+use std::sync::{LazyLock, PoisonError, RwLock};
 
 use serde::Deserialize;
 
@@ -238,10 +238,33 @@ pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
 static FEEL: LazyLock<MovementFeel> =
     LazyLock::new(|| load(sources::active()).expect("committed movement feel is valid"));
 
-/// The movement feel every zone, predictor and client starts from.
+/// The dev feel panel's live movement feel (#1763), over the file's while set.
+static LIVE: RwLock<Option<MovementFeel>> = RwLock::new(None);
+
+/// The movement feel every zone, predictor and client starts from: the tuning file's, or while
+/// a dev feel panel tunes it live ([`set_live`]), the panel's. A zone keeps the feel its content
+/// was built with until it is retuned ([`crate::ZoneSimulation::retune`]).
 #[must_use]
-pub fn movement() -> &'static MovementFeel {
-    &FEEL
+pub fn movement() -> MovementFeel {
+    live().unwrap_or(*FEEL)
+}
+
+/// The movement feel a dev feel panel set, if any.
+#[must_use]
+pub fn live() -> Option<MovementFeel> {
+    *LIVE.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A dev feel panel's live movement feel (#1763), `None` to go back to the file's. Network hosts
+/// never set it: it is for a client's own local zones (the browser's local host and sandbox).
+pub fn set_live(feel: Option<MovementFeel>) {
+    *LIVE.write().unwrap_or_else(PoisonError::into_inner) = feel;
+}
+
+/// The tuning file's text: the compiled-in file, or the tuning loop's installed edit (#1591).
+#[must_use]
+pub fn source() -> &'static str {
+    sources::active().text(PATH, SOURCE)
 }
 
 /// A fingerprint of an authoritative feel for the content revision: an edit to the tuning file
