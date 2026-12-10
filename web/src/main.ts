@@ -105,6 +105,9 @@ const gameMenu = requireElement<HTMLDialogElement>("#game-menu");
 const gameMenuEntries = requireElement<HTMLElement>("#game-menu-entries");
 const resetCharacterButton = requireElement<HTMLButtonElement>("#game-menu-reset");
 const resetConfirmation = requireElement<HTMLElement>("#reset-character");
+// The HUD that shows for the whole session. A panel that shows only on demand (the party invite, Captain Thorn's loot)
+// stays its owner's: shown here, it stayed up empty when its owner had already read the session's first projection
+// (online, #1863).
 const worldUi = [...document.querySelectorAll<HTMLElement>("[data-world-ui]")];
 
 // A transparent canvas: the CSS sky shows through behind the world. Everything is lit and drawn through
