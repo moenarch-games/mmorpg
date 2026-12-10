@@ -26,7 +26,7 @@ class WorkflowWorkerTests(unittest.TestCase):
         dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": str(overlay),
                  "grownTrees": True, "settlementTreeBudget": 3, "grownShrubs": True, "shrubBudget": 20,
                  "coniferDetailBudget": 32, "broadleafDetailBudget": 128, "oldGrowthDetailReach": 220, "forestFloorBudget": 1200,
-                 "houseRoof": "slate", "houseAttachment": "side-porch",
+                 "houseRoof": "slate", "houseAttachment": "side-porch", "longhouseLength": "12m",
                  "houseEntry": "family", "houseFloor": "planks", "houseFoundation": "stepped", "furnishHouses": True,
                  "furnitureSeed": 8372, "woodlandGrassCover": 80, "hillsideGrassCover": 75}
         requests = [dress, layout, {**dress, "woodlandGrassCover": 101}, dress, {**layout, "reliefAmplitude": 9}, dress]
@@ -51,7 +51,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                                         hamlet_size=0, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
                                         garden_crop_seed=1402, hay_meadow=False, haystacks=3, haystack_source="published",
                                         meadow_size=1, mown_percent=40, house_form="mixed", house_seed=1402, house_roof="slate",
-                                        house_attachment="side-porch", house_entry="family", house_floor="planks",
+                                        house_attachment="side-porch", house_entry="family", house_floor="planks", longhouse_length="12m",
                                         house_foundation="stepped", furnish_houses=True, furniture_seed=8372,
                                         enable_grown_trees=True, settlement_tree_budget=3,
                                         enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,

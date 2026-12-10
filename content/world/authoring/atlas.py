@@ -2161,6 +2161,7 @@ def main() -> int:
     from r077_parameters import (
         DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
         GARDEN_BED_COUNTS, HAYSTACK_COUNTS, hamlet_size, hay_meadow_size_argument, meadow_budget,
+        DEFAULT_LONGHOUSE_LENGTH, LONGHOUSE_LENGTHS,
         broadleaf_detail_budget, conifer_detail_budget, forest_floor_budget, old_growth_detail_reach, percentage, quarry_cut_depth,
         relief_amplitude,
         settlement_tree_budget, shrub_budget, woodland_density,
@@ -2180,6 +2181,8 @@ def main() -> int:
     s.add_argument("--quarry-cut-depth", type=quarry_cut_depth, default=0.0,
                    help="maximum additional quarry excavation in metres (0–6)")
     s.add_argument("--house-form", choices=("mixed", "cottage", "longhouse", "gabled"), default="mixed")
+    s.add_argument("--longhouse-length", choices=LONGHOUSE_LENGTHS, default=DEFAULT_LONGHOUSE_LENGTH,
+                   help="nominal wall length of each longhouse, including in mixed hamlets")
     s.add_argument("--house-floor", choices=("earth", "planks"), default="earth")
     s.add_argument("--house-foundation", choices=("stock", "stepped"), default="stock")
     s.add_argument("--furnish-houses", action="store_true", help="fit the rebuilt cottage furniture to planked houses")

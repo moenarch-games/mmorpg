@@ -11,6 +11,7 @@ from check_r077_foundations import check_house_foundations, same_footing_family
 from check_r077_furnish import COTTAGE_SCENES, check_house_furniture
 from r077_house import (DEFAULT_HOUSE_SEED, FLOOR_TILE, HOUSE_FOUNDATIONS, PORCH_PREFIX, door_open_angle, house_parts, house_requests,
                         plan_houses, resolved_house_entry, select_house_forms)
+from r077_parameters import DEFAULT_LONGHOUSE_LENGTH, longhouse_metres
 
 
 def check_access(hamlet, tracks):
@@ -286,9 +287,17 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
         [part["position"][0], part["position"][2]] for part in house["parts"]
         if "foundation" in part["path"] and "chimney" not in part["path"] and not part["name"].startswith(PORCH_PREFIX)
     ])) for house in houses}
+    length = parameters.get("longhouseLength", DEFAULT_LONGHOUSE_LENGTH)
+    metres = longhouse_metres(length)
+    for house in houses:
+        if house["houseForm"] == "longhouse":
+            wall_centres = expected[house["node"]][2]
+            if len(wall_centres) == 0 or abs(np.ptp(wall_centres[:, 0]) - metres) > 1e-6:
+                raise ValueError(f"{house['node']} foundation width disagrees with the {metres} m longhouse")
     if asset_tooling and "houseRoof" in parameters:
         plans = plan_houses(asset_tooling, house_requests(parameters.get("houseForm", "mixed"), seed, requested,
-                                                           parameters["houseRoof"], attachment, profile, floor))
+                                                           parameters["houseRoof"], attachment, profile, floor,
+                                                           longhouse_length=length))
         for house, plan in zip(houses, plans):
             # Without the source kit, the geometry checks below independently prove the leaf is open.
             angle = door_open_angle(public) if public else 0

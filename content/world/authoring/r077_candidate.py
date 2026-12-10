@@ -13,6 +13,7 @@ import atlas_gis
 from r077_groundcover import GrassProfile
 from r077_parameters import (
     DEFAULT_CROP_SEED, DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
+    DEFAULT_LONGHOUSE_LENGTH,
 )
 
 
@@ -293,6 +294,7 @@ def prepare_candidate(works_seed, relief_amplitude, public, *, quarry_cut_depth=
 def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget, *,
                       hamlet_size=0, woodland_density=100, shrub_budget=0, settlement_tree_budget=0,
                       house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush",
+                      longhouse_length=DEFAULT_LONGHOUSE_LENGTH,
                       house_floor="earth", house_foundation="stock", furnish_houses=False, furniture_seed=0, enable_grown_trees=False,
                       fenced_yards=True, include_tower=True, include_hut=True,
                       grass_profile=GrassProfile(), conifer_share=25, conifer_budget=0, broadleaf_budget=0,
@@ -315,6 +317,7 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         scene = build_scene(shaped, land, vegetation_seed, stage, public, asset_tooling, meadow_budget=meadow_budget,
                             hamlet_size=hamlet_size, woodland_density=woodland_density, shrub_budget=shrub_budget,
                             house_form=house_form, house_seed=house_seed, house_roof=house_roof, house_attachment=house_attachment, house_entry=house_entry,
+                            longhouse_length=longhouse_length,
                             house_floor=house_floor, house_foundation=house_foundation, furnish_houses=furnish_houses,
                             furniture_seed=furniture_seed,
                             enable_grown_trees=enable_grown_trees, settlement_tree_budget=settlement_tree_budget,
@@ -348,6 +351,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
             parameters["meadowBudget"] = meadow_budget
         if hamlet_size:
             parameters.update(hamletSize=hamlet_size, houseForm=house_form, houseSeed=house_seed, houseRoof=house_roof)
+            if longhouse_length != DEFAULT_LONGHOUSE_LENGTH:
+                parameters["longhouseLength"] = longhouse_length
             if house_attachment != "none":
                 parameters["houseAttachment"] = house_attachment
             if house_entry != "flush":
@@ -428,6 +433,7 @@ def build_candidate(args):
     report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget,
                                hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,
                                house_form=args.house_form, house_seed=args.house_seed, house_roof=args.house_roof, house_attachment=args.house_attachment, house_entry=args.house_entry,
+                               longhouse_length=args.longhouse_length,
                                house_floor=args.house_floor, house_foundation=args.house_foundation,
                                furnish_houses=args.furnish_houses,
                                furniture_seed=args.furniture_seed,

@@ -25,6 +25,16 @@ FOOTPRINTS = {
 
 
 class FurnishTest(unittest.TestCase):
+    def test_longhouse_offset_entry_can_turn_past_the_open_door(self):
+        floor = box(-5.68, -3.18, 5.68, 3.18)
+        open_leaf = box(2.355, 2.224, 2.5, 3.39)
+        threshold = (3, 3.5)
+        sweep = Point(2.42, 3.38).buffer(1.18)
+        parts = fit_cottage_furniture(floor, threshold, sweep, [(5.68, 0)], FOOTPRINTS, 38, open_leaf=open_leaf)
+        hulls = [affinity.translate(affinity.rotate(FOOTPRINTS[part["asset"]], -degrees(part["yaw"]), origin=(0, 0)),
+                                    *part["position"]) for part in parts]
+        check_room_access(floor, threshold, (0, -1), [open_leaf, *hulls], [Point(part["access"]) for part in parts])
+
     def test_independent_route_check_rejects_a_blocked_aid_and_closed_entry(self):
         floor = box(0, 0, 6, 6)
         target = [Point(5, 1)]
@@ -32,7 +42,7 @@ class FurnishTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unreachable"):
             check_room_access(floor, (3, 6), (0, -1), [box(4, 0, 4.1, 6)], target)
         with self.assertRaisesRegex(ValueError, "entrance"):
-            check_room_access(floor, (3, 6), (0, -1), [box(2.4, 4.5, 3.6, 5)], target)
+            check_room_access(floor, (3, 6), (0, -1), [box(0, 4.5, 6, 5)], target)
 
     def assert_reachable_furniture(self, room, threshold, sweep, placements):
         self.assertEqual({placement["asset"] for placement in placements}, FOOTPRINTS.keys())

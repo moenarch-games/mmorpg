@@ -21,6 +21,14 @@ MAX_HILLSIDE_GRASS_SOURCES = 12000
 MAX_WOODLAND_GRASS_GRADE = 0.68
 WOODLAND_GRASS_REACH = 30.0
 MAX_HAMLET_FOOTING = 1.50
+LONGHOUSE_LENGTHS = {"8m": 8, "10m": 10, "12m": 12}
+DEFAULT_LONGHOUSE_LENGTH = "10m"
+
+
+def longhouse_metres(value):
+    if not isinstance(value, str) or value not in LONGHOUSE_LENGTHS:
+        raise ValueError("Choose a longhouse length of 8, 10 or 12 metres")
+    return LONGHOUSE_LENGTHS[value]
 
 
 def relief_amplitude(argument):

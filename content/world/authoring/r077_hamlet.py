@@ -27,7 +27,7 @@ from r077_house import (
     outpost_descriptor,
     select_house_forms,
 )
-from r077_parameters import MAX_HAMLET_FOOTING
+from r077_parameters import DEFAULT_LONGHOUSE_LENGTH, MAX_HAMLET_FOOTING
 from r077_town import OUTPOST_RECIPES, _building_parts, _height, _perimeter, _rotation, _spaced, _street, _world
 from r077_tracks import TRACK_HALF_WIDTH, _dry_region
 
@@ -47,11 +47,12 @@ def _position(surface, point):
     return [float(x), float(surface.height_at(x, z)), float(z)]
 
 
-def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, house_attachment,
+def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, house_attachment, longhouse_length,
            house_entry, house_floor, furnish_houses, furniture_seed, include_tower, include_hut, measured):
     plans = []
     forms = select_house_forms(house_form, house_seed, size)
-    planned = plan_houses(asset_tooling, house_requests(house_form, house_seed, size, house_roof, house_attachment, house_entry, house_floor))
+    planned = plan_houses(asset_tooling, house_requests(house_form, house_seed, size, house_roof, house_attachment,
+                                                       house_entry, house_floor, longhouse_length=longhouse_length))
     open_angle = door_open_angle(public) if planned else 0
     if planned and house_floor == "planks" and not (Path(public) / FLOOR_TILE).is_file():
         raise ValueError("Stage Asset Tooling's outpost-floor.kit under buildings in the public directory for planked houses")
@@ -258,7 +259,7 @@ def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans, *, steppe
 def hamlet_plans(grid, land, surface, size, *, public, asset_tooling, fenced_yards=True, include_tower=True, include_hut=True,
                  house_form="mixed", house_seed=DEFAULT_HOUSE_SEED, house_roof="family", house_attachment="none",
                  house_entry="flush", house_floor="earth", house_foundation="stock", furnish_houses=False,
-                 furniture_seed=0):
+                 furniture_seed=0, longhouse_length=DEFAULT_LONGHOUSE_LENGTH):
     """Yield fitted roadside house lots in score order for dependent plots to evaluate."""
     if house_foundation not in HOUSE_FOUNDATIONS:
         raise ValueError(f"Unknown house foundation {house_foundation}")
@@ -269,7 +270,7 @@ def hamlet_plans(grid, land, surface, size, *, public, asset_tooling, fenced_yar
     stepped = house_foundation == "stepped"
     measured = {}
     plans = list(_plans(size, public, asset_tooling, house_form, house_seed, house_roof,
-                        house_attachment, house_entry, house_floor, furnish_houses, furniture_seed,
+                        house_attachment, longhouse_length, house_entry, house_floor, furnish_houses, furniture_seed,
                         include_tower, include_hut, measured))
     district = land["district"]
     town, cave = district["town"], district["cave"]

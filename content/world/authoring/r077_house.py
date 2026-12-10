@@ -3,13 +3,15 @@
 import json
 from hashlib import sha256
 import subprocess
-from math import pi
+from math import degrees, pi
 from pathlib import Path
 
 import numpy as np
 import shapely
+from shapely import affinity
 
 from r077_glb import Scene
+from r077_parameters import DEFAULT_LONGHOUSE_LENGTH, longhouse_metres
 from r077_settlement_props import COTTAGE_FURNITURE, settlement_prop_model
 from r077_town import _rotation, _world
 
@@ -65,18 +67,20 @@ def resolved_house_entry(family, selection):
     return selection
 
 
-def house_requests(form, seed, size, roof="family", attachment="none", entry="flush", floor="earth"):
+def house_requests(form, seed, size, roof="family", attachment="none", entry="flush", floor="earth", *,
+                   longhouse_length=DEFAULT_LONGHOUSE_LENGTH):
     if roof not in {"family", "shingle", "slate"}:
         raise ValueError(f"Unknown house roof {roof}")
     if attachment not in HOUSE_ATTACHMENTS:
         raise ValueError(f"Unknown house attachment {attachment}")
     if floor not in HOUSE_FLOORS:
         raise ValueError(f"Unknown house floor {floor}")
+    length = longhouse_metres(longhouse_length)
     requests = []
     for i, family in enumerate(select_house_forms(form, seed, size), 1):
         settings = {
             "cottage": {"length": 6, "span": 6, "roofline": "eaves-front", "elevations.left": {"windows": 0}, "chimney": "left"},
-            "longhouse": {"length": 10, "span": 7, "roofline": "eaves-front"},
+            "longhouse": {"length": length, "span": 7, "roofline": "eaves-front"},
             "gabled": {"length": 8, "span": 6, "roofline": "gable-front", "chimney": "back"},
         }[family].copy()
         settings["roof"] = ("slate" if family == "gabled" else "shingle") if roof == "family" else roof
@@ -179,10 +183,11 @@ def furnish_cottage(public, parts, floor, seed, cache):
     leaf_radius = np.linalg.norm(np.asarray(leaf_outline.exterior.coords), axis=1).max()
     hinge = np.asarray(leaf["position"])[[0, 2]]
     sweep = shapely.Point(hinge).buffer(leaf_radius + 0.02, quad_segs=16)
+    open_leaf = affinity.translate(affinity.rotate(leaf_outline, -degrees(leaf["yaw"]), origin=(0, 0)), *hinge)
     windows = [np.asarray(part["position"])[[0, 2]] for part in parts if "/outpost.kit.wall-window/" in part["path"]]
     threshold = np.asarray(floor["threshold"])[[0, 2]]
     furniture = fit_cottage_furniture(shapely.Polygon(floor["outline"]), threshold, sweep, windows,
-                                      {kind: hull for kind, (hull, _) in measured.items()}, seed)
+                                      {kind: hull for kind, (hull, _) in measured.items()}, seed, open_leaf=open_leaf)
     fitted = []
     for row in furniture:
         kind = row["asset"]

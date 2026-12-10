@@ -127,6 +127,10 @@ try {
   await offline.getByRole("button", { name: "Plan the hamlet", exact: true }).click();
   const hamletSize = offline.getByLabel("Hamlet size *", { exact: true });
   assert.equal(await hamletSize.inputValue(), "2");
+  const longhouseLength = offline.getByLabel("Longhouse length *", { exact: true });
+  assert.match(await longhouseLength.innerText(), /10 m · Five bays/);
+  await longhouseLength.click();
+  await offline.getByRole("option", { name: "12 m · Six bays", exact: true }).click();
   const tower = offline.getByLabel("Include tower", { exact: true });
   assert.equal(await tower.getAttribute("aria-checked"), "true");
   await tower.click();
@@ -211,6 +215,7 @@ try {
   assert.deepEqual(file.document.nodes.find((node: { id: string }) => node.id === "hamlet").data, {
     hamletSize: 3,
     houseForm: "mixed",
+    longhouseLength: "12m",
     houseRoof: "slate",
     houseAttachment: "none",
     houseEntry: "recessed",
