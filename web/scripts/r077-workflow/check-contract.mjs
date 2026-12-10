@@ -16,6 +16,13 @@ function compileWith(edit) {
   return compileDocument(JSON.stringify(file), tools);
 }
 
+const woodland = fixture.document.nodes.find(node => node.kind === 'r077.woodland');
+const { settlementTreeBudget, ...oldWoodland } = woodland.data;
+assert.ok(settlementTreeBudget > 0);
+assert.equal(readR077NodeData(woodland.kind, oldWoodland).settlementTreeBudget, 0);
+for (const value of [-1, 0.5, 17]) {
+  assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, settlementTreeBudget: value }), /Grown trees per occupied place/);
+}
 assert.equal(readR077NodeData('r077.garden', {}).bedPairs, 2);
 assert.throws(() => readR077NodeData('r077.garden', { bedPairs: 1.5 }), /Bed pairs/);
 assert.throws(() => readR077NodeData('r077.garden', { cropSeed: -1 }), /Crop seed/);

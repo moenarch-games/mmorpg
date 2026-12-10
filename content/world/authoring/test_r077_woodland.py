@@ -8,7 +8,7 @@ import shapely
 
 from r077_shrubs import KIT, SPECIES, shrub_habitat
 
-from r077_woodland import scatter_woodland, woodland_metadata
+from r077_woodland import GROWN_VARIANTS, _crown_footprints, scatter_woodland, woodland_metadata
 from r077_surface import Surface
 
 
@@ -42,9 +42,9 @@ class WoodlandTests(unittest.TestCase):
         self.args = (surface, grid, workings, track)
         self.clearings = clearing
 
-    def scatter(self, **options):
+    def scatter(self, *, seed=70, **options):
         scene = TreePlacements()
-        counts = scatter_woodland(scene, *self.args, np.random.default_rng(70), self.clearings, **options)
+        counts = scatter_woodland(scene, *self.args, np.random.default_rng(seed), self.clearings, **options)
         return scene.batches, woodland_metadata(counts)
 
     def test_local_field_clearing_does_not_replace_shrubs_on_other_hills(self):
@@ -134,6 +134,96 @@ class WoodlandTests(unittest.TestCase):
         self.assertEqual(scene.batches, replay.batches)
         self.assertEqual([batch for batch in baseline if batch[1].startswith("Understory ")],
                          [batch for batch in scene.batches if batch[1].startswith("Understory ")])
+
+
+    def test_occupied_margin_promotes_clear_broadleaf_cards_without_reseeding_other_trees(self):
+        hamlet = shapely.box(63, 107, 73, 117)
+        meadow = shapely.box(115, 67, 125, 77)
+        features = {"hamlet": (hamlet, shapely.Point(68, 112)),
+                    "hayMeadow": (meadow, shapely.Point(120, 72))}
+        specimens = {variant: {"crownRadius": 11.5 if variant.startswith("oak") else 6.0}
+                     for variant in GROWN_VARIANTS}
+        legacy, _ = self.scatter(meadow_reservation=meadow)
+        baseline = {tuple(row[:3]): (path, name, row) for path, name, rows in legacy
+                    for row in rows if not name.startswith("Understory")}
+        before, after = [], []
+        self.scatter(grown_trees=before, grown_specimens=specimens, settlement_tree_budget=3,
+                     settlement_features={"hamlet": features["hamlet"]})
+        scene, counts = self.scatter(grown_trees=after, grown_specimens=specimens, settlement_tree_budget=3,
+                                     settlement_features=features, meadow_reservation=meadow)
+        self.assertEqual(self.scatter(grown_trees=[], grown_specimens=specimens, settlement_tree_budget=3,
+                                      settlement_features=features, meadow_reservation=meadow), (scene, counts))
+        hamlet_before = [tree for tree in before if "hamlet" in tree.get("settlementFeatures", ())]
+        hamlet_after = [tree for tree in after if "hamlet" in tree.get("settlementFeatures", ())]
+        self.assertEqual(len(hamlet_before), 3)
+        self.assertEqual(hamlet_before, hamlet_after)
+        stand_after = [tree for tree in after if tree["inspectionStand"]]
+        self.assertEqual(stand_after, [tree for tree in before if tree["inspectionStand"]
+                                       and meadow.distance(shapely.Point(tree["position"][0], tree["position"][2]))
+                                       > 11.5 * tree["scale"][0]])
+        meadow_trees = [tree for tree in after if "hayMeadow" in tree.get("settlementFeatures", ())]
+        self.assertEqual(len(meadow_trees), 3)
+        self.assertEqual(len({tuple(tree["position"]) for tree in after}), len(after))
+
+        rendered = {tuple(row[:3]): (path, name, row) for path, name, rows in scene
+                    for row in rows if not name.startswith("Understory")}
+        disabled = []
+        off_scene, _ = self.scatter(grown_trees=disabled, grown_specimens=specimens,
+                                    settlement_features=features, meadow_reservation=meadow)
+        before_rendered = {tuple(row[:3]): (path, name, row) for path, name, rows in off_scene
+                           for row in rows if not name.startswith("Understory")}
+        self.assertEqual(before_rendered.keys(), rendered.keys())
+        for position, old in before_rendered.items():
+            point = shapely.Point(position[0], position[2])
+            if min(hamlet.distance(point), meadow.distance(point)) > 30:
+                self.assertEqual(rendered[position], old)
+        promoted_cards = 0
+        for tree in [*hamlet_after, *meadow_trees]:
+            position = tuple(tree["position"])
+            old_path, name, row = baseline[position]
+            self.assertTrue(name.startswith("Broadleaf /"))
+            self.assertEqual(tree["yaw"], row[3])
+            self.assertEqual(tree["scale"], [row[4]] * 3)
+            self.assertEqual(rendered[position][2][3:], [tree["yaw"], *tree["scale"]])
+            self.assertFalse(tree["inspectionStand"])
+            self.assertTrue(tree["path"].endswith("/lod1.gltf"))
+            variant = tree["model"].split(".")[-1]
+            point = shapely.Point(position[0], position[2])
+            self.assertGreater(min(hamlet.distance(point), meadow.distance(point)),
+                               specimens[variant]["crownRadius"] * row[4])
+            if old_path.stem == "cards" and min(hamlet.distance(point), meadow.distance(point)) < 11.5 * row[4]:
+                self.assertEqual(tree["species"], "beech")
+                promoted_cards += 1
+        self.assertGreater(promoted_cards, 0)
+        self.assertFalse(any("settlementFeatures" in tree for tree in disabled))
+        conifer_only = []
+        self.scatter(grown_trees=conifer_only, grown_specimens=specimens, conifer_share=100,
+                     settlement_tree_budget=3, settlement_features=features, meadow_reservation=meadow)
+        self.assertEqual(conifer_only, [])
+
+    def test_settlement_budget_keeps_original_stand_and_sampled_forest_across_seeds(self):
+        for seed in (70, 71, 72):
+            with self.subTest(seed=seed):
+                unrestricted = []
+                self.scatter(seed=seed, grown_trees=unrestricted)
+                x, _, z = next(tree["position"] for tree in unrestricted if tree["inspectionStand"])
+                occupied = shapely.Point(x, z).buffer(4)
+                options = {"extra_clearings": [(x, z, 4)], "settlement_features": {
+                    "hamlet": (occupied, shapely.Point(x, z))}}
+                baseline, promoted = [], []
+                self.scatter(seed=seed, grown_trees=baseline, **options)
+                self.scatter(seed=seed, grown_trees=promoted, settlement_tree_budget=8, **options)
+                self.assertNotEqual(baseline, unrestricted)
+                self.assertEqual(baseline, [tree for tree in promoted if "settlementFeatures" not in tree])
+                self.assertFalse({tuple(tree["position"]) for tree in baseline} &
+                                 {tuple(tree["position"]) for tree in promoted if "settlementFeatures" in tree})
+                self.assertGreater(len(promoted), len(baseline))
+
+    def test_crown_footprint_uses_yaw_to_fit_anisotropic_bounds(self):
+        stems = np.array([[0, 0, 0, 0, 1, 1, 1], [0, 0, 0, np.pi / 2, 1, 1, 1]])
+        crowns = _crown_footprints(stems, ([-2, -1], [6, 1]))
+        self.assertEqual(shapely.intersects(crowns, shapely.box(3, -2, 4, 2)).tolist(), [True, False])
+        self.assertEqual(shapely.intersects(crowns, shapely.box(.2, -.5, .5, .5)).tolist(), [True, True])
 
     def test_canopy_density_is_an_exact_nested_subset(self):
         full, baseline = self.scatter()

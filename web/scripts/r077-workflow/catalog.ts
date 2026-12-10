@@ -81,6 +81,7 @@ export type R077NodeData = {
   };
   "r077.woodland": {
     woodlandDensity: number;
+    settlementTreeBudget: number;
     shrubBudget: number;
     coniferShare: number;
     fernDensity: number;
@@ -104,6 +105,7 @@ export const r077GroundcoverDefaults = {
 export const r077UnwiredDressTools = {
   hamletSize: 0,
   woodlandDensity: 100,
+  settlementTreeBudget: 0,
   shrubBudget: 0,
   coniferShare: 25,
   fernDensity: 100,
@@ -126,6 +128,7 @@ const defaults: R077NodeData = {
   "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
+    settlementTreeBudget: r077UnwiredDressTools.settlementTreeBudget,
     shrubBudget: 160,
     coniferShare: r077UnwiredDressTools.coniferShare,
     fernDensity: r077UnwiredDressTools.fernDensity,
@@ -144,6 +147,7 @@ const maxMeadowSize = 1.4;
 const maxHamletSize = 3;
 const maxWoodlandDensity = 150;
 const maxShrubBudget = 400;
+const maxSettlementTreeBudget = 16;
 const maxGrassDensity = 2;
 const minGrassPatchScale = 0.5;
 const maxGrassPatchScale = 1.5;
@@ -416,6 +420,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "100% keeps the original woodland population. Higher values add trees at suitable sites.",
       ),
       numberField(
+        "settlementTreeBudget",
+        "Grown trees per occupied place",
+        defaults["r077.woodland"].settlementTreeBudget,
+        maxSettlementTreeBudget,
+        "Use grown oak and beech around the hamlet, garden and hay meadow where their crowns fit. Requires Grow oak and beech.",
+      ),
+      numberField(
         "shrubBudget",
         "Shrub budget",
         defaults["r077.woodland"].shrubBudget,
@@ -652,6 +663,7 @@ const decoders: {
       maxWoodlandDensity,
       true,
     ),
+    settlementTreeBudget: numberValue(data.settlementTreeBudget, "Grown trees per occupied place", maxSettlementTreeBudget, true),
     shrubBudget: numberValue(data.shrubBudget, "Shrub budget", maxShrubBudget, true),
     coniferShare: numberValue(data.coniferShare, "Conifer share", 100, true),
     fernDensity: numberValue(data.fernDensity, "Fern density", 100, true),

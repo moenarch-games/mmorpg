@@ -12,7 +12,7 @@ from r077_groundcover import GrassProfile
 from r077_parameters import (
     DEFAULT_CROP_SEED, DEFAULT_HAYSTACKS, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, crop_seed, hamlet_size,
     hay_meadow_size, haystack_count,
-    kitchen_garden_beds, meadow_budget, percentage, relief_amplitude, settlement_prop_source, shrub_budget, woodland_density,
+    kitchen_garden_beds, meadow_budget, percentage, relief_amplitude, settlement_prop_source, settlement_tree_budget, shrub_budget, woodland_density,
 )
 
 
@@ -80,6 +80,7 @@ def serve(args, requests, responses):
                                            enable_grown_trees=_include(request, "grownTrees", False),
                                            enable_grown_shrubs=_include(request, "grownShrubs", False),
                                            woodland_density=woodland_density(str(request.get("woodlandDensity", 100))),
+                                           settlement_tree_budget=settlement_tree_budget(str(request.get("settlementTreeBudget", 0))),
                                            shrub_budget=shrub_budget(str(request.get("shrubBudget", 0))),
                                            fenced_yards=_include(request, "fencedYards"),
                                            include_tower=_include(request, "includeTower"),

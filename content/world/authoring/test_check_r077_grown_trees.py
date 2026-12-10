@@ -82,6 +82,32 @@ class GrownTreesCheck(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "protected surface"):
             self.check()
 
+    def test_partial_crown_over_meadow_fails_even_with_stem_outside(self):
+        self.report["scene"]["hayMeadow"] = {"footprint": [[2, -1], [3, -1], [3, 1], [2, 1]]}
+        self.check()
+        self.scene.vertices[1, 0] = 2.5
+        with self.assertRaisesRegex(ValueError, "over the hay meadow"):
+            self.check()
+
+    def test_duplicate_stem_and_collapsed_scale_fail(self):
+        self.report["scene"]["grownTrees"].append(dict(self.item, yaw=1.5))
+        with self.assertRaisesRegex(ValueError, "same stem"):
+            self.check()
+        self.report["scene"]["grownTrees"].pop()
+        self.item["scale"] = [1, 0, 1]
+        with self.assertRaisesRegex(ValueError, "transform"):
+            self.check()
+
+    def test_feature_must_exist_and_claim_must_fit_budget(self):
+        self.item["settlementFeatures"] = ["hamlet"]
+        with self.assertRaisesRegex(ValueError, "occupied place"):
+            self.check()
+        self.report["scene"]["hamlet"] = {"structures": [{"id": "house-01"}]}
+        with self.assertRaisesRegex(ValueError, "budget"):
+            self.check()
+        self.report["parameters"] = {"settlementTreeBudget": 1}
+        self.check()
+
     def test_receipt_species_and_count_corruption_fail(self):
         self.item["species"] = "beech"
         with self.assertRaisesRegex(ValueError, "receipt"):

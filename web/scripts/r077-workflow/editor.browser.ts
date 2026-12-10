@@ -163,6 +163,8 @@ try {
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Plan the woodland", exact: true }).click();
   assert.equal(await offline.getByLabel("Shrub budget *", { exact: true }).inputValue(), "160");
+  const localTrees = offline.getByLabel("Grown trees per occupied place *", { exact: true });
+  await localTrees.fill("3");
   const density = offline.getByLabel("Woodland density (%) *", { exact: true });
   assert.equal(await density.inputValue(), "100");
   await density.fill("150");
@@ -211,6 +213,7 @@ try {
     includeTower: false,
     includeHut: true,
   });
+  assert.equal(file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.settlementTreeBudget, 3);
   assert.equal(
     file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.woodlandDensity,
     150,

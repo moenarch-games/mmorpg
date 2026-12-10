@@ -2161,7 +2161,7 @@ def main() -> int:
     from r077_parameters import (
         DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
         GARDEN_BED_COUNTS, HAYSTACK_COUNTS, hamlet_size, hay_meadow_size_argument, meadow_budget,
-        percentage, relief_amplitude, shrub_budget, woodland_density,
+        percentage, relief_amplitude, settlement_tree_budget, shrub_budget, woodland_density,
     )
 
     s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
@@ -2194,6 +2194,8 @@ def main() -> int:
     s.add_argument("--include-hut", action=argparse.BooleanOptionalAction, default=True, help="add the working hut")
     s.add_argument("--woodland-density", type=woodland_density, default=100, help="canopy density percentage (0–150, 100 keeps the original population)")
     s.add_argument("--grown-shrubs", action="store_true", help="use shrubs from the staged woodland bushes kit")
+    s.add_argument("--settlement-tree-budget", type=settlement_tree_budget, default=0,
+                   help="maximum additional grown broadleaves per occupied place with --grown-trees (0–16)")
     s.add_argument("--shrub-budget", type=shrub_budget, default=0, help="maximum additional woodland-edge bushes (0–400)")
     s.add_argument("--conifer-share", type=percentage, default=25, help="conifer percentage threshold in mixed woodland")
     s.add_argument("--fern-density", type=percentage, default=100, help="percentage of fern patches to keep")
