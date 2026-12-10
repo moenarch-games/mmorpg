@@ -19,10 +19,10 @@ export type R077NodeKind = (typeof r077NodeKinds)[number];
 
 const grassMixOptions = [
   { value: "habitat", label: "Match habitat" },
-  { value: "short", label: "Short turf" },
-  { value: "tall", label: "Tall grass" },
-  { value: "dry", label: "Dry grass" },
-  { value: "clumps", label: "Grass clumps" },
+  { value: "short", label: "Short blades" },
+  { value: "tall", label: "Tall blades" },
+  { value: "dry", label: "Dry-site blades" },
+  { value: "clumps", label: "Clumping blades" },
 ] as const;
 
 export type R077NodeData = {
@@ -30,9 +30,6 @@ export type R077NodeData = {
   "r077.assets": {
     forestNormalScale: number;
     terrainMaterial: "published" | "rebuild";
-    meadowKit: "published" | "rebuild";
-    grassTallHeightScale: number;
-    grassDryness: number;
   };
   "r077.dress": { vegetationSeed: number; meadowBudget: number };
   "r077.verify": Record<string, never>;
@@ -79,9 +76,6 @@ const defaults: R077NodeData = {
   "r077.assets": {
     forestNormalScale: 1,
     terrainMaterial: "published",
-    meadowKit: "published",
-    grassTallHeightScale: 1,
-    grassDryness: 0,
   },
   "r077.dress": { vegetationSeed: 733177, meadowBudget: 3200 },
   "r077.verify": {},
@@ -199,10 +193,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     category: "Region",
     data: defaults["r077.assets"],
     outputs: [port("assets")],
-    inputs: [
-      inputNumber("forestNormalScale", "Forest normal scale"),
-      inputNumber("grassTallHeightScale", "Tall grass height scale"),
-    ],
+    inputs: [inputNumber("forestNormalScale", "Forest normal scale")],
     inspectorFields: [
       {
         path: "terrainMaterial",
@@ -218,32 +209,6 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         defaults["r077.assets"].forestNormalScale,
         maxForestNormalScale,
         "Scale the forest normal map when rebuilding. Published material requires 1.",
-      ),
-      {
-        path: "meadowKit",
-        label: "Meadow kit",
-        kind: "select",
-        defaultValue: defaults["r077.assets"].meadowKit,
-        required: true,
-        options: [
-          { value: "published", label: "Published meadow kit" },
-          { value: "rebuild", label: "Rebuild from the meadow recipe" },
-        ],
-      },
-      numberField(
-        "grassTallHeightScale",
-        "Tall grass height scale",
-        defaults["r077.assets"].grassTallHeightScale,
-        1.5,
-        "Scale tall grass geometry when rebuilding. Published meadow kit requires 1.",
-        0.5,
-      ),
-      numberField(
-        "grassDryness",
-        "Grass dryness",
-        defaults["r077.assets"].grassDryness,
-        1,
-        "Blend the grass palette toward straw when rebuilding. Published meadow kit requires 0.",
       ),
     ],
   },
@@ -370,7 +335,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Grass density",
         r077GroundcoverDefaults.grassDensity,
         maxGrassDensity,
-        "Multiply the usual number of grass placements. Set to 0 to omit grass.",
+        "Scale the density of procedural grass fields. Set to 0 to omit grass blades.",
       ),
       {
         path: "grassMix",
@@ -379,6 +344,8 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         required: true,
         defaultValue: r077GroundcoverDefaults.grassMix,
         options: [...grassMixOptions],
+        description:
+          "Choose the blade profile for the procedural grass, or match the local habitat.",
       },
       booleanField("flowersEnabled", "Include flowers", r077GroundcoverDefaults.flowersEnabled),
       numberField(
@@ -386,7 +353,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Grass patch scale",
         r077GroundcoverDefaults.grassPatchScale,
         maxGrassPatchScale,
-        "Scale the spread of a grass patch.",
+        "Scale the field footprint and the dimensions of its blades.",
         minGrassPatchScale,
       ),
     ],
@@ -413,10 +380,31 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
 
 export const r077NodeTemplates = r077NodeKinds.map((kind) => templates[kind]);
 
-export function upgradeR077WorkflowDocument<NodeData, EdgeData>(
-  document: WorkflowEditorDocument<NodeData, EdgeData>,
-): WorkflowEditorDocument<NodeData, EdgeData> {
+const obsoleteMeadowSettings = new Set(["meadowKit", "grassTallHeightScale", "grassDryness"]);
+const obsoleteMeadowInput = "grassTallHeightScale";
+
+export function upgradeR077WorkflowDocument<EdgeData>(
+  document: WorkflowEditorDocument<Record<string, unknown>, EdgeData>,
+): WorkflowEditorDocument<Record<string, unknown>, EdgeData> {
+  const assetNodes = new Set<string>();
   const nodes = document.nodes.map((node) => {
+    if (node.kind === "r077.assets") {
+      assetNodes.add(node.id);
+      const inputs = node.inputs ?? [];
+      const currentInputs = inputs.filter((input) => input.id !== obsoleteMeadowInput);
+      const entries = node.data && typeof node.data === "object" ? Object.entries(node.data) : [];
+      const currentSettings = entries.filter(([key]) => !obsoleteMeadowSettings.has(key));
+      if (currentInputs.length !== inputs.length || currentSettings.length !== entries.length) {
+        return {
+          ...node,
+          inputs: currentInputs,
+          ...(currentSettings.length !== entries.length
+            ? { data: Object.fromEntries(currentSettings) }
+            : {}),
+        };
+      }
+      return node;
+    }
     if (node.kind !== "r077.dress") {
       return node;
     }
@@ -426,8 +414,12 @@ export function upgradeR077WorkflowDocument<NodeData, EdgeData>(
     );
     return missing.length ? { ...node, inputs: [...inputs, ...missing] } : node;
   });
-  return nodes.some((node, index) => node !== document.nodes[index])
-    ? { ...document, nodes }
+  const edges = document.edges.filter(
+    (edge) => !(assetNodes.has(edge.targetNodeId) && edge.targetPortId === obsoleteMeadowInput),
+  );
+  return edges.length !== document.edges.length ||
+    nodes.some((node, index) => node !== document.nodes[index])
+    ? { ...document, nodes, edges }
     : document;
 }
 
@@ -461,40 +453,21 @@ const decoders: {
     reliefAmplitude: numberValue(data.reliefAmplitude, "Relief amplitude", maxReliefAmplitude),
   }),
   "r077.assets": (data) => {
-    const { terrainMaterial, meadowKit } = data;
+    const { terrainMaterial } = data;
     if (terrainMaterial !== "published" && terrainMaterial !== "rebuild") {
       throw new RangeError("Choose a forest earth material source.");
-    }
-    if (meadowKit !== "published" && meadowKit !== "rebuild") {
-      throw new RangeError("Choose a meadow kit source.");
     }
     const forestNormalScale = numberValue(
       data.forestNormalScale,
       "Forest normal scale",
       maxForestNormalScale,
     );
-    const grassTallHeightScale = numberValue(
-      data.grassTallHeightScale,
-      "Tall grass height scale",
-      1.5,
-      false,
-      0.5,
-    );
-    const grassDryness = numberValue(data.grassDryness, "Grass dryness", 1);
     if (terrainMaterial === "published" && forestNormalScale !== 1) {
       throw new RangeError(
         "Select Rebuild from the material recipe to change forest normal scale.",
       );
     }
-    if (meadowKit === "published" && grassTallHeightScale !== 1) {
-      throw new RangeError(
-        "Select Rebuild from the meadow recipe to change tall grass height scale.",
-      );
-    }
-    if (meadowKit === "published" && grassDryness !== 0) {
-      throw new RangeError("Select Rebuild from the meadow recipe to change grass dryness.");
-    }
-    return { terrainMaterial, forestNormalScale, meadowKit, grassTallHeightScale, grassDryness };
+    return { terrainMaterial, forestNormalScale };
   },
   "r077.dress": (data) => ({
     vegetationSeed: numberValue(data.vegetationSeed, "Vegetation seed", maxSeed, true),

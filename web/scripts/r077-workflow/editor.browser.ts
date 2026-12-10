@@ -150,16 +150,14 @@ try {
   await offline.getByLabel("Grass patch scale *", { exact: true }).fill("1.25");
   await offline.getByLabel("Include flowers", { exact: true }).click();
   await offline.getByRole("combobox", { name: "Grass mix *", exact: true }).click();
-  await offline.getByRole("option", { name: "Tall grass", exact: true }).click();
+  await offline.getByRole("option", { name: "Tall blades", exact: true }).click();
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Prepare assets", exact: true }).click();
-  assert.equal(await offline.getByLabel("Grass dryness *", { exact: true }).inputValue(), "0");
-  await offline.getByRole("combobox", { name: "Meadow kit *", exact: true }).click();
-  await offline
-    .getByRole("option", { name: "Rebuild from the meadow recipe", exact: true })
-    .click();
-  await offline.getByLabel("Grass dryness *", { exact: true }).fill("0.4");
-  await offline.getByRole("button", { name: "Apply", exact: true }).click();
+  assert.equal(
+    await offline.getByLabel("Forest normal scale *", { exact: true }).inputValue(),
+    "1",
+  );
+  assert.equal(await offline.getByLabel(/grass dryness|meadow kit|tall grass height/i).count(), 0);
   const downloading = offline.waitForEvent("download");
   await offline.getByRole("button", { name: "Save workflow" }).click();
   const download = await downloading;
@@ -198,10 +196,10 @@ try {
     },
   );
   assert.ok(file.document.edges.some((edge: { id: string }) => edge.id === "groundcover-to-dress"));
-  assert.equal(
-    file.document.nodes.find((node: { id: string }) => node.id === "assets").data.grassDryness,
-    0.4,
-  );
+  assert.deepEqual(file.document.nodes.find((node: { id: string }) => node.id === "assets").data, {
+    forestNormalScale: 1,
+    terrainMaterial: "published",
+  });
   assert.ok(
     file.document.edges.some(
       (edge: { sourceNodeId: string; targetNodeId: string; targetPortId: string }) =>
@@ -291,6 +289,26 @@ try {
   );
   const dress = legacy.document.nodes.find((node: { id: string }) => node.id === "dress");
   dress.inputs = dress.inputs.filter((port: { id: string }) => !tools.has(port.id));
+  const legacyAssets = legacy.document.nodes.find((node: { id: string }) => node.id === "assets");
+  Object.assign(legacyAssets.data, {
+    meadowKit: "rebuild",
+    grassTallHeightScale: 1.4,
+    grassDryness: 0.9,
+  });
+  legacyAssets.inputs.push({
+    id: "grassTallHeightScale",
+    label: "Tall grass height scale",
+    type: { kind: "number" },
+    optional: true,
+    cardinality: { min: 0, max: 1 },
+  });
+  legacy.document.edges.push({
+    id: "old-card-height",
+    sourceNodeId: "meadow",
+    sourcePortId: "value",
+    targetNodeId: "assets",
+    targetPortId: "grassTallHeightScale",
+  });
   await online.getByLabel("Workflow file").setInputFiles({
     name: "legacy.workflow.json",
     mimeType: "application/json",
@@ -303,7 +321,18 @@ try {
   const downloadingLegacy = online.waitForEvent("download");
   await online.getByRole("button", { name: "Save workflow" }).click();
   const upgraded = JSON.parse(await readFile((await (await downloadingLegacy).path())!, "utf8"));
-  assert.deepEqual(upgraded.document.edges, legacy.document.edges);
+  assert.deepEqual(
+    upgraded.document.edges,
+    legacy.document.edges.filter((edge: { id: string }) => edge.id !== "old-card-height"),
+  );
+  const upgradedAssets = upgraded.document.nodes.find(
+    (node: { id: string }) => node.id === "assets",
+  );
+  assert.deepEqual(upgradedAssets.data, { forestNormalScale: 1, terrainMaterial: "published" });
+  assert.deepEqual(
+    upgradedAssets.inputs.map((port: { id: string }) => port.id),
+    ["forestNormalScale"],
+  );
   assert.deepEqual(
     upgraded.document.nodes
       .find((node: { id: string }) => node.id === "dress")

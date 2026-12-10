@@ -96,18 +96,6 @@
               "min": 0,
               "max": 1
             }
-          },
-          {
-            "id": "grassTallHeightScale",
-            "label": "Tall grass height scale",
-            "type": {
-              "kind": "number"
-            },
-            "optional": true,
-            "cardinality": {
-              "min": 0,
-              "max": 1
-            }
           }
         ],
         "outputs": [
@@ -129,10 +117,7 @@
         ],
         "data": {
           "forestNormalScale": 1,
-          "terrainMaterial": "published",
-          "meadowKit": "published",
-          "grassTallHeightScale": 1,
-          "grassDryness": 0
+          "terrainMaterial": "published"
         }
       },
       {
