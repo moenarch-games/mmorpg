@@ -14,6 +14,7 @@ import shapely
 from r077_glb import Scene
 from check_r077_district import ReviewMesh
 from r077_hamlet import MAX_GRADE, add_hamlet, export_houses, place_hamlet
+from r077_house_asset import replay_house
 from r077_surface import Surface
 
 
@@ -117,6 +118,52 @@ class HamletTest(unittest.TestCase):
                 self.assertEqual(recipe["model"]["sha256"], product["sha256"][product["glb"]])
                 self.assertGreater(len(asset.doc["images"]), 0)
                 self.assertLess(float(np.abs(asset.triangles(house["node"])).max()), 8)
+
+            product = files[0]
+            recipe_path = stage / product["recipe"]
+            original = stage / product["glb"]
+            replayed = stage / "replayed.glb"
+            self.assertEqual(replay_house(recipe_path, replayed, PUBLIC, ASSET_TOOLING),
+                             product["sha256"][product["glb"]])
+            self.assertEqual(replayed.read_bytes(), original.read_bytes())
+            with self.assertRaises(FileExistsError):
+                replay_house(recipe_path, replayed, PUBLIC, ASSET_TOOLING)
+
+            edited_recipe = stage / "edited.recipe.json"
+            recipe = json.loads(recipe_path.read_text())
+            chimney, = [part for part in recipe["parts"] if part["name"] == "chimney"]
+            chimney["position"][1] += 0.4
+            edited_recipe.write_text(json.dumps(recipe))
+            shifted = stage / "shifted.glb"
+            replay_house(edited_recipe, shifted, PUBLIC, ASSET_TOOLING)
+            self.assertNotEqual(shifted.read_bytes(), original.read_bytes())
+
+            failed = stage / "invalid.glb"
+            source = next(entry for entry in recipe["sources"] if entry["path"] == chimney["path"])
+            source["sha256"] = "0" * 64
+            edited_recipe.write_text(json.dumps(recipe))
+            with self.assertRaisesRegex(ValueError, "Published sources differ"):
+                replay_house(edited_recipe, failed, PUBLIC, ASSET_TOOLING)
+            self.assertFalse(failed.exists())
+
+            chimney["path"] = "../../published-scene.gltf"
+            edited_recipe.write_text(json.dumps(recipe))
+            with self.assertRaisesRegex(ValueError, "pinned Outpost kit scene"):
+                replay_house(edited_recipe, failed, PUBLIC, ASSET_TOOLING)
+            self.assertFalse(failed.exists())
+
+            chimney["path"] = source["path"]
+            chimney["yaw"] = float("nan")
+            edited_recipe.write_text(json.dumps(recipe))
+            with self.assertRaisesRegex(ValueError, "finite XYZ position and yaw"):
+                replay_house(edited_recipe, failed, PUBLIC, ASSET_TOOLING)
+
+            recipe["frame"]["up"] = "+Z"
+            edited_recipe.write_text(json.dumps(recipe))
+            with self.assertRaisesRegex(ValueError, "Expected the r077 house frame"):
+                replay_house(edited_recipe, failed, PUBLIC, ASSET_TOOLING)
+            self.assertFalse(failed.exists())
+
 
 
 if __name__ == "__main__":
