@@ -259,8 +259,10 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=hamlet_clearings, extra_paths=hamlet_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
     from r077_verges import add_verges
-    verges = add_verges(scene, surface, grid, land, seed, budget=meadow_budget, profile=grass_profile, public=public,
-                        extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz)
+    verges, field, grass = add_verges(scene, surface, grid, land, seed, budget=meadow_budget,
+                                     profile=grass_profile, public=public,
+                                     extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz)
+    (out / "grass-field.json").write_text(json.dumps(field, separators=(",", ":"), allow_nan=False) + "\n")
     kit = scene.compose(out / "region.glb", public, asset_tooling)
     clips = {}
     for sex in ("male", "female"):
@@ -279,6 +281,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         "quarryScatter": scatter,
         "hillScatter": hillside,
         "vergePatchesByAsset": verges,
+        "grassSamplesBySpecies": grass,
         "residentClips": clips,
         **woodland_metadata(trees),
         "quarries": sum(site["kind"] == "quarry" for site in sites),
