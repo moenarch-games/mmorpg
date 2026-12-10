@@ -362,7 +362,9 @@ def main():
         region, obstacles = foliage_clearances(scene, district, terrain, tracks, report["scene"].get("hamlet", {}))
         print(check_meadow(scene, report, region, obstacles))
         print(check_grass_field(load("grass-field.json"), report, terrain["terrain"], region, obstacles))
-        shrubs = check_shrubs(scene, report, region, obstacles)
+        clearings = [*district["town"]["clearings"], *district["cave"]["clearings"],
+                     *report["scene"].get("hamlet", {}).get("clearings", [])]
+        shrubs = check_shrubs(scene, report, region, obstacles, args.public, clearings=clearings)
         if shrubs:
             print(shrubs)
         grown = check_grown_trees(scene, report, region, obstacles, args.public)

@@ -2180,6 +2180,7 @@ def main() -> int:
     s.add_argument("--include-tower", action=argparse.BooleanOptionalAction, default=True, help="add the quarry lookout")
     s.add_argument("--include-hut", action=argparse.BooleanOptionalAction, default=True, help="add the working hut")
     s.add_argument("--woodland-density", type=woodland_density, default=100, help="canopy density percentage (0–150, 100 keeps the original population)")
+    s.add_argument("--grown-shrubs", action="store_true", help="use shrubs from the staged woodland bushes kit")
     s.add_argument("--shrub-budget", type=shrub_budget, default=0, help="maximum additional woodland-edge bushes (0–400)")
     s.add_argument("--conifer-share", type=percentage, default=25, help="conifer percentage threshold in mixed woodland")
     s.add_argument("--fern-density", type=percentage, default=100, help="percentage of fern patches to keep")

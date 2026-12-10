@@ -21,7 +21,7 @@ def foliage_clearances(scene, district, terrain, tracks, hamlet):
     return region, obstacles
 
 
-def groundcover_instances(scene, name):
+def groundcover_geometry(scene, name):
     leaves = [(node, world) for node, world in scene._named_branch(name) if "mesh" in node]
     if len(leaves) != 1:
         raise ValueError(f"Unexpected released ground cover hierarchy in {name}")
@@ -31,6 +31,11 @@ def groundcover_instances(scene, name):
     for placement in scene._instances(node):
         matrix = world @ placement
         xyz = vertices @ matrix[:3, :3].T + matrix[:3, 3]
+        yield matrix, xyz
+
+
+def groundcover_instances(scene, name):
+    for matrix, xyz in groundcover_geometry(scene, name):
         yield matrix, shapely.MultiPoint(xyz[:, [0, 2]]).convex_hull
 
 

@@ -54,6 +54,7 @@ def serve(args, requests, responses):
                                            house_form=request.get("houseForm", "mixed"),
                                            house_seed=request.get("houseSeed", 1402),
                                            enable_grown_trees=_include(request, "grownTrees", False),
+                                           enable_grown_shrubs=_include(request, "grownShrubs", False),
                                            woodland_density=woodland_density(str(request.get("woodlandDensity", 100))),
                                            shrub_budget=shrub_budget(str(request.get("shrubBudget", 0))),
                                            fenced_yards=_include(request, "fencedYards"),

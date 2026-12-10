@@ -4,6 +4,9 @@ import unittest
 from pathlib import PurePosixPath
 
 import numpy as np
+import shapely
+
+from r077_shrubs import KIT, SPECIES, shrub_habitat
 
 from r077_woodland import scatter_woodland, woodland_metadata
 from r077_surface import Surface
@@ -15,6 +18,10 @@ class TreePlacements:
 
     def model_instances(self, path, name, placements):
         self.batches.append((PurePosixPath(path), name, placements.tolist()))
+
+    def model(self, path, name, *, translation, rotation, scale):
+        yaw = 2 * np.arctan2(rotation[1], rotation[3])
+        self.batches.append((PurePosixPath(path), name, [[*translation, yaw, *scale]]))
 
 
 class WoodlandTests(unittest.TestCase):
@@ -164,6 +171,45 @@ class WoodlandTests(unittest.TestCase):
             distances = np.min(np.hypot(x[:, None] - tree_positions[:, 0], z[:, None] - tree_positions[:, 1]), axis=1)
             self.assertTrue(np.all((distances >= radius + 0.9) & (distances <= 7.5)))
         self.assertEqual(self.scatter(woodland_density=0, shrub_budget=15)[1]["shrubInstances"], 15)
+
+    def test_published_shrubs_keep_nested_transforms_and_separate_specimens(self):
+        def place(budget):
+            radii = {f"{KIT}.{kind}-{shape}": 1.15 for kind in SPECIES for shape in (1, 2)}
+            specimens = []
+            batches, metadata = self.scatter(shrub_budget=budget, shrub_radii=radii, shrub_specimens=specimens)
+            shrubs = {(path, name, tuple(row)) for path, name, batch in batches
+                      if name.startswith("Shrub margin ") for row in batch}
+            self.assertEqual(len(shrubs), metadata["shrubInstances"])
+            return shrubs, specimens, [batch for batch in batches if not batch[1].startswith("Shrub margin ")]
+
+        few, few_samples, canopy = place(5)
+        many, many_samples, many_canopy = place(100)
+        self.assertEqual((many, many_samples, many_canopy), place(100))
+        self.assertLessEqual(few, many)
+        self.assertEqual(few_samples, many_samples[:len(few_samples)])
+        self.assertEqual(canopy, self.scatter()[0])
+        self.assertEqual(many_canopy, canopy)
+        self.assertEqual(len(many), 100)
+        self.assertEqual({item["species"] for item in many_samples}, set(SPECIES))
+        for item in many_samples:
+            by_node = [(path, row) for path, name, row in many if name == item["node"]]
+            self.assertEqual(len(by_node), 1)
+            path, row = by_node[0]
+            self.assertEqual(str(path), item["path"])
+            np.testing.assert_allclose(row, [*item["position"], item["yaw"], *item["scale"]])
+            self.assertAlmostEqual(item["crownRadius"], 1.15 * item["scale"][0])
+
+    def test_shrub_habitat_responds_to_moisture_slope_and_local_stems(self):
+        surface, grid, _, _ = self.args
+        grid["slope"][2, 8] = 23
+        x, z = np.repeat([25., 85., 125., 185.], 500), np.full(2000, 25.)
+        stems = shapely.STRtree(shapely.points([[126., 25.], [119., 25.], [125., 22.]]))
+        keys, labels = shrub_habitat(surface, grid, stems, shapely.points(x, z), x, z, np.random.default_rng(70))
+        for i, (label, dominant) in enumerate([("Damp understory", "elder"), ("Rocky margin", "juniper"),
+                                                ("Shaded understory", "holly"), ("Woodland edge", "hawthorn")]):
+            group = slice(i * 500, (i + 1) * 500)
+            self.assertEqual(set(labels[group]), {label})
+            self.assertGreater(sum(f".{dominant}-" in key for key in keys[group]), 125)
 
     def test_rejects_out_of_range_ecology_controls(self):
         for options in ({"woodland_density": -1}, {"woodland_density": 151}, {"woodland_density": True},

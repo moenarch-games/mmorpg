@@ -9,6 +9,7 @@ import numpy as np
 import shapely
 
 from r077_kit import SCATTER
+from r077_shrubs import KIT as SHRUB_KIT, shrub_habitat
 
 
 GROWN_VARIANTS = ("oak", "oak-2", "oak-3", "beech", "beech-2", "beech-3")
@@ -47,7 +48,8 @@ def grown_tree_descriptor(public):
 
 def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *,
                      understory=True, woodland_density=100, shrub_budget=0, conifer_share=25, fern_density=100,
-                     extra_clearings=(), extra_paths=(), grown_trees=None, grown_radius=11.5, grown_specimens=None):
+                     extra_clearings=(), extra_paths=(), grown_trees=None, grown_radius=11.5, grown_specimens=None,
+                     shrub_radii=None, shrub_specimens=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
@@ -275,7 +277,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             canopy_centers.append(baseline[:, [0, 2]])
         if canopy_centers:
             shrubs = _add_shrubs(scene, surface, grid, outline, np.concatenate(canopy_centers), route_distance2,
-                                 protected, outside_hamlet, _variant_rng(state, b"shrub-margins"), shrub_budget)
+                                 protected, outside_hamlet, _variant_rng(state, b"shrub-margins"), shrub_budget,
+                                 radii=shrub_radii, specimens=shrub_specimens)
             counts.update(shrubs)
     return dict(counts)
 
@@ -354,8 +357,8 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
     return counts
 
 
-def _dry_crowns(surface, grid, outline, x, z, footprints):
-    dry = grid["mask"] & np.isin(surface.cover, [1, 3]) & ~grid["water"] & ~grid["road"]
+def _dry_crowns(surface, grid, outline, x, z, footprints, *, woodland_cover=(1, 3)):
+    dry = grid["mask"] & np.isin(surface.cover, woodland_cover) & ~grid["water"] & ~grid["road"]
     dry &= grid["slope"] <= 30
     bad_rows, bad_cols = np.where(~dry)
     x0 = surface.x0 + bad_cols * surface.cell
@@ -442,7 +445,8 @@ def _add_supplemental_trees(scene, surface, grid, outline, canopy, canopy_radii,
     return counts, np.concatenate(centers) if centers else np.empty((0, 2))
 
 
-def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protected, outside_hamlet, rng, budget):
+def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protected, outside_hamlet, rng, budget,
+                *, radii, specimens):
     # Use one draw order independent of the requested cap. Successive budgets add
     # to the same branches of the margin instead of redistributing the existing shrubs.
     anchors = np.repeat(canopy, 3, axis=0)
@@ -450,23 +454,31 @@ def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protecte
     angles = rng.uniform(-np.pi, np.pi, len(anchors))
     distances = rng.uniform(2.8, 7.5, len(anchors))
     x, z = (anchors + distances[:, None] * np.column_stack((np.cos(angles), np.sin(angles)))).T
-    variants = rng.integers(len(BUSHES), size=len(anchors))
+    points = shapely.points(x, z)
+    stems = shapely.STRtree(shapely.points(canopy))
+    if radii is None:
+        variants = rng.integers(len(BUSHES), size=len(anchors))
+        assets = [BUSHES[variant] for variant in variants]
+        habitats = None
+    else:
+        keys, habitats = shrub_habitat(surface, grid, stems, points, x, z, rng)
+        assets = [(SHRUB_KIT, key, radii[key]) for key in keys]
     sizes = rng.uniform(0.7, 1.15, len(anchors))
     yaws = rng.uniform(-np.pi, np.pi, len(anchors))
-    footprints = sizes * np.asarray([asset[2] for asset in BUSHES])[variants]
-
-    points = shapely.points(x, z)
-    valid = _dry_crowns(surface, grid, outline, x, z, footprints)
+    footprints = sizes * np.asarray([radius for _, _, radius in assets])
+    woodland_cover = (1, 3) if radii is None else (1, 3, 4)
+    valid = _dry_crowns(surface, grid, outline, x, z, footprints, woodland_cover=woodland_cover)
     valid &= outside_hamlet(x, z, footprints)
 
     # A shrub should read as a mantle between tree stems, not overlap a trunk.
     indices = np.flatnonzero(valid)
-    stems = shapely.STRtree(shapely.points(canopy))
     near_stem = stems.query(points[indices], predicate="dwithin", distance=footprints[indices] + 0.9)[0]
     valid[indices[near_stem]] = False
 
     batches = defaultdict(list)
     occupied = np.empty((budget, 3))
+    inspected = set()
+    counts = defaultdict(int)
     count = 0
     for i in np.flatnonzero(valid):
         radius = footprints[i]
@@ -478,21 +490,33 @@ def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protecte
         if np.any(np.hypot(x[i] - existing[:, 0], z[i] - existing[:, 1]) < radius + existing[:, 2] + 0.8):
             continue
         size = sizes[i]
-        batches[variants[i]].append((x[i], 0, z[i], yaws[i], size, size, size))
+        kit, key, _ = assets[i]
+        name = f"Shrub margin {key}"
+        if specimens is not None and (species := key.removeprefix(SHRUB_KIT + ".").rsplit("-", 1)[0]) not in inspected:
+            inspected.add(species)
+            path = f"scenery/{kit}/scenes/{key}/default.gltf"
+            node = f"{name} / default"
+            position = [float(x[i]), float(surface.height_at(x[i], z[i]) - 0.06 * size), float(z[i])]
+            yaw = float(yaws[i])
+            scale = [float(size)] * 3
+            scene.model(path, node, translation=position, rotation=[0, np.sin(yaw / 2), 0, np.cos(yaw / 2)], scale=scale)
+            specimens.append({"species": species, "model": key, "path": path, "node": node,
+                              "position": position, "yaw": yaw, "scale": scale,
+                              "habitat": str(habitats[i]), "crownRadius": float(radius)})
+        else:
+            batches[kit, key].append((x[i], 0, z[i], yaws[i], size, size, size))
+        counts[name] += 1
         occupied[count] = (x[i], z[i], radius)
         count += 1
         if count == budget:
             break
 
-    counts = {}
-    for variant, placements in sorted(batches.items()):
-        kit, key, _ = BUSHES[variant]
+    for (kit, key), placements in sorted(batches.items()):
         name = f"Shrub margin {key}"
         values = np.asarray(placements)
         values[:, 1] = surface.height_at(values[:, 0], values[:, 2]) - 0.06 * values[:, 4]
         scene.model_instances(f"scenery/{kit}/scenes/{key}/lod1.gltf", f"{name} / lod1", values)
-        counts[name] = len(values)
-    return counts
+    return dict(sorted(counts.items()))
 
 
 def woodland_metadata(counts):
