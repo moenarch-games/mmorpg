@@ -2159,7 +2159,9 @@ def main() -> int:
     s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
     s.add_argument("--out", default=str(OUT / "r077"))
     s.add_argument("--seed", type=int, default=77, help="placement seed for workings and tracks")
-    s.add_argument("--public", type=Path, help="fetched game web/public directory for the limestone and woodland kits")
+    s.add_argument("--public", type=Path, default=REPO / "web/public", help="fetched game model bundles")
+    s.add_argument("--asset-tooling", type=Path, default=REPO.parent / "asset-tooling",
+                   help="Asset Tooling checkout with its installed Bun dependencies")
     s.add_argument("--vegetation-seed", type=int, default=733177, help="independent scene dressing seed")
     sub.add_parser("seed-regions")
     sub.add_parser("format")

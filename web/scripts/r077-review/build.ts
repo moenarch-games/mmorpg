@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 
 const directory = process.argv[2];
-if (!directory) throw new Error('Usage: bun web/scripts/r077-review/build.ts CANDIDATE_DIR');
+if (!directory) throw new Error('Usage: bun web/scripts/r077-review/build.ts CANDIDATE_DIR [--public PUBLIC_DIR]');
+const flag = process.argv.indexOf('--public');
+if (flag !== -1 && !process.argv[flag + 1]) throw new Error('--public requires a directory');
+const publicDir = resolve(flag === -1 ? join(import.meta.dir, '../../public') : process.argv[flag + 1]!);
 const dir = resolve(directory);
 const candidate = await Bun.file(join(dir, 'candidate.json')).json();
 async function checked(name: string) {
@@ -18,8 +21,23 @@ const tracks = JSON.parse((await checked('tracks.json')).toString());
 const district = JSON.parse((await checked('district.json')).toString());
 const map = (await checked('region.png')).toString('base64');
 const fit = (await checked('track-fit.png')).toString('base64');
+const clips: Record<string, string> = {};
+for (const sex of ['male', 'female']) {
+  const entry = candidate.scene.residentClips?.[sex];
+  if (!entry || typeof entry.path !== 'string' || typeof entry.sha256 !== 'string') throw new Error('Missing resident clip identity: ' + sex);
+  const clipPath = resolve(publicDir, entry.path);
+  if (!clipPath.startsWith(publicDir + '/')) throw new Error('Clip path outside public directory');
+  const bytes = Buffer.from(await Bun.file(clipPath).arrayBuffer());
+  if (createHash('sha256').update(bytes).digest('hex') !== entry.sha256) throw new Error('Resident clip mismatch: ' + sex);
+  clips[sex] = bytes.toString('base64');
+}
+const basisDir = join(import.meta.dir, '../../node_modules/three/examples/jsm/libs/basis');
+const basis = {
+  js: Buffer.from(await Bun.file(join(basisDir, 'basis_transcoder.js')).arrayBuffer()).toString('base64'),
+  wasm: Buffer.from(await Bun.file(join(basisDir, 'basis_transcoder.wasm')).arrayBuffer()).toString('base64'),
+};
 const shell = await Bun.file(join(import.meta.dir, 'view.html')).text();
-const data = JSON.stringify({ candidate, tracks, district, model }).replaceAll('<', '\\u003c');
+const data = JSON.stringify({ candidate, tracks, district, model, clips, basis }).replaceAll('<', '\\u003c');
 const script = (await entry.text()).replaceAll('</script', '<\\/script');
 const license = await Bun.file(join(import.meta.dir, '../../node_modules/three/LICENSE')).text();
 await Bun.write(join(dir, 'explore.html'), shell.replace('<!-- application -->', () =>

@@ -1,17 +1,19 @@
-import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer } from 'three';
+import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 
 import { townResidents, walkingRoute, type District, type Point } from './district';
 import { conversations } from './conversations';
 
 type Working = { id: string; kind: string; x: number; z: number; grade: number; yaw: number; radius: number };
-type Region = { model: string; district: District; tracks: Point[][]; candidate: { areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
 async function explore() {
-  const { model, tracks, district, candidate } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
+  const { model, tracks, district, candidate, clips, basis } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
   const renderer = new WebGLRenderer({ canvas: document.querySelector<HTMLCanvasElement>('#view')!, antialias: true });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
@@ -26,9 +28,35 @@ async function explore() {
   sunlight.shadow.bias = -0.0003;
   sunlight.shadow.normalBias = 0.14;
   scene.add(sunlight, sunlight.target);
-  const bytes = Uint8Array.from(atob(model), c => c.charCodeAt(0));
-  const region = (await new GLTFLoader().parseAsync(bytes.buffer, '')).scene;
-  region.traverse(object => { object.castShadow = true; object.receiveShadow = true; });
+  const decode = (value: string) => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+  const urls = new Map([
+    ['basis/basis_transcoder.js', URL.createObjectURL(new Blob([decode(basis.js)], {type: 'text/javascript'}))],
+    ['basis/basis_transcoder.wasm', URL.createObjectURL(new Blob([decode(basis.wasm)], {type: 'application/wasm'}))],
+  ]);
+  const manager = new LoadingManager();
+  manager.setURLModifier(url => urls.get(url) ?? url);
+  const ktx = new KTX2Loader(manager).setTranscoderPath('basis/').detectSupport(renderer);
+  const loader = new GLTFLoader(manager).setKTX2Loader(ktx).setMeshoptDecoder(MeshoptDecoder);
+  const region = (await loader.parseAsync(decode(model).buffer, '')).scene;
+  const clipEntries = await Promise.all(Object.entries(clips).map(async ([sex, bytes]) =>
+    [sex, (await loader.parseAsync(decode(bytes).buffer, '')).animations] as const));
+  const animations = new Map(clipEntries);
+  const forest: InstancedMesh[] = [];
+  region.traverse(object => {
+    object.castShadow = true;
+    object.receiveShadow = true;
+    let ancestor: typeof object | null = object;
+    let woodland = false;
+    while (ancestor && ancestor !== region) {
+      if (/broadleaf|conifer/i.test(ancestor.name)) { woodland = true; break; }
+      ancestor = ancestor.parent;
+    }
+    if (object instanceof InstancedMesh && woodland) {
+      object.computeBoundingSphere();
+      object.frustumCulled = true;
+      forest.push(object);
+    }
+  });
   scene.add(region);
   const camera = new PerspectiveCamera(43, 1, 0.35, 9000);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -62,7 +90,7 @@ async function explore() {
     for (const [name, id] of entries) group.append(new Option(name, id));
     select.append(group);
   }
-  const people = townResidents(region, district.residents);
+  const people = townResidents(region, district.residents, animations);
   const showConversation = conversations(district);
   choices('District', [['Town square','town'],['Cave mouth','mouth'],['Inside the cave','chamber'],['Hill summit','summit']]);
   choices('Residents', people.map(({person}) => [person.name + ' · ' + person.role, person.id]));
@@ -92,7 +120,13 @@ async function explore() {
   let destination = '';
   let tourLabel = 'Follow haul track';
   let active = routes[0];
-  const draw = () => renderer.render(scene, camera);
+  const draw = () => {
+    for (const tile of forest) {
+      const centre = tile.boundingSphere?.center.clone().applyMatrix4(tile.matrixWorld);
+      tile.castShadow = !!centre && camera.position.distanceToSquared(centre) < 280 ** 2;
+    }
+    renderer.render(scene, camera);
+  };
   controls.addEventListener('change', draw);
   let distance = 0;
   let moving = false;
@@ -282,7 +316,7 @@ async function explore() {
       const elapsed = Math.min(1, (time - lastPopulationUpdate) / 1000);
       lastPopulationUpdate = time;
       if (!map.open && camera.position.distanceToSquared(townCentre) < 160 ** 2) {
-        for (const p of people) if (moving || p.person.id !== select.value) p.advance(elapsed);
+        for (const p of people) p.advance(elapsed, !moving && p.person.id === select.value);
         if (!moving) draw();
       }
     }

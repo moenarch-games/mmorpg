@@ -11,6 +11,20 @@ from r077_surface import Surface
 from r077_town import _perimeter, add_town, place_town
 
 
+class RecordingScene(Scene):
+    def __init__(self):
+        super().__init__()
+        self.groups = []
+        self.models = []
+
+    def group(self, name, **transform):
+        self.groups.append((name, transform))
+        return len(self.groups) - 1
+
+    def model(self, path, name, **transform):
+        self.models.append((path, name, transform))
+
+
 class TownTests(unittest.TestCase):
     def test_town_links_every_door_and_square_to_the_haul_track(self):
         x = z = np.arange(0.0, 310.0, 10.0)
@@ -46,9 +60,20 @@ class TownTests(unittest.TestCase):
             plots.append(plot)
         self.assertEqual({building["kind"] for building in town["buildings"]},
                          {"forge", "hall", "storehouse", "house"})
-        scene = Scene()
+        scene = RecordingScene()
         add_town(scene, surface, town)
-        self.assertEqual(len(scene.doc["nodes"]), len(plots) + 1)
+        self.assertEqual(len(scene.groups), len(plots))
+        self.assertEqual(len(scene.doc["nodes"]), 1)
+        for i, building in enumerate(town["buildings"]):
+            name, transform = scene.groups[i]
+            self.assertEqual(name, f"Town {building['id']}")
+            self.assertEqual(transform["translation"], [building["x"], building["height"], building["z"]])
+            models = [path for path, _, t in scene.models if t['parent'] == i]
+            if building["kind"] == "hall":
+                self.assertIn("buildings/greyhaven.inn/scenes/greyhaven.inn.shell/default.gltf", models)
+            else:
+                self.assertIn("buildings/outpost.kit/scenes/outpost.kit.wall-door/default.gltf", models)
+            self.assertTrue(all(path.startswith("buildings/") and path.endswith(".gltf") for path in models))
 
 
 if __name__ == "__main__":
