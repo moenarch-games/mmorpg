@@ -14,6 +14,23 @@ export function entranceCamera(site: HouseSite, aspect: number) {
   return { target, offset: eye.sub(target) };
 }
 
+/** Stand on the boards and look back at the threshold. Base the eye offset on
+ * the fitted floor so a narrow cottage and a longhouse use the same camera. */
+export function interiorCamera(site: HouseSite, floor: NonNullable<HouseSite['floor']>) {
+  const door = new Vector3(...floor.threshold);
+  const front = new Vector3(Math.sin(site.yaw), 0, Math.cos(site.yaw));
+  const side = new Vector3(front.z, 0, -front.x);
+  const corners = floor.outline.map(([x, z]) => new Vector3(x - door.x, 0, z - door.z));
+  const depths = corners.map(point => -point.dot(front));
+  const widths = corners.map(point => point.dot(side));
+  const middle = (Math.min(...widths) + Math.max(...widths)) / 2;
+  const lateral = middle < -0.01 ? Math.max(-1.3, Math.min(...widths) / 2) : Math.min(1.3, Math.max(...widths) / 2);
+  const eye = door.clone().addScaledVector(front, -Math.min(3, Math.max(...depths) / 2)).addScaledVector(side, lateral);
+  eye.y = floor.elevation + 1.62;
+  door.y = floor.elevation + 0.66;
+  return { target: door, offset: eye.sub(door) };
+}
+
 export function exteriorCamera(site: HouseSite, tower: boolean) {
   const target = new Vector3(...site.position);
   const outward = new Vector3(...site.approach).sub(target).setY(0).normalize();

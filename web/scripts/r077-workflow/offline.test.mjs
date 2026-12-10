@@ -25,14 +25,28 @@ test('packages only verified artifacts and refuses changed or symlinked files', 
       hashes[name] = digest(name);
     }
     await writeFile(join(root, 'candidate.json'), JSON.stringify({ sha256: hashes }));
+    const key = 'outpost-floor.kit';
+    const floorDir = join(root, 'assets', key);
+    await mkdir(floorDir, { recursive: true });
+    const archivePath = 'assets/' + key + '/' + key + '.tar';
+    const recipePath = 'assets/' + key + '/recipe.json';
+    const floor = { material: 'planks' };
+    await writeFile(join(root, archivePath), 'boards');
+    await writeFile(join(root, recipePath), JSON.stringify(floor));
+    const products = [{ key, archive: '/runs/run/' + archivePath, recipe: '/runs/run/' + recipePath, sha256: digest('boards') }];
     await writeFile(join(root, 'workflow.receipt.json'), JSON.stringify({ documentSha256: digest(workflow), evidence: { results: {
+      dress: { outputs: { candidate: { supportingAssets: { [key]: { recipe: floor } } } } },
       verify: { outputs: { verified: { kind: 'r077.verified', candidateSha256: digest(region) } } },
       viewer: { outputs: { viewer: { file: 'explore.html', sha256: digest(viewer) } } },
     } } }));
     await writeFile(join(root, 'unlisted-secret'), 'excluded');
-    const archive = await offlineDistrict(out, id, []);
+    const archive = await offlineDistrict(out, id, products);
     const names = await command(['unzip', '-Z1', archive]);
     expect(names).toContain('region.glb');
+    expect(names).toContain(archivePath);
+    expect(names).toContain(recipePath);
+    await writeFile(join(root, recipePath), '{}');
+    await expect(offlineDistrict(out, id, products)).rejects.toThrow('recipe mismatch');
     expect(names).not.toContain('unlisted-secret');
     await writeFile(join(root, 'terrain.json'), 'changed');
     await expect(offlineDistrict(out, id, [])).rejects.toThrow('hash mismatch');

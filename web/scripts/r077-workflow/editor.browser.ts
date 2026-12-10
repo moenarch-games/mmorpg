@@ -138,6 +138,10 @@ try {
   await offline.getByRole("option", { name: "Main house only", exact: true }).click();
   const frontEntrance = offline.getByLabel("Front entrance *", { exact: true });
   assert.match(await frontEntrance.innerText(), /From house family/);
+  const interiorFloor = offline.getByLabel("Interior floor *", { exact: true });
+  assert.match(await interiorFloor.innerText(), /Timber planks/);
+  await interiorFloor.click();
+  await offline.getByRole("option", { name: "Earth", exact: true }).click();
   await frontEntrance.click();
   await offline.getByRole("option", { name: "Recessed doorway", exact: true }).click();
   await offline.getByLabel("Roof covering *", { exact: true }).click();
@@ -195,6 +199,7 @@ try {
     houseRoof: "slate",
     houseAttachment: "none",
     houseEntry: "recessed",
+    houseFloor: "earth",
     houseSeed: 773,
     fencedYards: true,
     includeTower: false,

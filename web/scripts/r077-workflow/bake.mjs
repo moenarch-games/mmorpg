@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { readR077NodeData, r077NodeTemplates, r077StageKinds, r077UnwiredDressTools, upgradeR077WorkflowDocument } from './catalog.ts';
-import { assetProducts, houseProducts, command, prepareAssets, save, sha256, terrainWorker } from './native.mjs';
+import { assetProducts, candidateProducts, command, prepareAssets, prepareFloorKit, save, sha256, terrainWorker } from './native.mjs';
 
 export const maxDocumentBytes = 256 * 1024;
 const templates = new Map(r077NodeTemplates.map(template => [template.kind, template]));
@@ -113,8 +113,14 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
               Object.assign(parameters, readR077NodeData(planKind, settings));
             }
           }
-          port = 'candidate'; value = { kind: 'r077.candidate', ...await worker.stage({ kind: 'dress', public: publicRoot, ...parameters }) };
-          products = [...products, ...houseProducts(value.houseOutputs)];
+          let supportingAssets;
+          if (parameters.hamletSize > 0 && parameters.houseFloor === 'planks') {
+            const floors = await prepareFloorKit(config, stage, publicRoot, onEvent);
+            publicRoot = floors.publicRoot;
+            supportingAssets = floors.sources;
+          }
+          port = 'candidate'; value = { kind: 'r077.candidate', ...(supportingAssets && { supportingAssets }), ...await worker.stage({ kind: 'dress', public: publicRoot, ...parameters }) };
+          products = [...products, ...candidateProducts(value)];
         } else if (kind === 'r077.verify') {
           const checks = await command(['uv', 'run', config.checker, stage, '--public', publicRoot, '--asset-tooling', config.assets], { cwd: config.repo });
           port = 'verified'; value = { kind: 'r077.verified', checks, candidateSha256: inputs.candidate.sha256['region.glb'] };

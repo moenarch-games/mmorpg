@@ -1,7 +1,7 @@
 import { parseArgs } from 'node:util';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { assetProducts, houseProducts } from './native.mjs';
+import { assetProducts, candidateProducts } from './native.mjs';
 import { offlineDistrict } from './offline.mjs';
 import { buildAuthor } from './author.mjs';
 import { bake, compileDocument, loadWorkflowTools, maxDocumentBytes } from './bake.mjs';
@@ -54,7 +54,7 @@ async function completedRun(out, id) {
   const source = Object.values(record.evidence.results).find(node => node.outputs?.assets?.kind === 'r077.assets');
   const prefix = '/runs/' + id + '/';
   const dressed = Object.values(record.evidence.results).find(node => node.outputs?.candidate?.kind === 'r077.candidate');
-  const products = [...assetProducts(source?.outputs.assets.sources), ...houseProducts(dressed?.outputs.candidate.houseOutputs)].map(product => ({
+  const products = [...assetProducts(source?.outputs.assets.sources), ...candidateProducts(dressed?.outputs.candidate)].map(product => ({
     ...product, archive: prefix + product.archive, recipe: prefix + product.recipe,
   }));
   return { status: 'succeeded', events: [], viewer: prefix + 'explore.html', receipt: prefix + 'workflow.receipt.json', offline: prefix + 'offline-district.zip', assetOutputs: products };

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
@@ -62,9 +62,11 @@ const kits = [
     workspace: 'woodland-bushes', args: [], settings: value => ({ seedOffset: value.seedOffset, spreadMultiplier: value.spreadMultiplier }) },
 ];
 
+const floorKit = 'outpost-floor.kit';
+
 // Paths are relative to the completed run and name archives produced by the kit CLIs.
 export function assetProducts(sources) {
-  return kits.filter(kit => sources?.[kit.key]?.source === 'rebuilt').map(({ key }) => ({
+  return [...kits.map(kit => kit.key), floorKit].filter(key => sources?.[key]?.source === 'rebuilt').map(key => ({
     key, archive: `assets/${key}/${key}.tar`, recipe: `assets/${key}/recipe.json`,
     sha256: sources[key].archiveSha256,
   }));
@@ -79,8 +81,53 @@ export function houseProducts(houses = []) {
   });
 }
 
-// A private release tree overrides only kits rebuilt by this workflow. Other
-// kits resolve to the original fetched files and keep their producer identities.
+export function candidateProducts(candidate) {
+  return [...assetProducts(candidate?.supportingAssets), ...houseProducts(candidate?.houseOutputs)];
+}
+
+// Materialize just the category receiving new kits. Never extract into the fetched tree.
+async function overlayCategory(base, root, category, replacements, sibling = false) {
+  const branch = join(root, category);
+  const link = (source, name, parent) => symlink(sibling ? relative(parent, source) : source, join(parent, name));
+  await mkdir(branch, { recursive: true });
+  for (const entry of await readdir(base)) {
+    if (entry !== category) await link(join(base, entry), entry, root);
+  }
+  for (const entry of await readdir(join(base, category))) {
+    if (!replacements.includes(entry)) await link(join(base, category, entry), entry, branch);
+  }
+}
+
+async function unpackProduct(bundle, key, dir) {
+  const recipe = JSON.parse(await readFile(join(bundle, 'recipe.json'), 'utf8'));
+  const tar = join(bundle, key + '.tar');
+  const archiveSha256 = sha256(await readFile(tar));
+  await mkdir(dir);
+  await command(['tar', '-xf', tar, '-C', dir, '--no-same-owner']);
+  return { recipe, archiveSha256 };
+}
+
+async function verifySource(dir, key, built) {
+  const manifest = await readFile(join(dir, 'manifest.json'));
+  const ref = JSON.parse(await readFile(join(dir, 'export.ref.json'), 'utf8'));
+  if (ref.sha256 !== sha256(manifest) || ref.byteLength !== manifest.length) throw new Error('Stale bundle manifest: ' + key);
+  return { source: built ? 'rebuilt' : 'published', manifestSha256: ref.sha256, ...built };
+}
+
+export async function prepareFloorKit(config, stage, base, report) {
+  const publicRoot = join(stage, 'assets', 'house-public');
+  await overlayCategory(base, publicRoot, 'buildings', [floorKit], base !== config.public);
+  const bundle = join(stage, 'assets', floorKit);
+  await mkdir(bundle);
+  report('Building the Outpost timber floor with Asset Tooling');
+  const result = JSON.parse(await command(['bun', join(config.assets, 'scripts', 'build-outpost-floor.ts'), '--out', bundle],
+    { cwd: config.assets }, report));
+  const dir = join(publicRoot, 'buildings', floorKit);
+  const built = await unpackProduct(bundle, floorKit, dir);
+  if (result.tarSha256 !== built.archiveSha256) throw new Error('Outpost floor archive hash mismatch');
+  return { publicRoot, sources: { [floorKit]: await verifySource(dir, floorKit, built) } };
+}
+
 export async function prepareAssets(config, out, data, report, growth, shrubGrowth) {
   const growthInputs = { growth, shrubGrowth };
   const activeKits = kits.filter(kit => !kit.growthInput || growthInputs[kit.growthInput]);
@@ -88,14 +135,7 @@ export async function prepareAssets(config, out, data, report, growth, shrubGrow
   let publicRoot = config.public;
   if (selected.length) {
     publicRoot = join(out, 'assets', 'public');
-    const scenery = join(publicRoot, 'scenery');
-    await mkdir(scenery, { recursive: true });
-    for (const entry of await readdir(config.public)) {
-      if (entry !== 'scenery') await symlink(join(config.public, entry), join(publicRoot, entry));
-    }
-    for (const entry of await readdir(join(config.public, 'scenery'))) {
-      if (!selected.some(kit => kit.key === entry)) await symlink(join(config.public, 'scenery', entry), join(scenery, entry));
-    }
+    await overlayCategory(config.public, publicRoot, 'scenery', selected.map(kit => kit.key));
   }
   const sources = {};
   for (const kit of activeKits) {
@@ -122,17 +162,9 @@ export async function prepareAssets(config, out, data, report, growth, shrubGrow
             { cwd: config.assets, env: { ...process.env, TMPDIR: tmp } });
         } finally { await rm(tmp, { recursive: true, force: true }); }
       }
-      const recipe = JSON.parse(await readFile(recipeFile, 'utf8'));
-      const tar = join(bundle, kit.key + '.tar');
-      const digest = sha256(await readFile(tar));
-      await mkdir(dir);
-      await command(['tar', '-xf', tar, '-C', dir, '--no-same-owner']);
-      built = { recipe, archiveSha256: digest };
+      built = await unpackProduct(bundle, kit.key, dir);
     }
-    const manifest = await readFile(join(dir, 'manifest.json'));
-    const ref = JSON.parse(await readFile(join(dir, 'export.ref.json'), 'utf8'));
-    if (ref.sha256 !== sha256(manifest) || ref.byteLength !== manifest.length) throw new Error('Stale bundle manifest: ' + kit.key);
-    sources[kit.key] = { source: built ? 'rebuilt' : 'published', manifestSha256: ref.sha256, ...built };
+    sources[kit.key] = await verifySource(dir, kit.key, built);
   }
   return { publicRoot, sources };
 }
