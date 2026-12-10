@@ -4,6 +4,7 @@ import argparse
 
 DEFAULT_RELIEF_AMPLITUDE = 1.0
 MAX_RELIEF_AMPLITUDE = 2.0
+MAX_QUARRY_CUT_DEPTH = 6.0
 DEFAULT_MEADOW_BUDGET = 3200
 GARDEN_BED_COUNTS = (2, 4, 6)
 DEFAULT_CROP_SEED = 1402
@@ -26,6 +27,13 @@ def relief_amplitude(argument):
     value = float(argument)
     if not 0 <= value <= MAX_RELIEF_AMPLITUDE:
         raise argparse.ArgumentTypeError(f"must be a finite number from 0 to {MAX_RELIEF_AMPLITUDE:g}")
+    return value
+
+
+def quarry_cut_depth(argument):
+    value = float(argument)
+    if not 0 <= value <= MAX_QUARRY_CUT_DEPTH:
+        raise argparse.ArgumentTypeError(f"Quarry cut depth must be a finite number from 0 to {MAX_QUARRY_CUT_DEPTH:g}")
     return value
 
 

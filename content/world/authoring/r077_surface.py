@@ -14,7 +14,7 @@ GROUND = np.array([
 ])
 
 
-def add_ground_overlay(scene, name, layer, vertices, faces, normals, tint, weight, *, support=None):
+def add_ground_overlay(scene, name, layer, vertices, faces, normals, tint, weight, *, support=None, lift=0.018):
     weight = np.clip((weight - 0.13) / 0.75, 0, 1)
     alpha = weight ** 2 * (3 - 2 * weight)
     candidates = np.max(alpha[faces], axis=1) > 0.49
@@ -29,7 +29,7 @@ def add_ground_overlay(scene, name, layer, vertices, faces, normals, tint, weigh
     # Keep continuous solid ground beneath the alpha-tested scan, whose compressed
     # heights can drop below the cutoff even in the middle of a painted area.
     p = vertices.copy()
-    p[np.unique(faces[candidates]), 1] += 0.018
+    p[np.unique(faces[candidates]), 1] += lift
     mesh = scene.mesh(name, p, faces[candidates], tint, normals=normals, alpha=alpha)
     scene.node(name, mesh, extras={"terrainOverlay": True})
     scene.terrain_material(name, layer)
@@ -172,7 +172,8 @@ class Surface:
             colours = np.vstack((colours, extra_colours))
         faces = [np.vstack((triangles[inside & (classes == wet)].reshape(-1, 3),
                             np.asarray(clipped[wet], dtype=int).reshape(-1, 3))) for wet in (0, 1)]
-        self.add_dry_ground(scene, vertices, faces[0], colours, hillside_ground=hillside_ground)
+        self.add_dry_ground(scene, vertices, faces[0], colours, hillside_ground=hillside_ground,
+                            quarry_exposure=grid.get("quarry_exposure"))
         if len(faces[1]):
             water_colour = np.where((np.sin(vertices[:, 0] / 17 + vertices[:, 2] / 113) > 0)[:, None],
                                     (0.31, 0.47, 0.43), (0.31, 0.45, 0.41))
@@ -198,7 +199,7 @@ class Surface:
         row1 = weights[nj, i] * (1 - fx) + weights[nj, ni] * fx
         return row0 * (1 - fz) + row1 * fz
 
-    def add_dry_ground(self, scene, vertices, faces, colours, *, hillside_ground=None):
+    def add_dry_ground(self, scene, vertices, faces, colours, *, hillside_ground=None, quarry_exposure=None):
         # The published scans store height in base-colour alpha. Like the game
         # terrain, draw each context's feathered mask over a common forest floor:
         # higher texels show first under the source material's alpha cutoff.
@@ -217,6 +218,16 @@ class Surface:
         overlays.append(("Charcoal working soil", "mud", charcoal, (0.73, 0.69, 0.66)))
         for name, layer, weight, modulation in overlays:
             add_ground_overlay(scene, name, layer, vertices, faces, normals, tint * modulation, weight)
+        if quarry_exposure is not None:
+            triangles = vertices[faces]
+            cross = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
+            cx, _, cz = triangles.mean(axis=1).T
+            r, c, _, _ = self.cell_position(cx, cz)
+            steep = np.linalg.norm(cross[:, [0, 2]], axis=1) >= 0.28 * cross[:, 1]
+            exposed = steep & (quarry_exposure[r, c] > 0) & (self.cover[r, c] == 2)
+            weight = np.sqrt(self._habitat_weights(quarry_exposure, x, z))
+            add_ground_overlay(scene, "Worked limestone faces", "rock", vertices, faces[exposed], normals,
+                               tint * (0.54, 0.72, 1.0), weight, lift=0.034)
         if hillside_ground is not None:
             support, strength = hillside_ground
             weight = self._habitat_weights(strength, x, z)

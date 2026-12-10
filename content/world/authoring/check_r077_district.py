@@ -23,6 +23,7 @@ from check_r077_hay_meadow import check_hay_meadow
 from check_r077_grown_trees import check_grown_trees
 from check_r077_hamlet import check_hamlet
 from check_r077_models import accessor_values, check_published_models
+from check_r077_quarry import check_quarry_cuts
 
 
 def require(condition, message):
@@ -394,6 +395,9 @@ def main():
         scene = ReviewMesh(directory / "region.glb")
         terrain = load("terrain.json")
         support, clearance, grade, summit_support = check_mesh(scene, district, terrain, tracks)
+        quarry_cuts = check_quarry_cuts(scene, report, terrain, tracks, VerticalHits)
+        if quarry_cuts:
+            print(quarry_cuts)
         hamlet = check_hamlet(scene, report, district, terrain, tracks, VerticalHits, args.asset_tooling, args.public)
         if hamlet:
             print(hamlet)

@@ -2161,7 +2161,8 @@ def main() -> int:
     from r077_parameters import (
         DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
         GARDEN_BED_COUNTS, HAYSTACK_COUNTS, hamlet_size, hay_meadow_size_argument, meadow_budget,
-        broadleaf_detail_budget, conifer_detail_budget, forest_floor_budget, old_growth_detail_reach, percentage, relief_amplitude,
+        broadleaf_detail_budget, conifer_detail_budget, forest_floor_budget, old_growth_detail_reach, percentage, quarry_cut_depth,
+        relief_amplitude,
         settlement_tree_budget, shrub_budget, woodland_density,
     )
 
@@ -2176,6 +2177,8 @@ def main() -> int:
     s.add_argument("--vegetation-seed", type=int, default=733177, help="independent scene dressing seed")
     s.add_argument("--relief-amplitude", type=relief_amplitude, default=DEFAULT_RELIEF_AMPLITUDE,
                    help="scale regional height changes (0 restores the pre-relief surface, default %(default)s)")
+    s.add_argument("--quarry-cut-depth", type=quarry_cut_depth, default=0.0,
+                   help="maximum additional quarry excavation in metres (0–6)")
     s.add_argument("--house-form", choices=("mixed", "cottage", "longhouse", "gabled"), default="mixed")
     s.add_argument("--house-floor", choices=("earth", "planks"), default="earth")
     s.add_argument("--house-foundation", choices=("stock", "stepped"), default="stock")

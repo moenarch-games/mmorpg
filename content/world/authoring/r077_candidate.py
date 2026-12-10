@@ -207,11 +207,13 @@ class TerrainCandidate:
     terrain_text: str
     report: dict
     relief_amplitude: float
+    quarry_cut_depth: float = 0.0
 
     def metrics(self):
         return {"terrainSha256": hashlib.sha256(self.terrain_text.encode()).hexdigest(),
                 "reviewSpacingMetres": self.report["reviewSpacingMetres"], "areaM2": self.report["areaM2"],
                 "relief": self.report["verification"]["relief"],
+                **({"quarryCuts": self.report["verification"]["quarryCuts"]} if self.quarry_cut_depth else {}),
                 "trackMetres": self.report["verification"]["uniqueTrackMetres"]}
 
 
@@ -222,11 +224,12 @@ def artifact_destination(out):
     return out
 
 
-def prepare_candidate(works_seed, relief_amplitude, public):
+def prepare_candidate(works_seed, relief_amplitude, public, *, quarry_cut_depth=0.0):
     """Lay out the region, verify the nested surface and retain it for scene dressing."""
     from r077_district import build_district
     from r077_landscape import generate, cut_site_pads
-    from r077_relief import refine_relief, verify_relief
+    from r077_quarry import carve_quarries
+    from r077_relief import refine_relief, terrain_protection, verify_relief
     from r077_tracks import fit_tracks
     from r077_surface import Surface
 
@@ -254,6 +257,11 @@ def prepare_candidate(works_seed, relief_amplitude, public):
         tracks.append(np.column_stack((x, surface.height_at(x, z), z)).tolist())
     land["district"] = build_district(reviewed, land, surface, tracks, public)
     shaped, cover = refine_relief(reviewed, land, works_seed, amplitude=relief_amplitude)
+    if quarry_cut_depth:
+        protection = terrain_protection(reviewed, land, protect_quarries=False)
+        shaped, evidence["quarryCuts"] = carve_quarries(
+            shaped, cover, land["sites"], *protection, quarry_cut_depth,
+        )
     evidence["relief"] = verify_relief(reviewed, shaped, land)
     land["cover"] = cover
     surface = Surface(shaped, cover)
@@ -279,7 +287,7 @@ def prepare_candidate(works_seed, relief_amplitude, public):
                            "heights": np.rint(shaped["height"] * 100).astype(int).tolist(),
                            "cornerHeights": np.rint(surface.corners * 100).astype(int).tolist()}}
     terrain_text = json.dumps(terrain, separators=(",", ":"), allow_nan=False) + "\n"
-    return TerrainCandidate(shaped, land, coarse_tracks, tracks, terrain_text, report, relief_amplitude)
+    return TerrainCandidate(shaped, land, coarse_tracks, tracks, terrain_text, report, relief_amplitude, quarry_cut_depth)
 
 
 def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget, *,
@@ -334,6 +342,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         parameters = {}
         if prepared.relief_amplitude != DEFAULT_RELIEF_AMPLITUDE:
             parameters["reliefAmplitude"] = prepared.relief_amplitude
+        if prepared.quarry_cut_depth:
+            parameters["quarryCutDepth"] = prepared.quarry_cut_depth
         if meadow_budget != DEFAULT_MEADOW_BUDGET:
             parameters["meadowBudget"] = meadow_budget
         if hamlet_size:
@@ -414,7 +424,7 @@ def build_candidate(args):
     grass = GrassProfile(density=args.grass_density, mix=args.grass_mix, flowers_enabled=args.flowers_enabled,
                         patch_scale=args.grass_patch_scale, woodland_cover=args.woodland_grass_cover,
                         hillside_cover=args.hillside_grass_cover)
-    prepared = prepare_candidate(args.seed, args.relief_amplitude, args.public)
+    prepared = prepare_candidate(args.seed, args.relief_amplitude, args.public, quarry_cut_depth=args.quarry_cut_depth)
     report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget,
                                hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,
                                house_form=args.house_form, house_seed=args.house_seed, house_roof=args.house_roof, house_attachment=args.house_attachment, house_entry=args.house_entry,

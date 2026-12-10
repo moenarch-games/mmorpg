@@ -13,7 +13,7 @@ from r077_parameters import (
     DEFAULT_CROP_SEED, DEFAULT_HAYSTACKS, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, broadleaf_detail_budget,
     conifer_detail_budget, crop_seed, forest_floor_budget, hamlet_size,
     hay_meadow_size, haystack_count,
-    kitchen_garden_beds, meadow_budget, old_growth_detail_reach, percentage, relief_amplitude, settlement_prop_source,
+    kitchen_garden_beds, meadow_budget, old_growth_detail_reach, percentage, quarry_cut_depth, relief_amplitude, settlement_prop_source,
     settlement_tree_budget, shrub_budget, woodland_density,
 )
 
@@ -47,7 +47,11 @@ def serve(args, requests, responses):
                 if type(raw_amplitude) not in (int, float):
                     raise ValueError("reliefAmplitude must be a number")
                 amplitude = relief_amplitude(raw_amplitude)
-                terrain = prepare_candidate(_seed(request, "worksSeed"), amplitude, args.public)
+                raw_depth = request.get("quarryCutDepth", 0)
+                if type(raw_depth) not in (int, float):
+                    raise ValueError("Quarry cut depth must be a number")
+                terrain = prepare_candidate(_seed(request, "worksSeed"), amplitude, args.public,
+                                            quarry_cut_depth=quarry_cut_depth(raw_depth))
                 metrics = terrain.metrics()
             elif kind == "dress":
                 if terrain is None:
