@@ -116,7 +116,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           port = 'candidate'; value = { kind: 'r077.candidate', ...await worker.stage({ kind: 'dress', public: publicRoot, ...parameters }) };
           products = [...products, ...houseProducts(value.houseOutputs)];
         } else if (kind === 'r077.verify') {
-          const checks = await command(['uv', 'run', config.checker, stage, '--public', publicRoot], { cwd: config.repo });
+          const checks = await command(['uv', 'run', config.checker, stage, '--public', publicRoot, '--asset-tooling', config.assets], { cwd: config.repo });
           port = 'verified'; value = { kind: 'r077.verified', checks, candidateSha256: inputs.candidate.sha256['region.glb'] };
         } else {
           await command(['bun', config.viewer, stage, '--public', publicRoot, '--workflow'], { cwd: config.repo });

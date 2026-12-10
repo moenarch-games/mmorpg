@@ -132,6 +132,8 @@ try {
   await tower.click();
   assert.equal(await tower.getAttribute("aria-checked"), "false");
   await hamletSize.fill("3");
+  await offline.getByLabel("Roof covering *", { exact: true }).click();
+  await offline.getByRole("option", { name: "Slate", exact: true }).click();
   await offline.getByLabel("House seed *", { exact: true }).fill("773");
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Grow oak and beech", exact: true }).click();
@@ -176,6 +178,7 @@ try {
   assert.deepEqual(file.document.nodes.find((node: { id: string }) => node.id === "hamlet").data, {
     hamletSize: 3,
     houseForm: "mixed",
+    houseRoof: "slate",
     houseSeed: 773,
     fencedYards: true,
     includeTower: false,
@@ -245,6 +248,7 @@ try {
     await online.getByRole("link", { name: "Open run receipt" }).getAttribute("href"),
     `${origin}/receipt.json`,
   );
+  await online.locator("summary").filter({ hasText: "Generated assets" }).click();
   assert.equal(
     await online
       .getByRole("link", { name: "Download greyhaven-meadow.kit", exact: true })
@@ -253,7 +257,7 @@ try {
   );
   assert.equal(
     await online
-      .getByRole("link", { name: "greyhaven-meadow.kit recipe", exact: true })
+      .getByRole("link", { name: "Download greyhaven-meadow.kit recipe", exact: true })
       .getAttribute("href"),
     `${origin}/assets/recipe.json`,
   );
@@ -271,6 +275,7 @@ try {
     .getByRole("status")
     .filter({ hasText: "Restored completed regional candidate." })
     .waitFor();
+  await returning.locator("summary").filter({ hasText: "Generated assets" }).click();
   assert.equal(
     await returning
       .getByRole("link", { name: "Download greyhaven.terrain", exact: true })
@@ -279,7 +284,7 @@ try {
   );
   assert.equal(
     await returning
-      .getByRole("link", { name: "greyhaven.terrain recipe", exact: true })
+      .getByRole("link", { name: "Download greyhaven.terrain recipe", exact: true })
       .getAttribute("href"),
     `${origin}/runs/${restoredId}/assets/recipe.json`,
   );
@@ -338,7 +343,7 @@ try {
   assert.deepEqual(upgradedAssets.data, { forestNormalScale: 1, terrainMaterial: "published" });
   assert.deepEqual(
     upgradedAssets.inputs.map((port: { id: string }) => port.id),
-    ["forestNormalScale", "growth"],
+    ["forestNormalScale", "growth", "shrubGrowth"],
   );
   assert.deepEqual(
     upgraded.document.nodes

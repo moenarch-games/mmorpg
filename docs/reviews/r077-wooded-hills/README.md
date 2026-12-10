@@ -10,7 +10,7 @@ A small working town stands on one of those tracks. Four houses, a forge, a stor
 
 ## Modular houses and seasonally grown woodland
 
-**Plan the hamlet** fits cottages, longhouses and gabled houses from Greyhaven's Outpost kit. **House form** selects one family or a mixture. **House seed** varies the framing and openings. The fitter measures the projected geometry of the chosen modules before siting the house and connecting its entrance to the haul road. The default has a tiled longhouse with five roof bays and an end-on slate house with four bays. Each house has an open door and a separate mesh and part recipe available from its Studio run.
+**Plan the hamlet** sends the cottage, longhouse and gabled house requirements to Asset Tooling’s Outpost planner in one batch. The planner lays out the wall modules, roof bays, chimney, footings and doors in metres. R077 fits those modules to the terrain, measures their projected hulls and connects their entrances to the haul road. **House form** selects one family or a mixture. **House seed** varies the wall openings. **Roof covering** selects the family's covering, timber shingles or slate. Choose **Apply** to commit an inspector edit. Each house exports as a standalone GLB with a replayable local part recipe. [Outpost house planner](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/outpost-house-recipe.md)
 
 ![Slate gabled house beside the haul road](modular-house.jpg)
 
