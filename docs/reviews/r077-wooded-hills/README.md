@@ -12,7 +12,9 @@ A small working town stands on one of those tracks. Four houses, a forge, a stor
 
 **Plan the hamlet** sends the cottage, longhouse and gabled house requirements to Asset Tooling’s Outpost planner in one batch. The planner lays out the wall modules, roof bays, chimney, footings and doors in metres. R077 fits those modules to the terrain, measures their projected hulls and connects their entrances to the haul road. **House form** selects one family or a mixture. **House seed** varies the wall openings. **Roof covering** selects the family's covering, timber shingles or slate. Choose **Apply** to commit an inspector edit. Each house exports as a standalone GLB with a replayable local part recipe. [Outpost house planner](https://github.com/moritzbrantner/asset-tooling/blob/agent/published-scene-composition/docs/outpost-house-recipe.md)
 
-![Slate gabled house beside the haul road](modular-house.jpg)
+![The same Outpost longhouse with timber shingles and slate beside the haul road](modular-house.jpg)
+
+In the mixed hamlet, switching to slate changes the longhouse’s five roof sections and two verges. Its walls, door and footings keep their transforms. The neighbouring gabled house already uses slate and retains an identical GLB.
 
 To rebuild one downloaded house, use its recipe and the fetched source bundles. The recipe records the local frame, entrances, part transforms and source digests. Positions are metres and yaw is radians. Choose a new output file for each edit.
 
