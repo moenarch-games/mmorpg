@@ -2173,6 +2173,7 @@ def main() -> int:
     s.add_argument("--relief-amplitude", type=relief_amplitude, default=DEFAULT_RELIEF_AMPLITUDE,
                    help="scale regional height changes (0 restores the pre-relief surface, default %(default)s)")
     s.add_argument("--house-form", choices=("mixed", "cottage", "longhouse", "gabled"), default="mixed")
+    s.add_argument("--house-floor", choices=("earth", "planks"), default="earth")
     s.add_argument("--house-entry", choices=("family", "flush", "recessed"), default="flush")
     s.add_argument("--house-attachment", choices=("none", "side-porch"), default="none")
     s.add_argument("--house-roof", choices=("family", "shingle", "slate"), default="family")

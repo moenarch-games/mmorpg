@@ -16,6 +16,8 @@ KIT = "buildings/outpost.kit"
 HOUSE_FORMS = ("cottage", "longhouse", "gabled")
 HOUSE_ATTACHMENTS = ("none", "side-porch")
 HOUSE_ENTRIES = ("family", "flush", "recessed")
+HOUSE_FLOORS = ("earth", "planks")
+FLOOR_TILE = "buildings/outpost-floor.kit/scenes/outpost-floor.kit.tile/default.gltf"
 PORCH_PREFIX = "porch-"
 DEFAULT_HOUSE_SEED = 1402
 HOUSE_RECIPE_SCHEMA = "r077.house-recipe/v1"
@@ -61,11 +63,13 @@ def resolved_house_entry(family, selection):
     return selection
 
 
-def house_requests(form, seed, size, roof="family", attachment="none", entry="flush"):
+def house_requests(form, seed, size, roof="family", attachment="none", entry="flush", floor="earth"):
     if roof not in {"family", "shingle", "slate"}:
         raise ValueError(f"Unknown house roof {roof}")
     if attachment not in HOUSE_ATTACHMENTS:
         raise ValueError(f"Unknown house attachment {attachment}")
+    if floor not in HOUSE_FLOORS:
+        raise ValueError(f"Unknown house floor {floor}")
     requests = []
     for i, family in enumerate(select_house_forms(form, seed, size), 1):
         settings = {
@@ -79,6 +83,8 @@ def house_requests(form, seed, size, roof="family", attachment="none", entry="fl
             settings["attachment"] = attachment
         if resolved_house_entry(family, entry) == "recessed":
             settings["entryProfile"] = "recessed"
+        if floor == "planks":
+            settings["flooring"] = floor
         requests.append({"set": settings, "seeds": {"layout": (seed + i) % (2 ** 31)}})
     return requests
 
@@ -132,6 +138,10 @@ def house_parts(planned, open_angle):
                       **({"scale": footing["scale"]} if "scale" in footing else {})})
         if not prefix and footing["module"] != "foundation-chimney":
             walls.append([x, z])
+    if floor := plan.get("floor"):
+        for index, tile in enumerate(floor["tiles"], 1):
+            parts.append({"name": f"floor-{index}", "path": FLOOR_TILE, "position": tile["translation"],
+                          "yaw": 0.0, "scale": tile["scale"]})
     step, = plan["steps"]
     door = step["translation"]
     # Front doors face +Z in the canonical house frame.

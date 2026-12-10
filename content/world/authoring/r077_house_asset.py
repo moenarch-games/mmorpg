@@ -12,7 +12,7 @@ import re
 from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
 
-from r077_house import HOUSE_FRAME, HOUSE_RECIPE_SCHEMA, KIT, compose_house
+from r077_house import FLOOR_TILE, HOUSE_FRAME, HOUSE_RECIPE_SCHEMA, KIT, compose_house
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*")
 _ASSET_PATH = re.compile(rf"{re.escape(KIT)}/scenes/outpost\.kit\.[a-z0-9-]+/[a-z0-9-]+\.gltf")
@@ -21,6 +21,10 @@ _DIGEST = re.compile(r"[a-f0-9]{64}")
 
 def _matches(pattern, text):
     return isinstance(text, str) and pattern.fullmatch(text) is not None
+
+
+def _bundled_scene(path):
+    return path == FLOOR_TILE or _matches(_ASSET_PATH, path)
 
 
 def _number(value):
@@ -49,7 +53,7 @@ def _read_recipe(path):
         raise ValueError("Expected nonempty parts and sources")
     known_sources = {}
     for entry in sources:
-        if not isinstance(entry, dict) or not _matches(_ASSET_PATH, entry.get("path")):
+        if not isinstance(entry, dict) or not _bundled_scene(entry.get("path")):
             raise ValueError("Source must name a published Outpost kit scene")
         source = entry["path"]
         if source in known_sources or not all(_matches(_DIGEST, entry.get(key)) for key in ("sha256", "sceneSha256")):
@@ -59,7 +63,7 @@ def _read_recipe(path):
     for part in parts:
         if not isinstance(part, dict) or not _matches(_NAME, part.get("name")) or part["name"] in names:
             raise ValueError("Expected a unique valid name for each house part")
-        if not _matches(_ASSET_PATH, part.get("path")) or part["path"] not in known_sources:
+        if not _bundled_scene(part.get("path")) or part["path"] not in known_sources:
             raise ValueError(f"Part {part['name']} must reference a pinned Outpost kit scene")
         if not _vector(part.get("position")) or not _number(part.get("yaw")):
             raise ValueError(f"Part {part['name']} needs a finite XYZ position and yaw")

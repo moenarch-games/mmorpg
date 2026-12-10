@@ -214,7 +214,7 @@ def add_sites(scene, surface, sites, rng, lanes=()):
 
 def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=DEFAULT_MEADOW_BUDGET,
                 hamlet_size=0, shrub_budget=0, woodland_density=100,
-                house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush", enable_grown_trees=False,
+                house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush", house_floor="earth", enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
                 grass_profile=None, conifer_share=25, fern_density=100, enable_grown_shrubs=False):
     """Export independently viewable GLB and counts from a candidate raster and site plan."""
@@ -223,7 +223,21 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     scene = Scene()
     sites = land["sites"]
     surface = Surface(grid, land["cover"], ground_sites=sites)
-    terrain_triangles = surface.add_terrain(scene, grid, [land["district"]["cave"]["terrainCutout"]])
+    district = land["district"]
+    town, cave = district["town"], district["cave"]
+    floors = []
+    hamlet_paths, hamlet_clearings = [], []
+    hamlet = None
+    if hamlet_size:
+        from r077_hamlet import add_hamlet, place_hamlet
+
+        hamlet = place_hamlet(grid, land, surface, hamlet_size, public=public, asset_tooling=asset_tooling,
+                              house_form=house_form, house_roof=house_roof, house_seed=house_seed,
+                              house_attachment=house_attachment, house_entry=house_entry, house_floor=house_floor,
+                              fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut)
+        hamlet_paths, hamlet_clearings = hamlet["paths"], hamlet["clearings"]
+        floors = [item["floor"] for item in hamlet["structures"] if "floor" in item]
+    terrain_triangles = surface.add_terrain(scene, grid, [cave["terrainCutout"]], floors=floors)
     lane_samples = add_tracks(scene, surface, land["lanes"], land["connections"])
     if len(lane_samples):
         scene.terrain_material("Rutted haul tracks", "path")
@@ -233,22 +247,11 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     from r077_cave import add_cave
     from r077_residents import add_residents
 
-    district = land["district"]
-    town, cave = district["town"], district["cave"]
     add_town(scene, surface, town)
     hill = add_cave(scene, surface, cave)
     add_residents(scene, district["residents"])
-    hamlet_paths, hamlet_clearings = [], []
-    hamlet = None
-    if hamlet_size:
-        from r077_hamlet import add_hamlet, place_hamlet
-
-        hamlet = place_hamlet(grid, land, surface, hamlet_size, public=public, asset_tooling=asset_tooling, house_form=house_form, house_roof=house_roof,
-                              house_seed=house_seed, house_attachment=house_attachment, house_entry=house_entry,
-                              fenced_yards=fenced_yards,
-                              include_tower=include_tower, include_hut=include_hut)
+    if hamlet:
         add_hamlet(scene, surface, hamlet)
-        hamlet_paths, hamlet_clearings = hamlet["paths"], hamlet["clearings"]
     for line in [*town["streets"], cave["path"], cave.get("summitPath", [])]:
         if line:
             lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
