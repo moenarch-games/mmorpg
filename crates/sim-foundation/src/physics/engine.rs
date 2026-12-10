@@ -76,6 +76,31 @@ const GROUND_PREDICTION_UNITS: f32 = 5.0;
 const CEILING_TOLERANCE_UNITS: f32 = 1.0e-3;
 /// Solver passes of tumbling debris and boulders in an authored zone.
 const AUTHORED_PASSES: u8 = 4;
+/// How far beyond a moving body's box a platform can be and still matter to that body's ground
+/// probe, support test or platform support cast (a metre): each of them reaches only the contact
+/// offset, the ground prediction, the snap to ground or the step height beyond the capsule, a
+/// few centimetres to a step's height, so a platform's box farther off than this from the body's
+/// box is seen by none of them.
+const PLATFORM_REACH_UNITS: f32 = 100.0;
+
+/// A platform's box as `(centre, half extents)`, in units.
+type PlatformBox = ([f32; 3], [f32; 3]);
+
+fn platform_box(platform: &RigidBody) -> PlatformBox {
+    (platform.position, exact(platform.half_extents))
+}
+
+/// Whether a moving `body` standing at `position` is within [`PLATFORM_REACH_UNITS`] of a
+/// platform's box: its own box grown to hold any capsule the body's trim leaves and its rise.
+#[allow(clippy::cast_precision_loss)]
+fn near_platform(body: &RigidBody, position: [f32; 3], (centre, half): PlatformBox) -> bool {
+    let radius = body.half_extents.x.max(body.half_extents.z) as f32;
+    let height = body.half_extents.y as f32 + radius + body.rise().abs();
+    let reach = [radius, height, radius];
+    (0..3).all(|axis| {
+        (position[axis] - centre[axis]).abs() <= reach[axis] + half[axis] + PLATFORM_REACH_UNITS
+    })
+}
 
 fn vector(value: [f32; 3]) -> Vector {
     Vector(value[0], value[1], value[2])
@@ -620,11 +645,50 @@ impl World {
         }
         platform.velocity = [0.0; 3];
         let position = platform.position;
+        let (_, half) = platform_box(platform);
+        let before = [0, 1, 2].map(|axis| position[axis] - by[axis]);
         let handle = self.handles[&id];
         self.static_changed(id);
+        let revision = self.engine.static_revision();
         self.engine
             .set_static_position(handle, vector(position))
-            .map_err(|failure| engine_error("set_static_position", failure))
+            .map_err(|failure| engine_error("set_static_position", failure))?;
+        self.keep_far_probes(revision, [(before, half), (position, half)]);
+        Ok(())
+    }
+
+    /// Keeps the cached ground probes and support tests a platform's shift cannot have changed
+    /// (#1869).
+    /// The shift raised the engine's static revision from `revision`, which every cached answer
+    /// is keyed by, but it changed the static geometry only inside the platform's box `before`
+    /// and after it. An answer that held at `revision` for a pose out of reach of both boxes
+    /// ([`near_platform`]) is the answer a fresh cast would give now, so it is carried to the new
+    /// revision; one within reach stays behind and is cast again. Without this, one lift
+    /// anywhere in a zone had every moving body's probes cast again on each tick it moved.
+    fn keep_far_probes(&mut self, revision: u64, boxes: [PlatformBox; 2]) {
+        let now = self.engine.static_revision();
+        if now == revision {
+            return;
+        }
+        let bodies = &self.bodies;
+        let far = |id: &BodyId, position: [u32; 3]| {
+            let position = position.map(f32::from_bits);
+            bodies.get(id).is_some_and(|body| {
+                boxes
+                    .iter()
+                    .all(|&platform| !near_platform(body, position, platform))
+            })
+        };
+        for (id, gap) in &mut self.ground_gaps {
+            if gap.revision == revision && far(id, gap.position) {
+                gap.revision = now;
+            }
+        }
+        for (id, support) in &mut self.probes.get_mut().support {
+            if support.revision == revision && far(id, support.position) {
+                support.revision = now;
+            }
+        }
     }
 
     /// Whether moving `body` stands on platform `platform`: walkable top within the ground
@@ -644,9 +708,11 @@ impl World {
             exclude: Some(self.handles[&body.id]),
             ..QueryFilter::default()
         };
-        let mut hits = Vec::new();
+        let mut probes = self.probes.lock();
+        let hits = &mut probes.hits;
+        hits.clear();
         self.engine
-            .cast_shape(cast, filter, &mut hits)
+            .cast_shape(cast, filter, hits)
             .map_err(|failure| engine_error("platform support cast", failure))?;
         let min_up = libm::cosf(self.settings.max_slope);
         Ok(hits.iter().any(|hit| {
@@ -1052,12 +1118,20 @@ impl World {
             .map(|body| (body.id, body.velocity))
             .collect();
         let mut carried = BTreeMap::new();
+        let mut platform_casts = 0;
         for &(platform, displacement) in &platforms {
+            // Only a body beside the platform can stand on it (#1869): the others are passed
+            // over without a cast, so a lift costs the zone's other units nothing.
+            let bounds = platform_box(&self.bodies[&platform]);
             for body in self.moving.iter().map(|id| &self.bodies[id]) {
-                if body.velocity[1] <= 0.0
-                    && !carried.contains_key(&body.id)
-                    && self.stands_on(body, platform)?
+                if body.velocity[1] > 0.0
+                    || carried.contains_key(&body.id)
+                    || !near_platform(body, body.position, bounds)
                 {
+                    continue;
+                }
+                platform_casts += 1;
+                if self.stands_on(body, platform)? {
                     carried.insert(body.id, displacement);
                 }
             }
@@ -1073,7 +1147,10 @@ impl World {
                 self.shift_platform(platform, displacement)?;
             }
         }
-        Ok(stats)
+        Ok(StepStats {
+            platform_casts,
+            ..stats
+        })
     }
 
     fn step_characters(
@@ -1225,6 +1302,7 @@ impl World {
             bodies: self.bodies.len(),
             visited: self.moving.len() + self.platforms.len(),
             mover_pairs,
+            platform_casts: 0,
         })
     }
 
