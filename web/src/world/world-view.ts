@@ -2279,6 +2279,13 @@ export class WorldView {
         this.#flyTo = null;
       },
       controls: () => ({ mode: this.interaction.cameraMode, pointer: this.interaction.pointerOwner, heading: this.#orbit.heading }),
+      /**
+       * Turns the follow camera to a heading in radians, as a mouse drag would (#1852): with no lock on a target
+       * (#1320) an aimed ability leaves along the camera's heading.
+       */
+      lookAlong: (heading: number) => {
+        this.#orbit.lookAlong(heading);
+      },
       /** Named areas with their bounds in simulation units, for tools that walk the regions. */
       areas: () => structuredClone(this.#zone?.scenery.scenery.areas ?? []),
       /** Starts every area's art and every placed kit, which otherwise stream in around the character. */

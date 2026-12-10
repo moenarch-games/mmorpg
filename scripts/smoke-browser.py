@@ -61,7 +61,9 @@ STATIC_GROUPS_TRIPWIRE = 10_700
 # re-measured for #1137, grown with the same larger world: 564,444 of them are the nature kit's
 # procedural fallbacks for #816's forests (2,130 mid groups, hidden once the kit draws), 196,144
 # the near props' merged batches (1,873 groups).
-STATIC_VERTICES_TRIPWIRE = 1_300_000
+# 1,523,666 when re-measured for #1852, after the dressing since #1137 (settlements #1661, the Wolfrun ruins and
+# style rollout #1693–#1750, fine ground near water #1632, the authored grounds #1666 and #1679).
+STATIC_VERTICES_TRIPWIRE = 1_600_000
 ROSTER_KEY = "mmorpg.offline-roster.v1"
 # The retired offline checkpoint key; nothing may write it any more.
 CHARACTER_ENTRY_PREFIX = "mmorpg.character.v1."
@@ -368,10 +370,14 @@ class BrowserAcceptance(unittest.TestCase):
           }
         }""", [dx, dy, steps])
 
-    def wait_for_view(self, expected, timeout_frames=240):
+    def ground_view(self):
+        """The world canvas below the horizon: the character, its camera and the ground, without the sky."""
+        return self.page.screenshot(clip={"x": 200, "y": 460, "width": 1040, "height": 220})
+
+    def wait_for_view(self, expected, timeout_frames=240, shot=None):
         for _ in range(timeout_frames):
             self.frames(2)
-            if self.world_view() == expected:
+            if (shot or self.world_view)() == expected:
                 return True
         return False
 
@@ -655,7 +661,8 @@ class BrowserAcceptance(unittest.TestCase):
         self.click_world_step()
         self.assertEqual(self.click_world_target(), expected, "Camera drag must not retarget")
         self.frames(4)
-        self.assertEqual(self.page.evaluate("window.__valeDebug.controls().mode.kind"), "focused")
+        # A target never locks the camera (#1318, #1320): the view stays in free look.
+        self.assertEqual(self.page.evaluate("window.__valeDebug.controls().mode.kind"), "free-look")
         self.assertTrue(before, "the focused camera still renders a world frame")
         # Aim at empty sky, then click the centre, which cannot denote a unit.
         self.page.evaluate("window.__valeDebug.flyToPose([0, 40, 0], [0, 80, -5])")
@@ -664,17 +671,19 @@ class BrowserAcceptance(unittest.TestCase):
         self.click_world_step()
         expect(self.page.get_by_role("complementary", name="Quest dialog", exact=True)).to_be_hidden()
         expect(self.page.get_by_role("complementary", name="Vendor", exact=True)).to_be_hidden()
+        # Tab no longer cycles targets (#1318, #1320): the selection stays whatever it was.
         self.page.locator("#world").focus()
+        selected = self.click_world_target()
         self.page.keyboard.press("Tab")
         self.click_world_step()
-        self.assertEqual(self.click_world_target()["kind"], "creature", "Tab remains an alternative")
+        self.assertEqual(self.click_world_target(), selected, "Tab does not target")
         # Q swings where the character faces (#517, #636) and never changes the selection.
         self.page.keyboard.press("q")
         self.click_world_step()
-        self.assertEqual(self.click_world_target()["kind"], "creature", "A swing keeps the selection")
+        self.assertEqual(self.click_world_target(), selected, "A swing keeps the selection")
 
     def test_shoulder_focus_strafe_switch_clear_and_pointer_retirement(self):
-        """Real WASM/browser: focus keeps the UI cursor, turning, strafing and attacks independent."""
+        """Real WASM/browser: a selected wolf keeps the UI cursor, strafing and attacks independent; free look throughout (#1320)."""
         self.click_world_setup()
         self.click_world_walk_to_woods()
         # The swings and the ability below need the drawn weapon (#802).
@@ -687,7 +696,9 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.evaluate("window.__valeDebug.follow()")
         self.frames(35)
         control = self.page.evaluate("window.__valeDebug.controls()")
-        self.assertEqual(control["mode"], {"kind": "focused", "target": {"kind": "creature", "id": wolves[0]["id"]}})
+        # A target never locks the camera (#1318, #1320): the view stays in free look with the wolf selected.
+        self.assertEqual(control["mode"], {"kind": "free-look"})
+        self.assertEqual(self.click_world_target(), {"kind": "creature", "id": wolves[0]["id"]})
         self.assertEqual(control["pointer"], "interface")
         own_position = """() => {
           const p = window.__valeDebug.complete(window.__valeDebug.worldSource().latestProjection());
@@ -699,17 +710,17 @@ class BrowserAcceptance(unittest.TestCase):
             self.page.keyboard.down(key)
             self.click_world_step(12)
             self.page.keyboard.up(key)
-            self.assertNotEqual(self.page.evaluate(own_position), before_position, f"{key} must circle the focused wolf without clearing it")
+            self.assertNotEqual(self.page.evaluate(own_position), before_position, f"{key} must move the character without clearing the selected wolf")
             self.assertEqual(self.click_world_target()["id"], wolves[0]["id"])
         self.page.locator('.action-slot[data-ability="1"]').first.click()
         self.click_world_step()
         self.page.screenshot(path=str(ARTIFACTS / "focus-camera-circle-and-ability.png"))
-        if len(wolves) > 1:
-            self.page.locator("#world").focus()
-            self.page.keyboard.press("Tab")
-            self.click_world_step()
-            self.assertNotEqual(self.click_world_target()["id"], wolves[0]["id"])
-            self.assertEqual(self.page.evaluate("window.__valeDebug.controls().mode.kind"), "focused")
+        # Tab no longer switches targets (#1318, #1320).
+        self.page.locator("#world").focus()
+        self.page.keyboard.press("Tab")
+        self.click_world_step()
+        self.assertEqual(self.click_world_target()["id"], wolves[0]["id"])
+        self.assertEqual(self.page.evaluate("window.__valeDebug.controls().mode.kind"), "free-look")
         # Escape is the game menu (#636): a focused click on empty sky clears the focus, and a
         # click on nothing in released free look recaptures mouse-look.
         # The world's top-left corner lies under the HUD toolbar, where a click never reaches the
@@ -724,11 +735,13 @@ class BrowserAcceptance(unittest.TestCase):
           if (document.elementFromPoint(...point) !== canvas) throw Error('The view centre is covered');
           return point;
         }""")
+        # Without a focused mode (#1320) a click on empty sky keeps the selection and recaptures mouse-look.
         self.page.mouse.click(*sky)
         self.click_world_step()
-        self.assertIsNone(self.click_world_target())
+        self.assertEqual(self.click_world_target(), {"kind": "creature", "id": wolves[0]["id"]})
         self.assertEqual(self.page.evaluate("window.__valeDebug.controls().mode.kind"), "free-look")
-        self.page.mouse.click(*sky)
+        if self.page.evaluate("document.pointerLockElement !== document.querySelector('#world')"):
+            self.page.mouse.click(*sky)
         self.page.wait_for_function("document.pointerLockElement === document.querySelector('#world')")
         # `pointerlockchange` follows the DOM state as a separate task.
         self.page.wait_for_function("window.__valeDebug.controls().pointer === 'camera'")
@@ -743,8 +756,8 @@ class BrowserAcceptance(unittest.TestCase):
         }""")
         self.page.keyboard.press("q")
         self.click_world_step()
-        self.assertTrue(self.page.evaluate("window.__focusSwings.length"), "a free-look sword swing needs no selection")
-        self.assertIsNone(self.click_world_target())
+        self.assertTrue(self.page.evaluate("window.__focusSwings.length"), "a free-look sword swing sends its swing")
+        self.assertEqual(self.click_world_target(), {"kind": "creature", "id": wolves[0]["id"]}, "a swing keeps the selection")
         before = self.page.evaluate("window.__valeDebug.controls().heading")
         self.locked_look(80, 30, steps=1)
         self.frames(3)
@@ -954,19 +967,20 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.keyboard.down("KeyW")
         self.frames(24)
         self.page.keyboard.up("KeyW")
-        self.frames(4)
-        moved = self.world_view()
-
+        # The run eases to a stop since movement feel became tuning data (#1774): the jump starts from where it rests.
+        moved = self.settled(self.world_view, quiet_seconds=1.0)
 
         self.assertNotEqual(moved, spawn, "Holding W must move the character and its follow camera")
         self.page.screenshot(path=str(ARTIFACTS / "world-moved.png"))
 
-        # Space jumps: body and camera rise, then physics lands the unit where it took off.
+        # Space jumps: body and camera rise, then physics lands the unit where it took off. The landing compares the
+        # ground below the horizon: over the longer settle (#1774) the sky's light moves by a shade (#1852).
+        grounded = self.ground_view()
         self.page.keyboard.press("Space")
         self.frames(3)
         self.assertNotEqual(self.world_view(), moved, "A grounded jump must lift the character")
         self.page.screenshot(path=str(ARTIFACTS / "world-jump.png"))
-        self.assertTrue(self.wait_for_view(moved), "The character lands back on the ground it jumped from")
+        self.assertTrue(self.wait_for_view(grounded, shot=self.ground_view), "The character lands back on the ground it jumped from")
 
         # Dragging the canvas orbits the camera; the wheel zooms.
         box = self.page.locator("#world").bounding_box()
@@ -1412,8 +1426,9 @@ class BrowserAcceptance(unittest.TestCase):
         stats = self.debug_stats()
         self.assertEqual(stats["self"], before)
         # #816 redesigned the region as one landscape whose grass grows from the land itself
-        # (`greyhaven_vale.rs` keeps it within 2,200–3,200); measured 2,630 for #1137.
-        self.assertEqual(stats["scene"]["props"]["grass-tuft"], 2630, "Greyhaven's grass tufts (#816)")
+        # (`greyhaven_vale.rs` keeps it within 2,200–3,200); measured 2,630 for #1137, 2,627 for #1852 after the authored
+        # grounds Greyhaven ground 4 (#1666) and Delving Heights candidate 2 (#1679) reshaped the land it grows from.
+        self.assertEqual(stats["scene"]["props"]["grass-tuft"], 2627, "Greyhaven's grass tufts (#816)")
         self.assertLessEqual(stats["scene"]["staticNodes"], STATIC_GROUPS_TRIPWIRE)
         self.assertLessEqual(stats["scene"]["staticVertices"], STATIC_VERTICES_TRIPWIRE)
         colours = self.canvas_colours()
@@ -1457,7 +1472,9 @@ class BrowserAcceptance(unittest.TestCase):
         expect(self.page.locator("#roster-status")).to_contain_text("could not be read")
         self.open_appearance()
         # Appearance saves on every change (#1331); without storage the change says it lasts for this visit.
-        self.page.locator('[data-hair-color="blond"]').click()
+        # Hair colours sit on the character creator's hair tab since its shared steps (#1528).
+        self.page.get_by_role("tab", name="Hair & facial hair").click()
+        self.page.locator('#hair-colors [data-hair-color="blond"]').click()
         expect(self.page.locator("#save-status")).to_contain_text("storage is unavailable")
         self.enter_world()
         expect(self.page.locator("#area-name")).to_have_text("Greyhaven Outpost")
@@ -1831,8 +1848,9 @@ class BrowserAcceptance(unittest.TestCase):
         offers = self.page.locator("#vendor-offers li")
         # Eight starter offers plus the Militia Spear that #885 added to Bram's stock.
         self.assertEqual(offers.count(), 9)
-        expect(offers.nth(0)).to_contain_text("Worn Dagger · 5 copper (+2 Strength, +2 Agility)")
-        expect(self.page.get_by_role("button", name="Buy Worn Dagger for 5 copper")).to_be_disabled()
+        # Bram's prices derive from his vendor and loot-family files since #1563: the dagger costs 4 copper.
+        expect(offers.nth(0)).to_contain_text("Worn Dagger · 4 copper (+2 Strength, +2 Agility)")
+        expect(self.page.get_by_role("button", name="Buy Worn Dagger for 4 copper")).to_be_disabled()
         sales = self.page.locator("#vendor-sales li")
         expect(sales).to_have_count(2)
         expect(sales.nth(0)).to_contain_text("Torn Fur × 3 · 3 copper")
@@ -1842,15 +1860,15 @@ class BrowserAcceptance(unittest.TestCase):
         expect(self.page.locator("#vendor-feedback")).to_have_text("Sold.")
         expect(self.page.locator("#vendor-status")).to_have_text("Copper: 3")
         expect(sales).to_have_count(1)
-        self.page.get_by_role("button", name="Sell Worn Dagger × 1 for 2 copper").click()
+        self.page.get_by_role("button", name="Sell Worn Dagger × 1 for 1 copper").click()
         step()
-        expect(self.page.locator("#vendor-status")).to_have_text("Copper: 5")
+        expect(self.page.locator("#vendor-status")).to_have_text("Copper: 4")
         expect(sales).to_have_count(0)
-        self.page.get_by_role("button", name="Buy Worn Dagger for 5 copper").click()
+        self.page.get_by_role("button", name="Buy Worn Dagger for 4 copper").click()
         step()
         expect(self.page.locator("#vendor-feedback")).to_have_text("Purchased.")
         expect(self.page.locator("#vendor-status")).to_have_text("Copper: 0")
-        expect(sales.nth(0)).to_contain_text("Worn Dagger × 1 · 2 copper")
+        expect(sales.nth(0)).to_contain_text("Worn Dagger × 1 · 1 copper")
         expect(self.page.locator("#copper-status")).to_have_text("Copper: 0")
         for width, height in [(390, 844), (640, 360)]:
             self.page.set_viewport_size({"width": width, "height": height})
@@ -1893,6 +1911,16 @@ class BrowserAcceptance(unittest.TestCase):
         }""")
         self.enter_world(ticking=False)
         markers = self.page.locator("#quest-markers .quest-marker")
+        # Interact talks only to an NPC in reach, or to the selected one (#1252): the Marshal stands 7.4 m from the
+        # spawn, so select him (one tick for the zone to accept it), then E opens his dialog out of reach.
+        self.page.evaluate("""() => {
+          const source = window.__valeDebug.worldSource();
+          source.sendCommand({kind: 'select-target', target: {kind: 'npc', id: 1}});
+          const accepted = window.__questAdvance.call(source, 1 / 60);
+          source.advance = () => accepted.splice(0);
+        }""")
+        self.frames(3)
+        self.page.locator("#world").focus()
         self.page.keyboard.press("e")
         dialog = self.page.get_by_role("complementary", name="Quest dialog", exact=True)
         expect(dialog).to_be_visible()
@@ -2217,29 +2245,36 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.get_by_role("button", name="Create character", exact=True).filter(visible=True).click()
         expect(self.page.locator("#character-name")).to_have_text(name)
 
-    def assert_action_bar(self, locked_levels):
+    def assert_action_bar(self, locked_levels, first_badge=None):
+        """`first_badge`: slot 1 is not learned yet and shows this badge (a Warden's field lesson, #1502)."""
         slots = self.page.locator("#class-hud .action-slot")
         expect(slots).to_have_count(len(locked_levels) + 1)
         # Keys 1-9 and 0, then the Shift row.
         row = [str((i + 1) % 10) for i in range(10)]
         self.assertEqual(slots.locator(".slot-key").all_inner_texts(), (row + [f"⇧{key}" for key in row])[:len(locked_levels) + 1])
         states = slots.evaluate_all("els => els.map(el => el.dataset.state)")
-        self.assertEqual(states[0] in ("ready", "cooldown"), True, f"Slot 1 is learned at level 1: {states}")
+        if first_badge is not None:
+            self.assertEqual(states[0], "locked", f"Slot 1 waits for its lesson: {states}")
+            self.assertEqual(slots.locator(".slot-unlock").all_inner_texts()[0], first_badge)
+        else:
+            self.assertEqual(states[0] in ("ready", "cooldown"), True, f"Slot 1 is learned at level 1: {states}")
         self.assertEqual(states[1:], ["locked"] * len(locked_levels), f"Higher abilities are not learned yet: {states}")
         self.assertEqual(slots.locator(".slot-unlock").all_inner_texts()[1:], locked_levels)
 
     def test_warden_action_bar_rage_and_combat_text(self):
-        """A level-1 Warden fights a wolf: swings build rage, key 1 spends it on Heroic Strike."""
+        """A level-1 Warden fights a wolf: swings build rage. Since #1502 a Warden learns its kit in Greyhaven's field
+        lessons, so key 1 casts nothing yet: Heroic Strike waits for its trainer."""
         self.open("?debug")
         self.enter_beside_wolf()
-        self.assert_action_bar(["Lv 2", "Lv 4", "Lv 6", "Lv 3", "Lv 4"])
+        self.assert_action_bar(["Trainer"] * 5, first_badge="Trainer")
         self.page.wait_for_function("Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).length === 4 && Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).every(i => i.complete && i.naturalWidth > 0)")
         for identity in [1, 2, 3, 4]:
             image = self.page.locator(f'.action-slot[data-ability="{identity}"] .slot-icon img')
             expect(image).to_have_count(1)
             self.assertIn(f"warden-{identity}-64", image.evaluate("i => i.currentSrc"))
         expect(self.page.locator('.action-slot[data-ability="17"] .slot-icon svg')).to_have_count(1)
-        self.assertEqual(self.page.locator('.action-slot').first.get_attribute('data-resource'), 'short')
+        # An unlearned slot shows no resource state (#1502).
+        self.assertIsNone(self.page.locator('.action-slot').first.get_attribute('data-resource'))
         self.page.screenshot(path=str(ARTIFACTS / "warden-approved-desktop.png"))
         self.page.locator('.action-slot[data-ability="2"]').click(button="right")
         expect(self.page.locator("[data-part=tooltip]")).to_contain_text("Shield Bash")
@@ -2258,10 +2293,11 @@ class BrowserAcceptance(unittest.TestCase):
         self.page.keyboard.press("Digit1")
         self.step(1)
         self.page.screenshot(path=str(ARTIFACTS / "class-kit-warden.png"))
-        self.assertLess(self.hud_number("[data-part=player-resource-text]", r"Rage (\d+)"), before)
+        # Heroic Strike is not learned before its lesson (#1502): key 1 spends no rage.
+        self.assertGreaterEqual(self.hud_number("[data-part=player-resource-text]", r"Rage (\d+)"), before)
         self.page.locator("#class-hud .action-slot").first.hover()
         expect(self.page.locator("[data-part=tooltip]")).to_contain_text("Heroic Strike")
-        expect(self.page.locator("[data-part=tooltip]")).to_contain_text("Melee range")
+        expect(self.page.locator("[data-part=tooltip]")).to_contain_text("Learn")
         self.page.screenshot(path=str(ARTIFACTS / "class-kit-warden-tooltip.png"))
         # Frames, dock and the corner HUD on a portrait phone and a short landscape screen.
         for width, height in [(390, 844), (844, 390)]:
@@ -2277,7 +2313,7 @@ class BrowserAcceptance(unittest.TestCase):
             page.get_by_role("button", name=re.compile("^Enter World")).click()
             expect(page.locator(".hud")).to_be_visible()
             page.wait_for_function("Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).length === 4 && Array.from(document.querySelectorAll('.action-slot[data-ability] .slot-icon img')).every(i => i.complete && i.naturalWidth > 0)")
-            self.assertEqual(page.locator('.action-slot[data-ability] .slot-unlock').all_inner_texts()[1:], ["Lv 2", "Lv 4", "Lv 6", "Lv 3", "Lv 4"])
+            self.assertEqual(page.locator('.action-slot[data-ability] .slot-unlock').all_inner_texts()[1:], ["Trainer"] * 5)
             for identity in [1, 2, 3, 4]:
                 self.assertIn(f"warden-{identity}-512", page.locator(f'.action-slot[data-ability="{identity}"] img').evaluate("i => i.currentSrc"))
             page.screenshot(path=str(ARTIFACTS / "warden-approved-mobile-2x.png"))
@@ -2381,6 +2417,13 @@ class BrowserAcceptance(unittest.TestCase):
         self.aim_action_unit("creature", 108)
         rest = self.capture_action_frame()
         self.assertTrue(rest["viewer"] and rest["target"])
+        # No camera lock on the target since #1320: the bolt leaves along the camera's heading, so turn it to the wolf.
+        self.page.evaluate("""() => {
+          const d = window.__valeDebug, p = d.complete(d.worldSource().latestProjection());
+          const me = p.entities.find(e => e.kind === 'player' && e.entityId === p.viewerId);
+          const wolf = p.entities.find(e => e.kind === 'creature' && e.entityId === 108);
+          d.lookAlong(Math.atan2(wolf.position[0] - me.position[0], wolf.position[2] - me.position[2]));
+        }""")
         self.page.keyboard.press("Digit1")
         self.step(3)
         cast = self.capture_action_frame()
@@ -2705,7 +2748,8 @@ class BrowserAcceptance(unittest.TestCase):
     def practice_fight(self, entered, walk, select, swing, reset, change_build, touch=False):
         """#550/#551: Battle Royale practice from the Pages URL, without a server: enter, walk into the
         training targets, hit one through real zone combat with floating damage, reset and change build."""
-        self.page.goto(self.url + "?activity=battle-royale")
+        # `?debug` for the desktop journey's click on the target (#1852); it changes nothing else.
+        self.page.goto(self.url + "?activity=battle-royale&debug")
         start = self.page.get_by_role("button", name=re.compile("^Start practice"))
         expect(start).to_be_enabled(timeout=30_000)
         # A phone taps Start, which keeps the page in touch input mode.
@@ -2748,7 +2792,19 @@ class BrowserAcceptance(unittest.TestCase):
             self.page.keyboard.up("KeyW")
 
         def select():
-            self.page.keyboard.press("Tab")
+            # Tab no longer targets (#1318, #1320): click the training target the walk ended at.
+            nearest = self.page.evaluate("""() => {
+              const debug = window.__valeDebug;
+              const p = debug.complete(debug.worldSource().latestProjection());
+              const own = p.entities.find(e => e.kind === 'player' && e.entityId === p.viewerId).position;
+              const targets = debug.projectedUnits().filter(u => u.kind === 'creature');
+              const gap = u => Math.hypot(u.x - own[0] / 100, u.z - own[2] / 100);
+              return targets.reduce((best, u) => gap(u) < gap(best) ? u : best).id;
+            }""")
+            x, y, _ = self.aim_at_world_unit("creature", nearest)
+            self.page.mouse.click(x, y)
+            self.frames(3)
+            self.page.evaluate("window.__valeDebug.follow()")
             # Swinging is a combat-mode key (#802): H draws the weapon first.
             self.page.keyboard.press("h")
             expect(self.page.locator(".weapon-mode")).to_have_attribute("data-mode", "combat")
@@ -2881,6 +2937,10 @@ class BrowserAcceptance(unittest.TestCase):
         walk("ramp-foot", 2, -9.9)
         walk("roof", -12, -9.9)
         shot("roof")
+        # Along the roof to the lift, as battle-royale's own fortress walk goes: the straight line from the ramp's
+        # top runs back down the ramp and off its side under the lift (#1852).
+        walk("roof-north", -12, -7.05)
+        walk("lift-foot", -7, -7.05)
         # The central tower lift: push onto its pillar (a wall while it is up) until it carries
         # the character up to the tower top.
         walk("lift", -4, -7.05, until="([x, y, z]) => y > 15.5", ticks=1_500)
@@ -2889,7 +2949,7 @@ class BrowserAcceptance(unittest.TestCase):
         return stops
 
     def assert_fortress_route(self, stops):
-        for name, height in [("door", 0), ("corridor", 0), ("roof", 8), ("lift", 16), ("tower", 16)]:
+        for name, height in [("door", 0), ("corridor", 0), ("roof", 8), ("roof-north", 8), ("lift-foot", 8), ("lift", 16), ("tower", 16)]:
             self.assertAlmostEqual(stops[name][1], height, delta=0.15, msg=f"{name} stands at {height} m: {stops[name]}")
 
     def test_battle_royale_fortress_walkthrough_desktop(self):
