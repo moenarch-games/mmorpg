@@ -153,6 +153,26 @@ fn a_press_in_the_queue_window_fires_on_the_tick_the_global_cooldown_ends() {
 }
 
 #[test]
+fn the_sandbox_holds_a_press_in_the_shipped_queue_window() {
+    // #1840: the combat sandbox fights by the tuning file's rules, so a press made with its
+    // whole queue window of global cooldown left fires as the cooldown ends.
+    let rules = mmorpg_core::sandbox::empty().combat_rules();
+    let window = rules.queue_window_ticks;
+    assert!(window > 0, "{rules:?}");
+    let mut rogue = Fighter::new(rules, 4, SOUTH, [0, -120]);
+    rogue.use_ability(SINISTER_STRIKE);
+    assert_eq!(rogue.until_started(SINISTER_STRIKE, 5).0, Some(1));
+    assert!(rogue.global_cooldown() > window);
+    while rogue.global_cooldown() > window {
+        rogue.tick();
+    }
+    rogue.use_ability(SINISTER_STRIKE);
+    let (started, refused) = rogue.until_started(SINISTER_STRIKE, 120);
+    assert_eq!(started, Some(u32::from(window) + 1), "{refused:?}");
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+#[test]
 fn a_press_outside_the_window_is_refused_and_the_latest_queued_press_wins() {
     let mut rogue = Fighter::new(queued(100), 4, SOUTH, [0, -120]);
     rogue.use_ability(SINISTER_STRIKE);
