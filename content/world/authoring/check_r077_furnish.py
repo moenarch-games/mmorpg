@@ -19,13 +19,13 @@ def _route_clear(route, floor, obstacles):
 
 
 def check_room_access(floor, threshold, inward, obstacles, targets):
-    """Prove a straight entry walk and independent lattice paths to each access point."""
+    """Prove body-width lattice paths from the entrance to the centre and each access point."""
     threshold = np.asarray(threshold)
     centre = shapely.Point(np.asarray(floor.bounds).reshape(2, 2).mean(axis=0))
     entry = next((point for depth in np.linspace(0, .71, 72)
                   if _route_clear(point := shapely.Point(threshold + np.asarray(inward) * depth), floor, obstacles)), None)
-    if entry is None or not _route_clear(shapely.LineString([entry, centre]), floor, obstacles):
-        raise ValueError("Furniture obstructs the body-width entrance walk")
+    if entry is None:
+        raise ValueError("The entrance has no body-width passage")
 
     left, back, right, front = floor.bounds
     step = WALK_GRID
@@ -44,7 +44,7 @@ def check_room_access(floor, threshold, inward, obstacles, targets):
         return [tuple(index) for index in np.argwhere(mask & (np.hypot(x - point.x, z - point.y) <= step * 2))
                 if _route_clear(shapely.LineString([point, points[tuple(index)]]), floor, obstacles)]
 
-    roots = nearby(centre, clear)
+    roots = nearby(entry, clear)
     reached = set(roots)
     pending = deque(roots)
     while pending:
@@ -56,6 +56,8 @@ def check_room_access(floor, threshold, inward, obstacles, targets):
     visited = np.zeros_like(clear)
     for index in reached:
         visited[index] = True
+    if not nearby(centre, visited):
+        raise ValueError("The entrance has no body-width path to the room centre")
     if not all(nearby(target, visited) for target in targets):
         raise ValueError("Furniture use point is unreachable from the room's entrance")
 

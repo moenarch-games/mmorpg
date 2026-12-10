@@ -130,6 +130,11 @@ assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'family' }).houseEntr
 assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'recessed' }).houseEntry, 'recessed');
 assert.throws(() => readR077NodeData('r077.hamlet', { houseEntry: 'rear' }), /front entrance/);
 assert.equal(readR077NodeData('r077.hamlet', {}).houseRoof, 'family');
+assert.equal(readR077NodeData('r077.hamlet', {}).longhouseLength, '10m');
+for (const length of ['8m', '12m']) {
+  assert.equal(readR077NodeData('r077.hamlet', { longhouseLength: length }).longhouseLength, length);
+}
+assert.throws(() => readR077NodeData('r077.hamlet', { longhouseLength: '11m' }), /longhouse length/);
 assert.equal(readR077NodeData('r077.hamlet', { houseRoof: 'slate' }).houseRoof, 'slate');
 assert.throws(() => readR077NodeData('r077.hamlet', { houseRoof: 'metal' }), /roof covering/);
 assert.equal(readR077NodeData('r077.hamlet', {}).houseAttachment, 'none');

@@ -10,7 +10,7 @@ import sys
 from r077_candidate import artifact_destination, prepare_candidate, publish_candidate
 from r077_groundcover import GrassProfile
 from r077_parameters import (
-    DEFAULT_CROP_SEED, DEFAULT_HAYSTACKS, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, broadleaf_detail_budget,
+    DEFAULT_CROP_SEED, DEFAULT_HAYSTACKS, DEFAULT_LONGHOUSE_LENGTH, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, broadleaf_detail_budget,
     conifer_detail_budget, crop_seed, forest_floor_budget, hamlet_size,
     hay_meadow_size, haystack_count,
     kitchen_garden_beds, meadow_budget, old_growth_detail_reach, percentage, quarry_cut_depth, relief_amplitude, settlement_prop_source,
@@ -80,6 +80,7 @@ def serve(args, requests, responses):
                                            house_form=request.get("houseForm", "mixed"),
                                            house_seed=request.get("houseSeed", 1402),
                                            house_roof=request.get("houseRoof", "family"),
+                                           longhouse_length=request.get("longhouseLength", DEFAULT_LONGHOUSE_LENGTH),
                                            house_attachment=request.get("houseAttachment", "none"),
                                            house_entry=request.get("houseEntry", "flush"),
                                            house_floor=request.get("houseFloor", "earth"),

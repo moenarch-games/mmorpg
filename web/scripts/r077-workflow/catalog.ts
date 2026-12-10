@@ -32,6 +32,12 @@ const houseForms = [
   { value: "gabled", label: "Gabled house" },
 ] as const;
 
+const longhouseLengths = [
+  { value: "8m", label: "8 m · Four bays" },
+  { value: "10m", label: "10 m · Five bays" },
+  { value: "12m", label: "12 m · Six bays" },
+] as const;
+
 const houseAttachments = [
   { value: "none", label: "Main house only" },
   { value: "side-porch", label: "Covered work porch" },
@@ -75,6 +81,7 @@ export type R077NodeData = {
   "r077.furniture": { length: number; width: number; seed: number; runner: boolean };
   "r077.hamlet": {
     houseForm: (typeof houseForms)[number]["value"];
+    longhouseLength: (typeof longhouseLengths)[number]["value"];
     houseFloor: (typeof houseFloors)[number]["value"];
     houseFoundation: (typeof houseFoundations)[number]["value"];
     furnishHouses: boolean;
@@ -147,7 +154,7 @@ const defaults: R077NodeData = {
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
   "r077.furniture": { length: 1.4, width: 0.72, seed: 1402, runner: false },
-  "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
+  "r077.hamlet": { houseForm: "mixed", longhouseLength: "10m", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
     settlementTreeBudget: r077UnwiredDressTools.settlementTreeBudget,
@@ -454,6 +461,8 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Number of buildings to add to the outlying hamlet. Set to 0 to omit the hamlet.",
       ),
       { path: "houseForm", label: "House form", kind: "select", defaultValue: "mixed", options: [...houseForms], required: true },
+      { path: "longhouseLength", label: "Longhouse length", kind: "select", defaultValue: defaults["r077.hamlet"].longhouseLength,
+        options: [...longhouseLengths], required: true, description: "Change the number of 2 m wall and roof bays on longhouses, including in mixed hamlets." },
       { path: "houseAttachment", label: "House footprint", kind: "select", defaultValue: "none", options: [...houseAttachments], required: true },
       { path: "houseFloor", label: "Interior floor", kind: "select", defaultValue: "earth", options: [...houseFloors], required: true },
       booleanField("furnishHouses", "Furnish the houses", defaults["r077.hamlet"].furnishHouses),
@@ -750,6 +759,10 @@ const decoders: {
   "r077.hamlet": (data) => {
     const form = houseForms.find(option => option.value === data.houseForm);
     if (!form) throw new RangeError("Choose a house form.");
+    const length = longhouseLengths.find(option => option.value === data.longhouseLength);
+    if (!length) {
+      throw new RangeError("Choose a longhouse length of 8, 10 or 12 metres.");
+    }
     const attachment = houseAttachments.find(option => option.value === data.houseAttachment);
     if (!attachment) throw new RangeError("Choose a house footprint.");
     const floor = houseFloors.find(option => option.value === data.houseFloor);
@@ -766,6 +779,7 @@ const decoders: {
     if (!roof) throw new RangeError("Choose a roof covering.");
     return {
       houseForm: form.value,
+      longhouseLength: length.value,
       houseRoof: roof.value,
       houseFloor: floor.value,
       furnishHouses,

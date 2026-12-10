@@ -16,6 +16,8 @@ A small working town stands on one of those tracks. Four houses, a forge, a stor
 
 With **House footprint → Main house only**, switching the mixed hamlet to slate changes the longhouse’s five roof sections and two verges. Its walls, door and footings keep their transforms. The neighbouring gabled house already uses slate and retains an identical GLB.
 
+**Longhouse length** gives the longhouse four, five or six 2 m bays along the ridge (8, 10 or 12 m). The Outpost planner lays out the matching walls, openings, roof, floor and footings, then R077 checks the new footprint and access against the hillside. In a mixed hamlet the setting applies only to the longhouses. Saved graphs without a length keep the five-bay layout. The direct authoring CLI accepts the same choices as `--longhouse-length 8m|10m|12m`.
+
 **House footprint → Covered work porch** adds a lower roof and two timber supports against the rear portion of a side wall. The new regional graph chooses this profile. Earlier house recipes and graphs retain their original outline. The main front door, its approach and the chimney constrain the attachment. The regional fitter reserves the projected house and porch together and checks the porch footings against the terrain.
 
 ![The new covered work porches on the two modular hamlet houses](house-extensions.jpg)

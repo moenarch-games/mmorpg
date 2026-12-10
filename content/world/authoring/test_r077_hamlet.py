@@ -14,6 +14,7 @@ import shapely
 from r077_glb import Scene
 from check_r077_district import ReviewMesh
 from r077_hamlet import MAX_GRADE, add_hamlet, export_houses, place_hamlet
+from r077_house import house_requests, plan_houses
 from r077_house_asset import replay_house
 from r077_surface import Surface
 
@@ -21,6 +22,23 @@ from r077_surface import Surface
 REPO = Path(__file__).resolve().parents[3]
 PUBLIC = REPO / "web/public"
 ASSET_TOOLING = Path(environ.get("MMORPG_ASSET_TOOLING", REPO.parent / "asset-tooling"))
+
+
+@unittest.skipUnless((ASSET_TOOLING / "scripts/build-outpost-house.ts").is_file(), "requires Asset Tooling's Outpost planner")
+class LonghouseBayTest(unittest.TestCase):
+    def test_longhouse_bays_resize_floor_and_roof_in_a_mixed_hamlet(self):
+        requests = [house_requests("mixed", 1402, 2, attachment="side-porch", floor="planks",
+                                   longhouse_length=length) for length in ("8m", "10m", "12m")]
+        self.assertEqual(len(requests), 3)
+        self.assertTrue(all(pair[1] == requests[0][1] for pair in requests))
+        plans = plan_houses(ASSET_TOOLING, [pair[0] for pair in requests])
+        for bays, result in zip((4, 5, 6), plans, strict=True):
+            plan = result["plan"]
+            footings = [part["translation"][0] for part in plan["foundations"] if "attachment" not in part]
+            self.assertEqual(max(footings) - min(footings), 2 * bays)
+            self.assertEqual(sum(part["key"] == "outpost.kit.roof-wide" for part in plan["items"]), bays)
+            self.assertEqual(len(plan["floor"]["tiles"]), 14 * bays)
+            self.assertEqual(len(plan["steps"]), 1)
 
 
 @unittest.skipUnless((PUBLIC / "buildings/outpost.kit/manifest.json").is_file(), "requires published Outpost bundle")

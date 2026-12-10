@@ -47,7 +47,7 @@ def _polygons(geometry):
     return tuple(part for part in geometry.geoms if part.geom_type == "Polygon")
 
 
-def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed):
+def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed, *, open_leaf=None):
     """Return placements with an accessible target for each prop or raise ValueError."""
     if room.is_empty or not room.is_valid:
         raise ValueError("Expected a valid cottage floor polygon")
@@ -55,12 +55,19 @@ def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed
     tx, tz = threshold
     room_centre = Point((low_x + high_x) / 2, (low_z + high_z) / 2)
     walking_room = room.buffer(-BODY_RADIUS)
+    if open_leaf is not None:
+        walking_room = walking_room.difference(open_leaf.buffer(BODY_RADIUS))
     entry_ray = LineString([(tx, tz), (tx, low_z)])
     entry_segment = walking_room.intersection(entry_ray)
     if entry_segment.is_empty or entry_segment.distance(Point(tx, tz)) > 2 * BODY_RADIUS:
         raise ValueError("No body-width passage from the cottage threshold")
     entry = nearest_points(Point(tx, tz), entry_segment)[1]
     central_walk = LineString([entry, room_centre])
+    if open_leaf is not None and not walking_room.covers(central_walk):
+        # With an offset door the direct line can cut across the open leaf.
+        # Continue inward past the leaf before turning toward the centre.
+        turn = Point(tx, open_leaf.bounds[1] - BODY_RADIUS - 0.02)
+        central_walk = LineString([entry, turn, room_centre])
     if not walking_room.covers(central_walk):
         raise ValueError("No body-width passage to the middle of the cottage")
     prop_room = room.buffer(-WALL_GAP)
