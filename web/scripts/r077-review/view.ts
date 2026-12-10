@@ -1,6 +1,7 @@
 import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { applyGroundSampling } from './ground';
+import { reviewGrass, type GrassPayload } from './grass';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
@@ -13,12 +14,12 @@ import { assetSources, type SourceEntry } from './asset-sources';
 type Working = { id: string; kind: string; x: number; z: number; grade: number; yaw: number; radius: number };
 type HamletBuilding = { id: string; kind: 'house' | 'hut' | 'tower'; position: Point; approach: Point; walkFromRoad: Point[] };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; vergePatchesByAsset: Record<string, number>; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
 async function explore() {
-  const { model, tracks, district, candidate, clips, basis } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
+  const { model, tracks, district, candidate, clips, basis, grass } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
   assetSources(candidate.scene.greyhavenKit.assets);
   const renderer = new WebGLRenderer({ canvas: document.querySelector<HTMLCanvasElement>('#view')!, antialias: true });
   renderer.shadowMap.enabled = true;
@@ -36,7 +37,9 @@ async function explore() {
   sky.material.uniforms.sunPosition!.value.set(-.7, .3, .6).normalize();
   scene.add(sky);
   const haze = new Fog(0xbcc9c1, 550, 5000);
+  let outdoors = true;
   const atmosphere = (inside: boolean) => {
+    outdoors = !inside;
     sky.visible = !inside;
     scene.fog = inside ? null : haze;
     renderer.toneMapping = inside ? NoToneMapping : ACESFilmicToneMapping;
@@ -83,6 +86,7 @@ async function explore() {
   });
   applyGroundSampling(region);
   scene.add(region);
+  const grassPreview = await reviewGrass(grass, scene);
   const camera = new PerspectiveCamera(43, 1, 0.35, 9000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.maxPolarAngle = Math.PI * 0.49;
@@ -165,8 +169,9 @@ async function explore() {
       if (meadow) mesh.visible = distance2 < (60 + (mesh.boundingSphere?.radius ?? 0)) ** 2;
       mesh.castShadow = distance2 < (meadow ? 75 : 280) ** 2;
     }
-    renderer.render(scene, camera);
+    grassPreview.render(renderer, camera, outdoors);
   };
+  grassPreview.onChange(draw);
   controls.addEventListener('change', draw);
   let distance = 0;
   let moving = false;
@@ -254,8 +259,7 @@ async function explore() {
         const target = here.addScaledVector(towardsVerge, 6);
         target.y += .30;
         place(target, eye.sub(target));
-        const count = Object.values(candidate.scene.vergePatchesByAsset).reduce((a, b) => a + b, 0);
-        status.textContent = 'Town verge · ' + count.toLocaleString() + ' meadow patches across the district';
+        status.textContent = 'Town grass verge';
       } else {
         const line = tracks[Math.min(3, tracks.length - 1)]!;
         const eye = new Vector3(...line[Math.round((line.length - 1) * 0.585)]!).add(eyeHeight);
@@ -462,9 +466,12 @@ async function explore() {
     if (time - lastPopulationUpdate >= 80) {
       const elapsed = Math.min(1, (time - lastPopulationUpdate) / 1000);
       lastPopulationUpdate = time;
-      if (!map.open && camera.position.distanceToSquared(townCentre) < 160 ** 2) {
-        for (const p of people) p.advance(elapsed, !moving && p.person.id === select.value);
-        if (!moving) draw();
+      if (!map.open) {
+        const nearTown = camera.position.distanceToSquared(townCentre) < 160 ** 2;
+        if (nearTown) {
+          for (const p of people) p.advance(elapsed, !moving && p.person.id === select.value);
+        }
+        if (!moving && (nearTown || grassPreview.animates())) { draw(); }
       }
     }
     requestAnimationFrame(animatePeople);
