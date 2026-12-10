@@ -11,6 +11,7 @@ HAYSTACK_COUNTS = range(1, 6)
 DEFAULT_HAYSTACKS = 3
 DEFAULT_MEADOW_SIZE = 1.0
 DEFAULT_MOWN_PERCENT = 40
+MAX_CONIFER_DETAIL = 64
 
 
 def relief_amplitude(argument):
@@ -41,6 +42,10 @@ def woodland_density(argument):
 
 def settlement_tree_budget(argument):
     return _integer_in_range(argument, 16)
+
+
+def conifer_detail_budget(argument):
+    return _integer_in_range(argument, MAX_CONIFER_DETAIL)
 
 
 def shrub_budget(argument):

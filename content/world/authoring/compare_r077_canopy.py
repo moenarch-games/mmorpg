@@ -24,7 +24,7 @@ def canopy(directory, public):
     triangle_count = 0
     for wrapper in scene.doc["nodes"]:
         source = wrapper.get("extras", {}).get("publishedScene", "")
-        if not any(key in source for key in ("greyhaven.nature.tree.", "greyhaven-trees.kit.",
+        if not any(key in source for key in ("greyhaven.nature.tree.", "greyhaven-trees.kit.", "greyhaven-pines.kit.",
                                               "greyhaven-old-growth.kit.ancient-")):
             continue
         children = [scene.doc["nodes"][index] for index in wrapper["children"]]

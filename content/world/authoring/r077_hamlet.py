@@ -30,6 +30,9 @@ TRACK_NODE = "Hamlet access paths"
 MAX_GRADE = 0.22
 TOWER = "scenery/fortress.kit/scenes/fortress.kit.corner-tower/default.gltf"
 FENCE = "scenery/settlement.props/scenes/settlement.props.fence/default.gltf"
+# The 1.14 m posts lean with the rail. Limit their reach past the plan
+# to less than the 12 cm used by the tighter fitted-plot clearance.
+PLOT_FENCE_MAX_GRADE = 0.10
 HOUSES = ((-7.5, 12, pi / 2, 2), (8.5, 13, -pi / 2, 2), (-7.5, 24, pi / 2, 3))
 TRUNK = [[0, 0], [0, 6], [0.4, 12], [0, 23], [0, 28.5]]
 
@@ -160,7 +163,7 @@ def _lots(origin, yaw, surface, plans):
         yield record, branch, join, float(spread)
 
 
-def fit_fence_lines(surface, segments, prefix):
+def fit_fence_lines(surface, segments, prefix, *, max_grade=0.28):
     """Fit the published two-metre rails to a set of open or closed plan edges."""
     result = []
     for segment in segments:
@@ -170,7 +173,7 @@ def fit_fence_lines(surface, segments, prefix):
             bx, by, bz = _position(surface, b)
             dx, dz = bx - ax, bz - az
             run = np.hypot(dx, dz)
-            if abs(by - ay) / run > 0.28:
+            if abs(by - ay) / run > max_grade:
                 return None
             angle = atan2(-dz, dx)
             tilt = atan2(by - ay, run) / 2
@@ -240,9 +243,9 @@ def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans):
     return score, structures, paths, fence, float(max(grades))
 
 
-def place_hamlet(grid, land, surface, size, *, public, asset_tooling, fenced_yards=True, include_tower=True, include_hut=True,
+def hamlet_plans(grid, land, surface, size, *, public, asset_tooling, fenced_yards=True, include_tower=True, include_hut=True,
                  house_form="mixed", house_seed=DEFAULT_HOUSE_SEED, house_roof="family", house_attachment="none", house_entry="flush", house_floor="earth"):
-    """Fit the requested house lots and any selected supporting features by the haul track."""
+    """Yield fitted roadside house lots in score order for dependent plots to evaluate."""
     plans = list(_plans(size, public, asset_tooling, house_form, house_seed, house_roof,
                         house_attachment, house_entry, house_floor, include_tower, include_hut))
     district = land["district"]
@@ -256,7 +259,7 @@ def place_hamlet(grid, land, surface, size, *, public, asset_tooling, fenced_yar
                               for x, z, radius in [*town["clearings"], *cave["clearings"]]]]
     open_ground = region.buffer(-2).difference(water.buffer(3)).difference(shapely.union_all(protected))
     shapely.prepare(open_ground)
-    best = None
+    fitted = []
     for line in land["lanes"]:
         lane = np.asarray(line)
         station = np.r_[0, np.cumsum(np.linalg.norm(np.diff(lane, axis=0), axis=1))]
@@ -272,11 +275,19 @@ def place_hamlet(grid, land, surface, size, *, public, asset_tooling, fenced_yar
                 if fit is None:
                     continue
                 score = fit[0] + distance / 49
-                if best is None or score < best[0]:
-                    best = score, fit[1:]
-    if best is None:
+                fitted.append((score, fit[1:]))
+    if not fitted:
         raise ValueError(f"No dry roadside footprint fits {size} hamlet house(s) and the selected supporting features")
-    structures, paths, fences, grade = best[1]
+    for _, fit in sorted(fitted, key=lambda candidate: candidate[0]):
+        yield _hamlet_layout(size, *fit)
+
+
+def place_hamlet(grid, land, surface, size, **settings):
+    """Find the cheapest fit when no dependent plots are requested."""
+    return next(hamlet_plans(grid, land, surface, size, **settings))
+
+
+def _hamlet_layout(size, structures, paths, fences, grade):
     clearings = []
     for structure in structures:
         x, _, z = structure["position"]

@@ -6,7 +6,7 @@ import numpy as np
 import shapely
 
 from r077_glb import Geometry
-from r077_hamlet import FENCE, MAX_GRADE, _position, fit_fence_lines
+from r077_hamlet import FENCE, MAX_GRADE, PLOT_FENCE_MAX_GRADE, _position, fit_fence_lines
 from r077_settlement_props import settlement_prop_model
 from r077_parameters import hay_meadow_size, haystack_count
 from r077_town import _height, _spaced, _street, _world
@@ -106,7 +106,7 @@ def _fit(surface, anchor, yaw, gap, size, count, available, road):
         [(-a, b), (-g, b)],
         [(g, b), (a, b)],
     ]]
-    fences = fit_fence_lines(surface, edges, "Hay meadow fence-")
+    fences = fit_fence_lines(surface, edges, "Hay meadow fence-", max_grade=PLOT_FENCE_MAX_GRADE)
     if fences is None:
         return None
     return float(np.ptp(w)), {
@@ -135,6 +135,10 @@ def _available_ground(grid, land, hamlet, garden):
     occupied = [shapely.Polygon(item["footprint"]).buffer(1.25) for item in structures]
     occupied.extend(shapely.LineString(np.asarray(path)[:, [0, 2]]).buffer(1.15) for path in paths)
     return region.buffer(-2).difference(water.buffer(3)).difference(shapely.union_all([*works, *clearings, *occupied]))
+
+
+class MeadowFitError(ValueError):
+    """No plot satisfies the requested field and approach on this site."""
 
 
 def place_meadow(grid, land, surface, hamlet, garden, *, scale, count):
@@ -174,7 +178,7 @@ def place_meadow(grid, land, surface, hamlet, garden, *, scale, count):
                 if best is None or score < best[0]:
                     best = score, meadow
     if best is None:
-        raise ValueError("No dry, walkable hay meadow fits beside the haul road; try a smaller meadow or change the works seed")
+        raise MeadowFitError("No dry, walkable hay meadow fits beside the haul road; try a smaller meadow or change the works seed")
     return best[1]
 
 

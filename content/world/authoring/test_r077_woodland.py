@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 import numpy as np
 import shapely
 
+from r077_conifers import CONIFER_KIT, SPECIES as CONIFER_SPECIES
 from r077_shrubs import KIT, SPECIES, shrub_habitat
 
 from r077_woodland import GROWN_VARIANTS, _crown_footprints, scatter_woodland, woodland_metadata
@@ -46,6 +47,60 @@ class WoodlandTests(unittest.TestCase):
         scene = TreePlacements()
         counts = scatter_woodland(scene, *self.args, np.random.default_rng(seed), self.clearings, **options)
         return scene.batches, woodland_metadata(counts)
+
+    def test_pines_upgrade_only_original_conifers_with_stable_clearances(self):
+        surface, grid, workings, _ = self.args
+        x, z = np.meshgrid(grid["x"], grid["z"])
+        grid["rain"] = np.where(z >= 130, 110., 50.)
+        grid["slope"] = np.where(z <= 105, 19., 3.)
+        specimens = {species: [{"model": f"{CONIFER_KIT}.{species}-{i}", "crownRadius": 5.2}
+                               for i in range(1, 4)] for species in CONIFER_SPECIES}
+        options = {"conifer_specimens": specimens, "conifer_share": 100}
+
+        def stems(batches):
+            return {tuple(row[:3]): (path, name, row) for path, name, rows in batches
+                    for row in rows if not name.startswith("Understory")}
+
+        baseline, baseline_counts = self.scatter(**options)
+        small, grown = [], []
+        self.scatter(**options, conifer_budget=3, grown_conifers=small)
+        upgraded, counts = self.scatter(**options, conifer_budget=12, grown_conifers=grown)
+        self.assertEqual(len(small), 3)
+        self.assertEqual(len(grown), 12)
+        self.assertTrue(all(tree in grown for tree in small))
+        self.assertEqual({tree["species"] for tree in grown}, set(CONIFER_SPECIES))
+        self.assertEqual(self.scatter(**options, conifer_budget=12), (upgraded, counts))
+        self.assertEqual(baseline_counts["treeInstances"], counts["treeInstances"])
+        self.assertEqual(baseline_counts["understoryByType"], counts["understoryByType"])
+
+        original, placed = stems(baseline), stems(upgraded)
+        self.assertEqual(original.keys(), placed.keys())
+        changes = {pos for pos, entry in original.items() if entry != placed[pos]}
+        self.assertEqual(changes, {tuple(tree["position"]) for tree in grown})
+        for tree in grown:
+            pos = tuple(tree["position"])
+            path, label, row = placed[pos]
+            old_path, _, old = original[pos]
+            self.assertEqual(old_path.parent.name, "greyhaven.nature.tree.conifer")
+            self.assertEqual(str(path), tree["path"])
+            self.assertEqual(row[:5], old[:5])
+            self.assertEqual(row[4:], [old[4]] * 3)
+            self.assertTrue(label.startswith("Grown conifer "))
+            px, py, pz = pos
+            self.assertEqual(py, surface.height_at(px, pz))
+            self.assertGreaterEqual(abs(px - 95), tree["crownRadius"] + 3.19)
+            self.assertLessEqual(tree["routeDistance"], 22)
+            for site in workings:
+                self.assertGreaterEqual(np.hypot(px - site["x"], pz - site["z"]),
+                                        tree["crownRadius"] + site["radius"])
+        first = grown[0]
+        px, _, pz = first["position"]
+        field = shapely.Point(px, pz).buffer(1)
+        after = []
+        self.scatter(**options, conifer_budget=12, grown_conifers=after, meadow_reservation=field)
+        self.assertNotIn(first, after)
+        self.assertEqual(after, [tree for tree in grown if field.distance(shapely.Point(
+            tree["position"][0], tree["position"][2])) > tree["crownRadius"]])
 
     def test_local_field_clearing_does_not_replace_shrubs_on_other_hills(self):
         def instances(batches):

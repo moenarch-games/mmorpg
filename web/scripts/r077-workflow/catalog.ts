@@ -84,6 +84,7 @@ export type R077NodeData = {
     settlementTreeBudget: number;
     shrubBudget: number;
     coniferShare: number;
+    coniferDetailBudget: number;
     fernDensity: number;
   };
   "r077.groundcover": {
@@ -108,6 +109,7 @@ export const r077UnwiredDressTools = {
   settlementTreeBudget: 0,
   shrubBudget: 0,
   coniferShare: 25,
+  coniferDetailBudget: 0,
   fernDensity: 100,
   ...r077GroundcoverDefaults,
 } as const;
@@ -131,6 +133,7 @@ const defaults: R077NodeData = {
     settlementTreeBudget: r077UnwiredDressTools.settlementTreeBudget,
     shrubBudget: 160,
     coniferShare: r077UnwiredDressTools.coniferShare,
+    coniferDetailBudget: r077UnwiredDressTools.coniferDetailBudget,
     fernDensity: r077UnwiredDressTools.fernDensity,
   },
   "r077.groundcover": r077GroundcoverDefaults,
@@ -148,6 +151,7 @@ const maxHamletSize = 3;
 const maxWoodlandDensity = 150;
 const maxShrubBudget = 400;
 const maxSettlementTreeBudget = 16;
+const maxConiferDetailBudget = 64;
 const maxGrassDensity = 2;
 const minGrassPatchScale = 0.5;
 const maxGrassPatchScale = 1.5;
@@ -441,6 +445,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Share of woodland trees to dress as conifers.",
       ),
       numberField(
+        "coniferDetailBudget",
+        "Detailed conifers near routes",
+        defaults["r077.woodland"].coniferDetailBudget,
+        maxConiferDetailBudget,
+        "Use grown Scots pine and spruce at this many existing stems. Requires the staged Greyhaven pines kit.",
+      ),
+      numberField(
         "fernDensity",
         "Fern density (%)",
         defaults["r077.woodland"].fernDensity,
@@ -666,6 +677,7 @@ const decoders: {
     settlementTreeBudget: numberValue(data.settlementTreeBudget, "Grown trees per occupied place", maxSettlementTreeBudget, true),
     shrubBudget: numberValue(data.shrubBudget, "Shrub budget", maxShrubBudget, true),
     coniferShare: numberValue(data.coniferShare, "Conifer share", 100, true),
+    coniferDetailBudget: numberValue(data.coniferDetailBudget, "Detailed conifers near routes", maxConiferDetailBudget, true),
     fernDensity: numberValue(data.fernDensity, "Fern density", 100, true),
   }),
   "r077.groundcover": (data) => {
