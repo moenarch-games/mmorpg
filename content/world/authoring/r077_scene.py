@@ -282,6 +282,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         "hillScatter": hillside,
         "vergePatchesByAsset": verges,
         "grassSamplesBySpecies": grass,
+        "grassFieldTiles": len(field["tiles"]),
         "residentClips": clips,
         **woodland_metadata(trees),
         "quarries": sum(site["kind"] == "quarry" for site in sites),
