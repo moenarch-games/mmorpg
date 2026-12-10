@@ -718,7 +718,7 @@ pub struct SegmentContact {
     /// On the surface of the nearest volume, toward the blade, in the body's world units.
     pub point: [i32; 3],
     pub part: BodyPart,
-    /// The squared gap between the blade's and the volume's surfaces: 0 where they overlap.
+    /// Approximate squared surface gap, zero exactly when the coverage predicate admits it.
     pub gap_squared: i64,
 }
 
@@ -889,7 +889,7 @@ impl PlacedHurt {
                 work.distance_evaluations += 40;
                 let capsule = self.volumes[index];
                 let [c, d] = capsule.ends.map(wide);
-                let (step, _) = nearest_step(a, b, c, d);
+                let (step, distance) = nearest_step(a, b, c, d);
                 let blade = along(a, b, step);
                 let axis = nearest_on_segment(blade, c, d);
                 let toward = sub(blade, axis);
@@ -899,7 +899,15 @@ impl PlacedHurt {
                 } else {
                     [0, 1, 2].map(|i| axis[i] + toward[i] * i64::from(capsule.radius) / length)
                 };
-                let gap = (length - i64::from(radius) - i64::from(capsule.radius)).max(0);
+                // Match the coverage test's squared distance before rounding the nearest
+                // point to world units. A positive gap must never round down to a hit.
+                let reach = i64::from(radius) + i64::from(capsule.radius);
+                let middle = along(a, b, SEARCH_STEPS / 2);
+                let half = dot(sub(b, a), sub(b, a)).isqrt() / 2 + 1;
+                work.distance_evaluations += 1;
+                let met = point_segment_squared(middle, c, d) <= (reach + half).pow(2)
+                    && distance <= reach * reach;
+                let gap = if met { 0 } else { (length - reach).max(1) };
                 (gap * gap, index, surface)
             })
             .min()
@@ -1051,6 +1059,33 @@ pub const fn feet_below(centre: Vec3i, half_height: i32) -> Vec3i {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rounded_contact_gap_does_not_turn_a_graze_into_a_hit() {
+        let mut body = PlacedHurt::from_box([0, 0, 0], [10, 10, 10]);
+        body.parts[0] = BodyPart::Head;
+        let grazing = [[11, 1, 0]; 2];
+        let mut work = HurtWork::default();
+        assert!(!body.touches_segment(grazing, 1, &mut work));
+        assert!(
+            body.segment_contact(grazing, 1, &mut work)
+                .unwrap()
+                .gap_squared
+                > 0
+        );
+
+        body.len = 2;
+        body.volumes[1] = Capsule {
+            ends: [[11, 1, 5]; 2],
+            radius: 5,
+        };
+        body.parts[1] = BodyPart::Arm;
+        assert!(body.touches_segment(grazing, 1, &mut work));
+        let contact = body.segment_contact(grazing, 1, &mut work).unwrap();
+        assert_eq!(contact.part, BodyPart::Arm);
+        assert_eq!(contact.gap_squared, 0);
+        assert_eq!(contact.point, [11, 1, 0]);
+    }
 
     fn dummy(facing: u16) -> PlacedHurt {
         place(
