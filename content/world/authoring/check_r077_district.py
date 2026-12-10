@@ -322,7 +322,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path, help="directory produced by atlas.py r077-candidate")
     parser.add_argument("--public", type=Path, help="compare model hierarchies and embedded textures with fetched bundles")
-    parser.add_argument("--asset-tooling", type=Path, default=Path(__file__).resolve().parents[4] / "asset-tooling")
+    parser.add_argument("--asset-tooling", type=Path, help="compare house modules with the canonical Outpost planner")
     args = parser.parse_args()
     directory = args.candidate
 
@@ -357,7 +357,7 @@ def main():
         scene = ReviewMesh(directory / "region.glb")
         terrain = load("terrain.json")
         support, clearance, grade, summit_support = check_mesh(scene, district, terrain, tracks)
-        hamlet = check_hamlet(scene, report, district, terrain, tracks, VerticalHits, args.asset_tooling, args.public or Path(__file__).resolve().parents[3] / "web/public")
+        hamlet = check_hamlet(scene, report, district, terrain, tracks, VerticalHits, args.asset_tooling, args.public)
         if hamlet:
             print(hamlet)
         region, obstacles = foliage_clearances(scene, district, terrain, tracks, report["scene"].get("hamlet", {}))
