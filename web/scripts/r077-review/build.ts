@@ -15,10 +15,11 @@ const [entry] = bundle.outputs;
 if (!bundle.success || !entry) throw new Error(bundle.logs.join('\n'));
 const model = (await checked('region.glb')).toString('base64');
 const tracks = JSON.parse((await checked('tracks.json')).toString());
+const district = JSON.parse((await checked('district.json')).toString());
 const map = (await checked('region.png')).toString('base64');
 const fit = (await checked('track-fit.png')).toString('base64');
 const shell = await Bun.file(join(import.meta.dir, 'view.html')).text();
-const data = JSON.stringify({ candidate, tracks, model }).replaceAll('<', '\\u003c');
+const data = JSON.stringify({ candidate, tracks, district, model }).replaceAll('<', '\\u003c');
 const script = (await entry.text()).replaceAll('</script', '<\\/script');
 const license = await Bun.file(join(import.meta.dir, '../../node_modules/three/LICENSE')).text();
 await Bun.write(join(dir, 'explore.html'), shell.replace('<!-- application -->', () =>
