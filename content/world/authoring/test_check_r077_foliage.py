@@ -61,6 +61,24 @@ class GrassFieldEvidenceTest(unittest.TestCase):
     def test_analytic_flat_field(self):
         self.assertIn("1 grass tiles", self.verify())
 
+    def test_independent_meadow_counts_preserve_verge_budget_and_mix(self):
+        self.field["meadowSamplesBySpecies"] = {"short": 2}
+        self.report["scene"]["meadowSamplesBySpecies"] = {"short": 2}
+        self.report["scene"]["grassSamplesBySpecies"]["short"] = 2
+        self.report["parameters"]["meadowBudget"] = 1
+        self.cover[8, 8, 0] = 100
+        self.verify()
+        self.report["scene"]["grassSamplesBySpecies"]["short"] = 3
+        with self.assertRaisesRegex(ValueError, "budget"):
+            self.verify()
+        self.report["parameters"]["meadowBudget"] = 4
+        with self.assertRaisesRegex(ValueError, "species mix"):
+            self.verify()
+        self.report["scene"]["grassSamplesBySpecies"]["short"] = 2
+        self.field["meadowSamplesBySpecies"]["short"] = 3
+        with self.assertRaisesRegex(ValueError, "receipt"):
+            self.verify()
+
     def test_corrupted_height(self):
         self.height[3, 7] = 2
         with self.assertRaisesRegex(ValueError, "height"):

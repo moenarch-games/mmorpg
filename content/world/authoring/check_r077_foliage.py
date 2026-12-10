@@ -7,7 +7,7 @@ import numpy as np
 import shapely
 
 
-def foliage_clearances(scene, district, terrain, tracks, hamlet, *, garden=None):
+def foliage_clearances(scene, district, terrain, tracks, hamlet, *, garden=None, meadow=None):
     outer, *holes = [np.asarray(ring) / 100 for ring in terrain["ringsCm"]]
     region = shapely.Polygon(outer, holes)
     paths = [*tracks, *district["town"]["streets"], district["cave"]["path"],
@@ -20,6 +20,10 @@ def foliage_clearances(scene, district, terrain, tracks, hamlet, *, garden=None)
     if garden:
         blockers.extend([shapely.Polygon(garden["footprint"]),
                          shapely.LineString(np.asarray(garden["path"])[:, [0, 2]]).buffer(0.7)])
+    if meadow:
+        blockers.extend(shapely.Polygon(stack["footprint"]) for stack in meadow.get("haystacks", []))
+        if meadow.get("path"):
+            blockers.append(shapely.LineString(np.asarray(meadow["path"])[:, [0, 2]]).buffer(meadow.get("pathWidth", 1.24) / 2))
     obstacles = shapely.STRtree([*blockers, *shapely.polygons(scene.triangles("Atlas water")[:, :, [0, 2]])])
     return region, obstacles
 
@@ -98,12 +102,19 @@ def check_grass_field(field, report, terrain, region, obstacles):
         raise ValueError("Grass field has the wrong format, species order or patch scale")
     sources = report["scene"]["grassSamplesBySpecies"]
     flowers = sum(report["scene"]["vergePatchesByAsset"].values())
-    if (set(sources) - set(species) or any(type(n) is not int or n <= 0 for n in sources.values())
-            or sum(sources.values()) + flowers > settings.get("meadowBudget", 3200)
+    meadow_sources = field.get("meadowSamplesBySpecies", {})
+    if meadow_sources != report["scene"].get("meadowSamplesBySpecies", {}):
+        raise ValueError("Meadow source counts disagree with the receipt")
+    if (set(sources) - set(species) or set(meadow_sources) - set(species)
+            or any(type(n) is not int or n <= 0 for n in sources.values())
+            or any(type(n) is not int or n <= 0 or n > sources.get(key, 0) for key, n in meadow_sources.items())
+            or sum(meadow_sources.values()) > 6000
+            or sum(sources.values()) - sum(meadow_sources.values()) + flowers > settings.get("meadowBudget", 3200)
             or (grass.get("grassDensity") == 0 and (sources or flowers))):
         raise ValueError("Grass field source counts disagree with its workflow budget")
     mix = grass.get("grassMix", "habitat")
-    if mix != "habitat" and set(sources) - {"clump" if mix == "clumps" else mix}:
+    verge_species = {key for key, n in sources.items() if n > meadow_sources.get(key, 0)}
+    if mix != "habitat" and verge_species - {"clump" if mix == "clumps" else mix}:
         raise ValueError("Grass field sources disagree with its species mix")
     step = terrain["step"] / 100
     origin = np.asarray(terrain["origin"]) / 100 - step / 2

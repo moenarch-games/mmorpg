@@ -11,7 +11,7 @@ from shapely import LineString, Point, Polygon
 
 from r077_groundcover import GrassProfile, fit_scaled_patches, terrain_grass_field
 from r077_surface import Surface
-from r077_verges import add_verges, verge_placements
+from r077_verges import add_verges, meadow_placements, meadow_swath_coordinates, verge_placements
 
 
 def collect_placements(scene, *args, **kwargs):
@@ -176,6 +176,79 @@ class VergeTests(unittest.TestCase):
         empty, no_tiles, no_counts = add_verges(self.Scene(), *args, profile=GrassProfile(density=0))
         self.assertEqual((empty, no_tiles["tiles"], no_counts), ({}, [], {}))
 
+
+    def test_hay_meadow_has_cut_and_standing_grass_and_preserves_verges(self):
+        meadow = {"footprint": [[10, 70], [85, 70], [85, 110], [10, 110]], "yaw": 0,
+                  "haystacks": [{"footprint": [[35, 85], [40, 85], [40, 90], [35, 90]]}]}
+        profile = GrassProfile()
+        original, _ = verge_placements(self.surface, self.grid, self.land, 73)
+        grass, ground = meadow_placements(self.surface, meadow, 73, profile)
+        self.assertEqual((grass, ground), meadow_placements(self.surface, meadow, 73, profile))
+        self.assertEqual(original, verge_placements(self.surface, self.grid, self.land, 73)[0])
+        self.assertTrue(any("grass-short" in key for key in grass))
+        self.assertTrue(any("grass-tall" in key for key in grass))
+        for rows in grass.values():
+            for x, y, z, *_ in rows:
+                self.assertTrue(ground.contains(Point(x, z)))
+                self.assertAlmostEqual(y, self.surface.height_at(x, z))
+        _, field, counts = add_verges(self.Scene(), self.surface, self.grid, self.land, 73, meadow=meadow)
+        self.assertTrue(field["tiles"])
+        self.assertGreater(counts["tall"], 0)
+        self.assertGreater(counts["short"], 0)
+
+    def test_swaths_follow_contours_and_stay_continuous(self):
+        meadow = {"footprint": [[-30, -30], [30, -30], [30, 30], [-30, 30]], "yaw": 0.6}
+
+        class Plane:
+            def height_at(self, x, z):
+                return 0.12 * np.asarray(x) + 0.08 * np.asarray(z)
+
+        class Hill:
+            def height_at(self, x, z):
+                x, z = np.asarray(x), np.asarray(z)
+                return 0.12 * x + 0.08 * z + 0.001 * (x * x + z * z)
+
+        # An isohypse of the plane must stay in the same swath.
+        t = np.linspace(-20, 20, 81)
+        coordinates = meadow_swath_coordinates(Plane(), meadow, 0.08 * t, -0.12 * t)
+        np.testing.assert_allclose(coordinates, 0, atol=1e-12)
+        # A smooth hill varies continuously, including across tile boundaries.
+        coordinates = meadow_swath_coordinates(Hill(), meadow, t, 3 * np.ones_like(t))
+        self.assertLess(np.max(np.abs(np.diff(coordinates))), 0.8)
+        # On flat terrain the configured local X direction is the strip tangent.
+        class Flat:
+            def height_at(self, x, z):
+                return np.zeros_like(np.asarray(x))
+        coordinates = meadow_swath_coordinates(Flat(), meadow, np.cos(.6) * t, -np.sin(.6) * t)
+        np.testing.assert_allclose(coordinates, 0, atol=1e-12)
+
+    def test_meadow_access_remains_clear_and_density_is_configurable(self):
+        meadow = {"footprint": [[10, 70], [85, 70], [85, 110], [10, 110]],
+                  "path": [[10, 0, 90], [70, 0, 90]], "pathWidth": 2.4, "yaw": 0}
+        full, ground = meadow_placements(self.surface, meadow, 73, GrassProfile())
+        thin, _ = meadow_placements(self.surface, meadow, 73, GrassProfile(density=0.5))
+        self.assertLess(sum(map(len, thin.values())), sum(map(len, full.values())))
+        self.assertTrue(ground.disjoint(LineString([(10, 90), (70, 90)])))
+        for rows in full.values():
+            for x, _, z, *_ in rows:
+                self.assertGreater(LineString([(10, 90), (70, 90)]).distance(Point(x, z)), 1.99)
+
+    def test_mown_share_changes_field_species_without_rerolling_verges(self):
+        meadow = {"footprint": [[10, 70], [85, 70], [85, 110], [10, 110]], "yaw": 0}
+        before, _ = verge_placements(self.surface, self.grid, self.land, 73)
+        samples = []
+        for share in (0, 40, 100):
+            batches, _ = meadow_placements(self.surface, {**meadow, "mownPercent": share}, 73, GrassProfile())
+            cut = sum(len(rows) for key, rows in batches.items() if key.endswith(("short", "dry")))
+            standing = sum(len(rows) for key, rows in batches.items() if key.endswith(("tall", "clump")))
+            samples.append((cut, standing))
+        self.assertEqual(samples[0][0], 0)
+        self.assertEqual(samples[2][1], 0)
+        self.assertLess(samples[0][0], samples[1][0])
+        self.assertLess(samples[1][0], samples[2][0])
+        self.assertGreater(samples[0][1], samples[1][1])
+        self.assertGreater(samples[1][1], samples[2][1])
+        self.assertEqual(before, verge_placements(self.surface, self.grid, self.land, 73)[0])
 
     def test_native_field_kernel_and_tile_edges_share_exact_samples(self):
         surface = self.surface
