@@ -17,6 +17,11 @@ from check_r077_district import ReviewMesh
 from check_r077_grown_trees import source_mesh_transforms
 
 
+OLD_GROWTH_PREFIX = "scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit."
+OLD_GROWTH_LOD2 = {f"{OLD_GROWTH_PREFIX}{species}/lod2.gltf": species
+                   for species in ("ancient-oak", "ancient-beech")}
+
+
 def canopy(directory, public):
     scene = ReviewMesh(directory / "region.glb")
     matrices, models = [], []
@@ -53,7 +58,27 @@ def canopy(directory, public):
     return np.asarray(matrices), np.asarray(models), triangle_count
 
 
-def compare(before, after, public, *, route_details=False):
+def compare_old_growth(old_models, new_models, receipt):
+    replacements = Counter()
+    for source, target in zip(old_models, new_models):
+        species = OLD_GROWTH_LOD2.get(source)
+        if "greyhaven-old-growth.kit.ancient-" in source and species is None:
+            raise ValueError(f"Baseline old growth must use lod2: {source}")
+        if source == target:
+            continue
+        if species is None or target != f"{OLD_GROWTH_PREFIX}{species}/lod1.gltf":
+            raise ValueError(f"Changed tree is not a same-species old-growth LOD upgrade: {source} -> {target}")
+        replacements[species] += 1
+    if (not isinstance(receipt, dict)
+            or any(type(count) is not int for count in receipt.values())
+            or receipt != replacements):
+        raise ValueError("Old-growth LOD replacement counts disagree with oldGrowthDetailBySpecies")
+    return dict(replacements)
+
+
+def compare(before, after, public, *, route_details=False, old_growth_detail=False):
+    if route_details and old_growth_detail:
+        raise ValueError("Route and old-growth comparisons are mutually exclusive")
     original, candidate = [json.loads((d / "candidate.json").read_text()) for d in (before, after)]
     if original["sha256"].keys() != candidate["sha256"].keys():
         raise ValueError("The district exports contain different products")
@@ -85,6 +110,14 @@ def compare(before, after, public, *, route_details=False):
     if not np.allclose(old[i, :3, 3], new[j, :3, 3], atol=0.002, rtol=0):
         raise ValueError("A stem moved")
     same = old_models[i] == new_models[j]
+    if old_growth_detail:
+        if not np.allclose(old[i], new[j], atol=0.002, rtol=0):
+            raise ValueError("A tree changed transform during the old-growth comparison")
+        replacements = compare_old_growth(old_models[i], new_models[j],
+                                          candidate["scene"].get("oldGrowthDetailBySpecies"))
+        return {"stems": len(old), "retainedModels": int(sum(same)), "replacedOldGrowth": sum(replacements.values()),
+                "instancedTreeTrianglesBeforeCulling": {"baseline": original_triangles, "candidate": candidate_triangles},
+                "oldGrowthDetailBySpecies": replacements}
     if not np.allclose(old[i[same]], new[j[same]], atol=0.002, rtol=0):
         raise ValueError("A retained model changed transform")
     promotion_key = "routeDetail" if route_details else "settlementFeatures"
@@ -117,6 +150,9 @@ if __name__ == "__main__":
     parser.add_argument("baseline", type=Path, help="district with the lower tree promotion budget")
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--public", type=Path, required=True, help="staged producer assets used by both districts")
-    parser.add_argument("--route-details", action="store_true", help="compare roadside broadleaf upgrades")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--route-details", action="store_true", help="compare roadside broadleaf upgrades")
+    modes.add_argument("--old-growth-detail", action="store_true", help="compare old-growth LOD upgrades")
     args = parser.parse_args()
-    print(json.dumps(compare(args.baseline, args.candidate, args.public, route_details=args.route_details), indent=2))
+    print(json.dumps(compare(args.baseline, args.candidate, args.public, route_details=args.route_details,
+                             old_growth_detail=args.old_growth_detail), indent=2))

@@ -13,6 +13,7 @@ DEFAULT_MEADOW_SIZE = 1.0
 DEFAULT_MOWN_PERCENT = 40
 MAX_CONIFER_DETAIL = 64
 MAX_BROADLEAF_DETAIL = 192
+MAX_OLD_GROWTH_DETAIL_REACH = 1000
 MAX_FOREST_FLOOR = 2400
 MAX_WOODLAND_GRASS_SOURCES = 12000
 MAX_WOODLAND_GRASS_GRADE = 0.68
@@ -56,6 +57,10 @@ def conifer_detail_budget(argument):
 
 def broadleaf_detail_budget(argument):
     return _integer_in_range(argument, MAX_BROADLEAF_DETAIL)
+
+
+def old_growth_detail_reach(argument):
+    return _integer_in_range(argument, MAX_OLD_GROWTH_DETAIL_REACH)
 
 
 def forest_floor_budget(argument):

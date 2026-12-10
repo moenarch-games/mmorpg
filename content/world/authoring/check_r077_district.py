@@ -5,7 +5,7 @@
 """Check a baked r077 district without importing its generator or reading source terrain."""
 
 import argparse
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 import hashlib
 import json
 from math import cos, dist, inf, sin
@@ -15,7 +15,7 @@ import struct
 import numpy as np
 import shapely
 
-from check_r077_foliage import check_grass_field, check_meadow, foliage_clearances
+from check_r077_foliage import check_grass_field, check_meadow, foliage_clearances, groundcover_instances
 from check_r077_shrubs import check_shrubs
 from check_r077_forest_floor import check_forest_floor
 from check_r077_garden import check_garden
@@ -28,6 +28,34 @@ from check_r077_models import accessor_values, check_published_models
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def check_old_growth_detail(scene, report, routes, region, obstacles):
+    """Measure the finished leafy crowns against actual paths and obstacles."""
+    reach = report.get("parameters", {}).get("oldGrowthDetailReach", 0)
+    summary = report["scene"]
+    meadow = summary.get("hayMeadow")
+    field = shapely.Polygon(meadow["footprint"]) if meadow else None
+    counts = Counter()
+    for name, index in scene.nodes.items():
+        source = scene.doc["nodes"][index].get("extras", {}).get("publishedScene", "")
+        if not source.startswith("scenery/greyhaven-old-growth.kit/scenes/greyhaven-old-growth.kit.ancient-"):
+            continue
+        path = Path(source)
+        if path.name != "lod1.gltf":
+            continue
+        species = path.parent.name.removeprefix("greyhaven-old-growth.kit.")
+        require(species in ("ancient-oak", "ancient-beech") and reach and routes is not None,
+                f"Unexpected leafy old-growth source in {name}")
+        for matrix, hull in groundcover_instances(scene, name):
+            stem = shapely.Point(matrix[[0, 2], 3])
+            require(routes.distance(stem) <= reach + 0.002, f"{name} exceeds the old-growth reach")
+            require(region.covers(hull) and not len(obstacles.query(hull, predicate="intersects"))
+                    and (field is None or field.disjoint(hull)), f"{name} crown intersects a protected surface")
+            counts[species] += 1
+    require(dict(counts) == summary.get("oldGrowthDetailBySpecies", {}),
+            "Leafy old-growth instance counts differ from the receipt")
+    return sum(counts.values())
 
 
 def station(point):
@@ -388,7 +416,8 @@ def main():
         if shrubs:
             print(shrubs)
         tree_routes = None
-        if report.get("parameters", {}).get("broadleafDetailBudget"):
+        settings = report.get("parameters", {})
+        if settings.get("broadleafDetailBudget") or settings.get("oldGrowthDetailReach"):
             cave = district["cave"]
             lines = [*tracks, *district["town"]["streets"], cave["path"], cave["summitPath"]]
             tree_routes = shapely.MultiLineString([np.asarray(line)[:, [0, 2]] for line in lines if len(line) > 1])
@@ -398,6 +427,9 @@ def main():
         conifers = check_grown_trees(scene, report, region, obstacles, args.public, conifers=True)
         if conifers:
             print(conifers)
+        leafy = check_old_growth_detail(scene, report, tree_routes, region, obstacles)
+        if settings.get("oldGrowthDetailReach"):
+            print(f"Checked {leafy} leafy old-growth crown footprints and route distances.")
         if args.public:
             assets, images = check_published_models(scene, report["scene"]["greyhavenKit"], args.public)
             print(f"Matched {assets} published model and material entries against the baked scene, including {images} embedded images.")

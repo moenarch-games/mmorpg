@@ -13,7 +13,8 @@ from r077_parameters import (
     DEFAULT_CROP_SEED, DEFAULT_HAYSTACKS, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, broadleaf_detail_budget,
     conifer_detail_budget, crop_seed, forest_floor_budget, hamlet_size,
     hay_meadow_size, haystack_count,
-    kitchen_garden_beds, meadow_budget, percentage, relief_amplitude, settlement_prop_source, settlement_tree_budget, shrub_budget, woodland_density,
+    kitchen_garden_beds, meadow_budget, old_growth_detail_reach, percentage, relief_amplitude, settlement_prop_source,
+    settlement_tree_budget, shrub_budget, woodland_density,
 )
 
 
@@ -92,6 +93,7 @@ def serve(args, requests, responses):
                                            conifer_share=percentage(str(request.get("coniferShare", 25))),
                                            conifer_budget=conifer_detail_budget(str(request.get("coniferDetailBudget", 0))),
                                            broadleaf_budget=broadleaf_detail_budget(str(request.get("broadleafDetailBudget", 0))),
+                                           old_growth_detail_reach=old_growth_detail_reach(str(request.get("oldGrowthDetailReach", 0))),
                                            fern_density=percentage(str(request.get("fernDensity", 100))),
                                            forest_floor_budget=forest_floor_budget(str(request.get("forestFloorBudget", 0))),
                                            grass_profile=GrassProfile(density=request.get("grassDensity", 1.0),
@@ -106,6 +108,8 @@ def serve(args, requests, responses):
                            **({"grownConifers": len(scene["grownConifers"])} if "grownConifers" in scene else {}),
                            **({"grownRouteBroadleaves": sum("routeDetail" in entry for entry in scene["grownTrees"])}
                               if request.get("broadleafDetailBudget") and "grownTrees" in scene else {}),
+                           **({"oldGrowthDetailBySpecies": scene["oldGrowthDetailBySpecies"]}
+                              if "oldGrowthDetailBySpecies" in scene else {}),
                            **({"forestFloorInstances": scene["forestFloorInstances"]} if "forestFloorInstances" in scene else {}),
                            "hamlet": scene.get("hamlet"), "sha256": result["sha256"], "treeInstances": scene["treeInstances"],
                            "understoryInstances": scene["understoryInstances"],
