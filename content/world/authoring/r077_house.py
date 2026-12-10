@@ -7,11 +7,31 @@ from pathlib import Path
 import numpy as np
 import shapely
 
-from r077_town import _world
+from r077_glb import Scene
+from r077_town import _rotation, _world
 
 KIT = "buildings/outpost.kit"
 HOUSE_FORMS = ("cottage", "longhouse", "gabled")
 DEFAULT_HOUSE_SEED = 1402
+HOUSE_RECIPE_SCHEMA = "r077.house-recipe/v1"
+HOUSE_FRAME = {"units": "metres", "up": "+Y", "entranceFaces": "+Z", "yawUnits": "radians",
+               "origin": "centre of wall footprint at wall base"}
+
+
+def add_outpost_structure(scene, item, position, yaw):
+    parent = scene.group(item["node"], translation=position, rotation=_rotation(yaw), scale=item["scale"])
+    for part in item["parts"]:
+        scene.model(part["path"], part["name"], parent=parent, translation=part["position"],
+                    rotation=_rotation(part["yaw"]))
+
+
+def compose_house(path, item, public, asset_tooling):
+    scene = Scene()
+    scene.doc["scenes"][0]["name"] = item["id"]
+    scene.doc["asset"]["generator"] = "MMORPG r077 modular house"
+    add_outpost_structure(scene, item, [0, 0, 0], 0)
+    return scene.compose(path, public, asset_tooling)
+
 
 
 def kit_part(key, name, x, z, quarters=0, *, y=0, variant="default"):

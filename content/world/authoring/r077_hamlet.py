@@ -7,8 +7,17 @@ from math import atan2, cos, pi, sin
 import numpy as np
 import shapely
 
-from r077_glb import Geometry, Scene
-from r077_house import DEFAULT_HOUSE_SEED, house_parts, measure_parts, select_house_forms
+from r077_glb import Geometry
+from r077_house import (
+    DEFAULT_HOUSE_SEED,
+    HOUSE_FRAME,
+    HOUSE_RECIPE_SCHEMA,
+    add_outpost_structure,
+    compose_house,
+    house_parts,
+    measure_parts,
+    select_house_forms,
+)
 from r077_town import OUTPOST_RECIPES, _building_parts, _height, _perimeter, _rotation, _spaced, _street, _world
 from r077_tracks import TRACK_HALF_WIDTH, _dry_region
 
@@ -205,13 +214,6 @@ def place_hamlet(grid, land, surface, size, *, public, fenced_yards=True, includ
             "structures": structures, "fences": fences, "clearings": clearings, "maxGradePercent": round(100 * grade, 2)}
 
 
-def _add_kit_structure(scene, item, position, yaw):
-    parent = scene.group(item["node"], translation=position, rotation=_rotation(yaw), scale=item["scale"])
-    for part in item["parts"]:
-        scene.model(part["path"], part["name"], parent=parent, translation=part["position"],
-                    rotation=_rotation(part["yaw"]))
-
-
 def add_hamlet(scene, surface, hamlet):
     """Place the fetched Outpost, fortress and settlement assets on the fitted footprints."""
     ground = Geometry()
@@ -222,7 +224,7 @@ def add_hamlet(scene, surface, hamlet):
     for item in hamlet["structures"]:
         name, position, yaw = item["node"], item["position"], item["yaw"]
         if item["kind"] != "tower":
-            _add_kit_structure(scene, item, position, yaw)
+            add_outpost_structure(scene, item, position, yaw)
         else:
             scene.model(TOWER, name, translation=position, rotation=_rotation(yaw),
                         scale=item["scale"])
@@ -244,11 +246,7 @@ def export_houses(stage, hamlet, public, asset_tooling):
         if item["kind"] != "house":
             continue
         model, recipe = f"{item['id']}.glb", f"{item['id']}.recipe.json"
-        scene = Scene()
-        scene.doc["scenes"][0]["name"] = item["id"]
-        scene.doc["asset"]["generator"] = "MMORPG r077 modular house"
-        _add_kit_structure(scene, item, [0, 0, 0], 0)
-        receipt = scene.compose(stage / model, public, asset_tooling)
+        receipt = compose_house(stage / model, item, public, asset_tooling)
 
         local_scene = ReviewMesh(stage / model)
         name = item["node"]
@@ -262,9 +260,8 @@ def export_houses(stage, hamlet, public, asset_tooling):
             raise ValueError(f"{model} geometry disagrees with the fitted regional house")
         hinge, = local_scene.anchors(name, "door.hinge")
         approach = _local(item["approach"], item["position"], item["yaw"])
-        data = {"schema": "r077.house-recipe/v1", "id": item["id"], "form": item["houseForm"],
-                "frame": {"units": "metres", "up": "+Y", "entranceFaces": "+Z", "yawUnits": "radians",
-                          "origin": "centre of wall footprint at wall base"},
+        data = {"schema": HOUSE_RECIPE_SCHEMA, "id": item["id"], "form": item["houseForm"],
+                "frame": HOUSE_FRAME,
                 "root": {"name": name, "scale": item["scale"]},
                 "entrance": {"hinge": hinge.round(8).tolist(), "approach": approach.round(8).tolist(),
                              "leaf": "open-inward"},
