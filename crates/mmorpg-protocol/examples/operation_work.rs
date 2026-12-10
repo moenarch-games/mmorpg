@@ -147,6 +147,8 @@ struct Publication {
     records: Vec<usize>,
     /// Units each viewer's projection put in full priority order (#1871), in viewer order.
     ranked: Vec<usize>,
+    /// Unit positions the round's projections read from the zone (#1877), summed.
+    positions_read: usize,
     /// Looks each viewer's projection listed (#1371), in viewer order.
     looks: Vec<usize>,
     techniques_checked: Vec<usize>,
@@ -168,6 +170,7 @@ fn publish(zone: &mut ZoneSimulation, viewers: &[u32]) -> Result<Publication> {
         let mut publication = Publication {
             records: Vec::with_capacity(viewers.len()),
             ranked: Vec::with_capacity(viewers.len()),
+            positions_read: 0,
             looks: Vec::with_capacity(viewers.len()),
             techniques_checked: Vec::with_capacity(viewers.len()),
             zone_views_built: 0,
@@ -189,6 +192,7 @@ fn publish(zone: &mut ZoneSimulation, viewers: &[u32]) -> Result<Publication> {
                 .records
                 .push(projection.work.entity_records_built);
             publication.ranked.push(projection.work.units_ranked);
+            publication.positions_read += projection.work.positions_read;
             publication
                 .techniques_checked
                 .push(projection.work.techniques_checked);
@@ -313,6 +317,7 @@ fn publish_dense_hub(recipients: usize) -> Result<String> {
                 "largest_recipient_ranked",
                 published.ranked.iter().copied().max().unwrap_or(0),
             ),
+            ("round_positions_read", published.positions_read),
             ("zone_views_built", published.zone_views_built),
             ("sheets_built", published.sheets_built),
         ],

@@ -2,6 +2,7 @@
 //! never for collision or authority.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use crate::{EntityRef, INTEREST_RADIUS_UNITS, ZoneSnapshot};
 
@@ -56,6 +57,30 @@ pub(crate) struct InterestIndex {
     memberships: HashMap<EntityRef, (i64, i64), Fixed>,
     /// Query results that outgrew their buffer, so allocated (#1086); workload evidence only.
     grown: std::sync::atomic::AtomicUsize,
+    /// Each bucket's kept positions and the key they were read under
+    /// ([`Self::kept_positions`], #1877). Derived, never canonical; behind a mutex because
+    /// projections read through `&self`, never contended while a zone publishes on one thread.
+    positions: Mutex<Vec<Option<KeptPositions>>>,
+}
+
+/// What the positions a bucket keeps were read from (#1877): the physics world's and the
+/// creature store's revision stamps. Either changes with every call that can move, add, remove
+/// or kill a unit.
+pub(crate) type PositionKey = [u64; 2];
+
+/// A bucket's kept positions, in its order, and the key they were read under.
+type KeptPositions = (PositionKey, Arc<[KeptPosition]>);
+
+/// A unit's projected XZ as a bucket keeps it (#1877).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum KeptPosition {
+    /// Where it stands.
+    At([i32; 2]),
+    /// It is not visible now (a despawned creature).
+    Hidden,
+    /// Its position follows more than the key covers (an NPC's placement follows the clock,
+    /// raids and quests): read afresh by every caller.
+    Live,
 }
 
 impl InterestIndex {
@@ -72,6 +97,7 @@ impl InterestIndex {
             entities.insert(at, entity);
         }
         self.memberships.insert(entity, cell);
+        self.forget_positions(bucket);
     }
 
     /// Returns whether the unit was indexed.
@@ -84,6 +110,7 @@ impl InterestIndex {
             if let Ok(at) = entities.binary_search(&entity) {
                 entities.remove(at);
             }
+            self.forget_positions(bucket);
         }
         true
     }
@@ -108,37 +135,90 @@ impl InterestIndex {
 
     /// Candidates for the interest radius around `(x, z)`, in `EntityRef` order.
     pub(crate) fn candidates(&self, x: i32, z: i32) -> (Vec<EntityRef>, InterestQueryStats) {
-        let (mut candidates, stats) = self.candidates_by_cell(x, z);
+        let (buckets, stats) = self.buckets_around(x, z);
+        let mut candidates = Vec::with_capacity(stats.candidates_tested);
+        for bucket in buckets.into_iter().flatten() {
+            candidates.extend_from_slice(self.units(bucket));
+        }
         candidates.sort_unstable();
         (candidates, stats)
     }
 
-    /// [`Self::candidates`] cell by cell instead of in `EntityRef` order (#1871): the same
-    /// units, for a caller that puts them in its own total order, as a projection's priority
-    /// ranking does. The order is still a fixed one (the nine cells in turn, each in
-    /// `EntityRef` order), never a hash order.
-    pub(crate) fn candidates_by_cell(
+    /// The buckets of the nine cells around `(x, z)`, which hold every candidate for its
+    /// interest radius (#1871, #1877): in a fixed order (the cells in turn), for a caller that
+    /// puts the units in its own total order, as a projection's priority ranking does. An
+    /// empty cell that never held a unit has none.
+    pub(crate) fn buckets_around(
         &self,
         x: i32,
         z: i32,
-    ) -> (Vec<EntityRef>, InterestQueryStats) {
+    ) -> ([Option<usize>; 9], InterestQueryStats) {
         let (center_x, center_z) = Self::cell(x, z);
         let mut stats = InterestQueryStats::default();
         // Cell width equals the interest radius: all relevant centers are in these
         // nine cells. Use i64 and floor division for negative/extreme coordinates.
-        let mut cells: [&[EntityRef]; 9] = [&[]; 9];
+        let mut buckets = [None; 9];
         for cell_x in center_x - 1..=center_x + 1 {
             for cell_z in center_z - 1..=center_z + 1 {
-                cells[stats.cells_visited] = self.bucket((cell_x, cell_z));
+                let bucket = self.cells.get(&(cell_x, cell_z)).copied();
+                buckets[stats.cells_visited] = bucket;
                 stats.cells_visited += 1;
+                stats.candidates_tested += bucket.map_or(0, |bucket| self.buckets[bucket].len());
             }
         }
-        let mut candidates = Vec::with_capacity(cells.iter().map(|cell| cell.len()).sum());
-        for cell in cells {
-            candidates.extend_from_slice(cell);
+        (buckets, stats)
+    }
+
+    /// The units of bucket `bucket` ([`Self::buckets_around`]), in `EntityRef` order.
+    pub(crate) fn units(&self, bucket: usize) -> &[EntityRef] {
+        &self.buckets[bucket]
+    }
+
+    /// The kept positions of bucket `bucket`'s units, in the bucket's order (#1877): what
+    /// `read` gave for each when they were last read under `key`, or what it gives now, which
+    /// is then kept for the next caller with the same key. `key` must change whenever a
+    /// position `read` gives can have changed; the bucket forgets its positions by itself when
+    /// a unit joins or leaves it. Also returns how many positions it read now.
+    pub(crate) fn kept_positions<E>(
+        &self,
+        bucket: usize,
+        key: PositionKey,
+        mut read: impl FnMut(EntityRef) -> Result<KeptPosition, E>,
+    ) -> Result<(Arc<[KeptPosition]>, usize), E> {
+        let units = &self.buckets[bucket];
+        let lock = || {
+            self.positions
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
+        if let Some(Some((kept, positions))) = lock().get(bucket)
+            && *kept == key
+            && positions.len() == units.len()
+        {
+            return Ok((Arc::clone(positions), 0));
         }
-        stats.candidates_tested = candidates.len();
-        (candidates, stats)
+        // Read outside the lock: `read` is the zone's, and may be slow.
+        let positions: Arc<[KeptPosition]> = units
+            .iter()
+            .map(|&unit| read(unit))
+            .collect::<Result<_, E>>()?;
+        let mut all = lock();
+        if all.len() <= bucket {
+            all.resize(bucket + 1, None);
+        }
+        all[bucket] = Some((key, Arc::clone(&positions)));
+        Ok((positions, units.len()))
+    }
+
+    /// Bucket `bucket`'s membership changed: its kept positions no longer line up with it.
+    fn forget_positions(&mut self, bucket: usize) {
+        let all = self
+            .positions
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(kept) = all.get_mut(bucket) {
+            *kept = None;
+        }
     }
 
     /// Every unit indexed in a cell that the square `(x, z) ± radius` touches,
