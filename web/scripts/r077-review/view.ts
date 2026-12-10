@@ -1,3 +1,4 @@
+import { shrubCamera, shrubPatchOffset } from './shrub-camera';
 import { applyGrownTreeMaterials } from './tree-materials';
 import { Box3, Color, DirectionalLight, Raycaster, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
@@ -14,9 +15,10 @@ import { assetSources, type SourceEntry } from './asset-sources';
 
 type Working = { id: string; kind: string; x: number; z: number; grade: number; yaw: number; radius: number };
 type GrownTree = { path: string; unscaledHeight: number; seasons: number; leafyShoots: number; species: string; model: string; position: Point; scale: Point; inspectionStand: boolean };
+type WoodlandShrub = { node: string; species: string; model: string; habitat: string; position: Point; patchPositions?: Point[] };
 type HamletBuilding = { node: string; houseForm?: string; id: string; kind: 'house' | 'hut' | 'tower'; position: Point; approach: Point; walkFromRoad: Point[] };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -138,6 +140,22 @@ async function explore() {
   if (stand.size) {
     choices('Grown woodland', Array.from(stand, ([id, tree]) => [tree.model.split('.').at(-1)!, id]));
   }
+  const shrubs = new Map<string, WoodlandShrub>((candidate.scene.woodlandShrubs ?? []).map(shrub =>
+    ['shrub-' + shrub.species, shrub] as const));
+  if (shrubs.size) choices('Woodland shrubs', Array.from(shrubs, ([id, shrub]) =>
+    [shrub.species.charAt(0).toUpperCase() + shrub.species.slice(1), id]));
+  const patches = new Map<string, { shrub: WoodlandShrub; roots: Point[] }>();
+  const seenPatches = new Set<string>();
+  for (const shrub of shrubs.values()) {
+    const roots = shrub.patchPositions;
+    if (!roots || roots.length < 2) continue;
+    const first = roots[0]!.join(',');
+    if (seenPatches.has(first)) continue;
+    seenPatches.add(first);
+    patches.set('patch-' + shrub.species, { shrub, roots });
+  }
+  if (patches.size) choices('Woodland patches', Array.from(patches, ([id, { shrub, roots }]) =>
+    [roots.length + ' shrubs near ' + shrub.species, id]));
   choices('Foliage', [['Grass verge', 'grass-verge'], ['Woodland track', 'woodland-track']]);
   choices('Residents', people.map(({person}) => [person.name + ' · ' + person.role, person.id]));
   select.add(new Option('Spline detail', 'bend'));
@@ -168,13 +186,16 @@ async function explore() {
   const isolate = document.querySelector<HTMLInputElement>('#isolate-asset')!;
   const isolateLabel = document.getElementById('isolate-label')!;
   const hiddenDuringStudy = new Set<typeof region.children[number]>();
+  function selectedSpecimen() {
+    const tree = stand.get(select.value);
+    const node = shrubs.get(select.value)?.node ?? buildings.get(select.value)?.building.node;
+    return region.children.find(child =>
+      (node && child.userData.name === node) || (tree && child.userData.publishedScene === tree.path));
+  }
   function updateIsolation() {
     for (const child of hiddenDuringStudy) child.visible = true;
     hiddenDuringStudy.clear();
-    const tree = stand.get(select.value);
-    const building = buildings.get(select.value)?.building;
-    const specimen = region.children.find(child =>
-      (tree && child.userData.publishedScene === tree.path) || (building && child.userData.name === building.node));
+    const specimen = selectedSpecimen();
     isolateLabel.hidden = !specimen;
     if (!specimen) isolate.checked = false;
     if (specimen && isolate.checked) {
@@ -267,6 +288,14 @@ async function explore() {
     progress.hidden = false;
   }
   const compare = document.querySelector<HTMLButtonElement>('#open-fit')!;
+  function nearestRoad(root: Vector3) {
+    let nearest = tracks[0]![0]!;
+    const groundDistance = ([x,,z]: Point) => (root.x - x) ** 2 + (root.z - z) ** 2;
+    for (const track of tracks) for (const station of track) {
+      if (groundDistance(station) < groundDistance(nearest)) nearest = station;
+    }
+    return nearest;
+  }
   function focus() {
     updateIsolation();
     compare.hidden = select.value !== 'bend';
@@ -280,11 +309,7 @@ async function explore() {
     const specimen = stand.get(select.value);
     if (specimen) {
       const root = new Vector3(...specimen.position);
-      let nearest = tracks[0]![0]!;
-      const groundDistance = ([x,,z]: Point) => (root.x - x) ** 2 + (root.z - z) ** 2;
-      for (const track of tracks) for (const station of track) {
-        if (groundDistance(station) < groundDistance(nearest)) nearest = station;
-      }
+      const nearest = nearestRoad(root);
       const towardRoad = new Vector3(...nearest).sub(root).setY(0).normalize();
       const height = specimen.unscaledHeight * specimen.scale[1];
       const target = root.clone().add(new Vector3(0, height * 0.53, 0));
@@ -297,6 +322,35 @@ async function explore() {
       active = undefined;
       travel.disabled = true;
       travel.textContent = 'Follow haul track';
+      return;
+    }
+    const patch = patches.get(select.value);
+    if (patch) {
+      const roots = patch.roots.map(p => new Vector3(...p));
+      const area = new Box3().setFromPoints(roots);
+      const centre = area.getCenter(new Vector3());
+      centre.y += .9;
+      const back = new Vector3(...nearestRoad(centre)).sub(centre).setY(0).normalize();
+      const size = area.getSize(new Vector3());
+      const radius = size.length() / 2 + 2;
+      const tangent = Math.tan(camera.fov * Math.PI / 360) * Math.min(camera.aspect, 1);
+      const distance = radius * Math.hypot(1, tangent) / tangent;
+      place(centre, shrubPatchOffset(region, centre, back, distance, roots));
+      status.textContent = patch.roots.length + ' shrubs · ' + patch.shrub.species + ' in ' + patch.shrub.habitat.toLowerCase();
+      active = undefined;
+      travel.disabled = true;
+      return;
+    }
+    const shrub = shrubs.get(select.value);
+    const shrubNode = shrub && selectedSpecimen();
+    if (shrub && shrubNode) {
+      const root = new Vector3(...shrub.position);
+      const towardRoad = new Vector3(...nearestRoad(root)).sub(root).setY(0).normalize();
+      const { target, offset, height } = shrubCamera(shrubNode, region, towardRoad, camera);
+      place(target, offset);
+      status.textContent = shrub.model + ' · ' + shrub.habitat + ' · ' + height.toFixed(2) + ' m tall';
+      active = undefined;
+      travel.disabled = true;
       return;
     }
     if (select.value === 'grass-verge' || select.value === 'woodland-track') {

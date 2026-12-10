@@ -35,9 +35,23 @@ A successful Studio run provides the tree archive and the complete resolved spec
 bun scripts/build-greyhaven-trees.ts --simulated-only --recipe recipe.json --out dist/replayed-woodland
 ```
 
+## Woodland shrubs
+
+**Grow woodland shrubs** connects Asset Tooling’s woodland bush kit to **Prepare assets**. The seed varies the shape of the two individuals for each of the six species. **Spread multiplier** changes crown width and depth at the producer while retaining each species’ authored height. **Plan the woodland** controls how many bushes the region can place. Disconnect the growth node to use Greyhaven's original nature-kit shrubs.
+
+The region chooses among hazel, holly, hawthorn, elder, bramble and juniper using slope, relative rainfall, woodland cover and nearby canopy stems. It tries small pockets around margin anchors and fits each crown against neighbours, trails, water and working areas. A comparison at a budget of 160 reduced the median distance to the nearest shrub from 42.83 m to 4.84 m. Terrain, paths, houses and grass retained their previous hashes. These habitat weights are regional art direction.
+
+![A four-shrub pocket on the hillside and one flowering hawthorn from the same regional build](shrub-pockets.jpg)
+
+In the viewer, choose **Woodland patches** to orbit a group or **Woodland shrubs** for an individual. The camera tests sightlines through nearby geometry. **Isolate selected asset** shows the individual on its own. Each completed Studio run lets you download the verified offline district, or expand **Generated assets** to get individual kits and recipes. To replay a shrub kit with the same Asset Tooling revision and toolchain, run:
+
+```sh
+bun scripts/build-woodland-bushes.ts --recipe woodland-bushes.kit.recipe.json --out dist/replayed-shrubs
+```
+
 ## Edit and regenerate r077
 
-The regional workflow opens in the shared Workflow Editor. The default graph connects two editable numbers and the Growth, Hamlet, Woodland and Grass operators to five required build stages. Survey terrain generates the 5 m surface. Prepare assets reads the fetched releases or runs the Greyhaven producers. Dress the district consumes both results. Verify the district checks the exported geometry and its source assets before Build the viewer publishes the scene.
+The regional workflow opens in the shared Workflow Editor. The default graph connects two editable numbers and the tree, shrub, hamlet, woodland and grass operators to five required build stages. Survey terrain generates the 5 m surface. Prepare assets reads the fetched releases or runs the Greyhaven producers. Dress the district consumes both results. Verify the district checks the exported geometry and its source assets before Build the viewer publishes the scene.
 
 Place the MMORPG, Asset Tooling, Workflow Editor and Workflow Runner checkouts alongside each other. Use the Asset Tooling version from [the companion PR](https://github.com/moritzbrantner/asset-tooling/pull/1090). Use the repository’s Rust toolchain for blade coverage projection and the browser species definitions. From the MMORPG repository, prepare the dependencies and start the local studio.
 
