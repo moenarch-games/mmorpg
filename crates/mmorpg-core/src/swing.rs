@@ -485,17 +485,14 @@ impl ZoneSimulation {
                     &swing.struck,
                     cleave - hits,
                 )?;
-                for (slot, &victim) in swing.struck[hits..].iter_mut().zip(&victims) {
-                    *slot = Some(victim);
+                for (slot, victim) in swing.struck[hits..].iter_mut().zip(&victims) {
+                    *slot = Some(victim.target);
                 }
                 if !victims.is_empty() {
                     self.update_player(player_id, |player| player.swing = Some(swing));
                 }
                 for &victim in &victims {
-                    self.pending_contact =
-                        self.directed_contact(player_id, victim, swing.slice(tick), swing.rewind);
                     self.strike_resolves(player_id, swing.ability, Some(victim), swing.aim, now)?;
-                    self.pending_contact = None;
                 }
                 if last && hits == 0 && victims.is_empty() {
                     self.strike_resolves(player_id, swing.ability, None, swing.aim, now)?;
@@ -515,7 +512,7 @@ impl ZoneSimulation {
         };
         // In the present, never rewound (#680).
         Ok(self
-            .sweep_distance(player_id, swing.whole(), EntityRef::Player(other), 0)?
+            .sweep_hit(player_id, swing.whole(), EntityRef::Player(other), 0)?
             .is_some())
     }
 

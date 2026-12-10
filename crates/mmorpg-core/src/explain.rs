@@ -209,7 +209,7 @@ impl ZoneSimulation {
         &mut self,
         player_id: PlayerId,
         pending: &crate::PendingStrike,
-        victims: &[EntityRef],
+        victims: &[crate::cleave::StrikeVictim],
     ) {
         if !self.explaining() {
             return;
@@ -228,7 +228,7 @@ impl ZoneSimulation {
             .unwrap_or_default()
             .into_iter()
             .map(|(entity, _)| entity)
-            .chain(victims.iter().copied())
+            .chain(victims.iter().map(|hit| hit.target))
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect();
@@ -237,9 +237,9 @@ impl ZoneSimulation {
             .filter_map(|entity| {
                 Some(Candidate {
                     body: self.debug_body(entity)?,
-                    covered: victims.contains(&entity),
+                    covered: victims.iter().any(|hit| hit.target == entity),
                     struck_before: pending.struck.contains(&Some(entity))
-                        && !victims.contains(&entity),
+                        && !victims.iter().any(|hit| hit.target == entity),
                 })
             })
             .collect();
@@ -255,7 +255,8 @@ impl ZoneSimulation {
             // A body only the forgiveness reached says so after the sweep (#1764).
             forgiven = victims
                 .iter()
-                .filter_map(|&victim| {
+                .filter_map(|hit| {
+                    let victim = hit.target;
                     let step = self.strike_forgiveness(
                         player_id,
                         player.facing,

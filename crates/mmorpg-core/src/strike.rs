@@ -219,10 +219,7 @@ impl ZoneSimulation {
             self.strike_resolves(player_id, ability.id, None, aim, now)?;
         }
         for victim in victims {
-            self.pending_contact =
-                self.directed_contact(player_id, victim, Sweep::full(facing, aim), 0);
             self.strike_resolves(player_id, ability.id, Some(victim), aim, now)?;
-            self.pending_contact = None;
         }
         Ok(None)
     }
@@ -233,7 +230,7 @@ impl ZoneSimulation {
         &mut self,
         player_id: PlayerId,
         ability: AbilityId,
-        victim: Option<EntityRef>,
+        victim: Option<crate::cleave::StrikeVictim>,
         aim: StrikeAim,
         now: u64,
     ) -> Result<(), ZoneError> {
@@ -246,15 +243,15 @@ impl ZoneSimulation {
         &mut self,
         player_id: PlayerId,
         ability: AbilityId,
-        victim: Option<EntityRef>,
+        victim: Option<crate::cleave::StrikeVictim>,
         aim: StrikeAim,
         now: u64,
     ) -> Result<(), ZoneError> {
         let source = EntityRef::Player(player_id);
 
         let access = self.technique_access(player_id, ability);
-        let victim = victim.filter(|unit| access.permits(*unit));
-        let target = victim;
+        let victim = victim.filter(|hit| access.permits(hit.target));
+        let target = victim.map(|hit| hit.target);
         self.notify_units(
             [Some(source), target],
             crate::ZoneEvent::StrikeSwept {
@@ -266,9 +263,10 @@ impl ZoneSimulation {
         );
         let row = crate::ability_by_id(ability);
         let effect = row.map(|ability| ability.effect);
-        if let (Some(victim), Some(row), Some(effect @ AbilityEffect::WeaponStrike { .. })) =
+        if let (Some(hit), Some(row), Some(effect @ AbilityEffect::WeaponStrike { .. })) =
             (victim, row, effect)
         {
+            let victim = hit.target;
             // Its combos (#1771) answer the unit it lands on.
             let payoff = self.combo_hit(player_id, row, victim, now)?;
             let amount = self.weapon_strike_amount(player_id, victim, effect);
@@ -281,13 +279,7 @@ impl ZoneSimulation {
             // The body reacts as the strike table's row says, along the cut (#1802), and the blow
             // announces where it landed (#1817).
             if taken > 0 || self.training_hits(player_id) > practice_before {
-                if let Some(contact) = self
-                    .pending_contact
-                    .take()
-                    .filter(|contact| contact.target == victim)
-                {
-                    self.announce_contact(contact);
-                }
+                self.announce_contact(hit);
                 let facing = self
                     .players
                     .get(&player_id)
@@ -328,25 +320,6 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// Where `sweep`'s blade meets `victim` (#1817), as its hit test placed the body `rewind`
-    /// ticks back.
-    pub(crate) fn directed_contact(
-        &self,
-        player_id: PlayerId,
-        victim: EntityRef,
-        sweep: Sweep,
-        rewind: u16,
-    ) -> Option<crate::cleave::PendingContact> {
-        let trace = crate::combat::BasicTrace::directed(sweep.aim);
-        self.blade_contact(
-            player_id,
-            victim,
-            (&trace, sweep.facing, Some(DIRECTED_PITCH)),
-            usize::from(sweep.frames[0])..usize::from(sweep.frames[1]),
-            rewind,
-        )
-    }
-
     pub(crate) fn struck_health(&self, target: EntityRef) -> u32 {
         match target {
             EntityRef::Creature(id) => self.creatures.get(&id).map_or(0, |unit| unit.health),
@@ -362,7 +335,7 @@ impl ZoneSimulation {
         player_id: PlayerId,
         facing: u16,
         aim: StrikeAim,
-    ) -> Result<Vec<EntityRef>, ZoneError> {
+    ) -> Result<Vec<crate::cleave::StrikeVictim>, ZoneError> {
         self.sweep_victims(
             player_id,
             Sweep::full(facing, aim),
@@ -382,7 +355,7 @@ impl ZoneSimulation {
         rewind: u16,
         excluded: &[Option<EntityRef>],
         limit: usize,
-    ) -> Result<Vec<EntityRef>, ZoneError> {
+    ) -> Result<Vec<crate::cleave::StrikeVictim>, ZoneError> {
         let origin = self.player_position(player_id)?;
         // A rewound body may since have run up to twice its run speed out of reach.
         let margin =
@@ -399,30 +372,30 @@ impl ZoneSimulation {
             {
                 continue;
             }
-            let Some(distance) = self.sweep_distance(player_id, sweep, entity, rewind)? else {
+            let Some(hit) = self.sweep_hit(player_id, sweep, entity, rewind)? else {
                 continue;
             };
-            covered.push((distance, entity));
+            covered.push(hit);
         }
-        covered.sort_unstable();
+        covered.sort_unstable_by_key(|(distance, hit)| (*distance, hit.target));
         Ok(covered
             .into_iter()
             .take(limit)
-            .map(|(_, entity)| entity)
+            .map(|(_, hit)| hit)
             .collect())
     }
 
-    /// The squared XZ distance to `entity` when `sweep` from the player's body
+    /// The squared XZ distance and accepted contact when `sweep` from the player's body
     /// covers it: within reach, inside the arc, overlapping the height band and
     /// in line of sight. Eligibility is the caller's. With `rewind` (#680) the
     /// body is where it stood that many ticks ago, if the zone remembers it.
-    pub(crate) fn sweep_distance(
+    pub(crate) fn sweep_hit(
         &self,
         player_id: PlayerId,
         sweep: Sweep,
         entity: EntityRef,
         rewind: u16,
-    ) -> Result<Option<i64>, ZoneError> {
+    ) -> Result<Option<(i64, crate::cleave::StrikeVictim)>, ZoneError> {
         let origin = self.player_position(player_id)?;
         let feet = Vec3i::new(origin.x, origin.y - PLAYER_HALF_EXTENTS_UNITS[1], origin.z);
         let body = self
@@ -442,11 +415,18 @@ impl ZoneSimulation {
         // The shared swing geometry: reach, arc (a volume on the striker is always in it) and
         // the height band above the striker's feet.
         let mut work = sim_combat::hurt::HurtWork::default();
-        let covered = sweep.covers(feet, &hurt, &mut work);
+        let contact = crate::combat::BasicTrace::directed(sweep.aim).contact(
+            feet,
+            sweep.facing,
+            Some(DIRECTED_PITCH),
+            &hurt,
+            sweep.frames(),
+            &mut work,
+        );
         self.count_hurt(work);
-        if !covered {
+        let Some(contact) = contact else {
             return Ok(None);
-        }
+        };
         let distance = xz_distance_squared([origin.x, origin.z], [centre.x, centre.z]);
         let sighted = if rewound.is_some() {
             // Present cover between the swinger and the rewound body.
@@ -460,7 +440,10 @@ impl ZoneSimulation {
         if !sighted {
             return Ok(None);
         }
-        Ok(Some(distance))
+        Ok(Some((
+            distance,
+            crate::cleave::StrikeVictim::blade(player_id, entity, centre, sweep.facing, contact),
+        )))
     }
 }
 

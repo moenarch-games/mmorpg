@@ -712,14 +712,12 @@ fn nearest_on_segment(p: P, a: P, b: P) -> P {
     [0, 1, 2].map(|axis| a[axis] + d[axis] * along / length)
 }
 
-/// Where a weapon's slash frame comes nearest a body (#1817): [`PlacedHurt::segment_contact`].
+/// Where an accepted weapon slash frame touches a body (#1817).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SegmentContact {
-    /// On the surface of the nearest volume, toward the blade, in the body's world units.
+    /// On the accepted volume toward the blade, in the body's world units.
     pub point: [i32; 3],
     pub part: BodyPart,
-    /// Approximate squared surface gap, zero exactly when the coverage predicate admits it.
-    pub gap_squared: i64,
 }
 
 /// The squared distance from `p` to the segment `a`–`b`.
@@ -850,31 +848,41 @@ impl PlacedHurt {
         Some([0, 1, 2].map(|axis| a[axis] + (b[axis] - a[axis]) / 2))
     }
 
-    /// Whether the segment `ends` passes within `radius` of any volume (a weapon's slash).
-    #[must_use]
-    pub fn touches_segment(&self, ends: [[i32; 3]; 2], radius: i32, work: &mut HurtWork) -> bool {
+    /// First accepted capsule and nearest step, in authored volume order. Both coverage and
+    /// contact extraction use the same squared-distance predicate and broad-phase rejection.
+    fn segment_witness(
+        &self,
+        ends: [[i32; 3]; 2],
+        radius: i32,
+        work: &mut HurtWork,
+    ) -> Option<(usize, i64)> {
         let [a, b] = ends.map(wide);
         let middle = along(a, b, SEARCH_STEPS / 2);
         let half = dot(sub(b, a), sub(b, a)).isqrt() / 2 + 1;
-        self.volumes[..usize::from(self.len)].iter().any(|capsule| {
-            work.volume_tests += 1;
-            let [c, d] = capsule.ends.map(wide);
-            let reach = i64::from(radius) + i64::from(capsule.radius);
-            // Broad: the slash's middle against the axis, widened by half its length.
-            work.distance_evaluations += 1;
-            if point_segment_squared(middle, c, d) > (reach + half).pow(2) {
-                return false;
-            }
-            let (_, distance) = nearest_step(a, b, c, d);
-            work.distance_evaluations += 40;
-            distance <= reach * reach
-        })
+        self.volumes[..usize::from(self.len)]
+            .iter()
+            .enumerate()
+            .find_map(|(index, capsule)| {
+                work.volume_tests += 1;
+                let [c, d] = capsule.ends.map(wide);
+                let reach = i64::from(radius) + i64::from(capsule.radius);
+                work.distance_evaluations += 1;
+                if point_segment_squared(middle, c, d) > (reach + half).pow(2) {
+                    return None;
+                }
+                let (step, distance) = nearest_step(a, b, c, d);
+                work.distance_evaluations += 40;
+                (distance <= reach * reach).then_some((index, step))
+            })
     }
 
-    /// Where the segment `ends` (a weapon's slash frame, `radius` thick) comes nearest the body
-    /// (#1817): the point on the surface of its nearest volume, toward the blade, that volume's
-    /// part and the squared gap between the blade's surface and the volume's (0 where they
-    /// overlap). `None` for a body without volumes.
+    /// Whether the segment `ends` passes within `radius` of any volume (a weapon's slash).
+    #[must_use]
+    pub fn touches_segment(&self, ends: [[i32; 3]; 2], radius: i32, work: &mut HurtWork) -> bool {
+        self.segment_witness(ends, radius, work).is_some()
+    }
+
+    /// The accepted capsule's contact, or `None` if the segment misses every volume.
     #[must_use]
     pub fn segment_contact(
         &self,
@@ -882,40 +890,23 @@ impl PlacedHurt {
         radius: i32,
         work: &mut HurtWork,
     ) -> Option<SegmentContact> {
+        let (index, step) = self.segment_witness(ends, radius, work)?;
         let [a, b] = ends.map(wide);
-        (0..usize::from(self.len))
-            .map(|index| {
-                work.volume_tests += 1;
-                work.distance_evaluations += 40;
-                let capsule = self.volumes[index];
-                let [c, d] = capsule.ends.map(wide);
-                let (step, distance) = nearest_step(a, b, c, d);
-                let blade = along(a, b, step);
-                let axis = nearest_on_segment(blade, c, d);
-                let toward = sub(blade, axis);
-                let length = dot(toward, toward).isqrt();
-                let surface = if length == 0 {
-                    axis
-                } else {
-                    [0, 1, 2].map(|i| axis[i] + toward[i] * i64::from(capsule.radius) / length)
-                };
-                // Match the coverage test's squared distance before rounding the nearest
-                // point to world units. A positive gap must never round down to a hit.
-                let reach = i64::from(radius) + i64::from(capsule.radius);
-                let middle = along(a, b, SEARCH_STEPS / 2);
-                let half = dot(sub(b, a), sub(b, a)).isqrt() / 2 + 1;
-                work.distance_evaluations += 1;
-                let met = point_segment_squared(middle, c, d) <= (reach + half).pow(2)
-                    && distance <= reach * reach;
-                let gap = if met { 0 } else { (length - reach).max(1) };
-                (gap * gap, index, surface)
-            })
-            .min()
-            .map(|(gap, index, surface)| SegmentContact {
-                point: surface.map(|v| i32::try_from(v).unwrap_or(0)),
-                part: self.parts[index],
-                gap_squared: gap,
-            })
+        let capsule = self.volumes[index];
+        let [c, d] = capsule.ends.map(wide);
+        let blade = along(a, b, step);
+        let axis = nearest_on_segment(blade, c, d);
+        let toward = sub(blade, axis);
+        let length = dot(toward, toward).isqrt();
+        let surface = if length == 0 {
+            axis
+        } else {
+            [0, 1, 2].map(|i| axis[i] + toward[i] * i64::from(capsule.radius) / length)
+        };
+        Some(SegmentContact {
+            point: surface.map(|v| i32::try_from(v).unwrap_or(0)),
+            part: self.parts[index],
+        })
     }
 
     /// Whether a ball at `centre` of `radius` touches any volume (a creature's striking part).
@@ -1061,18 +1052,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rounded_contact_gap_does_not_turn_a_graze_into_a_hit() {
+    fn contact_uses_the_accepted_capsule_not_a_rounded_near_miss() {
         let mut body = PlacedHurt::from_box([0, 0, 0], [10, 10, 10]);
         body.parts[0] = BodyPart::Head;
         let grazing = [[11, 1, 0]; 2];
         let mut work = HurtWork::default();
         assert!(!body.touches_segment(grazing, 1, &mut work));
-        assert!(
-            body.segment_contact(grazing, 1, &mut work)
-                .unwrap()
-                .gap_squared
-                > 0
-        );
+        assert_eq!(body.segment_contact(grazing, 1, &mut work), None);
 
         body.len = 2;
         body.volumes[1] = Capsule {
@@ -1080,11 +1066,13 @@ mod tests {
             radius: 5,
         };
         body.parts[1] = BodyPart::Arm;
-        assert!(body.touches_segment(grazing, 1, &mut work));
-        let contact = body.segment_contact(grazing, 1, &mut work).unwrap();
+        let mut coverage_work = HurtWork::default();
+        let mut contact_work = HurtWork::default();
+        assert!(body.touches_segment(grazing, 1, &mut coverage_work));
+        let contact = body.segment_contact(grazing, 1, &mut contact_work).unwrap();
         assert_eq!(contact.part, BodyPart::Arm);
-        assert_eq!(contact.gap_squared, 0);
         assert_eq!(contact.point, [11, 1, 0]);
+        assert_eq!(coverage_work, contact_work);
     }
 
     fn dummy(facing: u16) -> PlacedHurt {
