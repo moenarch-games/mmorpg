@@ -6,7 +6,8 @@ from math import cos, dist, sin
 import numpy as np
 import shapely
 
-from r077_house import (DEFAULT_HOUSE_SEED, PORCH_PREFIX, door_open_angle, house_parts, house_requests,
+from check_r077_floors import FloorTerrain, check_house_floor
+from r077_house import (DEFAULT_HOUSE_SEED, FLOOR_TILE, PORCH_PREFIX, door_open_angle, house_parts, house_requests,
                         plan_houses, resolved_house_entry, select_house_forms)
 
 
@@ -257,6 +258,11 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     forms = select_house_forms(parameters.get("houseForm", "mixed"), seed, requested)
     if [house.get("houseForm") for house in houses] != forms:
         raise ValueError("Hamlet house forms disagree with the saved settlement plan")
+    floor = parameters.get("houseFloor", "earth")
+    for house in houses:
+        selected = house.get("floor", {}).get("material", "earth")
+        if selected != floor or bool([part for part in house["parts"] if part["path"] == FLOOR_TILE]) != (floor == "planks"):
+            raise ValueError("Hamlet house floors disagree with the saved settlement plan")
     profile = parameters.get("houseEntry", "flush")
     if any(house.get("houseEntry", "flush") != resolved_house_entry(house["houseForm"], profile) for house in houses):
         raise ValueError("Hamlet house entries disagree with the saved settlement plan")
@@ -270,7 +276,7 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     ])) for house in houses}
     if asset_tooling and "houseRoof" in parameters:
         plans = plan_houses(asset_tooling, house_requests(parameters.get("houseForm", "mixed"), seed, requested,
-                                                           parameters["houseRoof"], attachment, profile))
+                                                           parameters["houseRoof"], attachment, profile, floor))
         for house, plan in zip(houses, plans):
             # Without the source kit, the geometry checks below independently prove the leaf is open.
             angle = door_open_angle(public) if public else 0
@@ -310,7 +316,9 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     roots = {name for name in scene.nodes if name.startswith("Hamlet ")} - {hamlet["trackNode"]}
     if len(names) != len(objects) or roots != names:
         raise ValueError("Hamlet manifest disagrees with the exported object set")
-    ground = vertical_hits(scene.triangles("Atlas relief")) if attachment == "side-porch" else None
+    atlas_ground = scene.triangles("Atlas relief") if attachment == "side-porch" or floor == "planks" else None
+    ground = vertical_hits(atlas_ground) if attachment == "side-porch" else None
+    floor_terrain = FloorTerrain(atlas_ground) if floor == "planks" else None
     for item in objects:
         name = item["node"]
         triangles = scene.triangles(name)
@@ -337,6 +345,8 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                     parts, _, walls = expected[name]
                     _check_house_parts(scene, root, item, parts)
                     check_house_geometry(item, triangles, hinges[0], walls, vertical_hits)
+                    if floor_terrain is not None:
+                        check_house_floor(scene, item, hinges[0], walls, floor_terrain, vertical_hits)
                     if item.get("houseEntry") == "recessed":
                         check_recessed_entry(item, triangles, hinges[0], walls, walking_surface, vertical_hits)
             for route in hamlet["paths"]:
@@ -347,5 +357,6 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     recesses = sum(house.get("houseEntry") == "recessed" for house in houses)
     entries = f" Verified the covered metre to each of {recesses} inset thresholds." if recesses > 1 else (
         " Verified the covered metre to the inset threshold." if recesses else "")
+    floors = f" Verified {len(houses)} plank floor meshes and their terrain openings." if floor_terrain is not None else ""
     return (f"Checked {len(structures)} roadside structures and {len(hamlet['fences'])} fence sections. "
-            f"Connected approaches reach a {grade:.2f}% maximum grade." + entries)
+            f"Connected approaches reach a {grade:.2f}% maximum grade." + entries + floors)

@@ -5,6 +5,9 @@ import numpy as np
 from r077_glb import mesh_normals
 
 
+# Join the boards to the existing terrain in a narrow strip under the wall.
+FLOOR_TAPER_WIDTH = 0.18
+
 GROUND = np.array([
     (0.38, 0.34, 0.26), (0.35, 0.41, 0.26), (0.61, 0.54, 0.43),
     (0.46, 0.47, 0.27), (0.48, 0.58, 0.38), (0.31, 0.45, 0.42),
@@ -65,7 +68,7 @@ class Surface:
             (1 - u - v) * nw + (v - u) * sw + 2 * u * centre,
         )
 
-    def add_terrain(self, scene, grid, cutouts=()):
+    def add_terrain(self, scene, grid, cutouts=(), *, floors=()):
         import shapely
 
         r, c = np.indices(self.height.shape)
@@ -98,11 +101,15 @@ class Surface:
         # planar terrain triangle with the exact atlas ring, including any holes.
         outline, *holes = grid["rings"]
         border = shapely.Polygon(outline, holes)
-        cuts = shapely.union_all([shapely.Polygon(ring) for ring in cutouts])
+        floor_cuts = [(shapely.Polygon(floor["outline"]), floor["elevation"]) for floor in floors]
+        taper_zones = [(cut, cut.buffer(FLOOR_TAPER_WIDTH), elevation) for cut, elevation in floor_cuts]
+        cuts = shapely.union_all([*[shapely.Polygon(ring) for ring in cutouts], *[cut for cut, _ in floor_cuts]])
         border = border.difference(cuts)
         shapely.prepare(border)
         squares = shapely.box(x - self.cell / 2, z - self.cell / 2, x + self.cell / 2, z + self.cell / 2)
         inside = shapely.covers(border, squares)
+        if taper_zones:
+            inside &= ~shapely.intersects(shapely.union_all([zone for _, zone, _ in taper_zones]), squares)
         partial = ~inside & shapely.intersects(border, squares)
         classes = grid["water"]
         clipped = [[], []]
@@ -115,20 +122,45 @@ class Surface:
                 cut = border.intersection(shapely.Polygon(coords))
                 if cut.area == 0:
                     continue
-                for piece in shapely.constrained_delaunay_triangles(cut).geoms:
-                    ring = list(piece.exterior.coords)[:3]
-                    if shapely.is_ccw(piece.exterior):
-                        ring.reverse()  # world Y up for X/Z coordinates
-                    ids = []
-                    for px, pz in ring:
-                        key = (round(px, 8), round(pz, 8))
-                        if key not in indices:
-                            indices[key] = len(vertices) + len(extra_points)
-                            extra_points.append((px, float(self.height_at(px, pz)), pz))
-                            extra_colours.append(coloured[row, col])
-                        ids.append(indices[key])
-                    if len(set(ids)) == 3:
-                        clipped[int(classes[row, col])].append(ids)
+                surfaces = []
+                for floor, zone, elevation in taper_zones:
+                    taper = cut.intersection(zone)
+                    if taper.area > 0:
+                        surfaces.append((taper, (floor, zone, elevation)))
+                        cut = cut.difference(zone)
+                if cut.area > 0:
+                    surfaces.append((cut, None))
+                for area, profile in surfaces:
+                    for piece in shapely.constrained_delaunay_triangles(area).geoms:
+                        ring = list(piece.exterior.coords)[:3]
+                        if shapely.is_ccw(piece.exterior):
+                            ring.reverse()  # world Y up for X/Z coordinates
+                        ids = []
+                        for px, pz in ring:
+                            key = (round(px, 8), round(pz, 8))
+                            y = None
+                            if profile is not None:
+                                floor, zone, elevation = profile
+                                point = shapely.Point(px, pz)
+                                if not shapely.dwithin(zone.boundary, point, 1e-8):
+                                    # The triangulation preserves the outer edge of
+                                    # the taper at original grade and the cut rim
+                                    # exactly level with the top of the boards.
+                                    influence = 1 - np.clip(floor.distance(point) / FLOOR_TAPER_WIDTH, 0, 1)
+                                    y = (1 - influence) * float(self.height_at(px, pz)) + influence * elevation
+                            if key not in indices:
+                                indices[key] = len(vertices) + len(extra_points)
+                                extra_points.append((px, float(self.height_at(px, pz)) if y is None else y, pz))
+                                extra_colours.append(coloured[row, col])
+                            elif y is not None:
+                                i = indices[key]
+                                if i < len(vertices):
+                                    vertices[i, 1] = y
+                                else:
+                                    extra_points[i - len(vertices)] = (px, y, pz)
+                            ids.append(indices[key])
+                        if len(set(ids)) == 3:
+                            clipped[int(classes[row, col])].append(ids)
         if extra_points:
             vertices = np.vstack((vertices, extra_points))
             colours = np.vstack((colours, extra_colours))
