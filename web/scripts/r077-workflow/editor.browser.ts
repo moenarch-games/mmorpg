@@ -145,6 +145,7 @@ try {
   await interiorFloor.click();
   await offline.getByRole("option", { name: "Timber planks", exact: true }).click();
   await offline.getByLabel("Furnish the houses", { exact: true }).click();
+  await offline.getByLabel("Furniture seed *", { exact: true }).fill("8372");
   await offline.getByLabel("House foundation *", { exact: true }).click();
   await offline.getByRole("option", { name: "Stepped hillside stone", exact: true }).click();
   await frontEntrance.click();
@@ -215,6 +216,7 @@ try {
     houseEntry: "recessed",
     houseFloor: "planks",
     furnishHouses: true,
+    furnitureSeed: 8372,
     houseFoundation: "stepped",
     houseSeed: 773,
     fencedYards: true,

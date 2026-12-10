@@ -77,6 +77,7 @@ export type R077NodeData = {
     houseFloor: (typeof houseFloors)[number]["value"];
     houseFoundation: (typeof houseFoundations)[number]["value"];
     furnishHouses: boolean;
+    furnitureSeed: number;
     houseEntry: (typeof houseEntries)[number]["value"];
     houseAttachment: (typeof houseAttachments)[number]["value"];
     houseRoof: (typeof houseRoofs)[number]["value"];
@@ -138,7 +139,7 @@ const defaults: R077NodeData = {
   "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
-  "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
+  "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
     settlementTreeBudget: r077UnwiredDressTools.settlementTreeBudget,
@@ -413,6 +414,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
       { path: "houseAttachment", label: "House footprint", kind: "select", defaultValue: "none", options: [...houseAttachments], required: true },
       { path: "houseFloor", label: "Interior floor", kind: "select", defaultValue: "earth", options: [...houseFloors], required: true },
       booleanField("furnishHouses", "Furnish the houses", defaults["r077.hamlet"].furnishHouses),
+      numberField("furnitureSeed", "Furniture seed", 0, maxSeed, "Vary furniture placement. Zero uses the house seed."),
       { path: "houseFoundation", label: "House foundation", kind: "select", defaultValue: "stock",
         options: [...houseFoundations], required: true, description: "Fit deeper stone courses where the terrain drops away from the house." },
       { path: "houseEntry", label: "Front entrance", kind: "select", defaultValue: "flush", options: [...houseEntries], required: true },
@@ -695,6 +697,7 @@ const decoders: {
       houseRoof: roof.value,
       houseFloor: floor.value,
       furnishHouses,
+      furnitureSeed: numberValue(data.furnitureSeed, "Furniture seed", maxSeed, true),
       houseFoundation: foundation.value,
       houseEntry: entry.value,
       houseAttachment: attachment.value,

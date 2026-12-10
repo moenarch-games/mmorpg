@@ -4,7 +4,7 @@ import { offlineDistrict } from './offline.mjs';
 import { buildAuthor } from './author.mjs';
 import { bake, compileDocument, loadWorkflowTools, maxDocumentBytes } from './bake.mjs';
 
-export const options = Object.fromEntries(['public', 'asset-tooling', 'workflow-editor', 'workflow-runner', 'procgen-studio']
+export const options = Object.fromEntries(['public', 'asset-tooling', 'workflow-editor', 'workflow-runner', 'procgen-studio', 'reuse-assets-from']
   .map(key => [key, { type: 'string' }]));
 
 export async function openProject(values, studio) {
@@ -17,6 +17,7 @@ export async function openProject(values, studio) {
     editor: resolve(values['workflow-editor'] ?? join(repo, '../workflow-editor')),
     runner: resolve(values['workflow-runner'] ?? join(repo, '../workflow-runner')),
     out: resolve(values.out ?? join(repo, 'artifacts/r077-studio')),
+    reuseAssetsFrom: values['reuse-assets-from'],
   };
   if (config.out === join(repo, 'content') || config.out.startsWith(join(repo, 'content') + '/')) {
     throw new Error('Choose an output directory outside game content');

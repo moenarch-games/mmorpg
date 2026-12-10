@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { readR077NodeData, r077NodeTemplates, r077StageKinds, r077ToolKinds, r077UnwiredDressTools, upgradeR077WorkflowDocument } from './catalog.ts';
 import { assetProducts, candidateProducts, command, prepareAssets, prepareFloorKit, prepareSettlementProps, save, sha256, terrainWorker } from './native.mjs';
+import { loadAssetReuse } from './asset-reuse.ts';
 
 export const maxDocumentBytes = 256 * 1024;
 const templates = new Map(r077NodeTemplates.map(template => [template.kind, template]));
@@ -69,6 +70,7 @@ export function compileDocument(text, tools) {
 }
 
 export async function bake(config, tools, author, { file, graph }, id, onEvent = () => {}) {
+  const reuse = config.reuseAssetsFrom ? await loadAssetReuse(config.out, config.reuseAssetsFrom) : undefined;
   const stage = join(config.out, '.building-' + id);
   const output = join(config.out, 'runs', id);
   await mkdir(join(config.out, 'runs'), { recursive: true });
@@ -109,7 +111,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           worker = terrainWorker(config, stage);
           port = 'terrain'; value = { kind, ...await worker.stage({ kind: 'terrain', ...data }) };
         } else if (kind === 'r077.assets') {
-          const prepared = await prepareAssets(config, stage, data, onEvent, inputs.growth, inputs.shrubGrowth);
+          const prepared = await prepareAssets(config, stage, data, onEvent, inputs.growth, inputs.shrubGrowth, reuse);
           publicRoot = prepared.publicRoot;
           products = assetProducts(prepared.sources);
           port = 'assets'; value = { kind, sources: prepared.sources, products };
@@ -131,13 +133,13 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           }
           let supportingAssets;
           if (parameters.hamletSize > 0 && parameters.houseFloor === 'planks') {
-            const floors = await prepareFloorKit(config, stage, publicRoot, onEvent);
+            const floors = await prepareFloorKit(config, stage, publicRoot, onEvent, reuse);
             publicRoot = floors.publicRoot;
             supportingAssets = floors.sources;
           }
           const furnishHouses = parameters.hamletSize > 0 && parameters.furnishHouses;
           if (parameters.kitchenGarden || parameters.hayMeadow || furnishHouses) {
-            const props = await prepareSettlementProps(config, stage, publicRoot, onEvent, { ...parameters, furnishHouses });
+            const props = await prepareSettlementProps(config, stage, publicRoot, onEvent, { ...parameters, furnishHouses }, reuse);
             publicRoot = props.publicRoot;
             supportingAssets = { ...supportingAssets, ...props.sources };
             if (parameters.kitchenGarden) parameters.gardenBedSource = 'rebuilt';
@@ -163,7 +165,8 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
       throw new Error('The saved workflow did not produce the region viewer');
     }
     await save(join(stage, 'workflow.json'), file);
-    await save(join(stage, 'workflow.receipt.json'), { evidence, measurements, revisions, assetOutputs: products, documentSha256: sha256(await readFile(join(stage, 'workflow.json'))) });
+    await save(join(stage, 'workflow.receipt.json'), { evidence, measurements, revisions, assetOutputs: products,
+      ...(reuse && { reuseAssetsFrom: reuse.id }), documentSha256: sha256(await readFile(join(stage, 'workflow.json'))) });
     await Bun.write(join(stage, 'workflow.html'), author(file));
     await worker?.close();
     worker = undefined;

@@ -40,6 +40,10 @@ The relief-2 hamlet with the garden and hay meadow fitted 48 footings, three of 
 
 Turn on **Furnish the houses** in **Plan the hamlet** with **Timber planks** selected. The workflow rebuilds Greyhaven's carved bed, trestle table with crockery, chair and chest through Asset Tooling. The fitter uses the finished floor outline, the door's sweep, the window bays and the published models' measured footprints. It puts the bed and chest by walls and faces the chair toward the table, with a preference for window light. It reserves a 0.70 m route from the door to the room centre and checks access to each piece. [Greyhaven furniture producer](https://github.com/moritzbrantner/asset-tooling/pull/1093)
 
+Change **Furniture seed** to rearrange the interiors independently of the house seed. Zero inherits the house seed, including in older workflows. The furnishing fitter reads the same floor, doors and windows for every furniture seed.
+
+![The original furnishing layout and furniture seed 37 from the same gabled-house camera](furniture-variation.jpg)
+
 The verifier measures the actual exported meshes against the floor and tests access using an independent 5 cm walking grid. In the furnished stepped hamlet the eight new props fit the existing houses. The house locations, structural part transforms, floor geometry, routes, terrain and grass retained their previous results.
 
 ![The gabled room from the same camera before and after the cottage furniture fit](furnished-cottage.jpg)
@@ -203,6 +207,15 @@ Replay a saved graph headlessly with the same compiler, runner and producers. Us
 ```sh
 bun web/scripts/r077-workflow/cli.mjs bake --workflow r077.workflow.json
 ```
+
+For an authoring edit, use `--reuse-assets-from` with a completed run ID in the same output directory. The earlier run serves as the source for matching generated kits and props. The bake compares effective growth settings and recipe parameters, verifies the saved archives and stages them anew. A changed crop seed rebuilds its vegetable bed. The survey, placement, independent district check and viewer export run with the new workflow. The new offline package includes the reused archives and their recipes. Omit the option for a fresh Asset Tooling build.
+
+```sh
+bun web/scripts/r077-workflow/cli.mjs bake --out artifacts/r077-studio \
+  --workflow edited.workflow.json --reuse-assets-from "$run_id"
+```
+
+The checked R077 run with furniture seed 37 reused nine archives. Seven furniture transforms changed. The terrain, tracks, grass, building positions, and structural parts matched the original furnished run. The two observed bake times on the authoring workstation were 4m 36s with asset builders and 1m 14s with saved assets. Replaying that run with crop seed 81 rebuilt the vegetable bed and reused the other eight archives.
 
 ![An enclosed working hut and the quarry lookout in the baked three-house variant](hamlet.jpg)
 

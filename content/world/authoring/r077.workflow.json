@@ -274,6 +274,7 @@
           "houseEntry": "family",
           "houseFloor": "planks",
           "furnishHouses": false,
+          "furnitureSeed": 0,
           "houseFoundation": "stock",
           "houseRoof": "family",
           "houseSeed": 1402,
