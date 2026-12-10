@@ -540,3 +540,15 @@
   box-shadow: 0 0 2px #000;
 }
 .cast-mark[data-timing="safe"] { width: 2px; background: #78dc82; }
+
+/* The dev feel panel (#1763). */
+.feel-panel { left: auto; right: .7rem; width: min(21rem, 46vw); max-height: 80vh; }
+.feel-panel h3 { margin: .1rem 0 .3rem; }
+.feel-edited { font-weight: normal; font-style: italic; color: #c9b98f; }
+.feel-note { margin: 0 0 .3rem; color: #c9b98f; }
+.feel-panel .feel-knob { display: grid; grid-template-columns: 1fr 6.5rem 4.6rem; align-items: center; gap: .3rem; margin: .18rem 0; }
+.feel-panel .feel-knob input { width: 100%; }
+.feel-panel .feel-knob output { text-align: right; font-variant-numeric: tabular-nums; }
+.feel-actions { display: flex; flex-wrap: wrap; }
+.feel-status { margin: .3rem 0 0; min-height: 1em; color: #a8d8a0; }
+.feel-status.feel-error { color: #ff9c8a; }

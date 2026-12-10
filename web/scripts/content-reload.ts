@@ -1,9 +1,14 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import type { Plugin } from "vite";
 
 /** The endpoint the page fetches the edited content files from. */
 export const EDITED_CONTENT_PATH = "/__mmorpg/content";
+/** The endpoint the dev feel panel (#1763) saves its preset to: a POST of `{ path: text }`. */
+export const FEEL_SAVE_PATH = "/__mmorpg/feel";
+/** The only files a feel preset writes, under `content/`. */
+export const FEEL_FILES: readonly string[] = ["feel/movement.json", "feel/combat.json"];
+
 /** The custom HMR event a content edit sends the page. */
 export const CONTENT_EVENT = "mmorpg:content";
 
@@ -59,6 +64,27 @@ export function contentReload(contentRoot: string): Plugin {
         response.setHeader("Content-Type", "application/json");
         response.setHeader("Cache-Control", "no-store");
         response.end(JSON.stringify(editedSince(baseline, readContent(contentRoot))));
+      });
+      // The feel panel's "Save as preset" (#1763): the two feel files only; the watcher then runs the loop.
+      server.middlewares.use(FEEL_SAVE_PATH, (request, response) => {
+        if (request.method !== "POST") { response.statusCode = 405; response.end(); return; }
+        let body = "";
+        request.setEncoding("utf8");
+        request.on("data", (chunk: string) => { body += chunk; });
+        request.on("end", () => {
+          try {
+            const files = JSON.parse(body) as Record<string, unknown>;
+            const paths = Object.keys(files);
+            if (paths.length === 0 || paths.some((path) => !FEEL_FILES.includes(path) || typeof files[path] !== "string")) {
+              throw new Error(`a feel preset writes only `);
+            }
+            for (const path of paths) { writeFileSync(join(contentRoot, path), files[path] as string); }
+            response.end();
+          } catch (error) {
+            response.statusCode = 400;
+            response.end(error instanceof Error ? error.message : String(error));
+          }
+        });
       });
     },
   };

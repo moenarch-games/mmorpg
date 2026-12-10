@@ -1,5 +1,6 @@
 import { TrainingPanel } from "./world/training-panel";
 import { SandboxPanel } from "./world/sandbox-panel";
+import { FeelPanelView } from "./world/feel-panel";
 import { SandboxTimeline } from "./world/sandbox-timeline";
 import type { SandboxTemplate } from "./world/sandbox";
 import stagePieces from "../../content/ui/character-stage.json";
@@ -1051,6 +1052,10 @@ function revealStage(look: ViewerLook): void {
 const trainingPanel = new TrainingPanel(document.body, (control) => {
   session.active?.world.source.sendCommand({ kind: "training", control });
 }, (shown) => worldView.showTrainingGeometry(shown));
+// The dev feel panel (#1763): F6 in a dev build, or with `?feel`, while the page hosts the world itself.
+const feelPanel = import.meta.env.DEV || new URLSearchParams(location.search).has("feel")
+  ? new FeelPanelView(document.body, () => new wasm.FeelPanel(), import.meta.env.DEV)
+  : null;
 // The combat sandbox's spawn panel (#1783): shown while the viewer stands in a page-hosted sandbox.
 const sandboxPanel = new SandboxPanel(document.body, () => JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[], (control) => {
   session.active?.world.source.sendCommand({ kind: "training", control });
@@ -1500,6 +1505,11 @@ window.addEventListener("keydown", (event) => {
   if (labSource && (event.key === "F7" || event.key === "F8") && !event.repeat) {
     event.preventDefault();
     if (event.key === "F7") { labSource.setPaused(!labSource.paused); } else { labSource.step(); }
+  }
+  // The feel panel (#1763) tunes only a world this page hosts: a remote zone keeps its own feel.
+  if (feelPanel && event.key === "F6" && !event.repeat) {
+    event.preventDefault();
+    if (feelPanel.open || active?.kind === "local" || active?.kind === "scenario") { feelPanel.toggle(); }
   }
   // Dev builds: F4 draws every unit's authoritative body over its model (#39).
   if (import.meta.env.DEV && worldView && event.key === "F4" && !event.repeat) {
