@@ -179,7 +179,10 @@
           }
         ],
         "data": {
-          "hamletSize": 2
+          "hamletSize": 2,
+          "fencedYards": true,
+          "includeTower": true,
+          "includeHut": true
         }
       },
       {

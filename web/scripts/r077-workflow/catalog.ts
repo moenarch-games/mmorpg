@@ -27,7 +27,12 @@ export type R077NodeData = {
   "r077.dress": { vegetationSeed: number; meadowBudget: number };
   "r077.verify": Record<string, never>;
   "r077.viewer": Record<string, never>;
-  "r077.hamlet": { hamletSize: number };
+  "r077.hamlet": {
+    hamletSize: number;
+    fencedYards: boolean;
+    includeTower: boolean;
+    includeHut: boolean;
+  };
   "r077.woodland": { woodlandDensity: number; shrubBudget: number };
   "r077.number": { value: number };
 };
@@ -49,7 +54,7 @@ const defaults: R077NodeData = {
   "r077.dress": { vegetationSeed: 733177, meadowBudget: 3200 },
   "r077.verify": {},
   "r077.viewer": {},
-  "r077.hamlet": { hamletSize: 2 },
+  "r077.hamlet": { hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": { woodlandDensity: r077UnwiredDressTools.woodlandDensity, shrubBudget: 160 },
   "r077.number": { value: 1 },
 };
@@ -106,6 +111,14 @@ function numberField(
   min = 0,
 ): WorkflowEditorInspectorFieldDefinition {
   return { path, label, kind: "number", defaultValue, min, max, required: true, description };
+}
+
+function booleanField(
+  path: string,
+  label: string,
+  defaultValue: boolean,
+): WorkflowEditorInspectorFieldDefinition {
+  return { path, label, kind: "boolean", defaultValue };
 }
 
 const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
@@ -250,6 +263,9 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         maxHamletSize,
         "Number of buildings to add to the outlying hamlet. Set to 0 to omit the hamlet.",
       ),
+      booleanField("fencedYards", "Fenced yards", defaults["r077.hamlet"].fencedYards),
+      booleanField("includeTower", "Include tower", defaults["r077.hamlet"].includeTower),
+      booleanField("includeHut", "Include hut", defaults["r077.hamlet"].includeHut),
     ],
   },
   "r077.woodland": {
@@ -332,6 +348,13 @@ function numberValue(value: unknown, label: string, max: number, integer = false
   return value;
 }
 
+function booleanValue(value: unknown, label: string): boolean {
+  if (typeof value !== "boolean") {
+    throw new TypeError(`${label} must be true or false.`);
+  }
+  return value;
+}
+
 const decoders: {
   [Kind in R077NodeKind]: (record: Record<string, unknown>) => R077NodeData[Kind];
 } = {
@@ -379,6 +402,9 @@ const decoders: {
   "r077.viewer": () => ({}),
   "r077.hamlet": (data) => ({
     hamletSize: numberValue(data.hamletSize, "Hamlet size", maxHamletSize, true),
+    fencedYards: booleanValue(data.fencedYards, "Fenced yards"),
+    includeTower: booleanValue(data.includeTower, "Include tower"),
+    includeHut: booleanValue(data.includeHut, "Include hut"),
   }),
   "r077.woodland": (data) => ({
     woodlandDensity: numberValue(
