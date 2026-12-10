@@ -41,6 +41,9 @@ const priorMeadow = compileWith(doc => {
 });
 assert.deepEqual(priorMeadow.graph.nodes.find(node => node.id === 'assets').data,
   { terrainMaterial: 'rebuild', forestNormalScale: 1.25 });
+assert.deepEqual(priorMeadow.file.document.nodes.find(node => node.id === 'assets').data,
+  { terrainMaterial: 'rebuild', forestNormalScale: 1.25 });
+assert.ok(!priorMeadow.file.document.edges.some(edge => edge.id === 'retired-card-height'));
 assert.ok(priorMeadow.graph.nodes.some(node => node.id === 'meadow'));
 assert.ok(!priorMeadow.graph.edges.some(edge => edge.id === 'retired-card-height'));
 assert.equal(assetProducts({ 'greyhaven-meadow.kit': { source: 'rebuilt', archiveSha256: 'archived' } })[0].archive,
