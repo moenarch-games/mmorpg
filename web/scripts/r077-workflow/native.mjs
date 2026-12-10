@@ -57,6 +57,7 @@ const kits = [
     recipe: data => ({ layers: { forest: { normalScale: data.forestNormalScale } } }) },
   { key: 'greyhaven-meadow.kit' },
   { key: 'greyhaven-trees.kit', generatedTrees: true },
+  { key: 'woodland-bushes.kit', generatedShrubs: true },
 ];
 
 // Paths are relative to the completed run and name archives produced by the kit CLIs.
@@ -78,9 +79,9 @@ export function houseProducts(houses = []) {
 
 // A private release tree overrides only kits rebuilt by this workflow. Other
 // kits resolve to the original fetched files and keep their producer identities.
-export async function prepareAssets(config, out, data, report, growth) {
-  const activeKits = kits.filter(kit => !kit.generatedTrees || growth);
-  const selected = activeKits.filter(kit => kit.generatedTrees || (kit.mode && data[kit.mode] === 'rebuild'));
+export async function prepareAssets(config, out, data, report, growth, shrubGrowth) {
+  const activeKits = kits.filter(kit => (!kit.generatedTrees || growth) && (!kit.generatedShrubs || shrubGrowth));
+  const selected = activeKits.filter(kit => kit.generatedTrees || kit.generatedShrubs || (kit.mode && data[kit.mode] === 'rebuild'));
   let publicRoot = config.public;
   if (selected.length) {
     publicRoot = join(out, 'assets', 'public');
@@ -112,6 +113,13 @@ export async function prepareAssets(config, out, data, report, growth) {
           config.assets, workspace, settingsFile, bundle], { cwd: config.repo }, line => {
           if (line.startsWith('[greyhaven-trees] ')) report(line.slice('[greyhaven-trees] '.length));
         });
+      } else if (kit.generatedShrubs) {
+        const settingsFile = join(bundle, 'growth-settings.json');
+        await save(settingsFile, { seedOffset: shrubGrowth.seedOffset, spreadMultiplier: shrubGrowth.spreadMultiplier });
+        const workspace = join(config.out, '.asset-workspaces', 'woodland-bushes');
+        await mkdir(workspace, { recursive: true });
+        await command(['flock', join(workspace, '.build.lock'), 'bun', join(import.meta.dir, 'grow-shrubs.mjs'),
+          config.assets, workspace, settingsFile, bundle], { cwd: config.repo }, report);
       } else {
         await save(recipeFile, kit.recipe(data));
         const tmp = await mkdtemp(join(bundle, 'tmp-'));
