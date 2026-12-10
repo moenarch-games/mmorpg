@@ -7,6 +7,7 @@ import numpy as np
 import shapely
 
 from r077_glb import Geometry
+from r077_house import DEFAULT_HOUSE_SEED, house_parts, measure_parts, select_house_forms
 from r077_town import OUTPOST_RECIPES, _building_parts, _height, _perimeter, _rotation, _spaced, _street, _world
 from r077_tracks import TRACK_HALF_WIDTH, _dry_region
 
@@ -14,10 +15,7 @@ TRACK_NODE = "Hamlet access paths"
 MAX_GRADE = 0.22
 TOWER = "scenery/fortress.kit/scenes/fortress.kit.corner-tower/default.gltf"
 FENCE = "scenery/settlement.props/scenes/settlement.props.fence/default.gltf"
-# Bounds include roof overhangs and the tower's battered foot, after placement scaling.
-HOUSES = ((-7.5, 12, pi / 2, 2, "house", 7.6, 3.21, [1, 1, 1]),
-          (8.5, 13, -pi / 2, 2, "farmhouse", 8.7, 3.71, [1, 1, 1]),
-          (-7.5, 24, pi / 2, 3, "house", 7.8, 3.33, [0.94, 1, 1.04]))
+HOUSES = ((-7.5, 12, pi / 2, 2), (8.5, 13, -pi / 2, 2), (-7.5, 24, pi / 2, 3))
 TRUNK = [[0, 0], [0, 6], [0.4, 12], [0, 23], [0, 28.5]]
 
 
@@ -26,34 +24,63 @@ def _position(surface, point):
     return [float(x), float(surface.height_at(x, z)), float(z)]
 
 
-def _lots(origin, yaw, size, surface, include_tower, include_hut):
-    plans = [(f"house-{i + 1:02}", "house", x, z, turn, join, 9.7, depth, door, assembly, scale)
-             for i, (x, z, turn, join, assembly, depth, door, scale) in enumerate(HOUSES[:size])]
+def _plans(size, public, house_form, house_seed, include_tower, include_hut):
+    measured = {}
+    plans = []
+    for i, (lot, form) in enumerate(zip(HOUSES, select_house_forms(house_form, house_seed, size)), 1):
+        parts, door, walls = house_parts(form, house_seed, i)
+        plans.append((f"house-{i:02}", "house", lot, [1, 1, 1], parts, door, form, walls))
     if include_hut:
-        plans.append(("hut-01", "hut", 8.5, 24, -pi / 2, 3, 5.1, 5.4, 2.31, "smithy", [0.72, 0.8, 0.61]))
+        templates = json.loads(OUTPOST_RECIPES.read_text())["templates"]
+        parts = [{"path": path, "name": name, "position": position, "yaw": angle}
+                 for path, name, position, angle in _building_parts("smithy", templates)]
+        plans.append(("hut-01", "hut", (8.5, 24, -pi / 2, 3), [0.72, 0.8, 0.61], parts,
+                      (0, 2.31), None, None))
     if include_tower:
-        plans.append(("tower-01", "tower", 0, 35, pi, 4, 6.4, 6.4, 3.7, None, [0.53, 0.43, 0.53]))
-    for key, kind, u, v, turn, join, width, depth, door, assembly, scale in plans:
+        plans.append(("tower-01", "tower", (0, 35, pi, 4), [0.53, 0.43, 0.53],
+                      [{"path": TOWER, "position": [0, 0, 0], "yaw": 0}], (0, 3.7), None, None))
+    for key, kind, site, scale, parts, door, form, walls in plans:
+        footprint = measure_parts(public, parts, scale, measured)
+        if kind == "tower":
+            # The tower walk ends just beyond the battered base.
+            door = (0, float(footprint[:, 1].max()) + 0.35)
+        if walls is not None:
+            # Probe the entire supporting wall perimeter, as well as the eaves and interior.
+            wall_ring = np.asarray(shapely.MultiPoint(walls).convex_hull.exterior.coords)
+            bed = np.r_[_spaced(wall_ring, 0.7), footprint, [[0, 0]]]
+        else:
+            bed = footprint
+        yield key, kind, site, scale, parts, door, form, footprint, bed
+
+
+def _lots(origin, yaw, surface, plans):
+    for key, kind, (u, v, turn, join), scale, parts, door, form, outline, bed in plans:
         x, z = _world(*origin, yaw, (u, v))
         facing = yaw + turn
-        footprint = _perimeter(x, z, facing, width, depth)
-        apron = _world(x, z, facing, (0, door))
+        footprint = _world(x, z, facing, outline)
+        apron = _world(x, z, facing, door)
+        walk_up = _world(x, z, facing, (door[0], door[1] + 1.0))
         spot = _position(surface, (x, z))
         approach = _position(surface, apron)
-        bed = _height(surface, footprint)
-        spread = np.ptp(bed)
+        heights = _height(surface, _world(x, z, facing, bed))
+        spread = np.ptp(heights)
         if kind in {"house", "hut"}:
             # Keep the doorstep near the actual kit threshold while seating the stone plinth.
             spot[1] = approach[1] - 0.09
-            if spread > 0.99 or np.min(bed) < spot[1] - 0.24 or np.max(bed) > spot[1] + 0.7:
+            max_drop = 0.47 if kind == "house" else 0.24
+            if spread > 0.99 or np.min(heights) < spot[1] - max_drop or np.max(heights) > spot[1] + 0.7:
                 return
         else:
             if spread > 0.85:
                 return
-            spot[1] = float(np.min(bed) - 0.03)
-        yield ({"id": key, "kind": kind, "node": f"Hamlet {key}", "position": spot, "yaw": facing,
-                "footprint": footprint.tolist(), "approach": approach, "assetAssembly": assembly,
-                "scale": scale}, apron, join, float(spread))
+            spot[1] = float(np.min(heights) - 0.03)
+        record = {"id": key, "kind": kind, "node": f"Hamlet {key}", "position": spot, "yaw": facing,
+                  "footprint": footprint.tolist(), "approach": approach, "scale": scale}
+        if kind != "tower":
+            record["parts"] = parts
+        if form:
+            record["houseForm"] = form
+        yield record, (walk_up, apron) if kind != "tower" else (apron,), join, float(spread)
 
 
 def _fences(houses, surface):
@@ -62,9 +89,11 @@ def _fences(houses, surface):
         x, _, z = house["position"]
         yaw = house["yaw"]
         # Enclose the house's rear and leave the lane and front door fully open.
-        side = 5.2
-        for segment in ([(-side, -4.7), (side, -4.7)], [(-side, -4.7), (-side, 2.9)],
-                        [(side, -4.7), (side, 2.9)]):
+        local = _world(0, 0, -yaw, np.asarray(house["footprint"]) - [x, z])
+        left, rear = local.min(axis=0) - [0.65, 0.75]
+        right, front = local.max(axis=0) + [0.65, -0.5]
+        for segment in ([(left, rear), (right, rear)], [(left, rear), (left, front)],
+                        [(right, rear), (right, front)]):
             points = _spaced(_world(x, z, yaw, segment), 2)
             for a, b in zip(points, points[1:]):
                 ax, ay, az = _position(surface, a)
@@ -85,9 +114,9 @@ def _fences(houses, surface):
     return result
 
 
-def _fit(origin, yaw, size, surface, open_ground, road, fenced_yards, include_tower, include_hut):
-    lots = list(_lots(origin, yaw, size, surface, include_tower, include_hut))
-    if len(lots) != size + int(include_tower) + int(include_hut):
+def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans):
+    lots = list(_lots(origin, yaw, surface, plans))
+    if len(lots) != len(plans):
         return None
     last = max(lot[2] for lot in lots)
     trunk = _world(*origin, yaw, TRUNK[:last + 1])
@@ -97,7 +126,7 @@ def _fit(origin, yaw, size, surface, open_ground, road, fenced_yards, include_to
                all(foot.disjoint(other) for other in feet[:i]) for i, foot in enumerate(feet)):
         return None
     paths, walk, grades = [], [], []
-    for i, stations in enumerate([trunk, *[np.asarray([trunk[join], apron]) for _, apron, join, _ in lots]]):
+    for i, stations in enumerate([trunk, *[np.asarray([trunk[join], *approach]) for _, approach, join, _ in lots]]):
         footprint = shapely.LineString(stations).buffer(1.05 if i == 0 else 0.85, cap_style="flat")
         after_join = shapely.LineString(stations[1:]).buffer(1.05, cap_style="flat") if i == 0 else footprint
         if (not open_ground.covers(footprint) or not road.disjoint(after_join)
@@ -126,8 +155,10 @@ def _fit(origin, yaw, size, surface, open_ground, road, fenced_yards, include_to
     return score, structures, paths, fence, float(max(grades))
 
 
-def place_hamlet(grid, land, surface, size, *, fenced_yards=True, include_tower=True, include_hut=True):
+def place_hamlet(grid, land, surface, size, *, public, fenced_yards=True, include_tower=True, include_hut=True,
+                 house_form="mixed", house_seed=DEFAULT_HOUSE_SEED):
     """Fit the requested house lots and any selected supporting features by the haul track."""
+    plans = list(_plans(size, public, house_form, house_seed, include_tower, include_hut))
     district = land["district"]
     town, cave = district["town"], district["cave"]
     region, water = _dry_region(grid)
@@ -151,8 +182,7 @@ def place_hamlet(grid, land, surface, size, *, fenced_yards=True, include_tower=
             heading = lane[i + 3] - lane[i - 3]
             angle = atan2(heading[0], heading[1])
             for turn in (pi / 2, -pi / 2, pi * 0.40, -pi * 0.40, pi * 0.60, -pi * 0.60):
-                fit = _fit(point, angle + turn, size, surface, open_ground, road,
-                           fenced_yards, include_tower, include_hut)
+                fit = _fit(point, angle + turn, surface, open_ground, road, fenced_yards, plans)
                 if fit is None:
                     continue
                 score = fit[0] + distance / 49
@@ -181,13 +211,13 @@ def add_hamlet(scene, surface, hamlet):
                 for i, line in enumerate(hamlet["paths"])]
     scene.node(TRACK_NODE, ground.mesh(scene, TRACK_NODE, alpha=np.concatenate(coverage)), extras={"terrainOverlay": True})
     scene.terrain_material(TRACK_NODE, "path")
-    templates = json.loads(OUTPOST_RECIPES.read_text())["templates"]
     for item in hamlet["structures"]:
         name, position, yaw = item["node"], item["position"], item["yaw"]
-        if item["assetAssembly"]:
+        if item["kind"] != "tower":
             parent = scene.group(name, translation=position, rotation=_rotation(yaw), scale=item["scale"])
-            for path, part, translation, angle in _building_parts(item["assetAssembly"], templates):
-                scene.model(path, part, parent=parent, translation=translation, rotation=_rotation(angle))
+            for part in item["parts"]:
+                scene.model(part["path"], part["name"], parent=parent, translation=part["position"],
+                            rotation=_rotation(part["yaw"]))
         else:
             scene.model(TOWER, name, translation=position, rotation=_rotation(yaw),
                         scale=item["scale"])

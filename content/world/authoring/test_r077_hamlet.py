@@ -1,6 +1,7 @@
 """Check fitted optional hamlet access and published placements on an analytical hillside."""
 
 from collections import defaultdict
+from pathlib import Path
 import unittest
 
 import numpy as np
@@ -11,6 +12,10 @@ from r077_hamlet import MAX_GRADE, add_hamlet, place_hamlet
 from r077_surface import Surface
 
 
+PUBLIC = Path(__file__).resolve().parents[3] / "web/public"
+
+
+@unittest.skipUnless((PUBLIC / "buildings/outpost.kit/manifest.json").is_file(), "requires published Outpost bundle")
 class HamletTest(unittest.TestCase):
     def test_house_cluster_uses_a_dry_spur_from_the_haul_track(self):
         x = z = np.arange(2.5, 245.0, 5.0)
@@ -23,9 +28,12 @@ class HamletTest(unittest.TestCase):
         land = {"lanes": [track], "sites": [{"kind": "quarry", "x": 27, "z": 94, "radius": 15}],
                 "district": {"town": {"clearings": [[89, 84, 16]]}, "cave": {"clearings": [[77, 51, 18]]}}}
         surface = Surface(grid, None)
-        hamlet = place_hamlet(grid, land, surface, 3)
-        self.assertEqual(hamlet, place_hamlet(grid, land, surface, 3))
+        hamlet = place_hamlet(grid, land, surface, 3, public=PUBLIC)
+        self.assertEqual(hamlet, place_hamlet(grid, land, surface, 3, public=PUBLIC))
         self.assertEqual([x["kind"] for x in hamlet["structures"]], ["house", "house", "house", "hut", "tower"])
+        houses = hamlet["structures"][:3]
+        self.assertEqual([lot["houseForm"] for lot in houses], ["longhouse", "gabled", "cottage"])
+        self.assertEqual(len({round(shapely.Polygon(lot["footprint"]).area, 1) for lot in houses}), 3)
         self.assertGreater(len(hamlet["fences"]), 15)
         start = tuple(hamlet["connection"])
         self.assertIn([start[0], start[2]], track)
@@ -59,7 +67,7 @@ class HamletTest(unittest.TestCase):
         self.assertTrue(any(part["node"].startswith("Hamlet hut-01 / roof-slate") for part in scene.bindings))
         self.assertEqual(sum("wall-door" in part["path"] for part in scene.bindings), 4)
 
-        house_only = place_hamlet(grid, land, surface, 1, fenced_yards=False, include_tower=False, include_hut=False)
+        house_only = place_hamlet(grid, land, surface, 1, public=PUBLIC, fenced_yards=False, include_tower=False, include_hut=False)
         self.assertEqual([x["kind"] for x in house_only["structures"]], ["house"])
         self.assertFalse(house_only["fences"])
         self.assertEqual(len(house_only["paths"]), 2)
@@ -69,6 +77,11 @@ class HamletTest(unittest.TestCase):
         bare = Scene()
         add_hamlet(bare, surface, house_only)
         self.assertFalse(any("fence" in part["path"] or "tower" in part["path"] for part in bare.bindings))
+        for seed in range(3):
+            alternate = place_hamlet(grid, land, surface, 3, public=PUBLIC, house_form="gabled", house_seed=seed)
+            self.assertTrue(all(lot["houseForm"] == "gabled" for lot in alternate["structures"][:3]))
+        changed = place_hamlet(grid, land, surface, 1, public=PUBLIC, house_form="longhouse", house_seed=7)
+        self.assertNotEqual(changed["structures"][0]["parts"], house_only["structures"][0]["parts"])
 
 
 if __name__ == "__main__":
