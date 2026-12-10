@@ -139,7 +139,15 @@ function localLink(path: string | undefined) {
   }
 }
 
-function R077Editor({ initial, hosted }: { initial: WorkflowFile; hosted: boolean }) {
+function R077Editor({
+  initial,
+  hosted,
+  restoredRunId,
+}: {
+  initial: WorkflowFile;
+  hosted: boolean;
+  restoredRunId: string | null;
+}) {
   const [file, setFile] = useState(initial);
   const [document, setDocument] = useState<WorkflowEditorDocument>(initial.document);
   const [revision, setRevision] = useState(0);
@@ -154,8 +162,36 @@ function R077Editor({ initial, hosted }: { initial: WorkflowFile; hosted: boolea
   const [submitted, setSubmitted] = useState<WorkflowEditorDocument>();
   const inputRef = useRef<HTMLInputElement>(null);
   const requestRef = useRef<AbortController>(null);
+  const restoreRef = useRef<AbortController>(null);
 
   useEffect(() => () => requestRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (!restoredRunId) {
+      return;
+    }
+    const controller = new AbortController();
+    restoreRef.current = controller;
+    void request(`/api/runs/${encodeURIComponent(restoredRunId)}`, controller.signal)
+      .then((response) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        const status = readStatus(response);
+        if (status.status !== "succeeded") {
+          throw new Error(status.error ?? "This run has no completed outputs.");
+        }
+        setSubmitted(initial.document);
+        setOutcome(status);
+        setMessage("Restored completed regional candidate.");
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setError(`Could not restore the run outputs. ${messageFor(reason)}`);
+        }
+      });
+    return () => controller.abort();
+  }, [initial.document, restoredRunId]);
 
   function saved() {
     return buildWorkflowEditorDocumentFile(document, {
@@ -176,6 +212,7 @@ function R077Editor({ initial, hosted }: { initial: WorkflowFile; hosted: boolea
         throw new RangeError("Choose a workflow file under 256 KiB.");
       }
       const restored = parseR077File(await selected.text());
+      restoreRef.current?.abort();
       setFile(restored);
       setDocument(restored.document);
       setRevision((value) => value + 1);
@@ -200,6 +237,7 @@ function R077Editor({ initial, hosted }: { initial: WorkflowFile; hosted: boolea
     if (!hosted || requestRef.current) {
       return;
     }
+    restoreRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
     setSubmitted(document);
@@ -345,7 +383,15 @@ try {
   if (!embedded) {
     throw new Error("Missing embedded r077 workflow.");
   }
-  root.render(<R077Editor initial={parseR077File(embedded)} hosted={localRunHost(location)} />);
+  const hosted = localRunHost(location);
+  const requestedRun = new URLSearchParams(location.search).get("run");
+  const restoredRunId =
+    hosted && requestedRun && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/iu.test(requestedRun)
+      ? requestedRun
+      : null;
+  root.render(
+    <R077Editor initial={parseR077File(embedded)} hosted={hosted} restoredRunId={restoredRunId} />,
+  );
 } catch (error) {
   root.render(
     <p className="r077-fatal" role="alert">
