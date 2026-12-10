@@ -14,12 +14,16 @@ BUSHES = tuple(item for item in SCATTER if item[1].startswith("greyhaven.nature.
 
 
 def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(), *,
-                     understory=True, woodland_density=100, shrub_budget=0, extra_clearings=(), extra_paths=()):
+                     understory=True, woodland_density=100, shrub_budget=0, conifer_share=25, fern_density=100,
+                     extra_clearings=(), extra_paths=()):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
     if type(shrub_budget) is not int or not 0 <= shrub_budget <= 400:
         raise ValueError("shrub_budget must be an integer from 0 to 400")
+    for setting, value in (("conifer_share", conifer_share), ("fern_density", fern_density)):
+        if type(value) is not int or not 0 <= value <= 100:
+            raise ValueError(f"{setting} must be an integer from 0 to 100")
     # The input samples are at metre intervals. A tile and its neighbours cover the
     # entire close-range LOD corridor without scanning every route for every tree.
     route_tiles = defaultdict(list)
@@ -43,6 +47,7 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
     detail_rng = np.random.default_rng(int.from_bytes(hashlib.sha256(state).digest()[:8], 'little'))
     batches = defaultdict(list)
     old_batches = defaultdict(list)
+    mixed_rolls = {}
     cover = np.asarray(surface.cover)
     mask = grid["mask"] & np.isin(cover, [1, 3, 4]) & ~grid["water"] & ~grid["road"]
     r, c = np.where(mask)
@@ -64,7 +69,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
     rain = np.asarray(grid.get("rain", np.ones_like(surface.height)))
     moist_threshold = np.percentile(rain[mask], 55) if mask.any() else 0
     for i in np.flatnonzero(allowed):
-        family = "conifer" if cover[i] == 1 and rng.random() < 0.25 else "broadleaf"
+        species_roll = rng.random() if cover[i] == 1 else None
+        family = "conifer" if species_roll is not None and species_roll < 0.25 else "broadleaf"
         grow = rng.uniform(0.85, 1.25)
         size = (0.86 if family == "conifer" else 0.8) * grow
         height = size * rng.uniform(1.15, 1.60)
@@ -99,6 +105,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             old_batches[species].append((x[i], 0, z[i], yaw, old_size, old_size, old_size))
         else:
             batches[name, family, lod].append(placement)
+            if conifer_share != 25 and species_roll is not None:
+                mixed_rolls[x[i], z[i]] = species_roll
     # Select a nested subset after every baseline tree and its LOD are settled.
     # This leaves neighbouring transforms and the independent fern stream intact.
     hamlet_circles = np.asarray(extra_clearings, dtype=float).reshape(-1, 3)
@@ -120,8 +128,7 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         baseline = np.asarray([placement for _, rows in canopy_batches for placement in rows]).reshape(-1, 7)
         retain = np.ones(len(baseline), dtype=bool)
         if woodland_density < 100:
-            ranks = _variant_rng(state, b"canopy-density").permutation(len(baseline))
-            retain[ranks[len(baseline) * woodland_density // 100:]] = False
+            retain = _density_selection(len(baseline), woodland_density, state, b"canopy-density")
 
     count_offset = 0
     canopy_centers = []
@@ -140,14 +147,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         return values
 
     counts = defaultdict(int)
-    for (name, family, lod), placements in sorted(batches.items()):
-        values = retained(placements, 4.7)
-        if not len(values):
-            continue
-        values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
-        key = f"greyhaven.nature.tree.{family}"
-        scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
-        counts[name] += len(values)
+    placed = {key: retained(rows, 4.7) for key, rows in sorted(batches.items())}
+    counts.update(_emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share))
     for species, placements in sorted(old_batches.items()):
         values = retained(placements, 12.5)
         if not len(values):
@@ -177,8 +178,15 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             size = detail_rng.uniform(0.85, 1.2)
             detail[species].append((x[i], float(surface.height_at(x[i], z[i])), z[i],
                                     detail_rng.uniform(-np.pi, np.pi), size, size, size))
+        keep_ferns = _density_selection(sum(map(len, detail.values())), fern_density,
+                                         state, b"fern-density") if fern_density != 100 else None
+        offset = 0
         for species, placements in sorted(detail.items()):
             values = np.asarray(placements)
+            if keep_ferns is not None:
+                end = offset + len(values)
+                values = values[keep_ferns[offset:end]]
+                offset = end
             if len(hamlet_circles) or not hamlet_paths.is_empty:
                 values = values[outside_hamlet(values[:, 0], values[:, 2], 1)]
             if len(values):
@@ -191,7 +199,7 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         added, supplemental_centers = _add_supplemental_trees(scene, surface, grid, outline, baseline[:, [0, 2]], radii,
                                         route_distance2, protected, outside_hamlet,
                                         _variant_rng(state, b"canopy-infill"),
-                                        len(baseline) * (woodland_density - 100) // 100)
+                                        len(baseline) * (woodland_density - 100) // 100, conifer_share)
         counts.update(added)
         if len(supplemental_centers):
             canopy_centers.append(supplemental_centers)
@@ -211,6 +219,39 @@ def _variant_rng(state, purpose):
     return np.random.default_rng(int.from_bytes(digest[:8], "little"))
 
 
+def _density_selection(count, percent, state, purpose):
+    ranks = _variant_rng(state, purpose).permutation(count)
+    selected = np.zeros(count, dtype=bool)
+    selected[ranks[:count * percent // 100]] = True
+    return selected
+
+
+def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, prefix=""):
+    if mixed_rolls:
+        # Keep the existing batch ranks for thinning and shrub anchors. Only change
+        # the source model, after the transforms and exclusions are already settled.
+        regrouped = defaultdict(list)
+        for (name, family, lod), values in sorted(batches.items()):
+            for row in values:
+                roll = mixed_rolls.get((row[0], row[2]))
+                if roll is None:
+                    regrouped[name, family, lod].append(row)
+                else:
+                    target = "conifer" if roll < conifer_share / 100 else "broadleaf"
+                    regrouped[target.capitalize(), target, lod].append(row)
+        batches = {key: np.asarray(rows) for key, rows in regrouped.items()}
+    counts = defaultdict(int)
+    for (name, family, lod), values in sorted(batches.items()):
+        if not len(values):
+            continue
+        values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
+        key = f"greyhaven.nature.tree.{family}"
+        name = f"{prefix}{name}"
+        scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
+        counts[name] += len(values)
+    return counts
+
+
 def _dry_crowns(surface, grid, outline, x, z, footprints):
     dry = grid["mask"] & np.isin(surface.cover, [1, 3]) & ~grid["water"] & ~grid["road"]
     dry &= grid["slope"] <= 30
@@ -227,7 +268,7 @@ def _dry_crowns(surface, grid, outline, x, z, footprints):
 
 
 def _add_supplemental_trees(scene, surface, grid, outline, canopy, canopy_radii,
-                            route_distance2, protected, outside_hamlet, rng, budget):
+                            route_distance2, protected, outside_hamlet, rng, budget, conifer_share):
     if not budget:
         return {}, np.empty((0, 2))
     # Young trees can fill small openings between mature crowns. Sample each dry cell
@@ -239,7 +280,8 @@ def _add_supplemental_trees(scene, surface, grid, outline, canopy, canopy_radii,
     x = surface.x0 + (c + rng.uniform(0.1, 0.9, len(r))) * surface.cell
     z = surface.z0 + (r + rng.uniform(0.1, 0.9, len(r))) * surface.cell
     coppice = surface.cover[r, c] == 3
-    conifer = ~coppice & (rng.random(len(r)) < 0.25)
+    species_rolls = rng.random(len(r))
+    conifer = ~coppice & (species_rolls < 0.25)
     sizes = rng.uniform(0.43, 0.66, len(r))
     heights = sizes * rng.uniform(1.05, 1.4, len(r)) * np.where(coppice, 0.67, 1)
     yaws = rng.uniform(-np.pi, np.pi, len(r))
@@ -261,6 +303,7 @@ def _add_supplemental_trees(scene, surface, grid, outline, canopy, canopy_radii,
     count = 0
     batches = defaultdict(list)
     planted = defaultdict(list)
+    mixed_rolls = {}
     for i in np.flatnonzero(valid):
         radius = footprints[i]
         route2 = route_distance2(x[i], z[i])
@@ -279,23 +322,21 @@ def _add_supplemental_trees(scene, surface, grid, outline, canopy, canopy_radii,
         name = "Coppice broadleaf" if coppice[i] else family.capitalize()
         lod = "lod1" if route2 <= 22 ** 2 else "cards"
         batches[name, family, lod].append((x[i], 0, z[i], yaws[i], sizes[i], heights[i], sizes[i]))
+        if conifer_share != 25 and not coppice[i]:
+            mixed_rolls[x[i], z[i]] = species_rolls[i]
         count += 1
         if count == budget:
             break
 
-    counts = defaultdict(int)
+    placed = {}
     centers = []
-    for (name, family, lod), placements in sorted(batches.items()):
+    for key, placements in sorted(batches.items()):
         values = np.asarray(placements)
         values = values[outside_hamlet(values[:, 0], values[:, 2], 4.7 * values[:, 4])]
-        if not len(values):
-            continue
-        values[:, 1] = surface.height_at(values[:, 0], values[:, 2])
-        key = f"greyhaven.nature.tree.{family}"
-        name = f"Supplemental {name}"
-        scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
-        counts[name] += len(values)
-        centers.append(values[:, [0, 2]])
+        if len(values):
+            placed[key] = values
+            centers.append(values[:, [0, 2]])
+    counts = _emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share, prefix="Supplemental ")
     return counts, np.concatenate(centers) if centers else np.empty((0, 2))
 
 
