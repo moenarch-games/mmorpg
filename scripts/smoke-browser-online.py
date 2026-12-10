@@ -15,10 +15,13 @@ Chromium) plus cargo and OpenSSL. Run from the repository root:
 
     python3 scripts/smoke-browser-online.py
 
-`MMORPG_SMOKE_RENDERER=webgpu|auto|webgl2` opens the pages with that `?renderer=` (#1382) in a
-Chromium on the host GPU with WebGPU, checks that the named backend draws, and allows the WebGPU
-world's longer entry; unset, the pages draw in SwiftShader on WebGL 2 as CI does. The tests
-that inspect the three.js client's own nodes only apply to WebGL 2.
+The pages run in a Chromium on the host GPU, so the suite needs one: two Greyhaven pages in
+SwiftShader no longer fit (most tests timed out at "Preparing your character…", #1863), and
+CI does not run this suite. `MMORPG_SMOKE_RENDERER=webgpu|auto|webgl2` opens the pages with that
+`?renderer=` (#1382; `webgl2` by default), checks that the named backend draws and allows the
+WebGPU world's longer entry. `MMORPG_SMOKE_RENDERER=swiftshader` opts back into SwiftShader on
+WebGL 2 without a preference. The tests that inspect the three.js client's own nodes only apply
+to WebGL 2.
 
 Evidence (screenshots, positions, host log) goes to artifacts/browser-online/.
 """
@@ -27,6 +30,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -46,17 +50,27 @@ from playwright.sync_api import expect, sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 from harness import GPU_FLAGS, GREYHAVEN_ZONE, ROOT, SOFTWARE_GL_FLAGS, free_port, host_env, serve_dist
 ARTIFACTS = Path(os.environ.get("MMORPG_ONLINE_SMOKE_ARTIFACTS", ROOT / "artifacts" / "browser-online"))
-# The renderer preference the pages open with (#1382); unset is the page's default on SwiftShader.
-RENDERER = os.environ.get("MMORPG_SMOKE_RENDERER")
+# The renderer preference the pages open with (#1382): WebGL 2 on the host GPU unless set.
+RENDERER = os.environ.get("MMORPG_SMOKE_RENDERER", "webgl2")
+# SwiftShader, opted into with `swiftshader`: the pages open without a preference on a software WebGL 2.
+SOFTWARE = RENDERER == "swiftshader"
 # Chromium's WebGL 2 and WebGPU on the host's Vulkan driver, as `scripts/smoke-graphics-backends.py` launches it.
 GPU_ARGS = GPU_FLAGS(webgpu=True)
 # Entering the world: the WebGPU world first fetches its bundle files, builds its zone and uploads it.
-ENTRY_TIMEOUT_MS = 90_000 if RENDERER else 15_000
+ENTRY_TIMEOUT_MS = 15_000 if SOFTWARE else 90_000
 TICK_HZ = 60
 GRACE_TICKS = TICK_HZ
 READY_TIMEOUT_S = 60
 # Units per metre; the run must carry the character well past its neighbours on the spawn grid.
 MIN_RUN_UNITS = 300
+# The hub to Timber Wolf 108's den along the vale-wolf-hunt scenario's route, which CI keeps walkable: south onto
+# the trail, west over the mill bank crossing and the stone apron, up the Wolfrun Climb (#423) and the cutting, and
+# along the woods' trunk-grid lines. The old line along z = 2000 ran into the brook's steep west end since Greyhaven
+# ground 4 laid the brook along it (#1598, #1863). The climbs have a midpoint each, so no leg outlasts its deadline.
+WOLF_ROUTE = [(-1550, 2125), (-3396, 2126), (-3396, 2430), (-4182, 2430), (-4182, 400), (-4182, -1691), (-5378, -1691),
+              (-5378, 0), (-5378, 1700), (-8450, 1700), (-8450, 1376)]
+# Where the route enters the woods' trunk-grid line z = 1700, out of the den wolf's reach.
+WOLF_WOODS = WOLF_ROUTE[:WOLF_ROUTE.index((-5378, 1700)) + 1]
 
 
 def build_zone_host() -> Path:
@@ -135,11 +149,11 @@ class OnlineAcceptance(unittest.TestCase):
         cls.server = serve_dist(dist)
         cls.cleanups.append(lambda: (cls.server.shutdown(), cls.server.server_close(), cls.server.thread.join()))
         cls.url = cls.server.url + "?" + urllib.parse.urlencode(
-            {"debug": "", "server": cls.route, "certHash": cls.certificate_hash, **({"renderer": RENDERER} if RENDERER else {})})
+            {"debug": "", "server": cls.route, "certHash": cls.certificate_hash, **({} if SOFTWARE else {"renderer": RENDERER})})
 
         cls.playwright = sync_playwright().start()
         cls.cleanups.append(cls.playwright.stop)
-        cls.browser = cls.playwright.chromium.launch(args=GPU_ARGS if RENDERER else SOFTWARE_GL_FLAGS)
+        cls.browser = cls.playwright.chromium.launch(args=SOFTWARE_GL_FLAGS if SOFTWARE else GPU_ARGS)
         cls.cleanups.append(cls.browser.close)
 
     @classmethod
@@ -167,7 +181,13 @@ class OnlineAcceptance(unittest.TestCase):
         context = self.player_context(animated)
         context.add_init_script("""(() => {
           const Original = window.WebTransport;
-          window.__acceptanceNodes = identity => window.__valeDebug.unitNodes(identity).map(({id,transform,modelMatrix}) => ({id,transform,modelMatrix}));
+          // An imported figure plays its clips in its skinned pose, not in its nodes: both count, as in
+          // scripts/smoke-browser.py (#1863).
+          window.__acceptanceNodes = identity => {
+            const nodes = window.__valeDebug.unitNodes(identity).map(({id,transform,modelMatrix}) => ({id,transform,modelMatrix}));
+            const model = window.__valeDebug.unitModelPose(identity);
+            return model ? [...nodes, {id: `${identity}-model`, model}] : nodes;
+          };
           window.__actualTransports = [];
           window.__transportKinds = [];
           window.WebTransport = new Proxy(Original, {construct(Target, args) {
@@ -254,6 +274,26 @@ class OnlineAcceptance(unittest.TestCase):
         for player in self.players:
             self.assertEqual(player["errors"], [], f"{player['name']} raised an uncaught error")
 
+    def ready_for_wolf(self, page, beside_degrees=0):
+        """Draws the weapon and turns the camera to Timber Wolf 108, or `beside_degrees` beside it. The action bar acts
+        only with the weapon drawn (#802), and with no camera lock on a target (#1320) a shot or bolt leaves along the
+        camera's heading."""
+        page.locator("#world").focus()
+        page.keyboard.press("h")
+        self.wait_for(page, "() => window.__valeDebug.worldSource().latestProjection().viewer.weaponDrawn")
+        self.face_wolf(page, beside_degrees)
+
+    def face_wolf(self, page, beside_degrees=0):
+        """Turns the camera to where Timber Wolf 108 stands now, or `beside_degrees` beside it."""
+        entities = self.projection(page)["entities"]
+        own = entities[0]["position"]
+        wolf = next(entity for entity in entities if entity["kind"] == "creature" and entity["id"] == 108)["position"]
+        turn = math.radians(beside_degrees)
+        dx, dz = wolf[0] - own[0], wolf[2] - own[2]
+        self.face_online_waypoint(page, own[0] + dx * math.cos(turn) + dz * math.sin(turn),
+                                  own[2] - dx * math.sin(turn) + dz * math.cos(turn))
+        page.locator("#world").focus()
+
     def face_online_waypoint(self, page, x, z):
         """Right-drag turns the real controller; held input remains owned by production."""
         box = page.locator("#world").bounding_box()
@@ -284,6 +324,12 @@ class OnlineAcceptance(unittest.TestCase):
         self.route_camera_yaw[page] = desired
         self.frames(page, 2)
         page.mouse.up(button="right")
+
+    def nearby(self, pages):
+        """Each page's units within 2.5 m of its own, for a stalled route's report."""
+        return [[(entity["kind"], entity["id"], entity["position"]) for entity in projection["entities"][1:]
+                 if math.dist(entity["position"][::2], projection["entities"][0]["position"][::2]) < 250]
+                for projection in map(self.projection, pages)]
 
     def walk_online_waypoints(self, pages, points):
         route = []
@@ -331,10 +377,10 @@ class OnlineAcceptance(unittest.TestCase):
                                                     "requestedTicks":until-start["tick"]})
                                 moving.remove((page, until))
                         if time.monotonic() > deadline:
-                            self.fail(f"Held-input route did not reach {(x,z)}: {diagnostics[-4:]}")
+                            self.fail(f"Held-input route did not reach {(x,z)}: {diagnostics[-4:]}; near: {self.nearby(pending)}")
                         time.sleep(0.02)
                     if time.monotonic() > deadline:
-                        self.fail(f"Held-input route did not reach {(x,z)}: {diagnostics[-4:]}")
+                        self.fail(f"Held-input route did not reach {(x,z)}: {diagnostics[-4:]}; near: {self.nearby(pending)}")
             finally:
                 for page in pages:
                     page.keyboard.up("KeyW")
@@ -374,35 +420,18 @@ class OnlineAcceptance(unittest.TestCase):
                     const view = debug.complete(debug.worldSource().latestProjection());
                     return {...view, tick:Number(view.tick)};
                 };
-                window.__practiceWalk = async ([x,z]) => {
-                    let view = window.__practiceView();
-                    const deadline = view.tick + 480;
-                    const next = () => new Promise(resolve => requestAnimationFrame(resolve));
-                    for (;;) {
-                        view = window.__practiceView();
-                        const [px,,pz] = view.entities[0].position;
-                        const facing = Math.round(Math.atan2(x-px,z-pz) * 65536/(2*Math.PI)) & 65535;
-                        const arrived = Math.abs(x-px) <= 38 && Math.abs(z-pz) <= 38;
-                        const sequence = window.__practiceCommand({kind:'move', facing, forward:arrived ? 0 : 1, strafe:0});
-                        const due = view.tick + 5;
-                        do {
-                            await next();
-                            view = window.__practiceView();
-                            if (view.tick >= deadline) throw Error(`Walk to ${x},${z} stalled at ${view.entities[0].position}`);
-                        } while (arrived ? view.acknowledgedSequence < sequence || view.entities[0].velocity.some(v => v !== 0) : view.tick < due);
-                        if (arrived) return;
-                    }
-                };
             }""")
         hud = actor.get_by_role("complementary", name="Training")
         expect(hud).to_be_hidden()
+        # Walk with the page's own held input, as the other routes do: injected moves lost to the outbox's
+        # resend of the idle keyboard every 50 ms, and since the movement feel's start and stop ramps (#1774) that
+        # tug of war crawls (#1863).
         routes = [
-            (witness, [[-420, 1250], [-420, 540], [-310, 540]]),
-            (actor, [[-460, 1250], [-460, 330], [-365, 245]]),
+            (witness, [(-420, 1250), (-420, 540), (-310, 540)]),
+            (actor, [(-460, 1250), (-460, 330), (-365, 245)]),
         ]
         for page, points in routes:
-            for point in points:
-                page.evaluate("point => window.__practiceWalk(point)", point)
+            self.walk_online_waypoints([page], points)
         expect(hud).to_be_visible(timeout=ENTRY_TIMEOUT_MS)
         expect(witness.get_by_role("complementary", name="Training")).to_be_visible()
         before = actor.evaluate("window.__practiceView()")
@@ -453,7 +482,7 @@ class OnlineAcceptance(unittest.TestCase):
         self.assertEqual(actor.evaluate("window.__practiceView().viewer.training.total"), report["total"])
         hud.get_by_text("Show hitboxes and hurtboxes").click()
         self.wait_for(actor, "() => window.__valeDebug.trainingGeometryDrawn()")
-        actor.screenshot(path=str(ARTIFACTS / f"outpost-training-{RENDERER or 'webgl2'}-hud.png"))
+        actor.screenshot(path=str(ARTIFACTS / f"outpost-training-{'swiftshader' if SOFTWARE else RENDERER}-hud.png"))
         hud.get_by_role("button", name=re.compile("^Training")).click()
         expect(hud.get_by_role("button", name=re.compile("^Training.*DPS"))).to_have_attribute("aria-expanded", "false")
         hud.get_by_role("button", name=re.compile("^Training")).click()
@@ -472,13 +501,13 @@ class OnlineAcceptance(unittest.TestCase):
                               "hostSequenceAfterPractice": after["acknowledgedSequence"],
                               "transportCommandTags": sorted(set(traffic)), "movementWrites": len(traffic),
                               "privateTransportWrites": 0})
-        actor.evaluate("() => window.__practiceWalk([0,330])")
+        self.walk_online_waypoints([actor], [(0, 330)])
         expect(hud).to_be_hidden()
         ordinary = actor.evaluate("window.__practiceView()")
         for key in ["health", "experience", "copper", "swordMastery", "swordPractice", "spearMastery", "spearPractice", "resource", "globalCooldown"]:
             self.assertEqual(ordinary["viewer"][key], before["viewer"][key], key)
         self.assertEqual(ordinary["cooldowns"], before["cooldowns"])
-        actor.evaluate("() => window.__practiceWalk([-365,245])")
+        self.walk_online_waypoints([actor], [(-365, 245)])
         expect(hud).to_be_visible()
         expect(hud.locator(".training-log")).to_be_empty()
         self.assertGreater(actor.evaluate("Number(window.__practiceView().viewer.training.started)"), cleared_at)
@@ -536,6 +565,8 @@ class OnlineAcceptance(unittest.TestCase):
                   inCombat: p.viewer.inCombat, events: observed.splice(0).flatMap(snapshot => window.__valeDebug.complete(snapshot).events.map(e => ({...e}))),
                   nodes: window.__acceptanceNodes(`unit-player-${window.__observedActor ?? p.viewerId}`),
                   effects: d.presentationFrame().effectNodes,
+                  // Since #894 the effects kit draws impacts and spell visuals as instances, not nodes.
+                  kitEffects: d.kitEffects().shown,
                   combatText: [...document.querySelectorAll('.combat-text-entry')].map(e => e.textContent),
                 });
                 if (window.__actionSamples.length > 256) window.__actionSamples.shift();
@@ -544,26 +575,41 @@ class OnlineAcceptance(unittest.TestCase):
               requestAnimationFrame(record);
             }""")
         watcher.evaluate("id => window.__observedActor = id", actor_id)
-        self.evidence["normalInputRoute"] = self.walk_online_waypoints((actor, watcher), [(-1550,2000),(-3350,2000),(-3350,1800),(-8450,1800),(-8450,1376)])
+        # One at a time: on the mill bank's narrow way and the woods' trunk-grid line the first body blocks the other.
+        # The watcher waits out of the den wolf's reach while the actor walks to the den, then closes to 15 m: near
+        # enough to draw the actor's model in full, far enough that the wolf does not run for it (#1863).
+        self.evidence["normalInputRoute"] = (self.walk_online_waypoints([watcher], WOLF_WOODS + [(-5950, 1700)])
+                                             + self.walk_online_waypoints([actor], WOLF_ROUTE)
+                                             + self.walk_online_waypoints([watcher], [(-6950, 1700)]))
         for page in (actor, watcher):
             self.wait_for(page, "window.__valeDebug.projectedUnits().some(e => e.kind === 'creature' && e.id === 108)")
+        self.ready_for_wolf(actor)
         actor.evaluate("window.__valeDebug.worldSource().sendCommand({kind:'select-target',target:{kind:'creature',id:108}})")
-        # Digit1 is the ordinary production ability binding; the host resolves it.
-        actor.keyboard.press("Digit1")
-        self.wait_for(watcher, """id => window.__actionSamples.some(s => s.events.some(e => e.kind === 'cast-started' && e.source.kind === 'player' && e.source.id === id))""", actor_id)
-        self.wait_for(watcher, """id => window.__actionSamples.some(s => s.events.some(e => e.kind === 'damage-observed' && e.source.kind === 'player' && e.source.id === id && e.amount > 0))""", actor_id)
+        # Digit1 is the ordinary production ability binding; the host resolves it. A bolt flies where the camera faced
+        # when the cast began (#1320), and a wandering wolf can leave that line within the cast: aim again and recast.
+        observed = """id => window.__actionSamples.some(s => s.events.some(e => e.kind === 'damage-observed' && e.source.kind === 'player' && e.source.id === id && e.amount > 0))"""
+        for attempt in range(3):
+            if attempt:
+                self.face_wolf(actor)
+            actor.keyboard.press("Digit1")
+            self.wait_for(watcher, """id => window.__actionSamples.some(s => s.events.some(e => e.kind === 'cast-started' && e.source.kind === 'player' && e.source.id === id))""", actor_id)
+            try:
+                self.wait_for(watcher, observed, actor_id, timeout_ms=6_000)
+                break
+            except Exception:
+                if attempt == 2:
+                    raise
         # A swing (#517); even a whiff is an observed attempt.
         actor.evaluate("window.__valeDebug.worldSource().sendCommand({kind:'swing', facing: 0})")
         self.wait_for(watcher, """id => window.__actionSamples.some(s => s.events.some(e => e.kind === 'attack-performed' && e.source.kind === 'player' && e.source.id === id))""", actor_id, timeout_ms=20_000)
         samples = watcher.evaluate("window.__actionSamples")
         relevant = [sample for sample in samples if any(event.get("source") == {"kind": "player", "id": actor_id} for event in sample["events"])]
         self.assertTrue(relevant)
-        self.assertTrue(any(sample["effects"] for sample in relevant), "Real observer frames draw confirmed effects")
+        self.assertTrue(any(sample["effects"] or sample["kitEffects"] for sample in relevant), "Real observer frames draw confirmed effects")
         self.assertGreater(len({json.dumps(sample["nodes"], sort_keys=True) for sample in relevant}), 1, "Remote model actually plays through changing nodes")
         for sample in relevant:
             self.assertFalse(any(event["kind"] == "damage-dealt" and event.get("source", {}).get("id") == actor_id for event in sample["events"]), "Watcher is not credited with another actor's damage")
         watcher.screenshot(path=str(ARTIFACTS / "remote-procedural-action.png"))
-        actor.evaluate("window.__valeDebug.worldSource().sendCommand({kind:'stop-attack'})")
         before_resume = self.projection(watcher)
         watcher_id = before_resume["viewerId"]
         # A normal accepted Firebolt supplies a live effect immediately before interruption.
@@ -607,7 +653,9 @@ class OnlineAcceptance(unittest.TestCase):
         page.keyboard.press("Digit1")
         self.wait_for(page, """id => window.__windup.some(s => s.events.some(e => e.kind === 'error'
           || (e.kind === 'ability-used' && e.source.kind === 'player' && e.source.id === id)))""", viewer_id, timeout_ms=10_000)
-        self.frames(page, 20)
+        # The imported bow figure's release clip starts at the zone's answer and passes the wind-up's 0.31 s about 20
+        # frames later: sample 40, so the accepted shot's check is not a race (#1863). A refusal plays no release.
+        self.frames(page, 40)
         return page.evaluate("() => ({pressedAt: window.__pressedAt, samples: window.__windup.slice()})")
 
     @staticmethod
@@ -654,12 +702,15 @@ class OnlineAcceptance(unittest.TestCase):
           };
           requestAnimationFrame(record);
         }""")
-        self.walk_online_waypoints([page], [(-1550,2000),(-3350,2000),(-3350,1800),(-8450,1800),(-8450,1376)])
+        # 15 m from the den, out of its wolf's reach but within Aimed Shot's 30 m, and the shots aimed beside it: the
+        # zone accepts them without the wolf answering, whose blows would cut the wind-up's clips (#1863).
+        self.walk_online_waypoints([page], WOLF_WOODS + [(-6950, 1700)])
         self.wait_for(page, "window.__valeDebug.projectedUnits().some(e => e.kind === 'creature' && e.id === 108)")
         # Standing idle again: one whole-body clip, no strike or wind-up layered over it.
         settled = "() => { const layers = window.__valeDebug.viewerAnimation()?.layers ?? []; return layers.length === 1 && layers[0].mask === 'all' && layers[0].clip.startsWith('Idle'); }"
         cooling = "() => window.__valeDebug.worldSource().latestProjection().cooldowns.some(c => c.ability === 5)"
         page.evaluate("window.__valeDebug.worldSource().sendCommand({kind:'select-target',target:{kind:'creature',id:108}})")
+        self.ready_for_wolf(page, beside_degrees=30)
         self.wait_for(page, "() => window.__valeDebug.worldSource().latestProjection().viewer.target?.id === 108")
         runs = {}
         for delay in (0, 150):
@@ -671,7 +722,8 @@ class OnlineAcceptance(unittest.TestCase):
             self.assertIn("ability-used", events, f"the zone accepts the shot at {delay} ms: {events}")
             self.assertTrue(wound, f"the press winds up before the zone answers at {delay} ms")
             self.assertTrue(any(layer["clip"] in wound and layer["time"] > 0.31 for sample in after for layer in (sample["animation"] or {}).get("layers", [])),
-                            f"the accepted shot continues past the wind-up at {delay} ms")
+                            f"the accepted shot continues past the wind-up at {delay} ms: wound {wound}, answered after {answered_ms} ms, then "
+                            f"{[[(layer['clip'], round(layer['time'], 2)) for layer in (sample['animation'] or {}).get('layers', []) if layer['mask'] == 'upper'] for sample in after[:12]]}")
             # Aimed Shot's 6 s cooldown is still running: the zone refuses the next one.
             self.wait_for(page, settled, timeout_ms=10_000)
             self.assertTrue(page.evaluate(cooling), f"the cooldown still runs for the refusal at {delay} ms")
@@ -706,6 +758,10 @@ class OnlineAcceptance(unittest.TestCase):
             self.wait_for(page, f"{door} === true")
         self.frames(watcher, 20)
         watcher.screenshot(path=str(ARTIFACTS / "door-watcher-open.png"))
+        # A leaf stays put for DOOR_COOLDOWN_TICKS (1.5 s) after it moves; a GPU page's 20 frames are far shorter,
+        # and the zone refused the close as DoorBusy (#1863). Close once the cooldown has passed.
+        opened = self.projection(opener)["tick"]
+        self.wait_for(opener, "tick => window.__valeDebug.projection().tick >= tick", opened + 2 * TICK_HZ)
         opener.keyboard.press("e")
         for page in (opener, watcher):
             self.wait_for(page, f"{door} === false")
