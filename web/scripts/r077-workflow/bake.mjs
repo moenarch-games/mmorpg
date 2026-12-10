@@ -57,7 +57,7 @@ export function compileDocument(text, tools) {
     }
     readR077NodeData(node.kind, node.data ?? {}, parameters);
   }
-  return { file, graph };
+  return { file: { ...file, document }, graph };
 }
 
 export async function bake(config, tools, author, { file, graph }, id, onEvent = () => {}) {
