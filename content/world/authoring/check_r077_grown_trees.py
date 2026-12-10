@@ -31,8 +31,6 @@ def check_grown_trees(scene, report, region, obstacles, public):
     names = {name for name in scene.nodes if name.startswith("Grown ")}
     if not entries and not names:
         return None
-    if public is None:
-        raise ValueError("Checking grown trees requires --public to verify published transforms")
     by_variant = defaultdict(list)
     for item in entries:
         model = item["model"]
@@ -64,7 +62,7 @@ def check_grown_trees(scene, report, region, obstacles, public):
         expected = [scene._transform({"translation": item["position"],
                     "rotation": [0, np.sin(item["yaw"] / 2), 0, np.cos(item["yaw"] / 2)],
                     "scale": item["scale"]}) for item in items]
-        leaves = _source_leaves(scene, Path(public) / path)
+        leaves = _source_leaves(scene, Path(public) / path) if public is not None else None
         children = [scene.doc["nodes"][i] for i in wrapper.get("children", [])]
         points = [[] for _ in items]
         if children and all(child.get("name") == "Placement" for child in children):
@@ -81,16 +79,17 @@ def check_grown_trees(scene, report, region, obstacles, public):
                             points[i].append(xyz @ world[:3, :3].T + world[:3, 3])
         else:
             baked = [(node, world) for node, world in scene._named_branch(name) if "mesh" in node]
-            if len(baked) != len(leaves):
+            if not baked or (leaves is not None and len(baked) != len(leaves)):
                 raise ValueError(f"{name} has an unexpected model hierarchy")
-            for (node, world), source in zip(baked, leaves):
+            for index, (node, world) in enumerate(baked):
+                source = leaves[index] if leaves is not None else None
                 matrices = [world @ m for m in scene._instances(node)]
                 if len(matrices) != len(items):
                     raise ValueError(f"{name} instance count differs")
                 vertices = np.concatenate([scene._values(p["attributes"]["POSITION"], 3)
                                            for p in scene.doc["meshes"][node["mesh"]]["primitives"]])
                 for i, matrix in enumerate(matrices):
-                    if not np.allclose(matrix, expected[i] @ source, rtol=0, atol=1e-4):
+                    if source is not None and not np.allclose(matrix, expected[i] @ source, rtol=0, atol=1e-4):
                         raise ValueError(f"{name} instance transform differs")
                     points[i].append(vertices @ matrix[:3, :3].T + matrix[:3, 3])
         for parts in points:
@@ -103,4 +102,6 @@ def check_grown_trees(scene, report, region, obstacles, public):
     reported = {key: value for key, value in report["scene"]["treesByType"].items() if key.startswith("Grown ")}
     if dict(counts) != reported:
         raise ValueError("Grown tree counts disagree with receipt")
+    if public is None:
+        return f"Checked {len(entries)} grown tree instance counts and baked crown clearances."
     return f"Checked {len(entries)} grown trees, their published transforms and baked crown clearances."

@@ -56,6 +56,18 @@ class GrownTreesCheck(unittest.TestCase):
     def test_receipt_matches_scene(self):
         self.assertIn("1 grown trees", self.check())
 
+    def test_bare_mode_checks_geometry_and_counts_without_published_bundle(self):
+        def check():
+            return check_grown_trees(self.scene, self.report, self.region, self.obstacles, None)
+        self.assertIn("instance counts and baked crown clearances", check())
+        self.scene.vertices[1, 0] = 12
+        with self.assertRaisesRegex(ValueError, "protected surface"):
+            check()
+        self.scene.vertices[1, 0] = 1
+        self.report["scene"]["treesByType"]["Grown oak"] = 2
+        with self.assertRaisesRegex(ValueError, "counts"):
+            check()
+
     def test_transform_and_source_corruption_fail(self):
         self.scene.matrix[0, 3] = 2
         with self.assertRaisesRegex(ValueError, "transform"):
