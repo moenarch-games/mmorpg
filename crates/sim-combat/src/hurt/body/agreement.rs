@@ -8,7 +8,7 @@ use super::{BodyAgreement, ClipFit, StrikeAgreement, Worst};
 use crate::melee::{StrikeVariant, WeaponFamily};
 
 /// The fingerprint of the models, clips, tables, manifest and heights this was measured from.
-pub const INPUTS: &str = "454f7c34c7d104176bc3d1c7";
+pub const INPUTS: &str = "bf05d902e4227fe769fce20e";
 
 /// Every beast template: its plan, name and box height (cm).
 #[rustfmt::skip]
@@ -51,10 +51,10 @@ pub const BODIES: &[BodyAgreement] = &[
         fits: &[
         ClipFit { clip: "idle", p95: Worst { value: 3, at: "t+0 loop Idle @137" }, max: Worst { value: 11, at: "t+12 loop Idle @149" }, outside: Worst { value: 17, at: "t+0 loop Idle @137" }, part: BodyPart::Arm },
         ClipFit { clip: "run", p95: Worst { value: 3, at: "t+16 loop Run(Forward) @153" }, max: Worst { value: 11, at: "t+20 loop Run(Forward) @157" }, outside: Worst { value: 22, at: "t+20 loop Run(Forward) @157" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-First", p95: Worst { value: 3, at: "t+35 strike First @35" }, max: Worst { value: 12, at: "t+34 strike First @34" }, outside: Worst { value: 20, at: "t+17 strike First @17" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-First", p95: Worst { value: 3, at: "t+35 strike First @35" }, max: Worst { value: 12, at: "t+34 strike First @34" }, outside: Worst { value: 20, at: "t+22 strike First @22" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Second", p95: Worst { value: 3, at: "t+46 strike Second @46" }, max: Worst { value: 12, at: "t+38 strike Second @38" }, outside: Worst { value: 21, at: "t+1 strike Second @1" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Finisher", p95: Worst { value: 8, at: "t+47 strike Finisher @47" }, max: Worst { value: 13, at: "t+47 strike Finisher @47" }, outside: Worst { value: 91, at: "t+47 strike Finisher @47" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+40 strike Running @40" }, max: Worst { value: 11, at: "t+37 strike Running @37" }, outside: Worst { value: 23, at: "t+7 strike Running @7" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+40 strike Running @40" }, max: Worst { value: 11, at: "t+37 strike Running @37" }, outside: Worst { value: 22, at: "t+8 strike Running @8" }, part: BodyPart::Arm },
         ],
     },
     BodyAgreement {
@@ -71,8 +71,8 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "idle", p95: Worst { value: 3, at: "t+6 loop Idle @143" }, max: Worst { value: 11, at: "t+12 loop Idle @149" }, outside: Worst { value: 16, at: "t+9 loop Idle @146" }, part: BodyPart::Arm },
         ClipFit { clip: "run", p95: Worst { value: 3, at: "t+16 loop Run(Forward) @153" }, max: Worst { value: 11, at: "t+20 loop Run(Forward) @157" }, outside: Worst { value: 25, at: "t+2 loop Run(Forward) @139" }, part: BodyPart::Arm },
         ClipFit { clip: "walk", p95: Worst { value: 3, at: "t+25 loop Walk(Forward) @162" }, max: Worst { value: 11, at: "t+38 loop Walk(Forward) @175" }, outside: Worst { value: 28, at: "t+40 loop Walk(Forward) @177" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-First", p95: Worst { value: 10, at: "t+10 strike First @10" }, max: Worst { value: 15, at: "t+11 strike First @11" }, outside: Worst { value: 78, at: "t+11 strike First @11" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-Second", p95: Worst { value: 7, at: "t+1 strike Second @1" }, max: Worst { value: 12, at: "t+2 strike Second @2" }, outside: Worst { value: 67, at: "t+1 strike Second @1" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-First", p95: Worst { value: 9, at: "t+10 strike First @10" }, max: Worst { value: 15, at: "t+11 strike First @11" }, outside: Worst { value: 78, at: "t+11 strike First @11" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-Second", p95: Worst { value: 7, at: "t+10 strike Second @10" }, max: Worst { value: 12, at: "t+2 strike Second @2" }, outside: Worst { value: 64, at: "t+11 strike Second @11" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Finisher", p95: Worst { value: 12, at: "t+19 strike Finisher @19" }, max: Worst { value: 20, at: "t+53 strike Finisher @53" }, outside: Worst { value: 100, at: "t+19 strike Finisher @19" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+39 strike Running @39" }, max: Worst { value: 11, at: "t+6 strike Running @6" }, outside: Worst { value: 30, at: "t+40 strike Running @40" }, part: BodyPart::Arm },
         ClipFit { clip: "roll", p95: Worst { value: 3, at: "t+87 Roll @87" }, max: Worst { value: 11, at: "t+132 loop Idle @224" }, outside: Worst { value: 32, at: "t+54 Roll @54" }, part: BodyPart::Arm },
@@ -99,9 +99,9 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "run", p95: Worst { value: 3, at: "t+16 loop Run(Forward) @153" }, max: Worst { value: 11, at: "t+20 loop Run(Forward) @157" }, outside: Worst { value: 25, at: "t+2 loop Run(Forward) @139" }, part: BodyPart::Arm },
         ClipFit { clip: "walk", p95: Worst { value: 3, at: "t+25 loop Walk(Forward) @162" }, max: Worst { value: 11, at: "t+38 loop Walk(Forward) @175" }, outside: Worst { value: 28, at: "t+40 loop Walk(Forward) @177" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-First", p95: Worst { value: 6, at: "t+19 strike First @19" }, max: Worst { value: 13, at: "t+19 strike First @19" }, outside: Worst { value: 51, at: "t+20 strike First @20" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-Second", p95: Worst { value: 8, at: "t+20 strike Second @20" }, max: Worst { value: 14, at: "t+20 strike Second @20" }, outside: Worst { value: 82, at: "t+52 strike Second @52" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-Finisher", p95: Worst { value: 7, at: "t+25 strike Finisher @25" }, max: Worst { value: 16, at: "t+23 strike Finisher @23" }, outside: Worst { value: 46, at: "t+25 strike Finisher @25" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+24 strike Running @24" }, max: Worst { value: 11, at: "t+45 strike Running @45" }, outside: Worst { value: 22, at: "t+8 strike Running @8" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-Second", p95: Worst { value: 8, at: "t+19 strike Second @19" }, max: Worst { value: 14, at: "t+20 strike Second @20" }, outside: Worst { value: 82, at: "t+52 strike Second @52" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-Finisher", p95: Worst { value: 7, at: "t+25 strike Finisher @25" }, max: Worst { value: 16, at: "t+23 strike Finisher @23" }, outside: Worst { value: 48, at: "t+28 strike Finisher @28" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+23 strike Running @23" }, max: Worst { value: 11, at: "t+45 strike Running @45" }, outside: Worst { value: 22, at: "t+8 strike Running @8" }, part: BodyPart::Arm },
         ],
     },
     BodyAgreement {
@@ -121,7 +121,7 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "strike-First", p95: Worst { value: 4, at: "t+13 strike First @13" }, max: Worst { value: 12, at: "t+22 strike First @22" }, outside: Worst { value: 68, at: "t+13 strike First @13" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Second", p95: Worst { value: 5, at: "t+13 strike Second @13" }, max: Worst { value: 12, at: "t+32 strike Second @32" }, outside: Worst { value: 69, at: "t+13 strike Second @13" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Finisher", p95: Worst { value: 5, at: "t+11 strike Finisher @11" }, max: Worst { value: 13, at: "t+11 strike Finisher @11" }, outside: Worst { value: 40, at: "t+11 strike Finisher @11" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+40 strike Running @40" }, max: Worst { value: 11, at: "t+35 strike Running @35" }, outside: Worst { value: 22, at: "t+8 strike Running @8" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+40 strike Running @40" }, max: Worst { value: 11, at: "t+35 strike Running @35" }, outside: Worst { value: 23, at: "t+13 strike Running @13" }, part: BodyPart::Arm },
         ],
     },
     BodyAgreement {
@@ -160,7 +160,7 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "walk", p95: Worst { value: 3, at: "t+24 loop Walk(Forward) @161" }, max: Worst { value: 11, at: "t+38 loop Walk(Forward) @175" }, outside: Worst { value: 26, at: "t+15 loop Walk(Forward) @152" }, part: BodyPart::Leg },
         ClipFit { clip: "strike-First", p95: Worst { value: 8, at: "t+16 strike First @16" }, max: Worst { value: 13, at: "t+16 strike First @16" }, outside: Worst { value: 72, at: "t+43 strike First @43" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Second", p95: Worst { value: 8, at: "t+16 strike Second @16" }, max: Worst { value: 13, at: "t+16 strike Second @16" }, outside: Worst { value: 73, at: "t+43 strike Second @43" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-Finisher", p95: Worst { value: 7, at: "t+22 strike Finisher @22" }, max: Worst { value: 14, at: "t+16 strike Finisher @16" }, outside: Worst { value: 34, at: "t+53 strike Finisher @53" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-Finisher", p95: Worst { value: 7, at: "t+22 strike Finisher @22" }, max: Worst { value: 14, at: "t+16 strike Finisher @16" }, outside: Worst { value: 35, at: "t+53 strike Finisher @53" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+19 strike Running @19" }, max: Worst { value: 11, at: "t+27 strike Running @27" }, outside: Worst { value: 21, at: "t+16 strike Running @16" }, part: BodyPart::Arm },
         ],
     },
@@ -178,8 +178,8 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "idle", p95: Worst { value: 3, at: "t+0 loop Idle @137" }, max: Worst { value: 11, at: "t+12 loop Idle @149" }, outside: Worst { value: 17, at: "t+0 loop Idle @137" }, part: BodyPart::Arm },
         ClipFit { clip: "run", p95: Worst { value: 3, at: "t+16 loop Run(Forward) @153" }, max: Worst { value: 11, at: "t+20 loop Run(Forward) @157" }, outside: Worst { value: 22, at: "t+20 loop Run(Forward) @157" }, part: BodyPart::Arm },
         ClipFit { clip: "walk", p95: Worst { value: 3, at: "t+37 loop Walk(Forward) @174" }, max: Worst { value: 11, at: "t+38 loop Walk(Forward) @175" }, outside: Worst { value: 29, at: "t+36 loop Walk(Forward) @173" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-First", p95: Worst { value: 4, at: "t+59 strike First @59" }, max: Worst { value: 12, at: "t+38 strike First @38" }, outside: Worst { value: 45, at: "t+59 strike First @59" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-Second", p95: Worst { value: 4, at: "t+59 strike Second @59" }, max: Worst { value: 12, at: "t+38 strike Second @38" }, outside: Worst { value: 47, at: "t+59 strike Second @59" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-First", p95: Worst { value: 4, at: "t+59 strike First @59" }, max: Worst { value: 12, at: "t+38 strike First @38" }, outside: Worst { value: 49, at: "t+59 strike First @59" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-Second", p95: Worst { value: 4, at: "t+59 strike Second @59" }, max: Worst { value: 12, at: "t+38 strike Second @38" }, outside: Worst { value: 44, at: "t+59 strike Second @59" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Finisher", p95: Worst { value: 9, at: "t+59 strike Finisher @59" }, max: Worst { value: 13, at: "t+59 strike Finisher @59" }, outside: Worst { value: 86, at: "t+59 strike Finisher @59" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+40 strike Running @40" }, max: Worst { value: 11, at: "t+31 strike Running @31" }, outside: Worst { value: 24, at: "t+29 strike Running @29" }, part: BodyPart::Arm },
         ],
@@ -201,7 +201,7 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "strike-First", p95: Worst { value: 7, at: "t+91 strike First @91" }, max: Worst { value: 15, at: "t+91 strike First @91" }, outside: Worst { value: 73, at: "t+91 strike First @91" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Second", p95: Worst { value: 8, at: "t+80 strike Second @80" }, max: Worst { value: 14, at: "t+79 strike Second @79" }, outside: Worst { value: 92, at: "t+79 strike Second @79" }, part: BodyPart::Arm },
         ClipFit { clip: "strike-Finisher", p95: Worst { value: 6, at: "t+95 strike Finisher @95" }, max: Worst { value: 14, at: "t+95 strike Finisher @95" }, outside: Worst { value: 54, at: "t+94 strike Finisher @94" }, part: BodyPart::Arm },
-        ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+3 strike Running @3" }, max: Worst { value: 11, at: "t+56 strike Running @56" }, outside: Worst { value: 26, at: "t+36 strike Running @36" }, part: BodyPart::Arm },
+        ClipFit { clip: "strike-Running", p95: Worst { value: 3, at: "t+3 strike Running @3" }, max: Worst { value: 11, at: "t+56 strike Running @56" }, outside: Worst { value: 29, at: "t+59 strike Running @59" }, part: BodyPart::Arm },
         ],
     },
     BodyAgreement {
@@ -602,14 +602,14 @@ pub const BODIES: &[BodyAgreement] = &[
 /// Every basic strike the clients draw a weapon for.
 #[rustfmt::skip]
 pub const STRIKES: &[StrikeAgreement] = &[
-    StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::First, clip: "Unarmed_Jab", gaps: [Some(2), Some(2), Some(3), Some(3), Some(2), Some(2), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::First, clip: "Unarmed_Jab", gaps: [Some(3), Some(2), Some(3), Some(3), Some(2), Some(2), Some(3)] },
     StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::Second, clip: "Unarmed_Cross", gaps: [Some(2), Some(2), Some(3), Some(2), Some(2), Some(3), Some(3)] },
     StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::Finisher, clip: "Unarmed_Hook", gaps: [Some(3), Some(3), Some(3), Some(2), Some(2), Some(3), Some(2)] },
     StrikeAgreement { family: WeaponFamily::Unarmed, variant: StrikeVariant::Running, clip: "Unarmed_Run_Strike", gaps: [None, None, None, None, None, None, None] },
     StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::First, clip: "Sword_Arc_A", gaps: [Some(17), Some(4), Some(4), Some(3), Some(2), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::Second, clip: "Sword_Arc_B", gaps: [Some(23), Some(3), Some(3), Some(2), Some(2), Some(2), Some(3)] },
+    StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::Second, clip: "Sword_Arc_B", gaps: [Some(15), Some(3), Some(3), Some(2), Some(2), Some(2), Some(3)] },
     StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::Finisher, clip: "Sword_Arc_Finisher", gaps: [Some(4), Some(4), Some(4), Some(3), Some(2), Some(2), Some(2)] },
-    StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::Running, clip: "Sword_Arc_Run", gaps: [Some(3), Some(4), Some(3), Some(3), Some(2), Some(2), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::Sword, variant: StrikeVariant::Running, clip: "Sword_Arc_Run", gaps: [Some(3), Some(4), Some(3), Some(3), Some(2), Some(3), Some(2)] },
     StrikeAgreement { family: WeaponFamily::Mace, variant: StrikeVariant::First, clip: "Mace_Swing_A", gaps: [Some(3), Some(3), Some(3), Some(3), Some(2), Some(2), Some(2)] },
     StrikeAgreement { family: WeaponFamily::Mace, variant: StrikeVariant::Second, clip: "Mace_Swing_B", gaps: [Some(3), Some(3), Some(2), Some(2), Some(2), Some(2), Some(2)] },
     StrikeAgreement { family: WeaponFamily::Mace, variant: StrikeVariant::Finisher, clip: "Mace_Swing_C", gaps: [Some(3), Some(3), Some(3), Some(2), Some(2), Some(2), Some(2)] },
@@ -630,7 +630,7 @@ pub const STRIKES: &[StrikeAgreement] = &[
     StrikeAgreement { family: WeaponFamily::Bow, variant: StrikeVariant::Second, clip: "Bow_Bash_A", gaps: [Some(3), Some(3), Some(3), Some(3), Some(3), Some(3), Some(3)] },
     StrikeAgreement { family: WeaponFamily::Bow, variant: StrikeVariant::Finisher, clip: "Bow_Bash_B", gaps: [Some(3), Some(3), Some(3), Some(3), Some(3), Some(3), Some(3)] },
     StrikeAgreement { family: WeaponFamily::Bow, variant: StrikeVariant::Running, clip: "Bow_Run_Strike", gaps: [Some(3), Some(3), Some(3), Some(3), Some(3), Some(3), Some(3)] },
-    StrikeAgreement { family: WeaponFamily::TwoHanded, variant: StrikeVariant::First, clip: "TwoHand_Swing_A", gaps: [Some(3), Some(2), Some(2), Some(2), Some(2), Some(2), Some(2)] },
+    StrikeAgreement { family: WeaponFamily::TwoHanded, variant: StrikeVariant::First, clip: "TwoHand_Swing_A", gaps: [Some(3), Some(3), Some(2), Some(2), Some(2), Some(2), Some(2)] },
     StrikeAgreement { family: WeaponFamily::TwoHanded, variant: StrikeVariant::Second, clip: "TwoHand_Swing_B", gaps: [Some(3), Some(2), Some(2), Some(2), Some(2), Some(2), Some(2)] },
     StrikeAgreement { family: WeaponFamily::TwoHanded, variant: StrikeVariant::Finisher, clip: "TwoHand_Swing_C", gaps: [Some(4), Some(3), Some(2), Some(2), Some(2), Some(2), Some(2)] },
     StrikeAgreement { family: WeaponFamily::TwoHanded, variant: StrikeVariant::Running, clip: "TwoHand_Run_Strike", gaps: [Some(3), Some(3), Some(3), Some(2), Some(3), Some(2), Some(2)] },
