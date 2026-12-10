@@ -92,8 +92,21 @@ class WoodlandTests(unittest.TestCase):
         emitted = {(str(path), tuple(row[:3])) for path, _, rows in scene.batches for row in rows}
         self.assertTrue(all((item["path"], tuple(item["position"])) in emitted for item in grown))
         def transforms(batches):
-            return sorted(tuple(row) for _, name, rows in batches if not name.startswith("Understory ") for row in rows)
-        self.assertEqual(transforms(baseline), transforms(scene.batches))
+            return {tuple(row[:3]): (name, row) for _, name, rows in batches
+                    if not name.startswith("Understory ") for row in rows}
+        original, replaced = transforms(baseline), transforms(scene.batches)
+        self.assertEqual(original.keys(), replaced.keys())
+        for position, (name, row) in replaced.items():
+            old_name, old = original[position]
+            if name.startswith("Grown "):
+                self.assertEqual(row[:5], old[:5])  # position, yaw and horizontal scale
+                self.assertEqual(row[4:], [old[4]] * 3)
+            else:
+                self.assertEqual((name, row), (old_name, old))
+        for item in grown:
+            _, row = replaced[tuple(item["position"])]
+            self.assertEqual(item["yaw"], row[3])
+            self.assertEqual(item["scale"], row[4:])
         replay, replay_receipt = TreePlacements(), []
         scatter_woodland(replay, *self.args, np.random.default_rng(70), self.clearings,
                          grown_trees=replay_receipt)

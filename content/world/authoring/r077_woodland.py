@@ -329,7 +329,9 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
                         variant = GROWN_VARIANTS[digest[1] % len(GROWN_VARIANTS)]
                 if variant is not None:
                     keep[i] = False
-                    grown[variant, "default" if point in stand else "lod1"].append((row.copy(), point in stand))
+                    specimen = row.copy()
+                    specimen[5] = specimen[4]
+                    grown[variant, "default" if point in stand else "lod1"].append((specimen, point in stand))
         values = values[keep]
         if not len(values):
             continue
