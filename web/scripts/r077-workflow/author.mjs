@@ -1,43 +1,21 @@
-import { readFile, readdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
-import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-// The same built checkout supplies the canvas, inspector, persistence and React
-// peers. Keep those authoring packages out of the shipped game client.
+// The studio owns the workbench; R077 supplies only its catalog and presentation.
 export async function buildAuthor(config) {
-  const require = createRequire(join(config.editor, 'package.json'));
-  const entry = join(import.meta.dir, 'editor.tsx');
-  const bundle = await Bun.build({
-    entrypoints: [entry], target: 'browser', minify: true, metafile: true,
-    define: { 'process.env.NODE_ENV': JSON.stringify('production'), __dirname: JSON.stringify('/studio'), __filename: JSON.stringify('/studio/editor.js') },
-    plugins: [{ name: 'regional-workbench', setup(build) {
-      build.onResolve({ filter: /^@moritzbrantner\/workflow-editor\/(core|react|persistence)$/ },
-        ({ path }) => ({ path: join(config.editor, 'dist', path.split('/').pop() + '.js') }));
-      build.onResolve({ filter: /^(react|react-dom)(\/.*)?$/ }, ({ path }) => ({ path: require.resolve(path) }));
-    } }],
+  const { buildAuthor: buildStudioAuthor } = await import(pathToFileURL(join(config.studio, 'src', 'author.mjs')).href);
+  return buildStudioAuthor({
+    editor: config.editor,
+    catalog: join(import.meta.dir, 'studio-catalog.ts'),
+    project: {
+      title: 'r077 regional workflow', graphLabel: 'Regional workflow graph',
+      catalogName: 'r077', saveName: 'r077.workflow.json',
+      hostedHint: 'Select a node to edit its settings, then bake the district.',
+      offlineHint: 'Select a node to edit its settings. Save the workflow to bake it in the local r077 studio.',
+      restored: 'Restored completed regional candidate.', building: 'Baking and verifying the regional candidate…',
+      built: 'Verified regional candidate built.', buildFailed: 'The regional bake failed. Review the run events.',
+      buildAction: 'Bake district', buildingAction: 'Baking…', viewerAction: 'Open regional viewer',
+      offlineAction: 'Download offline district',
+    },
   });
-  const js = bundle.outputs.find(output => output.kind === 'entry-point');
-  if (!bundle.success || !js) throw new Error(bundle.logs.join('\n'));
-  const cssDir = join(config.editor, 'examples/workbench/dist/assets');
-  const cssFiles = (await readdir(cssDir).catch(() => [])).filter(path => path.endsWith('.css')).sort();
-  if (!cssFiles.length) throw new Error('Build the Workflow Editor stylesheet with bun run example:build in ' + config.editor);
-  const css = (await Promise.all(cssFiles.map(name => readFile(join(cssDir, name), 'utf8')))).join('\n');
-  const html = await readFile(join(import.meta.dir, 'editor.html'), 'utf8');
-  const packages = new Set([config.editor]);
-  for (const input of Object.keys(bundle.metafile.inputs)) {
-    const path = resolve(input);
-    const match = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(path);
-    if (match) packages.add(match[1]);
-  }
-  const notices = [];
-  for (const dir of [...packages].sort()) {
-    const files = (await readdir(dir)).filter(name => /^(license|copying|notice)(?:$|[.-])|^thirdpartynotice/i.test(name)).sort();
-    for (const name of files) notices.push(await readFile(join(dir, name), 'utf8'));
-  }
-  const inline = source => source.replace(/<\/script/gi, '<\\/script');
-  const script = inline(await js.text());
-  const licenses = inline(notices.join('\n\n'));
-  return file => html.replace('<style>', () => '<style>' + css + '</style><style>')
-    .replace('<!-- workflow-data -->', () => JSON.stringify(file).replaceAll('<', '\\u003c'))
-    .replace('<!-- application -->', () => '<script type="module">' + script + '</script><script type="text/plain" id="third-party-licenses">' + licenses + '</script>');
 }
