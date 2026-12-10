@@ -67,7 +67,9 @@ def serve(args, requests, responses):
                            "hamlet": scene.get("hamlet"), "sha256": result["sha256"], "treeInstances": scene["treeInstances"],
                            "understoryInstances": scene["understoryInstances"],
                            "vergePatchesByAsset": scene["vergePatchesByAsset"],
-                           "meadowPatches": sum(scene["vergePatchesByAsset"].values())}
+                           "grassSamplesBySpecies": scene["grassSamplesBySpecies"],
+                           "grassFieldTiles": scene["grassFieldTiles"],
+                           "flowerPatches": sum(scene["vergePatchesByAsset"].values())}
             else:
                 raise ValueError("Unknown r077 workflow stage")
             response = {"ok": True, "metrics": metrics}

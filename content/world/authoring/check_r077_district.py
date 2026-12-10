@@ -15,7 +15,7 @@ import struct
 import numpy as np
 import shapely
 
-from check_r077_foliage import check_meadow, foliage_clearances
+from check_r077_foliage import check_grass_field, check_meadow, foliage_clearances
 from check_r077_shrubs import check_shrubs
 from check_r077_hamlet import check_hamlet
 from check_r077_models import accessor_values, check_published_models
@@ -329,7 +329,7 @@ def main():
 
     try:
         report = load("candidate.json")
-        expected = {"region.glb", "region.png", "track-fit.png", "terrain.json", "tracks.json", "district.json"}
+        expected = {"region.glb", "region.png", "track-fit.png", "terrain.json", "tracks.json", "district.json", "grass-field.json"}
         require(set(report["sha256"]) == expected, "Manifest does not describe the complete district")
         for name, hexdigest in report["sha256"].items():
             actual = hashlib.sha256((directory / name).read_bytes()).hexdigest()
@@ -347,6 +347,7 @@ def main():
             print(hamlet)
         region, obstacles = foliage_clearances(scene, district, terrain, tracks, report["scene"].get("hamlet", {}))
         print(check_meadow(scene, report, region, obstacles))
+        print(check_grass_field(load("grass-field.json"), report, terrain["terrain"], region, obstacles))
         shrubs = check_shrubs(scene, report, region, obstacles)
         if shrubs:
             print(shrubs)

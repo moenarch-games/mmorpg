@@ -338,7 +338,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         (stage / "terrain.json").write_text(prepared.terrain_text, encoding="utf-8", newline="\n")
         (stage / "tracks.json").write_text(json.dumps(prepared.tracks, allow_nan=False) + "\n")
         report["sha256"] = {name: hashlib.sha256((stage / name).read_bytes()).hexdigest()
-                            for name in ("region.glb", "region.png", "track-fit.png", "tracks.json", "terrain.json", "district.json")}
+                            for name in ("region.glb", "region.png", "track-fit.png", "tracks.json", "terrain.json",
+                                         "district.json", "grass-field.json")}
         (stage / "candidate.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
         for name in (*report["sha256"], "candidate.json"):
             (stage / name).replace(out / name)

@@ -1,5 +1,6 @@
-"""Measure regional ground cover from the finished glTF instance transforms."""
+"""Verify regional grass fields and finished glTF flower footprints from exported data."""
 
+from base64 import b64decode
 from collections import Counter
 
 import numpy as np
@@ -36,26 +37,24 @@ def groundcover_instances(scene, name):
 def check_meadow(scene, report, region, obstacles):
     settings = report.get("parameters", {})
     grass = settings.get("groundcover", {})
-    mix = grass.get("grassMix", "habitat")
     scale = grass.get("grassPatchScale", 1.0)
     counts = Counter()
+    for node in scene.doc["nodes"]:
+        source = node.get("extras", {}).get("publishedScene", "")
+        if "greyhaven-meadow.kit.grass-" in source:
+            raise ValueError("Legacy grass mesh in the regional GLB")
     for name in scene.nodes:
         if not name.startswith("Meadow verge / "):
             continue
         key = name.split(" / ")[1]
         source = scene.doc["nodes"][scene.nodes[name]].get("extras", {}).get("publishedScene", "")
-        if source.split("/")[-2:] != [key, "lod1.gltf"]:
-            raise ValueError(f"{name} has a different published asset")
-        family = key.removeprefix("greyhaven-meadow.kit.")
-        flower = family.startswith("flowers-")
-        if flower and not grass.get("flowersEnabled", True):
+        if not key.startswith("greyhaven-meadow.kit.flowers-") or source.split("/")[-2:] != [key, "lod1.gltf"]:
+            raise ValueError(f"{name} has a different published flower asset")
+        if not grass.get("flowersEnabled", True):
             raise ValueError("Flower geometry remains in a grass-only workflow")
-        if not flower and mix != "habitat" and family != "grass-" + ("clump" if mix == "clumps" else mix):
-            raise ValueError(f"Meadow species {key} disagrees with {mix} mix")
-        low, high = (0.8, 1.2) if flower else (0.65, 1.1)
         for matrix, hull in groundcover_instances(scene, name):
             lengths = np.linalg.norm(matrix[:3, :3], axis=0)
-            if np.any(lengths < low * scale - 0.0001) or np.any(lengths > high * scale + 0.0001):
+            if np.any(lengths < 0.8 * scale - 0.0001) or np.any(lengths > 1.2 * scale + 0.0001):
                 raise ValueError(f"{name} scale disagrees with the grass workflow")
             if not region.covers(hull) or len(obstacles.query(hull, predicate="intersects")):
                 raise ValueError(f"{name} intersects a protected surface")
@@ -63,4 +62,78 @@ def check_meadow(scene, report, region, obstacles):
     if (dict(counts) != report["scene"]["vergePatchesByAsset"] or counts.total() > settings.get("meadowBudget", 3200)
             or (grass.get("grassDensity") == 0 and counts)):
         raise ValueError("Rendered meadow geometry disagrees with its budget or placement counts")
-    return f"Checked {counts.total()} meadow footprints, instance scales and source families."
+    return f"Checked {counts.total()} flower footprints, instance scales and source families."
+
+
+def terrain_heights(x, z, origin, step, centres, corners):
+    """Sample each terrain fan along rays from its centre to its four boundary edges."""
+    u, v = [np.clip((coordinate - start) / step, 0, count)
+            for coordinate, start, count in zip((x, z), origin, centres.shape[::-1])]
+    c = np.minimum(u.astype(int), centres.shape[1] - 1)
+    r = np.minimum(v.astype(int), centres.shape[0] - 1)
+    dx, dz = 2 * (u - c) - 1, 2 * (v - r) - 1
+    radius = np.maximum(abs(dx), abs(dz))
+    divisor = np.where(radius == 0, 1, radius)
+    east, south = (1 + dx / divisor) / 2, (1 + dz / divisor) / 2
+    north_edge = corners[r, c] * (1 - east) + corners[r, c + 1] * east
+    south_edge = corners[r + 1, c] * (1 - east) + corners[r + 1, c + 1] * east
+    perimeter = north_edge * (1 - south) + south_edge * south
+    return (centres[r, c] * (1 - radius) + perimeter * radius) / 100
+
+
+def check_grass_field(field, report, terrain, region, obstacles):
+    species = ["short", "tall", "clump", "dry"]
+    settings = report["parameters"]
+    grass = settings.get("groundcover", {})
+    if (field["version"] != 1 or field["species"] != species
+            or field["patchScale"] != grass.get("grassPatchScale", 1.0)):
+        raise ValueError("Grass field has the wrong format, species order or patch scale")
+    sources = report["scene"]["grassSamplesBySpecies"]
+    flowers = sum(report["scene"]["vergePatchesByAsset"].values())
+    if (set(sources) - set(species) or any(type(n) is not int or n <= 0 for n in sources.values())
+            or sum(sources.values()) + flowers > settings.get("meadowBudget", 3200)
+            or (grass.get("grassDensity") == 0 and (sources or flowers))):
+        raise ValueError("Grass field source counts disagree with its workflow budget")
+    mix = grass.get("grassMix", "habitat")
+    if mix != "habitat" and set(sources) - {"clump" if mix == "clumps" else mix}:
+        raise ValueError("Grass field sources disagree with its species mix")
+    step = terrain["step"] / 100
+    origin = np.asarray(terrain["origin"]) / 100 - step / 2
+    centres = np.asarray(terrain["heights"])
+    corners = np.asarray(terrain["cornerHeights"])
+    size = 10
+    local = np.linspace(0, size, 21)
+    tiles = {}
+    painted = set()
+    for tile in field["tiles"]:
+        location = (np.array([tile["x"], tile["z"]]) - origin) / size
+        c, r = np.rint(location).astype(int)
+        if (not np.allclose(location, (c, r), atol=1e-6, rtol=0) or (c, r) in tiles
+                or not (0 <= r * size < centres.shape[0] * step and 0 <= c * size < centres.shape[1] * step)
+                or tile["size"] != size or tile["samples"] != 21):
+            raise ValueError("Unexpected grass tile position, size or sample count")
+        height = np.frombuffer(b64decode(tile["heights"], validate=True), dtype="<f4").reshape(21, 21)
+        cover = np.frombuffer(b64decode(tile["coverage"], validate=True), dtype=np.uint8).reshape(21, 21, 4)
+        x, z = np.meshgrid(tile["x"] + local, tile["z"] + local)
+        expected = terrain_heights(x, z, origin, step, centres, corners)
+        if not np.allclose(height, expected, rtol=0, atol=0.006):
+            raise ValueError("Grass field height departs from exported terrain")
+        active = np.any(cover, axis=-1)
+        if not active.any():
+            raise ValueError("Empty grass tile")
+        painted.update(species[i] for i in np.flatnonzero(np.any(cover, axis=(0, 1))))
+        x, z = x[active], z[active]
+        if not shapely.contains_xy(region, x, z).all() or obstacles.query(shapely.points(x, z), predicate="intersects").size:
+            raise ValueError("Grass field intersects a protected surface")
+        tiles[c, r] = cover
+    for (c, r), cover in tiles.items():
+        for key, edge, opposite in [((c - 1, r), cover[:, 0], np.s_[:, -1]),
+                                    ((c + 1, r), cover[:, -1], np.s_[:, 0]),
+                                    ((c, r - 1), cover[0], np.s_[-1]),
+                                    ((c, r + 1), cover[-1], np.s_[0])]:
+            neighbour = tiles.get(key)
+            if np.any(edge != (neighbour[opposite] if neighbour is not None else 0)):
+                raise ValueError("Grass coverage differs across a tile edge")
+    if painted - set(sources) or len(tiles) != report["scene"]["grassFieldTiles"]:
+        raise ValueError("Grass field channels or tile count disagree with the receipt")
+    return f"Checked {len(tiles)} grass tiles against exported terrain and clearances for {sum(sources.values())} source samples."

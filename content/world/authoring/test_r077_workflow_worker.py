@@ -17,7 +17,8 @@ class WorkflowWorkerTests(unittest.TestCase):
         args = SimpleNamespace(out=Path("protocol-artifacts"), public=base, asset_tooling=Path("asset-tooling"))
         terrain = SimpleNamespace(metrics=lambda: {"terrainSha256": "digest"})
         published = {"sha256": {"region.glb": "scene"},
-                     "scene": {"treeInstances": 15, "understoryInstances": 8, "vergePatchesByAsset": {"grass": 3}}}
+                     "scene": {"treeInstances": 15, "understoryInstances": 8, "vergePatchesByAsset": {"flowers-white": 1},
+                               "grassSamplesBySpecies": {"short": 2}, "grassFieldTiles": 1}}
         layout = {"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5}
         dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": str(overlay)}
         requests = [dress, layout, dress, {**layout, "reliefAmplitude": 9}, dress]
@@ -28,7 +29,8 @@ class WorkflowWorkerTests(unittest.TestCase):
         responses = [json.loads(line) for line in response_lines.getvalue().splitlines()]
         self.assertEqual([False, True, True, False, False], [row["ok"] for row in responses])
         self.assertEqual(responses[1]["metrics"]["terrainSha256"], "digest")
-        self.assertEqual(responses[2]["metrics"]["meadowPatches"], 3)
+        self.assertEqual(responses[2]["metrics"]["flowerPatches"], 1)
+        self.assertEqual(responses[2]["metrics"]["grassSamplesBySpecies"], {"short": 2})
         prepare.assert_called_once_with(77, 0.5, base)
         publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3,
                                         hamlet_size=0, woodland_density=100, shrub_budget=0,
