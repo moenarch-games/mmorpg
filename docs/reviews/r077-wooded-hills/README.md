@@ -42,6 +42,8 @@ Turn on **Furnish the houses** in **Plan the hamlet** with **Timber planks** sel
 
 Change **Furniture seed** to rearrange the interiors independently of the house seed. Zero inherits the house seed, including in older workflows. The furnishing fitter reads the same floor, doors and windows for every furniture seed.
 
+For a plank table, connect **Make a plank table** to **Cottage table recipe** on the furnished hamlet. Set its length, width, timber seed and optional woven runner. The table comes from Asset Tooling, and the fitter measures the resulting mesh before placing the furnishings. **Furniture seed** still controls placement. The checked 1.48 × 0.72 m table fits the gabled house and longhouse. Rebuilding the district from the earlier furnished run rebuilt one archive, the table, and reused the other eight. [Configurable Greyhaven furniture producer](https://github.com/moritzbrantner/asset-tooling/pull/1094)
+
 ![The original furnishing layout and furniture seed 37 from the same gabled-house camera](furniture-variation.jpg)
 
 The verifier measures the actual exported meshes against the floor and tests access using an independent 5 cm walking grid. In the furnished stepped hamlet the eight new props fit the existing houses. The house locations, structural part transforms, floor geometry, routes, terrain and grass retained their previous results.
@@ -192,6 +194,8 @@ In the default two-house hamlet the bake produced 2,978 grass source patches acr
 On the furnished relief-2 workflow, a 220 m reach upgrades 91 old-growth trees and an 800 m reach upgrades 182 of 191. The 800 m export retains all 13,851 stem transforms and the same terrain, route, grass and house files. The instanced canopy triangle count before culling rises by 3.2%. [Published old-growth assets](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/greyhaven-old-growth.md)
 
 **Forest-floor patch budget** replaces the legacy ferns with habitat-dependent groups of ferns, bracken, bluebells, wood anemones, mushrooms and leaf litter from Asset Tooling's Greyhaven kit. The fitter uses existing tree stems, slope, rainfall and distance from trails. It keeps whole patches out of the tracks, the meadow and nearby works, and tilts leaf litter to the ground. A value of 0 uses **Fern density**. The [Wooded ridges with forest floor workflow](woodland-floor.workflow.json) places 1,200 patches alongside tracks on the relief-2 terrain. [Greyhaven forest-floor producer](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/greyhaven-forest-floor.md)
+
+The fitter alternates between 32 m route sectors as it spends the forest-floor budget. In the furnished relief-2 district, the same 1,200 instances reached 114 sectors, up from 111. The busiest sector fell from 36 to 33 instances. This comparison assigns every plant to the nearest point on the exported trail network.
 
 ![A matched woodland view with legacy ferns on the left and the published forest-floor kit on the right](forest-floor.jpg)
 

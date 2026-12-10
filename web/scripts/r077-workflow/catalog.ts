@@ -14,7 +14,7 @@ export const r077StageKinds = [
 ] as const;
 const dressToolIds = ["hamlet", "woodland", "groundcover", "hayMeadow"] as const;
 export const r077ToolKinds = dressToolIds.map((id) => `r077.${id}` as const);
-export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.garden", "r077.growth", "r077.shrubGrowth", "r077.number"] as const;
+export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.garden", "r077.growth", "r077.shrubGrowth", "r077.furniture", "r077.number"] as const;
 export type R077NodeKind = (typeof r077NodeKinds)[number];
 
 const grassMixOptions = [
@@ -72,6 +72,7 @@ export type R077NodeData = {
   "r077.hayMeadow": { hayMeadow: boolean; haystacks: number; meadowSize: number; mownPercent: number };
   "r077.growth": { seedOffset: number; branchAngleMultiplier: number };
   "r077.shrubGrowth": { seedOffset: number; spreadMultiplier: number };
+  "r077.furniture": { length: number; width: number; seed: number; runner: boolean };
   "r077.hamlet": {
     houseForm: (typeof houseForms)[number]["value"];
     houseFloor: (typeof houseFloors)[number]["value"];
@@ -145,6 +146,7 @@ const defaults: R077NodeData = {
   "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
+  "r077.furniture": { length: 1.4, width: 0.72, seed: 1402, runner: false },
   "r077.hamlet": { houseForm: "mixed", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
@@ -170,6 +172,8 @@ const maxHaystacks = 5;
 const minMeadowSize = 0.8;
 const maxMeadowSize = 1.4;
 const maxHamletSize = 3;
+const tableLengthRange = { min: 1, max: 2.6 };
+const tableWidthRange = { min: 0.6, max: 1.2 };
 const maxWoodlandDensity = 150;
 const maxShrubBudget = 400;
 const maxSettlementTreeBudget = 16;
@@ -190,6 +194,7 @@ const artifacts = {
   assets: "Prepared assets",
   growth: "Tree growth settings",
   shrubGrowth: "Shrub growth settings",
+  furniture: "Cottage table recipe",
   candidate: "Baked district",
   verified: "Verified district",
   viewer: "Regional viewer",
@@ -221,6 +226,7 @@ const quarryDepthInput = inputNumber("quarryCutDepth", "Quarry cut depth");
 const growthInput: WorkflowEditorPort = { ...port("growth"), optional: true, cardinality: { min: 0, max: 1 } };
 
 const shrubGrowthInput: WorkflowEditorPort = { ...port("shrubGrowth"), optional: true, cardinality: { min: 0, max: 1 } };
+const cottageTableInput: WorkflowEditorPort = { ...port("furniture"), optional: true, cardinality: { min: 0, max: 1 } };
 
 const optionalDressTools: WorkflowEditorPort[] = dressToolIds.map((id) => ({
   ...port(id),
@@ -399,6 +405,23 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
       numberField("cropSeed", cropSeedInput.label, defaults["r077.garden"].cropSeed, maxSeed, "Vary the crops in each bed while keeping the fitted bed positions."),
     ],
   },
+  "r077.furniture": {
+    id: "r077.furniture",
+    kind: "r077.furniture",
+    label: "Make a plank table",
+    category: "Asset tools",
+    data: defaults["r077.furniture"],
+    inputs: [inputNumber("length", "Table length (m)"), inputNumber("width", "Table width (m)"), inputNumber("seed", "Timber seed")],
+    outputs: [port("furniture")],
+    inspectorFields: [
+      numberField("length", "Table length (m)", defaults["r077.furniture"].length, tableLengthRange.max,
+        "The cottage fitter checks floor clearance around the resulting mesh.", tableLengthRange.min),
+      numberField("width", "Table width (m)", defaults["r077.furniture"].width, tableWidthRange.max,
+        "Measure across the planks.", tableWidthRange.min),
+      numberField("seed", "Timber seed", defaults["r077.furniture"].seed, maxSeed, "Vary plank edges and joinery."),
+      booleanField("runner", "Woven runner", defaults["r077.furniture"].runner),
+    ],
+  },
   "r077.hayMeadow": {
     id: "r077.hayMeadow",
     kind: "r077.hayMeadow",
@@ -420,7 +443,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     label: "Plan the hamlet",
     category: "District tools",
     data: defaults["r077.hamlet"],
-    inputs: [],
+    inputs: [cottageTableInput],
     outputs: [port("hamlet")],
     inspectorFields: [
       numberField(
@@ -621,9 +644,9 @@ export function upgradeR077WorkflowDocument<EdgeData>(
       }
       return node;
     }
-    if (node.kind === "r077.hayMeadow" || node.kind === "r077.garden" || node.kind === "r077.terrain") {
+    if (node.kind === "r077.hayMeadow" || node.kind === "r077.garden" || node.kind === "r077.terrain" || node.kind === "r077.hamlet") {
       const currentPort = node.kind === "r077.terrain" ? quarryDepthInput
-        : node.kind === "r077.hayMeadow" ? mownAreaInput : cropSeedInput;
+        : node.kind === "r077.hayMeadow" ? mownAreaInput : node.kind === "r077.hamlet" ? cottageTableInput : cropSeedInput;
       const inputs = node.inputs ?? [];
       return inputs.some((input) => input.id === currentPort.id)
         ? node
@@ -707,6 +730,12 @@ const decoders: {
   "r077.shrubGrowth": (data) => ({
     seedOffset: numberValue(data.seedOffset, "Shrub growth seed offset", 10000, true, -10000),
     spreadMultiplier: numberValue(data.spreadMultiplier, "Spread multiplier", 1.35, false, 0.75),
+  }),
+  "r077.furniture": (data) => ({
+    length: numberValue(data.length, "Table length", tableLengthRange.max, false, tableLengthRange.min),
+    width: numberValue(data.width, "Table width", tableWidthRange.max, false, tableWidthRange.min),
+    seed: numberValue(data.seed, "Timber seed", maxSeed, true),
+    runner: booleanValue(data.runner, "Woven runner"),
   }),
   "r077.garden": (data) => ({
     bedPairs: numberValue(data.bedPairs, "Bed pairs", 3, true),

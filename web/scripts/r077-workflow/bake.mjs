@@ -57,6 +57,10 @@ export function compileDocument(text, tools) {
       }
     }
     const resolved = readR077NodeData(node.kind, node.data ?? {}, parameters);
+    if (node.kind === 'r077.hamlet' && (!resolved.hamletSize || !resolved.furnishHouses) &&
+        document.edges.some(edge => edge.targetNodeId === node.id && edge.targetPortId === 'furniture')) {
+      throw new Error('A cottage table needs at least one furnished hamlet house');
+    }
     if (node.kind === 'r077.garden') {
       const feed = document.edges.find(edge => edge.targetNodeId === node.id && edge.targetPortId === 'hamlet');
       const hamlet = nodes.get(feed?.sourceNodeId);
@@ -104,6 +108,11 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
         } else if (kind === 'r077.garden') {
           port = 'hamlet';
           value = { ...inputs.hamlet, ...(data.bedPairs > 0 && { gardenBeds: 2 * data.bedPairs, gardenCropSeed: data.cropSeed }) };
+        } else if (kind === 'r077.hamlet') {
+          port = 'hamlet';
+          value = { kind, ...data, ...(inputs.furniture && { cottageTable: readR077NodeData('r077.furniture', inputs.furniture.settings) }) };
+        } else if (kind === 'r077.furniture') {
+          port = 'furniture'; value = { kind, settings: data };
         } else if ([...r077ToolKinds, 'r077.growth', 'r077.shrubGrowth'].includes(kind)) {
           port = kind.slice('r077.'.length);
           value = { kind, ...data };
@@ -123,8 +132,9 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
           for (const toolKind of r077ToolKinds) {
             const input = toolKind.slice('r077.'.length);
             if (inputs[input]) {
-              const { kind: planKind, gardenBeds, gardenCropSeed, ...settings } = inputs[input];
+              const { kind: planKind, gardenBeds, gardenCropSeed, cottageTable, ...settings } = inputs[input];
               if (gardenBeds) Object.assign(parameters, { kitchenGarden: true, gardenBeds, gardenCropSeed });
+              if (cottageTable) Object.assign(parameters, { cottageTable });
               const plan = readR077NodeData(planKind, settings);
               if (planKind !== 'r077.hayMeadow' || plan.hayMeadow) {
                 Object.assign(parameters, plan);

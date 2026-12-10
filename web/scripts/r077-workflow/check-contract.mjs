@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { readR077NodeData } from './catalog.ts';
+import { readR077NodeData, r077NodeTemplates } from './catalog.ts';
 import { compileDocument, loadWorkflowTools } from './bake.mjs';
 import { assetProducts, candidateProducts } from './native.mjs';
 
@@ -106,6 +106,25 @@ assert.throws(() => readR077NodeData('r077.hamlet', { houseFloor: 'earth', furni
 assert.equal(readR077NodeData('r077.hamlet', {}).furnitureSeed, 0);
 assert.equal(readR077NodeData('r077.hamlet', { furnitureSeed: 8372 }).furnitureSeed, 8372);
 assert.throws(() => readR077NodeData('r077.hamlet', { furnitureSeed: -1 }), /Furniture seed/);
+assert.deepEqual(readR077NodeData('r077.furniture', { runner: true }, { length: 1.65 }),
+  { length: 1.65, width: 0.72, seed: 1402, runner: true });
+assert.throws(() => readR077NodeData('r077.furniture', { width: 0.4 }), /Table width/);
+assert.throws(() => readR077NodeData('r077.furniture', { seed: 2.5 }), /Timber seed/);
+assert.throws(() => readR077NodeData('r077.furniture', { runner: 'true' }), /Woven runner/);
+function addTable(doc, furnishHouses) {
+  const hamlet = doc.nodes.find(node => node.kind === 'r077.hamlet');
+  Object.assign(hamlet.data, { furnishHouses, houseFloor: 'planks' });
+  const table = r077NodeTemplates.find(node => node.kind === 'r077.furniture');
+  const { kind, label, inputs, outputs, data } = table;
+  doc.nodes.push({ id: 'table', kind, label, inputs, outputs, data, x: 12, y: 1200 });
+  doc.edges.push({ id: 'table-to-hamlet', sourceNodeId: 'table', sourcePortId: 'furniture',
+    targetNodeId: hamlet.id, targetPortId: 'furniture' });
+}
+const furnished = compileWith(doc => addTable(doc, true));
+assert.ok(furnished.graph.edges.some(edge => edge.id === 'table-to-hamlet'));
+assert.throws(() => compileWith(doc => addTable(doc, false)), /at least one furnished hamlet house/);
+assert.ok(compileWith(() => {}).file.document.nodes.find(node => node.kind === 'r077.hamlet').inputs
+  .some(port => port.id === 'furniture' && port.optional));
 assert.equal(readR077NodeData('r077.hamlet', {}).houseEntry, 'flush');
 assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'family' }).houseEntry, 'family');
 assert.equal(readR077NodeData('r077.hamlet', { houseEntry: 'recessed' }).houseEntry, 'recessed');
