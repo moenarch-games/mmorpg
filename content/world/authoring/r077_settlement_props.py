@@ -2,6 +2,8 @@
 
 from r077_parameters import settlement_prop_source
 
+COTTAGE_FURNITURE = ("bed", "table", "chair", "chest")
+
 
 def settlement_prop_model(prop, source="published"):
     family = "settlement.props"

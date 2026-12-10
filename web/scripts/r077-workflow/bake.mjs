@@ -135,8 +135,9 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
             publicRoot = floors.publicRoot;
             supportingAssets = floors.sources;
           }
-          if (parameters.kitchenGarden || parameters.hayMeadow) {
-            const props = await prepareSettlementProps(config, stage, publicRoot, onEvent, parameters);
+          const furnishHouses = parameters.hamletSize > 0 && parameters.furnishHouses;
+          if (parameters.kitchenGarden || parameters.hayMeadow || furnishHouses) {
+            const props = await prepareSettlementProps(config, stage, publicRoot, onEvent, { ...parameters, furnishHouses });
             publicRoot = props.publicRoot;
             supportingAssets = { ...supportingAssets, ...props.sources };
             if (parameters.kitchenGarden) parameters.gardenBedSource = 'rebuilt';

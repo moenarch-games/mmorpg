@@ -8,6 +8,7 @@ import shapely
 
 from check_r077_floors import FloorTerrain, check_house_floor
 from check_r077_foundations import check_house_foundations, same_footing_family
+from check_r077_furnish import COTTAGE_SCENES, check_house_furniture
 from r077_house import (DEFAULT_HOUSE_SEED, FLOOR_TILE, HOUSE_FOUNDATIONS, PORCH_PREFIX, door_open_angle, house_parts, house_requests,
                         plan_houses, resolved_house_entry, select_house_forms)
 
@@ -255,6 +256,12 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                                                            hut=int(parameters.get("includeHut", True))):
         raise ValueError("Incorrect hamlet building mix")
     houses = [s for s in structures if s["kind"] == "house"]
+    furnished = parameters.get("furnishHouses", False)
+    if type(furnished) is not bool or any(
+        sum(part["path"] in COTTAGE_SCENES.values() for part in house["parts"]) != (len(COTTAGE_SCENES) if furnished else 0)
+        for house in houses
+    ):
+        raise ValueError("Hamlet furnishings disagree with the saved settlement plan")
     foundation = parameters.get("houseFoundation", "stock")
     stepped = foundation == "stepped"
     if foundation not in HOUSE_FOUNDATIONS or any(("foundations" in house) != stepped for house in houses):
@@ -290,7 +297,7 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                 saved_leaf, = [part for part in house["parts"] if "/outpost.kit.door/" in part["path"]]
                 leaf, = [part for part in planned if "/outpost.kit.door/" in part["path"]]
                 leaf["yaw"] = saved_leaf["yaw"]
-            saved = house["parts"]
+            saved = [part for part in house["parts"] if part["path"] not in COTTAGE_SCENES.values()]
             if (len(planned) != len(saved) or any(
                 actual["name"] != wanted["name"]
                 or (actual["path"] != wanted["path"]
@@ -327,6 +334,7 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     ground = vertical_hits(atlas_ground) if attachment == "side-porch" else None
     terrain_index = FloorTerrain(atlas_ground) if floor == "planks" or stepped else None
     foundation_count = 0
+    furniture_count = 0
     for item in objects:
         name = item["node"]
         triangles = scene.triangles(name)
@@ -357,6 +365,8 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                         check_house_floor(scene, item, hinges[0], walls, terrain_index, vertical_hits)
                     if stepped:
                         foundation_count += check_house_foundations(scene, item, terrain_index)
+                    if furnished:
+                        furniture_count += check_house_furniture(scene, item, hinges[0])
                     if item.get("houseEntry") == "recessed":
                         check_recessed_entry(item, triangles, hinges[0], walls, walking_surface, vertical_hits)
             for route in hamlet["paths"]:
@@ -369,5 +379,6 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
         " Verified the covered metre to the inset threshold." if recesses else "")
     floors = f" Verified {len(houses)} plank floor meshes and their terrain openings." if floor == "planks" else ""
     foundations = f" Verified terrain contact for {foundation_count} stepped stone footings." if stepped else ""
+    furniture = f" Verified floor contact and reachable use points for {furniture_count} cottage furnishings." if furnished else ""
     return (f"Checked {len(structures)} roadside structures and {len(hamlet['fences'])} fence sections. "
-            f"Connected approaches reach a {grade:.2f}% maximum grade." + entries + floors + foundations)
+            f"Connected approaches reach a {grade:.2f}% maximum grade." + entries + floors + foundations + furniture)

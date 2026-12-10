@@ -10,6 +10,7 @@ import numpy as np
 import shapely
 
 from r077_glb import Scene
+from r077_settlement_props import COTTAGE_FURNITURE, settlement_prop_model
 from r077_town import _rotation, _world
 
 KIT = "buildings/outpost.kit"
@@ -153,22 +154,50 @@ def house_parts(planned, open_angle):
     return parts, (door[0], door[2] if "entry" in plan else door[2] + 0.22), np.asarray(walls)
 
 
+def measure_part(public, source, cache):
+    if source not in cache:
+        import trimesh
+        from trimesh.resolvers import ZipResolver
+
+        path = Path(public) / source
+        doc = json.loads(path.read_text())
+        resources = {entry["uri"]: (path.parent / entry["uri"]).read_bytes() for entry in doc["buffers"]}
+        mesh = trimesh.load_scene(path, resolver=ZipResolver(resources), skip_materials=True,
+                                  process=False).to_mesh()
+        cache[source] = (shapely.MultiPoint(mesh.vertices[:, [0, 2]]).convex_hull, mesh.bounds[0, 1])
+    return cache[source]
+
+
+def furnish_cottage(public, parts, floor, seed, cache):
+    """Fit the reviewed cottage assets to the actual floor and structural openings."""
+    from r077_furnish import fit_cottage_furniture
+
+    sources = {kind: settlement_prop_model(kind, "rebuilt") for kind in COTTAGE_FURNITURE}
+    measured = {kind: measure_part(public, path, cache) for kind, path in sources.items()}
+    leaf, = [part for part in parts if "/outpost.kit.door/" in part["path"]]
+    leaf_outline, _ = measure_part(public, leaf["path"], cache)
+    leaf_radius = np.linalg.norm(np.asarray(leaf_outline.exterior.coords), axis=1).max()
+    hinge = np.asarray(leaf["position"])[[0, 2]]
+    sweep = shapely.Point(hinge).buffer(leaf_radius + 0.02, quad_segs=16)
+    windows = [np.asarray(part["position"])[[0, 2]] for part in parts if "/outpost.kit.wall-window/" in part["path"]]
+    threshold = np.asarray(floor["threshold"])[[0, 2]]
+    furniture = fit_cottage_furniture(shapely.Polygon(floor["outline"]), threshold, sweep, windows,
+                                      {kind: hull for kind, (hull, _) in measured.items()}, seed)
+    fitted = []
+    for row in furniture:
+        kind = row["asset"]
+        x, z = row["position"]
+        y = float(floor["top"] - measured[kind][1])
+        fitted.append({"name": f"furniture-{kind}", "path": sources[kind], "position": [x, y, z],
+                       "yaw": row["yaw"], "access": row["access"]})
+    return [*parts, *fitted]
+
+
 def measure_parts(public, parts, scale, cache):
     """Measure separate body and porch hulls plus the porch's supports and headroom."""
-    import trimesh
-    from trimesh.resolvers import ZipResolver
-
     body, porch, roofs, footings, eaves = [], [], [], [], []
     for part in parts:
-        source = part["path"]
-        if source not in cache:
-            path = Path(public) / source
-            doc = json.loads(path.read_text())
-            resources = {entry["uri"]: (path.parent / entry["uri"]).read_bytes() for entry in doc["buffers"]}
-            mesh = trimesh.load_scene(path, resolver=ZipResolver(resources), skip_materials=True,
-                                      process=False).to_mesh()
-            cache[source] = (shapely.MultiPoint(mesh.vertices[:, [0, 2]]).convex_hull, mesh.bounds[0, 1])
-        hull, bottom = cache[source]
+        hull, bottom = measure_part(public, part["path"], cache)
         x, y, z = part["position"]
         part_scale = np.asarray(part.get("scale", [1, 1, 1]))
         local = np.asarray(hull.exterior.coords) * part_scale[[0, 2]]
