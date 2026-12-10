@@ -6,7 +6,7 @@ from math import cos, dist, sin
 import numpy as np
 import shapely
 
-from r077_house import DEFAULT_HOUSE_SEED, house_parts, select_house_forms
+from r077_house import DEFAULT_HOUSE_SEED, door_open_angle, house_parts, house_requests, plan_houses, select_house_forms
 
 
 def check_access(hamlet, tracks):
@@ -96,7 +96,7 @@ def _check_house_parts(scene, root, item, expected):
             raise ValueError(f"{label} has a misplaced building module: {part['name']}")
 
 
-def check_hamlet(scene, report, district, terrain, tracks, vertical_hits):
+def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_tooling, public):
     hamlet = report["scene"].get("hamlet")
     parameters = report.get("parameters", {})
     requested = parameters.get("hamletSize", 0)
@@ -115,8 +115,16 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits):
     forms = select_house_forms(parameters.get("houseForm", "mixed"), seed, requested)
     if [house.get("houseForm") for house in houses] != forms:
         raise ValueError("Hamlet house forms disagree with the saved settlement plan")
-    expected = {house["node"]: house_parts(form, seed, i)
-                for i, (form, house) in enumerate(zip(forms, houses), 1)}
+    if "houseRoof" in parameters:
+        plans = plan_houses(asset_tooling, house_requests(parameters.get("houseForm", "mixed"), seed, requested,
+                                                           parameters["houseRoof"]))
+        expected = {house["node"]: house_parts(plan, door_open_angle(public)) for house, plan in zip(houses, plans)}
+    else:
+        # Legacy candidates contain their original replayable parts and predate the planner.
+        expected = {house["node"]: (house["parts"], None, np.asarray([
+            [part["position"][0], part["position"][2]] for part in house["parts"]
+            if "foundation" in part["path"] and "chimney" not in part["path"]
+        ])) for house in houses}
     grade = check_access(hamlet, tracks)
     support = vertical_hits(scene.triangles(hamlet["trackNode"])).support_error(hamlet["paths"])
     if support > 0.15:

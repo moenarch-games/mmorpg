@@ -2173,6 +2173,7 @@ def main() -> int:
     s.add_argument("--relief-amplitude", type=relief_amplitude, default=DEFAULT_RELIEF_AMPLITUDE,
                    help="scale regional height changes (0 restores the pre-relief surface, default %(default)s)")
     s.add_argument("--house-form", choices=("mixed", "cottage", "longhouse", "gabled"), default="mixed")
+    s.add_argument("--house-roof", choices=("family", "shingle", "slate"), default="family")
     s.add_argument("--house-seed", type=int, default=1402, help="seed for modular house forms and openings")
     s.add_argument("--grown-trees", action="store_true", help="use oak and beech from the staged Greyhaven trees kit")
     s.add_argument("--hamlet-size", type=hamlet_size, default=0, help="additional roadside houses (0–3), with working outbuildings")
