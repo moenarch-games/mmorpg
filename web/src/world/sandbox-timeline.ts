@@ -240,7 +240,20 @@ export class SandboxTimeline {
       this.#inspector, this.#summary, node("details", {}, node("summary", {}, "Markers"), this.#legend));
     window.addEventListener("keydown", (event) => this.#key(event), { capture: true });
     parent.append(this.#root);
+    this.#followTopbar(parent.ownerDocument);
     this.#fillSaved();
+  }
+
+  /**
+   * Keeps the bar below the world's top bar, whose height changes as its toolbar wraps (a review scenario adds a row):
+   * its bottom edge, re-measured only when it resizes, is the bar's `--topbar-bottom`.
+   */
+  #followTopbar(document: Document): void {
+    const topbar = document.querySelector<HTMLElement>(".topbar");
+    if (!topbar || typeof ResizeObserver === "undefined") { return; }
+    new ResizeObserver(() => {
+      this.#root.style.setProperty("--topbar-bottom", `${Math.ceil(topbar.getBoundingClientRect().bottom)}px`);
+    }).observe(topbar);
   }
 
   /** The fight being played back, if any. */
