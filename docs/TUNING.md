@@ -41,6 +41,22 @@ keeps the instant walk unless it names a feel (`ZoneContent::with_movement_feel`
 report (`cargo run -p mmorpg-client-model --example feel-report`, [reviews/game-feel](reviews/game-feel/README.md))
 to see what it changes.
 
+### Feel panel (#1763)
+
+F6 opens every knob of `content/feel/movement.json` and `content/feel/combat.json` in one panel
+(`mmorpg_client_model::feel_panel`, modelled on shooter's F7 handling panel). Each change edits the file's own
+text, is checked by the same loaders and plays live (`mmorpg_core::set_live_feel`): the presentation (body turn,
+camera follow, hit-stop, hit feedback, hit sounds) at once, and the zone knobs (marked ●: walk, roll, queue window,
+melee forgiveness) in every zone the client hosts itself from its next tick (`ZoneSimulation::retune`; the content
+revision follows). A refused value shows the loader's error and keeps the last good one; Revert plays the files again.
+
+- **Browser:** in `bun run dev`, or any build with `?feel`, while the page hosts the world (the local world and
+  scenarios such as the combat sandbox; never online, whose zone keeps its host's feel). "Save as preset" posts the
+  two files to the dev server (`/__mmorpg/feel`, which writes only them), and the tuning loop then reloads on them.
+- **Native (debug builds):** the presentation knobs play at once. Host World runs its zone in its own durable
+  process, whose saves recover only under the content revision it was built with, so its zone knobs reach it on
+  the next build: "Save as preset" writes the files into the checkout for that.
+
 Geometry, layout and art files (`design.json`, `terrain.json`, `areas.json`, `landscape.json`, `dressing/`,
 `paint/`, collision, …) are not part of the loop: they feed terrain, colliders and the scenery other modules derive,
 so a change to them needs a rebuild. So does a new or renamed file in a tuning directory: each loader lists its
@@ -101,8 +117,8 @@ refused or migrated as it always is.
   default WebGL2 renderer reads the installed set.
 - The combat feel (`content/feel/combat.json`, #1764): the queue window and the basic strike's forgiveness are
   authoritative and bind the authored zones' content revision; the hit-stop, hit feedback and hit sounds' weights
-  are presentation only (the WebGPU world keeps the compiled-in ones, as it keeps the abilities). A feel panel that
-  edits them live follows the movement feel's (#1763). `docs/reviews/game-feel/combat.md` measures them.
+  are presentation only (the WebGPU world keeps the compiled-in ones, as it keeps the abilities). The feel panel
+  edits them live (below). `docs/reviews/game-feel/combat.md` measures them.
 - The native client keeps compiled-in content: rebuild it after an edit (`cargo run -p mmorpg-client`), and use
   `check-content` first for a fast check. Network hosts never take edited content.
 

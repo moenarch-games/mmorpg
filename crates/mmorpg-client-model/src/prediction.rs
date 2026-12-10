@@ -114,6 +114,8 @@ pub struct PredictedMovement {
     combat: Option<SoloCombat>,
     /// Predicted ability starts (#1764), with solo combat.
     starts: Option<AbilityStarts>,
+    /// Follows a dev feel panel's live tuning (#1763).
+    live: bool,
 }
 
 const fn is_movement(command: ZoneCommand) -> bool {
@@ -138,6 +140,7 @@ impl PredictedMovement {
             local: 0,
             combat: None,
             starts: None,
+            live: false,
         })
     }
 
@@ -177,6 +180,7 @@ impl PredictedMovement {
     /// # Errors
     /// Fails when the private zone does.
     pub fn step(&mut self) -> Result<(), ZoneError> {
+        self.retune_live();
         self.local += 1;
         self.predictor.step()?;
         if let Some(combat) = &mut self.combat {
@@ -223,6 +227,7 @@ impl PredictedMovement {
         facing: u16,
         footing: mmorpg_core::Footing,
     ) -> Result<u64, ZoneError> {
+        self.retune_live();
         self.predictor
             .reset(tick, centre, velocity, facing, footing)?;
         self.predictor.stop();
@@ -278,6 +283,28 @@ impl PredictedMovement {
             snapshot.viewer.footing,
         )
         .map(|_| ())
+    }
+
+    /// Follows a dev feel panel's live tuning from now on (#1763, [`mmorpg_core::live_tuning`]):
+    /// for a prediction of an authored zone the client hosts itself, which retunes to it at the
+    /// same tick boundary. Nothing changes while no panel tunes.
+    pub fn follow_live_tuning(&mut self) {
+        self.live = true;
+        self.retune_live();
+    }
+
+    fn retune_live(&mut self) {
+        if !self.live {
+            return;
+        }
+        let Some((walk, rules)) = mmorpg_core::live_tuning() else {
+            return;
+        };
+        if self.predictor.retune(walk, rules).unwrap_or(false)
+            && let Some(starts) = self.starts.as_mut()
+        {
+            starts.set_window(rules.queue_window_ticks);
+        }
     }
 
     /// Enables solo combat for a content-verified ordinary hosted session.

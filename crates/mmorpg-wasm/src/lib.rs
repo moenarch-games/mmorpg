@@ -2992,3 +2992,77 @@ mod placed_kit_tests {
         assert_eq!(mixed_derivations::of_presented_zone(), 1);
     }
 }
+
+/// The dev feel panel's model (#1763, `mmorpg_client_model::feel_panel`): every movement and
+/// combat feel knob, edited in the tuning files' own text and applied live to this module's
+/// local zones, prediction and presentation.
+#[wasm_bindgen]
+pub struct FeelPanel(mmorpg_client_model::feel_panel::FeelPanel);
+
+#[wasm_bindgen]
+impl FeelPanel {
+    /// The panel over the feel files the game runs.
+    #[wasm_bindgen(constructor)]
+    #[must_use]
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> FeelPanel {
+        Self(mmorpg_client_model::feel_panel::FeelPanel::default())
+    }
+
+    /// Every knob as JSON `[{id, group, label, unit, min, max, step, authoritative, value}]`.
+    #[must_use]
+    pub fn knobs(&self) -> String {
+        let knobs: Vec<_> = mmorpg_client_model::feel_panel::KNOBS
+            .iter()
+            .map(|knob| {
+                serde_json::json!({
+                    "id": knob.id,
+                    "group": knob.group,
+                    "label": knob.label,
+                    "unit": knob.unit,
+                    "min": knob.min,
+                    "max": knob.max,
+                    "step": knob.step,
+                    "authoritative": knob.authoritative,
+                    "value": self.0.value(knob),
+                })
+            })
+            .collect();
+        serde_json::Value::Array(knobs).to_string()
+    }
+
+    /// Sets knob `id` (snapped into its bounds) and plays the feel live; the error the loaders
+    /// found, or an empty string.
+    #[must_use]
+    pub fn set(&mut self, id: &str, value: f64) -> String {
+        self.0.set(id, value).err().unwrap_or_default()
+    }
+
+    /// Back to the saved files.
+    pub fn revert(&mut self) {
+        self.0.revert();
+    }
+
+    /// Whether the panel differs from the saved files.
+    #[must_use]
+    pub fn edited(&self) -> bool {
+        self.0.edited()
+    }
+
+    /// The tuning files a save writes, as JSON `{"feel/movement.json": text, "feel/combat.json": text}`.
+    #[must_use]
+    pub fn texts(&self) -> String {
+        use mmorpg_client_model::feel_panel::FeelFile;
+        let (movement, combat) = self.0.texts();
+        serde_json::json!({
+            FeelFile::Movement.path(): movement,
+            FeelFile::Combat.path(): combat,
+        })
+        .to_string()
+    }
+
+    /// The texts were written as the tuning files.
+    pub fn saved(&mut self) {
+        self.0.saved();
+    }
+}

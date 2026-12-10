@@ -69,8 +69,9 @@ pub struct OrbitCamera {
     distance: f64,
     target_distance: f64,
     framing: [f64; 3],
-    /// The movement feel's follow (#1763): how the view's pivot trails the body.
-    follow: mmorpg_core::CameraFeel,
+    /// The follow a tool fixed ([`Self::set_follow`]); without one the movement feel's (#1763),
+    /// read each frame so a dev feel panel's live tuning reaches the camera at once.
+    follow: Option<mmorpg_core::CameraFeel>,
     /// Where the pivot trails the body by (#1763), metres; `None` before the first focus.
     lag: Option<[f64; 3]>,
     /// The last focus [`Self::track`] followed.
@@ -90,7 +91,7 @@ impl Default for OrbitCamera {
             distance: START_DISTANCE_METRES,
             target_distance: START_DISTANCE_METRES,
             framing: [0.; 3],
-            follow: mmorpg_core::movement_feel().camera,
+            follow: None,
             lag: None,
             followed: None,
             reduced: false,
@@ -200,7 +201,9 @@ impl OrbitCamera {
     /// largest lag, snaps across a jump of over 3 m (a teleport) and stays on the body under
     /// reduced motion.
     fn follow_body(&mut self, focus: [f64; 3], dt: f64) {
-        let follow = self.follow;
+        let follow = self
+            .follow
+            .unwrap_or_else(|| mmorpg_core::movement_feel().camera);
         let previous = self.followed.replace(focus);
         let (Some(previous), Some(lag)) = (previous, self.lag) else {
             self.lag = Some([0.; 3]);
@@ -233,9 +236,9 @@ impl OrbitCamera {
         self.lag = Some(gap);
     }
 
-    /// Replaces the follow (#1763): the feel report's and the dev feel panel's.
+    /// Fixes the follow (#1763), as the feel report does; the camera then ignores live tuning.
     pub fn set_follow(&mut self, follow: mmorpg_core::CameraFeel) {
-        self.follow = follow;
+        self.follow = Some(follow);
     }
 
     /// How far the view's pivot trails the body now, in metres (#1763).

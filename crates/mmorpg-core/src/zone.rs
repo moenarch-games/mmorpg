@@ -788,6 +788,30 @@ impl ZoneSimulation {
         self.content.movement_feel()
     }
 
+    /// Plays on with players moving by `walk` and fighting by `rules` from the next tick (#1763):
+    /// a dev feel panel's live tuning, for a client's own local zone and its predictor, which
+    /// retune together. The content's revision follows. Returns whether anything changed.
+    ///
+    /// # Errors
+    /// When the walk or the rules are outside their bounds; the zone keeps its feel.
+    pub fn retune(
+        &mut self,
+        walk: sim_movement::Feel,
+        rules: crate::CombatRules,
+    ) -> Result<bool, ZoneError> {
+        if walk == self.content.movement_feel() && rules == self.content.combat_rules() {
+            return Ok(false);
+        }
+        if !walk.is_valid() {
+            return Err(ZoneError::new("the walk feel is outside its bounds"));
+        }
+        let content = ZoneContent::clone(&self.content)
+            .with_movement_feel(walk)
+            .with_combat_rules(rules)?;
+        self.content = Arc::new(content);
+        Ok(true)
+    }
+
     #[must_use]
     pub fn player_count(&self) -> usize {
         self.players.len()

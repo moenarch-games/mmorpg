@@ -9,6 +9,7 @@ use strum::VariantArray;
 mod ability_art;
 pub mod bindings;
 pub mod creator;
+mod feel;
 pub mod hud_layout;
 pub mod load_graph;
 pub mod minimap;
@@ -200,6 +201,8 @@ pub struct GameUi {
     pub sheets: Sheets,
     pub logs: Logs,
     minimap: Minimap,
+    /// The dev feel panel (#1763, debug builds), once F6 opened it.
+    feel: Option<feel::FeelPanelState>,
     training_open: bool,
     training_geometry: bool,
     pub bags_open: bool,
@@ -273,6 +276,7 @@ impl GameUi {
             sheets: Sheets::default(),
             logs: Logs::default(),
             minimap: Minimap::new(scenery),
+            feel: None,
             training_open: true,
             training_geometry: false,
             bags_open: false,
@@ -647,6 +651,7 @@ impl GameUi {
             interact_prompt(ctx, line, blocked);
         }
         self.training_panel(ctx, frame, snapshot, &mut intents);
+        self.feel_panel(ctx);
         self.minimap_and_tracker(ctx, frame, snapshot);
         let exploration = self.world_map.is_some().then(|| {
             mmorpg_client_model::exploration::exploration_map(

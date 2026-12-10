@@ -28,6 +28,7 @@ pub mod chat;
 pub mod combat_text;
 pub mod creator;
 pub mod exploration;
+pub mod feel_panel;
 pub mod frames;
 pub mod front_end;
 pub mod hud;
