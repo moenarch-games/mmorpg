@@ -9,7 +9,7 @@ import {
   WorkflowWorkbench,
   type WorkflowWorkbenchPanelState,
 } from "@moritzbrantner/workflow-editor/react";
-import { r077NodeKinds, r077NodeTemplates } from "./catalog";
+import { r077NodeKinds, r077NodeTemplates, upgradeR077WorkflowDocument } from "./catalog";
 
 type WorkflowData = Record<string, unknown>;
 type WorkflowFile = ReturnType<typeof parseWorkflowEditorDocumentFile<WorkflowData, WorkflowData>>;
@@ -32,7 +32,7 @@ function parseR077File(text: string): WorkflowFile {
   if (unsupported) {
     throw new Error(`The r077 catalog does not have a node called ${unsupported.kind}.`);
   }
-  return file;
+  return { ...file, document: upgradeR077WorkflowDocument(file.document) };
 }
 
 function saveFile(file: WorkflowFile) {
