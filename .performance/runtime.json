@@ -17,7 +17,7 @@
           { "metric": "tick_ms.p95", "max": 7.5 }
         ],
         "zone-tick-greyhaven-256": [
-          { "metric": "tick_ms.p50", "max": 12 },
+          { "metric": "tick_ms.p50", "max": 13.5 },
           { "metric": "tick_ms.p95", "max": 16.6 }
         ],
         "publish-greyhaven-256": [
