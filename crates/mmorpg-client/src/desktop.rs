@@ -1980,6 +1980,10 @@ impl ApplicationHandler for App {
         if let Some(renderer) = &self.display.renderer {
             renderer.save_pipeline_cache();
         }
+        // While the display connection is still open: `run_app` drops the event loop, and with it the
+        // Wayland connection, before it returns, and egui-winit's clipboard destroyed its proxies on the
+        // closed connection when the app dropped later (a SIGSEGV at every exit).
+        self.panels.egui = None;
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
