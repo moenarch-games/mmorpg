@@ -283,6 +283,20 @@ export function createEntryController(host: EntryHost) {
     characterAppearance = { ...(appearanceByCharacterId.get(character.id) ?? savedAppearance(character) ?? defaultAppearanceForCharacter(character)) };
   }
 
+  /**
+   * `expectedEntry`'s stored look and pending physique for `character`, read from storage once and then kept until this
+   * module writes either again (`forgetStoredEntryInputs`) or another character is selected: the picker's prebuild asks
+   * for the expected entry every tick, and an idle picker reads no storage (#1852).
+   */
+  let storedEntry: { id: string; physique: boolean; saved: CharacterAppearance | null; pending: number[] | null } | null = null;
+  function storedEntryInputs(character: CharacterPreview): { saved: CharacterAppearance | null; pending: number[] | null } {
+    if (storedEntry?.id !== character.id || storedEntry.physique !== (physique !== null)) {
+      storedEntry = { id: character.id, physique: physique !== null, saved: savedAppearance(character), pending: pendingPhysique(character.id) };
+    }
+    return storedEntry;
+  }
+  function forgetStoredEntryInputs(): void { storedEntry = null; }
+
   /** The character's local appearance save, if one is readable. */
   function savedAppearance(character: CharacterPreview): CharacterAppearance | null {
     try {
@@ -326,6 +340,7 @@ export function createEntryController(host: EntryHost) {
       throw new Error("browser storage is unavailable");
     }
     savePendingPhysique(storage, id, values);
+    forgetStoredEntryInputs();
     return "Saved; the first entry creates the character with it.";
   }
 
@@ -497,6 +512,7 @@ export function createEntryController(host: EntryHost) {
     rememberAppearance();
     try {
       saveCharacter(localStorage, selectedCharacter().id, characterAppearance);
+      forgetStoredEntryInputs();
       saveStatus.textContent = `Saved · ${change}`;
     } catch {
       saveStatus.textContent = `${change} · browser storage is unavailable, so this look lasts for this visit`;
@@ -1080,6 +1096,7 @@ export function createEntryController(host: EntryHost) {
       } catch {
         // Browser storage unavailable: the appearance lasts for this session.
       }
+      forgetStoredEntryInputs();
       // The drafted physique too (#634): kept until the first entry creates the record with it.
       const draftedPhysique = physique?.editor.values;
       const storage = browserStorage();
@@ -1487,8 +1504,7 @@ export function createEntryController(host: EntryHost) {
     if (!characters || !selectedEntry()) { return null; }
     const character = selectedCharacter();
     const choice = classChoiceCodes(character);
-    const saved = savedAppearance(character);
-    const pending = pendingPhysique(character.id);
+    const { saved, pending } = storedEntryInputs(character);
     const key = JSON.stringify([character.id, choice, characterAppearance.hat, saved, pending]);
     return { key, headwear: characterAppearance.hat, projection: () => entryProjection(characters, character.id, choice.classId, choice.sex,
       saved ? lookBytes(saved, pending) ?? undefined : undefined, pending ? Uint16Array.from(pending) : undefined) };
