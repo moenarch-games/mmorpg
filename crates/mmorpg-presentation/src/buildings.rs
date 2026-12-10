@@ -510,10 +510,14 @@ impl WalkIn {
         std::array::from_fn(|i| target[i] + (eye[i] - target[i]) * self.camera_ratio)
     }
 
-    /// Interior sky occlusion / eye adaptation, following the player's feet.
+    /// Interior sky occlusion / eye adaptation, following the player's feet: 1 in an enclosed
+    /// room that no daylight reaches (the mausoleum), where the scene is lit as in a cave. A
+    /// walk-in cottage or farmhouse answers 0 (#1878): its roof is cut away for the camera and
+    /// its doorway and windows stand open, so most of what the viewer sees from inside is the
+    /// world outside, which keeps its light, exposure and grade as the viewer steps in or out.
     #[must_use]
     pub fn lighting(&self, viewer: [f64; 3]) -> f32 {
-        if self.spec.interior.is_some() && self.inside(viewer) {
+        if self.spec.interior.is_some() && self.spec.cottage.is_none() && self.inside(viewer) {
             1.
         } else {
             0.
@@ -598,6 +602,34 @@ mod tests {
         assert!(!turned.inside([12.8, floor, 10.]));
         assert!(!turned.frame(false, Some([9.4, floor, 8.5]), 0., false)[1].visible);
         assert_eq!(turned.light().unwrap().position[0], 9.4);
+    }
+
+    /// Stepping into a cottage or farmhouse leaves the world's light alone (#1878): only its
+    /// lamp comes on.
+    #[test]
+    fn a_cottage_keeps_the_worlds_daylight_and_lights_its_lamp_inside() {
+        let scenery = mmorpg_scenery::greyhaven_vale_scenery();
+        let mut set = WalkInSet::all(&scenery);
+        let mut cottages = 0;
+        for index in 0..set.buildings.len() {
+            let Some(house) = set.buildings[index].spec.cottage else {
+                continue;
+            };
+            cottages += 1;
+            // The middle of the room, at floor height.
+            let room = set.buildings[index].spec.interior.clone().unwrap();
+            let mut centre = room.volume.center;
+            centre[1] = 0.;
+            let feet = crate::geometry::point(set.buildings[index].frame_transform(), centre);
+            assert!(set.buildings[index].inside(feet), "cottage {house}");
+            assert_eq!(set.buildings[index].lighting(feet), 0., "cottage {house}");
+            assert_eq!(set.lighting(feet), 0., "cottage {house}");
+            assert!(set.cottages_inside(feet).any(|inside| inside == house));
+            assert!(set.buildings[index].light().is_none(), "unlit while empty");
+            set.buildings[index].frame(false, Some(feet), 0., false);
+            assert!(set.buildings[index].light().is_some(), "lit while occupied");
+        }
+        assert!(cottages > 0);
     }
 
     #[test]
