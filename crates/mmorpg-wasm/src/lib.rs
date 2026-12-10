@@ -1739,8 +1739,8 @@ impl UnitPresenter {
     /// Sets only retained debug marks from a verified replay's existing event DTOs.
     #[wasm_bindgen(js_name = replaceHitMarks)]
     pub fn replace_hit_marks(&mut self, history: &str) -> Result<(), JsError> {
-        let events: Vec<wire::ZoneEvent> = serde_json::from_str(history)
-            .map_err(|error| JsError::new(&error.to_string()))?;
+        let events: Vec<wire::ZoneEvent> =
+            serde_json::from_str(history).map_err(|error| JsError::new(&error.to_string()))?;
         let contacts: Vec<_> = events
             .into_iter()
             .filter(|event| matches!(event, wire::ZoneEvent::StrikeContact { .. }))

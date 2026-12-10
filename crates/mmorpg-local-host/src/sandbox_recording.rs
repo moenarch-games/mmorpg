@@ -935,15 +935,28 @@ mod tests {
                 }
             }
         }
-        assert!(!expected.is_empty(), "the recording must contain blade contacts");
+        assert!(
+            !expected.is_empty(),
+            "the recording must contain blade contacts"
+        );
         let mut jumped = Replay::with_contact_history(recording.clone(), 3).unwrap();
         assert!(jumped.seek(recording.end_tick, u32::MAX).unwrap());
-        assert_eq!(jumped.contacts().collect::<Vec<_>>(), expected.iter().copied().collect::<Vec<_>>());
+        assert_eq!(
+            jumped.contacts().collect::<Vec<_>>(),
+            expected.iter().copied().collect::<Vec<_>>()
+        );
         assert!(jumped.seek(recording.start_tick, u32::MAX).unwrap());
         assert_eq!(jumped.contacts().count(), 0);
-        assert!(jumped.seek(recording.start_tick + CHECKPOINT_TICKS, u32::MAX).unwrap());
+        assert!(
+            jumped
+                .seek(recording.start_tick + CHECKPOINT_TICKS, u32::MAX)
+                .unwrap()
+        );
         assert!(jumped.seek(recording.end_tick, u32::MAX).unwrap());
-        assert_eq!(jumped.contacts().collect::<Vec<_>>(), expected.into_iter().collect::<Vec<_>>());
+        assert_eq!(
+            jumped.contacts().collect::<Vec<_>>(),
+            expected.into_iter().collect::<Vec<_>>()
+        );
     }
 
     #[test]
