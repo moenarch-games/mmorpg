@@ -40,7 +40,8 @@ def verge_habitat(grid, land):
     return habitat, plot_zone
 
 
-def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET):
+def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET,
+               extra_clearings=(), extra_paths=()):
     if budget == 0:
         return {}
     habitat, yards = verge_habitat(grid, land)
@@ -70,9 +71,18 @@ def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET
         pool = ("grass-short", "grass-dry") if dry else ("grass-short", "grass-clump", "grass-tall")
         flower = in_yard[k] and not dry and patch > 0.74
         candidates.append((i, j, round(x[k] * 100), round(z[k] * 100), density, pool, flower, False))
+    # Filter after the shared thinning step to keep all distant placements stable.
+    reserve = None
+    if extra_clearings or extra_paths:
+        areas = [shapely.Point(x, z).buffer(radius + 1.6) for x, z, radius in extra_clearings]
+        areas.extend(shapely.LineString(path).buffer(3.1) for path in extra_paths)
+        reserve = shapely.union_all(areas)
+        shapely.prepare(reserve)
     batches = defaultdict(list)
     for patch in select_meadow_cover(candidates, budget, "r077-verge"):
         px, _, pz = np.asarray(patch["position"]) / 100
+        if reserve is not None and shapely.intersects_xy(reserve, px, pz):
+            continue
         scale = patch["scale"][0] / 1000
         batches[patch["asset"]].append([px, float(surface.height_at(px, pz)), pz,
                                         patch["yaw"] * (2 * np.pi / 65536), scale, scale, scale])
