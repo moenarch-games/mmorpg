@@ -6,7 +6,8 @@ from math import cos, dist, sin
 import numpy as np
 import shapely
 
-from r077_house import DEFAULT_HOUSE_SEED, PORCH_PREFIX, door_open_angle, house_parts, house_requests, plan_houses, select_house_forms
+from r077_house import (DEFAULT_HOUSE_SEED, PORCH_PREFIX, door_open_angle, house_parts, house_requests,
+                        plan_houses, resolved_house_entry, select_house_forms)
 
 
 def check_access(hamlet, tracks):
@@ -57,7 +58,8 @@ def check_house_geometry(item, triangles, hinge, local_walls, vertical_hits):
     door = _local(item["approach"], position, yaw)
     anchor = _local(hinge, position, yaw)
     lateral, height, front = door - anchor
-    if not (0.50 < lateral < 0.66 and 0.27 < front < 0.42 and abs(height) < 0.20):
+    front_band = (0.07, 0.18) if item.get("houseEntry") == "recessed" else (0.27, 0.42)
+    if not (0.50 < lateral < 0.66 and front_band[0] < front < front_band[1] and abs(height) < 0.20):
         raise ValueError(f"{name} path misses the generated doorway")
 
     # Cast horizontal rays across the frame and the inward swing, where a closed
@@ -77,6 +79,77 @@ def check_house_geometry(item, triangles, hinge, local_walls, vertical_hits):
     for x, z in np.asarray(rooms).reshape(2, -1).T:
         if not np.any(roof.at([x, 0, z]) > 3.55):
             raise ValueError(f"{name} roof leaves a gap over its walls or room")
+
+
+def check_recessed_entry(item, triangles, hinge, local_walls, walking_surface, vertical_hits):
+    """Measure the last metre of covered approach against the actual exported meshes."""
+    name, position, yaw = item["node"], item["position"], item["yaw"]
+    entry = item["entry"]
+    mouth, threshold = _local([entry["mouth"], entry["threshold"]], position, yaw)
+    anchor = _local(hinge, position, yaw)
+    if (abs(mouth[2] - threshold[2] - 1.0) > 0.025 or abs(entry["depth"] - 1.0) > 0.025
+            or abs(mouth[0] - threshold[0]) > 0.015
+            or not np.allclose(threshold - anchor, [.58, -.01, .12], atol=0.035, rtol=0)):
+        raise ValueError(f"{name} recess receipt misses the actual one-metre inset threshold")
+
+    walk = np.asarray(item["walkFromRoad"])
+    starts = np.flatnonzero(np.linalg.norm(walk - entry["mouth"], axis=1) < 0.015)
+    if len(starts) != 1:
+        raise ValueError(f"{name} approach does not enter the recess at its mouth")
+    final_walk = walk[starts[0]:]
+    local_walk = _local(final_walk, position, yaw)
+    if (len(final_walk) < 5 or not np.allclose(local_walk[:, 0], threshold[0], atol=0.015, rtol=0)
+            or np.any((np.diff(local_walk[:, 2]) >= 0) | (np.diff(local_walk[:, 2]) < -0.22))
+            or abs(local_walk[-1, 2] - threshold[2]) > 0.015 or abs(local_walk[-1, 1] - threshold[1]) > 0.16):
+        raise ValueError(f"{name} walking route stops before the inset threshold")
+
+    pad = shapely.Polygon(entry["footprint"])
+    enclosed = shapely.Polygon(item["enclosedFootprint"])
+    if (not pad.is_valid or not enclosed.is_valid or abs(pad.area - 2.0) > 0.06
+            or enclosed.intersection(pad).area > 0.02 or enclosed.distance(pad) > 0.025
+            or not pad.buffer(0.01).covers(shapely.LineString(final_walk[:, [0, 2]]))):
+        raise ValueError(f"{name} enclosed outline does not leave the entry recess open")
+
+    world_outline = np.asarray(item["enclosedFootprint"])
+    local_outline = _local(np.c_[world_outline[:, 0], np.full(len(world_outline), position[1]), world_outline[:, 1]],
+                           position, yaw)
+    bounds = shapely.MultiPoint(local_walls).bounds
+    opening = shapely.box(threshold[0] - 1, threshold[2], threshold[0] + 1, mouth[2])
+    if shapely.Polygon(local_outline[:, [0, 2]]).hausdorff_distance(shapely.box(*bounds).difference(opening)) > 0.025:
+        raise ValueError(f"{name} enclosure disagrees with the verified wall modules")
+
+    model = _local(triangles, position, yaw)
+    vertical = vertical_hits(model)
+    sideways = vertical_hits(model[..., [2, 0, 1]])
+    forward = vertical_hits(model[..., [0, 2, 1]])
+    lateral_world = np.array([cos(yaw), 0, -sin(yaw)])
+    outward_world = np.array([sin(yaw), 0, cos(yaw)])
+    for i, (world, local) in enumerate(zip(final_walk, local_walk)):
+        # Probe one centimetre inside the terminal path cap so float32
+        # clipping at a triangle edge cannot masquerade as an unsupported sill.
+        station = world + outward_world * 0.01 if i == len(final_walk) - 1 else world
+        for lateral in (-0.34, 0, 0.34):
+            floor = walking_surface.at(station + lateral_world * lateral)
+            if not np.any(abs(floor - world[1]) <= 0.14):
+                raise ValueError(f"{name} recess approach lacks a supported walking surface")
+            clearance = vertical.at(local + [lateral, 0, 0]) - local[1]
+            if not np.any(clearance >= 1.95):
+                raise ValueError(f"{name} recess approach lacks a roof")
+            if np.any((0.16 < clearance) & (clearance < 1.95)):
+                raise ValueError(f"{name} recess approach lacks body clearance")
+
+    for depth in (0.2, 0.5, 0.8):
+        z = mouth[2] - depth
+        y = np.interp(z, local_walk[::-1, 2], local_walk[::-1, 1]) + 0.8
+        edges = sideways.at([z, 0, y]) - threshold[0]
+        if not (np.any((-1.15 < edges) & (edges < -0.60)) and np.any((0.60 < edges) & (edges < 1.15))):
+            raise ValueError(f"{name} recess lacks two enclosing side walls")
+        # A vertical obstruction may have no useful upward-facing triangle.
+        for lateral in (-0.34, 0, 0.34):
+            for height in (0.3, 0.8, 1.3, 1.8):
+                crossings = forward.at([threshold[0] + lateral, 0, y - 0.8 + height])
+                if np.any((crossings > threshold[2] + 0.035) & (crossings < mouth[2] + 0.02)):
+                    raise ValueError(f"{name} recess is blocked along the walking route")
 
 
 def _check_house_parts(scene, root, item, expected):
@@ -184,6 +257,9 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     forms = select_house_forms(parameters.get("houseForm", "mixed"), seed, requested)
     if [house.get("houseForm") for house in houses] != forms:
         raise ValueError("Hamlet house forms disagree with the saved settlement plan")
+    profile = parameters.get("houseEntry", "flush")
+    if any(house.get("houseEntry", "flush") != resolved_house_entry(house["houseForm"], profile) for house in houses):
+        raise ValueError("Hamlet house entries disagree with the saved settlement plan")
     # The saved module list and actual triangles are sufficient for offline review.
     attachment = parameters.get("houseAttachment", "none")
     if any(house.get("houseAttachment", "none") != attachment for house in houses):
@@ -194,7 +270,7 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     ])) for house in houses}
     if asset_tooling and "houseRoof" in parameters:
         plans = plan_houses(asset_tooling, house_requests(parameters.get("houseForm", "mixed"), seed, requested,
-                                                           parameters["houseRoof"], attachment))
+                                                           parameters["houseRoof"], attachment, profile))
         for house, plan in zip(houses, plans):
             # Without the source kit, the geometry checks below independently prove the leaf is open.
             angle = door_open_angle(public) if public else 0
@@ -213,7 +289,8 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
             )):
                 raise ValueError(f"{house['node']} disagrees with the canonical Outpost plan")
     grade = check_access(hamlet, tracks)
-    support = vertical_hits(scene.triangles(hamlet["trackNode"])).support_error(hamlet["paths"])
+    walking_surface = vertical_hits(scene.triangles(hamlet["trackNode"]))
+    support = walking_surface.support_error(hamlet["paths"])
     if support > 0.15:
         raise ValueError("Hamlet paths lack baked walking surfaces")
     outer, *holes = [np.asarray(ring) / 100 for ring in terrain["ringsCm"]]
@@ -260,10 +337,15 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                     parts, _, walls = expected[name]
                     _check_house_parts(scene, root, item, parts)
                     check_house_geometry(item, triangles, hinges[0], walls, vertical_hits)
+                    if item.get("houseEntry") == "recessed":
+                        check_recessed_entry(item, triangles, hinges[0], walls, walking_surface, vertical_hits)
             for route in hamlet["paths"]:
                 if route[-1] != item["approach"]:
                     walk = shapely.LineString([(x, z) for x, _, z in route]).buffer(0.35)
                     if walk.intersects(hull):
                         raise ValueError(f"{name} blocks another access path")
+    recesses = sum(house.get("houseEntry") == "recessed" for house in houses)
+    entries = f" Verified the covered metre to each of {recesses} inset thresholds." if recesses > 1 else (
+        " Verified the covered metre to the inset threshold." if recesses else "")
     return (f"Checked {len(structures)} roadside structures and {len(hamlet['fences'])} fence sections. "
-            f"Connected approaches reach a {grade:.2f}% maximum grade.")
+            f"Connected approaches reach a {grade:.2f}% maximum grade." + entries)

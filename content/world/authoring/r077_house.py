@@ -15,6 +15,7 @@ from r077_town import _rotation, _world
 KIT = "buildings/outpost.kit"
 HOUSE_FORMS = ("cottage", "longhouse", "gabled")
 HOUSE_ATTACHMENTS = ("none", "side-porch")
+HOUSE_ENTRIES = ("family", "flush", "recessed")
 PORCH_PREFIX = "porch-"
 DEFAULT_HOUSE_SEED = 1402
 HOUSE_RECIPE_SCHEMA = "r077.house-recipe/v1"
@@ -52,7 +53,15 @@ def select_house_forms(form, seed, size):
     return [form] * size
 
 
-def house_requests(form, seed, size, roof="family", attachment="none"):
+def resolved_house_entry(family, selection):
+    if selection not in HOUSE_ENTRIES:
+        raise ValueError(f"Unknown house entry {selection}")
+    if selection == "family":
+        return "recessed" if family == "gabled" else "flush"
+    return selection
+
+
+def house_requests(form, seed, size, roof="family", attachment="none", entry="flush"):
     if roof not in {"family", "shingle", "slate"}:
         raise ValueError(f"Unknown house roof {roof}")
     if attachment not in HOUSE_ATTACHMENTS:
@@ -68,6 +77,8 @@ def house_requests(form, seed, size, roof="family", attachment="none"):
         settings["doorway"] = "leaf"
         if attachment != "none":
             settings["attachment"] = attachment
+        if resolved_house_entry(family, entry) == "recessed":
+            settings["entryProfile"] = "recessed"
         requests.append({"set": settings, "seeds": {"layout": (seed + i) % (2 ** 31)}})
     return requests
 
@@ -124,7 +135,7 @@ def house_parts(planned, open_angle):
     step, = plan["steps"]
     door = step["translation"]
     # Front doors face +Z in the canonical house frame.
-    return parts, (door[0], door[2] + 0.22), np.asarray(walls)
+    return parts, (door[0], door[2] if "entry" in plan else door[2] + 0.22), np.asarray(walls)
 
 
 def measure_parts(public, parts, scale, cache):
