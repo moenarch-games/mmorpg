@@ -174,10 +174,8 @@ impl BasicTrace {
         self.covers_frames(feet, facing, aim, body, 0..usize::MAX, work)
     }
 
-    /// Where the slash's `frames` meet `body` (#1817): the first frame whose blade touches one of
-    /// its volumes, else (a hit the forgiveness reached, #1764) the frame that comes nearest; the
-    /// point on that volume's surface toward the blade, its part, and the blade tip's direction
-    /// of travel through that frame.
+    /// The first accepted contact in these frames, using the same capsule predicate as coverage,
+    /// and the blade tip's direction of travel through that frame.
     pub(crate) fn contact(
         &self,
         feet: Vec3i,
@@ -187,24 +185,16 @@ impl BasicTrace {
         frames: std::ops::Range<usize>,
         work: &mut HurtWork,
     ) -> Option<(sim_combat::hurt::SegmentContact, [i32; 3])> {
+        let count = self.trace.segments.len();
+        let mut frames = frames.start.min(count)..frames.end.min(count);
+        if frames.is_empty() {
+            return None;
+        }
         let slash = self.placed(feet, facing, aim, body);
-        let count = slash.segments.len();
-        let frames = frames.start.min(count)..frames.end.min(count);
-        let (index, contact) = frames
-            .clone()
-            .filter_map(|index| {
-                body.segment_contact(slash.segments[index], slash.radius, work)
-                    .map(|contact| (index, contact))
-            })
-            .find(|(_, contact)| contact.gap_squared == 0)
-            .or_else(|| {
-                frames
-                    .filter_map(|index| {
-                        body.segment_contact(slash.segments[index], slash.radius, work)
-                            .map(|contact| (index, contact))
-                    })
-                    .min_by_key(|(index, contact)| (contact.gap_squared, *index))
-            })?;
+        let (index, contact) = frames.find_map(|index| {
+            body.segment_contact(slash.segments[index], slash.radius, work)
+                .map(|contact| (index, contact))
+        })?;
         let tip = |index: usize| slash.segments[index][1];
         let (from, to) = if index > 0 {
             (tip(index - 1), tip(index))
@@ -978,7 +968,7 @@ impl ZoneSimulation {
         profile: crate::StrikeProfile,
         frames: std::ops::Range<usize>,
         struck: &[Option<EntityRef>],
-    ) -> Result<Vec<EntityRef>, ZoneError> {
+    ) -> Result<Vec<crate::cleave::StrikeVictim>, ZoneError> {
         if frames.is_empty() {
             return Ok(Vec::new());
         }
@@ -1008,26 +998,41 @@ impl ZoneSimulation {
         };
         for (entity, body) in self.trace_candidates(player_id, feet, profile, struck, may_reach)? {
             // The camera's aim (#1319) holds for every body; without one, each is aimed at.
-            let mut met = trace.covers_frames(feet, facing, aim, &body, frames.clone(), &mut work);
-            if !met && rules.magnetism_yaw > 0 {
+            let mut accepted = trace
+                .contact(feet, facing, aim, &body, frames.clone(), &mut work)
+                .map(|contact| (facing, contact));
+            if accepted.is_none() && rules.magnetism_yaw > 0 {
                 let [cx, _, cz] = self.unit_position(entity)?;
-                met = magnet([cx, cz]).is_some_and(|turned| {
+                accepted = magnet([cx, cz]).and_then(|turned| {
                     self.count_strike_retrace();
-                    trace.covers_frames(feet, turned, aim, &body, frames.clone(), &mut work)
+                    trace
+                        .contact(feet, turned, aim, &body, frames.clone(), &mut work)
+                        .map(|contact| (turned, contact))
                 });
             }
-            if !met {
+            let Some((accepted_facing, contact)) = accepted else {
                 continue;
-            }
+            };
             if matches!(entity, EntityRef::Player(_))
                 && !self.line_of_sight(EntityRef::Player(player_id), entity)?
             {
                 continue;
             }
-            covered.push(entity);
+            let centre = self
+                .world
+                .body(body_id(entity))
+                .ok_or_else(|| ZoneError::new("unit physics body is missing"))?
+                .position();
+            covered.push(crate::cleave::StrikeVictim::blade(
+                player_id,
+                entity,
+                centre,
+                accepted_facing,
+                contact,
+            ));
         }
         self.count_hurt(work);
-        covered.sort_unstable();
+        covered.sort_unstable_by_key(|hit| hit.target);
         Ok(covered)
     }
 
@@ -2431,5 +2436,53 @@ impl ZoneSimulation {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod contact_tests {
+    use super::*;
+    use sim_combat::trace::{StrikeTrace, TraceScale};
+
+    #[test]
+    fn contact_uses_the_first_intersecting_frame_not_a_grazing_miss() {
+        let trace = BasicTrace {
+            trace: StrikeTrace::new(
+                [0, 0],
+                [0, 0],
+                1,
+                &[[11, 1, 0, 11, 1, 0], [10, 0, 0, 10, 0, 0]],
+            ),
+            scale: TraceScale::ONE,
+        };
+        let body = PlacedHurt::from_box([0, 0, 0], [10, 10, 10]);
+        let mut work = HurtWork::default();
+        assert!(
+            trace
+                .contact(Vec3i::ZERO, 0, Some(0), &body, 0..1, &mut work)
+                .is_none()
+        );
+        let (contact, _) = trace
+            .contact(Vec3i::ZERO, 0, Some(0), &body, 0..2, &mut work)
+            .unwrap();
+        assert_eq!(contact.point, [10, 0, 0]);
+    }
+
+    #[test]
+    fn a_contact_uses_the_yaw_and_radius_that_admitted_it() {
+        let trace = BasicTrace {
+            trace: StrikeTrace::new([0, 0], [0, 100], 1, &[[0, 0, 100, 0, 0, 100]]),
+            scale: TraceScale::ONE,
+        };
+        let body = PlacedHurt::from_box([100, 0, 7], [5, 5, 5]);
+        let mut work = HurtWork::default();
+        let hit = |trace: &BasicTrace, facing, work: &mut HurtWork| {
+            trace.contact(Vec3i::ZERO, facing, Some(0), &body, 0..1, work)
+        };
+        assert!(hit(&trace, 16_384, &mut work).is_none());
+        let trace = trace.with_tolerance(2);
+        assert!(hit(&trace, 0, &mut work).is_none());
+        let (contact, _) = hit(&trace, 16_384, &mut work).unwrap();
+        assert_eq!(contact.point, [100, 0, 2]);
     }
 }
