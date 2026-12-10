@@ -390,7 +390,7 @@ export class QuestPanel {
       return;
     }
     const view = dialogView(sheet, catalog, npc, this.#night);
-    const empty = view.offered.length + view.ready.length + view.inProgress.length === 0 && view.decision === null;
+    const empty = view.offered.length + view.ready.length + view.inProgress.length + view.replacements.length === 0 && view.decision === null;
     // During a night raid's assault nearby, whoever you talk to warns you of it first (#530).
     setText(this.#elements.dialogStatus, !npc.inReach
       ? `Move within 5 m of ${npc.name} to talk.`
@@ -399,6 +399,7 @@ export class QuestPanel {
         : this.#forewarning ? forewarningLine(npc.name, this.#forewarning, npc.npc === this.#raidLookout)
         : view.greeting ?? (empty ? `${npc.name} has nothing for you right now.` : ""));
     const key = JSON.stringify([npc, this.#state.busy, view.offered.map((quest) => quest.id),
+      view.replacements.map((quest) => quest.id),
       view.ready.map((entry) => entry.quest.id), view.inProgress.map((entry) => [entry.quest.id, entry.objectives.map((o) => o.current)]),
       view.decision?.quest.id ?? null]);
     if (key === this.#dialogKey) {
@@ -421,6 +422,27 @@ export class QuestPanel {
       const card = this.#card(entry.quest, entry, catalog, null, null, false);
       card.dataset.state = "in-progress";
       cards.push(card);
+    }
+    for (const quest of view.replacements) {
+      let card = cards.find((candidate) => candidate.dataset.quest === String(quest.id));
+      if (!card) {
+        card = element("li", undefined, "quest-card");
+        card.dataset.quest = String(quest.id);
+        card.append(element("h3", quest.name));
+        cards.push(card);
+      }
+      const button = element("button", "Replace missing quest supplies");
+      button.type = "button";
+      button.disabled = !npc.inReach || this.#state.busy;
+      button.setAttribute("aria-label", `Replace missing quest supplies: ${quest.name}`);
+      button.addEventListener("click", () => {
+        const command = this.#state.replaceSupplies(this.#npc, quest.id);
+        if (command) {
+          this.#send(command);
+        }
+        setText(this.#elements.dialogFeedback, this.#state.feedback);
+      });
+      card.append(button);
     }
     // The decision this NPC awaits (#1019): one button per option; the zone keeps the choice.
     if (view.decision) {

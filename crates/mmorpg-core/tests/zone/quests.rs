@@ -327,6 +327,12 @@ fn content_validates_quests_and_binds_them_to_its_identity() {
                 area: AreaId::new(2),
             };
         }),
+        ("saleable quest supply", |quests| {
+            quests[0].supplies.push(mmorpg_core::QuestSupply {
+                item: BOOTS,
+                classes: Vec::new(),
+            });
+        }),
         ("duplicate choice", |quests| {
             quests[0].rewards.choices = vec![BOOTS, BOOTS];
         }),
@@ -356,6 +362,28 @@ fn content_validates_quests_and_binds_them_to_its_identity() {
         greyhaven_vale::quests::quests().len()
     );
     assert_eq!(hosted.rng_seed(), greyhaven_vale::RNG_SEED);
+}
+
+#[test]
+fn abandoning_a_carried_quest_reclaims_its_supplies() {
+    let bandage = greyhaven_vale::quests::item_named("Clean Bandage");
+    let mut definition = quest(ERRAND, FARAWAY, vec![QuestObjective::Talk { npc: FARAWAY }]);
+    definition.supplies.push(mmorpg_core::QuestSupply {
+        item: bandage,
+        classes: Vec::new(),
+    });
+    let content = Arc::new(base_content().with_carried_quests(vec![definition]));
+    let mut run = Run::with(Arc::clone(&content));
+    let mut state = run.zone.snapshot().unwrap();
+    state.players[0].inventory.insert(bandage, 1).unwrap();
+    state.players[0].quests.entries.push(QuestEntry {
+        quest: ERRAND,
+        progress: [0; mmorpg_core::MAX_QUEST_OBJECTIVES],
+    });
+    run.zone = ZoneSimulation::from_snapshot(state, content).unwrap();
+    assert!(run.act(ZoneCommand::AbandonQuest { quest: ERRAND.get() }).is_empty());
+    assert!(run.player().quests.entry(ERRAND).is_none());
+    assert_eq!(run.player().inventory.count(bandage), 0);
 }
 
 #[test]

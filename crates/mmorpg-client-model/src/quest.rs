@@ -33,6 +33,18 @@ pub fn available(sheet: &QuestSheet, quest: &Quest) -> bool {
             .all(|before| turned_in(sheet, *before))
 }
 
+/// Whether the giver can be asked for replacement supplies. The quest sheet
+/// establishes eligibility; the zone checks the actual bag and equipment.
+#[must_use]
+pub fn replacement_available(sheet: &QuestSheet, quest: &Quest, npc: NpcId, resting: bool) -> bool {
+    !resting
+        && quest.giver == npc
+        && sheet.entries.iter().any(|entry| {
+            entry.quest == quest.id
+                && quest.replacement_supplies(&entry.progress, sheet.class).next().is_some()
+        })
+}
+
 /// Where the viewer stands with `quest` at `npc`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum QuestStanding {
@@ -689,6 +701,8 @@ pub struct DialogView {
     pub greeting: Option<String>,
     /// Quests to accept, in quest-ID order.
     pub offered: Vec<QuestId>,
+    /// Active quests whose giver can replace missing supplies.
+    pub replacements: Vec<QuestId>,
     /// Active quests ending here, complete.
     pub ready: Vec<QuestView>,
     /// Active quests ending here, still in progress.
@@ -774,9 +788,16 @@ pub fn dialog_view(
                 .is_some_and(|quest| quest.ender == npc)
         })
         .partition(|view| view.complete);
+    let replacements = content
+        .quests()
+        .iter()
+        .filter(|quest| replacement_available(sheet, quest, npc, greeting.is_some()))
+        .map(|quest| quest.id)
+        .collect();
     DialogView {
         greeting,
         offered,
+        replacements,
         ready,
         in_progress,
         decision: decision_at(content, &sheet.entries, npc),
@@ -1105,6 +1126,18 @@ mod tests {
             entries,
             markers: Vec::new(),
         }
+    }
+
+    #[test]
+    fn a_giver_offers_replacement_until_a_consumed_supply_is_used() {
+        let content = content();
+        let id = greyhaven_vale::quests::quest_named("A Guard's Last Watch");
+        let quest = content.quest(id).unwrap();
+        let active = sheet(&[], vec![entry(id, &[0, 0])]);
+        assert!(dialog_view(&active, &content, quest.giver, false).replacements.contains(&id));
+        let used = sheet(&[], vec![entry(id, &[1, 0])]);
+        assert!(!dialog_view(&used, &content, quest.giver, false).replacements.contains(&id));
+        assert!(!replacement_available(&active, quest, quest.giver, true));
     }
 
     #[test]

@@ -1383,6 +1383,7 @@ pub struct DialogView {
     /// A woken private-home resident's line before its turn-ins (#158).
     pub greeting: Option<String>,
     pub offered: Vec<u32>,
+    pub replacements: Vec<u32>,
     pub ready: Vec<QuestView>,
     pub in_progress: Vec<QuestView>,
     /// The decision (#1019) this NPC awaits: its quest and options; send `Decide` with option
@@ -1409,6 +1410,7 @@ pub fn dialog_view(
     Ok(DialogView {
         greeting: view.greeting,
         offered: view.offered.iter().map(|quest| quest.get()).collect(),
+        replacements: view.replacements.iter().map(|quest| quest.get()).collect(),
         ready: quest_views_of(view.ready),
         in_progress: quest_views_of(view.in_progress),
         decision: view.decision.map(|decision| DecisionView {

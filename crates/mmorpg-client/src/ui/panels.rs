@@ -374,7 +374,7 @@ impl GameUi {
             .show(ctx, |ui| {
                 // A row is the same navigation the keyboard context uses, so
                 // every click names the same command its keys would.
-                let mut act = |context: &mut NpcContext, row: usize, sell: bool| {
+                let act = |context: &mut NpcContext, row: usize, sell: bool, intents: &mut Vec<UiIntent>| {
                     context.row = row;
                     if let Some(command) = context.action(content, sell) {
                         context.feedback = "request sent".into();
@@ -453,7 +453,16 @@ impl GameUi {
                             if let Some(label) = action
                                 && ui.button(label).clicked()
                             {
-                                act(context, index, false);
+                                act(context, index, false, intents);
+                            }
+                            if quest::replacement_available(&sheet, quest, npc.id, woken.is_some())
+                                && ui.button("Replace missing quest supplies").clicked()
+                            {
+                                context.feedback = "Replacement requested; check your bag.".into();
+                                intents.push(UiIntent::Command(ZoneCommand::AcceptQuest {
+                                    npc: npc.id,
+                                    quest: quest.id.get(),
+                                }));
                             }
                             ui.separator();
                         }
@@ -478,7 +487,7 @@ impl GameUi {
                                         )
                                         .clicked()
                                     {
-                                        act(context, index, false);
+                                        act(context, index, false, intents);
                                     }
                                 });
                                 if let Some(limit) =
@@ -513,7 +522,7 @@ impl GameUi {
                                             .on_disabled_hover_text(&sold.label)
                                             .clicked()
                                         {
-                                            act(context, index, true);
+                                            act(context, index, true, intents);
                                         }
                                     });
                                 }

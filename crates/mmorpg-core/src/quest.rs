@@ -474,6 +474,36 @@ impl Quest {
     }
 }
 
+impl Quest {
+    /// Class-appropriate quest supplies that may still be needed. A consumed item
+    /// is due only for an open objective that uses it; reusable supplies are due
+    /// while objectives remain, and a loan is due even at turn-in.
+    #[must_use]
+    pub fn replacement_supplies<'a>(
+        &'a self,
+        current: &'a [u8],
+        class: Option<crate::PlayerClass>,
+    ) -> impl Iterator<Item = &'a QuestSupply> + 'a {
+        self.supplies.iter().filter(move |supply| {
+            if !supply.for_class(class) {
+                return false;
+            }
+            if supply.loaned() {
+                return true;
+            }
+            let consumes = |objective: &QuestObjective| {
+                matches!(*objective, QuestObjective::UseItem { item, .. }
+                    | QuestObjective::Lay { item, .. } if item == supply.item)
+            };
+            let consumed_by_objective = self.objectives.iter().any(consumes);
+            self.objectives.iter().enumerate().any(|(index, objective)| {
+                (!consumed_by_objective || consumes(objective))
+                    && current.get(index).copied().unwrap_or(0) < objective.required()
+            })
+        })
+    }
+}
+
 /// A quest gives at most this many kinds of supplies.
 pub const MAX_QUEST_SUPPLIES: usize = 4;
 /// A quest requires at most this many quests beside its prerequisite.
@@ -815,7 +845,10 @@ pub(crate) fn validate_quests(
         // Supplies (#1019): known distinct items, each weapon wielded by every class it goes to.
         let supplies = &quest.supplies;
         let valid_supply = |supply: &QuestSupply| {
-            item_template(supply.item).is_some_and(|template| {
+            // Recoverable supplies must not create a source of saleable items.
+            crate::item_value(supply.item)
+                .is_some_and(|value| value.category == crate::ItemCategory::Quest)
+                && item_template(supply.item).is_some_and(|template| {
                 template.weapon.is_none_or(|family| {
                     !supply.classes.is_empty()
                         && supply
@@ -1258,22 +1291,24 @@ impl ZoneSimulation {
                     .players
                     .get_mut(&player_id)
                     .ok_or_else(|| ZoneError::new("quest player is absent"))?;
-                let before = player.quests.entries.len();
-                player
-                    .quests
-                    .entries
-                    .retain(|entry| entry.quest != QuestId::new(quest));
-                if player.quests.entries.len() == before {
+                let id = QuestId::new(quest);
+                if player.quests.entry(id).is_none() {
                     return Ok(Some((ErrorCode::InvalidQuest, None)));
                 }
-                // The giver takes its supplies back (#1019); an escort the quest ran ends.
-                if let Some(definition) = self.content.quest(QuestId::new(quest)) {
-                    let mut bag = player.inventory.clone();
-                    let mut hands = *player.equipment;
-                    reclaim_supplies(definition, &mut bag, &mut hands, None);
-                    // An exhausted bag revision keeps them where they are.
-                    player.commit_bag(bag, Some(hands)).ok();
+                // Carried quests still own their supplies in other zones. Reclaim them before
+                // dropping the log entry, so a failed bag commit cannot strand a loan.
+                let Some(definition) = self.content.log_quest(id) else {
+                    return Ok(Some((ErrorCode::InvalidQuest, None)));
+                };
+                let mut bag = player.inventory.clone();
+                let mut hands = *player.equipment;
+                if !reclaim_supplies(definition, &mut bag, &mut hands, None) {
+                    return Ok(Some((ErrorCode::InvalidInventoryMove, None)));
                 }
+                if let Err(code) = player.commit_bag(bag, Some(hands)) {
+                    return Ok(Some((code, None)));
+                }
+                player.quests.entries.retain(|entry| entry.quest != id);
                 // A load no active quest delivers any more is gone (#1077).
                 self.forget_loads(player_id);
                 Ok(None)
@@ -1322,7 +1357,6 @@ impl ZoneSimulation {
         quest: u32,
     ) -> Result<Refusal, ZoneError> {
         let target = Some(EntityRef::Npc(npc));
-        self.keep_awake(npc);
         let Some(definition) = self
             .content
             .quest(QuestId::new(quest))
@@ -1339,7 +1373,8 @@ impl ZoneSimulation {
             .players
             .get(&player_id)
             .ok_or_else(|| ZoneError::new("quest player is absent"))?;
-        if !available(&player.quests, definition)
+        let active = player.quests.entry(id).is_some();
+        if (!active && !available(&player.quests, definition))
             || !definition.open_to(player.class.map(|c| c.class), player.level)
         {
             return Ok(Some((ErrorCode::InvalidQuest, target)));
@@ -1351,6 +1386,31 @@ impl ZoneSimulation {
             .players
             .get_mut(&player_id)
             .ok_or_else(|| ZoneError::new("quest player is absent"))?;
+        if let Some(entry) = player.quests.entry(id) {
+            // An active quest may ask its original giver for missing supplies. The
+            // existing accept intent carries exactly this quest and NPC; it never
+            // creates a new log entry or resets progress on this path.
+            let class = player.class.map(|choice| choice.class);
+            let current = progress(definition, entry, &player.inventory, *player.depths);
+            let mut bag = player.inventory.clone();
+            let mut eligible = false;
+            for supply in definition.replacement_supplies(&current, class) {
+                eligible = true;
+                let held = bag.count(supply.item) > 0
+                    || player.equipment.slots().contains(&Some(supply.item));
+                if !held && bag.insert(supply.item, 1).is_err() {
+                    return Ok(Some((ErrorCode::InventoryFull, target)));
+                }
+            }
+            if !eligible {
+                return Ok(Some((ErrorCode::InvalidQuest, target)));
+            }
+            if let Err(code) = player.commit_bag(bag, None) {
+                return Ok(Some((code, target)));
+            }
+            self.keep_awake(npc);
+            return Ok(None);
+        }
         if player.quests.entries.len() >= MAX_QUEST_LOG {
             return Ok(Some((ErrorCode::QuestLogFull, target)));
         }
@@ -1378,6 +1438,7 @@ impl ZoneSimulation {
                 progress: [0; MAX_QUEST_OBJECTIVES],
             },
         );
+        self.keep_awake(npc);
         Ok(None)
     }
 
