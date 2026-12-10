@@ -110,13 +110,98 @@ def verge_placements(surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET,
     return dict(sorted(batches.items())), ground
 
 
+def meadow_swath_coordinates(surface, meadow, x, z):
+    """Continuous contour coordinate in metres; the yaw frame handles flat ground."""
+    polygon = shapely.Polygon(meadow["footprint"])
+    center = polygon.centroid
+    cx, cz = center.x, center.y
+    h0 = surface.height_at(cx, cz)
+    probe = 5.0
+    gx = (surface.height_at(cx + probe, cz) - surface.height_at(cx - probe, cz)) / (2 * probe)
+    gz = (surface.height_at(cx, cz + probe) - surface.height_at(cx, cz - probe)) / (2 * probe)
+    slope = np.hypot(gx, gz)
+    yaw = meadow.get("yaw", 0)
+    # Site local X is (cos(yaw), -sin(yaw)). Its perpendicular provides
+    # the fallback across-field direction on level ground.
+    if slope > 1e-6:
+        nx, nz = gx / slope, gz / slope
+    else:
+        nx, nz = np.sin(yaw), np.cos(yaw)
+    regularizer = 0.02
+    across = (x - cx) * nx + (z - cz) * nz
+    return (surface.height_at(x, z) - h0 + regularizer * across) / (slope + regularizer)
+
+
+def meadow_placements(surface, meadow, seed, profile):
+    """Place standing and cut grass in a field using an independent world lattice."""
+    if not meadow or profile.density == 0:
+        return {}, shapely.GeometryCollection()
+    ground = shapely.Polygon(meadow["footprint"])
+    obstacles = [shapely.Polygon(stack["footprint"]) for stack in meadow.get("haystacks", [])
+                 if stack.get("footprint")]
+    if meadow.get("path"):
+        obstacles.append(shapely.LineString(np.asarray(meadow["path"])[:, [0, 2]]).buffer(meadow.get("pathWidth", 1.24) / 2))
+    if obstacles:
+        ground = ground.difference(shapely.union_all(obstacles))
+    habitat = ground.buffer(-0.8)
+    if habitat.is_empty:
+        return {}, ground
+    step = 0.9
+    x0, z0, x1, z1 = habitat.bounds
+    gx, gz = np.meshgrid(np.arange(np.floor(x0 / step), np.ceil(x1 / step) + 1, dtype=int),
+                         np.arange(np.floor(z0 / step), np.ceil(z1 / step) + 1, dtype=int))
+    gx, gz = gx.ravel(), gz.ravel()
+    x = (gx + np.fromiter((unit(seed, 81, int(i), int(j)) - 0.5 for i, j in zip(gx, gz)), float) * 0.8) * step
+    z = (gz + np.fromiter((unit(seed, 82, int(i), int(j)) - 0.5 for i, j in zip(gx, gz)), float) * 0.8) * step
+    valid = shapely.contains_xy(habitat, x, z)
+    dx = surface.height_at(x + 0.5, z) - surface.height_at(x - 0.5, z)
+    dz = surface.height_at(x, z + 0.5) - surface.height_at(x, z - 0.5)
+    valid &= np.hypot(dx, dz) < 0.24
+    gx, gz, x, z = gx[valid], gz[valid], x[valid], z[valid]
+    across = meadow_swath_coordinates(surface, meadow, x, z)
+    candidates = []
+    for i, j, px, pz, coordinate in zip(gx, gz, x, z, across):
+        # Smooth width variation softens the boundary without breaking the
+        # continuous contour coordinate or forcing identical straight passes.
+        share = meadow.get("mownPercent", 40) / 100
+        # Width noise vanishes at both endpoints, preserving all-standing and
+        # all-mown fields while keeping intermediate edges irregular.
+        width = 8.0 * share + 2.2 * min(share, 1 - share) * (noise(px, pz, 12, seed + 83) - 0.5)
+        cut = coordinate % 8.0 < width
+        pool = ("grass-short", "grass-dry") if cut else ("grass-tall", "grass-clump", "grass-tall")
+        density = profile.probability(0.82 if cut else 0.96)
+        candidates.append((int(i), int(j), round(px * 100), round(pz * 100), density, pool, False, False))
+    patches = select_meadow_cover(candidates, profile.quota(6000), "r077-hay-meadow")
+    batches = defaultdict(list)
+    if patches:
+        x = np.asarray([patch["position"][0] / 100 for patch in patches])
+        z = np.asarray([patch["position"][2] / 100 for patch in patches])
+        heights = surface.height_at(x, z)
+        for patch, px, pz, height in zip(patches, x, z, heights):
+            scale = patch["scale"][0] / 1000 * profile.patch_scale
+            batches[patch["asset"]].append([px, float(height), pz,
+                                            patch["yaw"] * (2 * np.pi / 65536), scale, scale, scale])
+    return dict(batches), ground
+
+
 def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET,
-               extra_clearings=(), extra_paths=(), profile=None, public=None):
+               extra_clearings=(), extra_paths=(), profile=None, public=None, meadow=None):
     """Drape blades procedurally from the meadow field and place only the published flowers."""
     profile = GrassProfile() if profile is None else profile
     batches, ground = verge_placements(surface, grid, land, seed, budget=budget,
                                        extra_clearings=extra_clearings, extra_paths=extra_paths,
                                        profile=profile, public=public)
+    meadow_batches, meadow_ground = meadow_placements(surface, meadow, seed, profile)
+    ground = shapely.union_all((ground, meadow_ground))
+    if meadow:
+        exclusions = [shapely.Polygon(stack["footprint"]) for stack in meadow.get("haystacks", [])
+                      if stack.get("footprint")]
+        if meadow.get("path"):
+            exclusions.append(shapely.LineString(np.asarray(meadow["path"])[:, [0, 2]]).buffer(meadow.get("pathWidth", 1.24) / 2))
+        if exclusions:
+            ground = ground.difference(shapely.union_all(exclusions))
+    for key, rows in meadow_batches.items():
+        batches.setdefault(key, []).extend(rows)
     flowers = {}
     for key, placements in batches.items():
         if not key.startswith("greyhaven-meadow.kit.flowers-"):
@@ -125,4 +210,7 @@ def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET
         scene.model_instances(f"scenery/greyhaven-meadow.kit/scenes/{key}/lod1.gltf",
                               f"Meadow verge / {key}", np.asarray(placements))
     field, counts = terrain_grass_field(surface, ground, batches, profile)
+    if meadow:
+        field["meadowSamplesBySpecies"] = {key.rsplit("-", 1)[-1]: len(rows)
+                                            for key, rows in meadow_batches.items()}
     return flowers, field, counts
