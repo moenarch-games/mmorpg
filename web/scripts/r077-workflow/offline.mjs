@@ -1,6 +1,7 @@
 import { lstat, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { command, sha256 } from './native.mjs';
+import { isDeepStrictEqual } from 'node:util';
 
 // Package only the verified run's explicitly named files, never its private asset tree.
 export async function offlineDistrict(out, id, products) {
@@ -12,6 +13,11 @@ export async function offlineDistrict(out, id, products) {
     ['workflow.json', receipt.documentSha256],
   ]);
   const allowed = new Set(['region.glb', 'region.png', 'track-fit.png', 'tracks.json', 'terrain.json', 'district.json', 'grass-field.json']);
+  const required = ['region.glb', 'region.png', 'track-fit.png', 'tracks.json', 'terrain.json', 'district.json'];
+  if (Object.values(receipt.evidence.results).some(node => node.outputs?.groundcover)) required.push('grass-field.json');
+  for (const name of required) {
+    if (typeof candidate.sha256?.[name] !== 'string') throw new Error('Missing artifact hash: ' + name);
+  }
   for (const [name, digest] of Object.entries(candidate.sha256 ?? {})) {
     if (allowed.has(name)) files.set(name, digest);
   }
@@ -25,7 +31,20 @@ export async function offlineDistrict(out, id, products) {
     const prefix = `/runs/${id}/`;
     if (!product.archive.startsWith(prefix) || !product.recipe.startsWith(prefix)) throw new Error('Invalid run product');
     files.set(product.archive.slice(prefix.length), product.sha256);
-    files.set(product.recipe.slice(prefix.length), null);
+    const recipeName = product.recipe.slice(prefix.length);
+    files.set(recipeName, candidate.sha256?.[recipeName] ?? null);
+    const source = Object.values(receipt.evidence.results).find(node => node.outputs?.assets?.sources?.[product.key]);
+    const recipe = source?.outputs.assets.sources[product.key].recipe;
+    if (recipe && !isDeepStrictEqual(JSON.parse(await readFile(join(root, recipeName), 'utf8')), recipe)) {
+      throw new Error('Run recipe mismatch: ' + product.key);
+    }
+    if (product.key.endsWith('.kit')) {
+      for (const extra of ['lineage.json', 'growth-settings.json']) {
+        const name = `assets/${product.key}/${extra}`;
+        try { await lstat(join(root, name)); files.set(name, null); }
+        catch (error) { if (error.code !== 'ENOENT') throw error; }
+      }
+    }
   }
   for (const [name, digest] of files) {
     const path = resolve(root, name);
