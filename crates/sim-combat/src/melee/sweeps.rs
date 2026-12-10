@@ -12,7 +12,7 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
     use WeaponFamily::{Bow, Dagger, Mace, Spear, Staff, Sword, TwoHanded, Unarmed};
     match (family, variant) {
         // Unarmed_Jab
-        (Unarmed, First) => BladeSweep::new(77, 11, 139, 141),
+        (Unarmed, First) => BladeSweep::new(77, 10, 139, 141),
         // Unarmed_Cross
         (Unarmed, Second) => BladeSweep::new(77, 16, 138, 139),
         // Unarmed_Hook
@@ -28,7 +28,7 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // Sword_Arc_Finisher
         (Sword, Finisher) => BladeSweep::new(151, 22, 31, 248),
         // Sword_Arc_Run
-        (Sword, Running) => BladeSweep::new(133, 58, 79, 235),
+        (Sword, Running) => BladeSweep::new(133, 58, 77, 235),
         // Sword_Arc_Jump
         (Sword, Jumping) => BladeSweep::new(137, 12, 21, 254),
         // Mace_Swing_A
@@ -82,7 +82,7 @@ pub const fn blade_sweep(family: WeaponFamily, variant: StrikeVariant) -> BladeS
         // Bow_Jump_Strike
         (Bow, Jumping) => BladeSweep::new(86, 18, 31, 101),
         // TwoHand_Swing_A
-        (TwoHanded, First) => BladeSweep::new(157, 30, 4, 256),
+        (TwoHanded, First) => BladeSweep::new(158, 37, 3, 256),
         // TwoHand_Swing_B
         (TwoHanded, Second) => BladeSweep::new(166, 81, 102, 141),
         // TwoHand_Swing_C
