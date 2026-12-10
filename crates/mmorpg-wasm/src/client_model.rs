@@ -1220,10 +1220,11 @@ pub fn lift_in_reach(
 pub fn quest_action_at(sheet: Ts<QuestSheet>, npc: u32) -> Result<Option<String>, JsError> {
     let sheet = core::QuestSheet::from(&sheet.to_rust()?);
     let content = hosted_content();
-    Ok(
-        quest::quest_action_at(&content, &sheet.entries, core::NpcId::new(npc))
-            .map(|objective| quest::objective_label(objective, &content)),
-    )
+    Ok(quest::quest_action_label_at(
+        &content,
+        &sheet.entries,
+        core::NpcId::new(npc),
+    ))
 }
 
 /// One quest-tracker row: a quest heading (`objective` null) or one of its objectives.

@@ -40,6 +40,8 @@ in the loader's `FILES`.
   no generic kind covers is a named hook, `{"hook": "apprenticeship.cleave"}`; the code defines the
   hooks and loading refuses any other name.
 - `supplies`: items the giver hands over on accepting, optionally only to some `classes`.
+- A consumed `use_item` that triggers a confrontation can be retried at its NPC while a later
+  kill or collect objective still needs that foe; the evidence is not consumed a second time.
 - `decision`: a decide objective's options, a plain label or `{label, copper, reward, hands,
   fight, departs}`. `departs` names the NPC who leaves the character's world after it turns the
   quest in with that option.

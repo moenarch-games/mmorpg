@@ -200,11 +200,10 @@ fn describe(
         Interaction::Command(command) => *command,
     };
     match command {
-        ZoneCommand::QuestAction { npc } => crate::quest::quest_action_at(content, quests, npc)
-            .map_or_else(
-                || named(npc_name(content, npc)),
-                |objective| crate::quest::objective_label(objective, content),
-            ),
+        ZoneCommand::QuestAction { npc } => {
+            crate::quest::quest_action_label_at(content, quests, npc)
+                .unwrap_or_else(|| named(npc_name(content, npc)))
+        }
         ZoneCommand::Operate { mechanism } => named(
             content
                 .mechanism(mmorpg_core::MechanismId::new(mechanism))
