@@ -24,6 +24,7 @@ class GrassProfile:
     flowers_enabled: bool = True
     patch_scale: float = 1.0
     woodland_cover: int = 0
+    hillside_cover: int = 0
 
     def __post_init__(self):
         if type(self.density) not in (int, float) or not 0 <= self.density <= 2:
@@ -36,6 +37,8 @@ class GrassProfile:
             raise ValueError("Grass patch scale must be finite and between 0.5 and 1.5")
         if type(self.woodland_cover) is not int or not 0 <= self.woodland_cover <= 100:
             raise ValueError("Woodland grass cover must be an integer from 0 to 100")
+        if type(self.hillside_cover) is not int or not 0 <= self.hillside_cover <= 100:
+            raise ValueError("Hillside grass cover must be an integer from 0 to 100")
 
     def probability(self, weight):
         if self.density <= 1:
@@ -149,8 +152,8 @@ def _coverage_tiles(surface, ground, grass, size, local, density, *, verge_slope
     return tiles, counts
 
 
-def terrain_grass_field(surface, ground, grass, profile, *, woodland=None):
-    """Encode the cleared verge, field and woodland populations on one shared lattice."""
+def terrain_grass_field(surface, ground, grass, profile, *, woodland=None, hillside=None):
+    """Encode each masked population on one shared terrain lattice."""
     # Group refined cells into ordinary 10 m tiles without losing their aligned edges.
     size = 2 * surface.cell
     step = size / FIELD_SUBDIVISIONS
@@ -158,14 +161,16 @@ def terrain_grass_field(surface, ground, grass, profile, *, woodland=None):
     local = np.arange(samples) * step
     coverage, counts = _coverage_tiles(surface, ground, grass, size, local, profile.density, verge_slope_limit=True)
     field = {"version": 1, "species": list(FIELD_SPECIES), "patchScale": float(profile.patch_scale), "tiles": []}
-    if woodland is not None:
-        woodland_grass, woodland_ground = woodland
-        # This ground has already been clipped to supported woodland triangles.
-        wooded, woodland_counts = _coverage_tiles(surface, woodland_ground, woodland_grass, size, local, profile.density)
-        field["woodlandSamplesBySpecies"] = woodland_counts
-        for species, count in woodland_counts.items():
+    for kind, population in (("woodland", woodland), ("hillside", hillside)):
+        if population is None:
+            continue
+        plants, habitat = population
+        # Both habitats have already been clipped to supported terrain triangles.
+        layer, layer_counts = _coverage_tiles(surface, habitat, plants, size, local, profile.density)
+        field[f"{kind}SamplesBySpecies"] = layer_counts
+        for species, count in layer_counts.items():
             counts[species] = counts.get(species, 0) + count
-        for index, tile in wooded.items():
+        for index, tile in layer.items():
             coverage[index] = np.maximum(coverage[index], tile) if index in coverage else tile
     for (tz, tx), packed in sorted(coverage.items()):
         x0, z0 = surface.x0 + tx * size, surface.z0 + tz * size

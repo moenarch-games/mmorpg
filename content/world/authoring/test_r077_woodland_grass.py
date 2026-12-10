@@ -7,7 +7,7 @@ import shapely
 
 from r077_groundcover import GrassProfile
 from r077_surface import Surface
-from r077_woodland_grass import woodland_grades, woodland_grass_placements
+from r077_woodland_grass import hillside_grass_placements, woodland_grades, woodland_grass_placements
 
 
 class WoodlandGrassTests(unittest.TestCase):
@@ -58,6 +58,32 @@ class WoodlandGrassTests(unittest.TestCase):
                                    np.asarray(rows)[:, 4:] * 1.5)
         for x, y, z, *_ in rows:
             self.assertAlmostEqual(y, x * .30 + z * .15)
+
+    def test_hillside_openings_match_support_and_reuse_the_same_roots(self):
+        forbidden = shapely.box(43, 9, 52, 48)
+        reserve = shapely.box(0, 0, 120, 120).difference(self.routes.buffer(30).union(forbidden))
+        self.surface.height[3, 5] += 3
+
+        def place(cover):
+            return hillside_grass_placements(self.surface, self.grid, reserve, self.canopy, 763,
+                                             GrassProfile(hillside_cover=cover, mix="short"))
+
+        full, support, strength = place(100)
+        self.assertEqual(full, place(100)[0])
+        self.assertEqual(place(0)[0], {})
+        self.assertEqual(set(full), {"greyhaven-meadow.kit.grass-short"})
+        self.assertTrue(strength.any())
+        self.assertFalse(support.covers(shapely.Point(27.5, 17.5)))
+        points = lambda batches: {tuple(row) for values in batches.values() for row in values}
+        self.assertTrue(points(place(50)[0]) < points(full))
+        grade, _, _ = woodland_grades(self.surface)
+        for x, y, z, *_ in points(full):
+            row, col, _, _ = self.surface.cell_position(x, z)
+            self.assertGreater(self.routes.distance(shapely.Point(x, z)), 30)
+            self.assertTrue(reserve.contains(shapely.Point(x, z)))
+            self.assertLessEqual(grade[row, col], .68)
+            self.assertGreater(strength[row, col], 0)
+            self.assertAlmostEqual(y, self.surface.height_at(x, z))
 
 
 if __name__ == "__main__":

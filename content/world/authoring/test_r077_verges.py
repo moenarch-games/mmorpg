@@ -142,7 +142,7 @@ class VergeTests(unittest.TestCase):
 
     def test_profile_rejects_out_of_domain_controls(self):
         for fields in ({"density": float("nan")}, {"mix": "random"}, {"patch_scale": 0},
-                       {"flowers_enabled": 1}, {"woodland_cover": 1.5}):
+                       {"flowers_enabled": 1}, {"woodland_cover": 1.5}, {"hillside_cover": 101}):
             with self.subTest(fields=fields), self.assertRaises(ValueError):
                 GrassProfile(**fields)
 
@@ -154,8 +154,9 @@ class VergeTests(unittest.TestCase):
         profile = GrassProfile(mix="tall")
         kwargs = {"profile": profile, "extra_paths": [[[0, 60], [110, 60]]]}
         args = (surface, grid, self.land, 73)
-        flowers, field, counts = add_verges(scene, *args, **kwargs)
-        self.assertEqual((flowers, field, counts), add_verges(replay, *args, **kwargs))
+        flowers, field, counts, overlay = add_verges(scene, *args, **kwargs)
+        self.assertIsNone(overlay)
+        self.assertEqual((flowers, field, counts, overlay), add_verges(replay, *args, **kwargs))
         self.assertTrue(scene.rows)
         self.assertTrue(all(".flowers-" in source for source in scene.rows))
         self.assertEqual(list(counts), ["tall"])
@@ -174,7 +175,7 @@ class VergeTests(unittest.TestCase):
             self.assertTrue(np.all(abs(z[active] - 60) > 1.5))
             covered += int(active.sum())
         self.assertGreater(covered, counts["tall"])
-        empty, no_tiles, no_counts = add_verges(self.Scene(), *args, profile=GrassProfile(density=0))
+        empty, no_tiles, no_counts, _ = add_verges(self.Scene(), *args, profile=GrassProfile(density=0))
         self.assertEqual((empty, no_tiles["tiles"], no_counts), ({}, [], {}))
 
 
@@ -192,7 +193,7 @@ class VergeTests(unittest.TestCase):
             for x, y, z, *_ in rows:
                 self.assertTrue(ground.contains(Point(x, z)))
                 self.assertAlmostEqual(y, self.surface.height_at(x, z))
-        _, field, counts = add_verges(self.Scene(), self.surface, self.grid, self.land, 73, meadow=meadow)
+        _, field, counts, _ = add_verges(self.Scene(), self.surface, self.grid, self.land, 73, meadow=meadow)
         self.assertTrue(field["tiles"])
         self.assertGreater(counts["tall"], 0)
         self.assertGreater(counts["short"], 0)
@@ -206,7 +207,7 @@ class VergeTests(unittest.TestCase):
         args = (surface, grid, self.land, 73)
         default = add_verges(self.Scene(), *args)
         self.assertEqual(default[1]["tiles"], [])
-        flowers, field, counts = add_verges(self.Scene(), *args, profile=GrassProfile(woodland_cover=100, mix="short"))
+        flowers, field, counts, _ = add_verges(self.Scene(), *args, profile=GrassProfile(woodland_cover=100, mix="short"))
         self.assertEqual(flowers, {})
         self.assertGreater(counts["short"], 0)
         self.assertEqual(field["woodlandSamplesBySpecies"], counts)

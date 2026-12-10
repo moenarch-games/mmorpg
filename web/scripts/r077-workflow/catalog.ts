@@ -104,6 +104,7 @@ export type R077NodeData = {
     flowersEnabled: boolean;
     grassPatchScale: number;
     woodlandGrassCover: number;
+    hillsideGrassCover: number;
   };
   "r077.number": { value: number };
 };
@@ -114,6 +115,7 @@ export const r077GroundcoverDefaults = {
   flowersEnabled: true,
   grassPatchScale: 1,
   woodlandGrassCover: 0,
+  hillsideGrassCover: 0,
 } as const satisfies R077NodeData["r077.groundcover"];
 
 export const r077UnwiredDressTools = {
@@ -528,7 +530,14 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Woodland grass cover",
         r077GroundcoverDefaults.woodlandGrassCover,
         100,
-        "Add broken grass cover along wooded slopes. Zero uses the original verge and meadow coverage.",
+        "Fill suitable woodland within 30 m of haul routes and cave trails.",
+      ),
+      numberField(
+        "hillsideGrassCover",
+        "Hillside grass cover",
+        r077GroundcoverDefaults.hillsideGrassCover,
+        100,
+        "Grow grass in openings farther from the routes. The terrain carries the same grass cover in distant views.",
       ),
       {
         path: "grassMix",
@@ -756,6 +765,7 @@ const decoders: {
       grassMix: mix.value,
       flowersEnabled: booleanValue(data.flowersEnabled, "Include flowers"),
       woodlandGrassCover: numberValue(data.woodlandGrassCover, "Woodland grass cover", 100, true),
+      hillsideGrassCover: numberValue(data.hillsideGrassCover, "Hillside grass cover", 100, true),
       grassPatchScale: numberValue(
         data.grassPatchScale,
         "Grass patch scale",

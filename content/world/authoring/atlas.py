@@ -2216,6 +2216,7 @@ def main() -> int:
     s.add_argument("--flowers-enabled", action=argparse.BooleanOptionalAction, default=True, help="include flowers at suitable sites")
     s.add_argument("--grass-patch-scale", type=float, default=1.0, help="scale meadow patches (0.5–1.5)")
     s.add_argument("--woodland-grass-cover", type=percentage, default=0, help="woodland grass along trails (0–100)")
+    s.add_argument("--hillside-grass-cover", type=percentage, default=0, help="grass in open woodland beyond the trails (0–100)")
     s.add_argument("--meadow-budget", type=meadow_budget, default=DEFAULT_MEADOW_BUDGET,
                    help="maximum published meadow patches on verges (default %(default)s)")
     sub.add_parser("seed-regions")

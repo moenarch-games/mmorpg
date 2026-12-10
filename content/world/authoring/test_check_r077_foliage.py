@@ -8,7 +8,7 @@ from unittest.mock import patch
 import numpy as np
 import shapely
 
-from check_r077_foliage import check_grass_field, check_meadow
+from check_r077_foliage import check_grass_field, check_hillside_overlay, check_meadow
 
 
 class MeadowEvidenceTest(unittest.TestCase):
@@ -105,6 +105,18 @@ class GrassFieldEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "channels"):
             self.verify()
 
+    def test_hillside_budget_accounts_for_grass_density(self):
+        population = {"tall": 2}
+        self.field["hillsideSamplesBySpecies"] = population
+        self.report["scene"]["hillsideSamplesBySpecies"] = population
+        self.report["scene"]["grassSamplesBySpecies"] = population.copy()
+        self.report["parameters"].update(meadowBudget=0)
+        self.report["parameters"]["groundcover"].update(hillsideGrassCover=1, grassDensity=0.01)
+        with self.assertRaisesRegex(ValueError, "budget"):
+            self.verify()
+        self.report["parameters"]["groundcover"]["grassDensity"] = 0.1
+        self.verify()
+
     def test_unmatched_tile_boundary(self):
         self.cover[0, 3, 1] = 52
         with self.assertRaisesRegex(ValueError, "tile edge"):
@@ -114,3 +126,30 @@ class GrassFieldEvidenceTest(unittest.TestCase):
         self.obstacles = shapely.STRtree([shapely.box(4, 4, 6, 6)])
         with self.assertRaisesRegex(ValueError, "protected surface"):
             self.verify()
+
+
+class HillsideSurfaceEvidenceTest(unittest.TestCase):
+    def test_actual_face_must_fit_the_dry_opening_and_route_corridor(self):
+        triangles = np.array([[[40., 0, 40], [40, 0, 42], [42, 0, 40]]])
+        report = {"scene": {"hillsideSamplesBySpecies": {"short": 1}}, "sites": []}
+        binding = {"publishedScene": "scenery/greyhaven.terrain/scenes/greyhaven.terrain.grass/default.gltf"}
+        scene = SimpleNamespace(nodes={"Hillside grass openings": 0}, doc={"nodes": [{"extras": binding}]},
+                                triangles=lambda name: triangles)
+        route = [[0, 0, 0], [0, 0, 100]]
+        district = {"town": {"x": 3, "z": 4, "square": {"radius": 4}},
+                    "cave": {"path": route, "summitPath": route, "terrainCutout": [[1, 1], [1, 2], [2, 1]]}}
+        region = shapely.box(0, 0, 100, 100)
+
+        def verify(obstacles=()):
+            return check_hillside_overlay(scene, report, district, [route], region, shapely.STRtree(obstacles))
+
+        self.assertIn("1 distant grass faces", verify())
+        with self.assertRaisesRegex(ValueError, "protected surface"):
+            verify([shapely.box(39.8, 39.8, 40.2, 40.2)])
+        triangles[0, 1, 1] = 2
+        with self.assertRaisesRegex(ValueError, "steep terrain face"):
+            verify()
+        triangles[0, 1, 1] = 0
+        triangles[0, :, 0] -= 20
+        with self.assertRaisesRegex(ValueError, "route corridor"):
+            verify()
