@@ -26,6 +26,10 @@ blender --background artifacts/world-atlas/continent.blend --python content/worl
 `uv` resolves the generator's two dependencies (numpy, Pillow) from the script header. Blender
 5.2.2 LTS is optional, as for the Outpost layout bridge (`scripts/dev-blender.sh`).
 
+### Regional landscape candidates
+
+The [r077 wooded hills build](reviews/r077-wooded-hills/README.md) takes the atlas ground and shared borders through working-site selection, track routing, terrain grading and woodland dressing. The review includes an offline 3D tour and a regional map.
+
 ## Constraints: established versus provisional
 
 | Established (repository facts the atlas obeys) | Source |

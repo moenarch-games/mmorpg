@@ -2156,6 +2156,11 @@ def main() -> int:
         s.add_argument("--out", default=str(OUT))
         s.add_argument("--previews", default=None, help="also write compact previews here, e.g. docs/images/world")
         s.add_argument("--checks", action="store_true", help="run the consistency checks during build")
+    s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
+    s.add_argument("--out", default=str(OUT / "r077"))
+    s.add_argument("--seed", type=int, default=77, help="placement seed for workings and tracks")
+    s.add_argument("--public", type=Path, help="fetched game web/public directory for the limestone and woodland kits")
+    s.add_argument("--vegetation-seed", type=int, default=733177, help="independent scene dressing seed")
     sub.add_parser("seed-regions")
     sub.add_parser("format")
     sub.add_parser("sync", help="bring borders.json in step with hand edits of borders or seeds")
@@ -2169,6 +2174,9 @@ def main() -> int:
     s = sub.add_parser("borders", help="trace borders.json from the region seeds (once)")
     s.add_argument("--replace", action="store_true", help="retrace an existing borders.json")
     args = p.parse_args()
+    if args.cmd == "r077-candidate":
+        from r077_candidate import build_candidate
+        return build_candidate(args)
     if args.cmd == "seed-regions":
         return cmd_seed_regions(args)
     if args.cmd == "borders":

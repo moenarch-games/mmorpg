@@ -1,0 +1,26 @@
+import { createHash } from 'node:crypto';
+import { join, resolve } from 'node:path';
+
+const directory = process.argv[2];
+if (!directory) throw new Error('Usage: bun web/scripts/r077-review/build.ts CANDIDATE_DIR');
+const dir = resolve(directory);
+const candidate = await Bun.file(join(dir, 'candidate.json')).json();
+async function checked(name: string) {
+  const data = Buffer.from(await Bun.file(join(dir, name)).arrayBuffer());
+  if (createHash('sha256').update(data).digest('hex') !== candidate.sha256[name]) throw new Error('Candidate file mismatch: ' + name);
+  return data;
+}
+const bundle = await Bun.build({ entrypoints: [join(import.meta.dir, 'view.ts')], target: 'browser', minify: true });
+const [entry] = bundle.outputs;
+if (!bundle.success || !entry) throw new Error(bundle.logs.join('\n'));
+const model = (await checked('region.glb')).toString('base64');
+const tracks = JSON.parse((await checked('tracks.json')).toString());
+const map = (await checked('region.png')).toString('base64');
+const shell = await Bun.file(join(import.meta.dir, 'view.html')).text();
+const data = JSON.stringify({ candidate, tracks, model }).replaceAll('<', '\\u003c');
+const script = (await entry.text()).replaceAll('</script', '<\\/script');
+const license = await Bun.file(join(import.meta.dir, '../../node_modules/three/LICENSE')).text();
+await Bun.write(join(dir, 'explore.html'), shell.replace('<!-- application -->', () =>
+  '<script id="region-data" type="application/json">' + data + '</script><script type="module">' + script + '</script>')
+  .replace('MAP_IMAGE', () => 'data:image/png;base64,' + map)
+  .replace('<!-- license -->', () => license.replaceAll('&', '&amp;').replaceAll('<', '&lt;')));

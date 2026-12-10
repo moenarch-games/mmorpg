@@ -1,0 +1,216 @@
+"""Build the r077 landscape review from the continent atlas, in its east/south metre frame."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import numpy as np
+
+import atlas
+import atlas_gis
+
+
+def region_grid(world):
+    """Sample the original landscape before any local works. Boundaries use shared vector arcs."""
+    region = "r077"
+    grid = world["grid"]
+    layers = world["layers"]
+    arcs = atlas_gis.topology(grid, world["label"], world["ids"], layers["borders"])
+    rings, coordinates = atlas_gis.region_rings(arcs, world["ids"].index(region), lambda x, z: (x, z))
+    outline, *holes = [coordinates(ring) for ring in rings]
+    cell = grid.cell / 4
+    low = np.floor(np.min(outline, axis=0) / cell) * cell
+    high = np.ceil(np.max(outline, axis=0) / cell) * cell
+    x, z = [np.arange(a - cell * 1.5, b + cell * 2, cell) for a, b in zip(low, high)]
+    X, Z = np.meshgrid(x, z)
+    mask = atlas.inside_polygon(X, Z, outline)
+    for hole in holes:
+        mask &= ~atlas.inside_polygon(X, Z, hole)
+
+    # All samples have the continent as their halo, including those on shared borders.
+    u = (x - grid.X[0, 0]) / grid.cell
+    v = (z - grid.Z[0, 0]) / grid.cell
+    i, j = np.floor(u).astype(int), np.floor(v).astype(int)
+    du, dv = u - i, (v - j)[:, None]
+
+    def continuous(field):
+        north = field[np.ix_(j, i)] * (1 - du) + field[np.ix_(j, i + 1)] * du
+        south = field[np.ix_(j + 1, i)] * (1 - du) + field[np.ix_(j + 1, i + 1)] * du
+        return north * (1 - dv) + south * dv
+
+    def categorical(field):
+        return field[np.ix_(np.rint(v).astype(int), np.rint(u).astype(int))]
+
+    height = continuous(world["elev"])
+    road = np.zeros_like(mask)
+    route_ids = []
+    for route in world["roads"]:
+        route_mask = np.zeros_like(mask)
+        for leg in route["legs"]:
+            for start, end in zip(leg, leg[1:]):
+                a, b = grid.centre(*start), grid.centre(*end)
+                if (max(a[0], b[0]) < x[0] - cell or min(a[0], b[0]) > x[-1] + cell
+                        or max(a[1], b[1]) < z[0] - cell or min(a[1], b[1]) > z[-1] + cell):
+                    continue
+                route_mask |= atlas.dist_to_polyline(X, Z, [a, b]) <= cell * 0.72
+        if (route_mask & mask).any():
+            route_ids.append(route["id"])
+        road |= route_mask
+
+    names = {r["id"]: r.get("name", r["id"]) for r in layers["regions"]["regions"]}
+    borders = []
+    gateways = {}
+    water = categorical(world["river"] | world["hyd"]["lake"])
+    for edge in layers["borders"]["borders"]:
+        if region not in edge["regions"]:
+            continue
+        other = next(r for r in edge["regions"] if r != region)
+        borders.append({"id": edge["id"], "neighbour": names[other], "points": edge["points"]})
+        if other in {"greyhaven-southwood", "greyhaven-westmere-woods"}:
+            gateways[names[other]] = mask & ~water & (atlas.dist_to_polyline(X, Z, edge["points"]) <= cell)
+    # Approach each shared edge in its own right, clear of multi-region junctions.
+    for name in gateways:
+        for border in borders:
+            if border["neighbour"] != name:
+                gateways[name] &= atlas.dist_to_polyline(X, Z, border["points"]) > 3 * cell
+    return {"x": x, "z": z, "cell": cell, "mask": mask, "height": height,
+            "slope": atlas.slope_degrees(height, cell), "water": water,
+            "flow": categorical(world["hyd"]["acc"]), "rain": continuous(world["precip"]),
+            "road": road, "route_ids": route_ids, "connection": np.logical_or.reduce(list(gateways.values())), "gateways": gateways,
+            "borders": borders, "rings": [outline, *holes]}
+
+
+def check_layout(grid, layout):
+    """Independently walk the exported track graph and sample its geometry against the atlas."""
+    from collections import defaultdict, deque
+    from math import ceil, dist
+
+    x, z, cell = grid["x"], grid["z"], grid["cell"]
+
+    def sample(point):
+        col, row = np.rint((np.asarray(point) - [x[0], z[0]]) / cell).astype(int)
+        if not (0 <= col < len(x) and 0 <= row < len(z) and grid["mask"][row, col]):
+            raise ValueError(f"Outside the region at {point}")
+        if grid["water"][row, col]:
+            raise ValueError(f"Working or track enters atlas water at {point}")
+        return row, col
+
+    cover, mask = layout["cover"], grid["mask"]
+    if (cover.shape != mask.shape or not np.array_equal(cover > 0, mask)
+            or not np.array_equal(cover == 5, mask & grid["water"]) or np.max(cover) > 5):
+        raise ValueError("Cover disagrees with the atlas land and water mask")
+    edges = defaultdict(set)
+    length = max_grade = 0.0
+    for lane in layout["lanes"]:
+        for pa, pb in zip(lane, lane[1:]):
+            a, b = tuple(pa), tuple(pb)
+            run = dist(a, b)
+            if run <= 0 or run > cell * 1.415:
+                raise ValueError("Track segment misses a lattice step")
+            for t in np.linspace(0, 1, 1 + ceil(run / (cell / 4))):
+                sample(np.add(a, np.subtract(b, a) * t))
+            grade = abs(grid["height"][sample(a)] - grid["height"][sample(b)]) / run
+            if grade > 0.20 + 1e-8:
+                raise ValueError(f"Track grade exceeds the candidate limit at {a}")
+            if b not in edges[a]:
+                length += run
+            max_grade = max(max_grade, grade)
+            edges[a].add(b)
+            edges[b].add(a)
+
+    connections = layout["connections"]
+    if not connections or {s["kind"] for s in layout["sites"]} != {"quarry", "charcoal"}:
+        raise ValueError("No accessible quarry and charcoal district on this terrain")
+    if not grid["route_ids"] and {c.get("neighbour") for c in connections} != set(grid["gateways"]):
+        raise ValueError("Both shared Greyhaven approaches must be reachable")
+    start = connections[0]["x"], connections[0]["z"]
+    reached, queue = {start}, deque([start])
+    while queue:
+        for neighbour in edges[queue.popleft()]:
+            if neighbour not in reached:
+                reached.add(neighbour)
+                queue.append(neighbour)
+    for connection in connections:
+        pt = connection["x"], connection["z"]
+        where = sample(pt)
+        allowed = (grid["road"] if connection["kind"] == "atlas-road" else
+                   grid["gateways"].get(connection.get("neighbour"), grid["connection"]))
+        if pt not in reached or not allowed[where]:
+            raise ValueError(f"Disconnected or misplaced approach at {pt}")
+    if set(edges) != reached:
+        raise ValueError("Disconnected haul tracks")
+    X, Z = np.meshgrid(x, z)
+    for i, site in enumerate(layout["sites"]):
+        pt = site["x"], site["z"]
+        sample(pt)
+        if pt not in reached:
+            raise ValueError(f"Disconnected working at {pt}")
+        footprint = np.hypot(X - pt[0], Z - pt[1]) <= site["radius"]
+        if np.any(footprint & (~mask | grid["water"])):
+            raise ValueError(f"Working footprint crosses the shore or region boundary at {pt}")
+        for other in layout["sites"][:i]:
+            if dist(pt, (other["x"], other["z"])) <= site["radius"] + other["radius"]:
+                raise ValueError(f"Overlapping workings at {pt}")
+    return {"uniqueTrackMetres": round(length, 1), "maxAtlasTrackGradePercent": round(100 * max_grade, 2),
+            "connectedTrackVertices": len(reached)}
+
+
+def build_candidate(args):
+    from r077_landscape import generate, cut_site_pads
+    from r077_map import render_map
+    from r077_scene import build_scene
+    from tempfile import TemporaryDirectory
+
+    out = Path(args.out).resolve()
+    if out.is_relative_to(atlas.REPO / "content"):
+        raise ValueError("Choose an artifact directory outside game content")
+    layers = atlas.load_layers()
+    grid = region_grid(atlas.build(layers))
+    land = generate(grid, args.seed)
+    reviewed = cut_site_pads(grid, land["sites"])
+    reviewed["slope"] = atlas.slope_degrees(reviewed["height"], grid["cell"])
+    evidence = check_layout(grid, land)
+    graded = check_layout(reviewed, land)
+    evidence["maxGradedTrackGradePercent"] = graded["maxAtlasTrackGradePercent"]
+    delta = reviewed["height"] - grid["height"]
+    evidence["gradedSamples"] = int(np.count_nonzero(delta))
+    protected = grid["water"] | ~grid["mask"] | grid["connection"]
+    if np.any(delta[protected]):
+        raise ValueError("Grading changed a protected border approach or water sample")
+    out.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out) as directory:
+        stage = Path(directory)
+        scene = build_scene(reviewed, land, args.vegetation_seed, stage, args.public)
+        render_map(reviewed, land, stage)
+        cover_names = ("outside", "woodland", "quarryRock", "coppice", "wetWoodland", "water")
+        report = {"region": "r077", "status": "offline landscape candidate", "atlasSource": atlas.source_digest(),
+                  "seeds": {"continent": layers["atlas"]["seed"], "works": args.seed, "scenery": args.vegetation_seed},
+                  "atlasSpacingMetres": layers["atlas"]["cell"], "reviewSpacingMetres": grid["cell"],
+                  "areaM2": int(grid["mask"].sum() * grid["cell"]**2),
+                  "atlasElevationMetres": [round(float(f(grid["height"][grid["mask"]])), 2) for f in (np.min, np.max)],
+                  "atlasRoutes": grid["route_ids"], "borders": [{k: b[k] for k in ("id", "neighbour")} for b in grid["borders"]],
+                  "coverM2": {name: int((land["cover"] == code).sum() * grid["cell"]**2)
+                              for code, name in enumerate(cover_names) if code},
+                  "sites": land["sites"], "connections": land["connections"], "verification": evidence, "scene": scene}
+        # Match zone-export grid ordering, centimetres and X/Z frame. Keep the polygon
+        # alongside the rectangular grid so downstream tools can identify the halo.
+        terrain = {"region": "r077", "referenceElevationMetres": 0,
+                   "ringsCm": [[[round(x * 100), round(z * 100)] for x, z in ring] for ring in grid["rings"]],
+                   "terrain": {"origin": [round(grid["x"][0] * 100), round(grid["z"][0] * 100)],
+                               "rows": len(grid["z"]), "columns": len(grid["x"]), "step": round(grid["cell"] * 100),
+                               "heights": np.rint(reviewed["height"] * 100).astype(int).tolist()}}
+        (stage / "terrain.json").write_text(json.dumps(terrain, separators=(",", ":"), allow_nan=False) + "\n")
+        # Tracks and the GLB have identical elevations at centre samples.
+        def with_height(p):
+            c, r = np.rint((np.asarray(p) - [grid["x"][0], grid["z"][0]]) / grid["cell"]).astype(int)
+            return [p[0], round(reviewed["height"][r, c], 3), p[1]]
+        tracks = [[with_height(p) for p in line] for line in land["lanes"]]
+        (stage / "tracks.json").write_text(json.dumps(tracks, allow_nan=False) + "\n")
+        report["sha256"] = {name: hashlib.sha256((stage / name).read_bytes()).hexdigest()
+                            for name in ("region.glb", "region.png", "tracks.json", "terrain.json")}
+        (stage / "candidate.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+        for name in (*report["sha256"], "candidate.json"):
+            (stage / name).replace(out / name)
+    print(f"Built {out} with {len(land['sites'])} workings and {evidence['uniqueTrackMetres']} m of haul track")
+    return 0
