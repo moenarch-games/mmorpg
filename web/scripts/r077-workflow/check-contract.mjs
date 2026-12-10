@@ -18,6 +18,19 @@ function compileWith(edit) {
 
 assert.equal(compileWith(() => {}).graph.nodes.length, fixture.document.nodes.length);
 assert.throws(() => readR077NodeData('r077.growth', { branchAngleMultiplier: 9 }), /Branch angle/);
+assert.deepEqual(readR077NodeData('r077.shrubGrowth', {}), { seedOffset: 0, spreadMultiplier: 1 });
+assert.throws(() => readR077NodeData('r077.shrubGrowth', { seedOffset: 10001 }), /seed offset/);
+assert.throws(() => readR077NodeData('r077.shrubGrowth', { spreadMultiplier: 1.36 }), /Spread multiplier/);
+const beforeShrubs = compileWith(doc => {
+  doc.nodes = doc.nodes.filter(node => node.kind !== 'r077.shrubGrowth');
+  doc.edges = doc.edges.filter(edge => edge.id !== 'shrub-growth-to-assets');
+  const assets = doc.nodes.find(node => node.id === 'assets');
+  assets.inputs = assets.inputs.filter(port => port.id !== 'shrubGrowth');
+});
+assert.ok(beforeShrubs.file.document.nodes.find(node => node.id === 'assets').inputs.some(port => port.id === 'shrubGrowth'));
+assert.ok(!beforeShrubs.graph.nodes.some(node => node.kind === 'r077.shrubGrowth'));
+assert.ok(!beforeShrubs.file.document.edges.some(edge => edge.targetPortId === 'shrubGrowth'));
+assert.equal(compileWith(() => {}).graph.nodes.find(node => node.id === 'shrub-growth').data.spreadMultiplier, 1);
 assert.throws(() => readR077NodeData('r077.hamlet', { houseForm: 'unknown' }), /house form/);
 const beforeGrowth = compileWith(doc => {
   doc.nodes = doc.nodes.filter(node => node.kind !== 'r077.growth');
@@ -59,6 +72,10 @@ assert.ok(priorMeadow.graph.nodes.some(node => node.id === 'meadow'));
 assert.ok(!priorMeadow.graph.edges.some(edge => edge.id === 'retired-card-height'));
 assert.equal(assetProducts({ 'greyhaven-meadow.kit': { source: 'rebuilt', archiveSha256: 'archived' } })[0].archive,
   'assets/greyhaven-meadow.kit/greyhaven-meadow.kit.tar');
+assert.deepEqual(assetProducts({ 'woodland-bushes.kit': { source: 'rebuilt', archiveSha256: 'shrub-hash' } }), [{
+  key: 'woodland-bushes.kit', archive: 'assets/woodland-bushes.kit/woodland-bushes.kit.tar',
+  recipe: 'assets/woodland-bushes.kit/recipe.json', sha256: 'shrub-hash',
+}]);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.kind === 'r077.woodland').data.woodlandDensity = 151; }), /Woodland density/);
 assert.throws(() => compileWith(doc => {
   const edge = doc.edges.find(edge => edge.targetPortId === 'groundcover');

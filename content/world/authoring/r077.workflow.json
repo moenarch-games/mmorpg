@@ -121,6 +121,48 @@
         }
       },
       {
+        "id": "shrub-growth",
+        "kind": "r077.shrubGrowth",
+        "label": "Grow woodland shrubs",
+        "x": 24,
+        "y": 450,
+        "inputs": [
+          {
+            "id": "seedOffset",
+            "label": "Growth seed offset",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "shrubGrowth",
+            "label": "Shrub growth settings",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.shrubGrowth"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "seedOffset": 0,
+          "spreadMultiplier": 1
+        }
+      },
+      {
         "id": "assets",
         "kind": "r077.assets",
         "label": "Prepare assets",
@@ -149,6 +191,26 @@
                   "type": {
                     "kind": "literal",
                     "value": "r077.growth"
+                  }
+                }
+              }
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "shrubGrowth",
+            "label": "Shrub growth settings",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.shrubGrowth"
                   }
                 }
               }
@@ -527,6 +589,13 @@
       }
     ],
     "edges": [
+      {
+        "id": "shrub-growth-to-assets",
+        "sourceNodeId": "shrub-growth",
+        "sourcePortId": "shrubGrowth",
+        "targetNodeId": "assets",
+        "targetPortId": "shrubGrowth"
+      },
       {
         "id": "growth-to-assets",
         "sourceNodeId": "growth",

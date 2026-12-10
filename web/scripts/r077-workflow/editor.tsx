@@ -340,8 +340,8 @@ function R077Editor({
                 </a>
               )}
               {recipeLink && (
-                <a href={recipeLink} target="_blank" rel="noopener">
-                  {key} recipe
+                <a href={recipeLink} download>
+                  Download {key} recipe
                 </a>
               )}
             </Fragment>
