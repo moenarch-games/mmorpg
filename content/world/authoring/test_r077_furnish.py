@@ -39,10 +39,16 @@ class FurnishTest(unittest.TestCase):
         floor = box(0, 0, 6, 6)
         target = [Point(5, 1)]
         check_room_access(floor, (3, 6), (0, -1), [], target)
-        with self.assertRaisesRegex(ValueError, "unreachable"):
+        with self.assertRaisesRegex(ValueError, "furniture use point"):
             check_room_access(floor, (3, 6), (0, -1), [box(4, 0, 4.1, 6)], target)
         with self.assertRaisesRegex(ValueError, "entrance"):
             check_room_access(floor, (3, 6), (0, -1), [box(0, 4.5, 6, 5)], target)
+
+    def test_refined_lattice_proves_a_narrow_body_width_passage(self):
+        floor = box(0, 0, 6, 6)
+        check_room_access(floor, (3, 6), (0, -1), [box(0, 2.4, 2.63, 2.5), box(3.37, 2.4, 6, 2.5)], [Point(3, 1)])
+        with self.assertRaisesRegex(ValueError, "furniture use point"):
+            check_room_access(floor, (3, 6), (0, -1), [box(0, 2.4, 2.66, 2.5), box(3.34, 2.4, 6, 2.5)], [Point(3, 1)])
 
     def assert_reachable_furniture(self, room, threshold, sweep, placements):
         self.assertEqual({placement["asset"] for placement in placements}, FOOTPRINTS.keys())
