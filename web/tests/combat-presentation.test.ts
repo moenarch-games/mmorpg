@@ -337,5 +337,15 @@ describe("combat HUD lines", () => {
     expect(feedback.textContent).toBe("");
     hud.update(tick(7n, [missed]), 5_000);
     expect([status.textContent, feedback.textContent]).toEqual(["Health 50/50 · Level 1", "You miss Timber Wolf."]);
+    // A silent event after the blow (a wind-up; where a sword landed, #1817) keeps the blow's words (#1852).
+    const contact: ZoneEvent = { kind: "strike-contact", source: WOLF, target: self, offset: [0, 1, 0], part: 0, yaw: 0, rise: 0 };
+    hud.update(tick(8n, [hit, contact]), 6_000);
+    expect(feedback.textContent).toBe("Timber Wolf hits you for 3.");
+    // A frame that received two ticks keeps the first one's words when the newest has none (#1852).
+    hud.update(tick(9n, [missed]), 7_000);
+    hud.receive(tick(10n, [hit]), 7_100);
+    hud.receive(tick(11n, []), 7_100);
+    hud.update(tick(11n, []), 7_100);
+    expect(feedback.textContent).toBe("Timber Wolf hits you for 3.");
   });
 });

@@ -47,8 +47,8 @@ impl From<RefusalContext> for texts::RefusalContext {
 pub struct HudTexts {
     /// The viewer's status line.
     pub status: String,
-    /// The line of the projection's last event (empty when that event shows on the body
-    /// instead), or `null` for a projection without events.
+    /// The line of the projection's last event that has words, or `null` when none has (no
+    /// events, or only ones that show on the body instead): the line shown before stays.
     pub feedback: Option<String>,
     /// The viewer's target's name, or `null` without one.
     pub target_name: Option<String>,
@@ -105,9 +105,14 @@ pub fn hud_texts(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let target_name = target.map(|target| texts::unit_name_in(target, &snapshot, &content));
     to_js(&HudTexts {
         status: texts::status_line(&snapshot, &content),
-        feedback: snapshot.events.last().map(|event| {
-            texts::event_line(event, &snapshot, &content).map_or_else(String::new, |(_, text)| text)
-        }),
+        // The tick's last event that has words: the silent ones (a wind-up, where a blow landed,
+        // #1817) follow the damage they belong to and would otherwise blank its line (#1852).
+        feedback: snapshot
+            .events
+            .iter()
+            .rev()
+            .find_map(|event| texts::event_line(event, &snapshot, &content))
+            .map(|(_, text)| text),
         target_title: target_name
             .as_deref()
             .map(|name| frames::target_title(name, unit)),
