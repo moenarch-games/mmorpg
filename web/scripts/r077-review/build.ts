@@ -1,3 +1,4 @@
+import { shingleMask } from './shingle-mask';
 import { createHash } from 'node:crypto';
 import { join, resolve } from 'node:path';
 
@@ -53,8 +54,15 @@ const basis = {
   js: Buffer.from(await Bun.file(join(basisDir, 'basis_transcoder.js')).arrayBuffer()).toString('base64'),
   wasm: Buffer.from(await Bun.file(join(basisDir, 'basis_transcoder.wasm')).arrayBuffer()).toString('base64'),
 };
+const variationFlag = process.argv.indexOf('--shingle-variation');
+const variationArg = variationFlag < 0 ? '0.6' : process.argv[variationFlag + 1];
+const variation = Number(variationArg);
+if (!variationArg?.trim() || !Number.isFinite(variation) || variation < 0 || variation > 1) {
+  throw new Error('--shingle-variation requires a number from 0 to 1');
+}
+const shingles = await shingleMask(publicDir, variation);
 const shell = await Bun.file(join(import.meta.dir, 'view.html')).text();
-const data = JSON.stringify({ candidate, tracks, district, model, clips, basis, grass }).replaceAll('<', '\\u003c');
+const data = JSON.stringify({ candidate, tracks, district, model, clips, basis, grass, shingles }).replaceAll('<', '\\u003c');
 const lutLicenses = ['LICENSE-APACHE.bevy', 'LICENSE-MIT.bevy', 'LICENSE-MIT.tony-mc-mapface'];
 const lightingLicenses = await Promise.all(lutLicenses.map(name =>
   Bun.file(join(import.meta.dir, '../../node_modules/@moritzbrantner/three-lighting/src/luts', name)).text()));

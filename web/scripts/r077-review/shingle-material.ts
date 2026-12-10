@@ -20,7 +20,6 @@ export function hasTimberShingles(root: Object3D) {
 
 const SHINGLE_VERTEX = /* glsl */ `
 varying vec3 vShingleWorld;
-flat out uint vShinglePlacement;
 `;
 
 const SHINGLE_POSITION = /* glsl */ `
@@ -32,17 +31,29 @@ mat4 shingleModel = modelMatrix;
   shingleModel = shingleModel * instanceMatrix;
 #endif
 vShingleWorld = (shingleModel * vec4(transformed, 1.0)).xyz;
-ivec3 placed = ivec3(floor(shingleModel[3].xyz * 100.0 + 0.5));
-vShinglePlacement = uint(placed.x) * 73856093u ^ uint(placed.y) * 19349663u ^ uint(placed.z) * 83492791u;
 `;
 
 const SHINGLE_FRAGMENT = /* glsl */ `
 uniform sampler2D wearMask;
 uniform float shingleVariation;
 varying vec3 vShingleWorld;
-flat in uint vShinglePlacement;
+
 ${OUTPOST_ROOF_UNITS_GLSL}
 
+// Module UVs restart every bay. Reconstruct the physical tile origin in the
+// roof plane so a shingle crossing two flush modules receives one tone.
+float timberTone(vec2 uv, vec2 dx, vec2 dy, vec3 worldDx, vec3 worldDy) {
+    ivec2 tile;
+    uint unit = roofOccurrence(uv, tile);
+    float det = dx.x * dy.y - dx.y * dy.x;
+    if (abs(det) < 1e-14) return 0.0;
+    vec2 offset = uv - vec2(tile);
+    vec3 anchor = vShingleWorld - ((dy.y * offset.x - dy.x * offset.y) * worldDx
+                              + (dx.x * offset.y - dx.y * offset.x) * worldDy) / det;
+    ivec3 key = ivec3(floor(anchor * 4.0 + 0.5));
+    uint hash = lowbias32(unit ^ lowbias32(uint(key.x) ^ lowbias32(uint(key.y) ^ lowbias32(uint(key.z)))));
+    return float(hash >> 8) / 16777216.0 - 0.5;
+}
 float weatherCell(ivec2 cell) {
     return float(lowbias32(uint(cell.x) ^ lowbias32(uint(cell.y) ^ 0x88bf135au)) >> 8) / 16777216.0;
 }
@@ -60,12 +71,13 @@ const SHINGLE_COLOR = /* glsl */ `
 #ifdef USE_MAP
     if (shingleVariation > 0.0) {
         // Fade individual shingle tone once a pixel starts to span multiple units.
-        vec2 span = fwidth(vMapUv);
+        vec2 dx = dFdx(vMapUv), dy = dFdy(vMapUv);
+        vec3 worldDx = dFdx(vShingleWorld), worldDy = dFdy(vShingleWorld);
+        vec2 span = abs(dx) + abs(dy);
         float resolved = 1.0 - smoothstep(0.025, 0.11, max(span.x, span.y));
         float individual = 0.0;
         if (resolved > 0.0) {
-            uint occurrence = roofOccurrenceHash(vMapUv, vShinglePlacement);
-            individual = (float(occurrence >> 8) / 16777216.0 - 0.5) * resolved;
+            individual = timberTone(vMapUv, dx, dy, worldDx, worldDy) * resolved;
         }
         float weather = coherentRoofWeather(vShingleWorld.xz);
         diffuseColor.rgb *= 1.0 + shingleVariation * (0.96 * individual + 0.20 * weather);

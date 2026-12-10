@@ -132,9 +132,18 @@ try {
   await tower.click();
   assert.equal(await tower.getAttribute("aria-checked"), "false");
   await hamletSize.fill("3");
+  const footprint = offline.getByLabel("House footprint *", { exact: true });
+  assert.match(await footprint.innerText(), /Covered work porch/);
+  await footprint.click();
+  await offline.getByRole("option", { name: "Main house only", exact: true }).click();
   await offline.getByLabel("Roof covering *", { exact: true }).click();
   await offline.getByRole("option", { name: "Slate", exact: true }).click();
   await offline.getByLabel("House seed *", { exact: true }).fill("773");
+  await offline.getByRole("button", { name: "Apply", exact: true }).click();
+  await offline.getByRole("button", { name: "Build the viewer", exact: true }).click();
+  const shingleVariation = offline.getByLabel("Shingle variation *", { exact: true });
+  assert.equal(await shingleVariation.inputValue(), "0.6");
+  await shingleVariation.fill("0");
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Grow oak and beech", exact: true }).click();
   await offline.getByLabel("Branch angle multiplier *", { exact: true }).fill("0.9");
@@ -169,6 +178,7 @@ try {
   const download = await downloading;
   const saved = await readFile((await download.path())!);
   const file = JSON.parse(saved.toString());
+  assert.equal(file.document.nodes.find((node: { id: string }) => node.id === "viewer").data.shingleVariation, 0);
   assert.equal(
     file.document.nodes.find((node: { id: string }) => node.id === "relief").data.value,
     1.25,
@@ -179,6 +189,7 @@ try {
     hamletSize: 3,
     houseForm: "mixed",
     houseRoof: "slate",
+    houseAttachment: "none",
     houseSeed: 773,
     fencedYards: true,
     includeTower: false,

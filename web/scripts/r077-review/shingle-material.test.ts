@@ -29,7 +29,7 @@ test('timber uses the shared roof occurrence rules and leaves slate, textures an
   control?.(2);
   expect(shader.uniforms.shingleVariation?.value).toBe(1);
   expect(shader.fragmentShader).toContain(OUTPOST_ROOF_UNITS_GLSL);
-  expect(shader.fragmentShader).toContain('roofOccurrenceHash(vMapUv, vShinglePlacement)');
+  expect(shader.fragmentShader).toContain('uint unit = roofOccurrence(uv, tile);');
   expect(shader.fragmentShader).toContain('diffuseColor.rgb *=');
   expect(shader.fragmentShader).not.toContain('RECESS_HOLE');
   expect(shader.fragmentShader).not.toContain('diffuseColor.a *=');
