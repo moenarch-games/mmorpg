@@ -212,6 +212,8 @@ def _lots(origin, yaw, surface, plans, *, stepped=False):
             record["floor"] = {"material": floor["material"], "elevation": elevation, "wallInset": floor["wallInset"],
                                "tiles": len(floor["tiles"]), "outline": outline.tolist(),
                                "threshold": [float(threshold[0]), spot[1] + ty * scale[1], float(threshold[1])]}
+            if "workroomInset" in floor:
+                record["floor"]["workroomInset"] = floor["workroomInset"]
         yield record, branch, join, float(spread), drop
 
 

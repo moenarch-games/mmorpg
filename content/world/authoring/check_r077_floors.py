@@ -5,7 +5,7 @@ from math import cos, sin
 import numpy as np
 import shapely
 
-from r077_house import FLOOR_TILE
+from r077_house import FLOOR_TILE, WORKROOM_PREFIX
 
 
 class FloorTerrain:
@@ -75,6 +75,29 @@ def check_floor_seam(name, outline, elevation, terrain_triangles):
     return float(height_error)
 
 
+def check_workroom_floor_join(name, board_surface, walls, elevation, passage, room_bounds, direction, vertical_hits):
+    """Slice the baked partition across the workroom floor on either side of its doorway."""
+    partition_x, passage_z = passage
+    _, rear, _, front = room_bounds
+    # Limit the slices to the room interior and skip the clear doorway aperture.
+    runs = ((rear + 0.32, passage_z - 0.6), (passage_z + 0.6, front - 0.32))
+    tolerance = 0.002
+    wall_slices = vertical_hits(walls[..., [2, 0, 1]])
+    covered = board_surface.buffer(tolerance)
+    for start, end in runs:
+        if end - start <= 2 * tolerance:
+            raise ValueError(f"{name} has no workroom partition beside its doorway")
+        for z in np.linspace(start + tolerance, end - tolerance, int(np.ceil((end - start) / 0.025)) + 1):
+            offsets = direction * (wall_slices.at([z, 0, elevation]) - partition_x)
+            if not len(offsets):
+                raise ValueError(f"{name} lacks a workroom partition face at finished-floor height")
+            wall_x = partition_x + direction * offsets.max()
+            board_x = partition_x + direction * 0.45
+            slice_ = shapely.LineString([(wall_x, z), (board_x, z)])
+            if not covered.covers(slice_):
+                raise ValueError(f"{name} leaves a gap between the workroom boards and shared partition at z={z:.3f}")
+
+
 def check_house_floor(scene, item, hinge, local_walls, terrain, vertical_hits):
     name = item["node"]
     floor = item["floor"]
@@ -110,10 +133,29 @@ def check_house_floor(scene, item, hinge, local_walls, terrain, vertical_hits):
         left, rear, right, front = shapely.Polygon(local(workroom["footprint"])).bounds
         px, pz = local([np.asarray(workroom["passage"])[[0, 2]]])[0]
         inset = floor["wallInset"]
-        # Keep earth below the partition and cut through it only at the door.
-        neck = shapely.box(px - inset, pz - 0.6, px + inset, pz + 0.6)
-        enclosed = shapely.box(left + inset, rear + inset, right - inset, front - inset)
+        workroom_inset = floor.get("workroomInset", inset)
+        right_side = workroom["side"] == "right"
+        # The doorway neck bridges the two independently bounded floor surfaces.
+        room_left = left + (workroom_inset if right_side else inset)
+        room_right = right - (inset if right_side else workroom_inset)
+        neck_left = px - (inset if right_side else workroom_inset)
+        neck_right = px + (workroom_inset if right_side else inset)
+        neck = shapely.box(neck_left, pz - 0.6, neck_right, pz + 0.6)
+        enclosed = shapely.box(room_left, rear + inset, room_right, front - inset)
         expected = shapely.union_all([expected, neck, enclosed])
+        if "workroomInset" in floor:
+            wall_parts = [
+                chunk for part in item["parts"]
+                if part["name"].startswith(("wall-", f"{WORKROOM_PREFIX}wall-"))
+                and abs(part["position"][0] - px) <= 0.002
+                for chunk in scene.triangle_parts(name, child=f"{name} / {part['name']}")
+            ]
+            if not wall_parts:
+                raise ValueError(f"{name} has no baked workroom partition")
+            walls = np.concatenate(wall_parts)
+            walls[..., [0, 2]] = local(walls[..., [0, 2]].reshape(-1, 2)).reshape(-1, 3, 2)
+            check_workroom_floor_join(name, shapely.transform(actual, local), walls, elevation, (px, pz),
+                                      (left, rear, right, front), 1 if right_side else -1, vertical_hits)
     if shapely.Polygon(local(floor["outline"])).symmetric_difference(expected).area > 0.008:
         raise ValueError(f"{name} floor cut does not match the measured enclosed room")
     if "porchFootprint" in item and outline.intersection(shapely.Polygon(item["porchFootprint"])).area > 0.002:

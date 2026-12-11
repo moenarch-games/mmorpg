@@ -26,6 +26,8 @@ The furnished 8 m and 12 m runs reused the verified district's terrain and asset
 
 **House footprint → Enclosed side workroom** adds a 3 × 4 m room beyond the side wall, with a lower pitched roof and an internal doorway. Choose **Timber planks** to continue the floor through the 1.2 m opening. The hamlet fitter reserves the combined footprint and checks the new stone footings against the slope. The exported scene check traces a standing route from the original front threshold across the baked planks into the workroom, using the walls and other meshes to measure clearance. Standalone house recipes include the room and its passage in house-local metres. Choose **Side workrooms** to look into the extension from the passage. The direct authoring CLI accepts `--house-attachment side-workroom --house-floor planks`. [Outpost side workroom](https://github.com/moritzbrantner/asset-tooling/pull/1098)
 
+The workroom boards extend just under the shared wall's exposed plinth face. The socles beneath that partition sit back from the plank cut and retain contact with the baked ground. The scene checker slices the actual wall and boards at finished-floor height on both sides of the doorway and rejects exposed ground between them.
+
 Choose a house in **Quarry hamlet**, then **Inspect house footprint** to see its fitted outline, the porch or workroom where present, and the walk from the road at a measured scale. These outlines reserve exterior space including projections and footings. The porch is an open work area.
 
 ![Fitted outlines and walks from the haul road for the longhouse and gabled house](house-footprints.jpg)

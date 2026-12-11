@@ -5,7 +5,8 @@ import unittest
 import numpy as np
 import shapely
 
-from check_r077_floors import FloorTerrain, check_floor_geometry, check_floor_seam
+from check_r077_district import VerticalHits
+from check_r077_floors import FloorTerrain, check_floor_geometry, check_floor_seam, check_workroom_floor_join
 
 
 def tile(x0, x1, y=0.02, z0=0, z1=1):
@@ -66,3 +67,25 @@ class FloorGeometryChecks(unittest.TestCase):
             check_floor_seam("Fixture", self.outline, .02, boards_edge(.10))
         with self.assertRaisesRegex(ValueError, "open gap"):
             check_floor_seam("Fixture", self.outline, .02, boards_edge(.02)[2:])
+
+    def test_workroom_mesh_rejects_the_old_setback_on_either_side_of_the_doorway(self):
+        bounds = (0, 0, 3, 4)
+        # Two wall faces at floor height. Their actual opening leaves no
+        # triangles to hit at the centre of the passage.
+        walls = np.concatenate([tile(0, 1, .01, 0, .4), tile(0, 1, .01, 1.6, 4)])[..., [1, 0, 2]]
+        for direction in (1, -1):
+            mirrored_walls = walls * [direction, 1, 1]
+            with self.subTest(direction=direction):
+                def check(rear_inset, front_inset):
+                    pieces = []
+                    for inset, rear, front in ((rear_inset, .32, 1), (front_inset, 1, 3.68)):
+                        left, right = sorted((direction * inset, direction * 2.68))
+                        pieces.append(shapely.box(left, rear, right, front))
+                    boards = shapely.union_all(pieces)
+                    check_workroom_floor_join("Fixture", boards, mirrored_walls, .02, (0, 1), bounds,
+                                              direction, VerticalHits)
+
+                check(.008, .008)
+                for rear, front in ((.32, .008), (.008, .32)):
+                    with self.assertRaisesRegex(ValueError, "gap between the workroom boards and shared partition"):
+                        check(rear, front)
