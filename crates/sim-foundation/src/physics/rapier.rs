@@ -1432,7 +1432,7 @@ impl World {
         let [x, y, z] = origin;
         let lift = super::capsule_lift(half_extents);
         let pose = Pose::from_translation(metres([x, y + lift, z]));
-        self.cast_capsule(&capsule(half_extents), &pose, translation, hits)
+        self.cast_capsule(&capsule(half_extents), &pose, translation, None, hits)
     }
 
     /// Moving body `id`'s own trimmed capsule where Rapier holds it, swept along
@@ -1455,7 +1455,9 @@ impl World {
             (half_segment + inset) / UNITS_PER_METRE,
             (radius - inset) / UNITS_PER_METRE,
         );
-        self.cast_capsule(&shape, &pose, translation, hits)
+        // The body's own capsule passes the floor where its move does.
+        let open = self.open_floor(body, body.position);
+        self.cast_capsule(&shape, &pose, translation, open, hits)
     }
 
     fn cast_capsule(
@@ -1463,6 +1465,7 @@ impl World {
         shape: &Capsule,
         pose: &Pose,
         translation: [f32; 3],
+        open: Option<ColliderHandle>,
         hits: impl Fn(BodyId) -> bool,
     ) -> Option<RayHit> {
         let body = |collider: &rapier3d::prelude::Collider| {
@@ -1479,7 +1482,7 @@ impl World {
                 &self.queries,
                 &self.world.bodies,
                 &self.world.colliders,
-                QueryFilter::default().predicate(&predicate),
+                Self::without_open_floor(QueryFilter::default().predicate(&predicate), open),
             );
             let (handle, hit) = queries.cast_shape(
                 pose,

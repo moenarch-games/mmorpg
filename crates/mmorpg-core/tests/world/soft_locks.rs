@@ -247,3 +247,29 @@ fn a_running_jump_into_the_wolfrun_rim_face_does_not_hang_on_it() {
     assert!(longest <= 2, "held still in the air {longest} ticks");
     assert!(last[1] < peak - 50.0, "fell back down: {last:?}");
 }
+
+/// A crease between an edge and a side of Greyhaven's fortifications, over a bank that lies
+/// below the floor's height (#1892, found by the load harness's crowd): a body resting there is
+/// partly under y = 0, and the casts of its own capsule met the floor half-space its move
+/// passes, so the cradle test saw no face and the body hung airborne for good, gathering fall
+/// speed. It rests cradled and jumps out.
+#[test]
+fn a_crease_over_ground_below_the_floor_cradles() {
+    let mut driver = Driver {
+        zone: placed(
+            greyhaven_vale::content(),
+            [-3_265.736_8, 86.485_016, 2_049.25],
+        ),
+        sequence: 0,
+    };
+    let resting = driver.run(120);
+    let settled = player(&driver.zone);
+    assert!(
+        !resting.last().unwrap().airborne && settled.velocity[1] > -1.0,
+        "hangs at {:?}, falling at {:?}",
+        settled.position,
+        settled.velocity
+    );
+    driver.command(ZoneCommand::Jump);
+    assert!(driver.run(30).iter().any(|state| state.airborne));
+}
