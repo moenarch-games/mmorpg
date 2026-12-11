@@ -14,8 +14,10 @@ from r077_conifers import CONIFER_KIT, plan_conifers
 from r077_forest_floor import scatter_forest_floor
 from r077_parameters import MAX_BROADLEAF_DETAIL, MAX_CONIFER_DETAIL, MAX_FOREST_FLOOR, MAX_OLD_GROWTH_DETAIL_REACH
 from r077_kit import SCATTER
-from r077_riparian import ALDER_LOD, KIT as RIPARIAN_KIT, alder_path, plan_alders
-from r077_shrubs import KIT as SHRUB_KIT, shrub_habitat
+from r077_riparian import ALDER_LOD, KIT as RIPARIAN_KIT, alder_path, plan_alders, surveyed_water
+from r077_shrubs import (
+    KIT as SHRUB_KIT, SHRUB_ALDER_REACH, SHRUB_PATCH_REACH, SHRUB_WATER_REACH, shrub_habitat, streamside_candidates,
+)
 from r077_stands import shape_stands
 
 
@@ -73,7 +75,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                      old_growth_detail_reach=0, leafy_crown_radii=None, old_growth_detail=None,
                      forest_floor_budget=0, forest_floor_bounds=None, forest_floor_specimens=None,
                      crown_batches=None, stand_variation=0, stand_summary=None,
-                     alder_cover=0, alder_models=None, alder_specimens=None):
+                     alder_cover=0, alder_models=None, alder_specimens=None,
+                     streamside_shrub_share=0, streamside_shrub_patches=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
@@ -85,7 +88,8 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         raise ValueError("Alder cover requires the alder crown meshes from Asset Tooling")
     if type(shrub_budget) is not int or not 0 <= shrub_budget <= 400:
         raise ValueError("shrub_budget must be an integer from 0 to 400")
-    for setting, value in (("conifer_share", conifer_share), ("fern_density", fern_density)):
+    for setting, value in (("conifer_share", conifer_share), ("fern_density", fern_density),
+                           ("streamside_shrub_share", streamside_shrub_share)):
         if type(value) is not int or not 0 <= value <= 100:
             raise ValueError(f"{setting} must be an integer from 0 to 100")
     if type(settlement_tree_budget) is not int or not 0 <= settlement_tree_budget <= 16:
@@ -346,11 +350,15 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         canopy_centers = [centers[[(x, z) not in removed for x, z in centers]] for centers in canopy_centers]
 
     alders = {}
+    streamside = streamside_shrub_share if shrub_radii is not None else 0
+    water = None
     if alder_cover:
         wet = np.asarray([row for (name, _, _), rows in placed.items()
                           if name == "Wet woodland broadleaf" for row in rows]).reshape(-1, 7)
+        if streamside and shrub_budget and len(wet):
+            water = surveyed_water(surface, grid, outline)
         alders = plan_alders(surface, grid, outline, wet, alder_models, alder_cover,
-                            lambda rows, radii: crown_fit(rows, radii, (1, 3, 4)), route_distance2)
+                            lambda rows, radii: crown_fit(rows, radii, (1, 3, 4)), route_distance2, water=water)
 
     def emit_tree(path, name, placements):
         scene.model_instances(path, name, placements)
@@ -455,7 +463,11 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             shrubs = _add_shrubs(scene, surface, grid, outline, np.concatenate(canopy_centers), route_distance2,
                                  protected, outside_hamlet, _variant_rng(state, b"shrub-margins"), shrub_budget,
                                  radii=shrub_radii, specimens=shrub_specimens,
-                                 local_clearance=clear_of_meadow if meadow_reservation is not None else None)
+                                 local_clearance=clear_of_meadow if meadow_reservation is not None else None,
+                                 streamside_share=streamside, alders=alders, water=water,
+                                 bank_rng=_variant_rng(state, b"streamside-shrubs") if streamside and alders else None,
+                                 streamside_patches=streamside_shrub_patches,
+                                 occupied_features=occupied_features)
             counts.update(shrubs)
     if understory and forest_floor_budget:
         counts.update(scatter_forest_floor(
@@ -773,7 +785,8 @@ def _add_supplemental_trees(emit_tree, surface, grid, outline, canopy, canopy_ra
 
 
 def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protected, outside_hamlet, rng, budget,
-                *, radii, specimens, local_clearance=None):
+                *, radii, specimens, local_clearance=None, streamside_share=0, alders=(), water=None,
+                bank_rng=None, streamside_patches=None, occupied_features=None):
     # Use one draw order independent of the requested cap. Keep the historical
     # scatter for older workflows and try multiple neighbours per new kit anchor.
     if radii is None:
@@ -790,10 +803,14 @@ def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protecte
     else:
         attempts = 32
         angles = rng.uniform(-np.pi, np.pi, (len(centers), attempts))
-        distances = 5.2 * np.sqrt(rng.random(angles.shape))
+        distances = SHRUB_PATCH_REACH * np.sqrt(rng.random(angles.shape))
         offsets = distances[..., None] * np.stack((np.cos(angles), np.sin(angles)), axis=-1)
         x, z = (centers[:, None, :] + offsets).reshape(-1, 2).T
         group_sizes = rng.integers(3, 7, len(centers))
+    inland_count = len(x)
+    inland_groups = len(centers)
+    bank_roots = np.empty((0, 2))
+    bank_members = None
     points = shapely.points(x, z)
     stems = shapely.STRtree(shapely.points(canopy))
     if radii is None:
@@ -805,10 +822,37 @@ def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protecte
         assets = [(SHRUB_KIT, key, radii[key]) for key in keys]
     sizes = rng.uniform(0.7, 1.15, len(points))
     yaws = rng.uniform(-np.pi, np.pi, len(points))
+    if bank_rng is not None:
+        bank_roots, bank_centers, bank_members = streamside_candidates(alders, water, attempts, bank_rng)
+        if len(bank_roots):
+            centers = np.concatenate((centers, bank_centers))
+            group_sizes = np.concatenate((group_sizes, bank_rng.integers(3, 7, len(bank_roots))))
+            bank_x, bank_z = bank_members.reshape(-1, 2).T
+            bank_points = shapely.points(bank_x, bank_z)
+            keys, bank_habitats = shrub_habitat(surface, grid, stems, bank_points, bank_x, bank_z,
+                                               bank_rng, streamside=True)
+            habitats = np.concatenate((habitats, bank_habitats))
+            assets.extend((SHRUB_KIT, key, radii[key]) for key in keys)
+            sizes = np.concatenate((sizes, bank_rng.uniform(0.7, 1.15, len(bank_points))))
+            yaws = np.concatenate((yaws, bank_rng.uniform(-np.pi, np.pi, len(bank_points))))
+            x = np.concatenate((x, bank_x))
+            z = np.concatenate((z, bank_z))
+            points = np.concatenate((points, bank_points))
     footprints = sizes * np.asarray([radius for _, _, radius in assets])
     woodland_cover = (1, 3) if radii is None else (1, 3, 4)
     valid = _dry_crowns(surface, grid, outline, x, z, footprints, woodland_cover=woodland_cover)
     valid &= outside_hamlet(x, z, footprints)
+    if streamside_share:
+        if local_clearance is not None:
+            valid &= local_clearance(x, z, footprints)
+        for shape, _ in (occupied_features or {}).values():
+            valid &= shapely.distance(points, shape) > footprints
+        if len(bank_roots):
+            bank = slice(inland_count, None)
+            water_distance = shapely.distance(points[bank], water)
+            alder_distance = np.linalg.norm(bank_members - bank_roots[:, None, :], axis=2).ravel()
+            valid[bank] &= (water_distance >= footprints[bank]) & (water_distance <= SHRUB_WATER_REACH)
+            valid[bank] &= alder_distance <= SHRUB_ALDER_REACH
 
     # A shrub should read as a mantle between tree stems, not overlap a trunk.
     indices = np.flatnonzero(valid)
@@ -827,13 +871,14 @@ def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protecte
         others = reservations[placed]
         return not np.any(np.hypot(px - others[:, 0], pz - others[:, 1]) < radius + others[:, 2] + 0.8)
 
-    def choose():
-        placed = []
+    placed = []
+
+    def choose(groups, *, singles):
         if group_sizes is not None:
-            # Give each group its own pocket of the canopy margin. Accept an
-            # entire group before consuming the budget, even for the final prefix.
+            # Start each pocket with room for at least three bushes. The next
+            # member may compete with a pocket from the other habitat.
             accepted_centers = []
-            for group, target in enumerate(group_sizes):
+            for group in groups:
                 if accepted_centers and np.any(np.linalg.norm(centers[accepted_centers] - centers[group], axis=1) < 12):
                     continue
                 start = group * attempts
@@ -841,57 +886,81 @@ def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protecte
                 for i in np.flatnonzero(valid[start:start + attempts]) + start:
                     if eligible(i) and no_overlap(i, placed) and no_overlap(i, kept):
                         kept.append(i)
-                        if len(kept) == target:
+                        if len(kept) == group_sizes[group]:
                             break
                 if len(kept) >= 3:
                     accepted_centers.append(group)
-                    placed.extend(kept)
-                    yield kept
+                    for i in kept:
+                        if no_overlap(i, placed):
+                            placed.append(i)
+                            yield group, i
         # A small or fragmented tract may only have room for individual bushes.
-        for i in np.flatnonzero(valid):
-            if eligible(i) and no_overlap(i, placed):
-                placed.append(i)
-                yield [i]
+        if singles:
+            for i in np.flatnonzero(valid[:inland_count]):
+                if eligible(i) and no_overlap(i, placed):
+                    placed.append(i)
+                    yield -1 - i, i
 
-    # Trim only the final pocket. Specimens describe the members actually
-    # placed, even when the budget cuts a full pocket down to one shrub.
-    pockets = []
-    remaining = budget
-    for pocket in choose():
-        pockets.append(pocket[:remaining])
-        remaining -= len(pockets[-1])
-        if not remaining:
+    inland = choose(range(inland_groups), singles=True)
+    bank = choose(range(inland_groups, len(centers)), singles=False)
+    pockets = defaultdict(list)
+    order = []
+    bank_count = 0
+    # The requested bank count advances with each prefix, regardless of the
+    # final budget. If one habitat runs out, keep filling from the other.
+    for total in range(1, budget + 1):
+        first, fallback = (bank, inland) if bank_count < total * streamside_share // 100 else (inland, bank)
+        member = next(first, None)
+        if member is None:
+            member = next(fallback, None)
+        if member is None:
             break
+        group, i = member
+        pockets[group].append(i)
+        order.append(i)
+        bank_count += group >= inland_groups
 
     batches = defaultdict(list)
     inspected = set()
     counts = defaultdict(int)
-    for pocket in pockets:
-        if local_clearance is not None:
+    accepted = set()
+    patch_metadata = {}
+    for group, pocket in pockets.items():
+        if not streamside_share and local_clearance is not None:
             pocket = np.asarray(pocket)
             pocket = pocket[local_clearance(x[pocket], z[pocket], footprints[pocket])]
-        patch_positions = np.column_stack((x[pocket],
-            surface.height_at(x[pocket], z[pocket]) - 0.06 * sizes[pocket], z[pocket])).tolist() if specimens is not None else []
-        for j, i in enumerate(pocket):
-            radius = footprints[i]
-            size = sizes[i]
-            kit, key, _ = assets[i]
-            name = f"Shrub margin {key}"
-            if specimens is not None and (species := key.removeprefix(SHRUB_KIT + ".").rsplit("-", 1)[0]) not in inspected:
-                inspected.add(species)
-                path = f"scenery/{kit}/scenes/{key}/default.gltf"
-                node = f"{name} / default"
-                position = patch_positions[j]
-                yaw = float(yaws[i])
-                scale = [float(size)] * 3
-                scene.model(path, node, translation=position, rotation=[0, np.sin(yaw / 2), 0, np.cos(yaw / 2)], scale=scale)
-                specimens.append({"species": species, "model": key, "path": path, "node": node,
-                                  "position": position, "yaw": yaw, "scale": scale,
-                                  "habitat": str(habitats[i]), "crownRadius": float(radius),
-                                  "patchPositions": patch_positions})
-            else:
-                batches[kit, key].append((x[i], 0, z[i], yaws[i], size, size, size))
-            counts[name] += 1
+        accepted.update(pocket)
+        streamside_patch = group >= inland_groups and streamside_patches is not None
+        if specimens is not None or streamside_patch:
+            patch_positions = np.column_stack((x[pocket],
+                surface.height_at(x[pocket], z[pocket]) - 0.06 * sizes[pocket], z[pocket])).tolist()
+            if specimens is not None:
+                patch_metadata.update((i, (position, patch_positions)) for i, position in zip(pocket, patch_positions))
+            if streamside_patch:
+                streamside_patches.append({"alder": bank_roots[group - inland_groups].tolist(),
+                                           "positions": patch_positions})
+    for i in order:
+        if i not in accepted:
+            continue
+        radius = footprints[i]
+        size = sizes[i]
+        kit, key, _ = assets[i]
+        name = f"Shrub margin {key}"
+        if specimens is not None and (species := key.removeprefix(SHRUB_KIT + ".").rsplit("-", 1)[0]) not in inspected:
+            inspected.add(species)
+            path = f"scenery/{kit}/scenes/{key}/default.gltf"
+            node = f"{name} / default"
+            position, patch_positions = patch_metadata[i]
+            yaw = float(yaws[i])
+            scale = [float(size)] * 3
+            scene.model(path, node, translation=position, rotation=[0, np.sin(yaw / 2), 0, np.cos(yaw / 2)], scale=scale)
+            specimens.append({"species": species, "model": key, "path": path, "node": node,
+                              "position": position, "yaw": yaw, "scale": scale,
+                              "habitat": str(habitats[i]), "crownRadius": float(radius),
+                              "patchPositions": patch_positions})
+        else:
+            batches[kit, key].append((x[i], 0, z[i], yaws[i], size, size, size))
+        counts[name] += 1
     for (kit, key), placements in sorted(batches.items()):
         name = f"Shrub margin {key}"
         values = np.asarray(placements)
