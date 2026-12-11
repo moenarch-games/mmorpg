@@ -70,6 +70,7 @@ export type R077NodeData = {
   "r077.assets": {
     forestNormalScale: number;
     terrainMaterial: "published" | "rebuild";
+    oldGrowthKit: "published" | "rebuild";
   };
   "r077.dress": { vegetationSeed: number; meadowBudget: number };
   "r077.verify": Record<string, never>;
@@ -146,6 +147,7 @@ const defaults: R077NodeData = {
   "r077.assets": {
     forestNormalScale: 1,
     terrainMaterial: "published",
+    oldGrowthKit: "published",
   },
   "r077.dress": { vegetationSeed: 733177, meadowBudget: 3200 },
   "r077.verify": {},
@@ -328,6 +330,18 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         maxForestNormalScale,
         "Scale the forest normal map when rebuilding. Published material requires 1.",
       ),
+      {
+        path: "oldGrowthKit",
+        label: "Ancient trees and forest floor",
+        kind: "select",
+        defaultValue: defaults["r077.assets"].oldGrowthKit,
+        options: [
+          { value: "published", label: "Published old-growth kit" },
+          { value: "rebuild", label: "Rebuild in Blender" },
+        ],
+        required: true,
+        description: "Use the Asset Tooling old-growth recipe for ancient oak, beech, yew and forest-floor assets.",
+      },
     ],
   },
   "r077.dress": {
@@ -733,7 +747,7 @@ const decoders: {
     quarryCutDepth: numberValue(data.quarryCutDepth, "Quarry cut depth", maxQuarryCutDepth),
   }),
   "r077.assets": (data) => {
-    const { terrainMaterial } = data;
+    const { terrainMaterial, oldGrowthKit } = data;
     if (terrainMaterial !== "published" && terrainMaterial !== "rebuild") {
       throw new RangeError("Choose a forest earth material source.");
     }
@@ -747,7 +761,10 @@ const decoders: {
         "Select Rebuild from the material recipe to change forest normal scale.",
       );
     }
-    return { terrainMaterial, forestNormalScale };
+    if (oldGrowthKit !== "published" && oldGrowthKit !== "rebuild") {
+      throw new RangeError("Choose an old-growth kit source.");
+    }
+    return { terrainMaterial, forestNormalScale, oldGrowthKit };
   },
   "r077.dress": (data) => ({
     vegetationSeed: numberValue(data.vegetationSeed, "Vegetation seed", maxSeed, true),

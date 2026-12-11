@@ -3,7 +3,7 @@ import { entranceCamera, exteriorCamera, interiorCamera } from './house-camera';
 import { drawHousePlan, type HouseSite } from './house-plan';
 import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
-import { applyGrownTreeMaterials } from './tree-materials';
+import { applyWoodlandMaterials } from './tree-materials';
 import { Box3, Color, DirectionalLight, Raycaster, ShapeUtils, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping, type Texture } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { applyGroundSampling } from './ground';
@@ -104,7 +104,7 @@ async function explore() {
       forest.push({ mesh: object, meadow });
     }
   });
-  const grownTreeMaterials = applyGrownTreeMaterials(region, candidate.scene.grownTrees ?? []);
+  const grownTreeMaterials = applyWoodlandMaterials(region, candidate.scene.grownTrees ?? []);
   applyGroundSampling(region);
   scene.add(region);
   const grassPreview = await reviewGrass(grass, scene);
