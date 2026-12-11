@@ -295,7 +295,7 @@ def prepare_candidate(works_seed, relief_amplitude, public, *, quarry_cut_depth=
 
 
 def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget, *,
-                      hamlet_size=0, woodland_density=100, shrub_budget=0, settlement_tree_budget=0,
+                      hamlet_size=0, woodland_density=100, shrub_budget=0, streamside_shrub_share=0, settlement_tree_budget=0,
                       house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush",
                       longhouse_length=DEFAULT_LONGHOUSE_LENGTH,
                       house_floor="earth", house_foundation="stock", furnish_houses=False, house_hearth=False,
@@ -322,6 +322,7 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
         scene = build_scene(shaped, land, vegetation_seed, stage, public, asset_tooling, meadow_budget=meadow_budget,
                             water_bed_depth=prepared.water_bed_depth,
                             hamlet_size=hamlet_size, woodland_density=woodland_density, shrub_budget=shrub_budget,
+                            streamside_shrub_share=streamside_shrub_share,
                             house_form=house_form, house_seed=house_seed, house_roof=house_roof, house_attachment=house_attachment, house_entry=house_entry,
                             longhouse_length=longhouse_length,
                             house_floor=house_floor, house_foundation=house_foundation, furnish_houses=furnish_houses,
@@ -398,6 +399,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
             parameters["grownShrubs"] = True
         if shrub_budget:
             parameters["shrubBudget"] = shrub_budget
+        if streamside_shrub_share:
+            parameters["streamsideShrubShare"] = streamside_shrub_share
         if grass_profile != GrassProfile():
             parameters["groundcover"] = {"grassDensity": grass_profile.density, "grassMix": grass_profile.mix,
                                          "flowersEnabled": grass_profile.flowers_enabled, "grassPatchScale": grass_profile.patch_scale}
@@ -455,6 +458,7 @@ def build_candidate(args):
                                  quarry_cut_depth=args.quarry_cut_depth, water_bed_depth=args.water_bed_depth)
     report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget,
                                hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,
+                               streamside_shrub_share=args.streamside_shrub_share,
                                house_form=args.house_form, house_seed=args.house_seed, house_roof=args.house_roof, house_attachment=args.house_attachment, house_entry=args.house_entry,
                                longhouse_length=args.longhouse_length,
                                house_floor=args.house_floor, house_foundation=args.house_foundation,

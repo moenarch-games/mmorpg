@@ -435,7 +435,7 @@ def main():
                               clearings=[*clearings, *((site["x"], site["z"], site["radius"]) for site in report["sites"])])
         if alders:
             print(alders)
-        shrubs = check_shrubs(scene, report, region, obstacles, args.public, clearings=clearings)
+        shrubs = check_shrubs(scene, report, region, obstacles, args.public, clearings=clearings, water=water)
         if shrubs:
             print(shrubs)
         tree_routes = None

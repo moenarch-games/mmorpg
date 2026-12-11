@@ -143,6 +143,10 @@ In the viewer select **Mown swaths** or **Cart entrance**. **Copy camera link** 
 
 The region chooses among hazel, holly, hawthorn, elder, bramble and juniper using slope, relative rainfall, woodland cover and nearby canopy stems. It tries small pockets around margin anchors and fits each crown against neighbours, trails, water and working areas. A comparison at a budget of 160 reduced the median distance to the nearest shrub from 42.83 m to 4.84 m. Terrain, paths, houses and grass retained their previous hashes. These habitat weights are regional art direction.
 
+**Streamside shrub share (%)** on **Plan the woodland** uses part of the existing shrub budget to fit pockets beside the alders. Connect **Grow woodland shrubs** and enable **Streamside alder cover (%)** to supply both populations. A streamside shrub must stand on dry ground within 16 m of surveyed water and 12 m of its fitted alder. The streamside mix favours elder, bramble, hazel and hawthorn. Crown clearance and the available openings determine the final count. Any unfilled share stays inland. The stock graph uses 40%, and older graphs use 0%. The direct authoring option is `--streamside-shrub-share 0–100`. [Forest Research riparian woodland guide](https://www.forestresearch.gov.uk/publications/managing-riparian-woodland/)
+
+Choose **Streamside understory** for a walking-height view of a fitted group. The regional checker matches each reported bank shrub to its exported placement, checks its distance to the exported water and associates it with a verified alder.
+
 ![A four-shrub pocket on the hillside and one flowering hawthorn from the same regional build](shrub-pockets.jpg)
 
 In the viewer, choose **Woodland patches** to orbit a group or **Woodland shrubs** for an individual. The camera tests sightlines through nearby geometry. **Isolate selected asset** shows the individual on its own. Each completed Studio run lets you download the verified offline district, or expand **Generated assets** to get individual kits and recipes. To replay a shrub kit with the same Asset Tooling revision and toolchain, run:

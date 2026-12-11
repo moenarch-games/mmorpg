@@ -17,7 +17,7 @@ function compileWith(edit) {
 }
 
 const woodland = fixture.document.nodes.find(node => node.kind === 'r077.woodland');
-const { settlementTreeBudget, standVariation, alderCover, ...oldWoodland } = woodland.data;
+const { settlementTreeBudget, standVariation, alderCover, streamsideShrubShare, ...oldWoodland } = woodland.data;
 const growth = fixture.document.nodes.find(node => node.kind === 'r077.growth');
 const stock = createR077WorkflowDocument();
 delete oldWoodland.grownWoodlandCover;
@@ -36,6 +36,20 @@ const customAlders = compileWith(doc => { doc.nodes.find(node => node.id === 'wo
 assert.equal(customAlders.graph.nodes.find(node => node.kind === 'r077.woodland').data.alderCover, 75);
 for (const value of [-1, 0.5, 101, '80']) {
   assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, alderCover: value }), /Streamside alder cover/);
+}
+assert.equal(streamsideShrubShare, 40);
+assert.equal(stock.nodes.find(node => node.kind === 'r077.woodland').data.streamsideShrubShare, 40);
+assert.equal(r077NodeTemplates.find(node => node.kind === 'r077.woodland').data.streamsideShrubShare, 0);
+assert.equal(r077UnwiredDressTools.streamsideShrubShare, 0);
+const beforeStreamsideShrubs = compileWith(doc => { delete doc.nodes.find(node => node.id === 'woodland').data.streamsideShrubShare; });
+const legacyWoodland = beforeStreamsideShrubs.graph.nodes.find(node => node.kind === 'r077.woodland');
+assert.equal(readR077NodeData(legacyWoodland.kind, legacyWoodland.data).streamsideShrubShare, 0);
+for (const value of [0, 40, 100]) {
+  const withStreamsideShrubs = compileWith(doc => { doc.nodes.find(node => node.id === 'woodland').data.streamsideShrubShare = value; });
+  assert.equal(withStreamsideShrubs.graph.nodes.find(node => node.kind === 'r077.woodland').data.streamsideShrubShare, value);
+}
+for (const value of [-1, 0.5, 101, '80']) {
+  assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'woodland').data.streamsideShrubShare = value; }), /Streamside shrub share/);
 }
 assert.equal(r077UnwiredDressTools.standVariation, 0);
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).standVariation, 0);

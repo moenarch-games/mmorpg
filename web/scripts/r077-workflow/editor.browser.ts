@@ -177,6 +177,9 @@ try {
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Plan the woodland", exact: true }).click();
   assert.equal(await offline.getByLabel("Shrub budget *", { exact: true }).inputValue(), "160");
+  const streamsideShrubShare = offline.getByLabel("Streamside shrub share (%) *", { exact: true });
+  assert.equal(await streamsideShrubShare.inputValue(), "40");
+  await streamsideShrubShare.fill("60");
   const localTrees = offline.getByLabel("Grown trees per occupied place *", { exact: true });
   await localTrees.fill("3");
   const density = offline.getByLabel("Woodland density (%) *", { exact: true });
@@ -236,6 +239,7 @@ try {
     houseEntry: "recessed",
     houseFloor: "planks",
     furnishHouses: true,
+    houseHearth: true,
     furnitureSeed: 8372,
     houseFoundation: "stepped",
     houseSeed: 773,
@@ -253,6 +257,10 @@ try {
     65,
   );
   assert.equal(file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.alderCover, 70);
+  assert.equal(
+    file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.streamsideShrubShare,
+    60,
+  );
   assert.equal(
     file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.coniferShare,
     40,

@@ -253,7 +253,7 @@ def _fit_settlement(grid, land, surface, hamlet_size, house_settings, garden_bed
 
 
 def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=DEFAULT_MEADOW_BUDGET, water_bed_depth=0.0,
-                hamlet_size=0, shrub_budget=0, woodland_density=100,
+                hamlet_size=0, shrub_budget=0, streamside_shrub_share=0, woodland_density=100,
                 house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush",
                 longhouse_length=DEFAULT_LONGHOUSE_LENGTH,
                 house_floor="earth", house_foundation="stock", furnish_houses=False, house_hearth=False,
@@ -339,6 +339,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     hamlet_paths_xz = [np.asarray(path)[:, [0, 2]] for path in hamlet_paths]
     shrub_radii = woodland_bush_radii(public) if enable_grown_shrubs else None
     shrub_specimens = [] if enable_grown_shrubs else None
+    streamside_shrub_patches = [] if streamside_shrub_share else None
     grown_trees = []
     grown_conifers = []
     old_growth_detail = {}
@@ -381,6 +382,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              extra_paths=hamlet_paths_xz, grown_trees=grown_trees if enable_grown_trees else None,
                              grown_radius=grown_radius, grown_specimens=grown_specimens,
                              shrub_radii=shrub_radii, shrub_specimens=shrub_specimens,
+                             streamside_shrub_share=streamside_shrub_share, streamside_shrub_patches=streamside_shrub_patches,
                              settlement_features=settlement_features, settlement_tree_budget=settlement_tree_budget,
                              conifer_specimens=conifer_specimens, conifer_budget=conifer_budget, grown_conifers=grown_conifers,
                              broadleaf_budget=broadleaf_budget, grown_woodland_cover=grown_woodland_cover,
@@ -448,6 +450,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         **({"oldGrowthDetailBySpecies": old_growth_detail} if old_growth_detail_reach else {}),
         **({"forestFloorPlacements": floor_specimens} if forest_floor_budget else {}),
         **({"woodlandShrubs": shrub_specimens, "woodlandShrubRadii": shrub_radii} if enable_grown_shrubs else {}),
+        **({"streamsideShrubPatches": streamside_shrub_patches} if streamside_shrub_share else {}),
         "quarries": sum(site["kind"] == "quarry" for site in sites),
         "charcoalWorkings": sum(site["kind"] == "charcoal" for site in sites),
         "meshPrototypes": kit["meshes"],

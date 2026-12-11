@@ -9,13 +9,57 @@ from check_r077_foliage import groundcover_geometry
 from r077_shrubs import KIT, SPECIES, woodland_bush_radii
 
 
-def check_shrubs(scene, report, region, obstacles, public=None, *, clearings=()):
+def check_streamside_patches(patches, placements, alders, water):
+    """Derive bank coverage from the rendered stems and union of water triangles."""
+    if not patches:
+        return 0
+    if not placements or not alders or water is None or water.is_empty:
+        raise ValueError("Streamside shrub patches require exported shrubs, alders and water")
+    positions = np.asarray([position for position, _ in placements])
+    alder_xz = np.asarray([item["position"] for item in alders])[:, [0, 2]]
+    used = set()
+    for patch in patches:
+        if not isinstance(patch, dict):
+            raise ValueError("Invalid streamside shrub patch")
+        alder = np.asarray(patch.get("alder"), dtype=float)
+        members = np.asarray(patch.get("positions"), dtype=float)
+        if (alder.shape != (2,) or not np.isfinite(alder).all()
+                or not np.isclose(alder, alder_xz, rtol=0, atol=1e-4).all(axis=1).any()):
+            raise ValueError("A streamside shrub patch lacks its fitted alder")
+        if (members.ndim != 2 or members.shape[1] != 3 or not 1 <= len(members) <= 6
+                or not np.isfinite(members).all()):
+            raise ValueError("Invalid streamside shrub patch positions")
+        xz = members[:, [0, 2]]
+        if np.linalg.norm(xz - alder, axis=1).max() > 12.0 + 1e-4:
+            raise ValueError("A streamside shrub reaches beyond its fitted alder")
+        if np.linalg.norm(xz[:, None] - xz[None, :], axis=2).max() > 10.4 + 1e-4:
+            raise ValueError("Streamside shrub patch members are too far apart")
+        for member in members:
+            matches = np.flatnonzero(np.isclose(positions, member, rtol=0, atol=1e-4).all(axis=1))
+            if len(matches) != 1 or matches[0] in used:
+                raise ValueError("Streamside shrub patch differs from its exported placements")
+            index = matches[0]
+            position, radius = placements[index]
+            shore_distance = water.distance(shapely.Point(position[[0, 2]]))
+            if not radius - 1e-4 <= shore_distance <= 16.0 + 1e-4:
+                raise ValueError("A streamside shrub leaves the dry bank")
+            used.add(index)
+    return len(used)
+
+
+def check_shrubs(scene, report, region, obstacles, public=None, *, clearings=(), water=None):
     summary = report["scene"]
     parameters = report.get("parameters", {})
     published = parameters.get("grownShrubs", False)
     names = sorted(name for name in scene.nodes if name.startswith("Shrub margin "))
     specimens = summary.get("woodlandShrubs", [])
     radii = summary.get("woodlandShrubRadii", {})
+    bank_share = parameters.get("streamsideShrubShare", 0)
+    bank_patches = summary.get("streamsideShrubPatches", [])
+    if (type(bank_share) is not int or not 0 <= bank_share <= 100
+            or not isinstance(bank_patches, list) or (bank_patches and (not bank_share or not published))
+            or (bank_share and "streamsideShrubPatches" not in summary)):
+        raise ValueError("Invalid streamside shrub receipt")
     if not published and (specimens or radii):
         raise ValueError("Unexpected published woodland bush receipt")
     if published:
@@ -24,7 +68,7 @@ def check_shrubs(scene, report, region, obstacles, public=None, *, clearings=())
             raise ValueError("Invalid woodland bush radii")
         if public is not None and radii != woodland_bush_radii(public):
             raise ValueError("Woodland bush radii differ from the published kit")
-    if not names and not summary.get("shrubInstances") and not specimens:
+    if not names and not summary.get("shrubInstances") and not specimens and not bank_patches:
         return None
 
     inspections = {item["node"]: item for item in specimens}
@@ -35,8 +79,7 @@ def check_shrubs(scene, report, region, obstacles, public=None, *, clearings=())
     protected = np.asarray([*((site["x"], site["z"], site["radius"]) for site in report.get("sites", [])),
                             *clearings]).reshape(-1, 3)
     counts = Counter()
-    clearance_circles = []
-    actual_positions = []
+    placements = []
     for name in names:
         key, lod, *tile = name.removeprefix("Shrub margin ").split(" / ")
         source = scene.doc["nodes"][scene.nodes[name]].get("extras", {}).get("publishedScene", "")
@@ -77,15 +120,15 @@ def check_shrubs(scene, report, region, obstacles, public=None, *, clearings=())
                     raise ValueError(f"{name} specimen transform or crown radius differs")
                 # Reservations must include an empty margin even where leaf cards
                 # leave their own gaps. Use circles rather than intersecting hulls.
-                for other, other_radius in clearance_circles:
-                    if np.linalg.norm(center - other) < radius + other_radius + 0.8 - 1e-4:
+                for other, other_radius in placements:
+                    if np.linalg.norm(center - other[[0, 2]]) < radius + other_radius + 0.8 - 1e-4:
                         raise ValueError(f"{name} overlaps another shrub clearance")
-                clearance_circles.append((center, radius))
-                actual_positions.append(matrix[:3, 3])
+                placements.append((matrix[:3, 3], radius))
             count += 1
         if not count or (item is not None and count != 1):
             raise ValueError(f"{name} has an unexpected instance count")
         counts[key] += count
+    actual_positions = [position for position, _ in placements]
     for item in specimens:
         if "patchPositions" not in item:
             continue
@@ -101,4 +144,6 @@ def check_shrubs(scene, report, region, obstacles, public=None, *, clearings=())
     if (dict(counts) != summary.get("shrubsByType", {}) or counts.total() != summary.get("shrubInstances", 0)
             or counts.total() > parameters.get("shrubBudget", 0)):
         raise ValueError("Rendered woodland shrubs disagree with the budget or placement counts")
-    return f"Checked the actual model footprints of {counts.total()} woodland shrubs."
+    streamside = check_streamside_patches(bank_patches, placements, summary.get("riparianAlders", []), water)
+    banks = f" Verified {streamside} streamside shrubs in {len(bank_patches)} alder patches." if streamside else ""
+    return f"Checked the actual model footprints of {counts.total()} woodland shrubs.{banks}"

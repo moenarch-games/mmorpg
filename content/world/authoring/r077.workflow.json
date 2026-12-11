@@ -398,6 +398,7 @@
           "alderCover": 100,
           "settlementTreeBudget": 6,
           "shrubBudget": 160,
+          "streamsideShrubShare": 40,
           "coniferShare": 25,
           "fernDensity": 100
         }
