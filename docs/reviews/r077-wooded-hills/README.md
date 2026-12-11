@@ -89,6 +89,8 @@ An earth-floor house uses `--public web/public` directly. Choose a new output fi
 
 Connect a **Shape a tree crown** node to **Oak crown** or **Beech crown** on **Grow broadleaf trees**. The crown node uses the same shift, width and start height as the Blender authoring graph. The producer fits each selected species' grown branches, then regenerates its wood, foliage and distance models. The workflow saves the crown choices with the generated kit's replay settings.
 
+Connect **Shape leaf clusters** to **Oak foliage** or **Beech foliage** on the same growth node. Set cluster spread, spread variation, foliage density, leaf droop and droop variation independently of the crown envelope. Studio displays angles in degrees and writes the Blender producer settings in radians. A leaf cluster scales and tilts around its bud. Reducing density retains a stable subset of clusters, and baking refreshes the crown shade, distance meshes and the foliage bounds used by the regional fitter. Select the corresponding specimen under **Grown woodland** to inspect the result.
+
 ![The same oak seed with an authored branching angle and a narrower branching angle](oak-growth.jpg)
 
 The district uses six seasonal oak and beech models at selected broadleaf locations. The inspector stand draws full-detail trees. Other grown placements use their first reduced-detail meshes. **Grown woodland** selects a specimen in the viewer. **Isolate selected asset** hides the surroundings so an artist can orbit the actual crown or inspect a house on its own. The displayed height, season count and leafy shoots come from the placed model and the producer descriptor.
