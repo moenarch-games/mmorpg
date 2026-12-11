@@ -535,15 +535,16 @@ impl ZoneSimulation {
                     } else {
                         2
                     };
-                    relevant.push((class, distance_squared, candidate));
+                    relevant.push(rank_key(class, distance_squared, candidate));
                 }
             }
         }
         stats.relevant = relevant.len();
         // Relevance policy: the viewer, its target, then the nearest units.
-        // Kind and ID are unique together, so this is a total order. Only the units within the
-        // priority cap are put in that order: a crowd beyond it is split off first, unordered,
-        // which leaves the same first `MAX_VISIBLE_ENTITIES` (#1871).
+        // Kind and ID are unique together, so this is a total order, held in one integer per
+        // unit ([`rank_key`], #1889). Only the units within the priority cap are put in that
+        // order: a crowd beyond it is split off first, unordered, which leaves the same first
+        // `MAX_VISIBLE_ENTITIES` (#1871).
         if relevant.len() > MAX_VISIBLE_ENTITIES {
             relevant.select_nth_unstable(MAX_VISIBLE_ENTITIES);
             relevant.truncate(MAX_VISIBLE_ENTITIES);
@@ -554,7 +555,7 @@ impl ZoneSimulation {
         // The looks of the projected players with a class, in the records' order.
         let mut looks: Vec<PlayerLook> = Vec::new();
         let mut entity_records_built = 0;
-        for (_, _, candidate) in relevant {
+        for candidate in relevant.into_iter().map(ranked_unit) {
             // A unit's record is built for the round's first viewer that shows it (#1883); a
             // projection on its own builds it and keeps nothing.
             let alone;
@@ -1177,6 +1178,45 @@ impl ZoneSimulation {
     }
 }
 
+/// Bits of a [`rank_key`] below the squared distance: the unit's kind and ID.
+const RANK_UNIT_BITS: u32 = 34;
+/// Bits a relevant unit's squared XZ distance takes in a [`rank_key`].
+const RANK_DISTANCE_BITS: u32 = 27;
+// Every squared distance inside the interest radius fits its field.
+const _: () = assert!(
+    (INTEREST_RADIUS_UNITS as u64) * (INTEREST_RADIUS_UNITS as u64) < 1 << RANK_DISTANCE_BITS
+);
+
+/// A relevant unit's whole priority in one integer (#1889): its class (the viewer, its target,
+/// a unit, a prop), then its squared XZ distance, then its kind and ID. Keys order exactly as
+/// `(class, distance_squared, unit)` does, for every distance inside the interest radius, so
+/// ranking compares single integers.
+fn rank_key(class: u64, distance_squared: u64, unit: EntityRef) -> u64 {
+    let (kind, id) = match unit {
+        EntityRef::Player(id) => (0, id),
+        EntityRef::Creature(id) => (1, id.get()),
+        EntityRef::Npc(id) => (2, id.get()),
+        EntityRef::Minion(id) => (3, id.get()),
+    };
+    class << (RANK_UNIT_BITS + RANK_DISTANCE_BITS)
+        | distance_squared << RANK_UNIT_BITS
+        | kind << 32
+        | u64::from(id)
+}
+
+/// The unit a [`rank_key`] ranks.
+fn ranked_unit(key: u64) -> EntityRef {
+    // The low 32 bits are the ID; the two above them the kind.
+    #[allow(clippy::cast_possible_truncation)]
+    let id = key as u32;
+    match (key >> 32) & 3 {
+        0 => EntityRef::Player(id),
+        1 => EntityRef::Creature(crate::CreatureId::new(id)),
+        2 => EntityRef::Npc(crate::NpcId::new(id)),
+        _ => EntityRef::Minion(crate::MinionId::new(id)),
+    }
+}
+
 pub(crate) fn cast_view(cast: crate::CastState) -> Option<CastView> {
     let ability = crate::ability_by_id(cast.ability)?;
     Some(CastView {
@@ -1199,4 +1239,45 @@ fn aura_views(auras: &[crate::Aura]) -> Vec<AuraView> {
             })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod rank_tests {
+    use super::*;
+
+    /// Keys order as the records they stand for, and give their unit back.
+    #[test]
+    fn a_rank_key_orders_as_its_class_distance_and_unit() {
+        let radius = u64::from(INTEREST_RADIUS_UNITS.unsigned_abs());
+        let units = [
+            EntityRef::Player(0),
+            EntityRef::Player(7),
+            EntityRef::Player(u32::MAX),
+            EntityRef::Creature(crate::CreatureId::new(0)),
+            EntityRef::Creature(crate::CreatureId::new(u32::MAX)),
+            EntityRef::Npc(crate::NpcId::new(3)),
+            EntityRef::Minion(crate::MinionId::new(0)),
+            EntityRef::Minion(crate::MinionId::new(u32::MAX)),
+        ];
+        let mut records = Vec::new();
+        for class in 0..4u64 {
+            for distance in [0, 1, 4_096, radius * radius - 1, radius * radius] {
+                for unit in units {
+                    records.push((class, distance, unit));
+                }
+            }
+        }
+        for &(class, distance, unit) in &records {
+            assert_eq!(ranked_unit(rank_key(class, distance, unit)), unit);
+        }
+        for &a in &records {
+            for &b in &records {
+                assert_eq!(
+                    rank_key(a.0, a.1, a.2).cmp(&rank_key(b.0, b.1, b.2)),
+                    a.cmp(&b),
+                    "{a:?} against {b:?}"
+                );
+            }
+        }
+    }
 }
