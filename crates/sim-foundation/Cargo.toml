@@ -21,3 +21,7 @@ physics-ab = ["dep:rapier3d", "dep:web-time"]
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# The engine's deterministic work counters, for the work examples only (#1873).
+physics-engine = { workspace = true, features = ["work-counters"] }

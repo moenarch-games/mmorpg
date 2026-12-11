@@ -43,6 +43,7 @@ EXAMPLES = [
     ("mmorpg-control-plane", "directory_poll_work"),
     ("sim-foundation", "mover_pairs_work"),
     ("sim-foundation", "fine_ground_work"),
+    ("sim-foundation", "blocked_walk_work"),
     ("sim-movement", "cradle_work"),
     ("sim-movement", "posture_work"),
     ("mmorpg-presentation", "presentation_work"),
