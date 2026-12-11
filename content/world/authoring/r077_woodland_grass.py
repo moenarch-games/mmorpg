@@ -36,7 +36,7 @@ def woodland_grades(surface):
             (west_z + east_z) / (2 * surface.cell))
 
 
-def _ground(surface, corridor, eligible):
+def _ground(surface, corridor, eligible, water=None):
     x0, z0, x1, z1 = corridor.bounds
     c0 = max(0, int(np.floor((x0 - surface.x0) / surface.cell)))
     r0 = max(0, int(np.floor((z0 - surface.z0) / surface.cell)))
@@ -46,7 +46,9 @@ def _ground(surface, corridor, eligible):
     x, z = surface.x0 + (c + c0) * surface.cell, surface.z0 + (r + r0) * surface.cell
     boxes = shapely.box(x, z, x + surface.cell, z + surface.cell)
     boxes = boxes[shapely.intersects(corridor, boxes)]
-    return corridor.intersection(shapely.coverage_union_all(boxes))
+    ground = corridor.intersection(shapely.coverage_union_all(boxes))
+    # A fitted bank can reach into a dry survey cell at an inside bend.
+    return ground if water is None else ground.difference(water)
 
 
 def _woodland_ground(surface, grid, grade):
@@ -99,7 +101,7 @@ def woodland_grass_placements(surface, grid, corridor, routes, canopy, seed, pro
 
     grade, dx, dz = woodland_grades(surface)
     eligible = _woodland_ground(surface, grid, grade)
-    ground = _ground(surface, corridor, eligible)
+    ground = _ground(surface, corridor, eligible, grid.get("water_footprint"))
     # Keep roots far enough inside the mask for the projector to leave visible blades.
     habitat = ground.buffer(-0.75)
     if habitat.is_empty:
@@ -171,7 +173,7 @@ def hillside_grass_placements(surface, grid, reserve, canopy, seed, profile):
     opportunity = 0.74 * patch + 0.26 * exposed
     openings = np.zeros_like(eligible)
     openings[rows, cols] = opportunity >= 0.59
-    ground = _ground(surface, reserve, openings)
+    ground = _ground(surface, reserve, openings, grid.get("water_footprint"))
     habitat = ground.buffer(-0.75)
     if habitat.is_empty:
         return {}, ground, strength

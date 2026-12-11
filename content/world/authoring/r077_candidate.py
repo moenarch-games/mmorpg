@@ -210,6 +210,7 @@ class TerrainCandidate:
     relief_amplitude: float
     quarry_cut_depth: float = 0.0
     water_bed_depth: float = 0.0
+    shoreline_trim: float = 0.0
 
     def metrics(self):
         return {"terrainSha256": hashlib.sha256(self.terrain_text.encode()).hexdigest(),
@@ -217,6 +218,7 @@ class TerrainCandidate:
                 "relief": self.report["verification"]["relief"],
                 **({"quarryCuts": self.report["verification"]["quarryCuts"]} if self.quarry_cut_depth else {}),
                 **({"waterBedDepth": self.water_bed_depth} if self.water_bed_depth else {}),
+                **({"shoreline": self.report["verification"]["shoreline"]} if self.shoreline_trim else {}),
                 "trackMetres": self.report["verification"]["uniqueTrackMetres"]}
 
 
@@ -227,7 +229,8 @@ def artifact_destination(out):
     return out
 
 
-def prepare_candidate(works_seed, relief_amplitude, public, *, quarry_cut_depth=0.0, water_bed_depth=0.0):
+def prepare_candidate(works_seed, relief_amplitude, public, *, quarry_cut_depth=0.0, water_bed_depth=0.0,
+                      shoreline_trim=0.0):
     """Lay out the region, verify the nested surface and retain it for scene dressing."""
     from r077_district import build_district
     from r077_landscape import generate, cut_site_pads
@@ -267,6 +270,8 @@ def prepare_candidate(works_seed, relief_amplitude, public, *, quarry_cut_depth=
         )
     evidence["relief"] = verify_relief(reviewed, shaped, land)
     land["cover"] = cover
+    if shoreline_trim:
+        evidence["shoreline"] = fit_candidate_shoreline(shaped, land["lanes"], shoreline_trim)
     surface = Surface(shaped, cover)
     # The nested surface is the physical ground for every exported object and path.
     evidence.update(check_layout(shaped, land, surface=surface))
@@ -291,7 +296,27 @@ def prepare_candidate(works_seed, relief_amplitude, public, *, quarry_cut_depth=
                            "cornerHeights": np.rint(surface.corners * 100).astype(int).tolist()}}
     terrain_text = json.dumps(terrain, separators=(",", ":"), allow_nan=False) + "\n"
     return TerrainCandidate(shaped, land, coarse_tracks, tracks, terrain_text, report, relief_amplitude,
-                            quarry_cut_depth, water_bed_depth)
+                            quarry_cut_depth, water_bed_depth, shoreline_trim)
+
+
+def fit_candidate_shoreline(grid, lanes, trim):
+    """Attach the fitted wet footprint to the grid and measure it against the survey cells."""
+    import shapely
+    from r077_shoreline import fit_shoreline, raw_wet_footprint
+    from r077_tracks import TRACK_HALF_WIDTH
+
+    tracks = shapely.union_all([shapely.LineString(lane).buffer(TRACK_HALF_WIDTH + 0.5) for lane in lanes])
+    raw = raw_wet_footprint(grid)
+    fitted = fit_shoreline(grid, trim, keep_dry=tracks)
+    if shapely.intersects(fitted.difference(raw), tracks):
+        raise ValueError("The fitted shoreline enters a track")
+    grid["water_footprint"] = fitted
+    region = shapely.Polygon(grid["rings"][0], grid["rings"][1:])
+    return {"trimMetres": trim, "wetAreaM2": round(fitted.area, 2), "surveyWetAreaM2": round(raw.area, 2),
+            "addedWaterM2": round(fitted.difference(raw).area, 2), "removedWaterM2": round(raw.difference(fitted).area, 2),
+            "maxShiftMetres": round(shapely.hausdorff_distance(fitted, raw), 3),
+            "shorelineVertices": int(shapely.get_num_coordinates(fitted)),
+            "borderCrossingsPreserved": bool(raw.intersection(region.boundary).equals(fitted.intersection(region.boundary)))}
 
 
 def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, meadow_budget, *,
@@ -358,6 +383,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
             parameters["quarryCutDepth"] = prepared.quarry_cut_depth
         if prepared.water_bed_depth:
             parameters["waterBedDepth"] = prepared.water_bed_depth
+        if prepared.shoreline_trim:
+            parameters["shorelineTrim"] = prepared.shoreline_trim
         if meadow_budget != DEFAULT_MEADOW_BUDGET:
             parameters["meadowBudget"] = meadow_budget
         if hamlet_size:
@@ -455,7 +482,8 @@ def build_candidate(args):
                         patch_scale=args.grass_patch_scale, woodland_cover=args.woodland_grass_cover,
                         hillside_cover=args.hillside_grass_cover, ground_ecology=args.ground_ecology)
     prepared = prepare_candidate(args.seed, args.relief_amplitude, args.public,
-                                 quarry_cut_depth=args.quarry_cut_depth, water_bed_depth=args.water_bed_depth)
+                                 quarry_cut_depth=args.quarry_cut_depth, water_bed_depth=args.water_bed_depth,
+                                 shoreline_trim=args.shoreline_trim)
     report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget,
                                hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,
                                streamside_shrub_share=args.streamside_shrub_share,

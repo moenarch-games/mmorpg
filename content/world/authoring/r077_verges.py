@@ -47,6 +47,9 @@ def verge_habitat(grid, land, *, margin=1.6, eaves=0, woodland_routes=None, hill
     half = grid["cell"] / 2
     x, z = grid["x"][water_c], grid["z"][water_r]
     water = shapely.union_all(shapely.box(x - half, z - half, x + half, z + half))
+    if (footprint := grid.get("water_footprint")) is not None:
+        # A fitted bank can reach into a dry survey cell at an inside bend.
+        water = shapely.union(water, footprint)
     ground = habitat.intersection(shapely.Polygon(outline, holes)).difference(bare.union(water))
     return (ground.buffer(-margin) if margin else ground), plot_zone
 

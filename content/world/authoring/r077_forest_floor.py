@@ -127,7 +127,11 @@ def scatter_forest_floor(scene, surface, grid, outline, canopy, lane_samples, pr
     rows, cols = np.where(~dry)
     x0 = surface.x0 + cols * surface.cell
     z0 = surface.z0 + rows * surface.cell
-    blocked = shapely.STRtree(shapely.box(x0, z0, x0 + surface.cell, z0 + surface.cell))
+    blocked = shapely.box(x0, z0, x0 + surface.cell, z0 + surface.cell)
+    if (footprint := grid.get("water_footprint")) is not None:
+        # A fitted bank can reach into a dry survey cell at an inside bend.
+        blocked = np.append(blocked, footprint)
+    blocked = shapely.STRtree(blocked)
     centers = canopy[:, :2]
     stems = shapely.STRtree(shapely.points(centers))
     radii = {piece: float(np.hypot(*np.max(np.abs([value["min"], value["max"]]), axis=0)[[0, 2]]))

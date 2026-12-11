@@ -27,7 +27,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                                "streamsideShrubPatches": [{"positions": [[0, 0, 0], [1, 0, 1]]}],
                                "waterBed": {"triangles": 5, "maxDepthMetres": 2.4}}}
         layout = {"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5, "quarryCutDepth": 4.5,
-                  "waterBedDepth": 2.4}
+                  "waterBedDepth": 2.4, "shorelineTrim": 10}
         dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": str(overlay),
                  "grownTrees": True, "settlementTreeBudget": 3, "grownShrubs": True, "shrubBudget": 20,
                  "coniferDetailBudget": 32, "broadleafDetailBudget": 128, "grownWoodlandCover": 75, "oldGrowthDetailReach": 220, "forestFloorBudget": 1200,
@@ -58,7 +58,7 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertEqual(responses[3]["metrics"]["grassSamplesBySpecies"], {"short": 2})
         self.assertEqual(responses[3]["metrics"]["woodlandSamplesBySpecies"], {"short": 1})
         self.assertEqual(responses[3]["metrics"]["hillsideSamplesBySpecies"], {"short": 1})
-        prepare.assert_called_once_with(77, 0.5, base, quarry_cut_depth=4.5, water_bed_depth=2.4)
+        prepare.assert_called_once_with(77, 0.5, base, quarry_cut_depth=4.5, water_bed_depth=2.4, shoreline_trim=10.0)
         publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3,
                                         hamlet_size=2, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
                                         garden_crop_seed=1402, hay_meadow=False, haystacks=3, haystack_source="published",
