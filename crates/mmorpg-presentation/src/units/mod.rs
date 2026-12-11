@@ -843,8 +843,12 @@ impl UnitPresenter {
                 .map(|template| template.family),
             _ => None,
         };
+        let impact = presented
+            .impact
+            .filter(|&(_, sequence)| self.provisional_impact == Some(sequence))
+            .map(|(index, _)| index);
         self.effects
-            .push(snapshot, seconds, &anchors, contacts, family);
+            .push(snapshot, seconds, &anchors, contacts, family, impact);
         let scenery = &self.scenery;
         self.kit_effects
             .push(snapshot, seconds, &anchors, contacts, |position| {
@@ -861,7 +865,6 @@ impl UnitPresenter {
                 .map(|(index, _)| index)
         };
         let start = skip(presented.start, self.provisional_swing);
-        let impact = skip(presented.impact, self.provisional_impact);
         let cast = skip(
             presented.cast,
             self.provisional_cast
@@ -947,11 +950,24 @@ impl UnitPresenter {
                 playback.cancel(None, false, seconds);
             }
         }
+        if overlay.impact.is_none() {
+            self.effects.clear_provisional_contact();
+        }
         if let Some(impact) = overlay.impact
             && self.provisional_impact != Some(impact.sequence)
             && self.class_of(snapshot, impact.target).is_some()
         {
             self.provisional_impact = Some(impact.sequence);
+            self.effects.predict_contact(
+                source,
+                impact.target,
+                combat_marks::Landed {
+                    offset: impact.geometry.offset,
+                    yaw: impact.geometry.yaw,
+                    rise: impact.geometry.rise,
+                },
+                seconds,
+            );
             self.react(snapshot, impact.target, Reaction::Chest, seconds);
             self.provisional_flinch = Some((impact.target, seconds));
             self.impact(snapshot, source, [source, impact.target], seconds);
@@ -3771,6 +3787,12 @@ mod tests {
                 sequence: 7,
                 target: wolf,
                 damage: 6,
+                geometry: mmorpg_core::BladeContact {
+                    offset: [15, 10, 0],
+                    part: mmorpg_core::hurt::BodyPart::Torso,
+                    yaw: 0,
+                    rise: 0,
+                },
             }),
             ..CombatOverlay::default()
         };

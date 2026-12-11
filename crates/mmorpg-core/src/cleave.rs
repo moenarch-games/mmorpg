@@ -67,6 +67,42 @@ impl ZoneSimulation {
     }
 }
 
+/// Spatial contact in the existing StrikeContact representation. Prediction uses the same
+/// geometry encoding, but never turns its estimate into a zone event.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BladeContact {
+    pub offset: [i16; 3],
+    pub part: sim_combat::hurt::BodyPart,
+    pub yaw: u16,
+    pub rise: i8,
+}
+
+impl BladeContact {
+    pub(crate) fn from_witness(
+        centre: crate::physics::Vec3i,
+        facing: u16,
+        (contact, travel): (sim_combat::hurt::SegmentContact, [i32; 3]),
+    ) -> Self {
+        let offset = [
+            contact.point[0] - centre.x,
+            contact.point[1] - centre.y,
+            contact.point[2] - centre.z,
+        ]
+        .map(|v| i16::try_from(v.clamp(-255, 255)).unwrap_or(0));
+        let [dx, dy, dz] = travel;
+        let yaw = crate::trig::yaw_from_vector(dx, dz).unwrap_or(facing) / 64;
+        let across = i32::try_from(crate::trig::xz_length(dx, dz)).unwrap_or(i32::MAX);
+        #[allow(clippy::cast_possible_wrap)]
+        let rise = crate::trig::yaw_from_vector(dy, across).map_or(0, |angle| angle as i16) / 512;
+        Self {
+            offset,
+            part: contact.part,
+            yaw,
+            rise: i8::try_from(rise.clamp(-31, 31)).unwrap_or(0),
+        }
+    }
+}
+
 /// An accepted strike victim. A jumping area slam has no blade/capsule witness.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StrikeVictim {
@@ -88,29 +124,23 @@ impl StrikeVictim {
         target: EntityRef,
         centre: crate::physics::Vec3i,
         facing: u16,
-        (contact, travel): (sim_combat::hurt::SegmentContact, [i32; 3]),
+        witness: (sim_combat::hurt::SegmentContact, [i32; 3]),
     ) -> Self {
-        let offset = [
-            contact.point[0] - centre.x,
-            contact.point[1] - centre.y,
-            contact.point[2] - centre.z,
-        ]
-        .map(|v| i16::try_from(v.clamp(-255, 255)).unwrap_or(0));
-        let [dx, dy, dz] = travel;
-        let yaw = crate::trig::yaw_from_vector(dx, dz).unwrap_or(facing) / 64;
-        let across = i32::try_from(crate::trig::xz_length(dx, dz)).unwrap_or(i32::MAX);
-        // The rise as a yaw-like angle of (up, across), signed: up is a quarter turn.
-        #[allow(clippy::cast_possible_wrap)]
-        let rise = crate::trig::yaw_from_vector(dy, across).map_or(0, |angle| angle as i16) / 512;
+        let BladeContact {
+            offset,
+            part,
+            yaw,
+            rise,
+        } = BladeContact::from_witness(centre, facing, witness);
         Self {
             target,
             event: Some(crate::ZoneEvent::StrikeContact {
                 source: EntityRef::Player(player_id),
                 target,
                 offset,
-                part: contact.part,
+                part,
                 yaw,
-                rise: i8::try_from(rise.clamp(-31, 31)).unwrap_or(0),
+                rise,
             }),
         }
     }

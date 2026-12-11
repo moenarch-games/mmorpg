@@ -415,14 +415,7 @@ impl ZoneSimulation {
         // The shared swing geometry: reach, arc (a volume on the striker is always in it) and
         // the height band above the striker's feet.
         let mut work = sim_combat::hurt::HurtWork::default();
-        let contact = crate::combat::BasicTrace::directed(sweep.aim).contact(
-            feet,
-            sweep.facing,
-            Some(DIRECTED_PITCH),
-            &hurt,
-            sweep.frames(),
-            &mut work,
-        );
+        let contact = sweep.contact(feet, &hurt, &mut work);
         self.count_hurt(work);
         let Some(contact) = contact else {
             return Ok(None);
@@ -490,15 +483,14 @@ impl Sweep {
         usize::from(self.frames[0])..usize::from(self.frames[1])
     }
 
-    /// Whether the slash from a striker standing on `feet` passes within its thickness of one
-    /// of `body`'s volumes (#1539).
-    pub(crate) fn covers(
+    /// The accepted blade contact in this slice, shared with the solo predictor.
+    pub(crate) fn contact(
         self,
         feet: Vec3i,
         body: &sim_combat::hurt::PlacedHurt,
         work: &mut sim_combat::hurt::HurtWork,
-    ) -> bool {
-        crate::combat::BasicTrace::directed(self.aim).covers_frames(
+    ) -> Option<(sim_combat::hurt::SegmentContact, [i32; 3])> {
+        crate::combat::BasicTrace::directed(self.aim).contact(
             feet,
             self.facing,
             Some(DIRECTED_PITCH),

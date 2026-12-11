@@ -28,6 +28,7 @@ pub struct ProvisionalImpact {
     pub sequence: u32,
     pub target: EntityRef,
     pub damage: u16,
+    pub geometry: mmorpg_core::BladeContact,
 }
 
 /// A presentation-only overlay. HP stays above zero until the zone projects a death.
@@ -44,7 +45,7 @@ pub struct CombatOverlay {
 }
 
 /// Values [`CombatOverlay::components`] packs.
-const OVERLAY_COMPONENTS: usize = 19;
+const OVERLAY_COMPONENTS: usize = 25;
 
 impl CombatOverlay {
     /// Packed cosmetic values for the browser's two Wasm modules. Empty means authority only.
@@ -84,6 +85,10 @@ impl CombatOverlay {
             values[5] = f64::from(impact.sequence);
             values[6] = f64::from(impact.target.id());
             values[7] = f64::from(impact.damage);
+            values[19..22].copy_from_slice(&impact.geometry.offset.map(f64::from));
+            values[22] = f64::from(impact.geometry.part.code());
+            values[23] = f64::from(impact.geometry.yaw);
+            values[24] = f64::from(impact.geometry.rise);
         }
         if let Some((target, hp)) = self.target_health {
             // Only a Timber Wolf can be the projected target of this visual overlay.
@@ -118,6 +123,12 @@ impl CombatOverlay {
             channel,
             global_cooldown,
             refused_cast,
+            x,
+            y,
+            z,
+            part,
+            yaw,
+            rise,
         ] = values
         else {
             return Self::default();
@@ -153,11 +164,19 @@ impl CombatOverlay {
                     facing: facing as u16,
                     active_ticks: active as u16,
                 }),
-            impact: (impact >= 0.).then_some(ProvisionalImpact {
-                sequence: impact as u32,
-                target,
-                damage: damage as u16,
-            }),
+            impact: mmorpg_core::hurt::BodyPart::from_code(part as u8)
+                .filter(|_| impact >= 0.)
+                .map(|part| ProvisionalImpact {
+                    sequence: impact as u32,
+                    target,
+                    damage: damage as u16,
+                    geometry: mmorpg_core::BladeContact {
+                        offset: [x as i16, y as i16, z as i16],
+                        part,
+                        yaw: yaw as u16,
+                        rise: rise as i8,
+                    },
+                }),
             target_health: (hp >= 0.).then_some((target, hp as f32)),
             resource: (resource >= 0.).then_some(resource as f32),
             cast,
@@ -497,6 +516,7 @@ impl SoloCombat {
         if let Some(PredictedContact {
             damage,
             health_percent,
+            geometry,
         }) = result
         {
             self.overlay.target_health = Some((attempt.target, f32::from(health_percent)));
@@ -504,6 +524,7 @@ impl SoloCombat {
                 sequence: attempt.sequence,
                 target: attempt.target,
                 damage,
+                geometry,
             });
         }
     }
