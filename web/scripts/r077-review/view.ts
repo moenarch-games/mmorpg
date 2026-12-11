@@ -8,6 +8,7 @@ import { Box3, Color, DirectionalLight, Raycaster, ShapeUtils, Vector2, Hemisphe
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { applyGroundSampling } from './ground';
 import { reviewGrass, type GrassPayload } from './grass';
+import { reviewWater } from './water';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
@@ -30,7 +31,7 @@ type HayMeadow = {
   walkFromRoad: Point[]; maxGradePercent: number;
 };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; riparianAlders?: Pick<GrownTree, "model" | "position" | "unscaledHeight">[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; shrubInstances?: number; treeInstances: number; understoryInstances: number; forestFloorInstances?: number; woodlandStands?: { removedStems: number }; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; riparianAlders?: Pick<GrownTree, "model" | "position" | "unscaledHeight">[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; waterBed?: object; shrubInstances?: number; treeInstances: number; understoryInstances: number; forestFloorInstances?: number; woodlandStands?: { removedStems: number }; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -44,7 +45,7 @@ async function explore() {
   renderer.shadowMap.type = PCFShadowMap;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const scene = new Scene();
-  scene.background = new Color(0xe0e5df);
+  const caveBackground = new Color(0xe0e5df);
   const sky = new Sky();
   sky.scale.setScalar(8000);
   sky.material.uniforms.turbidity!.value = 7;
@@ -58,6 +59,9 @@ async function explore() {
   let outdoors = true;
   const atmosphere = (inside: boolean) => {
     outdoors = !inside;
+    // The outdoor sky mesh fills the background. A solid Three background
+    // would clear the opaque color and depth on every water compositor pass.
+    scene.background = inside ? caveBackground : null;
     sky.visible = !inside;
     scene.fog = inside ? null : haze;
     renderer.toneMapping = inside ? NoToneMapping : ACESFilmicToneMapping;
@@ -113,6 +117,7 @@ async function explore() {
   const grownTreeMaterials = applyWoodlandMaterials(region, [...(candidate.scene.grownTrees ?? []), ...alders]);
   applyGroundSampling(region);
   scene.add(region);
+  const water = reviewWater(region, candidate.scene.waterBed !== undefined);
   const grassPreview = await reviewGrass(grass, scene);
   const camera = new PerspectiveCamera(WALKING_FOV, 1, 0.35, 9000);
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -280,6 +285,8 @@ async function explore() {
   let destination = '';
   let tourLabel = 'Follow haul track';
   let active: ReturnType<typeof walkingRoute> | undefined = routes[0];
+  let waterInView = false;
+  const render = () => grassPreview.render(renderer, camera, outdoors, !isolate.checked);
   const draw = () => {
     sky.position.copy(camera.position);
     for (const {mesh, meadow} of forest) {
@@ -289,7 +296,11 @@ async function explore() {
       if (meadow) mesh.visible = distance2 < (60 + (mesh.boundingSphere?.radius ?? 0)) ** 2;
       mesh.castShadow = distance2 < (meadow ? 75 : 280) ** 2;
     }
-    grassPreview.render(renderer, camera, outdoors, !isolate.checked);
+    if (water) {
+      waterInView = water.render(camera, outdoors, render);
+    } else {
+      render();
+    }
   };
   grassPreview.onChange(draw);
   controls.addEventListener('change', draw);
@@ -776,7 +787,7 @@ async function explore() {
           for (const p of people) p.advance(elapsed, !moving && p.person.id === select.value);
         }
         const studyingTrees = select.value.startsWith('grown-') || select.value === 'riparian-alders';
-        if (!moving && (nearTown || grassPreview.animates() || (outdoors && grownTreeMaterials && studyingTrees))) { draw(); }
+        if (!moving && (nearTown || waterInView || grassPreview.animates() || (outdoors && grownTreeMaterials && studyingTrees))) { draw(); }
       }
     }
     requestAnimationFrame(animatePeople);

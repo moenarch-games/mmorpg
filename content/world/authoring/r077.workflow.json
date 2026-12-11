@@ -54,6 +54,18 @@
               "min": 0,
               "max": 1
             }
+          },
+          {
+            "id": "waterBedDepth",
+            "label": "Water bed depth",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
           }
         ],
         "outputs": [
@@ -75,7 +87,8 @@
         ],
         "data": {
           "worksSeed": 77,
-          "reliefAmplitude": 1
+          "reliefAmplitude": 1,
+          "waterBedDepth": 2.4
         }
       },
       {

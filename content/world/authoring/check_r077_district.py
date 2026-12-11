@@ -25,6 +25,7 @@ from check_r077_grown_trees import check_grown_trees
 from check_r077_hamlet import check_hamlet
 from check_r077_models import accessor_values, check_published_models
 from check_r077_quarry import check_quarry_cuts
+from check_r077_water_bed import check_water_bed
 
 
 def require(condition, message):
@@ -398,6 +399,10 @@ def main():
         tracks = load("tracks.json")
         metres = check_routes(district, tracks)
         scene = ReviewMesh(directory / "region.glb")
+        water_bed = check_water_bed(scene, report)
+        if water_bed["triangles"]:
+            print(f"Checked {water_bed['triangles']} bed triangles, {water_bed['shoreEdges']} bank seams "
+                  f"and {water_bed['maxDepth']:.2f} m maximum bed depth.")
         terrain = load("terrain.json")
         support, clearance, grade, summit_support = check_mesh(scene, district, terrain, tracks)
         quarry_cuts = check_quarry_cuts(scene, report, terrain, tracks, VerticalHits)

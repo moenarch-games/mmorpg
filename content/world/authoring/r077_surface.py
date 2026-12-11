@@ -3,6 +3,7 @@
 import numpy as np
 
 from r077_glb import mesh_normals
+from r077_water_bed import WET_BANK_WIDTH_METRES, add_water_bed, shore_distances
 
 
 # Join the boards to the existing terrain in a narrow strip under the wall.
@@ -81,7 +82,8 @@ class Surface:
             (1 - u - v) * nw + (v - u) * sw + 2 * u * centre,
         )
 
-    def add_terrain(self, scene, grid, cutouts=(), *, floors=(), hillside_ground=None, ecology=None):
+    def add_terrain(self, scene, grid, cutouts=(), *, floors=(), hillside_ground=None, ecology=None,
+                    water_bed_depth=0.0, water_bed_report=None):
         import shapely
 
         r, c = np.indices(self.height.shape)
@@ -179,8 +181,15 @@ class Surface:
             colours = np.vstack((colours, extra_colours))
         faces = [np.vstack((triangles[inside & (classes == wet)].reshape(-1, 3),
                             np.asarray(clipped[wet], dtype=int).reshape(-1, 3))) for wet in (0, 1)]
+        bank_weight = None
+        if water_bed_depth and len(faces[1]):
+            distances = shore_distances(vertices, *faces)
+            metrics = add_water_bed(scene, vertices, faces[1], distances, water_bed_depth)
+            if water_bed_report is not None:
+                water_bed_report.update(metrics)
+            bank_weight = np.clip(1 - distances / WET_BANK_WIDTH_METRES, 0, 1)
         self.add_dry_ground(scene, vertices, faces[0], colours, hillside_ground=hillside_ground,
-                            quarry_exposure=grid.get("quarry_exposure"), ecology=ecology)
+                            quarry_exposure=grid.get("quarry_exposure"), ecology=ecology, bank_weight=bank_weight)
         if len(faces[1]):
             water_colour = np.where((np.sin(vertices[:, 0] / 17 + vertices[:, 2] / 113) > 0)[:, None],
                                     (0.31, 0.47, 0.43), (0.31, 0.45, 0.41))
@@ -207,7 +216,7 @@ class Surface:
         return row0 * (1 - fz) + row1 * fz
 
     def add_dry_ground(self, scene, vertices, faces, colours, *, hillside_ground=None,
-                       quarry_exposure=None, ecology=None):
+                       quarry_exposure=None, ecology=None, bank_weight=None):
         # The published scans store height in base-colour alpha. Like the game
         # terrain, draw each context's feathered mask over a common forest floor:
         # higher texels show first under the source material's alpha cutoff.
@@ -248,6 +257,9 @@ class Surface:
                                tint * (0.95, 0.96, 0.77), grass * (1 - charcoal),
                                exclusions=ecology.exclusions, lift=0.010)
             tint *= 1 - (1 - litter_tint) * (1 - charcoal[:, None])
+        if bank_weight is not None:
+            add_ground_overlay(scene, "Damp atlas banks", "mud", vertices, faces, normals,
+                               tint * (0.75, 0.82, 0.79), bank_weight, lift=0.026)
         scene.node("Atlas relief", scene.mesh("Atlas relief", vertices, faces, tint, normals=normals))
         scene.terrain_material("Atlas relief", "forest")
 
