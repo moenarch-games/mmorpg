@@ -706,6 +706,8 @@ def _dry_crowns(surface, grid, outline, x, z, footprints, *, woodland_cover=(1, 
     indices = np.flatnonzero(valid)
     bad = blocked.query(points[indices], predicate="dwithin", distance=footprints[indices])[0]
     valid[indices[bad]] = False
+    if (footprint := grid.get("water_footprint")) is not None:
+        valid &= shapely.distance(points, footprint) >= footprints
     return valid
 
 
@@ -823,18 +825,19 @@ def _add_shrubs(scene, surface, grid, outline, canopy, route_distance2, protecte
     sizes = rng.uniform(0.7, 1.15, len(points))
     yaws = rng.uniform(-np.pi, np.pi, len(points))
     if bank_rng is not None:
-        bank_roots, bank_centers, bank_members = streamside_candidates(alders, water, attempts, bank_rng)
+        bank_roots, bank_centers, bank_members, bank_draws = streamside_candidates(alders, water, attempts, bank_rng)
         if len(bank_roots):
             centers = np.concatenate((centers, bank_centers))
-            group_sizes = np.concatenate((group_sizes, bank_rng.integers(3, 7, len(bank_roots))))
+            group_sizes = np.concatenate((group_sizes, bank_draws["groupSizes"]))
             bank_x, bank_z = bank_members.reshape(-1, 2).T
             bank_points = shapely.points(bank_x, bank_z)
-            keys, bank_habitats = shrub_habitat(surface, grid, stems, bank_points, bank_x, bank_z,
-                                               bank_rng, streamside=True)
+            keys, bank_habitats = shrub_habitat(
+                surface, grid, stems, bank_points, bank_x, bank_z, bank_rng, streamside=True,
+                rolls=(bank_draws["speciesRolls"].ravel(), bank_draws["variants"].ravel()))
             habitats = np.concatenate((habitats, bank_habitats))
             assets.extend((SHRUB_KIT, key, radii[key]) for key in keys)
-            sizes = np.concatenate((sizes, bank_rng.uniform(0.7, 1.15, len(bank_points))))
-            yaws = np.concatenate((yaws, bank_rng.uniform(-np.pi, np.pi, len(bank_points))))
+            sizes = np.concatenate((sizes, bank_draws["sizes"].ravel()))
+            yaws = np.concatenate((yaws, bank_draws["yaws"].ravel()))
             x = np.concatenate((x, bank_x))
             z = np.concatenate((z, bank_z))
             points = np.concatenate((points, bank_points))

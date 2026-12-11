@@ -76,6 +76,7 @@ export type R077NodeData = {
     reliefAmplitude: number;
     quarryCutDepth: number;
     waterBedDepth: number;
+    shorelineTrim: number;
   };
   "r077.assets": {
     forestNormalScale: number;
@@ -167,7 +168,7 @@ export const r077UnwiredDressTools = {
 } as const;
 
 const defaults: R077NodeData = {
-  "r077.terrain": { worksSeed: 77, reliefAmplitude: 1, quarryCutDepth: 0, waterBedDepth: 0 },
+  "r077.terrain": { worksSeed: 77, reliefAmplitude: 1, quarryCutDepth: 0, waterBedDepth: 0, shorelineTrim: 0 },
   "r077.assets": {
     forestNormalScale: 1,
     terrainMaterial: "published",
@@ -207,6 +208,7 @@ const maxSeed = 0xffffffff;
 const maxReliefAmplitude = 2;
 const maxQuarryCutDepth = 6;
 const maxWaterBedDepth = 3;
+const maxShorelineTrim = 10;
 const maxForestNormalScale = 2;
 const maxMeadowBudget = 3200;
 const maxHaystacks = 5;
@@ -266,6 +268,8 @@ const cropSeedInput = inputNumber("cropSeed", "Crop seed");
 const mownAreaInput = inputNumber("mownPercent", "Mown area (%)");
 const quarryDepthInput = inputNumber("quarryCutDepth", "Quarry cut depth");
 const waterBedDepthInput = inputNumber("waterBedDepth", "Water bed depth");
+const shorelineTrimLabel = "Shoreline trim (m)";
+const shorelineTrimInput = inputNumber("shorelineTrim", shorelineTrimLabel);
 
 const growthInput: WorkflowEditorPort = { ...port("growth"), optional: true, cardinality: { min: 0, max: 1 } };
 const broadleafInputs: WorkflowEditorPort[] = [
@@ -316,6 +320,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
       inputNumber("reliefAmplitude", "Relief amplitude"),
       quarryDepthInput,
       waterBedDepthInput,
+      shorelineTrimInput,
     ],
     inspectorFields: [
       numberField(
@@ -345,6 +350,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         defaults["r077.terrain"].waterBedDepth,
         maxWaterBedDepth,
         "Lower the terrain beneath streams and pools. Zero keeps the original bed.",
+      ),
+      numberField(
+        "shorelineTrim",
+        shorelineTrimLabel,
+        defaults["r077.terrain"].shorelineTrim,
+        maxShorelineTrim,
+        "Trim shoreline corners with quadratic curves. Zero keeps the original atlas outline.",
       ),
     ],
   },
@@ -790,7 +802,7 @@ export function upgradeR077WorkflowDocument<EdgeData>(
     let optionalInputs: readonly WorkflowEditorPort[];
     switch (node.kind) {
       case "r077.terrain":
-        optionalInputs = [quarryDepthInput, waterBedDepthInput];
+        optionalInputs = [quarryDepthInput, waterBedDepthInput, shorelineTrimInput];
         break;
       case "r077.hayMeadow":
         optionalInputs = [mownAreaInput];
@@ -855,6 +867,7 @@ const decoders: {
     reliefAmplitude: numberValue(data.reliefAmplitude, "Relief amplitude", maxReliefAmplitude),
     quarryCutDepth: numberValue(data.quarryCutDepth, "Quarry cut depth", maxQuarryCutDepth),
     waterBedDepth: numberValue(data.waterBedDepth, "Water bed depth", maxWaterBedDepth),
+    shorelineTrim: numberValue(data.shorelineTrim, shorelineTrimLabel, maxShorelineTrim),
   }),
   "r077.assets": (data) => {
     const { terrainMaterial, oldGrowthKit } = data;
@@ -1068,7 +1081,8 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
   };
   return {
     nodes: [
-      node("r077.number", "relief", 24, 96, { value: 1 }, "Relief amplitude"),
+      node("r077.number", "relief", 24, 30, { value: 1 }, "Relief amplitude"),
+      node("r077.number", "shoreline-trim", 24, 150, { value: maxShorelineTrim }, shorelineTrimLabel),
       node("r077.terrain", "terrain", 368, 30, { waterBedDepth: 2.4 }),
       node("r077.growth", "growth", 24, 268, { includeAlders: true }),
       node("r077.shrubGrowth", "shrub-growth", 24, 450),
@@ -1092,6 +1106,13 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
         sourcePortId: "value",
         targetNodeId: "terrain",
         targetPortId: "reliefAmplitude",
+      },
+      {
+        id: "shoreline-trim-to-terrain",
+        sourceNodeId: "shoreline-trim",
+        sourcePortId: "value",
+        targetNodeId: "terrain",
+        targetPortId: "shorelineTrim",
       },
       {
         id: "meadow-to-dress",

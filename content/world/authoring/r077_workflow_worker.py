@@ -14,7 +14,7 @@ from r077_parameters import (
     conifer_detail_budget, crop_seed, forest_floor_budget, hamlet_size,
     hay_meadow_size, haystack_count,
     kitchen_garden_beds, meadow_budget, old_growth_detail_reach, percentage, quarry_cut_depth, relief_amplitude, settlement_prop_source,
-    settlement_tree_budget, shrub_budget, water_bed_depth, woodland_density,
+    settlement_tree_budget, shoreline_trim, shrub_budget, water_bed_depth, woodland_density,
 )
 
 
@@ -53,8 +53,12 @@ def serve(args, requests, responses):
                 raw_bed = request.get("waterBedDepth", 0)
                 if type(raw_bed) not in (int, float):
                     raise ValueError("Water bed depth must be a number")
+                raw_trim = request.get("shorelineTrim", 0)
+                if type(raw_trim) not in (int, float):
+                    raise ValueError("Shoreline trim must be a number")
                 terrain = prepare_candidate(_seed(request, "worksSeed"), amplitude, args.public,
-                                            quarry_cut_depth=quarry_cut_depth(raw_depth), water_bed_depth=water_bed_depth(raw_bed))
+                                            quarry_cut_depth=quarry_cut_depth(raw_depth), water_bed_depth=water_bed_depth(raw_bed),
+                                            shoreline_trim=shoreline_trim(raw_trim))
                 metrics = terrain.metrics()
             elif kind == "dress":
                 if terrain is None:

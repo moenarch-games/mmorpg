@@ -302,6 +302,20 @@ assert.ok(withWaterBed.graph.edges.some(edge => edge.id === 'bed-depth-to-terrai
 assert.equal(readR077NodeData(survey.kind, survey.data, { waterBedDepth: 1.65 }).waterBedDepth, 1.65);
 assert.throws(() => compileWith(doc => connectWaterBed(doc, 3.01)), /Water bed depth/);
 assert.throws(() => readR077NodeData(survey.kind, { waterBedDepth: -0.01 }), /Water bed depth/);
+assert.equal(survey.data.shorelineTrim, 10);
+// Saved graphs from before the shoreline fit keep the surveyed outline.
+const beforeShoreline = compileWith(doc => {
+  const terrain = doc.nodes.find(node => node.id === 'terrain');
+  terrain.inputs = terrain.inputs.filter(port => port.id !== 'shorelineTrim');
+  delete terrain.data.shorelineTrim;
+}).file.document.nodes.find(node => node.id === 'terrain');
+assert.ok(beforeShoreline.inputs.some(port => port.id === 'shorelineTrim' && port.optional));
+assert.equal(readR077NodeData(beforeShoreline.kind, beforeShoreline.data).shorelineTrim, 0);
+assert.equal(readR077NodeData(survey.kind, survey.data, { shorelineTrim: 6.5 }).shorelineTrim, 6.5);
+assert.throws(() => readR077NodeData(survey.kind, { shorelineTrim: 10.01 }), /Shoreline trim/);
+assert.throws(() => readR077NodeData(survey.kind, { shorelineTrim: -0.01 }), /Shoreline trim/);
+const stockTrim = stock.edges.find(edge => edge.targetNodeId === 'terrain' && edge.targetPortId === 'shorelineTrim');
+assert.equal(stock.nodes.find(node => node.id === stockTrim.sourceNodeId).data.value, 10);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').data.forestNormalScale = 1.1; }), /material recipe/);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').inputs[0].optional = false; }), /Invalid port/);
 assert.throws(() => compileWith(doc => { const { inputs } = doc.nodes.find(node => node.id === 'dress'); inputs[0] = inputs[1]; }), /port/i);

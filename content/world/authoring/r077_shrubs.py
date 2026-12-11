@@ -62,29 +62,51 @@ def woodland_bush_radii(public):
 
 
 def streamside_candidates(alders, water, attempts, rng):
-    """Sample round and elongated shrub pockets along the surveyed bank."""
-    roots = np.asarray(list(alders)).reshape(-1, 2)
+    """Sample round and elongated shrub pockets along the surveyed bank.
+
+    Each pocket draws from a stream keyed by its alder's position, so gaining or
+    losing one alder leaves every other pocket, and the pocket order, unchanged.
+    Returns the alder roots, pocket centres, candidate positions and per-pocket
+    draws: group size, and per candidate its scale, yaw, species roll and variant.
+    """
+    base = int(rng.integers(2**63))
+    roots = np.asarray(list(alders), dtype=float).reshape(-1, 2)
     lines = shapely.shortest_line(shapely.points(roots), water)
     distance = shapely.length(lines)
     nearby = (distance > 0) & (distance <= SHRUB_WATER_REACH + SHRUB_ALDER_REACH)
-    roots = roots[nearby]
-    order = rng.permutation(len(roots))
-    roots = roots[order]
-    shore = shapely.get_coordinates(shapely.get_point(lines[nearby][order], 1))
-    normal = (roots - shore) / distance[nearby][order, None]
+    roots, lines, distance = roots[nearby], lines[nearby], distance[nearby]
+    keys = [hashlib.sha256(f"streamside:{base}:{x},{z}".encode()).digest()
+            for x, z in np.rint(roots * 100).astype(np.int64)]
+    order = np.asarray(sorted(range(len(roots)), key=keys.__getitem__), dtype=int)
+    roots, lines, distance = roots[order], lines[order], distance[order]
+    shore = shapely.get_coordinates(shapely.get_point(lines, 1)).reshape(-1, 2)
+    normal = (roots - shore) / distance[:, None]
     along = normal[:, ::-1] * [-1, 1]
-    centers = roots + rng.uniform(-5, 2, (len(roots), 1)) * normal
-    centers += rng.uniform(-3, 3, (len(roots), 1)) * along
-    angles = rng.uniform(-np.pi, np.pi, (len(roots), attempts))
-    radial = np.sqrt(rng.random(angles.shape))
-    width = rng.uniform(2.5, SHRUB_PATCH_REACH, (len(roots), 1))
-    length = rng.uniform(3.5, SHRUB_PATCH_REACH, (len(roots), 1))
+    count = len(roots)
+    offsets = np.empty((count, 2))
+    angles, radial = np.empty((count, attempts)), np.empty((count, attempts))
+    width, length = np.empty((count, 1)), np.empty((count, 1))
+    draws = {"groupSizes": np.empty(count, dtype=int), "sizes": np.empty((count, attempts)),
+             "yaws": np.empty((count, attempts)), "speciesRolls": np.empty((count, attempts)),
+             "variants": np.empty((count, attempts), dtype=int)}
+    for row, i in enumerate(order):
+        pocket = np.random.default_rng(int.from_bytes(keys[i][:8], "little"))
+        offsets[row] = pocket.uniform(-5, 2), pocket.uniform(-3, 3)
+        angles[row] = pocket.uniform(-np.pi, np.pi, attempts)
+        radial[row] = np.sqrt(pocket.random(attempts))
+        width[row], length[row] = pocket.uniform(2.5, SHRUB_PATCH_REACH), pocket.uniform(3.5, SHRUB_PATCH_REACH)
+        draws["groupSizes"][row] = pocket.integers(3, 7)
+        draws["sizes"][row] = pocket.uniform(0.7, 1.15, attempts)
+        draws["yaws"][row] = pocket.uniform(-np.pi, np.pi, attempts)
+        draws["speciesRolls"][row] = pocket.uniform(0, 100, attempts)
+        draws["variants"][row] = pocket.integers(1, 3, attempts)
+    centers = roots + offsets[:, :1] * normal + offsets[:, 1:] * along
     candidates = centers[:, None, :] + (width * radial * np.cos(angles))[..., None] * normal[:, None, :]
     candidates += (length * radial * np.sin(angles))[..., None] * along[:, None, :]
-    return roots, centers, candidates
+    return roots, centers, candidates, draws
 
 
-def shrub_habitat(surface, grid, stems, points, x, z, rng, *, streamside=False):
+def shrub_habitat(surface, grid, stems, points, x, z, rng, *, streamside=False, rolls=None):
     """Choose one of two shapes with weights appropriate to the local habitat."""
     # Rows are ordered by precedence. Within each habitat, uncommon species still
     # occur in the mix so adjacent patches blend rather than meeting at hard edges.
@@ -108,8 +130,11 @@ def shrub_habitat(surface, grid, stems, points, x, z, rng, *, streamside=False):
         [29, 10, 31, 19, 7, 4],  # Woodland edge
         [32, 34, 13, 17, 3, 1],  # Streamside bank
     ]).cumsum(axis=1)
-    species = np.sum(rng.uniform(0, 100, (len(points), 1)) >= weights[habitat], axis=1)
-    variants = rng.integers(1, 3, len(points))
+    if rolls is None:
+        species_rolls, variants = rng.uniform(0, 100, len(points)), rng.integers(1, 3, len(points))
+    else:
+        species_rolls, variants = rolls
+    species = np.sum(np.asarray(species_rolls)[:, None] >= weights[habitat], axis=1)
     keys = [f"{KIT}.{SPECIES[kind]}-{variant}" for kind, variant in zip(species, variants)]
     labels = np.take(["Rocky margin", "Damp understory", "Shaded understory", "Woodland edge", "Streamside bank"], habitat)
     return keys, labels

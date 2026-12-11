@@ -32,7 +32,9 @@ def alder_extents(public):
 
 
 def surveyed_water(surface, grid, outline):
-    """Trace surveyed water cells inside the region outline in world metres."""
+    """Trace the exported wet footprint inside the region outline in world metres."""
+    if (footprint := grid.get("water_footprint")) is not None:
+        return shapely.intersection(outline, footprint)
     r, c = np.where(grid["mask"] & grid["water"])
     x0 = surface.x0 + c * surface.cell
     z0 = surface.z0 + r * surface.cell

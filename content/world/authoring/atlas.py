@@ -2164,7 +2164,7 @@ def main() -> int:
         DEFAULT_LONGHOUSE_LENGTH, LONGHOUSE_LENGTHS,
         broadleaf_detail_budget, conifer_detail_budget, forest_floor_budget, old_growth_detail_reach, percentage, quarry_cut_depth,
         relief_amplitude,
-        settlement_tree_budget, shrub_budget, water_bed_depth, woodland_density,
+        settlement_tree_budget, shoreline_trim, shrub_budget, water_bed_depth, woodland_density,
     )
 
     from r077_house import HOUSE_ATTACHMENTS
@@ -2185,6 +2185,8 @@ def main() -> int:
                    help="maximum additional quarry excavation in metres (0–6)")
     s.add_argument("--water-bed-depth", type=water_bed_depth, default=0.0,
                    help="maximum review water bed depth in metres (0–3)")
+    s.add_argument("--shoreline-trim", type=shoreline_trim, default=0.0,
+                   help="round survey shoreline corners with quadratic curves of up to this many metres (0–10)")
     s.add_argument("--house-form", choices=("mixed", "cottage", "longhouse", "gabled"), default="mixed")
     s.add_argument("--longhouse-length", choices=LONGHOUSE_LENGTHS, default=DEFAULT_LONGHOUSE_LENGTH,
                    help="nominal wall length of each longhouse, including in mixed hamlets")

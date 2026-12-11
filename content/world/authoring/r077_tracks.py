@@ -93,6 +93,9 @@ def _dry_region(grid):
     x, z = grid["x"][col], grid["z"][row]
     water = shapely.coverage_union_all(shapely.box(x - cell / 2, z - cell / 2,
                                                      x + cell / 2, z + cell / 2))
+    if (footprint := grid.get("water_footprint")) is not None:
+        # A fitted bank can reach into a dry survey cell at an inside bend.
+        water = shapely.union(water, footprint)
     shapely.prepare(region)
     shapely.prepare(water)
     return region, water

@@ -6,6 +6,7 @@ DEFAULT_RELIEF_AMPLITUDE = 1.0
 MAX_RELIEF_AMPLITUDE = 2.0
 MAX_QUARRY_CUT_DEPTH = 6.0
 MAX_WATER_BED_DEPTH = 3.0
+MAX_SHORELINE_TRIM_METRES = 10.0
 DEFAULT_MEADOW_BUDGET = 3200
 GARDEN_BED_COUNTS = (2, 4, 6)
 DEFAULT_CROP_SEED = 1402
@@ -50,6 +51,15 @@ def water_bed_depth(argument):
     value = float(argument)
     if not 0 <= value <= MAX_WATER_BED_DEPTH:
         raise argparse.ArgumentTypeError(f"Water bed depth must be a finite number from 0 to {MAX_WATER_BED_DEPTH:g}")
+    return value
+
+
+def shoreline_trim(argument):
+    value = float(argument)
+    if not 0 <= value <= MAX_SHORELINE_TRIM_METRES:
+        raise argparse.ArgumentTypeError(
+            f"Shoreline trim must be a finite number from 0 to {MAX_SHORELINE_TRIM_METRES:g}"
+        )
     return value
 
 

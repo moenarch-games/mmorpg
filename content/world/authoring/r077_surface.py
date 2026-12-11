@@ -127,6 +127,15 @@ class Surface:
             inside &= ~shapely.intersects(shapely.union_all([zone for _, zone, _ in taper_zones]), squares)
         partial = ~inside & shapely.intersects(border, squares)
         classes = grid["water"]
+        water = grid.get("water_footprint")
+        if water is not None:
+            # Include cells that merely touch the seam: an intersection on a
+            # shared edge must also become a vertex in the neighbouring cell.
+            seam = water.boundary
+            crossing = shapely.intersects(seam, squares)
+            partial |= inside & crossing
+            inside &= ~crossing
+            classes = shapely.covers(water, squares)
         clipped = [[], []]
         extra_points, extra_colours = [], []
         # Round well below GLB precision so adjacent clipped triangles share vertex indices.
@@ -146,36 +155,49 @@ class Surface:
                 if cut.area > 0:
                     surfaces.append((cut, None))
                 for area, profile in surfaces:
-                    for piece in shapely.constrained_delaunay_triangles(area).geoms:
-                        ring = list(piece.exterior.coords)[:3]
-                        if shapely.is_ccw(piece.exterior):
-                            ring.reverse()  # world Y up for X/Z coordinates
-                        ids = []
-                        for px, pz in ring:
-                            key = (round(px, 8), round(pz, 8))
-                            y = None
-                            if profile is not None:
-                                floor, zone, elevation = profile
-                                point = shapely.Point(px, pz)
-                                if not shapely.dwithin(zone.boundary, point, 1e-8):
-                                    # The triangulation preserves the outer edge of
-                                    # the taper at original grade and the cut rim
-                                    # exactly level with the top of the boards.
-                                    influence = 1 - np.clip(floor.distance(point) / FLOOR_TAPER_WIDTH, 0, 1)
-                                    y = (1 - influence) * float(self.height_at(px, pz)) + influence * elevation
-                            if key not in indices:
-                                indices[key] = len(vertices) + len(extra_points)
-                                extra_points.append((px, float(self.height_at(px, pz)) if y is None else y, pz))
-                                extra_colours.append(coloured[row, col])
-                            elif y is not None:
-                                i = indices[key]
-                                if i < len(vertices):
-                                    vertices[i, 1] = y
-                                else:
-                                    extra_points[i - len(vertices)] = (px, y, pz)
-                            ids.append(indices[key])
-                        if len(set(ids)) == 3:
-                            clipped[int(classes[row, col])].append(ids)
+                    if water is None:
+                        partitions = [(area, int(classes[row, col]))]
+                    else:
+                        # Node the seam with the area boundary even where it
+                        # only touches an edge. This prevents T junctions in
+                        # the adjacent, otherwise entirely dry/wet triangle.
+                        from shapely.ops import polygonize
+
+                        lines = shapely.union_all([area.boundary, seam.intersection(area.envelope)])
+                        partitions = [(part, int(water.covers(part.representative_point())))
+                                      for part in polygonize(lines)
+                                      if area.covers(part.representative_point())]
+                    for part, wet in partitions:
+                        for piece in shapely.constrained_delaunay_triangles(part).geoms:
+                            ring = list(piece.exterior.coords)[:3]
+                            if shapely.is_ccw(piece.exterior):
+                                ring.reverse()  # world Y up for X/Z coordinates
+                            ids = []
+                            for px, pz in ring:
+                                key = (round(px, 8), round(pz, 8))
+                                y = None
+                                if profile is not None:
+                                    floor, zone, elevation = profile
+                                    point = shapely.Point(px, pz)
+                                    if not shapely.dwithin(zone.boundary, point, 1e-8):
+                                        # The triangulation preserves the outer edge of
+                                        # the taper at original grade and the cut rim
+                                        # exactly level with the top of the boards.
+                                        influence = 1 - np.clip(floor.distance(point) / FLOOR_TAPER_WIDTH, 0, 1)
+                                        y = (1 - influence) * float(self.height_at(px, pz)) + influence * elevation
+                                if key not in indices:
+                                    indices[key] = len(vertices) + len(extra_points)
+                                    extra_points.append((px, float(self.height_at(px, pz)) if y is None else y, pz))
+                                    extra_colours.append(coloured[row, col])
+                                elif y is not None:
+                                    i = indices[key]
+                                    if i < len(vertices):
+                                        vertices[i, 1] = y
+                                    else:
+                                        extra_points[i - len(vertices)] = (px, y, pz)
+                                ids.append(indices[key])
+                            if len(set(ids)) == 3:
+                                clipped[wet].append(ids)
         if extra_points:
             vertices = np.vstack((vertices, extra_points))
             colours = np.vstack((colours, extra_colours))
