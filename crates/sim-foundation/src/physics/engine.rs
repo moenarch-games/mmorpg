@@ -1308,8 +1308,8 @@ impl World {
 
     /// The floor half-space's engine body when `body` stands over terrain that dips below it
     /// (a lake basin, #274; the same footprint test as the Rapier backend): there only the
-    /// heightfield is ground, and the body's move (`CharacterMove::exclude`) and support cast
-    /// pass through the floor.
+    /// heightfield is ground, and the body's move (`CharacterMove::exclude`), its support cast
+    /// and the casts of its own capsule ([`Self::cast_body`]) pass through the floor.
     fn open_floor(&self, body: &RigidBody) -> Option<EngineId> {
         let ground = self.ground.as_ref()?;
         #[allow(clippy::cast_possible_truncation)]
@@ -1634,7 +1634,7 @@ impl World {
         let [x, y, z] = origin;
         let lift = super::capsule_lift(half_extents);
         let pose = QueryPose::new(capsule(half_extents), vector([x, y + lift, z]));
-        self.cast_pose(pose, translation, QueryFilter::default(), accept)
+        self.cast_pose(pose, translation, QueryFilter::default(), None, accept)
     }
 
     /// Moving body `id`'s own capsule, trimmed and placed as the engine holds it, swept along
@@ -1658,14 +1658,20 @@ impl World {
             exclude: Some(self.handles[&id]),
             ..QueryFilter::default()
         };
-        self.cast_pose(pose, translation, filter, accept)
+        // The body's own capsule passes the floor where its move does: over terrain that dips
+        // below it a body partly under y = 0 starts inside the half-space, which would answer
+        // every cast at once (a body in a crease at a basin's rim hung there uncradled).
+        self.cast_pose(pose, translation, filter, self.open_floor(body), accept)
     }
 
+    /// The first hit of `pose` swept along `translation` on a body `accept` takes, the `open`
+    /// floor passed over.
     fn cast_pose(
         &self,
         pose: QueryPose,
         translation: [f32; 3],
         filter: QueryFilter,
+        open: Option<EngineId>,
         accept: impl Fn(BodyId) -> bool,
     ) -> Option<RayHit> {
         let cast = ShapeCast::new(pose, vector(translation));
@@ -1675,14 +1681,16 @@ impl World {
             return None;
         }
         // Hits come ordered by fraction, then body order (game ID).
-        hits.iter().find_map(|hit| {
-            let id = self.games.get(&hit.body.to_bits()).copied()?;
-            accept(id).then_some(RayHit {
-                body: id,
-                fraction: hit.fraction,
-                normal: array(hit.normal),
+        hits.iter()
+            .filter(|hit| Some(hit.body) != open)
+            .find_map(|hit| {
+                let id = self.games.get(&hit.body.to_bits()).copied()?;
+                accept(id).then_some(RayHit {
+                    body: id,
+                    fraction: hit.fraction,
+                    normal: array(hit.normal),
+                })
             })
-        })
     }
 
     /// Debris (#288): free pieces keyed by their game identities `ids`.

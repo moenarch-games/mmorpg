@@ -1097,8 +1097,9 @@ impl World {
     /// now, meets when swept along `translation` (units) from where it stands, with the fraction
     /// of the sweep and the contact normal (#1605). The body itself is never met; a body the
     /// capsule starts overlapping is met at fraction 0. `inset` (units) narrows the capsule as
-    /// tall as it is, so what it already leans against beside it is not met. `None` for a body
-    /// that is not moving.
+    /// tall as it is, so what it already leans against beside it is not met. Where the terrain
+    /// under the body dips below the floor, the floor is not met, as in the body's move. `None`
+    /// for a body that is not moving.
     pub fn cast_body(
         &self,
         id: BodyId,
