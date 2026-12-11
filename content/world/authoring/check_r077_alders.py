@@ -112,10 +112,14 @@ def check_alders(scene, report, region, obstacles, public, *, water=None, cleari
                     if leaves is not None and not np.allclose(matrix, expected[i] @ leaves[index], rtol=0, atol=1e-4):
                         raise ValueError(f"{name} instance transform differs")
                     points[i].append(vertices @ matrix[:3, :3].T + matrix[:3, 3])
-        for parts in points:
+        for item, parts in zip(items, points):
             if not parts:
                 raise ValueError(f"{name} has no crown geometry")
-            hull = shapely.MultiPoint(np.concatenate(parts)[:, [0, 2]]).convex_hull
+            vertices = np.concatenate(parts)
+            height = float(np.ptp(vertices[:, 1]))
+            if not np.isclose(height, item["unscaledHeight"] * item["scale"][1], rtol=0, atol=0.01):
+                raise ValueError(f"{name} wind height differs from the exported tree")
+            hull = shapely.MultiPoint(vertices[:, [0, 2]]).convex_hull
             if not region.covers(hull) or len(obstacles.query(hull, predicate="intersects")):
                 raise ValueError(f"{name} crown intersects a protected surface")
             if any(clearing.intersects(hull) for clearing in clearing_shapes):

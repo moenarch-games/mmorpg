@@ -30,7 +30,7 @@ type HayMeadow = {
   walkFromRoad: Point[]; maxGradePercent: number;
 };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; riparianAlders?: { position: Point }[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; shrubInstances?: number; treeInstances: number; understoryInstances: number; forestFloorInstances?: number; woodlandStands?: { removedStems: number }; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; riparianAlders?: Pick<GrownTree, "model" | "position" | "unscaledHeight">[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; shrubInstances?: number; treeInstances: number; understoryInstances: number; forestFloorInstances?: number; woodlandStands?: { removedStems: number }; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -97,7 +97,10 @@ async function explore() {
     let woodland = false, meadow = false;
     while (ancestor && ancestor !== region) {
       if (/meadow verge/i.test(ancestor.name)) { woodland = true; meadow = true; break; }
-      if (/broadleaf|conifer|old-growth|understory|grown (?:oak|beech)/i.test(ancestor.name)) { woodland = true; break; }
+      if (/broadleaf|conifer|old-growth|understory|grown (?:oak|beech)|riparian alder/i.test(ancestor.name)) {
+        woodland = true;
+        break;
+      }
       ancestor = ancestor.parent;
     }
     if (object instanceof InstancedMesh && woodland) {
@@ -106,7 +109,8 @@ async function explore() {
       forest.push({ mesh: object, meadow });
     }
   });
-  const grownTreeMaterials = applyWoodlandMaterials(region, candidate.scene.grownTrees ?? []);
+  const alders = candidate.scene.riparianAlders ?? [];
+  const grownTreeMaterials = applyWoodlandMaterials(region, [...(candidate.scene.grownTrees ?? []), ...alders]);
   applyGroundSampling(region);
   scene.add(region);
   const grassPreview = await reviewGrass(grass, scene);
@@ -191,7 +195,6 @@ async function explore() {
   }
   if (patches.size) choices('Woodland patches', Array.from(patches, ([id, { shrub, roots }]) =>
     [roots.length + ' shrubs near ' + shrub.species, id]));
-  const alders = candidate.scene.riparianAlders ?? [];
   const foliageViews: [string, string][] = [['Grass verge', 'grass-verge'], ['Woodland track', 'woodland-track']];
   if (alders.length) foliageViews.push(['Streamside alders', 'riparian-alders']);
   choices('Foliage', foliageViews);
@@ -772,7 +775,8 @@ async function explore() {
         if (nearTown) {
           for (const p of people) p.advance(elapsed, !moving && p.person.id === select.value);
         }
-        if (!moving && (nearTown || grassPreview.animates() || (outdoors && grownTreeMaterials && select.value.startsWith('grown-')))) { draw(); }
+        const studyingTrees = select.value.startsWith('grown-') || select.value === 'riparian-alders';
+        if (!moving && (nearTown || grassPreview.animates() || (outdoors && grownTreeMaterials && studyingTrees))) { draw(); }
       }
     }
     requestAnimationFrame(animatePeople);
