@@ -1,6 +1,7 @@
 import { cameraFragment, readCameraFragment } from './camera-bookmark';
 import { entranceCamera, exteriorCamera, interiorCamera, weavingCamera, workroomCamera } from './house-camera';
 import { drawHousePlan, type HouseSite } from './house-plan';
+import { linkStudioCamera } from './studio-camera';
 import { buildingOffset, shrubCamera, shrubPatchOffset, streamsidePatch, streamsidePatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
 import { applyWoodlandMaterials } from './tree-materials';
@@ -328,6 +329,8 @@ async function explore() {
   };
   grassPreview.onChange(draw);
   controls.addEventListener('change', draw);
+  // Inside Procgen Studio's variation comparison, follow and share the orbit camera.
+  linkStudioCamera(camera, controls, draw);
   let distance = 0;
   let moving = false;
   let previous = 0;

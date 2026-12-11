@@ -28,8 +28,28 @@ export async function openProject(values, studio) {
     compile: text => compileDocument(text, tools),
     bake: (compiled, id, notify) => bake(config, tools, author, compiled, id, notify),
     completed: id => completedRun(config.out, id),
+    metrics: id => runMetrics(config.out, id),
     offlineFilename: 'r077-offline-district.zip',
     offline: (id, products) => offlineDistrict(config.out, id, products),
+  };
+}
+
+/** Headline counts from the verified candidate for Procgen Studio's variation comparison. */
+export async function runMetrics(out, id) {
+  if (!await completedRun(out, id)) throw new Error('Unknown R077 run');
+  const { scene, district, verification } = await Bun.file(join(out, 'runs', id, 'candidate.json')).json();
+  const streamside = (scene.streamsideShrubPatches ?? []).reduce((sum, patch) => sum + patch.positions.length, 0);
+  return {
+    Trees: scene.treeInstances,
+    Alders: scene.riparianAlders?.length ?? 0,
+    Shrubs: scene.shrubInstances,
+    'Streamside shrubs': streamside,
+    'Forest-floor patches': scene.forestFloorInstances,
+    'Grass tiles': scene.grassFieldTiles,
+    Buildings: district.buildings,
+    'Terrain triangles': scene.terrainTriangles,
+    'Water bed triangles': scene.waterBed?.triangles ?? 0,
+    ...(verification.shoreline ? { 'Shoreline shift (m)': verification.shoreline.maxShiftMetres } : {}),
   };
 }
 
