@@ -6,10 +6,14 @@ impl ZoneSimulation {
     /// Self-effects remain governed by their abilities. This does not create a duel.
     #[must_use]
     pub fn players_are_hostile(&self, attacker: PlayerId, victim: PlayerId) -> bool {
-        attacker != victim
-            && self.content.player_combat_policy() == PlayerCombatPolicy::FreeForAll
+        self.admitted_are_hostile(attacker, victim)
             && self.players.contains_key(&attacker)
             && self.players.contains_key(&victim)
+    }
+
+    /// [`Self::players_are_hostile`] for two players already known to be admitted.
+    pub(crate) fn admitted_are_hostile(&self, attacker: PlayerId, victim: PlayerId) -> bool {
+        attacker != victim && self.content.player_combat_policy() == PlayerCombatPolicy::FreeForAll
     }
 
     pub(crate) fn attackable_by_player(&self, attacker: PlayerId, target: EntityRef) -> bool {

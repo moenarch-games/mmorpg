@@ -208,7 +208,7 @@
           "name": "entity_records_built",
           "unit": "records",
           "signal": "operation-count",
-          "notes": "Built after the radius test (#1056): the relevant units, never every candidate.",
+          "notes": "Built after the radius test (#1056): the relevant units, never every candidate; and once a round for all its viewers (#1883), so 126, 252 and 504 where each viewer built its cluster of 21 before.",
           "growth": [{ "dimension": "recipients", "bound": "linear" }]
         },
         {
@@ -250,7 +250,7 @@
           "name": "largest_recipient_records",
           "unit": "records",
           "signal": "operation-count",
-          "notes": "Entity records the largest recipient's projection built (#1056): the priority cap, never the crowd.",
+          "notes": "Entity records the projection that built the most built (#1056): the priority cap, never the crowd. In a shared round (#1883) that is its first viewer; the later ones build only what no earlier one showed.",
           "budget": { "max": 64 },
           "growth": [{ "dimension": "recipients", "bound": "constant" }]
         },
@@ -266,7 +266,15 @@
           "name": "round_positions_read",
           "unit": "positions",
           "signal": "operation-count",
-          "notes": "Unit positions the warm round's projections read from the zone, summed (ProjectionWork::positions_read, #1877): each interest cell's positions are read once and kept beside the cell for every viewer whose neighbourhood holds it, until the physics world, the creature store or the cell's membership changes, so the round reads each unit near its viewers once (64, 128, 256). Before, every viewer read every candidate: recipients squared (4,096, 16,384, 65,536). NPCs are read by every viewer that has them as candidates; this hub has none.",
+          "notes": "Unit positions the warm round's projections read from the zone, summed (ProjectionWork::positions_read, #1877): each interest cell's positions are read once and kept beside the cell for every viewer whose neighbourhood holds it, until the physics world, the creature store or the cell's membership changes, so the round reads each unit near its viewers once (64, 128, 256). Before, every viewer read every candidate: recipients squared (4,096, 16,384, 65,536). An NPC is read once a round and shared by its viewers (#1883); this hub has none.",
+          "budget": { "max": 256 },
+          "growth": [{ "dimension": "recipients", "bound": "linear" }]
+        },
+        {
+          "name": "round_records_built",
+          "unit": "records",
+          "signal": "operation-count",
+          "notes": "Entity records the warm round's projections built, summed (ProjectionWork::entity_records_built, #1883): a unit's record is built for the round's first viewer that shows it and shared by the others, which set only their own flags on it, so the round builds each shown unit once (64, 128, 256). Before, every viewer built its own 64: 4,096, 8,192, 16,384.",
           "budget": { "max": 256 },
           "growth": [{ "dimension": "recipients", "bound": "linear" }]
         },

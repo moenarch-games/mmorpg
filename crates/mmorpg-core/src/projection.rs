@@ -229,7 +229,8 @@ pub struct SheetStamps {
 pub struct ProjectionWork {
     /// Unit positions this projection read from the zone (#1877): the units of each
     /// neighbouring cell whose positions no earlier projection had read since they could last
-    /// change, and every NPC in those cells. A publication round's viewers share the cells'
+    /// change, and every NPC in those cells that no earlier projection of the round had read
+    /// (#1883). A publication round's viewers share the cells'
     /// positions, so over the round this follows the units near viewers, not units times
     /// viewers.
     pub positions_read: usize,
@@ -237,7 +238,8 @@ pub struct ProjectionWork {
     /// many stand inside the interest radius. The others are only split off.
     pub units_ranked: usize,
     /// Entity records built: the relevant units within the priority cap, never every
-    /// candidate.
+    /// candidate, and in a shared round ([`PublicationRound`], #1883) only those no earlier
+    /// projection of the round had built.
     pub entity_records_built: usize,
     /// Stamped sheets (bag, quests, world, waystones) built because the held stamp differed.
     pub sheets_built: usize,
@@ -246,6 +248,69 @@ pub struct ProjectionWork {
     pub looks_listed: usize,
     /// Trainer technique availability checks for this viewer only.
     pub techniques_checked: usize,
+}
+
+/// What the projections of one publication round share (#1883): every unit's record, its look
+/// and each NPC's place, built for the first viewer that shows them and reused for the others.
+/// Only what depends on the viewer (whether the unit targets it, is hostile to it, was tapped
+/// by another or has left its world) is decided per viewer, so each projection is the one a
+/// round of its own gives.
+///
+/// The kept values hold for an unchanged zone. A round notices a tick, a moved body or a
+/// changed creature by itself and starts over; a publisher that changes the zone in another
+/// way between two projections (a command, an admission) calls [`Self::clear`] first.
+#[derive(Debug, Default)]
+pub struct PublicationRound {
+    /// The tick, the physics world's revision and the creature store's revision the kept
+    /// values were built at.
+    key: Option<[u64; 3]>,
+    records: std::collections::BTreeMap<EntityRef, Option<UnitRecord>>,
+    /// The projected XZ of the units whose place is read live (NPCs), `None` while hidden.
+    places: std::collections::BTreeMap<EntityRef, Option<[i32; 2]>>,
+}
+
+impl PublicationRound {
+    /// Forgets every kept value: the zone changed.
+    pub fn clear(&mut self) {
+        self.key = None;
+        self.records.clear();
+        self.places.clear();
+    }
+
+    /// Starts over unless the kept values were built at `key`.
+    fn settle(&mut self, key: [u64; 3]) {
+        if self.key != Some(key) {
+            self.clear();
+            self.key = Some(key);
+        }
+    }
+}
+
+/// A unit's record as every viewer of a round shares it (#1883).
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct UnitRecord {
+    /// The record with every viewer-dependent flag unset.
+    snapshot: EntitySnapshot,
+    /// Whom the unit targets ([`ZoneSimulation::target_of`]).
+    target: Option<EntityRef>,
+    seen: Seen,
+}
+
+/// What a viewer's own flags on a [`UnitRecord`] are decided from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Seen {
+    /// A player: whether it lives, and its look once it has a class.
+    Player {
+        alive: bool,
+        look: Option<crate::AppearanceView>,
+    },
+    /// A creature: who tapped it, and whether it is a corpse with rewards left.
+    Creature {
+        tapped_by: Option<PlayerId>,
+        spoils: bool,
+    },
+    Npc,
+    Minion,
 }
 
 /// A projected player's public cosmetic appearance (#1371). Only the look travels: never
@@ -363,6 +428,29 @@ impl ZoneSimulation {
         player_id: PlayerId,
         held: &SheetStamps,
     ) -> Result<PlayerProjection, ZoneError> {
+        self.project_with(None, player_id, held)
+    }
+
+    /// [`Self::project_for_publish`] for one viewer of a publication round (#1883): the units'
+    /// records, looks and NPC places `round` already holds are reused, and the ones this
+    /// projection builds are kept for the round's next viewers. The projection is the one
+    /// [`Self::project_for_publish`] gives. Does not mutate canonical state.
+    pub fn project_in_round(
+        &self,
+        round: &mut PublicationRound,
+        player_id: PlayerId,
+        held: &SheetStamps,
+    ) -> Result<PlayerProjection, ZoneError> {
+        self.project_with(Some(round), player_id, held)
+    }
+
+    /// The projection, sharing with `round` when there is one.
+    fn project_with(
+        &self,
+        mut round: Option<&mut PublicationRound>,
+        player_id: PlayerId,
+        held: &SheetStamps,
+    ) -> Result<PlayerProjection, ZoneError> {
         let viewer = self
             .players
             .get(&player_id)
@@ -379,6 +467,9 @@ impl ZoneSimulation {
         // Each cell's positions are read once and kept beside it for every viewer whose
         // neighbourhood holds the cell, until a position can have changed (#1877).
         let key = [self.world.revision(), self.creatures.revision()];
+        if let Some(round) = round.as_deref_mut() {
+            round.settle([self.tick, key[0], key[1]]);
+        }
         let mut positions_read = 0;
         // The cheap position test runs first; records are built only for the units that
         // survive the radius and the priority cap (#1056).
@@ -399,9 +490,30 @@ impl ZoneSimulation {
                 let [x, z] = match kept {
                     KeptPosition::At(at) => at,
                     KeptPosition::Hidden => continue,
+                    // Read once a round, then shared by its viewers (#1883).
                     KeptPosition::Live => {
-                        positions_read += 1;
-                        match self.entity_xz(candidate)? {
+                        let place = match round.as_deref_mut() {
+                            Some(round) => match round.places.get(&candidate) {
+                                Some(&place) => place,
+                                None => {
+                                    positions_read += 1;
+                                    let place = self.entity_xz(candidate)?;
+                                    round.places.insert(candidate, place);
+                                    place
+                                }
+                            },
+                            None => {
+                                positions_read += 1;
+                                self.entity_xz(candidate)?
+                            }
+                        };
+                        #[cfg(debug_assertions)]
+                        assert_eq!(
+                            place,
+                            self.entity_xz(candidate)?,
+                            "the round's place of {candidate:?} is stale"
+                        );
+                        match place {
                             Some(at) => at,
                             None => continue,
                         }
@@ -439,30 +551,58 @@ impl ZoneSimulation {
         relevant.sort_unstable();
         let units_ranked = relevant.len();
         let mut entities = Vec::with_capacity(relevant.len());
+        // The looks of the projected players with a class, in the records' order.
+        let mut looks: Vec<PlayerLook> = Vec::new();
+        let mut entity_records_built = 0;
         for (_, _, candidate) in relevant {
-            if let Some(entity) = self.entity_snapshot(candidate, player_id, &threatened)? {
+            // A unit's record is built for the round's first viewer that shows it (#1883); a
+            // projection on its own builds it and keeps nothing.
+            let alone;
+            let record = match round.as_deref_mut() {
+                Some(round) => match round.records.entry(candidate) {
+                    std::collections::btree_map::Entry::Occupied(kept) => kept.into_mut(),
+                    std::collections::btree_map::Entry::Vacant(empty) => {
+                        entity_records_built += 1;
+                        empty.insert(self.unit_record(candidate, &threatened)?)
+                    }
+                }
+                .as_ref(),
+                None => {
+                    entity_records_built += 1;
+                    alone = self.unit_record(candidate, &threatened)?;
+                    alone.as_ref()
+                }
+            };
+            #[cfg(debug_assertions)]
+            assert_eq!(
+                record,
+                self.unit_record(candidate, &threatened)?.as_ref(),
+                "the round's record of {candidate:?} is stale"
+            );
+            let Some(record) = record else {
+                continue;
+            };
+            if let Some(entity) = self.seen_by(record, candidate, player_id) {
+                if let Seen::Player {
+                    look: Some(look), ..
+                } = record.seen
+                {
+                    looks.push(PlayerLook {
+                        player: entity.id,
+                        look,
+                    });
+                }
                 entities.push(entity);
             }
         }
         let mut work = ProjectionWork {
             positions_read,
             units_ranked,
-            entity_records_built: entities.len(),
+            entity_records_built,
             sheets_built: 0,
             looks_listed: 0,
             techniques_checked: 0,
         };
-        let mut looks: Vec<PlayerLook> = entities
-            .iter()
-            .filter(|entity| entity.kind == EntityKind::Player)
-            .filter_map(|entity| {
-                let player = self.players.get(&entity.id)?;
-                player.class.map(|_| PlayerLook {
-                    player: entity.id,
-                    look: player.appearance.view(),
-                })
-            })
-            .collect();
         // The face detail (#1372) of the viewer and its nearest players only, in priority order.
         for look in looks.iter_mut().skip(crate::MAX_FACE_DETAILS) {
             look.look.detail = crate::FaceDetail::DEFAULT;
@@ -697,7 +837,7 @@ impl ZoneSimulation {
     }
 
     /// A unit's projected XZ position, or `None` when it is not visible: the same values
-    /// [`Self::entity_snapshot`] projects, read without building the record (#1056).
+    /// [`Self::unit_record`] projects, read without building the record (#1056).
     fn entity_xz(&self, entity: EntityRef) -> Result<Option<[i32; 2]>, ZoneError> {
         Ok(match entity {
             EntityRef::Player(player_id) => {
@@ -766,16 +906,55 @@ impl ZoneSimulation {
         }
     }
 
-    /// The projected record of a unit, or `None` when it is not visible.
-    fn entity_snapshot(
+    /// `record` as `viewer` sees the unit (#1883), or `None` when it has left the viewer's
+    /// world: the shared record with the viewer's own flags set.
+    fn seen_by(
         &self,
+        record: &UnitRecord,
         entity: EntityRef,
         viewer: PlayerId,
+    ) -> Option<EntitySnapshot> {
+        let mut snapshot = record.snapshot.clone();
+        let targets_viewer =
+            record.target == Some(EntityRef::Player(viewer)) && entity != EntityRef::Player(viewer);
+        match (entity, record.seen) {
+            (EntityRef::Player(player_id), Seen::Player { alive, .. }) => {
+                // The viewer is admitted (it is being projected to) and so is the record's player.
+                let hostile = self.admitted_are_hostile(viewer, player_id);
+                snapshot.flags.hostile = hostile;
+                snapshot.flags.attackable = hostile && alive;
+                snapshot.flags.targets_viewer = targets_viewer;
+            }
+            (EntityRef::Creature(creature_id), Seen::Creature { tapped_by, spoils }) => {
+                snapshot.flags.tapped_by_other = tapped_by
+                    .is_some_and(|tapper| tapper != viewer && !self.share_party(tapper, viewer));
+                // A corpse with rewards is rare: only then is its loot party read.
+                snapshot.flags.lootable = spoils
+                    && (tapped_by == Some(viewer)
+                        || self
+                            .creatures
+                            .get(&creature_id)
+                            .is_some_and(|creature| creature.loot_party.contains(&viewer)));
+                snapshot.flags.targets_viewer = targets_viewer;
+            }
+            // A departed NPC (#1019) is out of its viewer's world.
+            (EntityRef::Npc(npc_id), _) if self.npc_departed(viewer, npc_id) => return None,
+            _ => {}
+        }
+        Some(snapshot)
+    }
+
+    /// A unit's record as every viewer shares it (#1883), or `None` when no one sees the unit:
+    /// everything a projection shows of it except the viewer's own flags, which
+    /// [`Self::seen_by`] sets from what the record keeps beside it.
+    fn unit_record(
+        &self,
+        entity: EntityRef,
         threatened: &BTreeSet<PlayerId>,
-    ) -> Result<Option<EntitySnapshot>, ZoneError> {
-        let targets_viewer = self.target_of(entity) == Some(EntityRef::Player(viewer))
-            && entity != EntityRef::Player(viewer);
-        Ok(Some(match entity {
+    ) -> Result<Option<UnitRecord>, ZoneError> {
+        let target = self.target_of(entity);
+        let mut seen = Seen::Minion;
+        let snapshot = match entity {
             EntityRef::Player(player_id) => {
                 let player = self
                     .players
@@ -786,6 +965,10 @@ impl ZoneSimulation {
                     .body(body_id(entity))
                     .ok_or_else(|| ZoneError::new("player physics body is missing"))?;
                 let (position, velocity) = (body.position(), body.velocity_units());
+                seen = Seen::Player {
+                    alive: player.is_alive(),
+                    look: player.class.map(|_| player.appearance.view()),
+                };
                 EntitySnapshot {
                     kind: EntityKind::Player,
                     id: player_id,
@@ -805,9 +988,6 @@ impl ZoneSimulation {
                         } else {
                             crate::PostureView::Free
                         },
-                        hostile: self.players_are_hostile(viewer, player_id),
-                        attackable: self.players_are_hostile(viewer, player_id)
-                            && player.is_alive(),
                         dead: !player.is_alive(),
                         in_combat: crate::threat_cache::in_combat(player, player_id, threatened),
                         weapon_drawn: player.weapon_drawn,
@@ -827,7 +1007,6 @@ impl ZoneSimulation {
                         ),
                         load: self.carried_load(player_id),
                         airborne: player.landing.airborne,
-                        targets_viewer,
                         ..EntityFlags::default()
                     },
                 }
@@ -854,6 +1033,10 @@ impl ZoneSimulation {
                     Life::Despawned { .. } => return Ok(None),
                 };
                 let alive = creature.is_alive();
+                seen = Seen::Creature {
+                    tapped_by: creature.tapped_by,
+                    spoils: !alive && creature.loot.is_some_and(crate::corpse_loot::has_rewards),
+                };
                 EntitySnapshot {
                     kind: EntityKind::Creature,
                     id: creature_id.get(),
@@ -879,29 +1062,23 @@ impl ZoneSimulation {
                             && (creature.ai == CreatureAi::Engaged || creature.combat_timer > 0),
                         hostile: template.behaviour == CreatureBehaviour::Aggressive,
                         attackable: alive,
-                        tapped_by_other: creature.tapped_by.is_some_and(|tapper| {
-                            tapper != viewer && !self.share_party(tapper, viewer)
-                        }),
-                        lootable: !alive
-                            && (creature.tapped_by == Some(viewer)
-                                || creature.loot_party.contains(&viewer))
-                            && creature.loot.is_some_and(crate::corpse_loot::has_rewards),
+                        tapped_by_other: false,
+                        lootable: false,
                         evading: matches!(creature.ai, CreatureAi::Evading { .. }),
-                        targets_viewer,
+                        targets_viewer: false,
                         traversal: crate::TraversalView::Free,
                         posture: crate::PostureView::Free,
                         reaction: self.reaction_view(entity),
                     },
                 }
             }
-            // A confronted NPC (#1019) is out of the world while its foe stands, and a departed one
-            // out of its viewer's.
-            EntityRef::Npc(npc_id)
-                if self.npc_hidden(npc_id) || self.npc_departed(viewer, npc_id) =>
-            {
+            // A confronted NPC (#1019) is out of the world while its foe stands. One that departed
+            // for a viewer is out of that viewer's world only ([`Self::seen_by`]).
+            EntityRef::Npc(npc_id) if self.npc_hidden(npc_id) => {
                 return Ok(None);
             }
             EntityRef::Npc(npc_id) => {
+                seen = Seen::Npc;
                 let npc = self
                     .content
                     .npc(npc_id)
@@ -991,6 +1168,11 @@ impl ZoneSimulation {
                     },
                 }
             }
+        };
+        Ok(Some(UnitRecord {
+            snapshot,
+            target,
+            seen,
         }))
     }
 }

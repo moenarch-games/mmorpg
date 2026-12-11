@@ -167,6 +167,8 @@ fn publish(zone: &mut ZoneSimulation, viewers: &[u32]) -> Result<Publication> {
     let mut decoders: Vec<_> = viewers.iter().map(|_| SnapshotDecoder::new()).collect();
     let mut run = |zone: &ZoneSimulation| -> Result<Publication> {
         let views = zone.zone_view_builds();
+        // One round for every viewer, as the zone host keeps one until the zone changes (#1883).
+        let mut round = mmorpg_core::PublicationRound::default();
         let mut publication = Publication {
             records: Vec::with_capacity(viewers.len()),
             ranked: Vec::with_capacity(viewers.len()),
@@ -179,7 +181,7 @@ fn publish(zone: &mut ZoneSimulation, viewers: &[u32]) -> Result<Publication> {
         for (index, &viewer) in viewers.iter().enumerate() {
             let (cache, decoder) = (&mut caches[index], &mut decoders[index]);
             let acknowledged = decoder.revisions();
-            let projection = zone.project_for_publish(viewer, &cache.held())?;
+            let projection = zone.project_in_round(&mut round, viewer, &cache.held())?;
             let packed = pack_projection_cached(&projection, acknowledged, cache)?;
             let complete = zone.snapshot_for_player(viewer)?;
             if packed != pack_snapshot_acknowledged(&complete, acknowledged)? {
@@ -318,6 +320,7 @@ fn publish_dense_hub(recipients: usize) -> Result<String> {
                 published.ranked.iter().copied().max().unwrap_or(0),
             ),
             ("round_positions_read", published.positions_read),
+            ("round_records_built", published.records.iter().sum()),
             ("zone_views_built", published.zone_views_built),
             ("sheets_built", published.sheets_built),
         ],

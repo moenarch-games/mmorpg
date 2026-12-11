@@ -39,6 +39,7 @@ pub mod handoff_schedule;
 pub mod instance;
 mod off_runtime;
 pub mod party;
+mod published;
 pub mod transfer_link;
 pub mod transit;
 pub mod world_seed;
@@ -105,7 +106,7 @@ impl std::error::Error for ZoneHostBuildError {
 }
 
 pub struct ZoneGameServerAdapter {
-    zone: ZoneSimulation,
+    zone: published::PublishedZone,
     characters: std::collections::BTreeMap<game_server::PlayerId, mmorpg_core::CharacterId>,
     parked_characters:
         std::collections::BTreeMap<game_server::PlayerId, character_admission::ParkedCharacter>,
@@ -250,7 +251,7 @@ impl ZoneGameServerAdapter {
     #[must_use]
     pub fn new(zone_id: ZoneId) -> Self {
         Self {
-            zone: ZoneSimulation::new(zone_id),
+            zone: ZoneSimulation::new(zone_id).into(),
             characters: Default::default(),
             parked_characters: Default::default(),
             character_ownership: None,
@@ -291,7 +292,7 @@ impl ZoneGameServerAdapter {
         world_seed: u64,
     ) -> Result<Self, mmorpg_core::ZoneError> {
         Ok(Self {
-            zone: ZoneSimulation::with_world_seed(zone_id, content, world_seed)?,
+            zone: ZoneSimulation::with_world_seed(zone_id, content, world_seed)?.into(),
             characters: Default::default(),
             parked_characters: Default::default(),
             character_ownership: None,
@@ -325,7 +326,7 @@ impl ZoneGameServerAdapter {
 
     #[must_use]
     pub fn into_zone(self) -> ZoneSimulation {
-        self.zone
+        self.zone.into_zone()
     }
 }
 
@@ -604,10 +605,11 @@ impl ZoneGameServerAdapter {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let cache = caches.entry(player_id).or_default();
-        // Sheets whose stamps the cache holds are neither built nor encoded again (#1056).
+        // Sheets whose stamps the cache holds are neither built nor encoded again (#1056), and
+        // the units' records are shared with the round's other viewers (#1883).
         let mut projection = self
             .zone
-            .project_for_publish(player_id, &cache.held())
+            .project(player_id, &cache.held())
             .map_err(map_zone_error)?;
         if let Some(context) = context
             && let Some(mmorpg_core::EntityRef::Creature(target)) =
