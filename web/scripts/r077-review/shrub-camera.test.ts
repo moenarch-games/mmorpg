@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Box3, BoxGeometry, Frustum, Group, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three';
-import { buildingOffset, shrubCamera, shrubPatchOffset, streamsidePatchOffset } from './shrub-camera';
+import { buildingOffset, shrubCamera, shrubPatchOffset, streamsidePatch, streamsidePatchOffset } from './shrub-camera';
 
 test('a wide bramble stays in the camera frustum in landscape and portrait', () => {
   const bramble = new Mesh(new BoxGeometry(3.2, 1, 2.2));
@@ -87,17 +87,27 @@ test('building preserves a clear approach and repositions past a neighbouring ga
   expect(buildingOffset(subject, region, target, preferred, approach)).toEqual(preferred);
 });
 
-test('streamside patch camera stays at walking height and turns around a trunk', () => {
+test('streamside patch camera surveys from above the water', () => {
   const region = new Group();
   const target = new Vector3(0, .8, 0);
   const roots = [new Vector3(-1, 0, 0), new Vector3(1, 0, 0)];
   const facing = () => new Vector3(0, 0, 1);
-  expect(streamsidePatchOffset(region, target, facing(), 8, roots).y).toBeCloseTo(.7);
+  expect(streamsidePatchOffset(region, target, facing(), 8, roots).y).toBeCloseTo(8);
   const trunk = new Mesh(new BoxGeometry(3, 10, .5));
   trunk.position.z = 3;
   region.add(trunk);
   region.updateMatrixWorld(true);
   const offset = streamsidePatchOffset(region, target, facing(), 8, roots);
   expect(offset.x).not.toBe(0);
-  expect(offset.y + target.y).toBeCloseTo(1.5);
+  expect(offset.y + target.y).toBeCloseTo(8.8);
+});
+
+test('streamside inspection selects the closest patch to transformed water geometry', () => {
+  const surface = new Mesh(new BoxGeometry(2, 1, 2));
+  surface.position.set(20, 0, 0);
+  const patches = [
+    { positions: [[0, 0, 0], [1, 0, 0]] as [number, number, number][] },
+    { positions: [[17, 0, 0], [18, 0, 0]] as [number, number, number][] },
+  ];
+  expect(streamsidePatch(patches, surface)?.patch).toBe(patches[1]);
 });

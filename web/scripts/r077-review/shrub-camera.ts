@@ -103,12 +103,35 @@ export function shrubPatchOffset(region: Object3D, target: Vector3, towardRoad: 
     child => !child.userData.publishedScene?.startsWith('scenery/woodland-bushes.kit/'), () => plants, window);
 }
 
-/** Inspect bank shrubs from roughly walking height, turning past nearby obstructions. */
-export function streamsidePatchOffset(region: Object3D, target: Vector3, preferred: Vector3, distance: number, roots: Vector3[]) {
-  const direction = preferred.clone().setY(0).normalize();
+/** Pick the patch nearest a surveyed water vertex, in the horizontal plane. */
+export function streamsidePatch<T extends { positions: [number, number, number][] }>(patches: T[], surface: Object3D) {
+  surface.updateWorldMatrix(true, true);
+  const points: Vector3[] = [];
+  surface.traverse(node => {
+    if (!(node instanceof Mesh)) return;
+    const positions = node.geometry.getAttribute('position');
+    for (let i = 0; i < positions.count; i++) {
+      points.push(new Vector3().fromBufferAttribute(positions, i).applyMatrix4(node.matrixWorld));
+    }
+  });
+  let best: { patch: T; water: Vector3; distance: number } | undefined;
+  for (const patch of patches) {
+    if (patch.positions.length < 2) continue;
+    const centre = new Box3().setFromPoints(patch.positions.map(point => new Vector3(...point))).getCenter(new Vector3());
+    for (const water of points) {
+      const distance = (centre.x - water.x) ** 2 + (centre.z - water.z) ** 2;
+      if (!best || distance < best.distance) best = { patch, water, distance };
+    }
+  }
+  return best;
+}
+
+/** Survey shrubs obliquely across their nearest water. */
+export function streamsidePatchOffset(region: Object3D, target: Vector3, landward: Vector3, distance: number, roots: Vector3[]) {
+  const direction = landward.clone().setY(0).normalize();
   if (!direction.lengthSq()) direction.set(0, 0, 1);
-  const offsets = [0, 1, -1, 2, -2, 3, -3, 4].map(turn =>
-    direction.clone().applyAxisAngle(up, turn * Math.PI / 4).multiplyScalar(distance).setY(.7));
+  const offsets = [3, -3, 2, -2].map(turn =>
+    direction.clone().applyAxisAngle(up, turn * Math.PI / 4).multiplyScalar(distance).setY(8));
   const window = new Box3().setFromCenterAndSize(target, new Vector3().setScalar(distance * 2 + 2));
   return clearOffset(region, target, offsets,
     child => !child.userData.publishedScene?.startsWith('scenery/woodland-bushes.kit/'),

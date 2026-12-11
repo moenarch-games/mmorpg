@@ -1,7 +1,7 @@
 import { cameraFragment, readCameraFragment } from './camera-bookmark';
 import { entranceCamera, exteriorCamera, interiorCamera, weavingCamera, workroomCamera } from './house-camera';
 import { drawHousePlan, type HouseSite } from './house-plan';
-import { buildingOffset, shrubCamera, shrubPatchOffset, streamsidePatchOffset } from './shrub-camera';
+import { buildingOffset, shrubCamera, shrubPatchOffset, streamsidePatch, streamsidePatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
 import { applyWoodlandMaterials } from './tree-materials';
 import { Box3, Color, DirectionalLight, Raycaster, ShapeUtils, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, PropertyBinding, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping, type Texture } from 'three';
@@ -219,11 +219,9 @@ async function explore() {
     [roots.length + ' shrubs near ' + shrub.species, id]));
   const foliageViews: [string, string][] = [['Grass verge', 'grass-verge'], ['Woodland track', 'woodland-track']];
   if (alders.length) foliageViews.push(['Streamside alders', 'riparian-alders']);
-  const streamsidePatch = (candidate.scene.streamsideShrubPatches ?? [])
-    .filter(patch => patch.positions.length >= 2)
-    .reduce<{ alder: [number, number]; positions: Point[] } | undefined>(
-      (largest, patch) => !largest || patch.positions.length > largest.positions.length ? patch : largest, undefined);
-  if (streamsidePatch) foliageViews.push(['Streamside understory', 'streamside-understory']);
+  const waterSurface = region.getObjectByName(PropertyBinding.sanitizeNodeName('Atlas water'));
+  const bankPatch = waterSurface && streamsidePatch(candidate.scene.streamsideShrubPatches ?? [], waterSurface);
+  if (bankPatch) foliageViews.push(['Streamside understory', 'streamside-understory']);
   choices('Foliage', foliageViews);
   choices('Residents', people.map(({person}) => [person.name + ' · ' + person.role, person.id]));
   select.add(new Option('Spline detail', 'bend'));
@@ -477,17 +475,17 @@ async function explore() {
       travel.disabled = true;
       return;
     }
-    if (select.value === 'streamside-understory' && streamsidePatch) {
-      const roots = streamsidePatch.positions.map(position => new Vector3(...position));
+    if (select.value === 'streamside-understory' && bankPatch) {
+      const roots = bankPatch.patch.positions.map(position => new Vector3(...position));
       const area = new Box3().setFromPoints(roots);
       const target = area.getCenter(new Vector3());
       target.y += .8;
-      const back = new Vector3(...nearestRoad(target)).sub(target).setY(0).normalize();
+      const back = target.clone().sub(bankPatch.water).setY(0).normalize();
       const radius = area.getSize(new Vector3()).length() / 2 + 1.5;
       const tangent = Math.tan(camera.fov * Math.PI / 360) * Math.min(camera.aspect, 1);
-      const distance = Math.max(5, radius / tangent);
+      const distance = Math.max(8, radius * 1.5 / tangent);
       place(target, streamsidePatchOffset(region, target, back, distance, roots));
-      status.textContent = `${roots.length} streamside shrubs around an alder · ${(candidate.scene.streamsideShrubPatches ?? []).length} planted alder patches`;
+      status.textContent = `${roots.length} streamside shrubs around an alder · ${(candidate.scene.streamsideShrubPatches ?? []).length} streamside patches`;
       active = undefined;
       travel.disabled = true;
       return;
