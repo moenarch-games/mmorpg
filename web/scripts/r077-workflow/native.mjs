@@ -73,6 +73,7 @@ const floorKit = 'outpost-floor.kit';
 const gardenBed = 'settlement.props.vegetable-bed';
 const haystack = 'settlement.props.haystack';
 const cottageTableKey = 'settlement.props.table';
+const cottageHearthKey = 'settlement.props.hearth';
 const settlementPropScript = 'build-settlement-props.ts';
 const cottageFurniture = ['bed', 'table', 'chair', 'chest'];
 const workroomFurniture = ['loom', 'spinning-wheel'];
@@ -80,7 +81,7 @@ const furnitureKeys = [...cottageFurniture, ...workroomFurniture].map(prop => 's
 
 // Paths are relative to the completed run and name archives produced by the kit CLIs.
 export function assetProducts(sources) {
-  return [...kits.map(kit => kit.key), floorKit, gardenBed, haystack, ...furnitureKeys].filter(key => sources?.[key]?.source === 'rebuilt').map(key => ({
+  return [...kits.map(kit => kit.key), floorKit, gardenBed, haystack, ...furnitureKeys, cottageHearthKey].filter(key => sources?.[key]?.source === 'rebuilt').map(key => ({
     key, archive: `assets/${key}/${key}.tar`, recipe: `assets/${key}/recipe.json`,
     sha256: sources[key].archiveSha256,
   }));
@@ -178,7 +179,7 @@ async function resolveCottageTable(config, settings) {
 }
 
 export async function prepareSettlementProps(config, stage, base, report,
-  { kitchenGarden, hayMeadow, gardenCropSeed, furnishHouses, cottageTable, weave }, reuse) {
+  { kitchenGarden, hayMeadow, gardenCropSeed, furnishHouses, cottageTable, houseHearth, weave }, reuse) {
   const selected = [];
   if (kitchenGarden) {
     selected.push({ key: gardenBed, args: ['--prop', 'vegetable-bed', '--crop-seed', String(gardenCropSeed)],
@@ -195,6 +196,9 @@ export async function prepareSettlementProps(config, stage, base, report,
     if (cottageTable !== undefined) {
       tableRecipe = await resolveCottageTable(config, cottageTable);
       selected.find(prop => prop.key === cottageTableKey).args.push('--settings', JSON.stringify(cottageTable));
+    }
+    if (houseHearth) {
+      selected.push({ key: cottageHearthKey, args: ['--prop', 'hearth'], label: 'the Greyhaven cooking hearth' });
     }
   }
   if (weave) {

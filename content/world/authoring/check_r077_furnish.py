@@ -79,12 +79,17 @@ def _check_walk_grid(floor, entry, centre, obstacles, targets, step):
     return bool(nearby(centre, visited)), all(nearby(target, visited) for target in targets)
 
 
-def check_house_furniture(scene, item, hinge):
+def check_house_furniture(scene, item, hinge, *, hearth=False):
     name = item["node"]
     parts = {part["name"]: part for part in item["parts"]}
     selected = {kind: parts.get("furniture-" + kind) for kind in COTTAGE_FURNITURE}
     if not all(part and part["path"] == COTTAGE_SCENES[kind] for kind, part in selected.items()):
         raise ValueError(f"{name} has a missing or unexpected cottage furnishing")
+    if hearth:
+        matches = [part for part in item["parts"] if part["name"] == "furniture-hearth"]
+        if len(matches) != 1 or matches[0]["path"] != settlement_prop_model("hearth", "rebuilt"):
+            raise ValueError(f"{name} has a missing or unexpected hearth")
+        selected["hearth"] = matches[0]
     floor = shapely.Polygon(item["floor"]["outline"])
     elevation = item["floor"]["elevation"]
     origin = np.asarray(item["position"])[[0, 2]]
@@ -100,7 +105,7 @@ def check_house_furniture(scene, item, hinge):
     hinge = np.asarray(hinge)[[0, 2]]
     radius = np.linalg.norm(actual_door - hinge, axis=1).max()
     hulls, targets = [], []
-    for part in selected.values():
+    for kind, part in selected.items():
         if part.get("scale", [1, 1, 1]) != [1, 1, 1]:
             raise ValueError(f"{name} scales a cottage furnishing")
         vertices = geometry(part)
@@ -109,11 +114,14 @@ def check_house_furniture(scene, item, hinge):
             raise ValueError(f"{name} has an ungrounded furnishing or one outside its floor")
         if hull.distance(shapely.Point(hinge)) < radius + 0.01:
             raise ValueError(f"{name} obstructs the door sweep")
-        if any(hull.distance(occupied) < 0.115 for occupied in hulls):
+        clearance = 0.295 if kind == "hearth" else 0.115
+        if any(hull.distance(occupied) < clearance for occupied in hulls):
             raise ValueError(f"{name} has overlapping or cramped furniture")
         target = shapely.Point(origin + rotation @ np.asarray(part["access"]))
         if not BODY_RADIUS <= hull.distance(target) <= 0.65:
             raise ValueError(f"{name} has a detached furniture use point")
+        if kind == "hearth":
+            _check_hearth(scene, item, part, hull, target, floor)
         hulls.append(hull)
         targets.append(target)
     chair, table = selected["chair"], selected["table"]
@@ -126,6 +134,39 @@ def check_house_furniture(scene, item, hinge):
                       [*hulls, door_hull], targets)
     return len(hulls)
 
+
+def _check_hearth(scene, item, part, hull, target, floor):
+    """Check exported fire, flue and smoke anchors against the actual placement."""
+    name = item["node"]
+    chimneys = [child for child in item["parts"] if "/outpost.kit.chimney/" in child["path"]]
+    if len(chimneys) != 1:
+        raise ValueError(f"{name} has no unique chimney for its hearth")
+
+    def anchor(child, label):
+        found = scene.anchors(name, label, child=f"{name} / {child['name']}")
+        if len(found) != 1:
+            raise ValueError(f"{name} has no unique {label} anchor")
+        return np.asarray(found[0])
+
+    fire = anchor(part, "fire")
+    flue = anchor(part, "flue")
+    smoke = anchor(chimneys[0], "smoke")
+    yaw = item["yaw"] + part["yaw"]
+    facing = np.array([sin(yaw), cos(yaw)])
+    lateral = np.array([cos(yaw), -sin(yaw)])
+    fire_plan, flue_plan, smoke_plan = (point[[0, 2]] for point in (fire, flue, smoke))
+    centre = np.asarray(hull.centroid.coords[0])
+    if (np.dot(np.asarray(floor.centroid.coords[0]) - centre, facing) <= 0
+            or np.dot(np.asarray(target.coords[0]) - centre, facing) <= 0
+            or hull.distance(floor.boundary) > 0.04):
+        raise ValueError(f"{name} hearth does not face inward from the chimney wall")
+    chimney_setback = np.dot(flue_plan - smoke_plan, facing)
+    if (abs(np.dot(flue_plan - smoke_plan, lateral)) > 0.08
+            or not 0.45 <= chimney_setback <= 1.1
+            or abs(np.dot(fire_plan - flue_plan, lateral)) > 0.02
+            or np.dot(fire_plan - flue_plan, facing) < 0.05
+            or not fire[1] < flue[1] < smoke[1]):
+        raise ValueError(f"{name} hearth fire and flue do not align with the chimney smoke")
 
 def check_workroom_furniture(scene, item, board_surface) -> list[shapely.Point]:
     """Check the baked stations and return their world-space use targets."""

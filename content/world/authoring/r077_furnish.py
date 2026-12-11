@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from itertools import product
-from math import atan2, degrees, hypot, pi
+from math import atan2, cos, degrees, hypot, pi, sin
 from random import Random
 
 from shapely import affinity
@@ -13,6 +13,8 @@ from shapely.ops import nearest_points, unary_union
 BODY_RADIUS = 0.35
 WALL_GAP = 0.07
 FURNITURE_GAP = 0.12
+HEARTH_WALL_GAP = 0.02
+HEARTH_FURNITURE_GAP = 0.30
 TABLE_CHAIR_GAP = 0.22
 WORKROOM_WINDOW_CLEARANCE = 0.9
 ACCESS_OFFSET = BODY_RADIUS + 0.06
@@ -39,6 +41,22 @@ class Placement:
                 "yaw": self.turn * pi / 2, "access": [access.x, access.y]}
 
 
+def gable_hearth(chimney, wall_inset, footprint):
+    """Seat the measured hearth against the inside of its chimney gable."""
+    yaw = chimney["yaw"] + pi
+    dx, dz = sin(yaw), cos(yaw)
+    inward = (round(dx), round(dz))
+    if hypot(dx - inward[0], dz - inward[1]) > 1e-8:
+        raise ValueError("The cooking hearth needs an orthogonal chimney gable")
+    _, back, _, front = footprint.bounds
+    setback = wall_inset + HEARTH_WALL_GAP - back
+    x = chimney["position"][0] + setback * inward[0]
+    z = chimney["position"][2] + setback * inward[1]
+    hull = affinity.translate(affinity.rotate(footprint, -degrees(yaw), origin=(0, 0)), x, z)
+    access = Point(x + (front + ACCESS_OFFSET) * inward[0], z + (front + ACCESS_OFFSET) * inward[1])
+    return Placement("hearth", x, z, yaw / (pi / 2), hull, (access,))
+
+
 def _sites(low, high):
     intervals = max(1, round((high - low) / GRID_SPACING))
     return [low + (high - low) * i / intervals for i in range(intervals + 1)]
@@ -50,7 +68,8 @@ def _polygons(geometry):
     return tuple(part for part in geometry.geoms if part.geom_type == "Polygon")
 
 
-def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed, *, open_leaf=None, keep_clear=None):
+def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed, *, open_leaf=None, keep_clear=None,
+                          hearth=None):
     """Return placements with an accessible target for each prop or raise ValueError."""
     if room.is_empty or not room.is_valid:
         raise ValueError("Expected a valid cottage floor polygon")
@@ -60,6 +79,11 @@ def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed
     walking_room = room.buffer(-BODY_RADIUS)
     if open_leaf is not None:
         walking_room = walking_room.difference(open_leaf.buffer(BODY_RADIUS))
+    if hearth is not None:
+        if (not room.covers(hearth.hull) or hearth.hull.intersects(door_sweep)
+                or (keep_clear is not None and hearth.hull.distance(keep_clear) <= BODY_RADIUS)):
+            raise ValueError("The chimney gable cannot seat the hearth clear of the doorway and workroom")
+        walking_room = walking_room.difference(hearth.hull.buffer(BODY_RADIUS))
     entry_ray = LineString([(tx, tz), (tx, low_z)])
     entry_segment = walking_room.intersection(entry_ray)
     if entry_segment.is_empty or entry_segment.distance(Point(tx, tz)) > 2 * BODY_RADIUS:
@@ -85,7 +109,8 @@ def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed
         hull = affinity.translate(rotated[asset][turn], x, z)
         if (not prop_room.covers(hull) or hull.intersects(door_sweep)
                 or hull.distance(central_walk) <= BODY_RADIUS
-                or (keep_clear is not None and hull.distance(keep_clear) <= BODY_RADIUS)):
+                or (keep_clear is not None and hull.distance(keep_clear) <= BODY_RADIUS)
+                or (hearth is not None and hull.distance(hearth.hull) < HEARTH_FURNITURE_GAP)):
             return None
         left, back, right, front = hull.bounds
         access = (Point(x, front + ACCESS_OFFSET), Point(right + ACCESS_OFFSET, z),
@@ -141,16 +166,17 @@ def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed
 
     def connected_layout(props):
         obstacles = unary_union([prop.hull.buffer(BODY_RADIUS) for prop in props])
+        fittings = props if hearth is None else (*props, hearth)
         for component in _polygons(walking_room.difference(obstacles)):
             if not component.covers(central_walk):
                 continue
             targets = [
                 max((target for target in prop.access if component.covers(target)),
                     key=component.boundary.distance, default=None)
-                for prop in props
+                for prop in fittings
             ]
             if all(target is not None for target in targets):
-                return [prop.record(target) for prop, target in zip(props, targets)]
+                return [prop.record(target) for prop, target in zip(fittings, targets)]
         return None
 
     beds = wall_placements("bed")

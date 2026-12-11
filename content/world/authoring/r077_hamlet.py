@@ -51,7 +51,7 @@ def _position(surface, point):
 
 
 def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, house_attachment, longhouse_length,
-           house_entry, house_floor, furnish_houses, workroom_use, furniture_seed, include_tower, include_hut, measured):
+           house_entry, house_floor, furnish_houses, house_hearth, workroom_use, furniture_seed, include_tower, include_hut, measured):
     plans = []
     forms = select_house_forms(house_form, house_seed, size)
     planned = plan_houses(asset_tooling, house_requests(house_form, house_seed, size, house_roof, house_attachment,
@@ -88,10 +88,17 @@ def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, hous
                 if not board_outline.buffer(-0.35).covers(shapely.Point(passage)):
                     raise ValueError("Outpost plank floor leaves no continuous workroom passage")
                 centre = np.asarray(shapely.MultiPoint(walls).bounds).reshape(2, 2).mean(axis=0)
-                keep_clear = shapely.LineString([centre, passage, room.centroid])
+                if house_hearth:
+                    # Leave room to turn before the partition, then cross the opening square on.
+                    approach = passage.copy()
+                    approach[0] -= np.sign(passage[0] - centre[0]) * (floor["wallInset"] + 0.5)
+                    keep_clear = shapely.LineString([centre, approach, passage, room.centroid])
+                else:
+                    keep_clear = shapely.LineString([centre, passage, room.centroid])
             if furnish_houses:
                 parts = furnish_cottage(public, parts, floor, (furniture_seed or house_seed) + i, measured,
-                                         keep_clear=keep_clear, workroom=room if workroom_use == "weaving" else None)
+                                         keep_clear=keep_clear, workroom=room if workroom_use == "weaving" else None,
+                                         house_hearth=house_hearth)
             if workroom_use == "weaving":
                 parts = furnish_workroom(public, parts, floor, room, passage, (furniture_seed or house_seed) + i, measured)
                 workroom = {**workroom, "use": workroom_use}
@@ -300,13 +307,15 @@ def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans, *, steppe
 
 def hamlet_plans(grid, land, surface, size, *, public, asset_tooling, fenced_yards=True, include_tower=True, include_hut=True,
                  house_form="mixed", house_seed=DEFAULT_HOUSE_SEED, house_roof="family", house_attachment="none",
-                 house_entry="flush", house_floor="earth", house_foundation="stock", furnish_houses=False,
+                 house_entry="flush", house_floor="earth", house_foundation="stock", furnish_houses=False, house_hearth=False,
                  workroom_use="empty", furniture_seed=0, longhouse_length=DEFAULT_LONGHOUSE_LENGTH):
     """Yield fitted roadside house lots in score order for dependent plots to evaluate."""
     if house_foundation not in HOUSE_FOUNDATIONS:
         raise ValueError(f"Unknown house foundation {house_foundation}")
     if type(furnish_houses) is not bool or (furnish_houses and house_floor != "planks"):
         raise ValueError("Choose timber planks to furnish the houses")
+    if type(house_hearth) is not bool or (house_hearth and not furnish_houses):
+        raise ValueError("Cooking hearths require furnished houses")
     if workroom_use not in WORKROOM_USES:
         raise ValueError(f"Unknown workroom use {workroom_use}")
     if workroom_use != "empty" and (house_attachment != "side-workroom" or house_floor != "planks"):
@@ -316,7 +325,8 @@ def hamlet_plans(grid, land, surface, size, *, public, asset_tooling, fenced_yar
     stepped = house_foundation == "stepped"
     measured = {}
     plans = list(_plans(size, public, asset_tooling, house_form, house_seed, house_roof,
-                        house_attachment, longhouse_length, house_entry, house_floor, furnish_houses, workroom_use, furniture_seed,
+                        house_attachment, longhouse_length, house_entry, house_floor, furnish_houses, house_hearth,
+                        workroom_use, furniture_seed,
                         include_tower, include_hut, measured))
     district = land["district"]
     town, cave = district["town"], district["cave"]

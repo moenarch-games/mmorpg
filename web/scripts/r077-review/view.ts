@@ -4,7 +4,7 @@ import { drawHousePlan, type HouseSite } from './house-plan';
 import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
 import { applyWoodlandMaterials } from './tree-materials';
-import { Box3, Color, DirectionalLight, Raycaster, ShapeUtils, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping, type Texture } from 'three';
+import { Box3, Color, DirectionalLight, Raycaster, ShapeUtils, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, PropertyBinding, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping, type Texture } from 'three';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { applyGroundSampling } from './ground';
 import { reviewGrass, type GrassPayload } from './grass';
@@ -37,6 +37,7 @@ const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
 const WALKING_FOV = 43;
 const WEAVING_FOV = 65;
+const HEARTH_FOV = 59;
 async function explore() {
   const { model, tracks, district, candidate, clips, basis, grass, shingles } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
   assetSources(candidate.scene.greyhavenKit.assets);
@@ -177,8 +178,24 @@ async function explore() {
   const workrooms = new Map([...interiors.values()].filter(({ building }) => building.workroom)
     .map(entry => ['workroom-' + entry.building.id, entry] as const));
   if (workrooms.size) choices('Side workrooms', [...workrooms].map(([id, entry]) => [entry.label + ' workroom', id]));
+  const hearths = new Map([...interiors.values()].flatMap(entry => {
+    const { building } = entry;
+    if (!building.parts?.some(part => part.name === 'furniture-hearth')) return [];
+    const parent = region.children.find(child => child.userData.name === building.node);
+    const hearth = parent?.getObjectByName(PropertyBinding.sanitizeNodeName(building.node + ' / furniture-hearth'));
+    if (!hearth) return [];
+    let fire: Vector3 | undefined;
+    hearth.traverse(node => {
+      if (/^fire(?:_\d+)?$/.test(node.name)) fire = node.getWorldPosition(new Vector3());
+    });
+    if (!fire) return [];
+    const origin = hearth.getWorldPosition(new Vector3());
+    const front = hearth.localToWorld(new Vector3(0, 0, 1)).sub(origin).normalize();
+    return [['hearth-' + building.id, { ...entry, fire, front }] as const];
+  }));
+  if (hearths.size) choices('Cooking hearths', [...hearths].map(([id, entry]) => [entry.label + ' hearth', id]));
   const selectedBuilding = () => buildings.get(select.value) ?? entrances.get(select.value)
-    ?? interiors.get(select.value) ?? workrooms.get(select.value);
+    ?? interiors.get(select.value) ?? workrooms.get(select.value) ?? hearths.get(select.value);
   const stand = new Map<string, GrownTree>((candidate.scene.grownTrees ?? []).filter(tree => tree.inspectionStand)
     .map(tree => ['grown-' + tree.model.split('.').at(-1), tree] as const));
   if (stand.size) {
@@ -218,6 +235,9 @@ async function explore() {
   const lamplight = new PointLight(0xffcb88, 55, 14, 2);
   lamplight.position.set(...cave.lantern);
   scene.add(lamplight);
+  const hearthStudyLight = new PointLight(0xffe6c6, 4, 4, 2);
+  hearthStudyLight.visible = false;
+  scene.add(hearthStudyLight);
   const fromTown = walkingRoute(district.townToChamber);
   const toTown = walkingRoute([...district.townToChamber].reverse());
   const passage = walkingRoute(cave.path.slice(cave.mouthIndex));
@@ -250,6 +270,7 @@ async function explore() {
       + (site.floor ? 'The pale timber area shows the fitted boards. ' : '')
       + (site.workroom ? 'The gap in the side partition shows the workroom passage. ' : '')
       + (site.workroom?.use === 'weaving' ? 'L marks the loom and W marks the spinning wheel. ' : '')
+      + (site.parts?.some(part => part.name === 'furniture-hearth') ? 'H marks the cooking hearth. ' : '')
       + (site.entry ? 'Blue shows the covered entrance recess. ' : '')
       + (deepest ? 'Purple dots show deeper stone footings, up to ' + deepest.toFixed(1) + ' m. ' : '')
       + 'The dashed walk connects the road (square) to the entrance approach (dot).';
@@ -340,6 +361,7 @@ async function explore() {
   }
   function lookAlongRoute(reverse = false) {
     if (!active) return;
+    hearthStudyLight.visible = false;
     setLens(WALKING_FOV);
     atmosphere(inCaveRoute());
     const eye = active.at(distance).add(eyeHeight);
@@ -384,7 +406,9 @@ async function explore() {
     return nearest;
   }
   function focus() {
-    setLens(workrooms.get(select.value)?.building.workroom?.use === 'weaving' ? WEAVING_FOV : WALKING_FOV);
+    const hearth = hearths.get(select.value);
+    setLens(hearth ? HEARTH_FOV : workrooms.get(select.value)?.building.workroom?.use === 'weaving' ? WEAVING_FOV : WALKING_FOV);
+    hearthStudyLight.visible = Boolean(hearth);
     updateIsolation();
     const house = selectedBuilding()?.building;
     planButton.hidden = house?.kind !== 'house' || !house.footprint?.length;
@@ -554,7 +578,17 @@ async function explore() {
     const hamletView = selectedBuilding();
     if (hamletView) {
       const { building, route, label } = hamletView;
-      if (workrooms.has(select.value) && building.workroom && building.floor) {
+      if (hearth) {
+        const { fire, front } = hearth;
+        const side = new Vector3(front.z, 0, -front.x);
+        const target = fire.clone().add(new Vector3(0, .87, 0));
+        const eye = fire.clone().addScaledVector(front, 2.75).addScaledVector(side, .59);
+        eye.y += 1.18;
+        hearthStudyLight.position.copy(fire).addScaledVector(front, .95).addScaledVector(side, -.48);
+        hearthStudyLight.position.y += .68;
+        place(target, eye.sub(target));
+        status.textContent = label + ' · stone cooking hearth and iron cauldron';
+      } else if (workrooms.has(select.value) && building.workroom && building.floor) {
         const weaving = building.workroom.use === 'weaving';
         const { target, offset } = weaving
           ? weavingCamera(building, building.workroom, building.floor.elevation)
@@ -679,6 +713,7 @@ async function explore() {
     document.querySelector<HTMLElement>('#conversation')!.hidden = true;
     previous = performance.now();
     distance = active === startingRoute ? Math.min(startingDistance, active.length) : 0;
+    hearthStudyLight.visible = false;
     moving = true;
     station.max = String(active.length);
     station.value = String(distance);

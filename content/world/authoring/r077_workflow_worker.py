@@ -65,6 +65,10 @@ def serve(args, requests, responses):
                 garden = _include(request, "kitchenGarden", False)
                 if garden and not houses:
                     raise ValueError("The kitchen garden needs at least one fitted hamlet house")
+                furnished = _include(request, "furnishHouses", False)
+                hearth = _include(request, "houseHearth", False)
+                if hearth and (not houses or not furnished):
+                    raise ValueError("Cooking hearths require furnished houses")
                 beds = kitchen_garden_beds(request.get("gardenBeds", 4))
                 bed_source = settlement_prop_source(request.get("gardenBedSource", "published"))
                 garden_crop_seed = crop_seed(request.get("gardenCropSeed", DEFAULT_CROP_SEED))
@@ -97,7 +101,7 @@ def serve(args, requests, responses):
                                            house_entry=request.get("houseEntry", "flush"),
                                            house_floor=request.get("houseFloor", "earth"),
                                            house_foundation=request.get("houseFoundation", "stock"),
-                                           furnish_houses=request.get("furnishHouses", False),
+                                           furnish_houses=furnished, house_hearth=hearth,
                                            workroom_use=request.get("workroomUse", "empty"),
                                            furniture_seed=request.get("furnitureSeed", 0),
                                            enable_grown_trees=_include(request, "grownTrees", False),

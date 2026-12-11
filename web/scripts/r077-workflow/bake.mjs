@@ -159,6 +159,7 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
             supportingAssets = floors.sources;
           }
           const furnishHouses = parameters.hamletSize > 0 && parameters.furnishHouses;
+          parameters.houseHearth = furnishHouses && parameters.houseHearth;
           const weave = parameters.hamletSize > 0 && parameters.workroomUse === 'weaving';
           if (parameters.kitchenGarden || parameters.hayMeadow || furnishHouses || weave) {
             const props = await prepareSettlementProps(config, stage, publicRoot, onEvent, { ...parameters, furnishHouses, weave }, reuse);

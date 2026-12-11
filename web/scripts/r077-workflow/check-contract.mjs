@@ -154,6 +154,11 @@ assert.throws(() => readR077NodeData('r077.hamlet', { houseFoundation: 'bricks' 
 assert.equal(readR077NodeData('r077.hamlet', {}).furnishHouses, false);
 assert.equal(readR077NodeData('r077.hamlet', { houseFloor: 'planks', furnishHouses: true }).furnishHouses, true);
 assert.throws(() => readR077NodeData('r077.hamlet', { houseFloor: 'earth', furnishHouses: true }), /timber planks/);
+assert.equal(readR077NodeData('r077.hamlet', { houseFloor: 'planks', furnishHouses: true }).houseHearth, false);
+assert.equal(r077UnwiredDressTools.houseHearth, false);
+assert.equal(stock.nodes.find(node => node.kind === 'r077.hamlet').data.houseHearth, true);
+assert.equal(compileWith(() => {}).graph.nodes.find(node => node.kind === 'r077.hamlet').data.houseHearth, true);
+assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.kind === 'r077.hamlet').data.houseHearth = 'true'; }), /Fit a cooking hearth/);
 assert.equal(readR077NodeData('r077.hamlet', {}).furnitureSeed, 0);
 assert.equal(readR077NodeData('r077.hamlet', { furnitureSeed: 8372 }).furnitureSeed, 8372);
 assert.throws(() => readR077NodeData('r077.hamlet', { furnitureSeed: -1 }), /Furniture seed/);
@@ -277,7 +282,7 @@ assert.ok(!priorMeadow.file.document.edges.some(edge => edge.id === 'retired-car
 assert.ok(priorMeadow.graph.nodes.some(node => node.id === 'meadow'));
 assert.ok(!priorMeadow.graph.edges.some(edge => edge.id === 'retired-card-height'));
 assert.deepEqual(candidateProducts({}), []);
-const settlementKeys = ['settlement.props.vegetable-bed', 'settlement.props.haystack'];
+const settlementKeys = ['settlement.props.vegetable-bed', 'settlement.props.haystack', 'settlement.props.hearth'];
 const supportingAssets = Object.fromEntries(settlementKeys.map(key => [key, { source: 'rebuilt', archiveSha256: key }]));
 assert.deepEqual(candidateProducts({ supportingAssets }), settlementKeys.map(key => ({
   key, archive: `assets/${key}/${key}.tar`, recipe: `assets/${key}/recipe.json`, sha256: key,

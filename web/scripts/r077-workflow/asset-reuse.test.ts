@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { copyReusedProduct, loadAssetReuse } from './asset-reuse';
-import { prepareAssets } from './native.mjs';
+import { candidateProducts, prepareAssets, prepareSettlementProps } from './native.mjs';
 
 const key = 'greyhaven-trees.kit';
 const archive = key + '.tar';
@@ -156,4 +156,49 @@ test.each([
     }
     expect(await Bun.file(join(stage, 'assets', key, 'growth-settings.json')).json()).toEqual(growthSettings);
   }, previous);
+});
+
+test('builds and reuses the cooking hearth only for furnished houses that request it', async () => {
+  await withPriorRun(async ({ out, id, product }) => {
+    const publicRoot = join(out, 'public');
+    const producer = join(out, 'producer');
+    const first = join(out, 'runs', id);
+    const second = join(out, 'second');
+    const third = join(out, 'third');
+    const key = 'settlement.props.hearth';
+    const config = { repo: out, out, public: publicRoot, assets: producer };
+    await mkdir(join(publicRoot, 'scenery'), { recursive: true });
+    await mkdir(join(producer, 'scripts'), { recursive: true });
+    await mkdir(join(second, 'assets'), { recursive: true });
+    await mkdir(join(third, 'assets'), { recursive: true });
+    await writeFile(join(producer, 'scripts', 'build-settlement-props.ts'), `
+      import { copyFile } from 'node:fs/promises';
+      import { join } from 'node:path';
+      const [,, outFlag, out, propFlag, prop, ...rest] = process.argv;
+      if (outFlag !== '--out' || propFlag !== '--prop' || !prop || rest.length) throw new Error('Expected one prop');
+      const archive = join(out, 'settlement.props.' + prop + '.tar');
+      await copyFile(${JSON.stringify(join(product, archive))}, archive);
+      await Bun.write(join(out, 'recipe.json'), JSON.stringify({ schema: 'settlement-prop-recipe-v1', prop }));
+      console.log(JSON.stringify({ tarSha256: new Bun.CryptoHasher('sha256').update(await Bun.file(archive).arrayBuffer()).digest('hex') }));
+    `);
+    const report = () => {};
+    const unfurnished = await prepareSettlementProps(config, first, publicRoot, report, { furnishHouses: false, houseHearth: true });
+    expect(unfurnished.sources).toEqual({});
+
+    const built = await prepareSettlementProps(config, first, publicRoot, report, { furnishHouses: true, houseHearth: true });
+    expect(built.sources[key].recipe).toEqual({ schema: 'settlement-prop-recipe-v1', prop: 'hearth' });
+    const receiptPath = join(first, 'workflow.receipt.json');
+    const receipt = JSON.parse(await readFile(receiptPath, 'utf8'));
+    receipt.evidence.results['my-dress-node'].outputs.candidate.supportingAssets = built.sources;
+    receipt.assetOutputs.push(...candidateProducts({ supportingAssets: built.sources }));
+    await writeFile(receiptPath, JSON.stringify(receipt));
+    const reuse = await loadAssetReuse(out, id);
+
+    const reused = await prepareSettlementProps(config, second, publicRoot, report, { furnishHouses: true, houseHearth: true }, reuse);
+    expect(reused.sources[key].reusedFrom).toBe(id);
+    expect(await readFile(join(reused.publicRoot, 'scenery', key, 'manifest.json'), 'utf8')).toBe(manifest);
+    const withoutHearth = await prepareSettlementProps(config, third, publicRoot, report, { furnishHouses: true, houseHearth: false }, reuse);
+    expect(withoutHearth.sources).not.toHaveProperty(key);
+    expect(Object.keys(withoutHearth.sources)).toHaveLength(4);
+  });
 });
