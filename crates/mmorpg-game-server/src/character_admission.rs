@@ -136,7 +136,7 @@ impl ZoneGameServerAdapter {
             let mut restored = ZoneSimulation::from_snapshot(before, self.zone.content().clone())
                 .map_err(map_zone_error)?;
             restored.adopt_transfers(&mut self.zone);
-            self.zone = restored;
+            *self.zone = restored;
             return Err(map_zone_error(error));
         }
         Ok(true)
@@ -253,7 +253,7 @@ impl ZoneGameServerAdapter {
             let mut restored = ZoneSimulation::from_snapshot(before, self.zone.content().clone())
                 .map_err(map_zone_error)?;
             restored.adopt_transfers(&mut self.zone);
-            self.zone = restored;
+            *self.zone = restored;
             return Err(map_zone_error(error));
         }
         self.characters.insert(player, record.character_id);
@@ -581,7 +581,7 @@ impl ZoneGameServerAdapter {
                 );
             }
         }
-        self.zone = zone;
+        *self.zone = zone;
         // Host-phase configuration, not canonical: a restored zone keeps its host's.
         if self.handoffs.is_some() {
             self.zone.enable_waystone_departures();
@@ -1143,7 +1143,7 @@ mod direct_capture_tests {
             },
         });
         state.rewards = Some(history);
-        adapter.zone =
+        *adapter.zone =
             ZoneSimulation::from_snapshot(state, adapter.zone.content().clone()).unwrap();
         let before = adapter
             .zone

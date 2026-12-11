@@ -340,7 +340,8 @@ pub use projectile::{
 };
 pub use projection::{
     AuraView, CastView, EntityFlags, EntitySnapshot, GuardView, PlayerLook, ProjectionWork,
-    ResourceView, SheetStamp, SheetStamps, TargetDetail, ViewerState, ZoneSnapshot,
+    PublicationRound, ResourceView, SheetStamp, SheetStamps, TargetDetail, ViewerState,
+    ZoneSnapshot,
 };
 pub use quest::{
     DecisionOption, MAX_DECISION_BYTES, MAX_DECISION_COPPER, MAX_DECISION_OPTIONS,
