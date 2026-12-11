@@ -298,7 +298,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                       house_floor="earth", house_foundation="stock", furnish_houses=False, workroom_use="empty", furniture_seed=0, enable_grown_trees=False,
                       fenced_yards=True, include_tower=True, include_hut=True,
                       grass_profile=GrassProfile(), conifer_share=25, conifer_budget=0, broadleaf_budget=0,
-                      grown_woodland_cover=0, stand_variation=0, old_growth_detail_reach=0, fern_density=100, forest_floor_budget=0,
+                      grown_woodland_cover=0, stand_variation=0, alder_cover=0, old_growth_detail_reach=0,
+                      fern_density=100, forest_floor_budget=0,
                       enable_grown_shrubs=False, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
                       hay_meadow=False, haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE,
                       mown_percent=DEFAULT_MOWN_PERCENT, haystack_source="published", garden_crop_seed=DEFAULT_CROP_SEED):
@@ -324,7 +325,7 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                             fenced_yards=fenced_yards, include_tower=include_tower, include_hut=include_hut,
                             grass_profile=grass_profile, conifer_share=conifer_share, conifer_budget=conifer_budget,
                             broadleaf_budget=broadleaf_budget, grown_woodland_cover=grown_woodland_cover,
-                            stand_variation=stand_variation,
+                            stand_variation=stand_variation, alder_cover=alder_cover,
                             old_growth_detail_reach=old_growth_detail_reach,
                             fern_density=fern_density, forest_floor_budget=forest_floor_budget,
                             enable_grown_shrubs=enable_grown_shrubs, kitchen_garden=kitchen_garden, garden_beds=garden_beds,
@@ -406,6 +407,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
             parameters["grownWoodlandCover"] = grown_woodland_cover
         if stand_variation:
             parameters["standVariation"] = stand_variation
+        if alder_cover:
+            parameters["alderCover"] = alder_cover
         if old_growth_detail_reach:
             parameters["oldGrowthDetailReach"] = old_growth_detail_reach
         if fern_density != 100:
@@ -451,7 +454,7 @@ def build_candidate(args):
                                fenced_yards=args.fenced_yards, include_tower=args.include_tower, include_hut=args.include_hut,
                                grass_profile=grass, conifer_share=args.conifer_share, conifer_budget=args.conifer_detail_budget,
                                broadleaf_budget=args.broadleaf_detail_budget, grown_woodland_cover=args.grown_woodland_cover,
-                               stand_variation=args.stand_variation,
+                               stand_variation=args.stand_variation, alder_cover=args.alder_cover,
                                old_growth_detail_reach=args.old_growth_detail_reach,
                                fern_density=args.fern_density, forest_floor_budget=args.forest_floor_budget,
                                enable_grown_shrubs=args.grown_shrubs, kitchen_garden=args.kitchen_garden, garden_beds=args.garden_beds,

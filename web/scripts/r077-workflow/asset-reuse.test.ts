@@ -4,14 +4,23 @@ import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { copyReusedProduct, loadAssetReuse } from './asset-reuse';
+import { prepareAssets } from './native.mjs';
 
 const key = 'greyhaven-trees.kit';
 const archive = key + '.tar';
 const manifest = '{}';
 const digest = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+const legacyArgs = ['--simulated-only'];
+const alderArgs = [...legacyArgs, '--include-piece', 'alder'];
+const exportRef = JSON.stringify({ sha256: digest(manifest), byteLength: manifest.length });
+const growthSettings = {
+  seedOffset: 4, branchAngleMultiplier: 0.9,
+  crownShape: { oak: { 'Crown starts at': 0.18, 'Crown shift X': 2, 'Crown shift Y': 0, 'Crown width': 1 } },
+};
 
 async function withPriorRun(
   run: (fixture: { out: string; id: string; product: string; destination: string }) => Promise<void>,
+  includeAlders?: boolean,
 ) {
   const out = await mkdtemp(join(tmpdir(), 'r077-asset-reuse-'));
   try {
@@ -21,7 +30,8 @@ async function withPriorRun(
     const destination = join(out, 'copy');
     await Promise.all([mkdir(product, { recursive: true }), mkdir(destination)]);
     await writeFile(join(out, 'manifest.json'), manifest);
-    const tar = Bun.spawnSync(['tar', '-cf', join(product, archive), '-C', out, 'manifest.json']);
+    await writeFile(join(out, 'export.ref.json'), exportRef);
+    const tar = Bun.spawnSync(['tar', '-cf', join(product, archive), '-C', out, 'manifest.json', 'export.ref.json']);
     expect(tar.exitCode).toBe(0);
     const archiveSha256 = digest(await readFile(join(product, archive)));
     const recipe = { key };
@@ -32,9 +42,12 @@ async function withPriorRun(
         results: {
           'my-asset-node': {
             status: 'succeeded',
-            inputs: { growth: { seedOffset: 4 } },
+            inputs: { growth: { ...growthSettings, ...(includeAlders === true && { includeAlders }) } },
             outputs: { assets: { kind: 'r077.assets', sources: {
-              [key]: { source: 'rebuilt', archiveSha256, manifestSha256: digest(manifest), recipe },
+              [key]: {
+                source: 'rebuilt', archiveSha256, manifestSha256: digest(manifest), recipe,
+                ...(includeAlders === true && { buildArgs: alderArgs }),
+              },
             } } },
           },
           'my-dress-node': {
@@ -64,7 +77,7 @@ test('reads prior run settings and copies the receipt-matched product', async ()
     const snapshot = await loadAssetReuse(out, id);
     const lineage = JSON.stringify({ producer: 'asset-tooling' });
     await writeFile(join(product, 'lineage.json'), lineage);
-    expect(snapshot.assetInputs).toEqual({ growth: { seedOffset: 4 } });
+    expect(snapshot.assetInputs).toEqual({ growth: growthSettings });
     expect(snapshot.assetParameters).toEqual({ terrainMaterial: 'published' });
     expect(snapshot.dressParameters).toEqual({ hamletSize: 1 });
     const copied = await copyReusedProduct(snapshot, key, destination);
@@ -95,4 +108,52 @@ test('rejects invalid run IDs and product paths reached through a symlink', asyn
     await symlink(moved, product);
     await expect(copyReusedProduct(snapshot, key, destination)).rejects.toThrow('regular R077 run directory');
   });
+});
+
+test.each([
+  { previous: false, requested: false, shouldReuse: true },
+  { previous: true, requested: true, shouldReuse: true },
+  { previous: false, requested: true, shouldReuse: false },
+  { previous: true, requested: false, shouldReuse: false },
+])('stages trees for alder selection $previous → $requested', async ({ previous, requested, shouldReuse }) => {
+  await withPriorRun(async ({ out, id, product }) => {
+    const publicRoot = join(out, 'public');
+    const producer = join(out, 'producer');
+    const stage = join(out, 'stage');
+    await mkdir(join(producer, 'scripts'), { recursive: true });
+    for (const published of ['greyhaven.terrain', 'greyhaven-meadow.kit', 'greyhaven-old-growth.kit']) {
+      const dir = join(publicRoot, 'scenery', published);
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'manifest.json'), manifest);
+      await writeFile(join(dir, 'export.ref.json'), exportRef);
+    }
+    await writeFile(join(producer, 'scripts', 'build-greyhaven-trees.ts'), `
+      import { copyFile } from 'node:fs/promises';
+      import { join } from 'node:path';
+      const [,, ...args] = process.argv;
+      const out = args[args.indexOf('--out') + 1];
+      const settingsAt = args.indexOf('--growth-settings');
+      const settings = await Bun.file(args[settingsAt + 1]).json();
+      const archive = join(out, ${JSON.stringify(archive)});
+      await copyFile(${JSON.stringify(join(product, archive))}, archive);
+      await Bun.write(join(out, 'recipe.json'), JSON.stringify({ flags: args.slice(0, settingsAt), settings }));
+      await Bun.write(join(out, 'lineage.json'), '{}');
+      console.log(JSON.stringify({ tarSha256: new Bun.CryptoHasher('sha256').update(await Bun.file(archive).arrayBuffer()).digest('hex') }));
+    `);
+    const reuse = await loadAssetReuse(out, id);
+    const args = requested ? alderArgs : legacyArgs;
+    const { sources } = await prepareAssets(
+      { repo: out, out, public: publicRoot, assets: producer }, stage, {}, () => {},
+      { ...growthSettings, includeAlders: requested }, undefined, reuse,
+    );
+    expect(sources[key].buildArgs).toEqual(args);
+    if (shouldReuse) {
+      expect(sources[key].reusedFrom).toBe(id);
+      expect(sources[key].recipe).toEqual({ key });
+    } else {
+      expect(sources[key].reusedFrom).toBeUndefined();
+      expect(sources[key].recipe).toEqual({ flags: args, settings: growthSettings });
+    }
+    expect(await Bun.file(join(stage, 'assets', key, 'growth-settings.json')).json()).toEqual(growthSettings);
+  }, previous);
 });

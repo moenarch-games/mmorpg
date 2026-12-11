@@ -16,6 +16,7 @@ import numpy as np
 import shapely
 
 from check_r077_foliage import check_grass_field, check_hillside_overlay, check_meadow, foliage_clearances, groundcover_instances
+from check_r077_alders import check_alders
 from check_r077_shrubs import check_shrubs
 from check_r077_forest_floor import check_forest_floor
 from check_r077_garden import check_garden
@@ -423,6 +424,12 @@ def main():
             print(forest_floor)
         clearings = [*district["town"]["clearings"], *district["cave"]["clearings"],
                      *report["scene"].get("hamlet", {}).get("clearings", [])]
+        water = (shapely.union_all(shapely.polygons(scene.triangles("Atlas water")[:, :, [0, 2]]))
+                 if report["scene"].get("riparianAlders") else None)
+        alders = check_alders(scene, report, region, obstacles, args.public, water=water, terrain=terrain["terrain"],
+                              clearings=[*clearings, *((site["x"], site["z"], site["radius"]) for site in report["sites"])])
+        if alders:
+            print(alders)
         shrubs = check_shrubs(scene, report, region, obstacles, args.public, clearings=clearings)
         if shrubs:
             print(shrubs)

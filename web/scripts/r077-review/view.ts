@@ -30,7 +30,7 @@ type HayMeadow = {
   walkFromRoad: Point[]; maxGradePercent: number;
 };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; shrubInstances?: number; treeInstances: number; understoryInstances: number; forestFloorInstances?: number; woodlandStands?: { removedStems: number }; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; riparianAlders?: { position: Point }[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; shrubInstances?: number; treeInstances: number; understoryInstances: number; forestFloorInstances?: number; woodlandStands?: { removedStems: number }; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -191,7 +191,10 @@ async function explore() {
   }
   if (patches.size) choices('Woodland patches', Array.from(patches, ([id, { shrub, roots }]) =>
     [roots.length + ' shrubs near ' + shrub.species, id]));
-  choices('Foliage', [['Grass verge', 'grass-verge'], ['Woodland track', 'woodland-track']]);
+  const alders = candidate.scene.riparianAlders ?? [];
+  const foliageViews: [string, string][] = [['Grass verge', 'grass-verge'], ['Woodland track', 'woodland-track']];
+  if (alders.length) foliageViews.push(['Streamside alders', 'riparian-alders']);
+  choices('Foliage', foliageViews);
   choices('Residents', people.map(({person}) => [person.name + ' · ' + person.role, person.id]));
   select.add(new Option('Spline detail', 'bend'));
   for (const site of candidate.sites) {
@@ -427,6 +430,19 @@ async function explore() {
       const { target, offset, height } = shrubCamera(shrubNode, region, towardRoad, camera);
       place(target, offset);
       status.textContent = shrub.model + ' · ' + shrub.habitat + ' · ' + height.toFixed(2) + ' m tall';
+      active = undefined;
+      travel.disabled = true;
+      return;
+    }
+    if (select.value === 'riparian-alders' && alders.length) {
+      const positions = alders.map(({ position }) => new Vector3(...position));
+      const groups = positions.map(root => positions.filter(other => root.distanceToSquared(other) <= 16 ** 2));
+      const grove = groups.reduce((largest, group) => group.length > largest.length ? group : largest);
+      const target = new Box3().setFromPoints(grove).getCenter(new Vector3());
+      const towardRoad = new Vector3(...nearestRoad(target)).sub(target).setY(0).normalize();
+      target.y += 4;
+      place(target, towardRoad.multiplyScalar(24).add(new Vector3(0, 7, 0)));
+      status.textContent = `${alders.length.toLocaleString()} alders on dry banks across the district`;
       active = undefined;
       travel.disabled = true;
       return;

@@ -81,7 +81,7 @@
       {
         "id": "growth",
         "kind": "r077.growth",
-        "label": "Grow oak and beech",
+        "label": "Grow broadleaf trees",
         "x": 24,
         "y": 268,
         "inputs": [
@@ -117,7 +117,8 @@
         ],
         "data": {
           "seedOffset": 0,
-          "branchAngleMultiplier": 1
+          "branchAngleMultiplier": 1,
+          "includeAlders": true
         }
       },
       {
@@ -380,6 +381,7 @@
         "data": {
           "woodlandDensity": 100,
           "standVariation": 100,
+          "alderCover": 100,
           "settlementTreeBudget": 6,
           "shrubBudget": 160,
           "coniferShare": 25,

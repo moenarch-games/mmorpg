@@ -59,13 +59,14 @@ const kits = [
     recipe: data => ({ layers: { forest: { normalScale: data.forestNormalScale } } }) },
   { key: 'greyhaven-meadow.kit' },
   { key: 'greyhaven-old-growth.kit', mode: 'oldGrowthKit', script: 'build-greyhaven-old-growth.ts',
-    workspace: 'greyhaven-old-growth', args: [], release: 'greyhaven-old-growth' },
+    workspace: 'greyhaven-old-growth', args: () => [], release: 'greyhaven-old-growth' },
   { key: 'greyhaven-trees.kit', growthInput: 'growth', script: 'build-greyhaven-trees.ts',
-    workspace: 'greyhaven-trees', args: ['--simulated-only'],
+    workspace: 'greyhaven-trees',
+    args: value => value?.includeAlders ? ['--simulated-only', '--include-piece', 'alder'] : ['--simulated-only'],
     settings: value => ({ seedOffset: value.seedOffset, branchAngleMultiplier: value.branchAngleMultiplier,
       ...(value.crownShape && { crownShape: value.crownShape }) }) },
   { key: 'woodland-bushes.kit', growthInput: 'shrubGrowth', script: 'build-woodland-bushes.ts',
-    workspace: 'woodland-bushes', args: [], settings: value => ({ seedOffset: value.seedOffset, spreadMultiplier: value.spreadMultiplier }) },
+    workspace: 'woodland-bushes', args: () => [], settings: value => ({ seedOffset: value.seedOffset, spreadMultiplier: value.spreadMultiplier }) },
 ];
 
 const floorKit = 'outpost-floor.kit';
@@ -237,15 +238,20 @@ export async function prepareAssets(config, out, data, report, growth, shrubGrow
     if (selected.includes(kit)) {
       const bundle = join(out, 'assets', kit.key);
       const previous = reuse?.sources.get(kit.key);
-      const settings = kit.growthInput ? kit.settings(growthInputs[kit.growthInput]) : undefined;
+      const growthInput = growthInputs[kit.growthInput];
+      const settings = kit.growthInput ? kit.settings(growthInput) : undefined;
+      const buildArgs = kit.args?.(growthInput);
       const reusedGrowth = kit.growthInput && reuse?.assetInputs[kit.growthInput];
       const reusable = kit.growthInput
         ? reusedGrowth && isDeepStrictEqual(kit.settings(reusedGrowth), settings)
+          && isDeepStrictEqual(kit.args(reusedGrowth), buildArgs)
+          && isDeepStrictEqual(previous?.buildArgs ?? kit.args(), buildArgs)
         : previous && reuse?.assetParameters[kit.mode] === data[kit.mode]
           && (kit.release ? previous.recipe.release === kit.release : isDeepStrictEqual(kit.recipe(data), previous.recipe));
       if (previous && reusable) {
         sources[kit.key] = await stageReusedProduct(reuse, kit.key, bundle, dir, report);
         if (settings) await save(join(bundle, 'growth-settings.json'), settings);
+        if (buildArgs) sources[kit.key].buildArgs = buildArgs;
         continue;
       }
       report('Building ' + kit.key + ' with Asset Tooling');
@@ -257,7 +263,7 @@ export async function prepareAssets(config, out, data, report, growth, shrubGrow
         const workspace = join(config.out, '.asset-workspaces', kit.workspace);
         await mkdir(workspace, { recursive: true });
         await command(['flock', join(workspace, '.build.lock'), 'bun', join(import.meta.dir, 'grow-kit.mjs'),
-          config.assets, workspace, settingsFile, bundle, kit.script, kit.key, ...kit.args],
+          config.assets, workspace, settingsFile, bundle, kit.script, kit.key, ...buildArgs],
         { cwd: config.repo }, report);
       } else {
         await save(recipeFile, kit.recipe(data));
@@ -268,6 +274,7 @@ export async function prepareAssets(config, out, data, report, growth, shrubGrow
         } finally { await rm(tmp, { recursive: true, force: true }); }
       }
       built = await unpackProduct(bundle, kit.key, dir);
+      if (buildArgs) built.buildArgs = buildArgs;
     }
     sources[kit.key] = await verifySource(dir, kit.key, built);
   }

@@ -2209,6 +2209,8 @@ def main() -> int:
     s.add_argument("--woodland-density", type=woodland_density, default=100, help="canopy density percentage (0–150, 100 keeps the original population)")
     s.add_argument("--stand-variation", type=percentage, default=0,
                    help="variation in mixed woodland size and canopy openings (0–100)")
+    s.add_argument("--alder-cover", type=percentage, default=0,
+                   help="share of safe wet woodland bank stems to fit as alders (0–100)")
     s.add_argument("--grown-shrubs", action="store_true", help="use shrubs from the staged woodland bushes kit")
     s.add_argument("--settlement-tree-budget", type=settlement_tree_budget, default=0,
                    help="maximum additional grown broadleaves per occupied place with --grown-trees (0–16)")
