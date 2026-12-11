@@ -391,6 +391,8 @@ def publish_candidate(prepared, out, public, asset_tooling, vegetation_seed, mea
                 parameters["groundcover"]["woodlandGrassCover"] = grass_profile.woodland_cover
             if grass_profile.hillside_cover:
                 parameters["groundcover"]["hillsideGrassCover"] = grass_profile.hillside_cover
+            if grass_profile.ground_ecology:
+                parameters["groundcover"]["groundEcology"] = grass_profile.ground_ecology
         if conifer_share != 25:
             parameters["coniferShare"] = conifer_share
         if conifer_budget:
@@ -430,7 +432,7 @@ def build_candidate(args):
     out = artifact_destination(args.out)
     grass = GrassProfile(density=args.grass_density, mix=args.grass_mix, flowers_enabled=args.flowers_enabled,
                         patch_scale=args.grass_patch_scale, woodland_cover=args.woodland_grass_cover,
-                        hillside_cover=args.hillside_grass_cover)
+                        hillside_cover=args.hillside_grass_cover, ground_ecology=args.ground_ecology)
     prepared = prepare_candidate(args.seed, args.relief_amplitude, args.public, quarry_cut_depth=args.quarry_cut_depth)
     report = publish_candidate(prepared, out, args.public, args.asset_tooling, args.vegetation_seed, args.meadow_budget,
                                hamlet_size=args.hamlet_size, woodland_density=args.woodland_density, shrub_budget=args.shrub_budget,

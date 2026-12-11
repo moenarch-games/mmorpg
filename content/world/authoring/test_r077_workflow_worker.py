@@ -29,7 +29,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                  "coniferDetailBudget": 32, "broadleafDetailBudget": 128, "grownWoodlandCover": 75, "oldGrowthDetailReach": 220, "forestFloorBudget": 1200,
                  "houseRoof": "slate", "houseAttachment": "side-porch", "longhouseLength": "12m",
                  "houseEntry": "family", "houseFloor": "planks", "houseFoundation": "stepped", "furnishHouses": True,
-                 "furnitureSeed": 8372, "woodlandGrassCover": 80, "hillsideGrassCover": 75}
+                 "furnitureSeed": 8372, "woodlandGrassCover": 80, "hillsideGrassCover": 75, "groundEcology": 100}
         requests = [dress, layout, {**dress, "woodlandGrassCover": 101}, dress, {**layout, "reliefAmplitude": 9}, dress]
         response_lines = StringIO()
         with (patch("r077_workflow_worker.prepare_candidate", return_value=terrain) as prepare,
@@ -60,7 +60,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                                         fenced_yards=True, include_tower=True, include_hut=True,
                                         conifer_share=25, conifer_budget=32, broadleaf_budget=128,
                                         grown_woodland_cover=75, old_growth_detail_reach=220, fern_density=100, forest_floor_budget=1200,
-                                        grass_profile=GrassProfile(woodland_cover=80, hillside_cover=75))
+                                        grass_profile=GrassProfile(woodland_cover=80, hillside_cover=75, ground_ecology=100))
 
     def test_dress_defaults_grown_woodland_cover_and_rejects_invalid_values(self):
         args = SimpleNamespace(out=Path("protocol-artifacts"), public=Path("base-public"), asset_tooling=Path("asset-tooling"))

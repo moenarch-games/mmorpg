@@ -12,6 +12,8 @@ import numpy as np
 import shapely
 
 from r077_glb import Geometry, Scene
+from r077_canopy_cover import CanopyCover
+from r077_ground_ecology import GroundEcology
 from r077_parameters import DEFAULT_HAYSTACKS, DEFAULT_LONGHOUSE_LENGTH, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT
 from r077_surface import Surface
 from r077_tracks import TRACK_HALF_WIDTH, sample_hermite, track_taper
@@ -303,7 +305,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         wooded_paths = [*wooded_paths, meadow["path"]]
         wooded_clearings = [*wooded_clearings, *meadow_clearances(meadow)]
     hillsides_enabled = grass_profile is not None and grass_profile.hillside_cover > 0 and grass_profile.density > 0
-    if not hillsides_enabled:
+    ground_ecology = grass_profile.ground_ecology if grass_profile is not None else 0
+    if not (hillsides_enabled or ground_ecology):
         terrain_triangles = surface.add_terrain(scene, grid, [cave["terrainCutout"]], floors=floors)
     lane_samples = add_tracks(scene, surface, land["lanes"], land["connections"])
     if len(lane_samples):
@@ -324,9 +327,9 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         add_garden(scene, surface, garden, garden_bed_source)
     if meadow:
         add_meadow(scene, surface, meadow, haystack_source)
-    for line in [*town["streets"], cave["path"], cave.get("summitPath", [])]:
-        if line:
-            lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
+    walks = [line for line in [*town["streets"], cave["path"], cave.get("summitPath", [])] if line]
+    for line in walks:
+        lane_samples.extend(path_samples(np.asarray(line)[:, [0, 2]], 1.0))
     hamlet_paths_xz = [np.asarray(path)[:, [0, 2]] for path in hamlet_paths]
     shrub_radii = woodland_bush_radii(public) if enable_grown_shrubs else None
     shrub_specimens = [] if enable_grown_shrubs else None
@@ -340,7 +343,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     grass_needs_canopy = grass_profile and grass_profile.density and (
         grass_profile.woodland_cover or grass_profile.hillside_cover
     )
-    crown_batches = [] if grass_needs_canopy else None
+    crown_batches = [] if grass_needs_canopy or ground_ecology else None
     if forest_floor_budget:
         from r077_forest_floor import forest_floor_bounds
 
@@ -381,14 +384,26 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=wooded_clearings, extra_paths=wooded_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
     from r077_verges import add_verges
+    canopy = CanopyCover.from_woodland(public, crown_batches) if crown_batches is not None else None
     verges, field, grass, hillside_ground = add_verges(
         scene, surface, grid, land, seed, budget=meadow_budget, profile=grass_profile, public=public,
-        extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz, meadow=meadow, crown_batches=crown_batches,
+        extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz, meadow=meadow, canopy=canopy,
     )
-    if hillsides_enabled:
+    if hillsides_enabled or ground_ecology:
         # Assemble the distant grass surface from the same fitted sources as the blades.
+        ecology = None
+        if ground_ecology:
+            exclusions = [shapely.LineString(lane).buffer(TRACK_HALF_WIDTH) for lane in land["lanes"]]
+            paths = [np.asarray(walk)[:, [0, 2]] for walk in walks] + hamlet_paths_xz
+            exclusions.extend(shapely.LineString(path).buffer(1.5) for path in paths)
+            exclusions.extend(shapely.Point(x, z).buffer(radius)
+                              for x, z, radius in [*town["clearings"], *cave["clearings"], *hamlet_clearings])
+            if meadow_reservation is not None:
+                # The meadow supplies its own mown and standing surface treatments.
+                exclusions.append(meadow_reservation)
+            ecology = GroundEcology(surface, grid, canopy, exclusions, seed, ground_ecology / 100)
         terrain_triangles = surface.add_terrain(scene, grid, [cave["terrainCutout"]], floors=floors,
-                                               hillside_ground=hillside_ground)
+                                               hillside_ground=hillside_ground, ecology=ecology)
     (out / "grass-field.json").write_text(json.dumps(field, separators=(",", ":"), allow_nan=False) + "\n")
     kit = scene.compose(out / "region.glb", public, asset_tooling)
     clips = {}

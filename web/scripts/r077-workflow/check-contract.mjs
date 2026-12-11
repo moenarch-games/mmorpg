@@ -247,6 +247,9 @@ assert.throws(() => readR077NodeData('r077.groundcover', { woodlandGrassCover: 1
 assert.equal(readR077NodeData('r077.groundcover', {}).hillsideGrassCover, 0);
 assert.equal(readR077NodeData('r077.groundcover', { hillsideGrassCover: 75 }).hillsideGrassCover, 75);
 assert.throws(() => readR077NodeData('r077.groundcover', { hillsideGrassCover: 101 }), /Hillside grass cover/);
+assert.equal(readR077NodeData('r077.groundcover', {}).groundEcology, 0);
+assert.equal(readR077NodeData('r077.groundcover', { groundEcology: 100 }).groundEcology, 100);
+assert.throws(() => readR077NodeData('r077.groundcover', { groundEcology: 50.5 }), /Woodland ground blend/);
 assert.throws(() => compileWith(doc => {
   const edge = doc.edges.find(edge => edge.targetPortId === 'groundcover');
   edge.sourceNodeId = 'relief';

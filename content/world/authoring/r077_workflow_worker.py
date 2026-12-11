@@ -110,7 +110,8 @@ def serve(args, requests, responses):
                                                                      flowers_enabled=_include(request, "flowersEnabled"),
                                                                      patch_scale=request.get("grassPatchScale", 1.0),
                                                                      woodland_cover=request.get("woodlandGrassCover", 0),
-                                                                     hillside_cover=request.get("hillsideGrassCover", 0)))
+                                                                     hillside_cover=request.get("hillsideGrassCover", 0),
+                                                                     ground_ecology=request.get("groundEcology", 0)))
                 scene = result["scene"]
                 metrics = {**({"kitchenGarden": scene["kitchenGarden"]} if garden else {}),
                            **({"hayMeadow": scene["hayMeadow"]} if hay_meadow else {}),
