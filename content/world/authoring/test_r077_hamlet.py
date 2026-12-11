@@ -12,20 +12,28 @@ import numpy as np
 import shapely
 
 from r077_glb import Scene
-from check_r077_district import ReviewMesh
+from check_r077_district import ReviewMesh, VerticalHits
+from check_r077_floors import FloorTerrain, check_house_floor
+from check_r077_foundations import check_house_foundations
+from check_r077_hamlet import _check_workroom_enclosure, _workroom_geometry, check_workroom_access
 from r077_hamlet import MAX_GRADE, add_hamlet, export_houses, place_hamlet
-from r077_house import house_requests, plan_houses
+from r077_house import (FLOOR_TILE, WORKROOM_PREFIX, house_entrance_hinge, house_requests, plan_houses,
+                        primary_door)
 from r077_house_asset import replay_house
 from r077_surface import Surface
 
 
 REPO = Path(__file__).resolve().parents[3]
-PUBLIC = REPO / "web/public"
+PUBLIC = Path(environ.get("MMORPG_R077_TEST_PUBLIC", REPO / "web/public"))
 ASSET_TOOLING = Path(environ.get("MMORPG_ASSET_TOOLING", REPO.parent / "asset-tooling"))
 
 
 @unittest.skipUnless((ASSET_TOOLING / "scripts/build-outpost-house.ts").is_file(), "requires Asset Tooling's Outpost planner")
 class LonghouseBayTest(unittest.TestCase):
+    def test_workroom_requires_planks(self):
+        with self.assertRaisesRegex(ValueError, "timber planks"):
+            house_requests("mixed", 1402, 1, attachment="side-workroom")
+
     def test_longhouse_bays_resize_floor_and_roof_in_a_mixed_hamlet(self):
         requests = [house_requests("mixed", 1402, 2, attachment="side-porch", floor="planks",
                                    longhouse_length=length) for length in ("8m", "10m", "12m")]
@@ -161,6 +169,52 @@ class HamletTest(unittest.TestCase):
         recess = shapely.Polygon(entry["footprint"])
         self.assertTrue(full.buffer(1e-6).covers(recess))
         self.assertLess(shapely.Polygon(gabled["enclosedFootprint"]).intersection(recess).area, 1e-6)
+
+    @unittest.skipUnless((PUBLIC / FLOOR_TILE).is_file()
+                         and (ASSET_TOOLING / "scripts/compose-published-scene.ts").is_file(),
+                         "requires staged floor tiles and the Asset Tooling published composer")
+    def test_enclosed_workrooms_fit_and_are_reachable_in_the_exported_mesh(self):
+        options = dict(public=PUBLIC, asset_tooling=ASSET_TOOLING, house_floor="planks", house_entry="family",
+                       include_tower=False, include_hut=False)
+        baseline = place_hamlet(self.grid, self.land, self.surface, 2, **options)
+        hamlet = place_hamlet(self.grid, self.land, self.surface, 2, **options, house_attachment="side-workroom",
+                              house_foundation="stepped")
+        scene = Scene()
+        terrain = Surface(self.grid, np.zeros_like(self.grid["height"], dtype=int))
+        grid = {**self.grid, "slope": np.zeros_like(self.grid["height"])}
+        terrain.add_terrain(scene, grid, floors=[house["floor"] for house in hamlet["structures"]])
+        add_hamlet(scene, self.surface, hamlet)
+
+        with TemporaryDirectory() as output:
+            stage = Path(output)
+            scene.compose(stage / "region.glb", PUBLIC, ASSET_TOOLING)
+            exported = ReviewMesh(stage / "region.glb")
+            ground = exported.triangles("Atlas relief")
+            terrain_index = FloorTerrain(ground)
+            for original, house in zip(baseline["structures"], hamlet["structures"], strict=True):
+                name = house["node"]
+                self.assertEqual(primary_door(original["parts"]), primary_door(house["parts"]))
+                self.assertEqual(house["houseAttachment"], "side-workroom")
+                self.assertTrue(shapely.Polygon(house["enclosedFootprint"]).buffer(1e-8).covers(
+                    shapely.Polygon(house["workroom"]["footprint"])))
+                walls = np.asarray([part["position"][::2] for part in house["parts"]
+                                    if "foundation" in part["path"] and "chimney" not in part["path"]
+                                    and not part["name"].startswith(WORKROOM_PREFIX)])
+                hull, roof, wall_mesh, footings = _workroom_geometry(exported, house)
+                self.assertLess(hull.hausdorff_distance(shapely.Polygon(house["footprint"])), 0.025)
+                _check_workroom_enclosure(house, walls, roof, wall_mesh, footings, VerticalHits(ground), VerticalHits)
+                hinge = house_entrance_hinge(exported, name, house["parts"])
+                boards = check_house_floor(exported, house, hinge, walls, terrain_index, VerticalHits)
+                check_workroom_access(house, exported.triangles(name), boards)
+                self.assertEqual(check_house_foundations(exported, house, terrain_index), len(house["foundations"]))
+            downloads = export_houses(stage, hamlet, PUBLIC, ASSET_TOOLING)
+            recipe_path = stage / downloads[0]["recipe"]
+            recipe = json.loads(recipe_path.read_text())
+            self.assertEqual(recipe["attachment"], "side-workroom")
+            self.assertEqual(recipe["workroom"]["side"], hamlet["structures"][0]["workroom"]["side"])
+            replayed = stage / "replayed.glb"
+            self.assertEqual(replay_house(recipe_path, replayed, PUBLIC, ASSET_TOOLING),
+                             downloads[0]["sha256"][downloads[0]["glb"]])
 
     @unittest.skipUnless((ASSET_TOOLING / "scripts/compose-published-scene.ts").is_file(),
                          "requires the Asset Tooling published composer")

@@ -41,6 +41,7 @@ const longhouseLengths = [
 const houseAttachments = [
   { value: "none", label: "Main house only" },
   { value: "side-porch", label: "Covered work porch" },
+  { value: "side-workroom", label: "Enclosed side workroom" },
 ] as const;
 
 const houseFloors = [
@@ -823,6 +824,9 @@ const decoders: {
     if (!attachment) throw new RangeError("Choose a house footprint.");
     const floor = houseFloors.find(option => option.value === data.houseFloor);
     if (!floor) throw new RangeError("Choose an interior floor.");
+    if (attachment.value === "side-workroom" && floor.value !== "planks") {
+      throw new RangeError("Choose timber planks for the enclosed side workroom.");
+    }
     const furnishHouses = booleanValue(data.furnishHouses, "Furnish the houses");
     if (furnishHouses && floor.value !== "planks") {
       throw new RangeError("Choose timber planks to furnish the houses.");

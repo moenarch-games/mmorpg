@@ -20,6 +20,7 @@ from r077_house import (
     compose_house,
     door_open_angle,
     furnish_cottage,
+    house_entrance_hinge,
     house_parts,
     house_requests,
     plan_houses,
@@ -58,13 +59,16 @@ def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, hous
         raise ValueError("Stage Asset Tooling's outpost-floor.kit under buildings in the public directory for planked houses")
     for i, (lot, form, plan) in enumerate(zip(HOUSES, forms, planned), 1):
         parts, door, walls = house_parts(plan, open_angle)
-        if house_attachment == "side-porch" and i == 3:
+        if house_attachment != "none" and i == 3:
             # This lot shares the first house's side of the lane. Leave room
             # between the projecting roofs and fenced yards on that side.
             u, v, turn, join = lot
             lot = (u, v + 4, turn, join)
         layout = plan["plan"]
         floor = layout.get("floor")
+        workroom = layout.get("workroom")
+        if (workroom is not None) != (house_attachment == "side-workroom"):
+            raise ValueError("Outpost plan disagrees with the requested workroom")
         if (floor is not None) != (house_floor == "planks"):
             raise ValueError("Outpost plan disagrees with the requested floor")
         if floor:
@@ -75,28 +79,41 @@ def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, hous
                     or not board_outline.contains(shapely.Point(interior))):
                 raise ValueError("Outpost plan contains an invalid plank floor or doorway access")
             floor = {**floor, "threshold": [tx, ty, tz]}
+            keep_clear = None
+            if workroom:
+                room = shapely.box(*workroom["bounds"])
+                passage = np.asarray(workroom["passage"])[[0, 2]]
+                if not board_outline.buffer(-0.35).covers(shapely.Point(passage)):
+                    raise ValueError("Outpost plank floor leaves no continuous workroom passage")
+                centre = np.asarray(shapely.MultiPoint(walls).bounds).reshape(2, 2).mean(axis=0)
+                keep_clear = shapely.LineString([centre, passage, room.centroid])
             if furnish_houses:
-                parts = furnish_cottage(public, parts, floor, (furniture_seed or house_seed) + i, measured)
+                parts = furnish_cottage(public, parts, floor, (furniture_seed or house_seed) + i, measured,
+                                         keep_clear=keep_clear)
         entry = layout.get("entry")
+        enclosure = None
+        if entry or workroom:
+            ring = shapely.Polygon(layout["footprint"]["enclosedOutline"])
+            if not ring.is_valid:
+                raise ValueError("Invalid enclosed wall outline in Outpost plan")
+            enclosure = np.asarray(ring.exterior.coords)[:-1]
         if entry:
             opening = shapely.box(entry["left"], entry["threshold"][2], entry["right"], entry["facadeZ"])
-            enclosure = shapely.Polygon(layout["footprint"]["enclosedOutline"])
-            if not enclosure.is_valid:
-                raise ValueError("Invalid enclosed wall outline in recessed Outpost plan")
-            entry = {**entry, "footprint": np.asarray(opening.exterior.coords)[:-1],
-                     "enclosure": np.asarray(enclosure.exterior.coords)[:-1]}
-        plans.append((f"house-{i:02}", "house", lot, [1, 1, 1], parts, door, form, walls, entry, floor))
+            entry = {**entry, "footprint": np.asarray(opening.exterior.coords)[:-1]}
+        plans.append((f"house-{i:02}", "house", lot, [1, 1, 1], parts, door, form, walls, entry, floor,
+                      workroom, enclosure))
     if include_hut:
         templates = json.loads(OUTPOST_RECIPES.read_text())["templates"]
         parts = [{"path": path, "name": name, "position": position, "yaw": angle}
                  for path, name, position, angle in _building_parts("smithy", templates)]
         plans.append(("hut-01", "hut", (8.5, 24, -pi / 2, 3), [0.72, 0.8, 0.61], parts,
-                      (0, 2.31), None, None, None, None))
+                      (0, 2.31), None, None, None, None, None, None))
     if include_tower:
         plans.append(("tower-01", "tower", (0, 35, pi, 4), [0.53, 0.43, 0.53],
-                      [{"path": TOWER, "position": [0, 0, 0], "yaw": 0}], (0, 3.7), None, None, None, None))
-    for key, kind, site, scale, parts, door, form, walls, entry, floor in plans:
-        body, outline, supports, porch_cover, porch_eaves = measure_parts(public, parts, scale, measured)
+                      [{"path": TOWER, "position": [0, 0, 0], "yaw": 0}], (0, 3.7), None, None, None, None, None, None))
+    for key, kind, site, scale, parts, door, form, walls, entry, floor, workroom, enclosure in plans:
+        attachment = house_attachment if kind == "house" else "none"
+        body, outline, supports, cover, eaves = measure_parts(public, parts, scale, measured, attachment)
         footprint = np.asarray(outline.exterior.coords)[:-1]
         if kind == "tower":
             # The tower walk ends just beyond the battered base.
@@ -107,11 +124,16 @@ def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, hous
             bed = np.r_[_spaced(wall_ring, 0.7), np.asarray(body.exterior.coords)[:-1], [[0, 0]]]
         else:
             bed = footprint
-        yield key, kind, site, scale, parts, door, form, footprint, bed, supports, porch_cover, porch_eaves, entry, floor
+        if workroom:
+            room = shapely.box(*workroom["bounds"])
+            bed = np.r_[bed, _spaced(np.asarray(room.exterior.coords), 0.7), [room.centroid.coords[0]]]
+        yield (key, kind, site, scale, parts, door, form, footprint, bed, supports, cover, eaves, entry, floor,
+               attachment, workroom, enclosure)
 
 
 def _lots(origin, yaw, surface, plans, *, stepped=False):
-    for key, kind, (u, v, turn, join), scale, parts, door, form, outline, bed, supports, porch_cover, porch_eaves, entry, floor in plans:
+    for (key, kind, (u, v, turn, join), scale, parts, door, form, outline, bed, supports, cover, eaves, entry, floor,
+         attachment, workroom, enclosure) in plans:
         x, z = _world(*origin, yaw, (u, v))
         facing = yaw + turn
         footprint = _world(x, z, facing, outline)
@@ -141,19 +163,32 @@ def _lots(origin, yaw, surface, plans, *, stepped=False):
             support_height = _height(surface, _world(x, z, facing, support_plan[:, :2]))
             if not stepped and np.any(support_height < spot[1] + support_plan[:, 2] + 0.03):
                 return
-            cover_samples = np.r_[_spaced(porch_cover, .65), [shapely.Polygon(porch_cover).centroid.coords[0]]]
-            cover_height = _height(surface, _world(x, z, facing, cover_samples))
-            if np.max(cover_height) > spot[1] + porch_eaves - 2.0:
-                return
+            if attachment == "side-porch":
+                cover_samples = np.r_[_spaced(cover, .65), [shapely.Polygon(cover).centroid.coords[0]]]
+                cover_height = _height(surface, _world(x, z, facing, cover_samples))
+                if np.max(cover_height) > spot[1] + eaves - 2.0:
+                    return
         record = {"id": key, "kind": kind, "node": f"Hamlet {key}", "position": spot, "yaw": facing,
                   "footprint": footprint.tolist(), "approach": approach, "scale": scale}
         if kind != "tower":
             record["parts"] = parts
         if form:
             record["houseForm"] = form
-        if supports:
-            record["houseAttachment"] = "side-porch"
-            record["porchFootprint"] = _world(x, z, facing, porch_cover[:-1]).tolist()
+        if attachment != "none":
+            record["houseAttachment"] = attachment
+        if attachment == "side-porch":
+            record["porchFootprint"] = _world(x, z, facing, cover[:-1]).tolist()
+        if workroom:
+            px, py, pz = workroom["passage"]
+            passage_x, passage_z = _world(x, z, facing, (px, pz))
+            room = shapely.box(*workroom["bounds"])
+            record["workroom"] = {"side": workroom["side"],
+                                  "footprint": _world(x, z, facing, np.asarray(room.exterior.coords)[:-1]).tolist(),
+                                  "passage": [float(passage_x), spot[1] + py, float(passage_z)],
+                                  "eaveElevation": spot[1] + workroom["eaveHeight"],
+                                  "ridgeElevation": spot[1] + workroom["ridgeHeight"]}
+        if enclosure is not None:
+            record["enclosedFootprint"] = _world(x, z, facing, enclosure).tolist()
         branch = (walk_up, apron) if kind != "tower" else (apron,)
         if entry:
             mouth_x, _, mouth_z = entry["outerThreshold"]
@@ -163,7 +198,6 @@ def _lots(origin, yaw, surface, plans, *, stepped=False):
             record["entry"] = {"mouth": _position(surface, mouth),
                                "threshold": [float(apron[0]), spot[1] + entry["threshold"][1], float(apron[1])],
                                "footprint": _world(x, z, facing, entry["footprint"]).tolist(), "depth": entry["depth"]}
-            record["enclosedFootprint"] = _world(x, z, facing, entry["enclosure"]).tolist()
         if floor:
             elevation = spot[1] + floor["top"] * scale[1]
             tx, ty, tz = floor["threshold"]
@@ -391,7 +425,7 @@ def export_houses(stage, hamlet, public, asset_tooling):
         if (local_triangles.shape != regional_triangles.shape
                 or not np.allclose(local_triangles, regional_triangles, atol=0.00025, rtol=0)):
             raise ValueError(f"{model} geometry disagrees with the fitted regional house")
-        hinge, = local_scene.anchors(name, "door.hinge")
+        hinge = house_entrance_hinge(local_scene, name, item["parts"])
         approach = _local(item["approach"], item["position"], item["yaw"])
         data = {"schema": HOUSE_RECIPE_SCHEMA, "id": item["id"], "form": item["houseForm"],
                 **({"attachment": item["houseAttachment"]} if "houseAttachment" in item else {}),
@@ -403,6 +437,15 @@ def export_houses(stage, hamlet, public, asset_tooling):
                              "leaf": "open-inward"},
                 "parts": item["parts"], "sources": receipt["assets"],
                 "model": {"file": model, "sha256": receipt["sha256"]}}
+        if workroom := item.get("workroom"):
+            x, y, z = item["position"]
+            plan = np.asarray(workroom["footprint"])
+            bounds = shapely.Polygon(_local(np.c_[plan[:, 0], np.full(len(plan), y), plan[:, 1]],
+                                            [x, y, z], item["yaw"])[:, [0, 2]]).bounds
+            data["workroom"] = {"side": workroom["side"], "bounds": np.round(bounds, 8).tolist(),
+                                "passage": _local(workroom["passage"], item["position"], item["yaw"]).round(8).tolist(),
+                                "eaveHeight": round(workroom["eaveElevation"] - y, 8),
+                                "ridgeHeight": round(workroom["ridgeElevation"] - y, 8)}
         recipe_text = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
         (stage / recipe).write_text(recipe_text, encoding="utf-8", newline="\n")
         outputs.append({"id": item["id"], "form": item["houseForm"], "glb": model, "recipe": recipe,

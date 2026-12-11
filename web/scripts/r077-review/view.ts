@@ -1,5 +1,5 @@
 import { cameraFragment, readCameraFragment } from './camera-bookmark';
-import { entranceCamera, exteriorCamera, interiorCamera } from './house-camera';
+import { entranceCamera, exteriorCamera, interiorCamera, workroomCamera } from './house-camera';
 import { drawHousePlan, type HouseSite } from './house-plan';
 import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
@@ -163,7 +163,11 @@ async function explore() {
   const interiors = new Map([...entrances.values()].filter(({ building }) => building.floor?.material === 'planks')
     .map(entry => ['interior-' + entry.building.id, entry] as const));
   if (interiors.size) choices('House interiors', [...interiors].map(([id, entry]) => [entry.label + ' interior', id]));
-  const selectedBuilding = () => buildings.get(select.value) ?? entrances.get(select.value) ?? interiors.get(select.value);
+  const workrooms = new Map([...interiors.values()].filter(({ building }) => building.workroom)
+    .map(entry => ['workroom-' + entry.building.id, entry] as const));
+  if (workrooms.size) choices('Side workrooms', [...workrooms].map(([id, entry]) => [entry.label + ' workroom', id]));
+  const selectedBuilding = () => buildings.get(select.value) ?? entrances.get(select.value)
+    ?? interiors.get(select.value) ?? workrooms.get(select.value);
   const stand = new Map<string, GrownTree>((candidate.scene.grownTrees ?? []).filter(tree => tree.inspectionStand)
     .map(tree => ['grown-' + tree.model.split('.').at(-1), tree] as const));
   if (stand.size) {
@@ -231,6 +235,7 @@ async function explore() {
     const deepest = drawHousePlan(document.querySelector<HTMLCanvasElement>('#house-plan-canvas')!, site);
     document.getElementById('house-plan-key')!.textContent = (site.porchFootprint?.length ? 'Ochre shows the covered porch. ' : '')
       + (site.floor ? 'The pale timber area shows the fitted boards. ' : '')
+      + (site.workroom ? 'The gap in the side partition shows the workroom passage. ' : '')
       + (site.entry ? 'Blue shows the covered entrance recess. ' : '')
       + (deepest ? 'Purple dots show deeper stone footings, up to ' + deepest.toFixed(1) + ' m. ' : '')
       + 'The dashed walk connects the road (square) to the entrance approach (dot).';
@@ -504,7 +509,11 @@ async function explore() {
     const hamletView = selectedBuilding();
     if (hamletView) {
       const { building, route, label } = hamletView;
-      if (interiors.has(select.value) && building.floor) {
+      if (workrooms.has(select.value) && building.workroom && building.floor) {
+        const { target, offset } = workroomCamera(building.workroom, building.floor.elevation, building.yaw);
+        place(target, offset);
+        status.textContent = label + ' · side workroom seen from the passage';
+      } else if (interiors.has(select.value) && building.floor) {
         const { target, offset } = interiorCamera(building, building.floor);
         place(target, offset);
         const area = Math.abs(ShapeUtils.area(building.floor.outline.map(([x, z]) => new Vector2(x, z))));
@@ -514,10 +523,10 @@ async function explore() {
         place(target, offset);
         status.textContent = label + (building.entry ? ' · ' + building.entry.depth.toFixed(2) + ' m recessed entrance' : ' · flush entrance');
       } else {
-        const { target, offset, porch } = exteriorCamera(building, building.kind === 'tower');
+        const { target, offset, attachmentCenter } = exteriorCamera(building, building.kind === 'tower');
         const buildingNode = selectedSpecimen();
         place(target, buildingNode && !isolate.checked
-          ? buildingOffset(buildingNode, region, target, offset, new Vector3(...building.approach), porch)
+          ? buildingOffset(buildingNode, region, target, offset, new Vector3(...building.approach), attachmentCenter)
           : offset);
         status.textContent = label + ' · ' + Math.round(route.length) + ' m from the haul road';
       }

@@ -163,7 +163,15 @@ assert.equal(readR077NodeData('r077.hamlet', { houseRoof: 'slate' }).houseRoof, 
 assert.throws(() => readR077NodeData('r077.hamlet', { houseRoof: 'metal' }), /roof covering/);
 assert.equal(readR077NodeData('r077.hamlet', {}).houseAttachment, 'none');
 assert.equal(readR077NodeData('r077.hamlet', { houseAttachment: 'side-porch' }).houseAttachment, 'side-porch');
+assert.equal(readR077NodeData('r077.hamlet', { houseAttachment: 'side-workroom', houseFloor: 'planks' }).houseAttachment, 'side-workroom');
+assert.throws(() => readR077NodeData('r077.hamlet', { houseAttachment: 'side-workroom' }), /timber planks/);
 assert.throws(() => readR077NodeData('r077.hamlet', { houseAttachment: 'annex' }), /house footprint/);
+const withWorkroom = compileWith(doc => {
+  const hamlet = doc.nodes.find(node => node.kind === 'r077.hamlet');
+  hamlet.data.houseAttachment = 'side-workroom';
+  hamlet.data.houseFloor = 'planks';
+});
+assert.equal(withWorkroom.graph.nodes.find(node => node.kind === 'r077.hamlet').data.houseAttachment, 'side-workroom');
 assert.equal(readR077NodeData('r077.viewer', {}).shingleVariation, 0.6);
 assert.equal(readR077NodeData('r077.viewer', { shingleVariation: 0 }).shingleVariation, 0);
 assert.throws(() => readR077NodeData('r077.viewer', { shingleVariation: 1.01 }), /Shingle variation/);

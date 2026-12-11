@@ -47,7 +47,7 @@ def _polygons(geometry):
     return tuple(part for part in geometry.geoms if part.geom_type == "Polygon")
 
 
-def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed, *, open_leaf=None):
+def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed, *, open_leaf=None, keep_clear=None):
     """Return placements with an accessible target for each prop or raise ValueError."""
     if room.is_empty or not room.is_valid:
         raise ValueError("Expected a valid cottage floor polygon")
@@ -81,7 +81,8 @@ def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed
     def place(asset, x, z, turn):
         hull = affinity.translate(rotated[asset][turn], x, z)
         if (not prop_room.covers(hull) or hull.intersects(door_sweep)
-                or hull.distance(central_walk) <= BODY_RADIUS):
+                or hull.distance(central_walk) <= BODY_RADIUS
+                or (keep_clear is not None and hull.distance(keep_clear) <= BODY_RADIUS)):
             return None
         left, back, right, front = hull.bounds
         access = (Point(x, front + ACCESS_OFFSET), Point(right + ACCESS_OFFSET, z),
