@@ -3,11 +3,13 @@
 import unittest
 
 import numpy as np
+import shapely
 
 from check_r077_district import VerticalHits
 from check_r077_floors import FloorTerrain
 from check_r077_foundations import check_foundation_contact
-from check_r077_hamlet import _check_porch_contacts, check_access, check_house_geometry, check_recessed_entry
+from check_r077_hamlet import (_check_porch_contacts, check_access, check_house_geometry, check_recessed_entry,
+                                check_workroom_access)
 
 
 class HamletWalkChecks(unittest.TestCase):
@@ -143,3 +145,36 @@ class RecessedEntryChecks(unittest.TestCase):
             self.check_recess(self.sides)
         with self.assertRaisesRegex(ValueError, "lacks a supported walking surface"):
             self.check_recess(self.roof, self.sides, floor=self.floor + [0, 0, 2])
+
+
+class WorkroomTraversalChecks(unittest.TestCase):
+    def setUp(self):
+        main = shapely.box(-2, -2, 1.68, 2)
+        room = shapely.box(2, -2, 4.68, 1.68)
+        self.neck = shapely.box(1.68, -1.6, 2, -0.4)
+        self.floor = main.union(room).union(self.neck)
+        self.item = {"node": "Test", "yaw": 0, "floor": {"threshold": [0, 0, 2.12], "elevation": 0.02},
+                     "workroom": {"footprint": list(shapely.box(2, -2.32, 5, 2).exterior.coords)}}
+        self.walls = np.concatenate([self.partition(-2, -1.6), self.partition(-0.4, 2)])
+
+    @staticmethod
+    def partition(start, end, bottom=0, top=2.7):
+        a, b, c, d = [2, bottom, start], [2, top, start], [2, top, end], [2, bottom, end]
+        return np.array([[a, b, c], [a, c, d]])
+
+    def test_reaches_room_across_planked_opening(self):
+        check_workroom_access(self.item, self.walls, self.floor)
+
+    def test_rejects_vertical_wall_across_portal(self):
+        blocked = np.concatenate([self.walls, self.partition(-1.6, -0.4)])
+        with self.assertRaisesRegex(ValueError, "cannot reach the workroom"):
+            check_workroom_access(self.item, blocked, self.floor)
+
+    def test_rejects_header_below_standing_clearance(self):
+        blocked = np.concatenate([self.walls, self.partition(-1.6, -0.4, bottom=1.85)])
+        with self.assertRaisesRegex(ValueError, "cannot reach the workroom"):
+            check_workroom_access(self.item, blocked, self.floor)
+
+    def test_rejects_detached_room_floor(self):
+        with self.assertRaisesRegex(ValueError, "cannot reach the workroom"):
+            check_workroom_access(self.item, self.walls, self.floor.difference(self.neck))

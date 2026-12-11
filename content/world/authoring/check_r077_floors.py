@@ -54,6 +54,7 @@ def check_floor_geometry(name, outline, elevation, tiles, ground):
     boundary = outline.buffer(0.08).difference(outline)
     if boundary.difference(ground).area > 0.003:
         raise ValueError(f"{name} terrain cut extends outside the plank floor")
+    return actual
 
 
 def check_floor_seam(name, outline, elevation, terrain_triangles):
@@ -87,7 +88,7 @@ def check_house_floor(scene, item, hinge, local_walls, terrain, vertical_hits):
     if len(parts) != floor["tiles"]:
         raise ValueError(f"{name} floor receipt differs from the placed tile count")
     tiles = [np.concatenate(list(scene.triangle_parts(name, child=f"{name} / {part['name']}"))) for part in parts]
-    check_floor_geometry(name, outline, elevation, tiles, terrain.around(outline))
+    actual = check_floor_geometry(name, outline, elevation, tiles, terrain.around(outline))
     check_floor_seam(name, outline, elevation, terrain.near(outline))
 
     def local(points):
@@ -105,6 +106,14 @@ def check_house_floor(scene, item, hinge, local_walls, terrain, vertical_hits):
         returns = shapely.box(left - 0.28, rear - 0.04, right + 0.28, front)
         sill = shapely.box(left, rear - 0.32, right, front)
         expected = expected.difference(returns.union(sill))
+    if workroom := item.get("workroom"):
+        left, rear, right, front = shapely.Polygon(local(workroom["footprint"])).bounds
+        px, pz = local([np.asarray(workroom["passage"])[[0, 2]]])[0]
+        inset = floor["wallInset"]
+        # Keep earth below the partition and cut through it only at the door.
+        neck = shapely.box(px - inset, pz - 0.6, px + inset, pz + 0.6)
+        enclosed = shapely.box(left + inset, rear + inset, right - inset, front - inset)
+        expected = shapely.union_all([expected, neck, enclosed])
     if shapely.Polygon(local(floor["outline"])).symmetric_difference(expected).area > 0.008:
         raise ValueError(f"{name} floor cut does not match the measured enclosed room")
     if "porchFootprint" in item and outline.intersection(shapely.Polygon(item["porchFootprint"])).area > 0.002:
@@ -123,3 +132,5 @@ def check_house_floor(scene, item, hinge, local_walls, terrain, vertical_hits):
     close = [boards.at(approach + inward * distance) for distance in np.linspace(0.35, 0.85, 6)]
     if not any(np.any(abs(hits - approach[1]) <= 0.14) for hits in close):
         raise ValueError(f"{name} plank floor is not reachable immediately inside its threshold")
+    # Weld submillimetre float32 seams before using the actual tiles for traversal.
+    return actual.buffer(0.0003).buffer(-0.0003)

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Vector3 } from 'three';
-import { entranceCamera, interiorCamera } from './house-camera';
+import { entranceCamera, interiorCamera, workroomCamera } from './house-camera';
 import type { HouseSite } from './house-plan';
 
 test('a recessed threshold moves the target indoors while the eye stays on the lane side', () => {
@@ -29,4 +29,13 @@ test('the interior eye stands on the fitted floor and faces the threshold after 
   expect(eye.y).toBeCloseTo(5.64);
   expect(target.x).toBe(14);
   expect(target.z).toBe(12);
+});
+
+test('the workroom study stands at the passage and looks into the fitted room', () => {
+  const room: NonNullable<HouseSite['workroom']> = {
+    side: 'right', footprint: [[3, 10], [3, 7], [7, 7], [7, 10]], passage: [4, 8, 10],
+  };
+  const { target, offset } = workroomCamera(room, 8.02, Math.PI / 2);
+  expect(target.distanceTo(new Vector3(5, 9.12, 7.75))).toBeLessThan(1e-8);
+  expect(target.clone().add(offset).distanceTo(new Vector3(4, 9.64, 9.55))).toBeLessThan(1e-8);
 });

@@ -6,6 +6,8 @@ from math import cos, sin
 import numpy as np
 import shapely
 
+from r077_house import primary_door
+
 from r077_settlement_props import COTTAGE_FURNITURE, settlement_prop_model
 
 BODY_RADIUS = 0.35
@@ -18,10 +20,11 @@ def _route_clear(route, floor, obstacles):
             and all(hull.distance(route) >= BODY_RADIUS - 0.001 for hull in obstacles))
 
 
-def check_room_access(floor, threshold, inward, obstacles, targets):
+def check_room_access(floor, threshold, inward, obstacles, targets, *, centre=None):
     """Prove body-width lattice paths from the entrance to the centre and each access point."""
     threshold = np.asarray(threshold)
-    centre = shapely.Point(np.asarray(floor.bounds).reshape(2, 2).mean(axis=0))
+    if centre is None:
+        centre = shapely.Point(np.asarray(floor.bounds).reshape(2, 2).mean(axis=0))
     entry = next((point for depth in np.linspace(0, .71, 72)
                   if _route_clear(point := shapely.Point(threshold + np.asarray(inward) * depth), floor, obstacles)), None)
     if entry is None:
@@ -86,7 +89,7 @@ def check_house_furniture(scene, item, hinge):
     def geometry(part):
         return np.concatenate(list(scene.triangle_parts(name, child=f"{name} / {part['name']}"))).reshape(-1, 3)
 
-    leaf, = [part for part in parts.values() if "/outpost.kit.door/" in part["path"]]
+    leaf = primary_door(parts.values())
     actual_door = geometry(leaf)[:, [0, 2]]
     hinge = np.asarray(hinge)[[0, 2]]
     radius = np.linalg.norm(actual_door - hinge, axis=1).max()

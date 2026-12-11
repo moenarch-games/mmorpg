@@ -17,12 +17,14 @@ from r077_town import _rotation, _world
 
 KIT = "buildings/outpost.kit"
 HOUSE_FORMS = ("cottage", "longhouse", "gabled")
-HOUSE_ATTACHMENTS = ("none", "side-porch")
+HOUSE_ATTACHMENTS = ("none", "side-porch", "side-workroom")
 HOUSE_ENTRIES = ("family", "flush", "recessed")
 HOUSE_FLOORS = ("earth", "planks")
 HOUSE_FOUNDATIONS = ("stock", "stepped")
 FLOOR_TILE = "buildings/outpost-floor.kit/scenes/outpost-floor.kit.tile/default.gltf"
 PORCH_PREFIX = "porch-"
+WORKROOM_PREFIX = "workroom-"
+ATTACHMENT_PREFIX = {"side-porch": PORCH_PREFIX, "side-workroom": WORKROOM_PREFIX}
 DEFAULT_HOUSE_SEED = 1402
 HOUSE_RECIPE_SCHEMA = "r077.house-recipe/v1"
 HOUSE_FRAME = {"units": "metres", "up": "+Y", "entranceFaces": "+Z", "yawUnits": "radians",
@@ -75,6 +77,8 @@ def house_requests(form, seed, size, roof="family", attachment="none", entry="fl
         raise ValueError(f"Unknown house attachment {attachment}")
     if floor not in HOUSE_FLOORS:
         raise ValueError(f"Unknown house floor {floor}")
+    if attachment == "side-workroom" and floor != "planks":
+        raise ValueError("Choose timber planks for the enclosed side workroom")
     length = longhouse_metres(longhouse_length)
     requests = []
     for i, family in enumerate(select_house_forms(form, seed, size), 1):
@@ -135,14 +139,14 @@ def house_parts(planned, open_angle):
         if key == "door":
             yaw += open_angle
         variant = "slate" if roof == "slate" and item["key"] in planned["roofParts"] else "default"
-        prefix = PORCH_PREFIX if item.get("attachment") == "side-porch" else ""
+        prefix = ATTACHMENT_PREFIX.get(item.get("attachment"), "")
         parts.append({"name": f"{prefix}{key}-{index + 1}", "path": f"{KIT}/scenes/{item['key']}/{variant}.gltf",
                       "position": item["translation"], "yaw": yaw,
                       **({"scale": item["scale"]} if "scale" in item else {})})
     for index, footing in enumerate(plan["foundations"]):
         x, y, z = footing["translation"]
         key = footing["module"] + "-050"
-        prefix = PORCH_PREFIX if footing.get("attachment") == "side-porch" else ""
+        prefix = ATTACHMENT_PREFIX.get(footing.get("attachment"), "")
         parts.append({"name": f"{prefix}footing-{index + 1}", "path": f"{KIT}/scenes/outpost.kit.{key}/default.gltf",
                       "position": [x, y, z], "yaw": footing["yawDegrees"] * pi / 180,
                       **({"scale": footing["scale"]} if "scale" in footing else {})})
@@ -172,13 +176,26 @@ def measure_part(public, source, cache):
     return cache[source]
 
 
-def furnish_cottage(public, parts, floor, seed, cache):
+def primary_door(parts):
+    leaf, = [part for part in parts if "/outpost.kit.door/" in part["path"]
+             and not part["name"].startswith(tuple(ATTACHMENT_PREFIX.values()))]
+    return leaf
+
+
+def house_entrance_hinge(scene, name, parts):
+    frame, = [part for part in parts if "/outpost.kit.wall-door/" in part["path"]
+              and not part["name"].startswith(tuple(ATTACHMENT_PREFIX.values()))]
+    hinge, = scene.anchors(name, "door.hinge", child=f"{name} / {frame['name']}")
+    return hinge
+
+
+def furnish_cottage(public, parts, floor, seed, cache, *, keep_clear=None):
     """Fit the reviewed cottage assets to the actual floor and structural openings."""
     from r077_furnish import fit_cottage_furniture
 
     sources = {kind: settlement_prop_model(kind, "rebuilt") for kind in COTTAGE_FURNITURE}
     measured = {kind: measure_part(public, path, cache) for kind, path in sources.items()}
-    leaf, = [part for part in parts if "/outpost.kit.door/" in part["path"]]
+    leaf = primary_door(parts)
     leaf_outline, _ = measure_part(public, leaf["path"], cache)
     leaf_radius = np.linalg.norm(np.asarray(leaf_outline.exterior.coords), axis=1).max()
     hinge = np.asarray(leaf["position"])[[0, 2]]
@@ -187,7 +204,7 @@ def furnish_cottage(public, parts, floor, seed, cache):
     windows = [np.asarray(part["position"])[[0, 2]] for part in parts if "/outpost.kit.wall-window/" in part["path"]]
     threshold = np.asarray(floor["threshold"])[[0, 2]]
     furniture = fit_cottage_furniture(shapely.Polygon(floor["outline"]), threshold, sweep, windows,
-                                      {kind: hull for kind, (hull, _) in measured.items()}, seed, open_leaf=open_leaf)
+                                      {kind: hull for kind, (hull, _) in measured.items()}, seed, open_leaf=open_leaf, keep_clear=keep_clear)
     fitted = []
     for row in furniture:
         kind = row["asset"]
@@ -198,30 +215,33 @@ def furnish_cottage(public, parts, floor, seed, cache):
     return [*parts, *fitted]
 
 
-def measure_parts(public, parts, scale, cache):
-    """Measure separate body and porch hulls plus the porch's supports and headroom."""
-    body, porch, roofs, footings, eaves = [], [], [], [], []
+def measure_parts(public, parts, scale, cache, attachment):
+    """Measure the main house and its attachment separately in the fitted frame."""
+    prefix = ATTACHMENT_PREFIX.get(attachment)
+    body, extension, roofs, footings, eaves = [], [], [], [], []
     for part in parts:
         hull, bottom = measure_part(public, part["path"], cache)
         x, y, z = part["position"]
         part_scale = np.asarray(part.get("scale", [1, 1, 1]))
         local = np.asarray(hull.exterior.coords) * part_scale[[0, 2]]
         points = _world(x, z, part["yaw"], local) * np.asarray(scale)[[0, 2]]
-        if part.get("name", "").startswith(PORCH_PREFIX):
-            porch.extend(points)
+        if attachment == "side-workroom" and (part["path"] == FLOOR_TILE or part["name"].startswith("furniture-")):
+            continue
+        if prefix and part["name"].startswith(prefix):
+            extension.extend(points)
             low = float((bottom * part_scale[1] + y) * scale[1])
-            if part["name"].startswith(f"{PORCH_PREFIX}footing-"):
+            if part["name"].startswith(f"{prefix}footing-"):
                 footings.extend((px, pz, low) for px, pz in points[:-1])
-            if part["name"].startswith(f"{PORCH_PREFIX}roof"):
+            if part["name"].startswith(f"{prefix}roof"):
                 roofs.extend(points)
                 eaves.append(low)
         else:
             body.extend(points)
     base = shapely.MultiPoint(body).convex_hull
-    if not porch:
+    if not prefix:
         return base, base, (), (), None
-    outline = base.union(shapely.MultiPoint(porch).convex_hull)
+    outline = base.union(shapely.MultiPoint(extension).convex_hull)
     if outline.geom_type != "Polygon" or outline.convex_hull.area - outline.area < 0.1 or not footings or not eaves:
-        raise ValueError("Outpost side porch lacks a joined, offset footprint or supported roof")
+        raise ValueError(f"Outpost {attachment} lacks a joined, offset footprint or supported roof")
     cover = shapely.MultiPoint(roofs).convex_hull
     return base, outline, footings, np.asarray(cover.exterior.coords), min(eaves)

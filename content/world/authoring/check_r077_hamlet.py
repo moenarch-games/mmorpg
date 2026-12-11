@@ -8,9 +8,10 @@ import shapely
 
 from check_r077_floors import FloorTerrain, check_house_floor
 from check_r077_foundations import check_house_foundations, same_footing_family
-from check_r077_furnish import COTTAGE_SCENES, check_house_furniture
-from r077_house import (DEFAULT_HOUSE_SEED, FLOOR_TILE, HOUSE_FOUNDATIONS, PORCH_PREFIX, door_open_angle, house_parts, house_requests,
-                        plan_houses, resolved_house_entry, select_house_forms)
+from check_r077_furnish import COTTAGE_SCENES, check_house_furniture, check_room_access
+from r077_house import (ATTACHMENT_PREFIX, DEFAULT_HOUSE_SEED, FLOOR_TILE, HOUSE_ATTACHMENTS, HOUSE_FOUNDATIONS,
+                        PORCH_PREFIX, WORKROOM_PREFIX, door_open_angle, house_entrance_hinge, house_parts, house_requests,
+                        plan_houses, primary_door, resolved_house_entry, select_house_forms)
 from r077_parameters import DEFAULT_LONGHOUSE_LENGTH, longhouse_metres
 
 
@@ -114,12 +115,12 @@ def check_recessed_entry(item, triangles, hinge, local_walls, walking_surface, v
             or not pad.buffer(0.01).covers(shapely.LineString(final_walk[:, [0, 2]]))):
         raise ValueError(f"{name} enclosed outline does not leave the entry recess open")
 
-    world_outline = np.asarray(item["enclosedFootprint"])
-    local_outline = _local(np.c_[world_outline[:, 0], np.full(len(world_outline), position[1]), world_outline[:, 1]],
-                           position, yaw)
     bounds = shapely.MultiPoint(local_walls).bounds
     opening = shapely.box(threshold[0] - 1, threshold[2], threshold[0] + 1, mouth[2])
-    if shapely.Polygon(local_outline[:, [0, 2]]).hausdorff_distance(shapely.box(*bounds).difference(opening)) > 0.025:
+    expected_enclosure = shapely.box(*bounds).difference(opening)
+    if workroom := item.get("workroom"):
+        expected_enclosure = expected_enclosure.union(_local_outline(item, workroom["footprint"]))
+    if _local_outline(item, item["enclosedFootprint"]).hausdorff_distance(expected_enclosure) > 0.025:
         raise ValueError(f"{name} enclosure disagrees with the verified wall modules")
 
     model = _local(triangles, position, yaw)
@@ -154,6 +155,13 @@ def check_recessed_entry(item, triangles, hinge, local_walls, walking_surface, v
                 crossings = forward.at([threshold[0] + lateral, 0, y - 0.8 + height])
                 if np.any((crossings > threshold[2] + 0.035) & (crossings < mouth[2] + 0.02)):
                     raise ValueError(f"{name} recess is blocked along the walking route")
+
+
+def _local_outline(item, outline):
+    x, z = np.asarray(outline).T
+    pos = item["position"]
+    local = _local(np.c_[x, np.full(len(x), pos[1]), z], pos, item["yaw"])
+    return shapely.set_precision(shapely.Polygon(local[:, [0, 2]]), 1e-8)
 
 
 def _check_house_parts(scene, root, item, expected):
@@ -242,6 +250,125 @@ def _porch_hull(scene, item, ground, walking_band, vertical_hits):
     return hull
 
 
+def _body_projection(triangles, floor_height):
+    """Project mesh slices through the standing body band, including vertical faces."""
+    low, high = floor_height + 0.025, floor_height + 1.95
+    height = triangles[:, :, 1]
+    near = (height.max(axis=1) > low) & (height.min(axis=1) < high)
+    vertices, height = triangles[near], height[near]
+    xz = vertices[:, :, [0, 2]]
+    inside = np.where(((height >= low) & (height <= high))[..., None], xz, np.nan)
+    next_height = np.roll(height, -1, axis=1)
+    next_xz = np.roll(xz, -1, axis=1)
+    crossings = [inside]
+    for plane in (low, high):
+        crosses = (height < plane) != (next_height < plane)
+        fraction = (plane - height) / np.where(crosses, next_height - height, 1)
+        crossings.append(np.where(crosses[..., None], xz + fraction[..., None] * (next_xz - xz), np.nan))
+    points = shapely.multipoints(shapely.points(np.concatenate(crossings, axis=1), handle_nan="skip"))
+    return shapely.union_all(shapely.convex_hull(points))
+
+
+def _workroom_geometry(scene, item):
+    name = item["node"]
+    body, extension, roofs, walls, footings = [], [], [], [], []
+    portals = 0
+    for part in item["parts"]:
+        label = part["name"]
+        if part["path"] == FLOOR_TILE or label.startswith("furniture-"):
+            continue
+        geometry = np.concatenate(list(scene.triangle_parts(name, child=f"{name} / {label}")))
+        if not label.startswith(WORKROOM_PREFIX):
+            body.append(geometry)
+            continue
+        extension.append(geometry)
+        if label.startswith(f"{WORKROOM_PREFIX}roof"):
+            roofs.append(geometry)
+        if label.startswith(f"{WORKROOM_PREFIX}footing-"):
+            footings.append(geometry)
+        if label.startswith((f"{WORKROOM_PREFIX}wall-", f"{WORKROOM_PREFIX}corner-")):
+            walls.append(geometry)
+        if label.startswith(f"{WORKROOM_PREFIX}wall-door-"):
+            portals += 1
+    if not roofs or not walls or not footings or portals != 1:
+        raise ValueError(f"{name} lacks workroom walls, roof, footings or its internal portal")
+    projection = _projection(np.concatenate(extension))
+    hull = _projection(np.concatenate(body)).union(projection)
+    if hull.geom_type != "Polygon" or hull.convex_hull.area - hull.area < 0.1:
+        raise ValueError(f"{name} workroom lacks a joined, offset footprint")
+    return hull, np.concatenate(roofs), np.concatenate(walls), footings
+
+
+def check_workroom_access(item, triangles, board_surface):
+    """Reach the side room across real planks with standing body clearance."""
+    name = item["node"]
+    floor = item["floor"]
+    centre = shapely.Polygon(item["workroom"]["footprint"]).centroid
+    yaw = item["yaw"]
+    threshold = np.asarray(floor["threshold"])[[0, 2]]
+    try:
+        obstacles = _body_projection(triangles, floor["elevation"])
+        check_room_access(board_surface, threshold, (-sin(yaw), -cos(yaw)), [obstacles], [], centre=centre)
+    except ValueError as error:
+        raise ValueError(f"{name} cannot reach the workroom from the front door: {error}") from error
+
+
+def _check_workroom_enclosure(item, local_walls, roof, walls, footings, ground, vertical_hits):
+    name = item["node"]
+    room = item["workroom"]
+    position, yaw = item["position"], item["yaw"]
+    footprint = _local_outline(item, room["footprint"])
+    left, rear, right, front = footprint.bounds
+    body = shapely.box(*shapely.MultiPoint(local_walls).bounds)
+    passage = _local(room["passage"], position, yaw)
+    side = room["side"]
+    joint = left if side == "right" else right
+    outer = right if side == "right" else left
+    if (side not in {"left", "right"} or not footprint.is_valid
+            or not np.allclose([right - left, front - rear], [3, 4], atol=0.025)
+            or abs(joint - body.bounds[2 if side == "right" else 0]) > 0.025
+            or abs(passage[0] - joint) > 0.025 or abs(passage[1]) > 0.025
+            or not rear + 0.6 < passage[2] < front - 0.6):
+        raise ValueError(f"{name} workroom receipt misses the shared side wall")
+    if item.get("houseEntry") != "recessed":
+        enclosed = _local_outline(item, item["enclosedFootprint"])
+        if enclosed.hausdorff_distance(body.union(footprint)) > 0.025:
+            raise ValueError(f"{name} enclosed outline misses its side workroom")
+    roof_local = _local(roof, position, yaw)
+    roof_hits = vertical_hits(roof_local)
+    roof_top = roof_local[:, :, 1].max()
+    # The ridge receipt describes the nominal roof before the thickness of the shingles.
+    if not -0.02 <= roof_top - (room["ridgeElevation"] - position[1]) <= 0.28:
+        raise ValueError(f"{name} workroom roof misses its ridge")
+    eave = room["eaveElevation"] - position[1]
+    if not 1.95 < eave < room["ridgeElevation"] - position[1] or not all(
+        np.any(abs(roof_hits.at([(left + right) / 2, 0, z]) - eave) < 0.045) for z in (rear, front)
+    ):
+        raise ValueError(f"{name} workroom roof misses its eaves")
+    for x in np.linspace(left + 0.18, right - 0.18, 8):
+        for z in np.linspace(rear + 0.18, front - 0.18, 10):
+            if not np.any(roof_hits.at([x, 0, z]) >= 1.97):
+                raise ValueError(f"{name} workroom roof leaves an uncovered interior")
+    wall_local = _local(walls, position, yaw)
+    sideways = vertical_hits(wall_local[..., [2, 0, 1]])
+    forward = vertical_hits(wall_local[..., [0, 2, 1]])
+    # Low rays cross the actual sill/wall band below the workroom's window.
+    for z in np.linspace(rear + 0.2, front - 0.2, 12):
+        if not np.any(abs(sideways.at([z, 0, 0.35]) - outer) < 0.35):
+            raise ValueError(f"{name} workroom has an open outer side")
+    for x in np.linspace(left + 0.16, right - 0.16, 10):
+        edges = forward.at([x, 0, 0.35])
+        if not all(np.any(abs(edges - z) < 0.35) for z in (rear, front)):
+            raise ValueError(f"{name} workroom has an open end wall")
+    for footing in footings:
+        foot = _projection(footing)
+        bottom = footing[:, :, 1].min()
+        for x, z in [*foot.exterior.coords, foot.centroid.coords[0]]:
+            hits = ground.at([x, 0, z])
+            if not len(hits) or max(hits) < bottom - 0.03:
+                raise ValueError(f"{name} workroom footing is suspended above ground")
+
+
 def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_tooling, public):
     hamlet = report["scene"].get("hamlet")
     parameters = report.get("parameters", {})
@@ -281,11 +408,14 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
         raise ValueError("Hamlet house entries disagree with the saved settlement plan")
     # The saved module list and actual triangles are sufficient for offline review.
     attachment = parameters.get("houseAttachment", "none")
-    if any(house.get("houseAttachment", "none") != attachment for house in houses):
+    if (attachment not in HOUSE_ATTACHMENTS or any(
+        house.get("houseAttachment", "none") != attachment or ("workroom" in house) != (attachment == "side-workroom")
+        for house in houses
+    )):
         raise ValueError("Hamlet house attachments disagree with the saved settlement plan")
     expected = {house["node"]: (house["parts"], None, np.asarray([
         [part["position"][0], part["position"][2]] for part in house["parts"]
-        if "foundation" in part["path"] and "chimney" not in part["path"] and not part["name"].startswith(PORCH_PREFIX)
+        if "foundation" in part["path"] and "chimney" not in part["path"] and not part["name"].startswith(tuple(ATTACHMENT_PREFIX.values()))
     ])) for house in houses}
     length = parameters.get("longhouseLength", DEFAULT_LONGHOUSE_LENGTH)
     metres = longhouse_metres(length)
@@ -303,9 +433,7 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
             angle = door_open_angle(public) if public else 0
             planned, _, _ = house_parts(plan, angle)
             if not public:
-                saved_leaf, = [part for part in house["parts"] if "/outpost.kit.door/" in part["path"]]
-                leaf, = [part for part in planned if "/outpost.kit.door/" in part["path"]]
-                leaf["yaw"] = saved_leaf["yaw"]
+                primary_door(planned)["yaw"] = primary_door(house["parts"])["yaw"]
             saved = [part for part in house["parts"] if part["path"] not in COTTAGE_SCENES.values()]
             if (len(planned) != len(saved) or any(
                 actual["name"] != wanted["name"]
@@ -317,6 +445,8 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                 for actual, wanted in zip(saved, planned)
             )):
                 raise ValueError(f"{house['node']} disagrees with the canonical Outpost plan")
+    if attachment == "side-workroom" and floor != "planks":
+        raise ValueError("Enclosed side workrooms require plank floors")
     grade = check_access(hamlet, tracks)
     walking_surface = vertical_hits(scene.triangles(hamlet["trackNode"]))
     support = walking_surface.support_error(hamlet["paths"])
@@ -339,16 +469,21 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     roots = {name for name in scene.nodes if name.startswith("Hamlet ")} - {hamlet["trackNode"]}
     if len(names) != len(objects) or roots != names:
         raise ValueError("Hamlet manifest disagrees with the exported object set")
-    atlas_ground = scene.triangles("Atlas relief") if attachment == "side-porch" or floor == "planks" or stepped else None
-    ground = vertical_hits(atlas_ground) if attachment == "side-porch" else None
+    atlas_ground = scene.triangles("Atlas relief") if attachment != "none" or floor == "planks" or stepped else None
+    ground = vertical_hits(atlas_ground) if attachment != "none" else None
     terrain_index = FloorTerrain(atlas_ground) if floor == "planks" or stepped else None
     foundation_count = 0
     furniture_count = 0
     for item in objects:
         name = item["node"]
         triangles = scene.triangles(name)
-        hull = (_porch_hull(scene, item, ground, walking_band, vertical_hits)
-                if item.get("houseAttachment") == "side-porch" else _projection(triangles))
+        item_attachment = item.get("houseAttachment")
+        if item_attachment == "side-porch":
+            hull = _porch_hull(scene, item, ground, walking_band, vertical_hits)
+        elif item_attachment == "side-workroom":
+            hull, room_roof, room_walls, room_footings = _workroom_geometry(scene, item)
+        else:
+            hull = _projection(triangles)
         if not region.covers(hull) or len(water.query(hull, predicate="intersects")):
             raise ValueError(f"{name} leaves dry ground")
         if not haul.disjoint(hull) or any(hull.intersects(other) for other in buildings):
@@ -362,22 +497,26 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
             root = scene.doc["nodes"][scene.nodes[name]]
             if dist(root.get("translation", [0, 0, 0]), item["position"]) > 0.025:
                 raise ValueError(f"{name} disagrees with its saved position")
-            if item["kind"] in {"house", "hut"}:
+            if item["kind"] == "hut":
                 hinges = scene.anchors(name, "door.hinge")
                 if len(hinges) != 1 or dist(hinges[0], item["approach"]) > 2.0:
                     raise ValueError(f"{name} path misses the authored doorway")
-                if item["kind"] == "house":
-                    parts, _, walls = expected[name]
-                    _check_house_parts(scene, root, item, parts)
-                    check_house_geometry(item, triangles, hinges[0], walls, vertical_hits)
-                    if floor == "planks":
-                        check_house_floor(scene, item, hinges[0], walls, terrain_index, vertical_hits)
-                    if stepped:
-                        foundation_count += check_house_foundations(scene, item, terrain_index)
-                    if furnished:
-                        furniture_count += check_house_furniture(scene, item, hinges[0])
-                    if item.get("houseEntry") == "recessed":
-                        check_recessed_entry(item, triangles, hinges[0], walls, walking_surface, vertical_hits)
+            if item["kind"] == "house":
+                parts, _, walls = expected[name]
+                _check_house_parts(scene, root, item, parts)
+                hinge = house_entrance_hinge(scene, name, parts)
+                check_house_geometry(item, triangles, hinge, walls, vertical_hits)
+                if floor == "planks":
+                    board_surface = check_house_floor(scene, item, hinge, walls, terrain_index, vertical_hits)
+                if item_attachment == "side-workroom":
+                    _check_workroom_enclosure(item, walls, room_roof, room_walls, room_footings, ground, vertical_hits)
+                    check_workroom_access(item, triangles, board_surface)
+                if stepped:
+                    foundation_count += check_house_foundations(scene, item, terrain_index)
+                if furnished:
+                    furniture_count += check_house_furniture(scene, item, hinge)
+                if item.get("houseEntry") == "recessed":
+                    check_recessed_entry(item, triangles, hinge, walls, walking_surface, vertical_hits)
             for route in hamlet["paths"]:
                 if route[-1] != item["approach"]:
                     walk = shapely.LineString([(x, z) for x, _, z in route]).buffer(0.35)
@@ -387,7 +526,11 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     entries = f" Verified the covered metre to each of {recesses} inset thresholds." if recesses > 1 else (
         " Verified the covered metre to the inset threshold." if recesses else "")
     floors = f" Verified {len(houses)} plank floor meshes and their terrain openings." if floor == "planks" else ""
+    workrooms = ""
+    if attachment == "side-workroom":
+        rooms = "one enclosed side workroom" if len(houses) == 1 else f"{len(houses)} enclosed side workrooms"
+        workrooms = f" Verified access to {rooms}."
     foundations = f" Verified terrain contact for {foundation_count} stepped stone footings." if stepped else ""
     furniture = f" Verified floor contact and reachable use points for {furniture_count} cottage furnishings." if furnished else ""
     return (f"Checked {len(structures)} roadside structures and {len(hamlet['fences'])} fence sections. "
-            f"Connected approaches reach a {grade:.2f}% maximum grade." + entries + floors + foundations + furniture)
+            f"Connected approaches reach a {grade:.2f}% maximum grade." + entries + floors + workrooms + foundations + furniture)

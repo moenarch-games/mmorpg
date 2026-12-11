@@ -177,13 +177,17 @@ class ReviewMesh:
         for i in range(len(next(iter(fields.values())))):
             yield self._transform({kind: values[i] for kind, values in fields.items()})
 
-    def triangle_parts(self, name, *, child=None):
+    def _model_branch(self, name, child):
         branch = self._named_branch(name)
-        if child is not None:
-            root, transform = next(branch)
-            matches = [i for i in root.get("children", []) if self.doc["nodes"][i].get("name") == child]
-            require(len(matches) == 1, f"GLB {name} has no unique child {child}")
-            branch = self._branch(matches[0], transform)
+        if child is None:
+            return branch
+        root, transform = next(branch)
+        matches = [i for i in root.get("children", []) if self.doc["nodes"][i].get("name") == child]
+        require(len(matches) == 1, f"GLB {name} has no unique child {child}")
+        return self._branch(matches[0], transform)
+
+    def triangle_parts(self, name, *, child=None):
+        branch = self._model_branch(name, child)
         for node, transform in branch:
             if "mesh" not in node:
                 continue
@@ -201,8 +205,8 @@ class ReviewMesh:
         require(parts, f"GLB node {name} has no geometry")
         return np.concatenate(parts)
 
-    def anchors(self, building, name):
-        return [transform[:3, 3] for node, transform in self._named_branch(building) if node.get("name") == name]
+    def anchors(self, building, name, *, child=None):
+        return [transform[:3, 3] for node, transform in self._model_branch(building, child) if node.get("name") == name]
 
 
 class VerticalHits:

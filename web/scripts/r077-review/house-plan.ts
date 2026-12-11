@@ -6,6 +6,7 @@ export type HouseSite = {
   yaw: number;
   footprint: XZ[];
   porchFootprint?: XZ[];
+  workroom?: { side: 'left' | 'right'; footprint: XZ[]; passage: Point };
   enclosedFootprint?: XZ[];
   entry?: { mouth: Point; threshold: Point; footprint: XZ[]; depth: number };
   floor?: { material: 'planks'; elevation: number; threshold: Point; outline: XZ[] };
@@ -32,6 +33,8 @@ export function housePlan(site: HouseSite) {
   return {
     footprint: site.footprint.map(local),
     porch: site.porchFootprint?.map(local) ?? [],
+    workroom: site.workroom?.footprint.map(local) ?? [],
+    workroomPassage: site.workroom ? local([site.workroom.passage[0], site.workroom.passage[2]]) : undefined,
     floor: site.floor?.outline.map(local) ?? [],
     enclosed: site.enclosedFootprint?.map(local) ?? [],
     recess: site.entry?.footprint.map(local) ?? [],
@@ -44,7 +47,7 @@ export function housePlan(site: HouseSite) {
 export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const { footprint, enclosed, floor, porch, recess, walk, approach, deepFootings } = housePlan(site);
+  const { footprint, enclosed, floor, porch, recess, walk, approach, deepFootings, workroom, workroomPassage } = housePlan(site);
   const points = [...footprint, ...walk, approach];
   const xs = points.map(p => p[0]), zs = points.map(p => p[1]);
   const x = Math.min(...xs), z = Math.min(...zs);
@@ -70,6 +73,19 @@ export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
   shape(footprint, enclosed.length ? '#e5e5d7' : '#c2c9b8', '#475a4c');
   shape(enclosed, '#c2c9b8', '#475a4c');
   shape(floor, '#f2dbac', '#8e7456');
+  if (workroomPassage && workroom.length) {
+    const [wall, door] = workroomPassage;
+    const back = Math.min(...workroom.map((point) => point[1]));
+    const front = Math.max(...workroom.map((point) => point[1]));
+    ctx.beginPath();
+    ctx.moveTo(...xy([wall, back]));
+    ctx.lineTo(...xy([wall, door - .6]));
+    ctx.moveTo(...xy([wall, door + .6]));
+    ctx.lineTo(...xy([wall, front]));
+    ctx.strokeStyle = '#475a4c';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
   shape(recess, '#a7c7cb', '#355b64');
   shape(porch, '#d7a367', '#724c27');
   ctx.fillStyle = '#735580';

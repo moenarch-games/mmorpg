@@ -31,6 +31,17 @@ export function interiorCamera(site: HouseSite, floor: NonNullable<HouseSite['fl
   return { target: door, offset: eye.sub(door) };
 }
 
+export function workroomCamera(workroom: NonNullable<HouseSite['workroom']>, elevation: number, yaw: number) {
+  const outward = new Vector3(Math.cos(yaw), 0, -Math.sin(yaw))
+    .multiplyScalar(workroom.side === 'right' ? 1 : -1);
+  const eye = new Vector3(...workroom.passage).addScaledVector(outward, .45);
+  eye.y = elevation + 1.62;
+  const target = new Box3().setFromPoints(workroom.footprint.map(([x, z]) => new Vector3(x, elevation + 1.10, z)))
+    .getCenter(new Vector3());
+  target.addScaledVector(outward, .75);
+  return { target, offset: eye.sub(target) };
+}
+
 export function exteriorCamera(site: HouseSite, tower: boolean) {
   const target = new Vector3(...site.position);
   const outward = new Vector3(...site.approach).sub(target).setY(0).normalize();
@@ -38,13 +49,14 @@ export function exteriorCamera(site: HouseSite, tower: boolean) {
   offset.addScaledVector(new Vector3(outward.z, 0, -outward.x), 7);
   offset.y = tower ? 10 : 5;
   target.y += tower ? 4 : 1.8;
-  if (!site.porchFootprint?.length) return { target, offset };
-  const canopy = new Box3().setFromPoints(site.porchFootprint.map(([x, z]) => new Vector3(x, target.y, z)));
-  const porch = canopy.getCenter(new Vector3());
+  const attachment = site.workroom?.footprint ?? site.porchFootprint;
+  if (!attachment?.length) return { target, offset };
+  const attachmentCenter = new Box3().setFromPoints(attachment.map(([x, z]) => new Vector3(x, target.y, z)))
+    .getCenter(new Vector3());
   const front = new Vector3(Math.sin(site.yaw), 0, Math.cos(site.yaw));
   const side = new Vector3(front.z, 0, -front.x);
-  const direction = side.dot(porch.clone().sub(target)) >= 0 ? 1 : -1;
+  const direction = side.dot(attachmentCenter.clone().sub(target)) >= 0 ? 1 : -1;
   offset.copy(front).multiplyScalar(12).addScaledVector(side, direction * 16);
   offset.y = 7;
-  return { target, offset, porch };
+  return { target, offset, attachmentCenter };
 }
