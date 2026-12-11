@@ -25,6 +25,7 @@ class GrassProfile:
     patch_scale: float = 1.0
     woodland_cover: int = 0
     hillside_cover: int = 0
+    ground_ecology: int = 0
 
     def __post_init__(self):
         if type(self.density) not in (int, float) or not 0 <= self.density <= 2:
@@ -39,6 +40,8 @@ class GrassProfile:
             raise ValueError("Woodland grass cover must be an integer from 0 to 100")
         if type(self.hillside_cover) is not int or not 0 <= self.hillside_cover <= 100:
             raise ValueError("Hillside grass cover must be an integer from 0 to 100")
+        if type(self.ground_ecology) is not int or not 0 <= self.ground_ecology <= 100:
+            raise ValueError("Ground ecology must be an integer from 0 to 100")
 
     def probability(self, weight):
         if self.density <= 1:

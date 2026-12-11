@@ -117,6 +117,7 @@ export type R077NodeData = {
     grassPatchScale: number;
     woodlandGrassCover: number;
     hillsideGrassCover: number;
+    groundEcology: number;
   };
   "r077.number": { value: number };
 };
@@ -128,6 +129,7 @@ export const r077GroundcoverDefaults = {
   grassPatchScale: 1,
   woodlandGrassCover: 0,
   hillsideGrassCover: 0,
+  groundEcology: 0,
 } as const satisfies R077NodeData["r077.groundcover"];
 
 export const r077UnwiredDressTools = {
@@ -628,6 +630,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         100,
         "Grow grass in openings farther from the routes. The terrain carries the same grass cover in distant views.",
       ),
+      numberField(
+        "groundEcology",
+        "Woodland ground blend (%)",
+        r077GroundcoverDefaults.groundEcology,
+        100,
+        "Fit grassy patches and shaded litter to the canopy, slopes, and paths. This changes the ground material.",
+      ),
       {
         path: "grassMix",
         label: "Grass mix",
@@ -882,6 +891,7 @@ const decoders: {
       flowersEnabled: booleanValue(data.flowersEnabled, "Include flowers"),
       woodlandGrassCover: numberValue(data.woodlandGrassCover, "Woodland grass cover", 100, true),
       hillsideGrassCover: numberValue(data.hillsideGrassCover, "Hillside grass cover", 100, true),
+      groundEcology: numberValue(data.groundEcology, "Woodland ground blend", 100, true),
       grassPatchScale: numberValue(
         data.grassPatchScale,
         "Grass patch scale",
@@ -947,7 +957,7 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
       node("r077.hamlet", "hamlet", 24, 628, { houseAttachment: "side-porch", houseEntry: "family", houseFloor: "planks" }),
       node("r077.garden", "garden", 368, 504),
       node("r077.woodland", "woodland", 368, 680),
-      node("r077.groundcover", "groundcover", 368, 856),
+      node("r077.groundcover", "groundcover", 368, 856, { groundEcology: 100 }),
       node("r077.number", "meadow", 368, 1032, { value: maxMeadowBudget }, "Meadow budget"),
       node("r077.hayMeadow", "hay-meadow", 368, 1208),
       node("r077.dress", "dress", 712, 249),

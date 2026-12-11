@@ -14,7 +14,8 @@ GROUND = np.array([
 ])
 
 
-def add_ground_overlay(scene, name, layer, vertices, faces, normals, tint, weight, *, support=None, lift=0.018):
+def add_ground_overlay(scene, name, layer, vertices, faces, normals, tint, weight, *,
+                       support=None, exclusions=None, lift=0.018):
     weight = np.clip((weight - 0.13) / 0.75, 0, 1)
     alpha = weight ** 2 * (3 - 2 * weight)
     candidates = np.max(alpha[faces], axis=1) > 0.49
@@ -24,6 +25,12 @@ def add_ground_overlay(scene, name, layer, vertices, faces, normals, tint, weigh
         footprints = shapely.polygons(vertices[faces[candidates]][:, :, [0, 2]])
         shapely.prepare(support)
         candidates[candidates] = shapely.covers(support, footprints)
+    if exclusions is not None and not exclusions.is_empty and np.any(candidates):
+        import shapely
+
+        footprints = shapely.polygons(vertices[faces[candidates]][:, :, [0, 2]])
+        shapely.prepare(exclusions)
+        candidates[candidates] = shapely.disjoint(exclusions, footprints)
     if not np.any(candidates):
         return
     # Keep continuous solid ground beneath the alpha-tested scan, whose compressed
@@ -74,7 +81,7 @@ class Surface:
             (1 - u - v) * nw + (v - u) * sw + 2 * u * centre,
         )
 
-    def add_terrain(self, scene, grid, cutouts=(), *, floors=(), hillside_ground=None):
+    def add_terrain(self, scene, grid, cutouts=(), *, floors=(), hillside_ground=None, ecology=None):
         import shapely
 
         r, c = np.indices(self.height.shape)
@@ -173,7 +180,7 @@ class Surface:
         faces = [np.vstack((triangles[inside & (classes == wet)].reshape(-1, 3),
                             np.asarray(clipped[wet], dtype=int).reshape(-1, 3))) for wet in (0, 1)]
         self.add_dry_ground(scene, vertices, faces[0], colours, hillside_ground=hillside_ground,
-                            quarry_exposure=grid.get("quarry_exposure"))
+                            quarry_exposure=grid.get("quarry_exposure"), ecology=ecology)
         if len(faces[1]):
             water_colour = np.where((np.sin(vertices[:, 0] / 17 + vertices[:, 2] / 113) > 0)[:, None],
                                     (0.31, 0.47, 0.43), (0.31, 0.45, 0.41))
@@ -181,9 +188,9 @@ class Surface:
         self.add_edge(scene, vertices, np.vstack(faces), cuts.boundary)
         return len(faces[0]) + len(faces[1])
 
-    def _habitat_weights(self, habitat, x, z):
-        """Feather the authored habitat in world space before sampling it at mesh vertices."""
-        weights = habitat.astype(float)
+    def sample_field(self, samples, x, z):
+        """Feather a cell-centred field before evaluating it at mesh vertices."""
+        weights = samples.astype(float)
         for axis in (0, 1):
             padding = [(0, 0), (0, 0)]
             padding[axis] = (2, 2)
@@ -199,7 +206,8 @@ class Surface:
         row1 = weights[nj, i] * (1 - fx) + weights[nj, ni] * fx
         return row0 * (1 - fz) + row1 * fz
 
-    def add_dry_ground(self, scene, vertices, faces, colours, *, hillside_ground=None, quarry_exposure=None):
+    def add_dry_ground(self, scene, vertices, faces, colours, *, hillside_ground=None,
+                       quarry_exposure=None, ecology=None):
         # The published scans store height in base-colour alpha. Like the game
         # terrain, draw each context's feathered mask over a common forest floor:
         # higher texels show first under the source material's alpha cutoff.
@@ -213,7 +221,7 @@ class Surface:
         tint = 1 - (1 - colours) * 0.30
         normals = mesh_normals(vertices, faces)
         layers = [("Quarry gravel floors", "gravel", 2), ("Coppice grass", "grass", 3), ("Wet woodland soil", "mud", 4)]
-        overlays = [(name, layer, self._habitat_weights(self.cover == cover, x, z) * (1 - charcoal), (1, 1, 1))
+        overlays = [(name, layer, self.sample_field(self.cover == cover, x, z) * (1 - charcoal), (1, 1, 1))
                     for name, layer, cover in layers if np.any(self.cover == cover)]
         overlays.append(("Charcoal working soil", "mud", charcoal, (0.73, 0.69, 0.66)))
         for name, layer, weight, modulation in overlays:
@@ -225,14 +233,21 @@ class Surface:
             r, c, _, _ = self.cell_position(cx, cz)
             steep = np.linalg.norm(cross[:, [0, 2]], axis=1) >= 0.28 * cross[:, 1]
             exposed = steep & (quarry_exposure[r, c] > 0) & (self.cover[r, c] == 2)
-            weight = np.sqrt(self._habitat_weights(quarry_exposure, x, z))
+            weight = np.sqrt(self.sample_field(quarry_exposure, x, z))
             add_ground_overlay(scene, "Worked limestone faces", "rock", vertices, faces[exposed], normals,
                                tint * (0.54, 0.72, 1.0), weight, lift=0.034)
         if hillside_ground is not None:
             support, strength = hillside_ground
-            weight = self._habitat_weights(strength, x, z)
+            weight = self.sample_field(strength, x, z)
             add_ground_overlay(scene, "Hillside grass openings", "grass", vertices, faces, normals,
                                tint * (0.79, 0.84, 0.68), weight, support=support)
+        if ecology is not None:
+            litter_tint, grass = ecology.at_vertices(self, vertices)
+            # Keep the existing mown, quarry and charcoal surfaces over the woodland.
+            add_ground_overlay(scene, "Sunlit woodland floor", "grass", vertices, faces, normals,
+                               tint * (0.95, 0.96, 0.77), grass * (1 - charcoal),
+                               exclusions=ecology.exclusions, lift=0.010)
+            tint *= 1 - (1 - litter_tint) * (1 - charcoal[:, None])
         scene.node("Atlas relief", scene.mesh("Atlas relief", vertices, faces, tint, normals=normals))
         scene.terrain_material("Atlas relief", "forest")
 
