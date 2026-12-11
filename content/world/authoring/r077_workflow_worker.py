@@ -14,7 +14,7 @@ from r077_parameters import (
     conifer_detail_budget, crop_seed, forest_floor_budget, hamlet_size,
     hay_meadow_size, haystack_count,
     kitchen_garden_beds, meadow_budget, old_growth_detail_reach, percentage, quarry_cut_depth, relief_amplitude, settlement_prop_source,
-    settlement_tree_budget, shrub_budget, woodland_density,
+    settlement_tree_budget, shrub_budget, water_bed_depth, woodland_density,
 )
 
 
@@ -50,8 +50,11 @@ def serve(args, requests, responses):
                 raw_depth = request.get("quarryCutDepth", 0)
                 if type(raw_depth) not in (int, float):
                     raise ValueError("Quarry cut depth must be a number")
+                raw_bed = request.get("waterBedDepth", 0)
+                if type(raw_bed) not in (int, float):
+                    raise ValueError("Water bed depth must be a number")
                 terrain = prepare_candidate(_seed(request, "worksSeed"), amplitude, args.public,
-                                            quarry_cut_depth=quarry_cut_depth(raw_depth))
+                                            quarry_cut_depth=quarry_cut_depth(raw_depth), water_bed_depth=water_bed_depth(raw_bed))
                 metrics = terrain.metrics()
             elif kind == "dress":
                 if terrain is None:
@@ -130,6 +133,7 @@ def serve(args, requests, responses):
                            **({"grownWoodlandByLod": scene["grownWoodlandByLod"]}
                               if grown_woodland_cover and "grownWoodlandByLod" in scene else {}),
                            **({"woodlandStands": scene["woodlandStands"]} if "woodlandStands" in scene else {}),
+                           **({"waterBed": scene["waterBed"]} if "waterBed" in scene else {}),
                            **({"riparianAlders": len(scene["riparianAlders"])} if "riparianAlders" in scene else {}),
                            **({"oldGrowthDetailBySpecies": scene["oldGrowthDetailBySpecies"]}
                               if "oldGrowthDetailBySpecies" in scene else {}),

@@ -71,7 +71,12 @@ const houseRoofs = [
 ] as const;
 
 export type R077NodeData = {
-  "r077.terrain": { worksSeed: number; reliefAmplitude: number; quarryCutDepth: number };
+  "r077.terrain": {
+    worksSeed: number;
+    reliefAmplitude: number;
+    quarryCutDepth: number;
+    waterBedDepth: number;
+  };
   "r077.assets": {
     forestNormalScale: number;
     terrainMaterial: "published" | "rebuild";
@@ -157,7 +162,7 @@ export const r077UnwiredDressTools = {
 } as const;
 
 const defaults: R077NodeData = {
-  "r077.terrain": { worksSeed: 77, reliefAmplitude: 1, quarryCutDepth: 0 },
+  "r077.terrain": { worksSeed: 77, reliefAmplitude: 1, quarryCutDepth: 0, waterBedDepth: 0 },
   "r077.assets": {
     forestNormalScale: 1,
     terrainMaterial: "published",
@@ -194,6 +199,7 @@ const defaults: R077NodeData = {
 const maxSeed = 0xffffffff;
 const maxReliefAmplitude = 2;
 const maxQuarryCutDepth = 6;
+const maxWaterBedDepth = 3;
 const maxForestNormalScale = 2;
 const maxMeadowBudget = 3200;
 const maxHaystacks = 5;
@@ -251,6 +257,7 @@ function inputNumber(id: string, label: string): WorkflowEditorPort {
 const cropSeedInput = inputNumber("cropSeed", "Crop seed");
 const mownAreaInput = inputNumber("mownPercent", "Mown area (%)");
 const quarryDepthInput = inputNumber("quarryCutDepth", "Quarry cut depth");
+const waterBedDepthInput = inputNumber("waterBedDepth", "Water bed depth");
 
 const growthInput: WorkflowEditorPort = { ...port("growth"), optional: true, cardinality: { min: 0, max: 1 } };
 const crownInputs: WorkflowEditorPort[] = [
@@ -298,6 +305,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
       inputNumber("worksSeed", "Workings seed"),
       inputNumber("reliefAmplitude", "Relief amplitude"),
       quarryDepthInput,
+      waterBedDepthInput,
     ],
     inspectorFields: [
       numberField(
@@ -320,6 +328,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         defaults["r077.terrain"].quarryCutDepth,
         maxQuarryCutDepth,
         "Cut two working levels into the surveyed hillside. Zero keeps the original quarry pads.",
+      ),
+      numberField(
+        "waterBedDepth",
+        "Water bed depth (m)",
+        defaults["r077.terrain"].waterBedDepth,
+        maxWaterBedDepth,
+        "Lower the terrain beneath streams and pools. Zero keeps the original bed.",
       ),
     ],
   },
@@ -737,19 +752,30 @@ export function upgradeR077WorkflowDocument<EdgeData>(
       }
       return node;
     }
-    if (node.kind === "r077.hayMeadow" || node.kind === "r077.garden" || node.kind === "r077.terrain" || node.kind === "r077.hamlet") {
-      const currentPort = node.kind === "r077.terrain" ? quarryDepthInput
-        : node.kind === "r077.hayMeadow" ? mownAreaInput : node.kind === "r077.hamlet" ? cottageTableInput : cropSeedInput;
-      const inputs = node.inputs ?? [];
-      return inputs.some((input) => input.id === currentPort.id)
-        ? node
-        : { ...node, inputs: [...inputs, currentPort] };
-    }
-    if (node.kind !== "r077.dress" && node.kind !== "r077.growth") {
-      return node;
+    let optionalInputs: readonly WorkflowEditorPort[];
+    switch (node.kind) {
+      case "r077.terrain":
+        optionalInputs = [quarryDepthInput, waterBedDepthInput];
+        break;
+      case "r077.hayMeadow":
+        optionalInputs = [mownAreaInput];
+        break;
+      case "r077.garden":
+        optionalInputs = [cropSeedInput];
+        break;
+      case "r077.hamlet":
+        optionalInputs = [cottageTableInput];
+        break;
+      case "r077.dress":
+        optionalInputs = optionalDressTools;
+        break;
+      case "r077.growth":
+        optionalInputs = crownInputs;
+        break;
+      default:
+        return node;
     }
     const inputs = node.inputs ?? [];
-    const optionalInputs = node.kind === "r077.growth" ? crownInputs : optionalDressTools;
     const missing = optionalInputs.filter(
       (port) => !inputs.some((input) => input.id === port.id),
     );
@@ -793,6 +819,7 @@ const decoders: {
     worksSeed: numberValue(data.worksSeed, "Workings seed", maxSeed, true),
     reliefAmplitude: numberValue(data.reliefAmplitude, "Relief amplitude", maxReliefAmplitude),
     quarryCutDepth: numberValue(data.quarryCutDepth, "Quarry cut depth", maxQuarryCutDepth),
+    waterBedDepth: numberValue(data.waterBedDepth, "Water bed depth", maxWaterBedDepth),
   }),
   "r077.assets": (data) => {
     const { terrainMaterial, oldGrowthKit } = data;
@@ -987,7 +1014,7 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
   return {
     nodes: [
       node("r077.number", "relief", 24, 96, { value: 1 }, "Relief amplitude"),
-      node("r077.terrain", "terrain", 368, 30),
+      node("r077.terrain", "terrain", 368, 30, { waterBedDepth: 2.4 }),
       node("r077.growth", "growth", 24, 268, { includeAlders: true }),
       node("r077.shrubGrowth", "shrub-growth", 24, 450),
       node("r077.assets", "assets", 368, 267),

@@ -252,7 +252,7 @@ def _fit_settlement(grid, land, surface, hamlet_size, house_settings, garden_bed
     raise ValueError(f"No roadside layout fits all selected facilities. {first_rejection}") from first_rejection
 
 
-def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=DEFAULT_MEADOW_BUDGET,
+def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=DEFAULT_MEADOW_BUDGET, water_bed_depth=0.0,
                 hamlet_size=0, shrub_budget=0, woodland_density=100,
                 house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush",
                 longhouse_length=DEFAULT_LONGHOUSE_LENGTH,
@@ -309,8 +309,10 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         wooded_clearings = [*wooded_clearings, *meadow_clearances(meadow)]
     hillsides_enabled = grass_profile is not None and grass_profile.hillside_cover > 0 and grass_profile.density > 0
     ground_ecology = grass_profile.ground_ecology if grass_profile is not None else 0
+    bed = {}
+    terrain_options = {"floors": floors, "water_bed_depth": water_bed_depth, "water_bed_report": bed}
     if not (hillsides_enabled or ground_ecology):
-        terrain_triangles = surface.add_terrain(scene, grid, [cave["terrainCutout"]], floors=floors)
+        terrain_triangles = surface.add_terrain(scene, grid, [cave["terrainCutout"]], **terrain_options)
     lane_samples = add_tracks(scene, surface, land["lanes"], land["connections"])
     if len(lane_samples):
         scene.terrain_material("Rutted haul tracks", "path")
@@ -410,8 +412,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 # The meadow supplies its own mown and standing surface treatments.
                 exclusions.append(meadow_reservation)
             ecology = GroundEcology(surface, grid, canopy, exclusions, seed, ground_ecology / 100)
-        terrain_triangles = surface.add_terrain(scene, grid, [cave["terrainCutout"]], floors=floors,
-                                               hillside_ground=hillside_ground, ecology=ecology)
+        terrain_triangles = surface.add_terrain(scene, grid, [cave["terrainCutout"]],
+                                               hillside_ground=hillside_ground, ecology=ecology, **terrain_options)
     (out / "grass-field.json").write_text(json.dumps(field, separators=(",", ":"), allow_nan=False) + "\n")
     kit = scene.compose(out / "region.glb", public, asset_tooling)
     clips = {}
@@ -427,6 +429,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         clips[sex] = {"path": path.relative_to(public).as_posix(), "sha256": hashlib.sha256(data).hexdigest()}
     return {
         "terrainTriangles": terrain_triangles,
+        **({"waterBed": bed} if bed else {}),
         "greyhavenKit": kit,
         "quarryScatter": scatter,
         "hillScatter": hillside,

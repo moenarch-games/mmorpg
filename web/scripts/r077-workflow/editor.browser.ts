@@ -95,6 +95,9 @@ function watch(page: Page) {
 const selectRelief = (page: Page) =>
   page.getByRole("button", { name: "Relief amplitude", exact: true });
 const relief = (page: Page) => page.getByLabel("Value *", { exact: true });
+const selectSurvey = (page: Page) =>
+  page.getByRole("button", { name: "Survey terrain", exact: true });
+const waterBedDepth = (page: Page) => page.getByLabel("Water bed depth (m) *", { exact: true });
 
 const browser = await chromium.launch();
 try {
@@ -206,6 +209,10 @@ try {
     "1",
   );
   assert.equal(await offline.getByLabel(/grass dryness|meadow kit|tall grass height/i).count(), 0);
+  await selectSurvey(offline).click();
+  assert.equal(await waterBedDepth(offline).inputValue(), "2.4");
+  await waterBedDepth(offline).fill("1.65");
+  await offline.getByRole("button", { name: "Apply", exact: true }).click();
   const downloading = offline.waitForEvent("download");
   await offline.getByRole("button", { name: "Save workflow" }).click();
   const download = await downloading;
@@ -288,6 +295,8 @@ try {
   await online.getByRole("status").filter({ hasText: "Opened edited.workflow.json." }).waitFor();
   await selectRelief(online).click();
   assert.equal(await relief(online).inputValue(), "1.25");
+  await selectSurvey(online).click();
+  assert.equal(await waterBedDepth(online).inputValue(), "1.65");
   await online.getByRole("button", { name: "Plan the grass", exact: true }).click();
   assert.equal(await online.getByLabel("Grass density *", { exact: true }).inputValue(), "1.5");
   assert.equal(await online.getByLabel("Woodland grass cover *", { exact: true }).inputValue(), "80");

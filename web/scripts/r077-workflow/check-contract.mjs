@@ -226,6 +226,28 @@ assert.ok(beforeQuarryDepth.file.document.nodes.find(node => node.id === 'terrai
 assert.equal(readR077NodeData('r077.terrain', {}).quarryCutDepth, 0);
 assert.equal(readR077NodeData('r077.terrain', { quarryCutDepth: 3 }, { quarryCutDepth: 5.5 }).quarryCutDepth, 5.5);
 assert.throws(() => readR077NodeData('r077.terrain', { quarryCutDepth: 6.01 }), /Quarry cut depth/);
+const survey = fixture.document.nodes.find(node => node.id === 'terrain');
+assert.equal(survey.data.waterBedDepth, 2.4);
+assert.equal(stock.nodes.find(node => node.id === 'terrain').data.waterBedDepth, 2.4);
+const beforeWaterBed = compileWith(doc => {
+  const terrain = doc.nodes.find(node => node.id === 'terrain');
+  terrain.inputs = terrain.inputs.filter(port => port.id !== 'waterBedDepth');
+  delete terrain.data.waterBedDepth;
+});
+const restoredSurvey = beforeWaterBed.file.document.nodes.find(node => node.id === 'terrain');
+assert.ok(restoredSurvey.inputs.some(port => port.id === 'waterBedDepth' && port.optional));
+assert.equal(readR077NodeData(restoredSurvey.kind, restoredSurvey.data).waterBedDepth, 0);
+const connectWaterBed = (doc, value) => {
+  const number = doc.nodes.find(node => node.id === 'relief');
+  doc.nodes.push({ ...number, id: 'bed-depth', label: 'Bed depth', data: { value } });
+  doc.edges.push({ id: 'bed-depth-to-terrain', sourceNodeId: 'bed-depth', sourcePortId: 'value',
+    targetNodeId: 'terrain', targetPortId: 'waterBedDepth' });
+};
+const withWaterBed = compileWith(doc => connectWaterBed(doc, 1.65));
+assert.ok(withWaterBed.graph.edges.some(edge => edge.id === 'bed-depth-to-terrain'));
+assert.equal(readR077NodeData(survey.kind, survey.data, { waterBedDepth: 1.65 }).waterBedDepth, 1.65);
+assert.throws(() => compileWith(doc => connectWaterBed(doc, 3.01)), /Water bed depth/);
+assert.throws(() => readR077NodeData(survey.kind, { waterBedDepth: -0.01 }), /Water bed depth/);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').data.forestNormalScale = 1.1; }), /material recipe/);
 assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'assets').inputs[0].optional = false; }), /Invalid port/);
 assert.throws(() => compileWith(doc => { const { inputs } = doc.nodes.find(node => node.id === 'dress'); inputs[0] = inputs[1]; }), /port/i);
