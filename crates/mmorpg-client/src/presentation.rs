@@ -46,11 +46,12 @@ pub(crate) fn request_viewer_art(
             .map(|row| &row.look),
     );
     let hat = hat.and_then(player::Hat::of_name);
-    let loadout = snapshot.entities.first().map(|viewer| {
+    let loadout = snapshot.entities.first().and_then(|viewer| {
         Loadout::of_class(choice.class).holding(
             viewer.flags.weapon,
             viewer.flags.named_weapon,
             viewer.flags.great_weapon,
+            viewer.flags.off_hand,
         )
     });
     let outfit = Outfit::new(choice.class, snapshot.equipment.as_ref());

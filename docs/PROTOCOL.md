@@ -214,7 +214,7 @@ Each entity record is 30 bytes (`EntityRecord`, #1088):
 | --- | --- | --- |
 | 0 | 1 | Entity kind: 1 player, 2 creature, 3 NPC |
 | 1 | 4 | Entity ID, unique per kind |
-| 5 | 4 | Appearance (`u32`, #882): creature template ID, NPC ID, a minion's summoning ability, or for players the class code (0 without a class, otherwise `1 + class × 2 + sex`) with the drawn weapon in the top bit and, in bits 24–26, 1 + its great weapon's code (#1073; 0 none, 1 maul, 2 great hammer, 3 great axe, 4 greatsword; every other unit 0) and, in bits 27–30, 1 + its named main-hand weapon's code (#918; 0 none, 1 Garrick's Cleaver, 2 Hollowpine boar-spear; every other unit 0) and, in bit 23, wolf form (#957; every other unit 0) and, in bit 22, airborne: the zone holds the player off the ground after its last physics step (#1527; every other unit 0) |
+| 5 | 4 | Appearance (`u32`, #882): creature template ID, NPC ID, a minion's summoning ability, or for players the class code (0 without a class, otherwise `1 + class × 2 + sex`) with the drawn weapon in the top bit and, in bits 24–26, 1 + its great weapon's code (#1073; 0 none, 1 maul, 2 great hammer, 3 great axe, 4 greatsword; every other unit 0) and, in bits 27–30, 1 + its named main-hand weapon's code (#918; 0 none, 1 Garrick's Cleaver, 2 Hollowpine boar-spear; every other unit 0) and, in bit 23, wolf form (#957; every other unit 0) and, in bit 22, airborne: the zone holds the player off the ground after its last physics step (#1527; every other unit 0) and, in bit 13, an occupied off hand, whose class shield clients draw only then (#1884; every other unit 0) |
 | 9 | 12 | Position (`3 × i32`, absolute units) |
 | 21 | 3 | Velocity (`3 × i8`, units per tick) |
 | 24 | 2 | Facing (`u16` yaw) |

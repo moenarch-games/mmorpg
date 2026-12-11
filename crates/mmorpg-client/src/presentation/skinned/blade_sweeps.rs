@@ -594,7 +594,7 @@ fn every_strike_is_drawn_where_it_hits() {
         ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()
     };
     let idle = Kind::Ranger.clips().idle;
-    // Classed players strike with a weapon family, never bare hands.
+    // Bare hands hold no weapon to draw (#1884).
     let mut looks: Vec<(WeaponFamily, Option<NamedWeapon>, Option<CoreGreat>)> = WeaponFamily::ALL
         .into_iter()
         .filter(|&family| family != WeaponFamily::Unarmed && family != WeaponFamily::TwoHanded)
@@ -621,7 +621,9 @@ fn every_strike_is_drawn_where_it_hits() {
             if !family.wielded_by(Some(class)) {
                 continue;
             }
-            let loadout = Loadout::of_class(class).holding(Some(family), named, great);
+            let loadout = Loadout::of_class(class)
+                .holding(Some(family), named, great, true)
+                .expect("a weapon in hand");
             for variant in StrikeVariant::ALL {
                 let clip = strike_clip(character, family, variant, Some(loadout));
                 let standing = !matches!(variant, StrikeVariant::Running | StrikeVariant::Jumping);

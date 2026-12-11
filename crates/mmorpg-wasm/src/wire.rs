@@ -527,6 +527,10 @@ pub struct EntityFlags {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[tsify(optional)]
     pub great_weapon: Option<GreatWeapon>,
+    /// A player whose off hand holds an item (#1884), whose class shield is drawn only then.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[tsify(optional)]
+    pub off_hand: bool,
     /// A player in wolf form (#957), drawn as the wolf.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[tsify(optional)]
@@ -597,6 +601,7 @@ impl From<&core::EntitySnapshot> for EntityState {
                 weapon: flags.weapon.map(Into::into),
                 named_weapon: flags.named_weapon.map(Into::into),
                 great_weapon: flags.great_weapon.map(Into::into),
+                off_hand: flags.off_hand,
                 shapeshifted: flags.shapeshifted,
                 airborne: flags.airborne,
                 load: flags.load.map(Into::into),
@@ -633,6 +638,7 @@ impl From<&EntityState> for core::EntitySnapshot {
                 weapon: flags.weapon.map(Into::into),
                 named_weapon: flags.named_weapon.map(Into::into),
                 great_weapon: flags.great_weapon.map(Into::into),
+                off_hand: flags.off_hand,
                 shapeshifted: flags.shapeshifted,
                 airborne: flags.airborne,
                 load: flags.load.map(Into::into),

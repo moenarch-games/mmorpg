@@ -166,6 +166,10 @@ pub fn exhaustive_projection(
                         .equipment
                         .item(mmorpg_core::EquipmentSlot::MainHand)
                         .and_then(mmorpg_core::GreatWeapon::of_item),
+                    off_hand: candidate
+                        .equipment
+                        .item(mmorpg_core::EquipmentSlot::OffHand)
+                        .is_some(),
                     airborne: candidate.combat.landing.airborne,
                     targets_viewer: candidate.player_id != observer.player_id
                         && candidate.combat.target == Some(viewer),

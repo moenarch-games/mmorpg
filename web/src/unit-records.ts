@@ -18,7 +18,7 @@ const WORD = {
 /** The flag bits of a record (`page_frame::flag`). */
 const FLAG = {
   dead: 1, inCombat: 1 << 1, weaponDrawn: 1 << 2, shapeshifted: 1 << 3, hostile: 1 << 4, attackable: 1 << 5,
-  tappedByOther: 1 << 6, evading: 1 << 7, targetsViewer: 1 << 8, lootable: 1 << 9, airborne: 1 << 10,
+  tappedByOther: 1 << 6, evading: 1 << 7, targetsViewer: 1 << 8, lootable: 1 << 9, airborne: 1 << 10, offHand: 1 << 11,
 } as const;
 
 /** A boolean flag of a projected unit. */
