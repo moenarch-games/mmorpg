@@ -336,15 +336,23 @@ export type LoadedAsset = Pick<Asset, "clips" | "floor" | "height" | "centre"> &
 
 /**
  * Dresses a stand-in figure `model` with an empty holder per item on its `humanoid-sockets` `descriptor`'s sockets,
- * shown as worn or hidden until a placement shows it, as a bundle figure's items are held (#1089).
+ * shown as worn or hidden until a placement shows it, as a bundle figure's items are held (#1089). An item with a `size`
+ * holds a box that big (metres), centred half its length along +Y from its grip, so its bounds can be measured (#1839).
  */
-export function carryStandIns(model: THREE.Object3D, descriptor: unknown, items: readonly { key: string; socket: string; shown: boolean }[]): void {
+export function carryStandIns(model: THREE.Object3D, descriptor: unknown,
+  items: readonly { key: string; socket: string; shown: boolean; size?: readonly [number, number, number] }[]): void {
   const sockets = socketsOf(descriptor);
   const held = heldOf(model, sockets);
-  for (const { key, socket, shown } of items) {
+  for (const { key, socket, shown, size } of items) {
     const place = sockets.get(socket);
     if (!place) { throw new Error(`The stand-in has no socket ${socket}.`); }
-    carryItem(model, held, key, place, new THREE.Group(), new THREE.Matrix4(), shown);
+    const item = new THREE.Group();
+    if (size) {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(...size));
+      box.position.set(0, size[1] / 2, 0);
+      item.add(box);
+    }
+    carryItem(model, held, key, place, item, new THREE.Matrix4(), shown);
   }
 }
 
@@ -1086,6 +1094,48 @@ function jointOf(model: THREE.Object3D, joints: Map<string, THREE.Object3D | nul
 }
 
 /**
+ * Each `humanoid-equipment` item's measured bounds in its holder's frame, without its scale (#1839), by key: taken from
+ * the first copy hung on a figure, before the unit's merge folds its meshes into the figure's skin. Stick figures draw
+ * them where a figure carries the item ({@link QuaterniusUnits.carried}).
+ */
+const itemBounds = new Map<string, THREE.Box3>();
+/** Items measured since the last {@link takeItemsMeasured}: the `stick-figure-frame` work counter. */
+let itemsMeasured = 0;
+const boundsInverse = new THREE.Matrix4();
+const boundsMatrix = new THREE.Matrix4();
+const boundsPart = new THREE.Box3();
+
+/** Measures item `key`'s bounds in `holder`'s frame the first time a copy with meshes is hung. */
+function measureItem(key: string, holder: THREE.Object3D): void {
+  if (itemBounds.has(key)) { return; }
+  // The chain below the holder is what matters: its own (stale) world matrix cancels out.
+  holder.updateWorldMatrix(false, true);
+  boundsInverse.copy(holder.matrixWorld).invert();
+  const box = new THREE.Box3();
+  holder.traverse((object) => {
+    if (!(object instanceof THREE.Mesh) || !object.geometry.getAttribute("position")) { return; }
+    const geometry = object.geometry as THREE.BufferGeometry;
+    if (!geometry.boundingBox) { geometry.computeBoundingBox(); }
+    box.union(boundsPart.copy(geometry.boundingBox!).applyMatrix4(boundsMatrix.multiplyMatrices(boundsInverse, object.matrixWorld)));
+  });
+  if (box.isEmpty()) { return; }
+  itemBounds.set(key, box);
+  itemsMeasured += 1;
+}
+
+/** Item bounds measured since the last call (#1839): each key once, never again on later frames or figures. */
+export function takeItemsMeasured(): number {
+  const measured = itemsMeasured;
+  itemsMeasured = 0;
+  return measured;
+}
+
+/** One item a figure shows this frame (#1839): its `humanoid-equipment` key, its holder's world matrix and its bounds in that frame. */
+export type CarriedItem = { item: string; matrix: THREE.Matrix4; bounds: THREE.Box3 };
+/** A posed figure's shown items, and where its root stands: its feet (metres) and yaw (radians). */
+export type CarriedFigure = { feet: THREE.Vector3; yaw: number; items: readonly CarriedItem[] };
+
+/**
  * Hangs `item` (cloned, with its grip's inverse) on `model`'s `socket` and keeps it among the figure's held items:
  * shown as worn, or hidden until a placement shows it (`shown` false).
  */
@@ -1093,6 +1143,7 @@ function carryItem(model: THREE.Object3D, held: HeldItems, key: string, socket: 
   gripInverse: THREE.Matrix4, shown: boolean, scale = 1): HeldItem {
   const holder = attachItem(model, item, gripInverse, socket, scale);
   holder.visible = shown;
+  measureItem(key, holder);
   const tables = equipmentOf();
   const nock = item.getObjectByName(tables.bow.nockJoint) ?? null;
   const carried: HeldItem = {
@@ -3085,6 +3136,24 @@ export class QuaterniusUnits {
       root: [position.x, position.y, position.z, rotation.y, scale.x].map(round),
       skeleton: extent.isEmpty() ? [] : [...extent.min.toArray(), ...extent.max.toArray()].map(round), head, hands,
     };
+  }
+
+  /**
+   * The items `id`'s figure shows this frame where it carries them (#1839): placed by the shared presenter's
+   * `imported::placements` (drawn or sheathed, the bow in hand, a throw's item) on the pose it was given, as drawn. Its
+   * matrices are walked here first, as a figure left out of the drawn roots (stick-figure mode) is posed but not
+   * walked. Null for a unit without a dressed figure.
+   */
+  carried(id: string): CarriedFigure | null {
+    const instance = this.#instances.get(id);
+    if (!instance?.held) { return null; }
+    instance.root.updateMatrixWorld(true);
+    const items: CarriedItem[] = [];
+    for (const held of instance.held.items) {
+      const bounds = itemBounds.get(held.item);
+      if (bounds && held.holder.visible) { items.push({ item: held.item, matrix: held.holder.matrixWorld, bounds }); }
+    }
+    return { feet: instance.root.position, yaw: instance.root.rotation.y, items };
   }
 
   #motion(instance: Instance): ClipMotion | undefined {

@@ -553,6 +553,7 @@ impl Scenario {
                     class_name: "warden".to_owned(),
                     level: 6,
                     gear: "standard".to_owned(),
+                    main_hand: None,
                     behaviour: Behaviour::Spar,
                     distance: 500,
                     bearing: 0,

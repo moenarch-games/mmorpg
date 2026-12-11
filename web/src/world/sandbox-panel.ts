@@ -40,6 +40,8 @@ export class SandboxPanel {
   readonly #partnerClass = node("select", { name: "class" });
   readonly #partnerLevel = number("partner-level", 6, 1, 10);
   readonly #partnerGear = node("select", { name: "gear" });
+  /** A catalog main-hand item replacing the partner's gear weapon (#1839); empty keeps it. */
+  readonly #partnerMainHand = node("select", { name: "main-hand" });
   readonly #behaviour = node("select", { name: "behaviour" });
   readonly #partnerDistance = number("partner-distance", 5, 1, 30, 0.5);
   readonly #partnerBearing = number("partner-bearing", 0, -180, 180, 5);
@@ -69,6 +71,10 @@ export class SandboxPanel {
       button("Refill", () => { this.send("refill-resource"); this.send("reset-cooldowns"); }),
       button("Leave sandbox", () => this.send("leave-sandbox")),
       label("Stick figures", this.#sticks),
+      // What a stick figure draws (#1839): which parts are the zone's geometry and which are only presentation.
+      node("p", { className: "sandbox-legend" },
+        "Stick figures: solid capsules are the zone's hurt volumes; the gold rod is the zone's strike trace. ",
+        "Grey boxes are only the bounds of the items the full model carries, where it carries them: not hit geometry."),
       label("Hit marks", this.#hits));
     section("Spawn creatures",
       label("Creature", this.#template), label("Level", this.#level), label("Count", this.#count),
@@ -78,6 +84,7 @@ export class SandboxPanel {
     for (const behaviour of BEHAVIOURS) { this.#behaviour.append(node("option", { value: behaviour }, behaviour)); }
     section("Sparring partner",
       label("Class", this.#partnerClass), label("Level", this.#partnerLevel), label("Gear", this.#partnerGear),
+      label("Main hand", this.#partnerMainHand),
       label("Behaviour", this.#behaviour), label("Distance (m)", this.#partnerDistance), label("Bearing (° right)", this.#partnerBearing),
       button("Set partner", () => this.#setPartner()),
       button("Remove partner", () => this.#setFight({ ...this.#requireHost().state().fight, partner: null })));
@@ -107,6 +114,9 @@ export class SandboxPanel {
     if (catalog && catalog !== this.#catalog) {
       this.#catalog = catalog;
       this.#partnerClass.replaceChildren(...[...catalog.classes.values()].map((record) => node("option", { value: record.name }, record.name)));
+      const weapons = [...catalog.items.values()].filter((item) => item.slot === "mainHand");
+      this.#partnerMainHand.replaceChildren(node("option", { value: "" }, "gear's own"),
+        ...weapons.map((item) => node("option", { value: String(item.id) }, item.name)));
     }
     this.#fillTemplates(this.templates);
     const state = host.state();
@@ -134,7 +144,10 @@ export class SandboxPanel {
       remove.addEventListener("click", () => this.#act(() => this.#setFight(withoutOpponent(this.#requireHost().state().fight, index))));
       return node("li", {}, describeOpponent(opponent, this.#templates), remove);
     });
-    if (fight.partner) { rows.push(node("li", {}, describePartner(fight.partner))); }
+    if (fight.partner) {
+      const names = new Map([...(this.#catalog?.items.values() ?? [])].map((item) => [item.id, item.name]));
+      rows.push(node("li", {}, describePartner(fight.partner, names)));
+    }
     if (rows.length === 0) { rows.push(node("li", {}, "Nobody yet: spawn creatures or set a partner.")); }
     this.#fightList.replaceChildren(...rows);
   }
@@ -153,7 +166,9 @@ export class SandboxPanel {
       ...this.#requireHost().state().fight,
       partner: {
         className: this.#partnerClass.value || "warden", level: Number(this.#partnerLevel.value),
-        gear: this.#partnerGear.value as SandboxGear, behaviour: this.#behaviour.value as SandboxBehaviour,
+        gear: this.#partnerGear.value as SandboxGear,
+        ...(this.#partnerMainHand.value ? { mainHand: Number(this.#partnerMainHand.value) } : {}),
+        behaviour: this.#behaviour.value as SandboxBehaviour,
         distance: Math.round(Number(this.#partnerDistance.value) * 100), bearing: Number(this.#partnerBearing.value),
       },
     });

@@ -1,6 +1,6 @@
 /**
  * Work evidence for the browser operations of `.performance/contract.json` (#1120): `world-frame`, `scenery-frame`,
- * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `paced-program-links`, `scene-matrix-frame`, `unit-held-items`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-field-frame`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
+ * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `paced-program-links`, `scene-matrix-frame`, `unit-held-items`, `stick-figure-frame`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-field-frame`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
  * asserts through, at every scale point the contract declares, and written as `{ "operations": [...] }` to the path
  * given as the first argument; `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only;
  * nothing is timed.
@@ -26,6 +26,7 @@ const { walkInFrames } = await import("../tests/support/work/walk-in-frame");
 const { sceneMatrixFrames } = await import("../tests/support/work/scene-matrix-frame");
 const { heldItemFrames } = await import("../tests/support/work/unit-held-items");
 const { unitPoseFrames } = await import("../tests/support/work/unit-pose");
+const { stickFigureFrames } = await import("../tests/support/work/stick-figures");
 const { kitRestFrames } = await import("../tests/support/work/kit-rest-frames");
 const { skinDraws } = await import("../tests/support/work/skin-draws");
 const { grassFieldFrames } = await import("../tests/support/work/grass-field");
@@ -96,6 +97,10 @@ const MEASUREMENTS: Record<string, Measure> = {
   "unit-held-items": (point) => {
     const { recomputed, hidden } = heldItemFrames(at(point, "carried"), at(point, "shown"), 16);
     return { largest_frame_item_nodes_recomputed: recomputed, largest_frame_hidden_item_nodes_recomputed: hidden };
+  },
+  "stick-figure-frame": (point) => {
+    const { instances, items, measured } = stickFigureFrames(at(point, "players"), 12);
+    return { largest_frame_instances: instances, largest_frame_item_boxes: items, warm_frame_items_measured: measured };
   },
   "unit-pose-frame": (point) => {
     const { lookups, matrices, poses } = unitPoseFrames(at(point, "still"), at(point, "moving"), 12);

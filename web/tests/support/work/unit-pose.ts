@@ -7,13 +7,13 @@ import { PLACE, type HeldPlacement, type ImportedRequest } from "../../../src/wo
 // world frame poses them: each looks its joints and sockets up once, and a unit asking the pose it has poses nothing.
 
 /** The stand-in figure's joints, child after parent: a spine and two arms on the humanoid rig's names. */
-const JOINTS: readonly [string, string | null][] = [
+export const JOINTS: readonly [string, string | null][] = [
   ["pelvis", null], ["spine_01", "pelvis"], ["upperarm_r", "spine_01"], ["lowerarm_r", "upperarm_r"], ["hand_r", "lowerarm_r"],
   ["upperarm_l", "spine_01"], ["hand_l", "upperarm_l"],
 ];
 
 /** Its sockets, as a `humanoid-sockets` descriptor: hands, the right hip, the back and its quiver (which hangs). */
-const SOCKETS = {
+export const SOCKETS = {
   sockets: [
     ["hand_r.weapon", "hand_r"], ["hand_l.shield", "hand_l"], ["hip_r.stowed", "pelvis"], ["back.stowed", "spine_01"],
     ["back.quiver", "spine_01"], ["hand_r.carry", "hand_r"],
@@ -36,7 +36,7 @@ const SHEATHED: readonly HeldPlacement[] = [
 /** A turn of `angle` radians about +Y as quaternion values. */
 const turn = (angle: number): number[] => [0, Math.sin(angle / 2), 0, Math.cos(angle / 2)];
 
-const CLIPS = new Map([
+export const CLIPS = new Map([
   ["Idle", new THREE.AnimationClip("Idle", 1, [
     new THREE.QuaternionKeyframeTrack("spine_01.quaternion", [0, 1], [...turn(0), ...turn(0.3)]),
     new THREE.QuaternionKeyframeTrack("upperarm_r.quaternion", [0, 1], [...turn(0), ...turn(-0.4)]),
