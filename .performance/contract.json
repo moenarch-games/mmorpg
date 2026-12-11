@@ -263,6 +263,14 @@
           "growth": [{ "dimension": "recipients", "bound": "constant" }]
         },
         {
+          "name": "round_positions_read",
+          "unit": "positions",
+          "signal": "operation-count",
+          "notes": "Unit positions the warm round's projections read from the zone, summed (ProjectionWork::positions_read, #1877): each interest cell's positions are read once and kept beside the cell for every viewer whose neighbourhood holds it, until the physics world, the creature store or the cell's membership changes, so the round reads each unit near its viewers once (64, 128, 256). Before, every viewer read every candidate: recipients squared (4,096, 16,384, 65,536). NPCs are read by every viewer that has them as candidates; this hub has none.",
+          "budget": { "max": 256 },
+          "growth": [{ "dimension": "recipients", "bound": "linear" }]
+        },
+        {
           "name": "zone_views_built",
           "unit": "builds",
           "signal": "operation-count",

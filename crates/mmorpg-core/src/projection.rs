@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use crate::creature::Life;
 use crate::entity::body_id;
+use crate::interest::KeptPosition;
 use crate::snapshot::CreatureAi;
 use crate::unit::health_percent;
 use crate::zone::saturate_i8;
@@ -226,6 +227,12 @@ pub struct SheetStamps {
 /// Deterministic work one projection did beyond its interest query (#1056).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProjectionWork {
+    /// Unit positions this projection read from the zone (#1877): the units of each
+    /// neighbouring cell whose positions no earlier projection had read since they could last
+    /// change, and every NPC in those cells. A publication round's viewers share the cells'
+    /// positions, so over the round this follows the units near viewers, not units times
+    /// viewers.
+    pub positions_read: usize,
     /// Relevant units put in full priority order (#1871): at most the priority cap, however
     /// many stand inside the interest radius. The others are only split off.
     pub units_ranked: usize,
@@ -365,33 +372,59 @@ impl ZoneSimulation {
 
         let radius = u64::from(INTEREST_RADIUS_UNITS.unsigned_abs());
         let radius_squared = radius * radius;
-        // The ranking below is a total order, so the candidates need none of their own (#1871).
-        let (candidates, mut stats) = self.interest.candidates_by_cell(center.x, center.z);
+        // The ranking below is a total order, so the candidates need none of their own (#1871):
+        // they are taken cell by cell.
+        let (buckets, mut stats) = self.interest.buckets_around(center.x, center.z);
         let self_entity = EntityRef::Player(player_id);
+        // Each cell's positions are read once and kept beside it for every viewer whose
+        // neighbourhood holds the cell, until a position can have changed (#1877).
+        let key = [self.world.revision(), self.creatures.revision()];
+        let mut positions_read = 0;
         // The cheap position test runs first; records are built only for the units that
         // survive the radius and the priority cap (#1056).
-        let mut relevant = Vec::with_capacity(candidates.len());
-        for candidate in candidates {
-            let Some([x, z]) = self.entity_xz(candidate)? else {
-                continue;
-            };
-            // Exact for every unit inside the radius: a distance too far for `u64` saturates
-            // above it and is left out like any other.
-            let dx = (i64::from(x) - i64::from(center.x)).unsigned_abs();
-            let dz = (i64::from(z) - i64::from(center.z)).unsigned_abs();
-            let distance_squared = dx.saturating_mul(dx).saturating_add(dz.saturating_mul(dz));
-            if distance_squared <= radius_squared {
-                let class = if candidate == self_entity {
-                    0
-                } else if viewer.target == Some(candidate) {
-                    1
-                } else if self.is_prop(candidate) {
-                    // Props (#288) yield every slot to players, creatures and NPCs.
-                    3
-                } else {
-                    2
+        let mut relevant = Vec::with_capacity(stats.candidates_tested);
+        for bucket in buckets.into_iter().flatten() {
+            let (kept, read) = self
+                .interest
+                .kept_positions(bucket, key, |unit| self.position_to_keep(unit))?;
+            positions_read += read;
+            for (&candidate, &kept) in self.interest.units(bucket).iter().zip(kept.iter()) {
+                // A kept position is the one a fresh read gives, or the key is wrong.
+                #[cfg(debug_assertions)]
+                assert_eq!(
+                    kept,
+                    self.position_to_keep(candidate)?,
+                    "the kept position of {candidate:?} is stale"
+                );
+                let [x, z] = match kept {
+                    KeptPosition::At(at) => at,
+                    KeptPosition::Hidden => continue,
+                    KeptPosition::Live => {
+                        positions_read += 1;
+                        match self.entity_xz(candidate)? {
+                            Some(at) => at,
+                            None => continue,
+                        }
+                    }
                 };
-                relevant.push((class, distance_squared, candidate));
+                // Exact for every unit inside the radius: a distance too far for `u64`
+                // saturates above it and is left out like any other.
+                let dx = (i64::from(x) - i64::from(center.x)).unsigned_abs();
+                let dz = (i64::from(z) - i64::from(center.z)).unsigned_abs();
+                let distance_squared = dx.saturating_mul(dx).saturating_add(dz.saturating_mul(dz));
+                if distance_squared <= radius_squared {
+                    let class = if candidate == self_entity {
+                        0
+                    } else if viewer.target == Some(candidate) {
+                        1
+                    } else if self.is_prop(candidate) {
+                        // Props (#288) yield every slot to players, creatures and NPCs.
+                        3
+                    } else {
+                        2
+                    };
+                    relevant.push((class, distance_squared, candidate));
+                }
             }
         }
         stats.relevant = relevant.len();
@@ -412,6 +445,7 @@ impl ZoneSimulation {
             }
         }
         let mut work = ProjectionWork {
+            positions_read,
             units_ranked,
             entity_records_built: entities.len(),
             sheets_built: 0,
@@ -647,6 +681,19 @@ impl ZoneSimulation {
             sheets,
             held: *held,
         })
+    }
+
+    /// What an interest cell keeps for `entity`'s position (#1877): its [`Self::entity_xz`],
+    /// which for a player, a creature or a minion follows only the physics world and the
+    /// creature store (the key the cell keeps it under). An NPC's placement follows the clock,
+    /// raids and quests as well, so it is read live.
+    fn position_to_keep(&self, entity: EntityRef) -> Result<KeptPosition, ZoneError> {
+        if matches!(entity, EntityRef::Npc(_)) {
+            return Ok(KeptPosition::Live);
+        }
+        Ok(self
+            .entity_xz(entity)?
+            .map_or(KeptPosition::Hidden, KeptPosition::At))
     }
 
     /// A unit's projected XZ position, or `None` when it is not visible: the same values

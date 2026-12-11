@@ -821,6 +821,8 @@ pub struct World {
     /// Asleep bodies (#814) something changed since the zone last took them (#1086): a zone
     /// that skips its resting units reads them back to look at those again.
     disturbed: Vec<BodyId>,
+    /// [`World::revision`].
+    stamp: u64,
     /// Nanoseconds spent in this world's calls (`physics-ab` timing).
     #[cfg(feature = "physics-ab")]
     spent: std::sync::atomic::AtomicU64,
@@ -843,6 +845,7 @@ impl Clone for World {
         Self {
             worlds: self.worlds.clone(),
             disturbed: self.disturbed.clone(),
+            stamp: self.stamp,
             #[cfg(feature = "physics-ab")]
             spent: std::sync::atomic::AtomicU64::new(
                 self.spent.load(std::sync::atomic::Ordering::Relaxed),
@@ -853,10 +856,27 @@ impl Clone for World {
     }
 }
 
+/// The next unused world stamp ([`World::revision`]).
+static NEXT_STAMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// A stamp no world held before.
+fn fresh_stamp() -> u64 {
+    NEXT_STAMP.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Calls the same method on whichever backend `$worlds` holds; with `physics-ab`, the call's
-/// wall-clock time is added to the world's [`World::spent_nanos`].
+/// wall-clock time is added to the world's [`World::spent_nanos`]. A call on `&mut` worlds
+/// takes a fresh stamp first ([`World::revision`], #1877), whatever it then does: every call
+/// that can move, add or remove a body is one of them.
 macro_rules! dispatch {
-    ($self:ident, $worlds:expr, $world:ident => $call:expr) => {{
+    ($self:ident, &mut $worlds:expr, $world:ident => $call:expr) => {{
+        $self.stamp = fresh_stamp();
+        dispatch!(@call $self, &mut $worlds, $world => $call)
+    }};
+    ($self:ident, $worlds:expr, $world:ident => $call:expr) => {
+        dispatch!(@call $self, $worlds, $world => $call)
+    };
+    (@call $self:ident, $worlds:expr, $world:ident => $call:expr) => {{
         #[cfg(feature = "physics-ab")]
         let started = web_time::Instant::now();
         let result = match $worlds {
@@ -899,11 +919,24 @@ impl World {
         Self {
             worlds,
             disturbed: Vec::new(),
+            stamp: fresh_stamp(),
             #[cfg(feature = "physics-ab")]
             spent: std::sync::atomic::AtomicU64::new(0),
             #[cfg(feature = "physics-ab")]
             operations: WorldOperationProfile::default(),
         }
+    }
+
+    /// A stamp that every call able to change a body replaces with a fresh one from a
+    /// process-wide counter, before it runs: adding, replacing, removing, placing, stepping
+    /// and the per-tick settings alike. Two equal stamps therefore mean the same bodies with
+    /// no such call in between, in this world or a clone of it (a clone keeps the stamp, since
+    /// it holds the same bodies), so what a caller read from the bodies stands while the stamp
+    /// is unchanged (#1877, the projection's kept positions). Never canonical state: it never
+    /// travels and never feeds back into the simulation.
+    #[must_use]
+    pub const fn revision(&self) -> u64 {
+        self.stamp
     }
 
     #[must_use]
@@ -1150,6 +1183,7 @@ impl World {
     /// One short-lived query window of authored terrain. Its preparation never evicts
     /// the shared zone heightfield from the backend's retained terrain cache.
     pub fn set_query_terrain(&mut self, id: BodyId, terrain: crate::Terrain) {
+        self.stamp = fresh_stamp();
         match &mut self.worlds {
             Worlds::Engine(world) => world.set_query_terrain(id, terrain),
             #[cfg(feature = "physics-ab")]
