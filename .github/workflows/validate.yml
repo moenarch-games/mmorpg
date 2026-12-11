@@ -302,7 +302,7 @@ jobs:
           path: web/node_modules
           key: web-node-modules-${{ hashFiles('web/bun.lock', 'web/package.json') }}
       - name: Install system packages
-        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@f0fbe4da3821e14ddb0048769b169ba07365910d # main
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@5f70c7dc60d19b1922e122797b56d56c4ca695e8 # main
         with:
           packages: libudev-dev libasound2-dev
       - name: Install Bun, wasm-bindgen and nextest; fetch the asset bundles
@@ -385,7 +385,7 @@ jobs:
           key: ${{ needs.scope.outputs.asset_cache_key }}
           restore-keys: mmorpg-assets-
       - name: Install system packages
-        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@f0fbe4da3821e14ddb0048769b169ba07365910d # main
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@5f70c7dc60d19b1922e122797b56d56c4ca695e8 # main
         with:
           packages: libudev-dev libasound2-dev
       - name: Fetch the asset bundles
@@ -436,7 +436,7 @@ jobs:
       # The native crowd work example (#1421) links mmorpg-client, whose audio and gamepad
       # backends need the ALSA and udev headers, as in `rust` and `clippy`.
       - name: Install system packages
-        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@f0fbe4da3821e14ddb0048769b169ba07365910d # main
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@5f70c7dc60d19b1922e122797b56d56c4ca695e8 # main
         with:
           packages: libudev-dev libasound2-dev
       - name: Install Bun and wasm-bindgen; fetch the asset bundles
@@ -625,7 +625,7 @@ jobs:
           key: web-node-modules-${{ hashFiles('web/bun.lock', 'web/package.json') }}
       - name: Install system packages
         if: steps.cargo.outputs.cache-hit != 'true'
-        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@f0fbe4da3821e14ddb0048769b169ba07365910d # main
+        uses: moritzbrantner/reusable-workflows/.github/actions/install-system-packages@5f70c7dc60d19b1922e122797b56d56c4ca695e8 # main
         with:
           packages: libudev-dev libasound2-dev
       - name: Install Bun and wasm-bindgen; fetch the asset bundles
