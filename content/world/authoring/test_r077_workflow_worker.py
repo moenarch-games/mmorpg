@@ -33,6 +33,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                  "standVariation": 80, "alderCover": 95,
                  "houseRoof": "slate", "houseAttachment": "side-porch", "longhouseLength": "12m",
                  "houseEntry": "family", "houseFloor": "planks", "houseFoundation": "stepped", "furnishHouses": True,
+                 "hamletSize": 2, "houseHearth": True,
                  "furnitureSeed": 8372, "woodlandGrassCover": 80, "hillsideGrassCover": 75, "groundEcology": 100}
         requests = [dress, layout, {**dress, "woodlandGrassCover": 101}, dress, {**layout, "reliefAmplitude": 9}, dress]
         response_lines = StringIO()
@@ -57,11 +58,12 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertEqual(responses[3]["metrics"]["hillsideSamplesBySpecies"], {"short": 1})
         prepare.assert_called_once_with(77, 0.5, base, quarry_cut_depth=4.5, water_bed_depth=2.4)
         publish.assert_called_once_with(terrain, Path(args.out).resolve(), overlay, args.asset_tooling, 733177, 3,
-                                        hamlet_size=0, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
+                                        hamlet_size=2, kitchen_garden=False, garden_beds=4, garden_bed_source="published",
                                         garden_crop_seed=1402, hay_meadow=False, haystacks=3, haystack_source="published",
                                         meadow_size=1, mown_percent=40, house_form="mixed", house_seed=1402, house_roof="slate",
                                         house_attachment="side-porch", house_entry="family", house_floor="planks", longhouse_length="12m",
-                                        house_foundation="stepped", furnish_houses=True, workroom_use="empty", furniture_seed=8372,
+                                        house_foundation="stepped", furnish_houses=True, house_hearth=True,
+                                        workroom_use="empty", furniture_seed=8372,
                                         enable_grown_trees=True, settlement_tree_budget=3,
                                         enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
                                         fenced_yards=True, include_tower=True, include_hut=True,

@@ -43,6 +43,7 @@ export function housePlan(site: HouseSite) {
     workroom: site.workroom?.footprint.map(local) ?? [],
     workroomPassage: site.workroom ? local([site.workroom.passage[0], site.workroom.passage[2]]) : undefined,
     stations,
+    hearth: modules.get('furniture-hearth'),
     floor: site.floor?.outline.map(local) ?? [],
     enclosed: site.enclosedFootprint?.map(local) ?? [],
     recess: site.entry?.footprint.map(local) ?? [],
@@ -55,7 +56,7 @@ export function housePlan(site: HouseSite) {
 export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const { footprint, enclosed, floor, porch, recess, walk, approach, deepFootings, workroom, workroomPassage, stations } = housePlan(site);
+  const { footprint, enclosed, floor, porch, recess, walk, approach, deepFootings, workroom, workroomPassage, stations, hearth } = housePlan(site);
   const points = [...footprint, ...walk, approach];
   const xs = points.map(p => p[0]), zs = points.map(p => p[1]);
   const x = Math.min(...xs), z = Math.min(...zs);
@@ -97,7 +98,7 @@ export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
   shape(recess, '#a7c7cb', '#355b64');
   shape(porch, '#d7a367', '#724c27');
   ctx.font = 'bold 17px system-ui, sans-serif';
-  for (const { symbol, position: [px, , pz] } of stations) {
+  for (const { symbol, position: [px, , pz] } of hearth ? [...stations, { symbol: 'H', position: hearth }] : stations) {
     const [u, v] = xy([px, pz]);
     ctx.fillStyle = '#294438';
     ctx.fillRect(u - 9, v - 10, 18, 19);

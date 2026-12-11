@@ -6,7 +6,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from itertools import combinations
-from math import cos, degrees, sin
+from math import cos, degrees, pi, sin
 import unittest
 
 from shapely import affinity
@@ -14,7 +14,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from check_r077_furnish import check_room_access
-from r077_furnish import fit_cottage_furniture, fit_workroom_furniture
+from r077_furnish import fit_cottage_furniture, fit_workroom_furniture, gable_hearth
 
 FOOTPRINTS = {
     "bed": box(-0.5, -1.0, 0.5, 1.0),
@@ -25,6 +25,30 @@ FOOTPRINTS = {
 
 
 class FurnishTest(unittest.TestCase):
+    def test_chimney_selects_the_hearth_wall_and_leaves_a_reachable_use_point(self):
+        footprint = box(-0.9, -0.6, 0.9, 0.25)
+        floor = box(-2.68, -3.68, 2.68, 3.68)
+        threshold = (0, 3.68)
+        sweep = box(-0.65, 2.5, 0.65, 3.68)
+        for chimney in ({"position": [0, 0, -4], "yaw": -pi},
+                         {"position": [3, 0, 0], "yaw": pi / 2}):
+            with self.subTest(chimney=chimney):
+                hearth = gable_hearth(chimney, .32, footprint)
+                self.assertAlmostEqual(hearth.hull.distance(floor.boundary), .02)
+                parts = fit_cottage_furniture(floor, threshold, sweep, [], FOOTPRINTS, 39, hearth=hearth)
+                fixtures = {**FOOTPRINTS, "hearth": footprint}
+                hulls = [affinity.translate(affinity.rotate(fixtures[part["asset"]], -degrees(part["yaw"]), origin=(0, 0)),
+                                            *part["position"]) for part in parts]
+                self.assertTrue(all(hearth.hull.distance(hull) >= .30 for hull in hulls[:-1]))
+                self.assertEqual(parts[-1]["asset"], "hearth")
+                check_room_access(floor, threshold, (0, -1), hulls, [Point(part["access"]) for part in parts])
+
+    def test_hearth_cannot_occupy_the_room_entrance(self):
+        floor = box(-2.68, -3.68, 2.68, 3.68)
+        hearth = gable_hearth({"position": [0, 0, 4], "yaw": 0}, .32, box(-.9, -.6, .9, .25))
+        with self.assertRaisesRegex(ValueError, "clear of the doorway"):
+            fit_cottage_furniture(floor, (0, 3.68), box(-.6, 2.5, .6, 3.68), [], FOOTPRINTS, 39, hearth=hearth)
+
     def test_longhouse_offset_entry_can_turn_past_the_open_door(self):
         floor = box(-5.68, -3.18, 5.68, 3.18)
         open_leaf = box(2.355, 2.224, 2.5, 3.39)

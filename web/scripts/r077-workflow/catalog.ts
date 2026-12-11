@@ -97,6 +97,7 @@ export type R077NodeData = {
     houseFloor: (typeof houseFloors)[number]["value"];
     houseFoundation: (typeof houseFoundations)[number]["value"];
     furnishHouses: boolean;
+    houseHearth: boolean;
     furnitureSeed: number;
     houseEntry: (typeof houseEntries)[number]["value"];
     houseAttachment: (typeof houseAttachments)[number]["value"];
@@ -146,6 +147,7 @@ export const r077GroundcoverDefaults = {
 
 export const r077UnwiredDressTools = {
   hamletSize: 0,
+  houseHearth: false,
   woodlandDensity: 100,
   standVariation: 0,
   settlementTreeBudget: 0,
@@ -177,7 +179,7 @@ const defaults: R077NodeData = {
   "r077.crown": { startsAt: 0.18, shiftX: 0, shiftY: 0, width: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
   "r077.furniture": { length: 1.4, width: 0.72, seed: 1402, runner: false },
-  "r077.hamlet": { houseForm: "mixed", longhouseLength: "10m", houseAttachment: "none", workroomUse: "empty", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
+  "r077.hamlet": { houseForm: "mixed", longhouseLength: "10m", houseAttachment: "none", workroomUse: "empty", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, houseHearth: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
     standVariation: r077UnwiredDressTools.standVariation,
@@ -537,6 +539,8 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         required: true, description: "Fit a loom and spinning wheel in an enclosed side workroom with timber planks." },
       { path: "houseFloor", label: "Interior floor", kind: "select", defaultValue: "earth", options: [...houseFloors], required: true },
       booleanField("furnishHouses", "Furnish the houses", defaults["r077.hamlet"].furnishHouses),
+      { ...booleanField("houseHearth", "Fit a cooking hearth", defaults["r077.hamlet"].houseHearth),
+        description: "Add a cooking hearth to each furnished house." },
       numberField("furnitureSeed", "Furniture seed", 0, maxSeed, "Vary furniture placement. Zero uses the house seed."),
       { path: "houseFoundation", label: "House foundation", kind: "select", defaultValue: "stock",
         options: [...houseFoundations], required: true, description: "Fit deeper stone courses where the terrain drops away from the house." },
@@ -913,6 +917,7 @@ const decoders: {
       houseRoof: roof.value,
       houseFloor: floor.value,
       furnishHouses,
+      houseHearth: booleanValue(data.houseHearth, "Fit a cooking hearth"),
       furnitureSeed: numberValue(data.furnitureSeed, "Furniture seed", maxSeed, true),
       houseFoundation: foundation.value,
       houseEntry: entry.value,
@@ -1018,7 +1023,7 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
       node("r077.growth", "growth", 24, 268, { includeAlders: true }),
       node("r077.shrubGrowth", "shrub-growth", 24, 450),
       node("r077.assets", "assets", 368, 267),
-      node("r077.hamlet", "hamlet", 24, 628, { houseAttachment: "side-porch", houseEntry: "family", houseFloor: "planks" }),
+      node("r077.hamlet", "hamlet", 24, 628, { houseAttachment: "side-porch", houseEntry: "family", houseFloor: "planks", houseHearth: true }),
       node("r077.garden", "garden", 368, 504),
       node("r077.woodland", "woodland", 368, 680, { standVariation: 100, alderCover: 100 }),
       node("r077.groundcover", "groundcover", 368, 856, { groundEcology: 100 }),

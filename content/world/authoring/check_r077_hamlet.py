@@ -16,6 +16,7 @@ from r077_parameters import DEFAULT_LONGHOUSE_LENGTH, longhouse_metres
 from r077_settlement_props import WORKROOM_FURNITURE, WORKROOM_USES, settlement_prop_model
 
 WORKROOM_SCENES = {settlement_prop_model(kind, "rebuilt") for kind in WORKROOM_FURNITURE}
+HEARTH_SCENE = settlement_prop_model("hearth", "rebuilt")
 
 
 def check_access(hamlet, tracks):
@@ -393,6 +394,11 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
         for house in houses
     ):
         raise ValueError("Hamlet furnishings disagree with the saved settlement plan")
+    hearth = parameters.get("houseHearth", False)
+    if type(hearth) is not bool or (hearth and not furnished) or any(
+        sum(part["path"] == HEARTH_SCENE for part in house["parts"]) != int(hearth) for house in houses
+    ):
+        raise ValueError("Hamlet hearths disagree with the saved settlement plan")
     foundation = parameters.get("houseFoundation", "stock")
     stepped = foundation == "stepped"
     if foundation not in HOUSE_FOUNDATIONS or any(("foundations" in house) != stepped for house in houses):
@@ -446,7 +452,8 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
             if not public:
                 primary_door(planned)["yaw"] = primary_door(house["parts"])["yaw"]
             saved = [part for part in house["parts"]
-                     if part["path"] not in COTTAGE_SCENES.values() and part["path"] not in WORKROOM_SCENES]
+                     if part["path"] not in COTTAGE_SCENES.values() and part["path"] not in WORKROOM_SCENES
+                     and part["path"] != HEARTH_SCENE]
             if (len(planned) != len(saved) or any(
                 actual["name"] != wanted["name"]
                 or (actual["path"] != wanted["path"]
@@ -529,7 +536,7 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                 if stepped:
                     foundation_count += check_house_foundations(scene, item, terrain_index)
                 if furnished:
-                    furniture_count += check_house_furniture(scene, item, hinge)
+                    furniture_count += check_house_furniture(scene, item, hinge, hearth=hearth)
                 if item.get("houseEntry") == "recessed":
                     check_recessed_entry(item, triangles, hinge, walls, walking_surface, vertical_hits)
             for route in hamlet["paths"]:

@@ -189,9 +189,9 @@ def house_entrance_hinge(scene, name, parts):
     return hinge
 
 
-def furnish_cottage(public, parts, floor, seed, cache, *, keep_clear=None, workroom=None):
+def furnish_cottage(public, parts, floor, seed, cache, *, keep_clear=None, workroom=None, house_hearth=False):
     """Fit the reviewed cottage assets to the actual floor and structural openings."""
-    from r077_furnish import fit_cottage_furniture
+    from r077_furnish import fit_cottage_furniture, gable_hearth
 
     sources = {kind: settlement_prop_model(kind, "rebuilt") for kind in COTTAGE_FURNITURE}
     measured = {kind: measure_part(public, path, cache) for kind, path in sources.items()}
@@ -207,8 +207,15 @@ def furnish_cottage(public, parts, floor, seed, cache, *, keep_clear=None, workr
     if workroom is not None:
         room = room.difference(workroom)
         windows = [window for window in windows if not workroom.covers(shapely.Point(window))]
-    furniture = fit_cottage_furniture(room, threshold, sweep, windows,
-                                      {kind: hull for kind, (hull, _) in measured.items()}, seed, open_leaf=open_leaf, keep_clear=keep_clear)
+    hearth = None
+    footprints = {kind: hull for kind, (hull, _) in measured.items()}
+    if house_hearth:
+        chimney, = [part for part in parts if "/outpost.kit.chimney/" in part["path"]]
+        sources["hearth"] = settlement_prop_model("hearth", "rebuilt")
+        measured["hearth"] = measure_part(public, sources["hearth"], cache)
+        hearth = gable_hearth(chimney, floor["wallInset"], measured["hearth"][0])
+    furniture = fit_cottage_furniture(room, threshold, sweep, windows, footprints, seed,
+                                      open_leaf=open_leaf, keep_clear=keep_clear, hearth=hearth)
     return [*parts, *_furniture_parts(furniture, floor, sources, measured)]
 
 
