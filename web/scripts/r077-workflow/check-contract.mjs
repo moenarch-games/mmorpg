@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { readR077NodeData, r077NodeTemplates } from './catalog.ts';
+import { createR077WorkflowDocument, readR077NodeData, r077NodeTemplates, r077UnwiredDressTools } from './catalog.ts';
 import { compileDocument, loadWorkflowTools } from './bake.mjs';
 import { assetProducts, candidateProducts } from './native.mjs';
 
@@ -17,9 +17,21 @@ function compileWith(edit) {
 }
 
 const woodland = fixture.document.nodes.find(node => node.kind === 'r077.woodland');
-const { settlementTreeBudget, ...oldWoodland } = woodland.data;
+const { settlementTreeBudget, standVariation, ...oldWoodland } = woodland.data;
 delete oldWoodland.grownWoodlandCover;
 assert.ok(settlementTreeBudget > 0);
+assert.equal(standVariation, 100);
+assert.equal(createR077WorkflowDocument().nodes.find(node => node.kind === 'r077.woodland').data.standVariation, 100);
+assert.equal(r077UnwiredDressTools.standVariation, 0);
+assert.equal(readR077NodeData(woodland.kind, oldWoodland).standVariation, 0);
+const withStandVariation = compileWith(doc => { doc.nodes.find(node => node.id === 'woodland').data.standVariation = 65; });
+const compiledWoodland = withStandVariation.graph.nodes.find(node => node.kind === 'r077.woodland');
+assert.equal(compiledWoodland.data.standVariation, 65);
+assert.equal(compiledWoodland.data.woodlandDensity, woodland.data.woodlandDensity);
+assert.equal(withStandVariation.file.document.nodes.find(node => node.id === 'woodland').data.standVariation, 65);
+for (const value of [-1, 0.5, 101, '80']) {
+  assert.throws(() => compileWith(doc => { doc.nodes.find(node => node.id === 'woodland').data.standVariation = value; }), /Woodland stand variation/);
+}
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).settlementTreeBudget, 0);
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).coniferDetailBudget, 0);
 assert.equal(readR077NodeData(woodland.kind, { ...oldWoodland, coniferDetailBudget: 32 }).coniferDetailBudget, 32);

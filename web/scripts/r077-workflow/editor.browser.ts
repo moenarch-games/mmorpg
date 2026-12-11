@@ -178,6 +178,9 @@ try {
   const density = offline.getByLabel("Woodland density (%) *", { exact: true });
   assert.equal(await density.inputValue(), "100");
   await density.fill("150");
+  const standVariation = offline.getByLabel("Woodland stand variation (%) *", { exact: true });
+  assert.equal(await standVariation.inputValue(), "100");
+  await standVariation.fill("65");
   const conifers = offline.getByLabel("Conifer share (%) *", { exact: true });
   const ferns = offline.getByLabel("Fern density (%) *", { exact: true });
   assert.equal(await conifers.inputValue(), "25");
@@ -232,6 +235,10 @@ try {
   assert.equal(
     file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.woodlandDensity,
     150,
+  );
+  assert.equal(
+    file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.standVariation,
+    65,
   );
   assert.equal(
     file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.coniferShare,

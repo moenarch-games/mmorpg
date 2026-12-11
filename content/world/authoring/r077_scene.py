@@ -258,6 +258,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 house_floor="earth", house_foundation="stock", furnish_houses=False, workroom_use="empty", furniture_seed=0, enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
                 grass_profile=None, conifer_share=25, conifer_budget=0, broadleaf_budget=0, grown_woodland_cover=0,
+                stand_variation=0,
                 old_growth_detail_reach=0, fern_density=100, forest_floor_budget=0, enable_grown_shrubs=False,
                 kitchen_garden=False, garden_beds=4, garden_bed_source="published", hay_meadow=False,
                 haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE, mown_percent=DEFAULT_MOWN_PERCENT,
@@ -366,6 +367,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         if meadow:
             settlement_features["hayMeadow"] = (meadow_reservation, shapely.Point(np.asarray(meadow["gate"])[[0, 2]]))
     grown_radius, grown_specimens = grown_tree_descriptor(public) if enable_grown_trees else (0, {})
+    stand_summary = {}
     trees = scatter_woodland(scene, surface, grid, sites, lane_samples, np.random.default_rng(wood_seed),
                              [*town["clearings"], *cave["clearings"]],
                              woodland_density=woodland_density, shrub_budget=shrub_budget,
@@ -380,7 +382,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              old_growth_detail_reach=old_growth_detail_reach, leafy_crown_radii=leafy_crown_radii,
                              old_growth_detail=old_growth_detail,
                              forest_floor_budget=forest_floor_budget, forest_floor_bounds=floor_bounds,
-                             forest_floor_specimens=floor_specimens, crown_batches=crown_batches)
+                             forest_floor_specimens=floor_specimens, crown_batches=crown_batches,
+                             stand_variation=stand_variation, stand_summary=stand_summary)
     from r077_kit import add_hill_scrub, add_kit
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=wooded_clearings, extra_paths=wooded_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
@@ -429,6 +432,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         "residentClips": clips,
         **woodland_metadata(trees),
         "grownTrees": grown_trees,
+        **({"woodlandStands": stand_summary} if stand_variation else {}),
         **({"grownWoodlandByLod": dict(Counter(tree["woodlandLod"] for tree in grown_trees if "woodlandLod" in tree))}
            if grown_woodland_cover else {}),
         **({"grownConifers": grown_conifers} if conifer_budget else {}),

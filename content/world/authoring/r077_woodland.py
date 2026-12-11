@@ -14,6 +14,7 @@ from r077_forest_floor import scatter_forest_floor
 from r077_parameters import MAX_BROADLEAF_DETAIL, MAX_CONIFER_DETAIL, MAX_FOREST_FLOOR, MAX_OLD_GROWTH_DETAIL_REACH
 from r077_kit import SCATTER
 from r077_shrubs import KIT as SHRUB_KIT, shrub_habitat
+from r077_stands import shape_stands
 
 
 BUSHES = tuple(item for item in SCATTER if item[1].startswith("greyhaven.nature.bush."))
@@ -78,10 +79,12 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                      broadleaf_budget=0, grown_woodland_cover=0,
                      old_growth_detail_reach=0, leafy_crown_radii=None, old_growth_detail=None,
                      forest_floor_budget=0, forest_floor_bounds=None, forest_floor_specimens=None,
-                     crown_batches=None):
+                     crown_batches=None, stand_variation=0, stand_summary=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
+    if type(stand_variation) is not int or not 0 <= stand_variation <= 100:
+        raise ValueError("Stand variation must be a whole percentage from 0 to 100")
     if type(shrub_budget) is not int or not 0 <= shrub_budget <= 400:
         raise ValueError("shrub_budget must be an integer from 0 to 400")
     for setting, value in (("conifer_share", conifer_share), ("fern_density", fern_density)):
@@ -337,6 +340,14 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             grown_woodland = plan_grown_woodland(
                 surface, grid, remaining, lane_samples, grown_specimens, grown_woodland_cover, crown_fit,
             )
+    if stand_variation:
+        reserved = forest.keys() | settlement.keys() | route_broadleaves.keys() | conifers.keys()
+        seed = int.from_bytes(hashlib.sha256(b"woodland-stands" + state).digest()[:8], "little")
+        removed, summary = shape_stands(placed, surface, grid["slope"], reserved, seed, stand_variation / 100)
+        if stand_summary is not None:
+            stand_summary.update(summary)
+        canopy_centers = [centers[[(x, z) not in removed for x, z in centers]] for centers in canopy_centers]
+
     def emit_tree(path, name, placements):
         scene.model_instances(path, name, placements)
         if crown_batches is not None:
@@ -435,7 +446,7 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         # Keep the latent habitat only when the author explicitly hides the canopy.
         if woodland_density == 0 and len(baseline):
             canopy_centers.append(baseline[:, [0, 2]])
-        if canopy_centers:
+        if any(len(centers) for centers in canopy_centers):
             shrubs = _add_shrubs(scene, surface, grid, outline, np.concatenate(canopy_centers), route_distance2,
                                  protected, outside_hamlet, _variant_rng(state, b"shrub-margins"), shrub_budget,
                                  radii=shrub_radii, specimens=shrub_specimens,

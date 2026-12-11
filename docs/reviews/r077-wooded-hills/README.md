@@ -199,6 +199,16 @@ In the default two-house hamlet the bake produced 2,978 grass source patches acr
 
 **Plan the woodland** adjusts conifer share and fern density. Wet woodland, managed coppice and old-growth retain their own species rules. Use the **Woodland track** viewpoint to compare these settings.
 
+**Woodland stand variation (%)** groups ordinary mixed woodland into taller stands, shorter regrowth and openings. A seeded field varies the size of whole groups, with a second field opening smaller gaps. Steeper ground holds fewer stems inside those openings. Retained stems keep their position, orientation and source model. Old growth, coppice, wet woodland, and trees selected for close inspection or around occupied plots keep their original transforms. The fitted canopy feeds the forest-floor and grass stages. The stock graph uses 100. Earlier graphs and unwired woodland plans use 0. This is a geometric model of stand structure, informed by observed canopy gaps and regeneration in European beech forests. [Field study](https://pmc.ncbi.nlm.nih.gov/articles/PMC3538742/)
+
+To compare two bakes with the same seeds and settings, save the graph at 0 and 100. The comparison uses the exported GLB instance transforms and verifies neighbouring tree sizes, retained landmarks and the terrain, track and house hashes.
+
+```sh
+uv run content/world/authoring/compare_r077_stands.py "$baseline" "$candidate" --public "$candidate/assets/public"
+```
+
+The furnished relief-2 comparison cleared 1,409 stems and retained 12,443. Of the retained trees, 5,962 were at least 10% smaller. The mean difference in relative height change was 5.3 percentage points for tree pairs within 25 m and 18.3 points at 75–150 m. The checker matched all 1,000 protected stems in both exports. **Woodland track** displays the resulting tree and forest-floor populations.
+
 **Detailed conifers near routes** upgrades up to 64 existing mixed-woodland stems with Asset Tooling's grown Scots pines, windswept pines or spruces. It chooses the family by slope, exposure and moisture, then fits the measured crown around paths, working clearings and the meadow. A value of 0 retains the original palette. Try 32 to review the different silhouettes in a single district. [Greyhaven pines and spruces](https://github.com/moritzbrantner/asset-tooling/blob/main/docs/greyhaven-pines.md)
 
 **Detailed broadleaves near routes** uses the connected **Grow oak and beech** kit to upgrade up to 192 existing broadleaf stems near tracks and walks. It keeps existing stem positions and spreads the replacements across route sectors, with a minimum 7 m between upgraded trees. Drier, exposed ground favours oak and sheltered, moist ground favours beech. A value of 0 uses the original route trees. The furnished relief-2 run upgraded 128 stems with the saved kit. The independent checker measures distance to the exported paths and checks baked crown clearance.

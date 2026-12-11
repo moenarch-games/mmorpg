@@ -105,6 +105,7 @@ export type R077NodeData = {
   };
   "r077.woodland": {
     woodlandDensity: number;
+    standVariation: number;
     settlementTreeBudget: number;
     shrubBudget: number;
     coniferShare: number;
@@ -140,6 +141,7 @@ export const r077GroundcoverDefaults = {
 export const r077UnwiredDressTools = {
   hamletSize: 0,
   woodlandDensity: 100,
+  standVariation: 0,
   settlementTreeBudget: 0,
   shrubBudget: 0,
   coniferShare: 25,
@@ -171,6 +173,7 @@ const defaults: R077NodeData = {
   "r077.hamlet": { houseForm: "mixed", longhouseLength: "10m", houseAttachment: "none", workroomUse: "empty", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
+    standVariation: r077UnwiredDressTools.standVariation,
     settlementTreeBudget: r077UnwiredDressTools.settlementTreeBudget,
     shrubBudget: 160,
     coniferShare: r077UnwiredDressTools.coniferShare,
@@ -543,6 +546,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "100% keeps the original woodland population. Higher values add trees at suitable sites.",
       ),
       numberField(
+        "standVariation",
+        "Woodland stand variation (%)",
+        defaults["r077.woodland"].standVariation,
+        100,
+        "Shape ordinary mixed woodland into patches of young trees, established trees and openings. Zero uses the original distribution.",
+      ),
+      numberField(
         "settlementTreeBudget",
         "Grown trees per occupied place",
         defaults["r077.woodland"].settlementTreeBudget,
@@ -883,6 +893,7 @@ const decoders: {
       maxWoodlandDensity,
       true,
     ),
+    standVariation: numberValue(data.standVariation, "Woodland stand variation", 100, true),
     settlementTreeBudget: numberValue(data.settlementTreeBudget, "Grown trees per occupied place", maxSettlementTreeBudget, true),
     shrubBudget: numberValue(data.shrubBudget, "Shrub budget", maxShrubBudget, true),
     coniferShare: numberValue(data.coniferShare, "Conifer share", 100, true),
@@ -969,7 +980,7 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
       node("r077.assets", "assets", 368, 267),
       node("r077.hamlet", "hamlet", 24, 628, { houseAttachment: "side-porch", houseEntry: "family", houseFloor: "planks" }),
       node("r077.garden", "garden", 368, 504),
-      node("r077.woodland", "woodland", 368, 680),
+      node("r077.woodland", "woodland", 368, 680, { standVariation: 100 }),
       node("r077.groundcover", "groundcover", 368, 856, { groundEcology: 100 }),
       node("r077.number", "meadow", 368, 1032, { value: maxMeadowBudget }, "Meadow budget"),
       node("r077.hayMeadow", "hay-meadow", 368, 1208),
