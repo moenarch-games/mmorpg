@@ -22,9 +22,10 @@ OLD_GROWTH_LOD2 = {f"{OLD_GROWTH_PREFIX}{species}/lod2.gltf": species
                    for species in ("ancient-oak", "ancient-beech")}
 
 
-def canopy(directory, public):
+def canopy(directory, public, *, include_groups=False):
     scene = ReviewMesh(directory / "region.glb")
     matrices, models = [], []
+    groups = []
     source_origins = {}
     triangle_count = 0
     for wrapper in scene.doc["nodes"]:
@@ -45,6 +46,8 @@ def canopy(directory, public):
             roots = [world @ instance @ source_origins[source] for instance in scene._instances(mesh)]
         matrices.extend(roots)
         models.extend([source] * len(roots))
+        if include_groups:
+            groups.extend([wrapper["name"].split(" / ", 1)[0]] * len(roots))
         for node, _ in scene._named_branch(wrapper["name"]):
             if "mesh" not in node:
                 continue
@@ -55,7 +58,10 @@ def canopy(directory, public):
                     raise ValueError(f"{source} has a non-triangle primitive")
                 accessor = primitive.get("indices", primitive["attributes"]["POSITION"])
                 triangle_count += count * (scene.doc["accessors"][accessor]["count"] // 3)
-    return np.asarray(matrices), np.asarray(models), triangle_count
+    result = np.asarray(matrices), np.asarray(models), triangle_count
+    if include_groups:
+        return (*result, np.asarray(groups))
+    return result
 
 
 def compare_old_growth(old_models, new_models, receipt):

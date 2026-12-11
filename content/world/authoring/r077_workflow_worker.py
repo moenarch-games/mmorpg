@@ -75,6 +75,9 @@ def serve(args, requests, responses):
                 grown_woodland_cover = request.get("grownWoodlandCover", 0)
                 if type(grown_woodland_cover) is not int or not 0 <= grown_woodland_cover <= 100:
                     raise ValueError("Grown woodland cover must be a whole percentage from 0 to 100")
+                stand_variation = request.get("standVariation", 0)
+                if type(stand_variation) is not int or not 0 <= stand_variation <= 100:
+                    raise ValueError("Stand variation must be a whole percentage from 0 to 100")
                 result = publish_candidate(terrain, out, public, args.asset_tooling,
                                            _seed(request, "vegetationSeed"), budget,
                                            hamlet_size=houses, kitchen_garden=garden, garden_beds=beds, garden_bed_source=bed_source,
@@ -103,6 +106,7 @@ def serve(args, requests, responses):
                                            conifer_budget=conifer_detail_budget(str(request.get("coniferDetailBudget", 0))),
                                            broadleaf_budget=broadleaf_detail_budget(str(request.get("broadleafDetailBudget", 0))),
                                            grown_woodland_cover=grown_woodland_cover,
+                                           stand_variation=stand_variation,
                                            old_growth_detail_reach=old_growth_detail_reach(str(request.get("oldGrowthDetailReach", 0))),
                                            fern_density=percentage(str(request.get("fernDensity", 100))),
                                            forest_floor_budget=forest_floor_budget(str(request.get("forestFloorBudget", 0))),
@@ -122,6 +126,7 @@ def serve(args, requests, responses):
                               if request.get("broadleafDetailBudget") and "grownTrees" in scene else {}),
                            **({"grownWoodlandByLod": scene["grownWoodlandByLod"]}
                               if grown_woodland_cover and "grownWoodlandByLod" in scene else {}),
+                           **({"woodlandStands": scene["woodlandStands"]} if "woodlandStands" in scene else {}),
                            **({"oldGrowthDetailBySpecies": scene["oldGrowthDetailBySpecies"]}
                               if "oldGrowthDetailBySpecies" in scene else {}),
                            **({"forestFloorInstances": scene["forestFloorInstances"]} if "forestFloorInstances" in scene else {}),

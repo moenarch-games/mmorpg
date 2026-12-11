@@ -30,7 +30,7 @@ type HayMeadow = {
   walkFromRoad: Point[]; maxGradePercent: number;
 };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; shrubInstances?: number; treeInstances: number; understoryInstances: number; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; shrubInstances?: number; treeInstances: number; understoryInstances: number; forestFloorInstances?: number; woodlandStands?: { removedStems: number }; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -449,8 +449,13 @@ async function explore() {
         const eye = new Vector3(...line[Math.round((line.length - 1) * 0.585)]!).add(eyeHeight);
         const target = new Vector3(...line[Math.round((line.length - 1) * 0.555)]!).add(eyeHeight);
         place(target, eye.sub(target));
-        status.textContent = 'Woodland track · ' + candidate.scene.treeInstances.toLocaleString() + ' trees · '
-          + candidate.scene.understoryInstances.toLocaleString() + ' fern patches across the district';
+        const { treeInstances, understoryInstances, forestFloorInstances, woodlandStands } = candidate.scene;
+        const floor = forestFloorInstances === undefined
+          ? `${understoryInstances.toLocaleString()} fern patches`
+          : `${forestFloorInstances.toLocaleString()} forest-floor patches`;
+        const openings = woodlandStands?.removedStems ?? 0;
+        status.textContent = ['Woodland track', `${treeInstances.toLocaleString()} trees`, floor,
+          ...(openings ? [`${openings.toLocaleString()} stems cleared in openings`] : [])].join(' · ');
       }
       active = undefined;
       travel.disabled = true;

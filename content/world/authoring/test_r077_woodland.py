@@ -49,6 +49,31 @@ class WoodlandTests(unittest.TestCase):
         counts = scatter_woodland(scene, *self.args, np.random.default_rng(seed), self.clearings, **options)
         return scene.batches, woodland_metadata(counts)
 
+    def test_stand_variation_thins_and_scales_existing_mixed_woodland(self):
+        baseline, _ = self.scatter(woodland_density=120)
+        half, _ = self.scatter(woodland_density=120, stand_variation=50)
+        summary = {}
+        full, _ = self.scatter(woodland_density=120, stand_variation=100, stand_summary=summary)
+        self.assertEqual(full, self.scatter(woodland_density=120, stand_variation=100)[0])
+
+        def stems(batches):
+            return {(path, group, *row[:4]): row[4:] for path, group, rows in batches for row in rows
+                    if group.startswith(("Broadleaf /", "Conifer /"))}
+
+        before, partial, after = map(stems, (baseline, half, full))
+        self.assertGreater(len(before), len(after))
+        self.assertLessEqual(after.keys(), partial.keys())
+        self.assertLessEqual(partial.keys(), before.keys())
+        self.assertEqual(summary["removedStems"], len(before) - len(after))
+        self.assertGreater(summary["treesAtLeastTenPercentSmaller"], 0)
+        self.assertTrue(any(after[stem] == before[stem] for stem in after))
+        for stem, sizes in after.items():
+            np.testing.assert_array_less(sizes, np.asarray(partial[stem]) + 1e-10)
+            np.testing.assert_allclose(np.asarray(sizes) / before[stem], sizes[0] / before[stem][0])
+        for group in ("Old-growth", "Wet woodland", "Coppice", "Supplemental"):
+            self.assertEqual([batch for batch in baseline if batch[1].startswith(group)],
+                             [batch for batch in full if batch[1].startswith(group)])
+
     def test_leafy_old_growth_changes_only_safe_model_levels(self):
         baseline, before = self.scatter()
         radii = {"ancient-oak": 15., "ancient-beech": 13.5}
