@@ -22,7 +22,7 @@ use crate::content::sources::{self, File, Sources, shape};
 use crate::inventory::STARTER_GRANT;
 use crate::{
     BOAR_HIDE, BOAR_TUSK, EquipmentSlot, GreatWeapon, HOLLOWPINE_BOAR_SPEAR, IRON_ORE,
-    ItemCategory, ItemId, ItemStats, ItemTemplate, ItemValue, WeaponFamily,
+    ItemCategory, ItemId, ItemStats, ItemTemplate, ItemValue, PlayerClass, WeaponFamily,
 };
 
 /// One file per item category; the stem names it (`CATEGORIES`).
@@ -87,6 +87,9 @@ struct ItemSource {
     /// settlement's `origins` can list; most items do not say yet.
     #[serde(default)]
     origin: Option<String>,
+    /// The classes (by name) whose new characters start with the item equipped (#1884).
+    #[serde(default)]
+    starter: Vec<String>,
     #[serde(default, rename = "note")]
     _note: crate::content::sources::Note,
 }
@@ -137,14 +140,25 @@ pub(crate) struct Catalog {
     values: Vec<ItemValue>,
     /// Beside `items`: each item's origin, if it names one.
     origins: Vec<Option<&'static str>>,
+    /// Each class's starter kit (#1884), in class then item order: the items a new character
+    /// of the class starts with equipped.
+    starters: Vec<(PlayerClass, ItemId)>,
 }
+
+/// One parsed item row: its template, value, origin and the classes it starts.
+type Row = (
+    ItemTemplate,
+    ItemValue,
+    Option<&'static str>,
+    Vec<PlayerClass>,
+);
 
 fn parse_item(
     file: &str,
     category: ItemCategory,
     name: String,
     row: ItemSource,
-) -> Result<(ItemTemplate, ItemValue, Option<&'static str>), String> {
+) -> Result<Row, String> {
     let slot = match (row.slot, row.weapon) {
         (Some(_), Some(_)) => {
             return Err(format!(
@@ -213,11 +227,74 @@ fn parse_item(
         .map_err(|error| format!("{file}: {:?}: {error}", template.name))?;
     // Parsed once into a process-wide static, as the name.
     let origin = row.origin.map(|origin| &*origin.leak());
-    Ok((template, ItemValue { copper, category }, origin))
+    let starter = row
+        .starter
+        .iter()
+        .map(|class| {
+            PlayerClass::VARIANTS
+                .iter()
+                .copied()
+                .find(|candidate| candidate.name() == class)
+                .ok_or_else(|| format!("{file}: {:?}: no class is named {class:?}", template.name))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if !starter.is_empty() && template.slot.is_none() {
+        return Err(format!(
+            "{file}: {:?}: only gear starts equipped",
+            template.name
+        ));
+    }
+    Ok((template, ItemValue { copper, category }, origin, starter))
+}
+
+/// Each class's starter kit from the rows' `starter` lists (#1884): exactly one main-hand weapon
+/// the class wields, and at most one item per slot.
+fn starter_kits(rows: &[Row]) -> Result<Vec<(PlayerClass, ItemId)>, String> {
+    let mut starters = Vec::new();
+    for &class in PlayerClass::VARIANTS {
+        let kit: Vec<&ItemTemplate> = rows
+            .iter()
+            .filter(|(.., classes)| classes.contains(&class))
+            .map(|(item, ..)| item)
+            .collect();
+        let weapons = kit
+            .iter()
+            .filter(|item| item.slot == Some(EquipmentSlot::MainHand))
+            .count();
+        if weapons != 1 {
+            return Err(format!(
+                "the {} starts with {weapons} main-hand weapons, not one",
+                class.name()
+            ));
+        }
+        if let Some(item) = kit.iter().find(|item| {
+            item.weapon
+                .is_some_and(|family| !family.wielded_by(Some(class)))
+        }) {
+            return Err(format!(
+                "the {} cannot wield its starter {:?}",
+                class.name(),
+                item.name
+            ));
+        }
+        if let Some(pair) = kit
+            .iter()
+            .enumerate()
+            .find(|&(index, item)| kit[..index].iter().any(|other| other.slot == item.slot))
+        {
+            return Err(format!(
+                "the {} starts with two items for {:?}'s slot",
+                class.name(),
+                pair.1.name
+            ));
+        }
+        starters.extend(kit.iter().map(|item| (class, item.id)));
+    }
+    Ok(starters)
 }
 
 fn parse(files: &[(&str, &str)]) -> Result<Catalog, String> {
-    let mut rows: Vec<(ItemTemplate, ItemValue, Option<&'static str>)> = Vec::new();
+    let mut rows: Vec<Row> = Vec::new();
     for (stem, source) in files {
         let file = format!("items/{stem}.json");
         let category = CATEGORIES
@@ -249,7 +326,8 @@ fn parse(files: &[(&str, &str)]) -> Result<Catalog, String> {
     let mut items = Vec::with_capacity(rows.len());
     let mut values = Vec::with_capacity(rows.len());
     let mut origins = Vec::with_capacity(rows.len());
-    for (item, value, origin) in rows {
+    let starters = starter_kits(&rows)?;
+    for (item, value, origin, _) in rows {
         items.push(item);
         values.push(value);
         origins.push(origin);
@@ -293,6 +371,7 @@ fn parse(files: &[(&str, &str)]) -> Result<Catalog, String> {
         items,
         values,
         origins,
+        starters,
     })
 }
 
@@ -372,6 +451,17 @@ pub fn item_origin(item: ItemId) -> Option<&'static str> {
     CATALOG.origin(item)
 }
 
+/// The items a new character of `class` starts with equipped (#1884): its class's starter
+/// weapon in the main hand, and the Warden's starter shield. An empty main hand fights unarmed,
+/// so this is what keeps a new character's class weapon in hand.
+pub fn class_starter_items(class: PlayerClass) -> impl Iterator<Item = ItemId> {
+    CATALOG
+        .starters
+        .iter()
+        .filter(move |(starter, _)| *starter == class)
+        .map(|&(_, item)| item)
+}
+
 /// The item files with `stem`'s replaced, for loader tests.
 #[cfg(test)]
 fn files_with(stem: &str, source: &'static str) -> Vec<(&'static str, &'static str)> {
@@ -409,13 +499,49 @@ mod tests {
     #[test]
     fn the_catalog_loads_in_id_order_with_one_value_per_item() {
         let items = committed().items();
-        assert_eq!(items.len(), 61);
+        assert_eq!(items.len(), 66);
         assert!(items.windows(2).all(|pair| pair[0].id < pair[1].id));
         assert_eq!(CATALOG.values.len(), items.len());
         // The heaviest piece of each slot: 3 + 3 + 2 + 5 + 1 + 1.
         assert_eq!(crate::equipment::stamina_bound(items), 15);
         assert_eq!(committed().named("Worn Dagger"), Ok(ItemId::new(2)));
         assert!(committed().named("Golden Spoon").is_err());
+    }
+
+    /// Every class starts with one weapon of its class family in hand (#1884), the Rogue with
+    /// the starter bag's Worn Dagger, the Warden with a shield beside its sword.
+    #[test]
+    fn every_class_starts_with_a_weapon_of_its_family_in_hand() {
+        let kit = |class| -> Vec<&str> {
+            class_starter_items(class)
+                .map(|item| committed().template(item).unwrap().name)
+                .collect()
+        };
+        assert_eq!(
+            kit(PlayerClass::Warden),
+            ["Worn Shortsword", "Worn Buckler"]
+        );
+        assert_eq!(kit(PlayerClass::Ranger), ["Worn Shortbow"]);
+        assert_eq!(kit(PlayerClass::Rogue), ["Worn Dagger"]);
+        assert_eq!(kit(PlayerClass::Cleric), ["Worn Mace"]);
+        for class in [
+            PlayerClass::Arcanist,
+            PlayerClass::Necromancer,
+            PlayerClass::Druid,
+        ] {
+            assert_eq!(kit(class), ["Worn Staff"]);
+        }
+        let refused = |source| {
+            parse(&files_with("weapons", source))
+                .err()
+                .expect("refused")
+        };
+        assert!(
+            refused(
+                r#"{"version": 1, "note": "", "items": {"Worn Dagger": {"id": 2, "weapon": "dagger", "value": 8, "starter": ["bard"]}}}"#
+            )
+            .contains("no class is named \"bard\"")
+        );
     }
 
     #[test]

@@ -48,8 +48,8 @@ use crate::zone::PlayerState;
 use crate::{
     CHAIN_WINDOW_TICKS, EntityRef, FOLLOW_UP_WINDOW_TICKS, FamilyMelee,
     LANDING_STRIKE_RECOVERY_PERCENT, LANDING_STRIKE_TOLERANCE_TICKS, MAX_INTERVAL_TICKS,
-    MeleeStance, PlayerClass, PlayerId, StrikeProfile, StrikeReward, StrikeVariant, WeaponFamily,
-    ZoneError, ZoneEvent, ZoneSimulation,
+    MeleeStance, PlayerId, StrikeProfile, StrikeReward, StrikeVariant, WeaponFamily, ZoneError,
+    ZoneEvent, ZoneSimulation,
 };
 use sim_combat::melee::scaled_damage;
 
@@ -212,25 +212,21 @@ pub const fn sword_row(
     }
 }
 
+/// The family of the player's main-hand weapon; an empty main hand fights unarmed whatever the
+/// class (#1884). A new character takes its class weapon in hand with its class choice
+/// ([`crate::class_starter_items`]).
 pub(crate) fn weapon_family(state: &PlayerState) -> WeaponFamily {
-    let weapon = state.equipment.slots()[usize::from(crate::EquipmentSlot::MainHand.index())]
+    state
+        .equipment
+        .item(crate::EquipmentSlot::MainHand)
         .and_then(crate::item_template)
-        .and_then(|template| template.weapon);
-    weapon.unwrap_or(match state.class.map(|choice| choice.class) {
-        None => WeaponFamily::Unarmed,
-        Some(PlayerClass::Warden) => WeaponFamily::Sword,
-        Some(PlayerClass::Ranger) => WeaponFamily::Bow,
-        Some(PlayerClass::Rogue) => WeaponFamily::Dagger,
-        Some(PlayerClass::Cleric) => WeaponFamily::Mace,
-        Some(PlayerClass::Arcanist | PlayerClass::Necromancer | PlayerClass::Druid) => {
-            WeaponFamily::Staff
-        }
-    })
+        .and_then(|template| template.weapon)
+        .unwrap_or(WeaponFamily::Unarmed)
 }
 
 impl ZoneSimulation {
-    /// The weapon family a player's basic strikes take (#885): its main hand's, else its
-    /// class's; `None` for one not in the zone. A scripted fighter reads it to step in to its
+    /// The weapon family a player's basic strikes take (#885): its main hand's, unarmed for an
+    /// empty one (#1884); `None` for one not in the zone. A scripted fighter reads it to step in to its
     /// reach (`FamilyMelee::step_in_units`).
     #[must_use]
     pub fn player_weapon_family(&self, player_id: PlayerId) -> Option<WeaponFamily> {

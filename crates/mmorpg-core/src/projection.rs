@@ -30,9 +30,13 @@ pub struct EntityFlags {
     pub in_combat: bool,
     /// Explicit weapon mode for projected player posture (#802), not the combat timer.
     pub weapon_drawn: bool,
-    /// A player's melee weapon family (#914): its main-hand weapon's, else its class's own;
-    /// `None` for every other unit. Presentation only: the zone resolves every strike.
+    /// A player's melee weapon family (#914): its main-hand weapon's, unarmed for an empty main
+    /// hand (#1884); `None` for every other unit. Presentation only: the zone resolves every
+    /// strike.
     pub weapon: Option<crate::WeaponFamily>,
+    /// A player whose off hand holds an item (#1884): a class look with a shield draws it only
+    /// then. `false` for every other unit. Presentation only.
+    pub off_hand: bool,
     /// A player's named main-hand weapon (#918), drawn with its own model; `None` otherwise.
     pub named_weapon: Option<crate::NamedWeapon>,
     /// A player's two-handed main-hand weapon (#1073): which great weapon's model and strike
@@ -821,6 +825,10 @@ impl ZoneSimulation {
                             .equipment
                             .item(crate::EquipmentSlot::MainHand)
                             .and_then(crate::GreatWeapon::of_item),
+                        off_hand: player
+                            .equipment
+                            .item(crate::EquipmentSlot::OffHand)
+                            .is_some(),
                         shapeshifted: crate::aura::has_kind(
                             &player.auras,
                             crate::AuraKind::Shapeshift,
@@ -872,6 +880,7 @@ impl ZoneSimulation {
                         weapon: None,
                         named_weapon: None,
                         great_weapon: None,
+                        off_hand: false,
                         shapeshifted: false,
                         airborne: false,
                         load: None,

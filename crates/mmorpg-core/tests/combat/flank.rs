@@ -221,10 +221,10 @@ fn gouge_holds_the_blocker_and_only_a_flank_pays() {
         u32::from(behind.strikes[0].1),
         u32::from(facing.strikes[0].1),
     );
-    // 150%, within a point of the roll: the wolves biting from their own reach (#1307) shift
-    // the two fights' rolls by one.
+    // 150%, within two points of the roll: the wolves biting from their own reach (#1307) and
+    // the starter Worn Dagger in the Rogue's hand (#1884) shift the two fights' rolls apart.
     assert!(
-        rear * 100 >= front * 140 && rear * 100 <= front * 160,
+        rear * 100 >= front * 135 && rear * 100 <= front * 165,
         "rear {rear}, front {front}"
     );
 
