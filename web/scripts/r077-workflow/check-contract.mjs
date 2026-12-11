@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { createR077WorkflowDocument, readR077NodeData, r077NodeTemplates, r077UnwiredDressTools } from './catalog.ts';
+import { createR077WorkflowDocument, foliageShapeSettings, readR077NodeData, r077NodeTemplates, r077UnwiredDressTools } from './catalog.ts';
 import { compileDocument, loadWorkflowTools } from './bake.mjs';
 import { assetProducts, candidateProducts } from './native.mjs';
 
@@ -131,6 +131,41 @@ const crownGraph = compileWith(doc => {
     targetNodeId: growth.id, targetPortId: 'oakCrown' });
 });
 assert.ok(crownGraph.graph.edges.some(edge => edge.id === 'ridge-oak-growth'));
+assert.deepEqual(foliageShapeSettings(readR077NodeData('r077.foliage', {})), {
+  'Cluster spread': 1, 'Spread variation': 0, 'Foliage density': 1, 'Leaf droop': 0, 'Droop variation': 0,
+});
+const exposedFoliage = {
+  clusterSpread: 3, spreadVariation: 0.9, foliageDensity: 0.25, leafDroop: -90, droopVariation: 90,
+};
+assert.deepEqual(foliageShapeSettings(readR077NodeData('r077.foliage', exposedFoliage)), {
+  'Cluster spread': 3, 'Spread variation': 0.9, 'Foliage density': 0.25,
+  'Leaf droop': -Math.PI / 2, 'Droop variation': Math.PI / 2,
+});
+for (const [setting, value] of [
+  ['clusterSpread', 0], ['spreadVariation', 1], ['foliageDensity', 0.24], ['leafDroop', 91], ['droopVariation', -1],
+]) {
+  assert.throws(() => readR077NodeData('r077.foliage', { [setting]: value }), /must be a number from/);
+}
+const foliageGraph = compileWith(doc => {
+  const template = r077NodeTemplates.find(node => node.kind === 'r077.foliage');
+  for (const [id, port, data] of [['oak-leaves', 'oakFoliage', exposedFoliage], ['beech-leaves', 'beechFoliage', {}]]) {
+    doc.nodes.push({ id, kind: template.kind, label: template.label, x: 0, y: 0,
+      data, inputs: [], outputs: template.outputs });
+    doc.edges.push({ id: id + '-growth', sourceNodeId: id, sourcePortId: 'foliage',
+      targetNodeId: growth.id, targetPortId: port });
+  }
+});
+for (const [port, label] of [['oakFoliage', 'Oak foliage'], ['beechFoliage', 'Beech foliage']]) {
+  for (const doc of [stock, foliageGraph.file.document]) {
+    const restoredGrowth = doc.nodes.find(node => node.kind === 'r077.growth');
+    assert.ok(restoredGrowth.inputs.some(input => input.id === port && input.label === label && input.optional));
+  }
+  assert.ok(foliageGraph.graph.edges.some(edge => edge.targetNodeId === growth.id && edge.targetPortId === port));
+}
+assert.throws(() => compileWith(doc => {
+  doc.edges.push({ id: 'number-to-oak-foliage', sourceNodeId: 'relief', sourcePortId: 'value',
+    targetNodeId: growth.id, targetPortId: 'oakFoliage' });
+}), /Incompatible workflow connection/);
 assert.deepEqual(readR077NodeData('r077.shrubGrowth', {}), { seedOffset: 0, spreadMultiplier: 1 });
 assert.throws(() => readR077NodeData('r077.shrubGrowth', { seedOffset: 10001 }), /seed offset/);
 assert.throws(() => readR077NodeData('r077.shrubGrowth', { spreadMultiplier: 1.36 }), /Spread multiplier/);

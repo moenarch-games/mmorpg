@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { readR077NodeData, r077NodeTemplates, r077StageKinds, r077ToolKinds, r077UnwiredDressTools, upgradeR077WorkflowDocument } from './catalog.ts';
+import { foliageShapeSettings, readR077NodeData, r077NodeTemplates, r077StageKinds, r077ToolKinds, r077UnwiredDressTools, upgradeR077WorkflowDocument } from './catalog.ts';
 import { assetProducts, candidateProducts, command, prepareAssets, prepareFloorKit, prepareSettlementProps, save, sha256, terrainWorker } from './native.mjs';
 import { loadAssetReuse } from './asset-reuse.ts';
 
@@ -116,14 +116,22 @@ export async function bake(config, tools, author, { file, graph }, id, onEvent =
         } else if (kind === 'r077.growth') {
           port = 'growth';
           const crownShape = {};
+          const foliageShape = {};
           for (const [piece, input] of [['oak', inputs.oakCrown], ['beech', inputs.beechCrown]]) {
             if (input) crownShape[piece] = input.settings;
           }
-          value = { kind, ...data, ...(Object.keys(crownShape).length && { crownShape }) };
+          for (const [piece, input] of [['oak', inputs.oakFoliage], ['beech', inputs.beechFoliage]]) {
+            if (input) foliageShape[piece] = input.settings;
+          }
+          value = { kind, ...data, ...(Object.keys(crownShape).length && { crownShape }),
+            ...(Object.keys(foliageShape).length && { foliageShape }) };
         } else if (kind === 'r077.crown') {
           port = 'crown';
           value = { kind, settings: { 'Crown starts at': data.startsAt, 'Crown shift X': data.shiftX,
             'Crown shift Y': data.shiftY, 'Crown width': data.width } };
+        } else if (kind === 'r077.foliage') {
+          port = 'foliage';
+          value = { kind, settings: foliageShapeSettings(data) };
         } else if ([...r077ToolKinds, 'r077.shrubGrowth'].includes(kind)) {
           port = kind.slice('r077.'.length);
           value = { kind, ...data };

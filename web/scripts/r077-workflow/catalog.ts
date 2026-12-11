@@ -14,7 +14,7 @@ export const r077StageKinds = [
 ] as const;
 const dressToolIds = ["hamlet", "woodland", "groundcover", "hayMeadow"] as const;
 export const r077ToolKinds = dressToolIds.map((id) => `r077.${id}` as const);
-export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.garden", "r077.growth", "r077.crown", "r077.shrubGrowth", "r077.furniture", "r077.number"] as const;
+export const r077NodeKinds = [...r077StageKinds, ...r077ToolKinds, "r077.garden", "r077.growth", "r077.crown", "r077.foliage", "r077.shrubGrowth", "r077.furniture", "r077.number"] as const;
 export type R077NodeKind = (typeof r077NodeKinds)[number];
 
 const grassMixOptions = [
@@ -89,6 +89,7 @@ export type R077NodeData = {
   "r077.hayMeadow": { hayMeadow: boolean; haystacks: number; meadowSize: number; mownPercent: number };
   "r077.growth": { seedOffset: number; branchAngleMultiplier: number; includeAlders: boolean };
   "r077.crown": { startsAt: number; shiftX: number; shiftY: number; width: number };
+  "r077.foliage": { clusterSpread: number; spreadVariation: number; foliageDensity: number; leafDroop: number; droopVariation: number };
   "r077.shrubGrowth": { seedOffset: number; spreadMultiplier: number };
   "r077.furniture": { length: number; width: number; seed: number; runner: boolean };
   "r077.hamlet": {
@@ -177,6 +178,7 @@ const defaults: R077NodeData = {
   "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 },
   "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1, includeAlders: false },
   "r077.crown": { startsAt: 0.18, shiftX: 0, shiftY: 0, width: 1 },
+  "r077.foliage": { clusterSpread: 1, spreadVariation: 0, foliageDensity: 1, leafDroop: 0, droopVariation: 0 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
   "r077.furniture": { length: 1.4, width: 0.72, seed: 1402, runner: false },
   "r077.hamlet": { houseForm: "mixed", longhouseLength: "10m", houseAttachment: "none", workroomUse: "empty", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, houseHearth: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
@@ -230,6 +232,7 @@ const artifacts = {
   assets: "Prepared assets",
   growth: "Tree growth settings",
   crown: "Crown shape",
+  foliage: "Foliage shape",
   shrubGrowth: "Shrub growth settings",
   furniture: "Cottage table recipe",
   candidate: "Baked district",
@@ -262,9 +265,11 @@ const quarryDepthInput = inputNumber("quarryCutDepth", "Quarry cut depth");
 const waterBedDepthInput = inputNumber("waterBedDepth", "Water bed depth");
 
 const growthInput: WorkflowEditorPort = { ...port("growth"), optional: true, cardinality: { min: 0, max: 1 } };
-const crownInputs: WorkflowEditorPort[] = [
+const broadleafInputs: WorkflowEditorPort[] = [
   { ...port("crown"), id: "oakCrown", label: "Oak crown", optional: true, cardinality: { min: 0, max: 1 } },
   { ...port("crown"), id: "beechCrown", label: "Beech crown", optional: true, cardinality: { min: 0, max: 1 } },
+  { ...port("foliage"), id: "oakFoliage", label: "Oak foliage", optional: true, cardinality: { min: 0, max: 1 } },
+  { ...port("foliage"), id: "beechFoliage", label: "Beech foliage", optional: true, cardinality: { min: 0, max: 1 } },
 ];
 
 const shrubGrowthInput: WorkflowEditorPort = { ...port("shrubGrowth"), optional: true, cardinality: { min: 0, max: 1 } };
@@ -434,7 +439,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     label: "Grow broadleaf trees",
     category: "Asset tools",
     data: defaults["r077.growth"],
-    inputs: [inputNumber("seedOffset", "Growth seed offset"), ...crownInputs],
+    inputs: [inputNumber("seedOffset", "Growth seed offset"), ...broadleafInputs],
     outputs: [port("growth")],
     inspectorFields: [
       numberField("seedOffset", "Growth seed offset", 0, 1000000, "Change individual trees while preserving their species recipes."),
@@ -455,6 +460,22 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
       numberField("shiftX", "Crown shift X (m)", 0, 20, "Shift the upper crown along local X.", -20),
       numberField("shiftY", "Crown shift Y (m)", 0, 20, "Shift the upper crown along local Y in Blender.", -20),
       numberField("width", "Crown width scale", 1, 1.7, "Scale the width of the crown around the trunk.", 0.5),
+    ],
+  },
+  "r077.foliage": {
+    id: "r077.foliage",
+    kind: "r077.foliage",
+    label: "Shape leaf clusters",
+    category: "Asset tools",
+    data: defaults["r077.foliage"],
+    inputs: [],
+    outputs: [port("foliage")],
+    inspectorFields: [
+      numberField("clusterSpread", "Cluster spread", 1, 3, "Scale the spread of leaves within each cluster.", 0.1),
+      numberField("spreadVariation", "Spread variation", 0, 0.9, "Vary the spread from cluster to cluster."),
+      numberField("foliageDensity", "Foliage density", 1, 1, "Retain this fraction of the leaves.", 0.25),
+      numberField("leafDroop", "Leaf droop (°)", 0, 90, "Tilt the leaves down with a positive angle or up with a negative angle.", -90),
+      numberField("droopVariation", "Droop variation (°)", 0, 90, "Vary the tilt for individual leaves."),
     ],
   },
   "r077.shrubGrowth": {
@@ -774,7 +795,7 @@ export function upgradeR077WorkflowDocument<EdgeData>(
         optionalInputs = optionalDressTools;
         break;
       case "r077.growth":
-        optionalInputs = crownInputs;
+        optionalInputs = broadleafInputs;
         break;
       default:
         return node;
@@ -861,6 +882,13 @@ const decoders: {
     shiftX: numberValue(data.shiftX, "Crown shift X", 20, false, -20),
     shiftY: numberValue(data.shiftY, "Crown shift Y", 20, false, -20),
     width: numberValue(data.width, "Crown width scale", 1.7, false, 0.5),
+  }),
+  "r077.foliage": (data) => ({
+    clusterSpread: numberValue(data.clusterSpread, "Cluster spread", 3, false, 0.1),
+    spreadVariation: numberValue(data.spreadVariation, "Spread variation", 0.9),
+    foliageDensity: numberValue(data.foliageDensity, "Foliage density", 1, false, 0.25),
+    leafDroop: numberValue(data.leafDroop, "Leaf droop", 90, false, -90),
+    droopVariation: numberValue(data.droopVariation, "Droop variation", 90),
   }),
   "r077.shrubGrowth": (data) => ({
     seedOffset: numberValue(data.seedOffset, "Shrub growth seed offset", 10000, true, -10000),
@@ -993,6 +1021,17 @@ export function readR077NodeData<Kind extends R077NodeKind>(
     }
   }
   return decoders[kind](resolved);
+}
+
+export function foliageShapeSettings(data: R077NodeData["r077.foliage"]) {
+  const radiansPerDegree = Math.PI / 180;
+  return {
+    "Cluster spread": data.clusterSpread,
+    "Spread variation": data.spreadVariation,
+    "Foliage density": data.foliageDensity,
+    "Leaf droop": data.leafDroop * radiansPerDegree,
+    "Droop variation": data.droopVariation * radiansPerDegree,
+  };
 }
 
 export function createR077WorkflowDocument(): WorkflowEditorDocument {

@@ -64,7 +64,8 @@ const kits = [
     workspace: 'greyhaven-trees',
     args: value => value?.includeAlders ? ['--simulated-only', '--include-piece', 'alder'] : ['--simulated-only'],
     settings: value => ({ seedOffset: value.seedOffset, branchAngleMultiplier: value.branchAngleMultiplier,
-      ...(value.crownShape && { crownShape: value.crownShape }) }) },
+      ...(value.crownShape && { crownShape: value.crownShape }),
+      ...(value.foliageShape && { foliageShape: value.foliageShape }) }) },
   { key: 'woodland-bushes.kit', growthInput: 'shrubGrowth', script: 'build-woodland-bushes.ts',
     workspace: 'woodland-bushes', args: () => [], settings: value => ({ seedOffset: value.seedOffset, spreadMultiplier: value.spreadMultiplier }) },
 ];
