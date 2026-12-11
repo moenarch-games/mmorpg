@@ -5,10 +5,14 @@ import json
 from pathlib import Path
 
 import numpy as np
+import shapely
 
 
 KIT = "woodland-bushes.kit"
 SPECIES = ("bramble", "elder", "hawthorn", "hazel", "holly", "juniper")
+SHRUB_WATER_REACH = 16
+SHRUB_ALDER_REACH = 12
+SHRUB_PATCH_REACH = 5.2
 
 
 def woodland_bush_radii(public):
@@ -57,28 +61,55 @@ def woodland_bush_radii(public):
     return radii
 
 
-def shrub_habitat(surface, grid, stems, points, x, z, rng):
+def streamside_candidates(alders, water, attempts, rng):
+    """Sample round and elongated shrub pockets along the surveyed bank."""
+    roots = np.asarray(list(alders)).reshape(-1, 2)
+    lines = shapely.shortest_line(shapely.points(roots), water)
+    distance = shapely.length(lines)
+    nearby = (distance > 0) & (distance <= SHRUB_WATER_REACH + SHRUB_ALDER_REACH)
+    roots = roots[nearby]
+    order = rng.permutation(len(roots))
+    roots = roots[order]
+    shore = shapely.get_coordinates(shapely.get_point(lines[nearby][order], 1))
+    normal = (roots - shore) / distance[nearby][order, None]
+    along = normal[:, ::-1] * [-1, 1]
+    centers = roots + rng.uniform(-5, 2, (len(roots), 1)) * normal
+    centers += rng.uniform(-3, 3, (len(roots), 1)) * along
+    angles = rng.uniform(-np.pi, np.pi, (len(roots), attempts))
+    radial = np.sqrt(rng.random(angles.shape))
+    width = rng.uniform(2.5, SHRUB_PATCH_REACH, (len(roots), 1))
+    length = rng.uniform(3.5, SHRUB_PATCH_REACH, (len(roots), 1))
+    candidates = centers[:, None, :] + (width * radial * np.cos(angles))[..., None] * normal[:, None, :]
+    candidates += (length * radial * np.sin(angles))[..., None] * along[:, None, :]
+    return roots, centers, candidates
+
+
+def shrub_habitat(surface, grid, stems, points, x, z, rng, *, streamside=False):
     """Choose one of two shapes with weights appropriate to the local habitat."""
-    r, c, _, _ = surface.cell_position(x, z)
-    rain = np.asarray(grid.get("rain", np.ones_like(surface.height)))
-    woodland = grid["mask"] & np.isin(surface.cover, [1, 3, 4])
-    dry, moist = np.percentile(rain[woodland], [30, 65]) if woodland.any() else (0, 0)
-    slope = grid["slope"][r, c]
-    neighbours = stems.query(points, predicate="dwithin", distance=9)[0]
-    shade = np.bincount(neighbours, minlength=len(points))
     # Rows are ordered by precedence. Within each habitat, uncommon species still
     # occur in the mix so adjacent patches blend rather than meeting at hard edges.
-    habitat = np.select([(slope >= 18) | (rain[r, c] < dry),
-                         (surface.cover[r, c] == 4) | (rain[r, c] > moist),
-                         shade >= 3], [0, 1, 2], default=3)
+    if streamside:
+        habitat = np.full(len(points), 4)
+    else:
+        r, c, _, _ = surface.cell_position(x, z)
+        rain = np.asarray(grid.get("rain", np.ones_like(surface.height)))
+        woodland = grid["mask"] & np.isin(surface.cover, [1, 3, 4])
+        dry, moist = np.percentile(rain[woodland], [30, 65]) if woodland.any() else (0, 0)
+        slope = grid["slope"][r, c]
+        neighbours = stems.query(points, predicate="dwithin", distance=9)[0]
+        shade = np.bincount(neighbours, minlength=len(points))
+        habitat = np.select([(slope >= 18) | (rain[r, c] < dry),
+                             (surface.cover[r, c] == 4) | (rain[r, c] > moist),
+                             shade >= 3], [0, 1, 2], default=3)
     weights = np.array([
         [12, 4, 25, 16, 8, 35],   # Rocky margin
         [23, 42, 3, 19, 11, 2],  # Damp understory
         [16, 11, 4, 32, 34, 3],  # Shaded understory
         [29, 10, 31, 19, 7, 4],  # Woodland edge
+        [32, 34, 13, 17, 3, 1],  # Streamside bank
     ]).cumsum(axis=1)
     species = np.sum(rng.uniform(0, 100, (len(points), 1)) >= weights[habitat], axis=1)
     variants = rng.integers(1, 3, len(points))
     keys = [f"{KIT}.{SPECIES[kind]}-{variant}" for kind, variant in zip(species, variants)]
-    labels = np.take(["Rocky margin", "Damp understory", "Shaded understory", "Woodland edge"], habitat)
+    labels = np.take(["Rocky margin", "Damp understory", "Shaded understory", "Woodland edge", "Streamside bank"], habitat)
     return keys, labels

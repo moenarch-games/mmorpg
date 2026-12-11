@@ -31,16 +31,22 @@ def alder_extents(public):
     return extents
 
 
-def plan_alders(surface, grid, outline, wet_stems, models, cover, crown_fit, route_distance2):
-    """Return a bank-first prefix of fitting crowns in open, dry riparian woodland."""
-    if not len(wet_stems):
-        return {}
+def surveyed_water(surface, grid, outline):
+    """Trace surveyed water cells inside the region outline in world metres."""
     r, c = np.where(grid["mask"] & grid["water"])
     x0 = surface.x0 + c * surface.cell
     z0 = surface.z0 + r * surface.cell
-    water = shapely.intersection(outline, shapely.union_all(
+    return shapely.intersection(outline, shapely.union_all(
         shapely.box(x0, z0, x0 + surface.cell, z0 + surface.cell),
     ))
+
+
+def plan_alders(surface, grid, outline, wet_stems, models, cover, crown_fit, route_distance2, *, water=None):
+    """Return a bank-first prefix of fitting crowns in open, dry riparian woodland."""
+    if not len(wet_stems):
+        return {}
+    if water is None:
+        water = surveyed_water(surface, grid, outline)
     if water.is_empty:
         return {}
     x, _, z, _, size, _, _ = wet_stems.T

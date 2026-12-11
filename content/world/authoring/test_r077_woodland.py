@@ -104,6 +104,71 @@ class WoodlandTests(unittest.TestCase):
             self.assertLessEqual(shapely.Point(x, z).distance(water), 32)
             self.assertGreaterEqual(np.hypot(x - 42, z - 91), 13 + extent)
 
+    def test_streamside_shrubs_fit_actual_alder_banks_then_fill_inland(self):
+        radii = {f"{KIT}.{species}-{shape}": 1.2 + 0.2 * kind + 0.15 * shape
+                 for kind, species in enumerate(SPECIES) for shape in (1, 2)}
+        models = {variant: TreeExtent(4.0, 9.0) for variant in ALDERS}
+        water = shapely.box(0, 130, 20, 200)
+        meadow = shapely.box(20, 175, 34, 190)
+        plot = shapely.box(27, 149, 30, 152)
+
+        def place(budget, share, cover=100):
+            patches, specimens = [], []
+            batches, metadata = self.scatter(
+                shrub_budget=budget, shrub_radii=radii, shrub_specimens=specimens,
+                alder_cover=cover, alder_models=models, meadow_reservation=meadow,
+                settlement_features={"plot": (plot, None)},
+                streamside_shrub_share=share, streamside_shrub_patches=patches,
+            )
+            self.assertEqual(metadata["shrubInstances"], budget)
+            alders = {(row[0], row[2]) for _, name, rows in batches
+                      if name.startswith("Riparian alder") for row in rows}
+            shrubs = {tuple(row[:3]): (path, tuple(row)) for path, name, rows in batches
+                      if name.startswith("Shrub margin") for row in rows}
+            self.assertEqual(len(shrubs), budget)
+            accepted = {}
+            for patch in patches:
+                root = tuple(patch["alder"])
+                self.assertIn(root, alders)
+                positions = np.asarray(patch["positions"])[:, [0, 2]]
+                self.assertLessEqual(np.linalg.norm(positions[:, None] - positions, axis=2).max(), 10.4)
+                for position in patch["positions"]:
+                    x, _, z = position
+                    self.assertLessEqual(np.hypot(x - root[0], z - root[1]), 12)
+                    self.assertLessEqual(shapely.Point(x, z).distance(water), 16)
+                    self.assertNotIn(tuple(position), accepted)
+                    self.assertIn(tuple(position), shrubs)
+                    accepted[tuple(position)] = root
+            crowns = []
+            for (x, _, z), (path, row) in shrubs.items():
+                point = shapely.Point(x, z)
+                radius = row[4] * radii[path.parent.name]
+                self.assertGreaterEqual(point.distance(water), radius)
+                self.assertGreater(point.distance(meadow), radius)
+                if share:
+                    self.assertGreater(point.distance(plot), radius)
+                self.assertGreaterEqual(abs(x - 95), 3.2 + radius)
+                self.assertGreaterEqual(np.hypot(x - 141, z - 111), 19 + radius)
+                for other, other_radius in crowns:
+                    self.assertGreaterEqual(point.distance(other), radius + other_radius + 0.8)
+                crowns.append((point, radius))
+            return shrubs, accepted
+
+        small, small_banks = place(4, 100)
+        large, large_banks = place(48, 100)
+        self.assertEqual(len(small_banks), 4)
+        self.assertLess(4, len(large_banks))
+        self.assertLess(len(large_banks), 48)
+        self.assertLessEqual(small.items(), large.items())
+        self.assertLessEqual(small_banks.items(), large_banks.items())
+        mixed_small, mixed_banks = place(4, 50)
+        mixed_large, mixed_large_banks = place(8, 50)
+        self.assertEqual((len(mixed_banks), len(mixed_large_banks)), (2, 4))
+        self.assertLessEqual(mixed_small.items(), mixed_large.items())
+        self.assertLessEqual(mixed_banks.items(), mixed_large_banks.items())
+        self.assertEqual(place(12, 0)[1], {})
+        self.assertEqual(place(12, 100, cover=0)[1], {})
+
     def test_leafy_old_growth_changes_only_safe_model_levels(self):
         baseline, before = self.scatter()
         radii = {"ancient-oak": 15., "ancient-beech": 13.5}
