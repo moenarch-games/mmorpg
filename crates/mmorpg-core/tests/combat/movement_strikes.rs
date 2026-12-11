@@ -303,6 +303,38 @@ fn every_class_strikes_with_its_weapon_family() {
     assert_eq!(strikes[0].family, WeaponFamily::Dagger);
 }
 
+/// A class choice puts the class's starter weapon in hand, which is what gives each class its
+/// family above; an empty main hand fights unarmed whatever the class (#1884), with the unarmed
+/// jab's timing.
+#[test]
+fn an_empty_main_hand_strikes_unarmed() {
+    for class in [0, 1, 2, 4, 5] {
+        let mut striker = Striker::new(class, SOUTH);
+        assert!(
+            striker.zone.snapshot().unwrap().players[0]
+                .equipment
+                .item(mmorpg_core::EquipmentSlot::MainHand)
+                .is_some(),
+            "class {class} starts with its weapon in hand"
+        );
+        striker.send(ZoneCommand::UnequipItem {
+            equipment_slot: mmorpg_core::EquipmentSlot::MainHand.index(),
+        });
+        striker.tick();
+        striker.send(ZoneCommand::Swing {
+            facing: SOUTH,
+            aim: None,
+        });
+        let (strikes, _) = striker.run(10, began);
+        let profile = FamilyMelee::of(WeaponFamily::Unarmed).chain[0];
+        assert_eq!(
+            (strikes[0].family, strikes[0].contact),
+            (WeaponFamily::Unarmed, profile.contact_ticks),
+            "class {class}"
+        );
+    }
+}
+
 #[test]
 fn a_zone_restored_mid_chain_continues_exactly() {
     let mut original = Striker::new(0, SOUTH);

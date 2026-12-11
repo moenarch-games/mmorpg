@@ -339,20 +339,21 @@ describe("WASM local zone host", () => {
     const { source } = createLocalWorld(wasm, testCharacters());
     await source.join();
     const initial = source.latestProjection();
-    expect(initial?.inventoryRevision).toBe(1n);
+    // Choosing the class equipped its starter kit (#1884), a commit of the bag after admission.
+    expect(initial?.inventoryRevision).toBe(2n);
     expect(initial?.inventory?.[0]).toEqual({ itemId: 1, quantity: 3 });
     source.sendCommand({ kind: "move-item", source: 0, destination: 15, quantity: 2 });
     expect(source.latestProjection()).toEqual(initial);
     run(source, 1);
     const changed = source.latestProjection();
-    expect(changed?.inventoryRevision).toBe(2n);
+    expect(changed?.inventoryRevision).toBe(3n);
     expect(changed?.inventory?.[0]).toEqual({ itemId: 1, quantity: 1 });
     expect(changed?.inventory?.[15]).toEqual({ itemId: 1, quantity: 2 });
     source.sendCommand({ kind: "move-item", source: 15, destination: 1, quantity: 1 });
     run(source, 1);
     expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "invalid-inventory-move", target: null });
     // The refusal leaves the bag and its revision; the local host sends the bag every tick (#544).
-    expect(source.latestProjection()?.inventoryRevision).toBe(2n);
+    expect(source.latestProjection()?.inventoryRevision).toBe(3n);
     expect(source.latestProjection()?.inventory).toEqual(changed?.inventory);
     source.leave();
     // Re-entering resumes the stored bag under a fresh zone-local revision.
@@ -363,14 +364,15 @@ describe("WASM local zone host", () => {
   test("equipping the starter dagger reaches the sheet and the melee range", async () => {
     const { source } = createLocalWorld(wasm, testCharacters());
     await source.join();
-    expect(source.latestProjection()?.equipment).toEqual(Array(6).fill(null));
+    // The Warden starts with its kit in hand (#1884): the Worn Shortsword and Worn Buckler.
+    expect(source.latestProjection()?.equipment).toEqual([62, 66, null, null, null, null]);
     expect(source.latestProjection()?.viewer.damage).toEqual({ min: 3, max: 6 });
     source.sendCommand({ kind: "equip-item", bagSlot: 1 });
     run(source, 1);
     const equipped = source.latestProjection();
-    expect(equipped?.inventoryRevision).toBe(2n);
-    expect(equipped?.inventory?.[1]).toBeNull();
-    expect(equipped?.equipment).toEqual([2, null, null, null, null, null]);
+    expect(equipped?.inventoryRevision).toBe(3n);
+    expect(equipped?.inventory?.[1]).toEqual({ itemId: 62, quantity: 1 });
+    expect(equipped?.equipment).toEqual([2, 66, null, null, null, null]);
     expect(equipped?.stats).toEqual({ stamina: 0, strength: 2, agility: 2, intellect: 0 });
     expect(equipped?.viewer.damage).toEqual({ min: 4, max: 7 });
     source.sendCommand({ kind: "equip-item", bagSlot: 0 });
@@ -378,8 +380,8 @@ describe("WASM local zone host", () => {
     expect(eventsOf(source.latestProjection())).toContainEqual({ kind: "error", code: "not-equippable", target: null });
     source.sendCommand({ kind: "unequip-item", equipmentSlot: 0 });
     run(source, 1);
-    expect(source.latestProjection()?.equipment).toEqual(Array(6).fill(null));
-    expect(source.latestProjection()?.inventory?.[1]).toEqual({ itemId: 2, quantity: 1 });
+    expect(source.latestProjection()?.equipment).toEqual([null, 66, null, null, null, null]);
+    expect(source.latestProjection()?.inventory?.[2]).toEqual({ itemId: 2, quantity: 1 });
   });
   test("a spoken line comes back to the speaker, and a second within a second is refused", async () => {
     const { source } = createLocalWorld(wasm, testCharacters());
@@ -752,6 +754,7 @@ describe("WASM local zone combat intents", () => {
       "Inscription Rubbing", "Bertil's Locket", "Tainted Mutton", "Wolf Snare", "Barrow Torc", "Signal Tinder", "Redbrand Order Pouch",
       "Rope Block", "Smuggler's Token", "Crayfish Lure", "Brann's Net Weight", "Tarn Lure", "Crown Track Sketch", "Netcutter's Hook",
       "Ironback Hide Jerkin", "Deserter's Faded Cowl", "Crayfish Claw", "Crayfish Tail", "Smoked Eel", "Netting Twine",
+      "Worn Shortsword", "Worn Shortbow", "Worn Mace", "Worn Staff", "Worn Buckler",
     ]);
     expect([...catalog.creatureTemplates.values()].map((template) => template.name)).toEqual([
       "Timber Wolf", "Young Boar", "Grain Rat", "Field Marauder", "Mirefin Lurker", "Redbrand Bandit", "Garrick Redbrand",

@@ -457,6 +457,8 @@ fn a_twin_dagger_rogue_alternates_hands_once_per_swing() {
         class: mmorpg_core::PlayerClass::Rogue,
         sex: mmorpg_core::Sex::Male,
     });
+    // The starter Worn Dagger in hand (#1884).
+    scene.snapshot.entities[0].flags.weapon = Some(WeaponFamily::Dagger);
     scene.presenter.model_ready(
         Kind::Ranger,
         [
@@ -610,14 +612,22 @@ const CASTER_CLIPS: [(&str, f32); 23] = [
     ("Spell_Simple_Shoot", 0.5),
 ];
 
+/// The family of `class`'s starter weapon, which a new character holds (#1884).
+fn starter_family(class: mmorpg_core::PlayerClass) -> Option<WeaponFamily> {
+    mmorpg_core::class_starter_items(class)
+        .find_map(|item| mmorpg_core::item_template(item).and_then(|template| template.weapon))
+}
+
 fn caster_scene(class: mmorpg_core::PlayerClass) -> Scene {
     let mut scene = scene();
     scene.snapshot.viewer.class = Some(mmorpg_core::ClassChoice {
         class,
         sex: mmorpg_core::Sex::Male,
     });
-    // A caster in combat has drawn: sheathed players stow their grips (#802).
+    // A caster in combat has drawn: sheathed players stow their grips (#802). It holds its
+    // class's starter weapon: an empty main hand draws nothing (#1884).
     scene.snapshot.entities[0].flags.weapon_drawn = true;
+    scene.snapshot.entities[0].flags.weapon = starter_family(class);
     scene.presenter.model_ready(
         Kind::Ranger,
         CASTER_CLIPS.map(|(clip, seconds)| (clip.to_owned(), seconds)),

@@ -59,6 +59,14 @@
             "null"
           ]
         },
+        "starter": {
+          "default": [],
+          "description": "The classes (by name) whose new characters start with the item equipped (#1884).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "stats": {
           "$ref": "#/$defs/StatsSource"
         },

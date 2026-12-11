@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "note": "Greyhaven's weapons (#1595): main-hand items of a melee `weapon` family (dagger, sword, mace, staff, spear, bow or twoHanded), bought back at vendors' weapon rate. Keyed by name, which loot, vendors, finds, recipes and quests refer to; `id` is the stable wire and save identity and never changes or moves to another item. `stats` are the attributes the weapon adds while equipped (stamina, strength, agility, intellect; omitted ones are 0) and `value` is its worth in copper, which vendors mark up and buy back from. A weapon stacks to one. Every item file of this directory is one category; the rules are code: crates/mmorpg-core/src/inventory.rs.",
+  "note": "Greyhaven's weapons (#1595): main-hand items of a melee `weapon` family (dagger, sword, mace, staff, spear, bow or twoHanded), bought back at vendors' weapon rate. Keyed by name, which loot, vendors, finds, recipes and quests refer to; `id` is the stable wire and save identity and never changes or moves to another item. `stats` are the attributes the weapon adds while equipped (stamina, strength, agility, intellect; omitted ones are 0) and `value` is its worth in copper, which vendors mark up and buy back from. `starter` lists the classes whose new characters start with the weapon in hand (#1884): an empty main hand fights unarmed, so every class has one. A weapon stacks to one. Every item file of this directory is one category; the rules are code: crates/mmorpg-core/src/inventory.rs.",
   "items": {
-    "Worn Dagger": {"id": 2, "weapon": "dagger", "stats": {"strength": 2, "agility": 2}, "value": 8, "note": "Every player's starter weapon."},
+    "Worn Dagger": {"id": 2, "weapon": "dagger", "stats": {"strength": 2, "agility": 2}, "value": 8, "starter": ["rogue"], "note": "Every player's starter bag holds one; a new Rogue takes it in hand (#1884)."},
     "Militia Shortsword": {"id": 3, "weapon": "sword", "stats": {"stamina": 1, "strength": 3}, "value": 25},
     "Apprentice Wand": {"id": 4, "weapon": "staff", "stats": {"intellect": 4}, "value": 25},
     "Brute-Breaker Mace": {"id": 12, "weapon": "mace", "stats": {"stamina": 2, "strength": 5}, "value": 36, "note": "A level 6 reward of *Deeper into the Hollow* (#160), one per class's primary stat."},
@@ -16,6 +16,10 @@
     "Ironbound Maul": {"id": 32, "weapon": "twoHanded", "stats": {"stamina": 2, "strength": 5}, "value": 60, "note": "The great weapons (#1073), forged at the Outpost smithy: one two-handed row with the Brute-Breaker Mace's strength and four looks, by ID (GreatWeapon in inventory.rs). Equipping one empties the off hand."},
     "Smith's Great Hammer": {"id": 33, "weapon": "twoHanded", "stats": {"stamina": 2, "strength": 5}, "value": 60},
     "Woodsman's Great Axe": {"id": 34, "weapon": "twoHanded", "stats": {"stamina": 2, "strength": 5}, "value": 60},
-    "Outpost Greatsword": {"id": 35, "weapon": "twoHanded", "stats": {"stamina": 2, "strength": 5}, "value": 60}
+    "Outpost Greatsword": {"id": 35, "weapon": "twoHanded", "stats": {"stamina": 2, "strength": 5}, "value": 60},
+    "Worn Shortsword": {"id": 62, "weapon": "sword", "value": 8, "starter": ["warden"], "note": "The class starter weapons (#1884): worn, without stats, so a new character fights with its class family as before without outclassing anything sold or dropped."},
+    "Worn Shortbow": {"id": 63, "weapon": "bow", "value": 8, "starter": ["ranger"]},
+    "Worn Mace": {"id": 64, "weapon": "mace", "value": 8, "starter": ["cleric"]},
+    "Worn Staff": {"id": 65, "weapon": "staff", "value": 8, "starter": ["arcanist", "necromancer", "druid"]}
   }
 }

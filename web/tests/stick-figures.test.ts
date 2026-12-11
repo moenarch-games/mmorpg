@@ -33,7 +33,7 @@ describe("stick figures carry what the zone and the full model carry (#1839)", (
     const zone = wasm.LocalZone.forScenario("sandbox-spar", 0n);
     try {
       const host = sandboxHost(zone)!;
-      // An empty-handed Warden carries nothing, though it strikes as its class's sword; like every
+      // An empty-handed Warden carries nothing and strikes unarmed (#1884); like every
       // sandbox fighter it starts combat-ready (#1838).
       host.setFight({ opponents: [], partner: idle({ gear: "none" }) });
       zone.tick();

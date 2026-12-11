@@ -1616,6 +1616,8 @@ pub(crate) mod tests {
                         in_combat: true,
                         // Falling (#1527).
                         airborne: true,
+                        // A buckler in the off hand (#1884).
+                        off_hand: true,
                         ..EntityFlags::default()
                     },
                     ..player(7, [10, 90, -30], [1, -2, 3], 16_384)
@@ -1637,6 +1639,7 @@ pub(crate) mod tests {
                         weapon: None,
                         named_weapon: None,
                         great_weapon: None,
+                        off_hand: false,
                         shapeshifted: false,
                         airborne: false,
                         load: None,
@@ -2821,6 +2824,7 @@ pub(crate) mod tests {
                         weapon: None,
                         named_weapon: None,
                         great_weapon: None,
+                        off_hand: false,
                         shapeshifted: false,
                         airborne: false,
                         load: None,
@@ -3251,6 +3255,7 @@ mod posture_tests {
             player.flags.weapon_drawn = true;
             player.flags.weapon = Some(family);
             player.flags.named_weapon = Some(mmorpg_core::NamedWeapon::GarricksCleaver);
+            player.flags.off_hand = true;
             assert_eq!(round_trip(&player).unwrap(), player);
             player.flags.named_weapon = None;
             for great in (0..4).map(mmorpg_core::GreatWeapon::from_code) {

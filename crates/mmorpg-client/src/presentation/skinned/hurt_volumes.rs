@@ -1224,11 +1224,10 @@ fn stage() -> Arc<ZoneContent> {
 }
 
 /// The weapon a body strikes `family` strikes with: the first item of that family, the maul
-/// for the great weapons (whose clips the family's strikes play), none bare-handed or for a
-/// Ranger's bow.
+/// for the great weapons (whose clips the family's strikes play), none bare-handed.
 fn item_of(family: WeaponFamily) -> Option<ItemId> {
     match family {
-        WeaponFamily::Unarmed | WeaponFamily::Bow => None,
+        WeaponFamily::Unarmed => None,
         WeaponFamily::TwoHanded => Some(GreatWeapon::Maul.item()),
         _ => (1..=1_000).map(ItemId::new).find(|&item| {
             mmorpg_core::item_template(item).and_then(|template| template.weapon) == Some(family)

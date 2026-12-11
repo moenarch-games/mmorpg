@@ -161,24 +161,44 @@ impl Loadout {
 
     /// What a player carries whose projected melee family is `weapon` (#914): its great weapon
     /// in both hands (#1073), a named weapon's own model (#918), otherwise the weapon of its
-    /// family ([`Self::drawing`], #1378), the class's own when that is the family's.
+    /// family ([`Self::drawing`], #1378), the class's own when that is the family's. An empty
+    /// main hand (the unarmed family) carries nothing, and an empty off hand (`off_hand` false)
+    /// no shield (#1884).
     #[must_use]
     pub const fn holding(
         self,
         weapon: Option<WeaponFamily>,
         named: Option<NamedWeapon>,
         great: Option<mmorpg_core::GreatWeapon>,
-    ) -> Self {
+        off_hand: bool,
+    ) -> Option<Self> {
         use mmorpg_core::GreatWeapon as Great;
-        match (great, named, weapon) {
+        let held = match (great, named, weapon) {
             (Some(Great::Maul), ..) => Self::Maul,
             (Some(Great::GreatHammer), ..) => Self::GreatHammer,
             (Some(Great::GreatAxe), ..) => Self::GreatAxe,
             (Some(Great::Greatsword), ..) => Self::Greatsword,
             (None, Some(NamedWeapon::GarricksCleaver), _) => Self::GarricksCleaver,
             (None, Some(NamedWeapon::HollowpineHunter), _) => Self::HollowpineSpear,
+            (None, None, Some(WeaponFamily::Unarmed)) => return None,
             (None, None, Some(family)) => self.drawing(family),
             (None, None, None) => self,
+        };
+        Some(if off_hand {
+            held
+        } else {
+            held.without_shield()
+        })
+    }
+
+    /// The loadout without its shield (#1884): the weapon a shield-bearer holds with its off
+    /// hand empty.
+    #[must_use]
+    pub const fn without_shield(self) -> Self {
+        match self {
+            Self::SwordAndShield | Self::SwordAndRedbrandShield => Self::Sword,
+            Self::MaceAndShield => Self::FlangedMace,
+            other => other,
         }
     }
 
@@ -1073,7 +1093,9 @@ mod tests {
         use mmorpg_core::GreatWeapon as Core;
         let warden = Loadout::of_class(PlayerClass::Warden);
         for (&core, great) in Core::VARIANTS.iter().zip(GreatWeapon::VARIANTS) {
-            let held = warden.holding(Some(WeaponFamily::TwoHanded), None, Some(core));
+            let held = warden
+                .holding(Some(WeaponFamily::TwoHanded), None, Some(core), false)
+                .unwrap();
             assert_eq!(held.great_weapon(), Some(*great), "{core:?}");
             assert_eq!(held.attachments()[0].item, great.item());
             assert_eq!(held.hands().left, held.hands().right);
@@ -1083,8 +1105,8 @@ mod tests {
             );
         }
         assert_eq!(
-            warden.holding(Some(WeaponFamily::Sword), None, None),
-            warden
+            warden.holding(Some(WeaponFamily::Sword), None, None, true),
+            Some(warden)
         );
         assert_eq!(
             stow_socket("equipment.sword.arming", "hand_r.weapon"),
@@ -1096,24 +1118,56 @@ mod tests {
         );
     }
 
+    /// An empty main hand carries nothing whatever the class, and an empty off hand no shield
+    /// (#1884).
+    #[test]
+    fn an_empty_hand_draws_empty() {
+        for &class in PlayerClass::VARIANTS {
+            for off_hand in [false, true] {
+                assert_eq!(
+                    Loadout::of_class(class).holding(
+                        Some(WeaponFamily::Unarmed),
+                        None,
+                        None,
+                        off_hand
+                    ),
+                    None,
+                    "{class:?}"
+                );
+            }
+        }
+        let warden = Loadout::of_class(PlayerClass::Warden);
+        let held = |family, off_hand| warden.holding(Some(family), None, None, off_hand);
+        assert_eq!(held(WeaponFamily::Sword, false), Some(Loadout::Sword));
+        assert_eq!(held(WeaponFamily::Mace, false), Some(Loadout::FlangedMace));
+        assert_eq!(held(WeaponFamily::Mace, true), Some(Loadout::MaceAndShield));
+    }
+
     /// A player draws the weapon of the family it strikes with (#1378): its class's own when that
     /// is the family's, otherwise the family's, keeping the Warden's shield and the Ranger's bow.
     #[test]
     fn a_player_draws_the_weapon_of_the_family_it_strikes_with() {
         use crate::units::imported::{BOW_HAND_SOCKET, Carry, Place, placements};
         use WeaponFamily::{Bow, Dagger, Mace, Spear, Staff, Sword};
-        let held = |class, family| Loadout::of_class(class).holding(Some(family), None, None);
+        let held = |class, family| {
+            Loadout::of_class(class)
+                .holding(Some(family), None, None, true)
+                .unwrap()
+        };
         for &class in PlayerClass::VARIANTS {
             for family in WeaponFamily::ALL {
                 if family == WeaponFamily::Unarmed || !family.wielded_by(Some(class)) {
                     continue;
                 }
                 let loadout = if family == WeaponFamily::TwoHanded {
-                    Loadout::of_class(class).holding(
-                        Some(family),
-                        None,
-                        Some(mmorpg_core::GreatWeapon::Maul),
-                    )
+                    Loadout::of_class(class)
+                        .holding(
+                            Some(family),
+                            None,
+                            Some(mmorpg_core::GreatWeapon::Maul),
+                            true,
+                        )
+                        .unwrap()
                 } else {
                     held(class, family)
                 };

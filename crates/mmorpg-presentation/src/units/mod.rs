@@ -85,7 +85,8 @@ fn stuns(ability: AbilityId) -> bool {
 
 /// What an imported unit carries: a resident or humanoid enemy its preset's weapons, a player
 /// its class's, or what its projected weapon family, named or great weapon shows (#914, #918,
-/// #1073); nothing for anyone else.
+/// #1073), nothing in an empty main hand and no shield in an empty off hand (#1884); nothing
+/// for anyone else.
 fn carried(
     entity: EntityRef,
     resident: Option<Resident>,
@@ -94,8 +95,13 @@ fn carried(
 ) -> Option<Loadout> {
     match resident {
         Some(resident) => resident.loadout(),
-        None if matches!(entity, EntityRef::Player(_)) => class.map(|c| {
-            Loadout::of_class(c.class).holding(flags.weapon, flags.named_weapon, flags.great_weapon)
+        None if matches!(entity, EntityRef::Player(_)) => class.and_then(|c| {
+            Loadout::of_class(c.class).holding(
+                flags.weapon,
+                flags.named_weapon,
+                flags.great_weapon,
+                flags.off_hand,
+            )
         }),
         None => None,
     }

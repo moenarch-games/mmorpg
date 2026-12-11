@@ -107,8 +107,42 @@ pub(crate) fn weapon_strike_damage(weapon: u32, effect: AbilityEffect) -> u32 {
     }
 }
 
+/// Equips `class`'s starter kit (#1884, [`crate::class_starter_items`]) into the player's empty
+/// slots as it makes its class choice: an empty main hand fights unarmed, so a new character
+/// takes its class weapon in hand. An item the bag already holds (the Rogue's Worn Dagger) moves
+/// from the bag; any other is handed out. A slot already filled keeps its item.
+fn take_starter_kit(player: &mut crate::zone::PlayerState, class: PlayerClass) {
+    let mut equipment = *player.equipment;
+    let mut bag = (*player.inventory).clone();
+    for item in crate::class_starter_items(class) {
+        let Some(slot) = crate::item_template(item).and_then(|template| template.slot) else {
+            continue;
+        };
+        if equipment.item(slot).is_some() {
+            continue;
+        }
+        let in_bag = bag
+            .slots()
+            .iter()
+            .position(|stack| stack.is_some_and(|stack| stack.item() == item));
+        if let Some(bag_slot) = in_bag
+            && equipment.equip(&mut bag, bag_slot, Some(class)).is_ok()
+        {
+            continue;
+        }
+        let mut slots = *equipment.slots();
+        slots[usize::from(slot.index())] = Some(item);
+        if let Ok(next) = crate::Equipment::from_slots(slots) {
+            equipment = next;
+        }
+    }
+    // A fresh bag's revision has room; a refused commit leaves the player as it was.
+    let _ = player.commit_bag(bag.into(), Some(equipment));
+}
+
 impl ZoneSimulation {
-    /// A one-time class choice; the resource starts at the class's start value.
+    /// A one-time class choice; the resource starts at the class's start value and the class's
+    /// starter kit goes into the empty equipment slots (#1884).
     /// Content that never bound the ability catalog keeps it out of its
     /// fingerprint, so its zones refuse classes (and with them abilities).
     pub(crate) fn choose_class(&mut self, player_id: PlayerId, class: u8, sex: u8) -> Refusal {
@@ -125,6 +159,7 @@ impl ZoneSimulation {
             (None, Some(class), Some(sex)) => {
                 player.class = Some(ClassChoice { class, sex });
                 player.resource.value = class.resource().start(player.level);
+                take_starter_kit(player, class);
                 None
             }
             _ => Some((ErrorCode::InvalidClass, None)),

@@ -229,9 +229,11 @@ const SHIFTED_BIT: u32 = 0x0080_0000;
 /// The appearance word's bits 14–21 on a player record: its hit reaction byte (#1627).
 const REACTION_SHIFT: u32 = 14;
 const REACTION_MASK: u32 = 0xFF << REACTION_SHIFT;
-/// The appearance bits a player record lends to its weapon, form and reaction.
+/// The appearance word's bit 13 on a player record: its off hand holds an item (#1884).
+const OFF_HAND_BIT: u32 = 0x0000_2000;
+/// The appearance bits a player record lends to its weapon, off hand, form and reaction.
 const PLAYER_ONLY_BITS: u32 =
-    DRAWN_BIT | GREAT_MASK | NAMED_MASK | SHIFTED_BIT | AIRBORNE_BIT | REACTION_MASK;
+    DRAWN_BIT | GREAT_MASK | NAMED_MASK | SHIFTED_BIT | AIRBORNE_BIT | REACTION_MASK | OFF_HAND_BIT;
 /// A hit reaction byte (#1627): 0 for none, else `1 + code` in the high three bits and the
 /// ticks since the blow (at most [`mmorpg_core::REACTION_VIEW_ELAPSED_MAX`]) in the low five.
 /// A player record carries it in its appearance word, a creature record in its weapon byte,
@@ -306,6 +308,7 @@ impl Codec for EntitySnapshot {
                     || flags.weapon.is_some()
                     || flags.named_weapon.is_some()
                     || flags.great_weapon.is_some()
+                    || flags.off_hand
                     || flags.load.is_some()
                     || flags.shapeshifted
                     || flags.airborne))
@@ -325,6 +328,7 @@ impl Codec for EntitySnapshot {
             | optional_code(flags.great_weapon.map(mmorpg_core::GreatWeapon::code)) << GREAT_SHIFT
             | optional_code(flags.named_weapon.map(mmorpg_core::NamedWeapon::code)) << NAMED_SHIFT
             | if flags.shapeshifted { SHIFTED_BIT } else { 0 }
+            | if flags.off_hand { OFF_HAND_BIT } else { 0 }
             | if flags.airborne { AIRBORNE_BIT } else { 0 }
             | if flags.weapon_drawn { DRAWN_BIT } else { 0 }
             | if player {
@@ -467,6 +471,7 @@ impl Codec for EntitySnapshot {
         } else {
             None
         };
+        let off_hand = player && encoded_appearance & OFF_HAND_BIT != 0;
         let sitting_player = record.health & SITTING_BIT != 0;
         let health_percent = record.health & !SITTING_BIT;
         if sitting_player && !player {
@@ -553,6 +558,7 @@ impl Codec for EntitySnapshot {
                 weapon,
                 named_weapon,
                 great_weapon,
+                off_hand,
                 shapeshifted,
                 airborne,
                 load,
@@ -716,6 +722,7 @@ mod tests {
                     flags.posture = rng.pick(&[PostureView::Free, PostureView::Sitting]);
                 }
                 flags.load = maybe(rng, &all(mmorpg_core::LoadKind::from_code));
+                flags.off_hand = rng.bool();
             }
             EntityKind::Npc => {
                 if !dead {
@@ -760,14 +767,14 @@ mod tests {
         let mut rng = Gen::new(5);
         let mut player = entity(&mut rng);
         player.kind = EntityKind::Player;
-        player.appearance = 0x0000_2003;
+        player.appearance = 0x0000_1003;
         player.flags = EntityFlags {
             weapon: Some(mmorpg_core::WeaponFamily::TwoHanded),
             ..EntityFlags::default()
         };
         let mut bytes = Vec::new();
         player.encode(&mut bytes).unwrap();
-        assert_eq!(bytes[5..9], [0, 0, 0x20, 3]);
+        assert_eq!(bytes[5..9], [0, 0, 0x10, 3]);
         assert_eq!(
             bytes[WEAPON_OFFSET],
             mmorpg_core::WeaponFamily::TwoHanded.code() + 1

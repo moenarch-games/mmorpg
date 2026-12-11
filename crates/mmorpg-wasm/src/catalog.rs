@@ -625,6 +625,11 @@ mod tests {
                 item(59, "Crayfish Tail", Value::Null, stats(0, 0, 0, 0)),
                 item(60, "Smoked Eel", Value::Null, stats(0, 0, 0, 0)),
                 item(61, "Netting Twine", Value::Null, stats(0, 0, 0, 0)),
+                item(62, "Worn Shortsword", json!("mainHand"), stats(0, 0, 0, 0)),
+                item(63, "Worn Shortbow", json!("mainHand"), stats(0, 0, 0, 0)),
+                item(64, "Worn Mace", json!("mainHand"), stats(0, 0, 0, 0)),
+                item(65, "Worn Staff", json!("mainHand"), stats(0, 0, 0, 0)),
+                item(66, "Worn Buckler", json!("offHand"), stats(0, 0, 0, 0)),
             ])
         );
         let quests = value["quests"].as_array().unwrap();

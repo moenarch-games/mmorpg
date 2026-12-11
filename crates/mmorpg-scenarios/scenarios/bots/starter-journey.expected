@@ -61,7 +61,7 @@ t=589 expect recruit copper ok copper=4
 t=589 recruit p1 e1 ack16 (1897,90,-186) sees[] rage0/100
 t=590 recruit buy_item -> applied seq=17 epoch=1 npc=3 offer=0 quantity=1
 t=591 expect recruit copper ok copper=0
-t=591 expect recruit inventory ok revision=4 sheet=true slot=0 item=2 quantity=1
+t=591 expect recruit inventory ok revision=5 sheet=true slot=0 item=2 quantity=1
 t=591 recruit p1 e1 ack17 (1897,90,-186) sees[] rage0/100
 t=594 recruit reset_character -> applied seq=18 epoch=1
 t=595 expect recruit position recruit ok [-2000, 90, 4150]

@@ -43,11 +43,11 @@ pub(crate) const INPUTS: [ActionInput; 6] = [
 /// Which validated catalog gear the lab character wears.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Gear {
-    /// What character creation hands out.
+    /// What character creation hands out: the class's starter kit (#1884).
     Starter,
     /// The class weapon plus the catalog's armor (`EphemeralCharacterBuild::standard`).
     Standard,
-    /// Nothing equipped.
+    /// Nothing equipped: an unarmed fighter (#1884).
     None,
 }
 

@@ -59,13 +59,14 @@ pub mod flag {
     pub const TARGETS_VIEWER: i32 = 1 << 8;
     pub const LOOTABLE: i32 = 1 << 9;
     pub const AIRBORNE: i32 = 1 << 10;
+    pub const OFF_HAND: i32 = 1 << 11;
 }
 
 /// Reads one boolean flag of a unit.
 type FlagRead = fn(&core::EntityFlags) -> bool;
 
 /// The flag bits paired with their record fields, in bit order.
-const FLAGS: [(i32, FlagRead); 11] = [
+const FLAGS: [(i32, FlagRead); 12] = [
     (flag::DEAD, |flags| flags.dead),
     (flag::IN_COMBAT, |flags| flags.in_combat),
     (flag::WEAPON_DRAWN, |flags| flags.weapon_drawn),
@@ -77,6 +78,7 @@ const FLAGS: [(i32, FlagRead); 11] = [
     (flag::TARGETS_VIEWER, |flags| flags.targets_viewer),
     (flag::LOOTABLE, |flags| flags.lootable),
     (flag::AIRBORNE, |flags| flags.airborne),
+    (flag::OFF_HAND, |flags| flags.off_hand),
 ];
 
 /// `value`'s index in `all`.
@@ -207,6 +209,7 @@ pub fn unpack_unit(record: &[i32]) -> Result<EntityState, String> {
             great_weapon: decode(GreatWeapon::ALL, byte(gear, 16), true, "great weapon")?,
             shapeshifted: set(flag::SHAPESHIFTED),
             airborne: set(flag::AIRBORNE),
+            off_hand: set(flag::OFF_HAND),
             load: decode(LoadKind::ALL, byte(gear, 24), true, "load")?,
             hostile: set(flag::HOSTILE),
             attackable: set(flag::ATTACKABLE),
@@ -259,6 +262,7 @@ mod tests {
             great_weapon: GreatWeapon::ALL.last().copied().map(Into::into),
             shapeshifted: true,
             airborne: true,
+            off_hand: true,
             load: LoadKind::ALL.last().copied().map(Into::into),
             hostile: true,
             attackable: true,

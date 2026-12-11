@@ -806,15 +806,20 @@ pub fn export(options: &Options) -> Result<Value, String> {
         .unwrap_or(WeaponFamily::Unarmed);
     let named = main_hand.and_then(item_find).and_then(|find| find.named);
     let great = main_hand.and_then(GreatWeapon::of_item);
-    let loadout = Loadout::of_class(options.class).holding(Some(family), named, great);
+    let loadout = Loadout::of_class(options.class).holding(
+        Some(family),
+        named,
+        great,
+        equipment.item(EquipmentSlot::OffHand).is_some(),
+    );
+    let attachments = loadout.map_or(&[][..], Loadout::attachments);
     let outfit = Outfit::new(options.class, Some(&equipment));
     let (half_segment, radius) = physics::capsule_dimensions(physics::Vec3i::new(
         PLAYER_HALF_EXTENTS_UNITS[0],
         PLAYER_HALF_EXTENTS_UNITS[1],
         PLAYER_HALF_EXTENTS_UNITS[2],
     ));
-    let sockets_used: BTreeSet<&str> = loadout
-        .attachments()
+    let sockets_used: BTreeSet<&str> = attachments
         .iter()
         .map(|at| at.socket)
         .chain(outfit.replaced())
@@ -962,8 +967,8 @@ pub fn export(options: &Options) -> Result<Value, String> {
                     "outfitPreset": outfit.preset(),
                     "armourDropOutfit": imported::DROP_ARMOR_OUTFIT,
                     "replacedArmourSockets": outfit.replaced(),
-                    "loadout": loadout.name(),
-                    "attachments": loadout.attachments().iter().map(|at| json!({
+                    "loadout": loadout.map(Loadout::name),
+                    "attachments": attachments.iter().map(|at| json!({
                         "item": at.item,
                         "socket": at.socket,
                     })).collect::<Vec<_>>(),
