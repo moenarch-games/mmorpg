@@ -24,13 +24,14 @@ class WorkflowWorkerTests(unittest.TestCase):
                                "grownTrees": [{"routeDetail": {"distance": 10}}],
                                "grownWoodlandByLod": {"lod1": 10, "lod2": 14},
                                "woodlandStands": {"removedStems": 3}, "riparianAlders": [{}, {}],
+                               "streamsideShrubPatches": [{"positions": [[0, 0, 0], [1, 0, 1]]}],
                                "waterBed": {"triangles": 5, "maxDepthMetres": 2.4}}}
         layout = {"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5, "quarryCutDepth": 4.5,
                   "waterBedDepth": 2.4}
         dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": str(overlay),
                  "grownTrees": True, "settlementTreeBudget": 3, "grownShrubs": True, "shrubBudget": 20,
                  "coniferDetailBudget": 32, "broadleafDetailBudget": 128, "grownWoodlandCover": 75, "oldGrowthDetailReach": 220, "forestFloorBudget": 1200,
-                 "standVariation": 80, "alderCover": 95,
+                 "standVariation": 80, "alderCover": 95, "streamsideShrubShare": 40,
                  "houseRoof": "slate", "houseAttachment": "side-porch", "longhouseLength": "12m",
                  "houseEntry": "family", "houseFloor": "planks", "houseFoundation": "stepped", "furnishHouses": True,
                  "hamletSize": 2, "houseHearth": True,
@@ -51,6 +52,7 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertEqual(responses[3]["metrics"]["grownWoodlandByLod"], {"lod1": 10, "lod2": 14})
         self.assertEqual(responses[3]["metrics"]["woodlandStands"], {"removedStems": 3})
         self.assertEqual(responses[3]["metrics"]["riparianAlders"], 2)
+        self.assertEqual(responses[3]["metrics"]["streamsideShrubs"], 2)
         self.assertEqual(responses[3]["metrics"]["waterBed"], {"triangles": 5, "maxDepthMetres": 2.4})
         self.assertEqual(responses[3]["metrics"]["forestFloorInstances"], 120)
         self.assertEqual(responses[3]["metrics"]["grassSamplesBySpecies"], {"short": 2})
@@ -65,7 +67,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                                         house_foundation="stepped", furnish_houses=True, house_hearth=True,
                                         workroom_use="empty", furniture_seed=8372,
                                         enable_grown_trees=True, settlement_tree_budget=3,
-                                        enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
+                                        enable_grown_shrubs=True, woodland_density=100, shrub_budget=20, streamside_shrub_share=40,
                                         fenced_yards=True, include_tower=True, include_hut=True,
                                         conifer_share=25, conifer_budget=32, broadleaf_budget=128,
                                         grown_woodland_cover=75, stand_variation=80, alder_cover=95,
@@ -94,6 +96,22 @@ class WorkflowWorkerTests(unittest.TestCase):
         self.assertNotIn("grownWoodlandByLod", rows[-2]["metrics"])
         self.assertEqual(rows[-1]["metrics"]["grownWoodlandByLod"], {})
         self.assertEqual([0, 100], [call.kwargs["grown_woodland_cover"] for call in publish.call_args_list])
+
+    def test_dress_rejects_non_integer_or_out_of_range_streamside_shares(self):
+        args = SimpleNamespace(out=Path("protocol-artifacts"), public=Path("base-public"), asset_tooling=Path("asset-tooling"))
+        terrain = SimpleNamespace(metrics=lambda: {"terrainSha256": "digest"})
+        dress = {"kind": "dress", "vegetationSeed": 733177, "meadowBudget": 3, "public": "base-public"}
+        invalid = [-1, 101, 2.5, True, "40"]
+        requests = [{"kind": "terrain", "worksSeed": 77, "reliefAmplitude": 0.5},
+                    *({**dress, "streamsideShrubShare": value} for value in invalid)]
+        lines = StringIO()
+        with (patch("r077_workflow_worker.prepare_candidate", return_value=terrain),
+              patch("r077_workflow_worker.publish_candidate") as publish):
+            self.assertEqual(0, serve(args, map(json.dumps, requests), lines))
+        rows = [json.loads(line) for line in lines.getvalue().splitlines()]
+        self.assertEqual([True, *([False] * len(invalid))], [row["ok"] for row in rows])
+        self.assertTrue(all("Streamside shrub share" in row["error"] for row in rows[1:]))
+        publish.assert_not_called()
 
     def test_dress_forwards_hay_meadow_controls_and_rejects_invalid_settings(self):
         args = SimpleNamespace(out=Path("protocol-artifacts"), public=Path("base-public"), asset_tooling=Path("asset-tooling"))

@@ -115,6 +115,7 @@ export type R077NodeData = {
     standVariation: number;
     settlementTreeBudget: number;
     shrubBudget: number;
+    streamsideShrubShare: number;
     coniferShare: number;
     coniferDetailBudget: number;
     broadleafDetailBudget: number;
@@ -153,6 +154,7 @@ export const r077UnwiredDressTools = {
   standVariation: 0,
   settlementTreeBudget: 0,
   shrubBudget: 0,
+  streamsideShrubShare: 0,
   coniferShare: 25,
   coniferDetailBudget: 0,
   broadleafDetailBudget: 0,
@@ -187,6 +189,7 @@ const defaults: R077NodeData = {
     standVariation: r077UnwiredDressTools.standVariation,
     settlementTreeBudget: r077UnwiredDressTools.settlementTreeBudget,
     shrubBudget: 160,
+    streamsideShrubShare: r077UnwiredDressTools.streamsideShrubShare,
     coniferShare: r077UnwiredDressTools.coniferShare,
     coniferDetailBudget: r077UnwiredDressTools.coniferDetailBudget,
     broadleafDetailBudget: r077UnwiredDressTools.broadleafDetailBudget,
@@ -611,6 +614,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Maximum number of shrub placements. Set to 0 to omit shrubs.",
       ),
       numberField(
+        "streamsideShrubShare",
+        "Streamside shrub share (%)",
+        defaults["r077.woodland"].streamsideShrubShare,
+        100,
+        "Request this share of the shrub budget in pockets near fitted alders and the water. Any placements that do not fit there stay inland.",
+      ),
+      numberField(
         "coniferShare",
         "Conifer share (%)",
         defaults["r077.woodland"].coniferShare,
@@ -968,6 +978,7 @@ const decoders: {
     standVariation: numberValue(data.standVariation, "Woodland stand variation", 100, true),
     settlementTreeBudget: numberValue(data.settlementTreeBudget, "Grown trees per occupied place", maxSettlementTreeBudget, true),
     shrubBudget: numberValue(data.shrubBudget, "Shrub budget", maxShrubBudget, true),
+    streamsideShrubShare: numberValue(data.streamsideShrubShare, "Streamside shrub share", 100, true),
     coniferShare: numberValue(data.coniferShare, "Conifer share", 100, true),
     coniferDetailBudget: numberValue(data.coniferDetailBudget, "Detailed conifers near routes", maxConiferDetailBudget, true),
     broadleafDetailBudget: numberValue(data.broadleafDetailBudget, "Detailed broadleaves near routes", maxBroadleafDetailBudget, true),
@@ -1064,7 +1075,7 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
       node("r077.assets", "assets", 368, 267),
       node("r077.hamlet", "hamlet", 24, 628, { houseAttachment: "side-porch", houseEntry: "family", houseFloor: "planks", houseHearth: true }),
       node("r077.garden", "garden", 368, 504),
-      node("r077.woodland", "woodland", 368, 680, { standVariation: 100, alderCover: 100 }),
+      node("r077.woodland", "woodland", 368, 680, { standVariation: 100, alderCover: 100, streamsideShrubShare: 40 }),
       node("r077.groundcover", "groundcover", 368, 856, { groundEcology: 100 }),
       node("r077.number", "meadow", 368, 1032, { value: maxMeadowBudget }, "Meadow budget"),
       node("r077.hayMeadow", "hay-meadow", 368, 1208),

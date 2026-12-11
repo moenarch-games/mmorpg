@@ -88,6 +88,9 @@ def serve(args, requests, responses):
                 alder_cover = request.get("alderCover", 0)
                 if type(alder_cover) is not int or not 0 <= alder_cover <= 100:
                     raise ValueError("Alder cover must be a whole percentage from 0 to 100")
+                streamside_shrub_share = request.get("streamsideShrubShare", 0)
+                if type(streamside_shrub_share) is not int or not 0 <= streamside_shrub_share <= 100:
+                    raise ValueError("Streamside shrub share must be a whole percentage from 0 to 100")
                 result = publish_candidate(terrain, out, public, args.asset_tooling,
                                            _seed(request, "vegetationSeed"), budget,
                                            hamlet_size=houses, kitchen_garden=garden, garden_beds=beds, garden_bed_source=bed_source,
@@ -109,6 +112,7 @@ def serve(args, requests, responses):
                                            woodland_density=woodland_density(str(request.get("woodlandDensity", 100))),
                                            settlement_tree_budget=settlement_tree_budget(str(request.get("settlementTreeBudget", 0))),
                                            shrub_budget=shrub_budget(str(request.get("shrubBudget", 0))),
+                                           streamside_shrub_share=streamside_shrub_share,
                                            fenced_yards=_include(request, "fencedYards"),
                                            include_tower=_include(request, "includeTower"),
                                            include_hut=_include(request, "includeHut"),
@@ -139,6 +143,8 @@ def serve(args, requests, responses):
                            **({"woodlandStands": scene["woodlandStands"]} if "woodlandStands" in scene else {}),
                            **({"waterBed": scene["waterBed"]} if "waterBed" in scene else {}),
                            **({"riparianAlders": len(scene["riparianAlders"])} if "riparianAlders" in scene else {}),
+                           **({"streamsideShrubs": sum(len(patch["positions"]) for patch in scene["streamsideShrubPatches"])}
+                              if "streamsideShrubPatches" in scene else {}),
                            **({"oldGrowthDetailBySpecies": scene["oldGrowthDetailBySpecies"]}
                               if "oldGrowthDetailBySpecies" in scene else {}),
                            **({"forestFloorInstances": scene["forestFloorInstances"]} if "forestFloorInstances" in scene else {}),

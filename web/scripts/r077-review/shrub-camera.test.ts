@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Box3, BoxGeometry, Frustum, Group, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three';
-import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
+import { buildingOffset, shrubCamera, shrubPatchOffset, streamsidePatchOffset } from './shrub-camera';
 
 test('a wide bramble stays in the camera frustum in landscape and portrait', () => {
   const bramble = new Mesh(new BoxGeometry(3.2, 1, 2.2));
@@ -85,4 +85,19 @@ test('building preserves a clear approach and repositions past a neighbouring ga
 
   gable.visible = false;
   expect(buildingOffset(subject, region, target, preferred, approach)).toEqual(preferred);
+});
+
+test('streamside patch camera stays at walking height and turns around a trunk', () => {
+  const region = new Group();
+  const target = new Vector3(0, .8, 0);
+  const roots = [new Vector3(-1, 0, 0), new Vector3(1, 0, 0)];
+  const facing = () => new Vector3(0, 0, 1);
+  expect(streamsidePatchOffset(region, target, facing(), 8, roots).y).toBeCloseTo(.7);
+  const trunk = new Mesh(new BoxGeometry(3, 10, .5));
+  trunk.position.z = 3;
+  region.add(trunk);
+  region.updateMatrixWorld(true);
+  const offset = streamsidePatchOffset(region, target, facing(), 8, roots);
+  expect(offset.x).not.toBe(0);
+  expect(offset.y + target.y).toBeCloseTo(1.5);
 });

@@ -1,7 +1,7 @@
 import { cameraFragment, readCameraFragment } from './camera-bookmark';
 import { entranceCamera, exteriorCamera, interiorCamera, weavingCamera, workroomCamera } from './house-camera';
 import { drawHousePlan, type HouseSite } from './house-plan';
-import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
+import { buildingOffset, shrubCamera, shrubPatchOffset, streamsidePatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
 import { applyWoodlandMaterials } from './tree-materials';
 import { Box3, Color, DirectionalLight, Raycaster, ShapeUtils, Vector2, HemisphereLight, PointLight, PerspectiveCamera, PCFShadowMap, PropertyBinding, Scene, Vector3, WebGLRenderer, LoadingManager, InstancedMesh, Fog, ACESFilmicToneMapping, NoToneMapping, type Texture } from 'three';
@@ -31,7 +31,7 @@ type HayMeadow = {
   walkFromRoad: Point[]; maxGradePercent: number;
 };
 type Hamlet = { structures: HamletBuilding[]; fences: unknown[] };
-type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; riparianAlders?: Pick<GrownTree, "model" | "position" | "unscaledHeight">[]; woodlandShrubs?: WoodlandShrub[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; waterBed?: object; shrubInstances?: number; treeInstances: number; understoryInstances: number; forestFloorInstances?: number; woodlandStands?: { removedStems: number }; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
+type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayload; clips: Record<string, string>; basis: { js: string; wasm: string }; model: string; district: District; tracks: Point[][]; candidate: { scene: { grownTrees?: GrownTree[]; riparianAlders?: Pick<GrownTree, "model" | "position" | "unscaledHeight">[]; woodlandShrubs?: WoodlandShrub[]; streamsideShrubPatches?: { alder: [number, number]; positions: Point[] }[]; hamlet?: Hamlet; kitchenGarden?: KitchenGarden; hayMeadow?: HayMeadow; waterBed?: object; shrubInstances?: number; treeInstances: number; understoryInstances: number; forestFloorInstances?: number; woodlandStands?: { removedStems: number }; greyhavenKit: { assets: SourceEntry[] } }; areaM2: number; sites: Working[]; reviewBend: { x: number; z: number; height: number; branch: number } } };
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
@@ -219,6 +219,11 @@ async function explore() {
     [roots.length + ' shrubs near ' + shrub.species, id]));
   const foliageViews: [string, string][] = [['Grass verge', 'grass-verge'], ['Woodland track', 'woodland-track']];
   if (alders.length) foliageViews.push(['Streamside alders', 'riparian-alders']);
+  const streamsidePatch = (candidate.scene.streamsideShrubPatches ?? [])
+    .filter(patch => patch.positions.length >= 2)
+    .reduce<{ alder: [number, number]; positions: Point[] } | undefined>(
+      (largest, patch) => !largest || patch.positions.length > largest.positions.length ? patch : largest, undefined);
+  if (streamsidePatch) foliageViews.push(['Streamside understory', 'streamside-understory']);
   choices('Foliage', foliageViews);
   choices('Residents', people.map(({person}) => [person.name + ' · ' + person.role, person.id]));
   select.add(new Option('Spline detail', 'bend'));
@@ -468,6 +473,21 @@ async function explore() {
       const { target, offset, height } = shrubCamera(shrubNode, region, towardRoad, camera);
       place(target, offset);
       status.textContent = shrub.model + ' · ' + shrub.habitat + ' · ' + height.toFixed(2) + ' m tall';
+      active = undefined;
+      travel.disabled = true;
+      return;
+    }
+    if (select.value === 'streamside-understory' && streamsidePatch) {
+      const roots = streamsidePatch.positions.map(position => new Vector3(...position));
+      const area = new Box3().setFromPoints(roots);
+      const target = area.getCenter(new Vector3());
+      target.y += .8;
+      const back = new Vector3(...nearestRoad(target)).sub(target).setY(0).normalize();
+      const radius = area.getSize(new Vector3()).length() / 2 + 1.5;
+      const tangent = Math.tan(camera.fov * Math.PI / 360) * Math.min(camera.aspect, 1);
+      const distance = Math.max(5, radius / tangent);
+      place(target, streamsidePatchOffset(region, target, back, distance, roots));
+      status.textContent = `${roots.length} streamside shrubs around an alder · ${(candidate.scene.streamsideShrubPatches ?? []).length} planted alder patches`;
       active = undefined;
       travel.disabled = true;
       return;

@@ -103,6 +103,18 @@ export function shrubPatchOffset(region: Object3D, target: Vector3, towardRoad: 
     child => !child.userData.publishedScene?.startsWith('scenery/woodland-bushes.kit/'), () => plants, window);
 }
 
+/** Inspect bank shrubs from roughly walking height, turning past nearby obstructions. */
+export function streamsidePatchOffset(region: Object3D, target: Vector3, preferred: Vector3, distance: number, roots: Vector3[]) {
+  const direction = preferred.clone().setY(0).normalize();
+  if (!direction.lengthSq()) direction.set(0, 0, 1);
+  const offsets = [0, 1, -1, 2, -2, 3, -3, 4].map(turn =>
+    direction.clone().applyAxisAngle(up, turn * Math.PI / 4).multiplyScalar(distance).setY(.7));
+  const window = new Box3().setFromCenterAndSize(target, new Vector3().setScalar(distance * 2 + 2));
+  return clearOffset(region, target, offsets,
+    child => !child.userData.publishedScene?.startsWith('scenery/woodland-bushes.kit/'),
+    () => roots.map(root => root.clone().addScaledVector(up, .8)), window);
+}
+
 /** Find an approach-side view of the entrance, wall span and roof. */
 export function buildingOffset(building: Object3D, region: Object3D, target: Vector3, preferred: Vector3, approach: Vector3, porch?: Vector3) {
   const box = new Box3().setFromObject(building);

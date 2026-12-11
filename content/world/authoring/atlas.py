@@ -2218,6 +2218,8 @@ def main() -> int:
     s.add_argument("--settlement-tree-budget", type=settlement_tree_budget, default=0,
                    help="maximum additional grown broadleaves per occupied place with --grown-trees (0–16)")
     s.add_argument("--shrub-budget", type=shrub_budget, default=0, help="maximum additional woodland-edge bushes (0–400)")
+    s.add_argument("--streamside-shrub-share", type=percentage, default=0,
+                   help="share of generated shrubs to fit on dry banks near alders (0–100)")
     s.add_argument("--conifer-share", type=percentage, default=25, help="conifer percentage threshold in mixed woodland")
     s.add_argument("--conifer-detail-budget", type=conifer_detail_budget, default=0,
                    help="maximum existing stems to dress with the staged Greyhaven pines kit (0–64)")
