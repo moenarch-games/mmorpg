@@ -58,6 +58,8 @@ const kits = [
   { key: 'greyhaven.terrain', mode: 'terrainMaterial', script: 'build-greyhaven-terrain.ts',
     recipe: data => ({ layers: { forest: { normalScale: data.forestNormalScale } } }) },
   { key: 'greyhaven-meadow.kit' },
+  { key: 'greyhaven-old-growth.kit', mode: 'oldGrowthKit', script: 'build-greyhaven-old-growth.ts',
+    workspace: 'greyhaven-old-growth', args: [], release: 'greyhaven-old-growth' },
   { key: 'greyhaven-trees.kit', growthInput: 'growth', script: 'build-greyhaven-trees.ts',
     workspace: 'greyhaven-trees', args: ['--simulated-only'],
     settings: value => ({ seedOffset: value.seedOffset, branchAngleMultiplier: value.branchAngleMultiplier,
@@ -233,7 +235,7 @@ export async function prepareAssets(config, out, data, report, growth, shrubGrow
       const reusable = kit.growthInput
         ? reusedGrowth && isDeepStrictEqual(kit.settings(reusedGrowth), settings)
         : previous && reuse?.assetParameters[kit.mode] === data[kit.mode]
-          && isDeepStrictEqual(kit.recipe(data), previous.recipe);
+          && (kit.release ? previous.recipe.release === kit.release : isDeepStrictEqual(kit.recipe(data), previous.recipe));
       if (previous && reusable) {
         sources[kit.key] = await stageReusedProduct(reuse, kit.key, bundle, dir, report);
         if (settings) await save(join(bundle, 'growth-settings.json'), settings);
@@ -242,9 +244,9 @@ export async function prepareAssets(config, out, data, report, growth, shrubGrow
       report('Building ' + kit.key + ' with Asset Tooling');
       await mkdir(bundle, { recursive: true });
       const recipeFile = join(bundle, 'recipe.json');
-      if (kit.growthInput) {
-        const settingsFile = join(bundle, 'growth-settings.json');
-        await save(settingsFile, settings);
+      if (kit.workspace) {
+        const settingsFile = kit.growthInput ? join(bundle, 'growth-settings.json') : '';
+        if (settingsFile) await save(settingsFile, settings);
         const workspace = join(config.out, '.asset-workspaces', kit.workspace);
         await mkdir(workspace, { recursive: true });
         await command(['flock', join(workspace, '.build.lock'), 'bun', join(import.meta.dir, 'grow-kit.mjs'),

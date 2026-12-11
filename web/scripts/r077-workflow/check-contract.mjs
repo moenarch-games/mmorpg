@@ -27,6 +27,9 @@ assert.equal(readR077NodeData(woodland.kind, oldWoodland).broadleafDetailBudget,
 assert.equal(readR077NodeData(woodland.kind, { ...oldWoodland, broadleafDetailBudget: 128 }).broadleafDetailBudget, 128);
 assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, broadleafDetailBudget: 193 }), /Detailed broadleaves near routes/);
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).oldGrowthDetailReach, 0);
+assert.equal(readR077NodeData('r077.assets', {}).oldGrowthKit, 'published');
+assert.equal(readR077NodeData('r077.assets', { oldGrowthKit: 'rebuild' }).oldGrowthKit, 'rebuild');
+assert.throws(() => readR077NodeData('r077.assets', { oldGrowthKit: 'missing' }), /old-growth kit source/);
 assert.equal(readR077NodeData(woodland.kind, { ...oldWoodland, oldGrowthDetailReach: 800 }).oldGrowthDetailReach, 800);
 assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, oldGrowthDetailReach: 1001 }), /Leafy old-growth reach/);
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).forestFloorBudget, 0);
