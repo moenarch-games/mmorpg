@@ -1601,6 +1601,44 @@ mod tests {
         on_each_backend(a_unit_falls_through_the_open_floor_into_a_basin_on);
     }
 
+    #[test]
+    fn a_fall_held_by_another_unit_gathers_no_speed() {
+        on_each_backend(a_fall_held_by_another_unit_gathers_no_speed_on);
+    }
+
+    /// A unit that comes down on another unit's head and is held there stands on no ground, so
+    /// it stays airborne; its fall moves nowhere and ends each tick (#1893). It gathered speed
+    /// on the spot without limit before.
+    fn a_fall_held_by_another_unit_gathers_no_speed_on() {
+        let mut world = world();
+        let (below, above) = (BodyId(10), BodyId(11));
+        for (unit, y) in [(below, 90), (above, 300)] {
+            world
+                .add_body(RigidBody::dynamic(
+                    unit,
+                    Vec3i::new(0, y, 0),
+                    Vec3i::ZERO,
+                    BODY,
+                ))
+                .unwrap();
+        }
+        for _ in 0..300 {
+            world.step().unwrap();
+        }
+        let held = world.body(above).unwrap().clone();
+        assert!(
+            held.exact_position()[1] > 260.0 && !world.grounded(above),
+            "held on the other unit's head: {:?}",
+            held.exact_position()
+        );
+        let gravity = S as f32 / SUBUNITS_PER_UNIT as f32;
+        assert!(
+            held.exact_velocity()[1] >= -gravity,
+            "falls at {:?}",
+            held.exact_velocity()
+        );
+    }
+
     /// Over terrain that dips below the floor (a lake basin, #274) both backends open the floor
     /// half-space (physics-engine through `CharacterMove::exclude`, #537): the unit lands on
     /// the basin's bottom, grounded.

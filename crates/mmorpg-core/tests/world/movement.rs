@@ -312,7 +312,8 @@ fn a_falling_body_beside_a_wall_cannot_jump() {
 }
 
 /// Another unit's body is no ground (#271, as in ARPG): a player resting on another player's
-/// capsule cannot jump off it.
+/// capsule cannot jump off it. Its fall is held there and ends (#1893): it neither rises nor
+/// gathers speed.
 #[test]
 fn another_player_is_no_ground_to_jump_from() {
     let mut zone = ZoneSimulation::with_definition(ZoneId::new(1), ground(Vec::new())).unwrap();
@@ -322,9 +323,17 @@ fn another_player_is_no_ground_to_jump_from() {
     stacked.players[1].position = mmorpg_core::physics::from_units([0, 3 * REST_Y, 0]);
     let mut zone = ZoneSimulation::from_snapshot(stacked, Arc::clone(zone.content())).unwrap();
     zone.apply_command(2, 1, ZoneCommand::Jump).unwrap();
-    zone.advance_tick().unwrap();
-    let top = zone.snapshot().unwrap().players[1].clone();
-    assert!(top.velocity[1] < 0.0, "{:?}", top.velocity);
+    for _ in 0..30 {
+        zone.advance_tick().unwrap();
+        let top = zone.snapshot().unwrap().players[1].clone();
+        assert!(
+            (-GRAVITY..=0.0).contains(&top.velocity[1])
+                && top.position[1] <= mmorpg_core::physics::from_units([0, 3 * REST_Y, 0])[1],
+            "{:?} at {:?}",
+            top.velocity,
+            top.position
+        );
+    }
 }
 
 #[test]
