@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { copyReusedProduct, loadAssetReuse } from './asset-reuse';
+import { foliageShapeSettings, readR077NodeData } from './catalog';
 import { candidateProducts, prepareAssets, prepareSettlementProps } from './native.mjs';
 
 const key = 'greyhaven-trees.kit';
@@ -17,10 +18,18 @@ const growthSettings = {
   seedOffset: 4, branchAngleMultiplier: 0.9,
   crownShape: { oak: { 'Crown starts at': 0.18, 'Crown shift X': 2, 'Crown shift Y': 0, 'Crown width': 1 } },
 };
+const foliageShape = {
+  oak: foliageShapeSettings(readR077NodeData('r077.foliage', {
+    clusterSpread: 1.4, spreadVariation: 0.3, foliageDensity: 0.7, leafDroop: 25, droopVariation: 10,
+  })),
+};
+const beechFoliage = { ...foliageShape, beech: foliageShapeSettings(readR077NodeData('r077.foliage', { foliageDensity: 0.5 })) };
+type GrowthFixture = typeof growthSettings & { foliageShape?: Partial<typeof beechFoliage> };
 
 async function withPriorRun(
   run: (fixture: { out: string; id: string; product: string; destination: string }) => Promise<void>,
   includeAlders?: boolean,
+  priorSettings: GrowthFixture = growthSettings,
 ) {
   const out = await mkdtemp(join(tmpdir(), 'r077-asset-reuse-'));
   try {
@@ -42,7 +51,7 @@ async function withPriorRun(
         results: {
           'my-asset-node': {
             status: 'succeeded',
-            inputs: { growth: { ...growthSettings, ...(includeAlders === true && { includeAlders }) } },
+            inputs: { growth: { ...priorSettings, ...(includeAlders === true && { includeAlders }) } },
             outputs: { assets: { kind: 'r077.assets', sources: {
               [key]: {
                 source: 'rebuilt', archiveSha256, manifestSha256: digest(manifest), recipe,
@@ -111,11 +120,17 @@ test('rejects invalid run IDs and product paths reached through a symlink', asyn
 });
 
 test.each([
-  { previous: false, requested: false, shouldReuse: true },
-  { previous: true, requested: true, shouldReuse: true },
-  { previous: false, requested: true, shouldReuse: false },
-  { previous: true, requested: false, shouldReuse: false },
-])('stages trees for alder selection $previous → $requested', async ({ previous, requested, shouldReuse }) => {
+  { edit: 'no change', previous: false, requested: false, shouldReuse: true },
+  { edit: 'same alder selection', previous: true, requested: true, shouldReuse: true },
+  { edit: 'add alders', previous: false, requested: true, shouldReuse: false },
+  { edit: 'remove alders', previous: true, requested: false, shouldReuse: false },
+  { edit: 'add oak foliage', previousFoliage: undefined, requestedFoliage: foliageShape, shouldReuse: false },
+  { edit: 'same oak foliage', previousFoliage: foliageShape, requestedFoliage: foliageShape, shouldReuse: true },
+  { edit: 'add beech foliage', previousFoliage: foliageShape, requestedFoliage: beechFoliage, shouldReuse: false },
+  { edit: 'disconnect foliage', previousFoliage: foliageShape, requestedFoliage: undefined, shouldReuse: false },
+])('stages trees for $edit', async ({ previous, requested, previousFoliage, requestedFoliage, shouldReuse }) => {
+  const priorSettings = { ...growthSettings, ...(previousFoliage && { foliageShape: previousFoliage }) };
+  const settings = { ...growthSettings, ...(requestedFoliage && { foliageShape: requestedFoliage }) };
   await withPriorRun(async ({ out, id, product }) => {
     const publicRoot = join(out, 'public');
     const producer = join(out, 'producer');
@@ -144,7 +159,7 @@ test.each([
     const args = requested ? alderArgs : legacyArgs;
     const { sources } = await prepareAssets(
       { repo: out, out, public: publicRoot, assets: producer }, stage, {}, () => {},
-      { ...growthSettings, includeAlders: requested }, undefined, reuse,
+      { ...settings, includeAlders: requested ?? false }, undefined, reuse,
     );
     expect(sources[key].buildArgs).toEqual(args);
     if (shouldReuse) {
@@ -152,10 +167,10 @@ test.each([
       expect(sources[key].recipe).toEqual({ key });
     } else {
       expect(sources[key].reusedFrom).toBeUndefined();
-      expect(sources[key].recipe).toEqual({ flags: args, settings: growthSettings });
+      expect(sources[key].recipe).toEqual({ flags: args, settings });
     }
-    expect(await Bun.file(join(stage, 'assets', key, 'growth-settings.json')).json()).toEqual(growthSettings);
-  }, previous);
+    expect(await Bun.file(join(stage, 'assets', key, 'growth-settings.json')).json()).toEqual(settings);
+  }, previous, priorSettings);
 });
 
 test('builds and reuses the cooking hearth only for furnished houses that request it', async () => {
