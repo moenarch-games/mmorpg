@@ -198,7 +198,7 @@ def meadow_placements(surface, meadow, seed, profile):
 
 
 def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET,
-               extra_clearings=(), extra_paths=(), profile=None, public=None, meadow=None, canopy=()):
+               extra_clearings=(), extra_paths=(), profile=None, public=None, meadow=None, crown_batches=None):
     """Drape blades procedurally from the meadow field and place only the published flowers."""
     profile = GrassProfile() if profile is None else profile
     batches, ground = verge_placements(surface, grid, land, seed, budget=budget,
@@ -224,8 +224,10 @@ def add_verges(scene, surface, grid, land, seed, *, budget=DEFAULT_MEADOW_BUDGET
                               f"Meadow verge / {key}", np.asarray(placements))
     woodland = hillside = hillside_ground = None
     if (profile.woodland_cover or profile.hillside_cover) and profile.density:
+        from r077_canopy_cover import CanopyCover
         from r077_woodland_grass import hillside_grass_placements, woodland_grass_placements
 
+        canopy = CanopyCover.from_woodland(public, crown_batches or ())
         cave = land["district"]["cave"]
         walks = [np.asarray(cave[name])[:, [0, 2]] for name in ("path", "summitPath")]
         routes = shapely.MultiLineString([*land["lanes"], *walks])

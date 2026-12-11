@@ -78,7 +78,7 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
                      broadleaf_budget=0,
                      old_growth_detail_reach=0, leafy_crown_radii=None, old_growth_detail=None,
                      forest_floor_budget=0, forest_floor_bounds=None, forest_floor_specimens=None,
-                     retained_canopy=None):
+                     crown_batches=None):
     """Place published woodland and optionally thin its canopy or dress dry margins."""
     if type(woodland_density) is not int or not 0 <= woodland_density <= 150:
         raise ValueError("woodland_density must be an integer from 0 to 150")
@@ -327,12 +327,16 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
         route_broadleaves = plan_broadleaves(
             surface, grid, ordinary, lane_samples, grown_specimens, broadleaf_budget, crown_fit,
         )
-    counts.update(_emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share,
+    def emit_tree(path, name, placements):
+        scene.model_instances(path, name, placements)
+        if crown_batches is not None:
+            crown_batches.append((path, placements))
+
+    counts.update(_emit_nature_trees(emit_tree, surface, placed, mixed_rolls, conifer_share,
                                      stand=stand, forest=forest, grown_trees=grown_trees,
                                      grown_specimens=grown_specimens, settlement=settlement,
                                      conifers=conifers, grown_conifers=grown_conifers, route_broadleaves=route_broadleaves))
-    floor_canopy = None if not forest_floor_budget and retained_canopy is None else (
-        retained_canopy if retained_canopy is not None else [])
+    floor_canopy = [] if forest_floor_budget else None
     if floor_canopy is not None:
         for (_, family, _), values in sorted(placed.items()):
             floor_canopy.extend((x, z, _is_conifer(family, mixed_rolls.get((x, z)), conifer_share))
@@ -360,12 +364,12 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
             if meadow_reservation is not None:
                 leafy &= clear_of_meadow(stem_x, stem_z, radius)
             if leafy.any():
-                scene.model_instances(f"{directory}/lod1.gltf", f"Old-growth {species} / lod1", values[leafy])
+                emit_tree(f"{directory}/lod1.gltf", f"Old-growth {species} / lod1", values[leafy])
                 if old_growth_detail is not None:
                     old_growth_detail[species] = int(leafy.sum())
                 values = values[~leafy]
         if len(values):
-            scene.model_instances(f"{directory}/lod2.gltf", f"Old-growth {species} / lod2", values)
+            emit_tree(f"{directory}/lod2.gltf", f"Old-growth {species} / lod2", values)
 
     if understory and not forest_floor_budget:
         # A few near-path fern patches make the ground legible without scattering
@@ -407,7 +411,7 @@ def scatter_woodland(scene, surface, grid, sites, lane_samples, rng, clearings=(
     if woodland_density > 100:
         regular_count = sum(map(len, batches.values()))
         radii = baseline[:, 4] * np.where(np.arange(len(baseline)) < regular_count, 4.7, 12.5)
-        added, supplemental_stems = _add_supplemental_trees(scene, surface, grid, outline, baseline[:, [0, 2]], radii,
+        added, supplemental_stems = _add_supplemental_trees(emit_tree, surface, grid, outline, baseline[:, [0, 2]], radii,
                                         route_distance2, protected, outside_hamlet,
                                         _variant_rng(state, b"canopy-infill"),
                                         len(baseline) * (woodland_density - 100) // 100, conifer_share)
@@ -451,7 +455,7 @@ def _is_conifer(family, mixed_roll, share):
     return family == "conifer" if mixed_roll is None else mixed_roll < share / 100
 
 
-def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, prefix="", *,
+def _emit_nature_trees(emit_tree, surface, batches, mixed_rolls, conifer_share, prefix="", *,
                        stand=None, forest=None, grown_trees=None, grown_specimens=None,
                        settlement=None, conifers=None, grown_conifers=None, route_broadleaves=None):
     if mixed_rolls:
@@ -517,18 +521,18 @@ def _emit_nature_trees(scene, surface, batches, mixed_rolls, conifer_share, pref
             continue
         key = f"greyhaven.nature.tree.{family}"
         name = f"{prefix}{name}"
-        scene.model_instances(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
+        emit_tree(f"scenery/greyhaven.nature/scenes/{key}/{lod}.gltf", f"{name} / {lod}", values)
         counts[name] += len(values)
     for (model, lod), rows in sorted(planted_conifers.items()):
         path = f"scenery/{CONIFER_KIT}/scenes/{model}/{lod}.gltf"
         name = f"Grown conifer {model.removeprefix(CONIFER_KIT + '.')}"
-        scene.model_instances(path, f"{name} / {lod}", np.asarray(rows))
+        emit_tree(path, f"{name} / {lod}", np.asarray(rows))
         counts[name] += len(rows)
     for (variant, lod), entries in sorted(grown.items()):
         values = np.asarray([row for row, _, _, _ in entries])
         key = f"greyhaven-trees.kit.{variant}"
         path = f"scenery/greyhaven-trees.kit/scenes/{key}/{lod}.gltf"
-        scene.model_instances(path, f"Grown {variant} / {lod}", values)
+        emit_tree(path, f"Grown {variant} / {lod}", values)
         counts[f"Grown {variant}"] += len(values)
         if grown_trees is not None:
             grown_trees.extend({"species": variant.split("-")[0], "model": key,
@@ -641,7 +645,7 @@ def _dry_crowns(surface, grid, outline, x, z, footprints, *, woodland_cover=(1, 
     return valid
 
 
-def _add_supplemental_trees(scene, surface, grid, outline, canopy, canopy_radii,
+def _add_supplemental_trees(emit_tree, surface, grid, outline, canopy, canopy_radii,
                             route_distance2, protected, outside_hamlet, rng, budget, conifer_share):
     if not budget:
         return {}, np.empty((0, 3))
@@ -712,7 +716,7 @@ def _add_supplemental_trees(scene, surface, grid, outline, canopy, canopy_radii,
             centers.append(np.column_stack((values[:, [0, 2]], [
                 _is_conifer(key[1], mixed_rolls.get((x, z)), conifer_share) for x, _, z, *_ in values
             ])))
-    counts = _emit_nature_trees(scene, surface, placed, mixed_rolls, conifer_share, prefix="Supplemental ")
+    counts = _emit_nature_trees(emit_tree, surface, placed, mixed_rolls, conifer_share, prefix="Supplemental ")
     return counts, np.concatenate(centers) if centers else np.empty((0, 3))
 
 

@@ -70,17 +70,6 @@ def _jittered_roots(habitat, seed, stream):
     return ix[inside], iz[inside], x[inside], z[inside], centimetres[inside]
 
 
-def _canopy_counts(points, canopy, reach):
-    if not len(canopy):
-        return np.zeros(len(points), dtype=int), np.zeros(len(points), dtype=int)
-    stems = np.asarray(canopy)
-    point_index, stem_index = shapely.STRtree(shapely.points(stems[:, :2])).query(
-        points, predicate="dwithin", distance=reach,
-    )
-    return (np.bincount(point_index, minlength=len(points)),
-            np.bincount(point_index[stems[stem_index, 2] != 0], minlength=len(points)))
-
-
 def _grass_pool(fixed, dry, moist, sunny):
     if fixed:
         return (fixed,)
@@ -133,15 +122,15 @@ def woodland_grass_placements(surface, grid, corridor, routes, canopy, seed, pro
     )
     track_distance[point_index] = distance
     along_route = np.clip(1 - track_distance / WOODLAND_GRASS_REACH, 0, 1)
-    nearby_stems, nearby_pines = _canopy_counts(points, canopy, 8)
+    openness = canopy.exposure(x, z)
 
     rows, cols, _, _ = surface.cell_position(x, z)
     rain = np.asarray(grid.get("rain", np.ones_like(surface.height)))
     moist = (surface.cover[rows, cols] == WET_WOODLAND) | (rain[rows, cols] > np.percentile(rain[eligible], 57))
-    sunny = (nearby_stems <= 2) & (nearby_pines <= 1)
+    sunny = openness > 0.55
     exposure = dx[rows, cols] - dz[rows, cols]
     dry = sunny & ~moist & (exposure > 0.12)
-    canopy_weight = 1 / (1 + 0.24 * nearby_stems + 0.12 * nearby_pines)
+    canopy_weight = 0.25 + 0.75 * openness
     slope_weight = np.clip(1 - (grade[rows, cols] - 0.28) / 0.48, 0.17, 1)
     context = (0.32 + 0.68 * along_route) * canopy_weight * slope_weight
     fixed_mix = GRASS_MIXES.get(profile.mix)
@@ -173,9 +162,7 @@ def hillside_grass_placements(surface, grid, reserve, canopy, seed, profile):
     x, z = np.asarray(grid["x"])[cols], np.asarray(grid["z"])[rows]
     outside_roads = shapely.contains_xy(reserve, x, z)
     x, z, rows, cols = x[outside_roads], z[outside_roads], rows[outside_roads], cols[outside_roads]
-    point = shapely.points(x, z)
-    trees, pines = _canopy_counts(point, canopy, 12)
-    exposed = np.clip(1 - (trees + 0.65 * pines) / 10, 0, 1)
+    exposed = canopy.exposure(x, z)
     seed = int(seed)
     patch = np.fromiter(
         (0.72 * noise(px, pz, 48, seed + 113) + 0.28 * noise(px, pz, 19, seed + 114) for px, pz in zip(x, z)),
@@ -191,15 +178,14 @@ def hillside_grass_placements(surface, grid, reserve, canopy, seed, profile):
 
     site_score = np.zeros_like(surface.height)
     site_score[rows, cols] = opportunity
-    openness = np.zeros_like(surface.height)
-    openness[rows, cols] = exposed
     ix, iz, x, z, centimetres = _jittered_roots(habitat, seed, 115)
     rows, cols, _, _ = surface.cell_position(x, z)
     rain = np.asarray(grid.get("rain", np.ones_like(surface.height)))
     moist = (surface.cover[rows, cols] == WET_WOODLAND) | (rain[rows, cols] > np.percentile(rain[eligible], 57))
-    sunny = openness[rows, cols] > 0.55
+    openness = canopy.exposure(x, z)
+    sunny = openness > 0.55
     dry = sunny & ~moist & ((dx[rows, cols] - dz[rows, cols]) > 0.12)
-    # Taper sparse edges and let the gentler opening interiors carry denser blades.
+    # Taper glade edges and resolve shade again at each root within a terrain cell.
     quality = np.clip((site_score[rows, cols] - 0.57) * 4, 0, 1)
     slope = np.clip(1 - (grade[rows, cols] - 0.22) / 0.55, 0.30, 1)
     fixed_mix = GRASS_MIXES.get(profile.mix)
@@ -207,7 +193,7 @@ def hillside_grass_placements(surface, grid, reserve, canopy, seed, profile):
     candidates = [
         (int(i), int(j), int(cx), int(cz), profile.probability(weight) * cover,
          _grass_pool(fixed_mix, dry[k], moist[k], sunny[k]), False, False)
-        for k, (i, j, (cx, cz), weight) in enumerate(zip(ix, iz, centimetres, quality * slope))
+        for k, (i, j, (cx, cz), weight) in enumerate(zip(ix, iz, centimetres, quality * slope * (0.25 + 0.75 * openness)))
     ]
     quota = profile.quota(round(MAX_HILLSIDE_GRASS_SOURCES * cover))
     patches = select_meadow_cover(candidates, quota, "r077-hillside-grass")
