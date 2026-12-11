@@ -54,7 +54,7 @@ class WorkflowWorkerTests(unittest.TestCase):
                                         garden_crop_seed=1402, hay_meadow=False, haystacks=3, haystack_source="published",
                                         meadow_size=1, mown_percent=40, house_form="mixed", house_seed=1402, house_roof="slate",
                                         house_attachment="side-porch", house_entry="family", house_floor="planks", longhouse_length="12m",
-                                        house_foundation="stepped", furnish_houses=True, furniture_seed=8372,
+                                        house_foundation="stepped", furnish_houses=True, workroom_use="empty", furniture_seed=8372,
                                         enable_grown_trees=True, settlement_tree_budget=3,
                                         enable_grown_shrubs=True, woodland_density=100, shrub_budget=20,
                                         fenced_yards=True, include_tower=True, include_hut=True,

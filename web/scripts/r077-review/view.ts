@@ -1,5 +1,5 @@
 import { cameraFragment, readCameraFragment } from './camera-bookmark';
-import { entranceCamera, exteriorCamera, interiorCamera, workroomCamera } from './house-camera';
+import { entranceCamera, exteriorCamera, interiorCamera, weavingCamera, workroomCamera } from './house-camera';
 import { drawHousePlan, type HouseSite } from './house-plan';
 import { buildingOffset, shrubCamera, shrubPatchOffset } from './shrub-camera';
 import { applyShingleVariation, hasTimberShingles } from './shingle-material';
@@ -34,6 +34,8 @@ type Region = { shingles?: { mask: string; variation: number }; grass: GrassPayl
 const status = document.querySelector<HTMLParagraphElement>('#status')!;
 const select = document.querySelector<HTMLSelectElement>('#viewpoint')!;
 const travel = document.querySelector<HTMLButtonElement>('#travel')!;
+const WALKING_FOV = 43;
+const WEAVING_FOV = 65;
 async function explore() {
   const { model, tracks, district, candidate, clips, basis, grass, shingles } = JSON.parse(document.getElementById('region-data')!.textContent!) as Region;
   assetSources(candidate.scene.greyhavenKit.assets);
@@ -108,7 +110,7 @@ async function explore() {
   applyGroundSampling(region);
   scene.add(region);
   const grassPreview = await reviewGrass(grass, scene);
-  const camera = new PerspectiveCamera(43, 1, 0.35, 9000);
+  const camera = new PerspectiveCamera(WALKING_FOV, 1, 0.35, 9000);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.minDistance = 1.5;
@@ -236,6 +238,7 @@ async function explore() {
     document.getElementById('house-plan-key')!.textContent = (site.porchFootprint?.length ? 'Ochre shows the covered porch. ' : '')
       + (site.floor ? 'The pale timber area shows the fitted boards. ' : '')
       + (site.workroom ? 'The gap in the side partition shows the workroom passage. ' : '')
+      + (site.workroom?.use === 'weaving' ? 'L marks the loom and W marks the spinning wheel. ' : '')
       + (site.entry ? 'Blue shows the covered entrance recess. ' : '')
       + (deepest ? 'Purple dots show deeper stone footings, up to ' + deepest.toFixed(1) + ' m. ' : '')
       + 'The dashed walk connects the road (square) to the entrance approach (dot).';
@@ -304,6 +307,11 @@ async function explore() {
     camera.position.copy(target).add(offset);
     controls.update();
   }
+  function setLens(fov: number) {
+    if (camera.fov === fov) return;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
   function stop() {
     moving = false;
     cancelAnimationFrame(frame);
@@ -315,6 +323,7 @@ async function explore() {
   }
   function lookAlongRoute(reverse = false) {
     if (!active) return;
+    setLens(WALKING_FOV);
     atmosphere(inCaveRoute());
     const eye = active.at(distance).add(eyeHeight);
     let ahead = active.at(reverse ? Math.max(0, distance - 4) : Math.min(active.length, distance + 4));
@@ -358,6 +367,7 @@ async function explore() {
     return nearest;
   }
   function focus() {
+    setLens(workrooms.get(select.value)?.building.workroom?.use === 'weaving' ? WEAVING_FOV : WALKING_FOV);
     updateIsolation();
     const house = selectedBuilding()?.building;
     planButton.hidden = house?.kind !== 'house' || !house.footprint?.length;
@@ -510,9 +520,12 @@ async function explore() {
     if (hamletView) {
       const { building, route, label } = hamletView;
       if (workrooms.has(select.value) && building.workroom && building.floor) {
-        const { target, offset } = workroomCamera(building.workroom, building.floor.elevation, building.yaw);
+        const weaving = building.workroom.use === 'weaving';
+        const { target, offset } = weaving
+          ? weavingCamera(building, building.workroom, building.floor.elevation)
+          : workroomCamera(building.workroom, building.floor.elevation, building.yaw);
         place(target, offset);
-        status.textContent = label + ' · side workroom seen from the passage';
+        status.textContent = label + (weaving ? ' · weaving room with loom and spinning wheel' : ' · side workroom seen from the passage');
       } else if (interiors.has(select.value) && building.floor) {
         const { target, offset } = interiorCamera(building, building.floor);
         place(target, offset);

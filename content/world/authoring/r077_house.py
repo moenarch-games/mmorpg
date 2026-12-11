@@ -12,7 +12,7 @@ from shapely import affinity
 
 from r077_glb import Scene
 from r077_parameters import DEFAULT_LONGHOUSE_LENGTH, longhouse_metres
-from r077_settlement_props import COTTAGE_FURNITURE, settlement_prop_model
+from r077_settlement_props import COTTAGE_FURNITURE, WORKROOM_FURNITURE, settlement_prop_model
 from r077_town import _rotation, _world
 
 KIT = "buildings/outpost.kit"
@@ -189,7 +189,7 @@ def house_entrance_hinge(scene, name, parts):
     return hinge
 
 
-def furnish_cottage(public, parts, floor, seed, cache, *, keep_clear=None):
+def furnish_cottage(public, parts, floor, seed, cache, *, keep_clear=None, workroom=None):
     """Fit the reviewed cottage assets to the actual floor and structural openings."""
     from r077_furnish import fit_cottage_furniture
 
@@ -203,16 +203,36 @@ def furnish_cottage(public, parts, floor, seed, cache, *, keep_clear=None):
     open_leaf = affinity.translate(affinity.rotate(leaf_outline, -degrees(leaf["yaw"]), origin=(0, 0)), *hinge)
     windows = [np.asarray(part["position"])[[0, 2]] for part in parts if "/outpost.kit.wall-window/" in part["path"]]
     threshold = np.asarray(floor["threshold"])[[0, 2]]
-    furniture = fit_cottage_furniture(shapely.Polygon(floor["outline"]), threshold, sweep, windows,
+    room = shapely.Polygon(floor["outline"])
+    if workroom is not None:
+        room = room.difference(workroom)
+        windows = [window for window in windows if not workroom.covers(shapely.Point(window))]
+    furniture = fit_cottage_furniture(room, threshold, sweep, windows,
                                       {kind: hull for kind, (hull, _) in measured.items()}, seed, open_leaf=open_leaf, keep_clear=keep_clear)
-    fitted = []
-    for row in furniture:
+    return [*parts, *_furniture_parts(furniture, floor, sources, measured)]
+
+
+def furnish_workroom(public, parts, floor, room, passage, seed, cache):
+    """Fit the Greyhaven loom and wheel to their own planks and window."""
+    from r077_furnish import fit_workroom_furniture
+
+    sources = {kind: settlement_prop_model(kind, "rebuilt") for kind in WORKROOM_FURNITURE}
+    measured = {kind: measure_part(public, path, cache) for kind, path in sources.items()}
+    windows = [np.asarray(part["position"])[[0, 2]] for part in parts
+               if part["name"].startswith(f"{WORKROOM_PREFIX}wall-window-")]
+    boards = shapely.Polygon(floor["outline"]).intersection(room)
+    furniture = fit_workroom_furniture(boards, passage, windows,
+                                       {kind: hull for kind, (hull, _) in measured.items()}, seed)
+    return [*parts, *_furniture_parts(furniture, floor, sources, measured)]
+
+
+def _furniture_parts(placements, floor, sources, measured):
+    for row in placements:
         kind = row["asset"]
         x, z = row["position"]
-        y = float(floor["top"] - measured[kind][1])
-        fitted.append({"name": f"furniture-{kind}", "path": sources[kind], "position": [x, y, z],
-                       "yaw": row["yaw"], "access": row["access"]})
-    return [*parts, *fitted]
+        yield {"name": f"furniture-{kind}", "path": sources[kind],
+               "position": [x, float(floor["top"] - measured[kind][1]), z],
+               "yaw": row["yaw"], "access": row["access"]}
 
 
 def measure_parts(public, parts, scale, cache, attachment):

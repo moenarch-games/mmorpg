@@ -8,11 +8,17 @@ import shapely
 
 from r077_house import primary_door
 
-from r077_settlement_props import COTTAGE_FURNITURE, settlement_prop_model
+from r077_settlement_props import COTTAGE_FURNITURE, WORKROOM_FURNITURE, settlement_prop_model
 
 BODY_RADIUS = 0.35
 WALK_GRID = 0.05
 COTTAGE_SCENES = {kind: settlement_prop_model(kind, "rebuilt") for kind in COTTAGE_FURNITURE}
+
+# Local XZ bounds and heights in metres of the reviewed, unscaled machines.
+WORKROOM_BOUNDS = {
+    "loom": ((-0.920, -0.292), (0.920, 0.267), 2.079),
+    "spinning-wheel": ((-0.453, -0.166), (0.500, 0.220), 1.100),
+}
 
 
 def _route_clear(route, floor, obstacles):
@@ -119,3 +125,73 @@ def check_house_furniture(scene, item, hinge):
     check_room_access(floor, np.asarray(item["floor"]["threshold"])[[0, 2]], (-s, -c),
                       [*hulls, door_hull], targets)
     return len(hulls)
+
+
+def check_workroom_furniture(scene, item, board_surface) -> list[shapely.Point]:
+    """Check the baked stations and return their world-space use targets."""
+    name = item["node"]
+    selected = {}
+    for kind in WORKROOM_FURNITURE:
+        matches = [part for part in item["parts"] if part["name"] == f"furniture-{kind}"]
+        if len(matches) != 1 or matches[0]["path"] != settlement_prop_model(kind, "rebuilt"):
+            raise ValueError(f"{name} has a missing or unexpected workroom {kind}")
+        selected[kind] = matches[0]
+
+    room = item["workroom"]
+    floor = board_surface.intersection(shapely.Polygon(room["footprint"]))
+    origin = np.asarray(item["position"])[[0, 2]]
+    yaw = item["yaw"]
+    rotation = np.array([[cos(yaw), sin(yaw)], [-sin(yaw), cos(yaw)]])
+    # Allow submillimetre error at plank edges from GLB float32 positions.
+    contact_surface = floor.buffer(0.0003)
+    elevation = item["floor"]["elevation"]
+    passage = np.asarray(room["passage"])[[0, 2]]
+    side = 1 if room["side"] == "right" else -1
+    # Keep one full standing body clear as it emerges beyond the partition.
+    approach = passage + rotation[:, 0] * side * (item["floor"]["wallInset"] + BODY_RADIUS)
+    door_route = shapely.LineString([passage, approach])
+
+    def vertices(part):
+        parts = list(scene.triangle_parts(name, child=f"{name} / {part['name']}"))
+        if not parts or not any(len(triangles) for triangles in parts):
+            raise ValueError(f"{name} has no baked geometry for {part['name']}")
+        return np.concatenate(parts).reshape(-1, 3)
+
+    domestic_names = {f"furniture-{kind}" for kind in COTTAGE_FURNITURE}
+    domestic = [shapely.MultiPoint(vertices(part)[:, [0, 2]]).convex_hull
+                for part in item["parts"] if part["name"] in domestic_names]
+    hulls, targets = [], []
+    for kind, part in selected.items():
+        label = f"{name} workroom {kind}"
+        points = vertices(part)
+        plan = points[:, [0, 2]]
+        position = origin + rotation @ np.asarray(part["position"])[[0, 2]]
+        yaw = item["yaw"] + part["yaw"]
+        facing = np.array([[cos(yaw), sin(yaw)], [-sin(yaw), cos(yaw)]])
+        local = (plan - position) @ facing
+        low, high, height = WORKROOM_BOUNDS[kind]
+        if (part.get("scale", [1, 1, 1]) != [1, 1, 1]
+                or not np.allclose([local.min(axis=0), local.max(axis=0)], [low, high], atol=0.015, rtol=0)
+                or abs(np.ptp(points[:, 1]) - height) > 0.015):
+            raise ValueError(f"{label} differs from its true-scale dimensions or orientation")
+
+        hull = shapely.MultiPoint(plan).convex_hull
+        if abs(points[:, 1].min() - elevation) > 0.002 or not contact_surface.covers(hull):
+            raise ValueError(f"{label} has no board contact or extends outside the workroom floor")
+        if hull.distance(door_route) < BODY_RADIUS - 0.001:
+            raise ValueError(f"{label} obstructs the workroom door passage")
+        if any(hull.distance(other) < 0.115 for other in hulls):
+            raise ValueError(f"{label} crowds another workroom station")
+        if any(hull.intersects(other) for other in domestic):
+            raise ValueError(f"{label} overlaps domestic furniture")
+
+        target_plan = origin + rotation @ np.asarray(part["access"])
+        target = shapely.Point(target_plan)
+        lateral, forward = (target_plan - position) @ facing
+        if (abs(lateral) > 0.10 or forward <= local[:, 1].max()
+                or not BODY_RADIUS <= hull.distance(target) <= 0.65
+                or not floor.covers(target)):
+            raise ValueError(f"{label} has no nearby use point in front of the machine")
+        hulls.append(hull)
+        targets.append(target)
+    return targets

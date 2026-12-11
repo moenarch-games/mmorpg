@@ -74,7 +74,8 @@ const haystack = 'settlement.props.haystack';
 const cottageTableKey = 'settlement.props.table';
 const settlementPropScript = 'build-settlement-props.ts';
 const cottageFurniture = ['bed', 'table', 'chair', 'chest'];
-const furnitureKeys = cottageFurniture.map(prop => 'settlement.props.' + prop);
+const workroomFurniture = ['loom', 'spinning-wheel'];
+const furnitureKeys = [...cottageFurniture, ...workroomFurniture].map(prop => 'settlement.props.' + prop);
 
 // Paths are relative to the completed run and name archives produced by the kit CLIs.
 export function assetProducts(sources) {
@@ -175,7 +176,8 @@ async function resolveCottageTable(config, settings) {
   return { ...defaults, ...settings };
 }
 
-export async function prepareSettlementProps(config, stage, base, report, { kitchenGarden, hayMeadow, gardenCropSeed, furnishHouses, cottageTable }, reuse) {
+export async function prepareSettlementProps(config, stage, base, report,
+  { kitchenGarden, hayMeadow, gardenCropSeed, furnishHouses, cottageTable, weave }, reuse) {
   const selected = [];
   if (kitchenGarden) {
     selected.push({ key: gardenBed, args: ['--prop', 'vegetable-bed', '--crop-seed', String(gardenCropSeed)],
@@ -193,6 +195,11 @@ export async function prepareSettlementProps(config, stage, base, report, { kitc
       tableRecipe = await resolveCottageTable(config, cottageTable);
       selected.find(prop => prop.key === cottageTableKey).args.push('--settings', JSON.stringify(cottageTable));
     }
+  }
+  if (weave) {
+    selected.push(...workroomFurniture.map(prop => ({
+      key: 'settlement.props.' + prop, args: ['--prop', prop], label: 'the Greyhaven ' + prop,
+    })));
   }
   if (!selected.length) {
     return { publicRoot: base, sources: {} };

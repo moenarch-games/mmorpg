@@ -43,6 +43,10 @@ const houseAttachments = [
   { value: "side-porch", label: "Covered work porch" },
   { value: "side-workroom", label: "Enclosed side workroom" },
 ] as const;
+const workroomUses = [
+  { value: "empty", label: "Empty workroom" },
+  { value: "weaving", label: "Weaving room" },
+] as const;
 
 const houseFloors = [
   { value: "earth", label: "Earth" },
@@ -91,6 +95,7 @@ export type R077NodeData = {
     furnitureSeed: number;
     houseEntry: (typeof houseEntries)[number]["value"];
     houseAttachment: (typeof houseAttachments)[number]["value"];
+    workroomUse: (typeof workroomUses)[number]["value"];
     houseRoof: (typeof houseRoofs)[number]["value"];
     houseSeed: number;
     hamletSize: number;
@@ -163,7 +168,7 @@ const defaults: R077NodeData = {
   "r077.crown": { startsAt: 0.18, shiftX: 0, shiftY: 0, width: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
   "r077.furniture": { length: 1.4, width: 0.72, seed: 1402, runner: false },
-  "r077.hamlet": { houseForm: "mixed", longhouseLength: "10m", houseAttachment: "none", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
+  "r077.hamlet": { houseForm: "mixed", longhouseLength: "10m", houseAttachment: "none", workroomUse: "empty", houseEntry: "flush", houseFloor: "earth", houseFoundation: "stock", furnishHouses: false, furnitureSeed: 0, houseRoof: "family", houseSeed: 1402, hamletSize: 2, fencedYards: true, includeTower: true, includeHut: true },
   "r077.woodland": {
     woodlandDensity: r077UnwiredDressTools.woodlandDensity,
     settlementTreeBudget: r077UnwiredDressTools.settlementTreeBudget,
@@ -506,6 +511,8 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
       { path: "longhouseLength", label: "Longhouse length", kind: "select", defaultValue: defaults["r077.hamlet"].longhouseLength,
         options: [...longhouseLengths], required: true, description: "Change the number of 2 m wall and roof bays on longhouses, including in mixed hamlets." },
       { path: "houseAttachment", label: "House footprint", kind: "select", defaultValue: "none", options: [...houseAttachments], required: true },
+      { path: "workroomUse", label: "Side workroom use", kind: "select", defaultValue: "empty", options: [...workroomUses],
+        required: true, description: "Fit a loom and spinning wheel in an enclosed side workroom with timber planks." },
       { path: "houseFloor", label: "Interior floor", kind: "select", defaultValue: "earth", options: [...houseFloors], required: true },
       booleanField("furnishHouses", "Furnish the houses", defaults["r077.hamlet"].furnishHouses),
       numberField("furnitureSeed", "Furniture seed", 0, maxSeed, "Vary furniture placement. Zero uses the house seed."),
@@ -836,6 +843,11 @@ const decoders: {
     if (attachment.value === "side-workroom" && floor.value !== "planks") {
       throw new RangeError("Choose timber planks for the enclosed side workroom.");
     }
+    const workroomUse = workroomUses.find(option => option.value === data.workroomUse);
+    if (!workroomUse) throw new RangeError("Choose a side workroom use.");
+    if (workroomUse.value === "weaving" && attachment.value !== "side-workroom") {
+      throw new RangeError("Choose an enclosed side workroom to fit the weaving stations.");
+    }
     const furnishHouses = booleanValue(data.furnishHouses, "Furnish the houses");
     if (furnishHouses && floor.value !== "planks") {
       throw new RangeError("Choose timber planks to furnish the houses.");
@@ -856,6 +868,7 @@ const decoders: {
       houseFoundation: foundation.value,
       houseEntry: entry.value,
       houseAttachment: attachment.value,
+      workroomUse: workroomUse.value,
       houseSeed: numberValue(data.houseSeed, "House seed", maxSeed, true),
       hamletSize: numberValue(data.hamletSize, "Hamlet size", maxHamletSize, true),
       fencedYards: booleanValue(data.fencedYards, "Fenced yards"),

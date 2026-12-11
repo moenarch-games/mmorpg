@@ -1,5 +1,5 @@
 import { Box3, Vector3 } from 'three';
-import type { HouseSite } from './house-plan';
+import { housePlan, type HouseSite } from './house-plan';
 
 /** Look back into the opening from a standing position outside the mouth.
  * Keep enough of the two jambs in frame on a narrow display. */
@@ -40,6 +40,17 @@ export function workroomCamera(workroom: NonNullable<HouseSite['workroom']>, ele
     .getCenter(new Vector3());
   target.addScaledVector(outward, .75);
   return { target, offset: eye.sub(target) };
+}
+
+export function weavingCamera(site: HouseSite, workroom: NonNullable<HouseSite['workroom']>, elevation: number) {
+  const base = workroomCamera(workroom, elevation, site.yaw);
+  const stations = housePlan(site).stations;
+  if (!stations.length) return base;
+  const c = Math.cos(site.yaw), s = Math.sin(site.yaw);
+  const positions = stations.map(({ position: [x, , z] }) =>
+    new Vector3(site.position[0] + x * c + z * s, elevation + 1.05, site.position[2] - x * s + z * c));
+  const target = new Box3().setFromPoints(positions).getCenter(new Vector3());
+  return { target, offset: base.target.add(base.offset).sub(target) };
 }
 
 export function exteriorCamera(site: HouseSite, tower: boolean) {

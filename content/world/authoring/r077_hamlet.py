@@ -20,6 +20,7 @@ from r077_house import (
     compose_house,
     door_open_angle,
     furnish_cottage,
+    furnish_workroom,
     house_entrance_hinge,
     house_parts,
     house_requests,
@@ -29,6 +30,7 @@ from r077_house import (
     select_house_forms,
 )
 from r077_parameters import DEFAULT_LONGHOUSE_LENGTH, MAX_HAMLET_FOOTING
+from r077_settlement_props import WORKROOM_USES
 from r077_town import OUTPOST_RECIPES, _building_parts, _height, _perimeter, _rotation, _spaced, _street, _world
 from r077_tracks import TRACK_HALF_WIDTH, _dry_region
 
@@ -49,7 +51,7 @@ def _position(surface, point):
 
 
 def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, house_attachment, longhouse_length,
-           house_entry, house_floor, furnish_houses, furniture_seed, include_tower, include_hut, measured):
+           house_entry, house_floor, furnish_houses, workroom_use, furniture_seed, include_tower, include_hut, measured):
     plans = []
     forms = select_house_forms(house_form, house_seed, size)
     planned = plan_houses(asset_tooling, house_requests(house_form, house_seed, size, house_roof, house_attachment,
@@ -89,7 +91,10 @@ def _plans(size, public, asset_tooling, house_form, house_seed, house_roof, hous
                 keep_clear = shapely.LineString([centre, passage, room.centroid])
             if furnish_houses:
                 parts = furnish_cottage(public, parts, floor, (furniture_seed or house_seed) + i, measured,
-                                         keep_clear=keep_clear)
+                                         keep_clear=keep_clear, workroom=room if workroom_use == "weaving" else None)
+            if workroom_use == "weaving":
+                parts = furnish_workroom(public, parts, floor, room, passage, (furniture_seed or house_seed) + i, measured)
+                workroom = {**workroom, "use": workroom_use}
         entry = layout.get("entry")
         enclosure = None
         if entry or workroom:
@@ -186,7 +191,8 @@ def _lots(origin, yaw, surface, plans, *, stepped=False):
                                   "footprint": _world(x, z, facing, np.asarray(room.exterior.coords)[:-1]).tolist(),
                                   "passage": [float(passage_x), spot[1] + py, float(passage_z)],
                                   "eaveElevation": spot[1] + workroom["eaveHeight"],
-                                  "ridgeElevation": spot[1] + workroom["ridgeHeight"]}
+                                  "ridgeElevation": spot[1] + workroom["ridgeHeight"],
+                                  **({"use": workroom["use"]} if "use" in workroom else {})}
         if enclosure is not None:
             record["enclosedFootprint"] = _world(x, z, facing, enclosure).tolist()
         branch = (walk_up, apron) if kind != "tower" else (apron,)
@@ -293,18 +299,22 @@ def _fit(origin, yaw, surface, open_ground, road, fenced_yards, plans, *, steppe
 def hamlet_plans(grid, land, surface, size, *, public, asset_tooling, fenced_yards=True, include_tower=True, include_hut=True,
                  house_form="mixed", house_seed=DEFAULT_HOUSE_SEED, house_roof="family", house_attachment="none",
                  house_entry="flush", house_floor="earth", house_foundation="stock", furnish_houses=False,
-                 furniture_seed=0, longhouse_length=DEFAULT_LONGHOUSE_LENGTH):
+                 workroom_use="empty", furniture_seed=0, longhouse_length=DEFAULT_LONGHOUSE_LENGTH):
     """Yield fitted roadside house lots in score order for dependent plots to evaluate."""
     if house_foundation not in HOUSE_FOUNDATIONS:
         raise ValueError(f"Unknown house foundation {house_foundation}")
     if type(furnish_houses) is not bool or (furnish_houses and house_floor != "planks"):
         raise ValueError("Choose timber planks to furnish the houses")
+    if workroom_use not in WORKROOM_USES:
+        raise ValueError(f"Unknown workroom use {workroom_use}")
+    if workroom_use != "empty" and (house_attachment != "side-workroom" or house_floor != "planks"):
+        raise ValueError("A weaving room needs an enclosed side workroom with timber planks")
     if type(furniture_seed) is not int or not 0 <= furniture_seed <= 0xffffffff:
         raise ValueError("Furniture seed must be an unsigned 32-bit integer")
     stepped = house_foundation == "stepped"
     measured = {}
     plans = list(_plans(size, public, asset_tooling, house_form, house_seed, house_roof,
-                        house_attachment, longhouse_length, house_entry, house_floor, furnish_houses, furniture_seed,
+                        house_attachment, longhouse_length, house_entry, house_floor, furnish_houses, workroom_use, furniture_seed,
                         include_tower, include_hut, measured))
     district = land["district"]
     town, cave = district["town"], district["cave"]
@@ -445,7 +455,8 @@ def export_houses(stage, hamlet, public, asset_tooling):
             data["workroom"] = {"side": workroom["side"], "bounds": np.round(bounds, 8).tolist(),
                                 "passage": _local(workroom["passage"], item["position"], item["yaw"]).round(8).tolist(),
                                 "eaveHeight": round(workroom["eaveElevation"] - y, 8),
-                                "ridgeHeight": round(workroom["ridgeElevation"] - y, 8)}
+                                "ridgeHeight": round(workroom["ridgeElevation"] - y, 8),
+                                **({"use": workroom["use"]} if "use" in workroom else {})}
         recipe_text = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
         (stage / recipe).write_text(recipe_text, encoding="utf-8", newline="\n")
         outputs.append({"id": item["id"], "form": item["houseForm"], "glb": model, "recipe": recipe,

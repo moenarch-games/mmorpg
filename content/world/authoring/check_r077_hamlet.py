@@ -8,11 +8,14 @@ import shapely
 
 from check_r077_floors import FloorTerrain, check_house_floor
 from check_r077_foundations import check_house_foundations, same_footing_family
-from check_r077_furnish import COTTAGE_SCENES, check_house_furniture, check_room_access
+from check_r077_furnish import COTTAGE_SCENES, check_house_furniture, check_room_access, check_workroom_furniture
 from r077_house import (ATTACHMENT_PREFIX, DEFAULT_HOUSE_SEED, FLOOR_TILE, HOUSE_ATTACHMENTS, HOUSE_FOUNDATIONS,
                         PORCH_PREFIX, WORKROOM_PREFIX, door_open_angle, house_entrance_hinge, house_parts, house_requests,
                         plan_houses, primary_door, resolved_house_entry, select_house_forms)
 from r077_parameters import DEFAULT_LONGHOUSE_LENGTH, longhouse_metres
+from r077_settlement_props import WORKROOM_FURNITURE, WORKROOM_USES, settlement_prop_model
+
+WORKROOM_SCENES = {settlement_prop_model(kind, "rebuilt") for kind in WORKROOM_FURNITURE}
 
 
 def check_access(hamlet, tracks):
@@ -299,7 +302,7 @@ def _workroom_geometry(scene, item):
     return hull, np.concatenate(roofs), np.concatenate(walls), footings
 
 
-def check_workroom_access(item, triangles, board_surface):
+def check_workroom_access(item, triangles, board_surface, targets=()):
     """Reach the side room across real planks with standing body clearance."""
     name = item["node"]
     floor = item["floor"]
@@ -308,7 +311,7 @@ def check_workroom_access(item, triangles, board_surface):
     threshold = np.asarray(floor["threshold"])[[0, 2]]
     try:
         obstacles = _body_projection(triangles, floor["elevation"])
-        check_room_access(board_surface, threshold, (-sin(yaw), -cos(yaw)), [obstacles], [], centre=centre)
+        check_room_access(board_surface, threshold, (-sin(yaw), -cos(yaw)), [obstacles], targets, centre=centre)
     except ValueError as error:
         raise ValueError(f"{name} cannot reach the workroom from the front door: {error}") from error
 
@@ -413,6 +416,14 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
         for house in houses
     )):
         raise ValueError("Hamlet house attachments disagree with the saved settlement plan")
+    workroom_use = parameters.get("workroomUse", "empty")
+    if workroom_use not in WORKROOM_USES or (workroom_use == "weaving" and attachment != "side-workroom"):
+        raise ValueError("Hamlet workroom use disagrees with the saved settlement plan")
+    weave = workroom_use == "weaving"
+    if any(house.get("workroom", {}).get("use", "empty") != workroom_use
+           or sum(part["path"] in WORKROOM_SCENES for part in house["parts"]) != (len(WORKROOM_SCENES) if weave else 0)
+           for house in houses):
+        raise ValueError("Hamlet workroom stations disagree with the saved settlement plan")
     expected = {house["node"]: (house["parts"], None, np.asarray([
         [part["position"][0], part["position"][2]] for part in house["parts"]
         if "foundation" in part["path"] and "chimney" not in part["path"] and not part["name"].startswith(tuple(ATTACHMENT_PREFIX.values()))
@@ -434,7 +445,8 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
             planned, _, _ = house_parts(plan, angle)
             if not public:
                 primary_door(planned)["yaw"] = primary_door(house["parts"])["yaw"]
-            saved = [part for part in house["parts"] if part["path"] not in COTTAGE_SCENES.values()]
+            saved = [part for part in house["parts"]
+                     if part["path"] not in COTTAGE_SCENES.values() and part["path"] not in WORKROOM_SCENES]
             if (len(planned) != len(saved) or any(
                 actual["name"] != wanted["name"]
                 or (actual["path"] != wanted["path"]
@@ -474,6 +486,7 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     terrain_index = FloorTerrain(atlas_ground) if floor == "planks" or stepped else None
     foundation_count = 0
     furniture_count = 0
+    workroom_stations = 0
     for item in objects:
         name = item["node"]
         triangles = scene.triangles(name)
@@ -510,7 +523,9 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
                     board_surface = check_house_floor(scene, item, hinge, walls, terrain_index, vertical_hits)
                 if item_attachment == "side-workroom":
                     _check_workroom_enclosure(item, walls, room_roof, room_walls, room_footings, ground, vertical_hits)
-                    check_workroom_access(item, triangles, board_surface)
+                    targets = check_workroom_furniture(scene, item, board_surface) if weave else ()
+                    check_workroom_access(item, triangles, board_surface, targets)
+                    workroom_stations += len(targets)
                 if stepped:
                     foundation_count += check_house_foundations(scene, item, terrain_index)
                 if furnished:
@@ -530,6 +545,8 @@ def check_hamlet(scene, report, district, terrain, tracks, vertical_hits, asset_
     if attachment == "side-workroom":
         rooms = "one enclosed side workroom" if len(houses) == 1 else f"{len(houses)} enclosed side workrooms"
         workrooms = f" Verified access to {rooms}."
+        if weave:
+            workrooms += f" Verified floor contact and access for {workroom_stations} weaving stations."
     foundations = f" Verified terrain contact for {foundation_count} stepped stone footings." if stepped else ""
     furniture = f" Verified floor contact and reachable use points for {furniture_count} cottage furnishings." if furnished else ""
     return (f"Checked {len(structures)} roadside structures and {len(hamlet['fences'])} fence sections. "

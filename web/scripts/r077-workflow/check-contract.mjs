@@ -166,6 +166,11 @@ assert.equal(readR077NodeData('r077.hamlet', { houseAttachment: 'side-porch' }).
 assert.equal(readR077NodeData('r077.hamlet', { houseAttachment: 'side-workroom', houseFloor: 'planks' }).houseAttachment, 'side-workroom');
 assert.throws(() => readR077NodeData('r077.hamlet', { houseAttachment: 'side-workroom' }), /timber planks/);
 assert.throws(() => readR077NodeData('r077.hamlet', { houseAttachment: 'annex' }), /house footprint/);
+assert.equal(readR077NodeData('r077.hamlet', {}).workroomUse, 'empty');
+assert.equal(readR077NodeData('r077.hamlet', {
+  houseAttachment: 'side-workroom', houseFloor: 'planks', workroomUse: 'weaving',
+}).workroomUse, 'weaving');
+assert.throws(() => readR077NodeData('r077.hamlet', { workroomUse: 'weaving' }), /enclosed side workroom/);
 const withWorkroom = compileWith(doc => {
   const hamlet = doc.nodes.find(node => node.kind === 'r077.hamlet');
   hamlet.data.houseAttachment = 'side-workroom';
