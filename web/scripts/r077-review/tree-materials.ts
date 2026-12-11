@@ -4,7 +4,7 @@ import { DoubleSide, Mesh, MeshStandardMaterial, type Material, type Object3D, t
 
 type Specimen = { model: string; unscaledHeight?: number };
 
-const grownPath = /^scenery\/greyhaven-trees\.kit\/scenes\/(greyhaven-trees\.kit\.(?:oak|beech)(?:-[23])?)\/(?:default|lod1)\.gltf$/;
+const grownPath = /^scenery\/greyhaven-trees\.kit\/scenes\/(greyhaven-trees\.kit\.(?:oak|beech)(?:-[23])?)\/(?:default|lod1|lod2)\.gltf$/;
 const oldGrowthPath = /^scenery\/greyhaven-old-growth\.kit\/scenes\/greyhaven-old-growth\.kit\.ancient-(?:oak|beech|yew)\/(?:default|lod1)\.gltf$/;
 
 /** Match the published lighting conventions for grown trees and old-growth leaf cards. */
@@ -31,7 +31,7 @@ export function applyWoodlandMaterials(region: Object3D, specimens: readonly Spe
     const replace = (source: Material) => {
       if (!(source instanceof MeshStandardMaterial)) return source;
       if (oldGrowth ? source.name !== 'Greyhaven_Old_Growth_Foliage'
-        : !/^Greyhaven_Trees_(Leaves|Wood\.|Twigs\.)/.test(source.name)) return source;
+        : !/^Greyhaven_Trees_(?:Leaves$|Bark$|Wood\.|Twigs\.)/.test(source.name)) return source;
       const key = source.uuid + '/' + (height || 'old-growth');
       let lit = materials.get(key);
       if (!lit) {

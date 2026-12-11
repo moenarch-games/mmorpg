@@ -26,3 +26,19 @@ test('old-growth cutouts keep the producer normals and sampled alpha on both fac
   expect(wood).toBe(bark);
   expect(unbound.material).toBe(leaves);
 });
+
+test('distant grown crowns use the producer bark, vertex tint, and wind material', () => {
+  const oak = new Group();
+  oak.userData.publishedScene = 'scenery/greyhaven-trees.kit/scenes/greyhaven-trees.kit.oak/lod2.gltf';
+  const atlas = new Texture();
+  const crown = new Mesh(undefined, new MeshStandardMaterial({
+    name: 'Greyhaven_Trees_Bark', map: atlas, vertexColors: true,
+  }));
+  oak.add(crown);
+  expect(applyWoodlandMaterials(oak, [{model: 'greyhaven-trees.kit.oak', unscaledHeight: 12}])).toBe(true);
+  expect(crown.material).toBeInstanceOf(LitMaterial);
+  if (!(crown.material instanceof LitMaterial)) throw new Error('Expected the grown tree preset');
+  expect(crown.material.alphaMode).toBe('opaque');
+  expect(crown.material.uniforms.baseColorTexture?.value).toBe(atlas);
+  expect(crown.material.wind?.height).toBe(12);
+});

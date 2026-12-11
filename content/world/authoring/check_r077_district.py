@@ -424,7 +424,7 @@ def main():
             print(shrubs)
         tree_routes = None
         settings = report.get("parameters", {})
-        if settings.get("broadleafDetailBudget") or settings.get("oldGrowthDetailReach"):
+        if settings.get("broadleafDetailBudget") or settings.get("oldGrowthDetailReach") or settings.get("grownWoodlandCover"):
             cave = district["cave"]
             lines = [*tracks, *district["town"]["streets"], cave["path"], cave["summitPath"]]
             tree_routes = shapely.MultiLineString([np.asarray(line)[:, [0, 2]] for line in lines if len(line) > 1])

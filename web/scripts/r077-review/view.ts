@@ -95,7 +95,7 @@ async function explore() {
     let woodland = false, meadow = false;
     while (ancestor && ancestor !== region) {
       if (/meadow verge/i.test(ancestor.name)) { woodland = true; meadow = true; break; }
-      if (/broadleaf|conifer|old-growth|understory/i.test(ancestor.name)) { woodland = true; break; }
+      if (/broadleaf|conifer|old-growth|understory|grown (?:oak|beech)/i.test(ancestor.name)) { woodland = true; break; }
       ancestor = ancestor.parent;
     }
     if (object instanceof InstancedMesh && woodland) {

@@ -72,6 +72,9 @@ def serve(args, requests, responses):
                 mown_percent = request.get("mownPercent", DEFAULT_MOWN_PERCENT)
                 if type(mown_percent) is not int or not 0 <= mown_percent <= 100:
                     raise ValueError("Mown area must be a whole percentage from 0 to 100")
+                grown_woodland_cover = request.get("grownWoodlandCover", 0)
+                if type(grown_woodland_cover) is not int or not 0 <= grown_woodland_cover <= 100:
+                    raise ValueError("Grown woodland cover must be a whole percentage from 0 to 100")
                 result = publish_candidate(terrain, out, public, args.asset_tooling,
                                            _seed(request, "vegetationSeed"), budget,
                                            hamlet_size=houses, kitchen_garden=garden, garden_beds=beds, garden_bed_source=bed_source,
@@ -98,6 +101,7 @@ def serve(args, requests, responses):
                                            conifer_share=percentage(str(request.get("coniferShare", 25))),
                                            conifer_budget=conifer_detail_budget(str(request.get("coniferDetailBudget", 0))),
                                            broadleaf_budget=broadleaf_detail_budget(str(request.get("broadleafDetailBudget", 0))),
+                                           grown_woodland_cover=grown_woodland_cover,
                                            old_growth_detail_reach=old_growth_detail_reach(str(request.get("oldGrowthDetailReach", 0))),
                                            fern_density=percentage(str(request.get("fernDensity", 100))),
                                            forest_floor_budget=forest_floor_budget(str(request.get("forestFloorBudget", 0))),
@@ -114,6 +118,8 @@ def serve(args, requests, responses):
                            **({"grownConifers": len(scene["grownConifers"])} if "grownConifers" in scene else {}),
                            **({"grownRouteBroadleaves": sum("routeDetail" in entry for entry in scene["grownTrees"])}
                               if request.get("broadleafDetailBudget") and "grownTrees" in scene else {}),
+                           **({"grownWoodlandByLod": scene["grownWoodlandByLod"]}
+                              if grown_woodland_cover and "grownWoodlandByLod" in scene else {}),
                            **({"oldGrowthDetailBySpecies": scene["oldGrowthDetailBySpecies"]}
                               if "oldGrowthDetailBySpecies" in scene else {}),
                            **({"forestFloorInstances": scene["forestFloorInstances"]} if "forestFloorInstances" in scene else {}),

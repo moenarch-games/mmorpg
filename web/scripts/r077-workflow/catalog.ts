@@ -104,6 +104,7 @@ export type R077NodeData = {
     coniferShare: number;
     coniferDetailBudget: number;
     broadleafDetailBudget: number;
+    grownWoodlandCover: number;
     oldGrowthDetailReach: number;
     fernDensity: number;
     forestFloorBudget: number;
@@ -136,6 +137,7 @@ export const r077UnwiredDressTools = {
   coniferShare: 25,
   coniferDetailBudget: 0,
   broadleafDetailBudget: 0,
+  grownWoodlandCover: 0,
   oldGrowthDetailReach: 0,
   fernDensity: 100,
   forestFloorBudget: 0,
@@ -166,6 +168,7 @@ const defaults: R077NodeData = {
     coniferShare: r077UnwiredDressTools.coniferShare,
     coniferDetailBudget: r077UnwiredDressTools.coniferDetailBudget,
     broadleafDetailBudget: r077UnwiredDressTools.broadleafDetailBudget,
+    grownWoodlandCover: r077UnwiredDressTools.grownWoodlandCover,
     oldGrowthDetailReach: r077UnwiredDressTools.oldGrowthDetailReach,
     fernDensity: r077UnwiredDressTools.fernDensity,
     forestFloorBudget: r077UnwiredDressTools.forestFloorBudget,
@@ -565,6 +568,13 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Fit grown oak and beech at existing stems around paths. Requires Grow oak and beech.",
       ),
       numberField(
+        "grownWoodlandCover",
+        "Grown woodland cover (%)",
+        defaults["r077.woodland"].grownWoodlandCover,
+        100,
+        "Upgrade existing ordinary broadleaf stems with grown oaks and beeches where their crowns fit. Requires Grow oak and beech.",
+      ),
+      numberField(
         "oldGrowthDetailReach",
         "Leafy old-growth reach (m)",
         defaults["r077.woodland"].oldGrowthDetailReach,
@@ -852,6 +862,7 @@ const decoders: {
     coniferShare: numberValue(data.coniferShare, "Conifer share", 100, true),
     coniferDetailBudget: numberValue(data.coniferDetailBudget, "Detailed conifers near routes", maxConiferDetailBudget, true),
     broadleafDetailBudget: numberValue(data.broadleafDetailBudget, "Detailed broadleaves near routes", maxBroadleafDetailBudget, true),
+    grownWoodlandCover: numberValue(data.grownWoodlandCover, "Grown woodland cover", 100, true),
     oldGrowthDetailReach: numberValue(data.oldGrowthDetailReach, "Leafy old-growth reach", maxOldGrowthDetailReach, true),
     fernDensity: numberValue(data.fernDensity, "Fern density", 100, true),
     forestFloorBudget: numberValue(data.forestFloorBudget, "Forest-floor patch budget", maxForestFloorBudget, true),
