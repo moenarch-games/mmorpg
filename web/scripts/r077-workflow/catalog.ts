@@ -471,11 +471,11 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
     inputs: [],
     outputs: [port("foliage")],
     inspectorFields: [
-      numberField("clusterSpread", "Cluster spread", 1, 3, "Scale the spread of leaves within each cluster.", 0.1),
-      numberField("spreadVariation", "Spread variation", 0, 0.9, "Vary the spread from cluster to cluster."),
-      numberField("foliageDensity", "Foliage density", 1, 1, "Retain this fraction of the leaves.", 0.25),
-      numberField("leafDroop", "Leaf droop (°)", 0, 90, "Tilt the leaves down with a positive angle or up with a negative angle.", -90),
-      numberField("droopVariation", "Droop variation (°)", 0, 90, "Vary the tilt for individual leaves."),
+      numberField("clusterSpread", "Cluster spread", 1, 3, "Scale each cluster around the bud where it grew.", 0.1),
+      numberField("spreadVariation", "Spread variation", 0, 0.9, "Vary the spread by up to this fraction in either direction."),
+      numberField("foliageDensity", "Foliage density", 1, 1, "Keep a seeded share of whole leaf clusters.", 0.25),
+      numberField("leafDroop", "Leaf droop (°)", 0, 90, "Tilt each cluster around its bud. Positive angles tilt down.", -90),
+      numberField("droopVariation", "Droop variation (°)", 0, 90, "Vary the tilt independently for each cluster."),
     ],
   },
   "r077.shrubGrowth": {
