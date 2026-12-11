@@ -145,7 +145,7 @@ The region chooses among hazel, holly, hawthorn, elder, bramble and juniper usin
 
 **Streamside shrub share (%)** on **Plan the woodland** uses part of the existing shrub budget to fit pockets beside the alders. Connect **Grow woodland shrubs** and enable **Streamside alder cover (%)** to supply both populations. A streamside shrub must stand on dry ground within 16 m of surveyed water and 12 m of its fitted alder. The streamside mix favours elder, bramble, hazel and hawthorn. Crown clearance and the available openings determine the final count. Any unfilled share stays inland. The stock graph uses 40%, and older graphs use 0%. The direct authoring option is `--streamside-shrub-share 0–100`. [Forest Research riparian woodland guide](https://www.forestresearch.gov.uk/publications/managing-riparian-woodland/)
 
-Choose **Streamside understory** for a walking-height view of a fitted group. The regional checker matches each reported bank shrub to its exported placement, checks its distance to the exported water and associates it with a verified alder.
+Choose **Streamside understory** to inspect a fitted group at the bank. The regional checker matches each reported bank shrub to its exported placement, checks its distance to the exported water and associates it with a verified alder. At 40% of a 160-shrub budget, the furnished relief-2 district fitted 39 shrubs in 13 alder pockets. The rest of the budget fit elsewhere in the woodland.
 
 ![A four-shrub pocket on the hillside and one flowering hawthorn from the same regional build](shrub-pockets.jpg)
 
