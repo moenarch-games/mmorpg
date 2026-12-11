@@ -4885,7 +4885,7 @@ dependencies = [
 [[package]]
 name = "physics-engine"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/physics-engine?branch=main#ae633a82f7b75490a73ae763842bc1b015eb1b2e"
+source = "git+https://github.com/moritzbrantner/physics-engine?branch=main#61e5c10ff45db742328f722e8e9fdf5693f2073e"
 dependencies = [
  "bvh-kernels",
  "geometry-kernels",

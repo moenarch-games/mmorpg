@@ -879,6 +879,34 @@
       ]
     },
     {
+      "id": "blocked-walk",
+      "description": "Step a world whose walkers are pressed against a wall and keep running into it with the step-up on, the velocity set again every tick as the zone drives a held run (#1873). physics-engine keeps the outcome of a move with motion that left the body where it stood and answers the next same move from it while the pose, the request, the static geometry in reach and the bodies beside it are unchanged (physics-engine#635), so a steady tick tests nothing. Measured by sim-foundation's blocked_walk_work example with physics-engine's work counters.",
+      "dimensions": {
+        "walkers": { "description": "units two metres apart in a row, each pressed against the wall" }
+      },
+      "scalePoints": [
+        { "walkers": 16 },
+        { "walkers": 64 },
+        { "walkers": 256 }
+      ],
+      "metrics": [
+        {
+          "name": "steady_tick_exact_tests",
+          "unit": "tests",
+          "signal": "operation-count",
+          "notes": "Exact shape tests of the steady tick that made most, the adapter's own probes included: none. Before, each blocked walker slid, tried its step and found its support again every tick: 96, 384 and 2,048 tests.",
+          "budget": { "max": 0 }
+        },
+        {
+          "name": "steady_tick_character_casts",
+          "unit": "casts",
+          "signal": "operation-count",
+          "notes": "Character casts of the same tick: none (four per walker before: 64, 256, 1,024).",
+          "budget": { "max": 0 }
+        }
+      ]
+    },
+    {
       "id": "cradle-reads",
       "description": "Ask every ungrounded, unrising player whether it rests cradled in a crease of faces too steep to stand on (#1526, sim_movement::cradle), in the zone's movement pass and its landing update: a standing or rising body is never asked, a falling one casts its capsule down once and meets nothing, a cradled one casts down and along the face it met (one more, short, across to a face it already touches when the slide meets none, and one more for a crease steeper than a stand). Measured by sim-movement's cradle_work example and cradle_work test.",
       "dimensions": {
