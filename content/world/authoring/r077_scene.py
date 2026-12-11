@@ -19,7 +19,7 @@ from r077_surface import Surface
 from r077_tracks import TRACK_HALF_WIDTH, sample_hermite, track_taper
 from r077_shrubs import woodland_bush_radii
 from r077_woodland import grown_tree_descriptor, old_growth_radii, scatter_woodland, woodland_metadata
-from r077_riparian import alder_radii
+from r077_riparian import alder_extents
 from r077_conifers import conifer_descriptor
 
 
@@ -386,7 +386,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              forest_floor_budget=forest_floor_budget, forest_floor_bounds=floor_bounds,
                              forest_floor_specimens=floor_specimens, crown_batches=crown_batches,
                              stand_variation=stand_variation, stand_summary=stand_summary,
-                             alder_cover=alder_cover, alder_radii=alder_radii(public) if alder_cover else None,
+                             alder_cover=alder_cover, alder_models=alder_extents(public) if alder_cover else None,
                              alder_specimens=alders)
     from r077_kit import add_hill_scrub, add_kit
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=wooded_clearings, extra_paths=wooded_paths)

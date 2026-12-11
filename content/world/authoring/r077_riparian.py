@@ -7,7 +7,7 @@ import numpy as np
 import shapely
 
 from r077_broadleaves import ROUTE_CLEARANCE
-from r077_canopy_cover import tree_plan_radius
+from r077_canopy_cover import tree_extent
 
 
 KIT = "greyhaven-trees.kit"
@@ -20,18 +20,18 @@ def alder_path(variant, lod):
     return f"scenery/{KIT}/scenes/{KIT}.{variant}/{lod}.gltf"
 
 
-def alder_radii(public):
+def alder_extents(public):
     """Measure the leaf and wood extents of the detailed bank trees."""
-    radii = {}
+    extents = {}
     for variant in ALDERS:
         path = Path(public) / alder_path(variant, ALDER_LOD)
         if not path.is_file():
             raise ValueError("Riparian alder cover requires Include alders on the connected tree producer")
-        radii[variant] = tree_plan_radius(path) + 0.02
-    return radii
+        extents[variant] = tree_extent(path)
+    return extents
 
 
-def plan_alders(surface, grid, outline, wet_stems, radii, cover, crown_fit, route_distance2):
+def plan_alders(surface, grid, outline, wet_stems, models, cover, crown_fit, route_distance2):
     """Return a bank-first prefix of fitting crowns in open, dry riparian woodland."""
     if not len(wet_stems):
         return {}
@@ -51,7 +51,7 @@ def plan_alders(surface, grid, outline, wet_stems, radii, cover, crown_fit, rout
 
     rows = wet_stems[nearby]
     routes = np.asarray([route_distance2(px, pz) for px, _, pz, *_ in rows])
-    extents = size[nearby, None] * [radii[variant] for variant in ALDERS]
+    extents = size[nearby, None] * [models[variant].radius + 0.02 for variant in ALDERS]
     fits = (distance[nearby, None] >= extents) & (routes[:, None] >= (ROUTE_CLEARANCE + extents) ** 2)
     stems, variants = np.nonzero(fits)
     fits[stems, variants] = crown_fit(rows[stems], extents[stems, variants])

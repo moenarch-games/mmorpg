@@ -7,6 +7,7 @@ import numpy as np
 import shapely
 
 from r077_conifers import CONIFER_KIT, SPECIES as CONIFER_SPECIES
+from r077_canopy_cover import TreeExtent
 from r077_forest_floor import KIT as FLOOR_KIT, PIECES
 from r077_riparian import ALDERS
 from r077_shrubs import KIT, SPECIES, shrub_habitat
@@ -77,11 +78,11 @@ class WoodlandTests(unittest.TestCase):
 
     def test_riparian_alders_replace_a_clear_bank_prefix(self):
         baseline, counts = self.scatter()
-        radii = {variant: 4.0 for variant in ALDERS}
+        models = {variant: TreeExtent(4.0, 9.0) for variant in ALDERS}
         specimens = []
-        full, final = self.scatter(alder_cover=100, alder_radii=radii, alder_specimens=specimens)
+        full, final = self.scatter(alder_cover=100, alder_models=models, alder_specimens=specimens)
         half = []
-        self.scatter(alder_cover=50, alder_radii=radii, alder_specimens=half)
+        self.scatter(alder_cover=50, alder_models=models, alder_specimens=half)
         self.assertGreater(len(half), 0)
         self.assertLess(len(half), len(specimens))
         self.assertEqual(counts["treeInstances"], final["treeInstances"])
@@ -95,6 +96,7 @@ class WoodlandTests(unittest.TestCase):
         water = shapely.box(0, 130, 20, 200)
         for item in specimens:
             self.assertTrue(item["path"].endswith("/lod1.gltf"))
+            self.assertEqual(item["unscaledHeight"], 9.)
             x, _, z = item["position"]
             extent = item["scale"][0] * 4
             self.assertEqual(item["scale"], [wet[(*item["position"], item["yaw"])]] * 3)

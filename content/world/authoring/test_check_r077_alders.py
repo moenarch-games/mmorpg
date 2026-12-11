@@ -25,7 +25,7 @@ class AlderCheck(unittest.TestCase):
         self.scene.nodes = {"Riparian alder alder / lod1 / 0,0": 0}
         self.scene.doc["nodes"][0]["extras"]["publishedScene"] = PATH
         self.item = {"model": "greyhaven-trees.kit.alder", "path": PATH,
-                     "position": [0, 0, 0], "yaw": 0, "scale": [1, 1, 1]}
+                     "position": [0, 0, 0], "yaw": 0, "scale": [1, 1, 1], "unscaledHeight": 1.0}
         self.report = {"parameters": {"alderCover": 50}, "scene": {"riparianAlders": [self.item]}}
         self.region = shapely.box(-10, -10, 10, 10)
         self.obstacles = shapely.STRtree([])
@@ -65,6 +65,11 @@ class AlderCheck(unittest.TestCase):
         self.report["parameters"]["alderCover"] = 50
         self.item["path"] = self.item["path"].replace("lod1", "lod2")
         with self.assertRaisesRegex(ValueError, "receipt"):
+            self.check()
+
+    def test_wind_height_comes_from_the_baked_mesh(self):
+        self.item["unscaledHeight"] = 2
+        with self.assertRaisesRegex(ValueError, "wind height"):
             self.check()
 
 

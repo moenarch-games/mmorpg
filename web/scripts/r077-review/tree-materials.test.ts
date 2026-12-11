@@ -42,3 +42,17 @@ test('distant grown crowns use the producer bark, vertex tint, and wind material
   expect(crown.material.uniforms.baseColorTexture?.value).toBe(atlas);
   expect(crown.material.wind?.height).toBe(12);
 });
+
+test('riparian alder leaves use the same cutout lighting and wind as other grown trees', () => {
+  const alder = new Group();
+  alder.userData.publishedScene = 'scenery/greyhaven-trees.kit/scenes/greyhaven-trees.kit.alder-2/lod1.gltf';
+  const leaves = new Mesh(undefined, new MeshStandardMaterial({
+    name: 'Greyhaven_Trees_Leaves', alphaTest: .5, side: DoubleSide,
+  }));
+  alder.add(leaves);
+  expect(applyWoodlandMaterials(alder, [{model: 'greyhaven-trees.kit.alder-2', unscaledHeight: 11}])).toBe(true);
+  expect(leaves.material).toBeInstanceOf(LitMaterial);
+  if (!(leaves.material instanceof LitMaterial)) throw new Error('Expected the grown tree preset');
+  expect(leaves.material.alphaMode).toBe('alphaToCoverage');
+  expect(leaves.material.wind?.height).toBe(11);
+});

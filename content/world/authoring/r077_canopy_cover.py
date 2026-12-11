@@ -1,20 +1,27 @@
 """Estimate ground exposure from published, placed foliage crowns."""
 
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import shapely
 
 
-def tree_plan_radius(path):
-    """Radius about the published origin that contains the complete tree mesh."""
+class TreeExtent(NamedTuple):
+    radius: float
+    height: float
+
+
+def tree_extent(path):
+    """Measure the complete tree mesh from the published root coordinate frame."""
     import trimesh
 
     mesh = trimesh.load_scene(path, skip_materials=True, process=False).to_mesh()
     radius = np.linalg.norm(mesh.vertices[:, [0, 2]], axis=1).max(initial=0)
-    if not np.isfinite(radius) or radius <= 0:
-        raise ValueError(f"Invalid tree radius in {path}")
-    return float(radius)
+    height = np.ptp(mesh.vertices[:, 1]) if len(mesh.vertices) else 0
+    if not np.isfinite((radius, height)).all() or min(radius, height) <= 0:
+        raise ValueError(f"Invalid tree extents in {path}")
+    return TreeExtent(float(radius), float(height))
 
 
 def foliage_bounds(path):
