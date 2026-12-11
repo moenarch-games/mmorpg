@@ -70,6 +70,16 @@ fn fighter_with_timing(
     combat.abilities.resource = 50;
     combat.target = Some(WOLF);
     combat.weapon_drawn = true;
+    // The class choice above skips the command that hands out the starter kit, and an empty main
+    // hand fights unarmed (#1884): put the Warden's kit in hand as a class choice would.
+    let mut slots = *canonical.players[0].equipment.slots();
+    for item in mmorpg_core::class_starter_items(PlayerClass::Warden) {
+        let slot = mmorpg_core::item_template(item)
+            .and_then(|template| template.slot)
+            .unwrap();
+        slots[usize::from(slot.index())] = Some(item);
+    }
+    canonical.players[0].equipment = mmorpg_core::Equipment::from_slots(slots).unwrap();
     (
         Arc::clone(&content),
         ZoneSimulation::from_snapshot(canonical, content).unwrap(),
