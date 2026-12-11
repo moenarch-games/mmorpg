@@ -18,6 +18,7 @@ function compileWith(edit) {
 
 const woodland = fixture.document.nodes.find(node => node.kind === 'r077.woodland');
 const { settlementTreeBudget, ...oldWoodland } = woodland.data;
+delete oldWoodland.grownWoodlandCover;
 assert.ok(settlementTreeBudget > 0);
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).settlementTreeBudget, 0);
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).coniferDetailBudget, 0);
@@ -26,6 +27,13 @@ assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, coniferDet
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).broadleafDetailBudget, 0);
 assert.equal(readR077NodeData(woodland.kind, { ...oldWoodland, broadleafDetailBudget: 128 }).broadleafDetailBudget, 128);
 assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, broadleafDetailBudget: 193 }), /Detailed broadleaves near routes/);
+assert.equal(readR077NodeData(woodland.kind, oldWoodland).grownWoodlandCover, 0);
+assert.equal(readR077NodeData(woodland.kind, { ...oldWoodland, grownWoodlandCover: 100 }).grownWoodlandCover, 100);
+for (const value of [-1, 0.5, 101, '80']) {
+  assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, grownWoodlandCover: value }), /Grown woodland cover/);
+}
+const withGrownWoodland = compileWith(doc => { doc.nodes.find(node => node.kind === 'r077.woodland').data.grownWoodlandCover = 75; });
+assert.equal(withGrownWoodland.graph.nodes.find(node => node.kind === 'r077.woodland').data.grownWoodlandCover, 75);
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).oldGrowthDetailReach, 0);
 assert.equal(readR077NodeData('r077.assets', {}).oldGrowthKit, 'published');
 assert.equal(readR077NodeData('r077.assets', { oldGrowthKit: 'rebuild' }).oldGrowthKit, 'rebuild');

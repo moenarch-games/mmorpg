@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import hashlib
@@ -255,7 +255,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 longhouse_length=DEFAULT_LONGHOUSE_LENGTH,
                 house_floor="earth", house_foundation="stock", furnish_houses=False, furniture_seed=0, enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
-                grass_profile=None, conifer_share=25, conifer_budget=0, broadleaf_budget=0,
+                grass_profile=None, conifer_share=25, conifer_budget=0, broadleaf_budget=0, grown_woodland_cover=0,
                 old_growth_detail_reach=0, fern_density=100, forest_floor_budget=0, enable_grown_shrubs=False,
                 kitchen_garden=False, garden_beds=4, garden_bed_source="published", hay_meadow=False,
                 haystacks=DEFAULT_HAYSTACKS, meadow_size=DEFAULT_MEADOW_SIZE, mown_percent=DEFAULT_MOWN_PERCENT,
@@ -346,7 +346,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
 
         floor_bounds = forest_floor_bounds(public)
     settlement_features = {}
-    if (settlement_tree_budget or broadleaf_budget) and enable_grown_trees:
+    if (settlement_tree_budget or broadleaf_budget or grown_woodland_cover) and enable_grown_trees:
         def paths_footprints(paths, width):
             return [shapely.LineString(np.asarray(path)[:, [0, 2]]).buffer(width) for path in paths]
 
@@ -372,7 +372,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              shrub_radii=shrub_radii, shrub_specimens=shrub_specimens,
                              settlement_features=settlement_features, settlement_tree_budget=settlement_tree_budget,
                              conifer_specimens=conifer_specimens, conifer_budget=conifer_budget, grown_conifers=grown_conifers,
-                             broadleaf_budget=broadleaf_budget,
+                             broadleaf_budget=broadleaf_budget, grown_woodland_cover=grown_woodland_cover,
                              old_growth_detail_reach=old_growth_detail_reach, leafy_crown_radii=leafy_crown_radii,
                              old_growth_detail=old_growth_detail,
                              forest_floor_budget=forest_floor_budget, forest_floor_bounds=floor_bounds,
@@ -413,6 +413,8 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
         "residentClips": clips,
         **woodland_metadata(trees),
         "grownTrees": grown_trees,
+        **({"grownWoodlandByLod": dict(Counter(tree["woodlandLod"] for tree in grown_trees if "woodlandLod" in tree))}
+           if grown_woodland_cover else {}),
         **({"grownConifers": grown_conifers} if conifer_budget else {}),
         **({"oldGrowthDetailBySpecies": old_growth_detail} if old_growth_detail_reach else {}),
         **({"forestFloorPlacements": floor_specimens} if forest_floor_budget else {}),

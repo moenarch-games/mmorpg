@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from r077_broadleaves import GROWN_VARIANTS, HABITATS, plan_broadleaves
+from r077_broadleaves import GROWN_VARIANTS, HABITATS, plan_broadleaves, plan_grown_woodland
 from r077_surface import Surface
 
 
@@ -63,3 +63,33 @@ class BroadleafPlanTests(unittest.TestCase):
         self.assertEqual(self.plan([(4, 23)], 10), {})
         self.assertEqual(self.plan([(4, 14)], 10, lambda rows, radii: np.zeros(len(rows), dtype=bool)), {})
         self.assertIn((4, 22), self.plan([(4, 22)], 10))
+
+    def test_woodland_uses_habitat_and_route_reach_without_moving_stems(self):
+        stems = [(12, 12), (74, 12), (85, 23), (22, 105), (44, 5), (52, 23)]
+        rows = np.array([(x, 0, z, .2, 1, 1.4, 1) for x, z in stems])
+        before = rows.copy()
+
+        def fit(placements, radii):
+            return (placements[:, 0] != 52) & ((placements[:, 0] != 85) | (radii == 4))
+
+        def plan(order, cover):
+            return plan_grown_woodland(self.surface, self.grid, order, self.lanes,
+                                       self.specimens, cover, fit)
+
+        full = plan(rows, 100)
+        self.assertTrue(full[(12, 12)][0].startswith("oak"))
+        self.assertTrue(full[(74, 12)][0].startswith("beech"))
+        self.assertEqual(full[(85, 23)], ("oak", "lod1"))
+        self.assertEqual(full[(22, 105)][1], "lod2")
+        self.assertNotIn((44, 5), full)
+        self.assertNotIn((52, 23), full)
+        self.assertEqual(full, plan(rows[::-1], 100))
+        self.assertLess(plan(rows, 25).items(), full.items())
+        self.assertEqual(plan(rows, 0), {})
+        np.testing.assert_array_equal(rows, before)
+
+    def test_woodland_has_no_near_lod_without_routes(self):
+        rows = np.array([(5, 0, 7, 0, 1, 1, 1)])
+        chosen = plan_grown_woodland(self.surface, self.grid, rows, [], self.specimens, 100,
+                                     lambda rows, radii: np.ones(len(rows), dtype=bool))
+        self.assertEqual(chosen[(5, 7)][1], "lod2")

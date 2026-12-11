@@ -2212,6 +2212,8 @@ def main() -> int:
                    help="maximum existing stems to dress with the staged Greyhaven pines kit (0–64)")
     s.add_argument("--broadleaf-detail-budget", type=broadleaf_detail_budget, default=0,
                    help="maximum existing route stems to upgrade to grown oak or beech (0–192)")
+    s.add_argument("--grown-woodland-cover", type=percentage, default=0,
+                   help="Upgrade existing ordinary broadleaf stems with grown oaks and beeches where their crowns fit (0–100 percent).")
     s.add_argument("--old-growth-detail-reach", type=old_growth_detail_reach, default=0,
                    help="reach in metres for leafy old-growth crowns around routes (0–1000)")
     s.add_argument("--fern-density", type=percentage, default=100, help="percentage of fern patches to keep")

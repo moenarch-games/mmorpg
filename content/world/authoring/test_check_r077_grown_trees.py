@@ -73,6 +73,31 @@ class GrownTreesCheck(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "route detail budget"):
             check()
 
+    def test_woodland_mesh_level_is_checked_against_routes_and_counts(self):
+        routes = shapely.LineString([(-10, 90), (10, 90)])
+        self.report["parameters"] = {"grownWoodlandCover": 100}
+        self.report["scene"]["grownWoodlandByLod"] = {"lod1": 1}
+        self.item["woodlandLod"] = "lod1"
+
+        def check(walk):
+            return check_grown_trees(self.scene, self.report, self.region, self.obstacles, self.tmp.name, routes=walk)
+
+        with self.assertRaisesRegex(ValueError, "exceeds the detailed reach"):
+            check(routes)
+        self.item["woodlandLod"] = "lod2"
+        path = PATH.replace("lod1.gltf", "lod2.gltf")
+        self.item["path"] = path
+        with self.assertRaisesRegex(ValueError, "counts disagree"):
+            check(routes)
+        self.report["scene"]["grownWoodlandByLod"] = {"lod2": 1}
+        with self.assertRaisesRegex(ValueError, "inside the detailed reach"):
+            check(shapely.LineString([(-10, 30), (10, 30)]))
+        file = Path(self.tmp.name) / path
+        file.write_text((Path(self.tmp.name) / PATH).read_text())
+        self.scene.nodes = {"Grown oak / lod2 / 0,0": 0}
+        self.scene.doc["nodes"][0]["extras"]["publishedScene"] = path
+        self.assertIn("1 woodland replacements", check(routes))
+
     def test_old_growth_validator_reads_actual_crown_and_route(self):
         self.scene.nodes = {"Old-growth ancient-oak / lod1 / 0,0": 0}
         self.scene.doc["nodes"][0]["extras"]["publishedScene"] = (
