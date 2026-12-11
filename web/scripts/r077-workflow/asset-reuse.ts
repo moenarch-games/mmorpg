@@ -10,6 +10,7 @@ type ReusableSource = {
   archiveSha256: string;
   manifestSha256: string;
   recipe: RecordData;
+  buildArgs?: readonly string[];
 };
 
 export type AssetReuse = {
@@ -106,8 +107,13 @@ export async function loadAssetReuse(out: string, id: string): Promise<AssetReus
     if (!isDigest(source.archiveSha256) || !isDigest(source.manifestSha256) || !isRecord(source.recipe)) {
       throw new Error('Incomplete archive evidence for prior R077 asset ' + key);
     }
+    const buildArgs = source.buildArgs;
+    if (buildArgs !== undefined && (!Array.isArray(buildArgs) || !buildArgs.every(arg => typeof arg === 'string'))) {
+      throw new Error('Invalid build arguments for prior R077 asset ' + key);
+    }
     reusableSources.push([key, {
       archiveSha256: source.archiveSha256, manifestSha256: source.manifestSha256, recipe: source.recipe,
+      ...(buildArgs !== undefined && { buildArgs }),
     }] as const);
   }
   return {

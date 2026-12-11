@@ -8,6 +8,7 @@ import shapely
 
 from r077_conifers import CONIFER_KIT, SPECIES as CONIFER_SPECIES
 from r077_forest_floor import KIT as FLOOR_KIT, PIECES
+from r077_riparian import ALDERS
 from r077_shrubs import KIT, SPECIES, shrub_habitat
 
 from r077_woodland import GROWN_VARIANTS, _crown_footprints, scatter_woodland, woodland_metadata
@@ -73,6 +74,33 @@ class WoodlandTests(unittest.TestCase):
         for group in ("Old-growth", "Wet woodland", "Coppice", "Supplemental"):
             self.assertEqual([batch for batch in baseline if batch[1].startswith(group)],
                              [batch for batch in full if batch[1].startswith(group)])
+
+    def test_riparian_alders_replace_a_clear_bank_prefix(self):
+        baseline, counts = self.scatter()
+        radii = {variant: 4.0 for variant in ALDERS}
+        specimens = []
+        full, final = self.scatter(alder_cover=100, alder_radii=radii, alder_specimens=specimens)
+        half = []
+        self.scatter(alder_cover=50, alder_radii=radii, alder_specimens=half)
+        self.assertGreater(len(half), 0)
+        self.assertLess(len(half), len(specimens))
+        self.assertEqual(counts["treeInstances"], final["treeInstances"])
+        self.assertEqual(counts["treesByType"]["Wet woodland broadleaf"] - final["treesByType"]["Wet woodland broadleaf"],
+                         len(specimens))
+        self.assertEqual([batch for batch in baseline if not batch[1].startswith("Wet woodland")],
+                         [batch for batch in full if not batch[1].startswith(("Wet woodland", "Riparian alder"))])
+        self.assertLessEqual({tuple(item["position"]) for item in half},
+                             {tuple(item["position"]) for item in specimens})
+        wet = {tuple(row[:4]): row[4] for _, label, rows in baseline if label.startswith("Wet woodland") for row in rows}
+        water = shapely.box(0, 130, 20, 200)
+        for item in specimens:
+            self.assertTrue(item["path"].endswith("/lod1.gltf"))
+            x, _, z = item["position"]
+            extent = item["scale"][0] * 4
+            self.assertEqual(item["scale"], [wet[(*item["position"], item["yaw"])]] * 3)
+            self.assertGreaterEqual(shapely.Point(x, z).distance(water), extent)
+            self.assertLessEqual(shapely.Point(x, z).distance(water), 32)
+            self.assertGreaterEqual(np.hypot(x - 42, z - 91), 13 + extent)
 
     def test_leafy_old_growth_changes_only_safe_model_levels(self):
         baseline, before = self.scatter()

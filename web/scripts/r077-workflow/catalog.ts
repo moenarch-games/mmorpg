@@ -82,7 +82,7 @@ export type R077NodeData = {
   "r077.viewer": { shingleVariation: number };
   "r077.garden": { bedPairs: number; cropSeed: number };
   "r077.hayMeadow": { hayMeadow: boolean; haystacks: number; meadowSize: number; mownPercent: number };
-  "r077.growth": { seedOffset: number; branchAngleMultiplier: number };
+  "r077.growth": { seedOffset: number; branchAngleMultiplier: number; includeAlders: boolean };
   "r077.crown": { startsAt: number; shiftX: number; shiftY: number; width: number };
   "r077.shrubGrowth": { seedOffset: number; spreadMultiplier: number };
   "r077.furniture": { length: number; width: number; seed: number; runner: boolean };
@@ -112,6 +112,7 @@ export type R077NodeData = {
     coniferDetailBudget: number;
     broadleafDetailBudget: number;
     grownWoodlandCover: number;
+    alderCover: number;
     oldGrowthDetailReach: number;
     fernDensity: number;
     forestFloorBudget: number;
@@ -148,6 +149,7 @@ export const r077UnwiredDressTools = {
   coniferDetailBudget: 0,
   broadleafDetailBudget: 0,
   grownWoodlandCover: 0,
+  alderCover: 0,
   oldGrowthDetailReach: 0,
   fernDensity: 100,
   forestFloorBudget: 0,
@@ -166,7 +168,7 @@ const defaults: R077NodeData = {
   "r077.viewer": { shingleVariation: 0.6 },
   "r077.garden": { bedPairs: 2, cropSeed: 1402 },
   "r077.hayMeadow": { hayMeadow: true, haystacks: 3, meadowSize: 1, mownPercent: 40 },
-  "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1 },
+  "r077.growth": { seedOffset: 0, branchAngleMultiplier: 1, includeAlders: false },
   "r077.crown": { startsAt: 0.18, shiftX: 0, shiftY: 0, width: 1 },
   "r077.shrubGrowth": { seedOffset: 0, spreadMultiplier: 1 },
   "r077.furniture": { length: 1.4, width: 0.72, seed: 1402, runner: false },
@@ -180,6 +182,7 @@ const defaults: R077NodeData = {
     coniferDetailBudget: r077UnwiredDressTools.coniferDetailBudget,
     broadleafDetailBudget: r077UnwiredDressTools.broadleafDetailBudget,
     grownWoodlandCover: r077UnwiredDressTools.grownWoodlandCover,
+    alderCover: r077UnwiredDressTools.alderCover,
     oldGrowthDetailReach: r077UnwiredDressTools.oldGrowthDetailReach,
     fernDensity: r077UnwiredDressTools.fernDensity,
     forestFloorBudget: r077UnwiredDressTools.forestFloorBudget,
@@ -411,14 +414,15 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
   "r077.growth": {
     id: "r077.growth",
     kind: "r077.growth",
-    label: "Grow oak and beech",
+    label: "Grow broadleaf trees",
     category: "Asset tools",
     data: defaults["r077.growth"],
     inputs: [inputNumber("seedOffset", "Growth seed offset"), ...crownInputs],
     outputs: [port("growth")],
     inspectorFields: [
-      numberField("seedOffset", "Growth seed offset", 0, 1000000, "Change individual trees while preserving the oak and beech species recipes."),
+      numberField("seedOffset", "Growth seed offset", 0, 1000000, "Change individual trees while preserving their species recipes."),
       numberField("branchAngleMultiplier", "Branch angle multiplier", 1, 1.2, "Multiply each species' branching angle during seasonal growth.", 0.6),
+      booleanField("includeAlders", "Include alders", defaults["r077.growth"].includeAlders),
     ],
   },
   "r077.crown": {
@@ -557,7 +561,7 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Grown trees per occupied place",
         defaults["r077.woodland"].settlementTreeBudget,
         maxSettlementTreeBudget,
-        "Use grown oak and beech around the hamlet, garden and hay meadow where their crowns fit. Requires Grow oak and beech.",
+        "Use grown oak and beech around the hamlet, garden and hay meadow where their crowns fit. Requires Grow broadleaf trees.",
       ),
       numberField(
         "shrubBudget",
@@ -585,14 +589,21 @@ const templates: Record<R077NodeKind, WorkflowEditorNodeTemplate> = {
         "Detailed broadleaves near routes",
         defaults["r077.woodland"].broadleafDetailBudget,
         maxBroadleafDetailBudget,
-        "Fit grown oak and beech at existing stems around paths. Requires Grow oak and beech.",
+        "Fit grown oak and beech at existing stems around paths. Requires Grow broadleaf trees.",
       ),
       numberField(
         "grownWoodlandCover",
         "Grown woodland cover (%)",
         defaults["r077.woodland"].grownWoodlandCover,
         100,
-        "Upgrade existing ordinary broadleaf stems with grown oaks and beeches where their crowns fit. Requires Grow oak and beech.",
+        "Upgrade existing ordinary broadleaf stems with grown oaks and beeches where their crowns fit. Requires Grow broadleaf trees.",
+      ),
+      numberField(
+        "alderCover",
+        "Streamside alder cover (%)",
+        defaults["r077.woodland"].alderCover,
+        100,
+        "Use grown alders at suitable wet streamside sites. Enable Include alders in Grow broadleaf trees.",
       ),
       numberField(
         "oldGrowthDetailReach",
@@ -812,6 +823,7 @@ const decoders: {
   "r077.growth": (data) => ({
     seedOffset: numberValue(data.seedOffset, "Growth seed offset", 1000000, true),
     branchAngleMultiplier: numberValue(data.branchAngleMultiplier, "Branch angle multiplier", 1.2, false, 0.6),
+    includeAlders: booleanValue(data.includeAlders, "Include alders"),
   }),
   "r077.crown": (data) => ({
     startsAt: numberValue(data.startsAt, "Start height fraction", 0.9),
@@ -900,6 +912,7 @@ const decoders: {
     coniferDetailBudget: numberValue(data.coniferDetailBudget, "Detailed conifers near routes", maxConiferDetailBudget, true),
     broadleafDetailBudget: numberValue(data.broadleafDetailBudget, "Detailed broadleaves near routes", maxBroadleafDetailBudget, true),
     grownWoodlandCover: numberValue(data.grownWoodlandCover, "Grown woodland cover", 100, true),
+    alderCover: numberValue(data.alderCover, "Streamside alder cover", 100, true),
     oldGrowthDetailReach: numberValue(data.oldGrowthDetailReach, "Leafy old-growth reach", maxOldGrowthDetailReach, true),
     fernDensity: numberValue(data.fernDensity, "Fern density", 100, true),
     forestFloorBudget: numberValue(data.forestFloorBudget, "Forest-floor patch budget", maxForestFloorBudget, true),
@@ -975,12 +988,12 @@ export function createR077WorkflowDocument(): WorkflowEditorDocument {
     nodes: [
       node("r077.number", "relief", 24, 96, { value: 1 }, "Relief amplitude"),
       node("r077.terrain", "terrain", 368, 30),
-      node("r077.growth", "growth", 24, 268),
+      node("r077.growth", "growth", 24, 268, { includeAlders: true }),
       node("r077.shrubGrowth", "shrub-growth", 24, 450),
       node("r077.assets", "assets", 368, 267),
       node("r077.hamlet", "hamlet", 24, 628, { houseAttachment: "side-porch", houseEntry: "family", houseFloor: "planks" }),
       node("r077.garden", "garden", 368, 504),
-      node("r077.woodland", "woodland", 368, 680, { standVariation: 100 }),
+      node("r077.woodland", "woodland", 368, 680, { standVariation: 100, alderCover: 100 }),
       node("r077.groundcover", "groundcover", 368, 856, { groundEcology: 100 }),
       node("r077.number", "meadow", 368, 1032, { value: maxMeadowBudget }, "Meadow budget"),
       node("r077.hayMeadow", "hay-meadow", 368, 1208),

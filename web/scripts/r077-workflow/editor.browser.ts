@@ -168,8 +168,9 @@ try {
   assert.equal(await shingleVariation.inputValue(), "0.6");
   await shingleVariation.fill("0");
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
-  await offline.getByRole("button", { name: "Grow oak and beech", exact: true }).click();
+  await offline.getByRole("button", { name: "Grow broadleaf trees", exact: true }).click();
   await offline.getByLabel("Branch angle multiplier *", { exact: true }).fill("0.9");
+  await offline.getByLabel("Include alders", { exact: true }).click();
   await offline.getByRole("button", { name: "Apply", exact: true }).click();
   await offline.getByRole("button", { name: "Plan the woodland", exact: true }).click();
   assert.equal(await offline.getByLabel("Shrub budget *", { exact: true }).inputValue(), "160");
@@ -181,6 +182,9 @@ try {
   const standVariation = offline.getByLabel("Woodland stand variation (%) *", { exact: true });
   assert.equal(await standVariation.inputValue(), "100");
   await standVariation.fill("65");
+  const alderCover = offline.getByLabel("Streamside alder cover (%) *", { exact: true });
+  assert.equal(await alderCover.inputValue(), "100");
+  await alderCover.fill("70");
   const conifers = offline.getByLabel("Conifer share (%) *", { exact: true });
   const ferns = offline.getByLabel("Fern density (%) *", { exact: true });
   assert.equal(await conifers.inputValue(), "25");
@@ -214,6 +218,7 @@ try {
     1.25,
   );
   assert.equal(file.document.nodes.find((node: { id: string }) => node.id === "growth").data.branchAngleMultiplier, 0.9);
+  assert.equal(file.document.nodes.find((node: { id: string }) => node.id === "growth").data.includeAlders, false);
   assert.ok(file.document.edges.some((edge: { id: string }) => edge.id === "relief-to-terrain"));
   assert.deepEqual(file.document.nodes.find((node: { id: string }) => node.id === "hamlet").data, {
     hamletSize: 3,
@@ -240,6 +245,7 @@ try {
     file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.standVariation,
     65,
   );
+  assert.equal(file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.alderCover, 70);
   assert.equal(
     file.document.nodes.find((node: { id: string }) => node.id === "woodland").data.coniferShare,
     40,

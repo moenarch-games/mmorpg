@@ -17,11 +17,26 @@ function compileWith(edit) {
 }
 
 const woodland = fixture.document.nodes.find(node => node.kind === 'r077.woodland');
-const { settlementTreeBudget, standVariation, ...oldWoodland } = woodland.data;
+const { settlementTreeBudget, standVariation, alderCover, ...oldWoodland } = woodland.data;
+const growth = fixture.document.nodes.find(node => node.kind === 'r077.growth');
+const stock = createR077WorkflowDocument();
 delete oldWoodland.grownWoodlandCover;
 assert.ok(settlementTreeBudget > 0);
 assert.equal(standVariation, 100);
-assert.equal(createR077WorkflowDocument().nodes.find(node => node.kind === 'r077.woodland').data.standVariation, 100);
+assert.equal(stock.nodes.find(node => node.kind === 'r077.woodland').data.standVariation, 100);
+assert.equal(alderCover, 100);
+assert.equal(stock.nodes.find(node => node.kind === 'r077.woodland').data.alderCover, 100);
+assert.equal(growth.data.includeAlders, true);
+assert.equal(stock.nodes.find(node => node.kind === 'r077.growth').data.includeAlders, true);
+assert.equal(r077UnwiredDressTools.alderCover, 0);
+assert.equal(readR077NodeData(woodland.kind, oldWoodland).alderCover, 0);
+assert.equal(readR077NodeData(growth.kind, {}).includeAlders, false);
+assert.throws(() => readR077NodeData(growth.kind, { includeAlders: 'true' }), /Include alders/);
+const customAlders = compileWith(doc => { doc.nodes.find(node => node.id === 'woodland').data.alderCover = 75; });
+assert.equal(customAlders.graph.nodes.find(node => node.kind === 'r077.woodland').data.alderCover, 75);
+for (const value of [-1, 0.5, 101, '80']) {
+  assert.throws(() => readR077NodeData(woodland.kind, { ...oldWoodland, alderCover: value }), /Streamside alder cover/);
+}
 assert.equal(r077UnwiredDressTools.standVariation, 0);
 assert.equal(readR077NodeData(woodland.kind, oldWoodland).standVariation, 0);
 const withStandVariation = compileWith(doc => { doc.nodes.find(node => node.id === 'woodland').data.standVariation = 65; });

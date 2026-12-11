@@ -6,6 +6,17 @@ import numpy as np
 import shapely
 
 
+def tree_plan_radius(path):
+    """Radius about the published origin that contains the complete tree mesh."""
+    import trimesh
+
+    mesh = trimesh.load_scene(path, skip_materials=True, process=False).to_mesh()
+    radius = np.linalg.norm(mesh.vertices[:, [0, 2]], axis=1).max(initial=0)
+    if not np.isfinite(radius) or radius <= 0:
+        raise ValueError(f"Invalid tree radius in {path}")
+    return float(radius)
+
+
 def foliage_bounds(path):
     """Measure horizontal foliage extents in tree-root coordinates."""
     import trimesh
