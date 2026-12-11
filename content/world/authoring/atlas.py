@@ -2168,6 +2168,7 @@ def main() -> int:
     )
 
     from r077_house import HOUSE_ATTACHMENTS
+    from r077_settlement_props import WORKROOM_USES
 
     s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
     worker = sub.add_parser("r077-workflow-worker", help="serve the local r077 workflow over JSON lines")
@@ -2191,6 +2192,7 @@ def main() -> int:
     s.add_argument("--furniture-seed", type=int, default=0, help="override furniture placement seed; zero uses house seed")
     s.add_argument("--house-entry", choices=("family", "flush", "recessed"), default="flush")
     s.add_argument("--house-attachment", choices=HOUSE_ATTACHMENTS, default="none")
+    s.add_argument("--workroom-use", choices=WORKROOM_USES, default="empty", help="fit a working loom and spinning wheel in an enclosed side room")
     s.add_argument("--house-roof", choices=("family", "shingle", "slate"), default="family")
     s.add_argument("--house-seed", type=int, default=1402, help="seed for modular house forms and openings")
     s.add_argument("--grown-trees", action="store_true", help="use oak and beech from the staged Greyhaven trees kit")

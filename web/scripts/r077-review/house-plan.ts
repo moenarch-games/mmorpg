@@ -6,7 +6,7 @@ export type HouseSite = {
   yaw: number;
   footprint: XZ[];
   porchFootprint?: XZ[];
-  workroom?: { side: 'left' | 'right'; footprint: XZ[]; passage: Point };
+  workroom?: { side: 'left' | 'right'; footprint: XZ[]; passage: Point; use?: 'weaving' };
   enclosedFootprint?: XZ[];
   entry?: { mouth: Point; threshold: Point; footprint: XZ[]; depth: number };
   floor?: { material: 'planks'; elevation: number; threshold: Point; outline: XZ[] };
@@ -24,6 +24,13 @@ export function housePlan(site: HouseSite) {
     return [c * dx - s * dz, s * dx + c * dz];
   };
   const modules = new Map(site.parts?.map(part => [part.name, part.position]));
+  const stations = [
+    { key: 'furniture-loom', symbol: 'L' },
+    { key: 'furniture-spinning-wheel', symbol: 'W' },
+  ].flatMap(({ key, symbol }) => {
+    const position = modules.get(key);
+    return position ? [{ symbol, position }] : [];
+  });
   const deepFootings = (site.foundations ?? []).flatMap(footing => {
     const position = modules.get(footing.name);
     if (!position || footing.depthMetres <= .5) return [];
@@ -35,6 +42,7 @@ export function housePlan(site: HouseSite) {
     porch: site.porchFootprint?.map(local) ?? [],
     workroom: site.workroom?.footprint.map(local) ?? [],
     workroomPassage: site.workroom ? local([site.workroom.passage[0], site.workroom.passage[2]]) : undefined,
+    stations,
     floor: site.floor?.outline.map(local) ?? [],
     enclosed: site.enclosedFootprint?.map(local) ?? [],
     recess: site.entry?.footprint.map(local) ?? [],
@@ -47,7 +55,7 @@ export function housePlan(site: HouseSite) {
 export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
-  const { footprint, enclosed, floor, porch, recess, walk, approach, deepFootings, workroom, workroomPassage } = housePlan(site);
+  const { footprint, enclosed, floor, porch, recess, walk, approach, deepFootings, workroom, workroomPassage, stations } = housePlan(site);
   const points = [...footprint, ...walk, approach];
   const xs = points.map(p => p[0]), zs = points.map(p => p[1]);
   const x = Math.min(...xs), z = Math.min(...zs);
@@ -88,6 +96,14 @@ export function drawHousePlan(canvas: HTMLCanvasElement, site: HouseSite) {
   }
   shape(recess, '#a7c7cb', '#355b64');
   shape(porch, '#d7a367', '#724c27');
+  ctx.font = 'bold 17px system-ui, sans-serif';
+  for (const { symbol, position: [px, , pz] } of stations) {
+    const [u, v] = xy([px, pz]);
+    ctx.fillStyle = '#294438';
+    ctx.fillRect(u - 9, v - 10, 18, 19);
+    ctx.fillStyle = '#fff9e8';
+    ctx.fillText(symbol, u - ctx.measureText(symbol).width / 2, v + 5);
+  }
   ctx.fillStyle = '#735580';
   for (const { point, depth } of deepFootings) {
     ctx.beginPath();

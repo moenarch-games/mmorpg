@@ -255,7 +255,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                 hamlet_size=0, shrub_budget=0, woodland_density=100,
                 house_form="mixed", house_seed=1402, house_roof="family", house_attachment="none", house_entry="flush",
                 longhouse_length=DEFAULT_LONGHOUSE_LENGTH,
-                house_floor="earth", house_foundation="stock", furnish_houses=False, furniture_seed=0, enable_grown_trees=False,
+                house_floor="earth", house_foundation="stock", furnish_houses=False, workroom_use="empty", furniture_seed=0, enable_grown_trees=False,
                 fenced_yards=True, include_tower=True, include_hut=True,
                 grass_profile=None, conifer_share=25, conifer_budget=0, broadleaf_budget=0, grown_woodland_cover=0,
                 old_growth_detail_reach=0, fern_density=100, forest_floor_budget=0, enable_grown_shrubs=False,
@@ -282,6 +282,7 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                       "house_seed": house_seed, "house_attachment": house_attachment, "house_entry": house_entry,
                       "house_floor": house_floor, "house_foundation": house_foundation,
                       "furnish_houses": furnish_houses, "furniture_seed": furniture_seed,
+                      "workroom_use": workroom_use,
                       "fenced_yards": fenced_yards, "include_tower": include_tower,
                       "include_hut": include_hut}
     hamlet, garden, meadow = _fit_settlement(

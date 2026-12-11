@@ -13,12 +13,12 @@ from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
 
 from r077_house import FLOOR_TILE, HOUSE_FRAME, HOUSE_RECIPE_SCHEMA, KIT, compose_house
-from r077_settlement_props import COTTAGE_FURNITURE, settlement_prop_model
+from r077_settlement_props import COTTAGE_FURNITURE, WORKROOM_FURNITURE, settlement_prop_model
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]*")
 _ASSET_PATH = re.compile(rf"{re.escape(KIT)}/scenes/outpost\.kit\.[a-z0-9-]+/[a-z0-9-]+\.gltf")
 _DIGEST = re.compile(r"[a-f0-9]{64}")
-_FURNITURE = tuple(settlement_prop_model(kind, "rebuilt") for kind in COTTAGE_FURNITURE)
+_FURNITURE = tuple(settlement_prop_model(kind, "rebuilt") for kind in (*COTTAGE_FURNITURE, *WORKROOM_FURNITURE))
 
 
 def _matches(pattern, text):
@@ -56,7 +56,7 @@ def _read_recipe(path):
     known_sources = {}
     for entry in sources:
         if not isinstance(entry, dict) or not _bundled_scene(entry.get("path")):
-            raise ValueError("Source must name an Outpost module or a rebuilt cottage furnishing")
+            raise ValueError("Source must name an Outpost module or a rebuilt house furnishing")
         source = entry["path"]
         if source in known_sources or not all(_matches(_DIGEST, entry.get(key)) for key in ("sha256", "sceneSha256")):
             raise ValueError(f"Invalid or duplicate source digest for {source}")
@@ -66,7 +66,7 @@ def _read_recipe(path):
         if not isinstance(part, dict) or not _matches(_NAME, part.get("name")) or part["name"] in names:
             raise ValueError("Expected a unique valid name for each house part")
         if not _bundled_scene(part.get("path")) or part["path"] not in known_sources:
-            raise ValueError(f"Part {part['name']} must reference a pinned Outpost kit scene or cottage furnishing")
+            raise ValueError(f"Part {part['name']} must reference a pinned Outpost kit scene or house furnishing")
         if not _vector(part.get("position")) or not _number(part.get("yaw")):
             raise ValueError(f"Part {part['name']} needs a finite XYZ position and yaw")
         if "scale" in part and (not _vector(part["scale"]) or any(value <= 0 for value in part["scale"])):

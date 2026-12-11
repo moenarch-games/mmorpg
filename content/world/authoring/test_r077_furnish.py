@@ -10,11 +10,11 @@ from math import cos, degrees, sin
 import unittest
 
 from shapely import affinity
-from shapely.geometry import LineString, Point, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from check_r077_furnish import check_room_access
-from r077_furnish import fit_cottage_furniture
+from r077_furnish import fit_cottage_furniture, fit_workroom_furniture
 
 FOOTPRINTS = {
     "bed": box(-0.5, -1.0, 0.5, 1.0),
@@ -111,6 +111,52 @@ class FurnishTest(unittest.TestCase):
         room = box(-0.6, -0.8, 0.6, 0.8)
         with self.assertRaisesRegex(ValueError, "No cottage furniture layout"):
             fit_cottage_furniture(room, (0, 0.8), box(-0.4, 0.4, 0.4, 0.8), [], FOOTPRINTS, 1)
+
+
+class WorkroomFurnishTest(unittest.TestCase):
+    def test_notched_workroom_with_a_window_in_rotated_and_flipped_frames(self):
+        floor = box(0.32, 0.32, 2.68, 3.68).union(box(0, 0.4, 0.32, 1.6))
+        footprints = {
+            "loom": Polygon([(-0.74, -0.5), (0.66, -0.5), (0.66, 0.48), (-0.3, 0.5), (-0.74, 0.1)]),
+            "spinning-wheel": box(-0.39, -0.27, 0.36, 0.28),
+        }
+        for reflection, angle in ((1, 0), (-1, 0), (1, 30), (-1, 90)):
+            def transform(geometry):
+                flipped = affinity.scale(geometry, xfact=reflection, origin=(0, 0))
+                return affinity.rotate(flipped, angle, origin=(0, 0))
+
+            with self.subTest(reflection=reflection, angle=angle):
+                room = transform(floor)
+                portal = transform(Point(0, 1))
+                window = transform(Point(3, 1))
+                inward = transform(Point(1, 0)).coords[0]
+                args = (room, portal.coords[0], [window.coords[0]], footprints, 199)
+                placements = fit_workroom_furniture(*args)
+                self.assertEqual(placements, fit_workroom_furniture(*args))
+                self.assertEqual([part["asset"] for part in placements], list(footprints))
+                hulls, use_points = [], []
+                for part in placements:
+                    yaw = degrees(part["yaw"])
+                    target = Point(part["access"])
+                    footprint = footprints[part["asset"]]
+                    hull = affinity.translate(affinity.rotate(footprint, -yaw, origin=(0, 0)), *part["position"])
+                    self.assertTrue(room.covers(hull))
+                    self.assertAlmostEqual(room.boundary.distance(hull), 0.07)
+                    self.assertGreaterEqual(hull.distance(target), 0.35)
+                    local_target = affinity.rotate(affinity.translate(target, *[-v for v in part["position"]]),
+                                                   yaw, origin=(0, 0))
+                    self.assertGreater(local_target.y, footprint.bounds[3])
+                    hulls.append(hull)
+                    use_points.append(target)
+                self.assertGreaterEqual(hulls[0].distance(hulls[1]), 0.12)
+                self.assertGreaterEqual(hulls[0].distance(window), 0.9)
+                check_room_access(room, portal.coords[0], inward, hulls, use_points, centre=room.centroid)
+
+    def test_narrow_notch_cannot_admit_a_standing_player(self):
+        floor = box(0.32, 0.32, 2.68, 3.68).union(box(0, 0.68, 0.32, 1.32))
+        footprints = {"loom": box(-0.7, -0.4, 0.7, 0.4), "spinning-wheel": box(-0.3, -0.3, 0.3, 0.3)}
+        with self.assertRaisesRegex(ValueError, "No body-width passage from the workroom portal"):
+            fit_workroom_furniture(floor, (0, 1), [(3, 1)], footprints, 3)
 
 
 if __name__ == "__main__":

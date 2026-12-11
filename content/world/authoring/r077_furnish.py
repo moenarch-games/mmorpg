@@ -1,17 +1,20 @@
 """Fit visual cottage furniture in the house's measured local floor frame."""
 
 from dataclasses import dataclass
-from math import pi
+from itertools import product
+from math import atan2, degrees, hypot, pi
 from random import Random
 
 from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry.polygon import orient
 from shapely.ops import nearest_points, unary_union
 
 BODY_RADIUS = 0.35
 WALL_GAP = 0.07
 FURNITURE_GAP = 0.12
 TABLE_CHAIR_GAP = 0.22
+WORKROOM_WINDOW_CLEARANCE = 0.9
 ACCESS_OFFSET = BODY_RADIUS + 0.06
 GRID_SPACING = 0.35
 SEARCH_LIMIT = 4000
@@ -27,7 +30,7 @@ class Placement:
     asset: str
     x: float
     z: float
-    turn: int
+    turn: float
     hull: Polygon
     access: tuple[Point, ...]
 
@@ -167,3 +170,107 @@ def fit_cottage_furniture(room, threshold, door_sweep, windows, footprints, seed
                 if checked >= SEARCH_LIMIT:
                     raise ValueError("No reachable cottage furniture layout within the placement search")
     raise ValueError("No cottage furniture layout fits the room")
+
+
+def fit_workroom_furniture(room, portal, windows, footprints, seed):
+    """Fit the loom and spinning wheel on measured boards, including the portal notch.
+
+    Coordinates and returned yaw use the house frame. The portal is the centre
+    of the shared opening on the seam, and window points are the module centres.
+    """
+    if not isinstance(room, Polygon) or room.is_empty or not room.is_valid:
+        raise ValueError("Expected a valid workroom floor polygon")
+
+    # The inward normal of each floor edge is its left normal on a CCW ring.
+    ring = orient(room).exterior.coords
+    edges = []
+    for (x, z), (end_x, end_z) in zip(ring, ring[1:]):
+        length = hypot(end_x - x, end_z - z)
+        if length > 0:
+            edges.append(((x, z), length, (-(end_z - z) / length, (end_x - x) / length)))
+
+    tolerance = 1e-8
+    floor = room.buffer(tolerance)
+    walking_room = room.buffer(-BODY_RADIUS)
+    doorway = Point(portal)
+    centre = room.centroid
+    entries = []
+    for _, _, (dx, dz) in edges:
+        ray = LineString([portal, (doorway.x + dx * 2 * BODY_RADIUS, doorway.y + dz * 2 * BODY_RADIUS)])
+        inset = walking_room.intersection(ray)
+        if inset.is_empty:
+            continue
+        entry = nearest_points(doorway, inset)[1]
+        approach = doorway if entry.equals(doorway) else LineString([doorway, entry])
+        corridor = approach.buffer(BODY_RADIUS, cap_style="flat") if approach.length else doorway.buffer(BODY_RADIUS)
+        if floor.covers(corridor):
+            # Leave room to come through the opening before turning toward a station.
+            clear_ray = ray if floor.covers(ray.buffer(BODY_RADIUS, cap_style="flat")) else approach
+            entries.append((entry.distance(doorway), entry, clear_ray))
+    if not entries:
+        raise ValueError("No body-width passage from the workroom portal")
+    _, entry, approach = min(entries, key=lambda candidate: candidate[0])
+
+    assets = ("loom", "spinning-wheel")
+    window_points = [Point(window) for window in windows]
+    random = Random(seed)
+
+    def wall_placements(asset, gap):
+        candidates = []
+        prop_room = room.buffer(-gap + tolerance)
+        hull = footprints[asset]
+        left, back, right, front = hull.bounds
+        for anchor, edge_length, (dx, dz) in edges:
+            low = gap - left
+            high = edge_length - gap - right
+            if low > high:
+                continue
+            yaw = atan2(dx, dz)
+            wall_hull = affinity.rotate(hull, -degrees(yaw), origin=(0, 0))
+            wall_access = affinity.rotate(Point((left + right) / 2, front + ACCESS_OFFSET),
+                                          -degrees(yaw), origin=(0, 0))
+            setback = gap - back
+            for offset in _sites(low, high):
+                x = anchor[0] + offset * dz + setback * dx
+                z = anchor[1] - offset * dx + setback * dz
+                translated = affinity.translate(wall_hull, x, z)
+                access = affinity.translate(wall_access, x, z)
+                if (not prop_room.covers(translated) or not walking_room.covers(access)
+                        or translated.distance(approach) <= BODY_RADIUS
+                        or translated.distance(centre) <= BODY_RADIUS):
+                    continue
+                window_distance = min((translated.distance(window) for window in window_points), default=float("inf"))
+                if asset == "loom" and window_distance < WORKROOM_WINDOW_CLEARANCE:
+                    continue
+                # Put the wheel near the light. On unlit walls the seed breaks ties.
+                score = (window_distance if asset == "spinning-wheel" and window_points else 0) + random.random() / 4
+                candidates.append((score, Placement(asset, x, z, yaw / (pi / 2), translated, (access,))))
+        return [placement for _, placement in sorted(candidates, key=lambda candidate: candidate[0])]
+
+    preferred_looms, preferred_wheels = [wall_placements(asset, WALL_GAP) for asset in assets]
+    checked = 0
+
+    def reachable(pairs):
+        nonlocal checked
+        for loom, wheel in pairs:
+            checked += 1
+            if checked > SEARCH_LIMIT:
+                raise ValueError("No reachable workroom furniture layout within the placement search")
+            if loom.hull.distance(wheel.hull) < FURNITURE_GAP:
+                continue
+            obstacles = loom.hull.buffer(BODY_RADIUS).union(wheel.hull.buffer(BODY_RADIUS))
+            for component in _polygons(walking_room.difference(obstacles)):
+                if (component.distance(entry) <= tolerance
+                        and all(component.covers(point) for point in (centre, *loom.access, *wheel.access))):
+                    return [prop.record(prop.access[0]) for prop in (loom, wheel)]
+        return None
+
+    layout = reachable(product(preferred_looms, preferred_wheels))
+    if layout is not None:
+        return layout
+    tight_looms, tight_wheels = [wall_placements(asset, 0) for asset in assets]
+    for looms, wheels in ((preferred_looms, tight_wheels), (tight_looms, preferred_wheels), (tight_looms, tight_wheels)):
+        layout = reachable(product(looms, wheels))
+        if layout is not None:
+            return layout
+    raise ValueError("No reachable workroom furniture layout fits the room")

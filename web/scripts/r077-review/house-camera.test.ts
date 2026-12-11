@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { Vector3 } from 'three';
-import { entranceCamera, interiorCamera, workroomCamera } from './house-camera';
+import { entranceCamera, interiorCamera, weavingCamera, workroomCamera } from './house-camera';
 import type { HouseSite } from './house-plan';
 
 test('a recessed threshold moves the target indoors while the eye stays on the lane side', () => {
@@ -38,4 +38,18 @@ test('the workroom study stands at the passage and looks into the fitted room', 
   const { target, offset } = workroomCamera(room, 8.02, Math.PI / 2);
   expect(target.distanceTo(new Vector3(5, 9.12, 7.75))).toBeLessThan(1e-8);
   expect(target.clone().add(offset).distanceTo(new Vector3(4, 9.64, 9.55))).toBeLessThan(1e-8);
+});
+
+test('the weaving-room view aims between the rotated stations from the fitted passage', () => {
+  const site: HouseSite = {
+    position: [10, 4, 20], yaw: Math.PI / 2, footprint: [], walkFromRoad: [], approach: [14, 4, 22],
+    parts: [{ name: 'furniture-loom', position: [4, 0, -2] },
+      { name: 'furniture-spinning-wheel', position: [5, 0, 0] }],
+  };
+  const room: NonNullable<HouseSite['workroom']> = {
+    side: 'right', footprint: [[8, 17], [8, 14], [12, 14], [12, 17]], passage: [10, 4, 17], use: 'weaving',
+  };
+  const { target, offset } = weavingCamera(site, room, 4.02);
+  expect(target.distanceTo(new Vector3(9, 5.07, 15.5))).toBeLessThan(1e-8);
+  expect(target.clone().add(offset).distanceTo(new Vector3(10, 5.64, 16.55))).toBeLessThan(1e-8);
 });
