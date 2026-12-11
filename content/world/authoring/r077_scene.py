@@ -337,7 +337,10 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
     conifer_specimens = conifer_descriptor(public) if conifer_budget else None
     floor_specimens = []
     floor_bounds = None
-    retained_canopy = [] if hillsides_enabled or (grass_profile and grass_profile.woodland_cover and grass_profile.density) else None
+    grass_needs_canopy = grass_profile and grass_profile.density and (
+        grass_profile.woodland_cover or grass_profile.hillside_cover
+    )
+    crown_batches = [] if grass_needs_canopy else None
     if forest_floor_budget:
         from r077_forest_floor import forest_floor_bounds
 
@@ -373,14 +376,14 @@ def build_scene(grid, land, seed, out, public, asset_tooling, *, meadow_budget=D
                              old_growth_detail_reach=old_growth_detail_reach, leafy_crown_radii=leafy_crown_radii,
                              old_growth_detail=old_growth_detail,
                              forest_floor_budget=forest_floor_budget, forest_floor_bounds=floor_bounds,
-                             forest_floor_specimens=floor_specimens, retained_canopy=retained_canopy)
+                             forest_floor_specimens=floor_specimens, crown_batches=crown_batches)
     from r077_kit import add_hill_scrub, add_kit
     scatter = add_kit(scene, surface, grid, land, kit_seed, extra_clearings=wooded_clearings, extra_paths=wooded_paths)
     hillside = add_hill_scrub(scene, hill, cave, kit_seed.spawn(1)[0])
     from r077_verges import add_verges
     verges, field, grass, hillside_ground = add_verges(
         scene, surface, grid, land, seed, budget=meadow_budget, profile=grass_profile, public=public,
-        extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz, meadow=meadow, canopy=retained_canopy,
+        extra_clearings=hamlet_clearings, extra_paths=hamlet_paths_xz, meadow=meadow, crown_batches=crown_batches,
     )
     if hillsides_enabled:
         # Assemble the distant grass surface from the same fitted sources as the blades.
