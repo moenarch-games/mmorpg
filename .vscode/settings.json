@@ -203,7 +203,8 @@
         "content/abilities/cleric.json",
         "content/abilities/druid.json",
         "content/greyhaven/abilities/creatures.json",
-        "content/abilities/statuses.json"
+        "content/abilities/statuses.json",
+        "content/fight/moves.json"
       ],
       "url": "./content/schemas/abilities.schema.json"
     },
@@ -224,6 +225,28 @@
         "content/feel/combat.json"
       ],
       "url": "./content/schemas/combat-feel.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/fight/tuning.json"
+      ],
+      "url": "./content/schemas/fight-tuning.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/fight/weapons/sword.json",
+        "content/fight/weapons/bow.json",
+        "content/fight/weapons/staff.json"
+      ],
+      "url": "./content/schemas/fight-weapon.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/fight/classes/warden.json",
+        "content/fight/classes/ranger.json",
+        "content/fight/classes/arcanist.json"
+      ],
+      "url": "./content/schemas/fight-class.schema.json"
     }
   ]
 }

@@ -107,6 +107,8 @@ export class FreshFight {
     this.#player = projection?.viewerId ?? 0;
     const view = host && projection ? host.fightView(this.#player) : null;
     if (!view && this.#view) { this.#letGo(); }
+    // Entering a fight that plays by the fresh rules lets go of an enemy selected before it.
+    if (view && !this.#view && projection?.viewer.target) { this.#deps.send({ kind: "select-target", target: null }); }
     this.#view = view;
     this.#root.hidden = view === null;
     document.documentElement.toggleAttribute("data-fresh-fight", view !== null);
@@ -143,8 +145,17 @@ export class FreshFight {
   }
 
   #pointerDown(event: PointerEvent): void {
-    if (event.target !== this.#deps.canvas || !this.#engaged()) { return; }
+    if (event.target !== this.#deps.canvas || this.#view === null || this.#deps.blocked()) { return; }
     if (event.button !== 0 && event.button !== 2) { return; }
+    // A click on the world while the mouse is free takes the mouse for the fight: under the fresh rules it never
+    // selects an enemy (Atlas 5.2.i1896-2).
+    if (document.pointerLockElement !== this.#deps.canvas) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      this.#deps.canvas.focus();
+      Promise.resolve(this.#deps.canvas.requestPointerLock()).catch(() => { /* The browser refused; the next click asks again. */ });
+      return;
+    }
     event.preventDefault();
     event.stopImmediatePropagation();
     this.#buttons.add(event.button);

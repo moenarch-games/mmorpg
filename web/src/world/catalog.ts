@@ -61,7 +61,7 @@ export type AbilityRecord = {
   id: number;
   name: string;
   /** A class name, `creature`, or `status` for a combo's shared aura (#1771). */
-  user: ClassName | "creature" | "status";
+  user: ClassName | "creature" | "status" | "fight";
   /** Unlock level for classes. */
   level: number;
   cost: number;
@@ -202,7 +202,7 @@ const OBJECTIVE_KINDS = [
 ] as const;
 const CLASS_NAMES: readonly ClassName[] = ["warden", "ranger", "arcanist", "necromancer", "rogue", "cleric", "druid"];
 const RESOURCES = ["rage", "focus", "mana", "faith"] as const;
-const USERS: readonly (ClassName | "creature" | "status")[] = [...CLASS_NAMES, "creature", "status"];
+const USERS: readonly (ClassName | "creature" | "status" | "fight")[] = [...CLASS_NAMES, "creature", "status", "fight"];
 const FAMILIES: readonly CreatureFamily[] = ["wolf", "boar", "vermin", "marauder", "mirefin", "redbrand", "prop", "ogre", "bear", "spider", "lurker", "lynx", "adder", "bat", "crayfish", "stag", "badger", "ram", "toad"];
 const BEHAVIOURS: readonly CreatureBehaviour[] = ["aggressive", "neutral", "prop"];
 const PROPS: readonly PropKind[] = ["crate", "barrel", "explosive_barrel", "fence", "heavy_crate", "boulder", "training_dummy"];

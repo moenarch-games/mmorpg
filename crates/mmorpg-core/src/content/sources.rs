@@ -239,11 +239,16 @@ pub fn check(sources: Sources) -> Vec<String> {
     record(incidents::load(sources).map(drop));
     record(waystones::load(sources).map(drop));
     record(region::load(sources).map(drop));
-    record(abilities::load(sources).map(drop));
+    // The fight tables name catalog abilities: they are checked once the catalogue loads.
+    let abilities = abilities::load(sources).map(drop);
+    let catalogue_loads = abilities.is_ok();
+    record(abilities);
     record(combat_tuning::load(sources).map(drop));
     record(feel::load(sources).map(drop));
     record(combat_feel::load(sources).map(drop));
-    record(fight::load(sources).map(drop));
+    if catalogue_loads {
+        record(fight::load(sources).map(drop));
+    }
     errors
 }
 

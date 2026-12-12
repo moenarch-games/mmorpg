@@ -1,0 +1,110 @@
+{
+  "$defs": {
+    "AimHelp": {
+      "description": "How a move's aim is helped (Atlas 5.2.i1896-3).",
+      "oneOf": [
+        {
+          "const": "exact",
+          "description": "Flies or lands exactly where the reticle points.",
+          "type": "string"
+        },
+        {
+          "const": "magnet",
+          "description": "Bends at release to the enemy nearest the reticle within the magnet cone and leads its\nmovement, then flies straight.",
+          "type": "string"
+        },
+        {
+          "const": "sticky",
+          "description": "Picks its unit within the wider sticky cone; meant for ally spells.",
+          "type": "string"
+        }
+      ]
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "SlotSource": {
+      "additionalProperties": false,
+      "properties": {
+        "ability": {
+          "type": "string"
+        },
+        "aim": {
+          "$ref": "#/$defs/AimHelp"
+        },
+        "cooldown_ms": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cost_percent": {
+          "description": "Class bar spent, in percent of the bar (0–100).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "empowered": {
+          "default": null,
+          "description": "The stronger version an opening turns it into.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "placed": {
+          "default": false,
+          "description": "Placed on the ground where the reticle points.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ability",
+        "cost_percent"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "slots": {
+      "description": "The four ability slots, in input order.",
+      "items": {
+        "$ref": "#/$defs/SlotSource"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "slots"
+  ],
+  "title": "Greyhaven fight-class file",
+  "type": "object"
+}

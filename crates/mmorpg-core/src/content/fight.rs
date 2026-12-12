@@ -416,9 +416,15 @@ fn ability(catalog: &crate::ability::AbilityCatalog, key: &str) -> Result<Abilit
         .ok_or_else(|| format!("{key:?} names no ability"))
 }
 
-fn weapon_move(catalog: &crate::ability::AbilityCatalog, source: MoveSource) -> Result<Move, String> {
+fn weapon_move(
+    catalog: &crate::ability::AbilityCatalog,
+    source: MoveSource,
+) -> Result<Move, String> {
     if source.hold_ms.is_some() {
-        return Err(format!("{}: only a charge tier names a hold", source.ability));
+        return Err(format!(
+            "{}: only a charge tier names a hold",
+            source.ability
+        ));
     }
     if !(1..=7).contains(&source.shots) {
         return Err(format!("{}: shots are 1–7", source.ability));
@@ -466,7 +472,10 @@ fn parse_weapon(
             backing: one(source.backing)?,
             airborne: one(source.airborne)?,
         }),
-        None if source.running.is_some() || source.backing.is_some() || source.airborne.is_some() => {
+        None if source.running.is_some()
+            || source.backing.is_some()
+            || source.airborne.is_some() =>
+        {
             return Err("only a family with a chain names moves by movement".into());
         }
         None => None,
@@ -510,6 +519,17 @@ fn parse_class(
         if slot.cost_percent > 100 {
             return Err(format!("{}: a cost is at most the whole bar", slot.ability));
         }
+        let cooldown = ticks(slot.cooldown_ms, [0, MAX_MS], "cooldown_ms")?;
+        // A projection measures a cooldown against its ability's own in the catalogue.
+        let own = catalog
+            .by_key(&slot.ability)
+            .map_or(0, |ability| ability.cooldown);
+        if cooldown > own {
+            return Err(format!(
+                "{}: a slot cools down no longer than its ability does in the catalogue",
+                slot.ability
+            ));
+        }
         slots.push(Slot {
             ability: ability(catalog, &slot.ability)?,
             empowered: slot
@@ -518,7 +538,7 @@ fn parse_class(
                 .map(|key| ability(catalog, key))
                 .transpose()?,
             cost: slot.cost_percent,
-            cooldown: ticks(slot.cooldown_ms, [0, MAX_MS], "cooldown_ms")?,
+            cooldown,
             aim: slot.aim,
             placed: slot.placed,
         });
@@ -527,7 +547,10 @@ fn parse_class(
         .try_into()
         .map_err(|_| "a kit has four slots".to_owned())?;
     for (index, slot) in slots.iter().enumerate() {
-        if slots[..index].iter().any(|other| other.ability == slot.ability) {
+        if slots[..index]
+            .iter()
+            .any(|other| other.ability == slot.ability)
+        {
             return Err("a kit names an ability once".into());
         }
     }
@@ -551,7 +574,12 @@ pub(crate) fn files() -> Vec<File> {
         shape::<TuningSource>,
     )];
     files.extend(WEAPONS.iter().map(|&(stem, text)| {
-        File::new(weapon_path(stem), "fight-weapon", text, shape::<WeaponSource>)
+        File::new(
+            weapon_path(stem),
+            "fight-weapon",
+            text,
+            shape::<WeaponSource>,
+        )
     }));
     files.extend(CLASSES.iter().map(|&(stem, text)| {
         File::new(class_path(stem), "fight-class", text, shape::<ClassSource>)
@@ -562,8 +590,8 @@ pub(crate) fn files() -> Vec<File> {
 /// The fresh fighting rules of `sources`, over the ability catalogue of the same sources.
 pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
     let catalog = crate::ability::load_catalog(sources)?;
-    let tuning =
-        parse_tuning(sources.text(TUNING_PATH, TUNING)).map_err(|error| format!("{TUNING_PATH}: {error}"))?;
+    let tuning = parse_tuning(sources.text(TUNING_PATH, TUNING))
+        .map_err(|error| format!("{TUNING_PATH}: {error}"))?;
     let named = |error: String| format!("{TUNING_PATH}: {error}");
     let weapons = WEAPONS
         .iter()
@@ -592,16 +620,17 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
         range: within(tuning.aim.range_cm, [500, 6_000], "aim.range_cm", "cm").map_err(named)?
             as i32,
         gain_percent: percent(tuning.bar.gain_percent, "bar.gain_percent")?,
-        opening_gain_percent: percent(
-            tuning.bar.opening_gain_percent,
-            "bar.opening_gain_percent",
-        )?,
+        opening_gain_percent: percent(tuning.bar.opening_gain_percent, "bar.opening_gain_percent")?,
         opening: ticks(tuning.opening.window_ms, [100, 5_000], "opening.window_ms")
             .map_err(named)?,
         chain_window: ticks(tuning.chain.window_ms, [100, 5_000], "chain.window_ms")
             .map_err(named)?,
-        ability_recovery: ticks(tuning.ability.recovery_ms, [50, 2_000], "ability.recovery_ms")
-            .map_err(named)?,
+        ability_recovery: ticks(
+            tuning.ability.recovery_ms,
+            [50, 2_000],
+            "ability.recovery_ms",
+        )
+        .map_err(named)?,
         weapons,
         classes,
     })
@@ -634,11 +663,24 @@ mod tests {
         let rules = rules();
         let bow = rules.weapon(WeaponFamily::Bow).expect("the bow has moves");
         let ranged = bow.ranged.expect("the bow is ranged");
-        assert!(ranged.chain[2].opens, "the chain's last move is its finisher");
+        assert!(
+            ranged.chain[2].opens,
+            "the chain's last move is its finisher"
+        );
         assert!(!ranged.chain[0].opens);
-        assert!(rules.weapon(WeaponFamily::Sword).expect("sword").ranged.is_none());
+        assert!(
+            rules
+                .weapon(WeaponFamily::Sword)
+                .expect("sword")
+                .ranged
+                .is_none()
+        );
         assert!(rules.weapon(WeaponFamily::Mace).is_none());
-        for class in [PlayerClass::Warden, PlayerClass::Ranger, PlayerClass::Arcanist] {
+        for class in [
+            PlayerClass::Warden,
+            PlayerClass::Ranger,
+            PlayerClass::Arcanist,
+        ] {
             let kit = rules.class(class).expect("the class has a kit");
             assert!(kit.slots.iter().any(|slot| slot.placed), "one ground move");
             assert!(kit.slots.iter().any(|slot| slot.empowered.is_some()));
@@ -659,16 +701,22 @@ mod tests {
             text.replacen(from, to, 1)
         };
         let unknown = swap(bow, "\"quick-shot\"", "\"slow-shot\"");
-        assert!(parse_weapon(catalog, "bow", &unknown)
-            .expect_err("refused")
-            .contains("names no ability"));
-        assert!(parse_weapon(catalog, "club", bow)
-            .expect_err("refused")
-            .contains("no weapon family"));
+        assert!(
+            parse_weapon(catalog, "bow", &unknown)
+                .expect_err("refused")
+                .contains("names no ability")
+        );
+        assert!(
+            parse_weapon(catalog, "club", bow)
+                .expect_err("refused")
+                .contains("no weapon family")
+        );
         let warden = CLASSES[0].1;
         let costly = swap(warden, "\"cost_percent\": 25", "\"cost_percent\": 250");
-        assert!(parse_class(catalog, "warden", &costly)
-            .expect_err("refused")
-            .contains("whole bar"));
+        assert!(
+            parse_class(catalog, "warden", &costly)
+                .expect_err("refused")
+                .contains("whole bar")
+        );
     }
 }

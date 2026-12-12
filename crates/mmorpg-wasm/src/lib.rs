@@ -867,8 +867,9 @@ impl LocalZone {
             yaw,
             pitch: pitch.clamp(-mmorpg_core::MAX_AIM_PITCH, mmorpg_core::MAX_AIM_PITCH),
         };
-        let (unit, ground) = self.host.zone().fight_aim_preview(player, input, aim)?;
-        let unit = unit.map(|unit| {
+        let preview = self.host.zone().fight_aim_preview(player, input, aim)?;
+        let ground = preview.ground;
+        let unit = preview.unit.map(|unit| {
             let (kind, id) = match unit {
                 mmorpg_core::EntityRef::Player(id) => ("player", id),
                 mmorpg_core::EntityRef::Creature(id) => ("creature", id.get()),

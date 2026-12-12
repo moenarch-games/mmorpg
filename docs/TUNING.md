@@ -29,6 +29,10 @@ the path starts at `content/`:
 | `content/abilities/<class>.json`, `abilities/creatures.json` | `abilities` | `ability/catalog.rs` |
 | `content/feel/movement.json` | `movement-feel` | `content/feel.rs` |
 | `content/feel/combat.json` | `combat-feel` | `content/combat_feel.rs` |
+| `content/fight/moves.json` | `abilities` | `ability/catalog.rs` |
+| `content/fight/tuning.json` | `fight-tuning` | `content/fight.rs` |
+| `content/fight/weapons/<family>.json` | `fight-weapon` | `content/fight.rs` |
+| `content/fight/classes/<class>.json` | `fight-class` | `content/fight.rs` |
 
 ### Movement feel (#1763)
 

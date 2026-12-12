@@ -16,6 +16,7 @@ command decide 7B
 command directed_strike 10B
 command emote 3B
 command equip_item 3B
+command fight 7B
 command gather 6B
 command guard 3B
 command inspect 6B
@@ -1078,6 +1079,14 @@ canonical @2750 1B
 canonical @2751 2B
 canonical @2753 4B
 canonical @2757 2B
+canonical @2759 2B
+canonical @2761 4B
+canonical @2765 2B
+canonical @2767 2B
+canonical @2769 2B
+canonical @2771 2B
+canonical @2773 2B
+canonical @2775 1B
 training-session @0 2B
 training-session @2 2B
 training-session @4 2B

@@ -144,7 +144,9 @@ impl FightState {
     /// Whether a recovered state is reachable.
     #[must_use]
     pub const fn is_valid(self) -> bool {
-        self.chain < 3 && (self.chain == 0 || self.chain_window > 0) && self.charge <= MAX_CHARGE_TICKS
+        self.chain < 3
+            && (self.chain == 0 || self.chain_window > 0)
+            && self.charge <= MAX_CHARGE_TICKS
     }
 }
 
@@ -227,7 +229,9 @@ fn turned(delta: [f32; 3], yaw: i32) -> [f32; 3] {
 /// The class bar `percent` of its maximum is, at least 1 for a positive percent.
 fn bar_share(max: u16, percent: u16) -> u16 {
     let share = u32::from(max) * u32::from(percent) / 100;
-    u16::try_from(share).unwrap_or(u16::MAX).max(u16::from(percent > 0))
+    u16::try_from(share)
+        .unwrap_or(u16::MAX)
+        .max(u16::from(percent > 0))
 }
 
 fn stunned(player: &PlayerState) -> bool {
@@ -569,7 +573,8 @@ impl ZoneSimulation {
             self.notify_units([Some(source), None], used(None));
             let delta = sub(to, from);
             for shot in 0..i32::from(cast.shots.max(1)) {
-                let turn = (2 * shot - (i32::from(cast.shots.max(1)) - 1)) * i32::from(cast.spread) / 2;
+                let turn =
+                    (2 * shot - (i32::from(cast.shots.max(1)) - 1)) * i32::from(cast.spread) / 2;
                 let delta = turned(delta, turn);
                 self.shoot_toward(source, kind, ability.id, from, along(from, delta, 1.0))?;
             }
@@ -663,8 +668,7 @@ impl ZoneSimulation {
         // (cosine off the line, distance, unit) of the best so far.
         let mut best: Option<(f32, f32, EntityRef)> = None;
         for unit in self.interest.near(origin[0], origin[2], range) {
-            if unit == EntityRef::Player(player_id) || !self.attackable_by_player(player_id, unit)
-            {
+            if unit == EntityRef::Player(player_id) || !self.attackable_by_player(player_id, unit) {
                 continue;
             }
             let Some(at) = self.unit_aim(unit) else {
@@ -676,7 +680,11 @@ impl ZoneSimulation {
                 continue;
             }
             let ahead = dot(delta, direction);
-            let off = if distance > 0.0 { ahead / distance } else { 1.0 };
+            let off = if distance > 0.0 {
+                ahead / distance
+            } else {
+                1.0
+            };
             let beside = libm::sqrtf((distance * distance - ahead * ahead).max(0.0));
             if ahead < 0.0 || (off < cosine && beside > ON_LINE_UNITS) {
                 continue;
@@ -710,17 +718,17 @@ impl ZoneSimulation {
             && let Some(at) = self.unit_aim(unit)
         {
             // Lead its walk over the shot's flight; its rise and fall are not led.
-            let velocity = self
-                .world
-                .body(crate::entity::body_id(unit))
-                .map_or([0.0, 0.0], |body| {
-                    let velocity = body.velocity();
-                    #[allow(clippy::cast_precision_loss)]
-                    let units = |subunits: i32| {
-                        subunits as f32 / crate::physics::SUBUNITS_PER_UNIT as f32
-                    };
-                    [units(velocity.x), units(velocity.z)]
-                });
+            let velocity =
+                self.world
+                    .body(crate::entity::body_id(unit))
+                    .map_or([0.0, 0.0], |body| {
+                        let velocity = body.velocity();
+                        #[allow(clippy::cast_precision_loss)]
+                        let units = |subunits: i32| {
+                            subunits as f32 / crate::physics::SUBUNITS_PER_UNIT as f32
+                        };
+                        [units(velocity.x), units(velocity.z)]
+                    });
             let ticks = length(sub(at, from)) / speed.max(1.0);
             return [
                 at[0] + velocity[0] * ticks,
@@ -743,7 +751,11 @@ impl ZoneSimulation {
         reach: f32,
     ) -> ([f32; 3], Option<EntityRef>) {
         let owner = EntityRef::Player(player_id);
-        let segment = [direction[0] * reach, direction[1] * reach, direction[2] * reach];
+        let segment = [
+            direction[0] * reach,
+            direction[1] * reach,
+            direction[2] * reach,
+        ];
         let solid = self.world.cast_ray(from, segment, |body| {
             entity_of(body).is_none() && self.projectile_meets(owner, body)
         });
@@ -795,7 +807,11 @@ impl ZoneSimulation {
                 entity_of(body).is_none() && self.projectile_meets(owner, body)
             })
         };
-        let segment = [direction[0] * reach, direction[1] * reach, direction[2] * reach];
+        let segment = [
+            direction[0] * reach,
+            direction[1] * reach,
+            direction[2] * reach,
+        ];
         if let Some(hit) = solid(from, segment) {
             return along(from, direction, hit.fraction * reach);
         }
@@ -969,7 +985,7 @@ impl ZoneSimulation {
         player_id: PlayerId,
         input: FightInput,
         aim: FightAim,
-    ) -> Option<(Option<EntityRef>, Option<([i32; 3], i32)>)> {
+    ) -> Option<FightAimPreview> {
         let rules = self.content.fight_rules()?;
         let player = self.players.get(&player_id)?;
         let source = EntityRef::Player(player_id);
@@ -1010,10 +1026,24 @@ impl ZoneSimulation {
                 _ => 0,
             };
             let ground = self.fight_ground(player_id, from, aim, reach);
-            return Some((None, Some((crate::physics::to_units(ground), radius))));
+            return Some(FightAimPreview {
+                unit: None,
+                ground: Some((crate::physics::to_units(ground), radius)),
+            });
         }
-        Some((self.fight_pick(player_id, rules, help, aim, from, range), None))
+        Some(FightAimPreview {
+            unit: self.fight_pick(player_id, rules, help, aim, from, range),
+            ground: None,
+        })
     }
+}
+
+/// What a fighting input would aim at right now: the unit a helped aim picks, and for a placed
+/// slot the ground point with its effect's radius, in units.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FightAimPreview {
+    pub unit: Option<EntityRef>,
+    pub ground: Option<([i32; 3], i32)>,
 }
 
 /// How one ability is loosed: its aim help, whether it is placed on the ground, and how many

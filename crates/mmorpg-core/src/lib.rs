@@ -171,9 +171,6 @@ pub use content::fight::{
     AimHelp, ClassRules, FightRules, Move as FightMove, RangedMoves, SLOTS as FIGHT_SLOTS,
     Slot as FightSlot, WeaponRules, rules as fight_rules,
 };
-pub use fight::{
-    FightAim, FightInput, FightSlotView, FightState, FightView, MAX_AIM_PITCH, MAX_CHARGE_TICKS,
-};
 pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
 pub use content::greyhaven_vale::economy::{
     fenford_trader_stock, loot_table, smith_stock, starter_vendor_stock,
@@ -257,6 +254,10 @@ pub use events::{ErrorCode, MAX_EVENTS_PER_PLAYER, ZoneEvent};
 pub use evidence::{
     EVIDENCE_HEIGHT_UNITS, EvidenceId, EvidenceSpot, MAX_EVIDENCE_DIRECTIONS_BYTES,
     MAX_EVIDENCE_REACH_UNITS,
+};
+pub use fight::{
+    FightAim, FightAimPreview, FightInput, FightSlotView, FightState, FightView, MAX_AIM_PITCH,
+    MAX_CHARGE_TICKS,
 };
 pub use finds::{
     ItemFind, ItemQuality, ItemTrait, NamedWeapon, STANDARD_FIND_WEIGHT, find_text, item_find,

@@ -116,6 +116,26 @@ export const ABILITY_PRESENTATION: ReadonlyMap<number, AbilityPresentation> = ne
   [63, { description: "Exposed for 4 s: takes 15% more damage from everyone.", glyph: SWORD, accent: "#ffa03c" }],
   [64, { description: "Judged for 6 s: Holy Beam strikes it harder and heals the Cleric.", glyph: ORB, accent: "#ffe178" }],
   [65, { description: "Bleeding for 6 s from a Savage Bite on a rooted target.", glyph: SPLAT, accent: "#c8323c" }],
+  // The fresh fighting rules' moves (#1896): weapon basics, charged moves and the stronger versions an opening gives.
+  [66, { description: "A quick arrow where the reticle points: the bow's basic shot.", glyph: ARROW, accent: "#c9b36a" }],
+  [67, { description: "Three arrows loosed in a fan: the bow chain's finisher, and its shot in the air.", glyph: ARROW, accent: "#e0c878" }],
+  [68, { description: "One heavier arrow loosed on the run.", glyph: ARROW, accent: "#c9b36a" }],
+  [69, { description: "An arrow loosed while backing off that stops what follows and knocks it back.", glyph: ARROW, accent: "#d8c27a" }],
+  [70, { description: "A bolt of force where the reticle points: the staff's basic shot.", glyph: BOLT, accent: "#b9a4ff" }],
+  [71, { description: "A bolt that bursts around what it hits and knocks it back: the staff chain's finisher.", glyph: BOLT, accent: "#cdbcff" }],
+  [72, { description: "A bolt loosed while backing off that stops what follows and knocks it back.", glyph: BOLT, accent: "#b9a4ff" }],
+  [73, { description: "A short wave of flame ahead, loosed on the run; it slows what it burns.", glyph: FLAME, accent: "#ff9a4a" }],
+  [74, { description: "A heavy bolt loosed in the air that bursts wide and knocks it back.", glyph: FLAME, accent: "#ff8a3d" }],
+  [75, { description: "The staff's full charge: an orb that bursts wide where it hits and knocks it back.", glyph: ORB, accent: "#ff8a3d" }],
+  [76, { description: "The sword's full charge: carves through everything around the struck enemy.", glyph: CLEAVE, accent: "#dfe6ee" }],
+  [77, { description: "Shield Bash in an opening: a longer stun, and it knocks it back further.", glyph: SHIELD, accent: "#ffd27a" }],
+  [78, { description: "Heroic Strike in an opening: a line of force along the ground that slows what it strikes.", glyph: SWORD, accent: "#ffd27a" }],
+  [79, { description: "Concussive Shot in an opening: roots instead of slowing.", glyph: ARROW, accent: "#ffd27a" }],
+  [80, { description: "A heavy arrow, harder on a slowed or rooted enemy.", glyph: ARROW, accent: "#d8c27a" }],
+  [81, { description: "Impaling Shot in an opening: heavier still.", glyph: ARROW, accent: "#ffd27a" }],
+  [82, { description: "A firepot lobbed onto the ring: it bursts where it lands and knocks it back.", glyph: FLAME, accent: "#ffa23a" }],
+  [83, { description: "Fire Blast in an opening: a larger burst that knocks it back and shatters Chilled enemies.", glyph: FLAME, accent: "#ffd27a" }],
+  [84, { description: "Fire that bursts on the ring at once and knocks it back.", glyph: FLAME, accent: "#ff8a3d" }],
 ]);
 
 export function presentationOf(ability: number): AbilityPresentation | undefined {

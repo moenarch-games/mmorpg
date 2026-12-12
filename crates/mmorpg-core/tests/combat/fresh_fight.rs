@@ -118,13 +118,15 @@ impl Fighter {
     }
 
     fn refused(&self, code: ErrorCode) -> bool {
-        self.events
-            .iter()
-            .any(|event| matches!(*event, ZoneEvent::Error { code: refused, .. } if refused == code))
+        self.events.iter().any(
+            |event| matches!(*event, ZoneEvent::Error { code: refused, .. } if refused == code),
+        )
     }
 
     fn view(&self) -> mmorpg_core::FightView {
-        self.zone.fight_view(1).expect("a fighter under the fresh rules")
+        self.zone
+            .fight_view(1)
+            .expect("a fighter under the fresh rules")
     }
 
     /// Empties the class bar, so what hits give it shows.
@@ -155,7 +157,13 @@ fn a_bow_looses_its_chain_at_an_unselected_wolf_and_fills_the_bar() {
     assert_eq!(ranger.used(), ["quick-shot", "quick-shot", "split-shot"]);
     ranger.ticks(60);
     assert!(
-        ranger.zone.snapshot_for_player(1).unwrap().viewer.target.is_none(),
+        ranger
+            .zone
+            .snapshot_for_player(1)
+            .unwrap()
+            .viewer
+            .target
+            .is_none(),
         "nothing was selected"
     );
     assert!(ranger.damage_to(WOLF_ONE) > 0, "the arrows struck the wolf");
@@ -187,13 +195,19 @@ fn a_finisher_that_lands_opens_the_window_that_empowers_the_next_ability() {
         ranger.fight(FightInput::Basic);
         ranger.ticks(34);
     }
-    assert!(ranger.view().opening > 0, "the split shot landed and opened");
+    assert!(
+        ranger.view().opening > 0,
+        "the split shot landed and opened"
+    );
     let before = ranger.view().bar[0];
     ranger.fight(FightInput::Ability(0));
     ranger.ticks(2);
     assert_eq!(ranger.used().last(), Some(&"pinning-shot"));
     assert_eq!(ranger.view().opening, 0, "the opening is spent");
-    assert!(ranger.view().bar[0] < before, "the slot spent the class bar");
+    assert!(
+        ranger.view().bar[0] < before,
+        "the slot spent the class bar"
+    );
     // Without an opening the same slot is its ordinary self.
     ranger.ticks(120);
     ranger.fight(FightInput::Ability(0));
@@ -288,8 +302,14 @@ fn a_staff_looses_bolts_and_a_blast_lands_where_the_aim_ends() {
     arcanist.fight(FightInput::Ability(1));
     arcanist.ticks(4);
     let used = arcanist.used();
-    assert!(used.ends_with(&["fire-blast"]) || used.ends_with(&["inferno"]), "{used:?}");
-    assert!(arcanist.damage_to(WOLF_ONE) > chain, "the blast struck the wolf");
+    assert!(
+        used.ends_with(&["fire-blast"]) || used.ends_with(&["inferno"]),
+        "{used:?}"
+    );
+    assert!(
+        arcanist.damage_to(WOLF_ONE) > chain,
+        "the blast struck the wolf"
+    );
 }
 
 #[test]
@@ -361,5 +381,8 @@ fn a_fight_replays_from_its_canonical_snapshot_mid_chain() {
         ranger.zone.advance_tick().unwrap();
         restored.advance_tick().unwrap();
     }
-    assert_eq!(ranger.zone.snapshot().unwrap(), restored.snapshot().unwrap());
+    assert_eq!(
+        ranger.zone.snapshot().unwrap(),
+        restored.snapshot().unwrap()
+    );
 }

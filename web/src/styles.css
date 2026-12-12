@@ -1339,7 +1339,8 @@ kbd {
 .fresh-fight {
   position: fixed;
   left: 50%;
-  bottom: 1.1rem;
+  /* Above the interact prompt and the cast bar's line. */
+  bottom: 4.2rem;
   z-index: 2;
   transform: translateX(-50%);
   display: flex;

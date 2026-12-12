@@ -141,7 +141,8 @@
     "firepot": {
       "id": 82,
       "name": "Firepot",
-      "note": "The Ranger's ground move: lobbed onto the ring, it bursts where it lands.",
+      "note": "The Ranger's ground move: lobbed onto the ring, it bursts where it lands. Its cooldown here bounds the slot's.",
+      "cooldown_ms": 5000,
       "range": { "hostile": 2500 },
       "projectile": "flask",
       "effect": { "kind": "blast", "damage": [10, 14], "per_level": 3, "radius": 400, "knockback": 250 }
@@ -157,7 +158,8 @@
     "flamestrike": {
       "id": 84,
       "name": "Flamestrike",
-      "note": "The Arcanist's ground move: bursts on the ring at once.",
+      "note": "The Arcanist's ground move: bursts on the ring at once. Its cooldown here bounds the slot's.",
+      "cooldown_ms": 5000,
       "range": { "hostile": 2500 },
       "effect": { "kind": "blast", "damage": [12, 16], "per_level": 3, "radius": 450, "knockback": 300 }
     }

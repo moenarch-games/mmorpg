@@ -4254,6 +4254,15 @@ pub(crate) mod tests {
                             }),
                             last: None,
                         },
+                        // A fighter mid-chain under the fresh rules (#1896), an opening still running.
+                        fight: mmorpg_core::FightState {
+                            recovery: 12,
+                            lock: 3,
+                            chain: 1,
+                            chain_window: 52,
+                            charge: 0,
+                            opening: 20,
+                        },
                         repairing: Some(mmorpg_core::PieceId::new(3)),
                     },
                     quests: mmorpg_core::QuestLog::default(),
@@ -4940,10 +4949,20 @@ pub(crate) mod tests {
         without_winded(snapshot);
     }
 
-    /// No beast in `snapshot` standing winded (#1770), as every earlier layout had.
+    /// No beast in `snapshot` standing winded (#1770) and no fighter pacing (#1896), as every
+    /// earlier layout had.
     fn without_winded(snapshot: &mut CanonicalZoneSnapshot) {
         for creature in &mut snapshot.creatures {
             creature.winded = 0;
+        }
+        without_fights(snapshot);
+    }
+
+    /// No fighter in `snapshot` pacing under the fresh rules (#1896), as every earlier layout
+    /// had.
+    fn without_fights(snapshot: &mut CanonicalZoneSnapshot) {
+        for player in &mut snapshot.players {
+            player.combat.fight = mmorpg_core::FightState::default();
         }
     }
 
@@ -4960,7 +4979,7 @@ pub(crate) mod tests {
                     && player.combat.footing == mmorpg_core::Footing::STILL)
         );
         let mut encoded = encode_canonical_snapshot(snapshot).unwrap();
-        encoded.truncate(encoded.len() - 8);
+        encoded.truncate(encoded.len() - 10);
         encoded
     }
 
@@ -5001,7 +5020,7 @@ pub(crate) mod tests {
         without_tails(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         // Without the empty tails', footings' and winded creatures' closing `u16` counts.
-        encoded.truncate(encoded.len() - 6);
+        encoded.truncate(encoded.len() - 8);
         let previous = crate::upgrade::Layout::PreTrackTails.protocol_id();
         encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5030,7 +5049,7 @@ pub(crate) mod tests {
         without_winded(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         // Without the empty footings' and winded creatures' closing `u16` counts.
-        encoded.truncate(encoded.len() - 4);
+        encoded.truncate(encoded.len() - 6);
         let previous = crate::upgrade::Layout::PreFooting.protocol_id();
         encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5055,9 +5074,35 @@ pub(crate) mod tests {
         assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_winded(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
-        // Without the empty winded creatures' closing `u16` count.
-        encoded.truncate(encoded.len() - 2);
+        // Without the empty winded creatures' and fighters' closing `u16` counts.
+        encoded.truncate(encoded.len() - 4);
         let previous = crate::upgrade::Layout::PreWinded.protocol_id();
+        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
+        assert!(decode_canonical_snapshot(&encoded).is_err());
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+            snapshot
+        );
+    }
+
+    /// The release before the fresh fighting rules (#1896) wrote this layout without its closing
+    /// fighters: its worlds read as this one's with every fighter at rest.
+    #[test]
+    fn the_layout_before_the_fresh_fight_reads_every_fighter_at_rest() {
+        let mut snapshot = snapshot();
+        assert!(
+            snapshot
+                .players
+                .iter()
+                .any(|player| !player.combat.fight.is_quiet())
+        );
+        let current = encode_canonical_snapshot(&snapshot).unwrap();
+        assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
+        without_fights(&mut snapshot);
+        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        // Without the empty fighters' closing `u16` count.
+        encoded.truncate(encoded.len() - 2);
+        let previous = crate::upgrade::Layout::PreFight.protocol_id();
         encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(&encoded).is_err());
         assert_eq!(
@@ -5074,7 +5119,7 @@ pub(crate) mod tests {
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         // The last reaction's code, before its `u16` ticks since the blow and the empty action
         // tails', footings' and winded creatures' `u16` counts.
-        let code = encoded.len() - 3 - 2 - 2 - 2;
+        let code = encoded.len() - 3 - 2 - 2 - 2 - 2;
         assert_eq!(encoded[code], mmorpg_core::HitReaction::Shove.code());
         encoded[code] = 5;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5136,7 +5181,7 @@ pub(crate) mod tests {
         assert_eq!(old.len() + 2 * snapshot.players.len(), ready.len());
         // Without the empty purchase counts', hit reactions', action tails', footings' and winded
         // creatures' `u16` counts that close this release's snapshot.
-        old.truncate(old.len() - 10);
+        old.truncate(old.len() - 12);
         for layout in [
             crate::upgrade::Layout::PreResetCooldown,
             crate::upgrade::Layout::PreResetCharacter,
@@ -5183,7 +5228,7 @@ pub(crate) mod tests {
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
         // The last count is the session's: tag, player, NPC, offer, period and units, before
         // the empty hit reactions', action tails', footings' and winded creatures' `u16` counts.
-        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 8;
+        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 10;
         assert_eq!(encoded[tag], SESSION_SALE);
         encoded[tag] = 3;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5490,6 +5535,8 @@ pub(crate) mod tests {
                 // #1763).
                 player.combat.tail = None;
                 player.combat.footing = mmorpg_core::Footing::STILL;
+                // So is a fighter's pacing (#1896).
+                player.combat.fight = mmorpg_core::FightState::default();
                 round_trip(&player, None);
             }
             for creature in &sample.creatures {

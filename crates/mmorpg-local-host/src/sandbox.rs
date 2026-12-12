@@ -84,7 +84,7 @@ impl Fight {
     }
 
     pub fn check(&self) -> Result<(), String> {
-self.content().map_err(|error| error.to_string())?;
+        self.content().map_err(|error| error.to_string())?;
         if let Some(partner) = &self.partner {
             partner_setup(partner)?;
             // It must stand where it can reach the trainee, as the opponents must (#1794).
