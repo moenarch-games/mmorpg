@@ -282,6 +282,35 @@ mod tests {
         assert!(Fight::parse(r#"{"opponents":[],"partner":{"className":"bard","level":1,"gear":"none","behaviour":"idle","distance":500,"bearing":0}}"#).is_err());
     }
 
+    /// A fight by the fresh rules may name the trainee's fight weapon (#1904): it is taken in
+    /// hand as the fight starts, and a name no weapon has, or one on a fight by the earlier
+    /// rules, is refused.
+    #[test]
+    fn a_fresh_fight_names_the_trainees_fight_weapon() {
+        let named =
+            Fight::parse(r#"{"opponents":[],"partner":null,"fresh":true,"weapon":"daggers"}"#)
+                .unwrap();
+        assert_eq!(named.weapon.as_deref(), Some("daggers"));
+        let mut zone = named.zone(7).unwrap();
+        zone.add_player(1).unwrap();
+        named.arm(&mut zone, 1).unwrap();
+        let rules = mmorpg_core::fight_rules();
+        assert_eq!(
+            zone.fight_view(1).map(|view| view.weapon),
+            rules.weapon_index("daggers")
+        );
+        let skeleton = zone.fight_skeleton(1).unwrap();
+        assert!(skeleton.parts.weapon2.is_some(), "a blade in each hand");
+        // Without a name the fight keeps the weapon the main hand or the class gives.
+        let plain = Fight::parse(r#"{"opponents":[],"partner":null,"fresh":true}"#).unwrap();
+        assert!(!serde_json::to_string(&plain).unwrap().contains("weapon"));
+        assert!(
+            Fight::parse(r#"{"opponents":[],"partner":null,"fresh":true,"weapon":"club"}"#)
+                .is_err()
+        );
+        assert!(Fight::parse(r#"{"opponents":[],"partner":null,"weapon":"sword"}"#).is_err());
+    }
+
     /// A partner's chosen main hand (#1839) is equipped through the lab's validated equipment:
     /// a great weapon clears the off hand, and an item no main hand holds is refused.
     #[test]
