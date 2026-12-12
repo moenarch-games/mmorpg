@@ -6784,6 +6784,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-fight"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sim-foundation"
 version = "0.1.0"
 dependencies = [
