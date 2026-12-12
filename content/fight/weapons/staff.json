@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "note": "Staff (#1896): bolt, bolt, burst; its own move while running forward, backing off and in the air; a held charge looses Firebolt, a full charge a Fire Orb.",
+  "chain": [
+    { "ability": "arc-bolt", "aim": "magnet", "recovery_ms": 360 },
+    { "ability": "arc-bolt", "aim": "magnet", "recovery_ms": 360 },
+    { "ability": "arc-burst", "aim": "magnet", "recovery_ms": 550, "opens": true }
+  ],
+  "running": { "ability": "flame-wave", "recovery_ms": 460 },
+  "backing": { "ability": "repelling-bolt", "aim": "magnet", "recovery_ms": 450 },
+  "airborne": { "ability": "meteor", "aim": "exact", "recovery_ms": 500, "opens": true },
+  "charged": [
+    { "hold_ms": 300, "ability": "firebolt", "aim": "exact", "recovery_ms": 450, "opens": true },
+    { "hold_ms": 900, "ability": "fire-orb", "aim": "exact", "recovery_ms": 450, "opens": true }
+  ]
+}

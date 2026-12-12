@@ -519,6 +519,79 @@ impl ZoneSimulation {
         Ok(())
     }
 
+    /// Where a shot of `kind` leaves `owner`: a missile at its flight height above the feet,
+    /// anything else at the launch point.
+    pub(crate) fn shot_origin(
+        &self,
+        owner: EntityRef,
+        kind: ProjectileKind,
+    ) -> Result<[f32; 3], ZoneError> {
+        if !kind.is_magic() {
+            return self.launch_point(owner);
+        }
+        let body = self
+            .world
+            .body(body_id(owner))
+            .ok_or_else(|| ZoneError::new("shooter physics body is missing"))?;
+        let [x, y, z] = body.exact_position();
+        #[allow(clippy::cast_precision_loss)]
+        let feet = y - body.half_extents().y as f32;
+        Ok([x, feet + MISSILE_FLIGHT_HEIGHT_UNITS, z])
+    }
+
+    /// `owner` shoots `kind` freely from `from` toward the point `to` (#1896): where a fresh
+    /// fighting move's aim, and its help, point. A missile flies straight at it; an arrow, bolt
+    /// or knife leaves at its speed, rising to pass through it; a throw is lobbed to land on
+    /// it. It flies freely like any free shot, so what stands in the way stops it and a unit
+    /// that steps aside dodges it; `ability` lands on what it hits.
+    pub(crate) fn shoot_toward(
+        &mut self,
+        owner: EntityRef,
+        kind: ProjectileKind,
+        ability: AbilityId,
+        from: [f32; 3],
+        to: [f32; 3],
+    ) -> Result<(), ZoneError> {
+        let delta = sub(to, from);
+        let speed = kind.speed();
+        let distance = xz_length(delta);
+        let velocity = if kind.is_magic() {
+            let whole = dot(delta, delta).sqrt();
+            if whole > 0.0 {
+                scale(delta, speed / whole)
+            } else {
+                return self.shoot_free(owner, self.unit_facing(owner), kind, ability, None);
+            }
+        } else if distance > 0.0 {
+            let ticks = (distance / speed).max(1.0);
+            let rise = delta[1] / ticks + kind.gravity() * (ticks - 1.0) / 2.0;
+            [delta[0] / ticks, rise, delta[2] / ticks]
+        } else {
+            return self.shoot_free(owner, self.unit_facing(owner), kind, ability, None);
+        };
+        self.add_projectile(Projectile {
+            id: 0,
+            kind,
+            owner,
+            ability,
+            position: from,
+            velocity,
+            flight: Flight::Free,
+            age: 0,
+            struck: [None; PIERCE_HITS - 1],
+            bounces: 0,
+        });
+        Ok(())
+    }
+
+    /// The yaw a player owner faces; 0 for any other unit.
+    fn unit_facing(&self, owner: EntityRef) -> u16 {
+        match owner {
+            EntityRef::Player(id) => self.players.get(&id).map_or(0, |player| player.facing),
+            _ => 0,
+        }
+    }
+
     /// The segment this projectile will actually travel, including this tick's tracking.
     /// Clashes and body collisions must use the same present-time trajectory.
     pub(crate) fn projectile_velocity(&self, projectile: &Projectile) -> [f32; 3] {

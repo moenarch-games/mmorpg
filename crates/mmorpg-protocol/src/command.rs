@@ -80,6 +80,11 @@ const CUSTOMIZE_APPEARANCE_TAG: u8 = 46;
 const TRAINING_TAG: u8 = 47;
 /// Reset Character (#1525): version and tag only; the zone picks the release spot.
 const RESET_CHARACTER_TAG: u8 = 48;
+/// A fighting input under the fresh rules (#1896): version, tag, input code (`u8`: 0 basic,
+/// 1 hold, 2 release, 3 cancel, 4 + the slot for a class ability), aim yaw (`u16`) and aim pitch
+/// (`i16`, yaw units above the horizon, within [`mmorpg_core::MAX_AIM_PITCH`]).
+const FIGHT_TAG: u8 = 49;
+const FIGHT_COMMAND_BYTES: usize = 7;
 /// Version, tag, ability (u32), retired (0 key up, 1 retired).
 const RELEASE_ABILITY_COMMAND_BYTES: usize = 7;
 /// Version, tag, observed tick (u64), before the inner command's tag.
@@ -220,6 +225,19 @@ pub fn encode_command(command: ZoneCommand) -> Vec<u8> {
             let [high, low] = facing.to_be_bytes();
             let [aim_high, aim_low] = crate::wire::encode_swing_aim(aim);
             vec![PROTOCOL_BYTE, SWING_TAG, high, low, aim_high, aim_low]
+        }
+        ZoneCommand::Fight { input, aim } => {
+            let [yaw_high, yaw_low] = aim.yaw.to_be_bytes();
+            let [pitch_high, pitch_low] = aim.pitch.to_be_bytes();
+            vec![
+                PROTOCOL_BYTE,
+                FIGHT_TAG,
+                input.code(),
+                yaw_high,
+                yaw_low,
+                pitch_high,
+                pitch_low,
+            ]
         }
         ZoneCommand::ReleaseSpirit => vec![PROTOCOL_BYTE, RELEASE_SPIRIT_TAG],
         ZoneCommand::ResetCharacter => vec![PROTOCOL_BYTE, RESET_CHARACTER_TAG],
@@ -791,6 +809,27 @@ pub fn decode_command(payload: &[u8]) -> Result<ZoneCommand, ProtocolError> {
         SET_DOWN_TAG => bare(ZoneCommand::SetDown),
         RELEASE_SPIRIT_TAG => bare(ZoneCommand::ReleaseSpirit),
         RESET_CHARACTER_TAG => bare(ZoneCommand::ResetCharacter),
+        FIGHT_TAG => {
+            let [_, _, input, yaw_high, yaw_low, pitch_high, pitch_low] = payload else {
+                return Err(ProtocolError::new(
+                    "fight command payload must be exactly 7 bytes",
+                ));
+            };
+            debug_assert_eq!(payload.len(), FIGHT_COMMAND_BYTES);
+            let input = mmorpg_core::FightInput::from_code(*input)
+                .ok_or_else(|| ProtocolError::new("unknown fight input"))?;
+            let pitch = i16::from_be_bytes([*pitch_high, *pitch_low]);
+            if pitch.unsigned_abs() > mmorpg_core::MAX_AIM_PITCH.unsigned_abs() {
+                return Err(ProtocolError::new("fight aim pitch is out of range"));
+            }
+            Ok(ZoneCommand::Fight {
+                input,
+                aim: mmorpg_core::FightAim {
+                    yaw: u16::from_be_bytes([*yaw_high, *yaw_low]),
+                    pitch,
+                },
+            })
+        }
         _ => Err(ProtocolError::new("unknown command tag")),
     }
 }
@@ -1024,6 +1063,20 @@ pub(crate) mod tests {
             },
             ZoneCommand::ReleaseSpirit,
             ZoneCommand::ResetCharacter,
+            ZoneCommand::Fight {
+                input: mmorpg_core::FightInput::Basic,
+                aim: mmorpg_core::FightAim {
+                    yaw: 0x1234,
+                    pitch: -1_200,
+                },
+            },
+            ZoneCommand::Fight {
+                input: mmorpg_core::FightInput::Ability(3),
+                aim: mmorpg_core::FightAim {
+                    yaw: u16::MAX,
+                    pitch: mmorpg_core::MAX_AIM_PITCH,
+                },
+            },
             ZoneCommand::MoveItem {
                 source: 0,
                 destination: 15,
@@ -1391,6 +1444,9 @@ pub(crate) mod tests {
                 ZoneCommand::SetWeaponDrawn(drawn) => format!("set_weapon_drawn {drawn}"),
                 ZoneCommand::ReleaseSpirit => "release_spirit".to_owned(),
                 ZoneCommand::ResetCharacter => "reset_character".to_owned(),
+                ZoneCommand::Fight { input, aim } => {
+                    format!("fight {} {} {}", input.code(), aim.yaw, aim.pitch)
+                }
                 ZoneCommand::MoveItem {
                     source,
                     destination,

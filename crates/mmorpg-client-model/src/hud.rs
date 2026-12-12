@@ -528,7 +528,7 @@ pub fn combo_ready(ability: &Ability, auras: &[AuraView]) -> bool {
 pub fn combo_lines(ability: &Ability) -> Vec<String> {
     let resource = match ability.user {
         AbilityUser::Class(class) => resource_title(class.resource()),
-        AbilityUser::Creature | AbilityUser::Status => "resource",
+        AbilityUser::Creature | AbilityUser::Status | AbilityUser::Fight => "resource",
     };
     let name_of = |id: AbilityId| ability_by_id(id).map_or("its aura", |row| row.name);
     ability

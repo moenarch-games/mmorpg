@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "note": "The Arcanist's four slots (#1896), on mana. Frost Breath sets up (Chilled), Fire Blast pays off (Shatter); an opening turns them into Frost Nova and Inferno.",
+  "slots": [
+    { "ability": "frost-breath", "empowered": "frost-nova", "cost_percent": 25 },
+    { "ability": "fire-blast", "empowered": "inferno", "cost_percent": 30, "aim": "exact" },
+    { "ability": "flamestrike", "cost_percent": 35, "cooldown_ms": 5000, "placed": true },
+    { "ability": "blink", "cost_percent": 15, "cooldown_ms": 6000 }
+  ]
+}

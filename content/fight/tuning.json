@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "note": [
+    "The fresh fighting rules' tuning (#1896, Atlas 5.2.i1896). A zone plays by it only where its content binds the fresh rules: the combat sandbox, for now.",
+    "Times are milliseconds; the zone rounds them to whole 60 Hz ticks (16.7 ms). These first values are untuned."
+  ],
+  "aim": {
+    "note": "Aim help (Atlas 5.2.i1896-3): a magnet move bends to the enemy nearest the reticle within magnet_degrees and leads it; a sticky move picks its unit within sticky_degrees. range_cm is how far aim help looks and how far an exact aim reaches.",
+    "magnet_degrees": 5,
+    "sticky_degrees": 14,
+    "range_cm": 3000
+  },
+  "bar": {
+    "note": "Build and spend (Atlas 5.2.i1896-5): what one basic hit gives the class bar, in percent of the bar, and what a hit that opens (a chain finisher, a charged hit) gives.",
+    "gain_percent": 6,
+    "opening_gain_percent": 10
+  },
+  "opening": {
+    "note": "The opening (Atlas 5.2.i1896-6): how long after a finisher or charged hit lands the next class ability is its stronger version.",
+    "window_ms": 1000
+  },
+  "chain": {
+    "note": "How long after a ranged chain move's recovery the next press still continues the chain.",
+    "window_ms": 700
+  },
+  "ability": {
+    "note": "How long a class ability or a charged move holds the next move back.",
+    "recovery_ms": 300
+  }
+}

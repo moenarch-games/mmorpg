@@ -129,6 +129,9 @@ pub(crate) struct PlayerState {
     pub(crate) swing: Option<crate::Swing>,
     /// The basic strike's chain and pending strike (#885); canonical.
     pub(crate) melee: crate::MeleeState,
+    /// The fighter's pacing under the fresh rules (#1896): recoveries, the ranged chain, a held
+    /// charge and the opening. Quiet outside them.
+    pub(crate) fight: crate::FightState,
     /// The destructible piece the player is repairing (#305).
     pub(crate) repairing: Option<crate::PieceId>,
     pub(crate) last_sequence: u32,
@@ -279,6 +282,7 @@ impl PlayerState {
             swing_aim: None,
             swing_timer: 0,
             melee: crate::MeleeState::default(),
+            fight: crate::FightState::default(),
             combat_timer: 0,
             environmental_damage_until: 0,
             weapon_drawn: false,
@@ -469,6 +473,9 @@ pub struct ZoneSimulation {
     /// Only a client-owned range sets this. Runtime setup, never canonical.
     pub(crate) practice_only: bool,
     pub(crate) resolving_ability: Option<(EntityRef, crate::AbilityId)>,
+    /// The basic strike whose blade is landing its blows right now (#1896): a hit under the
+    /// fresh rules reads whether it is a finisher. Transient like `resolving_ability`.
+    pub(crate) resolving_strike: Option<crate::StrikeVariant>,
     pub(crate) next_projectile: u32,
     /// Forced moves in progress and the immunity after them (#287).
     pub(crate) forced: BTreeMap<EntityRef, crate::ForcedState>,
@@ -705,6 +712,7 @@ impl ZoneSimulation {
             projectiles: BTreeMap::new(),
             practice_only,
             resolving_ability: None,
+            resolving_strike: None,
             next_projectile: 1,
             forced: BTreeMap::new(),
             reactions: BTreeMap::new(),
@@ -1069,6 +1077,13 @@ impl ZoneSimulation {
             ZoneCommand::Repair { piece } => Some(PlayerIntent::Repair(piece)),
             ZoneCommand::SelectTarget(target) => Some(PlayerIntent::SelectTarget(target)),
             ZoneCommand::Swing { facing, aim } => Some(PlayerIntent::Swing { facing, aim }),
+            ZoneCommand::Fight { input, aim } => {
+                if matches!(input, crate::FightInput::Ability(slot) if usize::from(slot) >= crate::FIGHT_SLOTS)
+                {
+                    return Err(ZoneError::new("a fight names an ability slot of the kit"));
+                }
+                Some(PlayerIntent::Fight { input, aim })
+            }
             ZoneCommand::Loot(claim) => Some(PlayerIntent::Loot(claim)),
             ZoneCommand::ReleaseSpirit => Some(PlayerIntent::ReleaseSpirit),
             ZoneCommand::ResetCharacter => Some(PlayerIntent::ResetCharacter),
@@ -1316,6 +1331,8 @@ impl ZoneSimulation {
 
     /// Combat tick shared by the authoritative simulation and the practice range.
     pub(crate) fn advance_player_combat(&mut self, now: u64) -> Result<(), ZoneError> {
+        // The fresh rules' pacing (#1896) runs down before anything resolves this tick.
+        self.advance_fight();
         self.advance_casts(now)?;
         // Timed swings clash, parry and sweep before projectiles fly (#679).
         self.advance_swings(now)?;

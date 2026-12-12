@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "note": "The Ranger's four slots (#1896), on focus. Concussive Shot sets up (slows), Impaling Shot pays off (harder on a slowed or rooted enemy); an opening turns them into Pinning Shot and Storm Shot.",
+  "slots": [
+    { "ability": "concussive-shot", "empowered": "pinning-shot", "cost_percent": 25, "aim": "magnet" },
+    { "ability": "impaling-shot", "empowered": "storm-shot", "cost_percent": 30, "aim": "magnet" },
+    { "ability": "firepot", "cost_percent": 35, "cooldown_ms": 5000, "placed": true },
+    { "ability": "rapid-fire", "cost_percent": 20, "cooldown_ms": 15000 }
+  ]
+}

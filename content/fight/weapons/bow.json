@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "note": "Bow (#1896): shot, shot, split shot; its own move while running forward, backing off and in the air; a held draw looses Aimed Shot, a full draw Piercing Shot.",
+  "chain": [
+    { "ability": "quick-shot", "aim": "magnet", "recovery_ms": 330 },
+    { "ability": "quick-shot", "aim": "magnet", "recovery_ms": 330 },
+    { "ability": "split-shot", "aim": "magnet", "shots": 3, "spread_degrees": 5, "recovery_ms": 500, "opens": true }
+  ],
+  "running": { "ability": "sliding-shot", "aim": "exact", "recovery_ms": 450 },
+  "backing": { "ability": "staggering-shot", "aim": "magnet", "recovery_ms": 450 },
+  "airborne": { "ability": "split-shot", "aim": "magnet", "shots": 3, "spread_degrees": 6, "recovery_ms": 420 },
+  "charged": [
+    { "hold_ms": 300, "ability": "aimed-shot", "aim": "exact", "recovery_ms": 400, "opens": true },
+    { "hold_ms": 900, "ability": "piercing-shot", "aim": "exact", "recovery_ms": 400, "opens": true }
+  ]
+}

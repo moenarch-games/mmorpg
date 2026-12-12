@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "note": "The Warden's four slots (#1896), on rage. Shield Bash sets up (stun, Exposed), Heroic Strike pays off (rage back on a stunned enemy); an opening turns them into Shield Slam and Earthsplitter.",
+  "slots": [
+    { "ability": "shield-bash", "empowered": "shield-slam", "cost_percent": 25 },
+    { "ability": "heroic-strike", "empowered": "earthsplitter", "cost_percent": 25 },
+    { "ability": "heroic-leap", "cost_percent": 30, "cooldown_ms": 6000, "placed": true },
+    { "ability": "rallying-cry", "cost_percent": 20, "cooldown_ms": 12000 }
+  ]
+}

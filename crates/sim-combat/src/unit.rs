@@ -120,6 +120,21 @@ pub fn roll_swing_detail(rng: &mut ZoneRng, damage: [u16; 2]) -> SwingRoll {
     }
 }
 
+/// A blow that always lands (the fresh fighting rules, mmorpg#1896): its damage uniformly in
+/// `damage` (inclusive), without a miss or a critical. Draws once; `roll` reads 100, past every
+/// row of the hit table.
+pub fn roll_landed_detail(rng: &mut ZoneRng, damage: [u16; 2]) -> SwingRoll {
+    let base = rng.inclusive(u32::from(damage[0]), u32::from(damage[1]));
+    SwingRoll {
+        roll: 100,
+        base,
+        swing: Swing::Hit {
+            amount: u16::try_from(base).unwrap_or(u16::MAX),
+            critical: false,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

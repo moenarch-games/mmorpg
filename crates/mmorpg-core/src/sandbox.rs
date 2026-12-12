@@ -222,6 +222,17 @@ fn spawns(
 /// # Errors
 /// An unknown template, too many creatures or a placement the content refuses.
 pub fn content(opponents: &[Opponent]) -> Result<Arc<ZoneContent>, ZoneError> {
+    content_with(opponents, false)
+}
+
+/// [`content`], played by the fresh fighting rules when `fresh` (#1896, Atlas 5.2.i1896): the
+/// same floor, creatures and feel, with [`crate::fight_rules`] bound, so its fighters answer
+/// [`crate::ZoneCommand::Fight`], a blow that connects always lands, and the class bar is
+/// built by hits. A fight names which rules it plays by, so its replay builds the same content.
+///
+/// # Errors
+/// As [`content`].
+pub fn content_with(opponents: &[Opponent], fresh: bool) -> Result<Arc<ZoneContent>, ZoneError> {
     crate::greyhaven_vale::install();
     let templates = templates();
     let spawns = spawns(opponents, &templates)?;
@@ -247,6 +258,11 @@ pub fn content(opponents: &[Opponent]) -> Result<Arc<ZoneContent>, ZoneError> {
     .with_combat_rules(crate::combat_feel().rules)?
     // Greyhaven travellers keep their quest logs here; the quests wait.
     .with_carried_quests(crate::greyhaven_vale::quests::quests());
+    let content = if fresh {
+        content.with_fight_rules(crate::fight_rules())
+    } else {
+        content
+    };
     Ok(Arc::new(content))
 }
 
