@@ -49,6 +49,7 @@ mod equipment;
 mod events;
 mod evidence;
 pub mod explain;
+mod fight;
 mod finds;
 mod flank;
 pub mod flight;
@@ -166,6 +167,10 @@ pub use content::combat_feel::{
     CombatFeel, CombatRules, HitFeedback, combat as combat_feel, parse_combat_feel,
 };
 pub use content::feel::{CameraFeel, MovementFeel, movement as movement_feel, parse_movement_feel};
+pub use content::fight::{
+    AimHelp, ClassRules, FightRules, Move as FightMove, RangedMoves, SLOTS as FIGHT_SLOTS,
+    Slot as FightSlot, WeaponRules, rules as fight_rules,
+};
 pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
 pub use content::greyhaven_vale::economy::{
     fenford_trader_stock, loot_table, smith_stock, starter_vendor_stock,
@@ -249,6 +254,10 @@ pub use events::{ErrorCode, MAX_EVENTS_PER_PLAYER, ZoneEvent};
 pub use evidence::{
     EVIDENCE_HEIGHT_UNITS, EvidenceId, EvidenceSpot, MAX_EVIDENCE_DIRECTIONS_BYTES,
     MAX_EVIDENCE_REACH_UNITS,
+};
+pub use fight::{
+    FightAim, FightAimPreview, FightInput, FightSlotView, FightState, FightView, MAX_AIM_PITCH,
+    MAX_CHARGE_TICKS,
 };
 pub use finds::{
     ItemFind, ItemQuality, ItemTrait, NamedWeapon, STANDARD_FIND_WEIGHT, find_text, item_find,
@@ -518,6 +527,11 @@ pub enum ZoneCommand {
     /// the slash aims that high or low within `trace`'s bounds; `None` (bots, scripts) aims
     /// it at each body it meets (#1315).
     Swing { facing: u16, aim: Option<i16> },
+    /// One fighting input under the fresh rules (#1896, Atlas 5.2.i1896): the basic attack, the
+    /// charge held, released or dropped, or a class ability slot, along `aim`, where the
+    /// reticle points as seen from the fighter. No unit is named: the zone resolves what the
+    /// move reaches. Only a zone whose content binds the fresh rules answers it.
+    Fight { input: FightInput, aim: FightAim },
     /// Returns a dead player to the graveyard with half health.
     ReleaseSpirit,
     /// Reset Character (#1525, Atlas 5.2.12.i1525): returns the player to the place a released

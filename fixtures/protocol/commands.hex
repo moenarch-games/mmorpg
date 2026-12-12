@@ -16,6 +16,8 @@ PP030000000000 select_target 0 0
 PP04ffff8000 swing 65535 None
 PP06 release_spirit
 PP30 reset_character
+PP31001234fb50 fight 0 4660 -1200
+PP3107ffff3a98 fight 7 65535 15000
 PP07000f0002 move_item 0 15 2
 PP070f00ffff move_item 15 0 65535
 PP07ff000000 move_item 255 0 0

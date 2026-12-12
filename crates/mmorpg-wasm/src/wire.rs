@@ -70,6 +70,35 @@ mirror!(
         LeaveSandbox
     }
 );
+/// One fighting input under the fresh rules (#1896): the basic attack, the charge held,
+/// released or dropped, or one of the four class ability slots.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "kebab-case")]
+pub enum FightInput {
+    Basic,
+    Hold,
+    Release,
+    Cancel,
+    Slot1,
+    Slot2,
+    Slot3,
+    Slot4,
+}
+
+impl From<FightInput> for core::FightInput {
+    fn from(input: FightInput) -> Self {
+        match input {
+            FightInput::Basic => Self::Basic,
+            FightInput::Hold => Self::Hold,
+            FightInput::Release => Self::Release,
+            FightInput::Cancel => Self::Cancel,
+            FightInput::Slot1 => Self::Ability(0),
+            FightInput::Slot2 => Self::Ability(1),
+            FightInput::Slot3 => Self::Ability(2),
+            FightInput::Slot4 => Self::Ability(3),
+        }
+    }
+}
 mirror!(
     /// A sitting unit, or a resident in bed or getting up (#619).
     #[serde(rename_all = "kebab-case")]
@@ -2937,6 +2966,14 @@ pub enum WorldCommand {
         #[tsify(optional)]
         aim: Option<i16>,
     },
+    /// One fighting input under the fresh rules (#1896, Atlas 5.2.i1896): `yaw` and `pitch` (yaw
+    /// units above the horizon) are where the reticle points as seen from the fighter. No unit
+    /// is named; only a fight that plays by the fresh rules answers it.
+    Fight {
+        input: FightInput,
+        yaw: u16,
+        pitch: i16,
+    },
     ReleaseSpirit,
     /// Reset Character (#1525): the zone returns the player to its release spot by the ordinary
     /// respawn, or refuses it in combat.
@@ -3143,6 +3180,13 @@ impl TryFrom<&WorldCommand> for core::ZoneCommand {
             C::Swing { facing, aim } => Self::Swing {
                 facing,
                 aim: aim.map(mmorpg_core::trace::clamp_aim),
+            },
+            C::Fight { input, yaw, pitch } => Self::Fight {
+                input: input.into(),
+                aim: core::FightAim {
+                    yaw,
+                    pitch: pitch.clamp(-core::MAX_AIM_PITCH, core::MAX_AIM_PITCH),
+                },
             },
             C::ReleaseSpirit => Self::ReleaseSpirit,
             C::ResetCharacter => Self::ResetCharacter,

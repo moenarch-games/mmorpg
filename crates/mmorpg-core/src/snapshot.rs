@@ -37,6 +37,12 @@ pub enum PlayerIntent {
         facing: u16,
         aim: Option<i16>,
     },
+    /// A fighting input under the fresh rules (#1896), resolved by the next tick or once the
+    /// fighter is free: see [`crate::ZoneCommand::Fight`].
+    Fight {
+        input: crate::FightInput,
+        aim: crate::FightAim,
+    },
     ReleaseSpirit,
     /// Reset Character (#1525): see [`crate::ZoneCommand::ResetCharacter`].
     ResetCharacter,
@@ -243,6 +249,8 @@ pub struct CanonicalPlayerCombat {
     pub swing: Option<crate::Swing>,
     /// The basic strike's chain and pending strike (#885).
     pub melee: crate::MeleeState,
+    /// The fighter's pacing under the fresh rules (#1896); quiet outside them.
+    pub fight: crate::FightState,
     /// The destructible piece the player is repairing (#305).
     pub repairing: Option<crate::PieceId>,
 }
@@ -312,6 +320,7 @@ impl Default for CanonicalPlayerCombat {
             strike_recovery: 0,
             swing: None,
             melee: crate::MeleeState::default(),
+            fight: crate::FightState::default(),
             repairing: None,
         }
     }
@@ -683,6 +692,7 @@ impl ZoneSimulation {
                         strike_recovery: state.strike_recovery,
                         swing: state.swing,
                         melee: state.melee,
+                        fight: state.fight,
                         repairing: state.repairing,
                     },
                     chat_ready_at: state.chat_ready_at,
@@ -1085,6 +1095,12 @@ impl ZoneSimulation {
         {
             return Err(ZoneError::new("player strike state is out of range"));
         }
+        // A fighter's pacing (#1896) runs only where the content binds the fresh rules.
+        if !combat.fight.is_valid()
+            || (self.content.fight_rules().is_none() && !combat.fight.is_quiet())
+        {
+            return Err(ZoneError::new("player fight state is out of range"));
+        }
         // Dead players hold no movement. Earlier builds kept it at death, so a
         // v11 checkpoint may still carry it: recovery lets go of it, exactly as
         // death now does, instead of refusing a checkpoint of the same format.
@@ -1207,6 +1223,7 @@ impl ZoneSimulation {
                 strike_recovery: combat.strike_recovery,
                 swing: combat.swing,
                 melee: combat.melee,
+                fight: combat.fight,
                 repairing: combat.repairing,
                 last_sequence: player.last_sequence,
                 spawn_slot: player.spawn_slot,

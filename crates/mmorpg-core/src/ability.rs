@@ -38,12 +38,15 @@ impl AbilityId {
 
 /// Who may use an ability: a class from its unlock level, or a creature
 /// whose template content binds it. A status (#1771) is used by no one: it is the aura a
-/// combo applies (`content/abilities/statuses.json`).
+/// combo applies (`content/abilities/statuses.json`). A fight move (#1896) is used through the
+/// fresh fighting rules' tables alone ([`crate::fight`]): a weapon's basic or charged move, or a
+/// class ability's stronger version (`content/fight/moves.json`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AbilityUser {
     Class(PlayerClass),
     Creature,
     Status,
+    Fight,
 }
 
 /// Instant, a cast that resolves when complete, or a channel that pulses
@@ -567,6 +570,12 @@ impl Ability {
             20 => Shot::Ricochet,
             43 | 61 => Shot::Shatter,
             44 => Shot::Bounce,
+            // A fight move (#1896) thrown in a flask shatters where it lands.
+            _ if matches!(self.user, AbilityUser::Fight)
+                && matches!(self.projectile, Some(crate::ProjectileKind::Flask)) =>
+            {
+                Shot::Shatter
+            }
             _ => Shot::Plain,
         }
     }

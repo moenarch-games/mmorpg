@@ -190,6 +190,13 @@ pub enum Scenario {
     SandboxBoars,
     /// The same Warden in the sandbox against a sparring standard Warden 5 m ahead (#1783).
     SandboxSpar,
+    /// The fresh fighting rules (#1897): a level 6 Warden with its sword in the combat sandbox
+    /// against wolves, bandits and a brute.
+    FreshWarden,
+    /// The same fight as a Ranger with its bow (#1897).
+    FreshRanger,
+    /// The same fight as an Arcanist with its staff (#1897).
+    FreshArcanist,
 }
 
 impl Scenario {
@@ -259,11 +266,26 @@ impl Scenario {
             Self::WolfrunNotch => "wolfrun-notch",
             Self::SandboxBoars => "sandbox-boars",
             Self::SandboxSpar => "sandbox-spar",
+            Self::FreshWarden => "fresh-warden",
+            Self::FreshRanger => "fresh-ranger",
+            Self::FreshArcanist => "fresh-arcanist",
         }
     }
 
     const fn class(self) -> ClassChoice {
         match self {
+            Self::FreshWarden => ClassChoice {
+                class: PlayerClass::Warden,
+                sex: Sex::Female,
+            },
+            Self::FreshRanger => ClassChoice {
+                class: PlayerClass::Ranger,
+                sex: Sex::Female,
+            },
+            Self::FreshArcanist => ClassChoice {
+                class: PlayerClass::Arcanist,
+                sex: Sex::Female,
+            },
             Self::OgreCombat
             | Self::SunkenShrine
             | Self::BoulderTrap
@@ -384,6 +406,9 @@ impl Scenario {
             | Self::Ironback
             | Self::SandboxBoars
             | Self::SandboxSpar
+            | Self::FreshWarden
+            | Self::FreshRanger
+            | Self::FreshArcanist
             | Self::RedbrandDeserter => 6,
             // Cleave unlocks at level 6.
             Self::WardenSlashes
@@ -522,7 +547,11 @@ impl Scenario {
             // Beyond the Wolfrun Climb landing's north edge; [`Scenario::record`] sets its height.
             Self::WolfrunNotch => ([WOLFRUN_NOTCH[0], WOLFRUN_NOTCH[2]], 0),
             // In the Outpost training yard, east of its dummies, facing them.
-            Self::SandboxBoars | Self::SandboxSpar => ([-350, 200], 49_152),
+            Self::SandboxBoars
+            | Self::SandboxSpar
+            | Self::FreshWarden
+            | Self::FreshRanger
+            | Self::FreshArcanist => ([-350, 200], 49_152),
         }
     }
 
@@ -545,6 +574,7 @@ impl Scenario {
                         bearing: 0,
                     }],
                     partner: None,
+                    fresh: false,
                 })
             }
             Self::SandboxSpar => Some(Fight {
@@ -558,7 +588,33 @@ impl Scenario {
                     distance: 500,
                     bearing: 0,
                 }),
+                fresh: false,
             }),
+            // Wolves ahead, bandits to the right, a brute to the left: the fresh rules' first fight.
+            Self::FreshWarden | Self::FreshRanger | Self::FreshArcanist => {
+                let templates = mmorpg_core::sandbox::opponent_templates();
+                let group = |name: &str, count: u8, distance: u16, bearing: i16| {
+                    templates
+                        .iter()
+                        .find(|(_, template, _)| template == name)
+                        .map(|&(id, _, [low, high])| OpponentDto {
+                            template: id.get(),
+                            level: 4_u8.clamp(low, high),
+                            count,
+                            distance,
+                            bearing,
+                        })
+                };
+                Some(Fight {
+                    opponents: vec![
+                        group("Timber Wolf", 3, 1_000, 0)?,
+                        group("Redbrand Bandit", 2, 1_400, 40)?,
+                        group("Redbrand Brute", 1, 1_600, -40)?,
+                    ],
+                    partner: None,
+                    fresh: true,
+                })
+            }
             _ => None,
         }
     }

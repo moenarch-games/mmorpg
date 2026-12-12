@@ -68,6 +68,10 @@ pub struct PartnerDto {
 pub struct Fight {
     pub opponents: Vec<OpponentDto>,
     pub partner: Option<PartnerDto>,
+    /// Whether the fight plays by the fresh fighting rules (#1896, Atlas 5.2.i1896): absent
+    /// keeps the rules the world plays by.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
 }
 
 impl Fight {
@@ -80,7 +84,7 @@ impl Fight {
     }
 
     pub fn check(&self) -> Result<(), String> {
-        sandbox::content(&self.opponents()).map_err(|error| error.to_string())?;
+        self.content().map_err(|error| error.to_string())?;
         if let Some(partner) = &self.partner {
             partner_setup(partner)?;
             // It must stand where it can reach the trainee, as the opponents must (#1794).
@@ -106,9 +110,16 @@ impl Fight {
             .collect()
     }
 
+    /// The sandbox content of this fight: its opponents, under the rules it plays by.
+    pub fn content(
+        &self,
+    ) -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, mmorpg_core::ZoneError> {
+        sandbox::content_with(&self.opponents(), self.fresh)
+    }
+
     /// A fresh sandbox zone of this fight, its opponents standing, from `seed`.
     pub fn zone(&self, seed: u64) -> Result<ZoneSimulation, LocalZoneError> {
-        let content = sandbox::content(&self.opponents()).map_err(LocalZoneError::Zone)?;
+        let content = self.content().map_err(LocalZoneError::Zone)?;
         let mut zone = ZoneSimulation::with_world_seed(sandbox::ZONE_ID, content, seed)
             .map_err(LocalZoneError::Zone)?;
         zone.enable_sandbox_entry();

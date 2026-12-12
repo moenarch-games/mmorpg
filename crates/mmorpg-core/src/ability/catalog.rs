@@ -68,6 +68,16 @@ const STATUSES: &str = include_str!(concat!(
 /// The statuses' path under `content/`, beside the class files but no class.
 const STATUSES_PATH: &str = "abilities/statuses.json";
 
+/// The fresh fighting rules' moves (#1896): weapon basics, charged moves and the stronger
+/// versions of class abilities, used only through [`crate::fight`]'s tables.
+const FIGHT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../content/fight/moves.json"
+));
+
+/// The fight moves' path under `content/`.
+const FIGHT_PATH: &str = "fight/moves.json";
+
 pub mod ids {
     use super::AbilityId;
 
@@ -282,6 +292,12 @@ pub(crate) fn files() -> Vec<File> {
         STATUSES,
         shape::<FileSource>,
     ));
+    files.push(File::new(
+        FIGHT_PATH,
+        "abilities",
+        FIGHT,
+        shape::<FileSource>,
+    ));
     files
 }
 
@@ -299,6 +315,7 @@ pub fn load(sources: Sources) -> Result<AbilityCatalog, String> {
         &classes,
         sources.text(CREATURES_PATH, CREATURES),
         sources.text(STATUSES_PATH, STATUSES),
+        sources.text(FIGHT_PATH, FIGHT),
     )
 }
 
@@ -1000,6 +1017,12 @@ impl AbilitySource {
             (AbilityUser::Creature | AbilityUser::Status, ..) => {
                 return Err("a creature ability or status has no learn level or cost".into());
             }
+            // A fight move (#1896) is learned at no level and costs nothing by itself: the
+            // fight tables name what a slot spends.
+            (AbilityUser::Fight, None, None) => (1, 0),
+            (AbilityUser::Fight, ..) => {
+                return Err("a fight move has no learn level or cost".into());
+            }
         };
         // A status is an aura a combo applies (#1771): no range, cast or combos of its own.
         let status_effect = matches!(
@@ -1087,8 +1110,9 @@ fn resolve_combos(
     if sources.is_empty() {
         return Ok(&[]);
     }
-    if !matches!(ability.user, AbilityUser::Class(_)) {
-        return Err("only a class ability has combos".into());
+    // A fight move (#1896) pays off like the class ability it stands in for.
+    if !matches!(ability.user, AbilityUser::Class(_) | AbilityUser::Fight) {
+        return Err("only a class ability or a fight move has combos".into());
     }
     // The effects whose landing runs its combos (`synergy.rs`).
     if !matches!(
@@ -1213,6 +1237,7 @@ fn parse_catalog(
     classes: &[(&str, &str)],
     creatures: &str,
     statuses: &str,
+    fight: &str,
 ) -> Result<AbilityCatalog, String> {
     let mut rows = Vec::new();
     for &(stem, text) in classes {
@@ -1233,6 +1258,7 @@ fn parse_catalog(
         AbilityUser::Creature,
     )?);
     rows.extend(parse_file(STATUSES_PATH, statuses, AbilityUser::Status)?);
+    rows.extend(parse_file(FIGHT_PATH, fight, AbilityUser::Fight)?);
     rows.sort_by_key(|(_, ability, _)| ability.id);
     for (index, (key, ability, _)) in rows.iter().enumerate() {
         if usize::try_from(ability.id.get()).ok() != Some(index + 1) {
@@ -1310,7 +1336,7 @@ mod tests {
         let refused = |class: &str, creatures: &str| {
             let mut classes = CLASSES;
             classes[0].1 = class;
-            parse_catalog(&classes, creatures, STATUSES).expect_err("refused")
+            parse_catalog(&classes, creatures, STATUSES, FIGHT).expect_err("refused")
         };
         let warden = CLASSES[0].1;
         let swap = |from: &str, to: &str| {

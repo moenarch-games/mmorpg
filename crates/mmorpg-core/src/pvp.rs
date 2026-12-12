@@ -96,6 +96,7 @@ impl ZoneSimulation {
                 self.update_player(attacker, |player| {
                     player.combat_timer = crate::unit::COMBAT_LINGER_TICKS
                 });
+                self.fight_hit(attacker);
                 self.damage_player(EntityRef::Player(attacker), victim, amount, critical)
             }
             _ => Ok(()),

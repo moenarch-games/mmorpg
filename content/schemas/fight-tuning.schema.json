@@ -1,0 +1,152 @@
+{
+  "$defs": {
+    "AbilityRecoverySource": {
+      "additionalProperties": false,
+      "description": "How long a class ability or charged move holds the next move back.",
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "recovery_ms": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "recovery_ms"
+      ],
+      "type": "object"
+    },
+    "AimSource": {
+      "additionalProperties": false,
+      "description": "The aim help (Atlas 5.2.i1896-3).",
+      "properties": {
+        "magnet_degrees": {
+          "description": "How far from the reticle a magnet move still bends to an enemy (0–45°).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "range_cm": {
+          "description": "How far aim help looks and an exact aim reaches (500–6000 cm).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sticky_degrees": {
+          "description": "How far from the reticle a sticky move still picks its unit (0–45°).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "magnet_degrees",
+        "sticky_degrees",
+        "range_cm"
+      ],
+      "type": "object"
+    },
+    "BarSource": {
+      "additionalProperties": false,
+      "description": "What hits give the class bar (Atlas 5.2.i1896-5).",
+      "properties": {
+        "gain_percent": {
+          "description": "A basic hit's gain, in percent of the bar (1–50).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "opening_gain_percent": {
+          "description": "The gain of a hit that opens: a finisher or a charged hit (1–50).",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "gain_percent",
+        "opening_gain_percent"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    },
+    "WindowSource": {
+      "additionalProperties": false,
+      "description": "A window, in milliseconds.",
+      "properties": {
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "window_ms": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "window_ms"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "ability": {
+      "$ref": "#/$defs/AbilityRecoverySource"
+    },
+    "aim": {
+      "$ref": "#/$defs/AimSource"
+    },
+    "bar": {
+      "$ref": "#/$defs/BarSource"
+    },
+    "chain": {
+      "$ref": "#/$defs/WindowSource"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "opening": {
+      "$ref": "#/$defs/WindowSource"
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "aim",
+    "bar",
+    "opening",
+    "chain",
+    "ability"
+  ],
+  "title": "Greyhaven fight-tuning file",
+  "type": "object"
+}

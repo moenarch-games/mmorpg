@@ -1,4 +1,5 @@
 import { TrainingPanel } from "./world/training-panel";
+import { FreshFight } from "./world/fresh-fight";
 import { SandboxPanel } from "./world/sandbox-panel";
 import { FeelPanelView } from "./world/feel-panel";
 import { SandboxTimeline } from "./world/sandbox-timeline";
@@ -1063,6 +1064,8 @@ const trainingPanel = new TrainingPanel(document.body, (control) => {
 const feelPanel = import.meta.env.DEV || new URLSearchParams(location.search).has("feel")
   ? new FeelPanelView(document.body, () => new wasm.FeelPanel(), import.meta.env.DEV)
   : null;
+/** The fresh fighting rules' controls (#1897), made with the first world frame, once the camera exists. */
+let freshFight: FreshFight | null = null;
 // The combat sandbox's spawn panel (#1783): shown while the viewer stands in a page-hosted sandbox.
 const sandboxPanel = new SandboxPanel(document.body, () => JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[], (control) => {
   session.active?.world.source.sendCommand({ kind: "training", control });
@@ -1109,7 +1112,17 @@ function frame(now: number) {
       trainingPanel.update(activeWorld.source.latestProjection());
       if (gameMenu.open) { showResetCooldown(); }
       const projection = activeWorld.source.latestProjection();
-      sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog);
+// The first fight of a visit to the player's own sandbox plays by the fresh fighting rules (#1896).
+      sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog,
+        session.active?.kind !== "scenario");
+      // The fresh rules' controls and bar (#1897), while the live fight plays by them: never during a playback.
+      freshFight ??= new FreshFight({
+        canvas, camera,
+        send: (command) => worldView.queueIntent(() => command),
+        roll: input.roll,
+        blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen,
+      });
+      freshFight.update(sandboxTimeline.playback ? null : activeWorld.source.sandbox?.() ?? null, projection, performance.now() / 1000);
       sandboxTimeline.update(projection, activeWorld.source, wasm.sandboxZoneId());
       // The hitbox debug overlay (#1311) and the sandbox's stick figures (#1783): the local zone's own hit geometry.
       worldView.setHitMarks(sandboxPanel.hitMarks);

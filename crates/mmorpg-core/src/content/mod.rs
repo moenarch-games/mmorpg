@@ -7,6 +7,7 @@
 pub mod combat_feel;
 pub(crate) mod entries;
 pub mod feel;
+pub mod fight;
 pub mod greyhaven_vale;
 pub mod incidents;
 pub mod redbrand_depths;

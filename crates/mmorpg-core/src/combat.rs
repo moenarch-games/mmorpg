@@ -288,6 +288,20 @@ impl ZoneSimulation {
                     );
                     continue;
                 }
+                // A fighting input under the fresh rules (#1896) resolves, waits or is refused on
+                // its own: the action graph and the queue window never see it.
+                if let PlayerIntent::Fight { input, aim } = queued.intent {
+                    if self.fight_input(player_id, input, aim, self.tick + 1)?
+                        == crate::fight::FightStep::Wait
+                    {
+                        // A newer press of the same input replaces one still waiting.
+                        waiting.retain(|earlier: &crate::QueuedIntent| {
+                            !matches!(earlier.intent, PlayerIntent::Fight { input: other, .. } if other == input)
+                        });
+                        waiting.push(queued);
+                    }
+                    continue;
+                }
                 // An authored action's trigger waits out its startup (or its
                 // charge), then resolves as its active phase begins (#414).
                 // A refused or held input never starts one. Its lateness
@@ -448,6 +462,11 @@ impl ZoneSimulation {
                     player.weapon_drawn = true;
                     player.sitting = crate::Sitting::No;
                 });
+                None
+            }
+            // Outside the intent queue (a practice range) a fighting input resolves at once.
+            PlayerIntent::Fight { input, aim } => {
+                self.fight_input(player_id, input, aim, now)?;
                 None
             }
             PlayerIntent::SetWeaponDrawn(_) if !alive => Some((ErrorCode::YouAreDead, None)),
@@ -928,9 +947,11 @@ impl ZoneSimulation {
         let Some(player) = self.players.get(&player_id) else {
             return Ok(());
         };
-        // The action graph decides whether the pressed swing begins now (#1221).
+        // The action graph decides whether the pressed swing begins now (#1221). Under the fresh
+        // rules (#1896) a class ability or charged move holds it back for its short recovery.
         if !crate::action::basic_melee_ready(self.action_graph, player)
             || self.held(EntityRef::Player(player_id))
+            || player.fight.lock > 0
         {
             return Ok(());
         }
@@ -1222,7 +1243,7 @@ impl ZoneSimulation {
                 target: Some(target),
             },
         );
-        let roll = roll_swing_detail(self.stream(target), damage);
+        let roll = self.roll_blow(target, damage);
         let swing = match roll.swing {
             Swing::Hit { amount, critical } => Swing::Hit {
                 amount: u16::try_from(stance.map_or(u32::from(amount), |stance| {
@@ -1271,9 +1292,13 @@ impl ZoneSimulation {
                 self.engage(creature_id, source, true)
             }
             Swing::Hit { amount, critical } => {
+                // Under the fresh rules (#1896) every class's bar fills from its hits
+                // (`fight_hit`), not rage alone from its swings.
+                let fresh = self.content.fight_rules().is_some();
                 self.update_player(player_id, |player| {
                     if let Some(choice) = player.class
                         && choice.class.resource() == crate::ResourceKind::Rage
+                        && !fresh
                     {
                         player.resource.gain(
                             crate::ResourceKind::Rage,
@@ -1328,7 +1353,24 @@ impl ZoneSimulation {
         now: u64,
     ) -> Result<(), ZoneError> {
         let source = EntityRef::Player(player_id);
+        // A basic or weapon-move hit under the fresh rules (#1896) fills the class bar.
+        self.fight_hit(player_id);
         self.unit_damages_creature(player_id, source, creature_id, amount, critical, now)
+    }
+
+    /// One blow's roll: the shared hit table, or under the fresh rules (#1896, Atlas
+    /// 5.2.i1896-12) its damage alone, since a blow that connects always lands. Draws from
+    /// `stream`'s random stream.
+    pub(crate) fn roll_blow(
+        &mut self,
+        stream: EntityRef,
+        damage: [u16; 2],
+    ) -> sim_combat::unit::SwingRoll {
+        if self.content.fight_rules().is_some() {
+            sim_combat::unit::roll_landed_detail(self.stream(stream), damage)
+        } else {
+            roll_swing_detail(self.stream(stream), damage)
+        }
     }
 
     /// [`Self::player_damages_creature`] dealt by `source`, the player itself or one of its
@@ -1567,12 +1609,15 @@ impl ZoneSimulation {
         let incoming = amount;
         let amount = self.exposed(target, amount);
         let left = self.absorb(target, source, amount);
+        // Under the fresh rules (#1896) the bar fills from hits dealt alone.
+        let fresh = self.content.fight_rules().is_some();
         let Some(player) = self.players.get_mut(&player_id) else {
             return Ok(());
         };
         player.combat_timer = COMBAT_LINGER_TICKS;
         if let Some(choice) = player.class
             && choice.class.resource() == crate::ResourceKind::Rage
+            && !fresh
         {
             player.resource.gain(
                 crate::ResourceKind::Rage,
@@ -1893,7 +1938,7 @@ impl ZoneSimulation {
             .get(&creature_id)
             .map_or(template.min_level, |creature| creature.level);
         let range = template.damage_at(level);
-        let roll = roll_swing_detail(self.stream(source), range);
+        let roll = self.roll_blow(source, range);
         let swing = match roll.swing {
             // A boss hits harder under a larger attempt's profile (#276).
             Swing::Hit { amount, critical } => Swing::Hit {
@@ -2341,12 +2386,17 @@ impl ZoneSimulation {
         self.age_minions()?;
         self.expire_harm();
         let threatened = self.threatened_players();
+        // Under the fresh rules (#1896) the class bar is built by hits and spent by abilities: it
+        // neither refills nor decays by itself.
+        let fresh = self.content.fight_rules().is_some();
         for (player_id, player) in &mut self.players {
             if !player.is_alive() {
                 continue;
             }
             let in_combat = crate::threat_cache::in_combat(player, *player_id, &threatened);
-            if let Some(choice) = player.class {
+            if let Some(choice) = player.class
+                && !fresh
+            {
                 player
                     .resource
                     .advance(choice.class.resource(), player.level, in_combat);

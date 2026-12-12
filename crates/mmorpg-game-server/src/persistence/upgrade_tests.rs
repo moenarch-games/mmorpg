@@ -592,6 +592,13 @@ async fn the_world_saved_before_winded_creatures_upgrades() {
     upgrades_saved_world("greyhaven-dcdff3").await;
 }
 
+/// Before the fresh fighting rules (#1896) a world kept no fighter's pacing and knew no fighting
+/// input: it upgrades with every fighter at rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_world_saved_before_the_fresh_fight_upgrades() {
+    upgrades_saved_world("greyhaven-1cc8f1").await;
+}
+
 fn stored_character_bytes(url: &str) -> Vec<u8> {
     mmorpg_postgres::connect(url)
         .unwrap()

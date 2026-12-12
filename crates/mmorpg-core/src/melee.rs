@@ -242,7 +242,11 @@ impl ZoneSimulation {
 
     /// Whether the grounded player runs forward: forward intent held, and the body moving at
     /// least at [`RUNNING_SPEED_SUBUNITS_PER_TICK`] within 45° of its facing.
-    fn runs_forward(&self, player_id: PlayerId, state: &PlayerState) -> Result<bool, ZoneError> {
+    pub(crate) fn runs_forward(
+        &self,
+        player_id: PlayerId,
+        state: &PlayerState,
+    ) -> Result<bool, ZoneError> {
         if state.forward.get() <= 0 {
             return Ok(false);
         }
@@ -487,7 +491,11 @@ impl ZoneSimulation {
             }
             let before = self.struck_health(target);
             let practice_before = self.training_hits(player_id);
-            self.attack_unit(player_id, target, damage, pending.stance, now)?;
+            // A hit under the fresh rules (#1896) reads which strike it is.
+            let enclosing = self.resolving_strike.replace(pending.variant);
+            let attacked = self.attack_unit(player_id, target, damage, pending.stance, now);
+            self.resolving_strike = enclosing;
+            attacked?;
             let landed = self.struck_health(target) < before
                 || self.training_hits(player_id) > practice_before;
             if landed {

@@ -72,6 +72,9 @@ pub struct ZoneContent {
     /// code, the tuning file's for the authored zones ([`Self::with_combat_rules`]); part of the
     /// revision.
     combat_rules: super::combat_feel::CombatRules,
+    /// The fresh fighting rules (#1896): none for every zone but those that bind them
+    /// ([`Self::with_fight_rules`]); part of the revision.
+    fight_rules: Option<&'static super::fight::FightRules>,
     rng_seed: u64,
     loot_bound: bool,
     loot_tables: Vec<(CreatureTemplateId, LootTable)>,
@@ -287,6 +290,7 @@ impl ZoneContent {
             timed_combat: None,
             hit_rewind: None,
             combat_rules: super::combat_feel::CombatRules::NONE,
+            fight_rules: None,
             rng_seed: 0,
             loot_bound: false,
             loot_tables: Vec::new(),
@@ -376,6 +380,7 @@ impl ZoneContent {
             timed_combat: None,
             hit_rewind: None,
             combat_rules: super::combat_feel::CombatRules::NONE,
+            fight_rules: None,
             rng_seed: 0,
             loot_bound: false,
             loot_tables: Vec::new(),
@@ -552,6 +557,23 @@ impl ZoneContent {
     #[must_use]
     pub const fn combat_rules(&self) -> crate::CombatRules {
         self.combat_rules
+    }
+
+    /// Plays this zone by the fresh fighting rules (#1896, Atlas 5.2.i1896): no enemy selection,
+    /// weapon moves, build and spend, the opening. The combat sandbox binds
+    /// [`crate::fight_rules`]; every other zone keeps the earlier rules until the one switch.
+    /// The revision records them.
+    #[must_use]
+    pub fn with_fight_rules(mut self, rules: &'static crate::FightRules) -> Self {
+        self.fight_rules = Some(rules);
+        self.fingerprint = self.compute_fingerprint();
+        self
+    }
+
+    /// The fresh fighting rules this zone plays by, if it does (#1896).
+    #[must_use]
+    pub const fn fight_rules(&self) -> Option<&'static crate::FightRules> {
+        self.fight_rules
     }
 
     #[must_use]
@@ -2179,6 +2201,15 @@ impl ZoneContent {
             hash.u16(rules.queue_window_ticks);
             hash.u16(rules.magnetism_yaw);
             hash.u16(rules.reach_tolerance_units);
+        }
+        // The fresh fighting rules (#1896) bind a zone that plays by them; others keep theirs.
+        if let Some(rules) = self.fight_rules {
+            hash.bytes(b"mmorpg.zone-content/fight-rules-v1");
+            let words = rules.words();
+            hash.len(words.len());
+            for word in words {
+                hash.u64(word);
+            }
         }
         hash.finish()
     }

@@ -796,6 +796,98 @@ impl LocalZone {
         self.host.set_sandbox_fight(fight).map_err(js_error)
     }
 
+    /// A fighter's own view of the fresh fighting rules (#1896) as JSON: `{ranged, chain, charge,
+    /// tiers: [{hold, ability, name}], opening, openingTotal, bar: [value, max], slots:
+    /// [{ability, name, empowered, empoweredName, cost, cooldown, cooldownTotal, placed}]}`,
+    /// ticks and class-bar points; undefined outside a fight that plays by them. The local host
+    /// reads it from the zone for now; it joins the player projection at the switch.
+    #[wasm_bindgen(js_name = fightView)]
+    pub fn fight_view(&self, player: u32) -> Option<String> {
+        let view = self.host.zone().fight_view(player)?;
+        let name = |ability: mmorpg_core::AbilityId| {
+            mmorpg_core::ability_by_id(ability).map(|ability| ability.name)
+        };
+        Some(
+            serde_json::json!({
+                "ranged": view.ranged,
+                "chain": view.chain,
+                "charge": view.charge,
+                "tiers": view.tiers.iter().map(|&(hold, ability)| serde_json::json!({
+                    "hold": hold,
+                    "ability": ability.get(),
+                    "name": name(ability),
+                })).collect::<Vec<_>>(),
+                "opening": view.opening,
+                "openingTotal": view.opening_total,
+                "bar": view.bar,
+                "slots": view.slots.iter().map(|slot| serde_json::json!({
+                    "ability": slot.ability.get(),
+                    "name": name(slot.ability),
+                    "empowered": slot.empowered.map(mmorpg_core::AbilityId::get),
+                    "empoweredName": slot.empowered.and_then(name),
+                    "cost": slot.cost,
+                    "cooldown": slot.cooldown,
+                    "cooldownTotal": slot.cooldown_total,
+                    "placed": slot.placed,
+                })).collect::<Vec<_>>(),
+            })
+            .to_string(),
+        )
+    }
+
+    /// The aim a fighting input carries for the centred reticle (#1896): `[yaw, pitch]` (yaw
+    /// units) as seen from the fighter, for a camera at `eye` looking toward `toward` (metres).
+    /// Undefined outside a fight that plays by the fresh rules.
+    #[wasm_bindgen(js_name = fightReticle)]
+    pub fn fight_reticle(&self, player: u32, eye: &[f64], toward: &[f64]) -> Option<Vec<i32>> {
+        #[allow(clippy::cast_possible_truncation)]
+        let units = |point: &[f64]| -> Option<[f32; 3]> {
+            match point {
+                [x, y, z] => Some([(x * 100.0) as f32, (y * 100.0) as f32, (z * 100.0) as f32]),
+                _ => None,
+            }
+        };
+        let aim = self
+            .host
+            .zone()
+            .fight_reticle(player, units(eye)?, units(toward)?)?;
+        Some(vec![i32::from(aim.yaw), i32::from(aim.pitch)])
+    }
+
+    /// What fighting input `input` (its wire code: 0 basic, 1 hold, 4–7 the slots) would aim
+    /// at along `yaw` and `pitch` right now, by the zone's own aim rules (#1896), as JSON:
+    /// `{unit: {kind, id} | null, ground: [x, y, z] | null, radius}`: the unit a helped aim
+    /// picks, and for a placed slot the ground point (units) with its effect's radius.
+    /// Undefined outside a fight that plays by the fresh rules, or when the input aims at
+    /// nothing in particular.
+    #[wasm_bindgen(js_name = fightAim)]
+    pub fn fight_aim(&self, player: u32, input: u8, yaw: u16, pitch: i16) -> Option<String> {
+        let input = mmorpg_core::FightInput::from_code(input)?;
+        let aim = mmorpg_core::FightAim {
+            yaw,
+            pitch: pitch.clamp(-mmorpg_core::MAX_AIM_PITCH, mmorpg_core::MAX_AIM_PITCH),
+        };
+        let preview = self.host.zone().fight_aim_preview(player, input, aim)?;
+        let ground = preview.ground;
+        let unit = preview.unit.map(|unit| {
+            let (kind, id) = match unit {
+                mmorpg_core::EntityRef::Player(id) => ("player", id),
+                mmorpg_core::EntityRef::Creature(id) => ("creature", id.get()),
+                mmorpg_core::EntityRef::Npc(id) => ("npc", id.get()),
+                mmorpg_core::EntityRef::Minion(id) => ("minion", id.get()),
+            };
+            serde_json::json!({ "kind": kind, "id": id })
+        });
+        Some(
+            serde_json::json!({
+                "unit": unit,
+                "ground": ground.map(|(point, _)| point),
+                "radius": ground.map_or(0, |(_, radius)| radius),
+            })
+            .to_string(),
+        )
+    }
+
     /// Starts the sandbox's fight again from the same fight and seed (#1783).
     #[wasm_bindgen(js_name = resetSandbox)]
     pub fn reset_sandbox(&mut self) -> Result<(), JsError> {

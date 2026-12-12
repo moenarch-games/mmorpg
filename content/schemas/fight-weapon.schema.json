@@ -1,0 +1,159 @@
+{
+  "$defs": {
+    "AimHelp": {
+      "description": "How a move's aim is helped (Atlas 5.2.i1896-3).",
+      "oneOf": [
+        {
+          "const": "exact",
+          "description": "Flies or lands exactly where the reticle points.",
+          "type": "string"
+        },
+        {
+          "const": "magnet",
+          "description": "Bends at release to the enemy nearest the reticle within the magnet cone and leads its\nmovement, then flies straight.",
+          "type": "string"
+        },
+        {
+          "const": "sticky",
+          "description": "Picks its unit within the wider sticky cone; meant for ally spells.",
+          "type": "string"
+        }
+      ]
+    },
+    "MoveSource": {
+      "additionalProperties": false,
+      "description": "One move: the catalog ability by string ID and how it is loosed.",
+      "properties": {
+        "ability": {
+          "type": "string"
+        },
+        "aim": {
+          "$ref": "#/$defs/AimHelp"
+        },
+        "hold_ms": {
+          "default": null,
+          "description": "A charge tier alone: the release strikes with this move once the input was held this\nlong (50–5000 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "note": {
+          "$ref": "#/$defs/Note"
+        },
+        "opens": {
+          "default": false,
+          "type": "boolean"
+        },
+        "recovery_ms": {
+          "description": "Until the next basic move may begin (50–5000 ms).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shots": {
+          "default": 1,
+          "description": "Loosed this many times at once (1–7), `spread_degrees` apart.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spread_degrees": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ability",
+        "recovery_ms"
+      ],
+      "type": "object"
+    },
+    "Note": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "A design note, which loading ignores."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "airborne": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MoveSource"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "backing": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MoveSource"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "chain": {
+      "description": "The basic chain of a ranged family, three moves; a melee family names none and keeps its\nstrikes.",
+      "items": {
+        "$ref": "#/$defs/MoveSource"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "charged": {
+      "description": "The charged move's tiers, shortest hold first.",
+      "items": {
+        "$ref": "#/$defs/MoveSource"
+      },
+      "type": "array"
+    },
+    "note": {
+      "$ref": "#/$defs/Note"
+    },
+    "running": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MoveSource"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The basic move while running forward, backing off and in the air (ranged families)."
+    },
+    "version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "Greyhaven fight-weapon file",
+  "type": "object"
+}

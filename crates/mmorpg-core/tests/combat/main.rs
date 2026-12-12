@@ -33,6 +33,7 @@ mod firing_line;
 mod flank;
 mod flank_circle;
 mod forced_movement;
+mod fresh_fight;
 mod guard;
 mod guard_buffer;
 mod hit_reactions;

@@ -12,6 +12,7 @@ pub(crate) fn catalog_bytes() -> Vec<u8> {
             AbilityUser::Class(class) => class.code(),
             AbilityUser::Creature => 0xff,
             AbilityUser::Status => 0xfe,
+            AbilityUser::Fight => 0xfd,
         });
         bytes.push(ability.level);
         bytes.extend_from_slice(&ability.cost.to_be_bytes());

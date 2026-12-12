@@ -360,6 +360,7 @@ pub fn catalog(content: &ZoneContent) -> CatalogExport {
                     mmorpg_core::AbilityUser::Class(class) => class.name(),
                     mmorpg_core::AbilityUser::Creature => "creature",
                     mmorpg_core::AbilityUser::Status => "status",
+                    mmorpg_core::AbilityUser::Fight => "fight",
                 },
                 level: ability.level,
                 cost: ability.cost,

@@ -22,7 +22,7 @@ use super::greyhaven_vale::{
     combat_tuning, economy, finds, items, practice_yard, quests, region, settlement_model, spawns,
     units, waystones,
 };
-use super::{combat_feel, feel, incidents};
+use super::{combat_feel, feel, fight, incidents};
 use crate::ability::catalog as abilities;
 
 /// The text the tuning loaders read: the compiled-in files, with an optional set of edited ones
@@ -184,6 +184,7 @@ pub fn files() -> Vec<File> {
     files.extend(combat_tuning::files());
     files.extend(feel::files());
     files.extend(combat_feel::files());
+    files.extend(fight::files());
     files
 }
 
@@ -238,10 +239,16 @@ pub fn check(sources: Sources) -> Vec<String> {
     record(incidents::load(sources).map(drop));
     record(waystones::load(sources).map(drop));
     record(region::load(sources).map(drop));
-    record(abilities::load(sources).map(drop));
+    // The fight tables name catalog abilities: they are checked once the catalogue loads.
+    let abilities = abilities::load(sources).map(drop);
+    let catalogue_loads = abilities.is_ok();
+    record(abilities);
     record(combat_tuning::load(sources).map(drop));
     record(feel::load(sources).map(drop));
     record(combat_feel::load(sources).map(drop));
+    if catalogue_loads {
+        record(fight::load(sources).map(drop));
+    }
     errors
 }
 
@@ -367,6 +374,7 @@ mod tests {
             combat_tuning::schemas(),
             feel::schemas(),
             combat_feel::schemas(),
+            fight::schemas(),
         ]
         .concat();
         let files = files();

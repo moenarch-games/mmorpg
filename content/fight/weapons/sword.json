@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "note": "Sword (#1896): the chain, the running strike and the jumping strike stay the strike table's (Atlas 5.2.i1802). The rules add the charged move.",
+  "charged": [
+    { "hold_ms": 300, "ability": "cleave", "recovery_ms": 450, "opens": true },
+    { "hold_ms": 900, "ability": "whirlwind", "recovery_ms": 450, "opens": true }
+  ]
+}

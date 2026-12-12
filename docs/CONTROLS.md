@@ -4,7 +4,7 @@
 
 ## Fresh fighting controls (#1896)
 
-Canonical decisions: Atlas `5.2.i1896` to `5.2.i1896-12`. Status: approved, not yet implemented; step 1 (the combat sandbox) is [#1897](https://github.com/moenarch-games/mmorpg/issues/1897).
+Canonical decisions: Atlas `5.2.i1896` to `5.2.i1896-12`. Status: step 1 ([#1897](https://github.com/moenarch-games/mmorpg/issues/1897)) is implemented in the browser's combat sandbox for the Warden with a sword, the Ranger with a bow and the Arcanist with a staff, test-checked and not yet playtested. Enter the sandbox from the Outpost training yard: its first fight plays by the new rules, and the panel's **New fighting rules** box turns them off and on. The tables are data, [content/fight](../content/fight/README.md). Not in step 1: the other four classes' kits (their weapons' basic moves work), block, the selected-ally override and sticky ally aim, the native client, and the keys' rebinding (the sandbox uses the defaults below).
 
 The shoulder camera and its centred reticle stay as they are. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
 

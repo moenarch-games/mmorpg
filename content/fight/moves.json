@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "note": [
+    "Fresh fighting moves (#1896, Atlas 5.2.i1896): the weapon moves and the stronger ability versions the fight tables name (content/fight/weapons, content/fight/classes).",
+    "No class learns them and no action bar shows them; a zone that plays by the fresh rules looses them through its tables. The format is the ability files' (content/abilities/README.md), without a learn level."
+  ],
+  "abilities": {
+    "quick-shot": {
+      "id": 66,
+      "name": "Quick Shot",
+      "note": "Bow, the chain's first and second move.",
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "weapon-strike", "multiplier": [3, 5], "bonus": 0 }
+    },
+    "split-shot": {
+      "id": 67,
+      "name": "Split Shot",
+      "note": "Bow, the chain's finisher and the move in the air: loosed three times in a fan.",
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "weapon-strike", "multiplier": [1, 2], "bonus": 0 }
+    },
+    "sliding-shot": {
+      "id": 68,
+      "name": "Sliding Shot",
+      "note": "Bow, running forward: one heavier arrow.",
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "weapon-strike", "multiplier": [1, 1], "bonus": 4 }
+    },
+    "staggering-shot": {
+      "id": 69,
+      "name": "Staggering Shot",
+      "note": "Bow, backing off: stops what follows and shoves it back.",
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "bash", "stun_ms": 600, "lockout_ms": 1000, "knockback": 300 }
+    },
+    "arc-bolt": {
+      "id": 70,
+      "name": "Arc Bolt",
+      "note": "Staff, the chain's first and second move.",
+      "range": { "hostile": 3000 },
+      "projectile": "missile",
+      "effect": { "kind": "bolt", "damage": [5, 8], "per_level": 2 }
+    },
+    "arc-burst": {
+      "id": 71,
+      "name": "Arc Burst",
+      "note": "Staff, the chain's finisher: bursts around what it hits.",
+      "range": { "hostile": 3000 },
+      "projectile": "missile",
+      "effect": { "kind": "blast", "damage": [7, 10], "per_level": 2, "radius": 250, "knockback": 150 }
+    },
+    "repelling-bolt": {
+      "id": 72,
+      "name": "Repelling Bolt",
+      "note": "Staff, backing off: stops what follows and shoves it back.",
+      "range": { "hostile": 3000 },
+      "projectile": "missile",
+      "effect": { "kind": "bash", "stun_ms": 600, "lockout_ms": 1000, "knockback": 350 }
+    },
+    "flame-wave": {
+      "id": 73,
+      "name": "Flame Wave",
+      "note": "Staff, running forward: a short cone ahead.",
+      "range": "self",
+      "effect": { "kind": "cone", "damage": [6, 9], "per_level": 2, "range": 600, "half_angle": 30, "percent": 20, "duration_ms": 1500 }
+    },
+    "meteor": {
+      "id": 74,
+      "name": "Meteor",
+      "note": "Staff, in the air: a heavier bolt that bursts wide.",
+      "range": { "hostile": 3000 },
+      "projectile": "missile",
+      "effect": { "kind": "blast", "damage": [10, 14], "per_level": 3, "radius": 350, "knockback": 250 }
+    },
+    "fire-orb": {
+      "id": 75,
+      "name": "Fire Orb",
+      "note": "Staff, fully charged.",
+      "range": { "hostile": 3000 },
+      "projectile": "missile",
+      "effect": { "kind": "blast", "damage": [14, 20], "per_level": 3, "radius": 400, "knockback": 300 }
+    },
+    "whirlwind": {
+      "id": 76,
+      "name": "Whirlwind",
+      "note": "Sword, fully charged: carves through everything around the struck body.",
+      "range": "melee",
+      "effect": { "kind": "cleave", "extra": 8, "radius": 400 }
+    },
+    "shield-slam": {
+      "id": 77,
+      "name": "Shield Slam",
+      "note": "Shield Bash in an opening.",
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 3500, "lockout_ms": 4000, "knockback": 600 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
+    },
+    "earthsplitter": {
+      "id": 78,
+      "name": "Earthsplitter",
+      "note": "Heroic Strike in an opening: a line of force along the ground.",
+      "range": "self",
+      "effect": { "kind": "cone", "damage": [14, 20], "per_level": 3, "range": 800, "half_angle": 20, "percent": 30, "duration_ms": 2000 }
+    },
+    "pinning-shot": {
+      "id": 79,
+      "name": "Pinning Shot",
+      "note": "Concussive Shot in an opening: roots instead of slowing.",
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "root", "root_ms": 3000, "unbreakable_ms": 1000 }
+    },
+    "impaling-shot": {
+      "id": 80,
+      "name": "Impaling Shot",
+      "note": "The Ranger's payoff: harder on a slowed or rooted enemy.",
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "weapon-strike", "multiplier": [2, 1], "bonus": 8 },
+      "combos": [
+        { "name": "Pinned", "when": { "status": "snare" }, "damage_percent": 150 },
+        { "name": "Pinned", "when": { "status": "root" }, "damage_percent": 150 }
+      ]
+    },
+    "storm-shot": {
+      "id": 81,
+      "name": "Storm Shot",
+      "note": "Impaling Shot in an opening.",
+      "range": { "hostile": 3000 },
+      "projectile": "arrow",
+      "effect": { "kind": "weapon-strike", "multiplier": [3, 1], "bonus": 12 },
+      "combos": [
+        { "name": "Pinned", "when": { "status": "snare" }, "damage_percent": 150 },
+        { "name": "Pinned", "when": { "status": "root" }, "damage_percent": 150 }
+      ]
+    },
+    "firepot": {
+      "id": 82,
+      "name": "Firepot",
+      "note": "The Ranger's ground move: lobbed onto the ring, it bursts where it lands. Its cooldown here bounds the slot's.",
+      "cooldown_ms": 5000,
+      "range": { "hostile": 2500 },
+      "projectile": "flask",
+      "effect": { "kind": "blast", "damage": [10, 14], "per_level": 3, "radius": 400, "knockback": 250 }
+    },
+    "inferno": {
+      "id": 83,
+      "name": "Inferno",
+      "note": "Fire Blast in an opening.",
+      "range": { "hostile": 3000 },
+      "effect": { "kind": "blast", "damage": [18, 24], "per_level": 4, "radius": 650, "knockback": 700 },
+      "combos": [{ "name": "Shatter", "when": { "status": "chilled" }, "damage_percent": 160, "consume": true }]
+    },
+    "flamestrike": {
+      "id": 84,
+      "name": "Flamestrike",
+      "note": "The Arcanist's ground move: bursts on the ring at once. Its cooldown here bounds the slot's.",
+      "cooldown_ms": 5000,
+      "range": { "hostile": 2500 },
+      "effect": { "kind": "blast", "damage": [12, 16], "per_level": 3, "radius": 450, "knockback": 300 }
+    }
+  }
+}
