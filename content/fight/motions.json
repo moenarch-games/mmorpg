@@ -4,7 +4,7 @@
     "The fresh fighting rules' body (#1904): each weapon's stance and every motion, as poses of the fighter's one skeleton over time.",
     "The zone poses the skeleton from these alone. Its capsules are what an attack lands on, the weapon is fixed in its hand, a cut strikes what the weapon sweeps through, and a release leaves from the weapon. Nothing else is drawn in a fresh fight.",
     "Angles are whole degrees. main_arm and off_arm are [raise, out, bend, fold]: raise runs from hanging (0) through forward (90) to overhead (180); out swings the arm away from the body's middle; bend flexes the elbow upward; fold flexes it level across the body. weapon is [cock, fan] from the forearm's line. main_leg and off_leg are [swing, spread, knee]. twist and spin turn to the left. advance is hundredths of the body's height.",
-    "A key names only what it changes; the rest is the stance. A motion begins and ends in the stance. Times are milliseconds, rounded to 60 Hz ticks. First values, untuned."
+    "A key names only what it changes; the rest is the stance. A motion begins and ends in the stance. step_cm carries the body that far ahead between the motion's start and the end of its cut or its release, unless a body stands in the way. Times are milliseconds, rounded to 60 Hz ticks. First values, untuned."
   ],
   "stances": {
     "sword": {
@@ -30,6 +30,7 @@
     "sword-cut-1": {
       "note": "Forehand: from high behind the right shoulder, level through the front, down to the left.",
       "ms": 400,
+      "step_cm": 45,
       "cut": { "from_ms": 100, "to_ms": 190 },
       "keys": [
         { "at_ms": 100, "ease": "out", "pose": { "twist": -45, "lean": 0, "main_arm": [140, 60, 40, 0], "weapon": [20, 0] } },
@@ -40,6 +41,7 @@
     "sword-cut-2": {
       "note": "Backhand: from across the body on the left, through the front, out to the right.",
       "ms": 400,
+      "step_cm": 45,
       "cut": { "from_ms": 90, "to_ms": 185 },
       "keys": [
         { "at_ms": 90, "ease": "out", "pose": { "twist": 45, "main_arm": [70, -60, 30, 20], "weapon": [10, 0] } },
@@ -50,6 +52,7 @@
     "sword-chop": {
       "note": "The finisher: from behind the head straight down in front, with a step.",
       "ms": 540,
+      "step_cm": 80,
       "cut": { "from_ms": 150, "to_ms": 250 },
       "keys": [
         { "at_ms": 150, "ease": "out", "pose": { "lean": -10, "twist": -10, "main_arm": [170, 10, 50, 0], "weapon": [40, 0], "off_leg": [24, 6, 24] } },
@@ -60,6 +63,7 @@
     "sword-lunge": {
       "note": "While running: the hand pulls back, then the point drives ahead.",
       "ms": 420,
+      "step_cm": 160,
       "cut": { "from_ms": 80, "to_ms": 150 },
       "keys": [
         { "at_ms": 80, "ease": "out", "pose": { "twist": -30, "main_arm": [40, 20, 120, 0], "weapon": [-85, 0] } },
@@ -80,6 +84,7 @@
     "sword-heavy": {
       "note": "The charged cut: its first key is the pose a held charge winds up to; a wide level forehand.",
       "ms": 520,
+      "step_cm": 70,
       "cut": { "from_ms": 0, "to_ms": 120 },
       "keys": [
         { "at_ms": 0, "pose": { "twist": -70, "lean": 4, "main_arm": [85, 80, 30, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
@@ -101,6 +106,7 @@
     "sword-slam": {
       "note": "An overhead blow into the ground: what it looses leaves as the blade lands.",
       "ms": 560,
+      "step_cm": 60,
       "release_ms": 250,
       "keys": [
         { "at_ms": 150, "ease": "out", "pose": { "lean": -12, "main_arm": [172, 10, 55, 0], "weapon": [40, 0], "off_arm": [150, 20, 40, 0] } },
@@ -111,6 +117,7 @@
     "shield-bash": {
       "note": "The off arm drives the shield ahead; the arm itself strikes.",
       "ms": 380,
+      "step_cm": 130,
       "cut": { "from_ms": 70, "to_ms": 150, "with": "off-arm" },
       "keys": [
         { "at_ms": 70, "ease": "out", "pose": { "twist": 35, "lean": 0, "off_arm": [50, 0, 100, 40] } },

@@ -276,6 +276,9 @@ pub struct Motion {
     pub release: Option<u16>,
     /// Whether what is released leaves the main hand instead of the weapon: a throw.
     pub thrown: bool,
+    /// How far the body is carried ahead between the start and the end of the cut or the
+    /// release, in units, unless a body stands in the way.
+    pub step: i32,
 }
 
 impl Motion {
@@ -447,6 +450,7 @@ impl FightRules {
             }
             words.push(motion.release.map_or(0, |at| u64::from(at) + 1));
             words.push(u64::from(motion.thrown));
+            words.push(u64::from(motion.step.unsigned_abs()));
         }
         words.push(self.stances.len() as u64);
         for &(family, pose) in &self.stances {
@@ -669,6 +673,9 @@ struct MotionSource {
     _note: sources::Note,
     /// How long it runs (50–3000 ms).
     ms: u32,
+    /// How far the body is carried ahead up to the end of the cut or the release (0–300 cm).
+    #[serde(default)]
+    step_cm: u32,
     /// The span its limb strikes what it sweeps through.
     #[serde(default)]
     cut: Option<CutSource>,
@@ -958,6 +965,7 @@ fn parse_motion(name: &str, source: MotionSource) -> Result<Motion, String> {
         cut,
         release,
         thrown: source.release_from == ReleaseFrom::MainHand,
+        step: within(source.step_cm, [0, 300], "step_cm", "cm")? as i32,
     })
 }
 
