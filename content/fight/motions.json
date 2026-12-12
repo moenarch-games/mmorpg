@@ -572,6 +572,51 @@
         { "at_ms": 40, "pose": { "twist": 0, "lean": 8, "spin": 0, "main_arm": [80, 75, 0, 0], "weapon": [0, 0], "off_arm": [80, 75, 0, 0], "off_weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } },
         { "at_ms": 420, "pose": { "twist": 0, "lean": 8, "spin": 720, "main_arm": [80, 75, 0, 0], "weapon": [0, 0], "off_arm": [80, 75, 0, 0], "off_weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } }
       ]
+    },
+    "staff-butt": {
+      "note": "No shield to bash with: the staff is turned over and its butt end driven ahead from the hip.",
+      "ms": 400,
+      "step_cm": 100,
+      "cut": { "from_ms": 80, "to_ms": 160 },
+      "keys": [
+        { "at_ms": 80, "ease": "out", "pose": { "twist": -40, "main_arm": [20, 10, 60, 0], "weapon": [-150, 0] } },
+        { "at_ms": 160, "ease": "in", "pose": { "twist": 25, "lean": 14, "advance": 16, "main_arm": [75, -5, 5, 0], "weapon": [-170, 0] } },
+        { "at_ms": 230, "pose": { "twist": 25, "lean": 14, "advance": 16, "main_arm": [75, -5, 5, 0], "weapon": [-170, 0] } }
+      ]
+    },
+    "greatsword-pommel": {
+      "note": "No shield to bash with: the blade is held upright and the pommel punched ahead.",
+      "ms": 420,
+      "step_cm": 110,
+      "cut": { "from_ms": 90, "to_ms": 170 },
+      "keys": [
+        { "at_ms": 90, "ease": "out", "pose": { "twist": -35, "main_arm": [60, 20, 100, 0], "weapon": [20, 0] } },
+        { "at_ms": 170, "ease": "in", "pose": { "twist": 25, "lean": 16, "advance": 16, "main_arm": [85, 0, 10, 0], "weapon": [115, 0] } },
+        { "at_ms": 240, "pose": { "twist": 25, "lean": 16, "advance": 16, "main_arm": [85, 0, 10, 0], "weapon": [115, 0] } }
+      ]
+    },
+    "dagger-gouge": {
+      "note": "No shield to bash with: the off hand's blade is driven straight in from the hip.",
+      "ms": 300,
+      "step_cm": 110,
+      "cut": { "from_ms": 60, "to_ms": 130, "with": "off-weapon" },
+      "keys": [
+        { "at_ms": 60, "ease": "out", "pose": { "twist": 30, "off_arm": [30, 10, 90, 0], "off_weapon": [10, 0] } },
+        { "at_ms": 130, "ease": "in", "pose": { "twist": -30, "lean": 14, "advance": 14, "off_arm": [80, -5, 5, 0], "off_weapon": [5, 0] } },
+        { "at_ms": 190, "pose": { "twist": -30, "lean": 14, "advance": 14, "off_arm": [80, -5, 5, 0], "off_weapon": [5, 0] } }
+      ]
+    },
+    "axe-hook": {
+      "note": "No shield to bash with: the off hand's axe hooks in from the side and drags across.",
+      "ms": 380,
+      "step_cm": 100,
+      "cut": { "from_ms": 80, "to_ms": 170, "with": "off-weapon" },
+      "keys": [
+        { "at_ms": 80, "ease": "out", "pose": { "twist": 30, "off_arm": [90, 70, 20, 0], "off_weapon": [10, 0] } },
+        { "at_ms": 125, "pose": { "twist": 0, "lean": 12, "advance": 12, "off_arm": [82, 15, 15, 0], "off_weapon": [15, 0] } },
+        { "at_ms": 170, "pose": { "twist": -30, "lean": 12, "advance": 12, "off_arm": [80, -35, 40, 0], "off_weapon": [20, 0] } },
+        { "at_ms": 240, "pose": { "twist": -30, "lean": 12, "advance": 12, "off_arm": [80, -35, 40, 0], "off_weapon": [20, 0] } }
+      ]
     }
   }
 }

@@ -7,6 +7,10 @@
     { "motion": "greatsword-sweep-2", "strike": { "damage_percent": 150, "cleave": 5, "reaction": "stagger" }, "recovery_ms": 480 },
     { "motion": "greatsword-crush", "strike": { "damage_percent": 240, "cleave": 4, "reaction": "knockback", "throw_cm": 250 }, "recovery_ms": 680, "opens": true }
   ],
+  "slots": [
+    { "note": "What this weapon changes in its class's slots, in slot order. It carries no shield, so the bash is this weapon's own blow; the second slot's strike is this weapon's finisher.", "ability": "pommel-strike", "empowered": "pommel-smash", "motion": "greatsword-pommel" },
+    { "motion": "greatsword-crush" }
+  ],
   "running": { "motion": "greatsword-charge", "strike": { "damage_percent": 180, "cleave": 3, "reaction": "knockback", "throw_cm": 250 }, "recovery_ms": 520 },
   "airborne": { "motion": "greatsword-plunge", "strike": { "damage_percent": 200, "cleave": 4, "reaction": "stagger" }, "recovery_ms": 480 },
   "charged": [

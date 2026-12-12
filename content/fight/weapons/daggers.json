@@ -7,6 +7,10 @@
     { "motion": "dagger-slash", "strike": { "damage_percent": 55, "cleave": 2 }, "recovery_ms": 200 },
     { "motion": "dagger-cross", "strike": { "damage_percent": 95, "cleave": 2, "reaction": "stagger" }, "recovery_ms": 300, "opens": true }
   ],
+  "slots": [
+    { "note": "What this weapon changes in its class's slots, in slot order. It carries no shield, so the bash is this weapon's own blow; the second slot's strike is this weapon's finisher.", "ability": "gouge", "empowered": "cripple", "motion": "dagger-gouge" },
+    { "motion": "dagger-cross" }
+  ],
   "running": { "motion": "dagger-dash", "strike": { "damage_percent": 90, "cleave": 2 }, "recovery_ms": 260 },
   "airborne": { "motion": "dagger-dive", "strike": { "damage_percent": 100, "cleave": 2, "reaction": "stagger" }, "recovery_ms": 280 },
   "charged": [

@@ -7,6 +7,10 @@
     { "motion": "axe-chop-2", "strike": { "damage_percent": 90, "cleave": 2 }, "recovery_ms": 320 },
     { "motion": "axe-cleave", "strike": { "damage_percent": 180, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 460, "opens": true }
   ],
+  "slots": [
+    { "note": "What this weapon changes in its class's slots, in slot order. It carries no shield, so the bash is this weapon's own blow; the second slot's strike is this weapon's finisher.", "ability": "hook", "empowered": "rending-hook", "motion": "axe-hook" },
+    { "motion": "axe-cleave" }
+  ],
   "running": { "motion": "axe-rush", "strike": { "damage_percent": 130, "cleave": 3, "reaction": "knockback", "throw_cm": 150 }, "recovery_ms": 360 },
   "airborne": { "motion": "axe-drop", "strike": { "damage_percent": 160, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 360 },
   "charged": [
