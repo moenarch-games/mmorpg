@@ -1,5 +1,31 @@
 # Over-the-shoulder movement, focus and aiming
 
+> **Approved replacement (owner, 2026-12-12, [#1896](https://github.com/moenarch-games/mmorpg/issues/1896)).** The fighting system is being built fresh; see [Fresh fighting controls](#fresh-fighting-controls-1896). The new controls play in the combat sandbox first. The rest of this document describes what the world runs until the one switch of Atlas `5.2.i1896`.
+
+## Fresh fighting controls (#1896)
+
+Canonical decisions: Atlas `5.2.i1896` to `5.2.i1896-12`. Status: approved, not yet implemented; step 1 (the combat sandbox) is [#1897](https://github.com/moenarch-games/mmorpg/issues/1897).
+
+The shoulder camera and its centred reticle stay as they are. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
+
+| Input (default, rebindable) | Action |
+| --- | --- |
+| Left mouse | The weapon's basic chain; its last hit is a finisher. Attacking while running forward, backing off or in the air gives a different move. |
+| Right mouse | Hold to charge the weapon's charged move, release to strike. Cancels a ground placement being held. Later: block with a shield. |
+| Shift | Dodge roll, the only defence in the first step. |
+| Space | Jump. |
+| R, F, E, Q | The four class abilities, chosen from the class pool. Usable mid-chain. |
+| Escape | Game menu. |
+
+- **Aim help belongs to the move.** *Exact* lands where the reticle points. *Magnet* marks the enemy nearest the reticle, bends the shot a few degrees to meet it and leads its movement, then flies straight. *Sticky* picks within a wider cone and follows its unit; ally spells use it.
+- **Ground-placed moves** show a ring where the reticle meets the ground while the key is held and cast on release.
+- **Ally spells** go to the ally near the reticle, else to the caster. An ally selected by party frame or party key receives them wherever the caster looks, while in sight and range.
+- **Pace.** No cast bars and no global cooldown. Basic hits fill the class bar; class abilities spend it.
+- **Combos.** An ability cuts short a basic hit's recovery. A finisher or charged hit that lands opens a short window in which the ability slots glow and the next ability is its stronger version.
+- **Enemy attacks.** A creature's wind-up pose announces an ordinary blow. A shape on the ground appears only for heavy, area and unblockable attacks.
+
+Dropped: the held directional strike, the three-lane shield guard, random misses and crits on a landed hit, and blade and projectile clashes.
+
 **Status:** the #650 shoulder camera, focus tracking, automatic facing and strafing (#665) and the [#636](https://github.com/moenarch-games/mmorpg/issues/636) mouse owner (see [Owner decisions of 2026-11-08](#owner-decisions-of-2026-11-08)) are implemented in both clients, pending real-client acceptance, and so is temporary manual aiming [#649](https://github.com/moenarch-games/mmorpg/issues/649) for the Rogue's Blasting Bomb (see [Manual bomb aim](#manual-bomb-aim-649)). Radial wheels [#653](https://github.com/moenarch-games/mmorpg/issues/653) are implemented in both clients as an option, also pending acceptance (see [Radial wheels as delivered](#radial-wheels-as-delivered-653)). Canonical decisions: [Decision Atlas](decisions/atlas.md), entries `5.2.i650`, `5.2.i649`, `5.2.i649-2`, and `5.2.i649-3`.
 
 The first slice uses the existing camera and input bindings: mouse-look in free exploration (click the world to capture in browsers), left-click target switching, with no camera lock on a target and no Tab targeting since #1318 (#636; Escape is now the game menu). Native recaptures on clearing; browsers require a world click once Pointer Lock has been released. Touch drag and directional strike/guard input remain available. The radial wheels are off by default (Settings → Wheels).
