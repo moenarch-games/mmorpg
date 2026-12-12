@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>r077 · Wooded hills</title>
+  <style>
+    *{box-sizing:border-box}
+    body{margin:0;color:#24271e;background:#dadfd6;font:15px/1.45 system-ui,sans-serif}
+    canvas{display:block;width:100vw;height:100dvh;touch-action:none}
+    .panel{position:absolute;top:18px;left:18px;width:min(298px,calc(100vw - 36px));padding:20px 22px;max-height:calc(100dvh - 65px);overflow:auto;background:#faf8eff2;border:1px solid #c1c6b6;border-radius:6px;box-shadow:0 3px 22px #19271924}
+    h1{font:500 32px/1.05 Georgia,serif;margin:3px 0 10px}
+    .region{letter-spacing:.13em;text-transform:uppercase;font-size:11px;color:#51614e}
+    p{margin:0 0 14px}label{display:block;font-weight:600;margin:8px 0 4px}
+    select,button{width:100%;padding:8px;font:inherit;background:#fdfcf8;color:inherit;border:1px solid #acb2a1;border-radius:3px}
+    button{margin-top:7px;cursor:pointer}select:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #345941}
+    #tour-progress{margin-top:10px;font-size:13px}.walk-buttons{display:flex;gap:6px}.walk-buttons button{flex:1}#station{width:100%;accent-color:#345941}#mileage{float:right}
+    .conversation{border-top:1px solid #c1c6b6;margin-top:12px;padding-top:10px}
+    .conversation p{margin:5px 0}.conversation button,#travel{background:#304d3c;color:#fff}
+    .note{font-size:13px;font-weight:600;color:#40523c;margin:8px 0}.note:empty{display:none}
+    footer{position:absolute;bottom:14px;left:18px;background:#faf8efe8;border-radius:4px;padding:5px 10px;font-size:12px}
+    details{position:absolute;right:8px;bottom:8px;font-size:11px;color:#435040;background:#faf8efda;padding:3px}
+    pre{white-space:pre-wrap;max-width:min(420px,85vw);max-height:30vh;overflow:auto}
+    dialog{padding:10px;border:0;border-radius:4px;background:#faf8ef;color:#24271e}
+    dialog img{display:block;max-width:90vw;max-height:78dvh;object-fit:contain}
+    dialog img[hidden],#isolate-label[hidden]{display:none}dialog::backdrop{background:#233327aa}
+    #house-plan{width:min(590px,94vw);padding:16px}
+    #house-plan h2{margin:0 0 8px;font:500 24px Georgia,serif}
+    #house-plan-canvas{width:100%;height:auto;touch-action:auto}
+    #house-plan p{margin:8px 0;font-size:13px}
+    #sources{width:min(590px,94vw);padding:20px;max-height:85dvh;overflow:auto}
+    .workflow-link{display:block;color:#304d3c;margin:8px 0;text-align:center}
+    #sources h2{margin:0 0 12px;font:500 24px Georgia,serif}
+    #sources code{display:block;overflow-wrap:anywhere;font-size:12px}
+    #sources ul{padding-left:20px;max-height:22dvh;overflow:auto;overflow-wrap:anywhere;font-size:12px}
+    @media(max-width:550px){
+      .panel{inset:auto 8px 8px;width:auto;max-height:43dvh;padding:10px 12px}
+      .panel h1{font-size:24px}.panel p{font-size:13px;margin:6px 0}
+      footer{display:none}details{bottom:auto;top:8px}
+      .panel{max-height:48dvh;scrollbar-width:thin}
+    }
+    [data-embedded] .panel,[data-embedded] footer,[data-embedded] body>details{display:none}
+    @media(max-height:520px){.panel{padding:9px 14px}h1{font-size:22px}.region{display:none}}
+  </style>
+</head>
+<body>
+  <canvas aria-label="Three-dimensional town, hill and workings" id="view"></canvas>
+  <section class="panel" aria-labelledby="region-title">
+    <div class="region">r077 · Greyhaven border</div>
+    <h1 id="region-title">Wooded hills</h1>
+    <p id="status" role="status">Loading the landscape…</p>
+    <label for="viewpoint">Viewpoint</label>
+    <select disabled id="viewpoint"><option value="region">Whole region</option></select>
+    <label id="isolate-label" hidden><input type="checkbox" id="isolate-asset"> Isolate selected asset</label>
+    <button id="open-house-plan" type="button" hidden>Inspect house footprint</button>
+    <div id="shingle-controls" hidden>
+      <label for="shingle-variation">Shingle variation <output id="shingle-value" for="shingle-variation"></output></label>
+      <input id="shingle-variation" type="range" min="0" max="100" step="1">
+    </div>
+    <label for="altitude">Tour camera</label>
+    <select id="altitude"><option value="ground">Walking · 1.5 m/s</option><option value="raised">Raised view · 30 m/s</option></select>
+    <button disabled id="travel">Start guided walk</button>
+    <div hidden id="tour-progress">
+      <label for="station">Along route <output id="mileage" for="station"></output></label>
+      <input id="station" type="range" min="0" step="any" value="0" aria-label="Position along walking route">
+      <div class="walk-buttons"><button id="walk-back" type="button">← Back</button><button id="walk-forward" type="button">Forward →</button></div>
+    </div>
+    <section hidden class="conversation" id="conversation" aria-live="polite">
+      <strong id="speaker"></strong><p id="reply"></p><button id="action" hidden></button>
+    </section>
+    <p id="note" role="status" class="note"></p>
+    <!-- workflow link -->
+    <button id="save-camera" type="button">Copy camera link</button>
+    <output id="camera-feedback" class="note" aria-live="polite"></output>
+    <button id="open-map">Open regional map</button>
+    <button id="open-sources">Inspect published assets</button>
+    <button id="open-fit" hidden>Compare grid route and spline</button>
+  </section>
+  <dialog id="map" aria-label="Regional map">
+    <img src="MAP_IMAGE" alt="Relief, town, cave, summit, workplaces and routes through r077">
+    <img id="fit-image" hidden src="FIT_IMAGE" alt="Measured grid route and fitted spline at their widest separation">
+    <form method="dialog"><button>Close map</button></form>
+  </dialog>
+  <dialog id="house-plan" aria-labelledby="house-plan-title">
+    <h2 id="house-plan-title">House footprint</h2>
+    <canvas id="house-plan-canvas" width="900" height="590" aria-label="Building outline and approach from the road"></canvas>
+    <p id="house-plan-key"></p>
+    <form method="dialog"><button>Close footprint</button></form>
+  </dialog>
+  <dialog id="sources" aria-labelledby="sources-title">
+    <h2 id="sources-title">Published assets</h2>
+    <label for="source-choice">Asset or material</label>
+    <select id="source-choice"></select>
+    <p id="source-uses"></p>
+    <strong>Published file</strong><code id="source-path"></code>
+    <strong>Source SHA-256</strong><code id="source-digest"></code>
+    <strong>Referenced files</strong><ul id="source-resources"></ul>
+    <form method="dialog"><button>Close assets</button></form>
+  </dialog>
+  <footer>Drag to look around · scroll or pinch to zoom · use route controls to walk</footer>
+  <details><summary>Three.js license</summary><pre><!-- license --></pre></details>
+  <!-- application -->
+</body>
+</html>

@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["numpy>=2", "pillow>=10.1"]
+# dependencies = ["numpy>=2", "pillow>=10.1", "shapely>=2.1,<3", "trimesh>=4.12,<5"]
 # ///
 """Continent atlas: composes the editable layers in content/world/ into elevation, water,
 climate, biomes, natural regions, kingdom claims and roads, renders previews and checks
@@ -70,7 +70,9 @@ MAP_BUNDLE = EXPORT / "world-map.json"
 
 
 def source_files():
-    return [p for p in sorted(WORLD.rglob("*.json")) if EXPORT not in p.parents]
+    # Recipe/editor documents describe consumers of the Atlas, not geography inputs.
+    authoring = WORLD / "authoring"
+    return [p for p in sorted(WORLD.rglob("*.json")) if EXPORT not in p.parents and authoring not in p.parents]
 
 
 def source_digest() -> str:
@@ -2156,6 +2158,91 @@ def main() -> int:
         s.add_argument("--out", default=str(OUT))
         s.add_argument("--previews", default=None, help="also write compact previews here, e.g. docs/images/world")
         s.add_argument("--checks", action="store_true", help="run the consistency checks during build")
+    from r077_parameters import (
+        DEFAULT_HAYSTACKS, DEFAULT_MEADOW_BUDGET, DEFAULT_MEADOW_SIZE, DEFAULT_MOWN_PERCENT, DEFAULT_RELIEF_AMPLITUDE,
+        GARDEN_BED_COUNTS, HAYSTACK_COUNTS, hamlet_size, hay_meadow_size_argument, meadow_budget,
+        DEFAULT_LONGHOUSE_LENGTH, LONGHOUSE_LENGTHS,
+        broadleaf_detail_budget, conifer_detail_budget, forest_floor_budget, old_growth_detail_reach, percentage, quarry_cut_depth,
+        relief_amplitude,
+        settlement_tree_budget, shoreline_trim, shrub_budget, water_bed_depth, woodland_density,
+    )
+
+    from r077_house import HOUSE_ATTACHMENTS
+    from r077_settlement_props import WORKROOM_USES
+
+    s = sub.add_parser("r077-candidate", help="build the wooded quarry district as an offline review scene")
+    worker = sub.add_parser("r077-workflow-worker", help="serve the local r077 workflow over JSON lines")
+    for parser in (s, worker):
+        parser.add_argument("--out", default=str(OUT / "r077"))
+        parser.add_argument("--public", type=Path, default=REPO / "web/public", help="fetched game model bundles")
+        parser.add_argument("--asset-tooling", type=Path, default=REPO.parent / "asset-tooling",
+                            help="Asset Tooling checkout with its installed Bun dependencies")
+    s.add_argument("--seed", type=int, default=77, help="placement seed for workings, tracks and local relief variation")
+    s.add_argument("--vegetation-seed", type=int, default=733177, help="independent scene dressing seed")
+    s.add_argument("--relief-amplitude", type=relief_amplitude, default=DEFAULT_RELIEF_AMPLITUDE,
+                   help="scale regional height changes (0 restores the pre-relief surface, default %(default)s)")
+    s.add_argument("--quarry-cut-depth", type=quarry_cut_depth, default=0.0,
+                   help="maximum additional quarry excavation in metres (0–6)")
+    s.add_argument("--water-bed-depth", type=water_bed_depth, default=0.0,
+                   help="maximum review water bed depth in metres (0–3)")
+    s.add_argument("--shoreline-trim", type=shoreline_trim, default=0.0,
+                   help="round survey shoreline corners with quadratic curves of up to this many metres (0–10)")
+    s.add_argument("--house-form", choices=("mixed", "cottage", "longhouse", "gabled"), default="mixed")
+    s.add_argument("--longhouse-length", choices=LONGHOUSE_LENGTHS, default=DEFAULT_LONGHOUSE_LENGTH,
+                   help="nominal wall length of each longhouse, including in mixed hamlets")
+    s.add_argument("--house-floor", choices=("earth", "planks"), default="earth")
+    s.add_argument("--house-foundation", choices=("stock", "stepped"), default="stock")
+    s.add_argument("--furnish-houses", action="store_true", help="fit the rebuilt cottage furniture to planked houses")
+    s.add_argument("--house-hearth", action="store_true", help="fit the cooking hearth against the chimney gable of furnished houses")
+    s.add_argument("--furniture-seed", type=int, default=0, help="override furniture placement seed; zero uses house seed")
+    s.add_argument("--house-entry", choices=("family", "flush", "recessed"), default="flush")
+    s.add_argument("--house-attachment", choices=HOUSE_ATTACHMENTS, default="none")
+    s.add_argument("--workroom-use", choices=WORKROOM_USES, default="empty", help="fit a working loom and spinning wheel in an enclosed side room")
+    s.add_argument("--house-roof", choices=("family", "shingle", "slate"), default="family")
+    s.add_argument("--house-seed", type=int, default=1402, help="seed for modular house forms and openings")
+    s.add_argument("--grown-trees", action="store_true", help="use oak and beech from the staged Greyhaven trees kit")
+    s.add_argument("--kitchen-garden", action="store_true", help="fit one house's fenced kitchen garden beside the hamlet")
+    s.add_argument("--garden-beds", type=int, choices=GARDEN_BED_COUNTS, default=4, help="published planted beds in the kitchen garden")
+    s.add_argument("--hay-meadow", action=argparse.BooleanOptionalAction, default=False, help="fit a working hay meadow beside a track")
+    s.add_argument("--haystacks", type=int, choices=HAYSTACK_COUNTS, default=DEFAULT_HAYSTACKS, help="number of haystacks in the fitted field")
+    s.add_argument("--meadow-size", type=hay_meadow_size_argument, default=DEFAULT_MEADOW_SIZE, help="scale both field dimensions (0.8–1.4)")
+    s.add_argument("--mown-percent", type=percentage, default=DEFAULT_MOWN_PERCENT, help="percent of the meadow to mow (0–100)")
+    s.add_argument("--hamlet-size", type=hamlet_size, default=0, help="additional roadside houses (0–3), with working outbuildings")
+    s.add_argument("--fenced-yards", action=argparse.BooleanOptionalAction, default=True, help="fit fences around the hamlet houses")
+    s.add_argument("--include-tower", action=argparse.BooleanOptionalAction, default=True, help="add the quarry lookout")
+    s.add_argument("--include-hut", action=argparse.BooleanOptionalAction, default=True, help="add the working hut")
+    s.add_argument("--woodland-density", type=woodland_density, default=100, help="canopy density percentage (0–150, 100 keeps the original population)")
+    s.add_argument("--stand-variation", type=percentage, default=0,
+                   help="variation in mixed woodland size and canopy openings (0–100)")
+    s.add_argument("--alder-cover", type=percentage, default=0,
+                   help="share of safe wet woodland bank stems to fit as alders (0–100)")
+    s.add_argument("--grown-shrubs", action="store_true", help="use shrubs from the staged woodland bushes kit")
+    s.add_argument("--settlement-tree-budget", type=settlement_tree_budget, default=0,
+                   help="maximum additional grown broadleaves per occupied place with --grown-trees (0–16)")
+    s.add_argument("--shrub-budget", type=shrub_budget, default=0, help="maximum additional woodland-edge bushes (0–400)")
+    s.add_argument("--streamside-shrub-share", type=percentage, default=0,
+                   help="share of generated shrubs to fit on dry banks near alders (0–100)")
+    s.add_argument("--conifer-share", type=percentage, default=25, help="conifer percentage threshold in mixed woodland")
+    s.add_argument("--conifer-detail-budget", type=conifer_detail_budget, default=0,
+                   help="maximum existing stems to dress with the staged Greyhaven pines kit (0–64)")
+    s.add_argument("--broadleaf-detail-budget", type=broadleaf_detail_budget, default=0,
+                   help="maximum existing route stems to upgrade to grown oak or beech (0–192)")
+    s.add_argument("--grown-woodland-cover", type=percentage, default=0,
+                   help="Upgrade existing ordinary broadleaf stems with grown oaks and beeches where their crowns fit (0–100 percent).")
+    s.add_argument("--old-growth-detail-reach", type=old_growth_detail_reach, default=0,
+                   help="reach in metres for leafy old-growth crowns around routes (0–1000)")
+    s.add_argument("--fern-density", type=percentage, default=100, help="percentage of fern patches to keep")
+    s.add_argument("--forest-floor-budget", type=forest_floor_budget, default=0,
+                   help="maximum habitat-fitted forest-floor pieces from the staged kit (0–2400)")
+    s.add_argument("--grass-density", type=float, default=1.0, help="relative verge density (0–2), within the meadow budget")
+    s.add_argument("--grass-mix", choices=["habitat", "short", "tall", "dry", "clumps"], default="habitat")
+    s.add_argument("--flowers-enabled", action=argparse.BooleanOptionalAction, default=True, help="include flowers at suitable sites")
+    s.add_argument("--grass-patch-scale", type=float, default=1.0, help="scale meadow patches (0.5–1.5)")
+    s.add_argument("--woodland-grass-cover", type=percentage, default=0, help="woodland grass along trails (0–100)")
+    s.add_argument("--hillside-grass-cover", type=percentage, default=0, help="grass in open woodland beyond the trails (0–100)")
+    s.add_argument("--ground-ecology", type=percentage, default=0, help="woodland litter and grassy openings fit to canopy and terrain (0–100)")
+    s.add_argument("--meadow-budget", type=meadow_budget, default=DEFAULT_MEADOW_BUDGET,
+                   help="maximum published meadow patches on verges (default %(default)s)")
     sub.add_parser("seed-regions")
     sub.add_parser("format")
     sub.add_parser("sync", help="bring borders.json in step with hand edits of borders or seeds")
@@ -2169,6 +2256,12 @@ def main() -> int:
     s = sub.add_parser("borders", help="trace borders.json from the region seeds (once)")
     s.add_argument("--replace", action="store_true", help="retrace an existing borders.json")
     args = p.parse_args()
+    if args.cmd == "r077-workflow-worker":
+        from r077_workflow_worker import run_worker
+        return run_worker(args)
+    if args.cmd == "r077-candidate":
+        from r077_candidate import build_candidate
+        return build_candidate(args)
     if args.cmd == "seed-regions":
         return cmd_seed_regions(args)
     if args.cmd == "borders":
