@@ -813,6 +813,37 @@ impl PlacedHurt {
         placed
     }
 
+    /// A body of `volumes` already placed in the world, in their order (mmorpg#1904): a body
+    /// whose pose its own skeleton gives. At most [`MAX_VOLUMES`] are kept; a radius is at least
+    /// one unit.
+    #[must_use]
+    pub fn from_volumes(volumes: impl IntoIterator<Item = PlacedVolume>) -> Self {
+        let mut placed = Self::default();
+        let mut span = [i32::MAX, i32::MIN];
+        for (index, volume) in volumes.into_iter().take(MAX_VOLUMES).enumerate() {
+            let capsule = Capsule {
+                ends: volume.capsule.ends,
+                radius: volume.capsule.radius.max(1),
+            };
+            for end in capsule.ends {
+                span = [
+                    span[0].min(end[1] - capsule.radius),
+                    span[1].max(end[1] + capsule.radius),
+                ];
+            }
+            placed.volumes[index] = capsule;
+            placed.parts[index] = volume.part;
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                placed.len = index as u8 + 1;
+            }
+        }
+        if placed.len > 0 {
+            placed.span = span;
+        }
+        placed
+    }
+
     /// Its volumes, with their parts.
     pub fn volumes(&self) -> impl Iterator<Item = PlacedVolume> + '_ {
         self.volumes[..usize::from(self.len)]

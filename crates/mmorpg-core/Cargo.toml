@@ -10,6 +10,8 @@ publish.workspace = true
 sim-foundation.workspace = true
 sim-movement.workspace = true
 sim-combat.workspace = true
+# The fresh fight rules of one fighter (#1904); `src/fight.rs` is the one adapter onto them.
+sim-fight.workspace = true
 strum.workspace = true
 libm.workspace = true
 rapier3d = { workspace = true, optional = true }

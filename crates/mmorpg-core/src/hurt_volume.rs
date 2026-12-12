@@ -746,6 +746,16 @@ impl ZoneSimulation {
         let (half, top) = (body.half_extents(), i32::from(body.trim().top));
         let plan = self.body_plan(unit);
         let bound = match plan {
+            // A fresh fighter's skeleton (#1904) reaches wherever its motions put it: at most a
+            // body's height from its feet's axis.
+            Some((_, height, _)) if self.fights_fresh(unit) => {
+                let feet = hurt::feet_below(centre, half.y);
+                HurtBound {
+                    axis: [feet.x, feet.z],
+                    radius: height,
+                    span: [feet.y - height / 2, feet.y + 2 * height],
+                }
+            }
             Some((plan, height, _)) => {
                 HurtBound::of_plan(plan, hurt::feet_below(centre, half.y), height)
             }
@@ -771,6 +781,37 @@ impl ZoneSimulation {
             ..
         } = *frame;
         self.hurt_counters.bodies.fetch_add(1, Ordering::Relaxed);
+        // The one switch (#1904): a fighter under the fresh rules has no measured pose. Its
+        // hurt volumes are the capsules of its own skeleton, the same its blade is drawn from,
+        // for every attack that asks: a creature's blow, a shot, another fighter's cut.
+        #[allow(clippy::cast_precision_loss)]
+        let at = [centre.x as f32, centre.y as f32, centre.z as f32];
+        if let Some(capsules) = self.fight_capsules(unit, at) {
+            #[allow(clippy::cast_possible_truncation)]
+            let whole = |point: [f32; 3]| point.map(|axis| libm::roundf(axis) as i32);
+            let placed =
+                PlacedHurt::from_volumes(capsules.iter().zip(sim_fight::figure::BONE_PARTS).map(
+                    |(capsule, part)| hurt::PlacedVolume {
+                        part: match part {
+                            sim_fight::figure::Part::Head => hurt::BodyPart::Head,
+                            sim_fight::figure::Part::Torso => hurt::BodyPart::Torso,
+                            sim_fight::figure::Part::Arm => hurt::BodyPart::Arm,
+                            sim_fight::figure::Part::Leg => hurt::BodyPart::Leg,
+                        },
+                        capsule: hurt::Capsule {
+                            ends: [whole(capsule.a), whole(capsule.b)],
+                            #[allow(clippy::cast_possible_truncation)]
+                            radius: libm::roundf(capsule.r) as i32,
+                        },
+                    },
+                ));
+            debug_assert!(
+                frame.bound.encloses(&placed),
+                "{unit:?}'s skeleton leaves its bound (#1904): {:?}",
+                frame.bound
+            );
+            return placed;
+        }
         let Some((plan, height, facing)) = frame.plan else {
             return box_hurt(centre, half);
         };

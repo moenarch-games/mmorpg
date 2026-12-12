@@ -167,10 +167,7 @@ pub use content::combat_feel::{
     CombatFeel, CombatRules, HitFeedback, combat as combat_feel, parse_combat_feel,
 };
 pub use content::feel::{CameraFeel, MovementFeel, movement as movement_feel, parse_movement_feel};
-pub use content::fight::{
-    AimHelp, ClassRules, FightRules, Move as FightMove, RangedMoves, SLOTS as FIGHT_SLOTS,
-    Slot as FightSlot, WeaponRules, rules as fight_rules,
-};
+pub use content::fight::{FightKit, FightRules, SLOTS as FIGHT_SLOTS, rules as fight_rules};
 pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
 pub use content::greyhaven_vale::economy::{
     fenford_trader_stock, loot_table, smith_stock, starter_vendor_stock,
@@ -256,8 +253,8 @@ pub use evidence::{
     MAX_EVIDENCE_REACH_UNITS,
 };
 pub use fight::{
-    FightAim, FightAimPreview, FightInput, FightSlotView, FightState, FightView, MAX_AIM_PITCH,
-    MAX_CHARGE_TICKS,
+    FightAim, FightAimPreview, FightInput, FightSkeleton, FightSlotView, FightState, FightView,
+    MAX_AIM_PITCH,
 };
 pub use finds::{
     ItemFind, ItemQuality, ItemTrait, NamedWeapon, STANDARD_FIND_WEIGHT, find_text, item_find,
@@ -400,6 +397,9 @@ pub use sim_combat::melee::{
 pub use sim_combat::reaction::HitReaction;
 pub use sim_combat::trace;
 pub use sim_combat::unit;
+/// The fresh fight rules of one fighter (#1904), whose types a [`FightState`], a
+/// [`FightSkeleton`] and a [`FightKit`] are made of.
+pub use sim_fight;
 pub use sim_foundation::{
     PlayerId, TICK_HZ, ZoneError, ZoneId, long_ticks_from_ms, physics, reach, rng,
     subunits_per_tick, subunits_per_tick_squared, ticks_from_ms, trig, units_per_tick,
@@ -527,10 +527,12 @@ pub enum ZoneCommand {
     /// the slash aims that high or low within `trace`'s bounds; `None` (bots, scripts) aims
     /// it at each body it meets (#1315).
     Swing { facing: u16, aim: Option<i16> },
-    /// One fighting input under the fresh rules (#1896, Atlas 5.2.i1896): the basic attack, the
-    /// charge held, released or dropped, or a class ability slot, along `aim`, where the
-    /// reticle points as seen from the fighter. No unit is named: the zone resolves what the
-    /// move reaches. Only a zone whose content binds the fresh rules answers it.
+    /// One fighting input under the fresh rules (#1896, #1904, Atlas 5.2.i1896): an edge of the
+    /// basic attack, the charge or a class slot, or a fight weapon taken in hand, along `aim`,
+    /// where the reticle points as seen from the fighter. No unit is named: the fighter's own
+    /// rules decide what the press begins and the zone resolves what the move reaches. Only a
+    /// zone whose content binds the fresh rules answers it, and such a zone refuses the
+    /// earlier combat's commands.
     Fight { input: FightInput, aim: FightAim },
     /// Returns a dead player to the graveyard with half health.
     ReleaseSpirit,

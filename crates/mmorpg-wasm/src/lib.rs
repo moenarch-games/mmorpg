@@ -814,8 +814,9 @@ impl LocalZone {
                 "charge": view.charge,
                 "tiers": view.tiers.iter().map(|&(hold, ability)| serde_json::json!({
                     "hold": hold,
-                    "ability": ability.get(),
-                    "name": name(ability),
+                    // A weapon's own blow names no ability (#1904).
+                    "ability": ability.map(mmorpg_core::AbilityId::get),
+                    "name": ability.and_then(name),
                 })).collect::<Vec<_>>(),
                 "opening": view.opening,
                 "openingTotal": view.opening_total,

@@ -72,6 +72,11 @@ pub struct Fight {
     /// keeps the rules the world plays by.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
+    /// The fight weapon the trainee takes in hand under the fresh rules (#1904): one of the
+    /// rule files' names (`sword`, `bow`, `staff`, `wand`, `daggers`, `greatsword`, `axes`).
+    /// Absent keeps the one its main hand or its class gives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon: Option<String>,
 }
 
 impl Fight {
@@ -85,6 +90,14 @@ impl Fight {
 
     pub fn check(&self) -> Result<(), String> {
         self.content().map_err(|error| error.to_string())?;
+        if let Some(weapon) = &self.weapon {
+            if !self.fresh {
+                return Err("only a fight by the fresh rules names a fight weapon".to_owned());
+            }
+            if mmorpg_core::fight_rules().weapon_index(weapon).is_none() {
+                return Err(format!("{weapon:?} names no fight weapon"));
+            }
+        }
         if let Some(partner) = &self.partner {
             partner_setup(partner)?;
             // It must stand where it can reach the trainee, as the opponents must (#1794).
@@ -115,6 +128,18 @@ impl Fight {
         &self,
     ) -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, mmorpg_core::ZoneError> {
         sandbox::content_with(&self.opponents(), self.fresh)
+    }
+
+    /// Gives the trainee `player` the fight weapon this fight names (#1904), if it names one:
+    /// the host calls it as the trainee enters or the fight starts again, before the fight's
+    /// first snapshot.
+    pub fn arm(&self, zone: &mut ZoneSimulation, player: u32) -> Result<(), LocalZoneError> {
+        match &self.weapon {
+            Some(weapon) => zone
+                .set_fight_weapon(player, weapon)
+                .map_err(LocalZoneError::Zone),
+            None => Ok(()),
+        }
     }
 
     /// A fresh sandbox zone of this fight, its opponents standing, from `seed`.

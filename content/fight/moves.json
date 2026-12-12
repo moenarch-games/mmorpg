@@ -162,6 +162,62 @@
       "cooldown_ms": 5000,
       "range": { "hostile": 2500 },
       "effect": { "kind": "blast", "damage": [12, 16], "per_level": 3, "radius": 450, "knockback": 300 }
+    },
+    "pole-jab": {
+      "id": 85,
+      "name": "Pole Jab",
+      "note": "Staff, the first slot: a weapon without a shield bashes with what it has (#1904). Shield Bash's blow with the staff's butt end.",
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 300 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
+    },
+    "pole-slam": {
+      "id": 86,
+      "name": "Pole Slam",
+      "note": "Pole Jab in an opening: Shield Slam's blow.",
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 3500, "lockout_ms": 4000, "knockback": 600 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
+    },
+    "pommel-strike": {
+      "id": 87,
+      "name": "Pommel Strike",
+      "note": "Two-handed sword, the first slot: Shield Bash's blow with the pommel.",
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 300 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
+    },
+    "pommel-smash": {
+      "id": 88,
+      "name": "Pommel Smash",
+      "note": "Pommel Strike in an opening: Shield Slam's blow.",
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 3500, "lockout_ms": 4000, "knockback": 600 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
+    },
+    "cripple": {
+      "id": 89,
+      "name": "Cripple",
+      "note": "Daggers, the first slot in an opening: Shield Slam's blow with the off hand's blade. The plain version is the Rogue's Gouge.",
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 3500, "lockout_ms": 4000, "knockback": 600 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
+    },
+    "hook": {
+      "id": 90,
+      "name": "Hook",
+      "note": "Axes, the first slot: Shield Bash's blow with the off hand's axe.",
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 300 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
+    },
+    "rending-hook": {
+      "id": 91,
+      "name": "Rending Hook",
+      "note": "Hook in an opening: Shield Slam's blow.",
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 3500, "lockout_ms": 4000, "knockback": 600 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
     }
   }
 }

@@ -14,6 +14,7 @@ use mmorpg_core::{
 
 use crate::ProtocolError;
 use crate::codec::Codec;
+use crate::fighters::{decode_fights, encode_fights, skip_fight_pacing};
 use crate::inventory::{decode_equipment, decode_inventory, encode_equipment, encode_inventory};
 use crate::wire::{
     CANONICAL_SNAPSHOT_SCOPE, decode_entity_ref, decode_optional_yaw, decode_u8_count,
@@ -151,7 +152,7 @@ pub fn encode_canonical_snapshot(
     encode_tails(&mut payload, &snapshot.players)?;
     encode_footings(&mut payload, &snapshot.players)?;
     encode_winded(&mut payload, &snapshot.creatures)?;
-    encode_fights(&mut payload, &snapshot.players)?;
+    encode_fights(&mut payload, &snapshot.players, &snapshot.projectiles)?;
     Ok(payload)
 }
 
@@ -204,72 +205,6 @@ fn decode_winded(
             return Err(ProtocolError::new("malformed winded creature"));
         }
         creature.winded = ticks;
-    }
-    Ok(())
-}
-
-/// The fighters whose pacing under the fresh rules runs (#1896): a count (`u16`, at most one per
-/// player), then per fighter in player order its ID (`u32`), the ticks of recovery, lock, chain
-/// window, held charge and opening left (`u16` each) and the chain's next move (`u8`). A quiet
-/// fighter is not written.
-fn encode_fights(
-    payload: &mut Vec<u8>,
-    players: &[mmorpg_core::CanonicalPlayerSnapshot],
-) -> Result<(), ProtocolError> {
-    let fights: Vec<_> = players
-        .iter()
-        .filter(|player| !player.combat.fight.is_quiet())
-        .map(|player| (player.player_id, player.combat.fight))
-        .collect();
-    payload.extend_from_slice(
-        &encode_u16_count(fights.len(), MAX_PLAYERS_PER_ZONE, "too many fighters")?.to_be_bytes(),
-    );
-    for (player_id, fight) in fights {
-        payload.extend_from_slice(&player_id.to_be_bytes());
-        for ticks in [
-            fight.recovery,
-            fight.lock,
-            fight.chain_window,
-            fight.charge,
-            fight.opening,
-        ] {
-            payload.extend_from_slice(&ticks.to_be_bytes());
-        }
-        payload.push(fight.chain);
-    }
-    Ok(())
-}
-
-/// The fighters [`encode_fights`] wrote, onto their players.
-fn decode_fights(
-    payload: &[u8],
-    offset: &mut usize,
-    players: &mut [mmorpg_core::CanonicalPlayerSnapshot],
-) -> Result<(), ProtocolError> {
-    let count = decode_u16_count(payload, offset, MAX_PLAYERS_PER_ZONE, "too many fighters")?;
-    for _ in 0..count {
-        let player_id = u32::from_be_bytes(take(payload, offset)?);
-        let mut ticks = [0_u16; 5];
-        for value in &mut ticks {
-            *value = u16::from_be_bytes(take(payload, offset)?);
-        }
-        let [recovery, lock, chain_window, charge, opening] = ticks;
-        let fight = mmorpg_core::FightState {
-            recovery,
-            lock,
-            chain: read_u8(payload, offset)?,
-            chain_window,
-            charge,
-            opening,
-        };
-        let player = players
-            .iter_mut()
-            .find(|player| player.player_id == player_id)
-            .ok_or_else(|| ProtocolError::new("a fight names no player"))?;
-        if !player.combat.fight.is_quiet() || fight.is_quiet() || !fight.is_valid() {
-            return Err(ProtocolError::new("malformed fighter"));
-        }
-        player.combat.fight = fight;
     }
     Ok(())
 }
@@ -1653,6 +1588,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreFooting
@@ -1689,6 +1625,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreFooting
@@ -2282,6 +2219,7 @@ pub(crate) fn decode_canonical_in(
     let vendor_sales_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreFooting
@@ -2293,6 +2231,7 @@ pub(crate) fn decode_canonical_in(
     let reactions_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreFooting
@@ -2302,6 +2241,7 @@ pub(crate) fn decode_canonical_in(
     let tails_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
             | crate::upgrade::Layout::PreFooting
@@ -2310,16 +2250,21 @@ pub(crate) fn decode_canonical_in(
     let footings_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
     );
     // Winded creatures (#1770) close the snapshots since them.
     let winded_written = matches!(
         layout,
-        crate::upgrade::Layout::Current | crate::upgrade::Layout::PreFight
+        crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreSkeleton
+            | crate::upgrade::Layout::PreFight
     );
-    // Fighters' pacing (#1896) closes a current snapshot alone.
+    // Fighters (#1904) close a current snapshot; the release before it closed with the pacing
+    // of its first fresh rules (#1896), which no fighter plays by any more.
     let fights_written = layout == crate::upgrade::Layout::Current;
+    let pacing_written = layout == crate::upgrade::Layout::PreSkeleton;
     // The header names the release that wrote the bytes; the body reads as its shape.
     let layout = layout.decodes_as();
     let content_revision = u64::from_be_bytes(take(payload, &mut offset)?);
@@ -2355,7 +2300,7 @@ pub(crate) fn decode_canonical_in(
         )?);
     }
     let doors = decode_canonical_doors(payload, &mut offset)?;
-    let (next_projectile, projectiles) = decode_projectiles(payload, &mut offset)?;
+    let (next_projectile, mut projectiles) = decode_projectiles(payload, &mut offset)?;
     let forced = decode_forced(payload, &mut offset, layout)?;
     let (next_debris, debris) = decode_debris(payload, &mut offset)?;
     let boulders = decode_boulders(payload, &mut offset)?;
@@ -2400,7 +2345,10 @@ pub(crate) fn decode_canonical_in(
         decode_winded(payload, &mut offset, &mut creatures)?;
     }
     if fights_written {
-        decode_fights(payload, &mut offset, &mut players)?;
+        decode_fights(payload, &mut offset, &mut players, &mut projectiles)?;
+    }
+    if pacing_written {
+        skip_fight_pacing(payload, &mut offset, &players)?;
     }
     ensure_fully_consumed(payload, offset)?;
     Ok(CanonicalZoneSnapshot {
@@ -3580,6 +3528,8 @@ fn decode_projectiles(
             age,
             struck,
             bounces,
+            // A fresh fighter's shots get their tokens from the closing fighters (#1904).
+            token: 0,
         });
     }
     Ok((next, projectiles))

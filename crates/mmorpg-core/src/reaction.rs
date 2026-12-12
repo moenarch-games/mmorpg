@@ -66,6 +66,10 @@ impl ZoneSimulation {
     /// strike from its press through its recovery, a timed swing or a creature's attack.
     fn acting(&self, unit: EntityRef) -> bool {
         match unit {
+            // A fresh fighter (#1904) is in what its own fighter says it is in.
+            EntityRef::Player(id) if self.fights_fresh(unit) => {
+                self.fight_acting(id).unwrap_or(false)
+            }
             EntityRef::Player(id) => {
                 matches!(
                     self.action_track(unit),
@@ -92,6 +96,9 @@ impl ZoneSimulation {
     /// strike's recovery after an interrupted strike does not count.
     fn busy(&self, unit: EntityRef) -> bool {
         match unit {
+            EntityRef::Player(id) if self.fights_fresh(unit) => {
+                self.fight_acting(id).unwrap_or(false)
+            }
             EntityRef::Player(id) => self.players.get(&id).is_some_and(|player| {
                 player.roll.rolling().is_some()
                     || player.swing.is_some()
@@ -144,11 +151,18 @@ impl ZoneSimulation {
     fn interrupt_actions(&mut self, unit: EntityRef, by: Option<EntityRef>) {
         self.interrupt_cast(unit, by, None);
         match unit {
-            EntityRef::Player(id) => self.update_player(id, |player| {
-                player.swing = None;
-                player.melee.pending = None;
-                player.swing_queued = false;
-            }),
+            EntityRef::Player(id) => {
+                let fresh = self.fights_fresh(unit);
+                self.update_player(id, |player| {
+                    player.swing = None;
+                    player.melee.pending = None;
+                    player.swing_queued = false;
+                    // A fresh fighter's move, charge and waiting press end with it (#1904).
+                    if fresh {
+                        player.fight.fighter.on_stunned();
+                    }
+                });
+            }
             EntityRef::Creature(id) => {
                 if let Some(creature) = self.creatures.get_mut(&id) {
                     creature.attack = None;

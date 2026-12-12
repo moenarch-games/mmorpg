@@ -885,6 +885,16 @@ impl Fighter {
         self.queued = None;
     }
 
+    /// The player calls off what it holds: the charge, a placed slot's ring and the charge's
+    /// release still waiting. A move in progress goes on.
+    pub fn cancel(&mut self) {
+        self.charge = 0;
+        self.ring = None;
+        if self.queued == Some(Queued::Release) {
+            self.queued = None;
+        }
+    }
+
     /// The fighter died: it drops what it did and falls.
     pub fn on_death(&mut self) {
         self.alive = false;

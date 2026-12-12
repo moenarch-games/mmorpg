@@ -136,7 +136,9 @@ pub struct Kit {
     /// The pose the fighter rests in.
     pub stance: Channels,
     pub weapon: Weapon,
-    pub slots: [Slot; SLOTS],
+    /// The class's slots, in input order: [`SLOTS`] of them, or none for a kit without a
+    /// class.
+    pub slots: Vec<Slot>,
     pub tuning: Tuning,
     /// How near an enemy must be for the basic chain to land: the weapon's range when it is
     /// ranged, else the shortest reach of its chain, in metres.
@@ -374,7 +376,33 @@ impl Rules {
             class_name: class.to_owned(),
             stance: self.stances[weapon],
             weapon: arms,
-            slots: [slot(0)?, slot(1)?, slot(2)?, slot(3)?],
+            slots: vec![slot(0)?, slot(1)?, slot(2)?, slot(3)?],
+            tuning: self.tuning,
+            reach: 0.0,
+        };
+        measure(&mut kit);
+        Ok(kit)
+    }
+
+    /// The kit of the weapon `weapon` in the hands of a fighter without a class: the weapon's
+    /// own moves and no slots.
+    ///
+    /// # Errors
+    ///
+    /// When no such weapon is written.
+    pub fn unclassed_kit(&self, weapon: &str, shield: bool) -> Result<Kit, String> {
+        let (arms, _) = self
+            .weapons
+            .get(weapon)
+            .ok_or_else(|| format!("{weapon:?} names no weapon"))?;
+        let mut arms = arms.clone();
+        arms.gear.shield = shield;
+        let mut kit = Kit {
+            weapon_name: weapon.to_owned(),
+            class_name: String::new(),
+            stance: self.stances[weapon],
+            weapon: arms,
+            slots: Vec::new(),
             tuning: self.tuning,
             reach: 0.0,
         };

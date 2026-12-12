@@ -14,6 +14,7 @@ mod chat;
 mod codec;
 mod command;
 mod depths;
+mod fighters;
 #[doc(hidden)]
 pub mod fixture;
 mod inventory;
