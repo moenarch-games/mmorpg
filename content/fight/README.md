@@ -4,8 +4,10 @@ The tables of the fresh fighting rules (#1896, Atlas `5.2.i1896` to `5.2.i1896-1
 by them only when its content binds them; for now that is a combat sandbox fight that names them
 (#1897). Every other zone keeps the earlier rules until the one switch.
 
-`mmorpg-core` compiles the files in (`crates/mmorpg-core/src/content/fight.rs`) and its driver
-reads them (`crates/mmorpg-core/src/fight.rs`). The numbers are data; what an effect `kind` does
+The `sim-fight` crate reads and compiles the files (`crates/sim-fight/src/source.rs`,
+`rules.rs`) and holds the skeleton and the fight driver that play by them (#1904); the zone's
+adapter onto it is the next step, and until then `mmorpg-core`'s earlier driver
+(`crates/mmorpg-core/src/fight.rs`) does not build. The numbers are data; what an effect `kind` does
 is code. The files are part of the [tuning loop](../../docs/TUNING.md): the editor checks them
 against `content/schemas/fight-*.schema.json`, `check-content` runs the loader over them, and
 `bun run dev` reloads the local zone on an edit. These first values are untuned.
