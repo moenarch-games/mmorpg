@@ -1,18 +1,17 @@
 {
   "version": 1,
-  "note": "Staff (#1896, owner review 2026-12-12): a long-range weapon. It reaches furthest of all, its bolts are fast and fly straight, and each one takes a levelled aim, so it is slow up close. Bolt, bolt, a bursting bolt; a wave of flame while running forward and a repelling bolt while backing off are its answers at short range; a meteor from the air; a held charge looses Firebolt, a full charge a Fire Orb. Everything leaves the staff's head (#1904).",
-  "gear": { "kind": "staff", "length_cm": 160 },
-  "range_cm": 5500,
+  "note": "Staff (owner review 2026-12-12): a long-reach melee weapon held in both hands. It strikes from further out than any other and keeps a group at its length, but each move is long. Thrust, a low wide sweep, then an overhead slam; a far lunge while running forward; a sweep that carries the body back while backing off; a slam from the air; a held charge is a heavy thrust, a full charge two whole turns.",
+  "gear": { "kind": "staff", "length_cm": 210, "thickness_cm": 10, "butt_cm": 65, "two_handed": true, "off_grip_cm": -45 },
   "chain": [
-    { "motion": "staff-bolt", "ability": "arc-bolt", "aim": "magnet", "recovery_ms": 460 },
-    { "motion": "staff-bolt", "ability": "arc-bolt", "aim": "magnet", "recovery_ms": 460 },
-    { "motion": "staff-bolt", "ability": "arc-burst", "aim": "magnet", "recovery_ms": 620, "opens": true }
+    { "motion": "staff-thrust", "strike": { "damage_percent": 95, "cleave": 2 }, "recovery_ms": 380 },
+    { "motion": "staff-sweep", "strike": { "damage_percent": 75, "cleave": 5, "reaction": "knockback", "throw_cm": 80 }, "recovery_ms": 460 },
+    { "motion": "staff-slam", "strike": { "damage_percent": 170, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 560, "opens": true }
   ],
-  "running": { "motion": "staff-sweep", "ability": "flame-wave", "recovery_ms": 460 },
-  "backing": { "motion": "staff-bolt", "ability": "repelling-bolt", "aim": "magnet", "recovery_ms": 460 },
-  "airborne": { "motion": "staff-raise", "ability": "meteor", "aim": "exact", "recovery_ms": 500, "opens": true },
+  "running": { "motion": "staff-lunge", "strike": { "damage_percent": 130, "cleave": 2, "reaction": "knockback", "throw_cm": 200 }, "recovery_ms": 440 },
+  "backing": { "motion": "staff-retreat", "strike": { "damage_percent": 80, "cleave": 5, "reaction": "knockback", "throw_cm": 150 }, "recovery_ms": 440 },
+  "airborne": { "motion": "staff-plunge", "strike": { "damage_percent": 150, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 460 },
   "charged": [
-    { "hold_ms": 300, "motion": "staff-charged", "ability": "firebolt", "aim": "exact", "recovery_ms": 460, "opens": true },
-    { "hold_ms": 900, "motion": "staff-charged", "ability": "fire-orb", "aim": "exact", "recovery_ms": 460, "opens": true }
+    { "hold_ms": 300, "motion": "staff-heavy", "strike": { "damage_percent": 200, "cleave": 3, "reaction": "knockback", "throw_cm": 300 }, "recovery_ms": 480, "opens": true },
+    { "hold_ms": 900, "motion": "staff-whirl", "strike": { "damage_percent": 120, "cleave": 6, "reaction": "knockback", "throw_cm": 250 }, "recovery_ms": 680, "opens": true }
   ]
 }

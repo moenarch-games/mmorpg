@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "note": "Two axes (owner review 2026-12-12): an axe in each hand. Between sword and two-handed sword: heavy chops from alternating hands, little reach, and a finisher from both at once. A chop, the other hand's chop, then both from overhead; shears while running forward; a drop in the air; a held charge hews level with both, a full charge two whole turns.",
+  "gear": { "kind": "axe", "length_cm": 72, "thickness_cm": 10, "dual": true },
+  "chain": [
+    { "motion": "axe-chop-1", "strike": { "damage_percent": 90, "cleave": 2 }, "recovery_ms": 320 },
+    { "motion": "axe-chop-2", "strike": { "damage_percent": 90, "cleave": 2 }, "recovery_ms": 320 },
+    { "motion": "axe-cleave", "strike": { "damage_percent": 180, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 460, "opens": true }
+  ],
+  "running": { "motion": "axe-rush", "strike": { "damage_percent": 130, "cleave": 3, "reaction": "knockback", "throw_cm": 150 }, "recovery_ms": 360 },
+  "airborne": { "motion": "axe-drop", "strike": { "damage_percent": 160, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 360 },
+  "charged": [
+    { "hold_ms": 300, "motion": "axe-heavy", "strike": { "damage_percent": 200, "cleave": 4, "reaction": "stagger" }, "recovery_ms": 460, "opens": true },
+    { "hold_ms": 900, "motion": "axe-whirl", "strike": { "damage_percent": 130, "cleave": 6, "reaction": "knockback", "throw_cm": 200 }, "recovery_ms": 620, "opens": true }
+  ]
+}

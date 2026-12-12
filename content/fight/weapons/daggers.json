@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "note": "Double daggers (owner review 2026-12-12): a short blade in each hand. The quickest and shortest: light hits that need the body right at the enemy, with long steps to get there. A stab, a slash from the other hand, then both blades crossing; a dash while running forward; a dive in the air; a held charge is a long lunge, a full charge one whole turn with both blades out.",
+  "gear": { "kind": "blade", "length_cm": 42, "thickness_cm": 8, "dual": true },
+  "chain": [
+    { "motion": "dagger-stab", "strike": { "damage_percent": 55, "cleave": 1 }, "recovery_ms": 200 },
+    { "motion": "dagger-slash", "strike": { "damage_percent": 55, "cleave": 2 }, "recovery_ms": 200 },
+    { "motion": "dagger-cross", "strike": { "damage_percent": 95, "cleave": 2, "reaction": "stagger" }, "recovery_ms": 300, "opens": true }
+  ],
+  "running": { "motion": "dagger-dash", "strike": { "damage_percent": 90, "cleave": 2 }, "recovery_ms": 260 },
+  "airborne": { "motion": "dagger-dive", "strike": { "damage_percent": 100, "cleave": 2, "reaction": "stagger" }, "recovery_ms": 280 },
+  "charged": [
+    { "hold_ms": 300, "motion": "dagger-lunge", "strike": { "damage_percent": 170, "cleave": 1, "reaction": "stagger" }, "recovery_ms": 320, "opens": true },
+    { "hold_ms": 900, "motion": "dagger-whirl", "strike": { "damage_percent": 90, "cleave": 5, "reaction": "knockback", "throw_cm": 120 }, "recovery_ms": 440, "opens": true }
+  ]
+}

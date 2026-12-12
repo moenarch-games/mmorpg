@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "note": "Wand (owner review 2026-12-12): long-range shooting. It reaches furthest of all, its bolts are fast and fly straight, and each one takes a pointed aim, so it is slow up close. Bolt, bolt, a bursting bolt; a wave of flame while running forward and a repelling bolt while backing off are its answers at short range; a meteor from the air; a held charge looses Firebolt, a full charge a Fire Orb. Everything leaves the wand's tip.",
+  "gear": { "kind": "wand", "length_cm": 38 },
+  "range_cm": 5500,
+  "chain": [
+    { "motion": "wand-bolt", "ability": "arc-bolt", "aim": "magnet", "recovery_ms": 460 },
+    { "motion": "wand-bolt", "ability": "arc-bolt", "aim": "magnet", "recovery_ms": 460 },
+    { "motion": "wand-bolt", "ability": "arc-burst", "aim": "magnet", "recovery_ms": 620, "opens": true }
+  ],
+  "running": { "motion": "wand-sweep", "ability": "flame-wave", "recovery_ms": 460 },
+  "backing": { "motion": "wand-bolt", "ability": "repelling-bolt", "aim": "magnet", "recovery_ms": 460 },
+  "airborne": { "motion": "wand-raise", "ability": "meteor", "aim": "exact", "recovery_ms": 500, "opens": true },
+  "charged": [
+    { "hold_ms": 300, "motion": "wand-charged", "ability": "firebolt", "aim": "exact", "recovery_ms": 460, "opens": true },
+    { "hold_ms": 900, "motion": "wand-charged", "ability": "fire-orb", "aim": "exact", "recovery_ms": 460, "opens": true }
+  ]
+}
