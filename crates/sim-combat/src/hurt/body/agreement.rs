@@ -8,7 +8,7 @@ use super::{BodyAgreement, ClipFit, StrikeAgreement, Worst};
 use crate::melee::{StrikeVariant, WeaponFamily};
 
 /// The fingerprint of the models, clips, tables, manifest and heights this was measured from.
-pub const INPUTS: &str = "bf05d902e4227fe769fce20e";
+pub const INPUTS: &str = "2d116280389d5c2d00865f2a";
 
 /// Every beast template: its plan, name and box height (cm).
 #[rustfmt::skip]
@@ -220,7 +220,7 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "run", p95: Worst { value: 5, at: "t28" }, max: Worst { value: 10, at: "t21" }, outside: Worst { value: 64, at: "t28" }, part: BodyPart::Leg },
         ClipFit { clip: "bite-quick", p95: Worst { value: 5, at: "t1" }, max: Worst { value: 8, at: "t0" }, outside: Worst { value: 56, at: "t13" }, part: BodyPart::Leg },
         ClipFit { clip: "bite-heavy", p95: Worst { value: 5, at: "t7" }, max: Worst { value: 8, at: "t0" }, outside: Worst { value: 59, at: "t30" }, part: BodyPart::Leg },
-        ClipFit { clip: "react-FlinchLeft", p95: Worst { value: 5, at: "t24" }, max: Worst { value: 8, at: "t22" }, outside: Worst { value: 58, at: "t22" }, part: BodyPart::Leg },
+        ClipFit { clip: "react-FlinchLeft", p95: Worst { value: 5, at: "t24" }, max: Worst { value: 8, at: "t22" }, outside: Worst { value: 58, at: "t21" }, part: BodyPart::Leg },
         ClipFit { clip: "react-FlinchRight", p95: Worst { value: 5, at: "t24" }, max: Worst { value: 8, at: "t22" }, outside: Worst { value: 58, at: "t27" }, part: BodyPart::Leg },
         ClipFit { clip: "react-Stagger", p95: Worst { value: 5, at: "t29" }, max: Worst { value: 8, at: "t35" }, outside: Worst { value: 56, at: "t7" }, part: BodyPart::Leg },
         ClipFit { clip: "react-Knockback", p95: Worst { value: 5, at: "t2" }, max: Worst { value: 9, at: "t65" }, outside: Worst { value: 68, at: "t60" }, part: BodyPart::Leg },
@@ -355,7 +355,7 @@ pub const BODIES: &[BodyAgreement] = &[
         fits: &[
         ClipFit { clip: "idle", p95: Worst { value: 3, at: "t73" }, max: Worst { value: 11, at: "t45" }, outside: Worst { value: 34, at: "t193" }, part: BodyPart::Leg },
         ClipFit { clip: "walk", p95: Worst { value: 3, at: "t34" }, max: Worst { value: 11, at: "t19" }, outside: Worst { value: 36, at: "t37" }, part: BodyPart::Leg },
-        ClipFit { clip: "run", p95: Worst { value: 2, at: "t9" }, max: Worst { value: 9, at: "t19" }, outside: Worst { value: 44, at: "t11" }, part: BodyPart::Leg },
+        ClipFit { clip: "run", p95: Worst { value: 2, at: "t9" }, max: Worst { value: 9, at: "t19" }, outside: Worst { value: 45, at: "t11" }, part: BodyPart::Leg },
         ClipFit { clip: "bite-quick", p95: Worst { value: 3, at: "t25" }, max: Worst { value: 11, at: "t18" }, outside: Worst { value: 35, at: "t5" }, part: BodyPart::Leg },
         ClipFit { clip: "bite-heavy", p95: Worst { value: 3, at: "t25" }, max: Worst { value: 11, at: "t18" }, outside: Worst { value: 35, at: "t5" }, part: BodyPart::Leg },
         ],
@@ -405,11 +405,11 @@ pub const BODIES: &[BodyAgreement] = &[
         idle: [32, 34, 69],
         bound_margin_cm: Some(0),
         fits: &[
-        ClipFit { clip: "idle", p95: Worst { value: 4, at: "t101" }, max: Worst { value: 13, at: "t88" }, outside: Worst { value: 72, at: "t15" }, part: BodyPart::Leg },
-        ClipFit { clip: "walk", p95: Worst { value: 2, at: "t1" }, max: Worst { value: 9, at: "t28" }, outside: Worst { value: 70, at: "t26" }, part: BodyPart::Leg },
-        ClipFit { clip: "run", p95: Worst { value: 2, at: "t4" }, max: Worst { value: 9, at: "t15" }, outside: Worst { value: 70, at: "t3" }, part: BodyPart::Leg },
-        ClipFit { clip: "bite-quick", p95: Worst { value: 4, at: "t36" }, max: Worst { value: 10, at: "t26" }, outside: Worst { value: 80, at: "t37" }, part: BodyPart::Torso },
-        ClipFit { clip: "bite-heavy", p95: Worst { value: 4, at: "t18" }, max: Worst { value: 10, at: "t22" }, outside: Worst { value: 81, at: "t18" }, part: BodyPart::Torso },
+        ClipFit { clip: "idle", p95: Worst { value: 4, at: "t95" }, max: Worst { value: 14, at: "t90" }, outside: Worst { value: 72, at: "t15" }, part: BodyPart::Leg },
+        ClipFit { clip: "walk", p95: Worst { value: 3, at: "t2" }, max: Worst { value: 9, at: "t28" }, outside: Worst { value: 70, at: "t26" }, part: BodyPart::Leg },
+        ClipFit { clip: "run", p95: Worst { value: 2, at: "t9" }, max: Worst { value: 9, at: "t15" }, outside: Worst { value: 70, at: "t3" }, part: BodyPart::Leg },
+        ClipFit { clip: "bite-quick", p95: Worst { value: 4, at: "t25" }, max: Worst { value: 10, at: "t26" }, outside: Worst { value: 80, at: "t37" }, part: BodyPart::Torso },
+        ClipFit { clip: "bite-heavy", p95: Worst { value: 4, at: "t22" }, max: Worst { value: 10, at: "t22" }, outside: Worst { value: 81, at: "t18" }, part: BodyPart::Torso },
         ],
     },
     BodyAgreement {
@@ -477,8 +477,8 @@ pub const BODIES: &[BodyAgreement] = &[
         idle: [36, 28, 42],
         bound_margin_cm: Some(5),
         fits: &[
-        ClipFit { clip: "idle", p95: Worst { value: 2, at: "t110" }, max: Worst { value: 6, at: "t108" }, outside: Worst { value: 38, at: "t33" }, part: BodyPart::Leg },
-        ClipFit { clip: "walk", p95: Worst { value: 2, at: "t49" }, max: Worst { value: 5, at: "t0" }, outside: Worst { value: 41, at: "t50" }, part: BodyPart::Leg },
+        ClipFit { clip: "idle", p95: Worst { value: 2, at: "t109" }, max: Worst { value: 6, at: "t108" }, outside: Worst { value: 38, at: "t33" }, part: BodyPart::Leg },
+        ClipFit { clip: "walk", p95: Worst { value: 2, at: "t23" }, max: Worst { value: 5, at: "t0" }, outside: Worst { value: 41, at: "t50" }, part: BodyPart::Leg },
         ClipFit { clip: "run", p95: Worst { value: 3, at: "t9" }, max: Worst { value: 6, at: "t9" }, outside: Worst { value: 51, at: "t13" }, part: BodyPart::Leg },
         ClipFit { clip: "bite-quick", p95: Worst { value: 3, at: "t30" }, max: Worst { value: 9, at: "t32" }, outside: Worst { value: 39, at: "t12" }, part: BodyPart::Leg },
         ClipFit { clip: "bite-heavy", p95: Worst { value: 3, at: "t30" }, max: Worst { value: 9, at: "t32" }, outside: Worst { value: 39, at: "t12" }, part: BodyPart::Leg },
@@ -546,7 +546,7 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "run", p95: Worst { value: 5, at: "t28" }, max: Worst { value: 10, at: "t21" }, outside: Worst { value: 64, at: "t28" }, part: BodyPart::Leg },
         ClipFit { clip: "bite-quick", p95: Worst { value: 5, at: "t1" }, max: Worst { value: 8, at: "t0" }, outside: Worst { value: 56, at: "t13" }, part: BodyPart::Leg },
         ClipFit { clip: "bite-heavy", p95: Worst { value: 5, at: "t7" }, max: Worst { value: 8, at: "t0" }, outside: Worst { value: 59, at: "t30" }, part: BodyPart::Leg },
-        ClipFit { clip: "react-FlinchLeft", p95: Worst { value: 5, at: "t24" }, max: Worst { value: 8, at: "t22" }, outside: Worst { value: 58, at: "t22" }, part: BodyPart::Leg },
+        ClipFit { clip: "react-FlinchLeft", p95: Worst { value: 5, at: "t24" }, max: Worst { value: 8, at: "t22" }, outside: Worst { value: 58, at: "t21" }, part: BodyPart::Leg },
         ClipFit { clip: "react-FlinchRight", p95: Worst { value: 5, at: "t24" }, max: Worst { value: 8, at: "t22" }, outside: Worst { value: 58, at: "t27" }, part: BodyPart::Leg },
         ClipFit { clip: "react-Stagger", p95: Worst { value: 5, at: "t29" }, max: Worst { value: 8, at: "t35" }, outside: Worst { value: 56, at: "t7" }, part: BodyPart::Leg },
         ClipFit { clip: "react-Knockback", p95: Worst { value: 5, at: "t2" }, max: Worst { value: 9, at: "t65" }, outside: Worst { value: 68, at: "t60" }, part: BodyPart::Leg },
@@ -569,7 +569,7 @@ pub const BODIES: &[BodyAgreement] = &[
         ClipFit { clip: "run", p95: Worst { value: 5, at: "t28" }, max: Worst { value: 9, at: "t21" }, outside: Worst { value: 64, at: "t28" }, part: BodyPart::Leg },
         ClipFit { clip: "bite-quick", p95: Worst { value: 4, at: "t1" }, max: Worst { value: 7, at: "t0" }, outside: Worst { value: 56, at: "t13" }, part: BodyPart::Leg },
         ClipFit { clip: "bite-heavy", p95: Worst { value: 4, at: "t7" }, max: Worst { value: 7, at: "t0" }, outside: Worst { value: 59, at: "t30" }, part: BodyPart::Leg },
-        ClipFit { clip: "react-FlinchLeft", p95: Worst { value: 4, at: "t24" }, max: Worst { value: 7, at: "t22" }, outside: Worst { value: 58, at: "t22" }, part: BodyPart::Leg },
+        ClipFit { clip: "react-FlinchLeft", p95: Worst { value: 4, at: "t24" }, max: Worst { value: 7, at: "t22" }, outside: Worst { value: 58, at: "t21" }, part: BodyPart::Leg },
         ClipFit { clip: "react-FlinchRight", p95: Worst { value: 4, at: "t24" }, max: Worst { value: 7, at: "t22" }, outside: Worst { value: 58, at: "t27" }, part: BodyPart::Leg },
         ClipFit { clip: "react-Stagger", p95: Worst { value: 4, at: "t29" }, max: Worst { value: 7, at: "t35" }, outside: Worst { value: 56, at: "t7" }, part: BodyPart::Leg },
         ClipFit { clip: "react-Knockback", p95: Worst { value: 4, at: "t2" }, max: Worst { value: 8, at: "t65" }, outside: Worst { value: 68, at: "t60" }, part: BodyPart::Leg },
