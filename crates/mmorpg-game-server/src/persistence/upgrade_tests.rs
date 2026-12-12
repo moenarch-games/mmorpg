@@ -599,6 +599,13 @@ async fn the_world_saved_before_the_fresh_fight_upgrades() {
     upgrades_saved_world("greyhaven-1cc8f1").await;
 }
 
+/// Before the fighter's skeleton (#1904) a world closed its snapshot with the pacing of the first
+/// fresh rules instead of whole fighters: it upgrades with every fighter at rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_world_saved_before_the_fighters_skeleton_upgrades() {
+    upgrades_saved_world("greyhaven-c159ec").await;
+}
+
 fn stored_character_bytes(url: &str) -> Vec<u8> {
     mmorpg_postgres::connect(url)
         .unwrap()
