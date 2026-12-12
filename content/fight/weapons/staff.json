@@ -1,17 +1,18 @@
 {
   "version": 1,
-  "note": "Staff (#1896): bolt, bolt, a bursting bolt; a wave of flame while running forward, a repelling bolt while backing off, a meteor from the air; a held charge looses Firebolt, a full charge a Fire Orb. Everything leaves the staff's head (#1904).",
+  "note": "Staff (#1896, owner review 2026-12-12): a long-range weapon. It reaches furthest of all, its bolts are fast and fly straight, and each one takes a levelled aim, so it is slow up close. Bolt, bolt, a bursting bolt; a wave of flame while running forward and a repelling bolt while backing off are its answers at short range; a meteor from the air; a held charge looses Firebolt, a full charge a Fire Orb. Everything leaves the staff's head (#1904).",
   "gear": { "kind": "staff", "length_cm": 160 },
+  "range_cm": 5500,
   "chain": [
-    { "motion": "staff-bolt", "ability": "arc-bolt", "aim": "magnet", "recovery_ms": 360 },
-    { "motion": "staff-bolt", "ability": "arc-bolt", "aim": "magnet", "recovery_ms": 360 },
-    { "motion": "staff-sweep", "ability": "arc-burst", "aim": "magnet", "recovery_ms": 550, "opens": true }
+    { "motion": "staff-bolt", "ability": "arc-bolt", "aim": "magnet", "recovery_ms": 460 },
+    { "motion": "staff-bolt", "ability": "arc-bolt", "aim": "magnet", "recovery_ms": 460 },
+    { "motion": "staff-bolt", "ability": "arc-burst", "aim": "magnet", "recovery_ms": 620, "opens": true }
   ],
   "running": { "motion": "staff-sweep", "ability": "flame-wave", "recovery_ms": 460 },
-  "backing": { "motion": "staff-bolt", "ability": "repelling-bolt", "aim": "magnet", "recovery_ms": 450 },
+  "backing": { "motion": "staff-bolt", "ability": "repelling-bolt", "aim": "magnet", "recovery_ms": 460 },
   "airborne": { "motion": "staff-raise", "ability": "meteor", "aim": "exact", "recovery_ms": 500, "opens": true },
   "charged": [
-    { "hold_ms": 300, "motion": "staff-charged", "ability": "firebolt", "aim": "exact", "recovery_ms": 450, "opens": true },
-    { "hold_ms": 900, "motion": "staff-charged", "ability": "fire-orb", "aim": "exact", "recovery_ms": 450, "opens": true }
+    { "hold_ms": 300, "motion": "staff-charged", "ability": "firebolt", "aim": "exact", "recovery_ms": 460, "opens": true },
+    { "hold_ms": 900, "motion": "staff-charged", "ability": "fire-orb", "aim": "exact", "recovery_ms": 460, "opens": true }
   ]
 }

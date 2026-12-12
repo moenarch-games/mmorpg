@@ -295,12 +295,7 @@ impl Motion {
             }
             from = (time, pose);
         }
-        blend(
-            &from,
-            (f32::from(self.ticks), stance),
-            Ease::Smooth,
-            at,
-        )
+        blend(&from, (f32::from(self.ticks), stance), Ease::Smooth, at)
     }
 
     /// The pose a charge winds up to: the motion's first key, over `stance`.
@@ -440,12 +435,9 @@ impl FightRules {
                 words.extend(key.pose.pose.0.map(signed));
             }
             match motion.cut {
-                Some(cut) => words.extend([
-                    1,
-                    u64::from(cut.from),
-                    u64::from(cut.to),
-                    cut.limb as u64,
-                ]),
+                Some(cut) => {
+                    words.extend([1, u64::from(cut.from), u64::from(cut.to), cut.limb as u64])
+                }
                 None => words.push(0),
             }
             words.push(motion.release.map_or(0, |at| u64::from(at) + 1));
@@ -1034,7 +1026,11 @@ fn weapon_move(
             })
         }
         (None, Some(key)) => Lands::Ability(ability(catalog, &key)?),
-        _ => return Err(named("a move strikes or names an ability, one of them".into())),
+        _ => {
+            return Err(named(
+                "a move strikes or names an ability, one of them".into(),
+            ));
+        }
     };
     Ok(Move {
         motion,
@@ -1102,8 +1098,7 @@ fn parse_weapon(
         gear: Gear {
             kind: source.gear.kind,
             length: within(source.gear.length_cm, [30, 250], "gear.length_cm", "cm")? as i32 * 10,
-            thickness: within(source.gear.thickness_cm, [1, 40], "gear.thickness_cm", "cm")?
-                as i32
+            thickness: within(source.gear.thickness_cm, [1, 40], "gear.thickness_cm", "cm")? as i32
                 * 10,
         },
         basic,
@@ -1286,12 +1281,18 @@ mod tests {
         let rules = rules();
         let bow = rules.weapon(WeaponFamily::Bow).expect("the bow has moves");
         assert!(bow.ranged());
-        assert!(bow.basic.chain[2].opens, "the chain's last move is its finisher");
+        assert!(
+            bow.basic.chain[2].opens,
+            "the chain's last move is its finisher"
+        );
         assert!(!bow.basic.chain[0].opens);
         let sword = rules.weapon(WeaponFamily::Sword).expect("sword");
         assert!(!sword.ranged());
         for one in sword.basic.chain {
-            assert!(matches!(one.lands, Lands::Strike(_)), "a sword strikes itself");
+            assert!(
+                matches!(one.lands, Lands::Strike(_)),
+                "a sword strikes itself"
+            );
             assert!(rules.motion(one.motion).expect("its motion").cut.is_some());
         }
         assert!(rules.weapon(WeaponFamily::Mace).is_none());
@@ -1320,7 +1321,10 @@ mod tests {
         assert_eq!(motion.pose(&stance, 0.0), stance);
         assert_eq!(motion.pose(&stance, f32::from(motion.ticks)), stance);
         let key = motion.keys[0];
-        assert_eq!(motion.pose(&stance, f32::from(key.at)), key.pose.over(&stance));
+        assert_eq!(
+            motion.pose(&stance, f32::from(key.at)),
+            key.pose.over(&stance)
+        );
     }
 
     #[test]

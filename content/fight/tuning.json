@@ -23,8 +23,15 @@
     "note": "How long after a ranged chain move's recovery the next press still continues the chain.",
     "window_ms": 700
   },
-  "ability": {
-    "note": "How long a class ability or a charged move holds the next move back.",
-    "recovery_ms": 300
+  "feel": {
+    "note": [
+      "Commitment (owner review 2026-12-12: slower, less hack and slash, a move commits). pace_percent stretches every motion, recovery and hold of these files: 100 plays them as written.",
+      "While a move winds up the body turns at most windup_turn_degrees_per_second toward the aim, while it cuts at most cut_turn_degrees_per_second; the press itself faces the aim. strike_move_percent is the share of running speed left from the press to the end of the cut or the release. air_control_percent is how much of ground steering is left in the air."
+    ],
+    "pace_percent": 170,
+    "windup_turn_degrees_per_second": 150,
+    "cut_turn_degrees_per_second": 30,
+    "strike_move_percent": 15,
+    "air_control_percent": 15
   }
 }

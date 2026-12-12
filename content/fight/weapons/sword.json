@@ -3,14 +3,14 @@
   "note": "Sword (#1896, #1904): the blade itself strikes what it sweeps through. Forehand, backhand, then a chop as the finisher; a lunge while running forward; a plunge in the air; a held charge is a wide heavy cut, a full charge a whole turn.",
   "gear": { "kind": "blade", "length_cm": 100, "thickness_cm": 10 },
   "chain": [
-    { "motion": "sword-cut-1", "strike": { "damage_percent": 100, "cleave": 3 }, "recovery_ms": 250 },
-    { "motion": "sword-cut-2", "strike": { "damage_percent": 100, "cleave": 3 }, "recovery_ms": 250 },
-    { "motion": "sword-chop", "strike": { "damage_percent": 160, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 340, "opens": true }
+    { "motion": "sword-cut-1", "strike": { "damage_percent": 100, "cleave": 3 }, "recovery_ms": 330 },
+    { "motion": "sword-cut-2", "strike": { "damage_percent": 100, "cleave": 3 }, "recovery_ms": 330 },
+    { "motion": "sword-chop", "strike": { "damage_percent": 160, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 480, "opens": true }
   ],
-  "running": { "motion": "sword-lunge", "strike": { "damage_percent": 130, "cleave": 2, "reaction": "knockback", "throw_cm": 150 }, "recovery_ms": 300 },
-  "airborne": { "motion": "sword-plunge", "strike": { "damage_percent": 150, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 320 },
+  "running": { "motion": "sword-lunge", "strike": { "damage_percent": 130, "cleave": 2, "reaction": "knockback", "throw_cm": 150 }, "recovery_ms": 420 },
+  "airborne": { "motion": "sword-plunge", "strike": { "damage_percent": 150, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 440 },
   "charged": [
-    { "hold_ms": 300, "motion": "sword-heavy", "strike": { "damage_percent": 180, "cleave": 4, "reaction": "stagger" }, "recovery_ms": 380, "opens": true },
-    { "hold_ms": 900, "motion": "sword-whirl", "strike": { "damage_percent": 140, "cleave": 6, "reaction": "knockback", "throw_cm": 250 }, "recovery_ms": 520, "opens": true }
+    { "hold_ms": 300, "motion": "sword-heavy", "strike": { "damage_percent": 180, "cleave": 4, "reaction": "stagger" }, "recovery_ms": 500, "opens": true },
+    { "hold_ms": 900, "motion": "sword-whirl", "strike": { "damage_percent": 140, "cleave": 6, "reaction": "knockback", "throw_cm": 250 }, "recovery_ms": 620, "opens": true }
   ]
 }

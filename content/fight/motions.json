@@ -176,13 +176,13 @@
       ]
     },
     "staff-bolt": {
-      "note": "The staff is drawn back upright, then its head is thrust at the aim.",
-      "ms": 320,
-      "release_ms": 110,
+      "note": "A long-range weapon: the staff is levelled along the aim like a lance, both hands on it, held still for a breath, and kicks up as the bolt leaves its head.",
+      "ms": 420,
+      "release_ms": 170,
       "keys": [
-        { "at_ms": 60, "ease": "out", "pose": { "twist": -25, "main_arm": [45, 20, 100, 0], "weapon": [35, 0] } },
-        { "at_ms": 110, "ease": "in", "pose": { "twist": 20, "lean": 10, "advance": 6, "main_arm": [80, 0, 8, 0], "weapon": [20, 0] } },
-        { "at_ms": 170, "pose": { "twist": 20, "lean": 10, "advance": 6, "main_arm": [80, 0, 8, 0], "weapon": [20, 0] } }
+        { "at_ms": 110, "ease": "out", "pose": { "twist": -40, "lean": 6, "main_arm": [70, 10, 40, 30], "weapon": [-20, -20], "off_arm": [72, 22, 18, 0] } },
+        { "at_ms": 170, "pose": { "twist": -40, "lean": 6, "main_arm": [70, 10, 40, 30], "weapon": [-20, -20], "off_arm": [72, 22, 18, 0] } },
+        { "at_ms": 220, "ease": "out", "pose": { "twist": -40, "lean": -2, "main_arm": [74, 10, 50, 30], "weapon": [-12, -20], "off_arm": [78, 22, 22, 0] } }
       ]
     },
     "staff-sweep": {
@@ -206,13 +206,13 @@
       ]
     },
     "staff-charged": {
-      "note": "The charged bolt: its first key is the raised staff a held charge winds up to.",
-      "ms": 400,
-      "release_ms": 70,
+      "note": "The charged bolt: its first key is the braced, levelled staff a held charge winds up to; the release kicks it up hard.",
+      "ms": 460,
+      "release_ms": 40,
       "keys": [
-        { "at_ms": 0, "pose": { "lean": -8, "main_arm": [150, 15, 20, 0], "weapon": [10, 0], "off_arm": [120, 30, 20, 0] } },
-        { "at_ms": 70, "ease": "in", "pose": { "lean": 14, "main_arm": [70, 0, 10, 0], "weapon": [30, 0] } },
-        { "at_ms": 160, "pose": { "lean": 14, "main_arm": [70, 0, 10, 0], "weapon": [30, 0] } }
+        { "at_ms": 0, "pose": { "twist": -45, "lean": 10, "main_arm": [68, 10, 42, 30], "weapon": [-20, -25], "off_arm": [72, 24, 16, 0], "main_leg": [-22, 10, 25], "off_leg": [22, 10, 35] } },
+        { "at_ms": 40, "pose": { "twist": -45, "lean": 10, "main_arm": [68, 10, 42, 30], "weapon": [-20, -25], "off_arm": [72, 24, 16, 0], "main_leg": [-22, 10, 25], "off_leg": [22, 10, 35] } },
+        { "at_ms": 110, "ease": "out", "pose": { "twist": -45, "lean": -8, "main_arm": [78, 10, 58, 30], "weapon": [-6, -25], "off_arm": [84, 24, 24, 0], "main_leg": [-26, 10, 20], "off_leg": [18, 10, 25] } }
       ]
     },
     "staff-slam": {
