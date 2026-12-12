@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "note": "The Warden's four slots (#1896), on rage. Shield Bash sets up (stun, Exposed), Heroic Strike pays off (rage back on a stunned enemy); an opening turns them into Shield Slam and Earthsplitter.",
+  "note": "The Warden's four slots (#1896), on rage. Shield Bash sets up (stun, Exposed), Heroic Strike pays off (rage back on a stunned enemy); an opening turns them into Shield Slam and Earthsplitter. A bash lands on the unit the shield arm sweeps into, a Heroic Strike on the one the blade does (#1904).",
   "slots": [
-    { "ability": "shield-bash", "empowered": "shield-slam", "cost_percent": 25 },
-    { "ability": "heroic-strike", "empowered": "earthsplitter", "cost_percent": 25 },
-    { "ability": "heroic-leap", "cost_percent": 30, "cooldown_ms": 6000, "placed": true },
-    { "ability": "rallying-cry", "cost_percent": 20, "cooldown_ms": 12000 }
+    { "ability": "shield-bash", "empowered": "shield-slam", "motion": "shield-bash", "cost_percent": 25, "recovery_ms": 300 },
+    { "ability": "heroic-strike", "empowered": "earthsplitter", "motion": "sword-chop", "empowered_motion": "sword-slam", "cost_percent": 25, "recovery_ms": 340 },
+    { "ability": "heroic-leap", "motion": "leap", "cost_percent": 30, "cooldown_ms": 6000, "placed": true, "recovery_ms": 300 },
+    { "ability": "rallying-cry", "motion": "shout", "cost_percent": 20, "cooldown_ms": 12000, "recovery_ms": 300 }
   ]
 }
