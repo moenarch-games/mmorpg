@@ -30,9 +30,10 @@ the path starts at `content/`:
 | `content/feel/movement.json` | `movement-feel` | `content/feel.rs` |
 | `content/feel/combat.json` | `combat-feel` | `content/combat_feel.rs` |
 | `content/fight/moves.json` | `abilities` | `ability/catalog.rs` |
-| `content/fight/tuning.json` | `fight-tuning` | `content/fight.rs` |
-| `content/fight/weapons/<family>.json` | `fight-weapon` | `content/fight.rs` |
-| `content/fight/classes/<class>.json` | `fight-class` | `content/fight.rs` |
+| `content/fight/tuning.json` | `fight-tuning` | `content/fight.rs` over `sim-fight` |
+| `content/fight/motions.json` | `fight-motions` | `content/fight.rs` over `sim-fight` |
+| `content/fight/weapons/<weapon>.json` | `fight-weapon` | `content/fight.rs` over `sim-fight` |
+| `content/fight/classes/<class>.json` | `fight-class` | `content/fight.rs` over `sim-fight` |
 
 ### Movement feel (#1763)
 
