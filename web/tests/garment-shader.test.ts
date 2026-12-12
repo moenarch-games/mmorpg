@@ -25,11 +25,17 @@ function compiled(material: THREE.Material): { vertexShader: string; fragmentSha
 }
 
 describe("garment shader patch", () => {
-  test("the family's normal array is read at the vertex's layer and the normal map's own UV", () => {
-    const shader = compiled(garmentLitMaterial(familyMaterial(true)));
+  // Run the production compile hook with each three-lighting spelling. Start from the installed
+  // shader so that a future change to the actual normal read also fails this test.
+  test.each(["texture", "LIT_SAMPLE"])("%s reads the normal array at the vertex's layer and chosen UV", (sample) => {
+    const material = garmentLitMaterial(familyMaterial(true));
+    const read = /\b(?:texture|LIT_SAMPLE)\(normalMapTexture, LIT_NORMAL_MAP_UV\)/g;
+    expect(material.fragmentShader.match(read)).toHaveLength(1);
+    material.fragmentShader = material.fragmentShader.replace(read, `${sample}(normalMapTexture, LIT_NORMAL_MAP_UV)`);
+    const shader = compiled(material);
     expect(shader.vertexShader).toContain("vGarmentLayer = garmentLayer;");
     expect(shader.fragmentShader).toContain("uniform highp sampler2DArray normalMapTexture;");
-    expect(shader.fragmentShader).toContain("texture(normalMapTexture, vec3(LIT_NORMAL_MAP_UV, vGarmentLayer))");
+    expect(shader.fragmentShader).toContain(`${sample}(normalMapTexture, vec3(LIT_NORMAL_MAP_UV, vGarmentLayer))`);
     expect(shader.fragmentShader).toContain("texture(garmentAlbedo, vec3(vUv, vGarmentLayer))");
   });
 
