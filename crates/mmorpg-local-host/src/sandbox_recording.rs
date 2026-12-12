@@ -572,7 +572,9 @@ impl Replay {
                 recording.protocol_id
             ));
         }
-        let content = mmorpg_core::sandbox::content(&recording.fight.opponents())
+        let content = recording
+            .fight
+            .content()
             .map_err(|error| error.to_string())?;
         let revision = format!("{:016x}", content.revision());
         if revision != recording.content_revision {

@@ -545,6 +545,7 @@ impl Scenario {
                         bearing: 0,
                     }],
                     partner: None,
+                    fresh: false,
                 })
             }
             Self::SandboxSpar => Some(Fight {
@@ -558,6 +559,7 @@ impl Scenario {
                     distance: 500,
                     bearing: 0,
                 }),
+                fresh: false,
             }),
             _ => None,
         }

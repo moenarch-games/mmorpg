@@ -921,6 +921,45 @@ impl ZoneSimulation {
         })
     }
 
+    /// The aim a fighter's client sends for its centred reticle: the camera looks from `eye`
+    /// toward `toward` (units), and the aim is where that line ends (the first hostile unit or
+    /// solid thing beyond the fighter, else the line's reach) as seen from the fighter's own
+    /// launch point. A client-side aid: the zone trusts no aim further than its own rules do.
+    /// `None` outside the fresh rules or for a player not here.
+    #[must_use]
+    pub fn fight_reticle(
+        &self,
+        player_id: PlayerId,
+        eye: [f32; 3],
+        toward: [f32; 3],
+    ) -> Option<FightAim> {
+        let rules = self.content.fight_rules()?;
+        let from = self.launch_point(EntityRef::Player(player_id)).ok()?;
+        let look = sub(toward, eye);
+        let span = length(look);
+        if span <= 0.0 {
+            return None;
+        }
+        let direction = [look[0] / span, look[1] / span, look[2] / span];
+        // The line starts level with the fighter, so nothing between camera and fighter counts.
+        let behind = dot(sub(from, eye), direction).max(0.0);
+        let start = along(eye, direction, behind);
+        #[allow(clippy::cast_precision_loss)]
+        let (end, _) = self.fight_ray(player_id, start, direction, rules.range as f32);
+        let delta = sub(end, from);
+        let level = libm::hypotf(delta[0], delta[2]);
+        if level <= 0.0 && delta[1] == 0.0 {
+            return None;
+        }
+        let turn = |radians: f32| (radians * (65_536.0 / core::f32::consts::TAU)).round();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let yaw = (turn(libm::atan2f(delta[0], delta[2])) as i32).rem_euclid(65_536) as u16;
+        #[allow(clippy::cast_possible_truncation)]
+        let pitch = (turn(libm::atan2f(delta[1], level)) as i32)
+            .clamp(i32::from(-MAX_AIM_PITCH), i32::from(MAX_AIM_PITCH)) as i16;
+        Some(FightAim { yaw, pitch })
+    }
+
     /// What `input` would aim at along `aim` right now, for the fighter's reticle: the unit a
     /// helped aim picks, and for a placed slot the ground point with its effect's radius
     /// (units). `None` outside the fresh rules.

@@ -161,6 +161,7 @@ export function canSendCharacterCommand(command: WorldCommand, phase: MatchPhase
     case "release-ability":
       return true;
     case "swing":
+    case "fight":
     case "use-ability":
     case "directed-strike":
     case "guard":

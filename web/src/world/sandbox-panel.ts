@@ -32,6 +32,10 @@ export class SandboxPanel {
   readonly #status = node("p", { className: "sandbox-status" });
   readonly #sticks = node("input", { type: "checkbox", checked: true });
   readonly #hits = node("input", { type: "checkbox", checked: true });
+  /** Whether the fight plays by the fresh fighting rules (#1896). */
+  readonly #fresh = node("input", { type: "checkbox" });
+  /** The fresh rules are offered on once per visit, so the first fight is the new one. */
+  #freshOffered = false;
   readonly #template = node("select", { name: "template" });
   readonly #level = number("level", 3, 1, 60);
   readonly #count = number("count", 1, 1, 8);
@@ -67,7 +71,7 @@ export class SandboxPanel {
     this.#root.append(node("h3", {}, "Combat sandbox"), this.#status);
     section("Fight", this.#fightList,
       button("Reset fight", () => this.#requireHost().reset()),
-      button("Clear all", () => this.#setFight({ opponents: [], partner: null })),
+      button("Clear all", () => this.#setFight({ ...this.#requireHost().state().fight, opponents: [], partner: null })),
       button("Refill", () => { this.send("refill-resource"); this.send("reset-cooldowns"); }),
       button("Leave sandbox", () => this.send("leave-sandbox")),
       label("Stick figures", this.#sticks),
@@ -75,7 +79,13 @@ export class SandboxPanel {
       node("p", { className: "sandbox-legend" },
         "Stick figures: solid capsules are the zone's hurt volumes; the gold rod is the zone's strike trace. ",
         "Grey boxes are only the bounds of the items the full model carries, where it carries them: not hit geometry."),
-      label("Hit marks", this.#hits));
+      label("Hit marks", this.#hits),
+      label("New fighting rules", this.#fresh),
+      // The fresh rules' controls (#1896): what the keys do while the box is ticked.
+      node("p", { className: "sandbox-legend" },
+        "New rules: left mouse is the weapon's chain, right mouse charges, Shift rolls, R F E Q are the class abilities. ",
+        "Nothing is selected; hold E to place its ring, release to cast. Warden, Ranger and Arcanist have kits so far."));
+    this.#fresh.addEventListener("change", () => this.#act(() => this.#setFight({ ...this.#requireHost().state().fight, fresh: this.#fresh.checked })));
     section("Spawn creatures",
       label("Creature", this.#template), label("Level", this.#level), label("Count", this.#count),
       label("Distance (m)", this.#distance), label("Bearing (° right)", this.#bearing),
@@ -105,12 +115,16 @@ export class SandboxPanel {
     return !this.#root.hidden && this.#sticks.checked;
   }
 
-  /** Shows the panel while `projection` stands in a page-hosted sandbox (`sandboxZone`), else hides it. */
-  update(projection: ProjectionView | null, host: SandboxHost | null, sandboxZone: number, catalog: ContentCatalog | null): void {
+  /** Shows the panel while `projection` stands in a page-hosted sandbox (`sandboxZone`), else hides it. With `offerFresh`
+   * (the player's own world, not a review scenario) the first fight of a visit plays by the fresh fighting rules (#1896). */
+  update(projection: ProjectionView | null, host: SandboxHost | null, sandboxZone: number, catalog: ContentCatalog | null, offerFresh = false): void {
     const shown = projection !== null && host !== null && projection.zoneId === sandboxZone;
     this.#root.hidden = !shown;
     this.#host = shown ? host : null;
-    if (!shown) { return; }
+    if (!shown) {
+      this.#freshOffered = false;
+      return;
+    }
     if (catalog && catalog !== this.#catalog) {
       this.#catalog = catalog;
       this.#partnerClass.replaceChildren(...[...catalog.classes.values()].map((record) => node("option", { value: record.name }, record.name)));
@@ -119,7 +133,16 @@ export class SandboxPanel {
         ...weapons.map((item) => node("option", { value: String(item.id) }, item.name)));
     }
     this.#fillTemplates(this.templates);
-    const state = host.state();
+    let state = host.state();
+    // The first fight of a visit plays by the fresh rules; the box turns them off.
+    if (!this.#freshOffered) {
+      this.#freshOffered = true;
+      if (offerFresh && !state.fight.fresh) {
+        host.setFight({ ...state.fight, fresh: true });
+        state = host.state();
+      }
+    }
+    this.#fresh.checked = state.fight.fresh === true;
     const key = JSON.stringify(state.fight);
     if (key !== this.#shownFight) {
       this.#shownFight = key;

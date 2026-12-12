@@ -277,6 +277,8 @@ export function createWorldInput(host: InputHost) {
   controls.attach({ window, document });
   return {
     sample: worldInput,
+    /** Counts one dodge-roll press, as the roll key does: the fresh fighting rules' roll key (#1896). */
+    roll: () => { rolls += 1; },
     wheelAction: runWheelAction,
     retire: controls.retire.bind(controls),
     resetTouch: () => touchControls.reset(),
