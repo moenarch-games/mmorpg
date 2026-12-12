@@ -6,6 +6,12 @@
 //! ```sh
 //! cargo run -p sim-fight --example parity > rust.json
 //! ```
+//!
+//! The demo's side is the lab's `parity.mjs`, and `parity-compare.mjs` holds the two together.
+//! The weapon's tip is compared from the feet, since where the body is belongs to the host. In
+//! the `run` and `placed` scripts the pose also depends on when the host tells the fighter of
+//! its own movement, which this test host does one tick after the demo: those two traces are
+//! listed, not held.
 
 #[path = "../tests/host/mod.rs"]
 mod host;
@@ -92,8 +98,6 @@ struct Script {
     steps: &'static [(u32, Do)],
     hasted: bool,
     opening: u16,
-    /// Whether the body stays where it stands, so the weapon's tip can be compared.
-    still: bool,
 }
 
 const fn script(name: &'static str, ticks: u32, steps: &'static [(u32, Do)]) -> Script {
@@ -103,7 +107,6 @@ const fn script(name: &'static str, ticks: u32, steps: &'static [(u32, Do)]) -> 
         steps,
         hasted: false,
         opening: 0,
-        still: true,
     }
 }
 
@@ -130,45 +133,33 @@ const SCRIPTS: [Script; 10] = [
         330,
         &[(0, Do::Tap), (12, Do::Slot(0)), (160, Do::Slot(1))],
     ),
-    Script {
-        still: false,
-        ..script(
-            "placed",
-            260,
-            &[
-                (0, Do::SlotDown(2)),
-                (5, Do::HeavyDown),
-                (8, Do::SlotUp(2)),
-                (20, Do::SlotDown(2)),
-                (30, Do::SlotUp(2)),
-                (40, Do::Tap),
-                (150, Do::SlotDown(2)),
-            ],
-        )
-    },
-    Script {
-        still: false,
-        ..script("roll", 300, &[(0, Do::Tap), (3, Do::Roll), (150, Do::Tap)])
-    },
-    Script {
-        still: false,
-        ..script("air", 150, &[(0, Do::Jump), (5, Do::Tap)])
-    },
-    Script {
-        still: false,
-        ..script(
-            "run",
-            300,
-            &[
-                (0, Do::Keys(0.0, 1.0)),
-                (20, Do::Tap),
-                (21, Do::Keys(0.0, 0.0)),
-                (150, Do::Keys(0.0, -1.0)),
-                (165, Do::Tap),
-                (166, Do::Keys(0.0, 0.0)),
-            ],
-        )
-    },
+    script(
+        "placed",
+        260,
+        &[
+            (0, Do::SlotDown(2)),
+            (5, Do::HeavyDown),
+            (8, Do::SlotUp(2)),
+            (20, Do::SlotDown(2)),
+            (30, Do::SlotUp(2)),
+            (40, Do::Tap),
+            (150, Do::SlotDown(2)),
+        ],
+    ),
+    script("roll", 300, &[(0, Do::Tap), (3, Do::Roll), (150, Do::Tap)]),
+    script("air", 150, &[(0, Do::Jump), (5, Do::Tap)]),
+    script(
+        "run",
+        300,
+        &[
+            (0, Do::Keys(0.0, 1.0)),
+            (20, Do::Tap),
+            (21, Do::Keys(0.0, 0.0)),
+            (150, Do::Keys(0.0, -1.0)),
+            (165, Do::Tap),
+            (166, Do::Keys(0.0, 0.0)),
+        ],
+    ),
     Script {
         hasted: true,
         ..script("haste", 250, &[(0, Do::Tap), (30, Do::Tap), (90, Do::Tap)])
@@ -232,14 +223,12 @@ fn play(kit: &Kit, script: &Script) -> Value {
             fighter.charge,
             fighter.opening,
         ));
-        if script.still {
-            let tip = fighter.parts(kit, &host.stand()).weapon[1];
-            trace.push([
-                tip[0] - host.feet[0],
-                tip[1] - host.feet[1],
-                tip[2] - host.feet[2],
-            ]);
-        }
+        let tip = fighter.parts(kit, &host.stand()).weapon[1];
+        trace.push([
+            tip[0] - host.feet[0],
+            tip[1] - host.feet[1],
+            tip[2] - host.feet[2],
+        ]);
     }
     let events: Vec<Value> = host
         .log

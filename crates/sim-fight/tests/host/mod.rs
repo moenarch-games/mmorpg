@@ -109,7 +109,11 @@ impl Host {
             hasted: false,
             stunned: false,
             keys: [0.0; 2],
-            steer: Steer::default(),
+            // At rest the keys give the whole run.
+            steer: Steer {
+                move_share: 1.0,
+                ..Steer::default()
+            },
             ticks: 0,
             log: Vec::new(),
         }

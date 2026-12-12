@@ -353,10 +353,14 @@ impl Fighter {
             .is_some_and(|(mv, tick)| tick < mv.motion.strikes_to().unwrap_or(0))
     }
 
-    /// One tick: the presses first, then time.
+    /// One tick: the presses in their order, then the timers, the steering for the state the
+    /// fighter is now in, the press that waited (or a held basic), and last the motion's own
+    /// tick with its release and cut. What happened is pushed onto `events`, in that order.
     ///
-    /// The facts are read once, so a host that moves the body before this call hands in the
-    /// body as it now is. What happened is pushed onto `events`, in order.
+    /// The facts are read once. A host that moves its bodies first and then ticks the fight
+    /// hands in the body as it now is, and steers the next tick's movement by the answer; that
+    /// is at most one tick from the approved demo, which moves the body between the timers and
+    /// the waiting press.
     pub fn tick(
         &mut self,
         kit: &Kit,
@@ -566,6 +570,7 @@ impl Fighter {
             }
             Press::Jump => {
                 if now.grounded() && !now.busy() && !self.committed(now.kit) {
+                    self.body.air = true;
                     now.jumped = true;
                     now.events.push(Event::JumpGranted);
                 }
@@ -713,6 +718,9 @@ impl Fighter {
         self.chain = 0;
         self.chain_window = 0;
         self.queued = None;
+        // The body tucks at once, before the host's next facts say so.
+        self.body.rolling = Some(0.0);
+        self.body.moving = 0.0;
         now.rolled = true;
         now.events.push(Event::RollGranted);
         true
@@ -1003,7 +1011,8 @@ impl Fighter {
     }
 
     /// Where a shot of the move in progress leaves from, on a body where `stand` puts it: the
-    /// weapon, or the main hand for a throw.
+    /// weapon, or the main hand for a throw. Asked after the tick that reported the release,
+    /// it is the pose of that tick.
     #[must_use]
     pub fn shot_origin(&self, kit: &Kit, stand: &Stand) -> V {
         let parts = self.parts(kit, stand);
