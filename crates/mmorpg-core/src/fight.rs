@@ -183,11 +183,12 @@ pub struct FightState {
     /// struck, the chain, the charge, a held ring, the press that waits, the uses whose shots
     /// still fly, and what its pose shows of the body.
     pub fighter: sim_fight::Fighter,
-    /// Where the fighter looks: the last aim. The body turns toward its heading as fast as the
-    /// fighter allows.
-    pub aim: FightAim,
-    /// The fight weapon in hand, by its index among [`FightRules::weapons`]; `None` until the
-    /// fighter's first tick or command takes its default.
+    /// Where the fighter looks: the last aim a command gave. The body turns toward its heading
+    /// as fast as the fighter allows. `None` until the first command: it looks where it faces.
+    pub aim: Option<FightAim>,
+    /// The fight weapon the fighter took in hand ([`FightInput::Equip`]), by its index among
+    /// [`FightRules::weapons`]. `None` fights with the one its main hand's family or its class
+    /// gives ([`FightRules::default_weapon`]).
     pub weapon: Option<u8>,
 }
 
@@ -199,7 +200,7 @@ impl Default for FightState {
     fn default() -> Self {
         Self {
             fighter: sim_fight::Fighter::default(),
-            aim: FightAim::default(),
+            aim: None,
             weapon: None,
         }
     }
@@ -247,7 +248,17 @@ impl FightState {
             && fighter.body.moving.is_finite()
             && fighter.body.rolling.is_none_or(f32::is_finite)
             && fighter.next_token != 0
-            && self.aim.pitch.unsigned_abs() <= MAX_AIM_PITCH.unsigned_abs()
+            && self
+                .aim
+                .is_none_or(|aim| aim.pitch.unsigned_abs() <= MAX_AIM_PITCH.unsigned_abs())
+    }
+
+    /// Where the fighter looks, for a body facing `facing`.
+    fn look(&self, facing: u16) -> FightAim {
+        self.aim.unwrap_or(FightAim {
+            yaw: facing,
+            pitch: 0,
+        })
     }
 }
 
@@ -483,15 +494,6 @@ fn kit_of(rules: &'static FightRules, player: &PlayerState) -> Option<&'static F
     )
 }
 
-/// `player` becomes a fighter: it takes its default weapon in hand and looks where it faces.
-/// Nothing for one who already is.
-fn begin(rules: &FightRules, player: &mut PlayerState) {
-    if player.fight.weapon.is_none() {
-        player.fight.weapon = Some(weapon_of(rules, player));
-        player.fight.aim.yaw = player.facing;
-    }
-}
-
 /// The class bar of `player` in percent of its maximum.
 fn bar_percent(player: &PlayerState) -> u16 {
     let Some(choice) = player.class else { return 0 };
@@ -517,9 +519,11 @@ fn start_cooldown(player: &mut PlayerState, ability: AbilityId, ticks: u16) {
 impl PlayerState {
     /// Under the fresh rules a movement command says where the fighter looks; its body turns
     /// there as fast as its fighter allows ([`ZoneSimulation::advance_fight`]).
-    pub(crate) fn fight_look(&mut self, rules: &FightRules, yaw: u16) {
-        begin(rules, self);
-        self.fight.aim.yaw = yaw;
+    pub(crate) fn fight_look(&mut self, yaw: u16) {
+        self.fight.aim = Some(FightAim {
+            yaw,
+            pitch: self.fight.aim.map_or(0, |aim| aim.pitch),
+        });
     }
 }
 
@@ -579,9 +583,10 @@ impl ZoneSimulation {
         Some(committed || player.roll.rolling().is_some())
     }
 
-    /// Takes one fighting input in for the fighter's coming tick: the aim is where the fighter
-    /// looks from now on, and the input becomes the presses [`Self::advance_fight`] hands its
-    /// fighter. Outside the fresh rules it is refused.
+    /// Takes one fighting input in for the fighter's coming tick: the input becomes the presses
+    /// [`Self::advance_fight`] hands its fighter, a placed slot's with the ground `aim` meets.
+    /// (Where the fighter looks was set as the command arrived.) Outside the fresh rules it is
+    /// refused.
     pub(crate) fn fight_input(&mut self, player_id: PlayerId, input: FightInput, aim: FightAim) {
         let Some(rules) = self.content.fight_rules() else {
             return self.fight_refuse(player_id, ErrorCode::NotReady);
@@ -592,8 +597,6 @@ impl ZoneSimulation {
         if !player.is_alive() {
             return self.fight_refuse(player_id, ErrorCode::YouAreDead);
         }
-        begin(rules, player);
-        player.fight.aim = aim;
         let Some(kit) = kit_of(rules, player) else {
             return;
         };
@@ -666,11 +669,9 @@ impl ZoneSimulation {
         let weapon = rules
             .weapon_index(name)
             .ok_or_else(|| ZoneError::new("no fight weapon has that name"))?;
-        let player = self
-            .players
-            .get_mut(&player_id)
-            .ok_or_else(|| ZoneError::new("unknown player"))?;
-        begin(rules, player);
+        if !self.players.contains_key(&player_id) {
+            return Err(ZoneError::new("unknown player"));
+        }
         self.fight_equip(player_id, weapon);
         Ok(())
     }
@@ -754,7 +755,6 @@ impl ZoneSimulation {
         let Some(player) = self.players.get_mut(&player_id) else {
             return Ok(());
         };
-        begin(rules, player);
         let Some(kit) = kit_of(rules, player) else {
             return Ok(());
         };
@@ -829,7 +829,8 @@ impl ZoneSimulation {
             .tick(&kit.kit, &input, &facts, &mut events);
         // The body turns toward where the fighter looks, as fast as its move allows.
         if alive {
-            player.facing = turned_toward(player.facing, player.fight.aim.yaw, steer.turn_rate);
+            let look = player.fight.look(player.facing).yaw;
+            player.facing = turned_toward(player.facing, look, steer.turn_rate);
         }
         let frame = self.fight_frames.entry(player_id).or_default();
         frame.steer = Some(steer);
@@ -913,7 +914,7 @@ impl ZoneSimulation {
             _ => None,
         };
         self.update_player(player_id, |player| {
-            let aim = player.fight.aim;
+            let aim = player.fight.look(player.facing);
             player.facing = aim.yaw;
             player.weapon_drawn = true;
             player.sitting = crate::Sitting::No;
@@ -1197,7 +1198,11 @@ impl ZoneSimulation {
         ) else {
             return Ok(());
         };
-        let Some(aim) = self.players.get(&player_id).map(|player| player.fight.aim) else {
+        let Some(aim) = self
+            .players
+            .get(&player_id)
+            .map(|player| player.fight.look(player.facing))
+        else {
             return Ok(());
         };
         let cast = Cast {
@@ -1535,13 +1540,8 @@ impl ZoneSimulation {
             });
         #[allow(clippy::cast_possible_truncation)]
         let thousandths = |share: f32| libm::roundf(share.clamp(0.0, 1.0) * 1_000.0) as i32;
-        let look = if state.fight.weapon.is_some() {
-            state.fight.aim.yaw
-        } else {
-            state.facing
-        };
         Some(FightWalk {
-            look,
+            look: state.fight.look(state.facing).yaw,
             share: thousandths(steer.move_share),
             air: thousandths(steer.air_control),
             step: self.fight_step(player_id, state, steer.step_ahead),

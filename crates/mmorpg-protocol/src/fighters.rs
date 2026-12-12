@@ -4,8 +4,8 @@
 //!
 //! A count (`u16`, at most one per player), then per fighter in player order:
 //!
-//! - its player ID (`u32`), where it looks (yaw `u16`, pitch `i16`) and the fight weapon in hand
-//!   (`u8`, 255 for none yet);
+//! - its player ID (`u32`), where it looks (a flag, yaw `u16` and pitch `i16`) and the fight
+//!   weapon it took in hand (`u8`, 255 for its default);
 //! - flags (`u8`: 1 alive, 2 the basic input held, 4 in the air, 8 stunned), the chain's next
 //!   step (`u8`), the ticks of chain window, recovery, lock, opening and charge (`u16` each), the
 //!   placed slot whose ring is held (`u8`, 255 for none), the ticks the basic input, forward and
@@ -129,8 +129,10 @@ fn decode_move(payload: &[u8], offset: &mut usize) -> Result<MoveRef, ProtocolEr
 
 fn encode_fighter(payload: &mut Vec<u8>, fight: &FightState) -> Result<(), ProtocolError> {
     let fighter = &fight.fighter;
-    payload.extend_from_slice(&fight.aim.yaw.to_be_bytes());
-    payload.extend_from_slice(&fight.aim.pitch.to_be_bytes());
+    let aim = fight.aim.unwrap_or_default();
+    payload.push(u8::from(fight.aim.is_some()));
+    payload.extend_from_slice(&aim.yaw.to_be_bytes());
+    payload.extend_from_slice(&aim.pitch.to_be_bytes());
     put_option(payload, fight.weapon)?;
     let flag = |on: bool, bit: u8| if on { bit } else { 0 };
     payload.push(
@@ -205,10 +207,15 @@ fn encode_fighter(payload: &mut Vec<u8>, fight: &FightState) -> Result<(), Proto
 }
 
 fn decode_fighter(payload: &[u8], offset: &mut usize) -> Result<FightState, ProtocolError> {
+    let looks = read_bool(payload, offset)?;
     let aim = FightAim {
         yaw: u16::from_be_bytes(take(payload, offset)?),
         pitch: i16::from_be_bytes(take(payload, offset)?),
     };
+    if !looks && aim != FightAim::default() {
+        return Err(malformed());
+    }
+    let aim = looks.then_some(aim);
     let weapon = read_option(payload, offset)?;
     let flags = read_u8(payload, offset)?;
     if flags & !(ALIVE | BASIC_HELD | IN_THE_AIR | STUNNED) != 0 {

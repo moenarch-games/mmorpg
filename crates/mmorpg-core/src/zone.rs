@@ -1072,7 +1072,7 @@ impl ZoneSimulation {
                     player.strafe = strafe;
                     match fresh {
                         // A fresh fighter looks there; its body turns as its fighter allows.
-                        Some(rules) => player.fight_look(rules, facing),
+                        Some(_) => player.fight_look(facing),
                         None => player.facing = facing,
                     }
                 }
@@ -1119,6 +1119,11 @@ impl ZoneSimulation {
                     && rules.kit(weapon, None).is_none()
                 {
                     return Err(ZoneError::new("a fight names a weapon of the rules"));
+                }
+                // The aim is where the fighter looks from this command on, as a movement
+                // command's facing is; the press itself waits for the fighter's tick.
+                if alive && fresh.is_some() {
+                    player.fight.aim = Some(aim);
                 }
                 Some(PlayerIntent::Fight { input, aim })
             }
