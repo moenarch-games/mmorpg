@@ -234,17 +234,27 @@
     },
     {
       "fileMatch": [
-        "content/fight/weapons/sword.json",
+        "content/fight/motions.json"
+      ],
+      "url": "./content/schemas/fight-motions.schema.json"
+    },
+    {
+      "fileMatch": [
+        "content/fight/weapons/axes.json",
         "content/fight/weapons/bow.json",
-        "content/fight/weapons/staff.json"
+        "content/fight/weapons/daggers.json",
+        "content/fight/weapons/greatsword.json",
+        "content/fight/weapons/staff.json",
+        "content/fight/weapons/sword.json",
+        "content/fight/weapons/wand.json"
       ],
       "url": "./content/schemas/fight-weapon.schema.json"
     },
     {
       "fileMatch": [
-        "content/fight/classes/warden.json",
+        "content/fight/classes/arcanist.json",
         "content/fight/classes/ranger.json",
-        "content/fight/classes/arcanist.json"
+        "content/fight/classes/warden.json"
       ],
       "url": "./content/schemas/fight-class.schema.json"
     }

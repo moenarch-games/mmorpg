@@ -4014,6 +4014,8 @@ pub(crate) mod tests {
                     age: 2,
                     struck: [Some(wolf), None],
                     bounces: 0,
+                    // A fresh fighter's shot carries its use's token (#1904).
+                    token: 9,
                 },
                 mmorpg_core::Projectile {
                     id: 8,
@@ -4030,6 +4032,7 @@ pub(crate) mod tests {
                     age: 6,
                     struck: [None; 2],
                     bounces: 1,
+                    token: 0,
                 },
                 mmorpg_core::Projectile {
                     id: 9,
@@ -4042,6 +4045,7 @@ pub(crate) mod tests {
                     age: 150,
                     struck: [None; 2],
                     bounces: 0,
+                    token: 0,
                 },
             ],
             loot_rng_state: 0,
@@ -4204,14 +4208,81 @@ pub(crate) mod tests {
                             }),
                             last: None,
                         },
-                        // A fighter mid-chain under the fresh rules (#1896), an opening still running.
-                        fight: mmorpg_core::FightState {
-                            recovery: 12,
-                            lock: 3,
-                            chain: 1,
-                            chain_window: 52,
-                            charge: 0,
-                            opening: 20,
+                        // A fighter mid-cut under the fresh rules (#1904): a placed slot's move
+                        // that struck two units, a slot waiting with its ground, an opening still
+                        // running and two uses whose shots may still fly.
+                        fight: {
+                            use mmorpg_core::sim_fight::fighter::{Act, Body, Ledger, Queued};
+                            use mmorpg_core::sim_fight::{Fighter, Ground, MoveRef, Token};
+                            let mut tokens = [Ledger::default(); 8];
+                            tokens[0] = Ledger {
+                                id: 9,
+                                left: 30,
+                                opens: true,
+                                opened: true,
+                            };
+                            tokens[1] = Ledger {
+                                id: 8,
+                                left: 40,
+                                opens: false,
+                                opened: false,
+                            };
+                            let mut struck = [0; 8];
+                            struck[..2].copy_from_slice(&[(2 << 32) | 5, (1 << 32) | 8]);
+                            mmorpg_core::FightState {
+                                fighter: Fighter {
+                                    alive: true,
+                                    act: Some(Act {
+                                        mv: MoveRef::Slot {
+                                            slot: 2,
+                                            empowered: true,
+                                        },
+                                        tick: 14,
+                                        from_pose: Some(std::array::from_fn(|channel| {
+                                            channel as f32 * 1.5 - 12.0
+                                        })),
+                                        dip: -7.5,
+                                        token: Some(Token(9)),
+                                        ground: Some([120.0, 0.0, -340.5]),
+                                        struck,
+                                        struck_count: 2,
+                                    }),
+                                    chain: 1,
+                                    chain_window: 52,
+                                    recovery: 12,
+                                    lock: 3,
+                                    opening: 20,
+                                    charge: 0,
+                                    ring: Some(2),
+                                    queued: Some(Queued::Slot {
+                                        slot: 2,
+                                        ground: Some(Ground {
+                                            point: [10.0, 0.5, -20.0],
+                                            ok: true,
+                                        }),
+                                    }),
+                                    basic_held: true,
+                                    basic_held_ticks: 9,
+                                    run_ticks: 17,
+                                    back_ticks: 0,
+                                    gait: 2.25,
+                                    flinch: 6,
+                                    fallen: 0,
+                                    body: Body {
+                                        air: true,
+                                        moving: 0.5,
+                                        rolling: Some(0.25),
+                                        stunned: false,
+                                    },
+                                    tokens,
+                                    next_token: 10,
+                                },
+                                aim: Some(mmorpg_core::FightAim {
+                                    yaw: 0x1234,
+                                    pitch: -1_200,
+                                }),
+                                weapon: Some(5),
+                            }
                         },
                         repairing: Some(mmorpg_core::PieceId::new(3)),
                     },
@@ -4908,11 +4979,14 @@ pub(crate) mod tests {
         without_fights(snapshot);
     }
 
-    /// No fighter in `snapshot` pacing under the fresh rules (#1896), as every earlier layout
-    /// had.
+    /// No fighter in `snapshot` under the fresh rules and no shot carrying a token (#1904), as
+    /// every earlier layout had.
     fn without_fights(snapshot: &mut CanonicalZoneSnapshot) {
         for player in &mut snapshot.players {
             player.combat.fight = mmorpg_core::FightState::default();
+        }
+        for projectile in &mut snapshot.projectiles {
+            projectile.token = 0;
         }
     }
 
@@ -4929,7 +5003,7 @@ pub(crate) mod tests {
                     && player.combat.footing == mmorpg_core::Footing::STILL)
         );
         let mut encoded = encode_canonical_snapshot(snapshot).unwrap();
-        encoded.truncate(encoded.len() - 10);
+        encoded.truncate(encoded.len() - 12);
         encoded
     }
 
@@ -4969,8 +5043,9 @@ pub(crate) mod tests {
         assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_tails(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
-        // Without the empty tails', footings' and winded creatures' closing `u16` counts.
-        encoded.truncate(encoded.len() - 8);
+        // Without the empty tails', footings', winded creatures', fighters' and their shots'
+        // closing `u16` counts.
+        encoded.truncate(encoded.len() - 10);
         let previous = crate::upgrade::Layout::PreTrackTails.protocol_id();
         encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -4998,8 +5073,9 @@ pub(crate) mod tests {
         }
         without_winded(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
-        // Without the empty footings' and winded creatures' closing `u16` counts.
-        encoded.truncate(encoded.len() - 6);
+        // Without the empty footings', winded creatures', fighters' and their shots' closing
+        // `u16` counts.
+        encoded.truncate(encoded.len() - 8);
         let previous = crate::upgrade::Layout::PreFooting.protocol_id();
         encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5024,8 +5100,8 @@ pub(crate) mod tests {
         assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_winded(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
-        // Without the empty winded creatures' and fighters' closing `u16` counts.
-        encoded.truncate(encoded.len() - 4);
+        // Without the empty winded creatures', fighters' and their shots' closing `u16` counts.
+        encoded.truncate(encoded.len() - 6);
         let previous = crate::upgrade::Layout::PreWinded.protocol_id();
         encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5050,8 +5126,8 @@ pub(crate) mod tests {
         assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_fights(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
-        // Without the empty fighters' closing `u16` count.
-        encoded.truncate(encoded.len() - 2);
+        // Without the empty fighters' and their shots' closing `u16` counts.
+        encoded.truncate(encoded.len() - 4);
         let previous = crate::upgrade::Layout::PreFight.protocol_id();
         encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5059,6 +5135,64 @@ pub(crate) mod tests {
             crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
             snapshot
         );
+    }
+
+    /// The release before the fighter's skeleton (#1904) closed its snapshot with the pacing of
+    /// the first fresh rules (#1896): its worlds read as this one's, and a fighter those rules
+    /// paced stands at rest.
+    #[test]
+    fn the_layout_before_the_skeleton_reads_every_fighter_at_rest() {
+        let mut snapshot = snapshot();
+        without_fights(&mut snapshot);
+        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        // The pacing takes the place of the empty fighters' and shots' closing `u16` counts:
+        // one fighter, its player, five tick counts and its chain step.
+        encoded.truncate(encoded.len() - 4);
+        let paced = snapshot.players[0].player_id;
+        encoded.extend_from_slice(&1_u16.to_be_bytes());
+        encoded.extend_from_slice(&paced.to_be_bytes());
+        for ticks in [12_u16, 3, 52, 0, 20] {
+            encoded.extend_from_slice(&ticks.to_be_bytes());
+        }
+        encoded.push(1);
+        let previous = crate::upgrade::Layout::PreSkeleton.protocol_id();
+        encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
+        assert!(decode_canonical_snapshot(&encoded).is_err());
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+            snapshot
+        );
+        // A pacing that names no player is refused.
+        let unknown = encoded.len() - 15;
+        encoded[unknown..unknown + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).is_err());
+    }
+
+    /// A fighter is written whole, so a replay continues mid-move: every field survives, a
+    /// malformed one is refused, and a shot's token names a shot.
+    #[test]
+    fn a_fighter_round_trips_whole_and_a_malformed_one_is_refused() {
+        let snapshot = snapshot();
+        let fighter = snapshot.players[0].combat.fight;
+        assert!(fighter.is_valid() && fighter.fighter.act.is_some());
+        let encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        let decoded = decode_canonical_snapshot(&encoded).unwrap();
+        assert_eq!(decoded.players[0].combat.fight, fighter);
+        assert_eq!(decoded.projectiles[0].token, 9);
+        // The snapshot ends with its one shot's ID and token.
+        let mut unknown = encoded.clone();
+        let shot = unknown.len() - 8;
+        unknown[shot..shot + 4].copy_from_slice(&77_u32.to_be_bytes());
+        assert!(decode_canonical_snapshot(&unknown).is_err());
+        let mut untokened = encoded;
+        let token = untokened.len() - 4;
+        untokened[token..].copy_from_slice(&0_u32.to_be_bytes());
+        assert!(decode_canonical_snapshot(&untokened).is_err());
+        // A fighter whose chain step no chain has is not reachable.
+        let mut snapshot = snapshot;
+        snapshot.players[0].combat.fight.fighter.chain = 3;
+        let encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        assert!(decode_canonical_snapshot(&encoded).is_err());
     }
 
     /// Hit reactions refuse an unknown reaction code (#1627).
@@ -5069,7 +5203,7 @@ pub(crate) mod tests {
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         // The last reaction's code, before its `u16` ticks since the blow and the empty action
         // tails', footings' and winded creatures' `u16` counts.
-        let code = encoded.len() - 3 - 2 - 2 - 2 - 2;
+        let code = encoded.len() - 3 - 2 - 2 - 2 - 2 - 2;
         assert_eq!(encoded[code], mmorpg_core::HitReaction::Shove.code());
         encoded[code] = 5;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5131,7 +5265,7 @@ pub(crate) mod tests {
         assert_eq!(old.len() + 2 * snapshot.players.len(), ready.len());
         // Without the empty purchase counts', hit reactions', action tails', footings' and winded
         // creatures' `u16` counts that close this release's snapshot.
-        old.truncate(old.len() - 12);
+        old.truncate(old.len() - 14);
         for layout in [
             crate::upgrade::Layout::PreResetCooldown,
             crate::upgrade::Layout::PreResetCharacter,
@@ -5178,7 +5312,7 @@ pub(crate) mod tests {
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
         // The last count is the session's: tag, player, NPC, offer, period and units, before
         // the empty hit reactions', action tails', footings' and winded creatures' `u16` counts.
-        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 10;
+        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 12;
         assert_eq!(encoded[tag], SESSION_SALE);
         encoded[tag] = 3;
         assert!(decode_canonical_snapshot(&encoded).is_err());
