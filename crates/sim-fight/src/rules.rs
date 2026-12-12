@@ -504,50 +504,33 @@ fn centimetres(cm: u32) -> f32 {
 }
 
 fn patch(pose: &source::Pose) -> Patch {
-    let mut patch = Patch::default();
-    let single = [
-        (channel::LEAN, pose.lean),
-        (channel::TWIST, pose.twist),
-        (channel::TILT, pose.tilt),
-        (channel::SPIN, pose.spin),
-        (channel::TUMBLE, pose.tumble),
-        (channel::ADVANCE, pose.advance),
-        (channel::HEAD, pose.head),
+    fn one(angle: &Option<i16>) -> &[i16] {
+        angle.as_slice()
+    }
+    fn several<const N: usize>(angles: &Option<[i16; N]>) -> &[i16] {
+        angles.as_ref().map_or(&[], |angles| angles)
+    }
+    let named = [
+        (channel::LEAN, one(&pose.lean)),
+        (channel::TWIST, one(&pose.twist)),
+        (channel::TILT, one(&pose.tilt)),
+        (channel::SPIN, one(&pose.spin)),
+        (channel::TUMBLE, one(&pose.tumble)),
+        (channel::ADVANCE, one(&pose.advance)),
+        (channel::HEAD, one(&pose.head)),
+        (channel::MAIN_ARM, several(&pose.main_arm)),
+        (channel::OFF_ARM, several(&pose.off_arm)),
+        (channel::WEAPON, several(&pose.weapon)),
+        (channel::MAIN_LEG, several(&pose.main_leg)),
+        (channel::OFF_LEG, several(&pose.off_leg)),
+        (channel::OFF_WEAPON, several(&pose.off_weapon)),
     ];
-    for (at, value) in single {
-        if let Some(value) = value {
-            patch.set(at, &[f32::from(value)]);
+    let mut patch = Patch::default();
+    for (at, angles) in named {
+        for (offset, &angle) in angles.iter().enumerate() {
+            patch.set(at + offset, &[f32::from(angle)]);
         }
     }
-    let mut several = |at: usize, values: Option<&[i16]>| {
-        for (offset, &value) in values.into_iter().flatten().enumerate() {
-            patch.set(at + offset, &[f32::from(value)]);
-        }
-    };
-    several(
-        channel::MAIN_ARM,
-        pose.main_arm.as_ref().map(<[i16; 4]>::as_slice),
-    );
-    several(
-        channel::OFF_ARM,
-        pose.off_arm.as_ref().map(<[i16; 4]>::as_slice),
-    );
-    several(
-        channel::WEAPON,
-        pose.weapon.as_ref().map(<[i16; 2]>::as_slice),
-    );
-    several(
-        channel::MAIN_LEG,
-        pose.main_leg.as_ref().map(<[i16; 3]>::as_slice),
-    );
-    several(
-        channel::OFF_LEG,
-        pose.off_leg.as_ref().map(<[i16; 3]>::as_slice),
-    );
-    several(
-        channel::OFF_WEAPON,
-        pose.off_weapon.as_ref().map(<[i16; 2]>::as_slice),
-    );
     patch
 }
 
