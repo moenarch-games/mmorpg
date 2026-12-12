@@ -1246,7 +1246,10 @@ impl ZoneSimulation {
     ///    the tick has room (#1112);
     /// 1. every player's pending intents, in `(player id, sequence)` order,
     ///    including class choices and ability use (instant abilities resolve
-    ///    here, casts and channels start here); then the courtyard sparring partner drops
+    ///    here, casts and channels start here); then, in a zone that plays by the fresh
+    ///    fighting rules (#1904), each fighter's tick in player order: its presses, its
+    ///    steering for this tick's movement, and what its moves loose and cut
+    ///    (`crate::fight`); then the courtyard sparring partner drops
     ///    recruits whose lesson is done or who left its exercise ground (#1584);
     /// 2. creature AI decisions in creature-ID order (aggro, assist, chase,
     ///    wander, leash, evade and creature ability casts), which set

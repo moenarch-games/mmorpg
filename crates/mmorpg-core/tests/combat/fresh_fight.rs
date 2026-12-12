@@ -545,7 +545,7 @@ fn a_fresh_fight_raises_no_earlier_strike_event_and_leaves_the_earlier_state_at_
             "{when}: {combat:?}"
         );
     };
-    let mut run = |fighter: &mut Fighter, ticks: u32, when: &str| {
+    let run = |fighter: &mut Fighter, ticks: u32, when: &str| {
         for _ in 0..ticks {
             fighter.tick();
             at_rest(fighter, when);

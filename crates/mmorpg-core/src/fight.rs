@@ -177,7 +177,7 @@ impl FightInput {
 
 /// A fighter's whole state under the fresh rules; [`Self::default`] at rest and for every player
 /// outside them.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FightState {
     /// What the body does: the move in progress with the pose it began from and the units it
     /// struck, the chain, the charge, a held ring, the press that waits, the uses whose shots
@@ -195,16 +195,6 @@ pub struct FightState {
 // The state holds floats, none of them ever NaN ([`FightState::is_valid`] refuses a recovered
 // one), so equality is total.
 impl Eq for FightState {}
-
-impl Default for FightState {
-    fn default() -> Self {
-        Self {
-            fighter: sim_fight::Fighter::default(),
-            aim: None,
-            weapon: None,
-        }
-    }
-}
 
 impl FightState {
     /// Whether nothing runs and nothing was ever chosen: what every player outside the fresh

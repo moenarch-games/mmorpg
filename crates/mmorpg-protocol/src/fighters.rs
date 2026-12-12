@@ -238,7 +238,8 @@ fn decode_fighter(payload: &[u8], offset: &mut usize) -> Result<FightState, Prot
     let fallen = u16::from_be_bytes(take(payload, offset)?);
     let moving = read_f32(payload, offset)?;
     let rolls = read_bool(payload, offset)?;
-    let rolling = Some(read_f32(payload, offset)?).filter(|_| rolls);
+    // The field is always written, so it is always read.
+    let rolling = rolls.then_some(read_f32(payload, offset)?);
     let next_token = u32::from_be_bytes(take(payload, offset)?);
     let mut tokens = [Ledger::default(); TOKENS];
     for ledger in &mut tokens {
@@ -278,14 +279,14 @@ fn decode_fighter(payload: &[u8], offset: &mut usize) -> Result<FightState, Prot
         let dip = read_f32(payload, offset)?;
         let token = u32::from_be_bytes(take(payload, offset)?);
         let placed = read_bool(payload, offset)?;
-        let ground = Some(read_f32s(payload, offset)?).filter(|_| placed);
+        let ground = placed.then_some(read_f32s(payload, offset)?);
         let struck_count = read_u8(payload, offset)?;
         let mut struck = [0_u64; MAX_CLEAVE];
         for unit in &mut struck {
             *unit = u64::from_be_bytes(take(payload, offset)?);
         }
         let posed = read_bool(payload, offset)?;
-        let from_pose = Some(read_f32s::<CHANNELS>(payload, offset)?).filter(|_| posed);
+        let from_pose = posed.then_some(read_f32s::<CHANNELS>(payload, offset)?);
         Some(Act {
             mv,
             tick,
