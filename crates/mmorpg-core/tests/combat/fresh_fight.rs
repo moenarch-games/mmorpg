@@ -595,6 +595,49 @@ fn every_class_starts_with_a_weapon_whose_basic_move_begins() {
     }
 }
 
+/// A fresh fighter holds the equipped item's own model (#1910): the skeleton names the model of
+/// the main-hand item that is its fight weapon and of the shield it carries, as the item data
+/// names them, and none for hands without a fight weapon or an arm without a shield.
+#[test]
+fn the_skeleton_names_the_models_of_the_items_in_hand() {
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 600), WARDEN);
+    let models = |fighter: &Fighter| {
+        let models = fighter.skeleton().models;
+        (models.weapon, models.shield)
+    };
+    // The Warden's starters: the Worn Shortsword and the Worn Buckler.
+    assert_eq!(
+        models(&warden),
+        (
+            Some("equipment.sword.arming"),
+            Some("equipment.shield.buckler")
+        )
+    );
+    // A pair is one item, and so one model, for both hands; it leaves no arm for a shield.
+    warden.hold(Some(WORN_DAGGERS), None);
+    assert_eq!(models(&warden), (Some("equipment.dagger.blackened"), None));
+    // Another item of the same fight weapon is another model.
+    warden.hold(Some(WORN_DAGGER), Some(WORN_BUCKLER));
+    assert_eq!(
+        models(&warden),
+        (
+            Some("equipment.dagger.seax"),
+            Some("equipment.shield.buckler")
+        )
+    );
+    warden.hold(Some(WORN_MACE), None);
+    assert_eq!(models(&warden), (Some("equipment.mace.ridged"), None));
+    // Hands without a fight weapon are drawn empty, whatever they hold.
+    warden.hold(Some(MILITIA_SPEAR), Some(WORN_BUCKLER));
+    assert_eq!(models(&warden), (None, None));
+    // Every fight weapon and shield of the catalog names a model.
+    for item in mmorpg_core::item_catalog() {
+        if item.fight.is_some() || item.shield {
+            assert!(item.model.is_some(), "{}", item.name);
+        }
+    }
+}
+
 /// Hands that hold nothing with fight moves (bare, or a spear, whose moves do not exist yet)
 /// begin no move and borrow none (#1908): each press is refused with the notice, the fighter
 /// holds no weapon line and carries no shield, and it still rolls.

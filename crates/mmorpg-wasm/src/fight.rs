@@ -1,8 +1,9 @@
 //! The zone's fresh fighters for the browser to draw (#1904), in metres:
 //! [`mmorpg_core::ZoneSimulation::fight_skeletons`], the skeletons the zone strikes and is struck
-//! with, and the fight weapons' names and shapes. The page draws a fresh fighter from this alone,
-//! so its body, its weapon and its cut's path cannot disagree with the zone's. Only the browser's
-//! local zone host has it; it joins the player projection at the switch.
+//! with, the models its equipped items name (#1910) and the fight weapons' names and shapes. The
+//! page draws a fresh fighter from this alone, so its body, its weapon and its cut's path cannot
+//! disagree with the zone's. Only the browser's local zone host has it; it joins the player
+//! projection at the switch.
 
 use mmorpg_core::sim_fight::figure::{GearKind, Line, V};
 use serde::{Deserialize, Serialize};
@@ -52,6 +53,13 @@ pub struct FightSkeleton {
     /// The fight weapon in hand, as the fighter's equipped items say: its index among
     /// [`weapons`], or null for hands that hold none (empty, or an item without moves).
     pub weapon: Option<u8>,
+    /// The model of the fight weapon in hand (#1910): the key of the main-hand item's own
+    /// `humanoid-equipment` entry, drawn on `parts.weapon` (and, for a pair, on
+    /// `parts.weapon2` too); null for hands that hold no fight weapon.
+    pub weapon_model: Option<String>,
+    /// The carried shield's model, the off-hand item's own, drawn on `parts.shield`; null
+    /// without a shield on the arm.
+    pub shield_model: Option<String>,
     pub parts: FightParts,
     /// The lines the cutting limb lay along through this tick's cut, sample by sample (two
     /// lines a sample for a limb of both weapons); empty in a tick without a cut.
@@ -113,6 +121,8 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
             FightSkeleton {
                 player,
                 weapon: weapon.map(mmorpg_core::FightWeapon::index),
+                weapon_model: skeleton.models.weapon.map(str::to_owned),
+                shield_model: skeleton.models.shield.map(str::to_owned),
                 parts: FightParts {
                     capsules: parts
                         .capsules
