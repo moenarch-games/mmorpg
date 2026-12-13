@@ -260,6 +260,8 @@ pub(crate) struct FightFrame {
     presses: Vec<Press>,
     steer: Option<Steer>,
     swept: Vec<Line>,
+    /// How many of `swept`'s lines one sample holds.
+    swept_lines: usize,
 }
 
 /// The use of a move whose hits are landing right now: the shared damage functions report each
@@ -339,6 +341,9 @@ pub struct FightSkeleton {
     /// last tick's pose to this one's (two lines a sample for a limb of both weapons), each
     /// from base to tip. Empty in a tick without a cut.
     pub swept: Vec<Line>,
+    /// How many of `swept`'s lines one sample holds: 2 for a limb of both weapons, else 1, so
+    /// a client joins each line to the same weapon's line of the sample before.
+    pub swept_lines: usize,
 }
 
 /// What a fighting input would aim at right now: the unit a helped aim picks, and for a placed
@@ -1054,10 +1059,12 @@ impl ZoneSimulation {
             stand.feet[2],
         ]));
         let mut swept = Vec::new();
+        let mut swept_lines = 1;
         for sample in 1..=sim_fight::SWEEP_STEPS {
             let Some(lines) = fighter.limb_lines(&kit.kit, &stand, sample) else {
                 break;
             };
+            swept_lines = lines.len();
             self.tick_work.fight_sweep_samples += 1;
             for &line in lines.iter() {
                 swept.push(line.map(in_units));
@@ -1084,6 +1091,7 @@ impl ZoneSimulation {
         }
         if let Some(frame) = self.fight_frames.get_mut(&player_id) {
             frame.swept = swept;
+            frame.swept_lines = swept_lines;
         }
         Ok(())
     }
@@ -1657,15 +1665,26 @@ impl ZoneSimulation {
         let kit = kit_of(rules, player)?;
         let stand = self.fight_stand(player_id)?;
         let parts = player.fight.fighter.parts(&kit.kit, &stand);
+        let frame = self.fight_frames.get(&player_id);
         Some(FightSkeleton {
             weapon: weapon_of(rules, player),
             parts: parts_in_units(&parts),
-            swept: self
-                .fight_frames
-                .get(&player_id)
-                .map(|frame| frame.swept.clone())
-                .unwrap_or_default(),
+            swept: frame.map(|frame| frame.swept.clone()).unwrap_or_default(),
+            swept_lines: frame.map_or(1, |frame| frame.swept_lines.max(1)),
         })
+    }
+
+    /// Every fighter's skeleton this tick, by player ID: all a client draws of the zone's fresh
+    /// fighters. Empty outside the fresh rules.
+    #[must_use]
+    pub fn fight_skeletons(&self) -> Vec<(PlayerId, FightSkeleton)> {
+        if self.content.fight_rules().is_none() {
+            return Vec::new();
+        }
+        self.players
+            .keys()
+            .filter_map(|&player_id| Some((player_id, self.fight_skeleton(player_id)?)))
+            .collect()
     }
 
     /// The aim a fighter's client sends for its centred reticle: the camera looks from `eye`

@@ -70,32 +70,35 @@ mirror!(
         LeaveSandbox
     }
 );
-/// One fighting input under the fresh rules (#1896): the basic attack, the charge held,
-/// released or dropped, or one of the four class ability slots.
+/// One fighting input under the fresh rules (#1896, #1904), `mmorpg_core::FightInput` as the
+/// page writes it: `"basic"` and `"basic-up"` (the basic attack pressed and let go), `"hold"`
+/// and `"release"` (the charge), `"cancel"`, `{ability: slot}` (a class slot used; a placed
+/// slot's release), `{place: slot}` (a placed slot pressed: its ring is held) and
+/// `{equip: weapon}` (the fight weapon of that index taken in hand).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "kebab-case")]
 pub enum FightInput {
     Basic,
+    BasicUp,
     Hold,
     Release,
     Cancel,
-    Slot1,
-    Slot2,
-    Slot3,
-    Slot4,
+    Ability(u8),
+    Place(u8),
+    Equip(u8),
 }
 
 impl From<FightInput> for core::FightInput {
     fn from(input: FightInput) -> Self {
         match input {
             FightInput::Basic => Self::Basic,
+            FightInput::BasicUp => Self::BasicUp,
             FightInput::Hold => Self::Hold,
             FightInput::Release => Self::Release,
             FightInput::Cancel => Self::Cancel,
-            FightInput::Slot1 => Self::Ability(0),
-            FightInput::Slot2 => Self::Ability(1),
-            FightInput::Slot3 => Self::Ability(2),
-            FightInput::Slot4 => Self::Ability(3),
+            FightInput::Ability(slot) => Self::Ability(slot),
+            FightInput::Place(slot) => Self::Place(slot),
+            FightInput::Equip(weapon) => Self::Equip(weapon),
         }
     }
 }
