@@ -24,7 +24,7 @@ use mmorpg_core::{
 };
 use mmorpg_fight_bot::{Bot, Skill};
 
-const USAGE: &str = "usage: mmorpg-scenario fight-lab [--fights N] [--skill novice|average|expert] [--distance METRES] [--seed S] [--threads N] [--out DIR]\n       mmorpg-scenario fight-lab [--skill NAME] [--distance METRES] [--seed S] --trace WEAPON <WEAPON|wolves|bandits|brute|camp>";
+const USAGE: &str = "usage: mmorpg-scenario fight-lab [--fights N] [--skill novice|average|expert] [--distance METRES] [--seed S] [--threads N] [--out DIR]\n       mmorpg-scenario fight-lab [--fights N] [--skill NAME] [--distance METRES] [--seed S] [--threads N] --mirror\n       mmorpg-scenario fight-lab [--skill NAME] [--distance METRES] [--seed S] --trace WEAPON <WEAPON|wolves|bandits|brute|camp>";
 
 /// The players of a fight: side A, and side B when it is a fighter.
 const A: PlayerId = 1;
@@ -137,6 +137,9 @@ pub struct Setup {
     /// How far apart the sides start, in centimetres.
     pub distance: u16,
     pub seed: u64,
+    /// The sides take each other's player numbers: side A is player 2, where it stood. A
+    /// diagnosis of what a player number alone decides; the table never swaps.
+    pub swapped: bool,
 }
 
 /// How a fight ended.
@@ -350,9 +353,11 @@ pub fn fight_watched(records: &Records, setup: &Setup, mut watch: impl FnMut(Wat
     let content = sandbox::content_with(&enemies, true).expect("the lab's fights are valid");
     let mut zone = ZoneSimulation::with_world_seed(sandbox::ZONE_ID, content, setup.seed)
         .expect("a sandbox zone");
+    // Side A is player 1 and side B player 2, unless the fight swaps their numbers.
+    let (a, b) = if setup.swapped { (B, A) } else { (A, B) };
     let mut sides = vec![Side::enter(
         &mut zone,
-        A,
+        a,
         setup.kit,
         &records.at(setup.kit.class, place_a.0, place_a.1),
         Bot::new(setup.skill, mmorpg_core::rng::splitmix64(setup.seed ^ 0xa)),
@@ -360,7 +365,7 @@ pub fn fight_watched(records: &Records, setup: &Setup, mut watch: impl FnMut(Wat
     if let (Foe::Fighter(kit, skill), Some((at, facing))) = (setup.foe, place_b) {
         sides.push(Side::enter(
             &mut zone,
-            B,
+            b,
             kit,
             &records.at(kit.class, at, facing),
             Bot::new(skill, mmorpg_core::rng::splitmix64(setup.seed ^ 0xb)),
@@ -387,16 +392,16 @@ pub fn fight_watched(records: &Records, setup: &Setup, mut watch: impl FnMut(Wat
         zone.advance_tick().expect("the sandbox steps");
         outcome.ticks += 1;
         watch(Watch::Tick(&zone));
-        for hit in zone.fight_hits(A) {
+        for hit in zone.fight_hits(a) {
             *outcome.dealt.entry(source(kit_a, hit.from)).or_default() += u64::from(hit.amount);
         }
         outcome.taken += zone
-            .fight_hits(B)
+            .fight_hits(b)
             .iter()
             .map(|hit| u64::from(hit.amount))
             .sum::<u64>();
         fallen += zone
-            .player_events(A)
+            .player_events(a)
             .iter()
             .filter(|event| {
                 matches!(
@@ -408,21 +413,24 @@ pub fn fight_watched(records: &Records, setup: &Setup, mut watch: impl FnMut(Wat
                 )
             })
             .count();
-        let a = alive(&zone, A);
-        let b = match setup.foe {
-            Foe::Fighter(..) => alive(&zone, B),
-            Foe::Pack(_) => fallen < pack_size,
-        };
-        if !(a && b) {
-            outcome.winner = match (a, b) {
-                (true, false) => Some(0),
-                (false, true) => Some(1),
+        let stands = [
+            alive(&zone, a),
+            match setup.foe {
+                Foe::Fighter(..) => alive(&zone, b),
+                Foe::Pack(_) => fallen < pack_size,
+            },
+        ];
+        if stands != [true, true] {
+            outcome.winner = match stands {
+                [true, false] => Some(0),
+                [false, true] => Some(1),
                 _ => None,
             };
             break;
         }
     }
-    outcome.left = health_left(&zone, matches!(setup.foe, Foe::Fighter(..)), pack_size);
+    let foe = matches!(setup.foe, Foe::Fighter(..)).then_some(b);
+    outcome.left = health_left(&zone, a, foe, pack_size);
     outcome
 }
 
@@ -502,9 +510,14 @@ fn trace(records: &Records, setup: &Setup) -> Outcome {
     outcome
 }
 
-/// The health each side has left, in thousandths: a fighter's own, an enemy group's as side A
-/// sees its creatures.
-fn health_left(zone: &ZoneSimulation, fighters: bool, pack_size: usize) -> [u32; 2] {
+/// The health each side has left, in thousandths: a fighter's own (side A's player `a`, and
+/// side B's `b` when it is a fighter), an enemy group's as side A sees its creatures.
+fn health_left(
+    zone: &ZoneSimulation,
+    a: PlayerId,
+    b: Option<PlayerId>,
+    pack_size: usize,
+) -> [u32; 2] {
     let own = |player| {
         zone.snapshot_for_player(player).map_or(0, |view| {
             if view.viewer.dead {
@@ -514,10 +527,10 @@ fn health_left(zone: &ZoneSimulation, fighters: bool, pack_size: usize) -> [u32;
             }
         })
     };
-    let b = if fighters {
-        own(B)
+    let b = if let Some(b) = b {
+        own(b)
     } else {
-        let percent: u32 = zone.snapshot_for_player(A).map_or(0, |view| {
+        let percent: u32 = zone.snapshot_for_player(a).map_or(0, |view| {
             view.entities
                 .iter()
                 .filter(|unit| unit.kind == mmorpg_core::EntityKind::Creature && !unit.flags.dead)
@@ -526,7 +539,7 @@ fn health_left(zone: &ZoneSimulation, fighters: bool, pack_size: usize) -> [u32;
         });
         percent * 10 / u32::try_from(pack_size.max(1)).unwrap_or(1)
     };
-    [own(A), b]
+    [own(a), b]
 }
 
 /// Many fights of one pairing, added up.
@@ -651,6 +664,114 @@ fn fight_seed(options: &Options, a: usize, b: usize, index: u32) -> u64 {
     )
 }
 
+/// `options.fights` fights of each of `count` pairings, added up, on `options.threads` threads:
+/// `play` fights fight `index` of a pairing. Fights are independent, so the tallies are the
+/// same whatever the thread count.
+fn pairings(
+    options: &Options,
+    count: usize,
+    play: impl Fn(usize, u32) -> Outcome + Sync,
+) -> Vec<Tally> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut cells: Vec<Option<Tally>> = vec![None; count];
+    let slots = std::sync::Mutex::new(&mut cells);
+    std::thread::scope(|scope| {
+        for _ in 0..options.threads.max(1) {
+            scope.spawn(|| {
+                loop {
+                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if index >= count {
+                        break;
+                    }
+                    let mut tally = Tally::default();
+                    for fight_index in 0..options.fights {
+                        tally.count(&play(index, fight_index));
+                    }
+                    slots.lock().expect("no worker panicked")[index] = Some(tally);
+                }
+            });
+        }
+    });
+    cells
+        .into_iter()
+        .map(|cell| cell.expect("every pairing ran"))
+        .collect()
+}
+
+/// The mirror matches alone, each fought twice from the same seeds: as the table fights them,
+/// and with the two sides' player numbers swapped. What follows the number and not the side of
+/// the floor is the zone's doing, not the fighters'. `[kit][swapped]`, counted for the south
+/// side.
+#[must_use]
+pub fn mirrors(options: &Options) -> Vec<[Tally; 2]> {
+    let records = Records::new();
+    let cells = pairings(options, KITS.len() * 2, |index, fight_index| {
+        let kit = index / 2;
+        fight(
+            &records,
+            &Setup {
+                kit: KITS[kit],
+                skill: options.skill,
+                foe: Foe::Fighter(KITS[kit], options.skill),
+                distance: options.distance,
+                seed: fight_seed(options, kit, kit, fight_index),
+                swapped: index % 2 == 1,
+            },
+        )
+    });
+    cells
+        .chunks_exact(2)
+        .map(|pair| [pair[0].clone(), pair[1].clone()])
+        .collect()
+}
+
+/// The mirror check as text: who wins by player number, whichever side of the floor it starts
+/// on.
+#[must_use]
+pub fn mirror_text(options: &Options, mirrors: &[[Tally; 2]]) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Mirror matches of {} bots, {} fights each way, seed {}: the same fights as the table's, and again with the two sides' player numbers swapped.\n\n| | Player 1 south: P1 · P2 wins | Player 1 north: P1 · P2 wins | Player 1 in all | South side in all |\n| --- | ---: | ---: | ---: | ---: |",
+        options.skill_name, options.fights, options.seed
+    );
+    let mut all = [0_u32; 4];
+    let mut row = |name: &str, [plain, swapped]: [&Tally; 2]| {
+        // Side A is the south side: player 1 as the table fights, player 2 when swapped.
+        let first = plain.wins + swapped.losses;
+        let second = plain.losses + swapped.wins;
+        let south = plain.wins + swapped.wins;
+        let north = plain.losses + swapped.losses;
+        let _ = writeln!(
+            out,
+            "| {name} | {} · {} | {} · {} | {} % | {} % |",
+            plain.wins,
+            plain.losses,
+            swapped.losses,
+            swapped.wins,
+            Tally::percent(first, first + second),
+            Tally::percent(south, south + north),
+        );
+        [first, second, south, north]
+    };
+    for (kit, [plain, swapped]) in KITS.iter().zip(mirrors) {
+        let counts = row(kit.name, [plain, swapped]);
+        for (sum, count) in all.iter_mut().zip(counts) {
+            *sum += count;
+        }
+    }
+    let _ = writeln!(
+        out,
+        "\nOf {} decided fights player 1 won {} ({} %) and the south side {} ({} %).",
+        all[0] + all[1],
+        all[0],
+        Tally::percent(all[0], all[0] + all[1]),
+        all[2],
+        Tally::percent(all[2], all[2] + all[3]),
+    );
+    out
+}
+
 /// Runs the whole table on `options.threads` threads. Fights are independent, so the table is
 /// the same whatever the thread count.
 #[must_use]
@@ -664,37 +785,22 @@ pub fn run(options: &Options) -> Table {
     let jobs: Vec<(usize, usize)> = (0..KITS.len())
         .flat_map(|a| (0..foes.len()).map(move |b| (a, b)))
         .collect();
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let mut cells: Vec<Option<Tally>> = vec![None; jobs.len()];
-    let slots = std::sync::Mutex::new(&mut cells);
-    std::thread::scope(|scope| {
-        for _ in 0..options.threads.max(1) {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(&(a, b)) = jobs.get(index) else {
-                        break;
-                    };
-                    let mut tally = Tally::default();
-                    for fight_index in 0..options.fights {
-                        tally.count(&fight(
-                            &records,
-                            &Setup {
-                                kit: KITS[a],
-                                skill: options.skill,
-                                foe: foes[b],
-                                distance: options.distance,
-                                seed: fight_seed(options, a, b, fight_index),
-                            },
-                        ));
-                    }
-                    slots.lock().expect("no worker panicked")[index] = Some(tally);
-                }
-            });
-        }
+    let cells = pairings(options, jobs.len(), |index, fight_index| {
+        let (a, b) = jobs[index];
+        fight(
+            &records,
+            &Setup {
+                kit: KITS[a],
+                skill: options.skill,
+                foe: foes[b],
+                distance: options.distance,
+                seed: fight_seed(options, a, b, fight_index),
+                swapped: false,
+            },
+        )
     });
     let mut table = Table::default();
-    let mut cells = cells.into_iter().map(|cell| cell.expect("every cell ran"));
+    let mut cells = cells.into_iter();
     for _ in 0..KITS.len() {
         let row: Vec<Tally> = cells.by_ref().take(foes.len()).collect();
         table.duels.push(row[..KITS.len()].to_vec());
@@ -912,6 +1018,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
     let mut options = Options::default();
     let mut out = None;
     let mut traced = None;
+    let mut mirror = false;
     let mut arguments = arguments.iter();
     while let Some(argument) = arguments.next() {
         let mut value = |name: &str| {
@@ -965,6 +1072,10 @@ pub fn main(arguments: &[String]) -> ExitCode {
                 Ok(())
             }),
             "--out" => value("--out").map(|text| out = Some(std::path::PathBuf::from(text))),
+            "--mirror" => {
+                mirror = true;
+                Ok(())
+            }
             "--trace" => value("--trace").and_then(|a| {
                 let b = value("--trace")?;
                 let kit = |name: &str| KITS.iter().copied().find(|kit| kit.weapon == name);
@@ -1000,8 +1111,13 @@ pub fn main(arguments: &[String]) -> ExitCode {
                 foe,
                 distance: options.distance,
                 seed: options.seed,
+                swapped: false,
             },
         );
+        return ExitCode::SUCCESS;
+    }
+    if mirror {
+        print!("{}", mirror_text(&options, &mirrors(&options)));
         return ExitCode::SUCCESS;
     }
     // Wall-clock time is reported beside the table only: it never reaches the files.
@@ -1043,6 +1159,7 @@ mod tests {
             foe: Foe::Fighter(b, b_skill),
             distance: 1_200,
             seed,
+            swapped: false,
         }
     }
 
@@ -1159,11 +1276,79 @@ mod tests {
                 foe: Foe::Pack(PACKS[0]),
                 distance: 1_200,
                 seed: 9,
+                swapped: false,
             },
         );
         assert!(outcome.winner.is_some(), "{outcome:?}");
         assert!(outcome.dealt.contains_key("chain"), "{outcome:?}");
         assert!(!outcome.dealt.contains_key("other"), "{outcome:?}");
+    }
+
+    /// Why player 1 wins more greatsword mirrors (the lab's first table, #1906): the zone ticks
+    /// its fighters in player order, and a blow that staggers ends what its target was doing
+    /// at once. Two greatswords swung in the same tick from the same distance would cut each
+    /// other in the same tick; the lower player number's lands, and the other's never does.
+    /// This holds the lab's explanation to the zone, and should be turned round when a tick's
+    /// cuts are resolved together.
+    #[test]
+    fn a_same_tick_trade_goes_to_the_lower_player_number() {
+        use mmorpg_core::{FightAim, FightInput};
+        let records = Records::new();
+        let greatsword = KITS[5];
+        let content = sandbox::content_with(&[], true).unwrap();
+        let mut zone = ZoneSimulation::with_world_seed(sandbox::ZONE_ID, content, 1).unwrap();
+        // Two metres apart, facing each other: inside both sweeps' reach.
+        for (player, z, facing) in [
+            (A, FLOOR_MIDDLE + 100, sandbox::START_FACING),
+            (B, FLOOR_MIDDLE - 100, 0),
+        ] {
+            let record = records.at(greatsword.class, [0, z], facing);
+            Side::enter(
+                &mut zone,
+                player,
+                greatsword,
+                &record,
+                Bot::new(Skill::AVERAGE, 1),
+            );
+            let aim = FightAim {
+                yaw: facing,
+                pitch: 0,
+            };
+            zone.apply_command(
+                player,
+                1,
+                ZoneCommand::Fight {
+                    input: FightInput::Basic,
+                    aim,
+                },
+            )
+            .unwrap();
+            zone.apply_command(
+                player,
+                2,
+                ZoneCommand::Fight {
+                    input: FightInput::BasicUp,
+                    aim,
+                },
+            )
+            .unwrap();
+        }
+        let mut dealt = [0_u32; 2];
+        for _ in 0..90 {
+            zone.advance_tick().unwrap();
+            for (index, player) in [A, B].into_iter().enumerate() {
+                dealt[index] += zone
+                    .fight_hits(player)
+                    .iter()
+                    .map(|hit| hit.amount)
+                    .sum::<u32>();
+            }
+        }
+        assert!(dealt[0] > 0, "player 1's sweep lands: {dealt:?}");
+        assert_eq!(
+            dealt[1], 0,
+            "player 2's equal sweep is staggered away: {dealt:?}"
+        );
     }
 
     /// A pairing's fights add up to its wins, losses and draws.
