@@ -240,7 +240,11 @@ fn cutting(kit: &FightKit, act: Option<(MoveRef, u16)>) -> bool {
 fn a_held_sword_chain_cuts_a_standing_enemy_at_its_motions_cut_ticks_with_the_blade_in_hand() {
     let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
     let sword = kit("sword", PlayerClass::Warden);
-    assert_eq!(warden.arms(), arms("sword", true), "its starter sword and buckler");
+    assert_eq!(
+        warden.arms(),
+        arms("sword", true),
+        "its starter sword and buckler"
+    );
     // The basic input stays held: the chain goes on by itself.
     warden.fight(FightInput::Basic);
     let mut struck = Vec::new();
@@ -548,7 +552,11 @@ fn a_fight_input_is_an_edge_and_unknown_codes_fail_closed() {
             None => assert!(code >= 13, "{code}"),
         }
     }
-    assert_eq!(FightInput::from_code(16), None, "once a weapon taken in hand");
+    assert_eq!(
+        FightInput::from_code(16),
+        None,
+        "once a weapon taken in hand"
+    );
 }
 
 /// Owner decision 2026-12-13 (#1908): a character fights with the weapon it has equipped, and
@@ -617,11 +625,7 @@ fn hands_without_a_fight_weapon_begin_no_move_and_are_told_so() {
         }
         assert_eq!(warden.refusals(), [ErrorCode::NoFightWeapon; 4]);
         // Letting go and calling off ask for nothing, and say nothing.
-        for input in [
-            FightInput::BasicUp,
-            FightInput::Release,
-            FightInput::Cancel,
-        ] {
+        for input in [FightInput::BasicUp, FightInput::Release, FightInput::Cancel] {
             warden.fight(input);
         }
         warden.ticks(3);
@@ -630,10 +634,7 @@ fn hands_without_a_fight_weapon_begin_no_move_and_are_told_so() {
         // The body is still the fighter's: it rolls.
         warden.send(ZoneCommand::Roll);
         warden.ticks(3);
-        assert!(matches!(
-            warden.state().combat.roll,
-            Roll::Rolling { .. }
-        ));
+        assert!(matches!(warden.state().combat.roll, Roll::Rolling { .. }));
     }
 }
 
@@ -672,7 +673,7 @@ fn a_one_handed_weapon_bashes_with_the_shield_it_wears_or_with_its_own_blow() {
     }
     // The Redbrand Command Signet (17) is an off-hand item and no shield.
     let (shown, _) = first_slot(WORN_SHORTSWORD, Some(17));
-    assert_eq!(shown.0, false);
+    assert!(!shown.0, "the signet is carried, and is no shield");
     assert_eq!(shown.1, "pommel-strike");
 }
 
@@ -695,13 +696,22 @@ fn equipping_another_weapon_mid_move_ends_what_the_fighter_did() {
     assert_eq!(warden.arms(), arms("mace", true), "beside the buckler");
     let after = warden.state().combat.fight.fighter;
     assert_eq!(
-        (after.act, after.chain, after.chain_window, after.recovery, after.lock),
+        (
+            after.act,
+            after.chain,
+            after.chain_window,
+            after.recovery,
+            after.lock
+        ),
         (None, 0, 0, 0, 0)
     );
     // The mace's own first move begins at once.
     warden.fight(FightInput::Basic);
     warden.tick();
-    assert_eq!(warden.act().map(|(named, _)| named), Some(MoveRef::Chain(0)));
+    assert_eq!(
+        warden.act().map(|(named, _)| named),
+        Some(MoveRef::Chain(0))
+    );
     let mace = kit("mace", PlayerClass::Warden);
     assert_eq!(
         warden.zone.fight_tell(1).map(|tell| tell.arms),

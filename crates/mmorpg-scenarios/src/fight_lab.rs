@@ -1205,7 +1205,10 @@ mod tests {
             Side::enter(&mut zone, A, &record, Bot::new(Skill::AVERAGE, 1));
             let played = fight_kit(&zone, A);
             let weapon = played.arms.weapon.expect("a fight weapon").name();
-            let key = format!("{weapon}{}", if played.arms.shield { "+shield" } else { "" });
+            let key = format!(
+                "{weapon}{}",
+                if played.arms.shield { "+shield" } else { "" }
+            );
             assert_eq!(key, kit.key);
             assert_eq!(played.class, Some(kit.class), "{}", kit.key);
             assert_eq!(played.kit.slots.len(), mmorpg_core::FIGHT_SLOTS);
@@ -1243,10 +1246,7 @@ mod tests {
     fn a_bot_sends_only_movement_fight_inputs_and_rolls() {
         let records = Records::new();
         let mut kinds = [0_u32; 3];
-        for (a, b) in [
-            (the_sword(), the_bow()),
-            (kit("wand"), kit("greatsword")),
-        ] {
+        for (a, b) in [(the_sword(), the_bow()), (kit("wand"), kit("greatsword"))] {
             let outcome = fight_watched(
                 &records,
                 &duel(a, Skill::EXPERT, b, Skill::NOVICE, 5),
@@ -1295,7 +1295,13 @@ mod tests {
         for seed in 0..seeds {
             let outcome = fight(
                 &records,
-                &duel(the_sword(), Skill::AVERAGE, the_sword(), Skill::AVERAGE, 300 + seed),
+                &duel(
+                    the_sword(),
+                    Skill::AVERAGE,
+                    the_sword(),
+                    Skill::AVERAGE,
+                    300 + seed,
+                ),
             );
             assert!(
                 outcome.dealt.values().sum::<u64>() > 0 && outcome.taken > 0,

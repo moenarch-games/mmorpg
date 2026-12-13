@@ -238,8 +238,11 @@ impl PlayerState {
             // A fresh fighter fights with what its hands hold (#1908): with other items in
             // them, what it did with the old ones ends.
             let held = |equipment: &crate::Equipment| {
-                [crate::EquipmentSlot::MainHand, crate::EquipmentSlot::OffHand]
-                    .map(|slot| equipment.item(slot))
+                [
+                    crate::EquipmentSlot::MainHand,
+                    crate::EquipmentSlot::OffHand,
+                ]
+                .map(|slot| equipment.item(slot))
             };
             if held(&hands) != held(&self.equipment) {
                 self.fight_rearmed();

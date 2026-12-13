@@ -646,7 +646,9 @@ mod tests {
         assert!(
             refused(
                 "weapons",
-                file(r#""Worn Dagger": {"id": 2, "weapon": "dagger", "fight": "club", "value": 8}"#)
+                file(
+                    r#""Worn Dagger": {"id": 2, "weapon": "dagger", "fight": "club", "value": 8}"#
+                )
             )
             .contains("names no fight weapon")
         );

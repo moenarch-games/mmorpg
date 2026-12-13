@@ -531,12 +531,22 @@ mod tests {
         // Without a name the trainee keeps what it entered with.
         let own = [Some(62), Some(66)];
         assert_eq!(armed(""), (own, Some("sword"), true, false));
-        assert!(!serde_json::to_string(&fight("").unwrap()).unwrap().contains("Hand"));
+        assert!(
+            !serde_json::to_string(&fight("").unwrap())
+                .unwrap()
+                .contains("Hand")
+        );
         // The sword without its buckler; the Worn Mace (64) beside the buckler.
         let alone = [Some(62), None];
-        assert_eq!(armed(r#","offHand":0"#), (alone, Some("sword"), false, false));
+        assert_eq!(
+            armed(r#","offHand":0"#),
+            (alone, Some("sword"), false, false)
+        );
         let mace = [Some(64), Some(66)];
-        assert_eq!(armed(r#","mainHand":64"#), (mace, Some("mace"), true, false));
+        assert_eq!(
+            armed(r#","mainHand":64"#),
+            (mace, Some("mace"), true, false)
+        );
         // The pair of Worn Daggers (68) takes both hands: the buckler comes off.
         let pair = [Some(68), None];
         assert_eq!(
