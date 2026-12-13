@@ -5200,6 +5200,10 @@ pub(crate) mod tests {
         // counts, this one writes its count, then the fighter's player (`u32`) and look
         // (five bytes), after which the earlier release wrote the weapon.
         let closing = encode_canonical_snapshot(&rested).unwrap().len() - 4;
+        assert_eq!(
+            encode_canonical_snapshot(&rested).unwrap()[..closing],
+            encode_canonical_snapshot(&snapshot).unwrap()[..closing]
+        );
         let weapon_at = closing + 2 + 4 + 5;
         let previous = crate::upgrade::Layout::PreEquippedWeapon.protocol_id();
         let earlier = |weapon: u8| {
