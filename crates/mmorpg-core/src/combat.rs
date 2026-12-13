@@ -1307,9 +1307,10 @@ impl ZoneSimulation {
     }
 
     /// A Cleric's faith for dealing `amount` damage or restoring `amount` health (#303): half
-    /// of it, at least 1 and at most [`crate::class::FAITH_PER_EVENT_MAX`]; nothing for 0.
+    /// of it, at least 1 and at most [`crate::class::FAITH_PER_EVENT_MAX`]; nothing for 0, and
+    /// nothing under the fresh rules (#1904), where the bar fills from hits dealt alone.
     pub(crate) fn gain_faith(&mut self, player_id: PlayerId, amount: u32) {
-        if amount == 0 {
+        if amount == 0 || self.content.fight_rules().is_some() {
             return;
         }
         let faith = u16::try_from(amount / 2)

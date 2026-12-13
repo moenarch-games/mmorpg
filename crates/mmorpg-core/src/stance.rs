@@ -147,12 +147,17 @@ fn is_warden(state: &PlayerState) -> bool {
 
 impl ZoneSimulation {
     /// The living Warden's melee stance toward `target`; `None` for other
-    /// players.
+    /// players, and for everyone under the fresh fighting rules (#1904): there
+    /// the fighter's own moves say what running, backing off or the air
+    /// change, and no stance scales a blow dealt or taken beside them.
     pub(crate) fn melee_stance(
         &self,
         player_id: PlayerId,
         target: Option<EntityRef>,
     ) -> Result<Option<MeleeStance>, ZoneError> {
+        if self.content.fight_rules().is_some() {
+            return Ok(None);
+        }
         let Some(state) = self.players.get(&player_id) else {
             return Ok(None);
         };

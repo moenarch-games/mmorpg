@@ -631,3 +631,55 @@ fn a_fresh_fight_raises_no_earlier_strike_event_and_leaves_the_earlier_state_at_
     saved.players[0].combat.swing_timer = 5;
     assert!(ZoneSimulation::from_snapshot(saved, content).is_err());
 }
+
+#[test]
+fn a_fresh_warden_has_no_melee_stance_standing_running_or_in_the_air() {
+    // The earlier combat scaled a Warden's blows dealt and taken by a movement stance (#155) and
+    // showed it; under the fresh rules the fighter's own moves answer its movement.
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 1_500), WARDEN);
+    let stance = |fighter: &Fighter| fighter.zone.snapshot_for_player(1).unwrap().viewer.stance;
+    assert_eq!(stance(&warden), None, "standing");
+    let from = warden.state().position;
+    warden.send(ZoneCommand::Move {
+        forward: 1,
+        strafe: 0,
+        facing: sandbox::START_FACING,
+    });
+    for _ in 0..20 {
+        warden.tick();
+        assert_eq!(stance(&warden), None, "running");
+    }
+    assert!(
+        distance(from, warden.state().position) > 100.0,
+        "it ran: {:?}",
+        warden.state().position
+    );
+    warden.send(ZoneCommand::Jump);
+    let mut airborne = 0;
+    for _ in 0..40 {
+        warden.tick();
+        airborne += u32::from(warden.state().combat.landing.airborne);
+        assert_eq!(stance(&warden), None, "in the air and landing");
+    }
+    assert!(airborne > 5, "it jumped: {airborne} ticks in the air");
+}
+
+#[test]
+fn a_hit_fills_a_faith_bar_by_its_share_alone() {
+    // The earlier combat gave a Cleric faith for the damage it dealt (#303); under the fresh
+    // rules every class bar is built by the hits' shares and nothing else.
+    const CLERIC: u8 = 5;
+    let first_hit = |class: u8| {
+        let mut fighter = Fighter::new(fresh("Redbrand Bandit", 1, 150), class);
+        fighter.zone.set_fight_weapon(1, "sword").unwrap();
+        fighter.set_bar(0);
+        fighter.fight(FightInput::Basic);
+        fighter.tick();
+        fighter.fight(FightInput::BasicUp);
+        fighter.ticks(40);
+        assert_eq!(fighter.blows(ENEMY).len(), 1, "one cut lands");
+        fighter.state().combat.abilities.resource
+    };
+    assert_eq!(first_hit(WARDEN), 6, "a Warden's rage");
+    assert_eq!(first_hit(CLERIC), 6, "a Cleric's faith");
+}
