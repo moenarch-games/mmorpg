@@ -1,4 +1,4 @@
-import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { ProjectionDecoder, TICK_HZ, type ProjectionView } from "../replication";
 import { interpolated, type ShownUnits } from "./world-source";
 
@@ -22,6 +22,8 @@ export type ReplayHandle = {
   seek(target: number, budget: number): boolean;
   projection(player: number): Uint8Array;
   hitboxDebug(): HitboxView;
+  /** The fresh fighters at the tick it stands at (#1904); undefined in a fight by the earlier rules. */
+  fightSkeletons?(): FightSkeletons | undefined;
   hitContacts(): string;
   inspect(tick: number, units: string): string;
   inspectedGeometry(): HitboxView;
@@ -107,6 +109,7 @@ export class SandboxPlayback {
   #latest: ProjectionView | null = null;
   #latestTick = -1;
   #hitboxes: { tick: number; view: HitboxView } | null = null;
+  #fighters: { tick: number; fighters: readonly FightSkeleton[] | null } | null = null;
   #inspection: Inspection | null = null;
   #summary: FightSummary | null = null;
 
@@ -205,6 +208,13 @@ export class SandboxPlayback {
     const tick = this.#replay.tick;
     if (this.#hitboxes?.tick !== tick) { this.#hitboxes = { tick, view: this.#replay.hitboxDebug() }; }
     return this.#hitboxes.view;
+  }
+
+  /** The fresh fighters at the replay's tick (#1904), as the zone re-simulated them; null in a fight by the earlier rules. */
+  fightSkeletons(): readonly FightSkeleton[] | null {
+    const tick = this.#replay.tick;
+    if (this.#fighters?.tick !== tick) { this.#fighters = { tick, fighters: this.#replay.fightSkeletons?.()?.fighters ?? null }; }
+    return this.#fighters.fighters;
   }
 
   /**

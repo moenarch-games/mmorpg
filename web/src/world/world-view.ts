@@ -38,6 +38,8 @@ import type { GpuWorld, GpuWorldState } from "./gpu-world";
 import { ImpactEffects } from "./impact-effects";
 import { HitboxOverlay } from "./hitbox-overlay";
 import { StickFigures } from "./stick-figures";
+import { earlierFightCommand } from "./fresh-fight";
+import { FreshFighters } from "./fresh-fighters";
 import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { KitEffects } from "./kit-effects";
 import { presentationAssets } from "./presentation-assets";
@@ -300,6 +302,13 @@ export class WorldView {
   readonly #hitboxes = new HitboxOverlay();
   readonly #sticks = new StickFigures();
   #stickFigures = false;
+  /**
+   * The zone's fresh fighters (#1904), read once a frame in the unit stage: the only thing that draws a fighter under
+   * the fresh fighting rules, and the one place the page learns who is one (`#fighters.players`). Their art models are
+   * left out by `#unitArt`, the stick figures skip them, and the input stage sends none of the viewer's earlier
+   * fighting commands.
+   */
+  readonly #fighters = new FreshFighters(() => wasm.fightWeapons().weapons);
   /** The imported models the last frame posed (#1839): stick figures draw their carried items. */
   #imported: readonly ImportedRequest[] = [];
   #hitMarks = false;
@@ -549,6 +558,7 @@ export class WorldView {
       entryPrepareKey: () => this.#entryPrepareKey(),
       prepareEntry: (entry) => this.#prepareEntry(entry),
       frame: (world, input, look, now) => this.frame(world, input, look, 0, now),
+      freshFighter: (player) => this.#fighters.players.has(player),
     });
     // The render roots in drawing order; `load`, `#buildStatic`, the detail level and a map view mark the registry dirty
     // when an owner is replaced or a condition below changes.
@@ -587,6 +597,7 @@ export class WorldView {
       fixedRootEntry("world", () => this.#raidSigns),
       fixedRootEntry("world", () => this.#hitboxes),
       fixedRootEntry("world", () => this.#sticks),
+      fixedRootEntry("world", () => this.#fighters),
     ]);
   }
 
@@ -676,7 +687,7 @@ export class WorldView {
       this.#sticks.update(view, viewer, (player) => {
         const request = imported.find((unit) => unit.entity.kind === "player" && unit.entity.id === player);
         return request ? this.#models.carried(request.id) : null;
-      });
+      }, this.#fighters.players);
     } else {
       this.#sticks.hide();
     }
@@ -1109,6 +1120,7 @@ export class WorldView {
     this.#raidSmoke.clear();
     this.#ambientLife.clear();
     this.#raidSigns.clear();
+    this.#fighters.update(null, 0, 0, 0);
     this.#clearModels();
     this.#lastSceneryNodes = [];
     this.#lastInstanceBatches = [];
@@ -1238,6 +1250,15 @@ export class WorldView {
 
   get weaponDrawn(): boolean {
     return this.#lastProjection?.viewer.weaponDrawn ?? false;
+  }
+
+  /**
+   * Whether the viewer fights by the fresh fighting rules (#1904): the zone gave its skeleton with the last frame's
+   * fighters. The earlier rules' fighting commands and key context are off while it does.
+   */
+  get freshFight(): boolean {
+    const viewer = this.#lastProjection?.viewerId;
+    return viewer !== undefined && this.#fighters.players.has(viewer);
   }
 
   /** Ticks until Reset Character may be used again (#1588): 0 when ready or before a projection. */
@@ -1422,9 +1443,14 @@ export class WorldView {
     const { source } = world;
     this.#partySource = source;
     const latest = source.latestProjection();
+    // The one switch (#1904): a viewer who fights by the fresh rules sends none of the earlier rules' fighting commands,
+    // whichever key, button, touch control or panel queued one. The zone would refuse each; its fighter owns the fight.
+    const fresh = this.freshFight;
     for (const { intent, onSent } of this.#intents.splice(0)) {
       const command = latest ? intent(latest) : null;
-      if (command) {
+      if (command && fresh && earlierFightCommand(command)) {
+        onSent?.(null);
+      } else if (command) {
         // Send first: an optional call would skip evaluating its argument when there is no callback.
         const sequence = source.sendCommand(command);
         onSent?.(sequence);
@@ -1563,6 +1589,8 @@ export class WorldView {
     }
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
+    // The zone's fresh fighters at this tick (#1904): drawn whole from its skeletons, after the frame's ticks ran.
+    this.#fighters.update(source.fightSkeletons?.() ?? null, projection.viewerId, Number(projection.tick), this.#seconds);
     // Lise's stray and flock (#1019) are farm sheep, not figures: the presenter poses them from the same sample.
     if (!this.#gpuDrawn) { this.#zone?.livestock.update(units.livestock(this.#seconds, animate)); }
     frame.effectNodes = presented.effectNodes;
@@ -1610,13 +1638,24 @@ export class WorldView {
     frame.self = self;
   }
 
+  /**
+   * The art models to pose this frame: every presented one but a fresh fighter's (#1904). This is the one place a
+   * fighter under the fresh fighting rules loses its art: without its model there is no clip, no socketed weapon, no
+   * carried item for the stick figures to box and no clip-driven effect origin, so only `FreshFighters` shows it.
+   */
+  #unitArt(imported: readonly ImportedRequest[]): readonly ImportedRequest[] {
+    const fresh = this.#fighters.players;
+    if (fresh.size === 0) { return imported; }
+    return imported.filter((unit) => unit.entity.kind !== "player" || !fresh.has(unit.entity.id));
+  }
+
   /** The three.js figures, impact sprites and raid smoke of the presented units (the WebGL 2 client's; #1382). */
   #drawUnits(frame: WorldFrame, units: SharedUnits, presented: ReturnType<SharedUnits["frame"]>): void {
     const { world, projection, now, look, animate } = frame;
     const { scenery } = world;
     // The posed casters' spell origins: the next frames' beams leave the staff's head from there (#612).
-    this.#imported = presented.imported;
-    units.setChannelOrigins(this.#models.update(presented.imported, { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex }));
+    this.#imported = this.#unitArt(presented.imported);
+    units.setChannelOrigins(this.#models.update(this.#imported, { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex }));
     const intensity = animate ? "strong" : "subtle";
     this.#impacts.preload(intensity);
     for (const cue of units.takeImpacts()) {
@@ -2336,6 +2375,14 @@ export class WorldView {
       unitModelPose: (identity: string) => this.#models.pose(identity),
       /** The viewer's layered clips last frame (#384), including a local wind-up (Atlas 6.6.10), or null. */
       viewerAnimation: () => structuredClone(this.#viewerAnimation),
+      /**
+       * The fresh fighters (#1904): the players the zone's skeletons draw, what the last frame drew of them, and those
+       * of them an art model still stands for (none).
+       */
+      freshFighters: () => {
+        const players = [...this.#fighters.players];
+        return { players, ...this.#fighters.drawn, artModels: players.filter((player) => this.#models.has(`unit-player-${player}`)) };
+      },
       /** Copies of actual submitted geometry transforms, never a simulation control. */
       unitNodes: (identity: string) => structuredClone(this.#lastUnitNodes.filter((node) => node.id.startsWith(`${identity}-`))),
       /** The walk-in inn (#158): whether its bundle loaded and which entries the last frame showed. */

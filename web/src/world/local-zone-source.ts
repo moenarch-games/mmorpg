@@ -1,4 +1,4 @@
-import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
@@ -24,6 +24,8 @@ export type LocalZoneHandle = {
   checkpoint(): Uint8Array;
   /** The zone's hit geometry for the hitbox debug overlay (#1311). */
   hitboxDebug?(): HitboxView;
+  /** The zone's fresh fighters this tick (#1904); undefined outside a fight that plays by the fresh rules. */
+  fightSkeletons?(): FightSkeletons | undefined;
   /** The combat sandbox's fight as JSON (#1783). */
   sandboxFight?(): string;
   setSandboxFight?(fight: string): void;
@@ -251,6 +253,12 @@ export class LocalZoneSource implements WorldSource {
   hitboxDebug(): HitboxView | null {
     if (this.#playback) return this.#playback.hitboxDebug();
     return this.#zone?.hitboxDebug?.() ?? null;
+  }
+
+  /** The zone's fresh fighters at the tick shown (#1904): the live zone's, or a played-back fight's. */
+  fightSkeletons(): readonly FightSkeleton[] | null {
+    if (this.#playback) return this.#playback.fightSkeletons();
+    return this.#zone?.fightSkeletons?.()?.fighters ?? null;
   }
 
   /** The combat sandbox's fight in this page's zone host (#1783). */

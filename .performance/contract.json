@@ -500,6 +500,49 @@
       ]
     },
     {
+      "id": "fight-step",
+      "description": "The zone's fight step one tick under the fresh fighting rules (#1904, ZoneSimulation::advance_fight): each player's fighter ticks once on the tick's presses and facts, a fixed amount of work whatever stands round it, and a zone that does not play by those rules skips the step. A fighter whose motion cuts that tick samples its limb's lines sim_fight::SWEEP_STEPS times between the last tick's pose and this one's, and tests each sample's lines (two for a weapon in each hand) against the bodies placed for the cut: the attackable units whose centre stands within 2.4 body heights and a large body's length of its feet, taken from the interest cells there by a centre distance before a body is placed, each placed once a cutting fighter. Fighters here stand 10 m apart with an axe in each hand, holding the basic input in step through the chain's two chops and its cleaving finisher, measured over 120 ticks; bandits beyond the cut's reach, in the same interest cells or not, cost nothing. Measured by mmorpg-core's fight_step_work example and fight_step test.",
+      "dimensions": {
+        "fighters": { "description": "players under the fresh rules, each 10 m from the next, chaining axe cuts in step" },
+        "near": { "description": "bandits standing round each fighter, inside the reach its cuts place bodies within" },
+        "far": { "description": "bandits standing far beyond every fighter's reach" }
+      },
+      "scalePoints": [
+        { "fighters": 1, "near": 3, "far": 16 },
+        { "fighters": 8, "near": 3, "far": 16 },
+        { "fighters": 32, "near": 3, "far": 16 },
+        { "fighters": 8, "near": 1, "far": 16 },
+        { "fighters": 8, "near": 6, "far": 16 },
+        { "fighters": 8, "near": 3, "far": 64 }
+      ],
+      "metrics": [
+        {
+          "name": "fight_fighters_ticked",
+          "unit": "fighters",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::fight_fighters_ticked in the largest measured tick: one sim_fight::Fighter::tick per player, whatever stands round it.",
+          "budget": { "max": 32 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "constant" }, { "dimension": "far", "bound": "constant" }]
+        },
+        {
+          "name": "fight_sweep_samples",
+          "unit": "samples",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::fight_sweep_samples in the largest measured tick: sim_fight::SWEEP_STEPS (6) per fighter cutting that tick, each sample testing its one or two lines against every body placed for the cut.",
+          "budget": { "max": 192 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "constant" }, { "dimension": "far", "bound": "constant" }]
+        },
+        {
+          "name": "fight_cut_bodies",
+          "unit": "bodies",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::fight_cut_bodies in the largest measured tick: one per attackable unit standing near a cutting fighter, its hurt volumes placed once for the tick's samples; a unit beyond the reach is ruled out by its centre's distance and never placed.",
+          "budget": { "max": 96 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "linear" }, { "dimension": "far", "bound": "constant" }]
+        }
+      ]
+    },
+    {
       "id": "sparring-release",
       "description": "The courtyard sparring partner's release step one tick (#1584): it looks the partner up once and, only while the partner lives, checks each entry of its threat table for a recruit out of Soldier's Discipline's courtyard lesson; an unengaged partner's table is empty, and the zone's other players cost nothing. Measured by mmorpg-core's sparring_release_work example and sparring_release test.",
       "dimensions": {
@@ -2284,6 +2327,38 @@
           "unit": "items",
           "signal": "operation-count",
           "notes": "Item bounds measured on a frame after the first: none.",
+          "budget": { "max": 0 }
+        }
+      ]
+    },
+    {
+      "id": "fresh-fighter-frame",
+      "description": "The fresh fighters' one drawer each frame (#1904): every fighter under the fresh fighting rules drawn from the zone's skeleton of the tick (LocalZone.fightSkeletons): its ten capsules, its weapon or weapons with their guards, its shield's disc, and a ribbon between the lines its cut swept, kept a fifth of a second. A tick's swept lines are taken into the ribbon once, however many frames show that tick, and the ribbon holds a fixed number of pieces. Measured over FreshFighters.update with stand-in skeletons by web/tests/support/work/fresh-fighters.ts: asserted by web/tests/fresh-fight.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "dimensions": {
+        "fighters": { "description": "fresh fighters drawn, each cutting with two weapons and carrying a shield: the widest skeleton the zone gives" }
+      },
+      "scalePoints": [{ "fighters": 1 }, { "fighters": 8 }, { "fighters": 32 }],
+      "metrics": [
+        {
+          "name": "largest_frame_instances",
+          "unit": "instances",
+          "signal": "operation-count",
+          "notes": "Instances one frame drew: 43 a fighter (30 capsule parts, two weapons and their guards at 3 each, a shield).",
+          "budget": { "max": 1376 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }]
+        },
+        {
+          "name": "largest_frame_ribbon_pieces",
+          "unit": "pieces",
+          "signal": "operation-count",
+          "notes": "Ribbon pieces one frame drew: 12 a fighter a tick for a fifth of a second, never more than the ribbon's 480.",
+          "budget": { "max": 480 }
+        },
+        {
+          "name": "repeated_tick_ribbon_pieces",
+          "unit": "pieces",
+          "signal": "operation-count",
+          "notes": "Ribbon pieces added by a frame that shows a tick already taken: none.",
           "budget": { "max": 0 }
         }
       ]

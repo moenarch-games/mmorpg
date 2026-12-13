@@ -29,6 +29,7 @@ mod directed_strike;
 mod divine_reckoning;
 mod druid_multi_threat;
 mod druid_wolf_form;
+mod fight_step;
 mod firing_line;
 mod flank;
 mod flank_circle;

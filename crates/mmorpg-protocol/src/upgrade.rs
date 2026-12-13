@@ -20,6 +20,11 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Layout {
     Current,
+    /// Before the fighter's skeleton (#1904): the snapshot closed with the pacing of the first
+    /// fresh rules (#1896) instead of whole fighters and their shots' tokens. No fighter plays
+    /// by those rules any more, so each stands at rest; the rest reads as [`Layout::Current`]
+    /// reads it.
+    PreSkeleton,
     /// Before the fresh fighting rules (#1896): the snapshot ended at its winded creatures,
     /// without fighters' pacing, and no intent or command was a fighting input; the rest reads
     /// as [`Layout::Current`] reads it.
@@ -67,7 +72,8 @@ impl Layout {
     /// The layout whose decoder reads this one's bytes after its header.
     pub(crate) const fn decodes_as(self) -> Self {
         match self {
-            Self::PreFight
+            Self::PreSkeleton
+            | Self::PreFight
             | Self::PreWinded
             | Self::PreFooting
             | Self::PreTrackTails
@@ -81,6 +87,7 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreSkeleton => 0x00c1_59ec,
             Self::PreFight => 0x001c_c8f1,
             Self::PreWinded => 0x00dc_dff3,
             Self::PreFooting => 0x0033_4547,
@@ -113,6 +120,11 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    PreviousLayout {
+        protocol_id: Layout::PreSkeleton.protocol_id(),
+        left_by: "#1904 fighters on their skeleton",
+        layout: Layout::PreSkeleton,
+    },
     PreviousLayout {
         protocol_id: Layout::PreFight.protocol_id(),
         left_by: "#1896 fresh fighting rules",

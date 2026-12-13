@@ -529,6 +529,8 @@ type ViewHost = {
   entryPrepareKey(): string;
   prepareEntry(entry: EntryPreview): Promise<void>;
   frame(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number): void;
+  /** Whether the zone's skeleton draws `player` (#1904): a fighter under the fresh rules, who has no art model to wait for. */
+  freshFighter(player: number): boolean;
 };
 
 /**
@@ -711,7 +713,8 @@ export class WorldViewLifecycle {
       signal.throwIfAborted();
       await this.prepareDraw(() => this.host.frame(world, input, look, now), signal);
       signal.throwIfAborted();
-      if (this.#zone?.gpuDrawn || this.models.has(`unit-player-${projection.viewerId}`)) { return; }
+      // The viewer is drawn: its art model, or under the fresh fighting rules the zone's skeleton, which has none (#1904).
+      if (this.#zone?.gpuDrawn || this.models.has(`unit-player-${projection.viewerId}`) || this.host.freshFighter(projection.viewerId)) { return; }
       if (performance.now() >= deadline || (kind === "Ranger" && this.models.playerStatus(look.sex) === "failed")) {
         throw new Error("The viewer's figure could not be drawn. Check the character bundle files (scripts/fetch-bundles.sh).");
       }

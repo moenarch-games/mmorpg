@@ -1,52 +1,86 @@
-//! The fresh fighting rules (#1896, Atlas 5.2.i1896 and following): how a press becomes a move.
+//! The one adapter between the fresh fight rules and the zone (#1904, Atlas 5.2.i1896).
 //!
-//! A zone whose content binds the rules ([`crate::ZoneContent::with_fight_rules`], the combat
-//! sandbox for now) answers [`crate::ZoneCommand::Fight`]; every other zone refuses it and keeps
-//! the earlier rules until the one switch. The rules are data ([`crate::FightRules`],
-//! `content/fight/`); this module is their driver:
+//! `sim-fight` holds one fighter's complete fight rules: its skeleton, its motions, what a press
+//! does and what its limb touches. It knows nothing of the game. This module plugs it into a zone
+//! whose content binds the rules ([`crate::ZoneContent::with_fight_rules`], the combat sandbox
+//! for now), and it is the only code that does. Every other zone refuses
+//! [`crate::ZoneCommand::Fight`] and keeps the earlier rules until the one switch.
 //!
-//! - **No enemy is selected** (5.2.i1896-2). Every input carries the [`FightAim`] the reticle
-//!   points along, measured from the fighter's own launch point. A move lands on what it
-//!   physically reaches and can see.
-//! - **Aim help belongs to the move** (5.2.i1896-3): an exact move flies to the first thing on
-//!   the aim line; a magnet move bends at release to the hostile unit nearest that line inside
-//!   the magnet cone and leads its movement, then flies straight, so a unit that turns still
-//!   dodges ([`ZoneSimulation::fight_pick`]).
-//! - **The weapon gives the basic moves** (5.2.i1896-4). A melee family's press is the strike
-//!   table's basic strike as before (chain, running, jumping; `crate::melee`). A ranged family
-//!   looses its chain's next move at once, or its own move while running forward, backing off
-//!   or in the air. Holding the secondary input charges; the release strikes with the tier the
-//!   hold reached.
-//! - **Build and spend** (5.2.i1896-5): no cast bars and no global cooldown. A basic or charged
-//!   hit fills the class bar ([`ZoneSimulation::fight_hit`]); the class's four slots spend it.
-//! - **The opening** (5.2.i1896-6): a class ability may be pressed mid-chain and cuts short a
-//!   basic hit's recovery; a chain finisher or charged hit that lands opens a short window in
-//!   which the next class ability is its stronger version.
+//! **One owner per capability.** Under the fresh rules a player fighter gets
 //!
-//! What an effect does stays the catalogue's and the shared executors' (`crate::casting`,
-//! `crate::projectile`): this module chooses the move, aims it and paces it. [`FightState`] is
-//! canonical player state, so a sandbox replay continues mid-chain exactly.
+//! - which move a press begins, its timing, chain, charge and commitment, its pose and where its
+//!   weapon is from its [`sim_fight::Fighter`] alone ([`FightState::fighter`]);
+//! - where a blow lands from the line its skeleton's limb really sweeps
+//!   ([`sim_fight::Fighter::limb_lines`], [`sim_fight::sweep::touch`]) against the capsules of
+//!   the units near it, and where a shot leaves from the skeleton's hand
+//!   ([`sim_fight::Fighter::shot_origin`]);
+//! - everything else from the zone's shared services, one implementation each: what a hit costs
+//!   (`player_damages_unit` and what follows it, without a miss or a critical), statuses and
+//!   their payoffs (auras, `synergy`), the class bar (the player's resource clock), slot
+//!   cooldowns (the player's cooldowns), knockback, leap and stagger (`forced`, `reaction`), the
+//!   dodge roll and the jump (`sim-movement`, started only when the fighter grants them), where
+//!   the body is (the zone's movement and physics, scaled by the fighter's steering), and what an
+//!   ability does once it lands or leaves (the catalogue's executors in `casting` and
+//!   `projectile`).
+//!
+//! Nothing here reads or starts the earlier strike code, and a test holds this file to that
+//! (`tests/combat/fresh_fight.rs`). Creatures are not converted: a creature keeps its own body
+//! and attacks, and meets a fresh fighter as plain geometry, its capsules against the fighter's
+//! weapon line and its attack against the fighter's skeleton capsules
+//! ([`ZoneSimulation::fight_capsules`]).
+//!
+//! **A tick** ([`ZoneSimulation::advance_fight`]), after the tick's commands were taken in and
+//! before the bodies move: the fighter gets this tick's presses (the fight command's, and a
+//! pressed roll or jump as a request) and the facts only the zone knows; its steering turns the
+//! facing toward the aim and scales this tick's walk ([`ZoneSimulation::fight_walk`]); its events
+//! are answered: a move that began faces the aim, spends the bar and starts its cooldown, a
+//! release looses the move's ability, a cut strikes what the limb's lines touch, a granted roll or
+//! jump starts through the zone's own movement.
+//!
+//! [`FightState`] is canonical player state, so a replay continues mid-move exactly.
 
-use crate::content::fight::{AimHelp, FightRules, Move, SLOTS};
-use crate::entity::{EntityRef, entity_of};
+use std::collections::BTreeMap;
+
+use sim_fight::figure::{Line, Shield};
+use sim_fight::source::{AimHelp, Reaction};
+use sim_fight::{Capsule, Event, Facts, Ground, Input, MoveRef, Parts, Press, Refusal, Stand};
+use sim_fight::{Steer, Token, V};
+
+use crate::content::fight::{FightKit, FightRules, SLOTS, cooldown_ticks};
+use crate::entity::{EntityRef, body_id, entity_of};
 use crate::zone::PlayerState;
 use crate::{
-    Ability, AbilityEffect, AbilityId, AbilityRange, AuraKind, ErrorCode, PlayerId, StrikeVariant,
-    ZoneError, ZoneEvent, ZoneSimulation,
+    Ability, AbilityEffect, AbilityId, AbilityRange, AuraKind, ErrorCode, PlayerId, ZoneError,
+    ZoneEvent, ZoneSimulation,
 };
 
 /// The steepest aim up or down, in yaw units: just short of straight up.
 pub const MAX_AIM_PITCH: i16 = 15_000;
-/// The longest a charge counts, in ticks (ten seconds): a longer hold strikes as this one.
-pub const MAX_CHARGE_TICKS: u16 = 600;
 /// A unit whose aim point lies this close to the aim line (units) is on it.
 const ON_LINE_UNITS: f32 = 60.0;
 /// A leap lands at least this far away, in units.
 const MIN_LEAP_UNITS: i32 = 150;
 /// How far below a point in the air its ground is looked for, in units.
 const GROUND_PROBE_UNITS: f32 = 3_000.0;
-/// A fighter backs off from this horizontal speed (2.25 m/s), in subunits per tick.
-const BACKING_SPEED_SUBUNITS_PER_TICK: i64 = crate::subunits_per_tick(225) as i64;
+/// Zone units in a metre: the fight rules measure in metres.
+const UNITS: f32 = 100.0;
+/// A fighter's height, in metres.
+const HEIGHT: f32 = 2.0 * crate::PLAYER_HALF_EXTENTS_UNITS[1] as f32 / UNITS;
+/// The eyes' height as a share of the body's.
+const EYES: f32 = 0.89;
+/// Where a cut looks from to see what it touches, as a share of the body's height.
+const SIGHT: f32 = 0.75;
+/// A motion's step is left out when a body stands this close ahead, past both radii (units).
+const STEP_GAP_UNITS: i32 = 25;
+/// How far round a fighter the bodies that may stand in its step's way are looked for, in units.
+const STEP_NEAR_UNITS: i32 = 400;
+/// How far round a fighter the units a cut may touch are looked for, in body heights, before
+/// their own size.
+const CUT_NEAR_HEIGHTS: f32 = 2.4;
+/// The most a unit's own body adds to that, in units.
+const CUT_NEAR_BODY_UNITS: i32 = 400;
+/// The first wire code of [`FightInput::Equip`].
+const EQUIP_CODE: u8 = 16;
 
 /// Where the reticle points, as seen from the fighter's launch point: the heading and the
 /// pitch above the horizon (yaw units, positive up).
@@ -60,33 +94,44 @@ impl FightAim {
     /// The unit vector the aim points along, in units (X, up, Z).
     #[must_use]
     pub fn direction(self) -> [f32; 3] {
-        let (x, z) = crate::trig::direction(self.yaw);
-        #[allow(clippy::cast_precision_loss)]
-        let unit = |value: i32| value as f32 / crate::trig::TRIG_ONE as f32;
-        let pitch = f32::from(self.pitch.clamp(-MAX_AIM_PITCH, MAX_AIM_PITCH))
-            * (core::f32::consts::TAU / 65_536.0);
+        let [x, z] = heading(self.yaw);
+        let pitch = self.pitch_radians();
         let (rise, level) = (libm::sinf(pitch), libm::cosf(pitch));
-        [unit(x) * level, rise, unit(z) * level]
+        [x * level, rise, z * level]
+    }
+
+    fn pitch_radians(self) -> f32 {
+        f32::from(self.pitch.clamp(-MAX_AIM_PITCH, MAX_AIM_PITCH))
+            * (core::f32::consts::TAU / 65_536.0)
     }
 }
 
-/// One fighting input (Atlas 5.2.i1896-11).
+/// One fighting input (Atlas 5.2.i1896-11): an edge of the fighter's controls.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FightInput {
-    /// The basic attack pressed: the weapon's next basic move.
+    /// The basic attack pressed: the weapon's next basic move. Held, it keeps chaining.
     Basic,
-    /// The secondary input pressed: the weapon's charge begins.
+    /// The basic attack let go.
+    BasicUp,
+    /// The secondary input pressed: the weapon's charge begins, or a held ring is called off.
     Hold,
     /// The secondary input released: the charge strikes.
     Release,
-    /// The charge is dropped without a strike.
+    /// What is held is dropped without a strike: the charge and a placed slot's ring.
     Cancel,
-    /// A class ability slot pressed, `0..SLOTS`.
+    /// A class slot used, `0..SLOTS`. A placed slot is cast where the aim meets the ground:
+    /// this is its release.
     Ability(u8),
+    /// A placed class slot pressed, `0..SLOTS`: its ring is held, and the fighter slows, until
+    /// [`Self::Ability`] casts it or [`Self::Cancel`] calls it off.
+    Place(u8),
+    /// The fight weapon of this index among [`FightRules::weapons`] is taken in hand.
+    Equip(u8),
 }
 
 impl FightInput {
-    /// Wire code.
+    /// Wire code: 0 basic, 1 hold, 2 release, 3 cancel, 4–7 a slot's use, 8 basic let go,
+    /// 9–12 a placed slot's press, 16 and up the fight weapon taken in hand.
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
@@ -95,68 +140,150 @@ impl FightInput {
             Self::Release => 2,
             Self::Cancel => 3,
             Self::Ability(slot) => 4 + slot,
+            Self::BasicUp => 8,
+            Self::Place(slot) => 9 + slot,
+            Self::Equip(weapon) => EQUIP_CODE.saturating_add(weapon),
         }
     }
 
+    /// The input of a wire code; an unknown code is none.
     #[must_use]
     pub const fn from_code(code: u8) -> Option<Self> {
+        const SLOT_CODES: u8 = SLOTS as u8;
         match code {
             0 => Some(Self::Basic),
             1 => Some(Self::Hold),
             2 => Some(Self::Release),
             3 => Some(Self::Cancel),
-            slot if (slot as usize) < 4 + SLOTS => Some(Self::Ability(slot - 4)),
+            8 => Some(Self::BasicUp),
+            slot if slot >= 4 && slot < 4 + SLOT_CODES => Some(Self::Ability(slot - 4)),
+            slot if slot >= 9 && slot < 9 + SLOT_CODES => Some(Self::Place(slot - 9)),
+            weapon if weapon >= EQUIP_CODE => Some(Self::Equip(weapon - EQUIP_CODE)),
             _ => None,
+        }
+    }
+
+    /// Whether the input names a slot or weapon a kit can have. Which weapons the rules write is
+    /// the zone's to check.
+    #[must_use]
+    pub const fn is_valid(self) -> bool {
+        match self {
+            Self::Ability(slot) | Self::Place(slot) => (slot as usize) < SLOTS,
+            Self::Equip(weapon) => weapon <= u8::MAX - EQUIP_CODE,
+            Self::Basic | Self::BasicUp | Self::Hold | Self::Release | Self::Cancel => true,
         }
     }
 }
 
-/// A fighter's pacing under the fresh rules; all zero at rest.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+/// A fighter's whole state under the fresh rules; [`Self::default`] at rest and for every player
+/// outside them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FightState {
-    /// Ticks until the next ranged basic move may begin.
-    pub recovery: u16,
-    /// Ticks until the next move of any kind may begin: a class ability or charged move holds
-    /// what follows back this long.
-    pub lock: u16,
-    /// The ranged chain's next move, `0..3`, and the ticks left to continue it.
-    pub chain: u8,
-    pub chain_window: u16,
-    /// Ticks the secondary input has been held, from 1; 0 when it is not held.
-    pub charge: u16,
-    /// Ticks left of the opening that empowers the next class ability.
-    pub opening: u16,
+    /// What the body does: the move in progress with the pose it began from and the units it
+    /// struck, the chain, the charge, a held ring, the press that waits, the uses whose shots
+    /// still fly, and what its pose shows of the body.
+    pub fighter: sim_fight::Fighter,
+    /// Where the fighter looks: the last aim a command gave. The body turns toward its heading
+    /// as fast as the fighter allows. `None` until the first command: it looks where it faces.
+    pub aim: Option<FightAim>,
+    /// The fight weapon the fighter took in hand ([`FightInput::Equip`]), by its index among
+    /// [`FightRules::weapons`]. `None` fights with the one its main hand's family or its class
+    /// gives ([`FightRules::default_weapon`]).
+    pub weapon: Option<u8>,
 }
+
+// The state holds floats, none of them ever NaN ([`FightState::is_valid`] refuses a recovered
+// one), so equality is total.
+impl Eq for FightState {}
 
 impl FightState {
-    /// Whether nothing runs: what a fighter at rest, and every player outside the fresh rules,
-    /// carries.
+    /// Whether nothing runs and nothing was ever chosen: what every player outside the fresh
+    /// rules carries.
     #[must_use]
-    pub const fn is_quiet(self) -> bool {
-        self.recovery == 0
-            && self.lock == 0
-            && self.chain == 0
-            && self.chain_window == 0
-            && self.charge == 0
-            && self.opening == 0
+    pub fn is_quiet(&self) -> bool {
+        *self == Self::default()
     }
 
-    /// Whether a recovered state is reachable.
+    /// Whether a recovered state is reachable. The kit it plays by is the zone's to check.
     #[must_use]
-    pub const fn is_valid(self) -> bool {
-        self.chain < 3
-            && (self.chain == 0 || self.chain_window > 0)
-            && self.charge <= MAX_CHARGE_TICKS
+    pub fn is_valid(&self) -> bool {
+        let fighter = &self.fighter;
+        let slot = |slot: u8| usize::from(slot) < SLOTS;
+        let named = |named: MoveRef| match named {
+            MoveRef::Chain(step) => step < 3,
+            MoveRef::Charged(_) | MoveRef::Running | MoveRef::Backing | MoveRef::Airborne => true,
+            MoveRef::Slot { slot: index, .. } => slot(index),
+        };
+        let finite = |values: &[f32]| values.iter().all(|value| value.is_finite());
+        let act = fighter.act.as_ref().is_none_or(|act| {
+            named(act.mv)
+                && act.dip.is_finite()
+                && act.from_pose.as_ref().is_none_or(|pose| finite(pose))
+                && act.ground.as_ref().is_none_or(|ground| finite(ground))
+                && usize::from(act.struck_count) <= sim_fight::fighter::MAX_CLEAVE
+                && act.token.is_none_or(|token| token.0 != 0)
+        });
+        let queued = match fighter.queued {
+            Some(sim_fight::fighter::Queued::Slot {
+                slot: index,
+                ground,
+            }) => slot(index) && ground.is_none_or(|ground| finite(&ground.point)),
+            _ => true,
+        };
+        act && queued
+            && fighter.chain < 3
+            && (fighter.chain == 0 || fighter.chain_window > 0)
+            && fighter.ring.is_none_or(slot)
+            && fighter.gait.is_finite()
+            && fighter.body.moving.is_finite()
+            && fighter.body.rolling.is_none_or(f32::is_finite)
+            && fighter.next_token != 0
+            && self
+                .aim
+                .is_none_or(|aim| aim.pitch.unsigned_abs() <= MAX_AIM_PITCH.unsigned_abs())
+    }
+
+    /// Where the fighter looks, for a body facing `facing`.
+    fn look(&self, facing: u16) -> FightAim {
+        self.aim.unwrap_or(FightAim {
+            yaw: facing,
+            pitch: 0,
+        })
     }
 }
 
-/// What the zone did with a queued fighting input.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum FightStep {
-    /// Resolved or refused: it leaves the queue.
-    Done,
-    /// It waits for a strike, a recovery or a roll to end.
-    Wait,
+/// What one fighter's tick leaves for the rest of the zone's tick and for its views. Never
+/// canonical: the presses are this tick's own, the steering is spent by this tick's movement,
+/// and the swept lines are only drawn.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FightFrame {
+    presses: Vec<Press>,
+    steer: Option<Steer>,
+    swept: Vec<Line>,
+    /// How many of `swept`'s lines one sample holds.
+    swept_lines: usize,
+}
+
+/// The use of a move whose hits are landing right now: the shared damage functions report each
+/// unit it hurts to [`ZoneSimulation::fight_landed`].
+#[derive(Clone, Debug)]
+pub(crate) struct FightCredit {
+    player: PlayerId,
+    token: Token,
+    credited: Vec<EntityRef>,
+}
+
+/// How a fighter's steering scales this tick's walk (see [`ZoneSimulation::fight_walk`]).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FightWalk {
+    /// The yaw the movement keys are measured from: where the fighter looks.
+    pub(crate) look: u16,
+    /// The share of running speed the keys still give, in thousandths.
+    pub(crate) share: i32,
+    /// The share of ground steering left in the air, in thousandths.
+    pub(crate) air: i32,
+    /// The motion's step this tick, as a velocity along the facing (subunits per tick, XZ).
+    pub(crate) step: [i32; 2],
 }
 
 /// One class slot as a fighter's bar shows it.
@@ -178,20 +305,63 @@ pub struct FightSlotView {
 /// the browser's local host for now; it joins the player projection at the switch.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FightView {
+    /// The fight weapon in hand, by its index among [`FightRules::weapons`].
+    pub weapon: u8,
     /// Whether the weapon in hand looses moves, rather than striking.
     pub ranged: bool,
     /// The chain's next move, `0..3`.
     pub chain: u8,
-    /// Ticks the charge has been held, and the hold each tier needs with the move it looses.
+    /// Ticks the charge has been held, and the hold each tier needs with the ability it looses
+    /// (none for a weapon's own blow).
     pub charge: u16,
-    pub tiers: Vec<(u16, AbilityId)>,
+    pub tiers: Vec<(u16, Option<AbilityId>)>,
     /// Ticks left of the opening, of `opening_total`.
     pub opening: u16,
     pub opening_total: u16,
     /// The class bar and its maximum.
     pub bar: [u16; 2],
+    /// The placed slot whose ring is held.
+    pub ring: Option<u8>,
     /// The class's slots; empty for a class without a kit yet.
     pub slots: Vec<FightSlotView>,
+}
+
+/// A fighter's skeleton as the zone has it this tick, in zone units: what a client draws the
+/// fighter and its blade path from, with nothing of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FightSkeleton {
+    /// The fight weapon in hand, by its index among [`FightRules::weapons`].
+    pub weapon: u8,
+    /// The body and its gear: the ten capsules in `sim_fight::figure::BONE_PARTS` order (head,
+    /// torso, the main arm's upper arm and forearm, the off arm's, the main leg's thigh and
+    /// shin, the off leg's), the hands, the weapon's line from base to tip (and a second
+    /// weapon's), where a shot leaves, the bashing forearm's line and the shield's disc.
+    pub parts: Parts,
+    /// The lines the cutting limb lay along through this tick's cut, sample by sample from the
+    /// last tick's pose to this one's (two lines a sample for a limb of both weapons), each
+    /// from base to tip. Empty in a tick without a cut.
+    pub swept: Vec<Line>,
+    /// How many of `swept`'s lines one sample holds: 2 for a limb of both weapons, else 1, so
+    /// a client joins each line to the same weapon's line of the sample before.
+    pub swept_lines: usize,
+}
+
+/// What a fighting input would aim at right now: the unit a helped aim picks, and for a placed
+/// slot the ground point with its effect's radius, in units.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FightAimPreview {
+    pub unit: Option<EntityRef>,
+    pub ground: Option<([i32; 3], i32)>,
+}
+
+/// How one ability is loosed: its aim help, where a placed one lands, and how many times it
+/// leaves at once, fanned `spread` yaw units apart.
+#[derive(Clone, Copy)]
+struct Cast {
+    help: AimHelp,
+    ground: Option<[f32; 3]>,
+    shots: u8,
+    spread: i32,
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -214,6 +384,14 @@ fn length(a: [f32; 3]) -> f32 {
     libm::sqrtf(dot(a, a))
 }
 
+/// The unit vector (X, Z) the yaw `yaw` faces.
+fn heading(yaw: u16) -> [f32; 2] {
+    let (x, z) = crate::trig::direction(yaw);
+    #[allow(clippy::cast_precision_loss)]
+    let unit = |value: i32| value as f32 / crate::trig::TRIG_ONE as f32;
+    [unit(x), unit(z)]
+}
+
 /// `delta` turned by `yaw` units about the vertical axis, toward the right for a positive turn.
 fn turned(delta: [f32; 3], yaw: i32) -> [f32; 3] {
     #[allow(clippy::cast_precision_loss)]
@@ -226,6 +404,19 @@ fn turned(delta: [f32; 3], yaw: i32) -> [f32; 3] {
     ]
 }
 
+/// `facing` turned toward `aim` the short way, by at most `rate` degrees a second.
+fn turned_toward(facing: u16, aim: u16, rate: f32) -> u16 {
+    // The difference as a signed turn: the short way round.
+    #[allow(clippy::cast_possible_wrap)]
+    let off = i32::from(aim.wrapping_sub(facing) as i16);
+    let per_tick = rate.max(0.0) * (65_536.0 / 360.0) / f32::from(crate::TICK_HZ);
+    #[allow(clippy::cast_possible_truncation)]
+    let most = libm::roundf(per_tick) as i32;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let step = off.clamp(-most, most) as i16 as u16;
+    facing.wrapping_add(step)
+}
+
 /// The class bar `percent` of its maximum is, at least 1 for a positive percent.
 fn bar_share(max: u16, percent: u16) -> u16 {
     let share = u32::from(max) * u32::from(percent) / 100;
@@ -234,349 +425,861 @@ fn bar_share(max: u16, percent: u16) -> u16 {
         .max(u16::from(percent > 0))
 }
 
-fn stunned(player: &PlayerState) -> bool {
-    crate::aura::has_kind(&player.auras, AuraKind::Stun)
+/// A point of the fight rules (metres) in zone units.
+fn in_units(point: V) -> [f32; 3] {
+    point.map(|axis| axis * UNITS)
+}
+
+/// A point in zone units as the fight rules measure it (metres).
+fn in_metres(point: [f32; 3]) -> V {
+    point.map(|axis| axis / UNITS)
+}
+
+/// A posed body of the fight rules (metres) in zone units.
+fn parts_in_units(parts: &Parts) -> Parts {
+    let line = |line: Line| line.map(in_units);
+    Parts {
+        capsules: parts.capsules.map(|capsule| Capsule {
+            a: in_units(capsule.a),
+            b: in_units(capsule.b),
+            r: capsule.r * UNITS,
+        }),
+        hand: in_units(parts.hand),
+        off: in_units(parts.off),
+        weapon: line(parts.weapon),
+        weapon2: parts.weapon2.map(line),
+        muzzle: in_units(parts.muzzle),
+        off_arm: line(parts.off_arm),
+        shield: parts.shield.map(|shield| Shield {
+            centre: in_units(shield.centre),
+            normal: shield.normal,
+            radius: shield.radius * UNITS,
+        }),
+    }
+}
+
+/// The host's own ID of `unit`, as a fighter's cut remembers whom it struck.
+const fn unit_code(unit: EntityRef) -> u64 {
+    match unit {
+        EntityRef::Player(id) => (1 << 32) | id as u64,
+        EntityRef::Creature(id) => (2 << 32) | id.get() as u64,
+        EntityRef::Npc(id) => (3 << 32) | id.get() as u64,
+        EntityRef::Minion(id) => (4 << 32) | id.get() as u64,
+    }
+}
+
+/// The fight weapon `player` holds: the one it took in hand, else its main hand's or class's.
+fn weapon_of(rules: &FightRules, player: &PlayerState) -> u8 {
+    player.fight.weapon.unwrap_or_else(|| {
+        let family = player
+            .equipment
+            .item(crate::EquipmentSlot::MainHand)
+            .and_then(crate::item_template)
+            .and_then(|template| template.weapon)
+            .unwrap_or(crate::WeaponFamily::Unarmed);
+        rules.default_weapon(family, player.class.map(|choice| choice.class))
+    })
+}
+
+/// The kit `player` plays by.
+fn kit_of(rules: &'static FightRules, player: &PlayerState) -> Option<&'static FightKit> {
+    rules.kit(
+        weapon_of(rules, player),
+        player.class.map(|choice| choice.class),
+    )
+}
+
+/// The class bar of `player` in percent of its maximum.
+fn bar_percent(player: &PlayerState) -> u16 {
+    let Some(choice) = player.class else { return 0 };
+    let max = u32::from(choice.class.resource().max(player.level)).max(1);
+    u16::try_from(u32::from(player.resource.value) * 100 / max).unwrap_or(100)
+}
+
+/// Starts (or restarts) the cooldown of `ability` on `player`.
+fn start_cooldown(player: &mut PlayerState, ability: AbilityId, ticks: u16) {
+    let cooldown = crate::Cooldown {
+        ability,
+        remaining: ticks,
+    };
+    match player
+        .cooldowns
+        .binary_search_by_key(&ability, |cooldown| cooldown.ability)
+    {
+        Ok(index) => player.cooldowns[index] = cooldown,
+        Err(index) => player.cooldowns.insert(index, cooldown),
+    }
+}
+
+impl PlayerState {
+    /// Under the fresh rules a movement command says where the fighter looks; its body turns
+    /// there as fast as its fighter allows ([`ZoneSimulation::advance_fight`]).
+    pub(crate) fn fight_look(&mut self, yaw: u16) {
+        self.fight.aim = Some(FightAim {
+            yaw,
+            pitch: self.fight.aim.map_or(0, |aim| aim.pitch),
+        });
+    }
 }
 
 impl ZoneSimulation {
-    fn fight_refuse(&mut self, player_id: PlayerId, code: ErrorCode) -> FightStep {
+    fn fight_refuse(&mut self, player_id: PlayerId, code: ErrorCode) {
         self.notify(player_id, ZoneEvent::Error { code, target: None });
-        FightStep::Done
     }
 
-    /// Step 1's fighting inputs: resolves, refuses or holds one queued [`FightInput`].
-    pub(crate) fn fight_input(
+    /// Where `player_id`'s body stands now for the fight rules.
+    fn fight_stand(&self, player_id: PlayerId) -> Option<Stand> {
+        let body = self.world.body(body_id(EntityRef::Player(player_id)))?;
+        #[allow(clippy::cast_precision_loss)]
+        let half = body.half_extents().y as f32;
+        let [x, y, z] = body.exact_position();
+        let player = self.players.get(&player_id)?;
+        Some(Stand::new(
+            in_metres([x, y - half, z]),
+            heading(player.facing),
+            HEIGHT,
+        ))
+    }
+
+    /// The capsules of a fresh fighter's skeleton with its body centred at `centre`, in zone
+    /// units: its hurt volumes, wherever the zone asks for a unit's. `None` for any unit that is
+    /// not a player under the fresh rules, which keeps its own body.
+    pub(crate) fn fight_capsules(
+        &self,
+        unit: EntityRef,
+        centre: [f32; 3],
+    ) -> Option<[Capsule; sim_fight::figure::BONES]> {
+        let rules = self.content.fight_rules()?;
+        let EntityRef::Player(player_id) = unit else {
+            return None;
+        };
+        let player = self.players.get(&player_id)?;
+        let kit = kit_of(rules, player)?;
+        #[allow(clippy::cast_precision_loss)]
+        let half = self.world.body(body_id(unit))?.half_extents().y as f32;
+        let feet = [centre[0], centre[1] - half, centre[2]];
+        let stand = Stand::new(in_metres(feet), heading(player.facing), HEIGHT);
+        let parts = player.fight.fighter.parts(&kit.kit, &stand);
+        Some(parts_in_units(&parts).capsules)
+    }
+
+    /// Whether `unit` is a fighter under the fresh rules: a player of a zone that binds them.
+    pub(crate) fn fights_fresh(&self, unit: EntityRef) -> bool {
+        matches!(unit, EntityRef::Player(_)) && self.content.fight_rules().is_some()
+    }
+
+    /// Whether `player_id` plays by the fresh rules and is in a move that commits it or in a
+    /// roll: a flinch never shows over either. `None` outside the fresh rules.
+    pub(crate) fn fight_acting(&self, player_id: PlayerId) -> Option<bool> {
+        let rules = self.content.fight_rules()?;
+        let player = self.players.get(&player_id)?;
+        let committed =
+            kit_of(rules, player).is_some_and(|kit| player.fight.fighter.committed(&kit.kit));
+        Some(committed || player.roll.rolling().is_some())
+    }
+
+    /// Takes one fighting input in for the fighter's coming tick: the input becomes the presses
+    /// [`Self::advance_fight`] hands its fighter, a placed slot's with the ground `aim` meets.
+    /// (Where the fighter looks was set as the command arrived.) Outside the fresh rules it is
+    /// refused.
+    pub(crate) fn fight_input(&mut self, player_id: PlayerId, input: FightInput, aim: FightAim) {
+        let Some(rules) = self.content.fight_rules() else {
+            return self.fight_refuse(player_id, ErrorCode::NotReady);
+        };
+        let Some(player) = self.players.get_mut(&player_id) else {
+            return;
+        };
+        if !player.is_alive() {
+            return self.fight_refuse(player_id, ErrorCode::YouAreDead);
+        }
+        let Some(kit) = kit_of(rules, player) else {
+            return;
+        };
+        let placed = |slot: u8| {
+            kit.kit
+                .slots
+                .get(usize::from(slot))
+                .is_some_and(|slot| slot.placed)
+        };
+        let ring = player.fight.fighter.ring;
+        let mut presses = Vec::new();
+        match input {
+            FightInput::Basic => presses.push(Press::BasicDown),
+            FightInput::BasicUp => presses.push(Press::BasicUp),
+            FightInput::Hold => presses.push(Press::HeavyDown),
+            FightInput::Release => presses.push(Press::HeavyUp),
+            FightInput::Cancel => player.fight.fighter.cancel(),
+            FightInput::Place(slot) if placed(slot) => presses.push(Press::SlotDown(slot)),
+            FightInput::Place(_) => {}
+            FightInput::Ability(slot) if placed(slot) => {
+                // A placed slot's use is its release; one that was never pressed is pressed
+                // first, so a single input casts it.
+                let waiting = self
+                    .fight_frames
+                    .get(&player_id)
+                    .is_some_and(|frame| frame.presses.contains(&Press::SlotDown(slot)));
+                if ring != Some(slot) && !waiting {
+                    presses.push(Press::SlotDown(slot));
+                }
+                let ground = self.fight_placing(player_id, kit, slot, aim);
+                presses.push(Press::SlotUp { slot, ground });
+            }
+            FightInput::Ability(slot) => presses.push(Press::SlotDown(slot)),
+            FightInput::Equip(weapon) => {
+                if rules.kit(weapon, None).is_none() {
+                    return self.fight_refuse(player_id, ErrorCode::NotReady);
+                }
+                self.fight_equip(player_id, weapon);
+            }
+        }
+        self.fight_frames
+            .entry(player_id)
+            .or_default()
+            .presses
+            .extend(presses);
+    }
+
+    /// `player_id` takes fight weapon `weapon` in hand: what it did with the old one ends.
+    fn fight_equip(&mut self, player_id: PlayerId, weapon: u8) {
+        if let Some(player) = self.players.get_mut(&player_id) {
+            player.fight.weapon = Some(weapon);
+            player.fight.fighter.equip();
+        }
+        if let Some(frame) = self.fight_frames.get_mut(&player_id) {
+            frame.presses.clear();
+            frame.swept.clear();
+        }
+    }
+
+    /// Gives `player_id` the fight weapon `name` (one of [`FightRules::weapons`]), as
+    /// [`FightInput::Equip`] does: a host's set-up of a fight that names its weapon.
+    ///
+    /// # Errors
+    /// Outside the fresh rules, for a player not in the zone, or for a name no weapon has.
+    pub fn set_fight_weapon(&mut self, player_id: PlayerId, name: &str) -> Result<(), ZoneError> {
+        let rules = self
+            .content
+            .fight_rules()
+            .ok_or_else(|| ZoneError::new("the zone does not play by the fresh fighting rules"))?;
+        let weapon = rules
+            .weapon_index(name)
+            .ok_or_else(|| ZoneError::new("no fight weapon has that name"))?;
+        if !self.players.contains_key(&player_id) {
+            return Err(ZoneError::new("unknown player"));
+        }
+        self.fight_equip(player_id, weapon);
+        Ok(())
+    }
+
+    /// Where placed slot `slot` would land along `aim` now, and whether the zone allows it there:
+    /// a leap needs a body that can be carried and a clear take-off.
+    fn fight_placing(
+        &self,
+        player_id: PlayerId,
+        kit: &FightKit,
+        slot: u8,
+        aim: FightAim,
+    ) -> Ground {
+        let source = EntityRef::Player(player_id);
+        let ability = kit
+            .ability(MoveRef::Slot {
+                slot,
+                empowered: false,
+            })
+            .and_then(crate::ability_by_id);
+        let weapon = weapon_range(kit);
+        let (reach, ok) = match ability.map(|ability| (ability.effect, ability.range)) {
+            Some((AbilityEffect::Leap { distance, .. }, _)) => (
+                distance.min(weapon),
+                self.can_be_force_moved(source) && self.leap_can_start(player_id).unwrap_or(false),
+            ),
+            Some((_, range)) => (range.reach().map_or(weapon, |own| own.min(weapon)), true),
+            None => (weapon, true),
+        };
+        match self.launch_point(source) {
+            Ok(from) => Ground {
+                point: self.fight_ground(player_id, from, aim, reach),
+                ok,
+            },
+            Err(_) => Ground {
+                point: [0.0; 3],
+                ok: false,
+            },
+        }
+    }
+
+    /// One tick of every fighter under the fresh rules, after the tick's commands and before
+    /// the bodies move.
+    pub(crate) fn advance_fight(&mut self, now: u64) -> Result<(), ZoneError> {
+        let Some(rules) = self.content.fight_rules() else {
+            return Ok(());
+        };
+        let players = &self.players;
+        self.fight_frames.retain(|id, _| players.contains_key(id));
+        let ids: Vec<PlayerId> = self.players.keys().copied().collect();
+        for player_id in ids {
+            self.fight_tick(player_id, rules, now)?;
+        }
+        Ok(())
+    }
+
+    /// One fighter's tick: presses and facts in, steering and events out.
+    fn fight_tick(
         &mut self,
         player_id: PlayerId,
-        input: FightInput,
-        aim: FightAim,
+        rules: &'static FightRules,
         now: u64,
-    ) -> Result<FightStep, ZoneError> {
-        let Some(rules) = self.content.fight_rules() else {
-            return Ok(self.fight_refuse(player_id, ErrorCode::NotReady));
+    ) -> Result<(), ZoneError> {
+        let unit = EntityRef::Player(player_id);
+        let held = self.held(unit);
+        let carried = self
+            .forced
+            .get(&unit)
+            .is_some_and(|forced| forced.moving.is_some());
+        let Some(body) = self.world.body(body_id(unit)) else {
+            return Ok(());
         };
-        let Some(player) = self.players.get(&player_id) else {
-            return Ok(FightStep::Done);
+        let grounded = crate::zone::is_grounded(&self.world, body)?
+            || crate::zone::is_cradled(&self.world, body);
+        let velocity = body.velocity();
+        let mut presses = self
+            .fight_frames
+            .get_mut(&player_id)
+            .map(|frame| std::mem::take(&mut frame.presses))
+            .unwrap_or_default();
+        let Some(player) = self.players.get_mut(&player_id) else {
+            return Ok(());
         };
-        if input == FightInput::Cancel {
-            self.update_player(player_id, |player| player.fight.charge = 0);
-            return Ok(FightStep::Done);
+        let Some(kit) = kit_of(rules, player) else {
+            return Ok(());
+        };
+        // Death, a stun or a stagger ends what the fighter did, once.
+        let alive = player.is_alive();
+        let stunned = crate::aura::has_kind(&player.auras, AuraKind::Stun) || held;
+        let fighter = &mut player.fight.fighter;
+        if !alive && fighter.alive {
+            fighter.on_death();
+        } else if alive && !fighter.alive {
+            fighter.revive();
         }
-        if !player.is_alive() {
-            return Ok(self.fight_refuse(player_id, ErrorCode::YouAreDead));
+        if alive && stunned && !fighter.body.stunned {
+            fighter.on_stunned();
         }
-        // A stun, a stagger or a fall (#1627) refuses the press and drops a charge.
-        if stunned(player) || self.held(EntityRef::Player(player_id)) {
-            self.update_player(player_id, |player| player.fight.charge = 0);
-            return Ok(self.fight_refuse(player_id, ErrorCode::Stunned));
-        }
-        match input {
-            FightInput::Basic => self.fight_basic(player_id, rules, aim, now),
-            FightInput::Hold => {
-                let family = crate::melee::weapon_family(player);
-                if rules
-                    .weapon(family)
-                    .is_some_and(|weapon| !weapon.charged.is_empty())
-                {
-                    self.update_player(player_id, |player| {
-                        player.fight.charge = 1;
-                        player.weapon_drawn = true;
-                        player.sitting = crate::Sitting::No;
-                    });
-                }
-                Ok(FightStep::Done)
+        // A pressed roll or jump only asks: the zone starts it when the fighter grants it.
+        let rolling = match player.roll {
+            crate::Roll::Rolling { ticks, .. } => {
+                Some(f32::from(ticks) / f32::from(crate::roll::ROLL_TICKS))
             }
-            FightInput::Release => self.fight_release(player_id, rules, aim, now),
-            FightInput::Ability(slot) => self.fight_ability(player_id, rules, slot, aim, now),
-            FightInput::Cancel => Ok(FightStep::Done),
+            _ => None,
+        };
+        let roll_ready = matches!(player.roll, crate::Roll::Ready | crate::Roll::Pending);
+        if player.roll == crate::Roll::Pending {
+            player.roll = crate::Roll::Ready;
+            presses.push(Press::Roll);
+        }
+        if std::mem::take(&mut player.jump_pending) {
+            presses.push(Press::Jump);
+        }
+        let slots = &kit.kit.slots;
+        let cooling = core::array::from_fn(|index| {
+            slots
+                .get(index)
+                .and_then(|_| {
+                    #[allow(clippy::cast_possible_truncation)]
+                    kit.ability(MoveRef::Slot {
+                        slot: index as u8,
+                        empowered: false,
+                    })
+                })
+                .is_some_and(|ability| {
+                    player
+                        .cooldowns
+                        .iter()
+                        .any(|cooldown| cooldown.ability == ability)
+                })
+        });
+        #[allow(clippy::cast_precision_loss)]
+        let moving = libm::hypotf(velocity.x as f32, velocity.z as f32)
+            / crate::RUN_SPEED_SUBUNITS_PER_TICK as f32;
+        let facts = Facts {
+            grounded,
+            stunned,
+            leaping: carried,
+            rolling,
+            roll_ready,
+            bar: bar_percent(player),
+            cooling,
+            hasted: crate::aura::has_kind(&player.auras, AuraKind::Haste),
+            moving,
+        };
+        let input = Input {
+            presses: &presses,
+            ix: f32::from(player.strafe.get()),
+            iz: f32::from(player.forward.get()),
+        };
+        let mut events = Vec::new();
+        self.tick_work.fight_fighters_ticked += 1;
+        let steer = player
+            .fight
+            .fighter
+            .tick(&kit.kit, &input, &facts, &mut events);
+        // The body turns toward where the fighter looks, as fast as its move allows.
+        if alive {
+            let look = player.fight.look(player.facing).yaw;
+            player.facing = turned_toward(player.facing, look, steer.turn_rate);
+        }
+        let frame = self.fight_frames.entry(player_id).or_default();
+        frame.steer = Some(steer);
+        frame.swept.clear();
+        for event in events {
+            self.fight_answer(player_id, kit, event, now)?;
+        }
+        Ok(())
+    }
+
+    /// What the zone owes one event of a fighter's tick.
+    fn fight_answer(
+        &mut self,
+        player_id: PlayerId,
+        kit: &'static FightKit,
+        event: Event,
+        now: u64,
+    ) -> Result<(), ZoneError> {
+        match event {
+            Event::Began {
+                mv,
+                cost,
+                cooldown_ms,
+                lean_reach,
+                ..
+            } => self.fight_began(player_id, kit, mv, cost, cooldown_ms, lean_reach),
+            Event::Released { mv, token, ground } => {
+                self.fight_released(player_id, kit, mv, token, ground, now)
+            }
+            Event::Cut {
+                mv, token, thick, ..
+            } => self.fight_cut(player_id, kit, mv, token, thick, now),
+            Event::RollGranted => {
+                self.update_player(player_id, |player| player.roll = crate::Roll::Pending);
+                Ok(())
+            }
+            Event::JumpGranted => {
+                self.update_player(player_id, |player| player.jump_pending = true);
+                Ok(())
+            }
+            Event::Refused { why, .. } => {
+                self.fight_refuse(
+                    player_id,
+                    match why {
+                        Refusal::NotReady => ErrorCode::NotReady,
+                        Refusal::NotEnoughBar => ErrorCode::NotEnoughResource,
+                        Refusal::NoLanding => ErrorCode::NoLanding,
+                    },
+                );
+                Ok(())
+            }
         }
     }
 
-    /// Whether the fighter is busy with something a new move waits out: a roll, a basic strike
-    /// winding up, or the short hold after a class ability or charged move.
-    fn fight_busy(player: &PlayerState) -> bool {
-        player.roll.rolling().is_some() || player.melee.pending.is_some() || player.fight.lock > 0
-    }
-
-    fn fight_face(&mut self, player_id: PlayerId, aim: FightAim) {
+    /// A move began: the body faces the aim at once, the bar is spent, the slot's cooldown
+    /// starts, the weapon is drawn, and a strike leans to follow the look up and down.
+    fn fight_began(
+        &mut self,
+        player_id: PlayerId,
+        kit: &'static FightKit,
+        mv: MoveRef,
+        cost: u16,
+        cooldown_ms: u32,
+        lean_reach: Option<f32>,
+    ) -> Result<(), ZoneError> {
+        let source = EntityRef::Player(player_id);
+        // The aim is measured from the launch point: its line passes at that height, raised or
+        // lowered by the pitch over the strike's reach.
+        let lean = match (lean_reach, self.fight_stand(player_id)) {
+            (Some(reach), Some(stand)) => {
+                let launch = self.launch_point(source)?[1] / UNITS - stand.feet[1];
+                Some((reach, launch))
+            }
+            _ => None,
+        };
+        let cooled = match mv {
+            MoveRef::Slot { slot, .. } if cooldown_ms > 0 => kit.ability(MoveRef::Slot {
+                slot,
+                empowered: false,
+            }),
+            _ => None,
+        };
         self.update_player(player_id, |player| {
+            let aim = player.fight.look(player.facing);
             player.facing = aim.yaw;
             player.weapon_drawn = true;
             player.sitting = crate::Sitting::No;
-        });
-    }
-
-    /// Whether the fighter backs away from where it faces, at a walk or faster.
-    fn backs_off(&self, player_id: PlayerId, state: &PlayerState) -> Result<bool, ZoneError> {
-        if state.forward.get() >= 0 {
-            return Ok(false);
-        }
-        let velocity = self.player_body(player_id)?.velocity();
-        let (vx, vz) = (i64::from(velocity.x), i64::from(velocity.z));
-        let (dx, dz) = crate::trig::direction(state.facing);
-        let against = -(vx * i64::from(dx) + vz * i64::from(dz));
-        Ok(against >= BACKING_SPEED_SUBUNITS_PER_TICK * i64::from(crate::trig::TRIG_ONE))
-    }
-
-    /// The basic attack: a melee family's press begins the strike table's next strike, as a
-    /// swing does; a ranged family looses its next move at once.
-    fn fight_basic(
-        &mut self,
-        player_id: PlayerId,
-        rules: &'static FightRules,
-        aim: FightAim,
-        now: u64,
-    ) -> Result<FightStep, ZoneError> {
-        let Some(player) = self.players.get(&player_id) else {
-            return Ok(FightStep::Done);
-        };
-        // A press while the charge is held does nothing.
-        if player.fight.charge > 0 {
-            return Ok(FightStep::Done);
-        }
-        let family = crate::melee::weapon_family(player);
-        let Some(ranged) = rules.weapon(family).and_then(|weapon| weapon.ranged) else {
-            if player.fight.lock > 0 {
-                return Ok(FightStep::Wait);
+            if let Some(choice) = player.class
+                && cost > 0
+            {
+                let kind = choice.class.resource();
+                player
+                    .resource
+                    .spend(kind, bar_share(kind.max(player.level), cost));
             }
-            // The strike begins once the swing timer allows, as a swing's does.
-            let pitch = sim_combat::trace::clamp_aim(aim.pitch);
-            self.fight_face(player_id, aim);
-            self.update_player(player_id, |player| {
-                player.swing_queued = true;
-                player.swing_aim = Some(pitch);
-            });
-            return Ok(FightStep::Done);
-        };
-        if Self::fight_busy(player) || player.fight.recovery > 0 {
-            return Ok(FightStep::Wait);
-        }
-        let airborne = player.landing.airborne && !player.swimming;
-        let step = if player.fight.chain_window > 0 {
-            usize::from(player.fight.chain.min(2))
-        } else {
-            0
-        };
-        let by_movement = if airborne {
-            ranged.airborne
-        } else if self.runs_forward(player_id, player)? {
-            ranged.running
-        } else if self.backs_off(player_id, player)? {
-            ranged.backing
-        } else {
-            None
-        };
-        let (loosed, next) = match by_movement {
-            Some(loosed) => (loosed, 0),
-            None => (ranged.chain[step], (step as u8 + 1) % 3),
-        };
-        let auras_recovery = crate::aura::hasted_swing(loosed.recovery, &player.auras).max(1);
-        self.fight_face(player_id, aim);
-        self.fight_loose(player_id, rules, loosed, aim, now)?;
-        let window = rules.chain_window;
-        self.update_player(player_id, |player| {
-            player.fight.recovery = auras_recovery;
-            player.fight.chain = next;
-            player.fight.chain_window = if next > 0 {
-                auras_recovery.saturating_add(window)
-            } else {
-                0
-            };
+            if let Some(ability) = cooled {
+                let ticks = u16::try_from(cooldown_ticks(cooldown_ms)).unwrap_or(u16::MAX);
+                start_cooldown(player, ability, ticks);
+            }
+            if let Some((reach, launch)) = lean {
+                let aim_height = launch + libm::tanf(aim.pitch_radians()) * reach;
+                let lean = sim_fight::dip(&kit.kit.tuning.feel, EYES * HEIGHT, aim_height, reach);
+                player.fight.fighter.set_dip(lean);
+            }
         });
-        Ok(FightStep::Done)
+        Ok(())
     }
 
-    /// The charge released: the tier the hold reached strikes along `aim`.
-    fn fight_release(
+    /// Resolves what `resolve` does as hits of the use `token` of `player_id`'s move: each unit
+    /// it hurts is reported to the fighter once ([`Self::fight_landed`]). Without a token nothing
+    /// is.
+    pub(crate) fn fight_crediting<T>(
         &mut self,
         player_id: PlayerId,
-        rules: &'static FightRules,
-        aim: FightAim,
-        now: u64,
-    ) -> Result<FightStep, ZoneError> {
-        let Some(player) = self.players.get(&player_id) else {
-            return Ok(FightStep::Done);
-        };
-        let held = player.fight.charge;
-        if held == 0 {
-            return Ok(FightStep::Done);
-        }
-        if Self::fight_busy(player) {
-            return Ok(FightStep::Wait);
-        }
-        let family = crate::melee::weapon_family(player);
-        let tier = rules.weapon(family).and_then(|weapon| {
-            weapon
-                .charged
-                .iter()
-                .rev()
-                .find(|&&(hold, _)| held > hold)
-                .map(|&(_, strike)| strike)
+        token: Option<u32>,
+        resolve: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let credit = token.filter(|&token| token != 0).map(|token| FightCredit {
+            player: player_id,
+            token: Token(token),
+            credited: Vec::new(),
         });
-        self.update_player(player_id, |player| player.fight.charge = 0);
-        let Some(strike) = tier else {
-            return Ok(FightStep::Done);
-        };
-        self.fight_face(player_id, aim);
-        if self.fight_loose(player_id, rules, strike, aim, now)? {
-            let lock = rules.ability_recovery;
-            self.update_player(player_id, |player| {
-                player.fight.recovery = strike.recovery;
-                player.fight.lock = lock;
-                player.swing_queued = false;
-            });
-        }
-        Ok(FightStep::Done)
+        let prior = std::mem::replace(&mut self.fight_credit, credit);
+        let result = resolve(self);
+        self.fight_credit = prior;
+        result
     }
 
-    /// A class ability slot: it waits out a strike's wind-up, cuts short the recovery of a
-    /// basic hit, spends the class bar, and in an opening is its stronger version.
-    fn fight_ability(
-        &mut self,
-        player_id: PlayerId,
-        rules: &'static FightRules,
-        slot: u8,
-        aim: FightAim,
-        now: u64,
-    ) -> Result<FightStep, ZoneError> {
-        let Some(player) = self.players.get(&player_id) else {
-            return Ok(FightStep::Done);
+    /// `attacker` hurt `target`, as the shared damage functions report it: when a use of a
+    /// weapon move is landing ([`Self::fight_crediting`]) the fighter hears of the hit, and what
+    /// it answers fills the class bar (Atlas 5.2.i1896-5).
+    pub(crate) fn fight_landed(&mut self, attacker: PlayerId, target: EntityRef) {
+        let Some(rules) = self.content.fight_rules() else {
+            return;
         };
-        let Some(choice) = player.class else {
-            return Ok(self.fight_refuse(player_id, ErrorCode::NoClass));
-        };
-        let Some(slot) = rules
-            .class(choice.class)
-            .and_then(|kit| kit.slots.get(usize::from(slot)))
-            .copied()
+        let Some(credit) = self
+            .fight_credit
+            .as_mut()
+            .filter(|credit| credit.player == attacker && !credit.credited.contains(&target))
         else {
-            return Ok(self.fight_refuse(player_id, ErrorCode::NotLearned));
+            return;
         };
-        if player.fight.charge > 0 {
-            return Ok(FightStep::Done);
-        }
-        if Self::fight_busy(player) {
-            return Ok(FightStep::Wait);
-        }
-        if player
-            .cooldowns
-            .iter()
-            .any(|cooldown| cooldown.ability == slot.ability)
+        credit.credited.push(target);
+        let token = credit.token;
+        let Some(player) = self.players.get_mut(&attacker) else {
+            return;
+        };
+        let Some(kit) = kit_of(rules, player) else {
+            return;
+        };
+        let percent = player.fight.fighter.landed(&kit.kit, token);
+        if let Some(choice) = player.class
+            && percent > 0
         {
-            return Ok(self.fight_refuse(player_id, ErrorCode::NotReady));
+            let kind = choice.class.resource();
+            let gain = bar_share(kind.max(player.level), percent);
+            player.resource.gain(kind, player.level, gain);
         }
-        let kind = choice.class.resource();
-        let cost = bar_share(kind.max(player.level), slot.cost);
-        if player.resource.value < cost {
-            return Ok(self.fight_refuse(player_id, ErrorCode::NotEnoughResource));
+    }
+
+    /// The capsules of `unit`'s body where it stands now, as the fight rules measure them
+    /// (metres): any unit's will do for a cut, whatever skeleton it stands on.
+    fn fight_body(&self, unit: EntityRef) -> Option<Vec<Capsule>> {
+        #[allow(clippy::cast_precision_loss)]
+        let metres = |point: [i32; 3]| point.map(|axis| axis as f32 / UNITS);
+        let body = self.hurt_of(unit)?;
+        Some(
+            body.volumes()
+                .map(|volume| {
+                    let [a, b] = volume.capsule.ends;
+                    #[allow(clippy::cast_precision_loss)]
+                    Capsule {
+                        a: metres(a),
+                        b: metres(b),
+                        r: volume.capsule.radius as f32 / UNITS,
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// The health `unit` has left.
+    fn fight_health(&self, unit: EntityRef) -> u32 {
+        match unit {
+            EntityRef::Creature(id) => self.creatures.get(&id).map_or(0, |unit| unit.health),
+            EntityRef::Player(id) => self.players.get(&id).map_or(0, |unit| unit.health),
+            EntityRef::Npc(_) | EntityRef::Minion(_) => 0,
         }
-        let empowered = slot.empowered.filter(|_| player.fight.opening > 0);
-        let Some(ability) = crate::ability_by_id(empowered.unwrap_or(slot.ability)) else {
-            return Ok(self.fight_refuse(player_id, ErrorCode::NotLearned));
+    }
+
+    /// The limb cuts this tick: its lines are sampled between the last tick's pose and this
+    /// one's, and each attackable unit a sample touches, in sight, takes the move once, up to
+    /// as many units as the move cleaves.
+    fn fight_cut(
+        &mut self,
+        player_id: PlayerId,
+        kit: &'static FightKit,
+        mv: MoveRef,
+        token: Option<Token>,
+        thick: f32,
+        now: u64,
+    ) -> Result<(), ZoneError> {
+        let source = EntityRef::Player(player_id);
+        let (Some(stand), Some(fighter)) = (
+            self.fight_stand(player_id),
+            self.players
+                .get(&player_id)
+                .map(|player| player.fight.fighter),
+        ) else {
+            return Ok(());
         };
-        self.fight_face(player_id, aim);
-        let cast = Cast {
-            help: slot.aim,
-            placed: slot.placed,
-            shots: 1,
-            spread: 0,
+        // The units near enough for the limb to reach, each with its body as it stands now.
+        let feet = crate::physics::to_units(in_units(stand.feet));
+        #[allow(clippy::cast_possible_truncation)]
+        let near = (CUT_NEAR_HEIGHTS * HEIGHT * UNITS) as i32 + CUT_NEAR_BODY_UNITS;
+        // The index answers by whole cells: only a body whose centre stands that near is placed.
+        let stands_near = |unit: EntityRef| {
+            self.world.body(body_id(unit)).is_some_and(|body| {
+                let at = body.position();
+                let (x, z) = (i64::from(at.x - feet[0]), i64::from(at.z - feet[2]));
+                x * x + z * z <= i64::from(near) * i64::from(near)
+            })
         };
-        if let Some(code) = self.fight_cast(player_id, rules, ability, cast, aim, now)? {
-            return Ok(self.fight_refuse(player_id, code));
-        }
-        let lock = rules.ability_recovery;
-        self.update_player(player_id, |player| {
-            player.resource.spend(kind, cost);
-            if slot.cooldown > 0 {
-                let cooldown = crate::Cooldown {
-                    ability: slot.ability,
-                    remaining: slot.cooldown,
-                };
-                match player
-                    .cooldowns
-                    .binary_search_by_key(&slot.ability, |cooldown| cooldown.ability)
-                {
-                    Ok(index) => player.cooldowns[index] = cooldown,
-                    Err(index) => player.cooldowns.insert(index, cooldown),
+        let bodies: Vec<(EntityRef, Vec<Capsule>)> = self
+            .interest
+            .near(feet[0], feet[2], near)
+            .into_iter()
+            .filter(|&unit| {
+                unit != source
+                    && stands_near(unit)
+                    && self.attackable_by_player(player_id, unit)
+                    && !self.training_blocks(source, unit)
+            })
+            .filter_map(|unit| Some((unit, self.fight_body(unit)?)))
+            .collect();
+        self.tick_work.fight_cut_bodies += bodies.len();
+        let eye = crate::physics::to_units(in_units([
+            stand.feet[0],
+            stand.feet[1] + SIGHT * stand.height,
+            stand.feet[2],
+        ]));
+        let mut swept = Vec::new();
+        let mut swept_lines = 1;
+        for sample in 1..=sim_fight::SWEEP_STEPS {
+            let Some(lines) = fighter.limb_lines(&kit.kit, &stand, sample) else {
+                break;
+            };
+            swept_lines = lines.len();
+            self.tick_work.fight_sweep_samples += 1;
+            for &line in lines.iter() {
+                swept.push(line.map(in_units));
+                for (unit, capsules) in &bodies {
+                    let may = self.players.get(&player_id).is_some_and(|player| {
+                        player.fight.fighter.may_strike(&kit.kit, unit_code(*unit))
+                    });
+                    if !may || !self.attackable_by_player(player_id, *unit) {
+                        continue;
+                    }
+                    let Some(touch) = sim_fight::sweep::touch(line, capsules, thick) else {
+                        continue;
+                    };
+                    let point = crate::physics::to_units(in_units(touch.point));
+                    if !self.sight_between(eye, point) {
+                        continue;
+                    }
+                    self.update_player(player_id, |player| {
+                        player.fight.fighter.struck(unit_code(*unit));
+                    });
+                    self.fight_lands(player_id, kit, mv, token, *unit, now)?;
                 }
             }
-            if empowered.is_some() {
-                player.fight.opening = 0;
-            }
-            // The rest of a basic hit's recovery is cut short; the chain keeps its place.
-            player.swing_timer = 0;
-            player.swing_queued = false;
-            player.fight.recovery = lock;
-            player.fight.lock = lock;
-        });
-        Ok(FightStep::Done)
+        }
+        if let Some(frame) = self.fight_frames.get_mut(&player_id) {
+            frame.swept = swept;
+            frame.swept_lines = swept_lines;
+        }
+        Ok(())
     }
 
-    /// Looses weapon move `loosed`; `false` when it could not go (a melee move with nobody in
-    /// reach), which the fighter is told.
-    fn fight_loose(
+    /// The cutting limb of move `mv` touched `target`: the weapon's own blow lands there with
+    /// its reaction and throw, or the move's ability does.
+    fn fight_lands(
         &mut self,
         player_id: PlayerId,
-        rules: &'static FightRules,
-        loosed: Move,
-        aim: FightAim,
+        kit: &'static FightKit,
+        mv: MoveRef,
+        token: Option<Token>,
+        target: EntityRef,
         now: u64,
-    ) -> Result<bool, ZoneError> {
-        let Some(ability) = crate::ability_by_id(loosed.ability) else {
-            return Ok(false);
+    ) -> Result<(), ZoneError> {
+        let source = EntityRef::Player(player_id);
+        let Some(one) = kit.kit.mv(mv) else {
+            return Ok(());
         };
-        let cast = Cast {
-            help: loosed.aim,
-            placed: false,
-            shots: loosed.shots,
-            spread: loosed.spread,
+        let token = token.map(|token| token.0);
+        let Some(strike) = one.strike else {
+            // A class ability on a cutting motion lands on the unit its limb sweeps into.
+            let Some(ability) = kit.ability(mv).and_then(crate::ability_by_id) else {
+                return Ok(());
+            };
+            self.notify_units(
+                [Some(source), Some(target)],
+                ZoneEvent::AbilityUsed {
+                    source,
+                    target: Some(target),
+                    ability: ability.id,
+                },
+            );
+            return self.fight_crediting(player_id, token, |zone| {
+                zone.apply_player_effect(player_id, ability, Some(target), now)
+            });
         };
-        match self.fight_cast(player_id, rules, ability, cast, aim, now)? {
-            None => Ok(true),
-            Some(code) => {
-                self.fight_refuse(player_id, code);
-                Ok(false)
+        let Some(range) = self.players.get(&player_id).map(PlayerState::melee_damage) else {
+            return Ok(());
+        };
+        // The weapon's damage, by the move's share of it: a blow that connects always lands.
+        let weapon = self.landed_damage(target, range);
+        let amount = (weapon * u32::from(strike.damage_percent) / 100).max(1);
+        let before = (self.fight_health(target), self.training_hits(player_id));
+        self.fight_crediting(player_id, token, |zone| {
+            zone.player_damages_unit(player_id, target, amount, false, now)
+        })?;
+        let landed =
+            self.fight_health(target) < before.0 || self.training_hits(player_id) > before.1;
+        if !landed || !self.unit_alive_now(target) || self.is_prop(target) {
+            return Ok(());
+        }
+        // A large creature shrugs the blade off: no chain of blows locks a brute out of its own
+        // attacks.
+        let large = match target {
+            EntityRef::Creature(id) => Self::creature_content(&self.content, id)
+                .is_ok_and(|(_, template)| template.is_large()),
+            _ => false,
+        };
+        match strike.reaction {
+            _ if large => {}
+            Reaction::None => {}
+            Reaction::Stagger => self.stagger(target, source),
+            Reaction::Knockback => {
+                let from = self.unit_position(source)?;
+                let at = self.unit_position(target)?;
+                let mut away = [i64::from(at[0] - from[0]), i64::from(at[2] - from[2])];
+                if away == [0, 0] {
+                    let facing = self
+                        .players
+                        .get(&player_id)
+                        .map_or(0, |player| player.facing);
+                    let (x, z) = crate::trig::direction(facing);
+                    away = [i64::from(x), i64::from(z)];
+                }
+                self.knock_back(
+                    target,
+                    away,
+                    i32::try_from(strike.throw_cm).unwrap_or(i32::MAX),
+                    Some(player_id),
+                    crate::HitReaction::Knockback,
+                );
             }
         }
+        Ok(())
     }
 
-    /// Resolves `ability` along `aim` at once: a projectile leaves for where the aim (and its
-    /// help) points, a placed ability lands on the ground there, a blast bursts on the aim
-    /// line's end, a melee ability lands on the unit in reach ahead, and everything else
-    /// resolves round the fighter. `Some(code)` refuses it before anything happened.
+    /// The motion's shot or spell leaves: the move's ability is loosed along the fighter's aim,
+    /// a shot from the skeleton's hand, a placed one at `ground`.
+    fn fight_released(
+        &mut self,
+        player_id: PlayerId,
+        kit: &'static FightKit,
+        mv: MoveRef,
+        token: Option<Token>,
+        ground: Option<V>,
+        now: u64,
+    ) -> Result<(), ZoneError> {
+        let (Some(one), Some(ability)) = (
+            kit.kit.mv(mv),
+            kit.ability(mv).and_then(crate::ability_by_id),
+        ) else {
+            return Ok(());
+        };
+        let Some(aim) = self
+            .players
+            .get(&player_id)
+            .map(|player| player.fight.look(player.facing))
+        else {
+            return Ok(());
+        };
+        let cast = Cast {
+            help: one.aim,
+            ground,
+            shots: one.shots,
+            spread: i32::from(one.spread_degrees) * 65_536 / 360,
+        };
+        let token = token.map(|token| token.0);
+        let refused = self.fight_crediting(player_id, token, |zone| {
+            zone.fight_cast(player_id, kit, ability, cast, token.unwrap_or(0), aim, now)
+        })?;
+        if let Some(code) = refused {
+            self.fight_refuse(player_id, code);
+        }
+        Ok(())
+    }
+
+    /// Resolves `ability` along `aim` at once: a projectile leaves the skeleton's hand for where
+    /// the aim (and its help) points, a placed ability lands on its ground point, a blast bursts
+    /// on the aim line's end, a melee ability lands on the unit in reach ahead, and everything
+    /// else resolves round the fighter. `Some(code)` when it could not go.
+    #[allow(clippy::too_many_arguments)]
     fn fight_cast(
         &mut self,
         player_id: PlayerId,
-        rules: &'static FightRules,
+        kit: &'static FightKit,
         ability: &'static Ability,
         cast: Cast,
+        token: u32,
         aim: FightAim,
         now: u64,
     ) -> Result<Option<ErrorCode>, ZoneError> {
         let source = EntityRef::Player(player_id);
+        let weapon = weapon_range(kit);
         let range = ability
             .range
             .reach()
-            .map_or(rules.range, |reach| reach.min(rules.range));
+            .map_or(weapon, |reach| reach.min(weapon));
         let used = |target| ZoneEvent::AbilityUsed {
             source,
             target,
             ability: ability.id,
         };
+        // The aim is measured from the launch point; a shot leaves the hand the skeleton holds
+        // out and flies to where that aim ends.
+        let launch = self.launch_point(source)?;
         if let Some(kind) = ability.projectile {
-            let from = self.shot_origin(source, kind)?;
-            let to = if cast.placed {
-                self.fight_ground(player_id, from, aim, range)
-            } else {
-                self.fight_target(player_id, rules, cast.help, aim, from, range, kind.speed())
+            let from = self.fight_shot_origin(player_id, kit).unwrap_or(launch);
+            let to = match cast.ground {
+                Some(ground) => ground,
+                None => {
+                    self.fight_target(player_id, kit, cast.help, aim, launch, range, kind.speed())
+                }
             };
             self.notify_units([Some(source), None], used(None));
             let delta = sub(to, from);
-            for shot in 0..i32::from(cast.shots.max(1)) {
-                let turn =
-                    (2 * shot - (i32::from(cast.shots.max(1)) - 1)) * i32::from(cast.spread) / 2;
+            let shots = i32::from(cast.shots.max(1));
+            for shot in 0..shots {
+                let turn = (2 * shot - (shots - 1)) * cast.spread / 2;
                 let delta = turned(delta, turn);
-                self.shoot_toward(source, kind, ability.id, from, along(from, delta, 1.0))?;
+                self.shoot_toward(
+                    source,
+                    kind,
+                    ability.id,
+                    from,
+                    along(from, delta, 1.0),
+                    token,
+                )?;
             }
             return Ok(None);
         }
@@ -588,10 +1291,11 @@ impl ZoneSimulation {
                 if !self.leap_can_start(player_id)? {
                     return Ok(Some(ErrorCode::NoLanding));
                 }
-                let from = self.launch_point(source)?;
-                let to = self.fight_ground(player_id, from, aim, distance.min(rules.range));
+                let to = cast.ground.unwrap_or_else(|| {
+                    self.fight_ground(player_id, launch, aim, distance.min(weapon))
+                });
                 #[allow(clippy::cast_possible_truncation)]
-                let reach = (libm::hypotf(to[0] - from[0], to[2] - from[2]).round() as i32)
+                let reach = (libm::hypotf(to[0] - launch[0], to[2] - launch[2]).round() as i32)
                     .clamp(MIN_LEAP_UNITS.min(distance), distance);
                 self.notify_units([Some(source), None], used(None));
                 self.leap(source, aim.yaw, reach, ability.id)?;
@@ -608,12 +1312,10 @@ impl ZoneSimulation {
             // A burst where the reticle points: round the unit on the aim line (its combos scale
             // the whole burst), else on the point the line ends at.
             AbilityEffect::Blast { .. } => {
-                let from = self.launch_point(source)?;
-                let (to, unit) = if cast.placed {
-                    (self.fight_ground(player_id, from, aim, range), None)
-                } else {
+                let (to, unit) = match cast.ground {
+                    Some(ground) => (ground, None),
                     #[allow(clippy::cast_precision_loss)]
-                    self.fight_ray(player_id, from, aim.direction(), range as f32)
+                    None => self.fight_ray(player_id, launch, aim.direction(), range as f32),
                 };
                 self.notify_units([Some(source), unit], used(unit));
                 match unit {
@@ -626,7 +1328,8 @@ impl ZoneSimulation {
             }
             _ => match ability.range {
                 AbilityRange::Melee | AbilityRange::Units(_) => {
-                    let Some(target) = self.aimed_unit(player_id, ability, aim.yaw, None)? else {
+                    let facing = self.players.get(&player_id).map_or(aim.yaw, |p| p.facing);
+                    let Some(target) = self.aimed_unit(player_id, ability, facing, None)? else {
                         return Ok(Some(ErrorCode::NoTarget));
                     };
                     self.notify_units([Some(source), Some(target)], used(Some(target)));
@@ -642,6 +1345,14 @@ impl ZoneSimulation {
         }
     }
 
+    /// Where a shot of the fighter's move in progress leaves, in zone units: the weapon the
+    /// skeleton holds, or its main hand for a throw.
+    fn fight_shot_origin(&self, player_id: PlayerId, kit: &FightKit) -> Option<[f32; 3]> {
+        let stand = self.fight_stand(player_id)?;
+        let player = self.players.get(&player_id)?;
+        Some(in_units(player.fight.fighter.shot_origin(&kit.kit, &stand)))
+    }
+
     /// The hostile unit a helped aim picks (Atlas 5.2.i1896-3): the attackable unit in sight
     /// within `range` of `from` whose aim point lies nearest the aim line, inside the help's
     /// cone or on the line itself; ties go to the nearer unit, then in `EntityRef` order.
@@ -649,18 +1360,19 @@ impl ZoneSimulation {
     pub(crate) fn fight_pick(
         &self,
         player_id: PlayerId,
-        rules: &FightRules,
+        kit: &FightKit,
         help: AimHelp,
         aim: FightAim,
         from: [f32; 3],
         range: i32,
     ) -> Option<EntityRef> {
+        let tuning = &kit.kit.tuning;
         let cone = match help {
             AimHelp::Exact => return None,
-            AimHelp::Magnet => rules.magnet,
-            AimHelp::Sticky => rules.sticky,
+            AimHelp::Magnet => tuning.magnet_degrees,
+            AimHelp::Sticky => tuning.sticky_degrees,
         };
-        let cosine = libm::cosf(f32::from(cone) * (core::f32::consts::TAU / 65_536.0));
+        let cosine = libm::cosf(f32::from(cone).to_radians());
         let direction = aim.direction();
         #[allow(clippy::cast_precision_loss)]
         let reach = range as f32;
@@ -707,28 +1419,24 @@ impl ZoneSimulation {
     fn fight_target(
         &self,
         player_id: PlayerId,
-        rules: &FightRules,
+        kit: &FightKit,
         help: AimHelp,
         aim: FightAim,
         from: [f32; 3],
         range: i32,
         speed: f32,
     ) -> [f32; 3] {
-        if let Some(unit) = self.fight_pick(player_id, rules, help, aim, from, range)
+        if let Some(unit) = self.fight_pick(player_id, kit, help, aim, from, range)
             && let Some(at) = self.unit_aim(unit)
         {
             // Lead its walk over the shot's flight; its rise and fall are not led.
-            let velocity =
-                self.world
-                    .body(crate::entity::body_id(unit))
-                    .map_or([0.0, 0.0], |body| {
-                        let velocity = body.velocity();
-                        #[allow(clippy::cast_precision_loss)]
-                        let units = |subunits: i32| {
-                            subunits as f32 / crate::physics::SUBUNITS_PER_UNIT as f32
-                        };
-                        [units(velocity.x), units(velocity.z)]
-                    });
+            let velocity = self.world.body(body_id(unit)).map_or([0.0, 0.0], |body| {
+                let velocity = body.velocity();
+                #[allow(clippy::cast_precision_loss)]
+                let units =
+                    |subunits: i32| subunits as f32 / crate::physics::SUBUNITS_PER_UNIT as f32;
+                [units(velocity.x), units(velocity.z)]
+            });
             let ticks = length(sub(at, from)) / speed.max(1.0);
             return [
                 at[0] + velocity[0] * ticks,
@@ -822,68 +1530,78 @@ impl ZoneSimulation {
         }
     }
 
-    /// A hit `attacker` dealt under the fresh rules (Atlas 5.2.i1896-5, 5.2.i1896-6): a basic
-    /// strike or a weapon move's hit fills the class bar, and a chain finisher's or an opening
-    /// move's leaves the opening. A class ability's hit gives neither.
-    pub(crate) fn fight_hit(&mut self, attacker: PlayerId) {
-        let Some(rules) = self.content.fight_rules() else {
-            return;
-        };
-        let opens = match (self.resolving_ability, self.resolving_strike) {
-            (Some((EntityRef::Player(id), ability)), _) if id == attacker => {
-                match rules.weapon_move(ability) {
-                    Some(loosed) => loosed.opens,
-                    None => return,
-                }
-            }
-            (Some(_), _) | (None, None) => return,
-            (None, Some(variant)) => variant == StrikeVariant::Finisher,
-        };
-        let percent = if opens {
-            rules.opening_gain_percent
-        } else {
-            rules.gain_percent
-        };
-        let opening = rules.opening;
-        self.update_player(attacker, |player| {
-            if let Some(choice) = player.class {
-                let kind = choice.class.resource();
-                let gain = bar_share(kind.max(player.level), percent);
-                player.resource.gain(kind, player.level, gain);
-            }
-            if opens {
-                player.fight.opening = opening;
-            }
-        });
+    /// How `player_id`'s fighter scales this tick's walk: the keys are measured from where it
+    /// looks, give only the share of running speed its move leaves (the fighter slows backing
+    /// off itself, so every way runs at the run speed before it), steer less in the air, and
+    /// its motion's step carries the body along its facing unless a body stands directly ahead.
+    /// `None` outside the fresh rules, where the walk is the zone's alone.
+    pub(crate) fn fight_walk(&self, player_id: PlayerId, state: &PlayerState) -> Option<FightWalk> {
+        self.content.fight_rules()?;
+        let steer = self
+            .fight_frames
+            .get(&player_id)
+            .and_then(|frame| frame.steer)
+            .unwrap_or(Steer {
+                move_share: 1.0,
+                air_control: 1.0,
+                ..Steer::default()
+            });
+        #[allow(clippy::cast_possible_truncation)]
+        let thousandths = |share: f32| libm::roundf(share.clamp(0.0, 1.0) * 1_000.0) as i32;
+        Some(FightWalk {
+            look: state.fight.look(state.facing).yaw,
+            share: thousandths(steer.move_share),
+            air: thousandths(steer.air_control),
+            step: self.fight_step(player_id, state, steer.step_ahead),
+        })
     }
 
-    /// One tick of every fighter's pacing: recoveries and the opening run down, a chain whose
-    /// window closed starts over, and a held charge grows until death or a roll drops it.
-    pub(crate) fn advance_fight(&mut self) {
-        if self.content.fight_rules().is_none() {
-            return;
+    /// The motion's step of `metres` this tick as a velocity along the facing; none when
+    /// another body stands directly ahead.
+    fn fight_step(&self, player_id: PlayerId, state: &PlayerState, metres: f32) -> [i32; 2] {
+        if metres == 0.0 || !state.is_alive() {
+            return [0, 0];
         }
-        for player in self.players.values_mut() {
-            let rolling = player.roll.rolling().is_some();
-            let alive = player.is_alive();
-            let fight = &mut player.fight;
-            fight.recovery = fight.recovery.saturating_sub(1);
-            fight.lock = fight.lock.saturating_sub(1);
-            fight.opening = fight.opening.saturating_sub(1);
-            if fight.chain_window > 0 {
-                fight.chain_window -= 1;
-            }
-            if fight.chain_window == 0 {
-                fight.chain = 0;
-            }
-            if fight.charge > 0 {
-                fight.charge = if alive && !rolling {
-                    fight.charge.saturating_add(1).min(MAX_CHARGE_TICKS)
-                } else {
-                    0
+        let unit = EntityRef::Player(player_id);
+        let Some(body) = self.world.body(body_id(unit)) else {
+            return [0, 0];
+        };
+        let (at, radius) = (body.position(), body.half_extents().x);
+        let (x, z) = crate::trig::direction(state.facing);
+        let blocked = self
+            .interest
+            .near(at.x, at.z, STEP_NEAR_UNITS)
+            .into_iter()
+            .filter(|&other| other != unit)
+            .any(|other| {
+                let standing = match other {
+                    EntityRef::Player(_) | EntityRef::Creature(_) => self.unit_alive_now(other),
+                    EntityRef::Npc(_) | EntityRef::Minion(_) => true,
                 };
-            }
+                let Some(body) = self.world.body(body_id(other)).filter(|_| standing) else {
+                    return false;
+                };
+                let (theirs, wide) = (body.position(), body.half_extents().x);
+                let delta = [i64::from(theirs.x - at.x), i64::from(theirs.z - at.z)];
+                let gap = i64::from(radius + wide + STEP_GAP_UNITS);
+                delta[0] * delta[0] + delta[1] * delta[1] < gap * gap
+                    && delta[0] * i64::from(x) + delta[1] * i64::from(z) > 0
+            });
+        if blocked {
+            return [0, 0];
         }
+        // The step is written for a body of the reference height.
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        let speed = libm::roundf(
+            metres
+                * (HEIGHT / sim_fight::figure::REFERENCE_HEIGHT)
+                * UNITS
+                * crate::physics::SUBUNITS_PER_UNIT as f32,
+        ) as i32;
+        [
+            crate::trig::checked_scale(speed, x).unwrap_or(0),
+            crate::trig::checked_scale(speed, z).unwrap_or(0),
+        ]
     }
 
     /// A fighter's own view of the fresh rules; `None` outside them or for a player not here.
@@ -891,50 +1609,92 @@ impl ZoneSimulation {
     pub fn fight_view(&self, player_id: PlayerId) -> Option<FightView> {
         let rules = self.content.fight_rules()?;
         let player = self.players.get(&player_id)?;
-        let weapon = rules.weapon(crate::melee::weapon_family(player));
-        let ranged = weapon.is_some_and(|weapon| weapon.ranged.is_some());
-        let class = player.class.map(|choice| choice.class);
-        let max = class.map_or(0, |class| class.resource().max(player.level));
-        let slots = class
-            .and_then(|class| rules.class(class))
-            .map(|kit| {
-                kit.slots
-                    .iter()
-                    .map(|slot| FightSlotView {
-                        ability: slot.ability,
-                        empowered: slot.empowered,
-                        cost: bar_share(max, slot.cost),
-                        cooldown: player
-                            .cooldowns
-                            .iter()
-                            .find(|cooldown| cooldown.ability == slot.ability)
-                            .map_or(0, |cooldown| cooldown.remaining),
-                        cooldown_total: slot.cooldown,
-                        placed: slot.placed,
-                    })
-                    .collect()
+        let kit = kit_of(rules, player)?;
+        let fighter = &player.fight.fighter;
+        let max = player
+            .class
+            .map_or(0, |choice| choice.class.resource().max(player.level));
+        let slots = (0..kit.kit.slots.len())
+            .filter_map(|index| {
+                let slot = &kit.kit.slots[index];
+                #[allow(clippy::cast_possible_truncation)]
+                let named = |empowered| MoveRef::Slot {
+                    slot: index as u8,
+                    empowered,
+                };
+                let ability = kit.ability(named(false))?;
+                Some(FightSlotView {
+                    ability,
+                    empowered: kit.ability(named(true)),
+                    cost: bar_share(max, slot.cost),
+                    cooldown: player
+                        .cooldowns
+                        .iter()
+                        .find(|cooldown| cooldown.ability == ability)
+                        .map_or(0, |cooldown| cooldown.remaining),
+                    cooldown_total: u16::try_from(cooldown_ticks(slot.cooldown_ms))
+                        .unwrap_or(u16::MAX),
+                    placed: slot.placed,
+                })
             })
-            .unwrap_or_default();
+            .collect();
+        #[allow(clippy::cast_possible_truncation)]
+        let tiers = kit
+            .kit
+            .weapon
+            .charged
+            .iter()
+            .enumerate()
+            .map(|(tier, one)| (one.hold, kit.ability(MoveRef::Charged(tier as u8))))
+            .collect();
         Some(FightView {
-            ranged,
-            chain: if ranged {
-                player.fight.chain
+            weapon: weapon_of(rules, player),
+            ranged: kit.kit.weapon.ranged,
+            chain: if fighter.chain_window > 0 {
+                fighter.chain
             } else {
-                crate::action::basic_chain_step(player)
+                0
             },
-            charge: player.fight.charge,
-            tiers: weapon.map_or_else(Vec::new, |weapon| {
-                weapon
-                    .charged
-                    .iter()
-                    .map(|&(hold, strike)| (hold, strike.ability))
-                    .collect()
-            }),
-            opening: player.fight.opening,
-            opening_total: rules.opening,
+            charge: fighter.charge,
+            tiers,
+            opening: fighter.opening,
+            opening_total: kit.kit.tuning.opening,
             bar: [player.resource.value, max],
+            ring: fighter.ring,
             slots,
         })
+    }
+
+    /// A fighter's skeleton as the zone has it this tick ([`FightSkeleton`]): its capsules, its
+    /// weapon's line or lines, its shield's disc, and the lines its limb swept during this
+    /// tick's cut. `None` outside the fresh rules or for a player not here.
+    #[must_use]
+    pub fn fight_skeleton(&self, player_id: PlayerId) -> Option<FightSkeleton> {
+        let rules = self.content.fight_rules()?;
+        let player = self.players.get(&player_id)?;
+        let kit = kit_of(rules, player)?;
+        let stand = self.fight_stand(player_id)?;
+        let parts = player.fight.fighter.parts(&kit.kit, &stand);
+        let frame = self.fight_frames.get(&player_id);
+        Some(FightSkeleton {
+            weapon: weapon_of(rules, player),
+            parts: parts_in_units(&parts),
+            swept: frame.map(|frame| frame.swept.clone()).unwrap_or_default(),
+            swept_lines: frame.map_or(1, |frame| frame.swept_lines.max(1)),
+        })
+    }
+
+    /// Every fighter's skeleton this tick, by player ID: all a client draws of the zone's fresh
+    /// fighters. Empty outside the fresh rules.
+    #[must_use]
+    pub fn fight_skeletons(&self) -> Vec<(PlayerId, FightSkeleton)> {
+        if self.content.fight_rules().is_none() {
+            return Vec::new();
+        }
+        self.players
+            .keys()
+            .filter_map(|&player_id| Some((player_id, self.fight_skeleton(player_id)?)))
+            .collect()
     }
 
     /// The aim a fighter's client sends for its centred reticle: the camera looks from `eye`
@@ -950,6 +1710,7 @@ impl ZoneSimulation {
         toward: [f32; 3],
     ) -> Option<FightAim> {
         let rules = self.content.fight_rules()?;
+        let kit = kit_of(rules, self.players.get(&player_id)?)?;
         let from = self.launch_point(EntityRef::Player(player_id)).ok()?;
         let look = sub(toward, eye);
         let span = length(look);
@@ -961,7 +1722,7 @@ impl ZoneSimulation {
         let behind = dot(sub(from, eye), direction).max(0.0);
         let start = along(eye, direction, behind);
         #[allow(clippy::cast_precision_loss)]
-        let (end, _) = self.fight_ray(player_id, start, direction, rules.range as f32);
+        let (end, _) = self.fight_ray(player_id, start, direction, weapon_range(kit) as f32);
         let delta = sub(end, from);
         let level = libm::hypotf(delta[0], delta[2]);
         if level <= 0.0 && delta[1] == 0.0 {
@@ -978,7 +1739,7 @@ impl ZoneSimulation {
 
     /// What `input` would aim at along `aim` right now, for the fighter's reticle: the unit a
     /// helped aim picks, and for a placed slot the ground point with its effect's radius
-    /// (units). `None` outside the fresh rules.
+    /// (units). `None` outside the fresh rules, or for an input that looses nothing.
     #[must_use]
     pub fn fight_aim_preview(
         &self,
@@ -988,37 +1749,45 @@ impl ZoneSimulation {
     ) -> Option<FightAimPreview> {
         let rules = self.content.fight_rules()?;
         let player = self.players.get(&player_id)?;
+        let kit = kit_of(rules, player)?;
         let source = EntityRef::Player(player_id);
-        let weapon = rules.weapon(crate::melee::weapon_family(player));
-        let (ability, help, placed) = match input {
+        let fighter = &player.fight.fighter;
+        let (named, placed) = match input {
             FightInput::Basic => {
-                let ranged = weapon.and_then(|weapon| weapon.ranged)?;
-                let loosed = ranged.chain[usize::from(player.fight.chain.min(2))];
-                (loosed.ability, loosed.aim, false)
+                let step = if fighter.chain_window > 0 {
+                    fighter.chain.min(2)
+                } else {
+                    0
+                };
+                (MoveRef::Chain(step), false)
             }
             FightInput::Hold | FightInput::Release => {
-                let &(_, strike) = weapon?.charged.last()?;
-                (strike.ability, strike.aim, false)
+                let tiers = kit.kit.weapon.charged.len();
+                (
+                    MoveRef::Charged(u8::try_from(tiers.checked_sub(1)?).ok()?),
+                    false,
+                )
             }
-            FightInput::Ability(slot) => {
-                let kit = rules.class(player.class?.class)?;
-                let slot = kit.slots.get(usize::from(slot))?;
-                (slot.ability, slot.aim, slot.placed)
-            }
-            FightInput::Cancel => return None,
+            FightInput::Ability(slot) | FightInput::Place(slot) => (
+                MoveRef::Slot {
+                    slot,
+                    empowered: false,
+                },
+                kit.kit.slots.get(usize::from(slot))?.placed,
+            ),
+            FightInput::BasicUp | FightInput::Cancel | FightInput::Equip(_) => return None,
         };
-        let ability = crate::ability_by_id(ability)?;
+        let help = kit.kit.mv(named)?.aim;
+        let ability = crate::ability_by_id(kit.ability(named)?)?;
+        let weapon = weapon_range(kit);
         let range = ability
             .range
             .reach()
-            .map_or(rules.range, |reach| reach.min(rules.range));
-        let from = match ability.projectile {
-            Some(kind) => self.shot_origin(source, kind).ok()?,
-            None => self.launch_point(source).ok()?,
-        };
+            .map_or(weapon, |reach| reach.min(weapon));
+        let from = self.launch_point(source).ok()?;
         if placed {
             let reach = match ability.effect {
-                AbilityEffect::Leap { distance, .. } => distance.min(rules.range),
+                AbilityEffect::Leap { distance, .. } => distance.min(weapon),
                 _ => range,
             };
             let radius = match ability.effect {
@@ -1032,26 +1801,18 @@ impl ZoneSimulation {
             });
         }
         Some(FightAimPreview {
-            unit: self.fight_pick(player_id, rules, help, aim, from, range),
+            unit: self.fight_pick(player_id, kit, help, aim, from, range),
             ground: None,
         })
     }
 }
 
-/// What a fighting input would aim at right now: the unit a helped aim picks, and for a placed
-/// slot the ground point with its effect's radius, in units.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FightAimPreview {
-    pub unit: Option<EntityRef>,
-    pub ground: Option<([i32; 3], i32)>,
+/// How far a kit's shots fly and its aim reaches, in units.
+fn weapon_range(kit: &FightKit) -> i32 {
+    #[allow(clippy::cast_possible_truncation)]
+    let units = libm::roundf(kit.kit.weapon.range * UNITS) as i32;
+    units.max(1)
 }
 
-/// How one ability is loosed: its aim help, whether it is placed on the ground, and how many
-/// times it leaves at once, fanned `spread` yaw units apart.
-#[derive(Clone, Copy)]
-struct Cast {
-    help: AimHelp,
-    placed: bool,
-    shots: u8,
-    spread: u16,
-}
+/// The fighters' frames of a zone, by player.
+pub(crate) type FightFrames = BTreeMap<PlayerId, FightFrame>;

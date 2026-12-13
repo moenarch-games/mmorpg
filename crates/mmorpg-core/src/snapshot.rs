@@ -1095,11 +1095,37 @@ impl ZoneSimulation {
         {
             return Err(ZoneError::new("player strike state is out of range"));
         }
-        // A fighter's pacing (#1896) runs only where the content binds the fresh rules.
+        // A fighter's state (#1904) runs only where the content binds the fresh rules, and names
+        // a weapon those rules write.
+        let fight_rules = self.content.fight_rules();
         if !combat.fight.is_valid()
-            || (self.content.fight_rules().is_none() && !combat.fight.is_quiet())
+            || match fight_rules {
+                None => !combat.fight.is_quiet(),
+                Some(rules) => combat
+                    .fight
+                    .weapon
+                    .is_some_and(|weapon| rules.kit(weapon, None).is_none()),
+            }
         {
             return Err(ZoneError::new("player fight state is out of range"));
+        }
+        // Under the fresh rules the fighter alone decides what a press begins: nothing of the
+        // earlier combat runs beside it. No swing waits or recovers, no strike winds up, no
+        // guard is raised, no follow-up is open and nothing is cast.
+        if fight_rules.is_some()
+            && (combat.swing_queued
+                || combat.swing_aim.is_some()
+                || combat.swing_timer != 0
+                || combat.swing.is_some()
+                || combat.melee != crate::MeleeState::default()
+                || combat.strike_recovery != 0
+                || combat.combo.is_some()
+                || combat.abilities.guard.raised.is_some()
+                || combat.abilities.cast.is_some())
+        {
+            return Err(ZoneError::new(
+                "the earlier combat runs beside the fresh fighting rules",
+            ));
         }
         // Dead players hold no movement. Earlier builds kept it at death, so a
         // v11 checkpoint may still carry it: recovery lets go of it, exactly as

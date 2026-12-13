@@ -6,7 +6,8 @@ import type { CarriedFigure } from "./units/quaternius-units";
  * Stick-figure mode (#1783, the combat sandbox's default): every unit drawn as the volumes the zone hits instead of its
  * art model. Each hurt capsule of a unit's joint-chain skeleton (#1718, `LocalZone.hitboxDebug`) is a solid capsule: the
  * gameplay truth. A flat arrow at the feet marks every unit's facing; a unit without a skeleton is its collision box.
- * The viewer is blue, other players orange, creatures red.
+ * The viewer is blue, other players orange, creatures red. A fighter under the fresh fighting rules (#1904) is not drawn
+ * here, in this mode or out of it: `FreshFighters` alone draws it, from the zone's skeleton with the weapon in its hand.
  *
  * Two overlays are kept apart from the capsules (#1839). A winding or swinging strike's blade, exactly as the zone
  * traces it frame by frame, is a gold rod: the canonical strike trace. A player's carried items are those its full model
@@ -16,7 +17,8 @@ import type { CarriedFigure } from "./units/quaternius-units";
  * weapon, its length or the hand that holds it.
  */
 const CAPACITY = { rods: 2_048, balls: 4_096, boxes: 128, items: 256, arrows: 256 };
-const COLOURS = {
+/** The viewer is blue and another player orange, here and as a fresh fighter (`FreshFighters`). */
+export const COLOURS = {
   viewer: new THREE.Color("#4aa8ff"),
   player: new THREE.Color("#ff9a2a"),
   creature: new THREE.Color("#e5484d"),
@@ -42,7 +44,8 @@ function shaded(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   return geometry;
 }
 
-class Batch {
+/** Instances of one shaded shape, each with its own colour; the fresh fighters' drawer builds on it too (#1904). */
+export class Batch {
   readonly mesh: THREE.InstancedMesh;
   count = 0;
   readonly #matrix = new THREE.Matrix4();
@@ -79,6 +82,7 @@ const IDENTITY = new THREE.Quaternion();
 /** A player's carried figure by player ID, or null where it has none (no dressed model, or the WebGPU world poses it). */
 export type CarriedOf = (player: number) => CarriedFigure | null;
 const NOTHING_CARRIED: CarriedOf = () => null;
+const NO_FRESH: ReadonlySet<number> = new Set();
 
 export class StickFigures {
   readonly root = new THREE.Group();
@@ -117,14 +121,19 @@ export class StickFigures {
     this.root.visible = false;
   }
 
-  /** Draws every unit of `view` (metres); `viewer` is the viewing player's ID, `carried` each player's figure's items. */
-  update(view: HitboxView, viewer: number, carried: CarriedOf = NOTHING_CARRIED): void {
+  /**
+   * Draws every unit of `view` (metres); `viewer` is the viewing player's ID, `carried` each player's figure's items.
+   * A player in `fresh` fights by the fresh rules (#1904) and is left out whole: `FreshFighters` alone draws it, from
+   * the zone's skeleton, weapon in hand.
+   */
+  update(view: HitboxView, viewer: number, carried: CarriedOf = NOTHING_CARRIED, fresh: ReadonlySet<number> = NO_FRESH): void {
     for (const batch of this.#batches) batch.count = 0;
     for (const strike of view.strikes) {
       const blade = strike.slash[Math.min(Math.max(strike.sweptFrames, 1), strike.slash.length) - 1];
       if (blade) this.#rod(this.#a.set(blade[0]!, blade[1]!, blade[2]!), this.#b.set(blade[3]!, blade[4]!, blade[5]!), TRACE_RADIUS, COLOURS.trace);
     }
     for (const body of view.bodies) {
+      if (body.kind === "player" && fresh.has(body.id)) continue;
       const colour = body.kind === "player" ? (body.id === viewer ? COLOURS.viewer : COLOURS.player)
         : body.kind === "creature" ? COLOURS.creature : COLOURS.other;
       const [cx, cy, cz] = body.centre as [number, number, number];

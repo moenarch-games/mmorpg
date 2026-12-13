@@ -802,6 +802,7 @@ impl LocalZoneHost {
             .map_err(LocalZoneError::Zone)?;
         zone.ready_sandbox_fighter(session.player)
             .map_err(LocalZoneError::Zone)?;
+        self.fight.arm(&mut zone, session.player)?;
         if let Some((partner, _)) = session.partner.take() {
             self.last_sequences.remove(&partner);
         }
@@ -914,6 +915,7 @@ impl LocalZoneHost {
             .map_err(zone_error)?;
         // Combat-ready from the fight's first snapshot (#1838), whatever the yard's posture.
         sandbox.ready_sandbox_fighter(player).map_err(zone_error)?;
+        self.fight.arm(&mut sandbox, player)?;
         self.zone.retire_transfer(transfer);
         let home = std::mem::replace(&mut self.zone, sandbox);
         self.sandbox = Some(Box::new(SandboxSession {

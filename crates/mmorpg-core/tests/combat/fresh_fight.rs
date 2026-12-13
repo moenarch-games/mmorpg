@@ -1,64 +1,72 @@
-//! The fresh fighting rules (#1896, #1897): no enemy selection, weapon moves, build and spend,
-//! the opening.
+//! The fresh fighting rules in the combat sandbox (#1896, #1904): a fighter's body, its hit and
+//! its picture come from its `sim_fight::Fighter` alone, through the zone's one adapter
+//! (`src/fight.rs`), and nothing of the earlier strike code runs beside it.
 use crate::support;
 
 use std::sync::Arc;
 
+use mmorpg_core::sim_fight::MoveRef;
 use mmorpg_core::{
-    AbilityId, CreatureId, EntityRef, ErrorCode, FightAim, FightInput, ZoneCommand, ZoneContent,
-    ZoneEvent, ZoneId, ZoneSimulation,
+    AbilityId, CreatureId, EntityRef, ErrorCode, FightAim, FightInput, FightKit, FightSkeleton,
+    PlayerClass, Roll, ZoneCommand, ZoneContent, ZoneEvent, ZoneSimulation, sandbox,
 };
-use support::arena::{self, NORTHWARD, WOLF};
 use support::classes;
 
 const WARDEN: u8 = 0;
 const RANGER: u8 = 1;
-const ARCANIST: u8 = 2;
-const WOLF_ONE: EntityRef = EntityRef::Creature(CreatureId::new(1));
-const LEVEL: AimAt = AimAt { yaw: NORTHWARD };
+const ENEMY: EntityRef = EntityRef::Creature(CreatureId::new(1));
+/// A quarter turn, in yaw units.
+const QUARTER: u16 = 16_384;
 
-#[derive(Clone, Copy)]
-struct AimAt {
-    yaw: u16,
+/// A sandbox fight by the fresh rules: `count` creatures named `name` standing `distance`
+/// centimetres ahead of the start.
+fn fresh(name: &str, count: u8, distance: u16) -> Arc<ZoneContent> {
+    let (template, _, [low, high]) = sandbox::opponent_templates()
+        .into_iter()
+        .find(|(_, other, _)| other == name)
+        .expect("a Greyhaven creature");
+    let opponents = [sandbox::Opponent {
+        template,
+        level: 4_u8.clamp(low, high),
+        count,
+        distance,
+        bearing: 0,
+    }];
+    sandbox::content_with(&opponents, true).expect("a sandbox fight")
 }
 
-impl AimAt {
-    fn aim(self) -> FightAim {
-        FightAim {
-            yaw: self.yaw,
-            pitch: 0,
-        }
+fn level() -> FightAim {
+    FightAim {
+        yaw: sandbox::START_FACING,
+        pitch: 0,
     }
 }
 
-/// Where the fighter stands: west of the arena's player spawn slots, which no unit may stand on.
-const WEST: i32 = -2_000;
-
-/// An arena played by the fresh rules, with `wolves` standing at these offsets from the fighter
-/// (east, north).
-fn fresh(wolves: &[[i32; 2]]) -> Arc<ZoneContent> {
-    let spawns = wolves
-        .iter()
-        .zip(1..)
-        .map(|(&[east, north], id)| arena::spawn(id, WOLF, [WEST + east, north]))
-        .collect();
-    let content = classes::arena(vec![arena::wolf(2_000, [1, 1])], spawns);
-    Arc::new(Arc::unwrap_or_clone(content).with_fight_rules(mmorpg_core::fight_rules()))
+/// The kit `weapon` gives `class`.
+fn kit(weapon: &str, class: PlayerClass) -> &'static FightKit {
+    let rules = mmorpg_core::fight_rules();
+    let index = rules.weapon_index(weapon).expect("a fight weapon");
+    rules.kit(index, Some(class)).expect("its kit")
 }
 
 struct Fighter {
     zone: ZoneSimulation,
     sequence: u32,
-    events: Vec<ZoneEvent>,
+    /// Every event the fighter heard, with the zone tick that raised it.
+    events: Vec<(u64, ZoneEvent)>,
 }
 
 impl Fighter {
+    /// A level 6 fighter of `class` at the sandbox's start, facing its opponents, with full
+    /// class bar.
     fn new(content: Arc<ZoneContent>, class: u8) -> Self {
-        let mut zone = ZoneSimulation::with_content(ZoneId::new(9), content).unwrap();
+        let mut zone = ZoneSimulation::with_world_seed(sandbox::ZONE_ID, content, 7).unwrap();
         zone.add_player(1).unwrap();
         let zone = classes::at_level(zone, 1, 6);
         let mut state = zone.snapshot().unwrap();
-        state.players[0].position = [WEST as f32, 90.0, 0.0];
+        let [x, z] = sandbox::START;
+        state.players[0].position = [x as f32, 90.0, z as f32];
+        state.players[0].facing = sandbox::START_FACING;
         let zone = ZoneSimulation::from_snapshot(state, Arc::clone(zone.content())).unwrap();
         let mut fighter = Self {
             zone,
@@ -66,8 +74,9 @@ impl Fighter {
             events: Vec::new(),
         };
         fighter.send(ZoneCommand::ChooseClass { class, sex: 0 });
-        fighter.send(arena::stand(NORTHWARD));
+        fighter.look(sandbox::START_FACING);
         fighter.tick();
+        fighter.set_bar(100);
         fighter
     }
 
@@ -76,17 +85,29 @@ impl Fighter {
         self.zone.apply_command(1, self.sequence, command).unwrap();
     }
 
-    fn fight(&mut self, input: FightInput) {
-        self.send(ZoneCommand::Fight {
-            input,
-            aim: LEVEL.aim(),
+    /// Looks along `yaw` without moving.
+    fn look(&mut self, yaw: u16) {
+        self.send(ZoneCommand::Move {
+            forward: 0,
+            strafe: 0,
+            facing: yaw,
         });
+    }
+
+    fn fight(&mut self, input: FightInput) {
+        self.fight_along(input, level());
+    }
+
+    fn fight_along(&mut self, input: FightInput, aim: FightAim) {
+        self.send(ZoneCommand::Fight { input, aim });
     }
 
     fn tick(&mut self) {
         self.zone.advance_tick().unwrap();
+        let tick = self.zone.current_tick();
         let events = self.zone.snapshot_for_player(1).unwrap().events;
-        self.events.extend(events);
+        self.events
+            .extend(events.into_iter().map(|event| (tick, event)));
     }
 
     fn ticks(&mut self, count: u32) {
@@ -95,45 +116,52 @@ impl Fighter {
         }
     }
 
-    fn used(&self) -> Vec<&'static str> {
+    /// Sets the class bar, of 100.
+    fn set_bar(&mut self, value: u16) {
+        let mut state = self.zone.snapshot().unwrap();
+        state.players[0].combat.abilities.resource = value;
+        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
+    }
+
+    fn state(&self) -> mmorpg_core::CanonicalPlayerSnapshot {
+        self.zone.snapshot().unwrap().players.remove(0)
+    }
+
+    /// The move in progress and the tick it is at.
+    fn act(&self) -> Option<(MoveRef, u16)> {
+        self.state()
+            .combat
+            .fight
+            .fighter
+            .act
+            .map(|act| (act.mv, act.tick))
+    }
+
+    fn skeleton(&self) -> FightSkeleton {
+        self.zone.fight_skeleton(1).expect("a fresh fighter")
+    }
+
+    /// The damage the fighter dealt `unit`, with the tick of each blow.
+    fn blows(&self, unit: EntityRef) -> Vec<(u64, u32)> {
         self.events
             .iter()
-            .filter_map(|event| match *event {
-                ZoneEvent::AbilityUsed { ability, .. } => Some(name(ability)),
+            .filter_map(|&(tick, ref event)| match *event {
+                ZoneEvent::DamageDealt { target, amount, .. } if target == unit => {
+                    Some((tick, u32::from(amount)))
+                }
                 _ => None,
             })
             .collect()
     }
 
-    fn damage_to(&self, unit: EntityRef) -> u32 {
+    fn used(&self) -> Vec<&'static str> {
         self.events
             .iter()
-            .filter_map(|event| match *event {
-                ZoneEvent::DamageDealt { target, amount, .. } if target == unit => {
-                    Some(u32::from(amount))
-                }
+            .filter_map(|(_, event)| match *event {
+                ZoneEvent::AbilityUsed { ability, .. } => Some(name(ability)),
                 _ => None,
             })
-            .sum()
-    }
-
-    fn refused(&self, code: ErrorCode) -> bool {
-        self.events.iter().any(
-            |event| matches!(*event, ZoneEvent::Error { code: refused, .. } if refused == code),
-        )
-    }
-
-    fn view(&self) -> mmorpg_core::FightView {
-        self.zone
-            .fight_view(1)
-            .expect("a fighter under the fresh rules")
-    }
-
-    /// Empties the class bar, so what hits give it shows.
-    fn drain(&mut self) {
-        let mut state = self.zone.snapshot().unwrap();
-        state.players[0].combat.abilities.resource = 0;
-        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
+            .collect()
     }
 }
 
@@ -143,246 +171,515 @@ fn name(ability: AbilityId) -> &'static str {
         .expect("a catalog ability")
 }
 
-#[test]
-fn a_bow_looses_its_chain_at_an_unselected_wolf_and_fills_the_bar() {
-    let mut ranger = Fighter::new(fresh(&[[0, 1_500]]), RANGER);
-    ranger.drain();
-    assert!(ranger.view().ranged);
-    assert_eq!(ranger.view().bar[0], 0);
-    // Three presses in a row: the second and third wait out the recovery before them.
-    for _ in 0..3 {
-        ranger.fight(FightInput::Basic);
-        ranger.ticks(40);
-    }
-    assert_eq!(ranger.used(), ["quick-shot", "quick-shot", "split-shot"]);
-    ranger.ticks(60);
-    assert!(
-        ranger
-            .zone
-            .snapshot_for_player(1)
-            .unwrap()
-            .viewer
-            .target
-            .is_none(),
-        "nothing was selected"
-    );
-    assert!(ranger.damage_to(WOLF_ONE) > 0, "the arrows struck the wolf");
-    let view = ranger.view();
-    assert!(view.bar[0] > 0, "basic hits fill the class bar");
-    assert_eq!(view.chain, 0, "the finisher starts the chain over");
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// Whether a chain move at `tick` of its motion is cutting: after its cut's first tick, up to
+/// and including its last.
+fn cutting(kit: &FightKit, act: Option<(MoveRef, u16)>) -> bool {
+    act.is_some_and(|(named, tick)| {
+        kit.kit
+            .mv(named)
+            .and_then(|one| one.motion.cut)
+            .is_some_and(|cut| tick > cut.from && tick <= cut.to)
+    })
 }
 
 #[test]
-fn a_held_press_waits_for_the_recovery_and_a_newer_one_replaces_it() {
-    let mut ranger = Fighter::new(fresh(&[[0, 1_500]]), RANGER);
-    ranger.fight(FightInput::Basic);
-    ranger.tick();
-    // Two more presses inside the first shot's recovery: one waits, the newer replaces it.
-    ranger.fight(FightInput::Basic);
-    ranger.fight(FightInput::Basic);
-    ranger.ticks(4);
-    assert_eq!(ranger.used(), ["quick-shot"]);
-    ranger.ticks(40);
-    assert_eq!(ranger.used(), ["quick-shot", "quick-shot"]);
-    ranger.ticks(120);
-    assert_eq!(ranger.used().len(), 2, "one waiting press, not two");
-}
-
-#[test]
-fn a_finisher_that_lands_opens_the_window_that_empowers_the_next_ability() {
-    let mut ranger = Fighter::new(fresh(&[[0, 1_200]]), RANGER);
-    for _ in 0..3 {
-        ranger.fight(FightInput::Basic);
-        ranger.ticks(34);
-    }
-    assert!(
-        ranger.view().opening > 0,
-        "the split shot landed and opened"
-    );
-    let before = ranger.view().bar[0];
-    ranger.fight(FightInput::Ability(0));
-    ranger.ticks(2);
-    assert_eq!(ranger.used().last(), Some(&"pinning-shot"));
-    assert_eq!(ranger.view().opening, 0, "the opening is spent");
-    assert!(
-        ranger.view().bar[0] < before,
-        "the slot spent the class bar"
-    );
-    // Without an opening the same slot is its ordinary self.
-    ranger.ticks(120);
-    ranger.fight(FightInput::Ability(0));
-    ranger.ticks(2);
-    assert_eq!(ranger.used().last(), Some(&"concussive-shot"));
-}
-
-#[test]
-fn an_empty_bar_refuses_a_slot_and_a_cooldown_holds_it() {
-    let mut ranger = Fighter::new(fresh(&[[0, 1_500]]), RANGER);
-    // Rapid Fire has a cooldown: a second press right away is refused.
-    ranger.fight(FightInput::Ability(3));
-    ranger.ticks(30);
-    assert_eq!(ranger.used(), ["rapid-fire"]);
-    ranger.fight(FightInput::Ability(3));
-    ranger.ticks(2);
-    assert!(ranger.refused(ErrorCode::NotReady));
-    assert!(ranger.view().slots[3].cooldown > 0);
-    ranger.drain();
-    ranger.fight(FightInput::Ability(0));
-    ranger.ticks(2);
-    assert!(ranger.refused(ErrorCode::NotEnoughResource));
-}
-
-#[test]
-fn a_charge_strikes_with_the_tier_its_hold_reached() {
-    let mut ranger = Fighter::new(fresh(&[[0, 1_500]]), RANGER);
-    // Too short a hold strikes with nothing.
-    ranger.fight(FightInput::Hold);
-    ranger.ticks(5);
-    ranger.fight(FightInput::Release);
-    ranger.ticks(2);
-    assert!(ranger.used().is_empty());
-    // Past the first tier: the lighter charged move.
-    ranger.fight(FightInput::Hold);
-    ranger.ticks(30);
-    assert!(ranger.view().charge > 0);
-    ranger.fight(FightInput::Release);
-    ranger.ticks(2);
-    assert_eq!(ranger.used(), ["aimed-shot"]);
-    assert_eq!(ranger.view().charge, 0);
-    // A full hold: the heavier one. A dropped charge strikes with nothing.
-    ranger.ticks(60);
-    ranger.fight(FightInput::Hold);
-    ranger.ticks(70);
-    ranger.fight(FightInput::Release);
-    ranger.ticks(2);
-    assert_eq!(ranger.used(), ["aimed-shot", "piercing-shot"]);
-    ranger.ticks(60);
-    ranger.fight(FightInput::Hold);
-    ranger.ticks(70);
-    ranger.fight(FightInput::Cancel);
-    ranger.fight(FightInput::Release);
-    ranger.ticks(2);
-    assert_eq!(ranger.used().len(), 2);
-}
-
-#[test]
-fn a_magnet_shot_bends_to_a_wolf_beside_the_aim_and_an_exact_one_does_not() {
-    // The wolf stands about four degrees right of the aim line: inside the magnet cone.
-    let beside = [[105, 1_500]];
-    let mut ranger = Fighter::new(fresh(&beside), RANGER);
-    ranger.fight(FightInput::Basic);
-    ranger.ticks(60);
-    assert!(
-        ranger.damage_to(WOLF_ONE) > 0,
-        "the quick shot bent to the wolf"
-    );
-    // The charged move aims exactly: along the same line it passes the wolf.
-    let mut ranger = Fighter::new(fresh(&beside), RANGER);
-    ranger.fight(FightInput::Hold);
-    ranger.ticks(30);
-    ranger.fight(FightInput::Release);
-    ranger.ticks(60);
-    assert_eq!(ranger.used(), ["aimed-shot"]);
-    assert_eq!(ranger.damage_to(WOLF_ONE), 0, "the exact shot flew past");
-}
-
-#[test]
-fn a_staff_looses_bolts_and_a_blast_lands_where_the_aim_ends() {
-    let mut arcanist = Fighter::new(fresh(&[[0, 1_200]]), ARCANIST);
-    for _ in 0..3 {
-        arcanist.fight(FightInput::Basic);
-        arcanist.ticks(60);
-    }
-    assert_eq!(arcanist.used(), ["arc-bolt", "arc-bolt", "arc-burst"]);
-    let chain = arcanist.damage_to(WOLF_ONE);
-    assert!(chain > 0);
-    // Frost Breath chills the wolf; Fire Blast on the aim line then shatters it.
-    arcanist.fight(FightInput::Ability(0));
-    arcanist.ticks(24);
-    arcanist.fight(FightInput::Ability(1));
-    arcanist.ticks(4);
-    let used = arcanist.used();
-    assert!(
-        used.ends_with(&["fire-blast"]) || used.ends_with(&["inferno"]),
-        "{used:?}"
-    );
-    assert!(
-        arcanist.damage_to(WOLF_ONE) > chain,
-        "the blast struck the wolf"
-    );
-}
-
-#[test]
-fn a_sword_keeps_its_strikes_and_an_ability_cuts_into_the_chain() {
-    let mut warden = Fighter::new(fresh(&[[0, 150]]), WARDEN);
-    assert!(!warden.view().ranged);
-    warden.drain();
+fn a_held_sword_chain_cuts_a_standing_enemy_at_its_motions_cut_ticks_with_the_blade_in_hand() {
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
+    let sword = kit("sword", PlayerClass::Warden);
+    assert_eq!(warden.zone.fight_view(1).unwrap().weapon, 5, "its sword");
+    // The basic input stays held: the chain goes on by itself.
     warden.fight(FightInput::Basic);
-    warden.ticks(20);
-    assert!(
-        warden
-            .events
-            .iter()
-            .any(|event| matches!(event, ZoneEvent::StrikeBegan { .. })),
-        "the press began a basic strike"
-    );
-    assert!(warden.damage_to(WOLF_ONE) > 0, "the blade met the wolf");
-    assert!(warden.view().bar[0] > 0, "the hit gave rage");
-    // Every blow that connects lands: no miss in a long chain.
-    for _ in 0..12 {
-        warden.fight(FightInput::Basic);
-        warden.ticks(60);
-    }
-    assert!(
-        !warden
-            .events
-            .iter()
-            .any(|event| matches!(event, ZoneEvent::Miss { .. })),
-        "a blow that connects always lands"
-    );
-    // Shield Bash right after a strike's contact: no global cooldown holds it.
-    warden.fight(FightInput::Basic);
-    warden.ticks(14);
-    warden.fight(FightInput::Ability(0));
-    warden.ticks(3);
-    let used = warden.used();
-    assert!(
-        used.ends_with(&["shield-bash"]) || used.ends_with(&["shield-slam"]),
-        "{used:?}"
-    );
-}
-
-#[test]
-fn only_a_zone_that_binds_the_rules_answers_a_fight() {
-    let content = classes::arena(
-        vec![arena::wolf(2_000, [1, 1])],
-        vec![arena::spawn(1, WOLF, [WEST, 1_500])],
-    );
-    let mut ranger = Fighter::new(content, RANGER);
-    assert!(ranger.zone.fight_view(1).is_none());
-    ranger.fight(FightInput::Basic);
-    ranger.ticks(3);
-    assert!(ranger.refused(ErrorCode::NotReady));
-    assert!(ranger.used().is_empty());
-}
-
-#[test]
-fn a_fight_replays_from_its_canonical_snapshot_mid_chain() {
-    let mut ranger = Fighter::new(fresh(&[[0, 1_500]]), RANGER);
-    ranger.fight(FightInput::Basic);
-    ranger.ticks(3);
-    ranger.fight(FightInput::Hold);
-    ranger.ticks(2);
-    let state = ranger.zone.snapshot().unwrap();
-    assert!(!state.players[0].combat.fight.is_quiet());
-    let mut restored =
-        ZoneSimulation::from_snapshot(state, Arc::clone(ranger.zone.content())).unwrap();
-    for _ in 0..40 {
-        ranger.zone.advance_tick().unwrap();
-        restored.advance_tick().unwrap();
+    let mut struck = Vec::new();
+    let mut cuts = 0;
+    for _ in 0..110 {
+        let before = warden.blows(ENEMY).len();
+        warden.tick();
+        let (act, skeleton) = (warden.act(), warden.skeleton());
+        let blade = skeleton.parts.weapon;
+        // The blade is the skeleton's: it starts at the hand that holds it, a metre long.
+        assert!(distance(blade[0], skeleton.parts.hand) < 0.01, "{act:?}");
+        assert!(
+            (distance(blade[0], blade[1]) - 100.0).abs() < 0.1,
+            "{act:?}"
+        );
+        // The limb sweeps exactly while the motion cuts, sample by sample up to where the
+        // blade now is (the body's own step lies between the cut and this picture).
+        let cut = cutting(sword, act);
+        assert_eq!(!skeleton.swept.is_empty(), cut, "{act:?}");
+        if cut {
+            cuts += 1;
+            assert_eq!(skeleton.swept.len(), 6, "one line a sample");
+            let last = skeleton.swept[5];
+            assert!(distance(last[0], blade[0]) < 4.0 && distance(last[1], blade[1]) < 4.0);
+        }
+        // A blow lands only where the blade is cutting.
+        if warden.blows(ENEMY).len() > before {
+            assert!(cut, "a blow outside the cut: {act:?}");
+            struck.push(act.unwrap().0);
+        }
     }
     assert_eq!(
-        ranger.zone.snapshot().unwrap(),
-        restored.snapshot().unwrap()
+        struck,
+        [MoveRef::Chain(0), MoveRef::Chain(1), MoveRef::Chain(2)],
+        "each motion cuts the enemy once"
     );
+    assert!(cuts >= 25, "three cuts ran: {cuts} ticks");
+    // The finisher opened the window, and the hits filled no bar that was full.
+    assert!(warden.zone.fight_view(1).unwrap().opening > 0);
+}
+
+#[test]
+fn a_dagger_stab_aimed_down_hits_a_wolf_and_aimed_level_passes_over_it() {
+    let stab = |pitch: i16| {
+        let mut fighter = Fighter::new(fresh("Timber Wolf", 1, 110), WARDEN);
+        fighter.zone.set_fight_weapon(1, "daggers").unwrap();
+        let aim = FightAim {
+            yaw: sandbox::START_FACING,
+            pitch,
+        };
+        fighter.fight_along(FightInput::Basic, aim);
+        fighter.tick();
+        fighter.fight_along(FightInput::BasicUp, aim);
+        let mut lowest = f32::MAX;
+        for _ in 0..30 {
+            fighter.tick();
+            for line in fighter.skeleton().swept {
+                lowest = lowest.min(line[1][1]);
+            }
+        }
+        (fighter.blows(ENEMY).len(), lowest)
+    };
+    let (level, high) = stab(0);
+    let (down, low) = stab(-3_000);
+    assert_eq!(level, 0, "the level stab passes over the wolf");
+    assert_eq!(down, 1, "the stab aimed down lands");
+    assert!(
+        low < high - 15.0,
+        "the strike follows the look down: {low} {high}"
+    );
+}
+
+#[test]
+fn a_bow_shot_leaves_the_skeletons_bow_hand_and_lands() {
+    let mut ranger = Fighter::new(fresh("Redbrand Bandit", 1, 800), RANGER);
+    assert!(ranger.zone.fight_view(1).unwrap().ranged, "its bow");
+    ranger.set_bar(0);
+    ranger.fight(FightInput::Basic);
+    ranger.tick();
+    ranger.fight(FightInput::BasicUp);
+    let shot = (0..30)
+        .find_map(|_| {
+            ranger.tick();
+            ranger.zone.snapshot().unwrap().projectiles.first().copied()
+        })
+        .expect("the shot leaves");
+    // The shot has flown its first tick: it left where the skeleton holds the bow.
+    assert_eq!(shot.age, 1);
+    let parts = ranger.skeleton().parts;
+    let [x, y, z] = shot.velocity;
+    let first = [x, y + shot.kind.gravity(), z];
+    let origin = [0, 1, 2].map(|axis| shot.position[axis] - first[axis]);
+    assert!(
+        distance(parts.muzzle, parts.off) < 0.01,
+        "a bow looses from its hand"
+    );
+    assert!(
+        distance(origin, parts.muzzle) < 1.0,
+        "{origin:?} {:?}",
+        parts.muzzle
+    );
+    assert_ne!(shot.token, 0, "the shot carries its use's token");
+    assert_eq!(ranger.used(), ["quick-shot"]);
+    // It lands, and its hit fills the bar.
+    ranger.ticks(40);
+    assert_eq!(ranger.blows(ENEMY).len(), 1);
+    assert_eq!(ranger.state().combat.abilities.resource, 6);
+}
+
+#[test]
+fn an_opening_empowers_the_next_slot_and_every_slot_spends_the_bar() {
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
+    warden.set_bar(40);
+    // The chain's finisher opens the window; its three hits fill the bar by 6, 6 and 10.
+    warden.fight(FightInput::Basic);
+    while warden.blows(ENEMY).len() < 3 {
+        warden.tick();
+        assert!(warden.zone.current_tick() < 130, "the chain lands");
+    }
+    warden.fight(FightInput::BasicUp);
+    let view = warden.zone.fight_view(1).unwrap();
+    assert!(view.opening > 0);
+    assert_eq!(view.bar[0], 62, "each hit gives its share of the bar");
+    // In the opening the first slot is its stronger version, landing where its limb touches.
+    warden.fight(FightInput::Ability(0));
+    warden.ticks(70);
+    assert_eq!(warden.used(), ["shield-slam"]);
+    let view = warden.zone.fight_view(1).unwrap();
+    assert_eq!((view.opening, view.bar[0]), (0, 37));
+    // Out of an opening a slot is its plain self; it spends the bar and starts its cooldown.
+    warden.fight(FightInput::Ability(3));
+    warden.ticks(30);
+    assert_eq!(warden.used(), ["shield-slam", "rallying-cry"]);
+    let view = warden.zone.fight_view(1).unwrap();
+    assert_eq!(view.bar[0], 17);
+    assert!(view.slots[3].cooldown > 0);
+    // A slot that cannot be paid for is refused.
+    warden.fight(FightInput::Ability(1));
+    warden.ticks(2);
+    assert!(warden.events.iter().any(|(_, event)| matches!(
+        event,
+        ZoneEvent::Error {
+            code: ErrorCode::NotEnoughResource,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn a_roll_pressed_in_a_wind_up_starts_when_the_cut_ends() {
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
+    let cut = kit("sword", PlayerClass::Warden).kit.weapon.chain[0]
+        .motion
+        .cut
+        .unwrap();
+    warden.fight(FightInput::Basic);
+    warden.tick();
+    warden.fight(FightInput::BasicUp);
+    warden.ticks(2);
+    warden.send(ZoneCommand::Roll);
+    let rolling = |fighter: &Fighter| matches!(fighter.state().combat.roll, Roll::Rolling { .. });
+    let mut last = 0;
+    for _ in 0..40 {
+        if let Some((_, tick)) = warden.act() {
+            last = tick;
+        }
+        warden.tick();
+        if rolling(&warden) {
+            break;
+        }
+    }
+    assert!(rolling(&warden), "the roll that waited starts");
+    assert_eq!(last, cut.to, "it starts as the cut ends, not before");
+    assert_eq!(warden.act(), None, "the roll ends the move");
+}
+
+#[test]
+fn the_body_turns_toward_a_new_aim_only_as_fast_as_the_strike_allows() {
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 1_500), WARDEN);
+    let cut = kit("sword", PlayerClass::Warden).kit.weapon.chain[0]
+        .motion
+        .cut
+        .unwrap();
+    warden.fight(FightInput::Basic);
+    warden.tick();
+    warden.fight(FightInput::BasicUp);
+    assert_eq!(warden.state().facing, sandbox::START_FACING);
+    // The look swings a quarter turn while the strike winds up.
+    warden.look(sandbox::START_FACING.wrapping_add(QUARTER));
+    while warden.act().is_some_and(|(_, tick)| tick < cut.to) {
+        warden.tick();
+    }
+    let turned = warden.state().facing.wrapping_sub(sandbox::START_FACING);
+    let degrees = f32::from(turned) * 360.0 / 65_536.0;
+    // The demo turns 29°: 150°/s through the wind-up, 30°/s through the cut.
+    assert!((24.0..=33.0).contains(&degrees), "{degrees}");
+    // Once the strike is over the body follows the look.
+    warden.ticks(60);
+    assert_eq!(
+        warden.state().facing,
+        sandbox::START_FACING.wrapping_add(QUARTER)
+    );
+}
+
+#[test]
+fn a_replay_from_a_snapshot_taken_mid_cut_continues_identically() {
+    let content = fresh("Redbrand Bandit", 2, 150);
+    let mut warden = Fighter::new(Arc::clone(&content), WARDEN);
+    let sword = kit("sword", PlayerClass::Warden);
+    warden.fight(FightInput::Basic);
+    while !cutting(sword, warden.act()) {
+        warden.tick();
+    }
+    warden.tick();
+    assert!(cutting(sword, warden.act()), "mid-cut");
+    let taken = warden.zone.snapshot().unwrap();
+    assert!(taken.players[0].combat.fight.fighter.act.is_some());
+    let mut replay = ZoneSimulation::from_snapshot(taken, content).unwrap();
+    for tick in 0..120 {
+        warden.zone.advance_tick().unwrap();
+        replay.advance_tick().unwrap();
+        assert!(
+            warden.zone.snapshot().unwrap() == replay.snapshot().unwrap(),
+            "the replay parts ways {tick} ticks on"
+        );
+    }
+    let foes = &replay.snapshot().unwrap().creatures;
+    assert!(
+        foes.iter().any(|foe| foe.health < 101),
+        "the chain went on landing"
+    );
+}
+
+#[test]
+fn a_fight_weapon_is_taken_in_hand_by_an_input_and_unknown_codes_fail_closed() {
+    for code in 0..=u8::MAX {
+        match FightInput::from_code(code) {
+            Some(input) => assert_eq!(input.code(), code),
+            None => assert!((13..16).contains(&code), "{code}"),
+        }
+    }
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 600), WARDEN);
+    let rules = mmorpg_core::fight_rules();
+    let daggers = rules.weapon_index("daggers").unwrap();
+    warden.fight(FightInput::Equip(daggers));
+    warden.tick();
+    let view = warden.zone.fight_view(1).unwrap();
+    assert_eq!(view.weapon, daggers);
+    // The Warden's first slot is the daggers' own blow, not the shield's.
+    assert_eq!(name(view.slots[0].ability), "gouge");
+    let skeleton = warden.skeleton();
+    assert!(skeleton.parts.weapon2.is_some(), "a blade in each hand");
+    assert!(
+        skeleton.parts.shield.is_none(),
+        "a shield goes with the sword"
+    );
+    // A weapon the rules do not write is no command at all.
+    let unknown = ZoneCommand::Fight {
+        input: FightInput::Equip(200),
+        aim: level(),
+    };
+    assert!(warden.zone.apply_command(1, 99, unknown).is_err());
+}
+
+/// The owner's rule after the first integration (#1899) put new input rules over the old strike
+/// code, so a fighter's body, hit and picture came from three sources: under the fresh rules the
+/// fighter's `sim_fight::Fighter` is the one owner, and the adapter may reach only the zone's
+/// shared services. Nothing in it may name the earlier strike, swing, guard, stance, combo, cast
+/// or measured-pose code, so the two can never be married again without this test saying so.
+#[test]
+fn the_adapter_names_nothing_of_the_earlier_strike_code() {
+    let source = include_str!("../../src/fight.rs");
+    for earlier in [
+        // The crate of the earlier combat rules, its traces, hurt tracks and strike tables.
+        "sim_combat",
+        "HurtTrack",
+        "hurt_track",
+        "action_track",
+        "StrikeVariant",
+        "StrikeRow",
+        "PendingStrike",
+        "MeleeState",
+        "MeleeStance",
+        "FamilyMelee",
+        // The swing timer and queue, the strike in progress and their drivers.
+        "swing_queued",
+        "swing_aim",
+        "swing_timer",
+        "swing_coverage",
+        "trace_coverage",
+        "begin_strike",
+        "advance_strike",
+        "attack_unit",
+        "strike_contact",
+        "strike_sweep",
+        "strike_victims",
+        "player_swing",
+        "directed_strike",
+        "cleave_reaction",
+        "lunge_velocity",
+        "runs_forward",
+        "roll_swing",
+        "roll_blow",
+        // Their modules and the player's state they own.
+        "crate::melee",
+        "crate::strike",
+        "crate::swing",
+        "crate::stance",
+        "crate::guard",
+        "crate::combo",
+        "crate::cleave",
+        "crate::flank",
+        "crate::action",
+        "crate::hurt_volume",
+        ".melee.",
+        ".guard",
+        ".combo",
+        ".stance",
+        ".cast.",
+        ".cast ",
+        ".swing",
+        // Cast times, the global cooldown and the old ability entry point.
+        "global_cooldown",
+        "use_ability",
+        "CastState",
+    ] {
+        assert!(
+            !source.contains(earlier),
+            "src/fight.rs names `{earlier}`: the adapter reaches the earlier combat code"
+        );
+    }
+}
+
+#[test]
+fn a_fresh_fight_raises_no_earlier_strike_event_and_leaves_the_earlier_state_at_rest() {
+    let content = fresh("Redbrand Bandit", 1, 150);
+    let mut warden = Fighter::new(Arc::clone(&content), WARDEN);
+    let at_rest = |fighter: &Fighter, when: &str| {
+        let combat = fighter.state().combat;
+        assert!(
+            !combat.swing_queued
+                && combat.swing_aim.is_none()
+                && combat.swing_timer == 0
+                && combat.swing.is_none()
+                && combat.melee == mmorpg_core::MeleeState::default()
+                && combat.strike_recovery == 0
+                && combat.combo.is_none()
+                && combat.target.is_none()
+                && combat.abilities.guard == mmorpg_core::GuardState::default()
+                && combat.abilities.cast.is_none()
+                && combat.abilities.global_cooldown == 0,
+            "{when}: {combat:?}"
+        );
+    };
+    let run = |fighter: &mut Fighter, ticks: u32, when: &str| {
+        for _ in 0..ticks {
+            fighter.tick();
+            at_rest(fighter, when);
+        }
+    };
+    // A full chain, a charged hit, a slot and a roll.
+    warden.fight(FightInput::Basic);
+    run(&mut warden, 110, "the chain");
+    warden.fight(FightInput::BasicUp);
+    warden.fight(FightInput::Hold);
+    run(&mut warden, 40, "the charge");
+    warden.fight(FightInput::Release);
+    run(&mut warden, 60, "the charged hit");
+    warden.fight(FightInput::Ability(0));
+    run(&mut warden, 60, "the slot");
+    warden.send(ZoneCommand::Roll);
+    let mut rolled = false;
+    for _ in 0..60 {
+        run(&mut warden, 1, "the roll");
+        rolled |= matches!(warden.state().combat.roll, Roll::Rolling { .. });
+    }
+    assert!(rolled, "the roll ran");
+    assert!(
+        warden.blows(ENEMY).len() >= 3,
+        "the chain landed: {:?}",
+        warden.blows(ENEMY)
+    );
+    assert!(!warden.used().is_empty(), "the slot was used");
+    // Every command of the earlier combat is refused and starts nothing.
+    let refusals = |fighter: &Fighter| {
+        fighter
+            .events
+            .iter()
+            .filter(|(_, event)| {
+                matches!(
+                    event,
+                    ZoneEvent::Error {
+                        code: ErrorCode::NotReady,
+                        ..
+                    }
+                )
+            })
+            .count()
+    };
+    let before = refusals(&warden);
+    let facing = sandbox::START_FACING;
+    let earlier = [
+        ZoneCommand::Swing { facing, aim: None },
+        ZoneCommand::UseAbility {
+            ability: 1,
+            target: None,
+            facing: Some(facing),
+        },
+        ZoneCommand::Guard {
+            lane: Some(mmorpg_core::StrikeHeight::Middle),
+        },
+        ZoneCommand::CancelCast,
+        ZoneCommand::SelectTarget(Some(ENEMY)),
+    ];
+    let count = earlier.len();
+    for command in earlier {
+        warden.send(command);
+    }
+    run(&mut warden, 3, "the earlier commands");
+    assert_eq!(refusals(&warden), before + count);
+    for (tick, event) in &warden.events {
+        let earlier = match *event {
+            ZoneEvent::StrikeBegan { .. }
+            | ZoneEvent::StrikeContact { .. }
+            | ZoneEvent::StrikeSwept { .. }
+            | ZoneEvent::StrikeRewarded { .. }
+            | ZoneEvent::SwingBegan { .. }
+            | ZoneEvent::CastStarted { .. } => true,
+            ZoneEvent::AttackPerformed { source, .. } | ZoneEvent::Miss { source, .. } => {
+                source == EntityRef::Player(1)
+            }
+            _ => false,
+        };
+        assert!(!earlier, "tick {tick}: {event:?}");
+    }
+    // A saved world in which the earlier combat runs beside the fresh rules is refused.
+    let mut saved = warden.zone.snapshot().unwrap();
+    saved.players[0].combat.swing_timer = 5;
+    assert!(ZoneSimulation::from_snapshot(saved, content).is_err());
+}
+
+#[test]
+fn a_fresh_warden_has_no_melee_stance_standing_running_or_in_the_air() {
+    // The earlier combat scaled a Warden's blows dealt and taken by a movement stance (#155) and
+    // showed it; under the fresh rules the fighter's own moves answer its movement.
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 1_500), WARDEN);
+    let stance = |fighter: &Fighter| fighter.zone.snapshot_for_player(1).unwrap().viewer.stance;
+    assert_eq!(stance(&warden), None, "standing");
+    let from = warden.state().position;
+    warden.send(ZoneCommand::Move {
+        forward: 1,
+        strafe: 0,
+        facing: sandbox::START_FACING,
+    });
+    for _ in 0..20 {
+        warden.tick();
+        assert_eq!(stance(&warden), None, "running");
+    }
+    assert!(
+        distance(from, warden.state().position) > 100.0,
+        "it ran: {:?}",
+        warden.state().position
+    );
+    warden.send(ZoneCommand::Jump);
+    let mut airborne = 0;
+    for _ in 0..40 {
+        warden.tick();
+        airborne += u32::from(warden.state().combat.landing.airborne);
+        assert_eq!(stance(&warden), None, "in the air and landing");
+    }
+    assert!(airborne > 5, "it jumped: {airborne} ticks in the air");
+}
+
+#[test]
+fn a_hit_fills_a_faith_bar_by_its_share_alone() {
+    // The earlier combat gave a Cleric faith for the damage it dealt (#303); under the fresh
+    // rules every class bar is built by the hits' shares and nothing else.
+    const CLERIC: u8 = 5;
+    let first_hit = |class: u8| {
+        let mut fighter = Fighter::new(fresh("Redbrand Bandit", 1, 150), class);
+        fighter.zone.set_fight_weapon(1, "sword").unwrap();
+        fighter.set_bar(0);
+        fighter.fight(FightInput::Basic);
+        fighter.tick();
+        fighter.fight(FightInput::BasicUp);
+        fighter.ticks(40);
+        assert_eq!(fighter.blows(ENEMY).len(), 1, "one cut lands");
+        fighter.state().combat.abilities.resource
+    };
+    assert_eq!(first_hit(WARDEN), 6, "a Warden's rage");
+    assert_eq!(first_hit(CLERIC), 6, "a Cleric's faith");
 }

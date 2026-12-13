@@ -1,0 +1,622 @@
+{
+  "version": 1,
+  "note": [
+    "The fresh fighting rules' body (#1904): each weapon's stance and every motion, as poses of the fighter's one skeleton over time.",
+    "The zone poses the skeleton from these alone. Its capsules are what an attack lands on, the weapon is fixed in its hand, a cut strikes what the weapon sweeps through, and a release leaves from the weapon. Nothing else is drawn in a fresh fight.",
+    "Angles are whole degrees. main_arm and off_arm are [raise, out, bend, fold]: raise runs from hanging (0) through forward (90) to overhead (180); out swings the arm away from the body's middle; bend flexes the elbow upward; fold flexes it level across the body. weapon is [cock, fan] from the main forearm's line, off_weapon the same for a second weapon in the off hand. A weapon held in both hands takes the off hand to its grip, whatever off_arm says. main_leg and off_leg are [swing, spread, knee]. twist and spin turn to the left. advance is hundredths of the body's height.",
+    "A key names only what it changes; the rest is the stance. A motion begins and ends in the stance. step_cm carries the body that far ahead between the motion's start and the end of its cut or its release, unless a body stands in the way. Times are milliseconds, rounded to 60 Hz ticks. First values, untuned."
+  ],
+  "stances": {
+    "sword": {
+      "lean": 6, "twist": -20,
+      "main_arm": [25, 15, 80, 10], "weapon": [45, 0],
+      "off_arm": [35, -30, 60, 40],
+      "main_leg": [-12, 6, 8], "off_leg": [16, 6, 18]
+    },
+    "bow": {
+      "lean": 4, "twist": -35,
+      "main_arm": [30, 10, 80, 20],
+      "off_arm": [40, 35, 40, 0],
+      "main_leg": [-10, 8, 8], "off_leg": [14, 8, 14]
+    },
+    "staff": {
+      "lean": 6, "twist": -35,
+      "main_arm": [35, 20, 60, 10], "weapon": [35, -25],
+      "main_leg": [-14, 7, 10], "off_leg": [18, 7, 20]
+    },
+    "wand": {
+      "lean": 4, "twist": -10,
+      "main_arm": [30, 12, 80, 10], "weapon": [20, 0],
+      "off_arm": [15, 10, 20, 0],
+      "main_leg": [-12, 6, 8], "off_leg": [16, 6, 18]
+    },
+    "greatsword": {
+      "lean": 6, "twist": -30,
+      "main_arm": [40, 20, 70, 0], "weapon": [50, 10],
+      "main_leg": [-14, 7, 10], "off_leg": [18, 7, 20]
+    },
+    "daggers": {
+      "lean": 10, "twist": -10,
+      "main_arm": [40, 12, 85, 10], "weapon": [25, 0],
+      "off_arm": [40, 12, 85, 10], "off_weapon": [25, 0],
+      "main_leg": [-14, 8, 14], "off_leg": [18, 8, 24]
+    },
+    "axes": {
+      "lean": 8, "twist": -10,
+      "main_arm": [50, 22, 95, 0], "weapon": [10, 0],
+      "off_arm": [50, 22, 95, 0], "off_weapon": [10, 0],
+      "main_leg": [-12, 6, 8], "off_leg": [16, 6, 18]
+    }
+  },
+  "motions": {
+    "sword-cut-1": {
+      "note": "Forehand: from high behind the right shoulder, level through the front, down to the left.",
+      "ms": 400,
+      "step_cm": 45,
+      "cut": { "from_ms": 100, "to_ms": 190 },
+      "keys": [
+        { "at_ms": 100, "ease": "out", "pose": { "twist": -45, "lean": 0, "main_arm": [140, 60, 40, 0], "weapon": [20, 0] } },
+        { "at_ms": 150, "pose": { "twist": 0, "lean": 10, "advance": 8, "main_arm": [60, 5, 5, 0], "weapon": [0, 0] } },
+        { "at_ms": 190, "pose": { "twist": 40, "lean": 16, "advance": 10, "main_arm": [45, -45, 10, 0], "weapon": [15, 0] } }
+      ]
+    },
+    "sword-cut-2": {
+      "note": "Backhand: from across the body on the left, through the front, out to the right.",
+      "ms": 400,
+      "step_cm": 45,
+      "cut": { "from_ms": 90, "to_ms": 185 },
+      "keys": [
+        { "at_ms": 90, "ease": "out", "pose": { "twist": 45, "main_arm": [70, -60, 30, 20], "weapon": [10, 0] } },
+        { "at_ms": 140, "pose": { "twist": 0, "lean": 10, "advance": 8, "main_arm": [62, 0, 5, 0], "weapon": [0, 0] } },
+        { "at_ms": 185, "pose": { "twist": -45, "lean": 8, "advance": 8, "main_arm": [80, 70, 5, 0], "weapon": [10, 0] } }
+      ]
+    },
+    "sword-chop": {
+      "note": "The finisher: from behind the head straight down in front, with a step.",
+      "ms": 540,
+      "step_cm": 80,
+      "cut": { "from_ms": 150, "to_ms": 250 },
+      "keys": [
+        { "at_ms": 150, "ease": "out", "pose": { "lean": -10, "twist": -10, "main_arm": [170, 10, 50, 0], "weapon": [40, 0], "off_leg": [24, 6, 24] } },
+        { "at_ms": 250, "ease": "in", "pose": { "lean": 26, "twist": 0, "advance": 16, "main_arm": [48, 0, 5, 0], "weapon": [15, 0], "main_leg": [-25, 6, 5], "off_leg": [30, 6, 35] } },
+        { "at_ms": 320, "pose": { "lean": 26, "twist": 0, "advance": 16, "main_arm": [44, 0, 5, 0], "weapon": [15, 0], "main_leg": [-25, 6, 5], "off_leg": [30, 6, 35] } }
+      ]
+    },
+    "sword-lunge": {
+      "note": "While running: the hand pulls back, then the point drives ahead.",
+      "ms": 420,
+      "step_cm": 160,
+      "cut": { "from_ms": 80, "to_ms": 150 },
+      "keys": [
+        { "at_ms": 80, "ease": "out", "pose": { "twist": -30, "main_arm": [40, 20, 120, 0], "weapon": [-85, 0] } },
+        { "at_ms": 150, "ease": "in", "pose": { "twist": 25, "lean": 28, "advance": 30, "main_arm": [72, -5, 3, 0], "weapon": [0, 0] } },
+        { "at_ms": 230, "pose": { "twist": 25, "lean": 28, "advance": 30, "main_arm": [72, -5, 3, 0], "weapon": [0, 0] } }
+      ]
+    },
+    "sword-plunge": {
+      "note": "In the air: the blade comes down from overhead.",
+      "ms": 460,
+      "cut": { "from_ms": 110, "to_ms": 220 },
+      "keys": [
+        { "at_ms": 110, "ease": "out", "pose": { "lean": -15, "main_arm": [170, 10, 60, 0], "weapon": [40, 0], "off_arm": [120, 30, 30, 0] } },
+        { "at_ms": 220, "ease": "in", "pose": { "lean": 35, "main_arm": [40, 0, 5, 0], "weapon": [20, 0] } },
+        { "at_ms": 300, "pose": { "lean": 35, "main_arm": [40, 0, 5, 0], "weapon": [20, 0] } }
+      ]
+    },
+    "sword-heavy": {
+      "note": "The charged cut: its first key is the pose a held charge winds up to; a wide level forehand.",
+      "ms": 520,
+      "step_cm": 70,
+      "cut": { "from_ms": 0, "to_ms": 120 },
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -70, "lean": 4, "main_arm": [85, 80, 30, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 60, "pose": { "twist": 0, "lean": 12, "advance": 14, "main_arm": [62, 0, 5, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 120, "pose": { "twist": 60, "lean": 12, "advance": 14, "main_arm": [62, -60, 5, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 220, "pose": { "twist": 60, "lean": 12, "advance": 14, "main_arm": [58, -60, 5, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } }
+      ]
+    },
+    "sword-whirl": {
+      "note": "The full charge: one whole turn with the blade held out level.",
+      "ms": 700,
+      "cut": { "from_ms": 0, "to_ms": 360 },
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -70, "lean": 4, "main_arm": [85, 80, 30, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 40, "pose": { "twist": 0, "lean": 8, "spin": 0, "main_arm": [62, 20, 0, 0], "weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } },
+        { "at_ms": 360, "pose": { "twist": 0, "lean": 8, "spin": 360, "main_arm": [62, 20, 0, 0], "weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } }
+      ]
+    },
+    "sword-slam": {
+      "note": "An overhead blow into the ground: what it looses leaves as the blade lands.",
+      "ms": 560,
+      "step_cm": 60,
+      "release_ms": 250,
+      "keys": [
+        { "at_ms": 150, "ease": "out", "pose": { "lean": -12, "main_arm": [172, 10, 55, 0], "weapon": [40, 0], "off_arm": [150, 20, 40, 0] } },
+        { "at_ms": 250, "ease": "in", "pose": { "lean": 34, "advance": 12, "main_arm": [36, 0, 5, 0], "weapon": [10, 0], "main_leg": [-20, 8, 20], "off_leg": [30, 8, 50] } },
+        { "at_ms": 360, "pose": { "lean": 34, "advance": 12, "main_arm": [36, 0, 5, 0], "weapon": [10, 0], "main_leg": [-20, 8, 20], "off_leg": [30, 8, 50] } }
+      ]
+    },
+    "shield-bash": {
+      "note": "The off arm drives the shield ahead; the arm itself strikes.",
+      "ms": 380,
+      "step_cm": 130,
+      "cut": { "from_ms": 70, "to_ms": 150, "with": "off-arm" },
+      "keys": [
+        { "at_ms": 70, "ease": "out", "pose": { "twist": 35, "lean": 0, "off_arm": [50, 0, 100, 40] } },
+        { "at_ms": 150, "ease": "in", "pose": { "twist": -35, "lean": 14, "advance": 18, "off_arm": [80, -10, 25, 30] } },
+        { "at_ms": 220, "pose": { "twist": -35, "lean": 14, "advance": 18, "off_arm": [80, -10, 25, 30] } }
+      ]
+    },
+    "leap": {
+      "note": "Carried by the leap itself, which begins with the press: the blade is held high, then comes down.",
+      "ms": 620,
+      "release_ms": 0,
+      "keys": [
+        { "at_ms": 100, "ease": "out", "pose": { "lean": -10, "main_arm": [170, 10, 50, 0], "weapon": [40, 0], "off_arm": [100, 30, 20, 0], "main_leg": [30, 8, 70], "off_leg": [10, 8, 60] } },
+        { "at_ms": 420, "pose": { "lean": -10, "main_arm": [170, 10, 50, 0], "weapon": [40, 0], "off_arm": [100, 30, 20, 0], "main_leg": [30, 8, 70], "off_leg": [10, 8, 60] } },
+        { "at_ms": 540, "ease": "in", "pose": { "lean": 30, "main_arm": [45, 0, 5, 0], "weapon": [20, 0], "main_leg": [-10, 10, 30], "off_leg": [35, 10, 60] } }
+      ]
+    },
+    "shout": {
+      "note": "Both arms thrown up: a cry, or a breath before a burst of speed.",
+      "ms": 520,
+      "release_ms": 120,
+      "keys": [
+        { "at_ms": 120, "ease": "out", "pose": { "lean": -12, "head": -15, "main_arm": [150, 35, 15, 0], "weapon": [20, 0], "off_arm": [150, 35, 15, 0] } },
+        { "at_ms": 330, "pose": { "lean": -12, "head": -15, "main_arm": [150, 35, 15, 0], "weapon": [20, 0], "off_arm": [150, 35, 15, 0] } }
+      ]
+    },
+    "bow-shot": {
+      "note": "The bow arm points along the aim, the string hand draws to the chin and lets go.",
+      "ms": 340,
+      "release_ms": 110,
+      "keys": [
+        { "at_ms": 70, "ease": "out", "pose": { "twist": -70, "lean": 0, "off_arm": [88, 70, 0, 0], "main_arm": [88, 110, 0, 150] } },
+        { "at_ms": 110, "pose": { "twist": -70, "lean": 0, "off_arm": [88, 70, 0, 0], "main_arm": [88, 110, 0, 150] } },
+        { "at_ms": 150, "ease": "out", "pose": { "twist": -70, "lean": 0, "off_arm": [88, 70, 0, 0], "main_arm": [88, 120, 0, 60] } }
+      ]
+    },
+    "bow-draw": {
+      "note": "The charged shot: its first key is the full draw a held charge winds up to.",
+      "ms": 300,
+      "release_ms": 30,
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -75, "lean": -2, "off_arm": [88, 75, 0, 0], "main_arm": [88, 115, 0, 160] } },
+        { "at_ms": 30, "pose": { "twist": -75, "lean": -2, "off_arm": [88, 75, 0, 0], "main_arm": [88, 115, 0, 160] } },
+        { "at_ms": 80, "ease": "out", "pose": { "twist": -75, "lean": -2, "off_arm": [88, 75, 0, 0], "main_arm": [88, 125, 0, 60] } }
+      ]
+    },
+    "throw": {
+      "note": "An overhand throw from the main hand.",
+      "ms": 420,
+      "release_ms": 170,
+      "release_from": "main-hand",
+      "keys": [
+        { "at_ms": 100, "ease": "out", "pose": { "twist": -30, "lean": -6, "main_arm": [150, 20, 80, 0] } },
+        { "at_ms": 170, "ease": "in", "pose": { "twist": 25, "lean": 15, "main_arm": [80, 0, 5, 0] } },
+        { "at_ms": 240, "pose": { "twist": 25, "lean": 15, "main_arm": [70, 0, 5, 0] } }
+      ]
+    },
+    "staff-thrust": {
+      "note": "Long reach: the staff is drawn back along the aim and driven straight out.",
+      "ms": 480,
+      "step_cm": 50,
+      "cut": { "from_ms": 110, "to_ms": 190 },
+      "keys": [
+        { "at_ms": 110, "ease": "out", "pose": { "twist": -50, "main_arm": [50, 25, 80, 0], "weapon": [-45, -75] } },
+        { "at_ms": 190, "ease": "in", "pose": { "twist": 30, "lean": 16, "advance": 14, "main_arm": [78, -5, 5, 0], "weapon": [3, 35] } },
+        { "at_ms": 260, "pose": { "twist": 30, "lean": 16, "advance": 14, "main_arm": [78, -5, 5, 0], "weapon": [3, 35] } }
+      ]
+    },
+    "staff-sweep": {
+      "note": "A low, wide sweep from the right across the front: it keeps a whole group at the staff's length.",
+      "ms": 600,
+      "step_cm": 20,
+      "cut": { "from_ms": 140, "to_ms": 300 },
+      "keys": [
+        { "at_ms": 140, "ease": "out", "pose": { "twist": -70, "lean": 4, "main_arm": [66, 80, 20, 0], "weapon": [4, 0] } },
+        { "at_ms": 220, "pose": { "twist": 0, "lean": 12, "advance": 8, "main_arm": [56, 10, 5, 0], "weapon": [4, -10] } },
+        { "at_ms": 300, "pose": { "twist": 65, "lean": 12, "advance": 8, "main_arm": [56, -55, 5, 0], "weapon": [4, 0] } },
+        { "at_ms": 380, "pose": { "twist": 65, "lean": 12, "advance": 8, "main_arm": [56, -55, 5, 0], "weapon": [4, 0] } }
+      ]
+    },
+    "staff-slam": {
+      "note": "The finisher: the staff comes down from overhead onto what stands two paces out.",
+      "ms": 740,
+      "step_cm": 50,
+      "cut": { "from_ms": 220, "to_ms": 340 },
+      "keys": [
+        { "at_ms": 220, "ease": "out", "pose": { "lean": -12, "twist": -10, "main_arm": [170, 5, 40, 0], "weapon": [30, 5], "off_leg": [24, 6, 24] } },
+        { "at_ms": 340, "ease": "in", "pose": { "lean": 30, "twist": 0, "advance": 16, "main_arm": [40, 0, 5, 0], "weapon": [20, 0], "main_leg": [-25, 6, 5], "off_leg": [30, 6, 38] } },
+        { "at_ms": 440, "pose": { "lean": 30, "twist": 0, "advance": 16, "main_arm": [40, 0, 5, 0], "weapon": [20, 0], "main_leg": [-25, 6, 5], "off_leg": [30, 6, 38] } }
+      ]
+    },
+    "staff-lunge": {
+      "note": "While running: the thrust, carried far ahead.",
+      "ms": 520,
+      "step_cm": 220,
+      "cut": { "from_ms": 110, "to_ms": 220 },
+      "keys": [
+        { "at_ms": 110, "ease": "out", "pose": { "twist": -50, "lean": 10, "main_arm": [50, 25, 80, 0], "weapon": [-45, -75] } },
+        { "at_ms": 220, "ease": "in", "pose": { "twist": 30, "lean": 26, "advance": 24, "main_arm": [80, -5, 3, 0], "weapon": [3, 35] } },
+        { "at_ms": 300, "pose": { "twist": 30, "lean": 26, "advance": 24, "main_arm": [80, -5, 3, 0], "weapon": [3, 35] } }
+      ]
+    },
+    "staff-retreat": {
+      "note": "While backing off: a sweep from the left that carries the body back, to keep the distance.",
+      "ms": 560,
+      "step_cm": -130,
+      "cut": { "from_ms": 110, "to_ms": 250 },
+      "keys": [
+        { "at_ms": 110, "ease": "out", "pose": { "twist": 60, "main_arm": [60, -55, 10, 0], "weapon": [4, 0] } },
+        { "at_ms": 180, "pose": { "twist": 0, "lean": 4, "main_arm": [56, 10, 5, 0], "weapon": [4, -10] } },
+        { "at_ms": 250, "pose": { "twist": -60, "lean": 4, "main_arm": [62, 70, 5, 0], "weapon": [4, 0] } },
+        { "at_ms": 320, "pose": { "twist": -60, "lean": 4, "main_arm": [62, 70, 5, 0], "weapon": [4, 0] } }
+      ]
+    },
+    "staff-plunge": {
+      "note": "In the air: the staff comes down from overhead.",
+      "ms": 560,
+      "cut": { "from_ms": 150, "to_ms": 280 },
+      "keys": [
+        { "at_ms": 150, "ease": "out", "pose": { "lean": -14, "main_arm": [170, 5, 45, 0], "weapon": [32, 5] } },
+        { "at_ms": 280, "ease": "in", "pose": { "lean": 34, "main_arm": [40, 0, 5, 0], "weapon": [22, 0] } },
+        { "at_ms": 360, "pose": { "lean": 34, "main_arm": [40, 0, 5, 0], "weapon": [22, 0] } }
+      ]
+    },
+    "staff-heavy": {
+      "note": "The charged thrust: its first key is the coiled pose a held charge winds up to.",
+      "ms": 560,
+      "step_cm": 90,
+      "cut": { "from_ms": 0, "to_ms": 100 },
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -60, "lean": 10, "main_arm": [50, 25, 95, 0], "weapon": [-60, -85], "main_leg": [-18, 10, 30], "off_leg": [24, 10, 40] } },
+        { "at_ms": 100, "ease": "in", "pose": { "twist": 35, "lean": 24, "advance": 22, "main_arm": [80, -5, 3, 0], "weapon": [3, 40], "main_leg": [-26, 8, 8], "off_leg": [30, 8, 40] } },
+        { "at_ms": 220, "pose": { "twist": 35, "lean": 24, "advance": 22, "main_arm": [80, -5, 3, 0], "weapon": [3, 40], "main_leg": [-26, 8, 8], "off_leg": [30, 8, 40] } }
+      ]
+    },
+    "staff-whirl": {
+      "note": "The full charge: two whole turns with the staff held out low.",
+      "ms": 880,
+      "cut": { "from_ms": 0, "to_ms": 560 },
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -60, "lean": 10, "main_arm": [50, 25, 95, 0], "weapon": [-60, -85], "main_leg": [-18, 10, 30], "off_leg": [24, 10, 40] } },
+        { "at_ms": 50, "pose": { "twist": 0, "lean": 8, "spin": 0, "main_arm": [58, 20, 0, 0], "weapon": [4, -20], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } },
+        { "at_ms": 560, "pose": { "twist": 0, "lean": 8, "spin": 720, "main_arm": [58, 20, 0, 0], "weapon": [4, -20], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } }
+      ]
+    },
+    "wand-bolt": {
+      "note": "Long-range shooting: the wand points along the aim, holds for a breath, and flicks up as the bolt leaves its tip.",
+      "ms": 380,
+      "release_ms": 150,
+      "keys": [
+        { "at_ms": 90, "ease": "out", "pose": { "twist": 15, "lean": 4, "main_arm": [84, -10, 6, 0], "weapon": [4, 25] } },
+        { "at_ms": 150, "pose": { "twist": 15, "lean": 4, "main_arm": [84, -10, 6, 0], "weapon": [4, 25] } },
+        { "at_ms": 200, "ease": "out", "pose": { "twist": 15, "lean": 0, "main_arm": [92, -10, 16, 0], "weapon": [10, 25] } }
+      ]
+    },
+    "wand-charged": {
+      "note": "The charged bolt: its first key is the braced, pointing wand a held charge winds up to.",
+      "ms": 440,
+      "release_ms": 40,
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": 15, "lean": 8, "main_arm": [84, -10, 6, 0], "weapon": [4, 25], "off_arm": [70, 30, 60, 20], "main_leg": [-20, 10, 22], "off_leg": [22, 10, 32] } },
+        { "at_ms": 40, "pose": { "twist": 15, "lean": 8, "main_arm": [84, -10, 6, 0], "weapon": [4, 25], "off_arm": [70, 30, 60, 20], "main_leg": [-20, 10, 22], "off_leg": [22, 10, 32] } },
+        { "at_ms": 110, "ease": "out", "pose": { "twist": 15, "lean": -6, "main_arm": [100, -10, 25, 0], "weapon": [14, 25], "off_arm": [70, 30, 60, 20], "main_leg": [-24, 10, 18], "off_leg": [18, 10, 24] } }
+      ]
+    },
+    "wand-sweep": {
+      "note": "The wand sweeps level from the right across the front: a cone.",
+      "ms": 440,
+      "release_ms": 160,
+      "keys": [
+        { "at_ms": 80, "ease": "out", "pose": { "twist": -50, "main_arm": [80, 70, 20, 0], "weapon": [10, 0] } },
+        { "at_ms": 160, "ease": "in", "pose": { "twist": 45, "lean": 8, "main_arm": [80, -40, 10, 0], "weapon": [10, 0] } },
+        { "at_ms": 240, "pose": { "twist": 45, "lean": 8, "main_arm": [80, -40, 10, 0], "weapon": [10, 0] } }
+      ]
+    },
+    "wand-raise": {
+      "note": "The wand goes up overhead and comes down toward the aim.",
+      "ms": 480,
+      "release_ms": 170,
+      "keys": [
+        { "at_ms": 90, "ease": "out", "pose": { "lean": -8, "main_arm": [150, 15, 20, 0], "weapon": [10, 0], "off_arm": [120, 30, 20, 0] } },
+        { "at_ms": 170, "ease": "in", "pose": { "lean": 14, "main_arm": [70, 0, 10, 0], "weapon": [30, 0] } },
+        { "at_ms": 260, "pose": { "lean": 14, "main_arm": [70, 0, 10, 0], "weapon": [30, 0] } }
+      ]
+    },
+    "wand-nova": {
+      "note": "The wand is driven down toward the ground at the feet.",
+      "ms": 420,
+      "release_ms": 140,
+      "keys": [
+        { "at_ms": 70, "ease": "out", "pose": { "lean": -5, "main_arm": [120, 10, 40, 0], "weapon": [20, 0] } },
+        { "at_ms": 140, "ease": "in", "pose": { "lean": 18, "main_arm": [30, 5, 10, 0], "weapon": [-20, 0], "main_leg": [-10, 8, 30], "off_leg": [25, 8, 45] } },
+        { "at_ms": 230, "pose": { "lean": 18, "main_arm": [30, 5, 10, 0], "weapon": [-20, 0], "main_leg": [-10, 8, 30], "off_leg": [25, 8, 45] } }
+      ]
+    },
+    "wand-quick": {
+      "note": "A short forward gesture for what happens with the press: a blink.",
+      "ms": 260,
+      "release_ms": 0,
+      "keys": [
+        { "at_ms": 60, "ease": "out", "pose": { "lean": 10, "main_arm": [60, 10, 40, 0] } }
+      ]
+    },
+    "greatsword-sweep-1": {
+      "note": "Two hands on the grip: a wide, level cut from far behind the right side to the left.",
+      "ms": 620,
+      "step_cm": 50,
+      "cut": { "from_ms": 180, "to_ms": 330 },
+      "keys": [
+        { "at_ms": 180, "ease": "out", "pose": { "twist": -70, "lean": 0, "main_arm": [80, 90, 20, 0], "weapon": [5, 0] } },
+        { "at_ms": 260, "pose": { "twist": 0, "lean": 10, "advance": 10, "main_arm": [62, 0, 5, 0], "weapon": [0, 0] } },
+        { "at_ms": 330, "pose": { "twist": 65, "lean": 12, "advance": 10, "main_arm": [62, -65, 5, 0], "weapon": [0, 0] } },
+        { "at_ms": 420, "pose": { "twist": 65, "lean": 12, "advance": 10, "main_arm": [62, -65, 5, 0], "weapon": [0, 0] } }
+      ]
+    },
+    "greatsword-sweep-2": {
+      "note": "The return: from the left, rising out to the right.",
+      "ms": 620,
+      "step_cm": 40,
+      "cut": { "from_ms": 150, "to_ms": 310 },
+      "keys": [
+        { "at_ms": 150, "ease": "out", "pose": { "twist": 65, "main_arm": [62, -70, 12, 0], "weapon": [0, 0] } },
+        { "at_ms": 235, "pose": { "twist": 0, "lean": 10, "advance": 10, "main_arm": [66, 0, 5, 0], "weapon": [0, 0] } },
+        { "at_ms": 310, "pose": { "twist": -60, "lean": 8, "advance": 10, "main_arm": [85, 75, 5, 0], "weapon": [10, 0] } },
+        { "at_ms": 400, "pose": { "twist": -60, "lean": 8, "advance": 10, "main_arm": [85, 75, 5, 0], "weapon": [10, 0] } }
+      ]
+    },
+    "greatsword-crush": {
+      "note": "The finisher: a long wind-up overhead, then the whole blade down in front.",
+      "ms": 840,
+      "step_cm": 70,
+      "cut": { "from_ms": 260, "to_ms": 390 },
+      "keys": [
+        { "at_ms": 260, "ease": "out", "pose": { "lean": -14, "twist": -10, "main_arm": [175, 5, 40, 0], "weapon": [45, 0], "off_leg": [24, 6, 24] } },
+        { "at_ms": 390, "ease": "in", "pose": { "lean": 32, "twist": 0, "advance": 18, "main_arm": [42, 0, 5, 0], "weapon": [12, 0], "main_leg": [-25, 6, 5], "off_leg": [30, 6, 40] } },
+        { "at_ms": 500, "pose": { "lean": 32, "twist": 0, "advance": 18, "main_arm": [42, 0, 5, 0], "weapon": [12, 0], "main_leg": [-25, 6, 5], "off_leg": [30, 6, 40] } }
+      ]
+    },
+    "greatsword-charge": {
+      "note": "While running: the point leads a long charge.",
+      "ms": 600,
+      "step_cm": 200,
+      "cut": { "from_ms": 130, "to_ms": 260 },
+      "keys": [
+        { "at_ms": 130, "ease": "out", "pose": { "twist": -35, "lean": 10, "main_arm": [45, 20, 110, 0], "weapon": [-78, 0] } },
+        { "at_ms": 260, "ease": "in", "pose": { "twist": 25, "lean": 28, "advance": 28, "main_arm": [72, -5, 3, 0], "weapon": [0, 0] } },
+        { "at_ms": 360, "pose": { "twist": 25, "lean": 28, "advance": 28, "main_arm": [72, -5, 3, 0], "weapon": [0, 0] } }
+      ]
+    },
+    "greatsword-plunge": {
+      "note": "In the air: the blade comes down from overhead.",
+      "ms": 560,
+      "cut": { "from_ms": 150, "to_ms": 290 },
+      "keys": [
+        { "at_ms": 150, "ease": "out", "pose": { "lean": -15, "main_arm": [172, 10, 50, 0], "weapon": [42, 0] } },
+        { "at_ms": 290, "ease": "in", "pose": { "lean": 35, "main_arm": [40, 0, 5, 0], "weapon": [18, 0] } },
+        { "at_ms": 380, "pose": { "lean": 35, "main_arm": [40, 0, 5, 0], "weapon": [18, 0] } }
+      ]
+    },
+    "greatsword-heavy": {
+      "note": "The charged cut: its first key is the pose a held charge winds up to; the widest level cut.",
+      "ms": 700,
+      "step_cm": 80,
+      "cut": { "from_ms": 0, "to_ms": 180 },
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -80, "lean": 4, "main_arm": [85, 95, 25, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 90, "pose": { "twist": 0, "lean": 12, "advance": 14, "main_arm": [62, 0, 5, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 180, "pose": { "twist": 70, "lean": 12, "advance": 14, "main_arm": [62, -70, 5, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 300, "pose": { "twist": 70, "lean": 12, "advance": 14, "main_arm": [62, -70, 5, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } }
+      ]
+    },
+    "greatsword-whirl": {
+      "note": "The full charge: two whole turns with the blade held out level.",
+      "ms": 980,
+      "cut": { "from_ms": 0, "to_ms": 650 },
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -80, "lean": 4, "main_arm": [85, 95, 25, 0], "weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 50, "pose": { "twist": 0, "lean": 8, "spin": 0, "main_arm": [62, 20, 0, 0], "weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } },
+        { "at_ms": 650, "pose": { "twist": 0, "lean": 8, "spin": 720, "main_arm": [62, 20, 0, 0], "weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } }
+      ]
+    },
+    "dagger-stab": {
+      "note": "A dagger in each hand: the main hand stabs straight ahead.",
+      "ms": 260,
+      "step_cm": 55,
+      "cut": { "from_ms": 50, "to_ms": 110 },
+      "keys": [
+        { "at_ms": 50, "ease": "out", "pose": { "twist": -25, "main_arm": [45, 15, 115, 0], "weapon": [-70, 0] } },
+        { "at_ms": 110, "ease": "in", "pose": { "twist": 25, "lean": 16, "advance": 12, "main_arm": [80, -5, 5, 0], "weapon": [5, 0] } },
+        { "at_ms": 150, "pose": { "twist": 25, "lean": 16, "advance": 12, "main_arm": [80, -5, 5, 0], "weapon": [5, 0] } }
+      ]
+    },
+    "dagger-slash": {
+      "note": "The off hand slashes across the front.",
+      "ms": 260,
+      "step_cm": 40,
+      "cut": { "from_ms": 50, "to_ms": 120, "with": "off-weapon" },
+      "keys": [
+        { "at_ms": 50, "ease": "out", "pose": { "twist": 30, "off_arm": [80, 65, 20, 0], "off_weapon": [10, 0] } },
+        { "at_ms": 85, "pose": { "twist": 0, "lean": 12, "advance": 10, "off_arm": [72, 5, 8, 0], "off_weapon": [5, 0] } },
+        { "at_ms": 120, "pose": { "twist": -30, "lean": 12, "advance": 10, "off_arm": [72, -45, 10, 0], "off_weapon": [10, 0] } }
+      ]
+    },
+    "dagger-cross": {
+      "note": "The finisher: both blades cut inward and cross.",
+      "ms": 400,
+      "step_cm": 60,
+      "cut": { "from_ms": 100, "to_ms": 180, "with": "both" },
+      "keys": [
+        { "at_ms": 100, "ease": "out", "pose": { "lean": 0, "main_arm": [85, 85, 20, 0], "weapon": [0, 0], "off_arm": [85, 85, 20, 0], "off_weapon": [0, 0] } },
+        { "at_ms": 140, "pose": { "lean": 12, "advance": 12, "main_arm": [72, 10, 8, 0], "weapon": [0, 0], "off_arm": [72, 10, 8, 0], "off_weapon": [0, 0] } },
+        { "at_ms": 180, "pose": { "lean": 18, "advance": 14, "main_arm": [68, -50, 10, 0], "weapon": [10, 0], "off_arm": [68, -50, 10, 0], "off_weapon": [10, 0] } },
+        { "at_ms": 240, "pose": { "lean": 18, "advance": 14, "main_arm": [68, -50, 10, 0], "weapon": [10, 0], "off_arm": [68, -50, 10, 0], "off_weapon": [10, 0] } }
+      ]
+    },
+    "dagger-dash": {
+      "note": "While running: a dash with both points ahead.",
+      "ms": 340,
+      "step_cm": 220,
+      "cut": { "from_ms": 60, "to_ms": 150, "with": "both" },
+      "keys": [
+        { "at_ms": 60, "ease": "out", "pose": { "lean": 20, "main_arm": [40, 15, 115, 0], "weapon": [-70, 0], "off_arm": [40, 15, 115, 0], "off_weapon": [-70, 0] } },
+        { "at_ms": 150, "ease": "in", "pose": { "lean": 30, "advance": 20, "main_arm": [80, -8, 5, 0], "weapon": [5, 0], "off_arm": [80, -8, 5, 0], "off_weapon": [5, 0] } },
+        { "at_ms": 210, "pose": { "lean": 30, "advance": 20, "main_arm": [80, -8, 5, 0], "weapon": [5, 0], "off_arm": [80, -8, 5, 0], "off_weapon": [5, 0] } }
+      ]
+    },
+    "dagger-dive": {
+      "note": "In the air: both points come down.",
+      "ms": 380,
+      "cut": { "from_ms": 90, "to_ms": 190, "with": "both" },
+      "keys": [
+        { "at_ms": 90, "ease": "out", "pose": { "lean": -10, "main_arm": [160, 20, 60, 0], "weapon": [40, 0], "off_arm": [160, 20, 60, 0], "off_weapon": [40, 0] } },
+        { "at_ms": 190, "ease": "in", "pose": { "lean": 32, "main_arm": [45, 0, 5, 0], "weapon": [25, 0], "off_arm": [45, 0, 5, 0], "off_weapon": [25, 0] } },
+        { "at_ms": 250, "pose": { "lean": 32, "main_arm": [45, 0, 5, 0], "weapon": [25, 0], "off_arm": [45, 0, 5, 0], "off_weapon": [25, 0] } }
+      ]
+    },
+    "dagger-lunge": {
+      "note": "The charged stab: its first key is the coil a held charge winds up to; a long lunge behind one point.",
+      "ms": 440,
+      "step_cm": 260,
+      "cut": { "from_ms": 0, "to_ms": 110 },
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -40, "lean": 24, "main_arm": [40, 15, 120, 0], "weapon": [-75, 0], "main_leg": [10, 10, 50], "off_leg": [30, 10, 60] } },
+        { "at_ms": 110, "ease": "in", "pose": { "twist": 30, "lean": 30, "advance": 26, "main_arm": [82, -5, 3, 0], "weapon": [3, 0], "main_leg": [-28, 8, 8], "off_leg": [34, 8, 45] } },
+        { "at_ms": 200, "pose": { "twist": 30, "lean": 30, "advance": 26, "main_arm": [82, -5, 3, 0], "weapon": [3, 0], "main_leg": [-28, 8, 8], "off_leg": [34, 8, 45] } }
+      ]
+    },
+    "dagger-whirl": {
+      "note": "The full charge: one whole turn with both blades out.",
+      "ms": 560,
+      "cut": { "from_ms": 0, "to_ms": 300, "with": "both" },
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -40, "lean": 24, "main_arm": [40, 15, 120, 0], "weapon": [-75, 0], "main_leg": [10, 10, 50], "off_leg": [30, 10, 60] } },
+        { "at_ms": 40, "pose": { "twist": 0, "lean": 10, "spin": 0, "main_arm": [85, 70, 0, 0], "weapon": [0, 0], "off_arm": [85, 70, 0, 0], "off_weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } },
+        { "at_ms": 300, "pose": { "twist": 0, "lean": 10, "spin": 360, "main_arm": [85, 70, 0, 0], "weapon": [0, 0], "off_arm": [85, 70, 0, 0], "off_weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } }
+      ]
+    },
+    "axe-chop-1": {
+      "note": "An axe in each hand: the main hand chops down across the front.",
+      "ms": 440,
+      "step_cm": 45,
+      "cut": { "from_ms": 110, "to_ms": 200 },
+      "keys": [
+        { "at_ms": 110, "ease": "out", "pose": { "twist": -30, "lean": -4, "main_arm": [150, 30, 60, 0], "weapon": [30, 0] } },
+        { "at_ms": 200, "ease": "in", "pose": { "twist": 28, "lean": 18, "advance": 10, "main_arm": [50, -15, 8, 0], "weapon": [15, 0] } },
+        { "at_ms": 260, "pose": { "twist": 28, "lean": 18, "advance": 10, "main_arm": [50, -15, 8, 0], "weapon": [15, 0] } }
+      ]
+    },
+    "axe-chop-2": {
+      "note": "The off hand answers with the same chop from the other side.",
+      "ms": 440,
+      "step_cm": 45,
+      "cut": { "from_ms": 110, "to_ms": 200, "with": "off-weapon" },
+      "keys": [
+        { "at_ms": 110, "ease": "out", "pose": { "twist": 30, "lean": -4, "off_arm": [150, 30, 60, 0], "off_weapon": [30, 0] } },
+        { "at_ms": 200, "ease": "in", "pose": { "twist": -28, "lean": 18, "advance": 10, "off_arm": [50, -15, 8, 0], "off_weapon": [15, 0] } },
+        { "at_ms": 260, "pose": { "twist": -28, "lean": 18, "advance": 10, "off_arm": [50, -15, 8, 0], "off_weapon": [15, 0] } }
+      ]
+    },
+    "axe-cleave": {
+      "note": "The finisher: both axes come down from overhead together.",
+      "ms": 620,
+      "step_cm": 60,
+      "cut": { "from_ms": 170, "to_ms": 290, "with": "both" },
+      "keys": [
+        { "at_ms": 170, "ease": "out", "pose": { "lean": -12, "main_arm": [165, 15, 50, 0], "weapon": [35, 0], "off_arm": [165, 15, 50, 0], "off_weapon": [35, 0], "off_leg": [24, 6, 24] } },
+        { "at_ms": 290, "ease": "in", "pose": { "lean": 30, "advance": 16, "main_arm": [46, 0, 6, 0], "weapon": [15, 0], "off_arm": [46, 0, 6, 0], "off_weapon": [15, 0], "main_leg": [-25, 6, 5], "off_leg": [30, 6, 35] } },
+        { "at_ms": 370, "pose": { "lean": 30, "advance": 16, "main_arm": [46, 0, 6, 0], "weapon": [15, 0], "off_arm": [46, 0, 6, 0], "off_weapon": [15, 0], "main_leg": [-25, 6, 5], "off_leg": [30, 6, 35] } }
+      ]
+    },
+    "axe-rush": {
+      "note": "While running: both axes swing inward like shears.",
+      "ms": 460,
+      "step_cm": 170,
+      "cut": { "from_ms": 100, "to_ms": 200, "with": "both" },
+      "keys": [
+        { "at_ms": 100, "ease": "out", "pose": { "lean": 14, "main_arm": [85, 80, 15, 0], "weapon": [0, 0], "off_arm": [85, 80, 15, 0], "off_weapon": [0, 0] } },
+        { "at_ms": 200, "ease": "in", "pose": { "lean": 24, "advance": 18, "main_arm": [70, -40, 10, 0], "weapon": [10, 0], "off_arm": [70, -40, 10, 0], "off_weapon": [10, 0] } },
+        { "at_ms": 270, "pose": { "lean": 24, "advance": 18, "main_arm": [70, -40, 10, 0], "weapon": [10, 0], "off_arm": [70, -40, 10, 0], "off_weapon": [10, 0] } }
+      ]
+    },
+    "axe-drop": {
+      "note": "In the air: both axes come down.",
+      "ms": 440,
+      "cut": { "from_ms": 100, "to_ms": 210, "with": "both" },
+      "keys": [
+        { "at_ms": 100, "ease": "out", "pose": { "lean": -12, "main_arm": [165, 15, 50, 0], "weapon": [35, 0], "off_arm": [165, 15, 50, 0], "off_weapon": [35, 0] } },
+        { "at_ms": 210, "ease": "in", "pose": { "lean": 32, "main_arm": [44, 0, 6, 0], "weapon": [18, 0], "off_arm": [44, 0, 6, 0], "off_weapon": [18, 0] } },
+        { "at_ms": 290, "pose": { "lean": 32, "main_arm": [44, 0, 6, 0], "weapon": [18, 0], "off_arm": [44, 0, 6, 0], "off_weapon": [18, 0] } }
+      ]
+    },
+    "axe-heavy": {
+      "note": "The charged cut: its first key is the pose a held charge winds up to; both axes hew level from the right to the left.",
+      "ms": 560,
+      "step_cm": 60,
+      "cut": { "from_ms": 0, "to_ms": 140, "with": "both" },
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -70, "lean": 4, "main_arm": [85, 80, 25, 0], "weapon": [0, 0], "off_arm": [80, -50, 30, 0], "off_weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 70, "pose": { "twist": 0, "lean": 12, "advance": 14, "main_arm": [64, 0, 5, 0], "weapon": [0, 0], "off_arm": [64, 0, 5, 0], "off_weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 140, "pose": { "twist": 60, "lean": 12, "advance": 14, "main_arm": [64, -60, 5, 0], "weapon": [0, 0], "off_arm": [70, 70, 5, 0], "off_weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 240, "pose": { "twist": 60, "lean": 12, "advance": 14, "main_arm": [64, -60, 5, 0], "weapon": [0, 0], "off_arm": [70, 70, 5, 0], "off_weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } }
+      ]
+    },
+    "axe-whirl": {
+      "note": "The full charge: two whole turns with both axes out.",
+      "ms": 760,
+      "cut": { "from_ms": 0, "to_ms": 420, "with": "both" },
+      "keys": [
+        { "at_ms": 0, "pose": { "twist": -70, "lean": 4, "main_arm": [85, 80, 25, 0], "weapon": [0, 0], "off_arm": [80, -50, 30, 0], "off_weapon": [0, 0], "main_leg": [-20, 12, 15], "off_leg": [25, 12, 30] } },
+        { "at_ms": 40, "pose": { "twist": 0, "lean": 8, "spin": 0, "main_arm": [80, 75, 0, 0], "weapon": [0, 0], "off_arm": [80, 75, 0, 0], "off_weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } },
+        { "at_ms": 420, "pose": { "twist": 0, "lean": 8, "spin": 720, "main_arm": [80, 75, 0, 0], "weapon": [0, 0], "off_arm": [80, 75, 0, 0], "off_weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } }
+      ]
+    },
+    "staff-butt": {
+      "note": "No shield to bash with: the staff is turned over and its butt end driven ahead from the hip.",
+      "ms": 400,
+      "step_cm": 100,
+      "cut": { "from_ms": 80, "to_ms": 160 },
+      "keys": [
+        { "at_ms": 80, "ease": "out", "pose": { "twist": -40, "main_arm": [20, 10, 60, 0], "weapon": [-150, 0] } },
+        { "at_ms": 160, "ease": "in", "pose": { "twist": 25, "lean": 14, "advance": 16, "main_arm": [75, -5, 5, 0], "weapon": [-170, 0] } },
+        { "at_ms": 230, "pose": { "twist": 25, "lean": 14, "advance": 16, "main_arm": [75, -5, 5, 0], "weapon": [-170, 0] } }
+      ]
+    },
+    "greatsword-pommel": {
+      "note": "No shield to bash with: the blade is held upright and the pommel punched ahead.",
+      "ms": 420,
+      "step_cm": 110,
+      "cut": { "from_ms": 90, "to_ms": 170 },
+      "keys": [
+        { "at_ms": 90, "ease": "out", "pose": { "twist": -35, "main_arm": [60, 20, 100, 0], "weapon": [20, 0] } },
+        { "at_ms": 170, "ease": "in", "pose": { "twist": 25, "lean": 16, "advance": 16, "main_arm": [85, 0, 10, 0], "weapon": [115, 0] } },
+        { "at_ms": 240, "pose": { "twist": 25, "lean": 16, "advance": 16, "main_arm": [85, 0, 10, 0], "weapon": [115, 0] } }
+      ]
+    },
+    "dagger-gouge": {
+      "note": "No shield to bash with: the off hand's blade is driven straight in from the hip.",
+      "ms": 300,
+      "step_cm": 110,
+      "cut": { "from_ms": 60, "to_ms": 130, "with": "off-weapon" },
+      "keys": [
+        { "at_ms": 60, "ease": "out", "pose": { "twist": 30, "off_arm": [30, 10, 90, 0], "off_weapon": [10, 0] } },
+        { "at_ms": 130, "ease": "in", "pose": { "twist": -30, "lean": 14, "advance": 14, "off_arm": [80, -5, 5, 0], "off_weapon": [5, 0] } },
+        { "at_ms": 190, "pose": { "twist": -30, "lean": 14, "advance": 14, "off_arm": [80, -5, 5, 0], "off_weapon": [5, 0] } }
+      ]
+    },
+    "axe-hook": {
+      "note": "No shield to bash with: the off hand's axe hooks in from the side and drags across.",
+      "ms": 380,
+      "step_cm": 100,
+      "cut": { "from_ms": 80, "to_ms": 170, "with": "off-weapon" },
+      "keys": [
+        { "at_ms": 80, "ease": "out", "pose": { "twist": 30, "off_arm": [90, 70, 20, 0], "off_weapon": [10, 0] } },
+        { "at_ms": 125, "pose": { "twist": 0, "lean": 12, "advance": 12, "off_arm": [82, 15, 15, 0], "off_weapon": [15, 0] } },
+        { "at_ms": 170, "pose": { "twist": -30, "lean": 12, "advance": 12, "off_arm": [80, -35, 40, 0], "off_weapon": [20, 0] } },
+        { "at_ms": 240, "pose": { "twist": -30, "lean": 12, "advance": 12, "off_arm": [80, -35, 40, 0], "off_weapon": [20, 0] } }
+      ]
+    }
+  }
+}

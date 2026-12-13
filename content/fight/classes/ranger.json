@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "note": "The Ranger's four slots (#1896), on focus. Concussive Shot sets up (slows), Impaling Shot pays off (harder on a slowed or rooted enemy); an opening turns them into Pinning Shot and Storm Shot.",
+  "note": "The Ranger's four slots (#1896), on focus. Concussive Shot sets up (slow), Impaling Shot pays off; an opening turns them into Pinning Shot and Storm Shot. A firepot is thrown from the main hand (#1904).",
   "slots": [
-    { "ability": "concussive-shot", "empowered": "pinning-shot", "cost_percent": 25, "aim": "magnet" },
-    { "ability": "impaling-shot", "empowered": "storm-shot", "cost_percent": 30, "aim": "magnet" },
-    { "ability": "firepot", "cost_percent": 35, "cooldown_ms": 5000, "placed": true },
-    { "ability": "rapid-fire", "cost_percent": 20, "cooldown_ms": 15000 }
+    { "ability": "concussive-shot", "empowered": "pinning-shot", "motion": "bow-shot", "cost_percent": 25, "aim": "magnet", "recovery_ms": 300 },
+    { "ability": "impaling-shot", "empowered": "storm-shot", "motion": "bow-shot", "cost_percent": 30, "aim": "magnet", "recovery_ms": 300 },
+    { "ability": "firepot", "motion": "throw", "cost_percent": 35, "cooldown_ms": 5000, "placed": true, "recovery_ms": 300 },
+    { "ability": "rapid-fire", "motion": "shout", "cost_percent": 20, "cooldown_ms": 15000, "recovery_ms": 300 }
   ]
 }

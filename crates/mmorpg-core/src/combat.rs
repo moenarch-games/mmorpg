@@ -288,18 +288,11 @@ impl ZoneSimulation {
                     );
                     continue;
                 }
-                // A fighting input under the fresh rules (#1896) resolves, waits or is refused on
-                // its own: the action graph and the queue window never see it.
+                // A fighting input under the fresh rules (#1904) is a press for the fighter's
+                // coming tick: the action graph and the queue window never see it, and what
+                // cannot begin yet waits in the fighter, not here.
                 if let PlayerIntent::Fight { input, aim } = queued.intent {
-                    if self.fight_input(player_id, input, aim, self.tick + 1)?
-                        == crate::fight::FightStep::Wait
-                    {
-                        // A newer press of the same input replaces one still waiting.
-                        waiting.retain(|earlier: &crate::QueuedIntent| {
-                            !matches!(earlier.intent, PlayerIntent::Fight { input: other, .. } if other == input)
-                        });
-                        waiting.push(queued);
-                    }
+                    self.fight_input(player_id, input, aim);
                     continue;
                 }
                 // An authored action's trigger waits out its startup (or its
@@ -464,9 +457,9 @@ impl ZoneSimulation {
                 });
                 None
             }
-            // Outside the intent queue (a practice range) a fighting input resolves at once.
+            // Outside the intent queue (a practice range) a fighting input is taken in at once.
             PlayerIntent::Fight { input, aim } => {
-                self.fight_input(player_id, input, aim, now)?;
+                self.fight_input(player_id, input, aim);
                 None
             }
             PlayerIntent::SetWeaponDrawn(_) if !alive => Some((ErrorCode::YouAreDead, None)),
@@ -947,11 +940,9 @@ impl ZoneSimulation {
         let Some(player) = self.players.get(&player_id) else {
             return Ok(());
         };
-        // The action graph decides whether the pressed swing begins now (#1221). Under the fresh
-        // rules (#1896) a class ability or charged move holds it back for its short recovery.
+        // The action graph decides whether the pressed swing begins now (#1221).
         if !crate::action::basic_melee_ready(self.action_graph, player)
             || self.held(EntityRef::Player(player_id))
-            || player.fight.lock > 0
         {
             return Ok(());
         }
@@ -1243,7 +1234,7 @@ impl ZoneSimulation {
                 target: Some(target),
             },
         );
-        let roll = self.roll_blow(target, damage);
+        let roll = roll_swing_detail(self.stream(target), damage);
         let swing = match roll.swing {
             Swing::Hit { amount, critical } => Swing::Hit {
                 amount: u16::try_from(stance.map_or(u32::from(amount), |stance| {
@@ -1292,13 +1283,9 @@ impl ZoneSimulation {
                 self.engage(creature_id, source, true)
             }
             Swing::Hit { amount, critical } => {
-                // Under the fresh rules (#1896) every class's bar fills from its hits
-                // (`fight_hit`), not rage alone from its swings.
-                let fresh = self.content.fight_rules().is_some();
                 self.update_player(player_id, |player| {
                     if let Some(choice) = player.class
                         && choice.class.resource() == crate::ResourceKind::Rage
-                        && !fresh
                     {
                         player.resource.gain(
                             crate::ResourceKind::Rage,
@@ -1320,9 +1307,10 @@ impl ZoneSimulation {
     }
 
     /// A Cleric's faith for dealing `amount` damage or restoring `amount` health (#303): half
-    /// of it, at least 1 and at most [`crate::class::FAITH_PER_EVENT_MAX`]; nothing for 0.
+    /// of it, at least 1 and at most [`crate::class::FAITH_PER_EVENT_MAX`]; nothing for 0, and
+    /// nothing under the fresh rules (#1904), where the bar fills from hits dealt alone.
     pub(crate) fn gain_faith(&mut self, player_id: PlayerId, amount: u32) {
-        if amount == 0 {
+        if amount == 0 || self.content.fight_rules().is_some() {
             return;
         }
         let faith = u16::try_from(amount / 2)
@@ -1353,12 +1341,10 @@ impl ZoneSimulation {
         now: u64,
     ) -> Result<(), ZoneError> {
         let source = EntityRef::Player(player_id);
-        // A basic or weapon-move hit under the fresh rules (#1896) fills the class bar.
-        self.fight_hit(player_id);
         self.unit_damages_creature(player_id, source, creature_id, amount, critical, now)
     }
 
-    /// One blow's roll: the shared hit table, or under the fresh rules (#1896, Atlas
+    /// One creature blow's roll: the shared hit table, or under the fresh rules (#1896, Atlas
     /// 5.2.i1896-12) its damage alone, since a blow that connects always lands. Draws from
     /// `stream`'s random stream.
     pub(crate) fn roll_blow(
@@ -1371,6 +1357,13 @@ impl ZoneSimulation {
         } else {
             roll_swing_detail(self.stream(stream), damage)
         }
+    }
+
+    /// The damage of a blow that always lands (the fresh rules, Atlas 5.2.i1896-12): within
+    /// `damage`, with no miss and no critical. The one place a fresh fighter's weapon blow gets
+    /// its number; draws from `stream`'s random stream as [`Self::roll_blow`] does.
+    pub(crate) fn landed_damage(&mut self, stream: EntityRef, damage: [u16; 2]) -> u32 {
+        sim_combat::unit::roll_landed_detail(self.stream(stream), damage).base
     }
 
     /// [`Self::player_damages_creature`] dealt by `source`, the player itself or one of its
@@ -1478,6 +1471,10 @@ impl ZoneSimulation {
             encounter.contribute(player_id);
         }
         let dead = creature.health == 0;
+        // Under the fresh rules (#1904) a fighter hears of each unit a use of its move hurts.
+        if dealt > 0 && source == EntityRef::Player(player_id) {
+            self.fight_landed(player_id, target);
+        }
         // Damage gives the thrower away: the creature sees through their smoke (#949).
         if !prop && !self.smoke.is_empty() && source == EntityRef::Player(player_id) {
             self.release_from_smoke(player_id, creature_id);
@@ -1635,6 +1632,10 @@ impl ZoneSimulation {
         let dealt = left.min(player.health.saturating_sub(floor));
         player.health -= dealt;
         player.sitting = crate::Sitting::No;
+        // A fresh fighter (#1904) flinches and loses its charge.
+        if fresh && dealt > 0 {
+            player.fight.fighter.on_hurt();
+        }
         let dead = player.health == 0;
         push_event(
             &mut player.events,
@@ -1658,6 +1659,9 @@ impl ZoneSimulation {
                 },
             );
             self.gain_faith(attacker, dealt);
+            if dealt > 0 {
+                self.fight_landed(attacker, target);
+            }
         }
         if dealt > 0 && !dead && crate::apprenticeship::Drill::TakeBlow.target(source) {
             self.try_drill(player_id, crate::apprenticeship::Drill::TakeBlow);

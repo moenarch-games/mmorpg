@@ -3,6 +3,7 @@ members = [
   "crates/sim-foundation",
   "crates/sim-movement",
   "crates/sim-combat",
+  "crates/sim-fight",
   "crates/mmorpg-core",
   "crates/mmorpg-protocol",
   "crates/mmorpg-game-server",
@@ -39,6 +40,7 @@ physics-engine = { git = "https://github.com/moritzbrantner/physics-engine", bra
 sim-foundation = { path = "crates/sim-foundation" }
 sim-movement = { path = "crates/sim-movement" }
 sim-combat = { path = "crates/sim-combat" }
+sim-fight = { path = "crates/sim-fight" }
 mmorpg-core = { path = "crates/mmorpg-core" }
 mmorpg-control-plane = { path = "crates/mmorpg-control-plane" }
 mmorpg-characters = { path = "crates/mmorpg-characters" }

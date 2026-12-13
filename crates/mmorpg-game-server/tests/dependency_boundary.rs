@@ -13,6 +13,8 @@
 //!   `export-world-layers` example as a separate program; docs/WORLD_STUDIO.md).
 //! - Production Studio links no game crate and no crate links it: games reach it only over its
 //!   HTTP API, and it has no write path into gameplay (docs/PRODUCTION_STUDIO.md, ADR 0020).
+//! - The fresh fight rules (`sim-fight`, #1904) link no other workspace crate, so nothing in
+//!   them can reach the earlier combat, movement or zone code.
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -26,12 +28,14 @@ const LOCAL_HOST: &str = "mmorpg-local-host";
 const NETWORK_HOST: &str = "mmorpg-game-server";
 const WORLD_STUDIO: &str = "mmorpg-world-studio";
 const PRODUCTION_STUDIO: &str = "production-studio";
+const FIGHT: &str = "sim-fight";
 
 /// Crates a network zone host builds from, and the headless tooling that runs them.
-const HOST_SIDE: [&str; 9] = [
+const HOST_SIDE: [&str; 10] = [
     "sim-foundation",
     "sim-movement",
     "sim-combat",
+    FIGHT,
     "mmorpg-core",
     "mmorpg-protocol",
     "mmorpg-control-plane",
@@ -293,6 +297,29 @@ fn production_studio_links_no_game_crate() {
             "{name} must not depend on {PRODUCTION_STUDIO}"
         );
     }
+}
+
+/// The fresh fight rules of one fighter (#1904) are complete in themselves: `sim-fight` links
+/// no other workspace crate, not even in its tests, so its body, hit and picture cannot be
+/// mixed with the earlier combat (`sim-combat`), movement (`sim-movement`) or zone code. It
+/// reads its data with `serde` and computes with `libm`; one adapter plugs it into a zone.
+#[test]
+fn the_fight_rules_link_no_other_workspace_crate() {
+    let graph = workspace();
+    assert_eq!(workspace_edges(graph, FIGHT), BTreeMap::new());
+    let direct: Vec<_> = graph[FIGHT].keys().map(String::as_str).collect();
+    assert_eq!(direct, ["libm", "serde", "serde_json"]);
+    assert_never_links(
+        graph,
+        &[FIGHT],
+        &[
+            "sim-foundation",
+            "sim-movement",
+            "sim-combat",
+            "mmorpg-core",
+            "physics-engine",
+        ],
+    );
 }
 
 /// Physics Engine is a normal dependency of the foundation, shared by native/WASM production;

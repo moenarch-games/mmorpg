@@ -1351,8 +1351,8 @@ kbd {
   color: var(--ui-color-text);
 }
 .fresh-fight[hidden], .fresh-fight-slot[hidden] { display: none; }
-.fresh-fight-note { margin: 0; font-size: .75rem; opacity: .8; }
-.fresh-fight-note:empty { display: none; }
+.fresh-fight-note, .fresh-fight-weapon { margin: 0; font-size: .75rem; text-shadow: 0 1px 2px rgb(0 0 0 / 90%); }
+.fresh-fight-note:empty, .fresh-fight-weapon:empty { display: none; }
 .fresh-fight-bar { display: flex; gap: .45rem; }
 .fresh-fight-slot {
   display: grid;

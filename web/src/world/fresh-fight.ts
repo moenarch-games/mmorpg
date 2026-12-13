@@ -1,32 +1,53 @@
 import type * as THREE from "three";
 import type { WorldCommand } from "../command-wire";
-import type { EntityKind } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { EntityKind, FightWeapon } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { ProjectionView } from "../replication";
 import type { FightView, SandboxHost } from "./sandbox";
 
 /** The four class slots' default keys (Atlas 5.2.i1896-11) and the labels the bar shows for them. */
 const SLOT_KEYS = ["KeyR", "KeyF", "KeyE", "KeyQ"] as const;
 const SLOT_LABELS = ["R", "F", "E", "Q"] as const;
-const SLOT_INPUTS = ["slot1", "slot2", "slot3", "slot4"] as const;
-/** The earlier rules' fighting keys, which do nothing while the fresh rules own the fight. */
-const SWALLOWED = new Set([
-  "KeyG", "KeyZ", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9", "Digit0",
-]);
-/** A held left mouse presses the basic attack again this often; the zone keeps one press waiting. */
-const REPEAT_SECONDS = 0.12;
+/** The number keys take a fight weapon in hand, in `fightWeapons()` order, as the demo's do. */
+const WEAPON_KEY = /^Digit([1-9])$/;
 const TICK_HZ = 60;
+/** The wire codes `LocalZone.fightAim` takes (`mmorpg_core::FightInput::code`): the basic attack, the charge, a slot's use. */
+const AIM_CODE = { basic: 0, hold: 1, slot: 4 };
 
 type FightInput = Extract<WorldCommand, { kind: "fight" }>["input"];
+
+/**
+ * Whether `command` is one of the earlier rules' fighting commands: a swing, a directed strike, the guard, an ability
+ * used, released or called off, or a unit selected. A zone under the fresh rules refuses each of them, so in a fresh
+ * fight the world view sends none (`WorldView`'s input stage, the one switch): whatever key, button, touch control or
+ * panel asked for it. Clearing the selection stays allowed.
+ */
+export function earlierFightCommand(command: WorldCommand): boolean {
+  switch (command.kind) {
+    case "swing":
+    case "directed-strike":
+    case "guard":
+    case "use-ability":
+    case "release-ability":
+    case "cancel-cast":
+      return true;
+    case "select-target":
+      return command.target !== null;
+    default:
+      return false;
+  }
+}
 
 export type FreshFightDeps = {
   canvas: HTMLCanvasElement;
   camera: THREE.PerspectiveCamera;
   /** Queues a command for the zone. */
   send(command: WorldCommand): void;
-  /** Counts one dodge-roll press, as the roll key does. */
+  /** Counts one dodge-roll press, as the roll key does: the zone starts the roll when the fighter grants it. */
   roll(): void;
   /** Whether a window, the game menu or Settings holds the keys. */
   blocked(): boolean;
+  /** The fight weapons in index order (`fightWeapons()`). */
+  weapons(): readonly FightWeapon[];
 };
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -37,12 +58,16 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
 }
 
 /**
- * The fresh fighting rules' controls and bar (#1896, #1897) while the viewer fights a sandbox fight that plays by them:
- * left mouse is the weapon's basic chain (held, it keeps chaining), right mouse charges and its release strikes, Shift
- * rolls, and R, F, E, Q are the four class slots; a placed slot shows its ring while its key is held and casts on
- * release. No enemy is selected: every input carries where the centred reticle points, as the zone's own aim rule
- * reads it, and the zone resolves what the move reaches. The page owns nothing but the input and what it draws: the
- * bar, the charge, the reticle's pick and the ring are read from the zone each frame.
+ * The fresh fighting rules' controls and bar (#1896, #1897, #1904) while the viewer fights a sandbox fight that plays by
+ * them. The page sends only edges and the zone's fighter decides what they do: left mouse down and up are the basic
+ * attack pressed and let go (held, the zone keeps chaining), right mouse down and up the charge held and released (a
+ * press also calls a held ring off), Shift asks for a roll and Space, through the ordinary jump, for a jump. R, F, E, Q
+ * are the four class slots: a placed slot's key holds its ring while down and casts on release, any other slot is used
+ * on the press. The number keys take a fight weapon in hand. No enemy is selected: every input carries where the
+ * centred reticle points, as the zone's own aim rule reads it, and the zone resolves what the move reaches.
+ *
+ * The page owns nothing but the input and what it draws: the bar, the charge, the weapon in hand, the reticle's pick
+ * and the ring are read from the zone each frame.
  */
 export class FreshFight {
   readonly #deps: FreshFightDeps;
@@ -52,18 +77,15 @@ export class FreshFight {
   readonly #pick = node("span", "fresh-fight-pick");
   readonly #ring = node("span", "fresh-fight-ring");
   readonly #note = node("p", "fresh-fight-note");
+  readonly #weapon = node("p", "fresh-fight-weapon");
   #host: SandboxHost | null = null;
   #player = 0;
   #view: FightView | null = null;
   #projection: ProjectionView | null = null;
   /** Pointer buttons whose press this took, so their release is taken too. */
   readonly #buttons = new Set<number>();
-  #basicHeld = false;
-  #lastBasic = 0;
-  #charging = false;
-  /** The placed slot whose key is held, showing its ring. */
+  /** The placed slot whose key is down: its release casts, unless the ring was called off meanwhile. */
   #placing: number | null = null;
-  #now = 0;
 
   constructor(deps: FreshFightDeps) {
     this.#deps = deps;
@@ -74,13 +96,13 @@ export class FreshFight {
       this.#slots.push(slot);
     }
     const bar = node("div", "fresh-fight-bar", ...this.#slots);
-    this.#root.append(this.#note, bar);
+    this.#root.append(this.#note, this.#weapon, bar);
     for (const overlay of [this.#chargeBar, this.#pick, this.#ring]) {
       overlay.hidden = true;
       overlay.setAttribute("aria-hidden", "true");
     }
     (deps.canvas.parentElement ?? document.body).append(this.#root, this.#chargeBar, this.#pick, this.#ring);
-    // Capture, so the earlier rules' handlers (select on click, Q swings, F rolls) never see what this takes.
+    // Capture, so the page's other handlers (select on click, Interact on E, roll on F) never see what this takes.
     window.addEventListener("pointerdown", (event) => this.#pointerDown(event), { capture: true });
     window.addEventListener("pointerup", (event) => this.#pointerUp(event), { capture: true });
     window.addEventListener("keydown", (event) => this.#keyDown(event), { capture: true });
@@ -96,12 +118,16 @@ export class FreshFight {
     return this.#view !== null;
   }
 
+  /** The viewer's view of its fight as the zone gave it this frame; null outside a fight by the fresh rules. */
+  get view(): FightView | null {
+    return this.#view;
+  }
+
   /**
    * Once a frame: `host` is the page-hosted sandbox (null elsewhere or during a playback), `projection` the viewer's.
-   * Reads the fighter's view from the zone, repeats a held basic attack and redraws the bar, the pick and the ring.
+   * Reads the fighter's view from the zone and redraws the bar, the pick and the ring.
    */
-  update(host: SandboxHost | null, projection: ProjectionView | null, seconds: number): void {
-    this.#now = seconds;
+  update(host: SandboxHost | null, projection: ProjectionView | null): void {
     this.#projection = projection;
     this.#host = host;
     this.#player = projection?.viewerId ?? 0;
@@ -116,12 +142,17 @@ export class FreshFight {
       for (const overlay of [this.#chargeBar, this.#pick, this.#ring]) { overlay.hidden = true; }
       return;
     }
-    if (this.#basicHeld && !this.#charging && seconds - this.#lastBasic >= REPEAT_SECONDS) { this.#basic(); }
     this.#paint(view);
   }
 
-  #engaged(): boolean {
-    return this.#view !== null && !this.#deps.blocked() && document.pointerLockElement === this.#deps.canvas;
+  /** Takes fight weapon `weapon` (its index among `fightWeapons()`) in hand: the sandbox panel's picker and the number keys. */
+  equip(weapon: number): void {
+    if (this.#view !== null && weapon >= 0 && weapon < this.#deps.weapons().length) { this.#send({ equip: weapon }); }
+  }
+
+  /** Whether the fight's keys and buttons are this fighter's to press: a living fighter, and no window over the world. */
+  #fighting(): boolean {
+    return this.#view !== null && !this.#deps.blocked() && !(this.#projection?.viewer.dead ?? false);
   }
 
   /** Where the centred reticle points, as the zone reads it from the fighter: `[yaw, pitch]`. */
@@ -139,34 +170,24 @@ export class FreshFight {
     this.#deps.send({ kind: "fight", input, yaw: aim[0], pitch: aim[1] });
   }
 
-  #basic(): void {
-    this.#lastBasic = this.#now;
-    this.#send("basic");
-  }
-
   #pointerDown(event: PointerEvent): void {
-    if (event.target !== this.#deps.canvas || this.#view === null || this.#deps.blocked()) { return; }
+    if (event.target !== this.#deps.canvas || !this.#fighting()) { return; }
     if (event.button !== 0 && event.button !== 2) { return; }
+    event.preventDefault();
+    event.stopImmediatePropagation();
     // A click on the world while the mouse is free takes the mouse for the fight: under the fresh rules it never
     // selects an enemy (Atlas 5.2.i1896-2).
     if (document.pointerLockElement !== this.#deps.canvas) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
       this.#deps.canvas.focus();
       Promise.resolve(this.#deps.canvas.requestPointerLock()).catch(() => { /* The browser refused; the next click asks again. */ });
       return;
     }
-    event.preventDefault();
-    event.stopImmediatePropagation();
     this.#buttons.add(event.button);
     if (event.button === 0) {
-      this.#basicHeld = true;
-      this.#basic();
-    } else if (this.#placing !== null) {
-      // Right mouse lets a ring go without casting.
+      this.#send("basic");
+    } else {
+      // The zone begins the weapon's charge, or calls a held ring off: its key's release then casts nothing.
       this.#placing = null;
-    } else if ((this.#view?.tiers.length ?? 0) > 0) {
-      this.#charging = true;
       this.#send("hold");
     }
   }
@@ -175,12 +196,7 @@ export class FreshFight {
     if (!this.#buttons.delete(event.button)) { return; }
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (event.button === 0) {
-      this.#basicHeld = false;
-    } else if (this.#charging) {
-      this.#charging = false;
-      this.#send("release");
-    }
+    this.#send(event.button === 0 ? "basic-up" : "release");
   }
 
   #typing(event: KeyboardEvent): boolean {
@@ -189,21 +205,23 @@ export class FreshFight {
   }
 
   #keyDown(event: KeyboardEvent): void {
-    if (this.#view === null || this.#deps.blocked() || this.#typing(event) || event.ctrlKey || event.altKey || event.metaKey) { return; }
+    if (!this.#fighting() || this.#typing(event) || event.ctrlKey || event.altKey || event.metaKey) { return; }
     const slot = SLOT_KEYS.indexOf(event.code as typeof SLOT_KEYS[number]);
     const roll = event.code === "ShiftLeft" || event.code === "ShiftRight";
-    if (slot < 0 && !roll && !SWALLOWED.has(event.code)) { return; }
+    const weapon = Number(WEAPON_KEY.exec(event.code)?.[1] ?? 0) - 1;
+    if (slot < 0 && !roll && !(weapon >= 0 && weapon < this.#deps.weapons().length)) { return; }
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.repeat) { return; }
     if (roll) {
       this.#deps.roll();
-    } else if (slot >= 0) {
-      if (this.#view.slots[slot]?.placed) {
-        this.#placing = slot;
-      } else {
-        this.#send(SLOT_INPUTS[slot]!);
-      }
+    } else if (slot < 0) {
+      this.equip(weapon);
+    } else if (this.#view?.slots[slot]?.placed) {
+      this.#placing = slot;
+      this.#send({ place: slot });
+    } else if (this.#view?.slots[slot]) {
+      this.#send({ ability: slot });
     }
   }
 
@@ -214,20 +232,19 @@ export class FreshFight {
     event.stopImmediatePropagation();
     if (this.#placing === slot) {
       this.#placing = null;
-      this.#send(SLOT_INPUTS[slot]!);
+      this.#send({ ability: slot });
     }
   }
 
-  /** Drops everything held without striking: focus or pointer lock was lost, or the fight ended. */
+  /** Lets go of everything held without striking: focus or pointer lock was lost, or the fight ended. */
   #letGo(): void {
-    this.#basicHeld = false;
+    const basic = this.#buttons.has(0);
+    const held = this.#buttons.has(2) || this.#placing !== null;
     this.#placing = null;
     this.#buttons.clear();
-    if (this.#charging) {
-      this.#charging = false;
-      const aim = this.#aim();
-      this.#deps.send({ kind: "fight", input: "cancel", yaw: aim?.[0] ?? 0, pitch: aim?.[1] ?? 0 });
-    }
+    if (basic) { this.#send("basic-up"); }
+    // The charge and a held ring are dropped, never loosed.
+    if (held) { this.#send("cancel"); }
   }
 
   #screen(x: number, y: number, z: number): { left: number; top: number; shown: boolean } {
@@ -240,6 +257,9 @@ export class FreshFight {
     const open = view.opening > 0;
     const [bar] = view.bar;
     this.#note.textContent = view.slots.length === 0 ? "This class has no kit under the new rules yet: its weapon's moves work." : "";
+    const weapons = this.#deps.weapons();
+    const name = weapons[view.weapon]?.name ?? "";
+    this.#weapon.textContent = name ? `${name.charAt(0).toUpperCase()}${name.slice(1)} · 1–${weapons.length} change weapon` : "";
     this.#slots.forEach((element, index) => {
       const slot = view.slots[index];
       element.hidden = slot === undefined;
@@ -247,11 +267,12 @@ export class FreshFight {
       const empowered = open && slot.empoweredName !== null;
       const short = bar < slot.cost;
       element.dataset.state = slot.cooldown > 0 ? "cooldown" : short ? "short" : empowered ? "empowered" : "ready";
-      element.toggleAttribute("data-placing", this.#placing === index);
+      element.toggleAttribute("data-placing", view.ring === index);
       element.children[1]!.textContent = (empowered ? slot.empoweredName : slot.name) ?? `Ability ${slot.ability}`;
       element.children[2]!.textContent = slot.cooldown > 0 ? `${(slot.cooldown / TICK_HZ).toFixed(1)} s` : `${slot.cost}`;
     });
-    // The charge: how far the hold is toward the weapon's last tier.
+    // The charge: how far the hold is toward the weapon's last tier. A tier is a hold, whether it looses an ability or
+    // is the weapon's own blow.
     const full = view.tiers.at(-1)?.hold ?? 0;
     this.#chargeBar.hidden = view.charge === 0 || full === 0;
     if (!this.#chargeBar.hidden) {
@@ -259,9 +280,10 @@ export class FreshFight {
       this.#chargeBar.dataset.tier = String(reached);
       (this.#chargeBar.firstElementChild as HTMLElement).style.width = `${Math.min(100, (view.charge / full) * 100)}%`;
     }
-    const engaged = this.#engaged();
+    const engaged = this.#fighting() && document.pointerLockElement === this.#deps.canvas;
     const aim = engaged ? this.#aim() : null;
-    const code = this.#placing !== null ? 4 + this.#placing : this.#charging ? 1 : 0;
+    // What the zone holds decides what is previewed: its ring, its charge, else the basic attack.
+    const code = view.ring !== null ? AIM_CODE.slot + view.ring : view.charge > 0 ? AIM_CODE.hold : AIM_CODE.basic;
     const preview = aim ? this.#host?.fightAim(this.#player, code, aim[0], aim[1]) ?? null : null;
     // The unit a helped aim picks: a ring at its middle.
     const units = this.#projection?.units;
@@ -274,7 +296,7 @@ export class FreshFight {
       this.#pick.hidden = !at.shown;
     }
     // A placed slot's ring on the ground, as wide on screen as its radius looks from here.
-    const ground = this.#placing !== null ? preview?.ground ?? null : null;
+    const ground = view.ring !== null ? preview?.ground ?? null : null;
     this.#ring.hidden = ground === null;
     if (ground) {
       const [x, y, z] = ground;

@@ -1,0 +1,13 @@
+{
+  "description": "The fighters' stances and motions (content/fight/README.md). The shape is read by crates/sim-fight/src/source.rs; `cargo run -p mmorpg-core --example check-content` checks a file against it.",
+  "properties": {
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "Greyhaven fight-motions file",
+  "type": "object"
+}

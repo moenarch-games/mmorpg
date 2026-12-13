@@ -4,6 +4,7 @@ import { SandboxPanel } from "./world/sandbox-panel";
 import { FeelPanelView } from "./world/feel-panel";
 import { SandboxTimeline } from "./world/sandbox-timeline";
 import type { SandboxTemplate } from "./world/sandbox";
+import type { FightWeapon } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
 import stagePieces from "../../content/ui/character-stage.json";
 import { onlineCharacterId } from "./world/online-character-identity";
 import { enableFrameProfile, profileBegin, profileEnd, profiling } from "./world/frame-profile";
@@ -1066,10 +1067,13 @@ const feelPanel = import.meta.env.DEV || new URLSearchParams(location.search).ha
   : null;
 /** The fresh fighting rules' controls (#1897), made with the first world frame, once the camera exists. */
 let freshFight: FreshFight | null = null;
+/** The fight weapons in index order (#1904), read from the rules once. */
+let fightWeaponList: readonly FightWeapon[] | null = null;
+const fightWeapons = () => (fightWeaponList ??= wasm.fightWeapons().weapons);
 // The combat sandbox's spawn panel (#1783): shown while the viewer stands in a page-hosted sandbox.
 const sandboxPanel = new SandboxPanel(document.body, () => JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[], (control) => {
   session.active?.world.source.sendCommand({ kind: "training", control });
-}, () => sandboxTimeline.close());
+}, () => sandboxTimeline.close(), { weapons: fightWeapons, equip: (weapon) => freshFight?.equip(weapon) });
 // The HUD pieces under the top bar clear it when its toolbar wraps (#1849).
 publishTopbarEdge(document);
 // Every sandbox fight is recorded and plays back here (#1784): its timeline, speed, steps and free camera.
@@ -1112,17 +1116,18 @@ function frame(now: number) {
       trainingPanel.update(activeWorld.source.latestProjection());
       if (gameMenu.open) { showResetCooldown(); }
       const projection = activeWorld.source.latestProjection();
-// The first fight of a visit to the player's own sandbox plays by the fresh fighting rules (#1896).
-      sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog,
-        session.active?.kind !== "scenario");
       // The fresh rules' controls and bar (#1897), while the live fight plays by them: never during a playback.
       freshFight ??= new FreshFight({
         canvas, camera,
         send: (command) => worldView.queueIntent(() => command),
         roll: input.roll,
         blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen,
+        weapons: fightWeapons,
       });
-      freshFight.update(sandboxTimeline.playback ? null : activeWorld.source.sandbox?.() ?? null, projection, performance.now() / 1000);
+      freshFight.update(sandboxTimeline.playback ? null : activeWorld.source.sandbox?.() ?? null, projection);
+      // The first fight of a visit to the player's own sandbox plays by the fresh fighting rules (#1896).
+      sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog,
+        session.active?.kind !== "scenario", freshFight.view);
       sandboxTimeline.update(projection, activeWorld.source, wasm.sandboxZoneId());
       // The hitbox debug overlay (#1311) and the sandbox's stick figures (#1783): the local zone's own hit geometry.
       worldView.setHitMarks(sandboxPanel.hitMarks);

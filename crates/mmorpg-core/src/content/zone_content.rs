@@ -2204,12 +2204,8 @@ impl ZoneContent {
         }
         // The fresh fighting rules (#1896) bind a zone that plays by them; others keep theirs.
         if let Some(rules) = self.fight_rules {
-            hash.bytes(b"mmorpg.zone-content/fight-rules-v1");
-            let words = rules.words();
-            hash.len(words.len());
-            for word in words {
-                hash.u64(word);
-            }
+            hash.bytes(b"mmorpg.zone-content/fight-rules-v2");
+            hash.u64(rules.fingerprint());
         }
         hash.finish()
     }

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "note": "Two-handed sword (owner review 2026-12-12): both hands on one long blade. The slowest and hardest-hitting: every cut is wide, carves through a whole group and takes a long wind-up. Two level sweeps, then a crushing overhead; a long charge while running forward; a plunge in the air; a held charge is the widest cut, a full charge two whole turns.",
+  "gear": { "kind": "blade", "length_cm": 145, "thickness_cm": 12, "butt_cm": 28, "two_handed": true, "off_grip_cm": -18 },
+  "chain": [
+    { "motion": "greatsword-sweep-1", "strike": { "damage_percent": 150, "cleave": 5, "reaction": "stagger" }, "recovery_ms": 480 },
+    { "motion": "greatsword-sweep-2", "strike": { "damage_percent": 150, "cleave": 5, "reaction": "stagger" }, "recovery_ms": 480 },
+    { "motion": "greatsword-crush", "strike": { "damage_percent": 240, "cleave": 4, "reaction": "knockback", "throw_cm": 250 }, "recovery_ms": 680, "opens": true }
+  ],
+  "slots": [
+    { "note": "What this weapon changes in its class's slots, in slot order. It carries no shield, so the bash is this weapon's own blow; the second slot's strike is this weapon's finisher.", "ability": "pommel-strike", "empowered": "pommel-smash", "motion": "greatsword-pommel" },
+    { "motion": "greatsword-crush" }
+  ],
+  "running": { "motion": "greatsword-charge", "strike": { "damage_percent": 180, "cleave": 3, "reaction": "knockback", "throw_cm": 250 }, "recovery_ms": 520 },
+  "airborne": { "motion": "greatsword-plunge", "strike": { "damage_percent": 200, "cleave": 4, "reaction": "stagger" }, "recovery_ms": 480 },
+  "charged": [
+    { "hold_ms": 300, "motion": "greatsword-heavy", "strike": { "damage_percent": 260, "cleave": 6, "reaction": "knockback", "throw_cm": 300 }, "recovery_ms": 600, "opens": true },
+    { "hold_ms": 900, "motion": "greatsword-whirl", "strike": { "damage_percent": 170, "cleave": 6, "reaction": "knockback", "throw_cm": 300 }, "recovery_ms": 820, "opens": true }
+  ]
+}

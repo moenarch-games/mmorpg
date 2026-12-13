@@ -3625,6 +3625,7 @@ dependencies = [
  "serde_json",
  "serde_path_to_error",
  "sim-combat",
+ "sim-fight",
  "sim-foundation",
  "sim-movement",
  "strum",
@@ -6781,6 +6782,15 @@ version = "0.1.0"
 dependencies = [
  "sim-foundation",
  "strum",
+]
+
+[[package]]
+name = "sim-fight"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

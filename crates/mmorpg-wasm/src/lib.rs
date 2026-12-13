@@ -37,6 +37,7 @@ pub mod client_model;
 pub mod constants;
 #[cfg(feature = "dev-content")]
 pub mod dev_content;
+pub mod fight;
 pub mod front_end;
 pub mod garments;
 pub mod hitboxes;
@@ -796,11 +797,24 @@ impl LocalZone {
         self.host.set_sandbox_fight(fight).map_err(js_error)
     }
 
-    /// A fighter's own view of the fresh fighting rules (#1896) as JSON: `{ranged, chain, charge,
-    /// tiers: [{hold, ability, name}], opening, openingTotal, bar: [value, max], slots:
-    /// [{ability, name, empowered, empoweredName, cost, cooldown, cooldownTotal, placed}]}`,
-    /// ticks and class-bar points; undefined outside a fight that plays by them. The local host
-    /// reads it from the zone for now; it joins the player projection at the switch.
+    /// The zone's fresh fighters this tick (#1904), in metres: each one's skeleton capsules,
+    /// hands, weapon line or lines, shield disc and the lines its limb swept during this tick's
+    /// cut. All the page draws a fresh fighter from; undefined outside a fight that plays by
+    /// the fresh rules.
+    #[wasm_bindgen(js_name = fightSkeletons)]
+    pub fn fight_skeletons(&self) -> Result<Option<tsify::Ts<fight::FightSkeletons>>, JsError> {
+        Ok(fight::skeletons(self.host.zone())
+            .map(|skeletons| skeletons.into_ts())
+            .transpose()?)
+    }
+
+    /// A fighter's own view of the fresh fighting rules (#1896) as JSON: `{weapon, ranged, chain,
+    /// charge, tiers: [{hold, ability, name}], opening, openingTotal, bar: [value, max], ring,
+    /// slots: [{ability, name, empowered, empoweredName, cost, cooldown, cooldownTotal,
+    /// placed}]}`, ticks and class-bar points; `weapon` is the fight weapon in hand by its index
+    /// among `fightWeapons()`, `ring` the placed slot whose ring is held or null, and a tier of a
+    /// weapon's own blow has a null `ability`. Undefined outside a fight that plays by them. The
+    /// local host reads it from the zone for now; it joins the player projection at the switch.
     #[wasm_bindgen(js_name = fightView)]
     pub fn fight_view(&self, player: u32) -> Option<String> {
         let view = self.host.zone().fight_view(player)?;
@@ -809,13 +823,16 @@ impl LocalZone {
         };
         Some(
             serde_json::json!({
+                "weapon": view.weapon,
+                "ring": view.ring,
                 "ranged": view.ranged,
                 "chain": view.chain,
                 "charge": view.charge,
                 "tiers": view.tiers.iter().map(|&(hold, ability)| serde_json::json!({
                     "hold": hold,
-                    "ability": ability.get(),
-                    "name": name(ability),
+                    // A weapon's own blow names no ability (#1904).
+                    "ability": ability.map(mmorpg_core::AbilityId::get),
+                    "name": ability.and_then(name),
                 })).collect::<Vec<_>>(),
                 "opening": view.opening,
                 "openingTotal": view.opening_total,
@@ -854,7 +871,8 @@ impl LocalZone {
         Some(vec![i32::from(aim.yaw), i32::from(aim.pitch)])
     }
 
-    /// What fighting input `input` (its wire code: 0 basic, 1 hold, 4–7 the slots) would aim
+    /// What fighting input `input` (its wire code, `mmorpg_core::FightInput::code`: 0 basic, 1
+    /// hold, 4–7 a slot's use, 9–12 a placed slot's press) would aim
     /// at along `yaw` and `pitch` right now, by the zone's own aim rules (#1896), as JSON:
     /// `{unit: {kind, id} | null, ground: [x, y, z] | null, radius}`: the unit a helped aim
     /// picks, and for a placed slot the ground point (units) with its effect's radius.
@@ -1033,6 +1051,14 @@ impl SandboxReplay {
         Ok(hitboxes::view(self.replay.zone()).into_ts()?)
     }
 
+    /// The fresh fighters at the tick it stands at (#1904), as [`LocalZone::fight_skeletons`].
+    #[wasm_bindgen(js_name = fightSkeletons)]
+    pub fn fight_skeletons(&self) -> Result<Option<tsify::Ts<fight::FightSkeletons>>, JsError> {
+        Ok(fight::skeletons(self.replay.zone())
+            .map(|skeletons| skeletons.into_ts())
+            .transpose()?)
+    }
+
     /// Why the zone decided what it did at `tick` about `units` (JSON `["player:1", …]`, all
     /// for `[]`), #1785: replays to the tick before and runs `tick` with the zone's decision
     /// log on, leaving the replay at `tick`. JSON `{tick, decisions: [{source, target, kind,
@@ -1091,6 +1117,14 @@ pub fn sandbox_templates() -> String {
         .map(|(id, name, levels)| serde_json::json!({ "id": id.get(), "name": name, "levels": levels }))
         .collect();
     serde_json::Value::Array(templates).to_string()
+}
+
+/// The fight weapons of the fresh rules in index order (#1904): `{weapons: [{name, kind, dual,
+/// ranged}]}`. A fighting input's `equip`, a fighter's view and a skeleton name a weapon by its
+/// place here.
+#[wasm_bindgen(js_name = fightWeapons)]
+pub fn fight_weapons() -> Result<tsify::Ts<fight::FightWeapons>, JsError> {
+    Ok(fight::weapons().into_ts()?)
 }
 
 /// The combat sandbox's zone ID (#1783).

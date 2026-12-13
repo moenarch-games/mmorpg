@@ -129,8 +129,8 @@ pub(crate) struct PlayerState {
     pub(crate) swing: Option<crate::Swing>,
     /// The basic strike's chain and pending strike (#885); canonical.
     pub(crate) melee: crate::MeleeState,
-    /// The fighter's pacing under the fresh rules (#1896): recoveries, the ranged chain, a held
-    /// charge and the opening. Quiet outside them.
+    /// The fighter's whole state under the fresh rules (#1904): its `sim_fight::Fighter`, where
+    /// it looks and the fight weapon in hand; canonical. Quiet outside them.
     pub(crate) fight: crate::FightState,
     /// The destructible piece the player is repairing (#305).
     pub(crate) repairing: Option<crate::PieceId>,
@@ -439,6 +439,15 @@ pub struct ZoneTickWork {
     pub tails_advanced: usize,
     /// Bodies a sword strike threw along its cut (#1802): at most one per body it carved through.
     pub cleave_throws: usize,
+    /// Fighters the fresh fight rules ticked (#1904): each player of a zone that plays by them
+    /// once, none elsewhere.
+    pub fight_fighters_ticked: usize,
+    /// Samples of a cutting limb's lines the fresh fight rules' cuts took (#1904): at most
+    /// `sim_fight::SWEEP_STEPS` per cutting fighter.
+    pub fight_sweep_samples: usize,
+    /// Bodies placed near a cutting fighter for those samples to be tested against (#1904):
+    /// each attackable unit in reach once per cutting fighter.
+    pub fight_cut_bodies: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }
@@ -473,9 +482,11 @@ pub struct ZoneSimulation {
     /// Only a client-owned range sets this. Runtime setup, never canonical.
     pub(crate) practice_only: bool,
     pub(crate) resolving_ability: Option<(EntityRef, crate::AbilityId)>,
-    /// The basic strike whose blade is landing its blows right now (#1896): a hit under the
-    /// fresh rules reads whether it is a finisher. Transient like `resolving_ability`.
-    pub(crate) resolving_strike: Option<crate::StrikeVariant>,
+    /// Under the fresh rules (#1904): what each fighter's tick left for this tick's movement and
+    /// for its views, and the use of a move whose hits are landing right now. Transient like
+    /// `resolving_ability`, never canonical.
+    pub(crate) fight_frames: crate::fight::FightFrames,
+    pub(crate) fight_credit: Option<crate::fight::FightCredit>,
     pub(crate) next_projectile: u32,
     /// Forced moves in progress and the immunity after them (#287).
     pub(crate) forced: BTreeMap<EntityRef, crate::ForcedState>,
@@ -712,7 +723,8 @@ impl ZoneSimulation {
             projectiles: BTreeMap::new(),
             practice_only,
             resolving_ability: None,
-            resolving_strike: None,
+            fight_frames: crate::fight::FightFrames::new(),
+            fight_credit: None,
             next_projectile: 1,
             forced: BTreeMap::new(),
             reactions: BTreeMap::new(),
@@ -1002,6 +1014,25 @@ impl ZoneSimulation {
         let tracks_holds = self.action_graph.tracks_holds();
         // A stagger or a fall (#1627) drops a jump or roll pressed meanwhile.
         let held = self.held(EntityRef::Player(player_id));
+        // Under the fresh fighting rules (#1904) the fighter alone decides what a press begins:
+        // every command of the earlier combat is refused, so no other path starts beside it.
+        let fresh = self.content.fight_rules();
+        let earlier_combat = fresh.is_some()
+            && match command {
+                ZoneCommand::Swing { .. }
+                | ZoneCommand::DirectedStrike { .. }
+                | ZoneCommand::Guard { .. }
+                | ZoneCommand::UseAbility { .. }
+                | ZoneCommand::ReleaseAbility { .. }
+                | ZoneCommand::CancelCast => true,
+                // No enemy is selected (Atlas 5.2.i1896-2).
+                ZoneCommand::SelectTarget(Some(target)) => match target {
+                    EntityRef::Creature(_) => true,
+                    EntityRef::Player(other) => self.players_are_hostile(player_id, other),
+                    EntityRef::Npc(_) | EntityRef::Minion(_) => false,
+                },
+                _ => false,
+            };
         let player = self
             .players
             .get_mut(&player_id)
@@ -1029,6 +1060,8 @@ impl ZoneSimulation {
         // Validate completely before mutating: a malformed command changes nothing.
         let alive = player.is_alive();
         let intent = match command {
+            // Well formed, so it consumes its sequence; the next tick tells the player.
+            _ if earlier_combat => Some(PlayerIntent::Notice(crate::ErrorCode::NotReady)),
             ZoneCommand::Training(control) => Some(PlayerIntent::Training(control)),
             ZoneCommand::Move {
                 forward,
@@ -1040,7 +1073,11 @@ impl ZoneSimulation {
                 if alive {
                     player.forward = forward;
                     player.strafe = strafe;
-                    player.facing = facing;
+                    match fresh {
+                        // A fresh fighter looks there; its body turns as its fighter allows.
+                        Some(_) => player.fight_look(facing),
+                        None => player.facing = facing,
+                    }
                 }
                 None
             }
@@ -1078,9 +1115,18 @@ impl ZoneSimulation {
             ZoneCommand::SelectTarget(target) => Some(PlayerIntent::SelectTarget(target)),
             ZoneCommand::Swing { facing, aim } => Some(PlayerIntent::Swing { facing, aim }),
             ZoneCommand::Fight { input, aim } => {
-                if matches!(input, crate::FightInput::Ability(slot) if usize::from(slot) >= crate::FIGHT_SLOTS)
-                {
+                if !input.is_valid() {
                     return Err(ZoneError::new("a fight names an ability slot of the kit"));
+                }
+                if let (crate::FightInput::Equip(weapon), Some(rules)) = (input, fresh)
+                    && rules.kit(weapon, None).is_none()
+                {
+                    return Err(ZoneError::new("a fight names a weapon of the rules"));
+                }
+                // The aim is where the fighter looks from this command on, as a movement
+                // command's facing is; the press itself waits for the fighter's tick.
+                if alive && fresh.is_some() {
+                    player.fight.aim = Some(aim);
                 }
                 Some(PlayerIntent::Fight { input, aim })
             }
@@ -1203,7 +1249,10 @@ impl ZoneSimulation {
     ///    the tick has room (#1112);
     /// 1. every player's pending intents, in `(player id, sequence)` order,
     ///    including class choices and ability use (instant abilities resolve
-    ///    here, casts and channels start here); then the courtyard sparring partner drops
+    ///    here, casts and channels start here); then, in a zone that plays by the fresh
+    ///    fighting rules (#1904), each fighter's tick in player order: its presses, its
+    ///    steering for this tick's movement, and what its moves loose and cut
+    ///    (`crate::fight`); then the courtyard sparring partner drops
     ///    recruits whose lesson is done or who left its exercise ground (#1584);
     /// 2. creature AI decisions in creature-ID order (aggro, assist, chase,
     ///    wander, leash, evade and creature ability casts), which set
@@ -1256,6 +1305,9 @@ impl ZoneSimulation {
         // Zone payouts that did not fit an earlier tick come first (#1112).
         self.pay_deferred_rewards()?;
         self.consume_intents()?;
+        // Under the fresh rules (#1904) each fighter ticks on the commands just taken in: its
+        // steering scales this tick's movement and its cut strikes before the bodies move.
+        self.advance_fight(now)?;
         // The courtyard partner lets go of recruits whose lesson is over or elsewhere (#1584).
         self.release_sparring();
         self.decide_creatures()?;
@@ -1331,8 +1383,6 @@ impl ZoneSimulation {
 
     /// Combat tick shared by the authoritative simulation and the practice range.
     pub(crate) fn advance_player_combat(&mut self, now: u64) -> Result<(), ZoneError> {
-        // The fresh rules' pacing (#1896) runs down before anything resolves this tick.
-        self.advance_fight();
         self.advance_casts(now)?;
         // Timed swings clash, parry and sweep before projectiles fly (#679).
         self.advance_swings(now)?;
@@ -1381,6 +1431,8 @@ impl ZoneSimulation {
             // Setting velocities never moves bodies, so every grounded probe in
             // this pass observes the same pre-step positions regardless of order.
             let alive = state.is_alive();
+            // Under the fresh rules (#1904) the fighter's steering scales this walk.
+            let fight = self.fight_walk(player_id, state);
             // A fall (#1627) holds the body as a stun does until it is up; a stagger only its
             // actions: no roll or jump, but the legs stay free.
             let hold = self.hold(EntityRef::Player(player_id));
@@ -1432,8 +1484,17 @@ impl ZoneSimulation {
                     && grounded
                     && !state.traversal.holds()
                     && !carrying;
-                let yaw = movement_yaw(state)
-                    .unwrap_or_else(|| state.facing.wrapping_add(2 * YAW_QUARTER_TURN));
+                let yaw = match fight {
+                    // A fresh fighter rolls the way its keys point from where it looks, and
+                    // without keys ahead.
+                    Some(steer) => walk::move_yaw(walk::Intent {
+                        yaw: steer.look,
+                        ..walk_intent(state)
+                    })
+                    .unwrap_or(steer.look),
+                    None => movement_yaw(state)
+                        .unwrap_or_else(|| state.facing.wrapping_add(2 * YAW_QUARTER_TURN)),
+                };
                 roll.start(can, yaw)
             } else {
                 crate::Roll::Ready
@@ -1571,7 +1632,11 @@ impl ZoneSimulation {
                         lunge
                     }
                     None => {
-                        let free = movement_velocity(state, self.content.movement_feel().speeds())?;
+                        let speeds = self.content.movement_feel().speeds();
+                        let free = match fight {
+                            Some(steer) => fight_velocity(state, steer.look, speeds)?,
+                            None => movement_velocity(state, speeds)?,
+                        };
                         let mut percent = crate::aura::movement_percent(&state.auras, surface);
                         // A fall (#1627) holds the body until it is up, as a stun does.
                         if hold.is_some_and(|hold| hold.movement) {
@@ -1588,24 +1653,49 @@ impl ZoneSimulation {
                         if swim_depth.is_some() {
                             percent = percent * crate::water::SWIM_SPEED_PERCENT / 100;
                         }
-                        let target = crate::aura::scale_velocity([free.x, free.z], percent);
+                        let mut target = crate::aura::scale_velocity([free.x, free.z], percent);
+                        // The share of the run a fresh fighter's move leaves it (#1904).
+                        if let Some(steer) = fight {
+                            target = target.map(|axis| scaled_share(axis, steer.share));
+                        }
                         // The drive eases toward the intent (#1763); a root, stun or fall
                         // stops it dead, and a swimmer's water carries it like ground.
+                        let carried_on = supported || swim_depth.is_some();
                         drive = if percent == 0 {
                             [0, 0]
                         } else if state.traversal.holds() {
                             // Off a face or out of a mantle the walk goes on at once.
                             target
                         } else {
-                            sim_movement::feel::drive(
+                            let eased = sim_movement::feel::drive(
                                 self.content.movement_feel(),
                                 RUN_SPEED_SUBUNITS_PER_TICK,
                                 state.footing.drive,
                                 target,
-                                supported || swim_depth.is_some(),
-                            )
+                                carried_on,
+                            );
+                            match fight {
+                                // In the air a fresh fighter steers only by the share its
+                                // rules leave.
+                                Some(steer) if !carried_on => {
+                                    let before = state.footing.drive;
+                                    [0, 1].map(|axis| {
+                                        before[axis]
+                                            + scaled_share(eased[axis] - before[axis], steer.air)
+                                    })
+                                }
+                                _ => eased,
+                            }
                         };
-                        drive
+                        // A motion's step carries a fresh fighter along its facing, over the
+                        // walk; it is no part of the drive the walk keeps.
+                        match fight {
+                            Some(steer) if percent != 0 => [
+                                drive[0].saturating_add(steer.step[0]),
+                                drive[1].saturating_add(steer.step[1]),
+                            ],
+                            _ => drive,
+                        }
                     }
                 };
                 // The running action phases' authored movement (#413), a lunge's strike
@@ -2080,6 +2170,32 @@ fn movement_velocity(state: &PlayerState, speeds: walk::Speeds) -> Result<Vec3i,
     let [x, z] = walk::walk_velocity(walk_intent(state), speeds)
         .ok_or_else(|| ZoneError::new("movement velocity overflow"))?;
     Ok(Vec3i::new(x, 0, z))
+}
+
+/// A fresh fighter's target velocity (#1904): its keys measured from where it looks, `look`,
+/// and every way at the run speed, since its fighter slows backing off itself.
+fn fight_velocity(
+    state: &PlayerState,
+    look: u16,
+    speeds: walk::Speeds,
+) -> Result<Vec3i, ZoneError> {
+    let intent = walk::Intent {
+        yaw: look,
+        ..walk_intent(state)
+    };
+    let speeds = walk::Speeds {
+        backward: speeds.forward,
+        strafe: speeds.forward,
+        ..speeds
+    };
+    let [x, z] = walk::walk_velocity(intent, speeds)
+        .ok_or_else(|| ZoneError::new("movement velocity overflow"))?;
+    Ok(Vec3i::new(x, 0, z))
+}
+
+/// `value` by a share in thousandths.
+fn scaled_share(value: i32, thousandths: i32) -> i32 {
+    i32::try_from(i64::from(value) * i64::from(thousandths) / 1_000).unwrap_or(value)
 }
 
 /// The drive a roll or lunge leaves the walk (#1763): its velocity cut to the run speed while

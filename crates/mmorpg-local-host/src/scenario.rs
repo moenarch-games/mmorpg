@@ -575,6 +575,7 @@ impl Scenario {
                     }],
                     partner: None,
                     fresh: false,
+                    weapon: None,
                 })
             }
             Self::SandboxSpar => Some(Fight {
@@ -589,6 +590,7 @@ impl Scenario {
                     bearing: 0,
                 }),
                 fresh: false,
+                weapon: None,
             }),
             // Wolves ahead, bandits to the right, a brute to the left: the fresh rules' first fight.
             Self::FreshWarden | Self::FreshRanger | Self::FreshArcanist => {
@@ -613,6 +615,10 @@ impl Scenario {
                     ],
                     partner: None,
                     fresh: true,
+                    // The Warden's sword and the Ranger's bow are their main hands'; the
+                    // Arcanist's staff would be the long melee staff, so its fight names the
+                    // wand (#1904).
+                    weapon: (self == Self::FreshArcanist).then(|| "wand".to_owned()),
                 })
             }
             _ => None,

@@ -1,4 +1,4 @@
-import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
@@ -25,6 +25,8 @@ export type ScenarioZoneHandle = {
   canonicalDigest?(): string;
   /** The zone's hit geometry for the hitbox debug overlay (#1311). */
   hitboxDebug?(): HitboxView;
+  /** The zone's fresh fighters this tick (#1904); undefined outside a fight that plays by the fresh rules. */
+  fightSkeletons?(): FightSkeletons | undefined;
   /** The combat sandbox's fight as JSON (#1783). */
   sandboxFight?(): string;
   setSandboxFight?(fight: string): void;
@@ -296,6 +298,16 @@ export class ScenarioSource implements WorldSource {
     if (this.#playback) return this.#playback.hitboxDebug();
     if (this.#scrub !== null) return null;
     return this.#zone?.hitboxDebug?.() ?? null;
+  }
+
+  /**
+   * The zone's fresh fighters at the tick the view shows (#1904): a played-back fight's, the live zone's, or none while
+   * scrubbed back through recorded frames, which keep no skeleton.
+   */
+  fightSkeletons(): readonly FightSkeleton[] | null {
+    if (this.#playback) return this.#playback.fightSkeletons();
+    if (this.#scrub !== null) return null;
+    return this.#zone?.fightSkeletons?.()?.fighters ?? null;
   }
 
   /** The combat sandbox's fight in this scenario's zone (#1783). */
