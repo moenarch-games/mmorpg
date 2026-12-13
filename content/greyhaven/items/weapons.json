@@ -23,6 +23,6 @@
     "Worn Staff": {"id": 65, "weapon": "staff", "fight": "staff", "value": 8, "starter": ["druid"]},
     "Worn Wand": {"id": 67, "weapon": "staff", "fight": "wand", "value": 8, "starter": ["arcanist", "necromancer"], "note": "The casters' starter (#1908). The earlier rules have no wand family and read it as a staff, as the Apprentice Wand."},
     "Worn Daggers": {"id": 68, "weapon": "dagger", "fight": "daggers", "pair": true, "value": 8, "starter": ["rogue"], "note": "The Rogue's starter (#1908): a dagger in each hand as one item. The earlier rules read it as a dagger."},
-    "Worn Hand Axes": {"id": 69, "weapon": "sword", "fight": "axes", "pair": true, "value": 8, "note": "An axe in each hand as one item (#1908); no class starts with it. The earlier rules have no axe family and read it as a sword."}
+    "Worn Hand Axes": {"id": 69, "weapon": "mace", "fight": "axes", "pair": true, "value": 8, "note": "An axe in each hand as one item (#1908); no class starts with it. The earlier rules read it by their family of maces, axes and hammers."}
   }
 }
