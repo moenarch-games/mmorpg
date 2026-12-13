@@ -4,17 +4,18 @@
 
 ## Fresh fighting controls (#1896)
 
-Canonical decisions: Atlas `5.2.i1896` to `5.2.i1896-12`. Status: step 1 ([#1897](https://github.com/moenarch-games/mmorpg/issues/1897)) is implemented in the browser's combat sandbox for the Warden with a sword, the Ranger with a bow and the Arcanist with a staff, test-checked and not yet playtested. Enter the sandbox from the Outpost training yard: its first fight plays by the new rules, and the panel's **New fighting rules** box turns them off and on. The tables are data, [content/fight](../content/fight/README.md). Not in step 1: the other four classes' kits (their weapons' basic moves work), block, the selected-ally override and sticky ally aim, the native client, and the keys' rebinding (the sandbox uses the defaults below).
+Canonical decisions: Atlas `5.2.i1896` to `5.2.i1896-12`. Status: the fighter on its one skeleton ([#1904](https://github.com/moenarch-games/mmorpg/issues/1904), after step 1 [#1897](https://github.com/moenarch-games/mmorpg/issues/1897)) is implemented in the browser's combat sandbox: seven fight weapons (the panel's **Weapon** picker or the number keys) and the Warden's, Ranger's and Arcanist's class slots, checked by tests and a scripted run in a real browser, not yet playtested. The page draws such a fighter only from the zone's skeleton (its capsules, the weapon on the line it strikes with, the path its cut swept), sends only the edges of the inputs below, and sends none of the earlier fighting commands. Enter the sandbox from the Outpost training yard: its first fight plays by the new rules, and the panel's **New fighting rules** box turns them off and on. The tables are data, [content/fight](../content/fight/README.md). Not yet: the other four classes' kits (their weapons' moves work), block, the selected-ally override and sticky ally aim, the native client, touch and gamepad, and the keys' rebinding (the sandbox uses the defaults below).
 
 The shoulder camera and its centred reticle stay as they are. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
 
 | Input (default, rebindable) | Action |
 | --- | --- |
-| Left mouse | The weapon's basic chain; its last hit is a finisher. Attacking while running forward, backing off or in the air gives a different move. |
+| Left mouse | The weapon's basic chain; held, it keeps chaining; its last hit is a finisher. Attacking while running forward, backing off or in the air gives a different move. |
 | Right mouse | Hold to charge the weapon's charged move, release to strike. Cancels a ground placement being held. Later: block with a shield. |
 | Shift | Dodge roll, the only defence in the first step. |
 | Space | Jump. |
 | R, F, E, Q | The four class abilities, chosen from the class pool. Usable mid-chain. |
+| 1 to 7 (sandbox) | Take a fight weapon in hand: axes, bow, daggers, two-handed sword, staff, sword, wand. |
 | Escape | Game menu. |
 
 - **Aim help belongs to the move.** *Exact* lands where the reticle points. *Magnet* marks the enemy nearest the reticle, bends the shot a few degrees to meet it and leads its movement, then flies straight. *Sticky* picks within a wider cone and follows its unit; ally spells use it.
