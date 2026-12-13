@@ -6,6 +6,7 @@ import { decodeSnapshot } from "../src/replication";
 import { earlierFightCommand } from "../src/world/fresh-fight";
 import { FreshFighters } from "../src/world/fresh-fighters";
 import { sandboxHost, type SandboxTemplate } from "../src/world/sandbox";
+import { SandboxPlayback } from "../src/world/sandbox-playback";
 import { StickFigures } from "../src/world/stick-figures";
 import { freshFighterFrames } from "./support/work/fresh-fighters";
 import { playerView } from "./support/work/stick-figures";
@@ -209,6 +210,35 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       expect(drawer.root.visible).toBe(false);
     } finally {
       zone.free();
+    }
+  }, 60_000);
+
+  test("a played-back fresh fight gives the skeleton of the tick it shows", () => {
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    let json: string;
+    const player = zone.scenarioPlayer!;
+    try {
+      ticks(zone, 5);
+      const fight = fighting(zone, player, aimAhead(zone, player));
+      fight({ equip: 3 });
+      ticks(zone, 30);
+      json = sandboxHost(zone)!.recording()!;
+    } finally {
+      zone.free();
+    }
+    const playback = new SandboxPlayback(new wasm.SandboxReplay(json), json, () => 0);
+    try {
+      // Before the weapon was taken in hand the replayed fighter holds its sword; at the end the two-handed sword.
+      playback.seek(playback.start + 2);
+      playback.advance(0);
+      const early = playback.fightSkeletons()!.find((fighter) => fighter.player === player)!;
+      expect(early.parts.capsules).toHaveLength(10);
+      expect(early.weapon).toBe(5);
+      playback.seek(playback.end);
+      playback.advance(0);
+      expect(playback.fightSkeletons()!.find((fighter) => fighter.player === player)!.weapon).toBe(3);
+    } finally {
+      playback.dispose();
     }
   }, 60_000);
 
