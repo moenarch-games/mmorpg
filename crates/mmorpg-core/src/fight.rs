@@ -818,6 +818,7 @@ impl ZoneSimulation {
             iz: f32::from(player.forward.get()),
         };
         let mut events = Vec::new();
+        self.tick_work.fight_fighters_ticked += 1;
         let steer = player
             .fight
             .fighter
@@ -1041,12 +1042,21 @@ impl ZoneSimulation {
         let feet = crate::physics::to_units(in_units(stand.feet));
         #[allow(clippy::cast_possible_truncation)]
         let near = (CUT_NEAR_HEIGHTS * HEIGHT * UNITS) as i32 + CUT_NEAR_BODY_UNITS;
+        // The index answers by whole cells: only a body whose centre stands that near is placed.
+        let stands_near = |unit: EntityRef| {
+            self.world.body(body_id(unit)).is_some_and(|body| {
+                let at = body.position();
+                let (x, z) = (i64::from(at.x - feet[0]), i64::from(at.z - feet[2]));
+                x * x + z * z <= i64::from(near) * i64::from(near)
+            })
+        };
         let bodies: Vec<(EntityRef, Vec<Capsule>)> = self
             .interest
             .near(feet[0], feet[2], near)
             .into_iter()
             .filter(|&unit| {
                 unit != source
+                    && stands_near(unit)
                     && self.attackable_by_player(player_id, unit)
                     && !self.training_blocks(source, unit)
             })

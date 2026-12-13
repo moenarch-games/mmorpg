@@ -439,6 +439,9 @@ pub struct ZoneTickWork {
     pub tails_advanced: usize,
     /// Bodies a sword strike threw along its cut (#1802): at most one per body it carved through.
     pub cleave_throws: usize,
+    /// Fighters the fresh fight rules ticked (#1904): each player of a zone that plays by them
+    /// once, none elsewhere.
+    pub fight_fighters_ticked: usize,
     /// Samples of a cutting limb's lines the fresh fight rules' cuts took (#1904): at most
     /// `sim_fight::SWEEP_STEPS` per cutting fighter.
     pub fight_sweep_samples: usize,
