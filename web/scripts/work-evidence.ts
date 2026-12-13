@@ -1,6 +1,6 @@
 /**
  * Work evidence for the browser operations of `.performance/contract.json` (#1120): `world-frame`, `scenery-frame`,
- * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `paced-program-links`, `scene-matrix-frame`, `unit-held-items`, `stick-figure-frame`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-field-frame`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
+ * `static-batch-views`, `ambient-clips`, `sun-shadow-casters`, `entry-prebuild`, `paced-program-links`, `scene-matrix-frame`, `unit-held-items`, `stick-figure-frame`, `fresh-fighter-frame`, `unit-pose-frame`, `kit-rest-frames`, `ambient-skin-draws`, `grass-field-frame`, `projection-rules`, `page-frame`, `hud-texts`, `panel-views`, `walk-in-frame`, `scenery-decode` and `gpu-world-frame`. Each is measured by the same helper in `tests/support/work/` that its bun test
  * asserts through, at every scale point the contract declares, and written as `{ "operations": [...] }` to the path
  * given as the first argument; `scripts/operation-work.py` merges it with the Rust examples' samples. Counters only;
  * nothing is timed.
@@ -27,6 +27,7 @@ const { sceneMatrixFrames } = await import("../tests/support/work/scene-matrix-f
 const { heldItemFrames } = await import("../tests/support/work/unit-held-items");
 const { unitPoseFrames } = await import("../tests/support/work/unit-pose");
 const { stickFigureFrames } = await import("../tests/support/work/stick-figures");
+const { freshFighterFrames } = await import("../tests/support/work/fresh-fighters");
 const { kitRestFrames } = await import("../tests/support/work/kit-rest-frames");
 const { skinDraws } = await import("../tests/support/work/skin-draws");
 const { grassFieldFrames } = await import("../tests/support/work/grass-field");
@@ -101,6 +102,10 @@ const MEASUREMENTS: Record<string, Measure> = {
   "stick-figure-frame": (point) => {
     const { instances, items, measured } = stickFigureFrames(at(point, "players"), 12);
     return { largest_frame_instances: instances, largest_frame_item_boxes: items, warm_frame_items_measured: measured };
+  },
+  "fresh-fighter-frame": (point) => {
+    const { instances, ribbon, repeated } = freshFighterFrames(at(point, "fighters"), 24);
+    return { largest_frame_instances: instances, largest_frame_ribbon_pieces: ribbon, repeated_tick_ribbon_pieces: repeated };
   },
   "unit-pose-frame": (point) => {
     const { lookups, matrices, poses } = unitPoseFrames(at(point, "still"), at(point, "moving"), 12);
