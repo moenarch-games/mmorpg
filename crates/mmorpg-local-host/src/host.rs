@@ -186,6 +186,10 @@ struct SandboxSession {
     entry_drawn: bool,
     partner: Option<(PlayerId, Behaviour)>,
     partner_sequence: u32,
+    /// The bots of a fight by the fresh rules (#1906): the one that plays a sparring partner,
+    /// and the one that plays the trainee when the fight asks for it.
+    partner_bot: Option<mmorpg_fight_bot::Bot>,
+    trainee_bot: Option<mmorpg_fight_bot::Bot>,
     recorder: Option<Recorder>,
 }
 
@@ -819,8 +823,14 @@ impl LocalZoneHost {
             .and_then(|session| session.partner.map(|(partner, _)| partner))
     }
 
-    /// Admits the fight's partner into the sandbox zone, if it has one.
+    /// Admits the fight's partner into the sandbox zone, if it has one, and seats the fight's
+    /// bots (#1906): each starts its dice from the fight's seed, so a fight started again
+    /// starts them again.
     fn admit_partner(&mut self) -> Result<(), LocalZoneError> {
+        if let Some(session) = self.sandbox.as_mut() {
+            session.partner_bot = None;
+            session.trainee_bot = self.fight.trainee_bot(self.world_seed);
+        }
         let Some(partner) = self.fight.partner.clone() else {
             return Ok(());
         };
@@ -835,15 +845,44 @@ impl LocalZoneHost {
         self.zone
             .ready_sandbox_fighter(player_id)
             .map_err(LocalZoneError::Zone)?;
+        self.fight.arm_partner(&mut self.zone, player_id)?;
         self.last_sequences.insert(player_id, 0);
         if let Some(session) = self.sandbox.as_mut() {
             session.partner = Some((player_id, partner.behaviour));
             session.partner_sequence = 0;
+            session.partner_bot = self.fight.partner_bot(self.world_seed);
         }
         Ok(())
     }
 
-    /// The sparring partner's commands for the coming tick, applied like a player's.
+    /// Whether a bot plays the trainee in the sandbox's fight (#1906): the page then sends
+    /// [`Self::sandbox_bot_commands`] as the trainee's and none of the player's own movement or
+    /// fighting.
+    #[must_use]
+    pub fn sandbox_bot_plays(&self) -> bool {
+        self.sandbox
+            .as_ref()
+            .is_some_and(|session| session.trainee_bot.is_some())
+    }
+
+    /// The commands the trainee's bot sends before the coming tick (#1906), encoded as a
+    /// player's: the page submits them under the trainee's own sequence numbers, so they are
+    /// applied, acknowledged and recorded like the player's. Empty when no bot plays it.
+    pub fn sandbox_bot_commands(&mut self) -> Vec<Vec<u8>> {
+        let Some(session) = self.sandbox.as_mut() else {
+            return Vec::new();
+        };
+        let player = session.player;
+        session.trainee_bot.as_mut().map_or_else(Vec::new, |bot| {
+            bot.play(&self.zone, player)
+                .into_iter()
+                .map(encode_command)
+                .collect()
+        })
+    }
+
+    /// The sparring partner's commands for the coming tick, applied like a player's: the bot
+    /// brain's in a fight by the fresh rules (#1906), else the earlier sparring's.
     fn drive_partner(&mut self) -> Result<(), LocalZoneError> {
         let Some(session) = self.sandbox.as_mut() else {
             return Ok(());
@@ -851,7 +890,11 @@ impl LocalZoneHost {
         let Some((partner, Behaviour::Spar)) = session.partner else {
             return Ok(());
         };
-        for command in sandbox_fight::spar(&self.zone, partner, session.player) {
+        let commands = match session.partner_bot.as_mut() {
+            Some(bot) => bot.play(&self.zone, partner),
+            None => sandbox_fight::spar(&self.zone, partner, session.player),
+        };
+        for command in commands {
             session.partner_sequence += 1;
             self.zone
                 .apply_command(partner, session.partner_sequence, command)
@@ -925,6 +968,8 @@ impl LocalZoneHost {
             entry_drawn,
             partner: None,
             partner_sequence: 0,
+            partner_bot: None,
+            trainee_bot: None,
             recorder: None,
         }));
         self.admit_partner()?;
@@ -1611,6 +1656,84 @@ mod tests {
         assert!(
             reached >= 20 && short <= 2,
             "{reached} swings reached the trainee, {short} fell short"
+        );
+    }
+
+    /// In a fight by the fresh rules the sparring partner fights through the bot brain with the
+    /// weapon and skill its setup names, and a bot plays the trainee when the fight asks for it
+    /// (#1906): its commands are the page's to submit as the trainee's. Two bots fight until
+    /// one is down, both land blows, and the recording holds what both sent.
+    #[test]
+    fn two_bots_fight_a_fresh_sandbox_fight_to_its_end() {
+        let (mut host, player) = LocalZoneHost::scenario(Scenario::FreshWarden, 3).unwrap();
+        assert!(!host.sandbox_bot_plays() && host.sandbox_bot_commands().is_empty());
+        host.set_sandbox_fight(
+            Fight::parse(
+                r#"{"opponents":[],"fresh":true,"weapon":"sword","bot":"expert",
+                "partner":{"className":"warden","level":6,"gear":"standard","weapon":"greatsword",
+                "skill":{"reactMs":450,"aimTenths":80,"dodgePercent":15,"thinkMs":300,"witsPercent":40},
+                "behaviour":"spar","distance":800,"bearing":0}}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let partner = host.sandbox_partner().unwrap();
+        let rules = mmorpg_core::fight_rules();
+        assert_eq!(
+            host.zone().fight_view(partner).map(|view| view.weapon),
+            rules.weapon_index("greatsword")
+        );
+        assert!(host.sandbox_bot_plays());
+        let mut sequence = *host.last_sequences.get(&player).unwrap();
+        let mut dealt = [0_u32; 2];
+        let mut ticks = 0;
+        let alive = |host: &LocalZoneHost, id| host.zone().player_is_alive(id) == Some(true);
+        while alive(&host, player) && alive(&host, partner) {
+            assert!(ticks < 90 * u32::from(mmorpg_core::TICK_HZ), "{dealt:?}");
+            for command in host.sandbox_bot_commands() {
+                sequence += 1;
+                assert_eq!(
+                    host.submit(player, sequence, &command).unwrap(),
+                    SubmitOutcome::Applied
+                );
+            }
+            host.tick().unwrap();
+            ticks += 1;
+            for (index, id) in [player, partner].into_iter().enumerate() {
+                dealt[index] += host
+                    .zone()
+                    .fight_hits(id)
+                    .iter()
+                    .map(|hit| hit.amount)
+                    .sum::<u32>();
+            }
+        }
+        assert!(dealt[0] > 0 && dealt[1] > 0, "{dealt:?}");
+        let recording = host.sandbox_recording().unwrap();
+        for id in [player, partner] {
+            assert!(
+                recording
+                    .commands
+                    .iter()
+                    .any(|command| command.player == id),
+                "player {id}'s commands are recorded"
+            );
+        }
+        // An idle partner sends nothing, and a fight by the earlier rules has no bots.
+        host.set_sandbox_fight(
+            Fight::parse(
+                r#"{"opponents":[],"fresh":true,
+                "partner":{"className":"ranger","level":6,"gear":"standard","behaviour":"idle","distance":800,"bearing":0}}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        host.tick().unwrap();
+        assert!(!host.sandbox_bot_plays());
+        assert!(host.sandbox_recording().unwrap().commands.is_empty());
+        assert!(Fight::parse(r#"{"opponents":[],"partner":null,"bot":"expert"}"#).is_err());
+        assert!(
+            Fight::parse(r#"{"opponents":[],"partner":null,"fresh":true,"bot":"master"}"#).is_err()
         );
     }
 

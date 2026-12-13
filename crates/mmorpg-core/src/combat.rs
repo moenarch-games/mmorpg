@@ -1473,7 +1473,7 @@ impl ZoneSimulation {
         let dead = creature.health == 0;
         // Under the fresh rules (#1904) a fighter hears of each unit a use of its move hurts.
         if dealt > 0 && source == EntityRef::Player(player_id) {
-            self.fight_landed(player_id, target);
+            self.fight_landed(player_id, target, dealt);
         }
         // Damage gives the thrower away: the creature sees through their smoke (#949).
         if !prop && !self.smoke.is_empty() && source == EntityRef::Player(player_id) {
@@ -1660,7 +1660,7 @@ impl ZoneSimulation {
             );
             self.gain_faith(attacker, dealt);
             if dealt > 0 {
-                self.fight_landed(attacker, target);
+                self.fight_landed(attacker, target, dealt);
             }
         }
         if dealt > 0 && !dead && crate::apprenticeship::Drill::TakeBlow.target(source) {

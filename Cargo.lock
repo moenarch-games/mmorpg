@@ -3635,6 +3635,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "mmorpg-fight-bot"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "mmorpg-core",
+]
+
+[[package]]
 name = "mmorpg-game-server"
 version = "0.1.0"
 dependencies = [
@@ -3677,6 +3685,7 @@ dependencies = [
  "mmorpg-characters",
  "mmorpg-control-plane",
  "mmorpg-core",
+ "mmorpg-fight-bot",
  "mmorpg-game-server",
  "mmorpg-protocol",
  "serde",
@@ -3724,6 +3733,7 @@ dependencies = [
  "libtest-mimic",
  "mmorpg-control-plane",
  "mmorpg-core",
+ "mmorpg-fight-bot",
  "mmorpg-game-server",
  "mmorpg-protocol",
  "serde",

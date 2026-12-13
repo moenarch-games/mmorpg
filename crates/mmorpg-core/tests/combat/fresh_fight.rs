@@ -232,6 +232,69 @@ fn a_held_sword_chain_cuts_a_standing_enemy_at_its_motions_cut_ticks_with_the_bl
     assert!(warden.zone.fight_view(1).unwrap().opening > 0);
 }
 
+/// What a fighter's body shows a watcher (#1906): the move it is in and how far, what a basic
+/// press would begin next, each hit with the move or ability it came from, and the statuses on
+/// the unit it struck. A zone outside the fresh rules shows none of it.
+#[test]
+fn a_fighter_shows_its_move_its_hits_and_the_statuses_it_leaves() {
+    use mmorpg_core::{AuraKind, FightFrom};
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
+    let rest = warden.zone.fight_tell(1).expect("a fresh fighter");
+    assert_eq!(
+        (rest.weapon, rest.class, rest.doing),
+        (5, Some(PlayerClass::Warden), None)
+    );
+    assert_eq!(rest.basic, MoveRef::Chain(0));
+    assert!(rest.grounded && rest.roll_ready && !rest.held && !rest.committed);
+    assert!(warden.zone.fight_statuses(ENEMY).is_empty());
+    // One cut: the tell follows the motion tick by tick, and the blow is the chain's first.
+    warden.fight(FightInput::Basic);
+    warden.fight(FightInput::BasicUp);
+    let mut hits = Vec::new();
+    for _ in 0..40 {
+        warden.tick();
+        let tell = warden.zone.fight_tell(1).unwrap();
+        assert_eq!(tell.doing, warden.act());
+        hits.extend(warden.zone.fight_hits(1).iter().copied());
+    }
+    let dealt = warden.blows(ENEMY);
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(
+        (hits[0].from, hits[0].target, hits[0].amount),
+        (FightFrom::Move(MoveRef::Chain(0)), ENEMY, dealt[0].1)
+    );
+    assert_eq!(
+        warden.zone.fight_tell(1).unwrap().basic,
+        MoveRef::Chain(1),
+        "the chain goes on"
+    );
+    // A bash lands as its ability and leaves its stun on the enemy for a watcher to see.
+    warden.ticks(60);
+    warden.fight(FightInput::Ability(0));
+    let mut bashed = Vec::new();
+    for _ in 0..60 {
+        warden.tick();
+        bashed.extend(warden.zone.fight_hits(1).iter().copied());
+    }
+    assert!(
+        warden.used().contains(&"shield-bash"),
+        "{:?}",
+        warden.used()
+    );
+    assert!(bashed.is_empty(), "a bash deals no damage: {bashed:?}");
+    let statuses = warden.zone.fight_statuses(ENEMY);
+    assert!(
+        statuses.iter().any(|status| status.kind == AuraKind::Stun),
+        "{statuses:?}"
+    );
+    // Outside the fresh rules there is nothing to show, and the views changed nothing.
+    let plain = sandbox::content_with(&[], false).unwrap();
+    let mut zone = ZoneSimulation::with_world_seed(sandbox::ZONE_ID, plain, 7).unwrap();
+    zone.add_player(1).unwrap();
+    assert!(zone.fight_tell(1).is_none() && zone.fight_hits(1).is_empty());
+    assert!(zone.fight_statuses(EntityRef::Player(1)).is_empty());
+}
+
 #[test]
 fn a_dagger_stab_aimed_down_hits_a_wolf_and_aimed_level_passes_over_it() {
     let stab = |pitch: i16| {

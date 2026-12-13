@@ -1,0 +1,1607 @@
+{
+  "distanceMetres": 12.0,
+  "duels": [
+    {
+      "a": "sword",
+      "b": "sword",
+      "damage": {
+        "chain": 7393,
+        "charged": 2507,
+        "earthsplitter": 1996,
+        "finisher": 1557,
+        "heroic-leap": 574,
+        "heroic-strike": 2399,
+        "running": 480
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 30,
+      "losses": 48,
+      "meanSeconds": 18.5,
+      "winPercent": 52,
+      "wins": 52
+    },
+    {
+      "a": "sword",
+      "b": "bow",
+      "damage": {
+        "chain": 3723,
+        "charged": 1569,
+        "earthsplitter": 220,
+        "finisher": 141,
+        "heroic-leap": 261,
+        "heroic-strike": 994,
+        "running": 3661
+      },
+      "draws": 45,
+      "fights": 100,
+      "healthLeftPercent": 55,
+      "losses": 38,
+      "meanSeconds": 74.6,
+      "winPercent": 17,
+      "wins": 17
+    },
+    {
+      "a": "sword",
+      "b": "staff",
+      "damage": {
+        "chain": 6508,
+        "charged": 2881,
+        "earthsplitter": 952,
+        "finisher": 979,
+        "heroic-leap": 503,
+        "heroic-strike": 2754,
+        "running": 1312
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 30,
+      "losses": 75,
+      "meanSeconds": 20.5,
+      "winPercent": 25,
+      "wins": 25
+    },
+    {
+      "a": "sword",
+      "b": "wand",
+      "damage": {
+        "chain": 2977,
+        "charged": 1322,
+        "earthsplitter": 75,
+        "finisher": 112,
+        "heroic-leap": 387,
+        "heroic-strike": 728,
+        "running": 2623
+      },
+      "draws": 17,
+      "fights": 100,
+      "healthLeftPercent": 39,
+      "losses": 74,
+      "meanSeconds": 64.6,
+      "winPercent": 9,
+      "wins": 9
+    },
+    {
+      "a": "sword",
+      "b": "daggers",
+      "damage": {
+        "chain": 7952,
+        "charged": 2686,
+        "earthsplitter": 1410,
+        "finisher": 1511,
+        "heroic-leap": 549,
+        "heroic-strike": 2724,
+        "running": 602
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 39,
+      "losses": 56,
+      "meanSeconds": 18.5,
+      "winPercent": 44,
+      "wins": 44
+    },
+    {
+      "a": "sword",
+      "b": "greatsword",
+      "damage": {
+        "chain": 7005,
+        "charged": 2458,
+        "earthsplitter": 549,
+        "finisher": 1242,
+        "heroic-leap": 567,
+        "heroic-strike": 2395,
+        "running": 697
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 25,
+      "losses": 78,
+      "meanSeconds": 20.3,
+      "winPercent": 22,
+      "wins": 22
+    },
+    {
+      "a": "sword",
+      "b": "axes",
+      "damage": {
+        "chain": 7630,
+        "charged": 2484,
+        "earthsplitter": 2050,
+        "finisher": 1725,
+        "heroic-leap": 624,
+        "heroic-strike": 2728,
+        "running": 819
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 38,
+      "losses": 32,
+      "meanSeconds": 17.7,
+      "winPercent": 68,
+      "wins": 68
+    },
+    {
+      "a": "bow",
+      "b": "sword",
+      "damage": {
+        "chain": 5441,
+        "charged": 9109,
+        "finisher": 276,
+        "firepot": 364,
+        "impaling-shot": 1550,
+        "storm-shot": 727
+      },
+      "draws": 37,
+      "fights": 100,
+      "healthLeftPercent": 53,
+      "losses": 24,
+      "meanSeconds": 69.2,
+      "winPercent": 39,
+      "wins": 39
+    },
+    {
+      "a": "bow",
+      "b": "bow",
+      "damage": {
+        "chain": 6890,
+        "charged": 2856,
+        "finisher": 2076,
+        "firepot": 198,
+        "impaling-shot": 704,
+        "running": 107,
+        "storm-shot": 372
+      },
+      "draws": 24,
+      "fights": 100,
+      "healthLeftPercent": 35,
+      "losses": 35,
+      "meanSeconds": 70.4,
+      "winPercent": 41,
+      "wins": 41
+    },
+    {
+      "a": "bow",
+      "b": "staff",
+      "damage": {
+        "chain": 6033,
+        "charged": 9393,
+        "finisher": 294,
+        "firepot": 129,
+        "impaling-shot": 1415,
+        "storm-shot": 669
+      },
+      "draws": 53,
+      "fights": 100,
+      "healthLeftPercent": 67,
+      "losses": 12,
+      "meanSeconds": 75.5,
+      "winPercent": 35,
+      "wins": 35
+    },
+    {
+      "a": "bow",
+      "b": "wand",
+      "damage": {
+        "chain": 5902,
+        "charged": 3589,
+        "finisher": 1577,
+        "firepot": 223,
+        "impaling-shot": 959,
+        "running": 209,
+        "storm-shot": 578
+      },
+      "draws": 1,
+      "fights": 100,
+      "healthLeftPercent": 45,
+      "losses": 53,
+      "meanSeconds": 52.3,
+      "winPercent": 46,
+      "wins": 46
+    },
+    {
+      "a": "bow",
+      "b": "daggers",
+      "damage": {
+        "chain": 5683,
+        "charged": 12526,
+        "finisher": 205,
+        "firepot": 238,
+        "impaling-shot": 1442,
+        "storm-shot": 621
+      },
+      "draws": 30,
+      "fights": 100,
+      "healthLeftPercent": 60,
+      "losses": 6,
+      "meanSeconds": 65.0,
+      "winPercent": 64,
+      "wins": 64
+    },
+    {
+      "a": "bow",
+      "b": "greatsword",
+      "damage": {
+        "chain": 5943,
+        "charged": 9674,
+        "finisher": 250,
+        "firepot": 283,
+        "impaling-shot": 1624,
+        "storm-shot": 328
+      },
+      "draws": 43,
+      "fights": 100,
+      "healthLeftPercent": 72,
+      "losses": 9,
+      "meanSeconds": 75.0,
+      "winPercent": 48,
+      "wins": 48
+    },
+    {
+      "a": "bow",
+      "b": "axes",
+      "damage": {
+        "chain": 5032,
+        "charged": 11794,
+        "finisher": 209,
+        "firepot": 397,
+        "impaling-shot": 1598,
+        "storm-shot": 422
+      },
+      "draws": 26,
+      "fights": 100,
+      "healthLeftPercent": 50,
+      "losses": 18,
+      "meanSeconds": 65.7,
+      "winPercent": 56,
+      "wins": 56
+    },
+    {
+      "a": "staff",
+      "b": "sword",
+      "damage": {
+        "backing": 24,
+        "chain": 5279,
+        "charged": 3734,
+        "earthsplitter": 2532,
+        "finisher": 3115,
+        "heroic-leap": 601,
+        "heroic-strike": 1627,
+        "running": 1340
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 37,
+      "losses": 19,
+      "meanSeconds": 19.6,
+      "winPercent": 81,
+      "wins": 81
+    },
+    {
+      "a": "staff",
+      "b": "bow",
+      "damage": {
+        "chain": 3105,
+        "charged": 1221,
+        "earthsplitter": 288,
+        "finisher": 361,
+        "heroic-leap": 292,
+        "heroic-strike": 243,
+        "running": 2738
+      },
+      "draws": 39,
+      "fights": 100,
+      "healthLeftPercent": 58,
+      "losses": 48,
+      "meanSeconds": 71.8,
+      "winPercent": 13,
+      "wins": 13
+    },
+    {
+      "a": "staff",
+      "b": "staff",
+      "damage": {
+        "chain": 4577,
+        "charged": 3472,
+        "earthsplitter": 1892,
+        "finisher": 2073,
+        "heroic-leap": 598,
+        "heroic-strike": 2188,
+        "running": 1975
+      },
+      "draws": 1,
+      "fights": 100,
+      "healthLeftPercent": 41,
+      "losses": 52,
+      "meanSeconds": 21.8,
+      "winPercent": 47,
+      "wins": 47
+    },
+    {
+      "a": "staff",
+      "b": "wand",
+      "damage": {
+        "chain": 2654,
+        "charged": 910,
+        "earthsplitter": 413,
+        "finisher": 339,
+        "heroic-leap": 660,
+        "heroic-strike": 264,
+        "running": 1968
+      },
+      "draws": 17,
+      "fights": 100,
+      "healthLeftPercent": 37,
+      "losses": 75,
+      "meanSeconds": 62.2,
+      "winPercent": 8,
+      "wins": 8
+    },
+    {
+      "a": "staff",
+      "b": "daggers",
+      "damage": {
+        "backing": 57,
+        "chain": 5667,
+        "charged": 4468,
+        "earthsplitter": 2066,
+        "finisher": 3317,
+        "heroic-leap": 612,
+        "heroic-strike": 2151,
+        "running": 1705
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 45,
+      "losses": 7,
+      "meanSeconds": 20.9,
+      "winPercent": 93,
+      "wins": 93
+    },
+    {
+      "a": "staff",
+      "b": "greatsword",
+      "damage": {
+        "backing": 8,
+        "chain": 4755,
+        "charged": 3186,
+        "earthsplitter": 1721,
+        "finisher": 2972,
+        "heroic-leap": 709,
+        "heroic-strike": 2103,
+        "running": 1714
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 44,
+      "losses": 43,
+      "meanSeconds": 20.3,
+      "winPercent": 57,
+      "wins": 57
+    },
+    {
+      "a": "staff",
+      "b": "axes",
+      "damage": {
+        "chain": 4736,
+        "charged": 3979,
+        "earthsplitter": 3056,
+        "finisher": 3068,
+        "heroic-leap": 515,
+        "heroic-strike": 1613,
+        "running": 1325
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 50,
+      "losses": 13,
+      "meanSeconds": 17.9,
+      "winPercent": 87,
+      "wins": 87
+    },
+    {
+      "a": "wand",
+      "b": "sword",
+      "damage": {
+        "chain": 13022,
+        "charged": 5234,
+        "finisher": 19,
+        "fire-blast": 758,
+        "frost-breath": 2450,
+        "frost-nova": 25,
+        "inferno": 54
+      },
+      "draws": 19,
+      "fights": 100,
+      "healthLeftPercent": 60,
+      "losses": 9,
+      "meanSeconds": 63.8,
+      "winPercent": 72,
+      "wins": 72
+    },
+    {
+      "a": "wand",
+      "b": "bow",
+      "damage": {
+        "chain": 8306,
+        "charged": 2006,
+        "finisher": 1626,
+        "fire-blast": 404,
+        "inferno": 694
+      },
+      "draws": 6,
+      "fights": 100,
+      "healthLeftPercent": 41,
+      "losses": 51,
+      "meanSeconds": 55.3,
+      "winPercent": 43,
+      "wins": 43
+    },
+    {
+      "a": "wand",
+      "b": "staff",
+      "damage": {
+        "chain": 13472,
+        "charged": 4933,
+        "finisher": 141,
+        "fire-blast": 505,
+        "frost-breath": 2262,
+        "inferno": 65
+      },
+      "draws": 19,
+      "fights": 100,
+      "healthLeftPercent": 63,
+      "losses": 9,
+      "meanSeconds": 65.2,
+      "winPercent": 72,
+      "wins": 72
+    },
+    {
+      "a": "wand",
+      "b": "wand",
+      "damage": {
+        "chain": 8599,
+        "charged": 2134,
+        "finisher": 2114,
+        "fire-blast": 548,
+        "inferno": 1013
+      },
+      "draws": 26,
+      "fights": 100,
+      "healthLeftPercent": 41,
+      "losses": 39,
+      "meanSeconds": 61.1,
+      "winPercent": 35,
+      "wins": 35
+    },
+    {
+      "a": "wand",
+      "b": "daggers",
+      "damage": {
+        "chain": 14949,
+        "charged": 4978,
+        "finisher": 40,
+        "fire-blast": 419,
+        "frost-breath": 2414,
+        "inferno": 173
+      },
+      "draws": 17,
+      "fights": 100,
+      "healthLeftPercent": 66,
+      "losses": 0,
+      "meanSeconds": 60.3,
+      "winPercent": 83,
+      "wins": 83
+    },
+    {
+      "a": "wand",
+      "b": "greatsword",
+      "damage": {
+        "chain": 13102,
+        "charged": 4329,
+        "finisher": 197,
+        "fire-blast": 453,
+        "frost-breath": 2324,
+        "frost-nova": 42,
+        "inferno": 113
+      },
+      "draws": 15,
+      "fights": 100,
+      "healthLeftPercent": 71,
+      "losses": 1,
+      "meanSeconds": 62.3,
+      "winPercent": 84,
+      "wins": 84
+    },
+    {
+      "a": "wand",
+      "b": "axes",
+      "damage": {
+        "chain": 12600,
+        "charged": 5334,
+        "finisher": 150,
+        "fire-blast": 995,
+        "frost-breath": 2416,
+        "frost-nova": 16,
+        "inferno": 69
+      },
+      "draws": 18,
+      "fights": 100,
+      "healthLeftPercent": 60,
+      "losses": 8,
+      "meanSeconds": 61.3,
+      "winPercent": 74,
+      "wins": 74
+    },
+    {
+      "a": "daggers",
+      "b": "sword",
+      "damage": {
+        "chain": 4863,
+        "charged": 673,
+        "earthsplitter": 3682,
+        "finisher": 3480,
+        "heroic-leap": 562,
+        "heroic-strike": 2658,
+        "running": 857
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 27,
+      "losses": 37,
+      "meanSeconds": 18.4,
+      "winPercent": 63,
+      "wins": 63
+    },
+    {
+      "a": "daggers",
+      "b": "bow",
+      "damage": {
+        "chain": 2207,
+        "charged": 288,
+        "earthsplitter": 198,
+        "finisher": 182,
+        "heroic-leap": 211,
+        "heroic-strike": 862,
+        "running": 3266
+      },
+      "draws": 35,
+      "fights": 100,
+      "healthLeftPercent": 29,
+      "losses": 61,
+      "meanSeconds": 66.5,
+      "winPercent": 4,
+      "wins": 4
+    },
+    {
+      "a": "daggers",
+      "b": "staff",
+      "damage": {
+        "chain": 3533,
+        "charged": 770,
+        "earthsplitter": 1611,
+        "finisher": 1966,
+        "heroic-leap": 602,
+        "heroic-strike": 2312,
+        "running": 1050
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 17,
+      "losses": 93,
+      "meanSeconds": 19.3,
+      "winPercent": 7,
+      "wins": 7
+    },
+    {
+      "a": "daggers",
+      "b": "wand",
+      "damage": {
+        "chain": 1558,
+        "charged": 353,
+        "earthsplitter": 106,
+        "finisher": 287,
+        "heroic-leap": 459,
+        "heroic-strike": 329,
+        "running": 2476
+      },
+      "draws": 14,
+      "fights": 100,
+      "healthLeftPercent": 44,
+      "losses": 85,
+      "meanSeconds": 57.6,
+      "winPercent": 1,
+      "wins": 1
+    },
+    {
+      "a": "daggers",
+      "b": "daggers",
+      "damage": {
+        "chain": 5311,
+        "charged": 784,
+        "earthsplitter": 3660,
+        "finisher": 3728,
+        "heroic-leap": 516,
+        "heroic-strike": 1927,
+        "running": 555
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 28,
+      "losses": 53,
+      "meanSeconds": 19.9,
+      "winPercent": 47,
+      "wins": 47
+    },
+    {
+      "a": "daggers",
+      "b": "greatsword",
+      "damage": {
+        "chain": 4010,
+        "charged": 843,
+        "earthsplitter": 2076,
+        "finisher": 2509,
+        "heroic-leap": 555,
+        "heroic-strike": 2929,
+        "running": 891
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 28,
+      "losses": 74,
+      "meanSeconds": 19.5,
+      "winPercent": 26,
+      "wins": 26
+    },
+    {
+      "a": "daggers",
+      "b": "axes",
+      "damage": {
+        "chain": 4626,
+        "charged": 822,
+        "earthsplitter": 4768,
+        "finisher": 3604,
+        "heroic-leap": 477,
+        "heroic-strike": 3101,
+        "running": 680
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 47,
+      "losses": 10,
+      "meanSeconds": 16.8,
+      "winPercent": 90,
+      "wins": 90
+    },
+    {
+      "a": "greatsword",
+      "b": "sword",
+      "damage": {
+        "chain": 9299,
+        "charged": 1943,
+        "earthsplitter": 917,
+        "finisher": 2169,
+        "heroic-leap": 607,
+        "heroic-strike": 1700,
+        "running": 1766
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 37,
+      "losses": 13,
+      "meanSeconds": 19.3,
+      "winPercent": 87,
+      "wins": 87
+    },
+    {
+      "a": "greatsword",
+      "b": "bow",
+      "damage": {
+        "chain": 1615,
+        "charged": 417,
+        "earthsplitter": 57,
+        "finisher": 52,
+        "heroic-leap": 386,
+        "heroic-strike": 493,
+        "running": 2531
+      },
+      "draws": 32,
+      "fights": 100,
+      "healthLeftPercent": 52,
+      "losses": 64,
+      "meanSeconds": 69.2,
+      "winPercent": 4,
+      "wins": 4
+    },
+    {
+      "a": "greatsword",
+      "b": "staff",
+      "damage": {
+        "chain": 8579,
+        "charged": 1312,
+        "earthsplitter": 858,
+        "finisher": 1184,
+        "heroic-leap": 521,
+        "heroic-strike": 1715,
+        "running": 2089
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 38,
+      "losses": 45,
+      "meanSeconds": 20.8,
+      "winPercent": 55,
+      "wins": 55
+    },
+    {
+      "a": "greatsword",
+      "b": "wand",
+      "damage": {
+        "chain": 1344,
+        "charged": 299,
+        "finisher": 24,
+        "heroic-leap": 384,
+        "heroic-strike": 319,
+        "running": 2652
+      },
+      "draws": 14,
+      "fights": 100,
+      "healthLeftPercent": 66,
+      "losses": 85,
+      "meanSeconds": 62.5,
+      "winPercent": 1,
+      "wins": 1
+    },
+    {
+      "a": "greatsword",
+      "b": "daggers",
+      "damage": {
+        "chain": 10396,
+        "charged": 2051,
+        "earthsplitter": 727,
+        "finisher": 1859,
+        "heroic-leap": 669,
+        "heroic-strike": 2004,
+        "running": 1901
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 40,
+      "losses": 13,
+      "meanSeconds": 21.4,
+      "winPercent": 87,
+      "wins": 87
+    },
+    {
+      "a": "greatsword",
+      "b": "greatsword",
+      "damage": {
+        "chain": 7956,
+        "charged": 2044,
+        "earthsplitter": 1011,
+        "finisher": 1600,
+        "heroic-leap": 564,
+        "heroic-strike": 1770,
+        "running": 1674
+      },
+      "draws": 1,
+      "fights": 100,
+      "healthLeftPercent": 44,
+      "losses": 37,
+      "meanSeconds": 21.3,
+      "winPercent": 62,
+      "wins": 62
+    },
+    {
+      "a": "greatsword",
+      "b": "axes",
+      "damage": {
+        "chain": 8918,
+        "charged": 2144,
+        "earthsplitter": 1321,
+        "finisher": 1730,
+        "heroic-leap": 583,
+        "heroic-strike": 2179,
+        "running": 1854
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 43,
+      "losses": 17,
+      "meanSeconds": 19.4,
+      "winPercent": 83,
+      "wins": 83
+    },
+    {
+      "a": "axes",
+      "b": "sword",
+      "damage": {
+        "chain": 5169,
+        "charged": 1530,
+        "earthsplitter": 1768,
+        "finisher": 2911,
+        "heroic-leap": 629,
+        "heroic-strike": 2120,
+        "running": 1112
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 26,
+      "losses": 63,
+      "meanSeconds": 17.8,
+      "winPercent": 37,
+      "wins": 37
+    },
+    {
+      "a": "axes",
+      "b": "bow",
+      "damage": {
+        "chain": 2759,
+        "charged": 1382,
+        "earthsplitter": 209,
+        "finisher": 299,
+        "heroic-leap": 223,
+        "heroic-strike": 1041,
+        "running": 3604
+      },
+      "draws": 29,
+      "fights": 100,
+      "healthLeftPercent": 46,
+      "losses": 50,
+      "meanSeconds": 66.2,
+      "winPercent": 21,
+      "wins": 21
+    },
+    {
+      "a": "axes",
+      "b": "staff",
+      "damage": {
+        "chain": 3835,
+        "charged": 1953,
+        "earthsplitter": 1059,
+        "finisher": 1503,
+        "heroic-leap": 747,
+        "heroic-strike": 2640,
+        "running": 1513
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 38,
+      "losses": 88,
+      "meanSeconds": 18.6,
+      "winPercent": 12,
+      "wins": 12
+    },
+    {
+      "a": "axes",
+      "b": "wand",
+      "damage": {
+        "chain": 2448,
+        "charged": 1051,
+        "earthsplitter": 171,
+        "finisher": 186,
+        "heroic-leap": 478,
+        "heroic-strike": 646,
+        "running": 2308
+      },
+      "draws": 15,
+      "fights": 100,
+      "healthLeftPercent": 37,
+      "losses": 81,
+      "meanSeconds": 62.2,
+      "winPercent": 4,
+      "wins": 4
+    },
+    {
+      "a": "axes",
+      "b": "daggers",
+      "damage": {
+        "chain": 4543,
+        "charged": 1088,
+        "earthsplitter": 1168,
+        "finisher": 2742,
+        "heroic-leap": 583,
+        "heroic-strike": 1988,
+        "running": 526
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 34,
+      "losses": 85,
+      "meanSeconds": 16.9,
+      "winPercent": 15,
+      "wins": 15
+    },
+    {
+      "a": "axes",
+      "b": "greatsword",
+      "damage": {
+        "chain": 4571,
+        "charged": 2225,
+        "earthsplitter": 713,
+        "finisher": 2106,
+        "heroic-leap": 573,
+        "heroic-strike": 2015,
+        "running": 1396
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 32,
+      "losses": 82,
+      "meanSeconds": 19.3,
+      "winPercent": 18,
+      "wins": 18
+    },
+    {
+      "a": "axes",
+      "b": "axes",
+      "damage": {
+        "chain": 5603,
+        "charged": 1703,
+        "earthsplitter": 1942,
+        "finisher": 3507,
+        "heroic-leap": 602,
+        "heroic-strike": 2133,
+        "running": 932
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 37,
+      "losses": 45,
+      "meanSeconds": 17.8,
+      "winPercent": 55,
+      "wins": 55
+    }
+  ],
+  "fightsPerPairing": 100,
+  "format": "mmorpg-fight-lab",
+  "hunts": [
+    {
+      "a": "sword",
+      "b": "wolves",
+      "damage": {
+        "chain": 14664,
+        "charged": 2819,
+        "earthsplitter": 10863,
+        "finisher": 3945,
+        "heroic-leap": 1500,
+        "heroic-strike": 1245,
+        "running": 1264
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 55,
+      "losses": 0,
+      "meanSeconds": 14.7,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "sword",
+      "b": "bandits",
+      "damage": {
+        "chain": 7511,
+        "charged": 2479,
+        "earthsplitter": 7405,
+        "finisher": 3051,
+        "heroic-leap": 832,
+        "heroic-strike": 5095,
+        "running": 1307
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 78,
+      "losses": 0,
+      "meanSeconds": 11.9,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "sword",
+      "b": "brute",
+      "damage": {
+        "chain": 7822,
+        "charged": 1749,
+        "earthsplitter": 6945,
+        "finisher": 3593,
+        "heroic-leap": 543,
+        "heroic-strike": 2070,
+        "running": 978
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 75,
+      "losses": 0,
+      "meanSeconds": 14.0,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "sword",
+      "b": "camp",
+      "damage": {
+        "chain": 19294,
+        "charged": 2548,
+        "earthsplitter": 14852,
+        "finisher": 7503,
+        "heroic-leap": 1332,
+        "heroic-strike": 5072,
+        "running": 1367
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 49,
+      "losses": 0,
+      "meanSeconds": 21.2,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "bow",
+      "b": "wolves",
+      "damage": {
+        "chain": 11576,
+        "charged": 16862,
+        "finisher": 610,
+        "firepot": 830,
+        "impaling-shot": 2232,
+        "running": 1791,
+        "storm-shot": 2718
+      },
+      "draws": 93,
+      "fights": 100,
+      "healthLeftPercent": 94,
+      "losses": 0,
+      "meanSeconds": 88.4,
+      "winPercent": 7,
+      "wins": 7
+    },
+    {
+      "a": "bow",
+      "b": "bandits",
+      "damage": {
+        "chain": 9584,
+        "charged": 20827,
+        "finisher": 1520,
+        "firepot": 992,
+        "impaling-shot": 2339,
+        "running": 1263,
+        "storm-shot": 4792
+      },
+      "draws": 42,
+      "fights": 100,
+      "healthLeftPercent": 73,
+      "losses": 3,
+      "meanSeconds": 64.4,
+      "winPercent": 55,
+      "wins": 55
+    },
+    {
+      "a": "bow",
+      "b": "brute",
+      "damage": {
+        "chain": 220,
+        "charged": 910,
+        "finisher": 57,
+        "running": 309
+      },
+      "draws": 100,
+      "fights": 100,
+      "healthLeftPercent": 0,
+      "losses": 0,
+      "meanSeconds": 90.0,
+      "winPercent": 0,
+      "wins": 0
+    },
+    {
+      "a": "bow",
+      "b": "camp",
+      "damage": {
+        "chain": 5401,
+        "charged": 9203,
+        "finisher": 626,
+        "firepot": 1252,
+        "impaling-shot": 2433,
+        "running": 1108,
+        "storm-shot": 1881
+      },
+      "draws": 19,
+      "fights": 100,
+      "healthLeftPercent": 0,
+      "losses": 81,
+      "meanSeconds": 51.2,
+      "winPercent": 0,
+      "wins": 0
+    },
+    {
+      "a": "staff",
+      "b": "wolves",
+      "damage": {
+        "backing": 68,
+        "chain": 10176,
+        "charged": 4477,
+        "earthsplitter": 10185,
+        "finisher": 4695,
+        "heroic-leap": 2827,
+        "heroic-strike": 2135,
+        "running": 1737
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 56,
+      "losses": 0,
+      "meanSeconds": 19.2,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "staff",
+      "b": "bandits",
+      "damage": {
+        "backing": 52,
+        "chain": 6805,
+        "charged": 4093,
+        "earthsplitter": 6649,
+        "finisher": 4126,
+        "heroic-leap": 644,
+        "heroic-strike": 3254,
+        "running": 2001
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 75,
+      "losses": 0,
+      "meanSeconds": 15.7,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "staff",
+      "b": "brute",
+      "damage": {
+        "backing": 33,
+        "chain": 5842,
+        "charged": 3065,
+        "earthsplitter": 6307,
+        "finisher": 3820,
+        "heroic-leap": 538,
+        "heroic-strike": 2089,
+        "running": 2006
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 86,
+      "losses": 0,
+      "meanSeconds": 15.7,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "staff",
+      "b": "camp",
+      "damage": {
+        "backing": 118,
+        "chain": 16504,
+        "charged": 3416,
+        "earthsplitter": 16206,
+        "finisher": 9554,
+        "heroic-leap": 1431,
+        "heroic-strike": 2843,
+        "running": 1840
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 53,
+      "losses": 0,
+      "meanSeconds": 26.8,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "wand",
+      "b": "wolves",
+      "damage": {
+        "chain": 18390,
+        "charged": 6708,
+        "finisher": 2247,
+        "fire-blast": 8848,
+        "frost-breath": 7135,
+        "frost-nova": 314,
+        "inferno": 3025
+      },
+      "draws": 22,
+      "fights": 100,
+      "healthLeftPercent": 96,
+      "losses": 0,
+      "meanSeconds": 47.8,
+      "winPercent": 78,
+      "wins": 78
+    },
+    {
+      "a": "wand",
+      "b": "bandits",
+      "damage": {
+        "chain": 14739,
+        "charged": 6470,
+        "finisher": 2679,
+        "fire-blast": 5300,
+        "frost-breath": 3944,
+        "frost-nova": 210,
+        "inferno": 2599
+      },
+      "draws": 3,
+      "fights": 100,
+      "healthLeftPercent": 84,
+      "losses": 0,
+      "meanSeconds": 29.0,
+      "winPercent": 97,
+      "wins": 97
+    },
+    {
+      "a": "wand",
+      "b": "brute",
+      "damage": {
+        "chain": 12770,
+        "charged": 8409,
+        "finisher": 977,
+        "fire-blast": 1450,
+        "frost-breath": 2694,
+        "frost-nova": 213,
+        "inferno": 1081
+      },
+      "draws": 11,
+      "fights": 100,
+      "healthLeftPercent": 98,
+      "losses": 0,
+      "meanSeconds": 31.5,
+      "winPercent": 89,
+      "wins": 89
+    },
+    {
+      "a": "wand",
+      "b": "camp",
+      "damage": {
+        "chain": 27226,
+        "charged": 15046,
+        "finisher": 4013,
+        "fire-blast": 6768,
+        "frost-breath": 9711,
+        "frost-nova": 719,
+        "inferno": 6717,
+        "running": 20
+      },
+      "draws": 43,
+      "fights": 100,
+      "healthLeftPercent": 58,
+      "losses": 22,
+      "meanSeconds": 64.4,
+      "winPercent": 35,
+      "wins": 35
+    },
+    {
+      "a": "daggers",
+      "b": "wolves",
+      "damage": {
+        "chain": 5438,
+        "charged": 2278,
+        "earthsplitter": 19542,
+        "finisher": 4256,
+        "heroic-leap": 1086,
+        "heroic-strike": 2372,
+        "running": 1328
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 54,
+      "losses": 0,
+      "meanSeconds": 15.0,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "daggers",
+      "b": "bandits",
+      "damage": {
+        "chain": 3578,
+        "charged": 2695,
+        "earthsplitter": 13045,
+        "finisher": 2881,
+        "heroic-leap": 608,
+        "heroic-strike": 4414,
+        "running": 739
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 80,
+      "losses": 0,
+      "meanSeconds": 10.0,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "daggers",
+      "b": "brute",
+      "damage": {
+        "chain": 3978,
+        "charged": 3554,
+        "earthsplitter": 10833,
+        "finisher": 2548,
+        "heroic-leap": 286,
+        "heroic-strike": 1926,
+        "running": 575
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 85,
+      "losses": 0,
+      "meanSeconds": 12.2,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "daggers",
+      "b": "camp",
+      "damage": {
+        "chain": 8528,
+        "charged": 3174,
+        "earthsplitter": 28256,
+        "finisher": 8075,
+        "heroic-leap": 1543,
+        "heroic-strike": 2829,
+        "running": 1047
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 47,
+      "losses": 0,
+      "meanSeconds": 18.7,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "greatsword",
+      "b": "wolves",
+      "damage": {
+        "chain": 14836,
+        "charged": 5510,
+        "earthsplitter": 4137,
+        "finisher": 3700,
+        "heroic-leap": 2554,
+        "heroic-strike": 2807,
+        "running": 2756
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 64,
+      "losses": 0,
+      "meanSeconds": 17.8,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "greatsword",
+      "b": "bandits",
+      "damage": {
+        "chain": 10420,
+        "charged": 3270,
+        "earthsplitter": 3341,
+        "finisher": 2852,
+        "heroic-leap": 734,
+        "heroic-strike": 4857,
+        "running": 2598
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 73,
+      "losses": 0,
+      "meanSeconds": 14.3,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "greatsword",
+      "b": "brute",
+      "damage": {
+        "chain": 8133,
+        "charged": 1718,
+        "earthsplitter": 4050,
+        "finisher": 4017,
+        "heroic-leap": 415,
+        "heroic-strike": 1838,
+        "running": 3529
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 82,
+      "losses": 0,
+      "meanSeconds": 15.3,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "greatsword",
+      "b": "camp",
+      "damage": {
+        "chain": 22681,
+        "charged": 3613,
+        "earthsplitter": 6634,
+        "finisher": 7457,
+        "heroic-leap": 1771,
+        "heroic-strike": 4837,
+        "running": 4919
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 53,
+      "losses": 0,
+      "meanSeconds": 23.9,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "axes",
+      "b": "wolves",
+      "damage": {
+        "chain": 8538,
+        "charged": 3787,
+        "earthsplitter": 11656,
+        "finisher": 6327,
+        "heroic-leap": 2351,
+        "heroic-strike": 1576,
+        "running": 2065
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 56,
+      "losses": 0,
+      "meanSeconds": 16.5,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "axes",
+      "b": "bandits",
+      "damage": {
+        "chain": 6840,
+        "charged": 697,
+        "earthsplitter": 6865,
+        "finisher": 4933,
+        "heroic-leap": 542,
+        "heroic-strike": 6418,
+        "running": 1161
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 74,
+      "losses": 0,
+      "meanSeconds": 13.3,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "axes",
+      "b": "brute",
+      "damage": {
+        "chain": 7538,
+        "charged": 956,
+        "earthsplitter": 6952,
+        "finisher": 4589,
+        "heroic-leap": 426,
+        "heroic-strike": 2141,
+        "running": 1098
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 71,
+      "losses": 0,
+      "meanSeconds": 15.0,
+      "winPercent": 100,
+      "wins": 100
+    },
+    {
+      "a": "axes",
+      "b": "camp",
+      "damage": {
+        "chain": 15465,
+        "charged": 1102,
+        "earthsplitter": 16343,
+        "finisher": 11924,
+        "heroic-leap": 1337,
+        "heroic-strike": 3911,
+        "running": 1774
+      },
+      "draws": 0,
+      "fights": 100,
+      "healthLeftPercent": 48,
+      "losses": 0,
+      "meanSeconds": 22.3,
+      "winPercent": 100,
+      "wins": 100
+    }
+  ],
+  "kits": [
+    {
+      "class": "warden",
+      "name": "Sword",
+      "weapon": "sword"
+    },
+    {
+      "class": "ranger",
+      "name": "Bow",
+      "weapon": "bow"
+    },
+    {
+      "class": "warden",
+      "name": "Staff",
+      "weapon": "staff"
+    },
+    {
+      "class": "arcanist",
+      "name": "Wand",
+      "weapon": "wand"
+    },
+    {
+      "class": "warden",
+      "name": "Daggers",
+      "weapon": "daggers"
+    },
+    {
+      "class": "warden",
+      "name": "Greatsword",
+      "weapon": "greatsword"
+    },
+    {
+      "class": "warden",
+      "name": "Axes",
+      "weapon": "axes"
+    }
+  ],
+  "level": 6,
+  "packs": [
+    {
+      "key": "wolves",
+      "name": "Three wolves"
+    },
+    {
+      "key": "bandits",
+      "name": "Two bandits"
+    },
+    {
+      "key": "brute",
+      "name": "A brute"
+    },
+    {
+      "key": "camp",
+      "name": "Two bandits and a brute"
+    }
+  ],
+  "seed": 1,
+  "skill": {
+    "aim": 4.0,
+    "dodge": 0.44999998807907104,
+    "name": "average",
+    "react": 0.2800000011920929,
+    "think": 0.18000000715255737,
+    "wits": 0.699999988079071
+  }
+}

@@ -262,6 +262,10 @@ pub(crate) struct FightFrame {
     swept: Vec<Line>,
     /// How many of `swept`'s lines one sample holds.
     swept_lines: usize,
+    /// The weapon move whose own blow is landing right now.
+    striking: Option<MoveRef>,
+    /// What the fighter's moves and abilities hurt this tick ([`ZoneSimulation::fight_hits`]).
+    hits: Vec<FightHit>,
 }
 
 /// The use of a move whose hits are landing right now: the shared damage functions report each
@@ -324,6 +328,58 @@ pub struct FightView {
     pub ring: Option<u8>,
     /// The class's slots; empty for a class without a kit yet.
     pub slots: Vec<FightSlotView>,
+}
+
+/// What a fighter's body shows whoever watches it (#1906, [`ZoneSimulation::fight_tell`]): the
+/// weapon and class it fights with, the move it is in and how far into it, and what it may
+/// begin. A fighter reads its own to know when its next press counts, and an enemy's to see a
+/// blow coming. Read from the zone for now; it joins the player projection with the skeleton.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FightTell {
+    /// The fight weapon in hand, by its index among [`FightRules::weapons`], and the class
+    /// whose slots the fighter carries: together the kit it plays by ([`FightRules::kit`]).
+    pub weapon: u8,
+    pub class: Option<crate::PlayerClass>,
+    /// The move in progress and the ticks into it.
+    pub doing: Option<(MoveRef, u16)>,
+    /// Whether that move still commits the fighter: its cut is not over or its shot has not
+    /// left.
+    pub committed: bool,
+    /// The move a basic press would begin now: the chain's next step, or what the body's
+    /// running, backing off or fall picks.
+    pub basic: MoveRef,
+    /// Ticks until a basic move may begin, and until any move may.
+    pub recovery: u16,
+    pub lock: u16,
+    /// A press waits for the move in progress.
+    pub waiting: bool,
+    /// Ticks the charge has been held.
+    pub charge: u16,
+    /// Stunned, staggered, carried or rolling: nothing may begin.
+    pub held: bool,
+    pub grounded: bool,
+    /// Whether a roll may start: the wait since the last one is over.
+    pub roll_ready: bool,
+}
+
+/// One unit a fighter's move or ability hurt this tick (#1906, [`ZoneSimulation::fight_hits`]).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FightHit {
+    pub from: FightFrom,
+    pub target: EntityRef,
+    /// Health it took.
+    pub amount: u32,
+}
+
+/// Where a fighter's hit came from.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FightFrom {
+    /// The weapon's own blow of this move.
+    Move(MoveRef),
+    /// An ability as it resolved: on a cut, at a release, where a shot struck, or over time.
+    Ability(AbilityId),
+    /// Anything else the fighter is credited with.
+    Other,
 }
 
 /// A fighter's skeleton as the zone has it this tick, in zone units: what a client draws the
@@ -716,6 +772,9 @@ impl ZoneSimulation {
         };
         let players = &self.players;
         self.fight_frames.retain(|id, _| players.contains_key(id));
+        for frame in self.fight_frames.values_mut() {
+            frame.hits.clear();
+        }
         let ids: Vec<PlayerId> = self.players.keys().copied().collect();
         for player_id in ids {
             self.fight_tick(player_id, rules, now)?;
@@ -955,13 +1014,29 @@ impl ZoneSimulation {
         result
     }
 
-    /// `attacker` hurt `target`, as the shared damage functions report it: when a use of a
-    /// weapon move is landing ([`Self::fight_crediting`]) the fighter hears of the hit, and what
-    /// it answers fills the class bar (Atlas 5.2.i1896-5).
-    pub(crate) fn fight_landed(&mut self, attacker: PlayerId, target: EntityRef) {
+    /// `attacker` took `dealt` health from `target`, as the shared damage functions report
+    /// it: the hit is kept for this tick's [`Self::fight_hits`], and when a use of a weapon
+    /// move is landing ([`Self::fight_crediting`]) the fighter hears of it, and what it answers
+    /// fills the class bar (Atlas 5.2.i1896-5).
+    pub(crate) fn fight_landed(&mut self, attacker: PlayerId, target: EntityRef, dealt: u32) {
         let Some(rules) = self.content.fight_rules() else {
             return;
         };
+        let resolving = self
+            .resolving_ability
+            .filter(|&(source, _)| source == EntityRef::Player(attacker))
+            .map(|(_, ability)| ability);
+        let frame = self.fight_frames.entry(attacker).or_default();
+        let from = match (resolving, frame.striking) {
+            (Some(ability), _) => FightFrom::Ability(ability),
+            (None, Some(mv)) => FightFrom::Move(mv),
+            (None, None) => FightFrom::Other,
+        };
+        frame.hits.push(FightHit {
+            from,
+            target,
+            amount: dealt,
+        });
         let Some(credit) = self
             .fight_credit
             .as_mut()
@@ -985,6 +1060,11 @@ impl ZoneSimulation {
             let gain = bar_share(kind.max(player.level), percent);
             player.resource.gain(kind, player.level, gain);
         }
+    }
+
+    /// Says which weapon move's own blow is landing, for the hits it is credited with.
+    fn fight_striking(&mut self, player_id: PlayerId, mv: Option<MoveRef>) {
+        self.fight_frames.entry(player_id).or_default().striking = mv;
     }
 
     /// The capsules of `unit`'s body where it stands now, as the fight rules measure them
@@ -1146,9 +1226,12 @@ impl ZoneSimulation {
         let weapon = self.landed_damage(target, range);
         let amount = (weapon * u32::from(strike.damage_percent) / 100).max(1);
         let before = (self.fight_health(target), self.training_hits(player_id));
-        self.fight_crediting(player_id, token, |zone| {
+        self.fight_striking(player_id, Some(mv));
+        let struck = self.fight_crediting(player_id, token, |zone| {
             zone.player_damages_unit(player_id, target, amount, false, now)
-        })?;
+        });
+        self.fight_striking(player_id, None);
+        struck?;
         let landed =
             self.fight_health(target) < before.0 || self.training_hits(player_id) > before.1;
         if !landed || !self.unit_alive_now(target) || self.is_prop(target) {
@@ -1663,6 +1746,61 @@ impl ZoneSimulation {
             ring: fighter.ring,
             slots,
         })
+    }
+
+    /// What `player_id`'s body shows whoever watches it ([`FightTell`]); `None` outside the
+    /// fresh rules or for a player not here.
+    #[must_use]
+    pub fn fight_tell(&self, player_id: PlayerId) -> Option<FightTell> {
+        let rules = self.content.fight_rules()?;
+        let player = self.players.get(&player_id)?;
+        let kit = kit_of(rules, player)?;
+        let fighter = &player.fight.fighter;
+        let carried = self
+            .forced
+            .get(&EntityRef::Player(player_id))
+            .is_some_and(|forced| forced.moving.is_some());
+        let grounded = !fighter.body.air;
+        Some(FightTell {
+            weapon: weapon_of(rules, player),
+            class: kit.class,
+            doing: fighter.act.as_ref().map(|act| (act.mv, act.tick)),
+            committed: fighter.committed(&kit.kit),
+            basic: fighter.next_basic(&kit.kit, grounded),
+            recovery: fighter.recovery,
+            lock: fighter.lock,
+            waiting: fighter.queued.is_some(),
+            charge: fighter.charge,
+            held: fighter.body.stunned || fighter.body.rolling.is_some() || carried,
+            grounded,
+            roll_ready: player.roll == crate::Roll::Ready,
+        })
+    }
+
+    /// The statuses on `unit` as a fighter beside it sees them (#1906): a projection shows a
+    /// selected target's alone, and a fighter under the fresh rules selects nobody. Empty
+    /// outside the fresh rules and for a unit that carries none.
+    #[must_use]
+    pub fn fight_statuses(&self, unit: EntityRef) -> Vec<crate::AuraView> {
+        if self.content.fight_rules().is_none() {
+            return Vec::new();
+        }
+        let auras = match unit {
+            EntityRef::Player(id) => self.players.get(&id).map(|player| &player.auras),
+            EntityRef::Creature(id) => self.creatures.get(&id).map(|creature| &creature.auras),
+            EntityRef::Npc(_) | EntityRef::Minion(_) => None,
+        };
+        auras.map_or_else(Vec::new, |auras| crate::projection::aura_views(auras))
+    }
+
+    /// The units `player_id`'s moves and abilities hurt this tick, each with what it came from
+    /// and the health it took (#1906): a fight's own account of its damage. Empty outside the
+    /// fresh rules. Never canonical.
+    #[must_use]
+    pub fn fight_hits(&self, player_id: PlayerId) -> &[FightHit] {
+        self.fight_frames
+            .get(&player_id)
+            .map_or(&[], |frame| frame.hits.as_slice())
     }
 
     /// A fighter's skeleton as the zone has it this tick ([`FightSkeleton`]): its capsules, its

@@ -63,6 +63,8 @@ Deleted at the world switch (#1896 step 3), once creatures and the other classes
 
 The demo's rule core is the specification this port was checked against. Feel and balance are still tried there first (Atlas 5.2.i1904-2, 5.2.i1904-6). Two rule sets must not drift: a change approved in the demo is made in `sim-fight` and the data files, and the parity comparison is rerun. Moving the lab's bots onto `sim-fight` itself, so that only one rule core exists, is the intended end state and not part of this step.
 
+Since #1906 (Atlas 5.2.i1906) the balance lab's bots fight in the zone itself: one brain (`mmorpg-fight-bot`) reads only what the zone shows a player and sends only that player's commands, so the table (`mmorpg-scenario fight-lab`) measures the game's own rules and numbers through the one adapter, and no second host, damage model or ability table exists for it. The demo stays the place where hand feel is tried first; its bot arena is no longer the balance reference.
+
 ## Consequences
 
 - A fresh fighter cannot disagree with itself: pose, hurt volumes, blade path and picture are one computation.

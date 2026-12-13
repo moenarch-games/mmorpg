@@ -14,6 +14,8 @@
 >
 > **Fresh fighting rules (#1897, #1904).** The sandbox panel's *New fighting rules* plays the fight by the fresh rules (Atlas 5.2.i1896): left mouse is the weapon's chain, right mouse charges, Shift rolls, Space jumps and R, F, E, Q are the four class slots; nothing is selected, and a placed slot shows its ring while its key is held. The panel's *Weapon* picker and the keys 1 to 7 take one of the seven fight weapons in hand. Such a fighter is drawn only from the zone's own skeleton (`LocalZone.fightSkeletons`, `web/src/world/fresh-fighters.ts`): capsule limbs, the weapon on the line it strikes with and a ribbon along the path its cut swept, with or without the *Stick figures* toggle; creatures keep their art or their stick figures. A character's first fight of a sandbox visit plays by them. The review scenarios `fresh-warden`, `fresh-ranger` and `fresh-arcanist` start a level 6 character of that class in such a fight against three wolves, two bandits and a brute. The rules and their tables: `crates/mmorpg-core/src/fight.rs`, `content/fight/`.
 >
+> **Bots in a fresh fight (#1906).** Under the new rules a sparring partner fights through the bot brain (`mmorpg-fight-bot`, the one the headless [fight lab](#fight-lab-1906) uses): the panel's *Sparring partner* section picks its *Fight weapon* and *Skill* (novice, average, expert). *A bot plays my fighter* hands the viewer's own fighter to a bot of *Its skill*, so two bots can be watched; the player's movement and fighting are dropped meanwhile, the weapon picker still arms the fighter, and the camera stays the player's. To watch two bots: open `?scenario=fresh-warden`, *Clear all*, tick *A bot plays my fighter*, choose the partner's class, fight weapon and skill, set *Behaviour* to `spar` and press *Set partner*.
+>
 > **Sandbox playback (#1784).** Every sandbox fight is recorded. The bar at the top (*● Recording this fight*) opens it, the previous fight, a saved one or a loaded file for playback: the live world holds still while the timeline plays and pauses (Space), steps a tick (`,` `.`, backwards too), jumps between markers (`[` `]` or a click on the timeline), plays at 0.1×–2×, and frees the camera (orbit a unit, detached and flown with WASD, top-down). The stick figures and `?hitboxes` draw the played tick. A tick that no longer reproduces the recording stops playback before it with the reason. *Save* keeps it in the browser, *Export* downloads it, *Back to live* fights on (`crates/mmorpg-local-host/src/sandbox_recording.rs`, `web/src/world/sandbox-timeline.ts`).
 >
 > **Sandbox analysis (#1785).** While a fight plays back, a click on a timeline marker, or on a marker under the bar (*… — why?*), asks the zone why: the replay runs that tick again with the zone's decision log on and the inspector lists what each rule weighed (the blade's frames and each body it tested, a creature's blow ball against the target's volumes, the hit table's roll and every factor, a guard's lane and arc, a roll's invulnerable window, a combo's condition and payoff, what absorbs took and what was dealt), while the overlay draws the slash, the bodies and the ball it tested. *Summary* adds up the recording: time to kill, damage dealt and taken by source, downtime, deaths. *Compare with* lines up the previous fight, a saved one or a file on the same timeline: its markers on a second lane, its units as grey ghosts at the same ticks from its start, and where the inputs, the zone and the events part (`crates/mmorpg-core/src/explain.rs`, `crates/mmorpg-local-host/src/sandbox_analysis.rs`, `web/src/world/sandbox-analysis.ts`).
@@ -182,6 +184,22 @@ party, coordinator loss and host recovery. Each run reports deterministic work c
 latencies and corrections, with wall clock as evidence, and ends with `game-server`'s replay
 verification (`mmorpg.party-pve/v1`). The candidate exists only in this tool. The result,
 which keeps the baseline, is in [docs/reviews/party-pve/README.md](reviews/party-pve/README.md).
+
+## Fight lab (#1906)
+
+`mmorpg-scenario fight-lab` lets bots fight by the fresh fighting rules in the combat sandbox's
+zone (Atlas 5.2.i1906). Every fight weapon meets every fight weapon as two players hostile to
+each other, and every weapon meets the sandbox's enemy groups (three wolves, two bandits, a
+brute, two bandits and a brute). The bots are `mmorpg-fight-bot`'s one brain: each reads only
+what the zone shows its player and sends only a player's commands, with a skill (`--skill
+novice|average|expert`: reaction time, aim wander, dodge share, thinking time, wits) and seeded
+dice. The tool owns no host, rules or numbers. It reports the win share of each pairing, the mean
+length of a fight, the winner's health, and where each weapon's damage came from (chain,
+finisher, running, backing, airborne, charged, each ability), as Markdown and JSON (`--out DIR`,
+`mmorpg-fight-lab`); the same `--seed` gives the same table on any `--threads`. `--mirror` fights
+the mirror matches again with the player numbers swapped, and `--trace sword bow` follows one
+fight. The first table and what it says are in
+[docs/reviews/fight-lab/README.md](reviews/fight-lab/README.md).
 
 ## Expected outputs
 

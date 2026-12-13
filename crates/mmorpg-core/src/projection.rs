@@ -1236,7 +1236,7 @@ pub(crate) fn cast_view(cast: crate::CastState) -> Option<CastView> {
     })
 }
 
-fn aura_views(auras: &[crate::Aura]) -> Vec<AuraView> {
+pub(crate) fn aura_views(auras: &[crate::Aura]) -> Vec<AuraView> {
     auras
         .iter()
         .filter_map(|aura| {

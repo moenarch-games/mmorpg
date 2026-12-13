@@ -9,18 +9,29 @@ export type SandboxOpponent = { template: number; level: number; count: number; 
 export type SandboxGear = "starter" | "standard" | "none";
 export type SandboxBehaviour = "idle" | "spar";
 /**
+ * How well a bot fights under the fresh rules (#1906): one of `sandboxBotSkills()` (novice, average, expert), or its own
+ * values: milliseconds before it sees, tenths of a degree its aim wanders, the percent of blows it rolls out of,
+ * milliseconds between decisions and the percent of times it picks the right ability.
+ */
+export type SandboxBotSkill = string | { reactMs: number; aimTenths: number; dodgePercent: number; thinkMs: number; witsPercent: number };
+/**
  * A second player built like an Action Lab character, standing idle or sparring; `mainHand` a catalog item replacing its
- * gear's weapon (#1839), absent keeping it.
+ * gear's weapon (#1839), absent keeping it. Under the fresh rules a sparring partner fights through the bot brain (#1906)
+ * with fight weapon `weapon` (one of `fightWeapons()`; absent the one its main hand or class gives) at `skill` (absent
+ * average).
  */
 export type SandboxPartner = {
-  className: string; level: number; gear: SandboxGear; mainHand?: number; behaviour: SandboxBehaviour; distance: number; bearing: number;
+  className: string; level: number; gear: SandboxGear; mainHand?: number; weapon?: string; skill?: SandboxBotSkill;
+  behaviour: SandboxBehaviour; distance: number; bearing: number;
 };
 /**
  * `fresh` plays the fight by the fresh fighting rules (#1896); absent keeps the rules the world plays by. `weapon` names
  * the fight weapon the trainee starts a fresh fight with (#1904, one of `fightWeapons()`); absent keeps the one its
- * main hand or its class gives.
+ * main hand or its class gives. `bot` lets a bot of that skill play the trainee (#1906), so two bots can be watched.
  */
-export type SandboxFight = { opponents: SandboxOpponent[]; partner: SandboxPartner | null; fresh?: boolean; weapon?: string };
+export type SandboxFight = {
+  opponents: SandboxOpponent[]; partner: SandboxPartner | null; fresh?: boolean; weapon?: string; bot?: SandboxBotSkill;
+};
 /** One class slot of a fighter under the fresh rules: ticks and class-bar points. */
 export type FightSlot = {
   ability: number; name: string | null; empowered: number | null; empoweredName: string | null;
@@ -95,6 +106,45 @@ export function sandboxHost(zone: SandboxZone | null): SandboxHost | null {
   };
 }
 
+/** The trainee's bot of a page-hosted zone (#1906). */
+export type SandboxBotZone = {
+  /** Whether a bot plays the trainee in the sandbox's fight. */
+  sandboxBotPlays?(): boolean;
+  /** The bot's commands before the coming tick: each behind one byte of its length. */
+  sandboxBotCommands?(): Uint8Array;
+};
+
+/**
+ * The commands the trainee's bot sends before the coming tick (#1906), in order, for the page to submit as the
+ * trainee's own: none when no bot plays it. The brain runs in the zone host; the page only passes its commands on under
+ * the trainee's sequence numbers, so the zone applies and records them like the player's.
+ */
+export function sandboxBotCommands(zone: SandboxBotZone | null): Uint8Array[] {
+  const bytes = zone?.sandboxBotCommands?.();
+  const commands: Uint8Array[] = [];
+  if (!bytes) return commands;
+  for (let at = 0; at < bytes.length;) {
+    const length = bytes[at]!;
+    commands.push(bytes.slice(at + 1, at + 1 + length));
+    at += 1 + length;
+  }
+  return commands;
+}
+
+/** The kinds of command that steer the fighter's body: while a bot plays the trainee, the player's own are dropped. */
+const BODY_COMMANDS: ReadonlySet<string> = new Set(["move", "jump", "roll", "rise", "fight"]);
+
+/**
+ * Whether the player's `command` is dropped because a bot plays the trainee in `zone`'s sandbox fight (#1906): its
+ * movement and fighting. Taking a fight weapon in hand stays the player's, so the picker arms the bot.
+ */
+export function botOverrides(zone: SandboxBotZone | null, command: { kind: string; input?: unknown }): boolean {
+  if (!BODY_COMMANDS.has(command.kind)) return false;
+  const { input } = command;
+  if (command.kind === "fight" && typeof input === "object" && input !== null && "equip" in input) return false;
+  return zone?.sandboxBotPlays?.() === true;
+}
+
 /** At most this many creatures stand in one fight (`mmorpg_core::sandbox::MAX_OPPONENTS`). */
 export const MAX_OPPONENTS = 32;
 
@@ -120,7 +170,16 @@ export function describeOpponent(opponent: SandboxOpponent, templates: ReadonlyM
 export function describePartner(partner: SandboxPartner, items: ReadonlyMap<number, string> = new Map()): string {
   const name = partner.className.charAt(0).toUpperCase() + partner.className.slice(1);
   const held = partner.mainHand ? `, holding ${items.get(partner.mainHand) ?? `item ${partner.mainHand}`}` : "";
-  return `${partner.behaviour === "spar" ? "sparring" : "idle"} ${name} ${partner.level} (${partner.gear}${held}) at ${placement(partner)}`;
+  const fights = partner.weapon || partner.skill
+    ? `, fighting${partner.weapon ? ` with the ${partner.weapon}` : ""}${partner.skill ? ` as ${describeSkill(partner.skill)}` : ""}`
+    : "";
+  return `${partner.behaviour === "spar" ? "sparring" : "idle"} ${name} ${partner.level} (${partner.gear}${held}) at ${placement(partner)}${fights}`;
+}
+
+/** "an expert" for a named skill, "a custom bot" for its own values. */
+export function describeSkill(skill: SandboxBotSkill): string {
+  if (typeof skill !== "string") return "a custom bot";
+  return `${/^[aeiou]/.test(skill) ? "an" : "a"} ${skill}`;
 }
 
 function placement({ distance, bearing }: { distance: number; bearing: number }): string {

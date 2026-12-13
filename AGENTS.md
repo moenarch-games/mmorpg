@@ -42,6 +42,7 @@ Lookup is read-only and does not replace the full completion gate or required na
 | `mmorpg-presentation` | Shared procedural presentation drawn by both clients: static world (terrain, roads, water, props) and units (models, poses, effects, imported-model clip choice, equipment tables), lighting curves and the day clock; renderer-neutral, WASM-compatible, clients only |
 | `mmorpg-client-model` | Client rules both clients share (#543): action bar and cast bar, chat parsing and logs, movement outbox, quest views; pure, no I/O or rendering, clients only (the browser through `mmorpg-wasm`) |
 | `mmorpg-client` | Native wgpu/winit client; links `mmorpg-game-server` only because Host World runs a zone host in its process |
+| `mmorpg-fight-bot` | The one bot brain of the fresh fighting rules (#1906): reads what the zone shows a player and answers with that player's commands, by a skill and seeded dice; drives the fight lab's fighters and the sandbox's sparring partner (tooling; owns no rules, WASM-compatible; linked only by `mmorpg-scenarios` and `mmorpg-local-host`, never by a rule owner or a network host) |
 | `mmorpg-scenarios` | Headless deterministic bot and control-plane scenario runners (tooling; owns no rules) |
 | `mmorpg-local-host` | The browser's local single-player zone host over the shared zone simulation, with the review scenarios and Action Lab it drives (owns no rules; never links presentation or the client rules) |
 | `mmorpg-wasm` | wasm-bindgen adapter: exports `mmorpg-local-host` and the browser's presentation to `web/` (owns no rules) |
@@ -74,6 +75,7 @@ cargo test --release -p mmorpg-core --locked --test world stuck_sweep::areas -- 
 MMORPG_SCENARIOS_UPDATE=1 cargo test -p mmorpg-scenarios --locked                                              # regenerate expected scenario outputs
 cargo run --release -p mmorpg-scenarios --locked -- party-pve --faults                                         # client-coordinated party PvE vs zone simulation (#1512, docs/reviews/party-pve)
 cargo run --release -p mmorpg-scenarios --locked -- balance --out docs/reviews/balance              # class-against-creature balance sheet: TTK, damage taken, resource flow, downtime, deaths (#1765, docs/reviews/balance)
+cargo run --release -p mmorpg-scenarios --locked -- fight-lab --fights 100 --out docs/reviews/fight-lab  # bots fighting by the fresh rules in the sandbox zone: weapon against weapon and against the enemy groups; wins, length, health left, damage by move; `--skill`, `--distance`, `--seed`, `--mirror`, `--trace sword bow` (#1906, docs/reviews/fight-lab)
 MMORPG_UPDATE_FIXTURES=1 cargo nextest run --workspace --locked                                                 # regenerate every golden fixture (protocol hex, traces, scenarios); review the diff
 python3 scripts/smoke-native.py      # offscreen end-to-end: host + client + GPU frame
 python3 scripts/smoke-handoff.py     # two handoff hosts on PostgreSQL 17 (Docker): the native autopilot walks and teleports between them (#145); --routed through the route service (#1356)
