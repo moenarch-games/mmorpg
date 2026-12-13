@@ -494,7 +494,7 @@
       },
       {
         "id": "native-scenarios",
-        "paths": ["crates/mmorpg-scenarios/**"],
+        "paths": ["crates/mmorpg-scenarios/**", "crates/mmorpg-fight-bot/**"],
         "instructions": ["docs/SCENARIOS.md"],
         "conventionRefs": ["RUST-001", "RUST-002", "TEST-001"],
         "capabilities": ["test:unit"],

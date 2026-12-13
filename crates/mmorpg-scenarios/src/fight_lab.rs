@@ -732,7 +732,7 @@ pub fn mirror_text(options: &Options, mirrors: &[[Tally; 2]]) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "Mirror matches of {} bots, {} fights each way, seed {}: the same fights as the table's, and again with the two sides' player numbers swapped.\n\n| | Player 1 south: P1 · P2 wins | Player 1 north: P1 · P2 wins | Player 1 in all | South side in all |\n| --- | ---: | ---: | ---: | ---: |",
+        "# Mirror check: {} bots\n\n{} fights each way, seed {}: the mirror matches as the table fights them, and again from the same seeds with the two sides' player numbers swapped. What follows the number, not the side of the floor, is the zone's doing.\n\n| | Player 1 south: P1 · P2 wins | Player 1 north: P1 · P2 wins | Player 1 in all | South side in all |\n| --- | ---: | ---: | ---: | ---: |",
         options.skill_name, options.fights, options.seed
     );
     let mut all = [0_u32; 4];
@@ -1117,8 +1117,23 @@ pub fn main(arguments: &[String]) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if mirror {
-        print!("{}", mirror_text(&options, &mirrors(&options)));
-        return ExitCode::SUCCESS;
+        let text = mirror_text(&options, &mirrors(&options));
+        return match out {
+            Some(dir) => {
+                let written = std::fs::create_dir_all(&dir)
+                    .and_then(|()| std::fs::write(dir.join("mirror.md"), &text));
+                if let Err(error) = written {
+                    eprintln!("{}: {error}", dir.display());
+                    return ExitCode::from(2);
+                }
+                println!("written to {}", dir.display());
+                ExitCode::SUCCESS
+            }
+            None => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+        };
     }
     // Wall-clock time is reported beside the table only: it never reaches the files.
     let started = std::time::Instant::now();
