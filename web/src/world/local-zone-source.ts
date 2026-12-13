@@ -3,7 +3,7 @@ import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
 import type { CharacterEntries, LocalCharacters } from "./local-characters";
-import { sandboxHost, type SandboxHost } from "./sandbox";
+import { botOverrides, sandboxBotCommands, sandboxHost, type SandboxHost } from "./sandbox";
 import type { SandboxPlayback } from "./sandbox-playback";
 import { classChoiceCodes, DEFAULT_JOIN_CHARACTER, interpolated, type JoinCharacter, type LinkState, type ShownUnits, type WorldSource } from "./world-source";
 
@@ -33,6 +33,9 @@ export type LocalZoneHandle = {
   /** The sandbox fight's recording and the one before it (#1784), as JSON. */
   sandboxRecording?(): string | undefined;
   previousSandboxRecording?(): string | undefined;
+  /** Whether a bot plays the trainee in the sandbox's fight, and its commands before the coming tick (#1906). */
+  sandboxBotPlays?(): boolean;
+  sandboxBotCommands?(): Uint8Array;
 };
 
 /** A local zone resumed from a saved world checkpoint, or a fresh one without it; throws for an unusable checkpoint. */
@@ -214,8 +217,15 @@ export class LocalZoneSource implements WorldSource {
   sendCommand(command: WorldCommand): number | null {
     const player = this.#requirePlayer();
     if (this.#playback) return null;
+    // A bot plays the trainee (#1906): its commands steer the body, the player's own do not.
+    if (botOverrides(this.#zone, command)) return null;
     const payload = encodeCommand(command);
     if (command.kind !== "move" && this.#projections?.practiceCommand(payload)) return null;
+    return this.#submit(player, payload);
+  }
+
+  /** Submits an encoded command under the player's next sequence number. */
+  #submit(player: number, payload: Uint8Array): number {
     if (this.#sequence >= MAX_SEQUENCE) {
       throw new Error("Command sequences are exhausted for this player.");
     }
@@ -239,6 +249,10 @@ export class LocalZoneSource implements WorldSource {
     }
     const received: ProjectionView[] = [];
     for (let tick = 0; tick < due; tick += 1) {
+      // A bot that plays the sandbox's trainee (#1906) sends its commands as the player's.
+      for (const bytes of sandboxBotCommands(this.#requireZone())) {
+        this.#submit(player, bytes);
+      }
       this.#requireZone().tick();
       received.push(this.#publish(player));
       this.#ticksSinceSave += 1;

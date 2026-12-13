@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { wasm } from "../src/wasm";
 import { decodeSnapshot } from "../src/replication";
 import {
-  describeOpponent, describePartner, MAX_OPPONENTS, sandboxHost, withOpponent, withoutOpponent,
-  type SandboxFight, type SandboxTemplate,
+  botOverrides, describeOpponent, describePartner, describeSkill, MAX_OPPONENTS, sandboxBotCommands, sandboxHost, withOpponent,
+  withoutOpponent, type SandboxFight, type SandboxTemplate,
 } from "../src/world/sandbox";
+import { fightToSet } from "../src/world/sandbox-panel";
 
 const boar = (count: number) => ({ template: 7, level: 3, count, distance: 800, bearing: -20 });
 
@@ -49,6 +50,85 @@ describe("combat sandbox fights (#1783)", () => {
       host.reset();
       expect(host.state().fight.opponents[0]?.count).toBe(2);
       expect(drawn()).toBe(true);
+    } finally {
+      zone.free();
+    }
+  });
+});
+
+describe("sandbox bots under the fresh rules (#1906)", () => {
+  test("a partner's fight weapon and skill are described, and only a fresh fight keeps its bots", () => {
+    const partner = {
+      className: "ranger", level: 6, gear: "standard" as const, weapon: "bow", skill: "expert", behaviour: "spar" as const,
+      distance: 800, bearing: 0,
+    };
+    expect(describePartner(partner)).toBe("sparring Ranger 6 (standard) at 8 m, ahead, fighting with the bow as an expert");
+    expect(describeSkill("novice")).toBe("a novice");
+    expect(describeSkill({ reactMs: 300, aimTenths: 40, dodgePercent: 50, thinkMs: 200, witsPercent: 70 })).toBe("a custom bot");
+    const fresh: SandboxFight = { opponents: [], partner, fresh: true, weapon: "sword", bot: "average" };
+    // The weapon in hand wins over the one the fight named; the bots stay.
+    expect(fightToSet(fresh, "staff")).toEqual({ ...fresh, weapon: "staff" });
+    expect(fightToSet(fresh, undefined)).toEqual(fresh);
+    // A fight by the earlier rules names no fight weapon and has no bots.
+    const { weapon: _weapon, skill: _skill, ...plain } = partner;
+    expect(fightToSet({ ...fresh, fresh: false }, "staff")).toEqual({ opponents: [], partner: plain, fresh: false });
+  });
+
+  test("the player's movement and fighting are dropped while a bot plays the trainee, and taking a weapon is not", () => {
+    const playing = { sandboxBotPlays: () => true };
+    expect(botOverrides(playing, { kind: "move" })).toBe(true);
+    expect(botOverrides(playing, { kind: "fight", input: "basic" })).toBe(true);
+    expect(botOverrides(playing, { kind: "fight", input: { ability: 1 } })).toBe(true);
+    expect(botOverrides(playing, { kind: "fight", input: { equip: 2 } })).toBe(false);
+    expect(botOverrides(playing, { kind: "training" })).toBe(false);
+    expect(botOverrides({ sandboxBotPlays: () => false }, { kind: "move" })).toBe(false);
+    expect(botOverrides(null, { kind: "move" })).toBe(false);
+    // The bot's commands arrive each behind a byte of its length.
+    expect(sandboxBotCommands({ sandboxBotCommands: () => Uint8Array.of(2, 7, 8, 1, 9) })).toEqual([Uint8Array.of(7, 8), Uint8Array.of(9)]);
+    expect(sandboxBotCommands({})).toEqual([]);
+  });
+
+  test("two bots fight in the zone: the page passes the trainee's bot's commands on until one is down", () => {
+    expect(JSON.parse(wasm.sandboxBotSkills())).toEqual(["novice", "average", "expert"]);
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 5n);
+    try {
+      const host = sandboxHost(zone)!;
+      const player = zone.scenarioPlayer!;
+      expect(zone.sandboxBotPlays()).toBe(false);
+      expect(sandboxBotCommands(zone)).toEqual([]);
+      host.setFight({
+        opponents: [], fresh: true, weapon: "sword", bot: "expert",
+        partner: { className: "warden", level: 6, gear: "standard", weapon: "axes", skill: "novice", behaviour: "spar", distance: 800, bearing: 0 },
+      });
+      expect(zone.sandboxBotPlays()).toBe(true);
+      const partner = host.state().partner!;
+      const weapons = wasm.fightWeapons().weapons.map((weapon) => weapon.name);
+      expect(weapons[host.fightView(partner)!.weapon]).toBe("axes");
+      let sequence = decodeSnapshot(zone.projection(player)).acknowledgedSequence;
+      const health = () => {
+        const view = decodeSnapshot(zone.projection(player));
+        const other = view.entities.find((unit) => unit.kind === "player" && unit.entityId === partner);
+        return {
+          own: view.viewer.health, dead: view.viewer.dead, partner: other?.healthPercent ?? 0, partnerDead: other?.flags.dead ?? true,
+        };
+      };
+      const start = health();
+      let now = start;
+      let ticks = 0;
+      while (!now.dead && !now.partnerDead && ticks < 90 * 60) {
+        for (const command of sandboxBotCommands(zone)) {
+          sequence += 1;
+          expect(zone.submit(player, sequence, command)).toBe(true);
+        }
+        zone.tick();
+        ticks += 1;
+        if (ticks % 30 === 0) { now = health(); }
+      }
+      now = health();
+      expect(now.dead || now.partnerDead).toBe(true);
+      // Both landed blows: neither is at the health it started with.
+      expect(now.own).toBeLessThan(start.own);
+      expect(now.partner).toBeLessThan(start.partner);
     } finally {
       zone.free();
     }

@@ -906,6 +906,32 @@ impl LocalZone {
         )
     }
 
+    /// Whether a bot plays the trainee in the sandbox's fight (#1906): the page then submits
+    /// [`Self::sandbox_bot_commands`] as the trainee's before each tick and none of the
+    /// player's own movement or fighting.
+    #[wasm_bindgen(js_name = sandboxBotPlays)]
+    #[must_use]
+    pub fn sandbox_bot_plays(&self) -> bool {
+        self.host.sandbox_bot_plays()
+    }
+
+    /// The commands the trainee's bot sends before the coming tick (#1906): each encoded as a
+    /// player's command behind one byte of its length, in the order to submit them. Empty when
+    /// no bot plays the trainee.
+    #[wasm_bindgen(js_name = sandboxBotCommands)]
+    #[must_use]
+    pub fn sandbox_bot_commands(&mut self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for command in self.host.sandbox_bot_commands() {
+            // A command is a few bytes; one that would not fit its length byte is left out.
+            if let Ok(length) = u8::try_from(command.len()) {
+                bytes.push(length);
+                bytes.extend(command);
+            }
+        }
+        bytes
+    }
+
     /// Starts the sandbox's fight again from the same fight and seed (#1783).
     #[wasm_bindgen(js_name = resetSandbox)]
     pub fn reset_sandbox(&mut self) -> Result<(), JsError> {
@@ -1125,6 +1151,14 @@ pub fn sandbox_templates() -> String {
 #[wasm_bindgen(js_name = fightWeapons)]
 pub fn fight_weapons() -> Result<tsify::Ts<fight::FightWeapons>, JsError> {
     Ok(fight::weapons().into_ts()?)
+}
+
+/// The named skills a sandbox bot can fight with (#1906), weakest first, as a JSON array of
+/// names: a fight's `bot` and its partner's `skill` name one.
+#[wasm_bindgen(js_name = sandboxBotSkills)]
+#[must_use]
+pub fn sandbox_bot_skills() -> String {
+    serde_json::json!(sandbox::bot_skills().collect::<Vec<_>>()).to_string()
 }
 
 /// The combat sandbox's zone ID (#1783).

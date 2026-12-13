@@ -5,7 +5,7 @@ import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replicat
 import { interpolated, type LinkState, type ShownUnits, type WorldSource } from "./world-source";
 import { LAB_SCENARIO, labSetupFromQuery, type LabSetup } from "./action-lab";
 import { hex, type LabCommand } from "./lab-experiment";
-import { sandboxHost, type SandboxHost } from "./sandbox";
+import { botOverrides, sandboxBotCommands, sandboxHost, type SandboxHost } from "./sandbox";
 import type { SandboxPlayback } from "./sandbox-playback";
 
 function bytesOf(text: string): Uint8Array {
@@ -34,6 +34,9 @@ export type ScenarioZoneHandle = {
   /** The sandbox fight's recording and the one before it (#1784), as JSON. */
   sandboxRecording?(): string | undefined;
   previousSandboxRecording?(): string | undefined;
+  /** Whether a bot plays the trainee in the sandbox's fight, and its commands before the coming tick (#1906). */
+  sandboxBotPlays?(): boolean;
+  sandboxBotCommands?(): Uint8Array;
   free(): void;
 };
 
@@ -238,6 +241,10 @@ export class ScenarioSource implements WorldSource {
     if (this.#script !== null || this.#playback) {
       return null;
     }
+    // A bot plays the trainee (#1906): its commands steer the body, the player's own do not.
+    if (botOverrides(this.#zone, command)) {
+      return null;
+    }
     return this.#submit(encodeCommand(command));
   }
 
@@ -260,6 +267,11 @@ export class ScenarioSource implements WorldSource {
       while (this.#scriptNext < script.length && script[this.#scriptNext]!.tick <= now) {
         this.#submit(bytesOf(script[this.#scriptNext]!.bytes));
         this.#scriptNext += 1;
+      }
+    } else {
+      // A bot that plays the trainee (#1906) sends its commands as the player's; a replay already holds them.
+      for (const bytes of sandboxBotCommands(this.#requireZone())) {
+        this.#submit(bytes);
       }
     }
     this.#requireZone().tick();

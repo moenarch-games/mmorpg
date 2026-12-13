@@ -15,6 +15,8 @@
 //!   HTTP API, and it has no write path into gameplay (docs/PRODUCTION_STUDIO.md, ADR 0020).
 //! - The fresh fight rules (`sim-fight`, #1904) link no other workspace crate, so nothing in
 //!   them can reach the earlier combat, movement or zone code.
+//! - The one bot brain of the fresh rules (`mmorpg-fight-bot`, #1906) is linked only by the
+//!   headless fight lab and the browser's local host: no rule owner and no network host.
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -29,6 +31,7 @@ const NETWORK_HOST: &str = "mmorpg-game-server";
 const WORLD_STUDIO: &str = "mmorpg-world-studio";
 const PRODUCTION_STUDIO: &str = "production-studio";
 const FIGHT: &str = "sim-fight";
+const FIGHT_BOT: &str = "mmorpg-fight-bot";
 
 /// Crates a network zone host builds from, and the headless tooling that runs them.
 const HOST_SIDE: [&str; 10] = [
@@ -319,6 +322,58 @@ fn the_fight_rules_link_no_other_workspace_crate() {
             "mmorpg-core",
             "physics-engine",
         ],
+    );
+}
+
+/// The bot brain of the fresh fighting rules (#1906) is tooling over the zone: it reads what a
+/// zone shows a player and answers with that player's commands, so its one workspace edge is
+/// `mmorpg-core`. Exactly the headless fight lab (`mmorpg-scenarios`) and the browser's local
+/// zone host depend on it, so there is one brain; the browser adapters reach it only through
+/// that host. No rule owner depends on it, and a network host never links it.
+#[test]
+fn only_the_fight_lab_and_the_local_host_link_the_one_bot_brain() {
+    let graph = workspace();
+    assert_eq!(
+        workspace_edges(graph, FIGHT_BOT),
+        BTreeMap::from([("mmorpg-core".to_owned(), BTreeSet::from([Kind::Normal]))])
+    );
+    let linking: Vec<_> = graph
+        .keys()
+        .filter(|name| is_workspace_crate(name))
+        .filter(|name| linked(graph, name).contains(FIGHT_BOT))
+        .map(String::as_str)
+        .collect();
+    // The local host, the browser adapters that carry it, and the fight lab.
+    assert_eq!(
+        linking,
+        [
+            "mmorpg-character-wasm",
+            "mmorpg-local-host",
+            "mmorpg-scenarios",
+            "mmorpg-wasm",
+            "mmorpg-webgpu"
+        ]
+    );
+    for (name, edges) in graph {
+        assert!(
+            !edges.contains_key(FIGHT_BOT) || name == LOCAL_HOST || name == "mmorpg-scenarios",
+            "{name} must not depend on {FIGHT_BOT}: its two users are the fight lab and the local host"
+        );
+    }
+    assert_never_links(
+        graph,
+        &[
+            "sim-foundation",
+            "sim-movement",
+            "sim-combat",
+            FIGHT,
+            "mmorpg-core",
+            "mmorpg-protocol",
+            "mmorpg-control-plane",
+            "mmorpg-characters",
+            NETWORK_HOST,
+        ],
+        &[FIGHT_BOT],
     );
 }
 

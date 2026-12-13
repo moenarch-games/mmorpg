@@ -7,7 +7,30 @@ import {
 } from "./sandbox";
 
 /** The fresh rules' fight weapons for the panel's picker (#1904): their names in index order, and how one is taken in hand. */
-export type SandboxWeapons = { weapons(): readonly FightWeapon[]; equip(weapon: number): void };
+export type SandboxWeapons = {
+  weapons(): readonly FightWeapon[]; equip(weapon: number): void;
+  /** The named skills a bot can fight with (#1906, `sandboxBotSkills()`), weakest first; none offers no bots. */
+  skills?(): readonly string[];
+};
+
+/** The skill a bot fights with until another is picked. */
+const DEFAULT_SKILL = "average";
+
+/**
+ * `fight` as the panel sets it: one by the fresh rules names the weapon in hand (`held`, else the one it named), so
+ * setting it never takes the picked weapon away; one by the earlier rules names no fight weapon and no bot (#1906),
+ * for the trainee or its partner, since only the fresh rules have them.
+ */
+export function fightToSet(fight: SandboxFight, held: string | undefined): SandboxFight {
+  const { weapon: named, bot, partner, ...rest } = fight;
+  if (fight.fresh) {
+    const weapon = held ?? named;
+    return { ...rest, partner, ...(weapon ? { weapon } : {}), ...(bot === undefined ? {} : { bot }) };
+  }
+  if (!partner) { return { ...rest, partner }; }
+  const { weapon: _weapon, skill: _skill, ...plain } = partner;
+  return { ...rest, partner: plain };
+}
 
 const GEARS: readonly SandboxGear[] = ["standard", "starter", "none"];
 const BEHAVIOURS: readonly SandboxBehaviour[] = ["spar", "idle"];
@@ -53,6 +76,12 @@ export class SandboxPanel {
   readonly #partnerGear = node("select", { name: "gear" });
   /** A catalog main-hand item replacing the partner's gear weapon (#1839); empty keeps it. */
   readonly #partnerMainHand = node("select", { name: "main-hand" });
+  /** The fight weapon and skill a sparring partner fights with under the fresh rules (#1906); empty keeps its own weapon. */
+  readonly #partnerWeapon = node("select", { name: "partner-weapon" });
+  readonly #partnerSkill = node("select", { name: "partner-skill" });
+  /** Whether a bot plays the viewer's own fighter under the fresh rules (#1906), and how well. */
+  readonly #bot = node("input", { type: "checkbox", name: "bot" });
+  readonly #botSkill = node("select", { name: "bot-skill" });
   readonly #behaviour = node("select", { name: "behaviour" });
   readonly #partnerDistance = number("partner-distance", 5, 1, 30, 0.5);
   readonly #partnerBearing = number("partner-bearing", 0, -180, 180, 5);
@@ -94,12 +123,21 @@ export class SandboxPanel {
       label("Hit marks", this.#hits),
       label("New fighting rules", this.#fresh),
       label("Weapon", this.#weapon),
+      // Two bots to watch (#1906): a bot plays the viewer's fighter against a sparring partner or the creatures.
+      label("A bot plays my fighter", this.#bot),
+      label("Its skill", this.#botSkill),
       // The fresh rules' controls (#1896, #1904): what the keys do while the box is ticked.
       node("p", { className: "sandbox-legend" },
         "New rules: left mouse is the weapon's chain (hold to keep chaining), right mouse charges, Shift rolls, Space jumps, ",
         "R F E Q are the class abilities and 1–7 change weapon. Nothing is selected; hold a placed ability's key to show ",
         "its ring, release to cast, right mouse calls it off. Warden, Ranger and Arcanist have kits so far."));
     this.#fresh.addEventListener("change", () => this.#act(() => this.#setFight({ ...this.#requireHost().state().fight, fresh: this.#fresh.checked })));
+    const setBot = () => this.#act(() => {
+      const { bot: _, ...fight } = this.#requireHost().state().fight;
+      this.#setFight(this.#bot.checked ? { ...fight, bot: this.#botSkill.value || DEFAULT_SKILL } : fight);
+    });
+    this.#bot.addEventListener("change", setBot);
+    this.#botSkill.addEventListener("change", () => { if (this.#bot.checked) { setBot(); } });
     this.#weapon.addEventListener("change", () => {
       this.#act(() => this.fight?.equip(Number(this.#weapon.value)));
       // The keys go back to the fight.
@@ -114,6 +152,8 @@ export class SandboxPanel {
     section("Sparring partner",
       label("Class", this.#partnerClass), label("Level", this.#partnerLevel), label("Gear", this.#partnerGear),
       label("Main hand", this.#partnerMainHand),
+      // Under the new rules a sparring partner fights through the bot brain (#1906), with this weapon and skill.
+      label("Fight weapon (new rules)", this.#partnerWeapon), label("Skill (new rules)", this.#partnerSkill),
       label("Behaviour", this.#behaviour), label("Distance (m)", this.#partnerDistance), label("Bearing (° right)", this.#partnerBearing),
       button("Set partner", () => this.#setPartner()),
       button("Remove partner", () => this.#setFight({ ...this.#requireHost().state().fight, partner: null })));
@@ -168,6 +208,7 @@ export class SandboxPanel {
       }
     }
     this.#fresh.checked = state.fight.fresh === true;
+    this.#showBots(state.fight);
     const key = JSON.stringify(state.fight);
     if (key !== this.#shownFight) {
       this.#shownFight = key;
@@ -216,10 +257,37 @@ export class SandboxPanel {
         className: this.#partnerClass.value || "warden", level: Number(this.#partnerLevel.value),
         gear: this.#partnerGear.value as SandboxGear,
         ...(this.#partnerMainHand.value ? { mainHand: Number(this.#partnerMainHand.value) } : {}),
+        // Only a fight by the new rules names them; `#setFight` drops them from any other.
+        ...(this.#partnerWeapon.value ? { weapon: this.#partnerWeapon.value } : {}),
+        ...(this.#partnerSkill.value ? { skill: this.#partnerSkill.value } : {}),
         behaviour: this.#behaviour.value as SandboxBehaviour,
         distance: Math.round(Number(this.#partnerDistance.value) * 100), bearing: Number(this.#partnerBearing.value),
       },
     });
+  }
+
+  /**
+   * The bots' controls (#1906): the partner's fight weapon and skill and the viewer's own bot, on only in a fight by
+   * the fresh rules, the box and its skill as the zone's fight has them.
+   */
+  #showBots(fight: SandboxFight): void {
+    const skills = this.fight?.skills?.() ?? [];
+    const weapons = this.fight?.weapons() ?? [];
+    const title = (name: string) => `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+    if (this.#botSkill.options.length !== skills.length) {
+      for (const select of [this.#botSkill, this.#partnerSkill]) {
+        select.replaceChildren(...skills.map((skill) => node("option", { value: skill }, title(skill))));
+        select.value = skills.includes(DEFAULT_SKILL) ? DEFAULT_SKILL : skills[0] ?? "";
+      }
+    }
+    if (this.#partnerWeapon.options.length !== weapons.length + 1) {
+      this.#partnerWeapon.replaceChildren(node("option", { value: "" }, "its own"),
+        ...weapons.map((weapon) => node("option", { value: weapon.name }, title(weapon.name))));
+    }
+    const fresh = fight.fresh === true && skills.length > 0;
+    for (const control of [this.#bot, this.#botSkill, this.#partnerWeapon, this.#partnerSkill]) { control.disabled = !fresh; }
+    this.#bot.checked = fresh && fight.bot !== undefined;
+    if (typeof fight.bot === "string" && document.activeElement !== this.#botSkill) { this.#botSkill.value = fight.bot; }
   }
 
   /** The picker: the fight weapons by name, the one the zone says is in hand chosen; off outside the fresh rules. */
@@ -235,13 +303,11 @@ export class SandboxPanel {
 
   /**
    * Sets the fight, which starts it again. A fight by the fresh rules names the weapon in hand (#1904), so spawning,
-   * clearing or resetting never takes the picked weapon away; one by the earlier rules names none.
+   * clearing or resetting never takes the picked weapon away; one by the earlier rules names none, and has no bot, bot
+   * weapon or bot skill either (#1906).
    */
   #setFight(fight: SandboxFight): void {
-    const { weapon: named, ...rest } = fight;
-    const held = this.#view ? this.fight?.weapons()[this.#view.weapon]?.name : undefined;
-    const weapon = fight.fresh ? held ?? named : undefined;
-    this.#requireHost().setFight(weapon ? { ...rest, weapon } : rest);
+    this.#requireHost().setFight(fightToSet(fight, this.#view ? this.fight?.weapons()[this.#view.weapon]?.name : undefined));
     this.#shownFight = "";
   }
 

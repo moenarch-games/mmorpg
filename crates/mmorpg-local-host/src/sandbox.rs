@@ -296,6 +296,12 @@ fn partner_setup(partner: &PartnerDto) -> Result<LabSetup, String> {
     )
 }
 
+/// The named bot skills (#1906), weakest first: what a fight's `bot` or a partner's `skill`
+/// may name.
+pub fn bot_skills() -> impl Iterator<Item = &'static str> {
+    Skill::PRESETS.iter().map(|&(name, _)| name)
+}
+
 /// A sandbox location at `[x, z]` facing `facing`, standing on the floor.
 #[must_use]
 pub fn location([x, z]: [i32; 2], facing: u16) -> CharacterLocation {

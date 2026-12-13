@@ -1070,10 +1070,15 @@ let freshFight: FreshFight | null = null;
 /** The fight weapons in index order (#1904), read from the rules once. */
 let fightWeaponList: readonly FightWeapon[] | null = null;
 const fightWeapons = () => (fightWeaponList ??= wasm.fightWeapons().weapons);
+let botSkillList: readonly string[] | null = null;
 // The combat sandbox's spawn panel (#1783): shown while the viewer stands in a page-hosted sandbox.
 const sandboxPanel = new SandboxPanel(document.body, () => JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[], (control) => {
   session.active?.world.source.sendCommand({ kind: "training", control });
-}, () => sandboxTimeline.close(), { weapons: fightWeapons, equip: (weapon) => freshFight?.equip(weapon) });
+}, () => sandboxTimeline.close(), {
+  weapons: fightWeapons, equip: (weapon) => freshFight?.equip(weapon),
+  // The skills a sandbox bot fights with (#1906), read from the brain once.
+  skills: () => (botSkillList ??= JSON.parse(wasm.sandboxBotSkills()) as string[]),
+});
 // The HUD pieces under the top bar clear it when its toolbar wraps (#1849).
 publishTopbarEdge(document);
 // Every sandbox fight is recorded and plays back here (#1784): its timeline, speed, steps and free camera.
