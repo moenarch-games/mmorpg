@@ -1,10 +1,13 @@
-import type { TrainingControl } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightWeapon, TrainingControl } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { ProjectionView } from "../replication";
 import type { ContentCatalog } from "./catalog";
 import {
   describeOpponent, describePartner, withOpponent, withoutOpponent,
-  type SandboxBehaviour, type SandboxFight, type SandboxGear, type SandboxHost, type SandboxTemplate,
+  type FightView, type SandboxBehaviour, type SandboxFight, type SandboxGear, type SandboxHost, type SandboxTemplate,
 } from "./sandbox";
+
+/** The fresh rules' fight weapons for the panel's picker (#1904): their names in index order, and how one is taken in hand. */
+export type SandboxWeapons = { weapons(): readonly FightWeapon[]; equip(weapon: number): void };
 
 const GEARS: readonly SandboxGear[] = ["standard", "starter", "none"];
 const BEHAVIOURS: readonly SandboxBehaviour[] = ["spar", "idle"];
@@ -36,6 +39,10 @@ export class SandboxPanel {
   readonly #fresh = node("input", { type: "checkbox" });
   /** The fresh rules are offered on once per visit, so the first fight is the new one. */
   #freshOffered = false;
+  /** The fight weapon in hand under the fresh rules (#1904): picking one takes it in hand; the zone says which it is. */
+  readonly #weapon = node("select", { name: "weapon", disabled: true });
+  /** The viewer's fight as the zone gave it this frame; null outside the fresh rules. */
+  #view: FightView | null = null;
   readonly #template = node("select", { name: "template" });
   readonly #level = number("level", 3, 1, 60);
   readonly #count = number("count", 1, 1, 8);
@@ -54,9 +61,12 @@ export class SandboxPanel {
   #host: SandboxHost | null = null;
   #shownFight = "";
 
-  /** `beforeAction` runs before each of its actions: it ends a playback (#1784), so they act on the live fight. */
+  /**
+   * `beforeAction` runs before each of its actions: it ends a playback (#1784), so they act on the live fight. `fight`
+   * gives the fresh rules' weapons for the picker (#1904); without it the picker stays empty.
+   */
   constructor(parent: HTMLElement, private readonly templates: () => readonly SandboxTemplate[], private readonly send: (control: TrainingControl) => void,
-    private readonly beforeAction: () => void = () => {}) {
+    private readonly beforeAction: () => void = () => {}, private readonly fight: SandboxWeapons | null = null) {
     this.#root.setAttribute("aria-label", "Combat sandbox");
     const section = (name: string, ...children: HTMLElement[]) => {
       const details = node("details", { open: true }, node("summary", {}, name), ...children);
@@ -70,7 +80,8 @@ export class SandboxPanel {
     };
     this.#root.append(node("h3", {}, "Combat sandbox"), this.#status);
     section("Fight", this.#fightList,
-      button("Reset fight", () => this.#requireHost().reset()),
+      // The fight starts again with the weapon in hand (#1904).
+      button("Reset fight", () => this.#setFight(this.#requireHost().state().fight)),
       button("Clear all", () => this.#setFight({ ...this.#requireHost().state().fight, opponents: [], partner: null })),
       button("Refill", () => { this.send("refill-resource"); this.send("reset-cooldowns"); }),
       button("Leave sandbox", () => this.send("leave-sandbox")),
@@ -78,14 +89,22 @@ export class SandboxPanel {
       // What a stick figure draws (#1839): which parts are the zone's geometry and which are only presentation.
       node("p", { className: "sandbox-legend" },
         "Stick figures: solid capsules are the zone's hurt volumes; the gold rod is the zone's strike trace. ",
-        "Grey boxes are only the bounds of the items the full model carries, where it carries them: not hit geometry."),
+        "Grey boxes are only the bounds of the items the full model carries, where it carries them: not hit geometry. ",
+        "A fighter under the new rules is always drawn as the zone's own skeleton, its weapon on the line it strikes with."),
       label("Hit marks", this.#hits),
       label("New fighting rules", this.#fresh),
-      // The fresh rules' controls (#1896): what the keys do while the box is ticked.
+      label("Weapon", this.#weapon),
+      // The fresh rules' controls (#1896, #1904): what the keys do while the box is ticked.
       node("p", { className: "sandbox-legend" },
-        "New rules: left mouse is the weapon's chain, right mouse charges, Shift rolls, R F E Q are the class abilities. ",
-        "Nothing is selected; hold E to place its ring, release to cast. Warden, Ranger and Arcanist have kits so far."));
+        "New rules: left mouse is the weapon's chain (hold to keep chaining), right mouse charges, Shift rolls, Space jumps, ",
+        "R F E Q are the class abilities and 1–7 change weapon. Nothing is selected; hold a placed ability's key to show ",
+        "its ring, release to cast, right mouse calls it off. Warden, Ranger and Arcanist have kits so far."));
     this.#fresh.addEventListener("change", () => this.#act(() => this.#setFight({ ...this.#requireHost().state().fight, fresh: this.#fresh.checked })));
+    this.#weapon.addEventListener("change", () => {
+      this.#act(() => this.fight?.equip(Number(this.#weapon.value)));
+      // The keys go back to the fight.
+      this.#weapon.blur();
+    });
     section("Spawn creatures",
       label("Creature", this.#template), label("Level", this.#level), label("Count", this.#count),
       label("Distance (m)", this.#distance), label("Bearing (° right)", this.#bearing),
@@ -115,16 +134,22 @@ export class SandboxPanel {
     return !this.#root.hidden && this.#sticks.checked;
   }
 
-  /** Shows the panel while `projection` stands in a page-hosted sandbox (`sandboxZone`), else hides it. With `offerFresh`
-   * (the player's own world, not a review scenario) the first fight of a visit plays by the fresh fighting rules (#1896). */
-  update(projection: ProjectionView | null, host: SandboxHost | null, sandboxZone: number, catalog: ContentCatalog | null, offerFresh = false): void {
+  /**
+   * Shows the panel while `projection` stands in a page-hosted sandbox (`sandboxZone`), else hides it. With `offerFresh`
+   * (the player's own world, not a review scenario) the first fight of a visit plays by the fresh fighting rules (#1896).
+   * `view` is the viewer's fight under them as the zone gave it this frame (null otherwise): the picker shows its weapon.
+   */
+  update(projection: ProjectionView | null, host: SandboxHost | null, sandboxZone: number, catalog: ContentCatalog | null, offerFresh = false,
+    view: FightView | null = null): void {
     const shown = projection !== null && host !== null && projection.zoneId === sandboxZone;
     this.#root.hidden = !shown;
     this.#host = shown ? host : null;
+    this.#view = shown ? view : null;
     if (!shown) {
       this.#freshOffered = false;
       return;
     }
+    this.#showWeapon();
     if (catalog && catalog !== this.#catalog) {
       this.#catalog = catalog;
       this.#partnerClass.replaceChildren(...[...catalog.classes.values()].map((record) => node("option", { value: record.name }, record.name)));
@@ -197,8 +222,26 @@ export class SandboxPanel {
     });
   }
 
+  /** The picker: the fight weapons by name, the one the zone says is in hand chosen; off outside the fresh rules. */
+  #showWeapon(): void {
+    const weapons = this.fight?.weapons() ?? [];
+    if (this.#weapon.options.length !== weapons.length) {
+      this.#weapon.replaceChildren(...weapons.map((weapon, index) =>
+        node("option", { value: String(index) }, `${index + 1} · ${weapon.name.charAt(0).toUpperCase()}${weapon.name.slice(1)}`)));
+    }
+    this.#weapon.disabled = this.#view === null;
+    if (this.#view && document.activeElement !== this.#weapon) { this.#weapon.value = String(this.#view.weapon); }
+  }
+
+  /**
+   * Sets the fight, which starts it again. A fight by the fresh rules names the weapon in hand (#1904), so spawning,
+   * clearing or resetting never takes the picked weapon away; one by the earlier rules names none.
+   */
   #setFight(fight: SandboxFight): void {
-    this.#requireHost().setFight(fight);
+    const { weapon: named, ...rest } = fight;
+    const held = this.#view ? this.fight?.weapons()[this.#view.weapon]?.name : undefined;
+    const weapon = fight.fresh ? held ?? named : undefined;
+    this.#requireHost().setFight(weapon ? { ...rest, weapon } : rest);
     this.#shownFight = "";
   }
 

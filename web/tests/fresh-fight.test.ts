@@ -1,18 +1,55 @@
 import { describe, expect, test } from "bun:test";
-import { encodeCommand } from "../src/command-wire";
+import { encodeCommand, type WorldCommand } from "../src/command-wire";
+import type { FightSkeleton } from "../src/generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../src/wasm";
 import { decodeSnapshot } from "../src/replication";
+import { earlierFightCommand } from "../src/world/fresh-fight";
+import { FreshFighters } from "../src/world/fresh-fighters";
 import { sandboxHost, type SandboxTemplate } from "../src/world/sandbox";
+import { StickFigures } from "../src/world/stick-figures";
+import { freshFighterFrames } from "./support/work/fresh-fighters";
+import { playerView } from "./support/work/stick-figures";
 
-describe("the fresh fighting rules in the sandbox (#1897)", () => {
+type FightInput = Extract<WorldCommand, { kind: "fight" }>["input"];
+type Zone = InstanceType<typeof wasm.LocalZone>;
+
+/** The reticle's aim as the zone reads it: a camera behind `player`, looking where it faces. */
+function aimAhead(zone: Zone, player: number): [number, number] {
+  const self = decodeSnapshot(zone.projection(player));
+  const own = self.entities.find((entity) => entity.kind === "player" && entity.entityId === player)!;
+  const [x, y, z] = own.position;
+  const facing = (own.facing / 65_536) * Math.PI * 2;
+  const ahead = [Math.sin(facing), Math.cos(facing)] as const;
+  const eye = [x / 100 - ahead[0] * 3.5, y / 100 + 0.7, z / 100 - ahead[1] * 3.5];
+  const toward = [x / 100 + ahead[0] * 6, y / 100 + 0.2, z / 100 + ahead[1] * 6];
+  const aim = sandboxHost(zone)!.fightReticle(player, eye, toward)!;
+  expect(aim).toHaveLength(2);
+  // The aim points along the facing, within a few degrees.
+  const off = ((aim[0] - own.facing + 98_304) % 65_536) - 32_768;
+  expect(Math.abs(off)).toBeLessThan(1_500);
+  return aim;
+}
+
+/** Sends fighting inputs for `player` along `aim`, each under the next sequence. */
+function fighting(zone: Zone, player: number, aim: readonly [number, number]) {
+  let sequence = 100;
+  return (input: FightInput) => zone.submit(player, ++sequence, encodeCommand({ kind: "fight", input, yaw: aim[0], pitch: aim[1] }));
+}
+
+const ticks = (zone: Zone, count: number) => { for (let tick = 0; tick < count; tick += 1) { zone.tick(); } };
+const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+const fighterOf = (zone: Zone, player: number): FightSkeleton => zone.fightSkeletons()!.fighters.find((fighter) => fighter.player === player)!;
+
+describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
   test("a fight that names them answers fight inputs; one that does not keeps the earlier rules", () => {
     const zone = wasm.LocalZone.forScenario("sandbox-spar", 0n);
     try {
       const host = sandboxHost(zone)!;
       const player = zone.scenarioPlayer!;
       zone.tick();
-      // The review's own fight plays by the earlier rules: no fighter's view.
+      // The review's own fight plays by the earlier rules: no fighter's view and no skeleton.
       expect(host.fightView(player)).toBeNull();
+      expect(zone.fightSkeletons()).toBeUndefined();
       const templates = JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[];
       const boar = templates.find((template) => template.name === "Young Boar")!;
       host.setFight({ opponents: [{ template: boar.id, level: 3, count: 1, distance: 150, bearing: 0 }], partner: null, fresh: true });
@@ -22,43 +59,194 @@ describe("the fresh fighting rules in the sandbox (#1897)", () => {
       expect(view.slots).toHaveLength(4);
       expect(view.slots.some((slot) => slot.placed)).toBe(true);
       expect(view.opening).toBe(0);
+      expect(view.ring).toBeNull();
+      const aim = aimAhead(zone, player);
+      const fight = fighting(zone, player, aim);
 
-      // The reticle's aim, as the zone reads it: a camera behind the fighter, looking where it faces.
-      const self = decodeSnapshot(zone.projection(player));
-      const index = self.entities.findIndex((entity) => entity.kind === "player" && entity.entityId === player);
-      const [x, y, z] = self.entities[index]!.position;
-      const facing = (self.entities[index]!.facing / 65_536) * Math.PI * 2;
-      const ahead = [Math.sin(facing), Math.cos(facing)] as const;
-      const eye = [x / 100 - ahead[0] * 3.5, y / 100 + 0.7, z / 100 - ahead[1] * 3.5];
-      const toward = [x / 100 + ahead[0] * 6, y / 100 + 0.2, z / 100 + ahead[1] * 6];
-      const aim = host.fightReticle(player, eye, toward)!;
-      expect(aim).toHaveLength(2);
-      // The aim points along the facing, within a few degrees.
-      const off = ((aim[0] - self.entities[index]!.facing + 98_304) % 65_536) - 32_768;
-      expect(Math.abs(off)).toBeLessThan(1_500);
-
-      // Basic attacks on the boar in reach: its health falls, and the class bar fills.
-      let sequence = 100;
-      const fight = (input: "basic" | "hold" | "release" | "cancel" | "slot1" | "slot2" | "slot3" | "slot4") =>
-        zone.submit(player, ++sequence, encodeCommand({ kind: "fight", input, yaw: aim[0], pitch: aim[1] }));
+      // The basic attack held on the boar in reach keeps chaining until it is let go: its health falls.
       const boarHealth = () => {
         const snapshot = decodeSnapshot(zone.projection(player));
         return snapshot.entities.find((entity) => entity.kind === "creature")?.healthPercent ?? 0;
       };
       const before = boarHealth();
-      for (let press = 0; press < 6; press++) {
-        fight("basic");
-        for (let tick = 0; tick < 45; tick++) { zone.tick(); }
-      }
+      fight("basic");
+      ticks(zone, 240);
+      fight("basic-up");
+      ticks(zone, 60);
       expect(boarHealth()).toBeLessThan(before);
       expect(host.fightView(player)!.bar[0]).toBeGreaterThan(view.bar[0] - 1);
 
-      // A placed slot previews its ground point; the basic attack of a sword names no pick.
-      const ground = host.fightAim(player, 6, aim[0], aim[1]);
+      // A placed slot previews its ground point; its key held holds the ring, and the secondary input calls it off.
+      const placed = view.slots.findIndex((slot) => slot.placed);
+      const ground = host.fightAim(player, 4 + placed, aim[0], aim[1]);
       expect(ground?.ground).toHaveLength(3);
       expect(ground?.radius).toBeGreaterThan(0);
+      fight({ place: placed });
+      zone.tick();
+      expect(host.fightView(player)!.ring).toBe(placed);
+      fight("hold");
+      zone.tick();
+      expect(host.fightView(player)!.ring).toBeNull();
+      fight("release");
+      zone.tick();
     } finally {
       zone.free();
+    }
+  }, 60_000);
+
+  test("the weapons are named in index order and a fight or an input takes one in hand", () => {
+    const names = wasm.fightWeapons().weapons.map((weapon) => weapon.name);
+    expect(names).toEqual(["axes", "bow", "daggers", "greatsword", "staff", "sword", "wand"]);
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    try {
+      const host = sandboxHost(zone)!;
+      const player = zone.scenarioPlayer!;
+      zone.tick();
+      // The Warden's sword is its main hand's.
+      expect(names[host.fightView(player)!.weapon]).toBe("sword");
+      const fight = fighting(zone, player, aimAhead(zone, player));
+      fight({ equip: names.indexOf("daggers") });
+      ticks(zone, 2);
+      expect(names[host.fightView(player)!.weapon]).toBe("daggers");
+      // One dagger in each hand: a second weapon's line from the off hand.
+      const daggers = fighterOf(zone, player);
+      expect(names[daggers.weapon]).toBe("daggers");
+      expect(apart(daggers.parts.weapon2![0], daggers.parts.off)).toBeLessThan(1e-3);
+      // A fight that names a weapon starts with it, and a melee charge tier names no ability.
+      host.setFight({ ...host.state().fight, weapon: "greatsword" });
+      zone.tick();
+      const greatsword = host.fightView(player)!;
+      expect(names[greatsword.weapon]).toBe("greatsword");
+      expect(greatsword.tiers).toHaveLength(2);
+      for (const tier of greatsword.tiers) {
+        expect(tier.hold).toBeGreaterThan(0);
+        expect(tier).toMatchObject({ ability: null, name: null });
+      }
+    } finally {
+      zone.free();
+    }
+  }, 60_000);
+
+  test("the sandbox's fresh Warden is exported as its skeleton: ten capsules, the sword in its hand, its cut's path", () => {
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    try {
+      const player = zone.scenarioPlayer!;
+      zone.tick();
+      const fighters = zone.fightSkeletons()!.fighters;
+      expect(fighters.map((fighter) => fighter.player)).toEqual([player]);
+      const { parts, swept } = fighters[0]!;
+      expect(parts.capsules).toHaveLength(10);
+      for (const capsule of parts.capsules) {
+        expect(capsule).toHaveLength(7);
+        expect(capsule[6]).toBeGreaterThan(0);
+      }
+      // The sword's line begins at the main hand and is a metre long; the shield rides the off arm.
+      expect(apart(parts.weapon[0], parts.hand)).toBeLessThan(1e-3);
+      expect(apart(parts.weapon[0], parts.weapon[1])).toBeCloseTo(1, 1);
+      expect(parts.weapon2).toBeNull();
+      expect(parts.shield?.radius).toBeGreaterThan(0.1);
+      expect(swept).toHaveLength(0);
+      // The body stands where the projection puts it, in metres.
+      const own = decodeSnapshot(zone.projection(player)).entities.find((entity) => entity.kind === "player")!;
+      expect(Math.hypot(parts.capsules[1]![0]! - own.position[0] / 100, parts.capsules[1]![2]! - own.position[2] / 100)).toBeLessThan(0.6);
+
+      // A basic attack: while it cuts, each tick gives the lines the blade swept, and every tick the sword stays in the hand.
+      const fight = fighting(zone, player, aimAhead(zone, player));
+      fight("basic");
+      let cutTicks = 0;
+      for (let tick = 0; tick < 90; tick += 1) {
+        zone.tick();
+        const now = fighterOf(zone, player);
+        expect(apart(now.parts.weapon[0], now.parts.hand)).toBeLessThan(1e-3);
+        if (now.swept.length > 0) {
+          cutTicks += 1;
+          expect(now.sweptLines).toBe(1);
+          // The last line swept is where the blade is drawn this tick, but for the step the body took after the cut.
+          expect(apart(now.swept.at(-1)![1], now.parts.weapon[1])).toBeLessThan(0.2);
+        }
+        if (tick === 2) { fight("basic-up"); }
+      }
+      expect(cutTicks).toBeGreaterThan(1);
+    } finally {
+      zone.free();
+    }
+  }, 60_000);
+
+  test("a fresh fighter is drawn once, from the zone's skeleton: body, weapon, shield, and a ribbon that fades", () => {
+    const weapons = wasm.fightWeapons().weapons;
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    try {
+      const player = zone.scenarioPlayer!;
+      zone.tick();
+      const drawer = new FreshFighters(() => weapons);
+      drawer.update(zone.fightSkeletons()!.fighters, player, 1, 0);
+      expect([...drawer.players]).toEqual([player]);
+      // Ten capsules, the sword and its guard (a rod and two balls each) and the shield's disc; nothing cut yet.
+      expect(drawer.drawn).toEqual({ instances: 10 * 3 + 3 + 3 + 1, ribbon: 0 });
+      expect(drawer.root.visible).toBe(true);
+
+      const fight = fighting(zone, player, aimAhead(zone, player));
+      fight("basic");
+      let seconds = 0;
+      let most = 0;
+      for (let tick = 2; tick < 62; tick += 1) {
+        zone.tick();
+        seconds += 1 / 60;
+        if (tick === 4) { fight("basic-up"); }
+        const fighters = zone.fightSkeletons()!.fighters;
+        drawer.update(fighters, player, tick, seconds);
+        const { ribbon } = drawer.drawn;
+        // A frame that shows the same tick again adds nothing to the ribbon.
+        drawer.update(fighters, player, tick, seconds);
+        expect(drawer.drawn.ribbon).toBe(ribbon);
+        most = Math.max(most, ribbon);
+      }
+      expect(most).toBeGreaterThan(6);
+      // A fraction of a second after the cut nothing is left of it; without a fighter nothing is drawn.
+      expect(drawer.drawn.ribbon).toBe(0);
+      drawer.update(null, player, 63, seconds);
+      expect(drawer.drawn).toEqual({ instances: 0, ribbon: 0 });
+      expect(drawer.root.visible).toBe(false);
+    } finally {
+      zone.free();
+    }
+  }, 60_000);
+
+  test("the stick figures leave a fresh fighter to its one drawer", () => {
+    const sticks = new StickFigures();
+    sticks.update(playerView(2), 1, undefined, new Set([1]));
+    // Only the other player's ten capsules and arrow, and the earlier rules' strike trace.
+    expect(sticks.drawn).toEqual({ instances: 10 * 3 + 1 + 1, items: 0 });
+  });
+
+  test("a fresh fight sends none of the earlier rules' fighting commands", () => {
+    const refused: WorldCommand[] = [
+      { kind: "swing", facing: 0 },
+      { kind: "directed-strike", ability: 1, facing: 0, aim: { height: "high", side: "left" } } as WorldCommand,
+      { kind: "guard", lane: null },
+      { kind: "use-ability", ability: 1, target: null, facing: null },
+      { kind: "release-ability", ability: 1, retired: false },
+      { kind: "cancel-cast" },
+      { kind: "select-target", target: { kind: "creature", id: 4 } },
+    ];
+    for (const command of refused) { expect(earlierFightCommand(command)).toBe(true); }
+    const kept: WorldCommand[] = [
+      { kind: "fight", input: "basic", yaw: 0, pitch: 0 },
+      { kind: "fight", input: { equip: 2 }, yaw: 0, pitch: 0 },
+      { kind: "select-target", target: null },
+      { kind: "jump" },
+      { kind: "roll" },
+      { kind: "move", forward: 1, strafe: 0, facing: 0 } as WorldCommand,
+    ];
+    for (const command of kept) { expect(earlierFightCommand(command)).toBe(false); }
+  });
+
+  test("a fresh-fighter frame draws linearly in its fighters and keeps a bounded ribbon (fresh-fighter-frame)", () => {
+    for (const fighters of [1, 8, 32]) {
+      const work = freshFighterFrames(fighters, 24);
+      expect(work.instances).toBeLessThanOrEqual(43 * fighters);
+      expect(work.ribbon).toBeLessThanOrEqual(480);
+      expect(work.repeated).toBe(0);
     }
   });
 });

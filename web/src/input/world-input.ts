@@ -35,8 +35,12 @@ export function createWorldInput(host: InputHost) {
       const view = host.view();
       const viewer = world?.source.latestProjection()?.viewer;
       return world && view
-        // The game menu is modal like Settings: it blocks game keys and retires held ones (#636).
-        ? { phase: "world", panelOpen: view.panelOpen, weaponDrawn: Boolean(viewer?.weaponDrawn), casting: Boolean(viewer?.cast), settingsOpen: host.modal() }
+        // The game menu is modal like Settings: it blocks game keys and retires held ones (#636). A fighter under the
+        // fresh rules (#1904) is outside the earlier rules' `combat` and `casting` key contexts, so none of their keys
+        // (swing, the numbered slots, the directed strike, the guard), however bound, starts a gesture; its own
+        // controls are `FreshFight`'s, and the world view sends none of the earlier commands either way.
+        ? { phase: "world", panelOpen: view.panelOpen, weaponDrawn: Boolean(viewer?.weaponDrawn) && !view.freshFight,
+          casting: Boolean(viewer?.cast) && !view.freshFight, settingsOpen: host.modal() }
         // A pending join is modal like creation: Escape cancels it.
         : { phase: "selection", ...host.selection(), settingsOpen: host.modal() };
     },

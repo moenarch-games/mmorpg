@@ -15,17 +15,25 @@ export type SandboxBehaviour = "idle" | "spar";
 export type SandboxPartner = {
   className: string; level: number; gear: SandboxGear; mainHand?: number; behaviour: SandboxBehaviour; distance: number; bearing: number;
 };
-/** `fresh` plays the fight by the fresh fighting rules (#1896); absent keeps the rules the world plays by. */
-export type SandboxFight = { opponents: SandboxOpponent[]; partner: SandboxPartner | null; fresh?: boolean };
+/**
+ * `fresh` plays the fight by the fresh fighting rules (#1896); absent keeps the rules the world plays by. `weapon` names
+ * the fight weapon the trainee starts a fresh fight with (#1904, one of `fightWeapons()`); absent keeps the one its
+ * main hand or its class gives.
+ */
+export type SandboxFight = { opponents: SandboxOpponent[]; partner: SandboxPartner | null; fresh?: boolean; weapon?: string };
 /** One class slot of a fighter under the fresh rules: ticks and class-bar points. */
 export type FightSlot = {
   ability: number; name: string | null; empowered: number | null; empoweredName: string | null;
   cost: number; cooldown: number; cooldownTotal: number; placed: boolean;
 };
-/** `LocalZone.fightView()`: a fighter's own view of the fresh rules (#1896). */
+/**
+ * `LocalZone.fightView()`: a fighter's own view of the fresh rules (#1896, #1904). `weapon` is the fight weapon in hand
+ * by its index among `fightWeapons()`, `ring` the placed slot whose ring the zone holds, and a charge tier that is the
+ * weapon's own blow names no ability.
+ */
 export type FightView = {
-  ranged: boolean; chain: number; charge: number; tiers: { hold: number; ability: number; name: string | null }[];
-  opening: number; openingTotal: number; bar: [number, number]; slots: FightSlot[];
+  weapon: number; ranged: boolean; chain: number; charge: number; tiers: { hold: number; ability: number | null; name: string | null }[];
+  opening: number; openingTotal: number; bar: [number, number]; ring: number | null; slots: FightSlot[];
 };
 /** `LocalZone.fightAim()`: what an input would aim at: the unit a helped aim picks, or a placed slot's ground point (units) and radius. */
 export type FightAimPreview = { unit: { kind: string; id: number } | null; ground: [number, number, number] | null; radius: number };
@@ -50,7 +58,7 @@ export type SandboxHost = {
   fightView(player: number): FightView | null;
   /** The aim `[yaw, pitch]` an input carries for a camera at `eye` looking toward `toward` (metres); null outside the fresh rules. */
   fightReticle(player: number, eye: readonly number[], toward: readonly number[]): [number, number] | null;
-  /** What input `code` (0 basic, 1 hold, 4–7 the slots) would aim at along that aim. */
+  /** What input `code` (`mmorpg_core::FightInput::code`: 0 basic, 1 hold, 4–7 a slot's use) would aim at along that aim. */
   fightAim(player: number, code: number, yaw: number, pitch: number): FightAimPreview | null;
 };
 
