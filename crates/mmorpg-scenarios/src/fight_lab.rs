@@ -14,13 +14,14 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::process::ExitCode;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use mmorpg_core::sim_fight::MoveRef;
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterRecord, ClassChoice, EntityRef,
-    EphemeralCharacterBuild, FightFrom, FightKit, PLAYER_HALF_EXTENTS_UNITS, PlayerClass, PlayerId,
-    Sex, TICK_HZ, ZoneCommand, ZoneEvent, ZoneSimulation, sandbox,
+    EphemeralCharacterBuild, Equipment, EquipmentSlot, FightFrom, FightKit, ItemId,
+    PLAYER_HALF_EXTENTS_UNITS, PlayerClass, PlayerId, Sex, TICK_HZ, ZoneCommand, ZoneEvent,
+    ZoneSimulation, sandbox,
 };
 use mmorpg_fight_bot::{Bot, Skill};
 
@@ -36,53 +37,49 @@ const LIMIT_TICKS: u64 = 90 * TICK_HZ as u64;
 /// The middle of the sandbox's fight floor (Z, in units): two fighters start either side of it.
 const FLOOR_MIDDLE: i32 = -1_000;
 
-/// A fight weapon in the hands of the class whose slots it fights with, as the approved demo
-/// pairs them: the Warden's slots for every blade and staff, the Ranger's for the bow, the
-/// Arcanist's for the wand.
+/// One of the sandbox's fight kits (#1908, `mmorpg_core::sandbox::fight_kits`): the items a
+/// fighter equips, in the hands of the class whose slots it fights with, as the approved demo
+/// pairs them: the Warden's slots for every blade, staff and mace, the Ranger's for the bow,
+/// the Arcanist's for the wand. A fighter holds what its items say; the lab arms it with
+/// nothing else.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Kit {
     pub name: &'static str,
-    pub weapon: &'static str,
+    /// What the table's JSON and `--trace` call it: the fight weapon's name, with `+shield`
+    /// when a shield is carried beside it.
+    pub key: &'static str,
     pub class: PlayerClass,
+    /// The items in its hands.
+    pub main_hand: ItemId,
+    pub off_hand: Option<ItemId>,
 }
 
-pub const KITS: [Kit; 7] = [
-    Kit {
-        name: "Sword",
-        weapon: "sword",
-        class: PlayerClass::Warden,
-    },
-    Kit {
-        name: "Bow",
-        weapon: "bow",
-        class: PlayerClass::Ranger,
-    },
-    Kit {
-        name: "Staff",
-        weapon: "staff",
-        class: PlayerClass::Warden,
-    },
-    Kit {
-        name: "Wand",
-        weapon: "wand",
-        class: PlayerClass::Arcanist,
-    },
-    Kit {
-        name: "Daggers",
-        weapon: "daggers",
-        class: PlayerClass::Warden,
-    },
-    Kit {
-        name: "Greatsword",
-        weapon: "greatsword",
-        class: PlayerClass::Warden,
-    },
-    Kit {
-        name: "Axes",
-        weapon: "axes",
-        class: PlayerClass::Warden,
-    },
-];
+/// The lab's kits: every fight weapon as items, the sword with a shield and without.
+pub static KITS: LazyLock<Vec<Kit>> = LazyLock::new(|| {
+    mmorpg_core::greyhaven_vale::install();
+    sandbox::fight_kits()
+        .into_iter()
+        .map(|kit| {
+            let weapon = kit.weapon.name();
+            Kit {
+                name: kit.name,
+                key: if kit.shield {
+                    // Built once for the process.
+                    format!("{weapon}+shield").leak()
+                } else {
+                    weapon
+                },
+                class: match weapon {
+                    "bow" => PlayerClass::Ranger,
+                    "wand" => PlayerClass::Arcanist,
+                    _ => PlayerClass::Warden,
+                },
+                main_hand: kit.main_hand,
+                off_hand: kit.off_hand,
+            }
+        })
+        .collect()
+});
 
 /// One enemy group of the sandbox: creatures by template name, how many, the bearing they stand
 /// at from the fighter's start (degrees to its right) and how much farther than the fight's
@@ -156,25 +153,23 @@ pub struct Outcome {
     pub taken: u64,
 }
 
-/// The fighters' records, built once: a level 6 character of each class in standard gear, with
-/// full health and class bar, as every sandbox fight starts its fighters.
+/// The fighters' records, built once: for each kit a level 6 character of its class in
+/// standard armour with the kit's items in its hands, with full health and class bar, as every
+/// sandbox fight starts its fighters.
 pub struct Records {
-    by_class: Vec<(PlayerClass, CharacterRecord)>,
+    by_kit: Vec<(Kit, CharacterRecord)>,
 }
 
 impl Records {
     /// # Panics
-    /// When the sandbox's content refuses a standard character, which no checked-in content
-    /// does.
+    /// When the sandbox's content refuses a standard character or a kit's items, which no
+    /// checked-in content does.
     #[must_use]
     pub fn new() -> Self {
         mmorpg_core::greyhaven_vale::install();
         let content = sandbox::empty();
-        let mut by_class: Vec<(PlayerClass, CharacterRecord)> = Vec::new();
-        for kit in KITS {
-            if by_class.iter().any(|(class, _)| *class == kit.class) {
-                continue;
-            }
+        let mut by_kit: Vec<(Kit, CharacterRecord)> = Vec::new();
+        for &kit in KITS.iter() {
             let choice = ClassChoice {
                 class: kit.class,
                 sex: Sex::Female,
@@ -187,25 +182,30 @@ impl Records {
             record.level = LEVEL;
             record.experience = 0;
             record.quests.taught = mmorpg_core::apprenticeship::previously_taught(kit.class, LEVEL);
-            record.equipment = EphemeralCharacterBuild::standard(choice)
+            // The standard armour; the hands hold the kit's items and nothing else (#1908).
+            let mut slots = *EphemeralCharacterBuild::standard(choice)
                 .expect("the standard gear is valid")
-                .equipment();
+                .equipment()
+                .slots();
+            slots[usize::from(EquipmentSlot::MainHand.index())] = Some(kit.main_hand);
+            slots[usize::from(EquipmentSlot::OffHand.index())] = kit.off_hand;
+            record.equipment = Equipment::from_slots(slots).expect("the kit's items fit its hands");
             record.health = mmorpg_core::unit::player_max_health(LEVEL)
                 + record.equipment.totals().bonus_health();
             record.resource = kit.class.resource().max(LEVEL);
-            by_class.push((kit.class, record));
+            by_kit.push((kit, record));
         }
-        Self { by_class }
+        Self { by_kit }
     }
 
-    /// The record of `class` standing at `[x, z]` (units), facing `facing`.
-    fn at(&self, class: PlayerClass, [x, z]: [i32; 2], facing: u16) -> CharacterRecord {
+    /// The record of `kit`'s fighter standing at `[x, z]` (units), facing `facing`.
+    fn at(&self, kit: Kit, [x, z]: [i32; 2], facing: u16) -> CharacterRecord {
         let mut record = self
-            .by_class
+            .by_kit
             .iter()
-            .find(|(other, _)| *other == class)
+            .find(|(other, _)| *other == kit)
             .map(|(_, record)| record.clone())
-            .expect("every kit's class has a record");
+            .expect("every kit has a record");
         record.location = CharacterLocation {
             zone_id: sandbox::ZONE_ID,
             position: [x, PLAYER_HALF_EXTENTS_UNITS[1], z],
@@ -277,15 +277,13 @@ fn source(kit: &FightKit, from: FightFrom) -> String {
     }
 }
 
-/// The kit `kit` names among the fresh rules.
-fn fight_kit(kit: Kit) -> &'static FightKit {
-    let rules = mmorpg_core::fight_rules();
-    let weapon = rules
-        .weapon_index(kit.weapon)
-        .expect("the lab's weapons are fight weapons");
-    rules
-        .kit(weapon, Some(kit.class))
-        .expect("every fight weapon has a kit")
+/// The kit `player` plays by in `zone`: what its body shows of its hands and class, which its
+/// equipped items alone decide.
+fn fight_kit(zone: &ZoneSimulation, player: PlayerId) -> &'static FightKit {
+    let tell = zone
+        .fight_tell(player)
+        .expect("a sandbox fighter plays by the fresh rules");
+    mmorpg_core::fight_rules().kit(tell.arms, tell.class)
 }
 
 /// One fighter as the lab drives it.
@@ -296,12 +294,11 @@ struct Side {
 }
 
 impl Side {
-    /// Admits `kit`'s fighter as `player` where `record` stands, weapon drawn and in hand, and
-    /// gives it a bot.
+    /// Admits the fighter of `record` as `player` where it stands, its weapon drawn, and gives
+    /// it a bot. It fights with the items the record holds.
     fn enter(
         zone: &mut ZoneSimulation,
         player: PlayerId,
-        kit: Kit,
         record: &CharacterRecord,
         bot: Bot,
     ) -> Self {
@@ -309,8 +306,6 @@ impl Side {
             .expect("the sandbox admits a standard fighter");
         zone.ready_sandbox_fighter(player)
             .expect("a sandbox readies its fighters");
-        zone.set_fight_weapon(player, kit.weapon)
-            .expect("the lab's weapons are fight weapons");
         Self {
             player,
             bot,
@@ -358,20 +353,18 @@ pub fn fight_watched(records: &Records, setup: &Setup, mut watch: impl FnMut(Wat
     let mut sides = vec![Side::enter(
         &mut zone,
         a,
-        setup.kit,
-        &records.at(setup.kit.class, place_a.0, place_a.1),
+        &records.at(setup.kit, place_a.0, place_a.1),
         Bot::new(setup.skill, mmorpg_core::rng::splitmix64(setup.seed ^ 0xa)),
     )];
     if let (Foe::Fighter(kit, skill), Some((at, facing))) = (setup.foe, place_b) {
         sides.push(Side::enter(
             &mut zone,
             b,
-            kit,
-            &records.at(kit.class, at, facing),
+            &records.at(kit, at, facing),
             Bot::new(skill, mmorpg_core::rng::splitmix64(setup.seed ^ 0xb)),
         ));
     }
-    let kit_a = fight_kit(setup.kit);
+    let kit_a = fight_kit(&zone, a);
     let mut outcome = Outcome::default();
     let mut fallen = 0;
     let alive = |zone: &ZoneSimulation, player| zone.player_is_alive(player) == Some(true);
@@ -444,13 +437,7 @@ pub fn fight(records: &Records, setup: &Setup) -> Outcome {
 /// hit with where it came from, and once a second where the fighters stand. For checking what a
 /// bot does.
 fn trace(records: &Records, setup: &Setup) -> Outcome {
-    let kits = [
-        Some(fight_kit(setup.kit)),
-        match setup.foe {
-            Foe::Fighter(kit, _) => Some(fight_kit(kit)),
-            Foe::Pack(_) => None,
-        },
-    ];
+    let fighters = [true, matches!(setup.foe, Foe::Fighter(..))];
     let mut tick = 0;
     let outcome = fight_watched(records, setup, |watch| match watch {
         Watch::Command(player, ZoneCommand::Fight { input, aim }) => {
@@ -463,8 +450,11 @@ fn trace(records: &Records, setup: &Setup) -> Outcome {
         Watch::Command(..) => {}
         Watch::Tick(zone) => {
             tick = zone.current_tick();
-            for (player, kit) in [A, B].into_iter().zip(kits) {
-                let Some(kit) = kit else { continue };
+            for (player, fights) in [A, B].into_iter().zip(fighters) {
+                if !fights {
+                    continue;
+                }
+                let kit = fight_kit(zone, player);
                 // What the zone turned aside or refused.
                 for event in zone.player_events(player) {
                     match event {
@@ -838,7 +828,7 @@ pub fn markdown(options: &Options, table: &Table) -> String {
         "## Every weapon against every weapon\n\nThe row wins against the column, in percent of their fights. `All` leaves the mirror match out; `Seconds` is the mean length of the row's fights.\n"
     );
     let _ = write!(out, "| |");
-    for kit in KITS {
+    for kit in KITS.iter() {
         let _ = write!(out, " {} |", kit.name);
     }
     let _ = writeln!(out, " All | Seconds |");
@@ -962,7 +952,7 @@ pub fn json(options: &Options, table: &Table) -> String {
         .flat_map(|(a, row)| {
             row.iter()
                 .enumerate()
-                .map(move |(b, tally)| cell(KITS[a].weapon, KITS[b].weapon, tally))
+                .map(move |(b, tally)| cell(KITS[a].key, KITS[b].key, tally))
         })
         .collect();
     let hunts: Vec<_> = table
@@ -972,7 +962,7 @@ pub fn json(options: &Options, table: &Table) -> String {
         .flat_map(|(a, row)| {
             row.iter()
                 .enumerate()
-                .map(move |(b, tally)| cell(KITS[a].weapon, PACKS[b].key, tally))
+                .map(move |(b, tally)| cell(KITS[a].key, PACKS[b].key, tally))
         })
         .collect();
     let skill = options.skill;
@@ -990,9 +980,13 @@ pub fn json(options: &Options, table: &Table) -> String {
         "distanceMetres": f64::from(options.distance) / 100.0,
         "seed": options.seed,
         "level": LEVEL,
-        "kits": KITS.iter().map(|kit| serde_json::json!({
-            "name": kit.name, "weapon": kit.weapon, "class": kit.class.name(),
-        })).collect::<Vec<_>>(),
+        "kits": KITS.iter().map(|kit| {
+            let item = |item: ItemId| mmorpg_core::item_template(item).map(|item| item.name);
+            serde_json::json!({
+                "name": kit.name, "key": kit.key, "class": kit.class.name(),
+                "mainHand": item(kit.main_hand), "offHand": kit.off_hand.and_then(item),
+            })
+        }).collect::<Vec<_>>(),
         "packs": PACKS.iter().map(|pack| serde_json::json!({
             "key": pack.key, "name": pack.name,
         })).collect::<Vec<_>>(),
@@ -1068,7 +1062,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
             }
             "--trace" => value("--trace").and_then(|a| {
                 let b = value("--trace")?;
-                let kit = |name: &str| KITS.iter().copied().find(|kit| kit.weapon == name);
+                let kit = |name: &str| KITS.iter().copied().find(|kit| kit.key == name);
                 let a = kit(&a).ok_or_else(|| format!("{a} names no fight weapon"))?;
                 let b = match (kit(&b), PACKS.iter().find(|pack| pack.key == b)) {
                     (Some(kit), _) => Foe::Fighter(kit, Skill::AVERAGE),
@@ -1168,8 +1162,55 @@ mod tests {
         }
     }
 
-    const SWORD: Kit = KITS[0];
-    const BOW: Kit = KITS[1];
+    fn kit(key: &str) -> Kit {
+        KITS.iter()
+            .copied()
+            .find(|kit| kit.key == key)
+            .expect("one of the lab's kits")
+    }
+
+    fn the_sword() -> Kit {
+        kit("sword+shield")
+    }
+
+    fn the_bow() -> Kit {
+        kit("bow")
+    }
+
+    /// The lab's kits are the sandbox's ten, each armed with items alone (#1908): its fighter
+    /// holds the fight weapon its items name, with a shield only where the kit carries one.
+    #[test]
+    fn every_kit_arms_its_fighter_with_items() {
+        let records = Records::new();
+        let keys: Vec<_> = KITS.iter().map(|kit| kit.key).collect();
+        assert_eq!(
+            keys,
+            [
+                "sword+shield",
+                "bow",
+                "staff",
+                "wand",
+                "daggers",
+                "greatsword",
+                "axes",
+                "sword",
+                "dagger",
+                "mace"
+            ]
+        );
+        for &kit in KITS.iter() {
+            let content = sandbox::content_with(&[], true).unwrap();
+            let mut zone = ZoneSimulation::with_world_seed(sandbox::ZONE_ID, content, 1).unwrap();
+            let record = records.at(kit, sandbox::START, sandbox::START_FACING);
+            Side::enter(&mut zone, A, &record, Bot::new(Skill::AVERAGE, 1));
+            let played = fight_kit(&zone, A);
+            let weapon = played.arms.weapon.expect("a fight weapon").name();
+            let key = format!("{weapon}{}", if played.arms.shield { "+shield" } else { "" });
+            assert_eq!(key, kit.key);
+            assert_eq!(played.class, Some(kit.class), "{}", kit.key);
+            assert_eq!(played.kit.slots.len(), mmorpg_core::FIGHT_SLOTS);
+        }
+    }
 
     /// The same fight and seed play the same commands to the same end, and another seed does
     /// not.
@@ -1180,7 +1221,7 @@ mod tests {
             let mut sent = Vec::new();
             let outcome = fight_watched(
                 &records,
-                &duel(SWORD, Skill::AVERAGE, BOW, Skill::AVERAGE, seed),
+                &duel(the_sword(), Skill::AVERAGE, the_bow(), Skill::AVERAGE, seed),
                 |watch| {
                     if let Watch::Command(player, command) = watch {
                         sent.push((player, *command));
@@ -1202,7 +1243,10 @@ mod tests {
     fn a_bot_sends_only_movement_fight_inputs_and_rolls() {
         let records = Records::new();
         let mut kinds = [0_u32; 3];
-        for (a, b) in [(SWORD, BOW), (KITS[3], KITS[5])] {
+        for (a, b) in [
+            (the_sword(), the_bow()),
+            (kit("wand"), kit("greatsword")),
+        ] {
             let outcome = fight_watched(
                 &records,
                 &duel(a, Skill::EXPERT, b, Skill::NOVICE, 5),
@@ -1233,7 +1277,7 @@ mod tests {
             } else {
                 (Skill::NOVICE, Skill::EXPERT)
             };
-            let outcome = fight(&records, &duel(SWORD, a, SWORD, b, 100 + seed));
+            let outcome = fight(&records, &duel(the_sword(), a, the_sword(), b, 100 + seed));
             if outcome.winner == Some(u8::from(!expert_first)) {
                 wins += 1;
             }
@@ -1251,7 +1295,7 @@ mod tests {
         for seed in 0..seeds {
             let outcome = fight(
                 &records,
-                &duel(SWORD, Skill::AVERAGE, SWORD, Skill::AVERAGE, 300 + seed),
+                &duel(the_sword(), Skill::AVERAGE, the_sword(), Skill::AVERAGE, 300 + seed),
             );
             assert!(
                 outcome.dealt.values().sum::<u64>() > 0 && outcome.taken > 0,
@@ -1276,7 +1320,7 @@ mod tests {
         let outcome = fight(
             &records,
             &Setup {
-                kit: SWORD,
+                kit: the_sword(),
                 skill: Skill::EXPERT,
                 foe: Foe::Pack(PACKS[0]),
                 distance: 1_200,
@@ -1299,7 +1343,7 @@ mod tests {
     fn a_same_tick_trade_goes_to_the_lower_player_number() {
         use mmorpg_core::{FightAim, FightInput};
         let records = Records::new();
-        let greatsword = KITS[5];
+        let greatsword = kit("greatsword");
         let content = sandbox::content_with(&[], true).unwrap();
         let mut zone = ZoneSimulation::with_world_seed(sandbox::ZONE_ID, content, 1).unwrap();
         // Two metres apart, facing each other: inside both sweeps' reach.
@@ -1307,14 +1351,8 @@ mod tests {
             (A, FLOOR_MIDDLE + 100, sandbox::START_FACING),
             (B, FLOOR_MIDDLE - 100, 0),
         ] {
-            let record = records.at(greatsword.class, [0, z], facing);
-            Side::enter(
-                &mut zone,
-                player,
-                greatsword,
-                &record,
-                Bot::new(Skill::AVERAGE, 1),
-            );
+            let record = records.at(greatsword, [0, z], facing);
+            Side::enter(&mut zone, player, &record, Bot::new(Skill::AVERAGE, 1));
             let aim = FightAim {
                 yaw: facing,
                 pitch: 0,
@@ -1360,7 +1398,7 @@ mod tests {
     #[test]
     fn a_tally_adds_its_fights_up() {
         let records = Records::new();
-        let setup = duel(SWORD, Skill::AVERAGE, BOW, Skill::AVERAGE, 21);
+        let setup = duel(the_sword(), Skill::AVERAGE, the_bow(), Skill::AVERAGE, 21);
         let mut tally = Tally::default();
         tally.count(&fight(&records, &setup));
         tally.count(&fight(&records, &setup));

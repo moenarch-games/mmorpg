@@ -231,6 +231,7 @@ pub const fn error_code(code: ErrorCode) -> u16 {
         ErrorCode::ResetNotReady => 77,
         ErrorCode::SoldOut => 78,
         ErrorCode::PurchaseLimit => 79,
+        ErrorCode::NoFightWeapon => 80,
     }
 }
 
@@ -315,6 +316,7 @@ pub fn decode_error_code(code: u16) -> Result<ErrorCode, ProtocolError> {
         77 => ErrorCode::ResetNotReady,
         78 => ErrorCode::SoldOut,
         79 => ErrorCode::PurchaseLimit,
+        80 => ErrorCode::NoFightWeapon,
         _ => return Err(ProtocolError::new("unknown error code")),
     })
 }
@@ -2050,11 +2052,12 @@ pub(crate) mod tests {
             (77, ErrorCode::ResetNotReady),
             (78, ErrorCode::SoldOut),
             (79, ErrorCode::PurchaseLimit),
+            (80, ErrorCode::NoFightWeapon),
         ] {
             assert_eq!(error_code(code), wire);
             assert_eq!(decode_error_code(wire).unwrap(), code);
         }
-        for unknown in [0, 80, u16::MAX] {
+        for unknown in [0, 81, u16::MAX] {
             assert_eq!(
                 decode_error_code(unknown).unwrap_err().to_string(),
                 "unknown error code"

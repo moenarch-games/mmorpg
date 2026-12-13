@@ -12,8 +12,8 @@
 
 use mmorpg_core::sandbox::{self, Opponent};
 use mmorpg_core::{
-    CharacterLocation, CharacterRecord, CreatureTemplateId, PLAYER_HALF_EXTENTS_UNITS, PlayerId,
-    ZoneCommand, ZoneSimulation,
+    CharacterLocation, CharacterRecord, CreatureTemplateId, Equipment, EquipmentSlot, ItemId,
+    PLAYER_HALF_EXTENTS_UNITS, PlayerId, ZoneCommand, ZoneSimulation,
 };
 use mmorpg_fight_bot::{Bot, Skill};
 use serde::{Deserialize, Serialize};
@@ -116,14 +116,15 @@ pub struct PartnerDto {
     pub level: u8,
     /// `starter`, `standard` or `none`, as the lab's.
     pub gear: String,
-    /// A main-hand catalog item replacing the gear's (#1839), as the lab's; absent keeps it. The
-    /// partner is equipped through the lab's validated `Equipment::from_slots`.
+    /// A main-hand catalog item replacing the gear's (#1839); absent keeps it. One that takes
+    /// both hands empties the off hand. Under the fresh rules the items in its hands are what
+    /// the partner fights with (#1908). Equipped through the validated `Equipment::from_slots`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main_hand: Option<u32>,
-    /// The fight weapon the partner takes in hand under the fresh rules (#1906), one of the
-    /// rule files' names; absent keeps the one its main hand or its class gives.
+    /// An off-hand catalog item replacing the gear's (#1908), 0 for an empty off hand; absent
+    /// keeps the gear's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub weapon: Option<String>,
+    pub off_hand: Option<u32>,
     /// How well a sparring partner fights under the fresh rules (#1906); absent is average.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill: Option<BotSkill>,
@@ -142,11 +143,16 @@ pub struct Fight {
     /// keeps the rules the world plays by.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
-    /// The fight weapon the trainee takes in hand under the fresh rules (#1904): one of the
-    /// rule files' names (`sword`, `bow`, `staff`, `wand`, `daggers`, `greatsword`, `axes`).
-    /// Absent keeps the one its main hand or its class gives.
+    /// A main-hand catalog item the trainee fights the fight with (#1908), in place of the one
+    /// it entered with; absent keeps that. One that takes both hands empties the off hand.
+    /// Under the fresh rules the equipped items alone say what a fighter holds, so this is how
+    /// a fight picks the trainee's weapon. The record that entered is restored on leaving.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub weapon: Option<String>,
+    pub main_hand: Option<u32>,
+    /// An off-hand catalog item in place of the one the trainee entered with (#1908), 0 for an
+    /// empty off hand; absent keeps that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub off_hand: Option<u32>,
     /// A bot of this skill plays the trainee under the fresh rules (#1906), so two bots can be
     /// watched: the page sends the brain's commands as the trainee's and drops the player's own
     /// movement and fighting. Absent leaves the trainee to the player.
@@ -165,17 +171,9 @@ impl Fight {
 
     pub fn check(&self) -> Result<(), String> {
         self.content().map_err(|error| error.to_string())?;
-        let partner_weapon = self
-            .partner
-            .as_ref()
-            .and_then(|partner| partner.weapon.as_ref());
-        for weapon in self.weapon.iter().chain(partner_weapon) {
-            if !self.fresh {
-                return Err("only a fight by the fresh rules names a fight weapon".to_owned());
-            }
-            if mmorpg_core::fight_rules().weapon_index(weapon).is_none() {
-                return Err(format!("{weapon:?} names no fight weapon"));
-            }
+        check_hands(self.main_hand, self.off_hand)?;
+        if let Some(partner) = &self.partner {
+            check_hands(partner.main_hand, partner.off_hand)?;
         }
         let partner_skill = self
             .partner
@@ -219,35 +217,15 @@ impl Fight {
         sandbox::content_with(&self.opponents(), self.fresh)
     }
 
-    /// Gives the trainee `player` the fight weapon this fight names (#1904), if it names one:
-    /// the host calls it as the trainee enters or the fight starts again, before the fight's
-    /// first snapshot.
-    pub fn arm(&self, zone: &mut ZoneSimulation, player: u32) -> Result<(), LocalZoneError> {
-        match &self.weapon {
-            Some(weapon) => zone
-                .set_fight_weapon(player, weapon)
-                .map_err(LocalZoneError::Zone),
-            None => Ok(()),
-        }
-    }
-
-    /// Gives the partner `player` the fight weapon its setup names (#1906), as [`Self::arm`]
-    /// does the trainee: the host calls it as the partner joins.
-    pub fn arm_partner(
-        &self,
-        zone: &mut ZoneSimulation,
-        player: u32,
-    ) -> Result<(), LocalZoneError> {
-        match self
-            .partner
-            .as_ref()
-            .and_then(|partner| partner.weapon.as_ref())
-        {
-            Some(weapon) => zone
-                .set_fight_weapon(player, weapon)
-                .map_err(LocalZoneError::Zone),
-            None => Ok(()),
-        }
+    /// The trainee as this fight starts it (#1908): `entry` (the record that entered) at the
+    /// start, at full health with its class resource full ([`fighter`]), holding the items the
+    /// fight names in place of its own. The host admits this record as the trainee enters or
+    /// the fight starts again; the fight has no other way to arm it.
+    pub fn trainee(&self, entry: &CharacterRecord) -> Result<CharacterRecord, LocalZoneError> {
+        let mut record = entry.clone();
+        record.equipment = with_hands(&record.equipment, self.main_hand, self.off_hand)
+            .map_err(|error| LocalZoneError::Zone(mmorpg_core::ZoneError::new(error)))?;
+        Ok(fighter(&record))
     }
 
     /// The bot that plays the sparring partner (#1906): under the fresh rules a partner that
@@ -287,13 +265,101 @@ impl Fight {
 }
 
 fn partner_setup(partner: &PartnerDto) -> Result<LabSetup, String> {
-    LabSetup::parse(
-        &partner.class_name,
-        partner.level,
-        &partner.gear,
-        partner.main_hand.unwrap_or(0),
-        None,
-    )
+    // Its hands are put in afterwards, as the trainee's are ([`with_hands`]).
+    LabSetup::parse(&partner.class_name, partner.level, &partner.gear, 0, None)
+}
+
+/// Checks the hands a fight names (#1839, #1908): a main-hand catalog item, an off-hand one or
+/// 0 for an empty off hand, and no off-hand item beside a weapon that takes both hands.
+fn check_hands(main_hand: Option<u32>, off_hand: Option<u32>) -> Result<(), String> {
+    let template = |item: u32, slot: EquipmentSlot| {
+        mmorpg_core::item_template(ItemId::new(item))
+            .filter(|template| template.slot == Some(slot))
+            .ok_or_else(|| format!("item {item} is not a {} catalog item", slot.name()))
+    };
+    let main = main_hand
+        .map(|item| template(item, EquipmentSlot::MainHand))
+        .transpose()?;
+    let off = off_hand
+        .filter(|&item| item != 0)
+        .map(|item| template(item, EquipmentSlot::OffHand))
+        .transpose()?;
+    if let (Some(main), Some(off)) = (main, off)
+        && main.takes_both_hands()
+    {
+        return Err(format!(
+            "{} takes both hands: {} cannot be worn beside it",
+            main.name, off.name
+        ));
+    }
+    Ok(())
+}
+
+/// `equipment` with the hands a fight names in place of its own (#1908): the main-hand item,
+/// the off-hand item or an empty off hand for 0. A main hand that takes both hands, named or
+/// kept, leaves the off hand empty.
+fn with_hands(
+    equipment: &Equipment,
+    main_hand: Option<u32>,
+    off_hand: Option<u32>,
+) -> Result<Equipment, String> {
+    let mut slots = *equipment.slots();
+    let [main, off] =
+        [EquipmentSlot::MainHand, EquipmentSlot::OffHand].map(|slot| usize::from(slot.index()));
+    if let Some(item) = main_hand {
+        slots[main] = Some(ItemId::new(item));
+    }
+    if let Some(item) = off_hand {
+        slots[off] = (item != 0).then_some(ItemId::new(item));
+    }
+    let both_hands = slots[main]
+        .and_then(mmorpg_core::item_template)
+        .is_some_and(|template| template.takes_both_hands());
+    if both_hands {
+        slots[off] = None;
+    }
+    Equipment::from_slots(slots).map_err(|_| "the fight's items do not fit the hands".to_owned())
+}
+
+/// The sandbox's fight kits for the page (#1908, `mmorpg_core::sandbox::fight_kits`), the
+/// catalog items that have a fight weapon and the shields, as JSON: `{kits: [{name, weapon,
+/// mainHand, offHand}], weapons: [{id, name, weapon, bothHands, takesShield}], shields: [{id,
+/// name}]}`. A kit's `offHand` is its shield item, or 0 for an empty off hand; `weapon` is a
+/// fight weapon's name.
+#[must_use]
+pub fn fight_items() -> serde_json::Value {
+    let rules = mmorpg_core::fight_rules();
+    let kits: Vec<_> = sandbox::fight_kits()
+        .into_iter()
+        .map(|kit| {
+            serde_json::json!({
+                "name": kit.name,
+                "weapon": kit.weapon.name(),
+                "mainHand": kit.main_hand.get(),
+                "offHand": kit.off_hand.map_or(0, ItemId::get),
+            })
+        })
+        .collect();
+    let catalog = mmorpg_core::item_catalog();
+    let weapons: Vec<_> = catalog
+        .iter()
+        .filter_map(|item| {
+            let weapon = item.fight?;
+            Some(serde_json::json!({
+                "id": item.id.get(),
+                "name": item.name,
+                "weapon": weapon.name(),
+                "bothHands": item.takes_both_hands(),
+                "takesShield": rules.takes_shield(weapon),
+            }))
+        })
+        .collect();
+    let shields: Vec<_> = catalog
+        .iter()
+        .filter(|item| item.shield)
+        .map(|item| serde_json::json!({ "id": item.id.get(), "name": item.name }))
+        .collect();
+    serde_json::json!({ "kits": kits, "weapons": weapons, "shields": shields })
 }
 
 /// The named bot skills (#1906), weakest first: what a fight's `bot` or a partner's `skill`
@@ -318,6 +384,9 @@ pub fn partner_record(partner: &PartnerDto) -> Result<CharacterRecord, LocalZone
     let setup = partner_setup(partner)
         .map_err(|error| LocalZoneError::Zone(mmorpg_core::ZoneError::new(error)))?;
     let mut record = setup.record(&hosted_content())?;
+    record.equipment = with_hands(&record.equipment, partner.main_hand, partner.off_hand)
+        .map_err(|error| LocalZoneError::Zone(mmorpg_core::ZoneError::new(error)))?;
+    crate::scenario::restore_health(&mut record);
     record.resource = setup.class.resource().max(setup.level);
     let (at, facing) = sandbox::placement(partner.distance, partner.bearing);
     record.location = location(at, facing);
@@ -422,58 +491,144 @@ mod tests {
         assert!(Fight::parse(r#"{"opponents":[],"partner":{"className":"bard","level":1,"gear":"none","behaviour":"idle","distance":500,"bearing":0}}"#).is_err());
     }
 
-    /// A fight by the fresh rules may name the trainee's fight weapon (#1904): it is taken in
-    /// hand as the fight starts, and a name no weapon has, or one on a fight by the earlier
-    /// rules, is refused.
-    #[test]
-    fn a_fresh_fight_names_the_trainees_fight_weapon() {
-        let named =
-            Fight::parse(r#"{"opponents":[],"partner":null,"fresh":true,"weapon":"daggers"}"#)
-                .unwrap();
-        assert_eq!(named.weapon.as_deref(), Some("daggers"));
-        let mut zone = named.zone(7).unwrap();
-        zone.add_player(1).unwrap();
-        named.arm(&mut zone, 1).unwrap();
-        let rules = mmorpg_core::fight_rules();
-        assert_eq!(
-            zone.fight_view(1).map(|view| view.weapon),
-            rules.weapon_index("daggers")
-        );
-        let skeleton = zone.fight_skeleton(1).unwrap();
-        assert!(skeleton.parts.weapon2.is_some(), "a blade in each hand");
-        // Without a name the fight keeps the weapon the main hand or the class gives.
-        let plain = Fight::parse(r#"{"opponents":[],"partner":null,"fresh":true}"#).unwrap();
-        assert!(!serde_json::to_string(&plain).unwrap().contains("weapon"));
-        assert!(
-            Fight::parse(r#"{"opponents":[],"partner":null,"fresh":true,"weapon":"club"}"#)
-                .is_err()
-        );
-        assert!(Fight::parse(r#"{"opponents":[],"partner":null,"weapon":"sword"}"#).is_err());
+    fn warden_entry() -> CharacterRecord {
+        let setup = LabSetup::parse("warden", 6, "starter", 0, None).unwrap();
+        setup.record(&hosted_content()).unwrap()
     }
 
-    /// A partner's chosen main hand (#1839) is equipped through the lab's validated equipment:
-    /// a great weapon clears the off hand, and an item no main hand holds is refused.
+    fn hands(record: &CharacterRecord) -> [Option<u32>; 2] {
+        [EquipmentSlot::MainHand, EquipmentSlot::OffHand]
+            .map(|slot| record.equipment.item(slot).map(ItemId::get))
+    }
+
+    /// A fight names the items the trainee fights it with (#1908): they take the place of the
+    /// ones it entered with as the fight starts, and under the fresh rules they alone say what
+    /// it holds. An item that does not go in that hand is refused.
     #[test]
-    fn a_partner_holds_its_chosen_main_hand_through_validated_equipment() {
-        use mmorpg_core::{EquipmentSlot, ItemId};
-        let partner = |main_hand: &str| {
-            format!(
-                r#"{{"opponents":[],"partner":{{"className":"warden","level":6,"gear":"standard",{main_hand}"behaviour":"idle","distance":500,"bearing":0}}}}"#
+    fn a_fight_names_the_items_in_the_trainees_hands() {
+        let entry = warden_entry();
+        // The Warden's starters: the Worn Shortsword (62) and the Worn Buckler (66).
+        assert_eq!(hands(&entry), [Some(62), Some(66)]);
+        let fight = |hands: &str| {
+            Fight::parse(&format!(
+                r#"{{"opponents":[],"partner":null,"fresh":true{hands}}}"#
+            ))
+        };
+        let armed = |hands: &str| {
+            let fight = fight(hands).unwrap();
+            let record = fight.trainee(&entry).unwrap();
+            let mut zone = fight.zone(7).unwrap();
+            zone.admit_character(1, &record).unwrap();
+            let view = zone.fight_view(1).unwrap();
+            let skeleton = zone.fight_skeleton(1).unwrap();
+            (
+                self::hands(&record),
+                view.arms.weapon.map(mmorpg_core::FightWeapon::name),
+                view.arms.shield,
+                skeleton.parts.weapon2.is_some(),
             )
         };
-        let maul = Fight::parse(&partner(r#""mainHand":32,"#)).unwrap();
-        let record = partner_record(maul.partner.as_ref().unwrap()).unwrap();
+        // Without a name the trainee keeps what it entered with.
+        let own = [Some(62), Some(66)];
+        assert_eq!(armed(""), (own, Some("sword"), true, false));
+        assert!(!serde_json::to_string(&fight("").unwrap()).unwrap().contains("Hand"));
+        // The sword without its buckler; the Worn Mace (64) beside the buckler.
+        let alone = [Some(62), None];
+        assert_eq!(armed(r#","offHand":0"#), (alone, Some("sword"), false, false));
+        let mace = [Some(64), Some(66)];
+        assert_eq!(armed(r#","mainHand":64"#), (mace, Some("mace"), true, false));
+        // The pair of Worn Daggers (68) takes both hands: the buckler comes off.
+        let pair = [Some(68), None];
         assert_eq!(
-            record.equipment.item(EquipmentSlot::MainHand),
-            Some(ItemId::new(32))
+            armed(r#","mainHand":68"#),
+            (pair, Some("daggers"), false, true)
         );
-        assert_eq!(record.equipment.item(EquipmentSlot::OffHand), None);
+        // The Militia Spear (23) has no moves yet: the hands hold no fight weapon.
+        let spear = [Some(23), Some(66)];
+        assert_eq!(armed(r#","mainHand":23"#), (spear, None, false, false));
+        // The Pine Buckler (5) is no main hand, the spear no off hand, and no shield goes
+        // beside a pair.
+        for refused in [
+            r#","mainHand":5"#,
+            r#","offHand":23"#,
+            r#","mainHand":9999"#,
+            r#","mainHand":68,"offHand":5"#,
+            r#","weapon":"sword""#,
+        ] {
+            assert!(fight(refused).is_err(), "{refused}");
+        }
+    }
+
+    /// A partner's chosen hands (#1839, #1908) are equipped through validated equipment: a
+    /// great weapon clears the off hand, and an item no main hand holds is refused.
+    #[test]
+    fn a_partner_holds_its_chosen_hands_through_validated_equipment() {
+        let partner = |hands: &str| {
+            format!(
+                r#"{{"opponents":[],"partner":{{"className":"warden","level":6,"gear":"standard",{hands}"behaviour":"idle","distance":500,"bearing":0}}}}"#
+            )
+        };
+        let held = |hands: &str| {
+            let fight = Fight::parse(&partner(hands)).unwrap();
+            self::hands(&partner_record(fight.partner.as_ref().unwrap()).unwrap())
+        };
+        // The standard gear: the Militia Shortsword (3) and the Pine Buckler (5).
+        assert_eq!(held(""), [Some(3), Some(5)]);
+        assert_eq!(held(r#""mainHand":32,"#), [Some(32), None]);
+        assert_eq!(held(r#""offHand":0,"#), [Some(3), None]);
+        assert_eq!(held(r#""mainHand":64,"offHand":66,"#), [Some(64), Some(66)]);
         // The Pine Buckler is an off-hand item.
-        let buckler = Fight::parse(&partner(r#""mainHand":5,"#)).unwrap();
-        assert!(partner_record(buckler.partner.as_ref().unwrap()).is_err());
+        assert!(Fight::parse(&partner(r#""mainHand":5,"#)).is_err());
         // Without one, the gear's own weapon, and the fight round-trips without the field.
         let own = Fight::parse(&partner("")).unwrap();
-        assert!(!serde_json::to_string(&own).unwrap().contains("mainHand"));
+        assert!(!serde_json::to_string(&own).unwrap().contains("Hand"));
+    }
+
+    /// The page's picker (#1908): the sandbox's ten kits as items, every catalog item with a
+    /// fight weapon, and the shields.
+    #[test]
+    fn the_picker_offers_the_ten_kits_as_items() {
+        let items = fight_items();
+        let kits: Vec<_> = items["kits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|kit| {
+                (
+                    kit["name"].as_str().unwrap(),
+                    kit["mainHand"].as_u64().unwrap(),
+                    kit["offHand"].as_u64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            kits,
+            [
+                ("Sword and shield", 62, 66),
+                ("Bow", 63, 0),
+                ("Staff", 65, 0),
+                ("Wand", 67, 0),
+                ("Daggers", 68, 0),
+                ("Greatsword", 35, 0),
+                ("Axes", 69, 0),
+                ("Sword", 62, 0),
+                ("Dagger", 2, 0),
+                ("Mace", 64, 0),
+            ]
+        );
+        let weapons = items["weapons"].as_array().unwrap();
+        assert!(weapons.iter().all(|item| item["weapon"].is_string()));
+        // No spear, maul, great hammer or great axe: their moves do not exist yet.
+        for without in [23, 26, 30, 32, 33, 34] {
+            assert!(weapons.iter().all(|item| item["id"] != without));
+        }
+        let shields: Vec<_> = items["shields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(shields, [5, 66], "the signet is no shield");
     }
 
     /// A partner behind the south palisade, in the walled pen, could never reach the trainee:

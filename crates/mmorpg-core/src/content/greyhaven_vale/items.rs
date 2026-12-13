@@ -78,6 +78,16 @@ struct ItemSource {
     slot: Option<Slot>,
     #[serde(default)]
     weapon: Option<Family>,
+    /// The fight weapon a weapon is under the fresh fighting rules (#1908): a file of
+    /// `content/fight/weapons/` by name. A weapon without one has no moves there yet.
+    #[serde(default)]
+    fight: Option<String>,
+    /// A weapon in each hand as one item (#1908): it takes both hands.
+    #[serde(default)]
+    pair: bool,
+    /// An off-hand item that is a shield (#1908).
+    #[serde(default)]
+    shield: bool,
     #[serde(default)]
     stats: StatsSource,
     /// Copper; quest items have none.
@@ -208,6 +218,14 @@ fn parse_item(
         (_, Some(copper)) if copper > 0 => copper,
         _ => return Err(format!("{file}: {name:?} has no value")),
     };
+    let fight = row
+        .fight
+        .as_deref()
+        .map(|fight| {
+            crate::FightWeapon::named(fight)
+                .ok_or_else(|| format!("{file}: {name:?}: {fight:?} names no fight weapon"))
+        })
+        .transpose()?;
     let template = ItemTemplate {
         id: ItemId::new(row.id),
         // Parsed once into a process-wide static: the name lives as long.
@@ -215,6 +233,9 @@ fn parse_item(
         max_stack: row.stack.unwrap_or(1),
         slot,
         weapon,
+        fight,
+        pair: row.pair,
+        shield: row.shield,
         stats: ItemStats {
             stamina: row.stats.stamina,
             strength: row.stats.strength,
@@ -248,7 +269,7 @@ fn parse_item(
 }
 
 /// Each class's starter kit from the rows' `starter` lists (#1884): exactly one main-hand weapon
-/// the class wields, and at most one item per slot.
+/// the class wields, which names a fight weapon (#1908), and at most one item per slot.
 fn starter_kits(rows: &[Row]) -> Result<Vec<(PlayerClass, ItemId)>, String> {
     let mut starters = Vec::new();
     for &class in PlayerClass::VARIANTS {
@@ -273,6 +294,17 @@ fn starter_kits(rows: &[Row]) -> Result<Vec<(PlayerClass, ItemId)>, String> {
         }) {
             return Err(format!(
                 "the {} cannot wield its starter {:?}",
+                class.name(),
+                item.name
+            ));
+        }
+        // Every class starts with a weapon it can fight with under the fresh rules too (#1908).
+        if let Some(item) = kit
+            .iter()
+            .find(|item| item.slot == Some(EquipmentSlot::MainHand) && item.fight.is_none())
+        {
+            return Err(format!(
+                "the {}'s starter {:?} names no fight weapon",
                 class.name(),
                 item.name
             ));
@@ -499,7 +531,7 @@ mod tests {
     #[test]
     fn the_catalog_loads_in_id_order_with_one_value_per_item() {
         let items = committed().items();
-        assert_eq!(items.len(), 66);
+        assert_eq!(items.len(), 69);
         assert!(items.windows(2).all(|pair| pair[0].id < pair[1].id));
         assert_eq!(CATALOG.values.len(), items.len());
         // The heaviest piece of each slot: 3 + 3 + 2 + 5 + 1 + 1.
@@ -508,10 +540,12 @@ mod tests {
         assert!(committed().named("Golden Spoon").is_err());
     }
 
-    /// Every class starts with one weapon of its class family in hand (#1884), the Rogue with
-    /// the starter bag's Worn Dagger, the Warden with a shield beside its sword.
+    /// Every class starts with one weapon it wields and can fight with in hand (#1884, owner
+    /// decision 2026-12-13, #1908): the Warden with a shield beside its sword, the Rogue with a
+    /// pair of daggers, the Arcanist and the Necromancer with a wand, the Druid with the staff,
+    /// the Cleric with the mace.
     #[test]
-    fn every_class_starts_with_a_weapon_of_its_family_in_hand() {
+    fn every_class_starts_with_a_weapon_it_can_fight_with_in_hand() {
         let kit = |class| -> Vec<&str> {
             class_starter_items(class)
                 .map(|item| committed().template(item).unwrap().name)
@@ -522,14 +556,28 @@ mod tests {
             ["Worn Shortsword", "Worn Buckler"]
         );
         assert_eq!(kit(PlayerClass::Ranger), ["Worn Shortbow"]);
-        assert_eq!(kit(PlayerClass::Rogue), ["Worn Dagger"]);
+        assert_eq!(kit(PlayerClass::Rogue), ["Worn Daggers"]);
         assert_eq!(kit(PlayerClass::Cleric), ["Worn Mace"]);
-        for class in [
-            PlayerClass::Arcanist,
-            PlayerClass::Necromancer,
-            PlayerClass::Druid,
+        assert_eq!(kit(PlayerClass::Druid), ["Worn Staff"]);
+        for class in [PlayerClass::Arcanist, PlayerClass::Necromancer] {
+            assert_eq!(kit(class), ["Worn Wand"]);
+        }
+        let fights = |class| -> Vec<&str> {
+            class_starter_items(class)
+                .filter_map(|item| committed().template(item).unwrap().fight)
+                .map(crate::FightWeapon::name)
+                .collect()
+        };
+        for (class, weapon) in [
+            (PlayerClass::Warden, "sword"),
+            (PlayerClass::Ranger, "bow"),
+            (PlayerClass::Rogue, "daggers"),
+            (PlayerClass::Cleric, "mace"),
+            (PlayerClass::Druid, "staff"),
+            (PlayerClass::Arcanist, "wand"),
+            (PlayerClass::Necromancer, "wand"),
         ] {
-            assert_eq!(kit(class), ["Worn Staff"]);
+            assert_eq!(fights(class), [weapon], "{class:?}");
         }
         let refused = |source| {
             parse(&files_with("weapons", source))
@@ -592,6 +640,29 @@ mod tests {
                 file(r#""Iron Lump": {"id": 1, "stack": 20, "value": 8}"#)
             )
             .contains("share ID 1")
+        );
+        // A fight weapon is one of the fight weapon files, only a weapon names one or is a
+        // pair, and a shield is an off-hand item (#1908).
+        assert!(
+            refused(
+                "weapons",
+                file(r#""Worn Dagger": {"id": 2, "weapon": "dagger", "fight": "club", "value": 8}"#)
+            )
+            .contains("names no fight weapon")
+        );
+        assert!(
+            refused(
+                "armour",
+                file(r#""Pine Buckler": {"id": 5, "slot": "offHand", "pair": true, "value": 20}"#)
+            )
+            .contains("only a weapon")
+        );
+        assert!(
+            refused(
+                "armour",
+                file(r#""Cloth Hood": {"id": 6, "slot": "head", "shield": true, "value": 15}"#)
+            )
+            .contains("a shield goes in the off hand")
         );
         // Unknown fields are refused.
         assert!(

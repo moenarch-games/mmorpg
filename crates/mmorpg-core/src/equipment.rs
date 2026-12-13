@@ -176,12 +176,13 @@ impl Equipment {
         self.slots[slot.index() as usize]
     }
 
-    /// Whether the main hand holds a two-handed weapon (#1073), which leaves the off hand empty.
+    /// Whether the main hand holds a weapon that takes both hands, a two-handed weapon (#1073)
+    /// or a pair (#1908), which leaves the off hand empty.
     #[must_use]
     pub fn two_handed(&self) -> bool {
         self.item(EquipmentSlot::MainHand)
             .and_then(item_template)
-            .is_some_and(|template| template.weapon == Some(crate::WeaponFamily::TwoHanded))
+            .is_some_and(ItemTemplate::takes_both_hands)
     }
 
     /// The summed stats of every equipped item.
@@ -233,12 +234,10 @@ impl Equipment {
             Some(item) => Some(ItemStack::new(item, 1)?),
             None => None,
         };
-        // Both hands hold a two-handed weapon (#1073): equipping one sends the off-hand item to
-        // the bag, and equipping an off-hand item sends the two-handed weapon there.
+        // Both hands hold a two-handed weapon (#1073) or a pair (#1908): equipping one sends the
+        // off-hand item to the bag, and equipping an off-hand item sends that weapon there.
         let other = match slot {
-            EquipmentSlot::MainHand if template.weapon == Some(crate::WeaponFamily::TwoHanded) => {
-                Some(EquipmentSlot::OffHand)
-            }
+            EquipmentSlot::MainHand if template.takes_both_hands() => Some(EquipmentSlot::OffHand),
             EquipmentSlot::OffHand if self.two_handed() => Some(EquipmentSlot::MainHand),
             _ => None,
         }

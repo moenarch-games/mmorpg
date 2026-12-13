@@ -1095,18 +1095,10 @@ impl ZoneSimulation {
         {
             return Err(ZoneError::new("player strike state is out of range"));
         }
-        // A fighter's state (#1904) runs only where the content binds the fresh rules, and names
-        // a weapon those rules write.
+        // A fighter's state (#1904) runs only where the content binds the fresh rules. The
+        // weapon it holds is its equipped items' (#1908), valid with them.
         let fight_rules = self.content.fight_rules();
-        if !combat.fight.is_valid()
-            || match fight_rules {
-                None => !combat.fight.is_quiet(),
-                Some(rules) => combat
-                    .fight
-                    .weapon
-                    .is_some_and(|weapon| rules.kit(weapon, None).is_none()),
-            }
-        {
+        if !combat.fight.is_valid() || (fight_rules.is_none() && !combat.fight.is_quiet()) {
             return Err(ZoneError::new("player fight state is out of range"));
         }
         // Under the fresh rules the fighter alone decides what a press begins: nothing of the

@@ -802,11 +802,10 @@ impl LocalZoneHost {
             return Ok(());
         };
         let mut zone = self.fight.zone(self.world_seed)?;
-        zone.admit_character(session.player, &sandbox_fight::fighter(&session.entry))
+        zone.admit_character(session.player, &self.fight.trainee(&session.entry)?)
             .map_err(LocalZoneError::Zone)?;
         zone.ready_sandbox_fighter(session.player)
             .map_err(LocalZoneError::Zone)?;
-        self.fight.arm(&mut zone, session.player)?;
         if let Some((partner, _)) = session.partner.take() {
             self.last_sequences.remove(&partner);
         }
@@ -845,7 +844,6 @@ impl LocalZoneHost {
         self.zone
             .ready_sandbox_fighter(player_id)
             .map_err(LocalZoneError::Zone)?;
-        self.fight.arm_partner(&mut self.zone, player_id)?;
         self.last_sequences.insert(player_id, 0);
         if let Some(session) = self.sandbox.as_mut() {
             session.partner = Some((player_id, partner.behaviour));
@@ -940,6 +938,8 @@ impl LocalZoneHost {
             .zone
             .capture_character(player, character.clone())
             .map_err(zone_error)?;
+        // The trainee as the fight arms it (#1908), before anything is frozen.
+        let trainee = self.fight.trainee(&entry)?;
         let mut sandbox = self.fight.zone(self.world_seed)?;
         let transfer = self.fresh_transfer().map_err(zone_error)?;
         let start = sandbox_fight::location(sandbox_zone::START, sandbox_zone::START_FACING);
@@ -950,7 +950,7 @@ impl LocalZoneHost {
         else {
             return self.refuse_move(player);
         };
-        frozen.record = sandbox_fight::fighter(&entry);
+        frozen.record = trainee;
         let entry_drawn = frozen.motion.weapon_drawn;
         sandbox.stage_transfer(frozen).map_err(zone_error)?;
         sandbox
@@ -958,7 +958,6 @@ impl LocalZoneHost {
             .map_err(zone_error)?;
         // Combat-ready from the fight's first snapshot (#1838), whatever the yard's posture.
         sandbox.ready_sandbox_fighter(player).map_err(zone_error)?;
-        self.fight.arm(&mut sandbox, player)?;
         self.zone.retire_transfer(transfer);
         let home = std::mem::replace(&mut self.zone, sandbox);
         self.sandbox = Some(Box::new(SandboxSession {
@@ -1660,17 +1659,19 @@ mod tests {
     }
 
     /// In a fight by the fresh rules the sparring partner fights through the bot brain with the
-    /// weapon and skill its setup names, and a bot plays the trainee when the fight asks for it
-    /// (#1906): its commands are the page's to submit as the trainee's. Two bots fight until
-    /// one is down, both land blows, and the recording holds what both sent.
+    /// items and skill its setup names, and a bot plays the trainee when the fight asks for it
+    /// (#1906, #1908): its commands are the page's to submit as the trainee's. Two bots fight
+    /// until one is down, both land blows, and the recording holds what both sent.
     #[test]
     fn two_bots_fight_a_fresh_sandbox_fight_to_its_end() {
         let (mut host, player) = LocalZoneHost::scenario(Scenario::FreshWarden, 3).unwrap();
         assert!(!host.sandbox_bot_plays() && host.sandbox_bot_commands().is_empty());
+        // The trainee keeps its starter sword and buckler; the partner takes the Outpost
+        // Greatsword (item 35) in both hands.
         host.set_sandbox_fight(
             Fight::parse(
-                r#"{"opponents":[],"fresh":true,"weapon":"sword","bot":"expert",
-                "partner":{"className":"warden","level":6,"gear":"standard","weapon":"greatsword",
+                r#"{"opponents":[],"fresh":true,"bot":"expert",
+                "partner":{"className":"warden","level":6,"gear":"standard","mainHand":35,
                 "skill":{"reactMs":450,"aimTenths":80,"dodgePercent":15,"thinkMs":300,"witsPercent":40},
                 "behaviour":"spar","distance":800,"bearing":0}}"#,
             )
@@ -1678,11 +1679,12 @@ mod tests {
         )
         .unwrap();
         let partner = host.sandbox_partner().unwrap();
-        let rules = mmorpg_core::fight_rules();
-        assert_eq!(
-            host.zone().fight_view(partner).map(|view| view.weapon),
-            rules.weapon_index("greatsword")
-        );
+        let held = |id| {
+            let arms = host.zone().fight_view(id).unwrap().arms;
+            (arms.weapon.map(mmorpg_core::FightWeapon::name), arms.shield)
+        };
+        assert_eq!(held(partner), (Some("greatsword"), false));
+        assert_eq!(held(player), (Some("sword"), true));
         assert!(host.sandbox_bot_plays());
         let mut sequence = *host.last_sequences.get(&player).unwrap();
         let mut dealt = [0_u32; 2];

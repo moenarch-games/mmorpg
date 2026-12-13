@@ -99,11 +99,13 @@ pub(crate) fn yaw(radians: f32) -> u16 {
 
 impl Sight {
     /// What `me` sees before the coming tick; `None` when it is not a living fighter of a zone
-    /// that plays by the fresh rules.
+    /// that plays by the fresh rules, or its hands hold nothing it can fight with (#1908): a
+    /// fighter without moves has nothing to decide.
     pub(crate) fn read(&mut self, zone: &ZoneSimulation, me: PlayerId) -> Option<View> {
         let tell = zone.fight_tell(me)?;
         let fight = zone.fight_view(me)?;
-        let kit = mmorpg_core::fight_rules().kit(tell.weapon, tell.class)?;
+        tell.arms.weapon?;
+        let kit = mmorpg_core::fight_rules().kit(tell.arms, tell.class);
         let projection = zone.project_for_publish(me, &self.held).ok()?;
         self.held = projection.sheets;
         let snapshot = projection.snapshot;

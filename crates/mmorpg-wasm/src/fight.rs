@@ -32,7 +32,8 @@ pub struct FightParts {
     pub hand: [f32; 3],
     pub off: [f32; 3],
     /// The weapon's line through the main hand; a bow's is its stave, through the off hand.
-    pub weapon: [[f32; 3]; 2],
+    /// Null for hands that hold no fight weapon (#1908): nothing is drawn in them.
+    pub weapon: Option<[[f32; 3]; 2]>,
     /// A second weapon's line, from the off hand; null without one.
     pub weapon2: Option<[[f32; 3]; 2]>,
     /// Where a shot leaves.
@@ -48,8 +49,9 @@ pub struct FightParts {
 #[tsify(missing_as_null)]
 pub struct FightSkeleton {
     pub player: u32,
-    /// The fight weapon in hand: its index among [`weapons`].
-    pub weapon: u8,
+    /// The fight weapon in hand, as the fighter's equipped items say: its index among
+    /// [`weapons`], or null for hands that hold none (empty, or an item without moves).
+    pub weapon: Option<u8>,
     pub parts: FightParts,
     /// The lines the cutting limb lay along through this tick's cut, sample by sample (two
     /// lines a sample for a limb of both weapons); empty in a tick without a cut.
@@ -65,7 +67,7 @@ pub struct FightSkeleton {
 pub struct FightWeapon {
     /// The rule file's name: `sword`, `bow`, …
     pub name: String,
-    /// `blade`, `axe`, `staff`, `wand` or `bow`.
+    /// `blade`, `axe`, `mace`, `staff`, `wand` or `bow`.
     pub kind: String,
     /// One in each hand.
     pub dual: bool,
@@ -107,9 +109,10 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
         .into_iter()
         .map(|(player, skeleton)| {
             let parts = skeleton.parts;
+            let weapon = skeleton.arms.weapon;
             FightSkeleton {
                 player,
-                weapon: skeleton.weapon,
+                weapon: weapon.map(mmorpg_core::FightWeapon::index),
                 parts: FightParts {
                     capsules: parts
                         .capsules
@@ -122,7 +125,7 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
                         .collect(),
                     hand: metres(parts.hand),
                     off: metres(parts.off),
-                    weapon: line(parts.weapon),
+                    weapon: weapon.map(|_| line(parts.weapon)),
                     weapon2: parts.weapon2.map(line),
                     muzzle: metres(parts.muzzle),
                     off_arm: line(parts.off_arm),
@@ -140,30 +143,29 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
     Some(FightSkeletons { fighters })
 }
 
-/// The fight weapons in index order: a fighting input's `equip` and a skeleton's `weapon` name
-/// one by its place here.
+/// The fight weapons in index order: a fighter's view and a skeleton's `weapon` name one by its
+/// place here. Which one a fighter holds is its equipped items' to say (#1908).
 #[must_use]
 pub fn weapons() -> FightWeapons {
     let rules = mmorpg_core::fight_rules();
-    let weapons = rules
-        .weapons()
-        .iter()
-        .enumerate()
-        .filter_map(|(index, name)| {
-            let weapon = &rules.kit(u8::try_from(index).ok()?, None)?.kit.weapon;
-            Some(FightWeapon {
-                name: (*name).to_owned(),
+    let weapons = mmorpg_core::FightWeapon::all()
+        .map(|named| {
+            let weapon = &rules.kit(rules.arms(Some(named), false), None).kit.weapon;
+            FightWeapon {
+                name: named.name().to_owned(),
                 kind: match weapon.gear.kind {
                     GearKind::Blade => "blade",
                     GearKind::Axe => "axe",
+                    GearKind::Mace => "mace",
                     GearKind::Staff => "staff",
                     GearKind::Wand => "wand",
                     GearKind::Bow => "bow",
+                    GearKind::None => "none",
                 }
                 .to_owned(),
                 dual: weapon.gear.dual,
                 ranged: weapon.ranged,
-            })
+            }
         })
         .collect();
     FightWeapons { weapons }
@@ -182,8 +184,10 @@ mod tests {
             [
                 "axes",
                 "bow",
+                "dagger",
                 "daggers",
                 "greatsword",
+                "mace",
                 "staff",
                 "sword",
                 "wand"
@@ -193,6 +197,13 @@ mod tests {
         assert_eq!(
             (bow.kind.as_str(), bow.ranged, bow.dual),
             ("bow", true, false)
+        );
+        let kinds: Vec<_> = weapons.iter().map(|weapon| weapon.kind.as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "axe", "bow", "blade", "blade", "blade", "mace", "staff", "blade", "wand"
+            ]
         );
     }
 }

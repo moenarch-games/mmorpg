@@ -146,6 +146,69 @@ fn templates() -> Vec<crate::CreatureTemplate> {
         .collect()
 }
 
+/// One way to arm a sandbox fighter under the fresh rules (#1908): the items its two hands
+/// hold.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FightKitItems {
+    /// What the kit is called: "Sword and shield", "Mace".
+    pub name: &'static str,
+    /// The fight weapon the main-hand item names, and whether a shield is carried beside it.
+    pub weapon: crate::FightWeapon,
+    pub shield: bool,
+    pub main_hand: crate::ItemId,
+    /// The shield item, for a kit that carries one.
+    pub off_hand: Option<crate::ItemId>,
+}
+
+/// The kits the sandbox offers as shortcuts and the fight lab measures, in the approved demo's
+/// order: a name, the fight weapon, and whether a shield goes with it.
+const FIGHT_KITS: [(&str, &str, bool); 10] = [
+    ("Sword and shield", "sword", true),
+    ("Bow", "bow", false),
+    ("Staff", "staff", false),
+    ("Wand", "wand", false),
+    ("Daggers", "daggers", false),
+    ("Greatsword", "greatsword", false),
+    ("Axes", "axes", false),
+    ("Sword", "sword", false),
+    ("Dagger", "dagger", false),
+    ("Mace", "mace", false),
+];
+
+/// The sandbox's fight kits (#1908): every fight weapon as items a fighter equips, the sword
+/// with a shield and without. Each kit holds the plainest catalog item that names its fight
+/// weapon (the least valuable, the lowest ID among equals: the starters where they exist) and,
+/// with a shield, the plainest shield. A weapon no item names yet has no kit.
+#[must_use]
+pub fn fight_kits() -> Vec<FightKitItems> {
+    let plainest = |fits: &dyn Fn(&crate::ItemTemplate) -> bool| {
+        crate::item_catalog()
+            .iter()
+            .filter(|item| fits(item))
+            .min_by_key(|item| {
+                let copper = crate::item_value(item.id).map_or(u32::MAX, |value| value.copper);
+                (copper, item.id)
+            })
+            .map(|item| item.id)
+    };
+    let shield_item = plainest(&|item| item.shield);
+    FIGHT_KITS
+        .iter()
+        .filter_map(|&(name, weapon, shield)| {
+            let weapon = crate::FightWeapon::named(weapon)?;
+            let main_hand = plainest(&|item| item.fight == Some(weapon))?;
+            let off_hand = if shield { Some(shield_item?) } else { None };
+            Some(FightKitItems {
+                name,
+                weapon,
+                shield,
+                main_hand,
+                off_hand,
+            })
+        })
+        .collect()
+}
+
 /// The creatures a sandbox fight may spawn (Greyhaven's, #1783), as `(id, name, levels)`.
 #[must_use]
 pub fn opponent_templates() -> Vec<(CreatureTemplateId, String, [u8; 2])> {

@@ -4,8 +4,8 @@
 //!
 //! A count (`u16`, at most one per player), then per fighter in player order:
 //!
-//! - its player ID (`u32`), where it looks (a flag, yaw `u16` and pitch `i16`) and the fight
-//!   weapon it took in hand (`u8`, 255 for its default);
+//! - its player ID (`u32`) and where it looks (a flag, yaw `u16` and pitch `i16`); the weapon
+//!   it holds is its equipped items' and is not written (#1908);
 //! - flags (`u8`: 1 alive, 2 the basic input held, 4 in the air, 8 stunned), the chain's next
 //!   step (`u8`), the ticks of chain window, recovery, lock, opening and charge (`u16` each), the
 //!   placed slot whose ring is held (`u8`, 255 for none), the ticks the basic input, forward and
@@ -33,7 +33,7 @@ use mmorpg_core::{CanonicalPlayerSnapshot, FightAim, FightState, MAX_PLAYERS_PER
 use crate::ProtocolError;
 use crate::wire::{decode_u16_count, encode_u16_count, read_bool, read_u8, take};
 
-/// No slot, or no weapon yet.
+/// No slot.
 const NONE: u8 = u8::MAX;
 const ALIVE: u8 = 1;
 const BASIC_HELD: u8 = 2;
@@ -133,7 +133,6 @@ fn encode_fighter(payload: &mut Vec<u8>, fight: &FightState) -> Result<(), Proto
     payload.push(u8::from(fight.aim.is_some()));
     payload.extend_from_slice(&aim.yaw.to_be_bytes());
     payload.extend_from_slice(&aim.pitch.to_be_bytes());
-    put_option(payload, fight.weapon)?;
     let flag = |on: bool, bit: u8| if on { bit } else { 0 };
     payload.push(
         flag(fighter.alive, ALIVE)
@@ -206,7 +205,13 @@ fn encode_fighter(payload: &mut Vec<u8>, fight: &FightState) -> Result<(), Proto
     Ok(())
 }
 
-fn decode_fighter(payload: &[u8], offset: &mut usize) -> Result<FightState, ProtocolError> {
+/// One fighter. `weapon_written` reads past the fight weapon the release before #1908 wrote
+/// after the look: a fighter holds what its equipped items say.
+fn decode_fighter(
+    payload: &[u8],
+    offset: &mut usize,
+    weapon_written: bool,
+) -> Result<FightState, ProtocolError> {
     let looks = read_bool(payload, offset)?;
     let aim = FightAim {
         yaw: u16::from_be_bytes(take(payload, offset)?),
@@ -216,7 +221,9 @@ fn decode_fighter(payload: &[u8], offset: &mut usize) -> Result<FightState, Prot
         return Err(malformed());
     }
     let aim = looks.then_some(aim);
-    let weapon = read_option(payload, offset)?;
+    if weapon_written {
+        read_option(payload, offset)?;
+    }
     let flags = read_u8(payload, offset)?;
     if flags & !(ALIVE | BASIC_HELD | IN_THE_AIR | STUNNED) != 0 {
         return Err(malformed());
@@ -329,7 +336,6 @@ fn decode_fighter(payload: &[u8], offset: &mut usize) -> Result<FightState, Prot
             next_token,
         },
         aim,
-        weapon,
     })
 }
 
@@ -370,22 +376,28 @@ pub(crate) fn encode_fights(
 }
 
 /// The fighters [`encode_fights`] wrote, onto their players, and their shots' tokens onto the
-/// projectiles.
+/// projectiles. With `weapon_written` they are read as the release before #1908 wrote them:
+/// each with the fight weapon it had taken in hand, which is read past; a fighter that was not
+/// at rest only for that weapon stays at rest.
 pub(crate) fn decode_fights(
     payload: &[u8],
     offset: &mut usize,
     players: &mut [CanonicalPlayerSnapshot],
     projectiles: &mut [mmorpg_core::Projectile],
+    weapon_written: bool,
 ) -> Result<(), ProtocolError> {
     let count = decode_u16_count(payload, offset, MAX_PLAYERS_PER_ZONE, "too many fighters")?;
     for _ in 0..count {
         let player_id = u32::from_be_bytes(take(payload, offset)?);
-        let fight = decode_fighter(payload, offset)?;
+        let fight = decode_fighter(payload, offset, weapon_written)?;
         let player = players
             .iter_mut()
             .find(|player| player.player_id == player_id)
             .ok_or_else(|| ProtocolError::new("a fight names no player"))?;
-        if !player.combat.fight.is_quiet() || fight.is_quiet() || !fight.is_valid() {
+        if !player.combat.fight.is_quiet()
+            || (fight.is_quiet() && !weapon_written)
+            || !fight.is_valid()
+        {
             return Err(malformed());
         }
         player.combat.fight = fight;

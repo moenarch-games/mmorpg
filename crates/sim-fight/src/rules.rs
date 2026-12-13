@@ -448,7 +448,8 @@ impl Rules {
                     off_grip: 0.0,
                     shield: false,
                 },
-                range: 0.0,
+                // It still looks where it aims, as far as the aim help does.
+                range: self.tuning.aim_range,
                 ranged: false,
                 chain: Vec::new(),
                 running: None,

@@ -167,7 +167,9 @@ pub use content::combat_feel::{
     CombatFeel, CombatRules, HitFeedback, combat as combat_feel, parse_combat_feel,
 };
 pub use content::feel::{CameraFeel, MovementFeel, movement as movement_feel, parse_movement_feel};
-pub use content::fight::{FightKit, FightRules, SLOTS as FIGHT_SLOTS, rules as fight_rules};
+pub use content::fight::{
+    FightArms, FightKit, FightRules, FightWeapon, SLOTS as FIGHT_SLOTS, rules as fight_rules,
+};
 pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
 pub use content::greyhaven_vale::economy::{
     fenford_trader_stock, loot_table, smith_stock, starter_vendor_stock,

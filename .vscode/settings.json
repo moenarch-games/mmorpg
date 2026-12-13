@@ -242,8 +242,10 @@
       "fileMatch": [
         "content/fight/weapons/axes.json",
         "content/fight/weapons/bow.json",
+        "content/fight/weapons/dagger.json",
         "content/fight/weapons/daggers.json",
         "content/fight/weapons/greatsword.json",
+        "content/fight/weapons/mace.json",
         "content/fight/weapons/staff.json",
         "content/fight/weapons/sword.json",
         "content/fight/weapons/wand.json"

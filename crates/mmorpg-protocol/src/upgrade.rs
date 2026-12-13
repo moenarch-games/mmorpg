@@ -20,6 +20,13 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Layout {
     Current,
+    /// Before the equipped fight weapon (#1908): a fighter not at rest carried the fight weapon
+    /// it had taken in hand after where it looks (a `u8`, 255 for none). It is read past, since
+    /// a fighter now holds what its equipped items say, and a fighter at rest but for it stays
+    /// at rest; the rest reads as [`Layout::Current`] reads it. A queued intent that takes a
+    /// weapon in hand, which only a sandbox fight in progress could hold and no world saves,
+    /// names an input that no longer exists and is refused.
+    PreEquippedWeapon,
     /// Before the fighter's skeleton (#1904): the snapshot closed with the pacing of the first
     /// fresh rules (#1896) instead of whole fighters and their shots' tokens. No fighter plays
     /// by those rules any more, so each stands at rest; the rest reads as [`Layout::Current`]
@@ -72,7 +79,8 @@ impl Layout {
     /// The layout whose decoder reads this one's bytes after its header.
     pub(crate) const fn decodes_as(self) -> Self {
         match self {
-            Self::PreSkeleton
+            Self::PreEquippedWeapon
+            | Self::PreSkeleton
             | Self::PreFight
             | Self::PreWinded
             | Self::PreFooting
@@ -87,6 +95,7 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreEquippedWeapon => 0x0000_c942,
             Self::PreSkeleton => 0x00c1_59ec,
             Self::PreFight => 0x001c_c8f1,
             Self::PreWinded => 0x00dc_dff3,
@@ -120,6 +129,11 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    PreviousLayout {
+        protocol_id: Layout::PreEquippedWeapon.protocol_id(),
+        left_by: "#1908 the equipped fight weapon",
+        layout: Layout::PreEquippedWeapon,
+    },
     PreviousLayout {
         protocol_id: Layout::PreSkeleton.protocol_id(),
         left_by: "#1904 fighters on their skeleton",

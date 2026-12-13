@@ -808,13 +808,15 @@ impl LocalZone {
             .transpose()?)
     }
 
-    /// A fighter's own view of the fresh fighting rules (#1896) as JSON: `{weapon, ranged, chain,
-    /// charge, tiers: [{hold, ability, name}], opening, openingTotal, bar: [value, max], ring,
-    /// slots: [{ability, name, empowered, empoweredName, cost, cooldown, cooldownTotal,
-    /// placed}]}`, ticks and class-bar points; `weapon` is the fight weapon in hand by its index
-    /// among `fightWeapons()`, `ring` the placed slot whose ring is held or null, and a tier of a
-    /// weapon's own blow has a null `ability`. Undefined outside a fight that plays by them. The
-    /// local host reads it from the zone for now; it joins the player projection at the switch.
+    /// A fighter's own view of the fresh fighting rules (#1896) as JSON: `{weapon, shield, ranged,
+    /// chain, charge, tiers: [{hold, ability, name}], opening, openingTotal, bar: [value, max],
+    /// ring, slots: [{ability, name, empowered, empoweredName, cost, cooldown, cooldownTotal,
+    /// placed}]}`, ticks and class-bar points; `weapon` is the fight weapon the equipped items
+    /// give by its index among `fightWeapons()`, or null for hands that hold none (#1908: no
+    /// move begins, and there are no tiers or slots), `shield` whether a shield is carried
+    /// beside it, `ring` the placed slot whose ring is held or null, and a tier of a weapon's
+    /// own blow has a null `ability`. Undefined outside a fight that plays by them. The local
+    /// host reads it from the zone for now; it joins the player projection at the switch.
     #[wasm_bindgen(js_name = fightView)]
     pub fn fight_view(&self, player: u32) -> Option<String> {
         let view = self.host.zone().fight_view(player)?;
@@ -823,7 +825,8 @@ impl LocalZone {
         };
         Some(
             serde_json::json!({
-                "weapon": view.weapon,
+                "weapon": view.arms.weapon.map(mmorpg_core::FightWeapon::index),
+                "shield": view.arms.shield,
                 "ring": view.ring,
                 "ranged": view.ranged,
                 "chain": view.chain,
@@ -1146,8 +1149,8 @@ pub fn sandbox_templates() -> String {
 }
 
 /// The fight weapons of the fresh rules in index order (#1904): `{weapons: [{name, kind, dual,
-/// ranged}]}`. A fighting input's `equip`, a fighter's view and a skeleton name a weapon by its
-/// place here.
+/// ranged}]}`. A fighter's view and a skeleton name a weapon by its place here; which one a
+/// fighter holds is its equipped items' to say (#1908, `sandboxFightItems()`).
 #[wasm_bindgen(js_name = fightWeapons)]
 pub fn fight_weapons() -> Result<tsify::Ts<fight::FightWeapons>, JsError> {
     Ok(fight::weapons().into_ts()?)
@@ -1159,6 +1162,18 @@ pub fn fight_weapons() -> Result<tsify::Ts<fight::FightWeapons>, JsError> {
 #[must_use]
 pub fn sandbox_bot_skills() -> String {
     serde_json::json!(sandbox::bot_skills().collect::<Vec<_>>()).to_string()
+}
+
+/// What a sandbox fighter can be armed with under the fresh rules (#1908), as JSON: `{kits:
+/// [{name, weapon, mainHand, offHand}], weapons: [{id, name, weapon, bothHands, takesShield}],
+/// shields: [{id, name}]}`. `kits` are the ten shortcuts (every fight weapon as its plainest
+/// catalog item, the sword with a shield and without; `offHand` 0 is an empty off hand),
+/// `weapons` every catalog item that names a fight weapon, `shields` the off-hand items that
+/// are shields. A fight's `mainHand` and `offHand` name these items.
+#[wasm_bindgen(js_name = sandboxFightItems)]
+#[must_use]
+pub fn sandbox_fight_items() -> String {
+    sandbox::fight_items().to_string()
 }
 
 /// The combat sandbox's zone ID (#1783).
