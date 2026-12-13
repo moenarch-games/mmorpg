@@ -3,7 +3,7 @@ import { FreshFight } from "./world/fresh-fight";
 import { SandboxPanel } from "./world/sandbox-panel";
 import { FeelPanelView } from "./world/feel-panel";
 import { SandboxTimeline } from "./world/sandbox-timeline";
-import type { SandboxTemplate } from "./world/sandbox";
+import type { SandboxFightItems, SandboxTemplate } from "./world/sandbox";
 import type { FightWeapon } from "./generated/mmorpg-wasm/mmorpg_wasm.js";
 import stagePieces from "../../content/ui/character-stage.json";
 import { onlineCharacterId } from "./world/online-character-identity";
@@ -1070,12 +1070,15 @@ let freshFight: FreshFight | null = null;
 /** The fight weapons in index order (#1904), read from the rules once. */
 let fightWeaponList: readonly FightWeapon[] | null = null;
 const fightWeapons = () => (fightWeaponList ??= wasm.fightWeapons().weapons);
+/** What a sandbox fighter can be armed with (#1908): the items with a fight weapon, the shields and the shortcut kits, read once. */
+let fightItemList: SandboxFightItems | null = null;
+const fightItems = () => (fightItemList ??= JSON.parse(wasm.sandboxFightItems()) as SandboxFightItems);
 let botSkillList: readonly string[] | null = null;
 // The combat sandbox's spawn panel (#1783): shown while the viewer stands in a page-hosted sandbox.
 const sandboxPanel = new SandboxPanel(document.body, () => JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[], (control) => {
   session.active?.world.source.sendCommand({ kind: "training", control });
 }, () => sandboxTimeline.close(), {
-  weapons: fightWeapons, equip: (weapon) => freshFight?.equip(weapon),
+  items: fightItems,
   // The skills a sandbox bot fights with (#1906), read from the brain once.
   skills: () => (botSkillList ??= JSON.parse(wasm.sandboxBotSkills()) as string[]),
 });
@@ -1128,11 +1131,14 @@ function frame(now: number) {
         roll: input.roll,
         blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen,
         weapons: fightWeapons,
+        // The number keys equip a shortcut kit's items through the sandbox panel, which sets the fight (#1908).
+        kits: () => fightItems().kits.length,
+        arm: (kit) => sandboxPanel.arm(kit),
       });
       freshFight.update(sandboxTimeline.playback ? null : activeWorld.source.sandbox?.() ?? null, projection);
       // The first fight of a visit to the player's own sandbox plays by the fresh fighting rules (#1896).
       sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog,
-        session.active?.kind !== "scenario", freshFight.view);
+        session.active?.kind !== "scenario");
       sandboxTimeline.update(projection, activeWorld.source, wasm.sandboxZoneId());
       // The hitbox debug overlay (#1311) and the sandbox's stick figures (#1783): the local zone's own hit geometry.
       worldView.setHitMarks(sandboxPanel.hitMarks);

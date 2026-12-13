@@ -6,8 +6,9 @@ import { Batch, COLOURS } from "./stick-figures";
  * The one drawer of a fighter under the fresh fighting rules (#1904, Atlas 5.2.i1896): everything it shows of a fighter
  * is the zone's own skeleton of this tick (`LocalZone.fightSkeletons`), the same capsules the zone is struck on and the
  * same weapon line it strikes with. The body is its ten capsules as solid rounded limbs, the weapon a rod on its line
- * through the hand (a blade with its guard, an axe with its head, a wand with its tip, a bow as its stave), the shield
- * its disc, and a cut leaves a ribbon between the lines the zone swept, fading in a fraction of a second.
+ * through the hand (a blade with its guard, an axe or a mace with its head, a wand with its tip, a bow as its stave),
+ * the shield its disc, and a cut leaves a ribbon between the lines the zone swept, fading in a fraction of a second.
+ * Hands that hold no fight weapon (#1908: empty, or an item without moves) are drawn empty.
  *
  * Nothing here is timed, posed or placed by the page: no art model, clip, socket or item stands beside it (the world
  * view leaves those out for a fresh fighter, and the stick figures skip it), so the body, the weapon and the cut's
@@ -27,8 +28,11 @@ const ARCANE = new THREE.Color("#8d7bd0");
 const RIBBON_TINTS: Readonly<Record<string, THREE.Color>> = {
   sword: new THREE.Color("#dfe6ee"), bow: new THREE.Color("#f2d79a"), staff: new THREE.Color("#e8d9a8"), wand: new THREE.Color("#b9a4ff"),
   daggers: new THREE.Color("#bfe8d4"), greatsword: new THREE.Color("#f0e6d2"), axes: new THREE.Color("#f2b98a"),
+  dagger: new THREE.Color("#bfe8d4"), mace: new THREE.Color("#d9c27a"),
 };
 const WHITE = new THREE.Color("#ffffff");
+/** A mace head's radius, in metres: about the thickness its blows strike with. */
+const MACE_HEAD = 0.085;
 const UP = new THREE.Vector3(0, 1, 0);
 const IDENTITY = new THREE.Quaternion();
 
@@ -36,7 +40,7 @@ type Line = readonly [readonly number[], readonly number[]];
 /** One piece of a ribbon: the weapon's line at one sample and at the next, and when it was swept. */
 type Quad = { from: Line; to: Line; at: number; tint: THREE.Color };
 /** What is kept of a fighter between frames: the tick last read and the lines its cut ended that tick on. */
-type Kept = { tick: number; weapon: number; last: Line[] | null };
+type Kept = { tick: number; weapon: number | null; last: Line[] | null };
 
 export class FreshFighters {
   readonly root = new THREE.Group();
@@ -105,7 +109,7 @@ export class FreshFighters {
     this.#players.clear();
     for (const fighter of fighters ?? []) {
       this.#players.add(fighter.player);
-      const weapon = this.#weapons()[fighter.weapon];
+      const weapon = fighter.weapon === null ? undefined : this.#weapons()[fighter.weapon];
       this.#body(fighter, fighter.player === viewer ? COLOURS.viewer : COLOURS.player, weapon);
       this.#sweep(fighter, tick, seconds, RIBBON_TINTS[weapon?.name ?? ""] ?? WHITE);
     }
@@ -122,7 +126,8 @@ export class FreshFighters {
       this.#capsule(this.#a.set(ax!, ay!, az!), this.#b.set(bx!, by!, bz!), radius!, colour);
     }
     const kind = weapon?.kind ?? "blade";
-    this.#weapon(parts.weapon, kind === "bow" ? null : parts.hand, kind);
+    // Hands without a fight weapon have no weapon line: nothing is drawn in them.
+    if (parts.weapon) this.#weapon(parts.weapon, kind === "bow" ? null : parts.hand, kind);
     if (parts.weapon2) this.#weapon(parts.weapon2, parts.off, kind);
     if (parts.shield) {
       const { centre, normal, radius } = parts.shield;
@@ -133,7 +138,7 @@ export class FreshFighters {
 
   /**
    * One weapon as it is, on the zone's line from base to tip: a blade with its guard just past the `grip` hand, an axe
-   * with its head, a pole, a wand with its tip, a bow as its stave.
+   * with its head, a mace as a haft with its heavy head at the end, a pole, a wand with its tip, a bow as its stave.
    */
   #weapon(line: Line, grip: readonly number[] | null, kind: string): void {
     const base = this.#a.set(line[0][0]!, line[0][1]!, line[0][2]!);
@@ -158,6 +163,11 @@ export class FreshFighters {
       const edge = side.cross(along).normalize();
       const at = this.#c.copy(tip).addScaledVector(along, -0.1);
       this.#capsule(this.#d.copy(at).addScaledVector(edge, 0.03), at.addScaledVector(edge, 0.2), 0.065, STEEL);
+    }
+    if (kind === "mace") {
+      // The head: a short thick iron piece round the end of the haft, ending at the tip.
+      const head = MACE_HEAD;
+      this.#capsule(this.#c.copy(tip).addScaledVector(along, -(0.04 + head)), this.#d.copy(tip).addScaledVector(along, -head), head, IRON);
     }
   }
 

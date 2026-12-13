@@ -5,7 +5,8 @@ import { wasm } from "../src/wasm";
 import { decodeSnapshot } from "../src/replication";
 import { earlierFightCommand } from "../src/world/fresh-fight";
 import { FreshFighters } from "../src/world/fresh-fighters";
-import { sandboxHost, type SandboxTemplate } from "../src/world/sandbox";
+import { sandboxHost, type SandboxFightItems, type SandboxTemplate } from "../src/world/sandbox";
+import { withHand, withKit } from "../src/world/sandbox-panel";
 import { SandboxPlayback } from "../src/world/sandbox-playback";
 import { StickFigures } from "../src/world/stick-figures";
 import { freshFighterFrames } from "./support/work/fresh-fighters";
@@ -95,34 +96,109 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
     }
   }, 60_000);
 
-  test("the weapons are named in index order and a fight or an input takes one in hand", () => {
+  test("a fighter fights with the items it has equipped: the fight names them, and no input takes a weapon in hand (#1908)", () => {
     const names = wasm.fightWeapons().weapons.map((weapon) => weapon.name);
-    expect(names).toEqual(["axes", "bow", "daggers", "greatsword", "staff", "sword", "wand"]);
+    expect(names).toEqual(["axes", "bow", "dagger", "daggers", "greatsword", "mace", "staff", "sword", "wand"]);
+    const items = JSON.parse(wasm.sandboxFightItems()) as SandboxFightItems;
+    expect(items.kits.map((kit) => kit.name)).toEqual([
+      "Sword and shield", "Bow", "Staff", "Wand", "Daggers", "Greatsword", "Axes", "Sword", "Dagger", "Mace",
+    ]);
+    const item = (name: string) => items.weapons.find((weapon) => weapon.name === name)!.id;
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
     try {
       const host = sandboxHost(zone)!;
       const player = zone.scenarioPlayer!;
       zone.tick();
-      // The Warden's sword is its main hand's.
-      expect(names[host.fightView(player)!.weapon]).toBe("sword");
-      const fight = fighting(zone, player, aimAhead(zone, player));
-      fight({ equip: names.indexOf("daggers") });
-      ticks(zone, 2);
-      expect(names[host.fightView(player)!.weapon]).toBe("daggers");
-      // One dagger in each hand: a second weapon's line from the off hand.
+      const held = () => {
+        const view = host.fightView(player)!;
+        return [view.weapon === null ? null : names[view.weapon], view.shield];
+      };
+      // The Warden's starters: its sword in the main hand and its buckler on the off arm.
+      expect(held()).toEqual(["sword", true]);
+      expect(host.fightView(player)!.slots[0]!.name).toBe("Shield Bash");
+      // A pair of daggers is one item in both hands: a second weapon's line from the off hand, and no shield.
+      host.setFight(withKit(host.state().fight, items.kits[4]!));
+      zone.tick();
+      expect(held()).toEqual(["daggers", false]);
       const daggers = fighterOf(zone, player);
-      expect(names[daggers.weapon]).toBe("daggers");
+      expect(names[daggers.weapon!]).toBe("daggers");
       expect(apart(daggers.parts.weapon2![0], daggers.parts.off)).toBeLessThan(1e-3);
-      // A fight that names a weapon starts with it, and a melee charge tier names no ability.
-      host.setFight({ ...host.state().fight, weapon: "greatsword" });
+      expect(daggers.parts.shield).toBeNull();
+      // The sword without its buckler bashes with the pommel; the mace is a kit of its own.
+      host.setFight(withKit(host.state().fight, items.kits[7]!));
+      zone.tick();
+      expect(held()).toEqual(["sword", false]);
+      expect(host.fightView(player)!.slots[0]!.name).toBe("Pommel Strike");
+      host.setFight(withKit(host.state().fight, items.kits[9]!));
+      zone.tick();
+      expect(held()).toEqual(["mace", false]);
+      expect(host.fightView(player)!.slots[0]!.name).toBe("Ram");
+      // A melee charge tier names no ability.
+      host.setFight(withHand(host.state().fight, "mainHand", String(item("Outpost Greatsword"))));
       zone.tick();
       const greatsword = host.fightView(player)!;
-      expect(names[greatsword.weapon]).toBe("greatsword");
+      expect(names[greatsword.weapon!]).toBe("greatsword");
       expect(greatsword.tiers).toHaveLength(2);
       for (const tier of greatsword.tiers) {
         expect(tier.hold).toBeGreaterThan(0);
         expect(tier).toMatchObject({ ability: null, name: null });
       }
+      // "As I entered" gives the starters back.
+      host.setFight(withHand(withHand(host.state().fight, "mainHand", ""), "offHand", ""));
+      zone.tick();
+      expect(held()).toEqual(["sword", true]);
+    } finally {
+      zone.free();
+    }
+  }, 60_000);
+
+  test("hands without a fight weapon hold nothing, begin no move and are told so (#1908)", () => {
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    try {
+      const host = sandboxHost(zone)!;
+      const player = zone.scenarioPlayer!;
+      zone.tick();
+      // The Militia Spear (item 23) has no moves yet.
+      host.setFight({ ...host.state().fight, mainHand: 23 });
+      zone.tick();
+      const view = host.fightView(player)!;
+      expect(view).toMatchObject({ weapon: null, shield: false, slots: [], tiers: [] });
+      const spear = fighterOf(zone, player);
+      expect(spear.weapon).toBeNull();
+      expect(spear.parts.weapon).toBeNull();
+      expect(spear.parts.shield).toBeNull();
+      expect(spear.parts.capsules).toHaveLength(10);
+      // Its one drawer draws the body alone: ten capsules, no rod.
+      const drawer = new FreshFighters(() => wasm.fightWeapons().weapons);
+      drawer.update(zone.fightSkeletons()!.fighters, player, 1, 0);
+      expect(drawer.drawn).toEqual({ instances: 10 * 3, ribbon: 0 });
+      // A press is refused with the notice, and nothing begins.
+      const fight = fighting(zone, player, aimAhead(zone, player));
+      fight("basic");
+      zone.tick();
+      const refused = decodeSnapshot(zone.projection(player)).events.filter((event) => event.kind === "error");
+      expect(refused).toEqual([{ kind: "error", code: "no-fight-weapon", target: null }]);
+      ticks(zone, 20);
+      expect(fighterOf(zone, player).swept).toHaveLength(0);
+    } finally {
+      zone.free();
+    }
+  }, 60_000);
+
+  test("a mace is drawn as a haft with its head (#1908)", () => {
+    const weapons = wasm.fightWeapons().weapons;
+    expect(weapons.find((weapon) => weapon.name === "mace")?.kind).toBe("mace");
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    try {
+      const host = sandboxHost(zone)!;
+      const player = zone.scenarioPlayer!;
+      // The Worn Mace (item 64) beside the Warden's buckler.
+      host.setFight({ ...host.state().fight, mainHand: 64 });
+      zone.tick();
+      const drawer = new FreshFighters(() => weapons);
+      drawer.update(zone.fightSkeletons()!.fighters, player, 1, 0);
+      // Ten capsules, the haft and its head (a rod and two balls each) and the shield's disc.
+      expect(drawer.drawn).toEqual({ instances: 10 * 3 + 3 + 3 + 1, ribbon: 0 });
     } finally {
       zone.free();
     }
@@ -142,8 +218,8 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
         expect(capsule[6]).toBeGreaterThan(0);
       }
       // The sword's line begins at the main hand and is a metre long; the shield rides the off arm.
-      expect(apart(parts.weapon[0], parts.hand)).toBeLessThan(1e-3);
-      expect(apart(parts.weapon[0], parts.weapon[1])).toBeCloseTo(1, 1);
+      expect(apart(parts.weapon![0], parts.hand)).toBeLessThan(1e-3);
+      expect(apart(parts.weapon![0], parts.weapon![1])).toBeCloseTo(1, 1);
       expect(parts.weapon2).toBeNull();
       expect(parts.shield?.radius).toBeGreaterThan(0.1);
       expect(swept).toHaveLength(0);
@@ -158,12 +234,12 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       for (let tick = 0; tick < 90; tick += 1) {
         zone.tick();
         const now = fighterOf(zone, player);
-        expect(apart(now.parts.weapon[0], now.parts.hand)).toBeLessThan(1e-3);
+        expect(apart(now.parts.weapon![0], now.parts.hand)).toBeLessThan(1e-3);
         if (now.swept.length > 0) {
           cutTicks += 1;
           expect(now.sweptLines).toBe(1);
           // The last line swept is where the blade is drawn this tick, but for the step the body took after the cut.
-          expect(apart(now.swept.at(-1)![1], now.parts.weapon[1])).toBeLessThan(0.2);
+          expect(apart(now.swept.at(-1)![1], now.parts.weapon![1])).toBeLessThan(0.2);
         }
         if (tick === 2) { fight("basic-up"); }
       }
@@ -214,29 +290,44 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
   }, 60_000);
 
   test("a played-back fresh fight gives the skeleton of the tick it shows", () => {
+    const names = wasm.fightWeapons().weapons.map((weapon) => weapon.name);
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
     let json: string;
     const player = zone.scenarioPlayer!;
+    let cut = 0;
     try {
+      // The fight names the Outpost Greatsword (item 35): the recording replays with the items it was fought with.
+      const host = sandboxHost(zone)!;
+      host.setFight({ ...host.state().fight, mainHand: 35 });
       ticks(zone, 5);
       const fight = fighting(zone, player, aimAhead(zone, player));
-      fight({ equip: 3 });
-      ticks(zone, 30);
-      json = sandboxHost(zone)!.recording()!;
+      fight("basic");
+      for (let tick = 0; tick < 60; tick += 1) {
+        zone.tick();
+        if (tick === 2) { fight("basic-up"); }
+        if (fighterOf(zone, player).swept.length > 0) { cut += 1; }
+      }
+      json = host.recording()!;
     } finally {
       zone.free();
     }
+    expect(cut).toBeGreaterThan(1);
     const playback = new SandboxPlayback(new wasm.SandboxReplay(json), json, () => 0);
     try {
-      // Before the weapon was taken in hand the replayed fighter holds its sword; at the end the two-handed sword.
+      // The replayed fighter holds the two-handed sword from the first tick to the last, and its cut is replayed.
       playback.seek(playback.start + 2);
       playback.advance(0);
       const early = playback.fightSkeletons()!.find((fighter) => fighter.player === player)!;
       expect(early.parts.capsules).toHaveLength(10);
-      expect(early.weapon).toBe(5);
-      playback.seek(playback.end);
-      playback.advance(0);
-      expect(playback.fightSkeletons()!.find((fighter) => fighter.player === player)!.weapon).toBe(3);
+      expect(names[early.weapon!]).toBe("greatsword");
+      let replayed = 0;
+      for (let tick = playback.start + 2; tick <= playback.end; tick += 1) {
+        playback.seek(tick);
+        playback.advance(0);
+        if (playback.fightSkeletons()!.find((fighter) => fighter.player === player)!.swept.length > 0) { replayed += 1; }
+      }
+      expect(replayed).toBe(cut);
+      expect(names[playback.fightSkeletons()!.find((fighter) => fighter.player === player)!.weapon!]).toBe("greatsword");
     } finally {
       playback.dispose();
     }
@@ -262,7 +353,7 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
     for (const command of refused) { expect(earlierFightCommand(command)).toBe(true); }
     const kept: WorldCommand[] = [
       { kind: "fight", input: "basic", yaw: 0, pitch: 0 },
-      { kind: "fight", input: { equip: 2 }, yaw: 0, pitch: 0 },
+      { kind: "fight", input: { place: 2 }, yaw: 0, pitch: 0 },
       { kind: "select-target", target: null },
       { kind: "jump" },
       { kind: "roll" },

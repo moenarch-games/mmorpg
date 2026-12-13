@@ -16,21 +16,33 @@ export type SandboxBehaviour = "idle" | "spar";
 export type SandboxBotSkill = string | { reactMs: number; aimTenths: number; dodgePercent: number; thinkMs: number; witsPercent: number };
 /**
  * A second player built like an Action Lab character, standing idle or sparring; `mainHand` a catalog item replacing its
- * gear's weapon (#1839), absent keeping it. Under the fresh rules a sparring partner fights through the bot brain (#1906)
- * with fight weapon `weapon` (one of `fightWeapons()`; absent the one its main hand or class gives) at `skill` (absent
- * average).
+ * gear's weapon (#1839) and `offHand` one replacing its off-hand item, 0 for an empty off hand (#1908), absent keeping
+ * the gear's. A main hand that takes both hands empties the off hand. Under the fresh rules the items in its hands are
+ * what it fights with, and a sparring partner fights through the bot brain (#1906) at `skill` (absent average).
  */
 export type SandboxPartner = {
-  className: string; level: number; gear: SandboxGear; mainHand?: number; weapon?: string; skill?: SandboxBotSkill;
+  className: string; level: number; gear: SandboxGear; mainHand?: number; offHand?: number; skill?: SandboxBotSkill;
   behaviour: SandboxBehaviour; distance: number; bearing: number;
 };
 /**
- * `fresh` plays the fight by the fresh fighting rules (#1896); absent keeps the rules the world plays by. `weapon` names
- * the fight weapon the trainee starts a fresh fight with (#1904, one of `fightWeapons()`); absent keeps the one its
- * main hand or its class gives. `bot` lets a bot of that skill play the trainee (#1906), so two bots can be watched.
+ * `fresh` plays the fight by the fresh fighting rules (#1896); absent keeps the rules the world plays by. `mainHand` and
+ * `offHand` are the catalog items the trainee fights the fight with (#1908), in place of the ones it entered with (0 an
+ * empty off hand); absent keeps those. Under the fresh rules a fighter fights with what it has equipped, so these pick
+ * its weapon and shield (`sandboxFightItems()`). `bot` lets a bot of that skill play the trainee (#1906), so two bots can
+ * be watched.
  */
 export type SandboxFight = {
-  opponents: SandboxOpponent[]; partner: SandboxPartner | null; fresh?: boolean; weapon?: string; bot?: SandboxBotSkill;
+  opponents: SandboxOpponent[]; partner: SandboxPartner | null; fresh?: boolean; mainHand?: number; offHand?: number; bot?: SandboxBotSkill;
+};
+/**
+ * `sandboxFightItems()` (#1908): what a sandbox fighter can be armed with under the fresh rules. `kits` are the ten
+ * shortcuts (every fight weapon as its plainest catalog item, the sword with a shield and without; `offHand` 0 is an
+ * empty off hand), `weapons` every catalog item that names a fight weapon, `shields` the off-hand items that are shields.
+ */
+export type SandboxFightItems = {
+  kits: { name: string; weapon: string; mainHand: number; offHand: number }[];
+  weapons: { id: number; name: string; weapon: string; bothHands: boolean; takesShield: boolean }[];
+  shields: { id: number; name: string }[];
 };
 /** One class slot of a fighter under the fresh rules: ticks and class-bar points. */
 export type FightSlot = {
@@ -38,12 +50,14 @@ export type FightSlot = {
   cost: number; cooldown: number; cooldownTotal: number; placed: boolean;
 };
 /**
- * `LocalZone.fightView()`: a fighter's own view of the fresh rules (#1896, #1904). `weapon` is the fight weapon in hand
- * by its index among `fightWeapons()`, `ring` the placed slot whose ring the zone holds, and a charge tier that is the
- * weapon's own blow names no ability.
+ * `LocalZone.fightView()`: a fighter's own view of the fresh rules (#1896, #1904). `weapon` is the fight weapon its
+ * equipped items give by its index among `fightWeapons()`, null for hands that hold none (#1908: empty, or an item
+ * without moves; no move begins, and there are no tiers or slots), `shield` whether a shield is carried beside it,
+ * `ring` the placed slot whose ring the zone holds, and a charge tier that is the weapon's own blow names no ability.
  */
 export type FightView = {
-  weapon: number; ranged: boolean; chain: number; charge: number; tiers: { hold: number; ability: number | null; name: string | null }[];
+  weapon: number | null; shield: boolean; ranged: boolean; chain: number; charge: number;
+  tiers: { hold: number; ability: number | null; name: string | null }[];
   opening: number; openingTotal: number; bar: [number, number]; ring: number | null; slots: FightSlot[];
 };
 /** `LocalZone.fightAim()`: what an input would aim at: the unit a helped aim picks, or a placed slot's ground point (units) and radius. */
@@ -136,12 +150,10 @@ const BODY_COMMANDS: ReadonlySet<string> = new Set(["move", "jump", "roll", "ris
 
 /**
  * Whether the player's `command` is dropped because a bot plays the trainee in `zone`'s sandbox fight (#1906): its
- * movement and fighting. Taking a fight weapon in hand stays the player's, so the picker arms the bot.
+ * movement and fighting. The fight's items stay the player's to pick, in the panel: they arm the bot (#1908).
  */
-export function botOverrides(zone: SandboxBotZone | null, command: { kind: string; input?: unknown }): boolean {
+export function botOverrides(zone: SandboxBotZone | null, command: { kind: string }): boolean {
   if (!BODY_COMMANDS.has(command.kind)) return false;
-  const { input } = command;
-  if (command.kind === "fight" && typeof input === "object" && input !== null && "equip" in input) return false;
   return zone?.sandboxBotPlays?.() === true;
 }
 
@@ -166,13 +178,17 @@ export function describeOpponent(opponent: SandboxOpponent, templates: ReadonlyM
   return `${opponent.count} × ${name} (level ${opponent.level}) at ${placement(opponent)}`;
 }
 
-/** "sparring Warden 6 (standard) at 5 m, ahead", with "holding <item>" for a chosen main hand (`items` names it). */
+/**
+ * "sparring Warden 6 (standard) at 5 m, ahead", with "holding <item>" for a chosen main hand, "and <item>" or "and
+ * nothing in the off hand" for a chosen off hand (`items` names them), and "fighting as an expert" for a bot's skill.
+ */
 export function describePartner(partner: SandboxPartner, items: ReadonlyMap<number, string> = new Map()): string {
   const name = partner.className.charAt(0).toUpperCase() + partner.className.slice(1);
-  const held = partner.mainHand ? `, holding ${items.get(partner.mainHand) ?? `item ${partner.mainHand}`}` : "";
-  const fights = partner.weapon || partner.skill
-    ? `, fighting${partner.weapon ? ` with the ${partner.weapon}` : ""}${partner.skill ? ` as ${describeSkill(partner.skill)}` : ""}`
-    : "";
+  const item = (id: number) => items.get(id) ?? `item ${id}`;
+  const main = partner.mainHand ? `holding ${item(partner.mainHand)}` : "";
+  const off = partner.offHand === undefined ? "" : partner.offHand ? `with ${item(partner.offHand)}` : "with nothing in the off hand";
+  const held = main || off ? `, ${[main, off].filter(Boolean).join(" ")}` : "";
+  const fights = partner.skill ? `, fighting as ${describeSkill(partner.skill)}` : "";
   return `${partner.behaviour === "spar" ? "sparring" : "idle"} ${name} ${partner.level} (${partner.gear}${held}) at ${placement(partner)}${fights}`;
 }
 
