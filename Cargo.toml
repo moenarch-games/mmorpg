@@ -11,6 +11,7 @@ members = [
   "crates/mmorpg-characters",
   "crates/mmorpg-postgres",
   "crates/mmorpg-client",
+  "crates/mmorpg-fight-bot",
   "crates/mmorpg-scenarios",
   "crates/mmorpg-scenery",
   "crates/mmorpg-presentation",
@@ -52,6 +53,7 @@ mmorpg-scenery = { path = "crates/mmorpg-scenery" }
 mmorpg-presentation = { path = "crates/mmorpg-presentation" }
 mmorpg-client-model = { path = "crates/mmorpg-client-model" }
 mmorpg-local-host = { path = "crates/mmorpg-local-host" }
+mmorpg-fight-bot = { path = "crates/mmorpg-fight-bot" }
 # The Battle Royale fortress (#552): its one shared arena content, read by the browser's practice
 # zone and arena presentation. It names mmorpg-core by git; the patch below points it here.
 battle-royale-core = { git = "https://github.com/moenarch-games/battle-royale.git", branch = "main" }

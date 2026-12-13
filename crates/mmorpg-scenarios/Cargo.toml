@@ -18,6 +18,8 @@ mmorpg-core.workspace = true
 mmorpg-protocol.workspace = true
 mmorpg-game-server.workspace = true
 mmorpg-control-plane.workspace = true
+# The one bot brain of the fresh fighting rules (#1906): the fight lab drives its fighters with it.
+mmorpg-fight-bot.workspace = true
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 toml = { version = "=1.2.0", default-features = false, features = ["parse", "serde", "std"] }

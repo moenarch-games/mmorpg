@@ -1,0 +1,20 @@
+[package]
+name = "mmorpg-fight-bot"
+description = "One bot brain for the fresh fighting rules: it reads what the zone shows a fighter and answers with a player's commands"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Tooling over the zone (#1906): the headless fight lab (mmorpg-scenarios) and the browser's
+# combat sandbox (mmorpg-local-host) drive their bots with this one brain. It owns no rules and no
+# rule owner links it; a network host never does
+# (mmorpg-game-server/tests/dependency_boundary.rs). WASM-compatible.
+[dependencies]
+mmorpg-core.workspace = true
+# The same float functions on every target, so a seed plays alike natively and in the page.
+libm.workspace = true
+
+[lints]
+workspace = true

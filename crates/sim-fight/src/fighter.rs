@@ -353,6 +353,24 @@ impl Fighter {
             .is_some_and(|(mv, tick)| tick < mv.motion.strikes_to().unwrap_or(0))
     }
 
+    /// The move a basic press would begin for a body that stands on the ground or not: what
+    /// the body does picks it (in the air, running forward, backing off), else the chain's
+    /// next step. Whether a press may begin anything now is not asked here.
+    #[must_use]
+    pub fn next_basic(&self, kit: &Kit, grounded: bool) -> MoveRef {
+        let weapon = &kit.weapon;
+        if !grounded {
+            if weapon.airborne.is_some() {
+                return MoveRef::Airborne;
+            }
+        } else if self.run_ticks > RUN_FORWARD_TICKS && weapon.running.is_some() {
+            return MoveRef::Running;
+        } else if self.back_ticks > BACK_OFF_TICKS && weapon.backing.is_some() {
+            return MoveRef::Backing;
+        }
+        MoveRef::Chain(if self.chain_window > 0 { self.chain } else { 0 })
+    }
+
     /// One tick: the presses in their order, then the timers, the steering for the state the
     /// fighter is now in, the press that waited (or a held basic), and last the motion's own
     /// tick with its release and cut. What happened is pushed onto `events`, in that order.
@@ -601,26 +619,14 @@ impl Fighter {
         if now.busy() || self.committed(now.kit) || self.recovery > 0 || self.lock > 0 {
             return false;
         }
-        let weapon = &now.kit.weapon;
-        // What the body does picks the move: in the air, running forward, backing off; else
-        // the chain's next step.
-        let situational = if !now.grounded() {
-            weapon.airborne.as_ref().map(|mv| (MoveRef::Airborne, mv))
-        } else if self.run_ticks > RUN_FORWARD_TICKS && weapon.running.is_some() {
-            weapon.running.as_ref().map(|mv| (MoveRef::Running, mv))
-        } else if self.back_ticks > BACK_OFF_TICKS && weapon.backing.is_some() {
-            weapon.backing.as_ref().map(|mv| (MoveRef::Backing, mv))
-        } else {
-            None
+        let named = self.next_basic(now.kit, now.grounded());
+        let Some(mv) = now.kit.mv(named) else {
+            return true;
         };
-        let (named, mv, next) = situational.map_or_else(
-            || {
-                let step = if self.chain_window > 0 { self.chain } else { 0 };
-                let mv = &weapon.chain[usize::from(step)];
-                (MoveRef::Chain(step), mv, (step + 1) % 3)
-            },
-            |(named, mv)| (named, mv, 0),
-        );
+        let next = match named {
+            MoveRef::Chain(step) => (step + 1) % 3,
+            _ => 0,
+        };
         self.begin(now, named, mv, None, 0, 0);
         self.recovery = if now.facts.hasted {
             (f64::from(mv.recovery) * HASTED_RECOVERY + 0.5).floor() as u16

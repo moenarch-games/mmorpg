@@ -2,6 +2,7 @@
 //! `mmorpg-scenario <bots|control-plane> [--json] <scenario.toml>...`
 //! `mmorpg-scenario load ...` (opt-in load against running zone hosts, #1359; `--help`)
 //! `mmorpg-scenario party-pve ...` (the client-coordinated party PvE experiment, #1512; `--help`)
+//! `mmorpg-scenario fight-lab ...` (bots fighting by the fresh rules in the sandbox zone, #1906; `--help`)
 //!
 //! Exit status: 0 when every scenario passes, 1 when any scenario fails,
 //! 2 for usage, file or scenario-format errors.
@@ -9,9 +10,9 @@
 use std::io::Write;
 use std::process::ExitCode;
 
-use mmorpg_scenarios::{Report, balance, bots, control_plane, load, party_pve};
+use mmorpg_scenarios::{Report, balance, bots, control_plane, fight_lab, load, party_pve};
 
-const USAGE: &str = "usage: mmorpg-scenario <bots|control-plane> [--json] <scenario.toml>...\n       mmorpg-scenario load --help\n       mmorpg-scenario party-pve --help\n       mmorpg-scenario balance --help";
+const USAGE: &str = "usage: mmorpg-scenario <bots|control-plane> [--json] <scenario.toml>...\n       mmorpg-scenario load --help\n       mmorpg-scenario party-pve --help\n       mmorpg-scenario balance --help\n       mmorpg-scenario fight-lab --help";
 
 fn main() -> ExitCode {
     // Every scenario runs Greyhaven's rules (#1633).
@@ -28,6 +29,10 @@ fn main() -> ExitCode {
     if tool == "balance" {
         let rest: Vec<String> = arguments.collect();
         return balance::main(&rest);
+    }
+    if tool == "fight-lab" {
+        let rest: Vec<String> = arguments.collect();
+        return fight_lab::main(&rest);
     }
     if tool == "party-pve" {
         let rest: Vec<String> = arguments.collect();
