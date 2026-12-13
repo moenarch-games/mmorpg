@@ -817,15 +817,60 @@ pub fn markdown(options: &Options, table: &Table) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "# Fight lab: {} bots\n\n{} fights per pairing, starting {} m apart, seed {}. A fight past 90 s, or one both sides fall in, is a draw. Fighters are level {LEVEL} in standard gear and start with full health and a full class bar, as every sandbox fight does.\n",
+        "# Fight lab: {} bots\n\n{} fights per pairing, starting {} m apart, seed {}. A fight past 90 s, or one both sides fall in, is a draw. Fighters are level {LEVEL} in standard armour, fight with the items of their kit in hand, and start with full health and a full class bar, as every sandbox fight does.\n",
         options.skill_name,
         options.fights,
         f64::from(options.distance) / 100.0,
         options.seed,
     );
+    // What each kit holds: a fighter fights with what it has equipped (#1908).
     let _ = writeln!(
         out,
-        "## Every weapon against every weapon\n\nThe row wins against the column, in percent of their fights. `All` leaves the mirror match out; `Seconds` is the mean length of the row's fights.\n"
+        "## The kits\n\nEach kit is the items in its fighter's hands, and the class whose slots it fights with. Stats are the items' own.\n\n| | Main hand | Off hand | Slots | Item stats |\n| --- | --- | --- | --- | --- |"
+    );
+    for kit in KITS.iter() {
+        let item = |item: ItemId| mmorpg_core::item_template(item);
+        let name = |held: Option<ItemId>| held.and_then(item).map_or("empty", |item| item.name);
+        let stats = [Some(kit.main_hand), kit.off_hand]
+            .into_iter()
+            .flatten()
+            .filter_map(item)
+            .fold([0_u16; 4], |mut sum, item| {
+                let stats = item.stats;
+                let each = [
+                    stats.stamina,
+                    stats.strength,
+                    stats.agility,
+                    stats.intellect,
+                ];
+                for (total, value) in sum.iter_mut().zip(each) {
+                    *total += u16::from(value);
+                }
+                sum
+            });
+        let stats: Vec<String> = stats
+            .into_iter()
+            .zip(["stamina", "strength", "agility", "intellect"])
+            .filter(|&(value, _)| value > 0)
+            .map(|(value, name)| format!("+{value} {name}"))
+            .collect();
+        let _ = writeln!(
+            out,
+            "| **{}** | {} | {} | {} | {} |",
+            kit.name,
+            name(Some(kit.main_hand)),
+            name(kit.off_hand),
+            kit.class.name(),
+            if stats.is_empty() {
+                "none".to_owned()
+            } else {
+                stats.join(", ")
+            }
+        );
+    }
+    let _ = writeln!(
+        out,
+        "\n## Every weapon against every weapon\n\nThe row wins against the column, in percent of their fights. `All` leaves the mirror match out; `Seconds` is the mean length of the row's fights.\n"
     );
     let _ = write!(out, "| |");
     for kit in KITS.iter() {

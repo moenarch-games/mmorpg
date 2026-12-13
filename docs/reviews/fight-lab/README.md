@@ -1,11 +1,12 @@
-# Fight lab (#1906)
+# Fight lab (#1906, #1908)
 
 Bots fight by the fresh fighting rules in the combat sandbox's zone itself, through a player's
 commands (Atlas 5.2.i1906). The table measures what the game plays: its rules (`sim-fight` through
 the zone's one adapter), its numbers (`content/fight/`, the ability catalogue, level 6 characters
-in standard gear) and its creatures, which still fight by their earlier rules.
+in standard armour with real items in their hands) and its creatures, which still fight by their
+earlier rules.
 
-- [table.md](table.md) and [table.json](table.json): the first table, average bots, 100 fights a
+- [table.md](table.md) and [table.json](table.json): the table, average bots, 100 fights a
   pairing.
 - [mirror.md](mirror.md): the mirror matches again with the player numbers swapped, 400 fights
   each way.
@@ -15,19 +16,25 @@ cargo run --release -p mmorpg-scenarios --locked -- fight-lab --fights 100 --thr
 cargo run --release -p mmorpg-scenarios --locked -- fight-lab --fights 400 --threads 6 --mirror --out docs/reviews/fight-lab
 ```
 
-The table's 7,700 fights take about a minute on six threads (about 150 fights a second; 78 on
-three). The same seed gives the same files whatever the thread count; game time only, no clock.
+The table's 14,000 fights take a minute and a half to two on six threads (130 to 155 fights a
+second). The same seed gives the same files whatever the thread count; game time only, no clock.
 Options: `--fights N` (default 20), `--skill novice|average|expert`, `--distance METRES` (default
 12), `--seed S`, `--threads N` (default 4), `--out DIR` (without it the Markdown is printed).
-`--trace sword bow` (or `--trace bow wolves`) follows one fight: every fight input and roll, every
-hit with where it came from, what the zone turned aside, and where the fighters stand each second.
+`--trace sword+shield bow` (or `--trace mace wolves`) follows one fight: every fight input and
+roll, every hit with where it came from, what the zone turned aside, and where the fighters stand
+each second. A kit is named by its fight weapon, with `+shield` when it carries one: `sword+shield`,
+`bow`, `staff`, `wand`, `daggers`, `greatsword`, `axes`, `sword`, `dagger`, `mace`.
 
 ## Method
 
-- **Fighters.** A fight weapon with the class whose slots it fights with, as the approved demo
-  pairs them: sword, staff, daggers, greatsword and axes with the Warden's, the bow with the
-  Ranger's, the wand with the Arcanist's. Level 6, standard gear, full health and a full class
-  bar, as every sandbox fight starts its fighters.
+- **Fighters.** A fighter fights with the weapon it has equipped (#1908, Atlas 5.2.i1908), so the
+  lab arms it with items and nothing else: each kit is the plainest catalog item that names its
+  fight weapon in the fighter's main hand, and the plainest shield for the one kit that carries
+  one (`mmorpg_core::sandbox::fight_kits`, the same ten the sandbox page offers on its number
+  keys; [table.md](table.md) lists them). The class is the one whose slots the kit fights with,
+  as the approved demo pairs them: the Warden's for sword, staff, daggers, greatsword, axes,
+  dagger and mace, the Ranger's for the bow, the Arcanist's for the wand. Level 6, standard
+  armour, full health and a full class bar, as every sandbox fight starts its fighters.
 - **Zone.** The combat sandbox's content under the fresh rules (`mmorpg_core::sandbox`), run by
   the ordinary zone simulation. Two fighters are two players hostile to each other, as the
   sandbox's trainee and partner are, either side of the floor's middle. Enemy groups stand ahead of
@@ -36,38 +43,71 @@ hit with where it came from, what the zone turned aside, and where the fighters 
 - **Bots.** `mmorpg-fight-bot`'s one brain, the same that plays the sandbox's sparring partner in
   the browser. It reads only what the zone shows its player (its projection and the fresh rules'
   read-only views) and sends only a player's commands: movement with where it looks, fight inputs
-  with an aim, a roll. Its skill is how late it sees (average 0.28 s), how far its aim wanders (4°),
-  the share of blows seen in time it rolls out of (45 %), how often it decides (0.18 s) and how
-  often it picks the right ability (70 %). Both bots decide on the same zone state before either's
-  commands arrive.
+  with an aim, a roll. What its enemy holds it reads off the enemy's body (`fight_tell`: the
+  hands and the class), never off a weapon the lab named. Its skill is how late it sees (average
+  0.28 s), how far its aim wanders (4°), the share of blows seen in time it rolls out of (45 %),
+  how often it decides (0.18 s) and how often it picks the right ability (70 %). Both bots decide
+  on the same zone state before either's commands arrive.
 - **Measures.** Who is left standing (a fight past 90 s, or one both fall in, is a draw), its
   length, the winner's health, and each point of damage by the move or ability the zone credits
   it to (`ZoneSimulation::fight_hits`).
 
-## Reading the first table
+## What changed with #1908
 
-These are findings about the game's untuned first values, not changes; nothing in `content/` was
-touched.
+The first table (#1906) named a fight weapon directly and left the standard gear in the hands.
+This one is re-recorded with the equipped items as the only owner of what a fighter holds:
 
-- **The wand leads (71 %), the axes trail (18 %), the sword is weak (31 %).** Staff and greatsword
-  sit near 55 %. Melee fights last about 20 s in a mirror and 33 s on average; fights with a bow or
-  wand in them last about a minute, and a quarter of the bow and wand mirrors run out of time.
-- **The bow deals little.** A chain arrow is 60 % of the weapon's damage (6 or 7 a hit against a
-  Warden's 270 health), and its move while backing off (Staggering Shot) is a bash without damage in the
-  game's data, where the demo's dealt damage. A bow that kites therefore staggers and deals
-  nothing while it retreats; the bot keeps pressing it, which is a bot weakness on top of the
-  number. Half the bow's damage is its charged shot.
+- **Ten kits instead of seven.** The sword without a shield, the one-hand dagger and the mace
+  are new; "Sword" of the first table is "Sword and shield" here. `All` now averages nine
+  opponents instead of six, so it is not comparable number for number.
+- **The hands hold the kit's own items.** In the first table every Warden kit carried the Militia
+  Shortsword's stats (+1 stamina, +3 strength) and a Pine Buckler (+2 stamina) whatever weapon it
+  fought with, the Ranger a Worn Dagger and the Arcanist an Apprentice Wand (+4 intellect). Now
+  the worn starter items carry no stats and the off hand is empty unless the kit has a shield.
+  Two kits hold the only item their weapon has, which does carry stats: the Outpost Greatsword
+  (+2 stamina, +5 strength) and the Worn Dagger (+2 strength, +2 agility). The greatsword's rise
+  (53 % to 70 %) is partly its item.
+- **The seven earlier weapons' rules are unchanged** (their parity dumps are byte-identical); the
+  mace and the dagger are first tuning from the demo's bot fights.
+
+## Reading the table
+
+These are findings about the game's untuned first values, not changes; no number of an existing
+weapon or ability was touched.
+
+- **The wand leads (73 %), then the greatsword (70 %), the staff (64 %) and the mace (61 %).**
+  The one-hand dagger (19 %), the sword alone (21 %) and the axes (22 %) trail; sword and shield
+  (37 %) and daggers (38 %) sit below the middle. Melee fights last about 20 s in a mirror and
+  27 s on average; fights with a bow or wand in them last about a minute, and a quarter to a third
+  of the bow and wand mirrors run out of time.
+- **The mace is strong for a one-handed weapon.** It beats sword and shield 80 : 18, daggers,
+  axes, the lone sword and the dagger by more, and holds the staff (43 %); only the greatsword
+  (28 %), the bow and the wand stand against it. Its second swing staggers and its finisher throws
+  back, each for 140 % of the weapon's damage or more.
+- **The shield is worth more than its bash.** Sword and shield beats the same sword alone 72 : 30
+  with the same cuts. The difference is the first slot: the lone sword's Pommel Strike reaches
+  less far than the shield arm's bash, so its stun, and the Heroic Strike that pays off on it,
+  land less often (Heroic Strike dealt 2,788 against 1,206 in that pairing).
+- **The one-hand dagger is the pair without half its hits**: lighter (50 % a hit against 55 %),
+  one line instead of two, and the same short reach. It wins a third or less of its fights
+  against every melee kit but the axes and the lone sword.
+- **The bow deals little.** A chain arrow is 60 % of the weapon's damage, and its move while
+  backing off (Staggering Shot) is a bash without damage in the game's data, where the demo's
+  dealt damage. A bow that kites therefore staggers and deals nothing while it retreats; the bot
+  keeps pressing it, which is a bot weakness on top of the number. Half the bow's damage is its
+  charged shot.
 - **The bow cannot hurt the Redbrand Brute from the front** (0 %, every fight a draw): the brute
   carries a shield under the earlier rules, which turns a class ability's weapon strike aside but
   not a weapon's cut (ADR 0025, consequences), and a turned shot draws no attention, so the brute
   never comes. The wand's blasts are not weapon strikes and pass.
-- **Every melee weapon clears every enemy group**, keeping about half its health against wolves
-  or the camp and three quarters against bandits or the brute. Earthsplitter (the opened Heroic
-  Strike) is between an eighth (greatsword) and half (daggers) of the damage against groups.
+- **Every melee kit clears every enemy group** (96 % or more), keeping about half its health
+  against wolves or the camp and three quarters against bandits or the brute. Earthsplitter (the
+  opened Heroic Strike) is between an eighth (greatsword) and half (daggers, dagger) of the damage
+  against groups.
 - **Player 1 wins a same-tick trade.** The zone ticks its fighters in player order, and a blow
   that staggers or throws ends what its target was doing at once, so of two blows that would land
   in the same tick only the lower player number's does
   (`fight_lab::tests::a_same_tick_trade_goes_to_the_lower_player_number`). It shows where every
-  chain move staggers: in the greatsword mirror player 1 wins 57 % of the decided fights from
-  either side of the floor; over all mirrors it is 51 %. The side of the floor decides nothing
+  chain move staggers: in the greatsword mirror player 1 wins 53 % of the decided fights from
+  either side of the floor; over all mirrors it is 50 %. The side of the floor decides nothing
   (50 %).
