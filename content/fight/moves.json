@@ -218,6 +218,22 @@
       "range": "melee",
       "effect": { "kind": "bash", "stun_ms": 3500, "lockout_ms": 4000, "knockback": 600 },
       "combos": [{ "name": "Opening", "apply": "exposed" }]
+    },
+    "ram": {
+      "id": 92,
+      "name": "Ram",
+      "note": "Mace without a shield, the first slot (#1908): Shield Bash's blow with the mace's head.",
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 300 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
+    },
+    "crushing-ram": {
+      "id": 93,
+      "name": "Crushing Ram",
+      "note": "Ram in an opening: Shield Slam's blow.",
+      "range": "melee",
+      "effect": { "kind": "bash", "stun_ms": 3500, "lockout_ms": 4000, "knockback": 600 },
+      "combos": [{ "name": "Opening", "apply": "exposed" }]
     }
   }
 }

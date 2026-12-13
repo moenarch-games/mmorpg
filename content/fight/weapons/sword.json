@@ -7,6 +7,9 @@
     { "motion": "sword-cut-2", "strike": { "damage_percent": 100, "cleave": 3 }, "recovery_ms": 330 },
     { "motion": "sword-chop", "strike": { "damage_percent": 160, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 480, "opens": true }
   ],
+  "slots": [
+    { "note": "With a shield on the off arm the class's Shield Bash stays; without one the bash is this weapon's own blow. The pommel is punched ahead.", "without_shield": true, "ability": "pommel-strike", "empowered": "pommel-smash", "motion": "greatsword-pommel" }
+  ],
   "running": { "motion": "sword-lunge", "strike": { "damage_percent": 130, "cleave": 2, "reaction": "knockback", "throw_cm": 150 }, "recovery_ms": 420 },
   "airborne": { "motion": "sword-plunge", "strike": { "damage_percent": 150, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 440 },
   "charged": [

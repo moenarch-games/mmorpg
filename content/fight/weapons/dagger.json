@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "note": "One dagger (owner 2026-12-13): a single short blade, the other hand free or carrying a shield. As quick as the pair, a little lighter and narrower: a stab, a slash, then the blade driven in point down; a dash while running forward; a dive in the air; a held charge is a long lunge, a full charge a whole turn.",
+  "gear": { "kind": "blade", "length_cm": 42, "thickness_cm": 8 },
+  "chain": [
+    { "motion": "dagger-stab", "strike": { "damage_percent": 50, "cleave": 1 }, "recovery_ms": 200 },
+    { "motion": "knife-slash", "strike": { "damage_percent": 50, "cleave": 2 }, "recovery_ms": 200 },
+    { "motion": "knife-rip", "strike": { "damage_percent": 95, "cleave": 1, "reaction": "stagger" }, "recovery_ms": 300, "opens": true }
+  ],
+  "slots": [
+    { "note": "With a shield on the off arm the class's Shield Bash stays; without one the bash is this weapon's own blow.", "without_shield": true, "ability": "gouge", "empowered": "cripple", "motion": "dagger-stab" },
+    { "note": "The second slot's strike is this weapon's finisher.", "motion": "knife-rip" }
+  ],
+  "running": { "motion": "knife-dash", "strike": { "damage_percent": 90, "cleave": 1 }, "recovery_ms": 260 },
+  "airborne": { "motion": "knife-dive", "strike": { "damage_percent": 100, "cleave": 1, "reaction": "stagger" }, "recovery_ms": 280 },
+  "charged": [
+    { "hold_ms": 300, "motion": "dagger-lunge", "strike": { "damage_percent": 170, "cleave": 1, "reaction": "stagger" }, "recovery_ms": 320, "opens": true },
+    { "hold_ms": 900, "motion": "knife-whirl", "strike": { "damage_percent": 80, "cleave": 4, "reaction": "knockback", "throw_cm": 120 }, "recovery_ms": 440, "opens": true }
+  ]
+}

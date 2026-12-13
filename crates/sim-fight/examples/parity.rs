@@ -1,7 +1,8 @@
 //! Prints what the fight rules give for the repository's data, as JSON, in the shape the
 //! approved demo's own dump has (#1904): every kit's move timings and reaches, the skeleton at
 //! every tick of every motion, and scripted fights tick by tick. Held against that dump, it
-//! shows the two play alike.
+//! shows the two play alike. The kits are the demo's ten (#1908), each under its weapon's name,
+//! with `+shield` when it carries one.
 //!
 //! ```sh
 //! cargo run -p sim-fight --example parity > rust.json
@@ -291,7 +292,7 @@ fn main() {
             .map(|script| (script.name.to_owned(), play(&kit, script)))
             .collect();
         out.insert(
-            weapon.to_owned(),
+            host::kit_label(weapon, shield),
             json!({
                 "moves": moves,
                 "reach": reach,

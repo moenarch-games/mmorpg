@@ -53,7 +53,7 @@ fn milliseconds_round_to_ticks_at_the_pace() {
 #[test]
 fn every_file_compiles_and_an_unknown_key_is_refused() {
     let rules = host::rules();
-    assert_eq!(rules.weapons().count(), 7);
+    assert_eq!(rules.weapons().count(), 9);
     assert_eq!(rules.classes().count(), 3);
     assert_eq!(rules.tuning.feel.pace_percent, 170);
     assert!(rules.kit("sword", "nobody", false).is_err());
@@ -96,6 +96,83 @@ fn a_weapon_changes_its_class_slots_and_keeps_the_rest() {
     );
     assert_eq!(staff.slots[2], sword.slots[2]);
     assert!(sword.weapon.gear.shield && !staff.weapon.gear.shield);
+}
+
+/// A one-handed weapon keeps the class's Shield Bash with a shield on the off arm and bashes
+/// with its own blow without one (#1908); what a weapon changes unmarked holds either way.
+#[test]
+fn a_one_handed_weapon_bashes_with_its_own_blow_only_without_a_shield() {
+    let rules = host::rules();
+    let bash = |weapon: &str, shield: bool| {
+        let kit = rules.kit(weapon, "warden", shield).unwrap();
+        assert_eq!(kit.weapon.gear.shield, shield);
+        assert!(kit.weapon.takes_shield(), "{weapon}");
+        let slot = &kit.slots[0];
+        (
+            slot.plain.ability.clone().unwrap(),
+            slot.empowered.as_ref().unwrap().ability.clone().unwrap(),
+            slot.plain.motion.name.clone(),
+            kit.slots[1].plain.motion.name.clone(),
+        )
+    };
+    let named = |(plain, stronger, motion, second): &(String, String, String, String)| {
+        [
+            plain.clone(),
+            stronger.clone(),
+            motion.clone(),
+            second.clone(),
+        ]
+    };
+    for (weapon, own, second) in [
+        (
+            "sword",
+            ["pommel-strike", "pommel-smash", "greatsword-pommel"],
+            "sword-chop",
+        ),
+        ("mace", ["ram", "crushing-ram", "mace-ram"], "mace-smash"),
+        ("dagger", ["gouge", "cripple", "dagger-stab"], "knife-rip"),
+    ] {
+        assert_eq!(
+            named(&bash(weapon, true)),
+            ["shield-bash", "shield-slam", "shield-bash", second],
+            "{weapon} with a shield"
+        );
+        assert_eq!(
+            named(&bash(weapon, false)),
+            [own[0], own[1], own[2], second],
+            "{weapon} alone"
+        );
+    }
+    for weapon in ["bow", "wand", "staff", "greatsword", "daggers", "axes"] {
+        let kit = rules.kit(weapon, "warden", false).unwrap();
+        assert!(!kit.weapon.takes_shield(), "{weapon}");
+    }
+}
+
+/// Empty hands are a body without a move: no press begins anything, and it still rolls.
+#[test]
+fn empty_hands_have_a_body_and_no_move() {
+    let kit = host::rules().unarmed_kit();
+    assert_eq!(kit.moves().count(), 0);
+    assert_eq!(kit.weapon.gear.kind, GearKind::None);
+    assert!(!kit.weapon.takes_shield());
+    let mut host = Host::new(kit);
+    host.step(&TAP);
+    host.step(&[Press::HeavyDown]);
+    for _ in 0..40 {
+        host.step(&[]);
+    }
+    host.step(&[Press::HeavyUp, Press::SlotDown(0)]);
+    host.step(&[Press::Roll]);
+    assert!(begun(&host).is_empty());
+    assert!(
+        host.log
+            .iter()
+            .any(|&(_, event)| event == Event::RollGranted)
+    );
+    let parts = host.fighter.parts(&host.kit, &host.stand());
+    assert_eq!(parts.weapon[0], parts.weapon[1], "no weapon line");
+    assert_eq!(parts.weapon2, None);
 }
 
 /// The weapon is fixed in its hand: through every tick of every motion of every kit, its base

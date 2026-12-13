@@ -420,10 +420,14 @@ pub const REFERENCE_HEIGHT: f32 = 1.8;
 pub enum GearKind {
     Blade,
     Axe,
+    /// A short haft with a heavy head at its end.
+    Mace,
     Staff,
     Wand,
     /// Held upright in the off hand, drawn with the main hand: a shot leaves the off hand.
     Bow,
+    /// Empty hands: the weapon's line has no length and lies in the main hand.
+    None,
 }
 
 /// The weapon a fighter holds, in metres on a body of [`REFERENCE_HEIGHT`].
