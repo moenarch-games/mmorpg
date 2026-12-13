@@ -165,7 +165,11 @@ export function artworkOf(ability: number): AbilityArtwork | null {
   return wardenArtwork.get(ability) ?? null;
 }
 
-/** The catalog abilities this table does not describe (empty when complete). */
+/**
+ * The catalog abilities this table does not describe (empty when complete). A move of the fresh fighting rules (`user`
+ * `fight`, #1904) is never on the action bar: the fight's own bar names it (`FreshFight`), and its picture is the
+ * fighter's skeleton, so it needs no entry here.
+ */
 export function undescribedAbilities(catalog: ContentCatalog): readonly AbilityRecord[] {
-  return [...catalog.abilities.values()].filter((ability) => !ABILITY_PRESENTATION.has(ability.id));
+  return [...catalog.abilities.values()].filter((ability) => ability.user !== "fight" && !ABILITY_PRESENTATION.has(ability.id));
 }

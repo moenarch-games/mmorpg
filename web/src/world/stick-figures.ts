@@ -6,7 +6,8 @@ import type { CarriedFigure } from "./units/quaternius-units";
  * Stick-figure mode (#1783, the combat sandbox's default): every unit drawn as the volumes the zone hits instead of its
  * art model. Each hurt capsule of a unit's joint-chain skeleton (#1718, `LocalZone.hitboxDebug`) is a solid capsule: the
  * gameplay truth. A flat arrow at the feet marks every unit's facing; a unit without a skeleton is its collision box.
- * The viewer is blue, other players orange, creatures red.
+ * The viewer is blue, other players orange, creatures red. A fighter under the fresh fighting rules (#1904) is not drawn
+ * here, in this mode or out of it: `FreshFighters` alone draws it, from the zone's skeleton with the weapon in its hand.
  *
  * Two overlays are kept apart from the capsules (#1839). A winding or swinging strike's blade, exactly as the zone
  * traces it frame by frame, is a gold rod: the canonical strike trace. A player's carried items are those its full model

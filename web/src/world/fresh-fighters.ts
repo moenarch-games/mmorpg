@@ -13,7 +13,7 @@ import { Batch, COLOURS } from "./stick-figures";
  * view leaves those out for a fresh fighter, and the stick figures skip it), so the body, the weapon and the cut's
  * path cannot disagree. The look is the approved stick-figure demo's.
  */
-const CAPACITY = { rods: 512, balls: 1_024, discs: 16, quads: 480 };
+const CAPACITY = { rods: 512, balls: 1_024, discs: 64, quads: 480 };
 /** How long a piece of a cut's ribbon stays, in seconds, and how bright it starts. */
 const RIBBON_SECONDS = 0.2;
 const RIBBON_STRENGTH = 0.5;
