@@ -572,12 +572,9 @@ impl Tally {
         }
     }
 
+    /// `part` of `whole` in percent, rounded; 0 of nothing.
     fn percent(part: u32, whole: u32) -> u32 {
-        if whole == 0 {
-            0
-        } else {
-            (part * 100 + whole / 2) / whole
-        }
+        (part * 100 + whole / 2).checked_div(whole).unwrap_or(0)
     }
 
     #[must_use]
@@ -588,21 +585,17 @@ impl Tally {
     /// The mean length of a fight, in tenths of a second.
     #[must_use]
     pub fn deciseconds(&self) -> u64 {
-        if self.fights == 0 {
-            return 0;
-        }
         let ticks = u64::from(self.fights) * u64::from(TICK_HZ);
-        (self.ticks * 10 + ticks / 2) / ticks
+        (self.ticks * 10 + ticks / 2)
+            .checked_div(ticks)
+            .unwrap_or(0)
     }
 
     /// Side A's mean health left after a win, in percent.
     #[must_use]
     pub fn left_percent(&self) -> u64 {
-        if self.wins == 0 {
-            return 0;
-        }
         let whole = u64::from(self.wins) * 10;
-        (self.left + whole / 2) / whole
+        (self.left + whole / 2).checked_div(whole).unwrap_or(0)
     }
 }
 
@@ -719,10 +712,7 @@ pub fn mirrors(options: &Options) -> Vec<[Tally; 2]> {
             },
         )
     });
-    cells
-        .chunks_exact(2)
-        .map(|pair| [pair[0].clone(), pair[1].clone()])
-        .collect()
+    cells.as_chunks::<2>().0.to_vec()
 }
 
 /// The mirror check as text: who wins by player number, whichever side of the floor it starts
