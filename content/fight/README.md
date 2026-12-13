@@ -1,14 +1,15 @@
 # Fresh fighting rules
 
-The tables of the fresh fighting rules (#1896, #1904, Atlas `5.2.i1896` to `5.2.i1896-12`). A zone
-plays by them only when its content binds them; for now that is a combat sandbox fight that names
-them. Every other zone keeps the earlier rules until the one switch.
+The tables of the fresh fighting rules (#1896, #1904, #1908, Atlas `5.2.i1896` to `5.2.i1896-12`,
+`5.2.i1908`). A zone plays by them only when its content binds them; for now that is a combat
+sandbox fight that names them. Every other zone keeps the earlier rules until the one switch.
 
 The `sim-fight` crate owns the files' shape and everything a fighter's body does with them
 (`crates/sim-fight/src/source.rs` reads them, `rules.rs` compiles them, `figure.rs` is the
 skeleton, `fighter.rs` the driver). `mmorpg-core` only loads them
-(`crates/mmorpg-core/src/content/fight.rs`: every weapon with every class that has a file, and
-without a class, compiled once, with each move's ability resolved in the catalogue) and plugs the
+(`crates/mmorpg-core/src/content/fight.rs`: every weapon, with a shield where it takes one, with
+every class that has a file and without a class, and the kit of empty hands, compiled once, with
+each move's ability resolved in the catalogue) and plugs the
 fighter into a zone through one adapter (`crates/mmorpg-core/src/fight.rs`). The numbers are data;
 what an effect `kind` does is code. The files are part of the
 [tuning loop](../../docs/TUNING.md): `check-content` runs the loader over them and `bun run dev`
@@ -19,8 +20,8 @@ names what is wrong with a file. These first values are untuned.
 | File | Holds |
 | --- | --- |
 | `tuning.json` | The aim help's cones and range, what a hit gives the class bar, how long an opening lasts, the chain's window, and the feel of commitment: the pace of every motion, how fast the body may turn while a move winds up and while it cuts, the share of running speed a strike, the air and backing off leave, and how far a strike follows the look up and down. |
-| `motions.json` | The `stances` a fighter rests in, one per weapon, and the `motions`: poses of the capsule skeleton at keyed times, the span in which the limb cuts (`cut`, with which limb) or the time a shot leaves (`release_ms`), and the `step_cm` the motion carries the body ahead. |
-| `weapons/<weapon>.json` | A fight weapon: its `gear` on the skeleton (kind, length, thickness, two-handed or one in each hand), its `chain` (three moves, the last its finisher), its move while `running` forward, `backing` off and `airborne`, its `charged` tiers (the move a release strikes with once the input was held `hold_ms`), and what it changes in its class's `slots` (a weapon without a shield bashes with what it has). |
+| `motions.json` | The `stances` a fighter rests in, one per weapon and `unarmed` for empty hands, and the `motions`: poses of the capsule skeleton at keyed times, the span in which the limb cuts (`cut`, with which limb) or the time a shot leaves (`release_ms`), and the `step_cm` the motion carries the body ahead. |
+| `weapons/<weapon>.json` | A fight weapon: its `gear` on the skeleton (kind: `blade`, `axe`, `mace`, `staff`, `wand` or `bow`; length, thickness, two-handed or one in each hand), its `chain` (three moves, the last its finisher), its move while `running` forward, `backing` off and `airborne`, its `charged` tiers (the move a release strikes with once the input was held `hold_ms`), and what it changes in its class's `slots`, in slot order: each key named replaces the class's. A change marked `without_shield` holds only while no shield is on the off arm, so a one-handed weapon keeps the class's Shield Bash with a shield and bashes with its own blow without one; an unmarked change always holds. |
 | `classes/<class>.json` | A class's four ability `slots`, in input order: the ability, the `empowered` version an opening turns it into, the motion of each, its `cost_percent` of the class bar, an optional `cooldown_ms` (at most the ability's own cooldown in the catalogue, which a projection measures a cooldown against), its aim help and whether it is `placed` on the ground. A class without a file fights with its weapon's moves and has no slots yet. |
 | `moves.json` | The abilities only these tables use, in the [ability format](../abilities/README.md) without a learn level or cost: weapon moves that loose something, the stronger versions of class abilities, and the bashes of the weapons without a shield. |
 
@@ -48,8 +49,27 @@ catalogue, or loading fails. Two moves:
 - `opens`: a hit of it fills the class bar by the opening gain and opens the window in which the
   next class ability is its `empowered` version.
 
-The game's item families do not cover every fight weapon yet. A fighter takes the weapon its main
-hand's family stands for (sword, bow, staff, a two-handed weapon as the greatsword, a dagger as
-the daggers), else its class's (Warden sword, Ranger bow, Arcanist wand), else the sword; a
-sandbox fight may name another (`weapon` beside `fresh`), and a fight input takes one in hand.
-A shield is carried with the sword alone.
+## Which weapon a fighter holds
+
+A character fights with the weapon it has equipped (#1908, Atlas `5.2.i1908`). The equipped items
+are the only owner of what a fighter holds; nothing is picked directly and nothing is guessed from
+a weapon family or a class:
+
+- A weapon item names its fight weapon in the item data: `fight` in
+  [content/greyhaven/items/weapons.json](../greyhaven/items/weapons.json), the name of a file
+  under `weapons/` here. `pair` marks one item that is a weapon in each hand (the Worn Daggers,
+  the Worn Hand Axes): it takes both hands, as a two-handed weapon does.
+- A shield is an off-hand item marked `shield` in
+  [armour.json](../greyhaven/items/armour.json). It is carried only beside a striking weapon
+  held in one hand (`sword`, `mace`, `dagger`); beside a bow or a wand it is not.
+- An item that names no fight weapon (a spear, the maul, the great hammer, the great axe) has no
+  moves yet. Hands that hold it, and empty hands, begin no basic, charged or slot move, are told
+  so and are drawn empty; they still walk, jump and roll. Nothing borrows another weapon's moves.
+- Every class starts with a weapon it can fight with: Warden sword and shield, Ranger bow, Rogue
+  a pair of daggers, Arcanist and Necromancer a wand, Druid the staff, Cleric the mace.
+- A sandbox fight names the items its trainee and partner fight with (`mainHand`, `offHand`
+  beside `fresh`); the sandbox's picker and its number keys set them.
+
+The mace, the one-hand dagger and the shieldless bash (Atlas `5.2.i1908-2`) came from the approved
+demo, as every weapon here did; the mace's and the dagger's numbers are first tuning from its bot
+fights.

@@ -108,9 +108,10 @@ pub(crate) fn weapon_strike_damage(weapon: u32, effect: AbilityEffect) -> u32 {
 }
 
 /// Equips `class`'s starter kit (#1884, [`crate::class_starter_items`]) into the player's empty
-/// slots as it makes its class choice: an empty main hand fights unarmed, so a new character
-/// takes its class weapon in hand. An item the bag already holds (the Rogue's Worn Dagger) moves
-/// from the bag; any other is handed out. A slot already filled keeps its item.
+/// slots as it makes its class choice: an empty main hand fights unarmed, and under the fresh
+/// rules not at all (#1908), so a new character takes its class weapon in hand. An item the bag
+/// already holds moves from the bag; any other is handed out. A slot already filled keeps its
+/// item.
 fn take_starter_kit(player: &mut crate::zone::PlayerState, class: PlayerClass) {
     let mut equipment = *player.equipment;
     let mut bag = (*player.inventory).clone();

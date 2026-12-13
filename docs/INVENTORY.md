@@ -11,7 +11,15 @@ The catalog is content (#1595): [`content/greyhaven/items/`](../content/greyhave
 file per item category (`weapons`, `armour`, `pelts`, `ore`, `provisions`, `trophies`,
 `quest`), each item defined once by name with its stable `id`, `stack` limit (1 when omitted),
 equipment `slot` or melee `weapon` family (which implies the main hand), `stats` and `value` in
-copper. It is compiled in and loaded once (`greyhaven_vale::items`) and handed to core in Greyhaven's
+copper. A weapon may also name the fight weapon it is under the fresh fighting rules (`fight`, a
+file of [`content/fight/weapons/`](../content/fight/README.md#which-weapon-a-fighter-holds)) and be
+a `pair`, one item that is a weapon in each hand and takes both hands; an off-hand item may be a
+`shield` (#1908, Atlas 5.2.i1908). Under those rules the equipped items alone say what a fighter
+holds, and a weapon without `fight` has no moves yet; the earlier rules read only the `weapon`
+family. `starter` lists the classes whose new characters start with the item equipped (#1884):
+the Warden a Worn Shortsword and Worn Buckler, the Ranger a Worn Shortbow, the Rogue a pair of
+Worn Daggers, the Arcanist and the Necromancer a Worn Wand, the Druid a Worn Staff, the Cleric a
+Worn Mace; each class's starter weapon names a fight weapon. It is compiled in and loaded once (`greyhaven_vale::items`) and handed to core in Greyhaven's
 ruleset (`ruleset.rs`, `item_catalog()`, #1633):
 `ItemTemplate::check` (`inventory.rs`) holds the generic rules (gear stacks to one, stats only on
 gear, a weapon family only in the main hand), and loading checks that each file's items fit its
@@ -89,9 +97,12 @@ ownership, sequenced moves and sheets sent until acknowledged (#544). Browser ba
 
 A player has six equipment slots, each empty or holding one catalog item made
 for it: 0 main hand, 1 off hand, 2 head, 3 chest, 4 legs, 5 feet (wire and
-canonical index). There are no two-handed weapons, rings, armor, or class or
-level requirements. `Equipment` validates imported slots, so an unknown item or
-an item in the wrong slot cannot be restored.
+canonical index). There are no rings or level requirements. A weapon that takes
+both hands, a two-handed great weapon (#1073) or a pair (#1908, the Worn Daggers
+and the Worn Hand Axes), leaves the off hand empty: equipping one sends the
+off-hand item to the bag, and equipping an off-hand item sends that weapon there.
+`Equipment` validates imported slots, so an unknown item, an item in the wrong
+slot or an off-hand item beside such a weapon cannot be restored.
 
 Each item adds `u8` stamina, strength, agility and intellect; a player's totals
 are the sums over its equipped items, with no base attributes.

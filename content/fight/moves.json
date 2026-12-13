@@ -182,7 +182,7 @@
     "pommel-strike": {
       "id": 87,
       "name": "Pommel Strike",
-      "note": "Two-handed sword, the first slot: Shield Bash's blow with the pommel.",
+      "note": "Two-handed sword, and the sword without a shield (#1908), the first slot: Shield Bash's blow with the pommel.",
       "range": "melee",
       "effect": { "kind": "bash", "stun_ms": 2000, "lockout_ms": 4000, "knockback": 300 },
       "combos": [{ "name": "Opening", "apply": "exposed" }]
@@ -198,7 +198,7 @@
     "cripple": {
       "id": 89,
       "name": "Cripple",
-      "note": "Daggers, the first slot in an opening: Shield Slam's blow with the off hand's blade. The plain version is the Rogue's Gouge.",
+      "note": "Daggers, and the one dagger without a shield (#1908), the first slot in an opening: Shield Slam's blow with the off hand's blade, or the one blade. The plain version is the Rogue's Gouge.",
       "range": "melee",
       "effect": { "kind": "bash", "stun_ms": 3500, "lockout_ms": 4000, "knockback": 600 },
       "combos": [{ "name": "Opening", "apply": "exposed" }]

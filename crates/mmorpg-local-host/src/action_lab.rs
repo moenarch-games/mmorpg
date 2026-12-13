@@ -144,8 +144,8 @@ impl LabSetup {
         };
         if let Some(item) = self.main_hand {
             slots[0] = Some(item);
-            // A great weapon takes both hands (#1073).
-            if mmorpg_core::GreatWeapon::of_item(item).is_some() {
+            // A great weapon (#1073) or a pair (#1908) takes both hands.
+            if item_template(item).is_some_and(|template| template.takes_both_hands()) {
                 slots[1] = None;
             }
         }

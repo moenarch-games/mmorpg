@@ -8,6 +8,11 @@
 //!
 //! **One owner per capability.** Under the fresh rules a player fighter gets
 //!
+//! - which weapon and shield it holds from its equipped items alone (#1908, Atlas 5.2.i1908,
+//!   [`arms_of`]): the main-hand item names its fight weapon in the item data and the off-hand
+//!   item says whether it is a shield. Nothing is picked directly and nothing is guessed from a
+//!   weapon family or a class; hands that name no fight weapon play the kit of empty hands, which
+//!   has a body and no move, and their presses are refused ([`ErrorCode::NoFightWeapon`]);
 //! - which move a press begins, its timing, chain, charge and commitment, its pose and where its
 //!   weapon is from its [`sim_fight::Fighter`] alone ([`FightState::fighter`]);
 //! - where a blow lands from the line its skeleton's limb really sweeps

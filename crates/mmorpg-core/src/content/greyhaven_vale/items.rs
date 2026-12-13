@@ -1,7 +1,8 @@
 //! Greyhaven's item catalog (#1595), authored as data: `content/greyhaven/items/<category>.json`,
 //! one file per [`ItemCategory`], each item defined once, by name, with its stable ID, stack size,
-//! equipment slot or weapon family, stats and value. Loot, vendors, finds, recipes and quests
-//! refer to items by name ([`Catalog::named`]).
+//! equipment slot or weapon family, stats and value, and for the fresh fighting rules the fight
+//! weapon a weapon is, whether it is a pair and whether an off-hand item is a shield (#1908).
+//! Loot, vendors, finds, recipes and quests refer to items by name ([`Catalog::named`]).
 //!
 //! The files are compiled in (no file I/O at run time, so WASM and replays see the same content);
 //! a test checks the list below matches the directory. [`ItemTemplate::check`] stays the generic
@@ -485,7 +486,8 @@ pub fn item_origin(item: ItemId) -> Option<&'static str> {
 
 /// The items a new character of `class` starts with equipped (#1884): its class's starter
 /// weapon in the main hand, and the Warden's starter shield. An empty main hand fights unarmed,
-/// so this is what keeps a new character's class weapon in hand.
+/// and under the fresh fighting rules not at all, so this is what gives a new character a
+/// weapon it can fight with (#1908): each starter weapon names a fight weapon.
 pub fn class_starter_items(class: PlayerClass) -> impl Iterator<Item = ItemId> {
     CATALOG
         .starters

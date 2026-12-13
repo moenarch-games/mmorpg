@@ -9,6 +9,11 @@
 //! zone validates. In a fight by the fresh rules the sparring partner, and the trainee when the
 //! fight asks for it, are played by `mmorpg-fight-bot`'s one brain (#1906), the same that
 //! fights in the headless fight lab.
+//!
+//! A fighter fights with what it has equipped (#1908), so a fight arms its fighters with
+//! items and nothing else: `mainHand` and `offHand` name the catalog items in the trainee's and
+//! the partner's hands as the fight starts ([`Fight::trainee`], [`partner_record`]), and
+//! [`fight_items`] lists what the page's picker offers.
 
 use mmorpg_core::sandbox::{self, Opponent};
 use mmorpg_core::{
