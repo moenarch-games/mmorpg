@@ -612,20 +612,23 @@ impl ZoneSimulation {
             + u32::from(player.damage_bonus());
         let (x, z) = crate::trig::direction(player.facing);
         let at = self.player_position(player_id)?;
-        self.resolve_detonation(
-            crate::casting::Detonation {
-                attacker: player_id,
-                source: None,
-                centre: [at.x, at.y, at.z],
-                radius,
-                damage,
-                bonus,
-                knockback,
-                fallback: [i64::from(x), i64::from(z)],
-            },
-            now,
-            Some(ability.id),
-        )?;
+        // The landing's damage is the leap's own, for whoever accounts for it by ability.
+        self.with_ability_attribution(unit, ability.id, |zone| {
+            zone.resolve_detonation(
+                crate::casting::Detonation {
+                    attacker: player_id,
+                    source: None,
+                    centre: [at.x, at.y, at.z],
+                    radius,
+                    damage,
+                    bonus,
+                    knockback,
+                    fallback: [i64::from(x), i64::from(z)],
+                },
+                now,
+                Some(ability.id),
+            )
+        })?;
         self.notify_units(
             [Some(unit), None],
             crate::ZoneEvent::AbilityUsed {

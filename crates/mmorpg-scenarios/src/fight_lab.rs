@@ -24,7 +24,7 @@ use mmorpg_core::{
 };
 use mmorpg_fight_bot::{Bot, Skill};
 
-const USAGE: &str = "usage: mmorpg-scenario fight-lab [--fights N] [--skill novice|average|expert] [--distance METRES] [--seed S] [--threads N] [--out DIR]";
+const USAGE: &str = "usage: mmorpg-scenario fight-lab [--fights N] [--skill novice|average|expert] [--distance METRES] [--seed S] [--threads N] [--out DIR]\n       mmorpg-scenario fight-lab [--skill NAME] [--distance METRES] [--seed S] --trace WEAPON <WEAPON|wolves|bandits|brute|camp>";
 
 /// The players of a fight: side A, and side B when it is a fighter.
 const A: PlayerId = 1;
@@ -316,15 +316,20 @@ impl Side {
     }
 }
 
-/// Plays one fight to its end; `watch` sees every command a bot sends, with its player.
+/// What a fight shows whoever follows it.
+pub enum Watch<'a> {
+    /// A command a bot sends, with its player, before the zone takes it.
+    Command(PlayerId, &'a ZoneCommand),
+    /// The zone after a tick.
+    Tick(&'a ZoneSimulation),
+}
+
+/// Plays one fight to its end; `watch` sees every command a bot sends and the zone after every
+/// tick.
 ///
 /// # Panics
 /// When the zone refuses a bot's command or a tick, which is a defect of the bot or the zone.
-pub fn fight_watched(
-    records: &Records,
-    setup: &Setup,
-    mut watch: impl FnMut(PlayerId, &ZoneCommand),
-) -> Outcome {
+pub fn fight_watched(records: &Records, setup: &Setup, mut watch: impl FnMut(Watch)) -> Outcome {
     let [start_x, start_z] = sandbox::START;
     let (enemies, place_a, place_b) = match setup.foe {
         Foe::Pack(pack) => (
@@ -373,7 +378,7 @@ pub fn fight_watched(
             .collect();
         for (side, commands) in sides.iter_mut().zip(commands) {
             for command in commands {
-                watch(side.player, &command);
+                watch(Watch::Command(side.player, &command));
                 side.sequence += 1;
                 zone.apply_command(side.player, side.sequence, command)
                     .expect("the zone takes a bot's command");
@@ -381,6 +386,7 @@ pub fn fight_watched(
         }
         zone.advance_tick().expect("the sandbox steps");
         outcome.ticks += 1;
+        watch(Watch::Tick(&zone));
         for hit in zone.fight_hits(A) {
             *outcome.dealt.entry(source(kit_a, hit.from)).or_default() += u64::from(hit.amount);
         }
@@ -423,7 +429,77 @@ pub fn fight_watched(
 /// [`fight_watched`] without a watcher.
 #[must_use]
 pub fn fight(records: &Records, setup: &Setup) -> Outcome {
-    fight_watched(records, setup, |_, _| {})
+    fight_watched(records, setup, |_| {})
+}
+
+/// Plays one fight and prints what happens in it: each fight input and roll a bot sends, each
+/// hit with where it came from, and once a second where the fighters stand. For checking what a
+/// bot does.
+fn trace(records: &Records, setup: &Setup) -> Outcome {
+    let kits = [
+        Some(fight_kit(setup.kit)),
+        match setup.foe {
+            Foe::Fighter(kit, _) => Some(fight_kit(kit)),
+            Foe::Pack(_) => None,
+        },
+    ];
+    let mut tick = 0;
+    let outcome = fight_watched(records, setup, |watch| match watch {
+        Watch::Command(player, ZoneCommand::Fight { input, aim }) => {
+            println!(
+                "{tick:5} player {player} {input:?} yaw {} pitch {}",
+                aim.yaw, aim.pitch
+            );
+        }
+        Watch::Command(player, ZoneCommand::Roll) => println!("{tick:5} player {player} rolls"),
+        Watch::Command(..) => {}
+        Watch::Tick(zone) => {
+            tick = zone.current_tick();
+            for (player, kit) in [A, B].into_iter().zip(kits) {
+                let Some(kit) = kit else { continue };
+                // What the zone turned aside or refused.
+                for event in zone.player_events(player) {
+                    match event {
+                        ZoneEvent::Blocked { source, target, .. }
+                        | ZoneEvent::Miss { source, target }
+                        | ZoneEvent::Evade { source, target }
+                            if *source == EntityRef::Player(player) =>
+                        {
+                            println!("{tick:5} player {player} is turned aside by {target:?}");
+                        }
+                        ZoneEvent::Error { code, .. } => {
+                            println!("{tick:5} player {player} is refused: {code:?}");
+                        }
+                        _ => {}
+                    }
+                }
+                for hit in zone.fight_hits(player) {
+                    println!(
+                        "{tick:5} player {player} hits {:?} for {} with {}",
+                        hit.target,
+                        hit.amount,
+                        source(kit, hit.from)
+                    );
+                }
+            }
+            if tick.is_multiple_of(u64::from(TICK_HZ)) {
+                let at = |player| {
+                    zone.player_motion(player)
+                        .map(|(at, _)| format!("({:.1}, {:.1})", at[0] / 100.0, at[2] / 100.0))
+                };
+                let doing = |player| zone.fight_tell(player).and_then(|tell| tell.doing);
+                println!(
+                    "{tick:5} player 1 at {:?} doing {:?}; player 2 at {:?} doing {:?}",
+                    at(A),
+                    doing(A),
+                    at(B),
+                    doing(B)
+                );
+            }
+        }
+    });
+    println!("{outcome:?}");
+    outcome
 }
 
 /// The health each side has left, in thousandths: a fighter's own, an enemy group's as side A
@@ -835,6 +911,7 @@ pub fn json(options: &Options, table: &Table) -> String {
 pub fn main(arguments: &[String]) -> ExitCode {
     let mut options = Options::default();
     let mut out = None;
+    let mut traced = None;
     let mut arguments = arguments.iter();
     while let Some(argument) = arguments.next() {
         let mut value = |name: &str| {
@@ -888,12 +965,44 @@ pub fn main(arguments: &[String]) -> ExitCode {
                 Ok(())
             }),
             "--out" => value("--out").map(|text| out = Some(std::path::PathBuf::from(text))),
+            "--trace" => value("--trace").and_then(|a| {
+                let b = value("--trace")?;
+                let kit = |name: &str| KITS.iter().copied().find(|kit| kit.weapon == name);
+                let a = kit(&a).ok_or_else(|| format!("{a} names no fight weapon"))?;
+                let b = match (kit(&b), PACKS.iter().find(|pack| pack.key == b)) {
+                    (Some(kit), _) => Foe::Fighter(kit, Skill::AVERAGE),
+                    (None, Some(pack)) => Foe::Pack(*pack),
+                    (None, None) => {
+                        return Err(format!("{b} names no fight weapon or enemy group"));
+                    }
+                };
+                traced = Some((a, b));
+                Ok(())
+            }),
             other => Err(format!("unknown argument {other}")),
         };
         if let Err(error) = parsed {
             eprintln!("{error}\n{USAGE}");
             return ExitCode::from(2);
         }
+    }
+    if let Some((kit, foe)) = traced {
+        // One fight of the pairing, followed: the bots of both sides play at the run's skill.
+        let foe = match foe {
+            Foe::Fighter(kit, _) => Foe::Fighter(kit, options.skill),
+            pack @ Foe::Pack(_) => pack,
+        };
+        trace(
+            &Records::new(),
+            &Setup {
+                kit,
+                skill: options.skill,
+                foe,
+                distance: options.distance,
+                seed: options.seed,
+            },
+        );
+        return ExitCode::SUCCESS;
     }
     // Wall-clock time is reported beside the table only: it never reaches the files.
     let started = std::time::Instant::now();
@@ -950,7 +1059,11 @@ mod tests {
             let outcome = fight_watched(
                 &records,
                 &duel(SWORD, Skill::AVERAGE, BOW, Skill::AVERAGE, seed),
-                |player, command| sent.push((player, *command)),
+                |watch| {
+                    if let Watch::Command(player, command) = watch {
+                        sent.push((player, *command));
+                    }
+                },
             );
             (outcome, sent)
         };
@@ -971,11 +1084,12 @@ mod tests {
             let outcome = fight_watched(
                 &records,
                 &duel(a, Skill::EXPERT, b, Skill::NOVICE, 5),
-                |_, command| match command {
-                    ZoneCommand::Move { .. } => kinds[0] += 1,
-                    ZoneCommand::Fight { .. } => kinds[1] += 1,
-                    ZoneCommand::Roll | ZoneCommand::Jump => kinds[2] += 1,
-                    other => panic!("a bot sent {other:?}"),
+                |watch| match watch {
+                    Watch::Command(_, ZoneCommand::Move { .. }) => kinds[0] += 1,
+                    Watch::Command(_, ZoneCommand::Fight { .. }) => kinds[1] += 1,
+                    Watch::Command(_, ZoneCommand::Roll | ZoneCommand::Jump) => kinds[2] += 1,
+                    Watch::Command(_, other) => panic!("a bot sent {other:?}"),
+                    Watch::Tick(_) => {}
                 },
             );
             assert!(outcome.ticks > 0);
