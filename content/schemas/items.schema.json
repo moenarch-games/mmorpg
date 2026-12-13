@@ -35,6 +35,14 @@
           "minimum": 0,
           "type": "integer"
         },
+        "model": {
+          "default": null,
+          "description": "The item's own model (#1910): the key of its entry in the `humanoid-equipment` bundle,\ne.g. `equipment.sword.arming`. A fresh fighter holds it; every fight weapon and shield\nnames one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "note": {
           "$ref": "#/$defs/Note"
         },

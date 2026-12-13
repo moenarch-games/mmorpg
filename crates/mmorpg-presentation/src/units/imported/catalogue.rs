@@ -1522,4 +1522,35 @@ mod tests {
         let [r, g, b] = Outfit::new(PlayerClass::Cleric, None).trim();
         assert!(r > g && g > b && (r - 0.693).abs() < 0.01);
     }
+
+    /// An item names its own model in the item data (#1910), which a fresh fighter holds. Core
+    /// only carries the key and never reads a fetched bundle, so here a key the fetched
+    /// `humanoid-equipment` release does not offer is refused.
+    #[test]
+    fn every_item_model_is_a_default_entry_of_the_fetched_equipment_release() {
+        let Some(index) = crate::fetched_bundles::read(
+            "characters/humanoid.equipment/humanoid-equipment.index.json",
+        ) else {
+            return;
+        };
+        let index: serde_json::Value = serde_json::from_str(&index).unwrap();
+        let entries: Vec<&str> = index["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|entry| entry["variant"] == "default")
+            .filter_map(|entry| entry["key"].as_str())
+            .collect();
+        let models: Vec<_> = mmorpg_core::item_catalog()
+            .iter()
+            .filter_map(|item| Some((item.name, item.model?)))
+            .collect();
+        assert!(!models.is_empty());
+        for (item, model) in models {
+            assert!(
+                entries.contains(&model),
+                "{item}: the equipment release has no {model}"
+            );
+        }
+    }
 }
