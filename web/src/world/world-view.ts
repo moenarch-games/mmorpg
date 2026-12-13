@@ -558,6 +558,7 @@ export class WorldView {
       entryPrepareKey: () => this.#entryPrepareKey(),
       prepareEntry: (entry) => this.#prepareEntry(entry),
       frame: (world, input, look, now) => this.frame(world, input, look, 0, now),
+      freshFighter: (player) => this.#fighters.players.has(player),
     });
     // The render roots in drawing order; `load`, `#buildStatic`, the detail level and a map view mark the registry dirty
     // when an owner is replaced or a condition below changes.

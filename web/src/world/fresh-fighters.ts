@@ -41,8 +41,10 @@ type Kept = { tick: number; weapon: number; last: Line[] | null };
 export class FreshFighters {
   readonly root = new THREE.Group();
   readonly #weapons: () => readonly FightWeapon[];
-  readonly #rods = new Batch(new THREE.CylinderGeometry(1, 1, 1, 12, 1, true), CAPACITY.rods);
-  readonly #balls = new Batch(new THREE.SphereGeometry(1, 14, 10), CAPACITY.balls);
+  // A rod's rim and a ball's equator share their sixteen corners, and a capsule's balls turn with its rod: a limb is
+  // one smooth rounded shape, without a seam at its ends.
+  readonly #rods = new Batch(new THREE.CylinderGeometry(1, 1, 1, 16, 1, true), CAPACITY.rods);
+  readonly #balls = new Batch(new THREE.SphereGeometry(1, 16, 8), CAPACITY.balls);
   readonly #discs = new Batch(new THREE.CylinderGeometry(1, 1, 1, 22), CAPACITY.discs);
   readonly #batches = [this.#rods, this.#balls, this.#discs];
   readonly #ribbon: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -218,11 +220,11 @@ export class FreshFighters {
   #capsule(a: THREE.Vector3, b: THREE.Vector3, radius: number, colour: THREE.Color): void {
     const axis = this.#axis.copy(b).sub(a);
     const length = axis.length();
+    const turn = length >= 1e-4 ? this.#turn.setFromUnitVectors(UP, axis.divideScalar(length)) : IDENTITY;
     if (length >= 1e-4) {
-      this.#turn.setFromUnitVectors(UP, axis.divideScalar(length));
-      this.#rods.add(this.#centre.copy(a).add(b).multiplyScalar(0.5), this.#turn, this.#scale.set(radius, length, radius), colour);
+      this.#rods.add(this.#centre.copy(a).add(b).multiplyScalar(0.5), turn, this.#scale.set(radius, length, radius), colour);
     }
-    this.#balls.add(a, IDENTITY, this.#scale.setScalar(radius), colour);
-    this.#balls.add(b, IDENTITY, this.#scale.setScalar(radius), colour);
+    this.#balls.add(a, turn, this.#scale.setScalar(radius), colour);
+    this.#balls.add(b, turn, this.#scale.setScalar(radius), colour);
   }
 }
