@@ -1,0 +1,891 @@
+{
+  "format": "@moritzbrantner/workflow-editor/document",
+  "version": 1,
+  "exportedAt": "2026-12-10T00:00:00.000Z",
+  "document": {
+    "nodes": [
+      {
+        "id": "relief",
+        "kind": "r077.number",
+        "label": "Relief amplitude",
+        "x": 24,
+        "y": 96,
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "value",
+            "label": "Value",
+            "type": {
+              "kind": "number"
+            }
+          }
+        ],
+        "data": {
+          "value": 1
+        }
+      },
+      {
+        "id": "terrain",
+        "kind": "r077.terrain",
+        "label": "Survey terrain",
+        "x": 368,
+        "y": 30,
+        "inputs": [
+          {
+            "id": "worksSeed",
+            "label": "Workings seed",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "reliefAmplitude",
+            "label": "Relief amplitude",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "waterBedDepth",
+            "label": "Water bed depth",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "shorelineTrim",
+            "label": "Shoreline trim (m)",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "terrain",
+            "label": "Surveyed terrain",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.terrain"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "worksSeed": 77,
+          "reliefAmplitude": 1,
+          "waterBedDepth": 2.4,
+          "shorelineTrim": 10
+        }
+      },
+      {
+        "id": "growth",
+        "kind": "r077.growth",
+        "label": "Grow broadleaf trees",
+        "x": 24,
+        "y": 268,
+        "inputs": [
+          {
+            "id": "seedOffset",
+            "label": "Growth seed offset",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "growth",
+            "label": "Tree growth settings",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.growth"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "seedOffset": 0,
+          "branchAngleMultiplier": 1,
+          "includeAlders": true
+        }
+      },
+      {
+        "id": "shrub-growth",
+        "kind": "r077.shrubGrowth",
+        "label": "Grow woodland shrubs",
+        "x": 24,
+        "y": 450,
+        "inputs": [
+          {
+            "id": "seedOffset",
+            "label": "Growth seed offset",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "shrubGrowth",
+            "label": "Shrub growth settings",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.shrubGrowth"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "seedOffset": 0,
+          "spreadMultiplier": 1
+        }
+      },
+      {
+        "id": "assets",
+        "kind": "r077.assets",
+        "label": "Prepare assets",
+        "x": 368,
+        "y": 267,
+        "inputs": [
+          {
+            "id": "forestNormalScale",
+            "label": "Forest normal scale",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "growth",
+            "label": "Tree growth settings",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.growth"
+                  }
+                }
+              }
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "shrubGrowth",
+            "label": "Shrub growth settings",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.shrubGrowth"
+                  }
+                }
+              }
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "assets",
+            "label": "Prepared assets",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.assets"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "forestNormalScale": 1,
+          "terrainMaterial": "published"
+        }
+      },
+      {
+        "id": "hamlet",
+        "kind": "r077.hamlet",
+        "label": "Plan the hamlet",
+        "x": 24,
+        "y": 628,
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "hamlet",
+            "label": "Hamlet plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.hamlet"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "houseForm": "mixed",
+          "houseAttachment": "side-porch",
+          "houseEntry": "family",
+          "houseFloor": "planks",
+          "furnishHouses": false,
+          "houseHearth": true,
+          "furnitureSeed": 0,
+          "houseFoundation": "stock",
+          "houseRoof": "family",
+          "houseSeed": 1402,
+          "hamletSize": 2,
+          "fencedYards": true,
+          "includeTower": true,
+          "includeHut": true
+        }
+      },
+      {
+        "id": "garden",
+        "kind": "r077.garden",
+        "label": "Fit a kitchen garden",
+        "x": 368,
+        "y": 504,
+        "inputs": [
+          {
+            "id": "hamlet",
+            "label": "Hamlet plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.hamlet"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "bedPairs",
+            "label": "Bed pairs",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "cropSeed",
+            "label": "Crop seed",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "hamlet",
+            "label": "Hamlet plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.hamlet"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "bedPairs": 2,
+          "cropSeed": 1402
+        }
+      },
+      {
+        "id": "woodland",
+        "kind": "r077.woodland",
+        "label": "Plan the woodland",
+        "x": 368,
+        "y": 680,
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "woodland",
+            "label": "Woodland plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.woodland"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "woodlandDensity": 100,
+          "standVariation": 100,
+          "alderCover": 100,
+          "settlementTreeBudget": 6,
+          "shrubBudget": 160,
+          "streamsideShrubShare": 40,
+          "coniferShare": 25,
+          "fernDensity": 100
+        }
+      },
+      {
+        "id": "groundcover",
+        "kind": "r077.groundcover",
+        "label": "Plan the grass",
+        "x": 368,
+        "y": 856,
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "groundcover",
+            "label": "Grass plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.groundcover"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "grassDensity": 1,
+          "grassMix": "habitat",
+          "flowersEnabled": true,
+          "grassPatchScale": 1,
+          "woodlandGrassCover": 0
+        }
+      },
+      {
+        "id": "meadow",
+        "kind": "r077.number",
+        "label": "Meadow budget",
+        "x": 368,
+        "y": 1032,
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "value",
+            "label": "Value",
+            "type": {
+              "kind": "number"
+            }
+          }
+        ],
+        "data": {
+          "value": 3200
+        }
+      },
+      {
+        "id": "hay-meadow",
+        "kind": "r077.hayMeadow",
+        "label": "Fit a hay meadow",
+        "x": 368,
+        "y": 1208,
+        "inputs": [
+          {
+            "id": "haystacks",
+            "label": "Haystacks",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "meadowSize",
+            "label": "Meadow size scale",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "mownPercent",
+            "label": "Mown area (%)",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "hayMeadow",
+            "label": "Hay meadow plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.hayMeadow"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "hayMeadow": true,
+          "haystacks": 3,
+          "meadowSize": 1,
+          "mownPercent": 40
+        }
+      },
+      {
+        "id": "dress",
+        "kind": "r077.dress",
+        "label": "Dress the district",
+        "x": 712,
+        "y": 249,
+        "inputs": [
+          {
+            "id": "terrain",
+            "label": "Surveyed terrain",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.terrain"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "assets",
+            "label": "Prepared assets",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.assets"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "hamlet",
+            "label": "Hamlet plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.hamlet"
+                  }
+                }
+              }
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "woodland",
+            "label": "Woodland plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.woodland"
+                  }
+                }
+              }
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "groundcover",
+            "label": "Grass plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.groundcover"
+                  }
+                }
+              }
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "hayMeadow",
+            "label": "Hay meadow plan",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.hayMeadow"
+                  }
+                }
+              }
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "vegetationSeed",
+            "label": "Vegetation seed",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "id": "meadowBudget",
+            "label": "Meadow budget",
+            "type": {
+              "kind": "number"
+            },
+            "optional": true,
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "candidate",
+            "label": "Baked district",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.candidate"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "vegetationSeed": 733177,
+          "meadowBudget": 3200
+        }
+      },
+      {
+        "id": "verify",
+        "kind": "r077.verify",
+        "label": "Verify the district",
+        "x": 1056,
+        "y": 249,
+        "inputs": [
+          {
+            "id": "candidate",
+            "label": "Baked district",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.candidate"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "verified",
+            "label": "Verified district",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.verified"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {}
+      },
+      {
+        "id": "viewer",
+        "kind": "r077.viewer",
+        "label": "Build the viewer",
+        "x": 1400,
+        "y": 249,
+        "inputs": [
+          {
+            "id": "verified",
+            "label": "Verified district",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.verified"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "viewer",
+            "label": "Regional viewer",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "kind": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "r077.viewer"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "shingleVariation": 0.6
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "shrub-growth-to-assets",
+        "sourceNodeId": "shrub-growth",
+        "sourcePortId": "shrubGrowth",
+        "targetNodeId": "assets",
+        "targetPortId": "shrubGrowth"
+      },
+      {
+        "id": "growth-to-assets",
+        "sourceNodeId": "growth",
+        "sourcePortId": "growth",
+        "targetNodeId": "assets",
+        "targetPortId": "growth"
+      },
+      {
+        "id": "relief-to-terrain",
+        "sourceNodeId": "relief",
+        "sourcePortId": "value",
+        "targetNodeId": "terrain",
+        "targetPortId": "reliefAmplitude"
+      },
+      {
+        "id": "meadow-to-dress",
+        "sourceNodeId": "meadow",
+        "sourcePortId": "value",
+        "targetNodeId": "dress",
+        "targetPortId": "meadowBudget"
+      },
+      {
+        "id": "terrain-to-dress",
+        "sourceNodeId": "terrain",
+        "sourcePortId": "terrain",
+        "targetNodeId": "dress",
+        "targetPortId": "terrain"
+      },
+      {
+        "id": "assets-to-dress",
+        "sourceNodeId": "assets",
+        "sourcePortId": "assets",
+        "targetNodeId": "dress",
+        "targetPortId": "assets"
+      },
+      {
+        "id": "hamlet-to-garden",
+        "sourceNodeId": "hamlet",
+        "sourcePortId": "hamlet",
+        "targetNodeId": "garden",
+        "targetPortId": "hamlet"
+      },
+      {
+        "id": "garden-to-dress",
+        "sourceNodeId": "garden",
+        "sourcePortId": "hamlet",
+        "targetNodeId": "dress",
+        "targetPortId": "hamlet"
+      },
+      {
+        "id": "woodland-to-dress",
+        "sourceNodeId": "woodland",
+        "sourcePortId": "woodland",
+        "targetNodeId": "dress",
+        "targetPortId": "woodland"
+      },
+      {
+        "id": "groundcover-to-dress",
+        "sourceNodeId": "groundcover",
+        "sourcePortId": "groundcover",
+        "targetNodeId": "dress",
+        "targetPortId": "groundcover"
+      },
+      {
+        "id": "hay-meadow-to-dress",
+        "sourceNodeId": "hay-meadow",
+        "sourcePortId": "hayMeadow",
+        "targetNodeId": "dress",
+        "targetPortId": "hayMeadow"
+      },
+      {
+        "id": "dress-to-verify",
+        "sourceNodeId": "dress",
+        "sourcePortId": "candidate",
+        "targetNodeId": "verify",
+        "targetPortId": "candidate"
+      },
+      {
+        "id": "verified-to-viewer",
+        "sourceNodeId": "verify",
+        "sourcePortId": "verified",
+        "targetNodeId": "viewer",
+        "targetPortId": "verified"
+      }
+    ],
+    "viewport": {
+      "x": 8,
+      "y": 8,
+      "zoom": 0.55
+    }
+  },
+  "documentId": "r077-regional-bake",
+  "documentName": "r077 regional bake"
+}

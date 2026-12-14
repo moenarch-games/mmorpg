@@ -266,12 +266,72 @@ const BANK_METRES: f64 = 6.;
 
 /// A grass card of the meadow kit placed as ground detail: its species and where it stands.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Card {
+pub struct Card {
     species: usize,
     x: f64,
     z: f64,
     /// Its density's reach, in metres.
     reach: f64,
+}
+
+impl Card {
+    /// Resolve a published meadow grass asset into its production coverage source.
+    #[must_use]
+    pub fn from_asset(asset: &str, x: f64, z: f64, scale: f64) -> Option<Self> {
+        let species = GRASS_CARDS.iter().position(|&entry| entry == asset)?;
+        Some(Self {
+            species,
+            x,
+            z,
+            reach: CARD_REACH[species] * scale,
+        })
+    }
+
+    /// The inclusive XZ footprint of the influence.
+    #[must_use]
+    pub fn bounds(self) -> [f64; 4] {
+        [
+            self.x - self.reach,
+            self.z - self.reach,
+            self.x + self.reach,
+            self.z + self.reach,
+        ]
+    }
+}
+
+/// Accumulate the meadow cards' density onto a square lattice in production species order.
+#[must_use]
+pub fn project_cards<'a>(
+    cards: impl IntoIterator<Item = &'a Card>,
+    origin: [f64; 2],
+    step: f64,
+    samples: usize,
+) -> Vec<[f64; 4]> {
+    let [x0, z0] = origin;
+    let mut coverage = vec![[0.; 4]; samples * samples];
+    for card in cards {
+        let [xmin, zmin, xmax, zmax] = card.bounds();
+        for l in span(zmin, zmax, z0, step, samples) {
+            for k in span(xmin, xmax, x0, step, samples) {
+                let (x, z) = (x0 + k as f64 * step, z0 + l as f64 * step);
+                let d2 = ((x - card.x).powi(2) + (z - card.z).powi(2)) / (card.reach * card.reach);
+                if d2 < 1. {
+                    coverage[l * samples + k][card.species] += CARD_GAIN * (1. - d2) * (1. - d2);
+                }
+            }
+        }
+    }
+    coverage
+}
+
+fn coverage_byte(value: f64) -> u8 {
+    (value.clamp(0., 1.) * 255.).round() as u8
+}
+
+/// Quantize accumulated coverage to the renderer's four-byte representation.
+#[must_use]
+pub fn pack_coverage(coverage: [f64; 4], gain: f64) -> [u8; 4] {
+    coverage.map(|value| coverage_byte(value * gain))
 }
 
 /// One tile of the field: heights and the coverage of each of [`SPECIES`] on a lattice of
@@ -419,9 +479,6 @@ impl Grass {
             f64::NEG_INFINITY,
         ]; COMPOSED.len()];
         for placed in crate::world_dressing::placed(s) {
-            let Some(species) = GRASS_CARDS.iter().position(|e| *e == placed.asset) else {
-                continue;
-            };
             if !placed.ground_detail {
                 continue;
             }
@@ -432,12 +489,10 @@ impl Grass {
                 .map(|v| f64::from(v) / 1000.)
                 .fold(0., f64::max)
                 .max(0.5);
-            cards.push(Card {
-                species,
-                x,
-                z,
-                reach: CARD_REACH[species] * scale,
-            });
+            let Some(card) = Card::from_asset(&placed.asset, x, z, scale) else {
+                continue;
+            };
+            cards.push(card);
             if let Some(k) = COMPOSED.iter().position(|p| placed.id.starts_with(p)) {
                 let a = &mut area[k];
                 *a = [a[0].min(x), a[1].min(z), a[2].max(x), a[3].max(z)];
@@ -729,22 +784,12 @@ impl Grass {
             }
         }
         // The cards' density, smoothed onto the lattice, each as its own species.
-        let mut cards_cover = vec![[0f64; 4]; if cards.is_empty() { 0 } else { n * n }];
-        for card in &cards {
-            for l in span(card.z - card.reach, card.z + card.reach, z0, fine, n) {
-                for k in span(card.x - card.reach, card.x + card.reach, x0, fine, n) {
-                    let (x, z) = (x0 + k as f64 * fine, z0 + l as f64 * fine);
-                    let d2 =
-                        ((x - card.x).powi(2) + (z - card.z).powi(2)) / (card.reach * card.reach);
-                    if d2 < 1. {
-                        cards_cover[l * n + k][card.species] += CARD_GAIN * (1. - d2) * (1. - d2);
-                    }
+        if !cards.is_empty() {
+            let cards_cover = project_cards(cards, [x0, z0], fine, n);
+            for (cover, cards) in coverage.iter_mut().zip(cards_cover) {
+                for (c, card) in cover.iter_mut().zip(cards) {
+                    *c = c.max(card.min(1.));
                 }
-            }
-        }
-        for (cover, cards) in coverage.iter_mut().zip(&cards_cover) {
-            for (c, card) in cover.iter_mut().zip(cards) {
-                *c = c.max(card.min(1.));
             }
         }
         // Bare ground: footprints, holes, fields and the plaza; then the roads.
@@ -789,7 +834,7 @@ impl Grass {
         }
         let coverage: Vec<[u8; 4]> = coverage
             .into_iter()
-            .map(|cover| cover.map(|c| (c.clamp(0., 1.) * 255.).round() as u8))
+            .map(|cover| cover.map(coverage_byte))
             .collect();
         let grown = coverage.iter().any(|cover| cover.iter().any(|&c| c > 0));
         grown.then_some(FieldTile {
