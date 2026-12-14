@@ -1156,3 +1156,28 @@ fn a_foe_mid_attack_continues_exactly_from_its_canonical_snapshot() {
         "the replay ran alike"
     );
 }
+
+#[test]
+fn a_foes_step_and_lunge_stop_at_the_body_they_meet() {
+    for name in ["Timber Wolf", "Redbrand Bandit", "Redbrand Brute"] {
+        let mut warden = Fighter::new(fresh(name, 1, 400), WARDEN);
+        let mut nearest = f32::INFINITY;
+        for _ in 0..900 {
+            warden.tick();
+            let state = warden.zone.snapshot().unwrap();
+            let (foe, player) = (state.creatures[0].position, state.players[0].position);
+            // The foe came from the north (-Z) and stays there: it never passes through.
+            assert!(
+                foe[2] < player[2],
+                "{name} passed through the fighter: {foe:?} {player:?}"
+            );
+            nearest =
+                nearest.min(((foe[0] - player[0]).powi(2) + (foe[2] - player[2]).powi(2)).sqrt());
+        }
+        assert!(nearest >= 50.0, "{name} came {nearest} units near");
+        assert!(
+            !foe_hits(&warden, ENEMY).0.is_empty(),
+            "{name} still lands its blows"
+        );
+    }
+}

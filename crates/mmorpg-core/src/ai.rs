@@ -108,6 +108,40 @@ struct Pace {
 /// Subunits per unit, for steering in subunits per tick over unit offsets.
 const SUBUNITS: i64 = crate::physics::SUBUNITS_PER_UNIT as i64;
 
+/// The room a foe's attack leaves between its body and its target's (#1916): the demo leaves a
+/// quarter metre before a step.
+const FOE_GAP_UNITS: i32 = 25;
+
+/// A foe's attack carry `velocity` (subunits a tick) toward a target `(dx, dz)` units away,
+/// shortened so it ends no nearer than `meet`: a step or a lunge stops at the body it meets
+/// and never passes through it (#1916). A target behind the carry does not shorten it.
+fn foe_carry(velocity: [i32; 2], dx: i32, dz: i32, meet: i32) -> [i32; 2] {
+    let speed = i64::from(velocity[0]).pow(2) + i64::from(velocity[1]).pow(2);
+    if speed == 0 {
+        return velocity;
+    }
+    // Whether the target stands ahead along the carry.
+    let ahead = i64::from(dx) * i64::from(velocity[0]) + i64::from(dz) * i64::from(velocity[1]);
+    if ahead <= 0 {
+        return velocity;
+    }
+    let apart = xz_distance_squared([0, 0], [dx, dz]);
+    let room = (isqrt(apart) - i64::from(meet))
+        .max(0)
+        .saturating_mul(SUBUNITS);
+    let carry = isqrt(speed);
+    if carry <= room {
+        return velocity;
+    }
+    let scale = |axis: i32| i32::try_from(i64::from(axis) * room / carry).unwrap_or(0);
+    [scale(velocity[0]), scale(velocity[1])]
+}
+
+/// The whole square root of `value`, rounded down.
+fn isqrt(value: i64) -> i64 {
+    u64::try_from(value).map_or(0, |value| i64::try_from(value.isqrt()).unwrap_or(i64::MAX))
+}
+
 /// Chase velocity toward a target `(dx, dz)` away: `speed` while beyond
 /// `reach`, then a last step that ends inside it, and zero once inside.
 fn chase_velocity(dx: i32, dz: i32, reach: i32, speed: i32) -> [i32; 2] {
@@ -662,9 +696,14 @@ impl ZoneSimulation {
                         },
                     )
                 }
-                // A foe in its attack (#1916) goes where the attack carries it.
-                Some(_) if foe_busy => {
-                    foe_move.map_or(([0, 0], None), |motion| (motion.velocity, motion.facing))
+                // A foe in its attack (#1916) goes where the attack carries it, but never into its
+                // target: the carry ends where the bodies meet, as the demo's bodies push apart.
+                Some((target, to)) if foe_busy => {
+                    let (dx, dz) = offset(here, to);
+                    let meet = template.half_width() + target_half_width(target) + FOE_GAP_UNITS;
+                    foe_move.map_or(([0, 0], None), |motion| {
+                        (foe_carry(motion.velocity, dx, dz, meet), motion.facing)
+                    })
                 }
                 // Winded after a missed charge or heavy attack (#1770), it stands still, its facing
                 // too: the opening to hit it, flank it or get away.
