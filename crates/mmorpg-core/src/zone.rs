@@ -498,6 +498,8 @@ pub struct ZoneSimulation {
     /// for its views, and the use of a move whose hits are landing right now. Transient like
     /// `resolving_ability`, never canonical.
     pub(crate) fight_frames: crate::fight::FightFrames,
+    /// The lines each foe's weapon swept this tick (#1916); never canonical.
+    pub(crate) foe_frames: crate::fight::FoeFrames,
     pub(crate) fight_credit: Option<crate::fight::FightCredit>,
     pub(crate) next_projectile: u32,
     /// Forced moves in progress and the immunity after them (#287).
@@ -736,6 +738,7 @@ impl ZoneSimulation {
             practice_only,
             resolving_ability: None,
             fight_frames: crate::fight::FightFrames::new(),
+            foe_frames: crate::fight::FoeFrames::new(),
             fight_credit: None,
             next_projectile: 1,
             forced: BTreeMap::new(),

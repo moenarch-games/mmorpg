@@ -75,6 +75,9 @@ pub struct ZoneContent {
     /// The fresh fighting rules (#1896): none for every zone but those that bind them
     /// ([`Self::with_fight_rules`]); part of the revision.
     fight_rules: Option<&'static super::fight::FightRules>,
+    /// The foe each creature template is under those rules (#1916), by template ID; empty
+    /// without them ([`Self::with_foes`]); part of the revision.
+    foes: Vec<(CreatureTemplateId, String)>,
     rng_seed: u64,
     loot_bound: bool,
     loot_tables: Vec<(CreatureTemplateId, LootTable)>,
@@ -291,6 +294,7 @@ impl ZoneContent {
             hit_rewind: None,
             combat_rules: super::combat_feel::CombatRules::NONE,
             fight_rules: None,
+            foes: Vec::new(),
             rng_seed: 0,
             loot_bound: false,
             loot_tables: Vec::new(),
@@ -381,6 +385,7 @@ impl ZoneContent {
             hit_rewind: None,
             combat_rules: super::combat_feel::CombatRules::NONE,
             fight_rules: None,
+            foes: Vec::new(),
             rng_seed: 0,
             loot_bound: false,
             loot_tables: Vec::new(),
@@ -568,6 +573,39 @@ impl ZoneContent {
         self.fight_rules = Some(rules);
         self.fingerprint = self.compute_fingerprint();
         self
+    }
+
+    /// Gives creature templates the foe they are under the bound fresh fighting rules (#1916):
+    /// such a creature fights on its foe's body by its attacks instead of its own. The combat
+    /// sandbox gives Greyhaven's (`fight` in its creature files); the revision records them.
+    ///
+    /// # Errors
+    /// Without fight rules bound, or for a name those rules do not hold.
+    pub fn with_foes(mut self, foes: Vec<(CreatureTemplateId, String)>) -> Result<Self, ZoneError> {
+        let rules = self
+            .fight_rules
+            .ok_or_else(|| ZoneError::new("foes need the fresh fighting rules"))?;
+        if let Some((template, name)) = foes.iter().find(|(_, name)| rules.foe(name).is_none()) {
+            return Err(ZoneError::new(format!(
+                "creature template {} names no foe {name:?}",
+                template.get()
+            )));
+        }
+        self.foes = foes;
+        self.foes.sort();
+        self.fingerprint = self.compute_fingerprint();
+        Ok(self)
+    }
+
+    /// The foe `template` is under this zone's fresh fighting rules (#1916), if it is one.
+    #[must_use]
+    pub fn foe(&self, template: CreatureTemplateId) -> Option<&'static sim_fight::FoeKind> {
+        let rules = self.fight_rules?;
+        let index = self
+            .foes
+            .binary_search_by_key(&template, |(id, _)| *id)
+            .ok()?;
+        rules.foe(&self.foes[index].1)
     }
 
     /// The fresh fighting rules this zone plays by, if it does (#1896).
@@ -2206,6 +2244,10 @@ impl ZoneContent {
         if let Some(rules) = self.fight_rules {
             hash.bytes(b"mmorpg.zone-content/fight-rules-v2");
             hash.u64(rules.fingerprint());
+            for (template, name) in &self.foes {
+                hash.u32(template.get());
+                hash.bytes(name.as_bytes());
+            }
         }
         hash.finish()
     }

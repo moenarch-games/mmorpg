@@ -240,6 +240,12 @@
     },
     {
       "fileMatch": [
+        "content/fight/foes.json"
+      ],
+      "url": "./content/schemas/fight-foes.schema.json"
+    },
+    {
+      "fileMatch": [
         "content/fight/weapons/axes.json",
         "content/fight/weapons/bow.json",
         "content/fight/weapons/dagger.json",

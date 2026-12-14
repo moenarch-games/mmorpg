@@ -166,6 +166,13 @@ impl Fighter {
             .collect()
     }
 
+    /// The first creature begins no attack for a long while, as a set-up.
+    fn calm_enemy(&mut self) {
+        let mut state = self.zone.snapshot().unwrap();
+        state.creatures[0].swing_timer = 6_000;
+        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
+    }
+
     /// Sets the class bar, of 100.
     fn set_bar(&mut self, value: u16) {
         let mut state = self.zone.snapshot().unwrap();
@@ -239,6 +246,9 @@ fn cutting(kit: &FightKit, act: Option<(MoveRef, u16)>) -> bool {
 #[test]
 fn a_held_sword_chain_cuts_a_standing_enemy_at_its_motions_cut_ticks_with_the_blade_in_hand() {
     let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
+    // The bandit strikes back on its skeleton (#1916): it holds its club here, so nothing but
+    // the chain moves the bodies.
+    warden.calm_enemy();
     let sword = kit("sword", PlayerClass::Warden);
     assert_eq!(
         warden.arms(),
@@ -421,6 +431,7 @@ fn a_bow_shot_leaves_the_skeletons_bow_hand_and_lands() {
 #[test]
 fn an_opening_empowers_the_next_slot_and_every_slot_spends_the_bar() {
     let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
+    warden.calm_enemy();
     warden.set_bar(40);
     // The chain's finisher opens the window; its three hits fill the bar by 6, 6 and 10.
     warden.fight(FightInput::Basic);
@@ -997,4 +1008,151 @@ fn a_hit_fills_a_faith_bar_by_its_share_alone() {
     };
     assert_eq!(first_hit(WARDEN), 6, "a Warden's rage");
     assert_eq!(first_hit(CLERIC), 6, "a Cleric's faith");
+}
+
+/// What a creature that fights as a foe (#1916) did to the fighter: the ticks it was hurt by
+/// `unit`, and whether it ever heard of the earlier creature attack (a swing performed or a
+/// beast's attack wound up).
+fn foe_hits(fighter: &Fighter, unit: EntityRef) -> (Vec<u64>, bool) {
+    let hurt = fighter
+        .events
+        .iter()
+        .filter_map(|&(tick, ref event)| match *event {
+            ZoneEvent::DamageTaken { source, amount, .. } if source == unit && amount > 0 => {
+                Some(tick)
+            }
+            _ => None,
+        })
+        .collect();
+    let earlier = fighter.events.iter().any(|(_, event)| {
+        matches!(event,
+            ZoneEvent::AttackPerformed { source, .. } | ZoneEvent::CreatureAttackBegan { source, .. }
+                if *source == unit)
+    });
+    (hurt, earlier)
+}
+
+/// Runs `ticks` ticks of a foe's fight with the fighter standing still, checking every tick that
+/// the creature holds none of the earlier attack's state, and gathers its skeleton.
+fn watch_foe(fighter: &mut Fighter, ticks: u32) -> Vec<mmorpg_core::FoeSkeleton> {
+    let mut seen = Vec::new();
+    for _ in 0..ticks {
+        fighter.tick();
+        let state = fighter.zone.snapshot().unwrap();
+        let creature = &state.creatures[0];
+        assert!(
+            creature.attack.is_none(),
+            "a foe holds no beast's attack of the earlier rules: {:?}",
+            creature.attack
+        );
+        if let Some((_, skeleton)) = fighter
+            .zone
+            .foe_skeletons()
+            .into_iter()
+            .find(|(id, _)| *id == CreatureId::new(1))
+        {
+            seen.push(skeleton);
+        }
+    }
+    seen
+}
+
+#[test]
+fn a_bandit_closes_in_and_its_club_lands_where_its_line_passes_without_the_earlier_attack() {
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 600), WARDEN);
+    let seen = watch_foe(&mut warden, 600);
+    let (hurt, earlier) = foe_hits(&warden, ENEMY);
+    assert!(!earlier, "the earlier creature attack never ran");
+    assert!(!hurt.is_empty(), "the club landed");
+    let skeleton = seen.last().expect("the bandit is drawn from its skeleton");
+    assert_eq!(skeleton.foe, "bandit");
+    assert_eq!(skeleton.capsules.len(), 10, "the fighter's skeleton");
+    assert!(skeleton.weapon.is_some(), "it holds its club");
+    assert!(
+        seen.iter().any(|skeleton| !skeleton.swept.is_empty()),
+        "its cut swept its club's line"
+    );
+    // A blow lands only within the swing's cut, a whole swing apart at least.
+    let swing = 102_u64;
+    assert!(
+        hurt.windows(2).all(|pair| pair[1] - pair[0] >= swing),
+        "one blow a swing: {hurt:?}"
+    );
+}
+
+#[test]
+fn a_brute_shows_its_ring_before_the_heavy_smash_lands() {
+    let mut warden = Fighter::new(fresh("Redbrand Brute", 1, 600), WARDEN);
+    let seen = watch_foe(&mut warden, 1_800);
+    let (hurt, earlier) = foe_hits(&warden, ENEMY);
+    assert!(!earlier, "the earlier creature attack never ran");
+    assert!(!hurt.is_empty(), "the brute's blows landed");
+    assert!(
+        seen.iter().all(|skeleton| skeleton.foe == "brute"),
+        "a brute's skeleton"
+    );
+    let rings: Vec<_> = seen.iter().filter_map(|skeleton| skeleton.ring).collect();
+    assert!(!rings.is_empty(), "a heavy smash showed its ring");
+    assert!(
+        rings.iter().all(|ring| (ring.radius - 320.0).abs() < 1e-3),
+        "the ring is the data's 3.2 m"
+    );
+    assert!(
+        rings.windows(2).any(|pair| pair[1].fill > pair[0].fill),
+        "the ring fills as the smash winds up"
+    );
+}
+
+#[test]
+fn a_wolf_crouches_then_lunges_and_bites_with_its_head() {
+    let mut warden = Fighter::new(fresh("Timber Wolf", 1, 600), WARDEN);
+    let seen = watch_foe(&mut warden, 600);
+    let (hurt, earlier) = foe_hits(&warden, ENEMY);
+    assert!(!earlier, "the earlier creature attack never ran");
+    assert!(!hurt.is_empty(), "the bite landed");
+    let skeleton = seen.first().expect("the wolf is drawn from its capsules");
+    assert_eq!(skeleton.foe, "wolf");
+    assert_eq!(
+        skeleton.capsules.len(),
+        8,
+        "body, neck and head, four legs, tail"
+    );
+    assert!(skeleton.weapon.is_none());
+    // The crouch lowers its body before the lunge throws its head forward.
+    let body_height = |skeleton: &mmorpg_core::FoeSkeleton| skeleton.capsules[0].b[1];
+    let lowest = seen.iter().map(body_height).fold(f32::INFINITY, f32::min);
+    assert!(
+        lowest < body_height(skeleton) - 10.0,
+        "it crouched: {lowest} against {}",
+        body_height(skeleton)
+    );
+}
+
+#[test]
+fn a_foe_mid_attack_continues_exactly_from_its_canonical_snapshot() {
+    let content = fresh("Redbrand Brute", 1, 400);
+    let mut warden = Fighter::new(Arc::clone(&content), WARDEN);
+    // Into the brute's first attack.
+    let mut ticks = 0;
+    while warden.zone.snapshot().unwrap().foes.is_empty()
+        || warden.zone.snapshot().unwrap().foes[0].1.foe.act.is_none()
+    {
+        warden.tick();
+        ticks += 1;
+        assert!(ticks < 900, "the brute attacks");
+    }
+    warden.ticks(20);
+    let state = warden.zone.snapshot().unwrap();
+    assert!(state.foes[0].1.foe.act.is_some(), "mid-attack");
+    let mut restored = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+    for _ in 0..200 {
+        warden.zone.advance_tick().unwrap();
+        restored.advance_tick().unwrap();
+        assert_eq!(warden.zone.foe_skeletons(), restored.foe_skeletons());
+    }
+    assert_eq!(
+        warden.zone.snapshot().unwrap(),
+        restored.snapshot().unwrap(),
+        "the replay ran alike"
+    );
 }

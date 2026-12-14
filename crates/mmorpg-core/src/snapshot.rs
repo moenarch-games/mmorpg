@@ -496,6 +496,9 @@ pub struct CanonicalZoneSnapshot {
     /// Where bodies stood over the last ticks of a match with hit rewind (#680), oldest
     /// first; empty without it.
     pub rewind_history: Vec<crate::RewindFrame>,
+    /// The creatures that fight on a skeleton under the fresh rules (#1916) and are not at rest,
+    /// with their foe's state, in creature-ID order.
+    pub foes: Vec<(CreatureId, crate::FoeState)>,
 }
 
 impl CanonicalZoneSnapshot {
@@ -821,6 +824,12 @@ impl ZoneSimulation {
             wards: self.canonical_wards(),
             depths: self.depths.clone(),
             rewind_history: self.canonical_rewind_history(),
+            foes: self
+                .creatures
+                .iter()
+                .filter(|(_, creature)| !creature.foe.is_quiet())
+                .map(|(&id, creature)| (id, creature.foe))
+                .collect(),
         })
     }
 
@@ -881,6 +890,7 @@ impl ZoneSimulation {
         for record in snapshot.creatures {
             zone.restore_creature(record)?;
         }
+        zone.restore_foes(&snapshot.foes)?;
         zone.restore_gathering(snapshot.gathering, snapshot.tick)?;
         for (player, state) in snapshot.parties {
             state.validate()?;
@@ -1295,6 +1305,27 @@ impl ZoneSimulation {
         Ok(())
     }
 
+    /// The creatures fighting as foes (#1916), onto the restored creatures: only a living or
+    /// fallen creature whose template names a foe under this zone's rules, in ID order, with a
+    /// reachable state and no beast's attack of the earlier rules beside it.
+    fn restore_foes(&mut self, foes: &[(CreatureId, crate::FoeState)]) -> Result<(), ZoneError> {
+        if foes.windows(2).any(|pair| pair[0].0 >= pair[1].0) {
+            return Err(ZoneError::new("snapshot foes are out of order"));
+        }
+        for &(id, state) in foes {
+            let named = Self::creature_content(&self.content, id)
+                .is_ok_and(|(_, template)| self.content.foe(template.id).is_some());
+            let Some(creature) = self.creatures.get_mut(&id) else {
+                return Err(ZoneError::new("snapshot foe names an absent creature"));
+            };
+            if !named || !state.is_valid() || state.is_quiet() || creature.attack.is_some() {
+                return Err(ZoneError::new("snapshot foe state is inconsistent"));
+            }
+            creature.foe = state;
+        }
+        Ok(())
+    }
+
     fn restore_creature(&mut self, record: CanonicalCreatureSnapshot) -> Result<(), ZoneError> {
         if record.generation == 0 {
             return Err(ZoneError::new("creature life identity must be nonzero"));
@@ -1505,6 +1536,7 @@ impl ZoneSimulation {
                 threat: record.threat,
                 swing_timer: record.swing_timer,
                 attack: record.attack,
+                foe: crate::FoeState::REST,
                 combat_timer: record.combat_timer,
                 wary_ticks: record.wary_ticks,
                 winded: record.winded,

@@ -136,7 +136,6 @@ fn play(rules: &sim_fight::Rules, kind: &FoeKind, attack: &str, distance: f32) -
                 stand,
                 stunned: false,
                 held: false,
-                moving: 0.0,
             },
             &mut happened,
         );

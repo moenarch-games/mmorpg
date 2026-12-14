@@ -17,8 +17,9 @@
 //!    a cut ([`FoeEvent::Cut`]: the host samples [`Foe::limb_line`] and strikes what it touches,
 //!    [`crate::sweep::touch`]), a bite ([`FoeEvent::Bite`]: the head, [`Foe::head`], against its
 //!    prey's capsules) or a ring ([`FoeEvent::Ring`]: what stands on the ground inside it);
-//! 3. the host carries the body the steer's way and answers the events, each unit once per
-//!    attack ([`Foe::may_strike`], [`Foe::struck`]).
+//! 3. the host carries the body the steer's way and answers the events, one unit an attack
+//!    ([`Foe::may_strike`], [`Foe::struck`]); with every move of the body it tells the foe its
+//!    stride ([`Foe::stride`]).
 //!
 //! The humanoid's pose is posed and dressed by the same functions as a fighter's.
 
@@ -345,19 +346,24 @@ pub struct Foe {
     pub fallen: u16,
 }
 
+impl Foe {
+    /// A foe standing at rest.
+    pub const REST: Self = Self {
+        alive: true,
+        act: None,
+        crouch: 0.0,
+        lunge: 0.0,
+        gait: 0.0,
+        moving: 0.0,
+        flinch: 0,
+        stunned: false,
+        fallen: 0,
+    };
+}
+
 impl Default for Foe {
     fn default() -> Self {
-        Self {
-            alive: true,
-            act: None,
-            crouch: 0.0,
-            lunge: 0.0,
-            gait: 0.0,
-            moving: 0.0,
-            flinch: 0,
-            stunned: false,
-            fallen: 0,
-        }
+        Self::REST
     }
 }
 
@@ -370,8 +376,6 @@ pub struct FoeFacts {
     pub stunned: bool,
     /// The attack does not move on this tick (a chill holds it).
     pub held: bool,
-    /// The share of a full walk the body walks this tick, from 0 to 1.
-    pub moving: f32,
 }
 
 /// How far the body may turn and move this tick.
@@ -541,12 +545,22 @@ impl Foe {
             }
             None => {}
         }
-        self.moving = facts.moving.clamp(0.0, 1.0);
+    }
+
+    /// The body walks `share` of a full walk this tick, from 0 to 1: its stride. The host calls it
+    /// every tick it moves the body, with no attack in progress or not.
+    pub fn stride(&mut self, kind: &FoeKind, share: f32) {
+        self.moving = share.clamp(0.0, 1.0);
         let rate = match kind.build {
             Build::Humanoid { .. } => HUMANOID_GAIT,
             Build::Wolf => WOLF_GAIT,
         };
         self.gait += rate / f32::from(TICK_HZ) * self.moving;
+    }
+
+    /// The host calls off the attack in progress (its fight is over): the body is left as it is.
+    pub fn cancel(&mut self) {
+        self.act = None;
     }
 
     fn advance(

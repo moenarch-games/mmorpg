@@ -322,7 +322,10 @@ pub fn content_with(opponents: &[Opponent], fresh: bool) -> Result<Arc<ZoneConte
     // Greyhaven travellers keep their quest logs here; the quests wait.
     .with_carried_quests(crate::greyhaven_vale::quests::quests());
     let content = if fresh {
-        content.with_fight_rules(crate::fight_rules())
+        // The demo's enemies fight on their skeletons (#1916).
+        content
+            .with_fight_rules(crate::fight_rules())
+            .with_foes(crate::greyhaven_vale::units::foes())?
     } else {
         content
     };

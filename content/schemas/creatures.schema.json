@@ -41,6 +41,14 @@
         "elite": {
           "type": "boolean"
         },
+        "fight": {
+          "default": null,
+          "description": "The foe it is under the fresh fighting rules (#1916): a name of `content/fight/foes.json`.\nOnly a zone that plays by those rules gives it that body and those attacks.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "half_extents_cm": {
           "default": null,
           "description": "The collision box's half extents, for a body whose width is not derived: humanoids,\nprops, and beasts wider than they are tall.",

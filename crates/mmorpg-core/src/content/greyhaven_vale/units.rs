@@ -196,6 +196,10 @@ struct TemplateSource {
     /// (`hurt::body::collision_half_width`): its box is that height and that width.
     #[serde(default)]
     height_cm: Option<i32>,
+    /// The foe it is under the fresh fighting rules (#1916): a name of `content/fight/foes.json`.
+    /// Only a zone that plays by those rules gives it that body and those attacks.
+    #[serde(default)]
+    fight: Option<String>,
 }
 
 /// A template's collision box: authored, or for a beast whose radius comes from its width
@@ -346,6 +350,35 @@ pub(crate) fn load(sources: Sources) -> Result<Vec<CreatureTemplate>, String> {
 #[cfg(test)]
 pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     vec![("creatures", schemars::schema_for!(CreaturesSource))]
+}
+
+/// The foe each template names under the fresh fighting rules (#1916), by template ID.
+fn parse_foes(files: &[(&str, &str)]) -> Result<Vec<(CreatureTemplateId, String)>, String> {
+    let mut foes = Vec::new();
+    for &(stem, source) in files {
+        let source: CreaturesSource = serde_json::from_str(source)
+            .map_err(|error| format!("creatures/{stem}.json: {error}"))?;
+        foes.extend(
+            source
+                .templates
+                .into_iter()
+                .filter_map(|row| Some((CreatureTemplateId::new(row.id), row.fight?))),
+        );
+    }
+    foes.sort();
+    Ok(foes)
+}
+
+static FOES: LazyLock<Vec<(CreatureTemplateId, String)>> = LazyLock::new(|| {
+    parse_foes(&sources::active().dir("creatures", &CREATURES))
+        .expect("committed Greyhaven creatures are valid")
+});
+
+/// The foe each creature template is under the fresh fighting rules (#1916, `fight` in its
+/// file), by template ID: what a zone that binds those rules gives it ([`crate::ZoneContent::with_foes`]).
+#[must_use]
+pub fn foes() -> Vec<(CreatureTemplateId, String)> {
+    FOES.clone()
 }
 
 static TEMPLATES: LazyLock<Vec<CreatureTemplate>> =

@@ -49,6 +49,11 @@ const MOTIONS: &str = include_str!(concat!(
     "/../../content/fight/motions.json"
 ));
 const MOTIONS_PATH: &str = "fight/motions.json";
+const FOES: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../content/fight/foes.json"
+));
+const FOES_PATH: &str = "fight/foes.json";
 /// One file per fight weapon, in name order; the stem is the weapon's name.
 const WEAPONS: [(&str, &str); 9] = fight_files!(
     "weapons": "axes", "bow", "dagger", "daggers", "greatsword", "mace", "staff", "sword", "wand"
@@ -152,6 +157,8 @@ pub struct FightRules {
     weapons: Vec<WeaponKits>,
     /// Empty hands.
     unarmed: FightKit,
+    /// The creatures that fight on a skeleton (#1916), by the name a creature template gives.
+    foes: sim_fight::Foes,
     /// A hash of the files' text.
     fingerprint: u64,
 }
@@ -212,6 +219,18 @@ impl FightRules {
         }
     }
 
+    /// The foe a creature template names (#1916): its body, attacks and what the zone's AI
+    /// reads of it.
+    #[must_use]
+    pub fn foe(&self, name: &str) -> Option<&sim_fight::FoeKind> {
+        self.foes.get(name)
+    }
+
+    /// Every foe's name, in name order.
+    pub fn foe_names(&self) -> impl Iterator<Item = &str> {
+        self.foes.names()
+    }
+
     /// The rules' identity for a content fingerprint.
     #[must_use]
     pub(crate) const fn fingerprint(&self) -> u64 {
@@ -241,6 +260,12 @@ pub(crate) fn files() -> Vec<File> {
             "fight-motions",
             MOTIONS,
             shape::<sim_fight::source::Motions>,
+        ),
+        File::new(
+            FOES_PATH,
+            "fight-foes",
+            FOES,
+            shape::<sim_fight::source::Foes>,
         ),
     ];
     files.extend(WEAPONS.iter().map(|&(stem, text)| {
@@ -349,6 +374,8 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
         .collect();
     let named = |error: String| format!("fight: {error}");
     let rules = sim_fight::Rules::from_json(tuning, motions, &weapons, &classes).map_err(named)?;
+    let foes_text = sources.text(FOES_PATH, FOES);
+    let foes = sim_fight::Foes::from_json(&rules, foes_text).map_err(named)?;
     let classed = CLASSES
         .iter()
         .map(|&(stem, _)| {
@@ -377,7 +404,7 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
         kits.push(WeaponKits { alone, shielded });
     }
     let mut fingerprint = 0xcbf2_9ce4_8422_2325;
-    for text in [tuning, motions].into_iter().chain(
+    for text in [tuning, motions, foes_text].into_iter().chain(
         weapons
             .iter()
             .chain(&classes)
@@ -396,6 +423,7 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
             class: None,
             abilities: Vec::new(),
         },
+        foes,
         fingerprint,
     })
 }
@@ -425,6 +453,10 @@ pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
         (
             "fight-motions",
             schema("The fighters' stances and motions (content/fight/README.md)."),
+        ),
+        (
+            "fight-foes",
+            schema("The creatures that fight on a skeleton (content/fight/README.md)."),
         ),
         (
             "fight-weapon",

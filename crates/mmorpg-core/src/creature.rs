@@ -82,6 +82,8 @@ pub(crate) struct CreatureState {
     pub(crate) swing_timer: u16,
     /// A beast's attack winding up toward its bite (#889).
     pub(crate) attack: Option<crate::PendingAttack>,
+    /// Its foe's state, when it fights on a skeleton under the fresh rules (#1916).
+    pub(crate) foe: crate::FoeState,
     pub(crate) combat_timer: u16,
     /// Ticks it still guards its flank after one was struck (#949): it turns fast while standing.
     pub(crate) wary_ticks: u16,
@@ -171,6 +173,7 @@ impl CreatureState {
     /// the start of an evade and its end all reset this way.
     pub(crate) fn reset_abilities(&mut self) {
         self.attack = None;
+        self.foe.rest();
         self.cast = None;
         self.auras.clear();
         self.ability_timer = 0;
@@ -196,6 +199,7 @@ impl CreatureState {
             threat: Vec::new(),
             swing_timer: 0,
             attack: None,
+            foe: crate::FoeState::REST,
             combat_timer: 0,
             wary_ticks: 0,
             winded: 0,

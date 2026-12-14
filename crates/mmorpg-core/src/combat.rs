@@ -36,6 +36,7 @@ fn swing_quiet(creature: &crate::creature::CreatureState) -> bool {
         || (creature.swing_timer == 0
             && creature.combat_timer == 0
             && creature.attack.is_none()
+            && !creature.foe.is_running()
             && creature.ai != CreatureAi::Engaged)
 }
 
@@ -1471,6 +1472,10 @@ impl ZoneSimulation {
             encounter.contribute(player_id);
         }
         let dead = creature.health == 0;
+        // A foe (#1916) flinches.
+        if dealt > 0 && !dead {
+            self.foe_hurt(creature_id);
+        }
         // Under the fresh rules (#1904) a fighter hears of each unit a use of its move hurts.
         if dealt > 0 && source == EntityRef::Player(player_id) {
             self.fight_landed(player_id, target, dealt);
@@ -1685,6 +1690,11 @@ impl ZoneSimulation {
         if self.creatures.get(&creature_id).is_none_or(swing_quiet) {
             return Ok(());
         }
+        // Under the fresh rules a creature that names a foe fights on its skeleton (#1916): the
+        // earlier attack never runs for it.
+        if let Some(rules) = self.foe_rules(creature_id) {
+            return self.foe_swing(creature_id, rules);
+        }
         // A stagger or a fall (#1627) holds the swing like a stun.
         let reacting = self.held(EntityRef::Creature(creature_id));
         let Some(creature) = self.creatures.get_mut(&creature_id) else {
@@ -1800,6 +1810,60 @@ impl ZoneSimulation {
             (target, victim),
             crate::CreatureAttack::Quick,
         )
+    }
+
+    /// A creature that fights as a foe (#1916, ADR 0025). The adapter moves its attack on and
+    /// answers what it lands (`advance_foe`); here, as for every creature, its AI decides when
+    /// it begins the next: once its swing timer ran out and its target stands in sight within
+    /// its foe's reach, the heavy attack by its foe's share and the next timer within its foe's
+    /// cooldown, both drawn from its own stream.
+    fn foe_swing(
+        &mut self,
+        creature_id: CreatureId,
+        rules: crate::fight::FoeRules,
+    ) -> Result<(), ZoneError> {
+        let source = EntityRef::Creature(creature_id);
+        let reacting = self.held(source);
+        let Some(creature) = self.creatures.get_mut(&creature_id) else {
+            return Ok(());
+        };
+        creature.swing_timer = creature.swing_timer.saturating_sub(1);
+        creature.combat_timer = creature.combat_timer.saturating_sub(1);
+        let stunned = reacting || crate::aura::has_kind(&creature.auras, crate::AuraKind::Stun);
+        let stopped = creature.ai != CreatureAi::Engaged || creature.cast.is_some();
+        let ready = creature.swing_timer == 0;
+        self.advance_foe(creature_id, stopped, stunned)?;
+        if stopped || stunned || !ready || self.foe_busy(creature_id) {
+            return Ok(());
+        }
+        let Some((target, _)) = self.creature_victim(creature_id, None) else {
+            return Ok(());
+        };
+        let from = self
+            .world
+            .body(body_id(source))
+            .ok_or_else(|| ZoneError::new("creature physics body is missing"))?
+            .position();
+        let to = self.unit_position(target)?;
+        let reach = i64::from(rules.reach);
+        if xz_distance_squared([from.x, from.z], [to[0], to[2]]) > reach * reach
+            || self.combat_blocked(source, target)
+        {
+            return Ok(());
+        }
+        let heavy = rules.heavy_percent > 0
+            && self.stream(source).below(100) < u32::from(rules.heavy_percent);
+        let [least, most] = rules.cooldown;
+        let spread = self
+            .stream(source)
+            .below(u32::from(most.saturating_sub(least)) + 1);
+        if self.foe_begin(creature_id, heavy)
+            && let Some(creature) = self.creatures.get_mut(&creature_id)
+        {
+            creature.swing_timer = least.saturating_add(u16::try_from(spread).unwrap_or(0));
+            creature.combat_timer = COMBAT_LINGER_TICKS;
+        }
+        Ok(())
     }
 
     /// The living player or minion (#295) a creature fights: the top threat it sees, or `only`
@@ -2092,6 +2156,8 @@ impl ZoneSimulation {
         now: u64,
     ) -> Result<(), ZoneError> {
         let entity = EntityRef::Creature(creature_id);
+        // A foe (#1916) drops its attack and falls.
+        self.foe_died(creature_id);
         let (_, template) = Self::creature_content(&self.content, creature_id)?;
         if let Some(kind) = template.prop() {
             return self.prop_breaks(creature_id, kind, killer.unwrap_or(entity), now);
