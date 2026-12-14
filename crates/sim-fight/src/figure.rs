@@ -140,6 +140,8 @@ pub enum Part {
     Torso,
     Arm,
     Leg,
+    /// A beast's tail (#1916).
+    Tail,
 }
 
 /// The capsules of a body.
@@ -422,6 +424,8 @@ pub enum GearKind {
     Axe,
     /// A short haft with a heavy head at its end.
     Mace,
+    /// A foe's plain club: a haft as thick as its blow (#1916).
+    Club,
     Staff,
     Wand,
     /// Held upright in the off hand, drawn with the main hand: a shot leaves the off hand.

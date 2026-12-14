@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "note": [
+    "The creatures that fight on a skeleton under the fresh rules (#1916, ADR 0025): the approved demo's enemies. A creature template names the foe it is (`fight` in content/greyhaven/creatures/); only a zone that plays by the fresh rules gives it this body.",
+    "sim-fight owns a foe's body, its attacks' motions and what a blow touches. The zone's creature AI owns when it attacks: it closes in to reach_cm (centre to centre) at speed_cm_per_second, turning at turn_degrees_per_second, begins an attack once cooldown_ms (least and most, counted from the last attack's start) has run out, and picks the heavy one heavy_percent of the time. The zone also owns what a hit costs: the template's damage by the attack's damage_percent, the reaction and its throw.",
+    "A humanoid is the fighter's skeleton height_cm tall in a stance of motions.json, holding gear; its attacks are motions of motions.json whose cut strikes with the club's line, one unit an attack. While a motion winds up it still turns at windup_turn_degrees_per_second until turn_stops_before_cut_ms before its cut. A ring shows on the ground ahead_cm in front of it from the attack's start, follows it until follows_until_before_cut_ms before the cut and, as the cut ends, lands on everything standing on the ground inside radius_cm that the club did not strike.",
+    "A wolf is eight capsules (body, neck and head, four legs, tail). Its lunge: it crouches over crouch_ms (the tell), turning for turn_ms, springs after wind_ms along its facing at lunge_cm_per_second for lunge_ms, tensing into full stretch over tense_ms, its head biting the first time it meets its prey's capsules, then recovers for recover_ms while its stretch settles over settle_ms. A lunge is real time, not paced; its phases end on the first tick at or past their length.",
+    "All values are the demo's. Its 0.45 s wind-up and 0.5 s recovery are written 460 and 510: the demo's timer reaches them on the 28th and 31st tick. Its wolf waits 2.2 to 3 s after its lunge, which ends 0.63 s after the lunge began. Turn rates are its radians a second in degrees."
+  ],
+  "foes": {
+    "bandit": {
+      "body": { "humanoid": { "stance": "foe", "height_cm": 180, "gear": { "kind": "club", "length_cm": 95, "thickness_cm": 8 } } },
+      "reach_cm": 175,
+      "speed_cm_per_second": 320,
+      "turn_degrees_per_second": 343.77,
+      "cooldown_ms": [1800, 2600],
+      "windup_turn_degrees_per_second": 229.18,
+      "turn_stops_before_cut_ms": 117,
+      "attacks": [
+        { "name": "swing", "motion": "foe-swing", "damage_percent": 100 }
+      ]
+    },
+    "brute": {
+      "body": { "humanoid": { "stance": "foe", "height_cm": 250, "gear": { "kind": "club", "length_cm": 150, "thickness_cm": 12 } } },
+      "reach_cm": 250,
+      "speed_cm_per_second": 230,
+      "turn_degrees_per_second": 343.77,
+      "cooldown_ms": [2600, 3400],
+      "heavy_percent": 50,
+      "windup_turn_degrees_per_second": 229.18,
+      "turn_stops_before_cut_ms": 117,
+      "attacks": [
+        { "name": "swing", "motion": "foe-swing", "damage_percent": 100 },
+        {
+          "name": "smash",
+          "note": "The heavy blow: the club deals 1.8 times the foe's damage and throws, the ring 1.5 times.",
+          "heavy": true,
+          "motion": "foe-smash",
+          "damage_percent": 180,
+          "reaction": "knockback",
+          "throw_cm": 55,
+          "ring": { "radius_cm": 320, "ahead_cm": 220, "follows_until_before_cut_ms": 200, "damage_percent": 150, "reaction": "knockback", "throw_cm": 55 }
+        }
+      ]
+    },
+    "wolf": {
+      "body": { "wolf": {} },
+      "reach_cm": 240,
+      "speed_cm_per_second": 560,
+      "turn_degrees_per_second": 401.07,
+      "cooldown_ms": [2830, 3630],
+      "attacks": [
+        {
+          "name": "bite",
+          "damage_percent": 100,
+          "lunge": { "crouch_ms": 300, "turn_ms": 300, "turn_degrees_per_second": 286.48, "wind_ms": 460, "lunge_ms": 160, "lunge_cm_per_second": 1300, "tense_ms": 80, "recover_ms": 510, "settle_ms": 250 }
+        }
+      ]
+    }
+  }
+}

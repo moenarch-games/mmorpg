@@ -519,26 +519,9 @@ impl Rules {
 
     fn compile_weapon(&self, source: &source::Weapon) -> Result<Weapon, String> {
         let basic = |source: &source::Move| self.compile_move(source, true);
-        let gear = &source.gear;
         let [first, second, third] = &source.chain;
         Ok(Weapon {
-            gear: Gear {
-                kind: match gear.kind {
-                    source::GearKind::Blade => GearKind::Blade,
-                    source::GearKind::Axe => GearKind::Axe,
-                    source::GearKind::Mace => GearKind::Mace,
-                    source::GearKind::Staff => GearKind::Staff,
-                    source::GearKind::Wand => GearKind::Wand,
-                    source::GearKind::Bow => GearKind::Bow,
-                },
-                length: centimetres(gear.length_cm),
-                thick: centimetres(gear.thickness_cm),
-                butt: centimetres(gear.butt_cm),
-                dual: gear.dual,
-                two_handed: gear.two_handed,
-                off_grip: gear.off_grip_cm as f32 / 100.0,
-                shield: false,
-            },
+            gear: gear_of(&source.gear),
             range: centimetres(source.range_cm),
             ranged: first.ability.is_some(),
             chain: vec![basic(first)?, basic(second)?, basic(third)?],
@@ -581,11 +564,33 @@ impl Rules {
     }
 }
 
-fn centimetres(cm: u32) -> f32 {
+pub(crate) fn centimetres(cm: u32) -> f32 {
     cm as f32 / 100.0
 }
 
-fn patch(pose: &source::Pose) -> Patch {
+/// What a weapon is on the skeleton, as `gear` writes it; never a shield.
+pub(crate) fn gear_of(gear: &source::Gear) -> Gear {
+    Gear {
+        kind: match gear.kind {
+            source::GearKind::Blade => GearKind::Blade,
+            source::GearKind::Axe => GearKind::Axe,
+            source::GearKind::Mace => GearKind::Mace,
+            source::GearKind::Club => GearKind::Club,
+            source::GearKind::Staff => GearKind::Staff,
+            source::GearKind::Wand => GearKind::Wand,
+            source::GearKind::Bow => GearKind::Bow,
+        },
+        length: centimetres(gear.length_cm),
+        thick: centimetres(gear.thickness_cm),
+        butt: centimetres(gear.butt_cm),
+        dual: gear.dual,
+        two_handed: gear.two_handed,
+        off_grip: gear.off_grip_cm as f32 / 100.0,
+        shield: false,
+    }
+}
+
+pub(crate) fn patch(pose: &source::Pose) -> Patch {
     fn one(angle: &Option<i16>) -> &[i16] {
         angle.as_slice()
     }
@@ -616,7 +621,11 @@ fn patch(pose: &source::Pose) -> Patch {
     patch
 }
 
-fn compile_motion(name: &str, source: &source::Motion, pace: u16) -> Result<Motion, String> {
+pub(crate) fn compile_motion(
+    name: &str,
+    source: &source::Motion,
+    pace: u16,
+) -> Result<Motion, String> {
     let length = ticks(source.ms, pace);
     let keys: Vec<Key> = source
         .keys

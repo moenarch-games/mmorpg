@@ -62,6 +62,12 @@
     "unarmed": {
       "main_arm": [10, 12, 12, 0],
       "off_arm": [10, 12, 12, 0]
+    },
+    "foe": {
+      "lean": 8, "twist": -15,
+      "main_arm": [30, 15, 70, 10], "weapon": [40, 0],
+      "off_arm": [25, 10, 40, 0],
+      "main_leg": [-12, 7, 10], "off_leg": [16, 7, 18]
     }
   },
   "motions": {
@@ -774,6 +780,30 @@
         { "at_ms": 0, "pose": { "twist": -40, "lean": 24, "main_arm": [40, 15, 120, 0], "weapon": [-75, 0], "main_leg": [10, 10, 50], "off_leg": [30, 10, 60] } },
         { "at_ms": 40, "pose": { "twist": 0, "lean": 10, "spin": 0, "main_arm": [85, 70, 0, 0], "weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } },
         { "at_ms": 300, "pose": { "twist": 0, "lean": 10, "spin": 360, "main_arm": [85, 70, 0, 0], "weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } }
+      ]
+    },
+    "foe-swing": {
+      "note": "A humanoid foe's club swing (#1916, foes.json), in the stance `foe`: the approved demo's. The club comes round from over the shoulder across the body.",
+      "ms": 1000,
+      "step_cm": 35,
+      "cut": { "from_ms": 560, "to_ms": 680 },
+      "keys": [
+        { "at_ms": 480, "ease": "out", "pose": { "twist": -50, "lean": -6, "main_arm": [150, 50, 50, 0], "weapon": [30, 0] } },
+        { "at_ms": 560, "pose": { "twist": -52, "lean": -8, "main_arm": [155, 50, 50, 0], "weapon": [30, 0] } },
+        { "at_ms": 620, "pose": { "twist": 0, "lean": 14, "advance": 10, "main_arm": [62, 5, 5, 0], "weapon": [0, 0] } },
+        { "at_ms": 680, "pose": { "twist": 40, "lean": 18, "advance": 12, "main_arm": [45, -45, 10, 0], "weapon": [15, 0] } }
+      ]
+    },
+    "foe-smash": {
+      "note": "The brute's heavy smash (#1916, foes.json), in the stance `foe`: the approved demo's. Both arms raise the club high and bring it down; its ground ring (foes.json) is the tell.",
+      "ms": 1700,
+      "step_cm": 45,
+      "cut": { "from_ms": 1050, "to_ms": 1180 },
+      "keys": [
+        { "at_ms": 900, "ease": "out", "pose": { "lean": -16, "main_arm": [172, 10, 45, 0], "weapon": [35, 0], "off_arm": [165, 10, 45, 0] } },
+        { "at_ms": 1050, "pose": { "lean": -18, "main_arm": [175, 10, 45, 0], "weapon": [35, 0], "off_arm": [168, 10, 45, 0] } },
+        { "at_ms": 1180, "ease": "in", "pose": { "lean": 36, "advance": 14, "main_arm": [38, 0, 5, 0], "weapon": [10, 0], "off_arm": [45, 0, 10, 0], "main_leg": [-20, 8, 20], "off_leg": [30, 8, 50] } },
+        { "at_ms": 1400, "pose": { "lean": 36, "advance": 14, "main_arm": [38, 0, 5, 0], "weapon": [10, 0], "off_arm": [45, 0, 10, 0], "main_leg": [-20, 8, 20], "off_leg": [30, 8, 50] } }
       ]
     }
   }

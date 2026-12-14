@@ -22,6 +22,7 @@
 
 pub mod fighter;
 pub mod figure;
+pub mod foe;
 pub mod motion;
 pub mod rules;
 pub mod source;
@@ -29,6 +30,7 @@ pub mod sweep;
 
 pub use fighter::{Event, Facts, Fighter, Ground, Input, Press, Refusal, Steer, Token, dip};
 pub use figure::{Capsule, Channels, Gear, Parts, Stand, V};
+pub use foe::{Foe, FoeEvent, FoeFacts, FoeKind, FoeSteer, Foes};
 pub use rules::{Kit, Move, MoveRef, Rules, ticks};
 
 /// The fight runs at 60 ticks a second.
