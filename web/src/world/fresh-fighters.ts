@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
-import type { FightSkeleton, FightWeapon } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FightWeapon, FoeSkeleton } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { litMaterial } from "./lighting";
 import { Batch, COLOURS } from "./stick-figures";
 import type { EquipmentModel, EquipmentSource } from "./units/equipment-models";
@@ -25,6 +25,11 @@ import type { EquipmentModel, EquipmentSource } from "./units/equipment-models";
  * path cannot disagree. The look is the approved stick-figure demo's. The skeleton gives a weapon a line and no turn
  * about it, so that one turn is the drawer's: a model's edge or head faces the way the zone's own swept lines say the
  * weapon cuts, and keeps that between cuts.
+ *
+ * The creatures that fight on a skeleton (#1916, `FoeSkeleton`) are drawn here too and from nothing else: a bandit's
+ * and a brute's ten capsules with its club on the zone's line, a wolf's eight, the ribbon of a club's cut and a heavy
+ * blow's ring on the ground filling as the blow winds up, in the approved demo's colours. The world view leaves their
+ * art models out as it does a fresh fighter's ({@link FreshFighters.creatures}).
  */
 const CAPACITY = { rods: 512, balls: 1_024, discs: 64, quads: 480 };
 /** How long a piece of a cut's ribbon stays, in seconds, and how bright it starts. */
@@ -43,6 +48,19 @@ const RIBBON_TINTS: Readonly<Record<string, THREE.Color>> = {
   dagger: new THREE.Color("#bfe8d4"), mace: new THREE.Color("#d9c27a"),
 };
 const WHITE = new THREE.Color("#ffffff");
+/** Each foe's body, by its name, the demo's; another foe is a creature's red. A foe's cut leaves the demo's red ribbon. */
+const FOE_COLOURS: Readonly<Record<string, THREE.Color>> = {
+  bandit: new THREE.Color("#e5584d"), brute: new THREE.Color("#b8382c"), wolf: new THREE.Color("#c98f58"),
+};
+const FOE_RIBBON = new THREE.Color("#ff6a55");
+/** A heavy blow's ring: its rim and the fill that grows as the blow winds up, a little over the ground. */
+const RING_COLOUR = "#e2604a";
+const RING_LIFT = 0.06;
+/** A club's radius on a body of the reference height, as the demo draws it. */
+const CLUB_RADIUS = 0.05;
+/** A humanoid's torso radius is this share of its height (`sim_fight::figure`), which gives a foe's size. */
+const TORSO_SHARE = 0.095;
+const REFERENCE_HEIGHT = 1.8;
 /** A mace head's radius, in metres: about the thickness its blows strike with. */
 const MACE_HEAD = 0.085;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -91,6 +109,10 @@ export class FreshFighters {
   readonly #kept = new Map<number, Kept>();
   /** The players drawn by the last update: the fresh fighters, whom nothing else draws. */
   readonly #players = new Set<number>();
+  /** The creatures drawn by the last update: the foes (#1916), whom nothing else draws. */
+  readonly #creatures = new Set<number>();
+  readonly #foeKept = new Map<number, Kept>();
+  readonly #rings = new Map<number, { group: THREE.Group; fill: THREE.Mesh }>();
   #ribbonDrawn = 0;
   readonly #a = new THREE.Vector3();
   readonly #b = new THREE.Vector3();
@@ -136,6 +158,11 @@ export class FreshFighters {
     return this.#players;
   }
 
+  /** The creatures the last update drew: the zone's foes (#1916). */
+  get creatures(): ReadonlySet<number> {
+    return this.#creatures;
+  }
+
   /** Instances and ribbon pieces drawn by the last update: the `fresh-fighter-frame` work counters. */
   get drawn(): { instances: number; ribbon: number } {
     let instances = 0;
@@ -171,9 +198,13 @@ export class FreshFighters {
    * and `seconds` the world's clock, which a ribbon fades by. A tick is taken into the ribbons once, however many
    * frames show it.
    */
-  update(fighters: readonly FightSkeleton[] | null, viewer: number, tick: number, seconds: number): void {
+  update(
+    fighters: readonly FightSkeleton[] | null, viewer: number, tick: number, seconds: number,
+    foes: readonly FoeSkeleton[] | null = null,
+  ): void {
     for (const batch of this.#batches) batch.count = 0;
     this.#players.clear();
+    this.#creatures.clear();
     this.#update += 1;
     this.#placed = 0;
     this.#built = 0;
@@ -181,10 +212,25 @@ export class FreshFighters {
       this.#players.add(fighter.player);
       const weapon = fighter.weapon === null ? undefined : this.#weapons()[fighter.weapon];
       this.#body(fighter, tick, fighter.player === viewer ? COLOURS.viewer : COLOURS.player, weapon);
-      this.#sweep(fighter, tick, seconds, RIBBON_TINTS[weapon?.name ?? ""] ?? WHITE);
+      const { player, swept, sweptLines } = fighter;
+      this.#sweep(this.#kept, player, fighter.weapon, swept, sweptLines, tick, seconds, RIBBON_TINTS[weapon?.name ?? ""] ?? WHITE);
+    }
+    for (const foe of foes ?? []) {
+      this.#creatures.add(foe.creature);
+      this.#foe(foe);
+      this.#sweep(this.#foeKept, foe.creature, null, foe.swept, 1, tick, seconds, FOE_RIBBON);
     }
     for (const player of this.#kept.keys()) {
       if (!this.#players.has(player)) this.#kept.delete(player);
+    }
+    for (const creature of this.#foeKept.keys()) {
+      if (!this.#creatures.has(creature)) this.#foeKept.delete(creature);
+    }
+    for (const [creature, ring] of this.#rings) {
+      if (!this.#creatures.has(creature)) {
+        this.root.remove(ring.group);
+        this.#rings.delete(creature);
+      }
     }
     // A copy this update did not place is no longer held: the item changed, its hand emptied or its fighter left.
     for (const [player, slots] of this.#held) {
@@ -199,7 +245,48 @@ export class FreshFighters {
     }
     for (const batch of this.#batches) batch.finish();
     this.#drawRibbon(seconds);
-    this.root.visible = this.#players.size > 0 || this.#ribbonDrawn > 0;
+    this.root.visible = this.#players.size > 0 || this.#creatures.size > 0 || this.#ribbonDrawn > 0;
+  }
+
+  /**
+   * One foe as the zone has it (#1916): its capsules in its colour, a humanoid's club on the zone's line (as thick as
+   * the demo draws it on a body of its size) and a heavy blow's ring.
+   */
+  #foe(foe: FoeSkeleton): void {
+    const colour = FOE_COLOURS[foe.foe] ?? COLOURS.creature;
+    const capsules = foe.capsules as readonly number[][];
+    for (const [ax, ay, az, bx, by, bz, radius] of capsules) {
+      this.#capsule(this.#a.set(ax!, ay!, az!), this.#b.set(bx!, by!, bz!), radius!, colour);
+    }
+    if (foe.weapon) {
+      const torso = capsules[1]?.[6] ?? TORSO_SHARE * REFERENCE_HEIGHT;
+      const size = torso / (TORSO_SHARE * REFERENCE_HEIGHT);
+      const [base, tip] = foe.weapon;
+      this.#capsule(this.#a.set(base[0]!, base[1]!, base[2]!), this.#b.set(tip[0]!, tip[1]!, tip[2]!), CLUB_RADIUS * size, WOOD);
+    }
+    let ring = this.#rings.get(foe.creature);
+    if (!foe.ring) {
+      if (ring) ring.group.visible = false;
+      return;
+    }
+    if (!ring) {
+      const flat = (opacity: number) => new THREE.MeshBasicMaterial({
+        color: RING_COLOUR, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false,
+      });
+      const rim = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 48), flat(0.9));
+      const fill = new THREE.Mesh(new THREE.CircleGeometry(1, 48), flat(0.22));
+      rim.rotation.x = fill.rotation.x = -Math.PI / 2;
+      const group = new THREE.Group();
+      group.name = `fresh-foe-${foe.creature}-ring`;
+      group.add(rim, fill);
+      this.root.add(group);
+      this.#rings.set(foe.creature, ring = { group, fill });
+    }
+    const { centre, radius, fill } = foe.ring;
+    ring.group.visible = true;
+    ring.group.position.set(centre[0]!, centre[1]! + RING_LIFT, centre[2]!);
+    ring.group.scale.setScalar(radius);
+    ring.fill.scale.setScalar(Math.max(0.01, fill));
   }
 
   #body(fighter: FightSkeleton, tick: number, colour: THREE.Color, weapon: FightWeapon | undefined): void {
@@ -434,12 +521,18 @@ export class FreshFighters {
     }
   }
 
-  /** Takes this tick's swept lines into the ribbon: each line joins the same weapon's line of the sample before. */
-  #sweep({ player, weapon, swept, sweptLines }: FightSkeleton, tick: number, seconds: number, tint: THREE.Color): void {
-    let kept = this.#kept.get(player);
+  /**
+   * Takes this tick's swept lines of a fighter or a foe (`id` in `keeping`) into the ribbon: each line joins the same
+   * weapon's line of the sample before.
+   */
+  #sweep(
+    keeping: Map<number, Kept>, id: number, weapon: number | null, swept: readonly unknown[], sweptLines: number,
+    tick: number, seconds: number, tint: THREE.Color,
+  ): void {
+    let kept = keeping.get(id);
     if (!kept) {
       kept = { tick, weapon, last: null };
-      this.#kept.set(player, kept);
+      keeping.set(id, kept);
     } else if (kept.tick === tick) {
       return;
     }

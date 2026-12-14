@@ -1,4 +1,4 @@
-import type { FightSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { WorldCommand } from "../command-wire";
 import type { PartyRequestInput } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { ProjectionView, UnitRecords } from "../replication";
@@ -78,6 +78,8 @@ export type WorldSource = {
    * a fighter under the fresh fighting rules. Null outside a fight that plays by them; absent on other sources.
    */
   fightSkeletons?(): readonly FightSkeleton[] | null;
+  /** The creatures that fight on a skeleton this tick (#1916), drawn by the same drawer; null outside the fresh rules. */
+  foeSkeletons?(): readonly FoeSkeleton[] | null;
   /** The combat sandbox's fight (#1783), where this page hosts the zone; else absent. */
   sandbox?(): SandboxHost | null;
   /**

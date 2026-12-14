@@ -124,9 +124,12 @@ export class StickFigures {
   /**
    * Draws every unit of `view` (metres); `viewer` is the viewing player's ID, `carried` each player's figure's items.
    * A player in `fresh` fights by the fresh rules (#1904) and is left out whole: `FreshFighters` alone draws it, from
-   * the zone's skeleton, weapon in hand.
+   * the zone's skeleton, weapon in hand. So is a creature in `foes`, which fights on a skeleton (#1916).
    */
-  update(view: HitboxView, viewer: number, carried: CarriedOf = NOTHING_CARRIED, fresh: ReadonlySet<number> = NO_FRESH): void {
+  update(
+    view: HitboxView, viewer: number, carried: CarriedOf = NOTHING_CARRIED, fresh: ReadonlySet<number> = NO_FRESH,
+    foes: ReadonlySet<number> = NO_FRESH,
+  ): void {
     for (const batch of this.#batches) batch.count = 0;
     for (const strike of view.strikes) {
       const blade = strike.slash[Math.min(Math.max(strike.sweptFrames, 1), strike.slash.length) - 1];
@@ -134,6 +137,7 @@ export class StickFigures {
     }
     for (const body of view.bodies) {
       if (body.kind === "player" && fresh.has(body.id)) continue;
+      if (body.kind === "creature" && foes.has(body.id)) continue;
       const colour = body.kind === "player" ? (body.id === viewer ? COLOURS.viewer : COLOURS.player)
         : body.kind === "creature" ? COLOURS.creature : COLOURS.other;
       const [cx, cy, cz] = body.centre as [number, number, number];
