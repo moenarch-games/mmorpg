@@ -1,6 +1,6 @@
 # Merge-safe format identities
 
-Status: accepted (owner, 2026-10-24). The wire identity is amended by [ADR 0012](0012-derived-protocol-id.md): `PROTOCOL_ID` is now derived from the wire layout and the byte fixtures, not a random token, and `scripts/new-protocol-id.sh` is retired.
+Status: accepted (owner, 2026-10-24). The wire identity is amended by [ADR 0012](0012-derived-protocol-id.md): `PROTOCOL_ID` is now derived from the wire layout and the byte fixtures, not a random token, and `scripts/new-protocol-id.sh` is retired. Persisted worlds are amended by [ADR 0015](0015-persistent-world-upgrades.md): a checkpoint or saved browser world of earlier content, or of an earlier layout still listed in `mmorpg_protocol::PREVIOUS_LAYOUTS`, is carried onto the current content instead of being invalidated.
 
 ## Problem
 
@@ -26,6 +26,6 @@ Fixtures are unversioned (`fixtures/protocol/commands.hex`, `player-snapshot.hex
 ## Consequences
 
 - Parallel PRs either merge cleanly or conflict textually on the protocol ID line. They never combine silently.
-- Any content change invalidates checkpoints and saved browser worlds, as revision bumps already did, and it cannot be forgotten.
+- Any content change invalidates checkpoints and saved browser worlds, as revision bumps already did, and it cannot be forgotten. (Since ADR 0015 a stopped or saved world is carried onto the new content by `ZoneSimulation::carried_from` instead; the hash still tells which content wrote it.)
 - Pinned values that include the content hash still move with content, as they did with every revision bump: seed-dependent goldens. The scenery stable hash and presentation fingerprint leave the content revision out since #487, and `scripts/rerecord.sh` re-records every golden in one step.
 - Zoo follows the same rule (`docs/decisions/merge-safe-format-identities.md` there).
