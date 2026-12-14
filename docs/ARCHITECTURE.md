@@ -1,28 +1,8 @@
 # MMORPG architecture
 
-## Scope and current state
+## Scope
 
 The scaling unit is an authoritative zone. Each zone runs one deterministic physics world on one writer; hosts distribute independent zones. Rendering consumes visible state. Neither a renderer nor a placement service decides gameplay outcomes.
-
-| Capability | Implemented | Remaining production work |
-| --- | --- | --- |
-| Zone simulation | Fixed ticks in a documented order, ordered players, capacity, sequenced facing-relative movement and grounded jumps; units, targeting, free-aim swings, death, corpses, respawn, release spirit, regeneration and tapping; deterministic creature AI (wander, aggro, assist, chase, leash, evade); separate AI/combat and loot RNGs; XP/levels, bags, money and atomic corpse claims; class abilities, equipment and vendors; quests (bounded logs, kill/collect/talk/explore objectives, rewards with an item choice, per-player NPC markers) and the Greyhaven chain; bounded per-player events; interest projections; Garrick Redbrand's shared-boss rules and Redbrand Whirl (#276); party kill-reward sharing from the party directory's views (5.3.6, 5.4.5); creature routes around static geometry (`nav.rs`, #307) | — |
-| Physics | Physics Engine for characters, queries, debris and movable props, including authored triangle meshes and convex rock hulls (Rapier only under the `physics-ab` A/B feature); shared Greyhaven Vale content (colliders, spawn plaza, areas, road corridors, creature and NPC bodies), validated static and unit content, gravity, velocity-preserving recovery | Workload limits |
-| Ownership | Expiring fenced directory; heartbeat-gated host placement; `FencedZoneRuntime` checks every reference-runtime operation; PostgreSQL directory (TECH-001) with grants (standby-confirmed in production) and local zone permits, used by the durable host; static zone placement, host registrations with bounded heartbeats and grant-fenced route publication, explicit operator relocation ([ADR 0018](adr/0018-authorized-global-zone-routing.md)) | Dynamic placement (#1361), automatic failover (#1360), production deployment acceptance |
-| Handoff | Idempotent metadata, renewal-safe identity, one active transfer per entity; zone-local freeze/stage/activate/retire/abort; fenced abort and store-held pending transfers with lease move; PostgreSQL handoff records checked against zone grants; trusted-LAN host link; redirect notice and client cutover in both clients (#145); reconciliation at every phase; settled records deleted after a week and unclaimed arrivals released after two minutes (#1146); durable hosts journal each phase with their zones' ticks and recover a host killed at any phase (#1139) | Authenticated transfer link |
-| Private instances | Party-private Redbrand Depths (#404, [ADR 0009](adr/0009-private-depths-instances.md)): a fixed pool of depths slots hosted as ordinary fenced zones, one run directory (`mmorpg-control-plane::instance`, PostgreSQL on the handoff host), frozen rosters and party-size profiles, composition tables in core, grace-period retirement; Captain Ulric Thorn and shared Need/Greed loot with reserve-then-deliver grants ([ADR 0010](adr/0010-boss-outcome-and-shared-loot.md)) | Dynamic slot placement across hosts (#1361), durable kill receipts |
-| Partitioning | `LogicalZone` reference model (#146): contiguous column strips per host, boundaries that move around interaction islands, coalescing instead of splitting an island, read-only ghosts, one tick barrier, fixed-timestep time dilation, zone-level command sequences across migration, declared timer clock domains | Partition-local `ZoneSimulation` hosting, ghost replication transport, island reporting from core, live entity migration |
-| Transport | Shared sessions, reconnect, WebTransport, multi-zone host, graceful recovery; unauthenticated durable character claims on development/LAN and PostgreSQL hosts; OpenID Connect account authentication with server-owned rosters on the PostgreSQL durable host ([ADR 0017](adr/0017-account-authentication.md)); Host World's and dedicated durable worlds' WebRTC guest admission ([ADR 0011](adr/0011-native-hosted-guest-admission.md), [ADR 0013](adr/0013-dedicated-world-invitations.md)); the authorized route service and routed native client ([ADR 0018](adr/0018-authorized-global-zone-routing.md)) | Identity-provider deployment, integrated sign-in, browser routing, a deployed fleet |
-| Graphics | Native wgpu/winit and browser Three.js presentation of Greyhaven scenery from shared `mmorpg-presentation`, asset-tooling bundles (Ranger humanoid, animals, kits, nature) with procedural fallbacks, terrain/roads/water and instanced props; cosmetic lighting/fog/day-night and ability poses/effects; native live WebTransport and bounded interpolation; browser WASM local host or development WebTransport host; targeting/ability intents and projected combat status | Other authored avatars (every class and sex uses the Ranger figure), richer effects |
-| Persistence | Canonical snapshot of physics, units, creature AI, RNG and events that references its content by revision (a content hash); shared graceful runtime recovery; hot zone state in memory with PostgreSQL cold state (claims, logouts, handoffs, snapshot references), S3-compatible snapshots and receipts atomic with their records, and a selective local write-ahead log of important outcomes and periodic positions that crash recovery applies to the last snapshot (TECH-003 to TECH-005, ADR 0023) in the persistence host mode; durable characters in files, browser storage or PostgreSQL | Authenticated character admission, automatic database failover, production deployment acceptance |
-
-Development/LAN durable admission (#30) is available through `MMORPG_CHARACTER_DIR`:
-the FileEntries/CharacterStore boundary leases records, trusted replayable inputs
-bind them to sessions, and a process-held directory lock prevents concurrent local
-hosts. Prepared recovery reacquires leases before ticking. This does not implement
-production distributed zone ownership; see [ADR 0003](adr/0003-development-character-admission.md).
-
-`mmorpg-zone-host` runs in one of several [host modes](NATIVE_CLIENT.md#zone-host-modes). The open host and the development/LAN character host build ordinary `MatchRuntime`s without acquiring leases; running two copies with the same zone IDs does not provide distributed authority. The **durable host** (#1139) takes zone grants from the PostgreSQL directory, stops serving a zone whose grant it cannot renew, journals and checkpoints its zones, commits character writes in each tick's transaction fenced by the zone grant (`ensure_writer_in`), and hands characters to and from its peer hosts' zones. It has two storage setups: production's (physical standbys, S3 checkpoints, `MMORPG_PERSISTENCE_MODE`, handoff when `MMORPG_TRANSFER_LINK` is set) and the trusted-LAN host's (one shared PostgreSQL without a standby, checkpoints in `MMORPG_CHECKPOINT_DIR`, `MMORPG_HANDOFF_DATABASE_URL`, always handing over). Its storage worker journals each transfer phase with its zone's ticks under its fence ([ADR 0007](adr/0007-seam-corridors-and-character-transfer.md#durable-zone-worker-1139)); a restarted host recovers its zones from their checkpoints and journals, and settles a transfer it died in when the character is next claimed. A host that hands characters over keeps its zones loaded instead of suspending empty ones. `FencedZoneRuntime` is executable reference composition, exercised with two competing owners, not a networked consensus implementation. Production fleet deployment remains gated on the remaining work above; one invite-only world on one server deploys as [DEPLOYMENT.md](DEPLOYMENT.md) describes (#1355, [ADR 0014](adr/0014-single-server-greyhaven-deployment.md)).
 
 ## Scaling model
 
@@ -59,33 +39,9 @@ A zone is a single-writer authoritative simulation. A host may own many zones an
 
 ## Ownership and dependency direction
 
-```mermaid
-flowchart TD
-    Client[Client input and presentation] --> Transport[game-server: sessions and transport]
-    Transport --> Adapter[mmorpg-game-server: MMO composition]
-    Adapter --> Directory[mmorpg-control-plane: leases and handoff metadata]
-    Adapter --> Protocol[mmorpg-protocol: versioned encoding]
-    Adapter --> Core[mmorpg-core: zone gameplay and interest]
-    Protocol --> Core
-    Directory --> Core
-    Core --> Physics[Physics Engine: production contacts and movement; optional Rapier A/B oracle]
-    Client --> NativeRenderer[Native: wgpu/winit, external tobj asset import]
-    Client --> BrowserRenderer[Browser: Three.js through 3d-lab renderer adapter]
-    Client --> Presentation[mmorpg-presentation: shared static world]
-    Client --> ClientModel[mmorpg-client-model: shared HUD, chat, outbox and quest rules]
-    ClientModel --> Core
-    Presentation --> Scenery[mmorpg-scenery: presentation scenery]
-    Client --> Scenery
-    Scenery --> Core
-```
-
-`mmorpg-scenery` is presentation-only: it derives props, road surfaces, water and relief from core content for the native client and, through `mmorpg-wasm`'s scenery export, the browser. It depends on `mmorpg-core`; network hosts never depend on it, and the browser's local zone host (`mmorpg-local-host`, which `mmorpg-wasm` exports) never links it. `mmorpg-game-server/tests/dependency_boundary.rs` walks the resolved graph from `cargo metadata --locked`, with each edge's kind, to prove every documented boundary: no host-side crate links scenery, `mmorpg-presentation`, `mmorpg-client-model` or the local host; the local host links no presentation, client rules or network runtime; only `mmorpg-client` links `mmorpg-game-server` (Host World runs a zone host in the client's process); and World Studio links no game crate. By hand, `cargo tree --locked -p mmorpg-game-server -e normal -i mmorpg-scenery` reports that the package is not in the host's graph.
-
-`mmorpg-client-model` (#543) holds the non-rendering client rules both clients share: action-bar slot state and the cast bar, chat input parsing and the chat/combat logs, the movement outbox (jump/roll counters, resend interval, facing throttle, dead-player rules) and quest views (objective text, tracker rows, NPC dialogue offers, the Talk addressee). It is pure functions and structs over `mmorpg-core` types, without I/O or rendering. The native client calls it directly; the browser calls it through `mmorpg-wasm`'s thin wrappers (`crates/mmorpg-wasm/src/client_model.rs`) and only renders the result, so each rule has one implementation and one Rust test suite. The dependency boundary test keeps hosts away from it and it away from presentation and transport.
-
 The control plane imports core domain identifiers, but never holds or mutates a `ZoneSimulation`. `game-server` continues to own session sequencing, ticks, reconnect, replay, recovery and transport. MMO composition must not fork these implementations.
 
-The owner's foundation repositories and Battle Royale are followed by branch, not by exact revision (Atlas 7.2.i1126): Cargo names them with `branch = "main"`, and the browser names each GitHub package by the branch it is published on (`dist/<package>`, settings' `browser-dist`, otherwise `main`). The committed `Cargo.lock` and `web/bun.lock` record the commit a build uses; builds stay `--locked` / `--frozen-lockfile`, and `cargo update -p <crate>` / `bun update <package>` moves to a newer head. The foundations are `game-server` (transport, sessions, ticks, reconnect and recovery), `physics-engine` (the production native and WASM physics backend), `render-engine` (native rendering and lighting, and the browser's `@moritzbrantner/three-lighting`), `3d-lab` (`three-d-core`, `three-d-camera`, `three-d-projective`, `three-d-animation` and the browser `@moritzbrantner/three-d-renderer`), `maps`, `settings`, `input-bindings`, `game-audio`, `ui` and `battle-royale-core`. `rapier3d` (`=0.36.1` from crates.io) compiles only under the `physics-ab` diagnostics. The reusable validation workflow is still referenced by commit in `.github/workflows/validate.yml`, a GitHub Actions reference outside this rule.
+What each crate owns, and what it must not do, is stated in its `src/lib.rs` header; [AGENTS.md](../AGENTS.md#layout) indexes the crates, and `mmorpg-game-server/tests/dependency_boundary.rs` asserts the dependency boundaries over the resolved `cargo metadata` graph.
 
 ## Authority and time
 

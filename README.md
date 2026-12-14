@@ -9,7 +9,7 @@ Server-authoritative MMORPG foundation that scales by distributing **zone owners
 - **Not production:** account authentication (standard OpenID Connect, [ADR 0017](docs/adr/0017-account-authentication.md)) runs on the PostgreSQL durable host with native and direct-browser sign-in. A live hosted registration and deployment are pending; authorized zone routing over statically placed durable hosts ([ADR 0018](docs/adr/0018-authorized-global-zone-routing.md)) is tested locally but no fleet is deployed, and there is no production deployment acceptance. The control plane's lease, fencing and handoff rules are tested contracts, not a deployed distributed fleet.
 - **Priorities:** infrastructure is demand-driven (Atlas 7.2.i1157). Playable multiplayer, durable character progress and reliable hosting come first; the distributed foundation stays a goal and is extended when gameplay or multiplayer acceptance meets one of its limits. See the [roadmap](ROADMAP.md#priorities).
 
-The [architecture capability map](docs/ARCHITECTURE.md#scope-and-current-state) lists what is implemented and what remains. Product intent and decision history live in the [Decision Atlas](docs/decisions/atlas.md); open work is in the [roadmap](ROADMAP.md).
+The [architecture](docs/ARCHITECTURE.md) explains how the world scales and who owns what. Product intent and decision history live in the [Decision Atlas](docs/decisions/atlas.md); open work is in the [roadmap](ROADMAP.md).
 
 ## Authority map
 
@@ -27,7 +27,7 @@ What each workspace crate owns, and what it must not do, is stated in its own `s
 | Social systems | `social-service` where its existing authority fits |
 | Runtime/performance evidence | `runtime-profiler` integration, without moving gameplay truth |
 
-The repository composes those foundations and does not grow substitutes for them. The foundations and Battle Royale are followed at their `main` branch, not pinned to a revision (Atlas 7.2.i1126); `Cargo.lock` and `web/bun.lock` record the commit a build uses. See [ownership and dependency direction](docs/ARCHITECTURE.md#ownership-and-dependency-direction) and the [rendering and asset adoption record](docs/ARCHITECTURE.md#rendering-and-asset-provider-adoption).
+The repository composes those foundations and does not grow substitutes for them. The foundations and Battle Royale are followed at their `main` branch, not pinned to a revision (Atlas 7.2.i1126); `Cargo.lock` and `web/bun.lock` record the commit a build uses. See the [rendering and asset adoption record](docs/ARCHITECTURE.md#rendering-and-asset-provider-adoption).
 
 ## Build
 
