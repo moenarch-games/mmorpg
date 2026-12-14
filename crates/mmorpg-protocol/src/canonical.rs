@@ -5322,7 +5322,6 @@ pub(crate) mod tests {
         untokened[token..token + 4].copy_from_slice(&0_u32.to_be_bytes());
         assert!(decode_canonical_snapshot(&untokened).is_err());
         // A fighter whose chain step no chain has is not reachable.
-        let mut snapshot = snapshot;
         snapshot.players[0].combat.fight.fighter.chain = 3;
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert!(decode_canonical_snapshot(&encoded).is_err());
