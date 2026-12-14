@@ -368,6 +368,9 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       expect(work.instances).toBeLessThanOrEqual(43 * fighters);
       expect(work.ribbon).toBeLessThanOrEqual(480);
       expect(work.repeated).toBe(0);
+      // With their items' models (#1910): one placed on each weapon line and the shield, none copied after the first frame.
+      expect(work.models).toBe(3 * fighters);
+      expect(work.built).toBe(0);
     }
   });
 });

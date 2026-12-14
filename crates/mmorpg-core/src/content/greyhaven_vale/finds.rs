@@ -107,6 +107,16 @@ fn parse(source: &str, catalog: &Catalog) -> Result<Vec<ItemFind>, String> {
                     .ok_or_else(|| format!("{}: unknown model {model:?}", row.item))
             })
             .transpose()?;
+        // One item, one model (#1910): a named weapon's model here is the item's own.
+        let own = catalog.template(item).and_then(|template| template.model);
+        if let (Some(model), Some(own)) = (row.model.as_deref(), own)
+            && model != own
+        {
+            return Err(format!(
+                "{}: its model {model:?} is not the item's own {own:?}",
+                row.item
+            ));
+        }
         let find = ItemFind {
             item,
             base,
@@ -209,5 +219,15 @@ mod tests {
             .err()
             .unwrap();
         assert!(error.contains("slot and family"), "{error}");
+        // A named weapon's model is the one its item names (#1910).
+        let another_model = SOURCE.replacen(
+            "\"model\": \"equipment.sword.garricks-cleaver\"",
+            "\"model\": \"equipment.spear.hollowpine-hunter\"",
+            1,
+        );
+        let error = parse(&another_model, super::super::items::committed())
+            .err()
+            .unwrap();
+        assert!(error.contains("not the item's own"), "{error}");
     }
 }

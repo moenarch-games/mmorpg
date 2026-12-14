@@ -1,7 +1,8 @@
 //! Greyhaven's item catalog (#1595), authored as data: `content/greyhaven/items/<category>.json`,
 //! one file per [`ItemCategory`], each item defined once, by name, with its stable ID, stack size,
 //! equipment slot or weapon family, stats and value, and for the fresh fighting rules the fight
-//! weapon a weapon is, whether it is a pair and whether an off-hand item is a shield (#1908).
+//! weapon a weapon is, whether it is a pair and whether an off-hand item is a shield (#1908),
+//! and the model it is drawn as there (#1910).
 //! Loot, vendors, finds, recipes and quests refer to items by name ([`Catalog::named`]).
 //!
 //! The files are compiled in (no file I/O at run time, so WASM and replays see the same content);
@@ -89,6 +90,11 @@ struct ItemSource {
     /// An off-hand item that is a shield (#1908).
     #[serde(default)]
     shield: bool,
+    /// The item's own model (#1910): the key of its entry in the `humanoid-equipment` bundle,
+    /// e.g. `equipment.sword.arming`. A fresh fighter holds it; every fight weapon and shield
+    /// names one.
+    #[serde(default)]
+    model: Option<String>,
     #[serde(default)]
     stats: StatsSource,
     /// Copper; quest items have none.
@@ -237,6 +243,8 @@ fn parse_item(
         fight,
         pair: row.pair,
         shield: row.shield,
+        // Parsed once into a process-wide static, as the name.
+        model: row.model.map(|model| &*model.leak()),
         stats: ItemStats {
             stamina: row.stats.stamina,
             strength: row.stats.strength,
@@ -667,6 +675,44 @@ mod tests {
                 file(r#""Cloth Hood": {"id": 6, "slot": "head", "shield": true, "value": 15}"#)
             )
             .contains("a shield goes in the off hand")
+        );
+        // A fight weapon and a shield name their model, a model is an equipment entry's key,
+        // and only gear has one (#1910).
+        assert!(
+            refused(
+                "weapons",
+                file(
+                    r#""Worn Dagger": {"id": 2, "weapon": "dagger", "fight": "dagger", "value": 8}"#
+                )
+            )
+            .contains("name their model")
+        );
+        assert!(
+            refused(
+                "armour",
+                file(
+                    r#""Pine Buckler": {"id": 5, "slot": "offHand", "shield": true, "value": 20}"#
+                )
+            )
+            .contains("name their model")
+        );
+        assert!(
+            refused(
+                "weapons",
+                file(
+                    r#""Worn Dagger": {"id": 2, "weapon": "dagger", "model": "dagger.plain", "value": 8}"#
+                )
+            )
+            .contains("an equipment entry's key")
+        );
+        assert!(
+            refused(
+                "ore",
+                file(
+                    r#""Iron Ore": {"id": 28, "stack": 20, "model": "equipment.load.sack", "value": 8}"#
+                )
+            )
+            .contains("only gear names a model")
         );
         // Unknown fields are refused.
         assert!(

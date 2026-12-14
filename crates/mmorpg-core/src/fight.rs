@@ -386,6 +386,18 @@ pub enum FightFrom {
     Other,
 }
 
+/// The models a fighter's hands hold (#1910, Atlas 5.2.i1910): each the key of the item's own
+/// `humanoid-equipment` entry, named in the item data. A client draws them on the skeleton's
+/// weapon line and shield disc; nothing but the equipped items chooses them.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FightModels {
+    /// The fight weapon's, from the main-hand item; a pair is this one model in each hand.
+    /// `None` for hands without a fight weapon.
+    pub weapon: Option<&'static str>,
+    /// The carried shield's, from the off-hand item; `None` without a shield on the arm.
+    pub shield: Option<&'static str>,
+}
+
 /// A fighter's skeleton as the zone has it this tick, in zone units: what a client draws the
 /// fighter and its blade path from, with nothing of its own.
 #[derive(Clone, Debug, PartialEq)]
@@ -393,6 +405,8 @@ pub struct FightSkeleton {
     /// What the hands hold, as the equipped items say. Without a fight weapon the hands are
     /// empty: there is no weapon line to draw (`parts.weapon` has no length).
     pub arms: FightArms,
+    /// The models of what the hands hold (#1910), as the same items name them.
+    pub models: FightModels,
     /// The body and its gear: the ten capsules in `sim_fight::figure::BONE_PARTS` order (head,
     /// torso, the main arm's upper arm and forearm, the off arm's, the main leg's thigh and
     /// shin, the off leg's), the hands, the weapon's line from base to tip (and a second
@@ -538,6 +552,24 @@ fn arms_of(rules: &FightRules, player: &PlayerState) -> FightArms {
     let weapon = item(crate::EquipmentSlot::MainHand).and_then(|template| template.fight);
     let shield = item(crate::EquipmentSlot::OffHand).is_some_and(|template| template.shield);
     rules.arms(weapon, shield)
+}
+
+/// The models of what `arms` are (#1910): the main-hand item's for its fight weapon and the
+/// off-hand item's for a shield that is carried, each as the item data names it.
+fn models_of(arms: FightArms, player: &PlayerState) -> FightModels {
+    let model = |slot| {
+        let template = crate::item_template(player.equipment.item(slot)?)?;
+        template.model
+    };
+    FightModels {
+        weapon: arms
+            .weapon
+            .and_then(|_| model(crate::EquipmentSlot::MainHand)),
+        shield: arms
+            .shield
+            .then(|| model(crate::EquipmentSlot::OffHand))
+            .flatten(),
+    }
 }
 
 /// The kit `player` plays by: its hands' with its class's slots, or the kit of empty hands.
@@ -1786,6 +1818,7 @@ impl ZoneSimulation {
         let frame = self.fight_frames.get(&player_id);
         Some(FightSkeleton {
             arms: kit.arms,
+            models: models_of(kit.arms, player),
             parts: parts_in_units(&parts),
             swept: frame.map(|frame| frame.swept.clone()).unwrap_or_default(),
             swept_lines: frame.map_or(1, |frame| frame.swept_lines.max(1)),

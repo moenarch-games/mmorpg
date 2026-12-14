@@ -1,18 +1,30 @@
 import * as THREE from "three";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { FightSkeleton, FightWeapon } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import { litMaterial } from "./lighting";
 import { Batch, COLOURS } from "./stick-figures";
+import type { EquipmentModel, EquipmentSource } from "./units/equipment-models";
 
 /**
  * The one drawer of a fighter under the fresh fighting rules (#1904, Atlas 5.2.i1896): everything it shows of a fighter
  * is the zone's own skeleton of this tick (`LocalZone.fightSkeletons`), the same capsules the zone is struck on and the
- * same weapon line it strikes with. The body is its ten capsules as solid rounded limbs, the weapon a rod on its line
- * through the hand (a blade with its guard, an axe or a mace with its head, a wand with its tip, a bow as its stave),
- * the shield its disc, and a cut leaves a ribbon between the lines the zone swept, fading in a fraction of a second.
- * Hands that hold no fight weapon (#1908: empty, or an item without moves) are drawn empty.
+ * same weapon line it strikes with. The body is its ten capsules as solid rounded limbs, and a cut leaves a ribbon
+ * between the lines the zone swept, fading in a fraction of a second. Hands that hold no fight weapon (#1908: empty,
+ * or an item without moves) are drawn empty.
+ *
+ * What the hands hold is the equipped item's own model (#1910, Atlas 5.2.i1910), which the skeleton names
+ * (`weaponModel`, `shieldModel`: the item data's `model`): one rigid copy of that `humanoid-equipment` item with its
+ * grip in the hand and its length along the zone's weapon line, a pair one in each hand, a bow along its stave, a
+ * shield on the shield's disc. The skeleton stays the truth for reach: the model is scaled so its tip meets the line's
+ * tip ({@link FreshFighters.held} says by how much). Where the item names no model, or while it loads, the weapon is
+ * the plain shape it was before: a rod on its line (a blade with its guard, an axe or a mace with its head, a wand
+ * with its tip, a bow as its stave) and the shield its disc.
  *
  * Nothing here is timed, posed or placed by the page: no art model, clip, socket or item stands beside it (the world
  * view leaves those out for a fresh fighter, and the stick figures skip it), so the body, the weapon and the cut's
- * path cannot disagree. The look is the approved stick-figure demo's.
+ * path cannot disagree. The look is the approved stick-figure demo's. The skeleton gives a weapon a line and no turn
+ * about it, so that one turn is the drawer's: a model's edge or head faces the way the zone's own swept lines say the
+ * weapon cuts, and keeps that between cuts.
  */
 const CAPACITY = { rods: 512, balls: 1_024, discs: 64, quads: 480 };
 /** How long a piece of a cut's ribbon stays, in seconds, and how bright it starts. */
@@ -41,10 +53,33 @@ type Line = readonly [readonly number[], readonly number[]];
 type Quad = { from: Line; to: Line; at: number; tint: THREE.Color };
 /** What is kept of a fighter between frames: the tick last read and the lines its cut ended that tick on. */
 type Kept = { tick: number; weapon: number | null; last: Line[] | null };
+/** Where a fighter holds a model: on its weapon's line, its second weapon's, or its shield's disc. */
+const SLOTS = ["weapon", "weapon2", "shield"] as const;
+type Slot = 0 | 1 | 2;
+/**
+ * One item's model on a fighter: the copy drawn, of which item, how far it was scaled to its line and the update that
+ * placed it; and for a weapon the way its edge faces about its line, with the tick it was last turned at (null before
+ * its first placing).
+ */
+type Held = { key: string; holder: THREE.Group; scale: number; update: number; edge: THREE.Vector3; tick: number | null };
+/** A cut turns a weapon's edge into its way by at most this much a tick, in radians: a wrist's turn, not a snap. */
+const ROLL_STEP = Math.PI / 3;
+/** A line that travelled less than this across itself in a tick, in metres, thrust: it turns no edge. */
+const CUT_TRAVEL = 0.02;
+/** One held model as {@link FreshFighters.held} reports it. */
+export type HeldModel = { player: number; slot: (typeof SLOTS)[number]; model: string; scale: number };
 
 export class FreshFighters {
   readonly root = new THREE.Group();
   readonly #weapons: () => readonly FightWeapon[];
+  readonly #source: EquipmentSource | null;
+  /** The item models by key: loaded, still loading, or not to be had (the plain weapon stays). */
+  readonly #models = new Map<string, EquipmentModel | "loading" | "failed">();
+  /** Each fighter's held copies by {@link Slot}. */
+  readonly #held = new Map<number, (Held | null)[]>();
+  #update = 0;
+  #placed = 0;
+  #built = 0;
   // A rod's rim and a ball's equator share their sixteen corners, and a capsule's balls turn with its rod: a limb is
   // one smooth rounded shape, without a seam at its ends.
   readonly #rods = new Batch(new THREE.CylinderGeometry(1, 1, 1, 16, 1, true), CAPACITY.rods);
@@ -67,11 +102,20 @@ export class FreshFighters {
   readonly #centre = new THREE.Vector3();
   readonly #scale = new THREE.Vector3();
   readonly #turn = new THREE.Quaternion();
+  readonly #x = new THREE.Vector3();
+  readonly #z = new THREE.Vector3();
+  readonly #place = new THREE.Matrix4();
 
-  /** `weapons` are the fight weapons in index order (`fightWeapons()`), read when the first fighter is drawn. */
-  constructor(weapons: () => readonly FightWeapon[]) {
+  /**
+   * `weapons` are the fight weapons in index order (`fightWeapons()`), read when the first fighter is drawn. `models`
+   * loads an item's model by its key (the art figures' own loader, {@link EquipmentSource}); without it every weapon
+   * keeps its plain shape. `loaded` hands over models already loaded, by key: stand-ins for the work check.
+   */
+  constructor(weapons: () => readonly FightWeapon[], models: EquipmentSource | null = null, loaded: Iterable<[string, EquipmentModel]> = []) {
     let known: readonly FightWeapon[] | null = null;
     this.#weapons = () => (known ??= weapons());
+    this.#source = models;
+    for (const [key, model] of loaded) { this.#models.set(key, model); }
     this.root.name = "fresh-fighters";
     for (const batch of this.#batches) this.root.add(batch.mesh);
     const geometry = new THREE.BufferGeometry();
@@ -100,6 +144,29 @@ export class FreshFighters {
   }
 
   /**
+   * Item models the last update placed, and copies it made: the other `fresh-fighter-frame` work counters. A copy is
+   * made when a fighter first holds an item, never again while it holds it.
+   */
+  get models(): { placed: number; built: number } {
+    return { placed: this.#placed, built: this.#built };
+  }
+
+  /**
+   * The models the last update placed (#1910): on which fighter and line, which item's, and the factor it was scaled
+   * by so its tip meets the line's tip (a shield keeps its own size: 1). A factor far from 1 says the item's model and
+   * the fight weapon's length disagree.
+   */
+  get held(): HeldModel[] {
+    const held: HeldModel[] = [];
+    for (const [player, slots] of this.#held) {
+      slots.forEach((slot, index) => {
+        if (slot?.update === this.#update) { held.push({ player, slot: SLOTS[index]!, model: slot.key, scale: slot.scale }); }
+      });
+    }
+    return held;
+  }
+
+  /**
    * Draws `fighters` as the zone has them at `tick` (metres), or nothing for null; `viewer` is the viewing player's ID
    * and `seconds` the world's clock, which a ribbon fades by. A tick is taken into the ribbons once, however many
    * frames show it.
@@ -107,33 +174,229 @@ export class FreshFighters {
   update(fighters: readonly FightSkeleton[] | null, viewer: number, tick: number, seconds: number): void {
     for (const batch of this.#batches) batch.count = 0;
     this.#players.clear();
+    this.#update += 1;
+    this.#placed = 0;
+    this.#built = 0;
     for (const fighter of fighters ?? []) {
       this.#players.add(fighter.player);
       const weapon = fighter.weapon === null ? undefined : this.#weapons()[fighter.weapon];
-      this.#body(fighter, fighter.player === viewer ? COLOURS.viewer : COLOURS.player, weapon);
+      this.#body(fighter, tick, fighter.player === viewer ? COLOURS.viewer : COLOURS.player, weapon);
       this.#sweep(fighter, tick, seconds, RIBBON_TINTS[weapon?.name ?? ""] ?? WHITE);
     }
     for (const player of this.#kept.keys()) {
       if (!this.#players.has(player)) this.#kept.delete(player);
+    }
+    // A copy this update did not place is no longer held: the item changed, its hand emptied or its fighter left.
+    for (const [player, slots] of this.#held) {
+      for (let slot = 0; slot < slots.length; slot += 1) {
+        const held = slots[slot];
+        if (held && held.update !== this.#update) {
+          this.root.remove(held.holder);
+          slots[slot] = null;
+        }
+      }
+      if (!this.#players.has(player)) this.#held.delete(player);
     }
     for (const batch of this.#batches) batch.finish();
     this.#drawRibbon(seconds);
     this.root.visible = this.#players.size > 0 || this.#ribbonDrawn > 0;
   }
 
-  #body({ parts }: FightSkeleton, colour: THREE.Color, weapon: FightWeapon | undefined): void {
+  #body(fighter: FightSkeleton, tick: number, colour: THREE.Color, weapon: FightWeapon | undefined): void {
+    const { player, parts, shieldModel } = fighter;
     for (const [ax, ay, az, bx, by, bz, radius] of parts.capsules as readonly number[][]) {
       this.#capsule(this.#a.set(ax!, ay!, az!), this.#b.set(bx!, by!, bz!), radius!, colour);
     }
     const kind = weapon?.kind ?? "blade";
-    // Hands without a fight weapon have no weapon line: nothing is drawn in them.
-    if (parts.weapon) this.#weapon(parts.weapon, kind === "bow" ? null : parts.hand, kind);
-    if (parts.weapon2) this.#weapon(parts.weapon2, parts.off, kind);
-    if (parts.shield) {
+    const bow = kind === "bow";
+    // Hands without a fight weapon have no weapon line: nothing is drawn in them. A bow is held in the off hand.
+    if (parts.weapon && !this.#lineModel(fighter, tick, 0, parts.weapon, bow ? parts.off : parts.hand, bow ? parts.offArm : null)) {
+      this.#weapon(parts.weapon, bow ? null : parts.hand, kind);
+    }
+    if (parts.weapon2 && !this.#lineModel(fighter, tick, 1, parts.weapon2, parts.off, null)) {
+      this.#weapon(parts.weapon2, parts.off, kind);
+    }
+    if (parts.shield && !this.#shieldModel(player, shieldModel, parts.shield, parts.offArm)) {
       const { centre, normal, radius } = parts.shield;
       this.#turn.setFromUnitVectors(UP, this.#axis.set(normal[0]!, normal[1]!, normal[2]!).normalize());
       this.#discs.add(this.#a.set(centre[0]!, centre[1]!, centre[2]!), this.#turn, this.#scale.set(radius, 0.04, radius), IRON);
     }
+  }
+
+  /** The loaded model of item `key`, or null while it loads or when it is not to be had; the first ask starts loading it. */
+  #model(key: string): EquipmentModel | null {
+    const known = this.#models.get(key);
+    if (known === undefined) {
+      if (!this.#source) {
+        this.#models.set(key, "failed");
+        return null;
+      }
+      this.#models.set(key, "loading");
+      this.#source(key).then((model) => { this.#models.set(key, model); }, (error: unknown) => {
+        this.#models.set(key, "failed");
+        console.info(`The fresh fighters draw ${key} as a plain weapon: its model did not load.`, error);
+      });
+      return null;
+    }
+    return typeof known === "string" ? null : known;
+  }
+
+  /** `player`'s copy of `model` (item `key`) in `slot`, made when the fighter first holds that item there. */
+  #hold(player: number, slot: Slot, key: string, model: EquipmentModel): Held {
+    let slots = this.#held.get(player);
+    if (!slots) this.#held.set(player, slots = [null, null, null]);
+    let held = slots[slot] ?? null;
+    if (held?.key !== key) {
+      if (held) this.root.remove(held.holder);
+      const holder = new THREE.Group();
+      holder.name = `fresh-fighter-${player}-${SLOTS[slot]}`;
+      holder.matrixAutoUpdate = false;
+      const copy = model.skinned ? cloneSkinned(model.scene) : model.scene.clone();
+      copy.traverse((object) => {
+        // Its own bounds are the item's at rest; it is few triangles and always beside its fighter.
+        object.frustumCulled = false;
+        // Lit as the world's other models are (#600): one lit material per material of the item, shared by its copies.
+        if (object instanceof THREE.Mesh) {
+          object.material = Array.isArray(object.material) ? object.material.map(litMaterial) : litMaterial(object.material);
+        }
+      });
+      holder.add(copy);
+      this.root.add(holder);
+      slots[slot] = held = { key, holder, scale: 1, update: 0, edge: new THREE.Vector3(), tick: null };
+      this.#built += 1;
+    }
+    return held;
+  }
+
+  /** The plain weapon's side for its head: up from the line `along`. */
+  #upFrom(along: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const side = this.#side.copy(along).cross(UP);
+    if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+    return out.copy(side.normalize()).cross(along).normalize();
+  }
+
+  /**
+   * The way the zone swept `fighter`'s weapon line `slot` through this tick's cut, square to the line `along` (the
+   * line now, `line`), into `out`; false in a tick without a cut of that weapon, or when it only thrust along itself.
+   */
+  #cut({ parts, swept, sweptLines }: FightSkeleton, slot: 0 | 1, line: Line, along: THREE.Vector3, out: THREE.Vector3): boolean {
+    const lines = Math.max(1, sweptLines);
+    const samples = Math.floor(swept.length / lines);
+    if (samples < 2) return false;
+    let index: number = slot;
+    if (lines === 1) {
+      // One limb cut: this weapon, the other one, or the off arm. It is this weapon when the last line swept lies
+      // along it, and nearer to it than to the other weapon.
+      const [base, tip] = swept[samples - 1]!;
+      const apart = (other: Line) => Math.hypot(base[0]! - other[0][0]!, base[1]! - other[0][1]!, base[2]! - other[0][2]!);
+      const direction = this.#d.set(tip[0]! - base[0]!, tip[1]! - base[1]!, tip[2]! - base[2]!).normalize();
+      const other = slot === 0 ? parts.weapon2 : parts.weapon;
+      if (direction.dot(along) < 0.98 || apart(line) > 0.3 || (other && apart(other) < apart(line))) return false;
+      index = 0;
+    } else if (slot >= lines) {
+      return false;
+    }
+    const first = swept[index]![1];
+    const last = swept[(samples - 1) * lines + index]![1];
+    out.set(last[0]! - first[0]!, last[1]! - first[1]!, last[2]! - first[2]!);
+    out.addScaledVector(along, -out.dot(along));
+    if (out.lengthSq() < CUT_TRAVEL * CUT_TRAVEL) return false;
+    out.normalize();
+    return true;
+  }
+
+  /**
+   * Which way `held`'s edge or head (+X) faces about its line `along`, into `x`: up from the line, as the plain
+   * weapon's head, until the fighter cuts; a cut turns it into the way the zone sweeps the line (`cut`), a step each
+   * tick; between cuts it stays as the last cut left it, carried with the line.
+   */
+  #roll(held: Held, along: THREE.Vector3, cut: THREE.Vector3 | null, tick: number, x: THREE.Vector3): void {
+    const edge = held.edge;
+    edge.addScaledVector(along, -edge.dot(along));
+    if (held.tick === null || edge.lengthSq() < 1e-6) this.#upFrom(along, edge);
+    else edge.normalize();
+    if (cut && held.tick !== tick) {
+      const angle = edge.angleTo(cut);
+      if (angle <= ROLL_STEP) edge.copy(cut);
+      else edge.applyAxisAngle(along, Math.sign(x.copy(edge).cross(cut).dot(along)) * ROLL_STEP || ROLL_STEP).normalize();
+    }
+    held.tick = tick;
+    x.copy(edge);
+  }
+
+  /**
+   * Places `held` with its grip at `grip`, its +X, +Y and +Z along the unit axes `x`, `y` and `z`, scaled by `scale`
+   * about the grip.
+   */
+  #fit(held: Held, model: EquipmentModel, grip: THREE.Vector3, x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3, scale: number): void {
+    this.#place.makeBasis(x, y, z).scale(this.#scale.setScalar(scale)).setPosition(grip);
+    held.holder.matrix.multiplyMatrices(this.#place, model.gripInverse);
+    held.holder.matrixWorldNeedsUpdate = true;
+    held.scale = scale;
+    held.update = this.#update;
+    this.#placed += 1;
+  }
+
+  /**
+   * `fighter`'s weapon item's own model on the zone's weapon `line` (#1910), held at `grip` (the hand on that line):
+   * its +Y along the line from base to tip, scaled about the grip so its tip meets the line's tip, and turned about
+   * the line so its edge or head (+X) faces the way it cuts ({@link FreshFighters.#roll}). A bow (`offArm` given)
+   * turns its back (+Z) along the forearm that holds it out, so its string is toward the fighter. False when the item
+   * names no model or its model is not loaded: the plain weapon is drawn instead.
+   */
+  #lineModel(fighter: FightSkeleton, tick: number, slot: 0 | 1, line: Line, grip: readonly number[], offArm: Line | null): boolean {
+    const { player, weaponModel: key } = fighter;
+    const model = key ? this.#model(key) : null;
+    if (!key || !model) return false;
+    const base = this.#a.set(line[0][0]!, line[0][1]!, line[0][2]!);
+    const tip = this.#b.set(line[1][0]!, line[1][1]!, line[1][2]!);
+    const along = this.#along.copy(tip).sub(base);
+    const length = along.length();
+    if (length < 1e-4) return false;
+    along.divideScalar(length);
+    const at = this.#c.set(grip[0]!, grip[1]!, grip[2]!);
+    const reach = this.#d.copy(tip).sub(at).dot(along);
+    if (reach < 1e-4) return false;
+    const held = this.#hold(player, slot, key, model);
+    const x = this.#x;
+    const z = this.#z;
+    if (offArm) {
+      // The forearm holds the bow out: square to the stave, the bow's back faces along it.
+      z.set(offArm[1][0]! - offArm[0][0]!, offArm[1][1]! - offArm[0][1]!, offArm[1][2]! - offArm[0][2]!);
+      z.addScaledVector(along, -z.dot(along));
+      if (z.lengthSq() < 1e-6) z.copy(along).cross(UP);
+      if (z.lengthSq() < 1e-6) z.set(0, 0, 1);
+      z.normalize();
+      x.copy(along).cross(z);
+    } else {
+      this.#roll(held, along, this.#cut(fighter, slot, line, along, z) ? z : null, tick, x);
+      z.copy(x).cross(along);
+    }
+    this.#fit(held, model, at, x, along, z, reach / model.reach);
+    return true;
+  }
+
+  /**
+   * The item `key`'s own model on the zone's shield disc (#1910): its grip at the disc's centre, its face (+Z) along
+   * the disc's normal and its top (+Y) up, or along the forearm for a shield held flat. It keeps its own size: no rule
+   * reads the disc's radius. False when the item names no model or it is not loaded: the disc is drawn instead.
+   */
+  #shieldModel(player: number, key: string | null, shield: NonNullable<FightSkeleton["parts"]["shield"]>, offArm: Line): boolean {
+    const model = key ? this.#model(key) : null;
+    if (!key || !model) return false;
+    const z = this.#z.set(shield.normal[0]!, shield.normal[1]!, shield.normal[2]!);
+    if (z.lengthSq() < 1e-6) return false;
+    z.normalize();
+    const y = this.#along.copy(UP).addScaledVector(z, -z.y);
+    if (y.lengthSq() < 0.05) {
+      y.set(offArm[0][0]! - offArm[1][0]!, offArm[0][1]! - offArm[1][1]!, offArm[0][2]! - offArm[1][2]!);
+      y.addScaledVector(z, -y.dot(z));
+      if (y.lengthSq() < 1e-6) y.set(1, 0, 0).addScaledVector(z, -z.x);
+    }
+    y.normalize();
+    const x = this.#x.copy(y).cross(z);
+    this.#fit(this.#hold(player, 2, key, model), model, this.#c.set(shield.centre[0]!, shield.centre[1]!, shield.centre[2]!), x, y, z, 1);
+    return true;
   }
 
   /**

@@ -44,9 +44,16 @@ pub struct ItemTemplate {
     pub pair: bool,
     /// An off-hand item that is a shield (#1908).
     pub shield: bool,
+    /// The item's own model (#1910): the key of its `humanoid-equipment` entry, named by the
+    /// item data. A fresh fighter holds it; a fight weapon and a shield always name one. Core
+    /// only carries the key: whether the fetched bundle has it is a client's to check.
+    pub model: Option<&'static str>,
     /// Attributes added while equipped; zero for plain bag items.
     pub stats: ItemStats,
 }
+
+/// What every `humanoid-equipment` entry key starts with.
+const MODEL_PREFIX: &str = "equipment.";
 
 impl ItemTemplate {
     /// Whether the item fills both hands, so the off hand stays empty: a two-handed weapon
@@ -58,14 +65,29 @@ impl ItemTemplate {
 
     /// The rules every catalog item keeps: a nonzero ID and a name, room for at least one in a
     /// stack, gear that stacks to one, stats only on gear, a melee family only on a main-hand
-    /// weapon, a fight weapon and a pair only on such a weapon, and a shield only in the off
-    /// hand.
+    /// weapon, a fight weapon and a pair only on such a weapon, a shield only in the off
+    /// hand, and a model (an equipment entry's key) on gear only and on every fight weapon and
+    /// shield.
     pub fn check(&self) -> Result<(), &'static str> {
         if (self.fight.is_some() || self.pair) && self.weapon.is_none() {
             return Err("only a weapon names a fight weapon or is a pair");
         }
         if self.shield && self.slot != Some(EquipmentSlot::OffHand) {
             return Err("a shield goes in the off hand");
+        }
+        match self.model {
+            Some(_) if self.slot.is_none() => return Err("only gear names a model"),
+            Some(model)
+                if model
+                    .strip_prefix(MODEL_PREFIX)
+                    .is_none_or(|rest| rest.is_empty() || rest.contains(char::is_whitespace)) =>
+            {
+                return Err("a model is an equipment entry's key (equipment.…)");
+            }
+            None if self.fight.is_some() || self.shield => {
+                return Err("a fight weapon and a shield name their model");
+            }
+            _ => {}
         }
         if self.id.get() == 0 {
             return Err("item ID 0 is reserved");

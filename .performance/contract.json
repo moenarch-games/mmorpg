@@ -2333,7 +2333,7 @@
     },
     {
       "id": "fresh-fighter-frame",
-      "description": "The fresh fighters' one drawer each frame (#1904): every fighter under the fresh fighting rules drawn from the zone's skeleton of the tick (LocalZone.fightSkeletons): its ten capsules, its weapon or weapons with their guards, its shield's disc, and a ribbon between the lines its cut swept, kept a fifth of a second. A tick's swept lines are taken into the ribbon once, however many frames show that tick, and the ribbon holds a fixed number of pieces. Measured over FreshFighters.update with stand-in skeletons by web/tests/support/work/fresh-fighters.ts: asserted by web/tests/fresh-fight.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "description": "The fresh fighters' one drawer each frame (#1904): every fighter under the fresh fighting rules drawn from the zone's skeleton of the tick (LocalZone.fightSkeletons): its ten capsules, its weapon or weapons with their guards, its shield's disc, and a ribbon between the lines its cut swept, kept a fifth of a second. A tick's swept lines are taken into the ribbon once, however many frames show that tick, and the ribbon holds a fixed number of pieces. Where a fighter's items name their models (#1910) the frame places one copy of the model on each weapon line and on the shield instead of those plain shapes, and a model is copied only when a fighter first holds it. Measured over FreshFighters.update with stand-in skeletons and stand-in models by web/tests/support/work/fresh-fighters.ts: asserted by web/tests/fresh-fight.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": {
         "fighters": { "description": "fresh fighters drawn, each cutting with two weapons and carrying a shield: the widest skeleton the zone gives" }
       },
@@ -2359,6 +2359,21 @@
           "unit": "pieces",
           "signal": "operation-count",
           "notes": "Ribbon pieces added by a frame that shows a tick already taken: none.",
+          "budget": { "max": 0 }
+        },
+        {
+          "name": "largest_frame_models_placed",
+          "unit": "models",
+          "signal": "operation-count",
+          "notes": "Item models one frame placed for fighters whose items name them: 3 a fighter (a weapon in each hand and a shield), one matrix each.",
+          "budget": { "max": 96 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }]
+        },
+        {
+          "name": "warm_frame_models_copied",
+          "unit": "models",
+          "signal": "operation-count",
+          "notes": "Model copies made by a frame after the first that shows the same fighters with the same items: none.",
           "budget": { "max": 0 }
         }
       ]

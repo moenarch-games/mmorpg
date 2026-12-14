@@ -17,6 +17,10 @@ import {
 import { faceEditorOptions, faceLook, randomAppearance, type FaceDetailLook, type FaceDetailSave, type FaceEditorOptions, type RandomLook } from "../character-picker";
 import { garmentLitMaterial, isGarmentMaterial, Wardrobe } from "./garment-wardrobe";
 import { ChainSway, declareChains } from "./chain-sway";
+import {
+  bundleEntry, entryFile, EQUIPMENT, equipmentIndex, equipmentSource, equipmentUrl, itemBounds, itemFrame, loadGripped, measureItem,
+  releaseJson, releaseUrl, type DownloadEntry, type EquipmentSource,
+} from "./equipment-models";
 import type { FigureKeys } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { bundleUrl, presentationAssets } from "../presentation-assets";
 import { BASE_FAMILY, clipFamilies, FamilyClips } from "./clip-families";
@@ -264,8 +268,9 @@ const figureKeys = (): FigureKeys => presentationAssets().figures;
 const rangerFigureKeys = (): readonly string[] => [figureKeys().male, figureKeys().female];
 /** Whether the male hair kit and headwear fit the head of `character`. */
 const fitsMaleHead = (character: string): boolean => character === figureKeys().male || character === figureKeys().bodyMale;
-/** The figures' equipment release (asset-tooling #517), fetched beside them (#866). */
-const EQUIPMENT = "humanoid.equipment";
+// The figures' equipment release (asset-tooling #517), fetched beside them (#866), is read through the one loader of
+// its items, equipment-models.ts, which the fresh fighters' drawer shares (#1910).
+export { takeItemsMeasured } from "./equipment-models";
 
 /** One drawn model of an asset, posed by weighted, masked clip layers (Atlas 6.6.45). */
 type Posable = {
@@ -999,23 +1004,6 @@ function loadoutItems(loadout: Loadout): readonly SocketItem[] {
   return items;
 }
 
-type DownloadEntry = { key: string; variant: string; files: string[]; clips?: string };
-
-/** Select the existing Dark archer default from the rolling download index. */
-function bundleEntry(index: unknown, key: string, variant = "default"): DownloadEntry {
-  const value = index as { schema?: unknown; entries?: DownloadEntry[] } | null;
-  const entry = value?.schema === "asset-downloads-v1" && Array.isArray(value.entries)
-    ? value.entries.find((entry) => entry.key === key && entry.variant === variant) : undefined;
-  if (!entry) { throw new Error(`The Ranger download index has no ${key}/${variant} entry.`); }
-  return entry;
-}
-
-function entryFile(entry: DownloadEntry, suffix: string): string {
-  const files = entry.files.filter((file) => file.endsWith(suffix));
-  if (files.length !== 1) { throw new Error(`The Ranger entry ${entry.key} must declare one ${suffix} file.`); }
-  return files[0]!;
-}
-
 /** `socket` × scale(`scale`) × `gripInverse`: an item held by its grip, scaled about the grip. */
 function gripPlace(socket: THREE.Matrix4, scale: number, gripInverse: THREE.Matrix4): THREE.Matrix4 {
   const place = new THREE.Matrix4().copy(socket);
@@ -1091,43 +1079,6 @@ function jointOf(model: THREE.Object3D, joints: Map<string, THREE.Object3D | nul
   let joint = joints.get(name);
   if (joint === undefined) { joints.set(name, joint = model.getObjectByName(name) ?? null); }
   return joint;
-}
-
-/**
- * Each `humanoid-equipment` item's measured bounds in its holder's frame, without its scale (#1839), by key: taken from
- * the first copy hung on a figure, before the unit's merge folds its meshes into the figure's skin. Stick figures draw
- * them where a figure carries the item ({@link QuaterniusUnits.carried}).
- */
-const itemBounds = new Map<string, THREE.Box3>();
-/** Items measured since the last {@link takeItemsMeasured}: the `stick-figure-frame` work counter. */
-let itemsMeasured = 0;
-const boundsInverse = new THREE.Matrix4();
-const boundsMatrix = new THREE.Matrix4();
-const boundsPart = new THREE.Box3();
-
-/** Measures item `key`'s bounds in `holder`'s frame the first time a copy with meshes is hung. */
-function measureItem(key: string, holder: THREE.Object3D): void {
-  if (itemBounds.has(key)) { return; }
-  // The chain below the holder is what matters: its own (stale) world matrix cancels out.
-  holder.updateWorldMatrix(false, true);
-  boundsInverse.copy(holder.matrixWorld).invert();
-  const box = new THREE.Box3();
-  holder.traverse((object) => {
-    if (!(object instanceof THREE.Mesh) || !object.geometry.getAttribute("position")) { return; }
-    const geometry = object.geometry as THREE.BufferGeometry;
-    if (!geometry.boundingBox) { geometry.computeBoundingBox(); }
-    box.union(boundsPart.copy(geometry.boundingBox!).applyMatrix4(boundsMatrix.multiplyMatrices(boundsInverse, object.matrixWorld)));
-  });
-  if (box.isEmpty()) { return; }
-  itemBounds.set(key, box);
-  itemsMeasured += 1;
-}
-
-/** Item bounds measured since the last call (#1839): each key once, never again on later frames or figures. */
-export function takeItemsMeasured(): number {
-  const measured = itemsMeasured;
-  itemsMeasured = 0;
-  return measured;
 }
 
 /** One item a figure shows this frame (#1839): its `humanoid-equipment` key, its holder's world matrix and its bounds in that frame. */
@@ -1613,15 +1564,8 @@ async function loadKit(directory: string, attachmentName: string, absent: string
  */
 async function loadFigure(loader: GLTFLoader, character: string, keys: readonly string[], hair: readonly string[],
   rest: string): Promise<FigureBundle> {
-  const url = (path: string, release = character) =>
-    new URL(path, new URL(`${import.meta.env.BASE_URL}characters/${release}/`, window.location.href)).href;
-  const json = async (path: string, release = character): Promise<unknown> => {
-    const response = await fetch(url(path, release));
-    if (!response.ok) {
-      throw new Error(`Ranger bundle file ${path} is missing (${response.status}); run scripts/fetch-bundles.sh.`);
-    }
-    return response.json();
-  };
+  const url = (path: string) => releaseUrl(path, character);
+  const json = (path: string): Promise<unknown> => releaseJson(path, character);
   // The Redbrand faction kit's figures and armour (#675) and the hair kit's pieces, fitted to the
   // male head (#677), ride with the male's entries; their metadata loads beside his own.
   // The textured hair kit's styles (#1373) are fitted to both player bodies' heads.
@@ -1634,7 +1578,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   ]);
   const [manifest, equipment] = await Promise.all([
     json(`${character.replaceAll(".", "-")}.index.json`),
-    json(`${EQUIPMENT.replaceAll(".", "-")}.index.json`, EQUIPMENT),
+    equipmentIndex(),
   ]);
   // The load plan's file closures (#1810): what each entry of the figure's and the equipment's releases reads.
   loadGraph.closures(`characters/${character}`, manifest);
@@ -1642,16 +1586,12 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   const entry = bundleEntry(manifest, character);
   /** The glTF URL of entry `key`: an item from the equipment release, anything else the figure's own. */
   const entryUrl = (key: string, variant?: string) => key.startsWith("equipment.")
-    ? url(entryFile(bundleEntry(equipment, key, variant), ".gltf"), EQUIPMENT)
+    ? equipmentUrl(equipment, key, variant)
     : url(entryFile(bundleEntry(manifest, key, variant), ".gltf"));
   /** Where the off hand holds equipment item `key` (its `humanoid-item` `grip.offhand` frame, #1718); null for none. */
   const offhandPoint = async (key: string): Promise<readonly [number, number, number] | null> => {
     try {
-      const item = await json(entryFile(bundleEntry(equipment, key), ".humanoid-item.json"), EQUIPMENT) as
-        { frames?: { name?: unknown; translation?: unknown }[] };
-      const frame = item.frames?.find((each) => each.name === "grip.offhand");
-      const [x, y, z] = Array.isArray(frame?.translation) ? frame.translation as unknown[] : [];
-      return typeof x === "number" && typeof y === "number" && typeof z === "number" ? [x, y, z] : null;
+      return await itemFrame(equipment, key, "grip.offhand");
     } catch (error) {
       console.warn(`The equipment item ${key} has no readable descriptor; its holder keeps the clip's off hand.`, error);
       return null;
@@ -1703,21 +1643,20 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
   if (!face) { console.info(`The ${character} bundle has no face morphs for its drawn entry; faces keep the base shape.`); }
   const load = async (key: string, variant?: string) => {
     const path = (variant !== undefined ? kitScene(`${key}/${variant}`) : undefined) ?? entryUrl(key, variant);
-    const scene = (await loader.loadAsync(path)).scene;
-    if (fitsMaleHead(character) && key === "hair.long") {
-      // The male long locks are authored lower than the buzzed scalp in the same asset.
-      // Lift only the locks so the scalp stays seated on the head.hair socket.
-      const locks = scene.getObjectByName("Hair_Long");
-      if (!locks) { throw new Error("The Ranger's long-hair asset has no Hair_Long node."); }
-      locks.position.y += 0.1;
-    }
-    scene.updateMatrixWorld(true);
+    const { scene, gripInverse } = await loadGripped(loader, path, (scene) => {
+      if (fitsMaleHead(character) && key === "hair.long") {
+        // The male long locks are authored lower than the buzzed scalp in the same asset.
+        // Lift only the locks so the scalp stays seated on the head.hair socket.
+        const locks = scene.getObjectByName("Hair_Long");
+        if (!locks) { throw new Error("The Ranger's long-hair asset has no Hair_Long node."); }
+        locks.position.y += 0.1;
+      }
+    });
     // Hairstyles are authored in rest model space with no grip: their origin is the socket's.
-    const grip = scene.getObjectByName("grip");
-    if (!grip && variant === undefined) { throw new Error(`The Ranger bundle's ${key} has no grip frame.`); }
+    if (!gripInverse && variant === undefined) { throw new Error(`The Ranger bundle's ${key} has no grip frame.`); }
     // An item the main hand may hold in both hands names where the off hand holds it (#1718), in its descriptor only.
     const offhand = variant === undefined && mainHandItems().has(key) ? await offhandPoint(key) : null;
-    return [key, { scene, gripInverse: grip ? grip.matrixWorld.clone().invert() : new THREE.Matrix4(), offhand }] as const;
+    return [key, { scene, gripInverse: gripInverse ?? new THREE.Matrix4(), offhand }] as const;
   };
   const scenes = new Map<string, Promise<THREE.Object3D>>();
   const scene = (key: string, variant: string): Promise<THREE.Object3D> => {
@@ -2631,6 +2570,11 @@ export class QuaterniusUnits {
   readonly #textures = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
   /** The world bundles' transcoder (`ktx2Loader`), apart from the figures' (#1459). */
   readonly #worldTextures = new KTX2Loader().setTranscoderPath(`${import.meta.env.BASE_URL}basis/`);
+  /**
+   * The equipment release's items by key, through the figures' own loader (#1910): what the fresh fighters' drawer
+   * places on the zone's weapon lines. Ask only once the renderer is configured, as for a figure.
+   */
+  readonly equipment: EquipmentSource = equipmentSource(this.#loader);
   readonly #rest: RestClip;
   readonly #assets = new Map<QuaterniusKind, Asset | "loading" | "failed">();
   readonly #settled = new Map<QuaterniusKind, Promise<boolean>>();
