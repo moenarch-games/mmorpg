@@ -1584,9 +1584,9 @@ mod tests {
         }
     }
 
-    /// The Wolfrun ruins' and the shrine's stone (#1745) draw with their kit's detail normal at
-    /// each entry's own repeat, mossy where the kit's block gives moss; a kit without the block
-    /// (the river stones) draws as before.
+    /// The Wolfrun ruins', the shrine's (#1745) and the river stones' stone draw with their kit's
+    /// detail normal at each entry's own repeat, mossy where the kit's block gives moss. The
+    /// river-stones release has carried the block since 2026-12-14.
     #[test]
     fn kit_stone_takes_its_surface_detail() {
         let mut decoder = Decoder::default();
@@ -1597,7 +1597,7 @@ mod tests {
             .filter(|(kit, _)| ["monuments", "shrine", "river"].contains(&kit.name))
         {
             let detail = KitSurfaceDetail::from_descriptor(embedded.descriptor).unwrap();
-            assert_eq!(detail.is_some(), kit.name != "river", "{}", kit.name);
+            assert!(detail.is_some(), "{}", kit.name);
             let mut detailed = 0;
             for &entry_key in &kit.entries {
                 let entry = keys.iter().position(|key| *key == entry_key).unwrap();
@@ -1624,7 +1624,7 @@ mod tests {
                     }
                 }
             }
-            assert_eq!(detailed > 0, kit.name != "river", "{}", kit.name);
+            assert!(detailed > 0, "{}", kit.name);
         }
     }
 
