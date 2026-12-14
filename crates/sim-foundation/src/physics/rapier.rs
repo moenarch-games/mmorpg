@@ -1005,8 +1005,10 @@ impl World {
             }
             let to = [from[0] + moved[0], from[1] + moved[1], from[2] + moved[2]];
             let supported = grounded && self.ground_below(body, to);
+            // A fall that realized no movement at all is held where it is and ends (#1893).
             if (supported && velocity[1] <= 0.0)
                 || (velocity[1] > 0.0 && vertical_contact && moved[1] < velocity[1] - 1.0e-3)
+                || (velocity[1] < 0.0 && moved == [0.0; 3])
             {
                 velocity[1] = 0.0;
             }

@@ -1103,8 +1103,9 @@ impl World {
     }
 
     /// Advances one tick like the Rapier backend: gravity unless grounded and not rising, one
-    /// character move per moving body (all in one batch), then landing or a ceiling ends the
-    /// vertical velocity and the horizontal velocity becomes what the move realized.
+    /// character move per moving body (all in one batch), then landing, a ceiling or a fall that
+    /// moved nowhere (#1893) ends the vertical velocity and the horizontal velocity becomes what
+    /// the move realized.
     ///
     /// Moving platforms (#56) carry the units standing on them that are not rising, as on the
     /// Rapier backend: a platform's displacement is added to each rider's move, a platform that
@@ -1277,8 +1278,14 @@ impl World {
         let mut moved_bodies = 0;
         for ((id, mut velocity), result) in velocities.iter().copied().zip(&self.results) {
             let moved = array(result.translation);
+            // A fall that realized no movement at all is held where it is (a body between a
+            // steep edge and the units around it, #1893): it ends like a landing, or the body
+            // would gather fall speed on the spot without limit.
+            let held =
+                velocity[1] < 0.0 && moved == [0.0; 3] && result.depenetration == Vector::ZERO;
             if (result.grounded && velocity[1] <= 0.0)
                 || (velocity[1] > 0.0 && moved[1] < velocity[1] - CEILING_TOLERANCE_UNITS)
+                || held
             {
                 velocity[1] = 0.0;
             }
