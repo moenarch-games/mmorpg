@@ -12,7 +12,7 @@
 //! Coordinates are in the cottage frame: origin at the footprint's floor centre, the doorway in
 //! the +Z wall. A settlement cottage's door faces its settlement's yard: the frame turns a half turn when
 //! the yard lies to the north; a hamlet cottage's faces [`HAMLET_QUARTERS`], a farmhouse's
-//! [`FARMHOUSES`].
+//! [`ids::FARMHOUSES`].
 
 use super::{farmland, ids, lowest_corner, settlements, vale};
 use crate::StaticCollider;

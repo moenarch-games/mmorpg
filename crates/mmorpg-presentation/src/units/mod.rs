@@ -245,7 +245,7 @@ pub struct ImportedUnit {
     pub variety: Option<u32>,
     /// A player's class starter outfit (asset-tooling #379); residents and animals have none.
     pub outfit: Option<Outfit>,
-    /// The living viewer wears their headwear on the posed head (see [`UnitPresenter::headwear`]).
+    /// The living viewer wears their headwear on the posed head (see [`Viewer::headwear`]).
     pub headwear: Option<Option<Hat>>,
     /// A player's resolved look (#1371): its body, hair, face and cosmetic morphs, the same for
     /// every client and viewer; residents, animals and a shifted Druid have none.

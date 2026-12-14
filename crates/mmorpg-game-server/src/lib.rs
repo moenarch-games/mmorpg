@@ -1,3 +1,15 @@
+//! The adapter from a zone simulation (`mmorpg-core`) into `game-server`, and the zone host
+//! modes built on it (`mmorpg-zone-host`).
+//!
+//! `game-server` owns transport, sessions, ticks, reconnects and replay; this crate keeps the
+//! MMO side of hosting thin: character admission and saves (development files, the local
+//! world, or PostgreSQL durable persistence with its outbox), accounts and invitations,
+//! cross-zone handoff on a trusted LAN, parties and private runs over
+//! `mmorpg-control-plane`'s directories, authorized routing, operator visibility and opt-in
+//! playtest diagnostics. Storage never owns game rules, and every gameplay outcome stays
+//! `mmorpg-core`'s.
+//!
+//! `tests/dependency_boundary.rs` asserts the workspace's documented crate boundaries.
 #![forbid(unsafe_code)]
 
 pub mod accounts;

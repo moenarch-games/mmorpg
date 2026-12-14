@@ -394,6 +394,11 @@ jobs:
         run: scripts/fetch-bundles.sh
       - name: Clippy
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Doc links
+        # A doc comment that links an item names one that exists (owner decision, #1914).
+        env:
+          RUSTDOCFLAGS: -D rustdoc::broken_intra_doc_links
+        run: cargo doc --workspace --no-deps --all-features --locked
 
   work-contract:
     # The work-complexity contract (.performance/contract.json, #1120) against deterministic counters

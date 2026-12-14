@@ -9,30 +9,25 @@ Server-authoritative MMORPG foundation that scales by distributing **zone owners
 - **Not production:** account authentication (standard OpenID Connect, [ADR 0017](docs/adr/0017-account-authentication.md)) runs on the PostgreSQL durable host with native and direct-browser sign-in. A live hosted registration and deployment are pending; authorized zone routing over statically placed durable hosts ([ADR 0018](docs/adr/0018-authorized-global-zone-routing.md)) is tested locally but no fleet is deployed, and there is no production deployment acceptance. The control plane's lease, fencing and handoff rules are tested contracts, not a deployed distributed fleet.
 - **Priorities:** infrastructure is demand-driven (Atlas 7.2.i1157). Playable multiplayer, durable character progress and reliable hosting come first; the distributed foundation stays a goal and is extended when gameplay or multiplayer acceptance meets one of its limits. See the [roadmap](ROADMAP.md#priorities).
 
-The [architecture capability map](docs/ARCHITECTURE.md#scope-and-current-state) lists what is implemented and what remains. Product intent and decision history live in the [Decision Atlas](docs/decisions/atlas.md); open work is in the [roadmap](ROADMAP.md).
+The [architecture](docs/ARCHITECTURE.md) explains how the world scales and who owns what. Product intent and decision history live in the [Decision Atlas](docs/decisions/atlas.md); open work is in the [roadmap](ROADMAP.md).
 
 ## Authority map
 
-| Concern | Authority |
+What each workspace crate owns, and what it must not do, is stated in its own `src/lib.rs` header; [AGENTS.md](AGENTS.md#layout) indexes the crates in one line each. The game builds on these external foundations:
+
+| Concern | Foundation |
 | --- | --- |
-| Zone-local gameplay rules and interest policy | `mmorpg-core` (over `sim-foundation`, `sim-movement`, `sim-combat`) |
-| Collision and physical movement | Physics Engine (`physics-engine`); Rapier only as the optional `physics-ab` A/B oracle ([physics backends](docs/PHYSICS_AB.md)) |
-| Command/snapshot wire encoding | `mmorpg-protocol` |
-| Session ticks, reconnects, replay/recovery, WebTransport | `game-server` |
-| Zone placement, lease fencing, handoff metadata, party and instance directories | `mmorpg-control-plane` |
-| Durable character records and exclusive character leases | `mmorpg-characters` (file entries, browser `localStorage`, optional PostgreSQL) |
-| Adapter from a zone simulation into `game-server`; host modes | `mmorpg-game-server` |
-| Presentation scenery and shared client presentation (clients only) | `mmorpg-scenery`, `mmorpg-presentation`, `mmorpg-client-model` |
-| Native graphics | `mmorpg-client`: wgpu/winit with `render-engine` and `3d-lab` geometry/camera |
+| Collision and physical movement | Physics Engine (`physics-engine`), through `sim-foundation`; Rapier only as the optional `physics-ab` A/B oracle ([physics backends](docs/PHYSICS_AB.md)) |
+| Session ticks, reconnects, replay/recovery, WebTransport | `game-server`, through `mmorpg-game-server` |
+| Native graphics | `render-engine` and `3d-lab` geometry/camera, through `mmorpg-client` (wgpu/winit) |
 | Browser graphics | `3d-lab`'s Three.js renderer adapter on WebGL 2; opt-in, Greyhaven on WebGPU through `mmorpg-webgpu` and `render-engine` ([ADR 0019](docs/adr/0019-browser-webgpu-backend.md)) |
-| Browser zone host (single-player demo) | `mmorpg-local-host`, exported by `mmorpg-wasm` (a thin wasm-bindgen adapter); owns no rules |
 | Runtime input semantics | `input-bindings` (both clients) |
 | User-facing settings | `settings` (both clients) |
 | Asset normalization and provenance | `asset-tooling`: the bundles both clients build from, and the saved authoring packages |
 | Social systems | `social-service` where its existing authority fits |
 | Runtime/performance evidence | `runtime-profiler` integration, without moving gameplay truth |
 
-The repository composes those foundations and does not grow substitutes for them. The foundations and Battle Royale are followed at their `main` branch, not pinned to a revision (Atlas 7.2.i1126); `Cargo.lock` and `web/bun.lock` record the commit a build uses. See [ownership and dependency direction](docs/ARCHITECTURE.md#ownership-and-dependency-direction) and the [rendering and asset adoption record](docs/ARCHITECTURE.md#rendering-and-asset-provider-adoption).
+The repository composes those foundations and does not grow substitutes for them. The foundations and Battle Royale are followed at their `main` branch, not pinned to a revision (Atlas 7.2.i1126); `Cargo.lock` and `web/bun.lock` record the commit a build uses. See the [rendering and asset adoption record](docs/ARCHITECTURE.md#rendering-and-asset-provider-adoption).
 
 ## Build
 
@@ -48,6 +43,7 @@ The routine checks:
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links" cargo doc --workspace --no-deps --all-features --locked
 cargo test --workspace --locked
 cargo build -p mmorpg-core -p mmorpg-protocol -p mmorpg-wasm --target wasm32-unknown-unknown --locked
 (cd web && bun install --frozen-lockfile && bun test && bun run build)

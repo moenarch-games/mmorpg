@@ -4,7 +4,7 @@
 //! The lab owns no rules and no second simulation. An experiment is an
 //! [`ActionGraph`] written as JSON ([`Config`]) that `mmorpg-core` validates
 //! exactly like the production [`action::BASELINE`]; a zone runs it only
-//! through [`ZoneSimulation::set_action_graph`] in a fresh, unsaved lab world.
+//! through [`mmorpg_core::ZoneSimulation::set_action_graph`] in a fresh, unsaved lab world.
 //! Production rules and stored characters never see it.
 //!
 //! A [`ScenarioFile`] is the lab setup, seed, content revision, protocol ID and

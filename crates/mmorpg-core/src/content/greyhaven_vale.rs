@@ -1166,7 +1166,7 @@ pub fn definition_builds() -> usize {
     DEFINITION_BUILDS.load(Ordering::Relaxed)
 }
 
-/// The three costly parts of the base definition: the zone terrain's heights ([`terrain`]), the
+/// The three costly parts of the base definition: the zone terrain's heights ([`terrain()`]), the
 /// colliders before the static meshes' bounds join them, and the solid dressing those colliders
 /// include ([`dressing::pieces`]), each built once.
 #[must_use]

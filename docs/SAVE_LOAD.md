@@ -26,9 +26,11 @@ the local zone's canonical checkpoint **without players** under `mmorpg.local-wo
 and entering resumes it, so creatures, corpses, respawn timers, the RNG and the zone tick
 continue across reloads. There is one saved world per browser (Atlas 3.3.7), held by one
 tab at a time through a Web Lock; a second tab is told the world is open elsewhere. A
-saved world this build cannot resume (another version or content, or corrupt bytes) is
-replaced by a fresh one and the world label says so; worlds saved before the reward
-backlog layout (#1112) are such a case. The local world tracks no reward receipts; hosted
+saved world in an earlier layout this build still lists (`PREVIOUS_LAYOUTS`) is decoded,
+and one of earlier content is carried onto this build's content as a durable world is
+([ADR 0015](adr/0015-persistent-world-upgrades.md)). Only a world this build cannot read
+(an older, unlisted layout, or corrupt bytes) is replaced by a fresh one, and the world
+label says so; worlds saved before the reward backlog layout (#1112) are such a case. The local world tracks no reward receipts; hosted
 zones that do never stop a tick on reward capacity: refused claims and turn-ins wait for
 a retry and zone payouts wait in the canonical backlog. The world and the character records
 are separate saves, not one atomic bundle; production journals and checkpoints follow

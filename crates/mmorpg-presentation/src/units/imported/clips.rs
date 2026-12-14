@@ -9,7 +9,7 @@ use strum::VariantArray;
 use super::*;
 
 /// Where `scripts/fetch-bundles.sh` places the `greyhaven-wildlife` release (#857, #889) under
-/// `web/public`: each beast's entry ([`Kind::wild_key`]) is a scene in it.
+/// `web/public`: each beast's entry ([`Kind::entry_key`]) is a scene in it.
 pub const WILDLIFE_BUNDLE: &str = "scenery/greyhaven.wildlife";
 
 /// Where `scripts/fetch-bundles.sh` places the `greyhaven-monsters` release (#1704,
@@ -1087,7 +1087,7 @@ pub struct JumpClips {
 
 /// In-place authored water locomotion (Atlas 6.6.41), shown in the zone's water mode. A clip the
 /// bundle lacks falls back to the authored land clip nearest to it: the walk for wading and
-/// strokes (leaned into the stroke by [`Attitude`]), the idle for treading, and no transition at
+/// strokes (leaned into the stroke by [`Attitude`](crate::units::swim::Attitude)), the idle for treading, and no transition at
 /// all for entry and exit.
 #[derive(Clone, Copy, Debug)]
 pub struct SwimClips {

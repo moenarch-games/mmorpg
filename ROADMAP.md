@@ -6,7 +6,7 @@ Infrastructure is demand-driven (owner decision 2026-11-24, Atlas 7.2.i1157). Pl
 
 ## Greyhaven Vale starter zone (tech demo)
 
-Design contract and step plan: [docs/STARTER_ZONE.md](docs/STARTER_ZONE.md). Each step is a tracked issue and its own pull request.
+Design contract: [docs/STARTER_ZONE.md](docs/STARTER_ZONE.md).
 
 - [x] Record the starter-zone design contract and the browser WASM-host decision ([ADR 0002](docs/adr/0002-browser-embeds-zone-simulation.md)).
 - [x] Refresh foundations and dependencies: the foundations now follow their `main` branch, recorded by the lockfiles (Atlas 7.2.i1126).

@@ -264,7 +264,7 @@ pub fn reads_canonical_layout(protocol_id: u32) -> bool {
 
 /// A canonical snapshot this release or an earlier one ([`PREVIOUS_LAYOUTS`]) wrote, in the
 /// current shape. Its content revision is the one it was written with: carrying it onto
-/// changed content is `mmorpg_core`'s ([`CanonicalZoneSnapshot::carry_onto`]).
+/// changed content is `mmorpg_core`'s ([`mmorpg_core::ZoneSimulation::carried_from`]).
 pub fn decode_upgradable_canonical_snapshot(
     payload: &[u8],
 ) -> Result<CanonicalZoneSnapshot, ProtocolError> {

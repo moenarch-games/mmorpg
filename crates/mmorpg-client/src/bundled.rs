@@ -2,7 +2,7 @@
 //! (#1326). Release builds and the wasm32 frame-time spike embed them in the binary; dev and test
 //! builds read a bundle's files from `web/public/` on its first use, so their binaries do not
 //! carry them; the browser's WebGPU renderer is handed them by its page, which fetches them from
-//! the site (#1382, [`site_paths`], [`provide`]).
+//! the site (#1382, [`site_paths`], `provide`).
 //!
 //! Pages fetch a figure, building part, ground layer or kit level only once presentation
 //! requests its bundle closure. Missing files leave its slot empty and the page asks again
@@ -131,7 +131,7 @@ impl Files {
 
     /// Whether the entry whose glTF is `entry` can be decoded now: every file it reads is at
     /// hand. Always for an essential bundle and for a build that holds its files. Otherwise no
-    /// while one is still to come: the page is asked for those ([`wanted`]) and the enclosing
+    /// while one is still to come: the page is asked for those (`wanted`) and the enclosing
     /// [`attempt`] is marked as having missed art, so the caller draws nothing of it and caches
     /// nothing.
     #[must_use]
@@ -278,7 +278,7 @@ pub fn arrivals() -> usize {
     }
 }
 
-/// How many asked files the page gave back as unavailable so far ([`unavailable`]); none in a
+/// How many asked files the page gave back as unavailable so far (`unavailable`); none in a
 /// build that holds its files.
 #[must_use]
 pub fn given_back() -> usize {
@@ -493,7 +493,7 @@ pub fn site_paths() -> &'static [&'static str] {
 }
 
 /// The [`site_paths`] of the essential bundles ([`Art`]), sorted: the page hands each to
-/// [`provide`] before it starts a world. The others it fetches when asked ([`wanted`]).
+/// `provide` before it starts a world. The others it fetches when asked (`wanted`).
 #[must_use]
 pub fn essential() -> &'static [&'static str] {
     #[cfg(mmorpg_provided_bundles)]
