@@ -104,8 +104,11 @@ const MEASUREMENTS: Record<string, Measure> = {
     return { largest_frame_instances: instances, largest_frame_item_boxes: items, warm_frame_items_measured: measured };
   },
   "fresh-fighter-frame": (point) => {
-    const { instances, ribbon, repeated } = freshFighterFrames(at(point, "fighters"), 24);
-    return { largest_frame_instances: instances, largest_frame_ribbon_pieces: ribbon, repeated_tick_ribbon_pieces: repeated };
+    const { instances, ribbon, repeated, models, built } = freshFighterFrames(at(point, "fighters"), 24);
+    return {
+      largest_frame_instances: instances, largest_frame_ribbon_pieces: ribbon, repeated_tick_ribbon_pieces: repeated,
+      largest_frame_models_placed: models, warm_frame_models_copied: built,
+    };
   },
   "unit-pose-frame": (point) => {
     const { lookups, matrices, poses } = unitPoseFrames(at(point, "still"), at(point, "moving"), 12);

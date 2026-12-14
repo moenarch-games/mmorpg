@@ -306,9 +306,10 @@ export class WorldView {
    * The zone's fresh fighters (#1904), read once a frame in the unit stage: the only thing that draws a fighter under
    * the fresh fighting rules, and the one place the page learns who is one (`#fighters.players`). Their art models are
    * left out by `#unitArt`, the stick figures skip them, and the input stage sends none of the viewer's earlier
-   * fighting commands.
+   * fighting commands. The items in their hands are the equipped items' own models (#1910), through the art figures'
+   * loader of the equipment release.
    */
-  readonly #fighters = new FreshFighters(() => wasm.fightWeapons().weapons);
+  readonly #fighters = new FreshFighters(() => wasm.fightWeapons().weapons, (key) => this.#models.equipment(key));
   /** The imported models the last frame posed (#1839): stick figures draw their carried items. */
   #imported: readonly ImportedRequest[] = [];
   #hitMarks = false;
@@ -2376,12 +2377,16 @@ export class WorldView {
       /** The viewer's layered clips last frame (#384), including a local wind-up (Atlas 6.6.10), or null. */
       viewerAnimation: () => structuredClone(this.#viewerAnimation),
       /**
-       * The fresh fighters (#1904): the players the zone's skeletons draw, what the last frame drew of them, and those
-       * of them an art model still stands for (none).
+       * The fresh fighters (#1904): the players the zone's skeletons draw, what the last frame drew of them, those of
+       * them an art model still stands for (none), and the item models in their hands with the factor each was fitted
+       * to its weapon line by (#1910).
        */
       freshFighters: () => {
         const players = [...this.#fighters.players];
-        return { players, ...this.#fighters.drawn, artModels: players.filter((player) => this.#models.has(`unit-player-${player}`)) };
+        return {
+          players, ...this.#fighters.drawn, artModels: players.filter((player) => this.#models.has(`unit-player-${player}`)),
+          held: this.#fighters.held,
+        };
       },
       /** Copies of actual submitted geometry transforms, never a simulation control. */
       unitNodes: (identity: string) => structuredClone(this.#lastUnitNodes.filter((node) => node.id.startsWith(`${identity}-`))),
