@@ -2269,6 +2269,7 @@ impl ZoneSimulation {
         let Some(stand) = self.foe_stand(creature_id, kind) else {
             return Ok(());
         };
+        self.tick_work.foe_attacks_ticked += 1;
         let tick = self.tick;
         let Some(creature) = self.creatures.get_mut(&creature_id) else {
             return Ok(());
@@ -2340,6 +2341,7 @@ impl ZoneSimulation {
             .into_iter()
             .filter_map(|unit| Some((unit, self.fight_body(unit)?)))
             .collect();
+        self.tick_work.foe_cut_bodies += bodies.len();
         let eye = crate::physics::to_units(in_units([
             stand.feet[0],
             stand.feet[1] + SIGHT * stand.height,
@@ -2354,6 +2356,7 @@ impl ZoneSimulation {
             let Some(line) = foe.limb_line(kind, stand, sample) else {
                 break;
             };
+            self.tick_work.foe_sweep_samples += 1;
             swept.push(line.map(in_units));
             if !foe.may_strike() {
                 continue;

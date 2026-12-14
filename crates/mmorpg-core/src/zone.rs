@@ -460,6 +460,14 @@ pub struct ZoneTickWork {
     /// Bodies placed near a cutting fighter for those samples to be tested against (#1904):
     /// each attackable unit in reach once per cutting fighter.
     pub fight_cut_bodies: usize,
+    /// Foes whose attack side ticked (#1916): each creature fighting on a skeleton with an
+    /// attack, a crouch or a flinch running, once; a foe at rest is not visited.
+    pub foe_attacks_ticked: usize,
+    /// Samples of a foe's club line its cuts took (#1916): at most `sim_fight::SWEEP_STEPS` per
+    /// cutting foe.
+    pub foe_sweep_samples: usize,
+    /// Bodies placed for a cutting foe's samples (#1916): each unit it fights, once a cut.
+    pub foe_cut_bodies: usize,
     /// The engine's own report, present only after a successful physics step.
     pub physics: Option<crate::physics::StepStats>,
 }
