@@ -228,6 +228,10 @@ describe("error messages", () => {
     }
   });
 
+  test("hands without a fight weapon are told so under the fresh rules (#1908)", () => {
+    expect(errorText("no-fight-weapon", snapshot())).toBe("You hold nothing you can fight with. Equip a weapon that has moves.");
+  });
+
   test("a reset on its cooldown says how long is left (#1588)", () => {
     expect(errorText("reset-not-ready", snapshot({}, { resetCooldown: 83 * 60 }))).toBe("Reset Character is ready again in 1:23.");
   });

@@ -43,8 +43,11 @@ It was ported from the approved demo's rule core and compared against it: poses 
 | Dodge roll | `sim-movement`'s roll, started when the fighter grants it | shared |
 | Where the body is | the zone's movement and physics, scaled by the fighter's steer | shared |
 | What an ability does | the ability catalogue and its executors | shared |
+| Which weapon and shield a fighter holds (#1908) | the equipped items: the main-hand item's fight weapon and a shield item in the off hand, named in the item data | a weapon picked directly, the main hand's family, the class |
 
 "Shared" means the zone has one implementation and both rule sets call it; nothing is copied.
+
+Since #1908 (Atlas 5.2.i1908) the last row has one owner too. Before it a fighter's weapon was either picked directly (a canonical field, a fight input and the sandbox's weapon name) or guessed from the main hand's family with a class default behind it. Now an item names its fight weapon, the adapter reads the two hands, and hands that name none have a body and no move.
 
 ### Guards
 

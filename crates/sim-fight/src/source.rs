@@ -7,7 +7,7 @@
 //!   leaves.
 //! - `weapons/<name>.json`: what the weapon is on the skeleton, its basic chain, its moves
 //!   while running forward, backing off or in the air, its charged move by how long it was
-//!   held, and what it changes in its class's slots.
+//!   held, and what it changes in its class's slots, always or only without a shield.
 //! - `classes/<name>.json`: a class's four ability slots, each with its motion, cost,
 //!   cooldown, aim help and the stronger version an opening turns it into.
 //!
@@ -265,6 +265,7 @@ const fn thin() -> u32 {
 pub enum GearKind {
     Blade,
     Axe,
+    Mace,
     Staff,
     Wand,
     Bow,
@@ -385,6 +386,10 @@ pub struct Slot {
 pub struct SlotChange {
     #[serde(default, rename = "note")]
     _note: IgnoredAny,
+    /// The change holds only while no shield is on the off arm: with one, the class's slot
+    /// stays as it is.
+    #[serde(default)]
+    pub without_shield: bool,
     pub ability: Option<String>,
     pub empowered: Option<String>,
     pub motion: Option<String>,
@@ -403,6 +408,7 @@ impl Slot {
         let mut slot = self.clone();
         let SlotChange {
             _note: _,
+            without_shield: _,
             ability,
             empowered,
             motion,

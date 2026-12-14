@@ -8,6 +8,11 @@
 //!
 //! **One owner per capability.** Under the fresh rules a player fighter gets
 //!
+//! - which weapon and shield it holds from its equipped items alone (#1908, Atlas 5.2.i1908,
+//!   [`arms_of`]): the main-hand item names its fight weapon in the item data and the off-hand
+//!   item says whether it is a shield. Nothing is picked directly and nothing is guessed from a
+//!   weapon family or a class; hands that name no fight weapon play the kit of empty hands, which
+//!   has a body and no move, and their presses are refused ([`ErrorCode::NoFightWeapon`]);
 //! - which move a press begins, its timing, chain, charge and commitment, its pose and where its
 //!   weapon is from its [`sim_fight::Fighter`] alone ([`FightState::fighter`]);
 //! - where a blow lands from the line its skeleton's limb really sweeps
@@ -46,7 +51,7 @@ use sim_fight::source::{AimHelp, Reaction};
 use sim_fight::{Capsule, Event, Facts, Ground, Input, MoveRef, Parts, Press, Refusal, Stand};
 use sim_fight::{Steer, Token, V};
 
-use crate::content::fight::{FightKit, FightRules, SLOTS, cooldown_ticks};
+use crate::content::fight::{FightArms, FightKit, FightRules, SLOTS, cooldown_ticks};
 use crate::entity::{EntityRef, body_id, entity_of};
 use crate::zone::PlayerState;
 use crate::{
@@ -79,8 +84,6 @@ const STEP_NEAR_UNITS: i32 = 400;
 const CUT_NEAR_HEIGHTS: f32 = 2.4;
 /// The most a unit's own body adds to that, in units.
 const CUT_NEAR_BODY_UNITS: i32 = 400;
-/// The first wire code of [`FightInput::Equip`].
-const EQUIP_CODE: u8 = 16;
 
 /// Where the reticle points, as seen from the fighter's launch point: the heading and the
 /// pitch above the horizon (yaw units, positive up).
@@ -106,7 +109,8 @@ impl FightAim {
     }
 }
 
-/// One fighting input (Atlas 5.2.i1896-11): an edge of the fighter's controls.
+/// One fighting input (Atlas 5.2.i1896-11): an edge of the fighter's controls. Which weapon the
+/// fighter holds is no input: it fights with what it has equipped (#1908).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FightInput {
     /// The basic attack pressed: the weapon's next basic move. Held, it keeps chaining.
@@ -125,13 +129,11 @@ pub enum FightInput {
     /// A placed class slot pressed, `0..SLOTS`: its ring is held, and the fighter slows, until
     /// [`Self::Ability`] casts it or [`Self::Cancel`] calls it off.
     Place(u8),
-    /// The fight weapon of this index among [`FightRules::weapons`] is taken in hand.
-    Equip(u8),
 }
 
 impl FightInput {
     /// Wire code: 0 basic, 1 hold, 2 release, 3 cancel, 4–7 a slot's use, 8 basic let go,
-    /// 9–12 a placed slot's press, 16 and up the fight weapon taken in hand.
+    /// 9–12 a placed slot's press.
     #[must_use]
     pub const fn code(self) -> u8 {
         match self {
@@ -142,7 +144,6 @@ impl FightInput {
             Self::Ability(slot) => 4 + slot,
             Self::BasicUp => 8,
             Self::Place(slot) => 9 + slot,
-            Self::Equip(weapon) => EQUIP_CODE.saturating_add(weapon),
         }
     }
 
@@ -158,25 +159,31 @@ impl FightInput {
             8 => Some(Self::BasicUp),
             slot if slot >= 4 && slot < 4 + SLOT_CODES => Some(Self::Ability(slot - 4)),
             slot if slot >= 9 && slot < 9 + SLOT_CODES => Some(Self::Place(slot - 9)),
-            weapon if weapon >= EQUIP_CODE => Some(Self::Equip(weapon - EQUIP_CODE)),
             _ => None,
         }
     }
 
-    /// Whether the input names a slot or weapon a kit can have. Which weapons the rules write is
-    /// the zone's to check.
+    /// Whether the input names a slot a kit can have.
     #[must_use]
     pub const fn is_valid(self) -> bool {
         match self {
             Self::Ability(slot) | Self::Place(slot) => (slot as usize) < SLOTS,
-            Self::Equip(weapon) => weapon <= u8::MAX - EQUIP_CODE,
             Self::Basic | Self::BasicUp | Self::Hold | Self::Release | Self::Cancel => true,
         }
+    }
+
+    /// Whether the input asks for a move to begin, which hands without a fight weapon cannot
+    /// (#1908): a press, not a let-go or a calling off.
+    const fn begins(self) -> bool {
+        matches!(
+            self,
+            Self::Basic | Self::Hold | Self::Ability(_) | Self::Place(_)
+        )
     }
 }
 
 /// A fighter's whole state under the fresh rules; [`Self::default`] at rest and for every player
-/// outside them.
+/// outside them. The weapon it holds is not part of it: the equipped items alone say (#1908).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FightState {
     /// What the body does: the move in progress with the pose it began from and the units it
@@ -186,10 +193,6 @@ pub struct FightState {
     /// Where the fighter looks: the last aim a command gave. The body turns toward its heading
     /// as fast as the fighter allows. `None` until the first command: it looks where it faces.
     pub aim: Option<FightAim>,
-    /// The fight weapon the fighter took in hand ([`FightInput::Equip`]), by its index among
-    /// [`FightRules::weapons`]. `None` fights with the one its main hand's family or its class
-    /// gives ([`FightRules::default_weapon`]).
-    pub weapon: Option<u8>,
 }
 
 // The state holds floats, none of them ever NaN ([`FightState::is_valid`] refuses a recovered
@@ -309,8 +312,9 @@ pub struct FightSlotView {
 /// the browser's local host for now; it joins the player projection at the switch.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FightView {
-    /// The fight weapon in hand, by its index among [`FightRules::weapons`].
-    pub weapon: u8,
+    /// What the hands hold, as the equipped items say: no fight weapon for empty hands or an
+    /// item without moves, and then no chain, tier or slot either.
+    pub arms: FightArms,
     /// Whether the weapon in hand looses moves, rather than striking.
     pub ranged: bool,
     /// The chain's next move, `0..3`.
@@ -336,9 +340,9 @@ pub struct FightView {
 /// blow coming. Read from the zone for now; it joins the player projection with the skeleton.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FightTell {
-    /// The fight weapon in hand, by its index among [`FightRules::weapons`], and the class
-    /// whose slots the fighter carries: together the kit it plays by ([`FightRules::kit`]).
-    pub weapon: u8,
+    /// What the hands hold, as the equipped items say, and the class whose slots the fighter
+    /// carries: together the kit it plays by ([`FightRules::kit`]).
+    pub arms: FightArms,
     pub class: Option<crate::PlayerClass>,
     /// The move in progress and the ticks into it.
     pub doing: Option<(MoveRef, u16)>,
@@ -386,8 +390,9 @@ pub enum FightFrom {
 /// fighter and its blade path from, with nothing of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FightSkeleton {
-    /// The fight weapon in hand, by its index among [`FightRules::weapons`].
-    pub weapon: u8,
+    /// What the hands hold, as the equipped items say. Without a fight weapon the hands are
+    /// empty: there is no weapon line to draw (`parts.weapon` has no length).
+    pub arms: FightArms,
     /// The body and its gear: the ten capsules in `sim_fight::figure::BONE_PARTS` order (head,
     /// torso, the main arm's upper arm and forearm, the off arm's, the main leg's thigh and
     /// shin, the off leg's), the hands, the weapon's line from base to tip (and a second
@@ -524,23 +529,21 @@ const fn unit_code(unit: EntityRef) -> u64 {
     }
 }
 
-/// The fight weapon `player` holds: the one it took in hand, else its main hand's or class's.
-fn weapon_of(rules: &FightRules, player: &PlayerState) -> u8 {
-    player.fight.weapon.unwrap_or_else(|| {
-        let family = player
-            .equipment
-            .item(crate::EquipmentSlot::MainHand)
-            .and_then(crate::item_template)
-            .and_then(|template| template.weapon)
-            .unwrap_or(crate::WeaponFamily::Unarmed);
-        rules.default_weapon(family, player.class.map(|choice| choice.class))
-    })
+/// What `player`'s hands hold for the fight (#1908): the fight weapon its main-hand item names
+/// in the item data, and a shield when its off-hand item is one and the weapon takes one. The
+/// equipped items are the only owner of this: nothing is guessed from a family or a class, and
+/// hands without a fight weapon hold none.
+fn arms_of(rules: &FightRules, player: &PlayerState) -> FightArms {
+    let item = |slot| player.equipment.item(slot).and_then(crate::item_template);
+    let weapon = item(crate::EquipmentSlot::MainHand).and_then(|template| template.fight);
+    let shield = item(crate::EquipmentSlot::OffHand).is_some_and(|template| template.shield);
+    rules.arms(weapon, shield)
 }
 
-/// The kit `player` plays by.
-fn kit_of(rules: &'static FightRules, player: &PlayerState) -> Option<&'static FightKit> {
+/// The kit `player` plays by: its hands' with its class's slots, or the kit of empty hands.
+fn kit_of(rules: &'static FightRules, player: &PlayerState) -> &'static FightKit {
     rules.kit(
-        weapon_of(rules, player),
+        arms_of(rules, player),
         player.class.map(|choice| choice.class),
     )
 }
@@ -576,6 +579,14 @@ impl PlayerState {
             pitch: self.fight.aim.map_or(0, |aim| aim.pitch),
         });
     }
+
+    /// The hands hold other items than before (#1908): what the fighter did with the old ones
+    /// ends, as `sim_fight::Fighter::equip` means it to. Called where the equipment is
+    /// committed; a fighter at rest, and so every player outside the fresh rules, stays as it
+    /// is.
+    pub(crate) fn fight_rearmed(&mut self) {
+        self.fight.fighter.equip();
+    }
 }
 
 impl ZoneSimulation {
@@ -610,7 +621,7 @@ impl ZoneSimulation {
             return None;
         };
         let player = self.players.get(&player_id)?;
-        let kit = kit_of(rules, player)?;
+        let kit = kit_of(rules, player);
         #[allow(clippy::cast_precision_loss)]
         let half = self.world.body(body_id(unit))?.half_extents().y as f32;
         let feet = [centre[0], centre[1] - half, centre[2]];
@@ -629,15 +640,15 @@ impl ZoneSimulation {
     pub(crate) fn fight_acting(&self, player_id: PlayerId) -> Option<bool> {
         let rules = self.content.fight_rules()?;
         let player = self.players.get(&player_id)?;
-        let committed =
-            kit_of(rules, player).is_some_and(|kit| player.fight.fighter.committed(&kit.kit));
+        let committed = player.fight.fighter.committed(&kit_of(rules, player).kit);
         Some(committed || player.roll.rolling().is_some())
     }
 
     /// Takes one fighting input in for the fighter's coming tick: the input becomes the presses
     /// [`Self::advance_fight`] hands its fighter, a placed slot's with the ground `aim` meets.
     /// (Where the fighter looks was set as the command arrived.) Outside the fresh rules it is
-    /// refused.
+    /// refused, and so is a press of hands that hold nothing to fight with (#1908): empty
+    /// hands, or an item whose moves do not exist yet, begin no move and borrow none.
     pub(crate) fn fight_input(&mut self, player_id: PlayerId, input: FightInput, aim: FightAim) {
         let Some(rules) = self.content.fight_rules() else {
             return self.fight_refuse(player_id, ErrorCode::NotReady);
@@ -648,9 +659,10 @@ impl ZoneSimulation {
         if !player.is_alive() {
             return self.fight_refuse(player_id, ErrorCode::YouAreDead);
         }
-        let Some(kit) = kit_of(rules, player) else {
-            return;
-        };
+        let kit = kit_of(rules, player);
+        if kit.arms.weapon.is_none() && input.begins() {
+            return self.fight_refuse(player_id, ErrorCode::NoFightWeapon);
+        }
         let placed = |slot: u8| {
             kit.kit
                 .slots
@@ -681,50 +693,12 @@ impl ZoneSimulation {
                 presses.push(Press::SlotUp { slot, ground });
             }
             FightInput::Ability(slot) => presses.push(Press::SlotDown(slot)),
-            FightInput::Equip(weapon) => {
-                if rules.kit(weapon, None).is_none() {
-                    return self.fight_refuse(player_id, ErrorCode::NotReady);
-                }
-                self.fight_equip(player_id, weapon);
-            }
         }
         self.fight_frames
             .entry(player_id)
             .or_default()
             .presses
             .extend(presses);
-    }
-
-    /// `player_id` takes fight weapon `weapon` in hand: what it did with the old one ends.
-    fn fight_equip(&mut self, player_id: PlayerId, weapon: u8) {
-        if let Some(player) = self.players.get_mut(&player_id) {
-            player.fight.weapon = Some(weapon);
-            player.fight.fighter.equip();
-        }
-        if let Some(frame) = self.fight_frames.get_mut(&player_id) {
-            frame.presses.clear();
-            frame.swept.clear();
-        }
-    }
-
-    /// Gives `player_id` the fight weapon `name` (one of [`FightRules::weapons`]), as
-    /// [`FightInput::Equip`] does: a host's set-up of a fight that names its weapon.
-    ///
-    /// # Errors
-    /// Outside the fresh rules, for a player not in the zone, or for a name no weapon has.
-    pub fn set_fight_weapon(&mut self, player_id: PlayerId, name: &str) -> Result<(), ZoneError> {
-        let rules = self
-            .content
-            .fight_rules()
-            .ok_or_else(|| ZoneError::new("the zone does not play by the fresh fighting rules"))?;
-        let weapon = rules
-            .weapon_index(name)
-            .ok_or_else(|| ZoneError::new("no fight weapon has that name"))?;
-        if !self.players.contains_key(&player_id) {
-            return Err(ZoneError::new("unknown player"));
-        }
-        self.fight_equip(player_id, weapon);
-        Ok(())
     }
 
     /// Where placed slot `slot` would land along `aim` now, and whether the zone allows it there:
@@ -809,9 +783,7 @@ impl ZoneSimulation {
         let Some(player) = self.players.get_mut(&player_id) else {
             return Ok(());
         };
-        let Some(kit) = kit_of(rules, player) else {
-            return Ok(());
-        };
+        let kit = kit_of(rules, player);
         // Death, a stun or a stagger ends what the fighter did, once.
         let alive = player.is_alive();
         let stunned = crate::aura::has_kind(&player.auras, AuraKind::Stun) || held;
@@ -1049,9 +1021,7 @@ impl ZoneSimulation {
         let Some(player) = self.players.get_mut(&attacker) else {
             return;
         };
-        let Some(kit) = kit_of(rules, player) else {
-            return;
-        };
+        let kit = kit_of(rules, player);
         let percent = player.fight.fighter.landed(&kit.kit, token);
         if let Some(choice) = player.class
             && percent > 0
@@ -1692,7 +1662,7 @@ impl ZoneSimulation {
     pub fn fight_view(&self, player_id: PlayerId) -> Option<FightView> {
         let rules = self.content.fight_rules()?;
         let player = self.players.get(&player_id)?;
-        let kit = kit_of(rules, player)?;
+        let kit = kit_of(rules, player);
         let fighter = &player.fight.fighter;
         let max = player
             .class
@@ -1731,7 +1701,7 @@ impl ZoneSimulation {
             .map(|(tier, one)| (one.hold, kit.ability(MoveRef::Charged(tier as u8))))
             .collect();
         Some(FightView {
-            weapon: weapon_of(rules, player),
+            arms: kit.arms,
             ranged: kit.kit.weapon.ranged,
             chain: if fighter.chain_window > 0 {
                 fighter.chain
@@ -1754,7 +1724,7 @@ impl ZoneSimulation {
     pub fn fight_tell(&self, player_id: PlayerId) -> Option<FightTell> {
         let rules = self.content.fight_rules()?;
         let player = self.players.get(&player_id)?;
-        let kit = kit_of(rules, player)?;
+        let kit = kit_of(rules, player);
         let fighter = &player.fight.fighter;
         let carried = self
             .forced
@@ -1762,7 +1732,7 @@ impl ZoneSimulation {
             .is_some_and(|forced| forced.moving.is_some());
         let grounded = !fighter.body.air;
         Some(FightTell {
-            weapon: weapon_of(rules, player),
+            arms: kit.arms,
             class: kit.class,
             doing: fighter.act.as_ref().map(|act| (act.mv, act.tick)),
             committed: fighter.committed(&kit.kit),
@@ -1810,12 +1780,12 @@ impl ZoneSimulation {
     pub fn fight_skeleton(&self, player_id: PlayerId) -> Option<FightSkeleton> {
         let rules = self.content.fight_rules()?;
         let player = self.players.get(&player_id)?;
-        let kit = kit_of(rules, player)?;
+        let kit = kit_of(rules, player);
         let stand = self.fight_stand(player_id)?;
         let parts = player.fight.fighter.parts(&kit.kit, &stand);
         let frame = self.fight_frames.get(&player_id);
         Some(FightSkeleton {
-            weapon: weapon_of(rules, player),
+            arms: kit.arms,
             parts: parts_in_units(&parts),
             swept: frame.map(|frame| frame.swept.clone()).unwrap_or_default(),
             swept_lines: frame.map_or(1, |frame| frame.swept_lines.max(1)),
@@ -1848,7 +1818,7 @@ impl ZoneSimulation {
         toward: [f32; 3],
     ) -> Option<FightAim> {
         let rules = self.content.fight_rules()?;
-        let kit = kit_of(rules, self.players.get(&player_id)?)?;
+        let kit = kit_of(rules, self.players.get(&player_id)?);
         let from = self.launch_point(EntityRef::Player(player_id)).ok()?;
         let look = sub(toward, eye);
         let span = length(look);
@@ -1887,7 +1857,7 @@ impl ZoneSimulation {
     ) -> Option<FightAimPreview> {
         let rules = self.content.fight_rules()?;
         let player = self.players.get(&player_id)?;
-        let kit = kit_of(rules, player)?;
+        let kit = kit_of(rules, player);
         let source = EntityRef::Player(player_id);
         let fighter = &player.fight.fighter;
         let (named, placed) = match input {
@@ -1913,7 +1883,7 @@ impl ZoneSimulation {
                 },
                 kit.kit.slots.get(usize::from(slot))?.placed,
             ),
-            FightInput::BasicUp | FightInput::Cancel | FightInput::Equip(_) => return None,
+            FightInput::BasicUp | FightInput::Cancel => return None,
         };
         let help = kit.kit.mv(named)?.aim;
         let ability = crate::ability_by_id(kit.ability(named)?)?;

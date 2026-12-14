@@ -606,6 +606,14 @@ async fn the_world_saved_before_the_fighters_skeleton_upgrades() {
     upgrades_saved_world("greyhaven-c159ec").await;
 }
 
+/// Before the equipped fight weapon (#1908) a fighter not at rest carried the fight weapon it
+/// had taken in hand: a world upgrades with that weapon read past, since a fighter holds what
+/// its equipped items say.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_world_saved_before_the_equipped_fight_weapon_upgrades() {
+    upgrades_saved_world("greyhaven-00c942").await;
+}
+
 fn stored_character_bytes(url: &str) -> Vec<u8> {
     mmorpg_postgres::connect(url)
         .unwrap()

@@ -74,13 +74,24 @@ pub struct Weapon {
     pub range: f32,
     /// Whether its chain looses abilities instead of striking with the weapon.
     pub ranged: bool,
-    /// The basic chain; the last is its finisher.
-    pub chain: [Move; 3],
+    /// The basic chain: three moves, the last its finisher; none in empty hands
+    /// ([`Rules::unarmed_kit`]).
+    pub chain: Vec<Move>,
     pub running: Option<Move>,
     pub backing: Option<Move>,
     pub airborne: Option<Move>,
     /// The charged move's tiers, shortest hold first.
     pub charged: Vec<Move>,
+}
+
+impl Weapon {
+    /// Whether a shield may be carried beside it: a weapon that strikes, held in one hand with
+    /// the other free.
+    #[must_use]
+    pub fn takes_shield(&self) -> bool {
+        let gear = &self.gear;
+        !self.chain.is_empty() && !self.ranged && !gear.dual && !gear.two_handed
+    }
 }
 
 /// One class slot as a kit plays it.
@@ -217,6 +228,8 @@ pub struct Rules {
 
 /// The data's format this crate reads.
 const VERSION: u32 = 1;
+/// The stance of empty hands, among `motions.json`'s stances.
+const UNARMED: &str = "unarmed";
 
 fn parse<'a, T: serde::Deserialize<'a>>(what: &str, text: &'a str) -> Result<T, String> {
     serde_json::from_str(text).map_err(|error| format!("{what}: {error}"))
@@ -366,8 +379,13 @@ impl Rules {
         let mut arms = arms.clone();
         arms.gear.shield = shield;
         // A weapon may change its class's slots: one without a shield bashes with what it has.
+        // A change marked `without_shield` holds only while no shield is on the off arm.
         let slot = |index: usize| {
-            let change = changes.get(index).cloned().unwrap_or_default();
+            let change = changes
+                .get(index)
+                .filter(|change| !(change.without_shield && shield))
+                .cloned()
+                .unwrap_or_default();
             self.compile_slot(&slots[index].changed(&change))
                 .map_err(|error| format!("{weapon} with {class}, slot {index}: {error}"))
         };
@@ -408,6 +426,41 @@ impl Rules {
         };
         measure(&mut kit);
         Ok(kit)
+    }
+
+    /// The kit of a fighter whose hands hold nothing it can fight with: its body in the stance
+    /// written as `unarmed` (standing straight without one), and no move. A basic, heavy or
+    /// slot press begins nothing; it still rolls, jumps, flinches and falls.
+    #[must_use]
+    pub fn unarmed_kit(&self) -> Kit {
+        Kit {
+            weapon_name: String::new(),
+            class_name: String::new(),
+            stance: self.stances.get(UNARMED).copied().unwrap_or(STRAIGHT),
+            weapon: Weapon {
+                gear: Gear {
+                    kind: GearKind::None,
+                    length: 0.0,
+                    thick: 0.0,
+                    butt: 0.0,
+                    dual: false,
+                    two_handed: false,
+                    off_grip: 0.0,
+                    shield: false,
+                },
+                // It still looks where it aims, as far as the aim help does.
+                range: self.tuning.aim_range,
+                ranged: false,
+                chain: Vec::new(),
+                running: None,
+                backing: None,
+                airborne: None,
+                charged: Vec::new(),
+            },
+            slots: Vec::new(),
+            tuning: self.tuning,
+            reach: 0.0,
+        }
     }
 
     /// The weapons and the classes written, by name.
@@ -473,6 +526,7 @@ impl Rules {
                 kind: match gear.kind {
                     source::GearKind::Blade => GearKind::Blade,
                     source::GearKind::Axe => GearKind::Axe,
+                    source::GearKind::Mace => GearKind::Mace,
                     source::GearKind::Staff => GearKind::Staff,
                     source::GearKind::Wand => GearKind::Wand,
                     source::GearKind::Bow => GearKind::Bow,
@@ -487,7 +541,7 @@ impl Rules {
             },
             range: centimetres(source.range_cm),
             ranged: first.ability.is_some(),
-            chain: [basic(first)?, basic(second)?, basic(third)?],
+            chain: vec![basic(first)?, basic(second)?, basic(third)?],
             running: source.running.as_ref().map(basic).transpose()?,
             backing: source.backing.as_ref().map(basic).transpose()?,
             airborne: source.airborne.as_ref().map(basic).transpose()?,

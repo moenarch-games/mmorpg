@@ -235,6 +235,18 @@ impl PlayerState {
             // Health follows a changed maximum (#1370): a loan taken back (#1019) lowers it as
             // taking the item off would, so the state stays restorable.
             let old_max = self.max_health();
+            // A fresh fighter fights with what its hands hold (#1908): with other items in
+            // them, what it did with the old ones ends.
+            let held = |equipment: &crate::Equipment| {
+                [
+                    crate::EquipmentSlot::MainHand,
+                    crate::EquipmentSlot::OffHand,
+                ]
+                .map(|slot| equipment.item(slot))
+            };
+            if held(&hands) != held(&self.equipment) {
+                self.fight_rearmed();
+            }
             *self.equipment = hands;
             if self.health > 0 {
                 self.health =
@@ -1117,11 +1129,6 @@ impl ZoneSimulation {
             ZoneCommand::Fight { input, aim } => {
                 if !input.is_valid() {
                     return Err(ZoneError::new("a fight names an ability slot of the kit"));
-                }
-                if let (crate::FightInput::Equip(weapon), Some(rules)) = (input, fresh)
-                    && rules.kit(weapon, None).is_none()
-                {
-                    return Err(ZoneError::new("a fight names a weapon of the rules"));
                 }
                 // The aim is where the fighter looks from this command on, as a movement
                 // command's facing is; the press itself waits for the fighter's tick.

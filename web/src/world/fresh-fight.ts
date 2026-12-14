@@ -7,8 +7,11 @@ import type { FightView, SandboxHost } from "./sandbox";
 /** The four class slots' default keys (Atlas 5.2.i1896-11) and the labels the bar shows for them. */
 const SLOT_KEYS = ["KeyR", "KeyF", "KeyE", "KeyQ"] as const;
 const SLOT_LABELS = ["R", "F", "E", "Q"] as const;
-/** The number keys take a fight weapon in hand, in `fightWeapons()` order, as the demo's do. */
-const WEAPON_KEY = /^Digit([1-9])$/;
+/**
+ * The number keys arm the fighter with a shortcut kit (#1908), in the demo's order: 1–9 the first nine, 0 the tenth.
+ * A fighter fights with what it has equipped, so a key equips the kit's items and the fight starts again.
+ */
+const KIT_KEY = /^Digit([0-9])$/;
 const TICK_HZ = 60;
 /** The wire codes `LocalZone.fightAim` takes (`mmorpg_core::FightInput::code`): the basic attack, the charge, a slot's use. */
 const AIM_CODE = { basic: 0, hold: 1, slot: 4 };
@@ -46,8 +49,11 @@ export type FreshFightDeps = {
   roll(): void;
   /** Whether a window, the game menu or Settings holds the keys. */
   blocked(): boolean;
-  /** The fight weapons in index order (`fightWeapons()`). */
+  /** The fight weapons in index order (`fightWeapons()`): the bar names the one the equipped items give. */
   weapons(): readonly FightWeapon[];
+  /** How many shortcut kits the sandbox offers (`sandboxFightItems().kits`), and arming the fighter with one. */
+  kits(): number;
+  arm(kit: number): void;
 };
 
 function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -63,8 +69,12 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
  * attack pressed and let go (held, the zone keeps chaining), right mouse down and up the charge held and released (a
  * press also calls a held ring off), Shift asks for a roll and Space, through the ordinary jump, for a jump. R, F, E, Q
  * are the four class slots: a placed slot's key holds its ring while down and casts on release, any other slot is used
- * on the press. The number keys take a fight weapon in hand. No enemy is selected: every input carries where the
- * centred reticle points, as the zone's own aim rule reads it, and the zone resolves what the move reaches.
+ * on the press. No enemy is selected: every input carries where the centred reticle points, as the zone's own aim rule
+ * reads it, and the zone resolves what the move reaches.
+ *
+ * The weapon is no input (#1908): a fighter fights with what it has equipped. The number keys are sandbox shortcuts that
+ * equip a kit's items for the fight (`arm`), which starts it again; hands without a fight weapon begin no move, and the
+ * zone says so.
  *
  * The page owns nothing but the input and what it draws: the bar, the charge, the weapon in hand, the reticle's pick
  * and the ring are read from the zone each frame.
@@ -145,11 +155,6 @@ export class FreshFight {
     this.#paint(view);
   }
 
-  /** Takes fight weapon `weapon` (its index among `fightWeapons()`) in hand: the sandbox panel's picker and the number keys. */
-  equip(weapon: number): void {
-    if (this.#view !== null && weapon >= 0 && weapon < this.#deps.weapons().length) { this.#send({ equip: weapon }); }
-  }
-
   /** Whether the fight's keys and buttons are this fighter's to press: a living fighter, and no window over the world. */
   #fighting(): boolean {
     return this.#view !== null && !this.#deps.blocked() && !(this.#projection?.viewer.dead ?? false);
@@ -208,15 +213,17 @@ export class FreshFight {
     if (!this.#fighting() || this.#typing(event) || event.ctrlKey || event.altKey || event.metaKey) { return; }
     const slot = SLOT_KEYS.indexOf(event.code as typeof SLOT_KEYS[number]);
     const roll = event.code === "ShiftLeft" || event.code === "ShiftRight";
-    const weapon = Number(WEAPON_KEY.exec(event.code)?.[1] ?? 0) - 1;
-    if (slot < 0 && !roll && !(weapon >= 0 && weapon < this.#deps.weapons().length)) { return; }
+    const digit = KIT_KEY.exec(event.code)?.[1];
+    // 1–9 are the first nine kits, 0 the tenth.
+    const kit = digit === undefined ? -1 : (Number(digit) + 9) % 10;
+    if (slot < 0 && !roll && !(kit >= 0 && kit < this.#deps.kits())) { return; }
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.repeat) { return; }
     if (roll) {
       this.#deps.roll();
     } else if (slot < 0) {
-      this.equip(weapon);
+      this.#deps.arm(kit);
     } else if (this.#view?.slots[slot]?.placed) {
       this.#placing = slot;
       this.#send({ place: slot });
@@ -256,10 +263,14 @@ export class FreshFight {
   #paint(view: FightView): void {
     const open = view.opening > 0;
     const [bar] = view.bar;
-    this.#note.textContent = view.slots.length === 0 ? "This class has no kit under the new rules yet: its weapon's moves work." : "";
-    const weapons = this.#deps.weapons();
-    const name = weapons[view.weapon]?.name ?? "";
-    this.#weapon.textContent = name ? `${name.charAt(0).toUpperCase()}${name.slice(1)} · 1–${weapons.length} change weapon` : "";
+    // Hands without a fight weapon (empty, or an item whose moves do not exist yet) begin no move (#1908).
+    const armed = view.weapon !== null;
+    this.#note.textContent = !armed ? "You hold nothing you can fight with. Equip a weapon that has moves."
+      : view.slots.length === 0 ? "This class has no kit under the new rules yet: its weapon's moves work." : "";
+    const name = armed ? this.#deps.weapons()[view.weapon!]?.name ?? "" : "";
+    const keys = this.#deps.kits() > 0 ? " · 1–9, 0 equip a weapon" : "";
+    this.#weapon.textContent = !armed ? `No fight weapon${keys}`
+      : name ? `${name.charAt(0).toUpperCase()}${name.slice(1)}${view.shield ? " and shield" : ""}${keys}` : "";
     this.#slots.forEach((element, index) => {
       const slot = view.slots[index];
       element.hidden = slot === undefined;

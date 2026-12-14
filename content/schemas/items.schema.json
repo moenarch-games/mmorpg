@@ -22,6 +22,14 @@
       "additionalProperties": false,
       "description": "A bag item without `slot` or `weapon`; a main-hand weapon with a `weapon` family; other gear\nwith a `slot`.",
       "properties": {
+        "fight": {
+          "default": null,
+          "description": "The fight weapon a weapon is under the fresh fighting rules (#1908): a file of\n`content/fight/weapons/` by name. A weapon without one has no moves there yet.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "format": "uint32",
           "minimum": 0,
@@ -37,6 +45,16 @@
             "string",
             "null"
           ]
+        },
+        "pair": {
+          "default": false,
+          "description": "A weapon in each hand as one item (#1908): it takes both hands.",
+          "type": "boolean"
+        },
+        "shield": {
+          "default": false,
+          "description": "An off-hand item that is a shield (#1908).",
+          "type": "boolean"
         },
         "slot": {
           "anyOf": [

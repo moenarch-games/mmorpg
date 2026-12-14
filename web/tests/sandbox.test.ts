@@ -5,7 +5,7 @@ import {
   botOverrides, describeOpponent, describePartner, describeSkill, MAX_OPPONENTS, sandboxBotCommands, sandboxHost, withOpponent,
   withoutOpponent, type SandboxFight, type SandboxTemplate,
 } from "../src/world/sandbox";
-import { fightToSet } from "../src/world/sandbox-panel";
+import { fightToSet, withHand, withKit } from "../src/world/sandbox-panel";
 
 const boar = (count: number) => ({ template: 7, level: 3, count, distance: 800, bearing: -20 });
 
@@ -57,29 +57,45 @@ describe("combat sandbox fights (#1783)", () => {
 });
 
 describe("sandbox bots under the fresh rules (#1906)", () => {
-  test("a partner's fight weapon and skill are described, and only a fresh fight keeps its bots", () => {
+  test("a partner's items and skill are described, the fight keeps its fighters' items, and only a fresh fight keeps its bots", () => {
     const partner = {
-      className: "ranger", level: 6, gear: "standard" as const, weapon: "bow", skill: "expert", behaviour: "spar" as const,
+      className: "ranger", level: 6, gear: "standard" as const, mainHand: 63, offHand: 0, skill: "expert", behaviour: "spar" as const,
       distance: 800, bearing: 0,
     };
-    expect(describePartner(partner)).toBe("sparring Ranger 6 (standard) at 8 m, ahead, fighting with the bow as an expert");
+    const items = new Map([[63, "Worn Shortbow"], [66, "Worn Buckler"]]);
+    expect(describePartner(partner, items))
+      .toBe("sparring Ranger 6 (standard, holding Worn Shortbow with nothing in the off hand) at 8 m, ahead, fighting as an expert");
+    expect(describePartner({ ...partner, mainHand: undefined, offHand: 66, skill: undefined }, items))
+      .toBe("sparring Ranger 6 (standard, with Worn Buckler) at 8 m, ahead");
     expect(describeSkill("novice")).toBe("a novice");
     expect(describeSkill({ reactMs: 300, aimTenths: 40, dodgePercent: 50, thinkMs: 200, witsPercent: 70 })).toBe("a custom bot");
-    const fresh: SandboxFight = { opponents: [], partner, fresh: true, weapon: "sword", bot: "average" };
-    // The weapon in hand wins over the one the fight named; the bots stay.
-    expect(fightToSet(fresh, "staff")).toEqual({ ...fresh, weapon: "staff" });
-    expect(fightToSet(fresh, undefined)).toEqual(fresh);
-    // A fight by the earlier rules names no fight weapon and has no bots.
-    const { weapon: _weapon, skill: _skill, ...plain } = partner;
-    expect(fightToSet({ ...fresh, fresh: false }, "staff")).toEqual({ opponents: [], partner: plain, fresh: false });
+    const fresh: SandboxFight = { opponents: [], partner, fresh: true, mainHand: 62, offHand: 66, bot: "average" };
+    // A fresh fight is set as it is: its items and its bots stay.
+    expect(fightToSet(fresh)).toEqual(fresh);
+    // A fight by the earlier rules keeps the items in its fighters' hands and has no bots.
+    const { skill: _skill, ...plain } = partner;
+    expect(fightToSet({ ...fresh, fresh: false })).toEqual({ opponents: [], partner: plain, fresh: false, mainHand: 62, offHand: 66 });
   });
 
-  test("the player's movement and fighting are dropped while a bot plays the trainee, and taking a weapon is not", () => {
+  test("the picker sets the items in the trainee's hands: a kit, one hand, or what it entered with (#1908)", () => {
+    const fight: SandboxFight = { opponents: [], partner: null, fresh: true };
+    // A kit names both hands: its weapon, and its shield or an empty off hand.
+    expect(withKit(fight, { mainHand: 62, offHand: 66 })).toEqual({ ...fight, mainHand: 62, offHand: 66 });
+    expect(withKit({ ...fight, mainHand: 62, offHand: 66 }, { mainHand: 64, offHand: 0 })).toEqual({ ...fight, mainHand: 64, offHand: 0 });
+    // One hand at a time; "" gives back what the trainee entered with.
+    expect(withHand(fight, "mainHand", "64")).toEqual({ ...fight, mainHand: 64 });
+    expect(withHand({ ...fight, mainHand: 64 }, "offHand", "0")).toEqual({ ...fight, mainHand: 64, offHand: 0 });
+    expect(withHand({ ...fight, mainHand: 64, offHand: 66 }, "mainHand", "")).toEqual({ ...fight, offHand: 66 });
+    // A weapon that takes both hands lets a named shield go; an empty off hand stays named.
+    expect(withHand({ ...fight, mainHand: 62, offHand: 66 }, "mainHand", "68", [68, 69])).toEqual({ ...fight, mainHand: 68 });
+    expect(withHand({ ...fight, mainHand: 62, offHand: 0 }, "mainHand", "68", [68, 69])).toEqual({ ...fight, mainHand: 68, offHand: 0 });
+  });
+
+  test("the player's movement and fighting are dropped while a bot plays the trainee", () => {
     const playing = { sandboxBotPlays: () => true };
     expect(botOverrides(playing, { kind: "move" })).toBe(true);
-    expect(botOverrides(playing, { kind: "fight", input: "basic" })).toBe(true);
-    expect(botOverrides(playing, { kind: "fight", input: { ability: 1 } })).toBe(true);
-    expect(botOverrides(playing, { kind: "fight", input: { equip: 2 } })).toBe(false);
+    expect(botOverrides(playing, { kind: "fight" })).toBe(true);
+    expect(botOverrides(playing, { kind: "roll" })).toBe(true);
     expect(botOverrides(playing, { kind: "training" })).toBe(false);
     expect(botOverrides({ sandboxBotPlays: () => false }, { kind: "move" })).toBe(false);
     expect(botOverrides(null, { kind: "move" })).toBe(false);
@@ -96,14 +112,16 @@ describe("sandbox bots under the fresh rules (#1906)", () => {
       const player = zone.scenarioPlayer!;
       expect(zone.sandboxBotPlays()).toBe(false);
       expect(sandboxBotCommands(zone)).toEqual([]);
+      // The trainee keeps its starter sword and buckler; the partner holds the pair of Worn Hand Axes (item 69).
       host.setFight({
-        opponents: [], fresh: true, weapon: "sword", bot: "expert",
-        partner: { className: "warden", level: 6, gear: "standard", weapon: "axes", skill: "novice", behaviour: "spar", distance: 800, bearing: 0 },
+        opponents: [], fresh: true, bot: "expert",
+        partner: { className: "warden", level: 6, gear: "standard", mainHand: 69, skill: "novice", behaviour: "spar", distance: 800, bearing: 0 },
       });
       expect(zone.sandboxBotPlays()).toBe(true);
       const partner = host.state().partner!;
       const weapons = wasm.fightWeapons().weapons.map((weapon) => weapon.name);
-      expect(weapons[host.fightView(partner)!.weapon]).toBe("axes");
+      expect(weapons[host.fightView(partner)!.weapon!]).toBe("axes");
+      expect(weapons[host.fightView(player)!.weapon!]).toBe("sword");
       let sequence = decodeSnapshot(zone.projection(player)).acknowledgedSequence;
       const health = () => {
         const view = decodeSnapshot(zone.projection(player));

@@ -575,7 +575,8 @@ impl Scenario {
                     }],
                     partner: None,
                     fresh: false,
-                    weapon: None,
+                    main_hand: None,
+                    off_hand: None,
                     bot: None,
                 })
             }
@@ -586,14 +587,15 @@ impl Scenario {
                     level: 6,
                     gear: "standard".to_owned(),
                     main_hand: None,
-                    weapon: None,
+                    off_hand: None,
                     skill: None,
                     behaviour: Behaviour::Spar,
                     distance: 500,
                     bearing: 0,
                 }),
                 fresh: false,
-                weapon: None,
+                main_hand: None,
+                off_hand: None,
                 bot: None,
             }),
             // Wolves ahead, bandits to the right, a brute to the left: the fresh rules' first fight.
@@ -619,10 +621,10 @@ impl Scenario {
                     ],
                     partner: None,
                     fresh: true,
-                    // The Warden's sword and the Ranger's bow are their main hands'; the
-                    // Arcanist's staff would be the long melee staff, so its fight names the
-                    // wand (#1904).
-                    weapon: (self == Self::FreshArcanist).then(|| "wand".to_owned()),
+                    // Each fights with what its class starts with (#1908): the Warden's sword
+                    // and buckler, the Ranger's bow, the Arcanist's wand.
+                    main_hand: None,
+                    off_hand: None,
                     bot: None,
                 })
             }

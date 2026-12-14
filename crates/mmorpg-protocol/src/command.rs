@@ -82,9 +82,9 @@ const TRAINING_TAG: u8 = 47;
 const RESET_CHARACTER_TAG: u8 = 48;
 /// A fighting input under the fresh rules (#1896, #1904): version, tag, input code (`u8`:
 /// 0 basic pressed, 1 charge pressed, 2 charge released, 3 cancel, 4 + the slot for a class
-/// slot's use, 8 basic let go, 9 + the slot for a placed slot's press, 16 + the weapon for a
-/// fight weapon taken in hand; 13–15 are no input), aim yaw (`u16`) and aim pitch (`i16`, yaw
-/// units above the horizon, within [`mmorpg_core::MAX_AIM_PITCH`]).
+/// slot's use, 8 basic let go, 9 + the slot for a placed slot's press; 13 and up are no input:
+/// the weapon is the equipped items', #1908), aim yaw (`u16`) and aim pitch (`i16`, yaw units
+/// above the horizon, within [`mmorpg_core::MAX_AIM_PITCH`]).
 const FIGHT_TAG: u8 = 49;
 const FIGHT_COMMAND_BYTES: usize = 7;
 /// Version, tag, ability (u32), retired (0 key up, 1 retired).
@@ -1090,10 +1090,6 @@ pub(crate) mod tests {
                     yaw: 40_000,
                     pitch: -2_000,
                 },
-            },
-            ZoneCommand::Fight {
-                input: mmorpg_core::FightInput::Equip(6),
-                aim: mmorpg_core::FightAim { yaw: 0, pitch: 0 },
             },
             ZoneCommand::MoveItem {
                 source: 0,

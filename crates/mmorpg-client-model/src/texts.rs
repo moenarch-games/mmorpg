@@ -196,6 +196,10 @@ pub fn refusal_text(code: ErrorCode, resource: Option<ResourceKind>) -> String {
             "You have bought as many of that as the vendor sells you for now. Come back once it \
              restocks."
         }
+        // The fresh fighting rules (#1908): the equipped items alone give a fighter its moves.
+        ErrorCode::NoFightWeapon => {
+            "You hold nothing you can fight with. Equip a weapon that has moves."
+        }
     };
     text.into()
 }

@@ -1588,6 +1588,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
@@ -1625,6 +1626,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
@@ -2219,6 +2221,7 @@ pub(crate) fn decode_canonical_in(
     let vendor_sales_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
@@ -2231,6 +2234,7 @@ pub(crate) fn decode_canonical_in(
     let reactions_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
@@ -2241,6 +2245,7 @@ pub(crate) fn decode_canonical_in(
     let tails_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
@@ -2250,6 +2255,7 @@ pub(crate) fn decode_canonical_in(
     let footings_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
             | crate::upgrade::Layout::PreWinded
@@ -2258,12 +2264,15 @@ pub(crate) fn decode_canonical_in(
     let winded_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
     );
-    // Fighters (#1904) close a current snapshot; the release before it closed with the pacing
-    // of its first fresh rules (#1896), which no fighter plays by any more.
-    let fights_written = layout == crate::upgrade::Layout::Current;
+    // Fighters (#1904) close the snapshots since them, until #1908 each with the fight weapon
+    // it had taken in hand; the release before them closed with the pacing of its first fresh
+    // rules (#1896), which no fighter plays by any more.
+    let weapon_written = layout == crate::upgrade::Layout::PreEquippedWeapon;
+    let fights_written = weapon_written || layout == crate::upgrade::Layout::Current;
     let pacing_written = layout == crate::upgrade::Layout::PreSkeleton;
     // The header names the release that wrote the bytes; the body reads as its shape.
     let layout = layout.decodes_as();
@@ -2345,7 +2354,13 @@ pub(crate) fn decode_canonical_in(
         decode_winded(payload, &mut offset, &mut creatures)?;
     }
     if fights_written {
-        decode_fights(payload, &mut offset, &mut players, &mut projectiles)?;
+        decode_fights(
+            payload,
+            &mut offset,
+            &mut players,
+            &mut projectiles,
+            weapon_written,
+        )?;
     }
     if pacing_written {
         skip_fight_pacing(payload, &mut offset, &players)?;
@@ -4281,7 +4296,6 @@ pub(crate) mod tests {
                                     yaw: 0x1234,
                                     pitch: -1_200,
                                 }),
-                                weapon: Some(5),
                             }
                         },
                         repairing: Some(mmorpg_core::PieceId::new(3)),
@@ -5166,6 +5180,65 @@ pub(crate) mod tests {
         let unknown = encoded.len() - 15;
         encoded[unknown..unknown + 4].copy_from_slice(&u32::MAX.to_be_bytes());
         assert!(crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).is_err());
+    }
+
+    /// The release before the equipped fight weapon (#1908) wrote, after where a fighter
+    /// looks, the fight weapon it had taken in hand: its worlds read as this one's with that
+    /// weapon read past, and a fighter that was not at rest only for it stands at rest.
+    #[test]
+    fn the_layout_before_the_equipped_weapon_reads_past_a_fighters_weapon() {
+        let snapshot = snapshot();
+        let fighters = snapshot
+            .players
+            .iter()
+            .filter(|player| !player.combat.fight.is_quiet())
+            .count();
+        assert_eq!(fighters, 1);
+        let mut rested = snapshot.clone();
+        without_fights(&mut rested);
+        // The fighters close the snapshot: where a snapshot without any writes its two empty
+        // counts, this one writes its count, then the fighter's player (`u32`) and look
+        // (five bytes), after which the earlier release wrote the weapon.
+        let closing = encode_canonical_snapshot(&rested).unwrap().len() - 4;
+        assert_eq!(
+            encode_canonical_snapshot(&rested).unwrap()[..closing],
+            encode_canonical_snapshot(&snapshot).unwrap()[..closing]
+        );
+        let weapon_at = closing + 2 + 4 + 5;
+        let previous = crate::upgrade::Layout::PreEquippedWeapon.protocol_id();
+        let earlier = |weapon: u8| {
+            let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+            encoded.insert(weapon_at, weapon);
+            encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
+            encoded
+        };
+        for weapon in [5, u8::MAX] {
+            let encoded = earlier(weapon);
+            assert!(decode_canonical_snapshot(&encoded).is_err());
+            assert_eq!(
+                crate::upgrade::decode_upgradable_canonical_snapshot(&encoded).unwrap(),
+                snapshot
+            );
+        }
+        // A fighter whose only state was the weapon it had taken in hand is at rest now. Its
+        // bytes: a fighter with one tick of chain window as this release writes it, that tick
+        // (the first `u16` after the flags and the chain step) cleared, and the weapon put in.
+        let mut one = rested.players[0].clone();
+        one.combat.fight.fighter.chain_window = 1;
+        let mut fights = Vec::new();
+        encode_fights(&mut fights, std::slice::from_ref(&one), &[]).unwrap();
+        let window_at = 2 + 4 + 5 + 2;
+        assert_eq!(fights[window_at..window_at + 2], 1_u16.to_be_bytes());
+        fights[window_at + 1] = 0;
+        fights.insert(2 + 4 + 5, 3);
+        let mut armed = encode_canonical_snapshot(&rested).unwrap();
+        armed.truncate(closing);
+        armed.extend_from_slice(&fights);
+        armed[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
+        assert_eq!(
+            crate::upgrade::decode_upgradable_canonical_snapshot(&armed).unwrap(),
+            rested
+        );
     }
 
     /// A fighter is written whole, so a replay continues mid-move: every field survives, a

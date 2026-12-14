@@ -631,6 +631,10 @@ mod tests {
                 item(64, "Worn Mace", json!("mainHand"), stats(0, 0, 0, 0)),
                 item(65, "Worn Staff", json!("mainHand"), stats(0, 0, 0, 0)),
                 item(66, "Worn Buckler", json!("offHand"), stats(0, 0, 0, 0)),
+                // The starters and pairs of the equipped fight weapon (#1908).
+                item(67, "Worn Wand", json!("mainHand"), stats(0, 0, 0, 0)),
+                item(68, "Worn Daggers", json!("mainHand"), stats(0, 0, 0, 0)),
+                item(69, "Worn Hand Axes", json!("mainHand"), stats(0, 0, 0, 0)),
             ])
         );
         let quests = value["quests"].as_array().unwrap();

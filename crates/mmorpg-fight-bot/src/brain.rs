@@ -338,10 +338,11 @@ impl Bot {
         let ranged = weapon.ranged;
         let distance = flat(own.at, at);
         let gap = distance - enemy.radius;
-        let shooter = enemy
-            .tell
-            .and_then(|tell| mmorpg_core::fight_rules().kit(tell.weapon, tell.class))
-            .is_some_and(|kit| kit.kit.weapon.ranged);
+        // What the enemy holds is what its body shows (#1908): its tell names its hands.
+        let shooter = enemy.tell.is_some_and(|tell| {
+            let kit = mmorpg_core::fight_rules().kit(tell.arms, tell.class);
+            kit.kit.weapon.ranged
+        });
         let tell = own.tell;
         // A drawn shot is led over its flight.
         if tell.charge > 0
@@ -691,7 +692,7 @@ impl Bot {
 /// The blow `unit`'s fighter is beginning: when it lands and how far it reaches.
 fn fighter_threat(own: &Own, unit: &Unit, now: u64) -> Option<Threat> {
     let tell = unit.tell?;
-    let kit = mmorpg_core::fight_rules().kit(tell.weapon, tell.class)?;
+    let kit = mmorpg_core::fight_rules().kit(tell.arms, tell.class);
     let (named, tick) = tell.doing?;
     let mv = kit.kit.mv(named)?;
     let threat = |lands: u64, reach: f32, side: bool| Threat {

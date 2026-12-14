@@ -202,6 +202,9 @@ pub enum ErrorCode {
     /// The character bought as many of a per-player limited offer as one refill period allows
     /// (#1589): come back once it refills.
     PurchaseLimit,
+    /// Under the fresh fighting rules the fighter's hands hold nothing it can fight with
+    /// (#1908): empty hands, or an item whose moves do not exist yet. No move begins.
+    NoFightWeapon,
 }
 
 /// One feedback event addressed to a player.

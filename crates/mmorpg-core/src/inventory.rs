@@ -35,15 +35,38 @@ pub struct ItemTemplate {
     /// A main-hand weapon's melee family (#885), which times and shapes its basic strikes;
     /// `None` for everything else.
     pub weapon: Option<WeaponFamily>,
+    /// The fight weapon a main-hand weapon is under the fresh fighting rules (#1908), named by
+    /// the item data; `None` for a weapon whose moves do not exist yet and for everything else.
+    /// Those rules read only this, the earlier ones only `weapon`.
+    pub fight: Option<crate::FightWeapon>,
+    /// A weapon in each hand as one item (#1908): it takes both hands
+    /// ([`Self::takes_both_hands`]).
+    pub pair: bool,
+    /// An off-hand item that is a shield (#1908).
+    pub shield: bool,
     /// Attributes added while equipped; zero for plain bag items.
     pub stats: ItemStats,
 }
 
 impl ItemTemplate {
+    /// Whether the item fills both hands, so the off hand stays empty: a two-handed weapon
+    /// (#1073) or a pair (#1908).
+    #[must_use]
+    pub fn takes_both_hands(&self) -> bool {
+        self.weapon == Some(WeaponFamily::TwoHanded) || self.pair
+    }
+
     /// The rules every catalog item keeps: a nonzero ID and a name, room for at least one in a
-    /// stack, gear that stacks to one, stats only on gear, and a melee family only on a main-hand
-    /// weapon.
+    /// stack, gear that stacks to one, stats only on gear, a melee family only on a main-hand
+    /// weapon, a fight weapon and a pair only on such a weapon, and a shield only in the off
+    /// hand.
     pub fn check(&self) -> Result<(), &'static str> {
+        if (self.fight.is_some() || self.pair) && self.weapon.is_none() {
+            return Err("only a weapon names a fight weapon or is a pair");
+        }
+        if self.shield && self.slot != Some(EquipmentSlot::OffHand) {
+            return Err("a shield goes in the off hand");
+        }
         if self.id.get() == 0 {
             return Err("item ID 0 is reserved");
         }

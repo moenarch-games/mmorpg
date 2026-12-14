@@ -139,6 +139,16 @@ pub fn warm_zone(
         zone.add_player(u32::try_from(player)?)?;
     }
     zone.advance_tick()?;
+    // A fighter fights with what it has equipped (#1908): the pair of axes, one item in both
+    // hands, before its class's starter kit fills the empty slots.
+    let axes = mmorpg_core::sandbox::fight_kits()
+        .into_iter()
+        .find(|kit| kit.weapon.name() == WEAPON)
+        .ok_or("no item names the axes")?
+        .main_hand;
+    let mut hands = [None; mmorpg_core::EQUIPMENT_SLOTS];
+    hands[0] = Some(axes);
+    let hands = mmorpg_core::Equipment::from_slots(hands).map_err(|error| format!("{error:?}"))?;
     let mut state = zone.snapshot()?;
     for (index, player) in state.players.iter_mut().enumerate() {
         let [x, z] = spot(index)?;
@@ -146,6 +156,7 @@ pub fn warm_zone(
         let (x, z) = (x as f32, z as f32);
         player.position = [x, 90.0, z];
         player.facing = NORTH;
+        player.equipment = hands;
     }
     let mut zone = ZoneSimulation::from_snapshot(state, content)?;
     for player in 1..=fighters {
@@ -165,7 +176,13 @@ pub fn warm_zone(
         zone.advance_tick()?;
     }
     for player in 1..=fighters {
-        zone.set_fight_weapon(u32::try_from(player)?, WEAPON)?;
+        let held = zone
+            .fight_view(u32::try_from(player)?)
+            .and_then(|view| view.arms.weapon)
+            .map(mmorpg_core::FightWeapon::name);
+        if held != Some(WEAPON) {
+            return Err(format!("fighter {player} holds {held:?}, not the {WEAPON}").into());
+        }
     }
     Ok(zone)
 }

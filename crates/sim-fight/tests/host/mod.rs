@@ -11,9 +11,9 @@ use sim_fight::{
     Event, Facts, Fighter, Ground, Input, Kit, MoveRef, Press, Rules, SLOTS, Stand, Steer, V, dip,
 };
 
-/// The demo's seven kits: a weapon, the class whose slots it borrows, and whether it carries a
+/// The demo's ten kits: a weapon, the class whose slots it borrows, and whether it carries a
 /// shield.
-pub const KITS: [(&str, &str, bool); 7] = [
+pub const KITS: [(&str, &str, bool); 10] = [
     ("sword", "warden", true),
     ("bow", "ranger", false),
     ("staff", "warden", false),
@@ -21,7 +21,15 @@ pub const KITS: [(&str, &str, bool); 7] = [
     ("daggers", "warden", false),
     ("greatsword", "warden", false),
     ("axes", "warden", false),
+    ("sword", "warden", false),
+    ("dagger", "warden", false),
+    ("mace", "warden", false),
 ];
+
+/// A kit's name in the parity dump: its weapon, marked when it carries a shield.
+pub fn kit_label(weapon: &str, shield: bool) -> String {
+    format!("{weapon}{}", if shield { "+shield" } else { "" })
+}
 
 /// The rules from the repository's `content/fight/`.
 pub fn rules() -> Rules {

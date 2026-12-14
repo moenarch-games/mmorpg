@@ -73,8 +73,8 @@ mirror!(
 /// One fighting input under the fresh rules (#1896, #1904), `mmorpg_core::FightInput` as the
 /// page writes it: `"basic"` and `"basic-up"` (the basic attack pressed and let go), `"hold"`
 /// and `"release"` (the charge), `"cancel"`, `{ability: slot}` (a class slot used; a placed
-/// slot's release), `{place: slot}` (a placed slot pressed: its ring is held) and
-/// `{equip: weapon}` (the fight weapon of that index taken in hand).
+/// slot's release) and `{place: slot}` (a placed slot pressed: its ring is held). The weapon
+/// is no input: a fighter fights with what it has equipped (#1908).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "kebab-case")]
 pub enum FightInput {
@@ -85,7 +85,6 @@ pub enum FightInput {
     Cancel,
     Ability(u8),
     Place(u8),
-    Equip(u8),
 }
 
 impl From<FightInput> for core::FightInput {
@@ -98,7 +97,6 @@ impl From<FightInput> for core::FightInput {
             FightInput::Cancel => Self::Cancel,
             FightInput::Ability(slot) => Self::Ability(slot),
             FightInput::Place(slot) => Self::Place(slot),
-            FightInput::Equip(weapon) => Self::Equip(weapon),
         }
     }
 }
@@ -355,6 +353,7 @@ mirror!(
         ResetNotReady,
         SoldOut,
         PurchaseLimit,
+        NoFightWeapon,
     }
 );
 mirror!(

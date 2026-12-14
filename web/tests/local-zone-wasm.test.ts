@@ -754,7 +754,7 @@ describe("WASM local zone combat intents", () => {
       "Inscription Rubbing", "Bertil's Locket", "Tainted Mutton", "Wolf Snare", "Barrow Torc", "Signal Tinder", "Redbrand Order Pouch",
       "Rope Block", "Smuggler's Token", "Crayfish Lure", "Brann's Net Weight", "Tarn Lure", "Crown Track Sketch", "Netcutter's Hook",
       "Ironback Hide Jerkin", "Deserter's Faded Cowl", "Crayfish Claw", "Crayfish Tail", "Smoked Eel", "Netting Twine",
-      "Worn Shortsword", "Worn Shortbow", "Worn Mace", "Worn Staff", "Worn Buckler",
+      "Worn Shortsword", "Worn Shortbow", "Worn Mace", "Worn Staff", "Worn Buckler", "Worn Wand", "Worn Daggers", "Worn Hand Axes",
     ]);
     expect([...catalog.creatureTemplates.values()].map((template) => template.name)).toEqual([
       "Timber Wolf", "Young Boar", "Grain Rat", "Field Marauder", "Mirefin Lurker", "Redbrand Bandit", "Garrick Redbrand",

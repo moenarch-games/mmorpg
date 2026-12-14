@@ -7,13 +7,22 @@ use std::sync::Arc;
 
 use mmorpg_core::sim_fight::MoveRef;
 use mmorpg_core::{
-    AbilityId, CreatureId, EntityRef, ErrorCode, FightAim, FightInput, FightKit, FightSkeleton,
-    PlayerClass, Roll, ZoneCommand, ZoneContent, ZoneEvent, ZoneSimulation, sandbox,
+    AbilityId, CreatureId, EntityRef, Equipment, ErrorCode, FightAim, FightArms, FightInput,
+    FightKit, FightSkeleton, FightWeapon, ItemId, ItemStack, PlayerClass, Roll, ZoneCommand,
+    ZoneContent, ZoneEvent, ZoneSimulation, sandbox,
 };
 use support::classes;
 
 const WARDEN: u8 = 0;
 const RANGER: u8 = 1;
+/// Catalog items: the starters, the single Worn Dagger of every bag and a spear, which has no
+/// moves yet.
+const WORN_DAGGER: u32 = 2;
+const MILITIA_SPEAR: u32 = 23;
+const WORN_SHORTSWORD: u32 = 62;
+const WORN_MACE: u32 = 64;
+const WORN_BUCKLER: u32 = 66;
+const WORN_DAGGERS: u32 = 68;
 const ENEMY: EntityRef = EntityRef::Creature(CreatureId::new(1));
 /// A quarter turn, in yaw units.
 const QUARTER: u16 = 16_384;
@@ -42,11 +51,16 @@ fn level() -> FightAim {
     }
 }
 
-/// The kit `weapon` gives `class`.
+/// What hands hold that name fight weapon `weapon`, with a shield beside it or not.
+fn arms(weapon: &str, shield: bool) -> FightArms {
+    let named = FightWeapon::named(weapon).expect("a fight weapon");
+    mmorpg_core::fight_rules().arms(Some(named), shield)
+}
+
+/// The kit `weapon` gives `class`, with a shield where the weapon takes one: a starter Warden's
+/// sword is carried with its buckler.
 fn kit(weapon: &str, class: PlayerClass) -> &'static FightKit {
-    let rules = mmorpg_core::fight_rules();
-    let index = rules.weapon_index(weapon).expect("a fight weapon");
-    rules.kit(index, Some(class)).expect("its kit")
+    mmorpg_core::fight_rules().kit(arms(weapon, true), Some(class))
 }
 
 struct Fighter {
@@ -114,6 +128,42 @@ impl Fighter {
         for _ in 0..count {
             self.tick();
         }
+    }
+
+    /// Puts catalog items in the fighter's two hands as a set-up, in place of what they held:
+    /// the main hand's and the off hand's, `None` for an empty hand.
+    fn hold(&mut self, main_hand: Option<u32>, off_hand: Option<u32>) {
+        let mut state = self.zone.snapshot().unwrap();
+        let mut slots = *state.players[0].equipment.slots();
+        slots[0] = main_hand.map(ItemId::new);
+        slots[1] = off_hand.map(ItemId::new);
+        state.players[0].equipment = Equipment::from_slots(slots).expect("items for the hands");
+        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
+    }
+
+    /// Puts one of catalog item `item` in the fighter's first bag slot, as a set-up.
+    fn carry(&mut self, item: u32) {
+        let mut state = self.zone.snapshot().unwrap();
+        let mut slots = *state.players[0].inventory.slots();
+        slots[0] = Some(ItemStack::new(ItemId::new(item), 1).unwrap());
+        state.players[0].inventory = mmorpg_core::Inventory::from_slots(slots);
+        self.zone = ZoneSimulation::from_snapshot(state, Arc::clone(self.zone.content())).unwrap();
+    }
+
+    /// What the zone says the fighter's hands hold.
+    fn arms(&self) -> FightArms {
+        self.zone.fight_view(1).expect("a fresh fighter").arms
+    }
+
+    /// The refusals the fighter heard.
+    fn refusals(&self) -> Vec<ErrorCode> {
+        self.events
+            .iter()
+            .filter_map(|(_, event)| match *event {
+                ZoneEvent::Error { code, .. } => Some(code),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Sets the class bar, of 100.
@@ -190,7 +240,11 @@ fn cutting(kit: &FightKit, act: Option<(MoveRef, u16)>) -> bool {
 fn a_held_sword_chain_cuts_a_standing_enemy_at_its_motions_cut_ticks_with_the_blade_in_hand() {
     let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
     let sword = kit("sword", PlayerClass::Warden);
-    assert_eq!(warden.zone.fight_view(1).unwrap().weapon, 5, "its sword");
+    assert_eq!(
+        warden.arms(),
+        arms("sword", true),
+        "its starter sword and buckler"
+    );
     // The basic input stays held: the chain goes on by itself.
     warden.fight(FightInput::Basic);
     let mut struck = Vec::new();
@@ -241,8 +295,8 @@ fn a_fighter_shows_its_move_its_hits_and_the_statuses_it_leaves() {
     let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
     let rest = warden.zone.fight_tell(1).expect("a fresh fighter");
     assert_eq!(
-        (rest.weapon, rest.class, rest.doing),
-        (5, Some(PlayerClass::Warden), None)
+        (rest.arms, rest.class, rest.doing),
+        (arms("sword", true), Some(PlayerClass::Warden), None)
     );
     assert_eq!(rest.basic, MoveRef::Chain(0));
     assert!(rest.grounded && rest.roll_ready && !rest.held && !rest.committed);
@@ -299,7 +353,8 @@ fn a_fighter_shows_its_move_its_hits_and_the_statuses_it_leaves() {
 fn a_dagger_stab_aimed_down_hits_a_wolf_and_aimed_level_passes_over_it() {
     let stab = |pitch: i16| {
         let mut fighter = Fighter::new(fresh("Timber Wolf", 1, 110), WARDEN);
-        fighter.zone.set_fight_weapon(1, "daggers").unwrap();
+        fighter.hold(Some(WORN_DAGGERS), None);
+        assert_eq!(fighter.arms(), arms("daggers", false));
         let aim = FightAim {
             yaw: sandbox::START_FACING,
             pitch,
@@ -487,35 +542,188 @@ fn a_replay_from_a_snapshot_taken_mid_cut_continues_identically() {
     );
 }
 
+/// No fighting input takes a weapon in hand (#1908): the codes are the fighter's edges alone,
+/// and every other code is no input.
 #[test]
-fn a_fight_weapon_is_taken_in_hand_by_an_input_and_unknown_codes_fail_closed() {
+fn a_fight_input_is_an_edge_and_unknown_codes_fail_closed() {
     for code in 0..=u8::MAX {
         match FightInput::from_code(code) {
             Some(input) => assert_eq!(input.code(), code),
-            None => assert!((13..16).contains(&code), "{code}"),
+            None => assert!(code >= 13, "{code}"),
         }
     }
-    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 600), WARDEN);
-    let rules = mmorpg_core::fight_rules();
-    let daggers = rules.weapon_index("daggers").unwrap();
-    warden.fight(FightInput::Equip(daggers));
-    warden.tick();
-    let view = warden.zone.fight_view(1).unwrap();
-    assert_eq!(view.weapon, daggers);
-    // The Warden's first slot is the daggers' own blow, not the shield's.
-    assert_eq!(name(view.slots[0].ability), "gouge");
-    let skeleton = warden.skeleton();
-    assert!(skeleton.parts.weapon2.is_some(), "a blade in each hand");
-    assert!(
-        skeleton.parts.shield.is_none(),
-        "a shield goes with the sword"
+    assert_eq!(
+        FightInput::from_code(16),
+        None,
+        "once a weapon taken in hand"
     );
-    // A weapon the rules do not write is no command at all.
-    let unknown = ZoneCommand::Fight {
-        input: FightInput::Equip(200),
-        aim: level(),
+}
+
+/// Owner decision 2026-12-13 (#1908): a character fights with the weapon it has equipped, and
+/// every class starts with one it can fight with. A new character of each class holds its
+/// starter's fight weapon in a fresh zone, the Warden with its shield, and a basic press begins
+/// that weapon's first move.
+#[test]
+fn every_class_starts_with_a_weapon_whose_basic_move_begins() {
+    for (class, weapon, shield) in [
+        (PlayerClass::Warden, "sword", true),
+        (PlayerClass::Ranger, "bow", false),
+        (PlayerClass::Arcanist, "wand", false),
+        (PlayerClass::Necromancer, "wand", false),
+        (PlayerClass::Rogue, "daggers", false),
+        (PlayerClass::Cleric, "mace", false),
+        (PlayerClass::Druid, "staff", false),
+    ] {
+        let mut fighter = Fighter::new(fresh("Redbrand Bandit", 1, 600), class.code());
+        assert_eq!(fighter.arms(), arms(weapon, shield), "{class:?}");
+        let tell = fighter.zone.fight_tell(1).unwrap();
+        let played = mmorpg_core::fight_rules().kit(tell.arms, tell.class);
+        assert_eq!(played.kit.weapon_name, weapon);
+        let skeleton = fighter.skeleton();
+        assert_eq!(skeleton.parts.shield.is_some(), shield, "{class:?}");
+        let [base, tip] = skeleton.parts.weapon;
+        assert!(distance(base, tip) > 20.0, "{class:?} holds its weapon");
+        fighter.fight(FightInput::Basic);
+        fighter.tick();
+        fighter.fight(FightInput::BasicUp);
+        assert_eq!(
+            fighter.act().map(|(named, _)| named),
+            Some(MoveRef::Chain(0)),
+            "{class:?}"
+        );
+        assert_eq!(fighter.refusals(), [], "{class:?}");
+    }
+}
+
+/// Hands that hold nothing with fight moves (bare, or a spear, whose moves do not exist yet)
+/// begin no move and borrow none (#1908): each press is refused with the notice, the fighter
+/// holds no weapon line and carries no shield, and it still rolls.
+#[test]
+fn hands_without_a_fight_weapon_begin_no_move_and_are_told_so() {
+    for (main_hand, off_hand) in [(None, None), (Some(MILITIA_SPEAR), Some(WORN_BUCKLER))] {
+        let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
+        warden.hold(main_hand, off_hand);
+        assert_eq!(warden.arms(), FightArms::default(), "{main_hand:?}");
+        let view = warden.zone.fight_view(1).unwrap();
+        assert!(view.slots.is_empty() && view.tiers.is_empty());
+        let presses = [
+            FightInput::Basic,
+            FightInput::Hold,
+            FightInput::Ability(0),
+            FightInput::Place(2),
+        ];
+        for input in presses {
+            warden.fight(input);
+            warden.ticks(3);
+            assert_eq!(warden.act(), None, "{input:?}");
+            let skeleton = warden.skeleton();
+            assert_eq!(skeleton.arms.weapon, None);
+            let [base, tip] = skeleton.parts.weapon;
+            assert!(distance(base, tip) < 0.001, "no weapon line");
+            assert!(skeleton.parts.weapon2.is_none() && skeleton.parts.shield.is_none());
+            assert!(skeleton.swept.is_empty());
+        }
+        assert_eq!(warden.refusals(), [ErrorCode::NoFightWeapon; 4]);
+        // Letting go and calling off ask for nothing, and say nothing.
+        for input in [FightInput::BasicUp, FightInput::Release, FightInput::Cancel] {
+            warden.fight(input);
+        }
+        warden.ticks(3);
+        assert_eq!(warden.refusals().len(), 4);
+        assert!(warden.blows(ENEMY).is_empty());
+        // The body is still the fighter's: it rolls.
+        warden.send(ZoneCommand::Roll);
+        warden.ticks(3);
+        assert!(matches!(warden.state().combat.roll, Roll::Rolling { .. }));
+    }
+}
+
+/// A one-handed weapon keeps the class's Shield Bash with a shield on the off arm and bashes
+/// with its own blow without one (#1908): the sword's pommel, the mace's head, the dagger's
+/// point. The shield is the off-hand item, and only a shield counts.
+#[test]
+fn a_one_handed_weapon_bashes_with_the_shield_it_wears_or_with_its_own_blow() {
+    let first_slot = |main_hand: u32, off_hand: Option<u32>| {
+        let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
+        warden.hold(Some(main_hand), off_hand);
+        let view = warden.zone.fight_view(1).unwrap();
+        let slot = view.slots[0];
+        let shown = (
+            view.arms.shield,
+            name(slot.ability),
+            slot.empowered.map(name),
+        );
+        assert_eq!(warden.skeleton().parts.shield.is_some(), view.arms.shield);
+        warden.fight(FightInput::Ability(0));
+        warden.ticks(60);
+        (shown, warden.used())
     };
-    assert!(warden.zone.apply_command(1, 99, unknown).is_err());
+    let shield = (true, "shield-bash", Some("shield-slam"));
+    for (main_hand, own) in [
+        (WORN_SHORTSWORD, ("pommel-strike", "pommel-smash")),
+        (WORN_MACE, ("ram", "crushing-ram")),
+        (WORN_DAGGER, ("gouge", "cripple")),
+    ] {
+        let (shown, used) = first_slot(main_hand, Some(WORN_BUCKLER));
+        assert_eq!(shown, shield, "item {main_hand} with the buckler");
+        assert!(used.contains(&"shield-bash"), "{used:?}");
+        let (shown, used) = first_slot(main_hand, None);
+        assert_eq!(shown, (false, own.0, Some(own.1)), "item {main_hand} alone");
+        assert!(used.contains(&own.0), "{used:?}");
+    }
+    // The Redbrand Command Signet (17) is an off-hand item and no shield.
+    let (shown, _) = first_slot(WORN_SHORTSWORD, Some(17));
+    assert!(!shown.0, "the signet is carried, and is no shield");
+    assert_eq!(shown.1, "pommel-strike");
+}
+
+/// Changing the equipped weapon in the middle of a move ends what the fighter did with the old
+/// one (#1908): through the ordinary equip command the move in progress, the chain and the
+/// recovery are gone, the fighter holds the new item's weapon, and its first move begins.
+#[test]
+fn equipping_another_weapon_mid_move_ends_what_the_fighter_did() {
+    let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 600), WARDEN);
+    warden.carry(WORN_MACE);
+    warden.fight(FightInput::Basic);
+    warden.tick();
+    warden.fight(FightInput::BasicUp);
+    warden.ticks(3);
+    let before = warden.state().combat.fight.fighter;
+    assert!(before.act.is_some() && before.recovery > 0 && before.chain == 1);
+    warden.send(ZoneCommand::EquipItem { bag_slot: 0 });
+    warden.tick();
+    assert_eq!(warden.refusals(), []);
+    assert_eq!(warden.arms(), arms("mace", true), "beside the buckler");
+    let after = warden.state().combat.fight.fighter;
+    assert_eq!(
+        (
+            after.act,
+            after.chain,
+            after.chain_window,
+            after.recovery,
+            after.lock
+        ),
+        (None, 0, 0, 0, 0)
+    );
+    // The mace's own first move begins at once.
+    warden.fight(FightInput::Basic);
+    warden.tick();
+    assert_eq!(
+        warden.act().map(|(named, _)| named),
+        Some(MoveRef::Chain(0))
+    );
+    let mace = kit("mace", PlayerClass::Warden);
+    assert_eq!(
+        warden.zone.fight_tell(1).map(|tell| tell.arms),
+        Some(mace.arms)
+    );
+    // An off-hand item changing does the same: taking the buckler off mid-move.
+    warden.ticks(3);
+    assert!(warden.act().is_some());
+    warden.send(ZoneCommand::UnequipItem { equipment_slot: 1 });
+    warden.tick();
+    assert_eq!(warden.act(), None);
+    assert_eq!(warden.arms(), arms("mace", false));
 }
 
 /// The owner's rule after the first integration (#1899) put new input rules over the old strike
@@ -734,7 +942,8 @@ fn a_hit_fills_a_faith_bar_by_its_share_alone() {
     const CLERIC: u8 = 5;
     let first_hit = |class: u8| {
         let mut fighter = Fighter::new(fresh("Redbrand Bandit", 1, 150), class);
-        fighter.zone.set_fight_weapon(1, "sword").unwrap();
+        // The same sword in both hands' place, whatever the class starts with.
+        fighter.hold(Some(WORN_SHORTSWORD), None);
         fighter.set_bar(0);
         fighter.fight(FightInput::Basic);
         fighter.tick();
