@@ -1,6 +1,6 @@
 # One fight core: the rules of a fighter live in `sim-fight`, and one adapter plugs them into the zone
 
-Status: accepted (owner direction 2026-12-12, #1904, part of #1896). Implemented for player fighters in the combat sandbox; creatures, the other four classes and the world follow (#1896 steps 2 and 3). Atlas 5.2.i1904 to 5.2.i1904-7 record the decisions.
+Status: accepted (owner direction 2026-12-12, #1904, part of #1896). Implemented for player fighters in the combat sandbox; creatures, the other four classes and the world follow (#1896 steps 2 and 3). Atlas 5.2.i1904 to 5.2.i1904-7 record the decisions; amended 2026-12-14 by 5.2.i1914 (the picture follows the skeleton).
 
 ## Context
 
@@ -48,6 +48,16 @@ It was ported from the approved demo's rule core and compared against it: poses 
 "Shared" means the zone has one implementation and both rule sets call it; nothing is copied.
 
 Since #1908 (Atlas 5.2.i1908) the last row has one owner too. Before it a fighter's weapon was either picked directly (a canonical field, a fight input and the sandbox's weapon name) or guessed from the main hand's family with a class default behind it. Now an item names its fight weapon, the adapter reads the two hands, and hands that name none have a body and no move.
+
+### The picture follows the skeleton (#1914)
+
+Owner, 2026-12-14 (Atlas 5.2.i1914): combat and visuals go together, so they meet at the skeleton. `sim-fight` owns a fighter's skeleton and every combat motion. The presentation takes both as given:
+
+- a character model is skinned to that skeleton and follows its pose;
+- a held item follows the skeleton's weapon line (#1910);
+- the presentation adds the look (meshes, materials, effects, trails, secondary motion) and nothing else. It never picks, times or reshapes a combat pose, and nothing it draws changes reach, hurt volumes or timing.
+
+For a fresh fighter this replaces the presentation's own pose and clip choice. Whether non-combat motion (locomotion, idle, traversal, emotes) also comes from `sim-fight` or stays presentation clips retargeted onto the same skeleton is open (Atlas 5.2.i1914-2).
 
 ### Guards
 

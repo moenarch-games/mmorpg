@@ -8,6 +8,11 @@
 //! per frame: [`StaticScene::frame`] only selects visible groups and
 //! [`StaticScene::motion`] only computes the animated parts' transforms.
 //!
+//! [`units`] draws units under the earlier combat rules: procedural and imported
+//! figures, their poses, effects and clip choice. A fighter under the fresh rules is
+//! not posed here: its skeleton and combat motions belong to `sim-fight`, and the
+//! picture takes them as given (ADR 0025, Atlas 5.2.i1914).
+//!
 //! This is presentation: it reads `mmorpg-scenery`, never feeds gameplay, and
 //! network hosts never depend on it.
 #![forbid(unsafe_code)]
