@@ -26,6 +26,8 @@ Lookup is read-only and does not replace the full completion gate or required na
 
 ## Layout
 
+Each crate's `src/lib.rs` header is the full statement of what it owns and must not do (#1914); this table indexes them in one line each. When a crate's ownership changes, update its header and its row together.
+
 | Crate | Role |
 | --- | --- |
 | `sim-foundation` | Lowest simulation layer shared by every game: fixed-point maths, seeded randomness, tick timing, unit identity, collision geometry and the physics world; no combat, zones or content |
@@ -35,11 +37,11 @@ Lookup is read-only and does not replace the full completion gate or required na
 | `mmorpg-core` | Deterministic zone-local gameplay and interest/visibility policy, composed over the `sim-*` crates |
 | `mmorpg-protocol` | Command/snapshot wire encoding |
 | `mmorpg-game-server` | Adapter from a zone simulation into `game-server` |
-| `mmorpg-control-plane` | Placement, leases, fencing, handoff metadata and logical-zone partition maps (in-memory reference model) |
+| `mmorpg-control-plane` | Placement, leases, fencing and handoff metadata, the party and depths run directories, authorized zone routing (in memory or, with `postgres`, stored); logical-zone partition maps are a reference model no host runs yet |
 | `mmorpg-characters` | Durable character records under exclusive fenced character leases; storage-backend neutral, WASM-compatible |
 | `mmorpg-postgres` | PostgreSQL connections for native hosts: reads `sslmode`, builds the verifying rustls connector and checks schema versions; never in WASM |
 | `mmorpg-scenery` | Presentation-only scenery derived from core content (props, roads, water, relief, terrain grid); clients only (native client, `mmorpg-wasm`'s scenery export), never network hosts |
-| `mmorpg-presentation` | Shared procedural presentation drawn by both clients: static world (terrain, roads, water, props) and units (models, poses, effects, imported-model clip choice, equipment tables), lighting curves and the day clock; renderer-neutral, WASM-compatible, clients only |
+| `mmorpg-presentation` | Shared procedural presentation drawn by both clients: static world (terrain, roads, water, props), units under the earlier combat rules (models, poses, effects, imported-model clip choice, equipment tables), lighting curves and the day clock; renderer-neutral, WASM-compatible, clients only. A fresh fighter's skeleton and combat motions are `sim-fight`'s and are drawn as given, never posed here (ADR 0025, Atlas 5.2.i1914) |
 | `mmorpg-client-model` | Client rules both clients share (#543): action bar and cast bar, chat parsing and logs, movement outbox, quest views; pure, no I/O or rendering, clients only (the browser through `mmorpg-wasm`) |
 | `mmorpg-client` | Native wgpu/winit client; links `mmorpg-game-server` only because Host World runs a zone host in its process |
 | `mmorpg-fight-bot` | The one bot brain of the fresh fighting rules (#1906): reads what the zone shows a player and answers with that player's commands, by a skill and seeded dice; drives the fight lab's fighters and the sandbox's sparring partner (tooling; owns no rules, WASM-compatible; linked only by `mmorpg-scenarios` and `mmorpg-local-host`, never by a rule owner or a network host) |

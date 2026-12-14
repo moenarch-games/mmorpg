@@ -13,19 +13,14 @@ The [architecture capability map](docs/ARCHITECTURE.md#scope-and-current-state) 
 
 ## Authority map
 
-| Concern | Authority |
+What each workspace crate owns, and what it must not do, is stated in its own `src/lib.rs` header; [AGENTS.md](AGENTS.md#layout) indexes the crates in one line each. The game builds on these external foundations:
+
+| Concern | Foundation |
 | --- | --- |
-| Zone-local gameplay rules and interest policy | `mmorpg-core` (over `sim-foundation`, `sim-movement`, `sim-combat`) |
-| Collision and physical movement | Physics Engine (`physics-engine`); Rapier only as the optional `physics-ab` A/B oracle ([physics backends](docs/PHYSICS_AB.md)) |
-| Command/snapshot wire encoding | `mmorpg-protocol` |
-| Session ticks, reconnects, replay/recovery, WebTransport | `game-server` |
-| Zone placement, lease fencing, handoff metadata, party and instance directories | `mmorpg-control-plane` |
-| Durable character records and exclusive character leases | `mmorpg-characters` (file entries, browser `localStorage`, optional PostgreSQL) |
-| Adapter from a zone simulation into `game-server`; host modes | `mmorpg-game-server` |
-| Presentation scenery and shared client presentation (clients only) | `mmorpg-scenery`, `mmorpg-presentation`, `mmorpg-client-model` |
-| Native graphics | `mmorpg-client`: wgpu/winit with `render-engine` and `3d-lab` geometry/camera |
+| Collision and physical movement | Physics Engine (`physics-engine`), through `sim-foundation`; Rapier only as the optional `physics-ab` A/B oracle ([physics backends](docs/PHYSICS_AB.md)) |
+| Session ticks, reconnects, replay/recovery, WebTransport | `game-server`, through `mmorpg-game-server` |
+| Native graphics | `render-engine` and `3d-lab` geometry/camera, through `mmorpg-client` (wgpu/winit) |
 | Browser graphics | `3d-lab`'s Three.js renderer adapter on WebGL 2; opt-in, Greyhaven on WebGPU through `mmorpg-webgpu` and `render-engine` ([ADR 0019](docs/adr/0019-browser-webgpu-backend.md)) |
-| Browser zone host (single-player demo) | `mmorpg-local-host`, exported by `mmorpg-wasm` (a thin wasm-bindgen adapter); owns no rules |
 | Runtime input semantics | `input-bindings` (both clients) |
 | User-facing settings | `settings` (both clients) |
 | Asset normalization and provenance | `asset-tooling`: the bundles both clients build from, and the saved authoring packages |

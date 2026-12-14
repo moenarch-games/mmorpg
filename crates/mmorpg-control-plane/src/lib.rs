@@ -1,3 +1,17 @@
+//! The world's ownership metadata, beside the zones and never inside one.
+//!
+//! - Here: host registration, zone leases and their epoch fencing ([`ZoneDirectory`]),
+//!   handoff tickets and records ([`HandoffRegistry`], ADR 0007), and logical-zone
+//!   partition layouts (a reference model, not yet run by a host).
+//! - [`party`] and [`instance`]: the party directory (ADR 0008) and the depths run directory
+//!   (ADR 0009), the one owners of who is in which party and which private run.
+//! - [`routing`]: which host a client may connect to for a zone (ADR 0018).
+//! - [`shared_directory`] and, with the `postgres` feature, `postgres`: the stored forms
+//!   those directories share between hosts.
+//!
+//! It never mutates zone gameplay state: zones consume its views as trusted inputs and keep
+//! every gameplay outcome. Expiry never grants a replacement owner, and every
+//! ownership-changing operation is fenced by the expected zone epoch.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
