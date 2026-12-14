@@ -1068,7 +1068,7 @@ impl Resident {
         }
     }
 
-    /// The class whose authored strike the character plays ([`Kind::strike`]): a crossbowman
+    /// The class whose authored strike the character plays ([`super::Kind::strike`]): a crossbowman
     /// shoots like a Ranger, with the crossbow clips where the bundle has them (#607) and the
     /// bow release otherwise; everyone else swings.
     #[must_use]

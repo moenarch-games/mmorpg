@@ -13,8 +13,8 @@
 //!
 //! This crate is a thin adapter: gameplay rules live in `mmorpg-core`, wire
 //! formats in `mmorpg-protocol`. The static scenery export lives in
-//! [`scenery`], the content catalog (creature, NPC and area names by ID) in
-//! [`catalog`]. Everything testable is plain Rust in [`host`], [`scenery`]
+//! [`scenery`](mod@scenery), the content catalog (creature, NPC and area names by ID) in
+//! [`catalog`]. Everything testable is plain Rust in [`host`], [`scenery`](mod@scenery)
 //! and [`catalog`]; the `#[wasm_bindgen]` items below only translate types.
 //!
 //! The workspace `unsafe_code = "forbid"` lint applies unchanged: the code
@@ -1460,7 +1460,7 @@ pub fn static_scene() -> String {
     static_scene::layout().to_owned()
 }
 
-/// [`static_scene`] as UTF-8 bytes, for [`seed_static_scene`] in another instance of this module
+/// [`static_scene()`] as UTF-8 bytes, for [`seed_static_scene`] in another instance of this module
 /// (#855): the worker transfers them and the page copies them in, with no 20 MB string to decode
 /// and encode again.
 #[wasm_bindgen(js_name = staticSceneLayout)]

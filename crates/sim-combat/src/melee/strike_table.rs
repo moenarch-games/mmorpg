@@ -5,8 +5,8 @@
 //! table, then the clip already in the bundle that stands in for it until that release is
 //! fetched), the direction its blade cuts, how a body it strikes reacts, how many bodies one
 //! swing carves through and how hard the blow lands for the camera. The zone traces the blade
-//! measured from that same clip ([`super::strike_trace`], [`directed_trace`], #1249/#1315), the
-//! clients draw the slash trail from that trace, and [`tests`] fail when a clip's measured cut
+//! measured from that same clip ([`super::strike_trace`], [`super::directed_trace`], #1249/#1315), the
+//! clients draw the slash trail from that trace, and the tests below fail when a clip's measured cut
 //! disagrees with the direction declared here: an overhead strike can never again play, sweep or
 //! draw a horizontal blade.
 //!

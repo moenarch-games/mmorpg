@@ -770,7 +770,7 @@ impl crate::ZoneSimulation {
 /// The reward facts a host's storage reads at each committed tick, straight from the canonical
 /// snapshot (#1449): the same answers as the zone it restores to, without restoring it.
 impl crate::CanonicalZoneSnapshot {
-    /// [`ZoneSimulation::incident_floors`] of the restored zone. `content` is the zone's own.
+    /// [`crate::ZoneSimulation::incident_floors`] of the restored zone. `content` is the zone's own.
     #[must_use]
     pub fn incident_floors(&self, content: &crate::ZoneContent) -> IncidentFloors {
         IncidentFloors {
@@ -782,7 +782,7 @@ impl crate::CanonicalZoneSnapshot {
             ),
         }
     }
-    /// [`ZoneSimulation::creature_lives`] of the restored zone.
+    /// [`crate::ZoneSimulation::creature_lives`] of the restored zone.
     pub fn creature_lives(&self) -> impl Iterator<Item = (CreatureId, u64)> + '_ {
         self.creatures
             .iter()

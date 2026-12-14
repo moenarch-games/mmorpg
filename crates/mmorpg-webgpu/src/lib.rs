@@ -1,9 +1,9 @@
 //! The browser page's WebGPU world (#1382): `mmorpg_client::graphics::page` exported to `web/`.
 //! The page loads this module only when it selected the WebGPU backend, starts a
-//! [`WorldRenderer`] on its canvas and hands over the bundle files the presentation reads
-//! ([`provide_bundle_file`]): shared essentials before a world is entered
-//! ([`essential_bundle_paths`]), spatial static art and figures when the presentation asks for them
-//! ([`wanted_bundle_files`], #1470). It owns no rules: the page's zone source stays the only
+//! `WorldRenderer` on its canvas and hands over the bundle files the presentation reads
+//! (`provide_bundle_file`): shared essentials before a world is entered
+//! (`essential_bundle_paths`), spatial static art and figures when the presentation asks for them
+//! (`wanted_bundle_files`, #1470). It owns no rules: the page's zone source stays the only
 //! authority it draws from, and every projection arrives as the bytes that source decoded.
 #![cfg(target_arch = "wasm32")]
 
