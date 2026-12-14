@@ -29,10 +29,10 @@
 //!   `projectile`).
 //!
 //! Nothing here reads or starts the earlier strike code, and a test holds this file to that
-//! (`tests/combat/fresh_fight.rs`). Creatures are not converted: a creature keeps its own body
-//! and attacks, and meets a fresh fighter as plain geometry, its capsules against the fighter's
-//! weapon line and its attack against the fighter's skeleton capsules
-//! ([`ZoneSimulation::fight_capsules`]).
+//! (`tests/combat/fresh_fight.rs`). A creature whose template names a foe fights on its skeleton
+//! too (#1916, the foes' section below); every other creature keeps its own body and attacks, and
+//! meets a fresh fighter as plain geometry, its capsules against the fighter's weapon line and
+//! its attack against the fighter's skeleton capsules ([`ZoneSimulation::fight_capsules`]).
 //!
 //! **A tick** ([`ZoneSimulation::advance_fight`]), after the tick's commands were taken in and
 //! before the bodies move: the fighter gets this tick's presses (the fight command's, and a
