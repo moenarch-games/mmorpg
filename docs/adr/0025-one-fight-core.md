@@ -1,6 +1,6 @@
 # One fight core: the rules of a fighter live in `sim-fight`, and one adapter plugs them into the zone
 
-Status: accepted (owner direction 2026-12-12, #1904, part of #1896). Implemented for player fighters in the combat sandbox; creatures, the other four classes and the world follow (#1896 steps 2 and 3). Atlas 5.2.i1904 to 5.2.i1904-7 record the decisions; amended 2026-12-14 by 5.2.i1914 (the picture follows the skeleton).
+Status: accepted (owner direction 2026-12-12, #1904, part of #1896). Implemented for player fighters in the combat sandbox, and since #1916 for the demo's enemies there (the bandit, the brute and the wolf); the other creature families, the other four classes and the world follow (#1896). Atlas 5.2.i1904 to 5.2.i1904-7 and 5.2.i1916 record the decisions; amended 2026-12-14 by 5.2.i1914 (the picture follows the skeleton).
 
 ## Context
 
@@ -58,6 +58,21 @@ Owner, 2026-12-14 (Atlas 5.2.i1914): combat and visuals go together, so they mee
 - the presentation adds the look (meshes, materials, effects, trails, secondary motion) and nothing else. It never picks, times or reshapes a combat pose, and nothing it draws changes reach, hurt volumes or timing.
 
 For a fresh fighter this replaces the presentation's own pose and clip choice. Whether non-combat motion (locomotion, idle, traversal, emotes) also comes from `sim-fight` or stays presentation clips retargeted onto the same skeleton is open (Atlas 5.2.i1914-2).
+### Foes: creatures on the skeleton (#1916)
+
+The demo's enemies fight by the same core (Atlas 5.2.i1916). A creature template names the foe it is (`fight` in its creature file), and a zone that binds the fresh rules gives it that body; every other creature, and every creature of a zone that does not, keeps its own. For such a creature each capability has one owner too:
+
+| Capability | Owner | Not used for a foe |
+| --- | --- | --- |
+| Its body: a humanoid on the fighter's skeleton with its club, a wolf's eight capsules | `sim_fight::Foe` and `content/fight/foes.json` | the family's measured body plan and its hurt tracks |
+| Its attack once begun: the motion or lunge, its turning and carry, a heavy blow's ring | `sim_fight::Foe` | the wind-up and contact ticks of `creature_attack.rs`, set-piece lunges, creature abilities |
+| Where and when a blow lands | the club's swept line, the wolf's head and the ring against the units it fights | the creature hit table, `blow_lands`, the bite's reach check |
+| When it attacks: target, approach, cooldown, the heavy choice | the zone's creature AI (`ai.rs`, the creature swing step), reading the foe's reach, speed, turn, cooldown and heavy share from the data | a second AI: none exists |
+| Where the body is, and that a carry ends at the body it meets | the zone's movement and physics | |
+| What a hit costs, threat, death, rewards, the throw | the zone's damage functions without a miss or a critical, its forced movement | shared |
+| What is drawn | the foe's capsules, club and ring as the zone has them, in the one drawer | the creature's art model, clips and stick figure |
+
+The adapter ticks a foe's attack in the creature swing step, after the bodies moved, and answers its events; the decision when to begin stays in `combat.rs` beside every other creature's. A foe's state mid-attack is canonical (`FoeState`).
 
 ### Guards
 
@@ -65,6 +80,7 @@ For a fresh fighter this replaces the presentation's own pose and clip choice. W
 - A test reads the adapter's source and fails when it names the old strike machinery.
 - A fresh fight emits none of the old strike events and leaves the old per-player combat fields at rest; the canonical validity check enforces that state.
 - The old combat commands are refused in a fresh zone.
+- A foe raises none of the earlier creature attack's events and never holds its pending attack, and a canonical snapshot with both is invalid (`tests/combat/fresh_fight.rs`).
 
 ### What was deleted, and what the world switch deletes
 
@@ -82,6 +98,6 @@ Since #1906 (Atlas 5.2.i1906) the balance lab's bots fight in the zone itself: o
 
 - A fresh fighter cannot disagree with itself: pose, hurt volumes, blade path and picture are one computation.
 - Until the world switch the repository holds both rule sets, separated per zone. They never meet inside one fighter.
-- Creatures in the sandbox still fight by their own bodies and attacks; the meeting points are plain capsules and lines.
+- The demo's enemies (bandit, brute, wolf) fight on their skeletons in a fresh zone; the other creature families still fight by their own bodies and attacks there until #1896 step 4, and they meet a fresh fighter as plain capsules and lines.
 - Online play needs the fighter's state in the player projection; until then only the browser's local host shows fresh fights.
 - Shared services still carry rules written for the earlier combat. Those that would change a number for a fresh fighter were switched off under the fresh rules (movement stance, faith for damage dealt, rage for a hit taken, passive bar regeneration). Known to remain until creatures are converted: a creature's shield front turns aside a class ability's weapon strike but not a weapon's cut, and a fresh fighter's minion still rolls the hit table.

@@ -1,10 +1,10 @@
-# Fight lab (#1906, #1908)
+# Fight lab (#1906, #1908, #1916)
 
 Bots fight by the fresh fighting rules in the combat sandbox's zone itself, through a player's
 commands (Atlas 5.2.i1906). The table measures what the game plays: its rules (`sim-fight` through
 the zone's one adapter), its numbers (`content/fight/`, the ability catalogue, level 6 characters
-in standard armour with real items in their hands) and its creatures, which still fight by their
-earlier rules.
+in standard armour with real items in their hands) and its creatures: the bandits, the brute and
+the wolves fight on their skeletons as the demo's enemies do (#1916, Atlas 5.2.i1916).
 
 - [table.md](table.md) and [table.json](table.json): the table, average bots, 100 fights a
   pairing.
@@ -70,6 +70,18 @@ This one is re-recorded with the equipped items as the only owner of what a figh
 - **The seven earlier weapons' rules are unchanged** (their parity dumps are byte-identical); the
   mace and the dagger are first tuning from the demo's bot fights.
 
+## What changed with #1916
+
+The enemy groups fight on their skeletons now: a bandit's club swing, the brute's swing and heavy
+smash with its ground ring, the wolf's crouch and lunge bite, at the demo's reach, speed and
+cooldowns. Only the enemy groups' table moved; the kits' table and the mirror are the same rules.
+The groups cost the kits less health (a wolf pack about a third instead of half, the camp a third
+to two fifths instead of half or more), since the foes wind up visibly, strike one unit a blow and
+miss what their club or head does not reach, and the bots roll out of a share of them. The
+bandits close in at the demo's 3.2 m/s instead of the earlier 5.7, so the bow and the wand now
+win against two bandits (98 % and 100 %, from 36 % and 91 %) and the wand against the camp (98 %,
+from 20 %).
+
 ## Reading the table
 
 These are findings about the game's untuned first values, not changes; no number of an existing
@@ -100,10 +112,10 @@ weapon or ability was touched.
   carries a shield under the earlier rules, which turns a class ability's weapon strike aside but
   not a weapon's cut (ADR 0025, consequences), and a turned shot draws no attention, so the brute
   never comes. The wand's blasts are not weapon strikes and pass.
-- **Every melee kit clears every enemy group** (96 % or more), keeping about half its health
-  against wolves or the camp and three quarters against bandits or the brute. Earthsplitter (the
-  opened Heroic Strike) is between an eighth (greatsword) and half (daggers, dagger) of the damage
-  against groups.
+- **Every melee kit clears every enemy group** (97 % or more), keeping about two thirds of its
+  health against wolves or the camp and nearly all of it against bandits or the brute. Earthsplitter
+  (the opened Heroic Strike) is between a seventh (greatsword) and over half (daggers, dagger) of the
+  damage against groups.
 - **Player 1 wins a same-tick trade.** The zone ticks its fighters in player order, and a blow
   that staggers or throws ends what its target was doing at once, so of two blows that would land
   in the same tick only the lower player number's does

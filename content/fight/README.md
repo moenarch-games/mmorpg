@@ -1,12 +1,12 @@
 # Fresh fighting rules
 
-The tables of the fresh fighting rules (#1896, #1904, #1908, Atlas `5.2.i1896` to `5.2.i1896-12`,
-`5.2.i1908`). A zone plays by them only when its content binds them; for now that is a combat
+The tables of the fresh fighting rules (#1896, #1904, #1908, #1916, Atlas `5.2.i1896` to `5.2.i1896-12`,
+`5.2.i1908`, `5.2.i1916`). A zone plays by them only when its content binds them; for now that is a combat
 sandbox fight that names them. Every other zone keeps the earlier rules until the one switch.
 
 The `sim-fight` crate owns the files' shape and everything a fighter's body does with them
 (`crates/sim-fight/src/source.rs` reads them, `rules.rs` compiles them, `figure.rs` is the
-skeleton, `fighter.rs` the driver). `mmorpg-core` only loads them
+skeleton, `fighter.rs` the driver, `foe.rs` a foe's body and attacks). `mmorpg-core` only loads them
 (`crates/mmorpg-core/src/content/fight.rs`: every weapon, with a shield where it takes one, with
 every class that has a file and without a class, and the kit of empty hands, compiled once, with
 each move's ability resolved in the catalogue) and plugs the
@@ -20,10 +20,11 @@ names what is wrong with a file. These first values are untuned.
 | File | Holds |
 | --- | --- |
 | `tuning.json` | The aim help's cones and range, what a hit gives the class bar, how long an opening lasts, the chain's window, and the feel of commitment: the pace of every motion, how fast the body may turn while a move winds up and while it cuts, the share of running speed a strike, the air and backing off leave, and how far a strike follows the look up and down. |
-| `motions.json` | The `stances` a fighter rests in, one per weapon and `unarmed` for empty hands, and the `motions`: poses of the capsule skeleton at keyed times, the span in which the limb cuts (`cut`, with which limb) or the time a shot leaves (`release_ms`), and the `step_cm` the motion carries the body ahead. |
+| `motions.json` | The `stances` a fighter rests in, one per weapon, `unarmed` for empty hands and `foe` for a humanoid foe, and the `motions`: poses of the capsule skeleton at keyed times, the span in which the limb cuts (`cut`, with which limb) or the time a shot leaves (`release_ms`), and the `step_cm` the motion carries the body ahead. |
 | `weapons/<weapon>.json` | A fight weapon: its `gear` on the skeleton (kind: `blade`, `axe`, `mace`, `staff`, `wand` or `bow`; length, thickness, two-handed or one in each hand), its `chain` (three moves, the last its finisher), its move while `running` forward, `backing` off and `airborne`, its `charged` tiers (the move a release strikes with once the input was held `hold_ms`), and what it changes in its class's `slots`, in slot order: each key named replaces the class's. A change marked `without_shield` holds only while no shield is on the off arm, so a one-handed weapon keeps the class's Shield Bash with a shield and bashes with its own blow without one; an unmarked change always holds. |
 | `classes/<class>.json` | A class's four ability `slots`, in input order: the ability, the `empowered` version an opening turns it into, the motion of each, its `cost_percent` of the class bar, an optional `cooldown_ms` (at most the ability's own cooldown in the catalogue, which a projection measures a cooldown against), its aim help and whether it is `placed` on the ground. A class without a file fights with its weapon's moves and has no slots yet. |
 | `moves.json` | The abilities only these tables use, in the [ability format](../abilities/README.md) without a learn level or cost: weapon moves that loose something, the stronger versions of class abilities, and the bashes of the weapons without a shield. |
+| `foes.json` | The creatures that fight on a skeleton (#1916), by the name a creature template gives in its `fight` key: the `body` (a `humanoid` on the fighter's skeleton `height_cm` tall in a stance with its club `gear`, or a `wolf`'s eight capsules), what the zone's creature AI reads (`reach_cm` centre to centre, `speed_cm_per_second`, `turn_degrees_per_second`, `cooldown_ms` least and most from an attack's start, `heavy_percent`, and how a humanoid still turns while it winds up), and its `attacks`: a `motion` of `motions.json` whose cut strikes with the club, or a `lunge` (crouch, turn, wind-up, spring, stretch, recovery, settle; real time, not paced), each with its `damage_percent` of the creature's damage and its `reaction`, and a heavy blow's `ring` (radius, how far ahead it lies, until when it follows the foe, its own damage and throw). The zone decides when a foe attacks and what a hit costs; `sim-fight` owns the body, the attack and what it touches. |
 
 A move names its motion and either the weapon's own `strike` or an `ability` by string ID, from
 `moves.json` or a class file under `content/abilities/`; every ability a file names must be in the

@@ -56,20 +56,20 @@ The same weapon and skill on both sides: player 1 starts on the south half of th
 
 ## Every weapon against the enemy groups
 
-Wins in percent · seconds a fight lasts · health left after a win in percent. The creatures are level 6 (or the nearest their template allows) and fight by their earlier rules.
+Wins in percent · seconds a fight lasts · health left after a win in percent. The creatures are level 6 (or the nearest their template allows) and fight on their skeletons as the demo's enemies do (#1916).
 
 | | Three wolves | Two bandits | A brute | Two bandits and a brute |
 | --- | ---: | ---: | ---: | ---: |
-| **Sword and shield** | 100 % · 16 s · 49 % | 100 % · 13 s · 73 % | 100 % · 14 s · 68 % | 97 % · 23 s · 44 % |
-| **Bow** | 1 % · 90 s · 82 % | 36 % · 75 s · 75 % | 0 % · 90 s · 0 % | 0 % · 45 s · 0 % |
-| **Staff** | 100 % · 21 s · 50 % | 100 % · 17 s · 71 % | 100 % · 17 s · 81 % | 99 % · 30 s · 49 % |
-| **Wand** | 74 % · 50 s · 95 % | 91 % · 36 s · 84 % | 82 % · 38 s · 99 % | 20 % · 67 s · 50 % |
-| **Daggers** | 98 % · 16 s · 47 % | 100 % · 11 s · 77 % | 100 % · 13 s · 83 % | 100 % · 19 s · 40 % |
-| **Greatsword** | 100 % · 16 s · 65 % | 100 % · 13 s · 73 % | 100 % · 15 s · 82 % | 100 % · 22 s · 50 % |
-| **Axes** | 100 % · 17 s · 49 % | 100 % · 14 s · 71 % | 100 % · 16 s · 64 % | 96 % · 24 s · 39 % |
-| **Sword** | 100 % · 18 s · 50 % | 100 % · 13 s · 71 % | 100 % · 15 s · 67 % | 99 % · 23 s · 42 % |
-| **Dagger** | 99 % · 17 s · 46 % | 100 % · 11 s · 77 % | 100 % · 12 s · 82 % | 100 % · 19 s · 38 % |
-| **Mace** | 100 % · 19 s · 60 % | 100 % · 16 s · 69 % | 100 % · 16 s · 76 % | 99 % · 25 s · 46 % |
+| **Sword and shield** | 100 % · 14 s · 68 % | 100 % · 12 s · 86 % | 100 % · 14 s · 87 % | 99 % · 23 s · 55 % |
+| **Bow** | 6 % · 89 s · 92 % | 98 % · 34 s · 96 % | 0 % · 90 s · 0 % | 0 % · 89 s · 0 % |
+| **Staff** | 100 % · 19 s · 69 % | 100 % · 16 s · 87 % | 100 % · 16 s · 94 % | 99 % · 28 s · 65 % |
+| **Wand** | 88 % · 43 s · 95 % | 100 % · 22 s · 99 % | 100 % · 23 s · 100 % | 98 % · 42 s · 91 % |
+| **Daggers** | 100 % · 11 s · 72 % | 100 % · 10 s · 86 % | 100 % · 12 s · 96 % | 100 % · 19 s · 64 % |
+| **Greatsword** | 100 % · 15 s · 72 % | 100 % · 13 s · 96 % | 100 % · 15 s · 95 % | 100 % · 24 s · 74 % |
+| **Axes** | 100 % · 14 s · 70 % | 100 % · 13 s · 86 % | 100 % · 14 s · 91 % | 100 % · 24 s · 59 % |
+| **Sword** | 100 % · 15 s · 66 % | 100 % · 13 s · 85 % | 100 % · 14 s · 87 % | 97 % · 24 s · 55 % |
+| **Dagger** | 100 % · 12 s · 71 % | 100 % · 11 s · 84 % | 100 % · 12 s · 95 % | 100 % · 19 s · 58 % |
+| **Mace** | 100 % · 18 s · 65 % | 100 % · 15 s · 92 % | 100 % · 15 s · 95 % | 100 % · 26 s · 66 % |
 
 ## Where each weapon's damage came from
 
@@ -77,13 +77,13 @@ Shares of all the damage the weapon dealt as the row of the tables above, in per
 
 | | Against fighters | Against the enemy groups |
 | --- | --- | --- |
-| **Sword and shield** | chain 42 · heroic-strike 15 · charged 15 · earthsplitter 9 · running 8 · finisher 7 · heroic-leap 4 | chain 35 · earthsplitter 31 · finisher 13 · heroic-strike 9 · charged 6 · running 3 · heroic-leap 3 |
-| **Bow** | charged 51 · chain 33 · impaling-shot 8 · finisher 3 · storm-shot 3 · firepot 2 · running 0 | charged 47 · chain 26 · storm-shot 9 · impaling-shot 7 · running 4 · firepot 3 · finisher 3 |
-| **Staff** | chain 28 · charged 19 · finisher 15 · earthsplitter 13 · heroic-strike 11 · running 10 · heroic-leap 4 · backing 0 | earthsplitter 29 · chain 28 · finisher 16 · charged 11 · heroic-strike 8 · running 5 · heroic-leap 3 · backing 0 |
-| **Wand** | chain 62 · charged 22 · frost-breath 9 · fire-blast 3 · finisher 2 · inferno 1 · frost-nova 0 | chain 40 · charged 23 · frost-breath 13 · fire-blast 11 · inferno 8 · finisher 5 · frost-nova 1 |
-| **Daggers** | chain 28 · earthsplitter 20 · finisher 18 · heroic-strike 16 · running 9 · charged 4 · heroic-leap 4 | earthsplitter 53 · chain 15 · finisher 12 · heroic-strike 8 · charged 7 · running 2 · heroic-leap 2 |
-| **Greatsword** | chain 46 · running 14 · heroic-strike 13 · charged 11 · finisher 7 · earthsplitter 4 · heroic-leap 4 | chain 41 · finisher 13 · earthsplitter 13 · charged 10 · heroic-strike 9 · running 9 · heroic-leap 4 |
-| **Axes** | chain 34 · finisher 17 · heroic-strike 14 · charged 11 · running 10 · earthsplitter 9 · heroic-leap 5 | earthsplitter 32 · chain 27 · finisher 20 · heroic-strike 9 · charged 5 · running 4 · heroic-leap 3 |
-| **Sword** | chain 49 · heroic-strike 11 · charged 10 · finisher 9 · running 9 · earthsplitter 7 · heroic-leap 5 | chain 35 · earthsplitter 29 · finisher 13 · heroic-strike 9 · charged 6 · running 4 · heroic-leap 4 |
-| **Dagger** | chain 39 · heroic-strike 16 · earthsplitter 15 · finisher 15 · charged 7 · heroic-leap 5 · running 4 | earthsplitter 54 · chain 17 · finisher 10 · charged 8 · heroic-strike 7 · heroic-leap 3 · running 2 |
-| **Mace** | chain 47 · heroic-strike 12 · finisher 10 · charged 10 · running 9 · earthsplitter 8 · heroic-leap 4 | chain 37 · finisher 19 · earthsplitter 19 · heroic-strike 10 · charged 6 · running 5 · heroic-leap 3 |
+| **Sword and shield** | chain 42 · heroic-strike 15 · charged 15 · earthsplitter 9 · running 8 · finisher 7 · heroic-leap 4 | earthsplitter 35 · chain 30 · finisher 13 · heroic-strike 8 · charged 8 · heroic-leap 4 · running 3 |
+| **Bow** | charged 51 · chain 33 · impaling-shot 8 · finisher 3 · storm-shot 3 · firepot 2 · running 0 | charged 53 · chain 21 · storm-shot 9 · impaling-shot 7 · firepot 4 · running 3 · finisher 2 |
+| **Staff** | chain 28 · charged 19 · finisher 15 · earthsplitter 13 · heroic-strike 11 · running 10 · heroic-leap 4 · backing 0 | earthsplitter 31 · chain 23 · charged 16 · finisher 14 · heroic-strike 7 · running 5 · heroic-leap 4 · backing 0 |
+| **Wand** | chain 62 · charged 22 · frost-breath 9 · fire-blast 3 · finisher 2 · inferno 1 · frost-nova 0 | chain 41 · charged 18 · inferno 13 · fire-blast 11 · frost-breath 10 · finisher 7 · frost-nova 1 |
+| **Daggers** | chain 28 · earthsplitter 20 · finisher 18 · heroic-strike 16 · running 9 · charged 4 · heroic-leap 4 | earthsplitter 55 · chain 14 · finisher 12 · charged 8 · heroic-strike 7 · heroic-leap 4 · running 1 |
+| **Greatsword** | chain 46 · running 14 · heroic-strike 13 · charged 11 · finisher 7 · earthsplitter 4 · heroic-leap 4 | chain 33 · charged 15 · earthsplitter 15 · finisher 12 · running 11 · heroic-strike 10 · heroic-leap 4 |
+| **Axes** | chain 34 · finisher 17 · heroic-strike 14 · charged 11 · running 10 · earthsplitter 9 · heroic-leap 5 | earthsplitter 36 · chain 22 · finisher 17 · charged 9 · heroic-strike 8 · running 4 · heroic-leap 4 |
+| **Sword** | chain 49 · heroic-strike 11 · charged 10 · finisher 9 · running 9 · earthsplitter 7 · heroic-leap 5 | earthsplitter 34 · chain 30 · finisher 13 · heroic-strike 9 · charged 7 · heroic-leap 4 · running 3 |
+| **Dagger** | chain 39 · heroic-strike 16 · earthsplitter 15 · finisher 15 · charged 7 · heroic-leap 5 · running 4 | earthsplitter 54 · chain 16 · finisher 10 · charged 8 · heroic-strike 7 · heroic-leap 4 · running 1 |
+| **Mace** | chain 47 · heroic-strike 12 · finisher 10 · charged 10 · running 9 · earthsplitter 8 · heroic-leap 4 | chain 33 · earthsplitter 23 · finisher 17 · charged 12 · heroic-strike 8 · heroic-leap 4 · running 4 |
