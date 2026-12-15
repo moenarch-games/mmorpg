@@ -57,6 +57,13 @@ pub fn prepare_shape(body: &RigidBody) -> Result<usize, PhysicsError> {
     engine::prepare_shape(body)
 }
 
+/// How many authored shapes this process prepared so far ([`prepare_shape`] and admissions):
+/// work evidence (#1919). Each distinct shape is prepared once, however many worlds admit it.
+#[must_use]
+pub fn shape_preparations() -> u64 {
+    engine::shape_preparations()
+}
+
 /// The gap (in units) the character controller keeps between a body and what it touches:
 /// well above `f32` resolution across the zone and below the half unit projections round
 /// away. A moving body's backend position is its game centre raised by this offset, so a body
@@ -1365,6 +1372,13 @@ impl World {
     /// When the backend refuses a static body.
     pub fn prepare_response_lanes(&mut self) -> Result<(), PhysicsError> {
         dispatch!(self, &mut self.worlds, world => world.prepare_response_lanes())
+    }
+
+    /// Builds the backend's query structures over the bodies now in place, as the first query
+    /// would (#1919): a zone built in steps takes this as a step of its own rather than in its
+    /// first spawn. Answers nothing and changes no answer.
+    pub fn prepare_queries(&self) {
+        dispatch!(self, &self.worlds, world => world.prepare_queries());
     }
 
     /// Advances movable props (#58) one tick: like debris, but upright (they slide, never

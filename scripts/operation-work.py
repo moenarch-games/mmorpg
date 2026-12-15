@@ -55,6 +55,7 @@ EXAMPLES = [
     ("mmorpg-wasm", "projection_ingest"),
     ("mmorpg-wasm", "unit_layout"),
     ("mmorpg-wasm", "seeded_content"),
+    ("mmorpg-local-host", "zone_build_work"),
 ]
 
 

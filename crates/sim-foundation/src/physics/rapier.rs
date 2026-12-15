@@ -1522,6 +1522,9 @@ impl World {
         Ok(())
     }
 
+    /// Rapier builds its query pipeline with each step; nothing to prepare.
+    pub fn prepare_queries(&self) {}
+
     /// Advances `debris` (#288) one tick: Rapier steps a world of the pieces still moving as
     /// dynamic bodies, the settled ones and the fixed geometry around them, rebuilt from the
     /// game's state in slice order like every step here. A piece that slows below the rest

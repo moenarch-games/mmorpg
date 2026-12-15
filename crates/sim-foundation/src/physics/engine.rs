@@ -567,7 +567,17 @@ impl Shapes {
 }
 
 /// Prepares `body`'s authored geometry, as the engine's own admission would.
+/// Authored shapes this process prepared ([`shape_preparations`]).
+static PREPARATIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// How many authored shapes this process prepared so far: work evidence (#1919), since each
+/// distinct shape is prepared once, however many worlds admit it.
+pub(super) fn shape_preparations() -> u64 {
+    PREPARATIONS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn prepare_source(body: &RigidBody) -> Result<(ShapeSource, PreparedShape), PhysicsError> {
+    PREPARATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let failed = |failure| engine_error("prepare authored body", failure);
     if let Some(mesh) = &body.mesh {
         let vertices: Vec<Vector> = mesh
@@ -2040,6 +2050,15 @@ impl World {
     /// call this once the static world stands.
     pub fn prepare_response_lanes(&mut self) -> Result<(), PhysicsError> {
         self.response_lane().map(|_| ())
+    }
+
+    /// Builds the engine's query tree over the fixed bodies now, which the first query builds
+    /// otherwise: a ray cast that answers nothing anyone reads.
+    pub fn prepare_queries(&self) {
+        let ray = RayCast::new(Vector(0.0, 0.0, 0.0), Vector(0.0, -1.0, 0.0));
+        let mut hits = Vec::new();
+        // A refusal only means the tree is built by the first real query instead.
+        let _ = self.engine.cast_ray(ray, QueryFilter::default(), &mut hits);
     }
 
     /// The response lane, built with every static body when missing. It runs one solver pass;

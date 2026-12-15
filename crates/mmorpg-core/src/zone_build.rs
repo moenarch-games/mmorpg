@@ -22,8 +22,12 @@ pub struct ZoneBuild {
 enum Stage {
     /// Adding the authored colliders, the next one in content order.
     Authored { world: World, next: usize },
-    /// The static world stands, NPC bodies and response lanes included.
-    Standing(Box<ZoneSimulation>),
+    /// The static world stands, NPC bodies and response lanes included; `queries` once its
+    /// physics query tree is built too.
+    Standing {
+        zone: Box<ZoneSimulation>,
+        queries: bool,
+    },
     /// A step failed; the build cannot finish.
     Failed,
 }
@@ -49,19 +53,25 @@ impl ZoneBuild {
         })
     }
 
-    /// Builds the next part: up to `colliders` authored colliders, or once all are in, the rest
-    /// of the static world and its response lanes. Returns whether the static world stands, after
-    /// which only finishing is left.
+    /// Builds the next part: up to `colliders` authored colliders; once all are in, the rest of
+    /// the static world and its response lanes; then the world's physics query tree, which the
+    /// first spawn or restored body would build otherwise. Returns whether the static world
+    /// stands with it, after which only finishing is left.
     ///
     /// # Errors
     ///
     /// When the content's collision is invalid, as building the zone at once would fail.
     pub fn step(&mut self, colliders: usize) -> Result<bool, ZoneError> {
-        let Stage::Authored { world, next } = &mut self.stage else {
-            return match self.stage {
-                Stage::Failed => Err(ZoneError::new("the zone build failed")),
-                _ => Ok(true),
-            };
+        let (world, next) = match &mut self.stage {
+            Stage::Authored { world, next } => (world, next),
+            Stage::Standing { zone, queries } => {
+                if !*queries {
+                    zone.world.prepare_queries();
+                    *queries = true;
+                }
+                return Ok(true);
+            }
+            Stage::Failed => return Err(ZoneError::new("the zone build failed")),
         };
         let all = self.content.definition().colliders().len();
         if *next < all {
@@ -84,15 +94,18 @@ impl ZoneBuild {
             false,
             world,
         )?;
-        self.stage = Stage::Standing(Box::new(zone));
-        Ok(true)
+        self.stage = Stage::Standing {
+            zone: Box::new(zone),
+            queries: false,
+        };
+        Ok(false)
     }
 
     /// The standing static world, built now as far as it is not yet.
     fn standing(mut self) -> Result<ZoneSimulation, ZoneError> {
         while !self.step(usize::MAX)? {}
         match self.stage {
-            Stage::Standing(zone) => Ok(*zone),
+            Stage::Standing { zone, .. } => Ok(*zone),
             Stage::Authored { .. } | Stage::Failed => unreachable!("a finished build stands"),
         }
     }
