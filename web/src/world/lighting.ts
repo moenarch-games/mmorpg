@@ -30,7 +30,7 @@ import {
 import type { RendererMaterialRequest } from "@moritzbrantner/three-d-renderer";
 import { profileRenderPasses } from "./frame-profile";
 import { HeldMatrices } from "./held-matrices";
-import { ENTRY_PACE, PacedLinks, PREPARE_STEP_MS, SELECTION_PACE, type PacedLinkPace, type PacedLinkWork } from "./paced-links";
+import { ENTRY_PACE, nextIdle, nextTask, PacedLinks, SELECTION_PACE, type PacedLinkPace, type PacedLinkWork } from "./paced-links";
 import { shadowLodReady } from "./shadow-lod";
 import { loadWasm, wasm } from "../wasm";
 
@@ -349,54 +349,6 @@ export type LightingFrame = {
 };
 
 const negate = ([x, y, z]: Vec3): Vec3 => [-x, -y, -z];
-/** The least an idle slice gives a step: an idle period this short still makes progress. */
-const MIN_IDLE_STEP_MS = 4;
-
-/** A port as Node and Bun have it: a listening port keeps their process alive unless unreferenced. */
-type TaskPort = MessagePort & { ref?(): void; unref?(): void };
-
-let taskChannel: MessageChannel | null | undefined;
-const taskQueue: (() => void)[] = [];
-
-/**
- * The channel steps take their tasks from, made on first use. Outside a browser its listening port holds the process
- * open only while a step waits (#1923: the work evidence ran to completion and then never exited).
- */
-function stepChannel(): MessageChannel | null {
-  if (taskChannel === undefined) {
-    taskChannel = typeof MessageChannel === "function" ? new MessageChannel() : null;
-    if (taskChannel) {
-      const port = taskChannel.port1 as TaskPort;
-      port.onmessage = () => {
-        taskQueue.shift()?.();
-        if (taskQueue.length === 0) { port.unref?.(); }
-      };
-      port.unref?.();
-    }
-  }
-  return taskChannel;
-}
-
-/** Resolves in a task of its own, without a timer's clamping, with the step budget it allows. */
-function nextTask(): Promise<number> {
-  return new Promise((resolve) => {
-    const channel = stepChannel();
-    if (!channel) { setTimeout(() => resolve(PREPARE_STEP_MS), 0); return; }
-    taskQueue.push(() => resolve(PREPARE_STEP_MS));
-    (channel.port1 as TaskPort).ref?.();
-    channel.port2.postMessage(null);
-  });
-}
-
-/** Resolves in the next idle period (a timer without idle callbacks), with what of it a step may take. */
-function nextIdle(): Promise<number> {
-  return new Promise((resolve) => {
-    if (typeof requestIdleCallback !== "function") { setTimeout(() => resolve(PREPARE_STEP_MS), 0); return; }
-    requestIdleCallback((deadline) => {
-      resolve(Math.min(PREPARE_STEP_MS, Math.max(MIN_IDLE_STEP_MS, deadline.timeRemaining())));
-    }, { timeout: 1_000 });
-  });
-}
 
 /** A step in the browser's performance timeline (`vale:prepare:<phase>`), for profiles and traces. */
 function measureStep(phase: string, start: number): void {

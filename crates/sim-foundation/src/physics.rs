@@ -37,6 +37,33 @@ pub fn prepare_terrain(terrain: &crate::Terrain) {
     engine::prepare_terrain(terrain);
 }
 
+/// [`prepare_terrain`] a part at a time (#1919): the grid's description, the grid, then each
+/// fine patch, so a page that must not block prepares it over several tasks. Returns whether
+/// `terrain` is prepared; the result is the one [`prepare_terrain`] makes.
+pub fn prepare_terrain_part(terrain: &crate::Terrain) -> bool {
+    engine::prepare_terrain_part(terrain)
+}
+
+/// Prepares `body`'s authored geometry (a static mesh's BVH or a rock's hull) for the production
+/// backend ahead of the first world admitting it (#1919), as [`prepare_terrain`] does the
+/// terrain. Every world admits the shared preparation of the same geometry, which the engine
+/// admits exactly as it would the geometry itself. Returns the work it took: the mesh's
+/// triangles, a rock's fixed share, 0 when prepared already or without authored geometry.
+///
+/// # Errors
+///
+/// When the backend refuses the geometry, as it would on admission.
+pub fn prepare_shape(body: &RigidBody) -> Result<usize, PhysicsError> {
+    engine::prepare_shape(body)
+}
+
+/// How many authored shapes this process prepared so far ([`prepare_shape`] and admissions):
+/// work evidence (#1919). Each distinct shape is prepared once, however many worlds admit it.
+#[must_use]
+pub fn shape_preparations() -> u64 {
+    engine::shape_preparations()
+}
+
 /// The gap (in units) the character controller keeps between a body and what it touches:
 /// well above `f32` resolution across the zone and below the half unit projections round
 /// away. A moving body's backend position is its game centre raised by this offset, so a body
@@ -1347,6 +1374,13 @@ impl World {
         dispatch!(self, &mut self.worlds, world => world.prepare_response_lanes())
     }
 
+    /// Builds the backend's query structures over the bodies now in place, as the first query
+    /// would (#1919): a zone built in steps takes this as a step of its own rather than in its
+    /// first spawn. Answers nothing and changes no answer.
+    pub fn prepare_queries(&self) {
+        dispatch!(self, &self.worlds, world => world.prepare_queries());
+    }
+
     /// Advances movable props (#58) one tick: like debris, but upright (they slide, never
     /// turn), stopped by units, and leaving out the props' own fixed boxes `exclude`.
     pub fn step_props(
@@ -1375,6 +1409,50 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Authored geometry is prepared once per process (#1919): the same mesh anywhere else, or a
+    /// rock of the same shape and size, is prepared already, and a world admits it as before.
+    #[test]
+    fn authored_shapes_are_prepared_once_and_shared() {
+        let mesh = crate::StaticMesh {
+            id: 9_101,
+            position: [0, 0, 0],
+            vertices: vec![[0, 0, 0], [413, 0, 0], [0, 0, 397], [0, 311, 0]],
+            triangles: vec![[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]],
+        };
+        let body = RigidBody::static_mesh(&mesh).unwrap();
+        assert_eq!(prepare_shape(&body).unwrap(), 4);
+        assert_eq!(prepare_shape(&body).unwrap(), 0);
+        let elsewhere = crate::StaticMesh {
+            id: 9_102,
+            position: [1_000, 0, 0],
+            ..mesh.clone()
+        };
+        assert_eq!(
+            prepare_shape(&RigidBody::static_mesh(&elsewhere).unwrap()).unwrap(),
+            0
+        );
+        let shape = crate::RockShape {
+            proxy: 2,
+            quarters: 3,
+        };
+        let rock = |at: i32| {
+            RigidBody::rock(
+                BodyId(9_103),
+                Vec3i::new(at, 50, 0),
+                Vec3i::new(71, 53, 47),
+                shape,
+            )
+        };
+        assert!(prepare_shape(&rock(0)).unwrap() > 0);
+        assert_eq!(prepare_shape(&rock(500)).unwrap(), 0);
+        let mut world = World::new(Vec3i::new(0, -SUBUNITS_PER_UNIT, 0));
+        world.add_body(body).unwrap();
+        world.add_body(rock(500)).unwrap();
+        world.prepare_response_lanes().unwrap();
+        let hit = world.cast_ray([100.0, 500.0, 100.0], [0.0, -1_000.0, 0.0], |_| true);
+        assert_eq!(hit.map(|hit| hit.body), Some(BodyId(9_101)));
+    }
 
     #[test]
     fn a_refused_query_answers_nothing_and_is_kept_until_taken() {

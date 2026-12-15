@@ -840,6 +840,14 @@ impl ZoneSimulation {
         snapshot: CanonicalZoneSnapshot,
         content: Arc<ZoneContent>,
     ) -> Result<Self, ZoneError> {
+        crate::ZoneBuild::new(snapshot.zone_id, content, snapshot.world_seed)?.restore(snapshot)
+    }
+
+    /// Refuses `snapshot` as [`Self::from_snapshot`] does before building anything.
+    pub(crate) fn check_restorable(
+        snapshot: &CanonicalZoneSnapshot,
+        content: &ZoneContent,
+    ) -> Result<(), ZoneError> {
         if snapshot.content_revision != content.revision() {
             return Err(ZoneError::new(
                 "snapshot content identity does not match the supplied zone content",
@@ -848,7 +856,15 @@ impl ZoneSimulation {
         if snapshot.players.len() > MAX_PLAYERS_PER_ZONE {
             return Err(ZoneError::new("zone player capacity reached"));
         }
-        let mut zone = Self::without_creatures(snapshot.zone_id, content, snapshot.world_seed)?;
+        Ok(())
+    }
+
+    /// [`Self::from_snapshot`] onto `zone`, the static world of [`Self::without_creatures`] for
+    /// the snapshot's zone, content and world seed, which [`Self::check_restorable`] admitted.
+    pub(crate) fn restore_onto(
+        mut zone: Self,
+        snapshot: CanonicalZoneSnapshot,
+    ) -> Result<Self, ZoneError> {
         zone.tick = snapshot.tick;
         zone.rng = ZoneRng::from_state(snapshot.rng_state);
         zone.loot_rng = ZoneRng::from_state(snapshot.loot_rng_state);

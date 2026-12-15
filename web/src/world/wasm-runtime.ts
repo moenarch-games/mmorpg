@@ -4,6 +4,7 @@ import { loadWasm } from "../wasm";
 import { LocalCharacters } from "./local-characters";
 import { createLocalWorld, type LocalWorld } from "./local-world";
 import { createSceneryProvider, type SceneryProvider } from "./scenery";
+import { nextIdle } from "./paced-links";
 import { ScenarioSource, type ScenarioChoice, type ScenarioZoneHandle } from "./scenario-source";
 import { markStartup } from "../startup-marks";
 import { loadGraph } from "../load-graph/load-graph";
@@ -388,20 +389,33 @@ export function loadoutAttachments(): Record<string, { key: string; socket: stri
 let physicsPrewarmed = false;
 
 /**
- * Prepares the local zone's terrain physics once, in an idle moment before entry (#855), so joining the local world
- * reuses it instead of preparing it on the way in; call after `loadLocalWorld`.
+ * Triangles of the local zone's meshes one call of its physics prewarm prepares: a few milliseconds, so a slice's calls
+ * end near its deadline.
+ */
+const PREWARM_TRIANGLES_PER_CALL = 4_000;
+
+/**
+ * Prepares the local zone's collision once, in idle moments before entry (#855, #1919): the terrain's heightfields,
+ * then the meshes' and rocks' shapes, as many calls per idle slice as its deadline allows. Joining the local world
+ * then admits them instead of preparing them on the way in (most of the join's 260–630 ms). Call after
+ * `loadLocalWorld`.
  */
 export function prewarmLocalZone(): void {
   if (physicsPrewarmed) { return; }
   physicsPrewarmed = true;
   loadGraph.report("derived:physics-prewarm", "queued");
-  const prepare = () => {
+  void (async () => {
+    let budget = await nextIdle();
     loadGraph.report("derived:physics-prewarm", "fetching");
-    generated.LocalZone.prepareHostedPhysics();
+    for (;;) {
+      const start = performance.now();
+      let done = false;
+      do { done = generated.LocalZone.prepareHostedPhysicsStep(PREWARM_TRIANGLES_PER_CALL); } while (!done && performance.now() - start < budget);
+      if (done) { break; }
+      budget = await nextIdle();
+    }
     loadGraph.report("derived:physics-prewarm", "warmed");
-  };
-  if (typeof requestIdleCallback === "function") { requestIdleCallback(prepare, { timeout: 2_000 }); }
-  else { setTimeout(prepare, 0); }
+  })().catch((error: unknown) => { console.warn("The local zone's physics prewarm failed.", error); });
 }
 
 /**

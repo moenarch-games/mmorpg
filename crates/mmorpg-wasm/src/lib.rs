@@ -470,6 +470,51 @@ pub fn region_models() -> String {
     serde_json::Value::Array(regions).to_string()
 }
 
+thread_local! {
+    /// How far [`LocalZone::prepare_hosted_physics_step`] has prepared the hosted content.
+    static HOSTED_PREWARM: std::cell::RefCell<mmorpg_core::CollisionPrewarm> =
+        std::cell::RefCell::default();
+}
+
+/// The local world built a part at a time (#1919, `host::LocalWorldBuild`): the page steps it
+/// in tasks of their own on the way into the world instead of building the zone in one.
+#[wasm_bindgen]
+pub struct LocalZoneBuild {
+    build: host::LocalWorldBuild,
+}
+
+#[wasm_bindgen]
+impl LocalZoneBuild {
+    /// The build of [`LocalZone::with_world_seed`].
+    #[wasm_bindgen(js_name = withWorldSeed)]
+    pub fn with_world_seed(world_seed: u64) -> Result<LocalZoneBuild, JsError> {
+        Ok(Self {
+            build: host::LocalWorldBuild::fresh(world_seed).map_err(js_error)?,
+        })
+    }
+
+    /// The build of [`LocalZone::from_checkpoint`]; throws for bytes of another version or zone.
+    #[wasm_bindgen(js_name = fromCheckpoint)]
+    pub fn from_checkpoint(bytes: &[u8]) -> Result<LocalZoneBuild, JsError> {
+        Ok(Self {
+            build: host::LocalWorldBuild::from_checkpoint(bytes).map_err(js_error)?,
+        })
+    }
+
+    /// Builds up to `colliders` more of the static world; true when only `finish` is left.
+    pub fn step(&mut self, colliders: u32) -> Result<bool, JsError> {
+        self.build.step(colliders as usize).map_err(js_error)
+    }
+
+    /// The built zone; throws as its constructor would.
+    pub fn finish(self) -> Result<LocalZone, JsError> {
+        Ok(LocalZone {
+            host: self.build.finish().map_err(js_error)?,
+            scenario_player: None,
+        })
+    }
+}
+
 /// The local zone host as seen from JavaScript. Errors surface as exceptions
 /// only for malformed input or misuse (unknown player, sequence 0); a stale
 /// sequence is a normal `false` result.
@@ -524,13 +569,18 @@ impl LocalZone {
         host::seed_hosted_content(seed)
     }
 
-    /// Prepares the hosted content's terrain heightfield now (#855), so the local zone joined
-    /// later reuses it rather than preparing it on the way into the world.
-    #[wasm_bindgen(js_name = prepareHostedPhysics)]
-    pub fn prepare_hosted_physics() {
-        if let Some(terrain) = host::hosted_content().definition().terrain() {
-            mmorpg_core::physics::prepare_terrain(terrain);
-        }
+    /// Prepares the next part of the hosted content's collision (#855, #1919): the terrain's
+    /// heightfields first, then about `budget` triangles of its meshes and rocks, so the local
+    /// zone joined later admits them rather than preparing them on the way into the world.
+    /// Returns whether everything is prepared; call again until it is.
+    #[wasm_bindgen(js_name = prepareHostedPhysicsStep)]
+    pub fn prepare_hosted_physics_step(budget: u32) -> Result<bool, JsError> {
+        HOSTED_PREWARM.with(|prewarm| {
+            prewarm
+                .borrow_mut()
+                .step(&host::hosted_content(), budget as usize)
+                .map_err(|error| JsError::new(&error.to_string()))
+        })
     }
 
     /// The saved world of [`LocalZone::checkpoint`], resumed at its tick

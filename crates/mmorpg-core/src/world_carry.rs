@@ -41,6 +41,11 @@ impl ZoneSimulation {
         previous: &CanonicalZoneSnapshot,
         content: Arc<ZoneContent>,
     ) -> Result<(Self, CarryReport), ZoneError> {
+        crate::ZoneBuild::new(previous.zone_id, content, previous.world_seed)?.carry(previous)
+    }
+
+    /// Refuses `previous` as [`Self::carried_from`] does before building anything.
+    pub(crate) fn check_carriable(previous: &CanonicalZoneSnapshot) -> Result<(), ZoneError> {
         if !previous.players.is_empty() || !previous.parties.is_empty() {
             return Err(ZoneError::new(
                 "a world carries over only from a stopped boundary without players",
@@ -49,9 +54,18 @@ impl ZoneSimulation {
         if previous.depths.is_some() {
             return Err(ZoneError::new("a bound depths run does not carry over"));
         }
+        Ok(())
+    }
+
+    /// [`Self::carried_from`] onto `zone`, the static world of [`Self::without_creatures`] for
+    /// `previous`'s zone and world seed on the new content, which [`Self::check_carriable`]
+    /// admitted.
+    pub(crate) fn carry_onto(
+        mut zone: Self,
+        previous: &CanonicalZoneSnapshot,
+    ) -> Result<(Self, CarryReport), ZoneError> {
+        let content = Arc::clone(&zone.content);
         let mut report = CarryReport::default();
-        let mut zone =
-            Self::without_creatures(previous.zone_id, Arc::clone(&content), previous.world_seed)?;
         zone.tick = previous.tick;
         let lives: std::collections::BTreeMap<_, _> = previous
             .creatures
