@@ -795,3 +795,42 @@ The before side's immediate Enter World reached the picker's button only after t
 | `buildSceneryScene` (the layout's JSON and groups), `Ground`, `BatchedScenery` | 90–200 ms | slicing inside each builder |
 | `createLocalWorld` and the world build's steps on the page | 105–135 ms | not yet attributed |
 | World frames right after the first one | 100–250 ms | not yet attributed |
+
+### Part 4: the zone join in steps (#1919)
+
+Part 3 (#1923) took Enter World's prepare into steps through render-engine's `Lighting.prepareSteps`.
+
+**Causes removed.**
+
+- **The zone join** (`LocalZone.withWorldSeed` / `fromCheckpoint`, 260–630 ms in one task) builds in tasks of its own. `mmorpg_core::ZoneBuild` adds the authored colliders a slice per step, then the rest of the static world with its response lanes, then the physics query tree, and finishes the zone fresh, restored or carried. The page's `LocalZoneBuild` runs as many 1,000-collider calls in a task as 25 ms allow. Every zone constructor is this build finished at once, so a zone built in steps is the one built at once. `a_world_built_in_steps_is_the_world_built_at_once` checks it byte for byte in the canonical snapshot, fresh and from a checkpoint, before and after play.
+- **Authored shapes prepared once.** The zone and its response lane each prepared every mesh's BVH and rock's hull: 4,910 preparations in Greyhaven. They now share one preparation per distinct shape (1,498), cached per process like the terrain (#869). physics-engine admits a prepared shape exactly as its desc.
+- **The physics prewarm in parts.** It prepares the terrain (the grid's description, the grid, each fine patch) and then the shapes, as many calls per idle slice as its deadline allows. Its longest slice is the grid alone: 83 ms, against 110–139 ms for the whole terrain in one before. The join then admits everything prepared. The engine's query tree, which the first creature's spawn built, is a build step of its own.
+- Work contract: `local-zone-build` (`zone_build_work`). The join prepares no shape after the prewarm.
+
+**Measured.** One batched run per side, `--angle gl-egl`, 1440×900, RTX 3060 Ti. Other GPU apps: the desktop's, an idle Blender, a browser and an image viewer. Before is main d11720c0. After is this branch, re-run at load 2.5–3.7, because a first after run at load 12–22 (other agents) was contaminated. Each cell shows long tasks / over 100 ms / longest / total, in ms.
+
+| WebGL 2 | before | after |
+| --- | --- | --- |
+| Cold: page open → picker | 19 / 12 / 301 / 2417 | 21 / 10 / 293 / 2521 |
+| Cold: Enter World → first frame | 15 / 9 / 423 / 2322 | 16 / 7 / 300 / 1860 |
+| Cold: first 8 s | 11 / 3 / 165 / 981 | 9 / 2 / 125 / 678 |
+| Reload: page open → picker | 22 / 8 / 255 / 2486 | 23 / 8 / 262 / 2412 |
+| Reload: Enter World → first frame | 17 / 10 / 401 / 2264 | 15 / 8 / 308 / 1715 |
+| Reload: first 8 s | 9 / 1 / 107 / 761 | 9 / 1 / 110 / 723 |
+| Warmed cold / reload: Enter World → first frame | 20 / 9 / 425 / 2672, 10 / 4 / 309 / 1323 | 11 / 3 / 311 / 1195, 11 / 2 / 291 / 1059 |
+| Creator journey (all phases) | 44 / 17 / 570 / 5723 | 44 / 13 / 277 / 4266 |
+| WebGPU creator journey | 18 / 13 / 255 / 2477 | 19 / 11 / 254 / 2316 |
+
+`playableMs`, cold / reload: immediate 4773 / 2937 → 4378 / 2728 ms, warmed 1565 / 1354 → 1210 / 1157 ms. The machine's WebGPU adapter was back (NVIDIA Ampere). WebGPU's immediate Enter World never left "Preparing the world…" within 120 s on either side, so its entry journeys have no numbers.
+
+**Remaining over 100 ms on WebGL 2**, attributed with a V8-sampled trace of an unminified build. Each is one task:
+
+| Work | Time | Where it would be fixed |
+| --- | --- | --- |
+| First world frames: three's `WebGLMorphtargets.update` packing a morph texture at the first draw of each new figure geometry. Unmerged meshes keep their face morph targets, and each figure level geometry (`levelGeometry`) gets a texture of its own | 30–60 ms a frame, 200–300 ms frames | bake the face morphs of world figures as merged meshes do, or prepare morph textures with the figures (three-lighting) |
+| First world frames: `onFirstUse` link-status waits (`getProgramInfoLog`) for programs first drawn after the prepare | 10–40 ms a frame | render-engine's paced first uses for late programs |
+| A new unit presenter replays every loaded model's motion JSON (`modelMotions`, `passStringToWasm0`) in its first frame | 20–40 ms | parse each descriptor once per module |
+| Prebuild idle slices: `buildSceneryScene` with `staticSceneVertices`, `Ground`, `BatchedScenery`, and the first compose round (grass `FieldStream`, `Ground`, the batched-scenery stream) | 160–340 ms | slicing inside each builder; a first stream update spread over the compose rounds (`Streamer::update_entry`, eager off) |
+| The selection screen's first frames: `getExtension` and first-use waits on the GPU process while its programs link | 200–480 ms | paced first uses (render-engine) |
+| `createLocalWorld` and scenery decoding (`decodeTerrain`, `occluders`), content building on the page (`ZoneContent::new`, `advanceHostedScenery`) | 110–170 ms | the content and scenery from the world-build worker in pieces |
+| The finish of a carried checkpoint (content changed since the save) builds the static world again twice, inside `carry_onto` | about 60–120 ms | carry onto the stepped build's world |
