@@ -122,6 +122,7 @@ mod waystone;
 pub mod weapon_look;
 mod world_carry;
 mod zone;
+mod zone_build;
 mod zone_views;
 
 pub use ability::{
@@ -460,7 +461,8 @@ pub use waystone::{
 };
 pub use weapon_look::{WeaponLook, strike_geometry};
 pub use world_carry::CarryReport;
-pub use zone::authored_collider;
+pub use zone_build::ZoneBuild;
+pub use zone::{CollisionPrewarm, authored_collider};
 pub use zone::{
     MAX_PENDING_INTENTS, MAX_SEQUENCE_GAP, WOLF_FORM_TRIM, ZoneSimulation, ZoneTickWork,
 };

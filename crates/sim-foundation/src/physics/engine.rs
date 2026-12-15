@@ -45,9 +45,9 @@ use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use physics_engine::approximate::{
-    Autostep, Body, CharacterMove, CharacterMoveResult, CharacterSettings, Config, ConvexHullDesc,
-    HeightfieldDesc, Material, Medium, PreparedHeightfield, Quaternion, QueryFilter, QueryHit,
-    QueryPose, RayCast, Shape, ShapeCast, TriangleMeshDesc, Vector,
+    Autostep, Body, CharacterMove, CharacterMoveResult, CharacterSettings, Config, HeightfieldDesc,
+    Material, Medium, PreparedConvexHull, PreparedHeightfield, PreparedTriangleMesh, Quaternion,
+    QueryFilter, QueryHit, QueryPose, RayCast, Shape, ShapeCast, Vector,
 };
 use physics_engine::{BodyId as EngineId, CollisionLayers3d};
 
@@ -399,38 +399,229 @@ fn insert_response_body(
     engine: &mut physics_engine::approximate::World,
     body: &RigidBody,
 ) -> Result<EngineId, PhysicsError> {
-    if let Some(mesh) = &body.mesh {
-        engine.add_triangle_mesh(
-            TriangleMeshDesc {
-                position: vector(super::from_units(mesh.position)),
-                vertices: mesh
-                    .vertices
-                    .iter()
-                    .map(|&vertex| vector(super::from_units(vertex)))
-                    .collect(),
-                triangles: mesh.triangles.clone(),
-                material: Material::default(),
-            },
+    match prepared_shape(body)? {
+        Some(PreparedShape::Mesh(prepared)) => {
+            let mesh = body.mesh.as_ref().expect("a prepared mesh comes from a mesh body");
+            engine.add_prepared_triangle_mesh(
+                &prepared,
+                vector(super::from_units(mesh.position)),
+                Material::default(),
+                Some(body.id.0),
+            )
+        }
+        Some(PreparedShape::Hull(prepared)) => engine.add_prepared_convex_hull(
+            &prepared,
+            vector(body.position),
+            Material::default(),
             Some(body.id.0),
-        )
-    } else if let Kind::Rock(shape) = body.kind {
-        engine.add_convex_hull(
-            ConvexHullDesc {
-                position: vector(body.position),
-                vertices: shape
-                    .hull(body.half_extents)
-                    .into_iter()
-                    .map(vector)
-                    .collect(),
-                material: Material::default(),
-            },
-            Some(body.id.0),
-        )
-    } else {
-        engine.add_body(engine_body(body))
+        ),
+        None => engine.add_body(engine_body(body)),
     }
     .map_err(|failure| engine_error("add authored or primitive body", failure))
 }
+
+/// An authored mesh's or rock's geometry prepared for the engine (its BVH or hull): what
+/// [`World::add_triangle_mesh`] and [`World::add_convex_hull`] would prepare on admission.
+#[derive(Clone)]
+enum PreparedShape {
+    Mesh(PreparedTriangleMesh),
+    Hull(PreparedConvexHull),
+}
+
+/// What a prepared shape was made from. A mesh's position and a rock's are not part of it: the
+/// engine prepares local geometry and places it on admission.
+enum ShapeSource {
+    /// A mesh's local vertices and triangles, kept by the mesh they came from.
+    Mesh(std::sync::Arc<crate::StaticMesh>),
+    Rock(crate::RockShape, Vec3i),
+}
+
+impl ShapeSource {
+    /// Whether `body`'s geometry is this source's: a mesh's local vertices and triangles, or a
+    /// rock's shape and size.
+    fn matches(&self, body: &RigidBody) -> bool {
+        match (self, &body.mesh, body.kind) {
+            (Self::Mesh(known), Some(mesh), _) => {
+                std::sync::Arc::ptr_eq(known, mesh)
+                    || (known.vertices == mesh.vertices && known.triangles == mesh.triangles)
+            }
+            (Self::Rock(shape, half), None, Kind::Rock(rock)) => {
+                *shape == rock && *half == body.half_extents
+            }
+            _ => false,
+        }
+    }
+}
+
+/// The key prepared shapes are found by: cheap to make, and each candidate under it is compared
+/// whole ([`ShapeSource::matches`]).
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum ShapeKey {
+    /// Vertex and triangle counts and the first vertex.
+    Mesh(usize, usize, [i32; 3]),
+    Rock(crate::RockShape, Vec3i),
+}
+
+/// `body`'s shape key, when it has authored geometry the engine prepares.
+fn shape_key(body: &RigidBody) -> Option<ShapeKey> {
+    match (&body.mesh, body.kind) {
+        (Some(mesh), _) => Some(ShapeKey::Mesh(
+            mesh.vertices.len(),
+            mesh.triangles.len(),
+            mesh.vertices.first().copied().unwrap_or_default(),
+        )),
+        (None, Kind::Rock(shape)) => Some(ShapeKey::Rock(shape, body.half_extents)),
+        _ => None,
+    }
+}
+
+/// How many prepared shapes [`SHAPES`] keeps: well above one zone's (Greyhaven has about 2,500),
+/// so a zone rebuilt or recovered finds all of its own.
+const PREPARED_SHAPES: usize = 16_384;
+
+/// Authored shapes prepared in this process, each with the use that last asked for it.
+#[derive(Default)]
+struct Shapes {
+    by_key: BTreeMap<ShapeKey, Vec<(ShapeSource, PreparedShape, u64)>>,
+    count: usize,
+    uses: u64,
+}
+
+static SHAPES: Mutex<Shapes> = Mutex::new(Shapes {
+    by_key: BTreeMap::new(),
+    count: 0,
+    uses: 0,
+});
+
+/// `body`'s authored geometry prepared, shared with every earlier world admitting the same
+/// geometry (#1919), as the terrain is (#869): the zone and its response lane admit one
+/// preparation, and the browser prepares its zone's shapes in idle moments before the zone is
+/// built ([`prepare_shape`]). Prepared geometry is immutable and a pure function of its source,
+/// and the engine admits a prepared shape exactly as it admits the same desc, so sharing it
+/// changes no result. `None` for a body without authored geometry.
+fn prepared_shape(body: &RigidBody) -> Result<Option<PreparedShape>, PhysicsError> {
+    let Some(key) = shape_key(body) else {
+        return Ok(None);
+    };
+    if let Some(known) = SHAPES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .find(key, body)
+    {
+        return Ok(Some(known));
+    }
+    // Prepared without the lock, so zones built on other threads are not held up.
+    let (source, prepared) = prepare_source(body)?;
+    let mut shapes = SHAPES.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(known) = shapes.find(key, body) {
+        return Ok(Some(known));
+    }
+    let now = shapes.used();
+    shapes
+        .by_key
+        .entry(key)
+        .or_default()
+        .push((source, prepared.clone(), now));
+    shapes.count += 1;
+    if shapes.count > PREPARED_SHAPES {
+        shapes.forget_oldest();
+    }
+    Ok(Some(prepared))
+}
+
+impl Shapes {
+    /// The next use's stamp.
+    fn used(&mut self) -> u64 {
+        self.uses += 1;
+        self.uses
+    }
+
+    /// `body`'s shape under `key`, prepared already, stamped as used now.
+    fn find(&mut self, key: ShapeKey, body: &RigidBody) -> Option<PreparedShape> {
+        let now = self.used();
+        let entry = self
+            .by_key
+            .get_mut(&key)?
+            .iter_mut()
+            .find(|entry| entry.0.matches(body))?;
+        entry.2 = now;
+        Some(entry.1.clone())
+    }
+
+    /// Forgets the least recently used quarter of the shapes.
+    fn forget_oldest(&mut self) {
+        let mut uses: Vec<u64> = self
+            .by_key
+            .values()
+            .flatten()
+            .map(|entry| entry.2)
+            .collect();
+        uses.sort_unstable();
+        let keep_from = uses[uses.len() / 4];
+        for candidates in self.by_key.values_mut() {
+            candidates.retain(|entry| entry.2 >= keep_from);
+        }
+        self.by_key.retain(|_, candidates| !candidates.is_empty());
+        self.count = self.by_key.values().map(Vec::len).sum();
+    }
+}
+
+/// Prepares `body`'s authored geometry, as the engine's own admission would.
+fn prepare_source(body: &RigidBody) -> Result<(ShapeSource, PreparedShape), PhysicsError> {
+    let failed = |failure| engine_error("prepare authored body", failure);
+    if let Some(mesh) = &body.mesh {
+        let vertices: Vec<Vector> = mesh
+            .vertices
+            .iter()
+            .map(|&vertex| vector(super::from_units(vertex)))
+            .collect();
+        let prepared =
+            PreparedTriangleMesh::new(&vertices, mesh.triangles.clone()).map_err(failed)?;
+        return Ok((
+            ShapeSource::Mesh(std::sync::Arc::clone(mesh)),
+            PreparedShape::Mesh(prepared),
+        ));
+    }
+    let Kind::Rock(shape) = body.kind else {
+        unreachable!("only meshes and rocks are prepared");
+    };
+    let points: Vec<Vector> = shape
+        .hull(body.half_extents)
+        .into_iter()
+        .map(vector)
+        .collect();
+    let prepared = PreparedConvexHull::new(&points).map_err(failed)?;
+    Ok((
+        ShapeSource::Rock(shape, body.half_extents),
+        PreparedShape::Hull(prepared),
+    ))
+}
+
+/// Prepares `body`'s authored geometry ahead of the first world admitting it (#1919); see
+/// [`prepared_shape`]. Returns the work it took: the mesh's triangles, or the rock's hull points,
+/// and 0 when it was prepared already or the body has no authored geometry.
+pub(super) fn prepare_shape(body: &RigidBody) -> Result<usize, PhysicsError> {
+    let Some(key) = shape_key(body) else {
+        return Ok(0);
+    };
+    let known = SHAPES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .find(key, body)
+        .is_some();
+    if known {
+        return Ok(0);
+    }
+    prepared_shape(body)?;
+    Ok(body
+        .mesh
+        .as_ref()
+        .map_or(ROCK_PREPARATION_WORK, |mesh| mesh.triangles.len()))
+}
+
+/// The work of preparing one rock's hull, in triangles of mesh preparation: the hull's QuickHull
+/// over its few dozen points.
+const ROCK_PREPARATION_WORK: usize = 64;
 
 /// The collision layer of the floor half-space in the dynamic-piece worlds: a piece over ground
 /// that dips below it masks it out (#667, [`super::shared::over_open_floor`]).

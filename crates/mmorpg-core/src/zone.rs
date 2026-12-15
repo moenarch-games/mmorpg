@@ -623,8 +623,12 @@ impl ZoneSimulation {
         content: Arc<ZoneContent>,
         world_seed: u64,
     ) -> Result<Self, ZoneError> {
-        let mut zone = Self::without_creatures(zone_id, content, world_seed)?;
-        let spawns: Vec<_> = zone
+        crate::ZoneBuild::new(zone_id, content, world_seed)?.fresh()
+    }
+
+    /// Stands every creature of the content at its spawn point, on a zone without creatures.
+    pub(crate) fn spawn_all(&mut self) -> Result<(), ZoneError> {
+        let spawns: Vec<_> = self
             .content
             .creature_spawns()
             .iter()
@@ -633,13 +637,13 @@ impl ZoneSimulation {
         for id in spawns {
             // Night raiders (#530) stand only once an incident commits them, and the hunt's beast
             // (#991) only on a confrontation day, and the cart's bandits (#992) on an ambush.
-            if zone.waits_for_incident(id) {
-                zone.reserve_raider(id)?;
+            if self.waits_for_incident(id) {
+                self.reserve_raider(id)?;
             } else {
-                zone.spawn_creature(id)?;
+                self.spawn_creature(id)?;
             }
         }
-        Ok(zone)
+        Ok(())
     }
 
     /// Static world, NPC bodies and a freshly seeded RNG; recovery adds the
@@ -658,8 +662,21 @@ impl ZoneSimulation {
         world_seed: u64,
         practice_only: bool,
     ) -> Result<Self, ZoneError> {
+        let world = authored_collision(&content)?;
+        Self::around_authored(zone_id, content, world_seed, practice_only, world)
+    }
+
+    /// The zone of [`Self::without_creatures_in`] around `world`, which holds its content's
+    /// authored collision: world limits, doors, ramps, pieces, platforms and NPC bodies, the
+    /// response lanes, and the zone's fresh state.
+    pub(crate) fn around_authored(
+        zone_id: ZoneId,
+        content: Arc<ZoneContent>,
+        world_seed: u64,
+        practice_only: bool,
+        mut world: World,
+    ) -> Result<Self, ZoneError> {
         let definition = content.definition();
-        let mut world = authored_collision(&content)?;
         for body in world_limit_bodies() {
             world.add_body(body).map_err(physics_error)?;
         }
@@ -2253,15 +2270,32 @@ pub(crate) fn physics_error(error: crate::physics::PhysicsError) -> ZoneError {
 }
 
 fn authored_collision(content: &ZoneContent) -> Result<World, ZoneError> {
-    let definition = content.definition();
-    let mut world = World::new(vector(definition.gravity()));
+    let mut world = authored_world(content)?;
+    add_authored(&mut world, content, 0..content.definition().colliders().len())?;
+    Ok(world)
+}
+
+/// The zone's physical world before its authored colliders.
+pub(crate) fn authored_world(content: &ZoneContent) -> Result<World, ZoneError> {
+    let mut world = World::new(vector(content.definition().gravity()));
     // Characters walk up and down steps and kerbs (#1640); the zone's predictor builds the
     // same world, so prediction steps as the zone does.
     world
         .set_step_up(Some(sim_movement::STEP_UP))
         .map_err(physics_error)?;
+    Ok(world)
+}
+
+/// Adds the authored colliders `range`, in content order, to `world`: the ground under the spawn
+/// as the floor with the terrain, every other one as [`authored_collider`].
+pub(crate) fn add_authored(
+    world: &mut World,
+    content: &ZoneContent,
+    range: std::ops::Range<usize>,
+) -> Result<(), ZoneError> {
+    let definition = content.definition();
     let spawn = definition.spawn_grid().feet(0).unwrap_or([0; 3]);
-    for collider in definition.colliders() {
+    for collider in &definition.colliders()[range] {
         let meshes = definition.static_meshes();
         let body = if meshes
             .binary_search_by_key(&collider.id, |mesh| mesh.id)
@@ -2281,7 +2315,57 @@ fn authored_collision(content: &ZoneContent) -> Result<World, ZoneError> {
         };
         world.add_body(body).map_err(physics_error)?;
     }
-    Ok(world)
+    Ok(())
+}
+
+/// Prepares a content's authored collision for the production physics ahead of its first zone,
+/// a part at a time (#1919): the terrain's heightfields, then its meshes' and rocks' shapes. A
+/// zone built afterwards admits the prepared geometry instead of preparing it, which was most of
+/// its construction, so the browser does this in idle moments before Enter World. Shared,
+/// immutable cache fills only: no zone, and no result of one, changes.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CollisionPrewarm {
+    terrain: bool,
+    /// The next collider, in content order.
+    next: usize,
+}
+
+impl CollisionPrewarm {
+    /// Prepares about `budget` work: the terrain in one part, then colliders until their
+    /// preparation took `budget` (a mesh counts its triangles, see
+    /// [`crate::physics::prepare_shape`]). Returns whether all of `content` is prepared.
+    ///
+    /// # Errors
+    ///
+    /// When the backend refuses an authored shape, as building the zone would.
+    pub fn step(&mut self, content: &ZoneContent, budget: usize) -> Result<bool, ZoneError> {
+        let definition = content.definition();
+        if !self.terrain {
+            self.terrain = true;
+            if let Some(terrain) = definition.terrain() {
+                crate::physics::prepare_terrain(terrain);
+                return Ok(self.next >= definition.colliders().len());
+            }
+        }
+        let meshes = definition.static_meshes();
+        let mut work = 0;
+        while work < budget {
+            let Some(collider) = definition.colliders().get(self.next) else {
+                break;
+            };
+            self.next += 1;
+            let mesh = meshes.binary_search_by_key(&collider.id, |mesh| mesh.id);
+            if mesh.is_err() && content.rock(collider.id).is_none() {
+                continue;
+            }
+            let body = authored_collider(content, collider)?;
+            // A shape prepared already still costs its lookup.
+            work += crate::physics::prepare_shape(&body)
+                .map_err(physics_error)?
+                .max(1);
+        }
+        Ok(self.next >= definition.colliders().len())
+    }
 }
 
 /// A fixed authored body in the same shape used by the zone.
