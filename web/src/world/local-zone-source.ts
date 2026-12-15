@@ -38,8 +38,11 @@ export type LocalZoneHandle = {
   sandboxBotCommands?(): Uint8Array;
 };
 
-/** A local zone resumed from a saved world checkpoint, or a fresh one without it; throws for an unusable checkpoint. */
-export type LocalZoneFactory = (checkpoint: Uint8Array | undefined) => LocalZoneHandle;
+/**
+ * A local zone resumed from a saved world checkpoint, or a fresh one without it; throws (or rejects) for an unusable
+ * checkpoint. The page builds it in steps, each in a task of its own (#1919).
+ */
+export type LocalZoneFactory = (checkpoint: Uint8Array | undefined) => LocalZoneHandle | Promise<LocalZoneHandle>;
 
 const MAX_SEQUENCE = 0xffff_ffff;
 /** Ticks between commits of the played character (5 s). */
@@ -92,7 +95,7 @@ export class LocalZoneSource implements WorldSource {
    * page left is reused while the saved world is still the one it saved, so its
    * session player IDs keep increasing.
    */
-  #openWorld(): LocalZoneHandle {
+  async #openWorld(): Promise<LocalZoneHandle> {
     const saved = this.#characters.loadWorld();
     const idle = this.#idle;
     this.#idle = null;
@@ -101,13 +104,13 @@ export class LocalZoneSource implements WorldSource {
     }
     if (saved) {
       try {
-        return this.#createZone(saved);
+        return await this.#createZone(saved);
       } catch (error) {
         console.warn("The saved local world cannot be resumed; starting a fresh one.", error);
         this.worldNotice = "The saved world is from another version and was reset.";
       }
     }
-    return this.#createZone(undefined);
+    return await this.#createZone(undefined);
   }
 
   async join(character: JoinCharacter = DEFAULT_JOIN_CHARACTER): Promise<number> {
@@ -136,7 +139,11 @@ export class LocalZoneSource implements WorldSource {
         if (this.#cancelled) {
           throw new Error("Entry was cancelled.");
         }
-        zone = this.#openWorld();
+        zone = await this.#openWorld();
+        if (this.#cancelled) {
+          (zone as { free?(): void }).free?.();
+          throw new Error("Entry was cancelled.");
+        }
         const choice = classChoiceCodes(character);
         const physique = character.physique ? Uint16Array.from(character.physique) : undefined;
         const look = character.look ?? undefined;

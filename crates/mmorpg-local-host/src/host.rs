@@ -175,6 +175,81 @@ pub struct LocalZoneHost {
     last_recording: Option<Box<Recording>>,
 }
 
+/// The local world built a part at a time (#1919, [`mmorpg_core::ZoneBuild`]): the page joins its
+/// world without building Greyhaven's zone in one task. [`LocalZoneHost::with_world_seed`] and
+/// [`LocalZoneHost::from_world_checkpoint`] are this build finished at once.
+pub struct LocalWorldBuild {
+    build: mmorpg_core::ZoneBuild,
+    ending: WorldEnding,
+    world_seed: u64,
+}
+
+enum WorldEnding {
+    Fresh,
+    Restore(Box<mmorpg_core::CanonicalZoneSnapshot>),
+    /// A checkpoint of a supported previous release, carried onto the hosted content.
+    Carry(Box<mmorpg_core::CanonicalZoneSnapshot>),
+}
+
+impl LocalWorldBuild {
+    /// A fresh world whose rolls derive from `world_seed`; see [`LocalZoneHost::with_world_seed`].
+    pub fn fresh(world_seed: u64) -> Result<Self, LocalZoneError> {
+        // The browser's single-player world is Greyhaven's game (#1633).
+        mmorpg_core::greyhaven_vale::install();
+        let build = mmorpg_core::ZoneBuild::new(LOCAL_ZONE_ID, hosted_content(), world_seed)
+            .map_err(LocalZoneError::Zone)?;
+        Ok(Self {
+            build,
+            ending: WorldEnding::Fresh,
+            world_seed,
+        })
+    }
+
+    /// The world of a checkpoint; see [`LocalZoneHost::from_world_checkpoint`]. Refuses bytes
+    /// of another version or zone now; the rest of the checkpoint's validation is the finish's.
+    pub fn from_checkpoint(bytes: &[u8]) -> Result<Self, LocalZoneError> {
+        let snapshot =
+            decode_upgradable_canonical_snapshot(bytes).map_err(LocalZoneError::Command)?;
+        if snapshot.zone_id != LOCAL_ZONE_ID || !snapshot.players.is_empty() {
+            return Err(LocalZoneError::Zone(ZoneError::new(
+                "a world checkpoint is the local zone without players",
+            )));
+        }
+        let world_seed = snapshot.world_seed;
+        let content = hosted_content();
+        let ending = if snapshot.content_revision == content.revision() {
+            WorldEnding::Restore(Box::new(snapshot))
+        } else {
+            WorldEnding::Carry(Box::new(snapshot))
+        };
+        let build = mmorpg_core::ZoneBuild::new(LOCAL_ZONE_ID, content, world_seed)
+            .map_err(LocalZoneError::Zone)?;
+        Ok(Self {
+            build,
+            ending,
+            world_seed,
+        })
+    }
+
+    /// Builds the next part of the static world, up to `colliders` authored colliders; returns
+    /// whether only [`Self::finish`] is left.
+    pub fn step(&mut self, colliders: usize) -> Result<bool, LocalZoneError> {
+        self.build.step(colliders).map_err(LocalZoneError::Zone)
+    }
+
+    /// The local world's host: the rest of the static world, then its creatures spawned or the
+    /// checkpoint restored.
+    pub fn finish(self) -> Result<LocalZoneHost, LocalZoneError> {
+        let zone = match self.ending {
+            WorldEnding::Fresh => self.build.fresh(),
+            WorldEnding::Restore(snapshot) => self.build.restore(*snapshot),
+            WorldEnding::Carry(snapshot) => self.build.carry(&snapshot).map(|(zone, _)| zone),
+        }
+        .map_err(LocalZoneError::Zone)?;
+        Ok(LocalZoneHost::around(zone, self.world_seed))
+    }
+}
+
 /// A trainee's visit to the combat sandbox (#1783): the zone it left, the record that entered
 /// (restored when it leaves, so nothing in the sandbox changes the character), its partner and
 /// the recording of the fight (#1784).
@@ -201,13 +276,14 @@ impl LocalZoneHost {
     /// A fresh world whose rolls derive from `world_seed` (#1111) as well as the content's
     /// seed; the page draws one per new world. 0 is the content seed alone, as [`Self::new`].
     pub fn with_world_seed(world_seed: u64) -> Result<Self, LocalZoneError> {
-        // The browser's single-player world is Greyhaven's game (#1633).
-        mmorpg_core::greyhaven_vale::install();
-        let mut zone = ZoneSimulation::with_world_seed(LOCAL_ZONE_ID, hosted_content(), world_seed)
-            .map_err(LocalZoneError::Zone)?;
+        LocalWorldBuild::fresh(world_seed)?.finish()
+    }
+
+    /// The local world's host around `zone`, a fresh or restored local zone.
+    fn around(mut zone: ZoneSimulation, world_seed: u64) -> Self {
         zone.enable_depths_entry();
         zone.enable_sandbox_entry();
-        Ok(Self {
+        Self {
             zone,
             next_player_id: 1,
             last_sequences: BTreeMap::new(),
@@ -222,7 +298,7 @@ impl LocalZoneHost {
             fight: Fight::default(),
             last_recording: None,
             world_seed,
-        })
+        }
     }
 
     #[must_use]
@@ -402,39 +478,7 @@ impl LocalZoneHost {
     /// players. A supported previous release carries its stopped world forward through
     /// the same content migration as a durable host.
     pub fn from_world_checkpoint(bytes: &[u8]) -> Result<Self, LocalZoneError> {
-        let snapshot =
-            decode_upgradable_canonical_snapshot(bytes).map_err(LocalZoneError::Command)?;
-        if snapshot.zone_id != LOCAL_ZONE_ID || !snapshot.players.is_empty() {
-            return Err(LocalZoneError::Zone(ZoneError::new(
-                "a world checkpoint is the local zone without players",
-            )));
-        }
-        let world_seed = snapshot.world_seed;
-        let content = hosted_content();
-        let mut zone = if snapshot.content_revision == content.revision() {
-            ZoneSimulation::from_snapshot(snapshot, content)
-        } else {
-            ZoneSimulation::carried_from(&snapshot, content).map(|(zone, _)| zone)
-        }
-        .map_err(LocalZoneError::Zone)?;
-        zone.enable_depths_entry();
-        zone.enable_sandbox_entry();
-        Ok(Self {
-            zone,
-            next_player_id: 1,
-            last_sequences: BTreeMap::new(),
-            characters: BTreeMap::new(),
-            away: None,
-            threshold_held: ThresholdHolds::default(),
-            next_transfer: 1,
-            directory: local_directory(),
-            review: DepthsReview::default(),
-            sparring_partner: None,
-            sandbox: None,
-            fight: Fight::default(),
-            last_recording: None,
-            world_seed,
-        })
+        LocalWorldBuild::from_checkpoint(bytes)?.finish()
     }
 
     /// Rehearses a local entry on a private copy without acquiring a lease or writing storage.
@@ -2037,6 +2081,46 @@ mod tests {
         let live = encode_canonical_snapshot(&host.zone.snapshot().unwrap()).unwrap();
         assert!(LocalZoneHost::from_world_checkpoint(&live).is_err());
         assert!(LocalZoneHost::from_world_checkpoint(&bytes[..bytes.len() - 1]).is_err());
+    }
+
+    /// The local world built in steps (#1919) is the world built at once, byte for byte in its
+    /// canonical snapshot, fresh and from a checkpoint, and both play on alike.
+    #[test]
+    fn a_world_built_in_steps_is_the_world_built_at_once() {
+        let canonical =
+            |host: &LocalZoneHost| encode_canonical_snapshot(&host.zone.snapshot().unwrap()).unwrap();
+        let stepped = |mut build: LocalWorldBuild, colliders: usize| {
+            let mut steps = 1;
+            while !build.step(colliders).unwrap() {
+                steps += 1;
+            }
+            assert!(steps > 2, "the build took {steps} steps");
+            build.finish().unwrap()
+        };
+        let play = |host: &mut LocalZoneHost| {
+            let player = host.join_as(0, 1).unwrap();
+            for sequence in 2..32 {
+                host.submit(player, sequence, &run(EAST)).unwrap();
+                host.tick().unwrap();
+                host.tick().unwrap();
+            }
+            player
+        };
+        let mut at_once = LocalZoneHost::with_world_seed(7).unwrap();
+        let mut in_steps = stepped(LocalWorldBuild::fresh(7).unwrap(), 37);
+        assert_eq!(canonical(&in_steps), canonical(&at_once));
+        let player = play(&mut at_once);
+        assert_eq!(play(&mut in_steps), player);
+        assert_eq!(canonical(&in_steps), canonical(&at_once));
+        assert!(at_once.zone.content().definition().colliders().len() > 1_000);
+
+        let checkpoint = at_once.world_checkpoint().unwrap();
+        let mut restored = LocalZoneHost::from_world_checkpoint(&checkpoint).unwrap();
+        let mut restored_in_steps =
+            stepped(LocalWorldBuild::from_checkpoint(&checkpoint).unwrap(), 1_000);
+        assert_eq!(canonical(&restored_in_steps), canonical(&restored));
+        assert_eq!(play(&mut restored_in_steps), play(&mut restored));
+        assert_eq!(canonical(&restored_in_steps), canonical(&restored));
     }
 
     #[test]

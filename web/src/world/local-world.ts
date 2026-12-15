@@ -2,6 +2,7 @@ import { TICK_HZ } from "../replication";
 import { decodeCatalog, type ContentCatalog } from "./catalog";
 import type { LocalCharacters } from "./local-characters";
 import { LocalZoneSource, type LocalZoneHandle } from "./local-zone-source";
+import { nextTask, PREPARE_STEP_MS } from "./paced-links";
 import { createSceneryProvider, type SceneryContent, type SceneryExportParts, type SceneryProvider } from "./scenery";
 
 /** The initialised wasm-bindgen module surface the local world needs. */
@@ -12,6 +13,11 @@ export type LocalZoneModule = SceneryContent & {
     fromCheckpoint(checkpoint: Uint8Array): LocalZoneHandle;
     /** The content revision a fresh zone hosts, without building one (#855). */
     hostedContentRevision(): bigint;
+  };
+  /** The same zones built in steps (#1919). */
+  LocalZoneBuild: {
+    withWorldSeed(worldSeed: bigint): LocalZoneBuildHandle;
+    fromCheckpoint(checkpoint: Uint8Array): LocalZoneBuildHandle;
   };
   /** The versioned content catalog export. */
   catalog(): string;
@@ -40,8 +46,44 @@ export function createLocalWorld(module: LocalZoneModule, characters: LocalChara
     }
   }
   const createZone = (checkpoint: Uint8Array | undefined) =>
+    builtZone(checkpoint ? module.LocalZoneBuild.fromCheckpoint(checkpoint) : module.LocalZoneBuild.withWorldSeed(freshWorldSeed()));
+| undefined) =>
     checkpoint ? module.LocalZone.fromCheckpoint(checkpoint) : module.LocalZone.withWorldSeed(freshWorldSeed());
   return { source: new LocalZoneSource(createZone, characters), scenery: provider, catalog };
+}
+
+/** The wasm-bindgen `LocalZoneBuild`: a local zone built a part at a time (#1919). */
+export type LocalZoneBuildHandle = {
+  /** Adds up to `colliders` more of the static world; true when only `finish` is left. */
+  step(colliders: number): boolean;
+  /** The built zone; consumes the build. */
+  finish(): LocalZoneHandle;
+  free(): void;
+};
+
+/**
+ * Authored colliders one call of a build's step adds: a few milliseconds of the zone's 15,000 colliders when their
+ * shapes are prepared (`prewarmLocalZone`), so a task's steps end near its budget.
+ */
+export const BUILD_COLLIDERS_PER_CALL = 1_000;
+
+/**
+ * The zone `build` makes, built in tasks of their own of about `PREPARE_STEP_MS` each (#1919: one task of 260–630 ms
+ * before). The rest of the static world and the finish take a task each.
+ */
+export async function builtZone(build: LocalZoneBuildHandle): Promise<LocalZoneHandle> {
+  try {
+    for (let done = false; !done;) {
+      await nextTask();
+      const start = performance.now();
+      do { done = build.step(BUILD_COLLIDERS_PER_CALL); } while (!done && performance.now() - start < PREPARE_STEP_MS);
+    }
+    await nextTask();
+  } catch (error) {
+    build.free();
+    throw error;
+  }
+  return build.finish();
 }
 
 /**
