@@ -26,6 +26,27 @@ pub struct SeededEntry {
     pub base_part_builds: usize,
     /// Compiled definitions (base, Vale) the page built itself although seeded.
     pub definition_builds: usize,
+    /// The seeded page's [`entry_projection_hash`]: the world-build worker makes the picker's
+    /// entry projection for the page (#1919), so it must equal the one the page would make.
+    pub entry_projection: u64,
+}
+
+/// The selected character's expected entry projection (`entryProjection`: a new character in a
+/// new world), hashed. The page and its world-build worker make the same one, whether the
+/// instance built its zone content or was seeded with it (#1919).
+#[must_use]
+pub fn entry_projection_hash() -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let choice = mmorpg_core::ClassChoice {
+        class: mmorpg_core::PlayerClass::from_code(0).expect("the first class"),
+        sex: mmorpg_core::Sex::from_code(1).expect("a sex"),
+    };
+    let projection =
+        LocalZoneHost::entry_preview(None, None, choice, mmorpg_core::Appearance::DEFAULT)
+            .expect("the entry projection is made");
+    let mut hasher = DefaultHasher::new();
+    projection.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Plays the seeded page in this (fresh) process from the seed at `path`, and prints the result
@@ -49,10 +70,11 @@ pub fn child(path: &Path) {
     let mut host = LocalZoneHost::new().expect("the hosted zone builds");
     host.join().expect("a player joins");
     host.tick().expect("the zone ticks");
+    let projection = entry_projection_hash();
     let builds = mmorpg_core::greyhaven_vale::base_builds();
     let definitions = mmorpg_core::greyhaven_vale::definition_builds();
     println!(
-        "seeded-content-entry {} {builds} {definitions}",
+        "seeded-content-entry {} {builds} {definitions} {projection}",
         u8::from(seeded)
     );
 }
@@ -83,10 +105,13 @@ pub fn measure(args: &[&str]) -> SeededEntry {
         });
     let mut fields = line
         .split(' ')
-        .map(|field| field.parse::<usize>().expect("a count"));
+        .map(|field| field.parse::<u64>().expect("a number"));
+    let mut count = || usize::try_from(fields.next().expect("a count")).expect("a small count");
+    let (seeded, base_part_builds, definition_builds) = (count() == 1, count(), count());
     SeededEntry {
-        seeded: fields.next() == Some(1),
-        base_part_builds: fields.next().expect("the build count"),
-        definition_builds: fields.next().expect("the definition build count"),
+        seeded,
+        base_part_builds,
+        definition_builds,
+        entry_projection: fields.next().expect("the entry projection's hash"),
     }
 }

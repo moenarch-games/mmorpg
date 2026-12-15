@@ -258,8 +258,11 @@ export class GpuWorld {
     return this.#previewState === "drawing";
   }
 
-  /** Request the selection's own art immediately. Prepare its scene once the static files arrive. */
-  warm(key: string, headwear: string, projection: () => Uint8Array): void {
+  /**
+   * Request the selection's own art once its entry projection arrives (made off the page, #1919). Prepare its scene once
+   * the static files arrive.
+   */
+  warm(key: string, headwear: string, projection: () => Promise<Uint8Array>): void {
     if (this.#warmed?.key === key) { return; }
     const selection = { key };
     this.#warmed = selection;
@@ -273,12 +276,28 @@ export class GpuWorld {
         if (bytes && renderer === this.#renderer) { renderer.seedScene?.(bytes); }
       });
       loadGraph.report("derived:gpu-warm", "fetching");
-      renderer.warm(projection());
-      this.#art.collect(true);
     } catch (error) {
       console.warn("The selected character's entry could not be prepared.", error);
       return;
     }
+    void projection().then((bytes) => {
+      // Entering pushed its own projection first: its warm-up runs already, and this one would restart it.
+      if (selection !== this.#warmed || renderer !== this.#renderer || this.#pushed !== null) { return; }
+      try {
+        renderer.warm(bytes);
+        this.#art.collect(true);
+      } catch (error) {
+        console.warn("The selected character's entry could not be prepared.", error);
+        return;
+      }
+      this.#warmScene(selection, renderer);
+    }, (error: unknown) => {
+      if (selection === this.#warmed) { console.warn("The selected character's entry could not be prepared.", error); }
+    });
+  }
+
+  /** Prepares the warmed entry's scene in idle pieces once the static files arrive. */
+  #warmScene(selection: { key: string }, renderer: Renderer): void {
     void this.bundles.then(() => {
       const piece = (): void => {
         try {

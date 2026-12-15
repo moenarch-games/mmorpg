@@ -7,7 +7,7 @@ import { createSceneryProvider, type SceneryProvider } from "./scenery";
 import { ScenarioSource, type ScenarioChoice, type ScenarioZoneHandle } from "./scenario-source";
 import { markStartup } from "../startup-marks";
 import { loadGraph } from "../load-graph/load-graph";
-import { deriveWorld, shareSceneSkeleton, shareTerrainGrids } from "./derived-world";
+import { deriveWorld, shareSceneSkeleton, shareTerrainGrids, type DerivedWorld } from "./derived-world";
 import type { ActionGraph, LabOptions, LabSetup } from "./action-lab";
 import type { FigureChain } from "./units/figure-lods";
 import type { EntryPreview } from "./entry-prebuild";
@@ -57,6 +57,7 @@ export async function loadLocalWorld(
   // A worker derives the scenery export and the static scene meanwhile (#855); this instance seeds the scene and decodes
   // the export's parts as the worker read them (#1085).
   const derived = deriveWorld(module);
+  derivedWorld = derived;
   // The load graph (#1810): the worker's derivations start now.
   for (const work of ["static-scene", "terrain-far", "grass-seed"]) { loadGraph.report(`derived:${work}`, "fetching"); }
   const { release, grids: cached, content: cachedSeed } = await reuse;
@@ -327,9 +328,32 @@ export function entryPreview(characters: LocalCharacters, characterId: string): 
   return { feet: [x!, y!, z!], centreY: centreY!, facing: facing!, tick: BigInt(tick!) };
 }
 
-/** The first player-scoped view of a read-only copy of the selected character's local world. */
-export function entryProjection(characters: LocalCharacters, id: string, classId: number, sex: number, look?: Uint8Array, physique?: Uint16Array): Uint8Array {
-  return generated.entryProjection(characters.entries, id, classId, sex, characters.loadWorld(), look, physique);
+/** The world-build worker (#855), which answers entry projections until Enter World stops it (#1919). */
+let derivedWorld: DerivedWorld | null = null;
+/** How often the page stopped the worker; a projection asked for before a stop is not made on the page instead. */
+let workerStops = 0;
+
+/** Ends the world-build worker: the page enters the world and needs no more entry projections from it (#1919). */
+export function stopWorldBuildWorker(): void {
+  if (!derivedWorld) { return; }
+  derivedWorld.stop();
+  derivedWorld = null;
+  workerStops += 1;
+}
+
+/**
+ * The first player-scoped view of a read-only copy of the selected character's local world. The world-build worker makes
+ * it (#1919: about 350 ms, in one task on the page); without one, or when it fails, the page makes it in a task of its
+ * own. Rejects when neither can, or when the page entered the world while the worker made it.
+ */
+export async function entryProjection(characters: LocalCharacters, id: string, classId: number, sex: number, look?: Uint8Array, physique?: Uint16Array): Promise<Uint8Array> {
+  const checkpoint = characters.loadWorld();
+  const stops = workerStops;
+  const answered = await derivedWorld?.projection({ character: id, entry: characters.entries.read(id), classId, sex, checkpoint, look, physique });
+  if (answered) { return answered; }
+  if (stops !== workerStops) { throw new Error("The page entered the world before the entry projection arrived."); }
+  await nextTask();
+  return generated.entryProjection(characters.entries, id, classId, sex, checkpoint, look, physique);
 }
 
 /**

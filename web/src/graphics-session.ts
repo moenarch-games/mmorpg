@@ -18,7 +18,7 @@ export type GraphicsHost = {
   /** The world the view shows or would enter, and whether the viewer is in it. */
   current(): { world: ZoneWorld | null; entered: boolean };
   /** The zone the page would enter and the selected character's class and sex as the wire codes them, for the warm-up. */
-  expectedEntry(): { key: string; headwear: string; projection(): Uint8Array } | null;
+  expectedEntry(): { key: string; headwear: string; projection(): Promise<Uint8Array> } | null;
   input(): WorldInput;
   /** Something the entry button reads changed: bundle progress, or which backend draws. */
   changed(): void;

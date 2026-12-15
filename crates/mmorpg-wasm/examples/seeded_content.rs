@@ -11,6 +11,11 @@ fn main() {
     }
     let run = seeded_content::measure(&[]);
     assert!(run.seeded, "the page took its seed");
+    assert_eq!(
+        run.entry_projection,
+        seeded_content::entry_projection_hash(),
+        "the worker's entry projection is the page's (#1919)"
+    );
     println!(
         "{{\"operations\":[{{\"id\":\"seeded-content-entry\",\"samples\":[{{\"dimensions\":{{\"seeds\":1}},\"metrics\":{{\"base_part_builds\":{},\"definition_builds\":{}}}}}]}}]}}",
         run.base_part_builds, run.definition_builds

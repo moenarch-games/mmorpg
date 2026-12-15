@@ -16,7 +16,23 @@ import type { SceneryExportParts } from "./scenery";
 export type DerivedWorldRequest =
   | { kind: "module"; module: WebAssembly.Module }
   | { kind: "cached"; grids: Uint8Array | null; content: Int32Array | null }
-  | { kind: "nature"; bytes: Uint8Array };
+  | { kind: "nature"; bytes: Uint8Array }
+  | { kind: "projection"; id: number; request: EntryProjectionRequest };
+
+/**
+ * What `entryProjection` reads for the selected character (#1919): its stored entry (as the page's character storage
+ * holds it, absent for a character never stored), the browser's saved world and the chosen class, sex, look and
+ * pending physique. The worker answers with the same bytes the page's own instance would make.
+ */
+export type EntryProjectionRequest = {
+  character: string;
+  entry: Uint8Array | undefined;
+  classId: number;
+  sex: number;
+  checkpoint: Uint8Array | undefined;
+  look: Uint8Array | undefined;
+  physique: Uint16Array | undefined;
+};
 
 /** The terrain grids (`terrainGridCache`) and the scenery export's parts (`scenery`, #1085). */
 export type DerivedScenery = { grids: Uint8Array; scenery: SceneryExportParts };
@@ -42,6 +58,7 @@ export type DerivedWorldMessage =
   | ({ kind: "scene" } & DerivedScene)
   | ({ kind: "far" } & DerivedFarLevels)
   | { kind: "grass"; grass: Uint8Array }
+  | { kind: "projection"; id: number; bytes: Uint8Array | null }
   | { kind: "failed"; message: string };
 
 /**
@@ -49,10 +66,15 @@ export type DerivedWorldMessage =
  * `supplyCached` gave it the derived-data cache's terrain grids and content seed (each null on a miss). `content` is the
  * zone content's costly base parts and compiled definitions (`LocalZone.hostedContentSeed`) as the worker built them,
  * or null when it reused the cached seed. `far` is the terrain's far levels, `grass` the grass's seed (`grassSeed`).
+ *
+ * The worker also answers `projection` (#1919), from when its content is in until `stop` (Enter World): the selected
+ * character's expected entry projection, a read-only zone copy that blocked the picker for a third of a second on the
+ * page. It resolves to null once the worker failed or was stopped, and the page then makes it itself.
  */
 export type DerivedWorld = {
   supplyCached(grids: Uint8Array | null, content: Int32Array | null): void;
   supplyNature(bytes: Uint8Array): void;
+  projection(request: EntryProjectionRequest): Promise<Uint8Array | null>;
   stop(): void;
   content: Promise<Int32Array | null>;
   scenery: Promise<DerivedScenery | null>;
@@ -78,16 +100,25 @@ function createWorker(): DerivedWorldWorker | null {
   }
 }
 
-/** Starts the derivation in a worker; the page ends it after the grass, or on failure. */
+/** Starts the derivation in a worker; the page ends it with `stop`, and a failure ends it too. */
 export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWorldWorker | null = createWorker): DerivedWorld {
   const worker = create();
   if (!worker) {
     return {
-      supplyCached: () => {}, supplyNature: () => {}, stop: () => {},
+      supplyCached: () => {}, supplyNature: () => {}, projection: () => Promise.resolve(null), stop: () => {},
       content: Promise.resolve(null), scenery: Promise.resolve(null), scene: Promise.resolve(null),
       far: Promise.resolve(null), grass: Promise.resolve(null),
     };
   }
+  let ended = false;
+  let nextProjection = 0;
+  const projections = new Map<number, (bytes: Uint8Array | null) => void>();
+  const end = () => {
+    ended = true;
+    worker.terminate();
+    for (const settle of projections.values()) { settle(null); }
+    projections.clear();
+  };
   let settleContent: (value: Int32Array | null) => void = () => {};
   let settleScenery: (value: DerivedScenery | null) => void = () => {};
   let settleScene: (value: DerivedScene | null) => void = () => {};
@@ -105,7 +136,7 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
     settleScene(null);
     settleFar(null);
     settleGrass(null);
-    worker.terminate();
+    end();
   };
   worker.onmessage = ({ data }) => {
     if (data.kind === "content") {
@@ -119,7 +150,9 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
       settleFar({ prefix: data.prefix, levels: data.levels });
     } else if (data.kind === "grass") {
       settleGrass(data.grass);
-      worker.terminate();
+    } else if (data.kind === "projection") {
+      projections.get(data.id)?.(data.bytes);
+      projections.delete(data.id);
     } else {
       fail(data.message);
     }
@@ -132,7 +165,15 @@ export function deriveWorld(module: WebAssembly.Module, create: () => DerivedWor
   return {
     supplyCached: (grids, content) => { worker.postMessage({ kind: "cached", grids, content }); },
     supplyNature: (bytes) => { worker.postMessage({ kind: "nature", bytes }); },
-    stop: () => { worker.terminate(); },
+    projection: (request) => {
+      if (ended) { return Promise.resolve(null); }
+      const id = nextProjection++;
+      return new Promise<Uint8Array | null>((resolve) => {
+        projections.set(id, resolve);
+        worker.postMessage({ kind: "projection", id, request });
+      });
+    },
+    stop: end,
     content, scenery, scene, far, grass,
   };
 }
