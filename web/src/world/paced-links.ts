@@ -12,9 +12,11 @@
  * Three's programs are fully asynchronous under `KHR_parallel_shader_compile`: a program is ready once
  * `COMPLETION_STATUS_KHR` says so, and three reads nothing else of it before its first use. A held program reports
  * itself incomplete. Any other call on a held program or shader (its first use, a status or log query, a draw) first
- * issues it and every program held before it, in order, so a frame that draws with one is exactly the frame it would
- * have been; a held program deleted before its turn is never issued. `issueAll` issues everything at once (Enter
- * World). Without the extension nothing is held: there the first use waits on a link anyway.
+ * issues that program alone, so a frame that draws with one is exactly the frame it would have been and waits for that
+ * one link only, not for every program held before it (#1919: the load graph's program log once issued all 160 of a
+ * prepare in one turntable frame, and a status query then waited 10.7 s for them). Reading a held shader's source
+ * issues nothing: it is set at once. A held program deleted before its turn is never issued. `issueAll` issues
+ * everything at once (Enter World). Without the extension nothing is held: there the first use waits on a link anyway.
  *
  * The overrides are own properties of the context, present only while something is held, so every other frame calls
  * WebGL directly.
@@ -30,12 +32,15 @@ export const FRAME_BUDGET = 80_000;
 
 const COMPLETION_STATUS_KHR = 0x91b1;
 
-/** Context methods whose first argument may be a program or shader: a held one is issued before the call. */
+/**
+ * Context methods whose first argument may be a program or shader: a held one is issued before the call. Not
+ * `getShaderSource`, whose answer `shaderSource` set before the compile was held (the load graph reads it, #1812).
+ */
 const USES = [
   "attachShader", "bindAttribLocation", "compileShader", "deleteProgram", "deleteShader", "detachShader",
   "getActiveAttrib", "getActiveUniform", "getActiveUniformBlockName", "getActiveUniformBlockParameter",
   "getActiveUniforms", "getAttachedShaders", "getAttribLocation", "getFragDataLocation", "getProgramInfoLog",
-  "getProgramParameter", "getShaderInfoLog", "getShaderParameter", "getShaderSource", "getTransformFeedbackVarying",
+  "getProgramParameter", "getShaderInfoLog", "getShaderParameter", "getTransformFeedbackVarying",
   "getUniform", "getUniformBlockIndex", "getUniformIndices", "getUniformLocation", "linkProgram", "shaderSource",
   "transformFeedbackVaryings", "uniformBlockBinding", "useProgram", "validateProgram",
 ] as const;
@@ -182,13 +187,14 @@ export class PacedLinks {
     }
   }
 
-  /** Issues `object`'s held program and every one held before it. */
+  /** Issues `object`'s held program alone, out of turn. */
   #release(object: unknown): void {
     const held = this.#entries.get(object as WebGLProgram);
     if (!held) { return; }
-    const index = this.#queue.indexOf(held);
-    this.#work.issuedEarly += index + 1;
-    this.#issueThrough(index + 1);
+    this.#queue.splice(this.#queue.indexOf(held), 1);
+    this.#work.issuedEarly += 1;
+    this.#issue(held);
+    if (this.#queue.length === 0 && !this.#capture) { this.#uninstall(); }
   }
 
   /** Forgets a deleted held program (with its uncompiled shaders) or shader. */

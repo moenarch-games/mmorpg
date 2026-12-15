@@ -3,7 +3,7 @@ import { createProgram, DEPTH, LIT, pacedLinks, pacedProgramLinks } from "./supp
 
 // The `paced-program-links` budget (#855, `.performance/contract.json`): a selection prebuild prepare's programs reach
 // the GPU process about 10 ms of work after each frame instead of in one ~350 ms block, and any use of a held program
-// issues it (and those held before it) first, so the frame that draws with it is unchanged.
+// issues it alone first, so the frame that draws with it is unchanged and waits for no other program (#1919).
 // `support/work/paced-links.ts` measures it.
 const COMPLETION_STATUS_KHR = 0x91b1;
 
@@ -26,16 +26,27 @@ describe("paced-program-links", () => {
     expect(frames.step()).toBe(false);
   });
 
-  test("using a held program issues it and those held before it first", () => {
-    const { gl, context, links } = pacedLinks();
+  test("using a held program issues it alone first, and the rest keep their turns", () => {
+    const { gl, context, frames, links } = pacedLinks();
     const programs = links.hold(() => [createProgram(context), createProgram(context), createProgram(context)]);
     expect(context.getProgramParameter(programs[1]!, COMPLETION_STATUS_KHR)).toBe(false);
     context.useProgram(programs[1]!);
-    expect(gl.calls).toEqual(["compile s1", "compile s2", "link p0", "compile s4", "compile s5", "link p3", "use p3"]);
-    expect(links.pending).toBe(1);
-    expect(links.work.issuedEarly).toBe(2);
+    // #1919: not every program held before it, which a status query would then wait for too.
+    expect(gl.calls).toEqual(["compile s4", "compile s5", "link p3", "use p3"]);
+    expect(links.pending).toBe(2);
+    expect(links.work.issuedEarly).toBe(1);
     // Its first use by three (link status and info log) answers from the real link.
     expect(context.getProgramParameter(programs[1]!, COMPLETION_STATUS_KHR)).toBe(true);
+    while (frames.step()) { /* paced */ }
+    expect(gl.calls.filter((call) => call.startsWith("link"))).toEqual(["link p3", "link p0", "link p6"]);
+  });
+
+  test("reading a held shader's source issues nothing (the load graph's program log, #1812)", () => {
+    const { gl, context, links } = pacedLinks();
+    links.hold(() => createProgram(context));
+    expect(Object.hasOwn(context, "getShaderSource")).toBe(false);
+    expect(gl.calls).toEqual([]);
+    expect(links.pending).toBe(1);
   });
 
   test("issueAll issues everything and puts the context's own methods back", () => {
