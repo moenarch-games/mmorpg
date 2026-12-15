@@ -746,7 +746,7 @@ Owner target: no main-thread task over 100 ms from page open through 8 s in the 
 
 The before side's immediate Enter World reached the picker's button only after the 10.7 s stall, and by then its prebuild had prepared. Its `playableMs` (1736 / 1097 ms) is therefore a warmed entry. Warmed after this change, WebGL 2 took 1249 / 1115 ms. Immediate after, with the prebuild still running, it took 3118 / 2442 ms. WebGPU `playableMs` went from 8837 / 7408 to 8718 / 7701 ms.
 
-**Remaining over 100 ms**, each one task:
+**Remaining over 100 ms after this first part**, each one task (part 2 below takes up rows in this repository):
 
 | Work | Time | Where it would be fixed |
 | --- | --- | --- |
@@ -758,3 +758,40 @@ The before side's immediate Enter World reached the picker's button only after t
 | Prebuild compose rounds, `buildSceneryScene`, `Ground`, `BatchedScenery`; kit loads (`BatchedRoots` casters, `InstancedLevels`, tangents) | 110–300 ms each | slicing inside each builder |
 | Join: `LocalZone.withWorldSeed` / `fromCheckpoint` | 260–630 ms | zone creation in steps |
 | WebGPU: the world module's frames while it prepares the scene and units (`mmorpg_webgpu`), and the worker-answer continuations: world creation, the picker's warm with its projection (960 ms), and the scene seed with the first static part (520 ms) | 100–960 ms | mmorpg-webgpu and the WebGPU warm |
+
+### Part 2: the picker's derived work off the page or in pieces (#1919)
+
+**Causes removed.**
+
+- The expected entry's projection (a read-only zone copy, 330 ms on WebGL 2 and most of WebGPU's 1 s picker warm) is made by the world-build worker. The worker stays until Enter World, answers from when its content is in, between its later steps, and the page makes the projection itself only without a worker. `seeded-content-entry` now also checks that a seeded page's projection equals the building instance's, byte for byte.
+- The entry's warm figures are made in prebuild slices of 25 ms (`QuaterniusUnits.warmStep`), not 0.5–1 s in one. The prebuild waits, unsettled, while the projection is on its way.
+- The terrain tiles build in pieces (`TilesBuild`, at most 48 tiles a piece): the page realizes its seeded scene one piece per prebuild slice (`advanceStaticScene`, 14–38 ms each, 400 ms in one before), and the WebGPU warm's "terrain layers" step (713 ms in one frame) runs in the same pieces. The WebGPU warm decodes the scene seed in a piece of its own.
+
+**Measured.** One batched run per side, `--angle gl-egl`, 1440×900, RTX 3060 Ti; the other GPU apps were the desktop's, an idle Blender and a browser. The before side is main 39917e18, the after side this branch on e31bd9cd, which takes rust-kernels#266 (#1921). Each cell shows long tasks / over 100 ms / longest / total, in ms. The machine's WebGPU adapter disappeared during this work (Chromium found none, with any flags), so the WebGPU side has no after.
+
+| Journey | WebGL 2 before | WebGL 2 after | WebGPU before |
+| --- | --- | --- | --- |
+| Cold: page open → picker | 22 / 13 / 402 / 3043 | 21 / 12 / 284 / 2482 | 11 / 6 / 1001 / 2733 |
+| Cold: Enter World → first frame | 17 / 14 / 1311 / 6588 | 16 / 9 / 908 / 3534 | 23 / 15 / 713 / 3903 |
+| Cold: first 8 s | 17 / 5 / 188 / 1533 | 9 / 1 / 155 / 730 | 26 / 9 / 453 / 2872 |
+| Reload: page open → picker | 27 / 15 / 426 / 3922 | 20 / 8 / 241 / 2310 | 8 / 5 / 859 / 1901 |
+| Reload: Enter World → first frame | 15 / 11 / 750 / 3724 | 15 / 8 / 732 / 3025 | 21 / 13 / 668 / 3354 |
+| Reload: first 8 s | 10 / 1 / 111 / 859 | 10 / 1 / 123 / 827 | 11 / 5 / 301 / 1442 |
+| Creator journey (all phases) | 55 / 25 / 635 / 8031 | 49 / 20 / 560 / 5849 | 26 / 13 / 990 / 4343 |
+
+`playableMs` on WebGL 2, cold / reload: warmed 1483 / 1683 → 1581 / 1551 ms, immediate 6079 / 2358 → 4321 / 2585 ms. The physics prewarm's task went from 327–375 ms to 137 ms.
+
+**Remaining over 100 ms on WebGL 2**, each one task:
+
+| Work | Time | Where it would be fixed |
+| --- | --- | --- |
+| Enter World's prepare: three-lighting's `prepare` creating the world's programs in JS, and the frame's unit figures | 0.9–1.2 s | render-engine `prepare` over root subsets |
+| First world frame's geometry and texture uploads | 720–810 ms | an upload-ahead in the renderer (3d-lab or render-engine) |
+| Join: `LocalZone.withWorldSeed` / `fromCheckpoint` (`ZoneSimulation`'s authored collision world and spawns in one constructor) | 360–420 ms | a resumable zone constructor in `mmorpg-core` |
+| Physics prewarm (`PreparedHeightfield3::try_new`, after rust-kernels#266) | 137 ms | the heightfield prepared in pieces, or in the worker |
+| One warm figure's creation (`instantiate` and the merged meshes), and presenting the entry's units | 80–105 ms | inside the figure's creation |
+| The first compose round: the terrain and group streams build every wanted near level on their first update | 285–295 ms | a first update spread over the compose rounds (`Streamer::update_entry` with `eager` false) |
+| The selection screen's first frames at page open, before the world module loads | 100–280 ms | not yet attributed |
+| `buildSceneryScene` (the layout's JSON and groups), `Ground`, `BatchedScenery` | 90–200 ms | slicing inside each builder |
+| `createLocalWorld` and the world build's steps on the page | 105–135 ms | not yet attributed |
+| World frames right after the first one | 100–250 ms | not yet attributed |
