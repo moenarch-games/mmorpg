@@ -23,12 +23,13 @@
 
 use mmorpg_presentation::geometry::Geometry;
 use mmorpg_presentation::tiles::{BUILDS_PER_FRAME, Level, Streamer};
-use mmorpg_presentation::{Cull, Draw, StaticScene};
+use mmorpg_presentation::{Cull, Draw, SkeletonBuild, SkeletonStep, StaticScene};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
 use wasm_bindgen::prelude::wasm_bindgen;
 
-use crate::scenery::{PerZone, hosted_scenery};
+use crate::scenery::{PerZone, hosted_scenery, presented_zone};
 
 pub const STATIC_SCENE_FORMAT: &str = "mmorpg.static-scene";
 
@@ -62,6 +63,41 @@ pub fn hosted_static_scene() -> &'static StaticScene {
             .and_then(|skeleton| StaticScene::from_skeleton(skeleton, scenery))
             .unwrap_or_else(|| StaticScene::new(scenery))
     })
+}
+
+/// The seeded scene's realization while it runs in pieces ([`advance_seeded`]), and for which
+/// presented zone.
+static SEEDED_BUILD: Mutex<Option<(mmorpg_core::ZoneId, SkeletonBuild)>> = Mutex::new(None);
+
+/// Realizes the seeded scene one piece at a time (#1919): its skeleton decoded, then its terrain
+/// tiles a few dozen at a time, so the page's first read of the scene ([`hosted_static_scene`])
+/// finds it built instead of building it in one 400 ms task. True once nothing is left: the scene
+/// is built, or nothing was seeded or the seed was refused (its first read then derives it).
+pub fn advance_seeded() -> bool {
+    if SCENE.peek().is_some() {
+        return true;
+    }
+    let Some(skeleton) = SKELETON.peek() else {
+        return true;
+    };
+    let zone = presented_zone();
+    let mut build = SEEDED_BUILD.lock().unwrap_or_else(PoisonError::into_inner);
+    if build.as_ref().is_none_or(|(built, _)| *built != zone) {
+        *build = Some((zone, SkeletonBuild::default()));
+    }
+    let (_, pieces) = build.as_mut().expect("started above");
+    match pieces.advance(skeleton, hosted_scenery()) {
+        SkeletonStep::More => false,
+        SkeletonStep::Built(scene) => {
+            *build = None;
+            let _ = SCENE.seed(*scene);
+            true
+        }
+        SkeletonStep::Refused => {
+            *build = None;
+            true
+        }
+    }
 }
 
 /// About the heap the world-build worker's whole derivation peaks at (#855): the zone content,

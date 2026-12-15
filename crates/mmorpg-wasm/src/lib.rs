@@ -1493,6 +1493,15 @@ pub fn static_scene_models() -> Vec<f32> {
     static_scene::models().to_vec()
 }
 
+/// One piece of realizing the static scene seeded from the world-build worker (#1919): its
+/// skeleton decoded, then its terrain tiles a few dozen at a time. True once nothing is left, so
+/// the next read of the scene finds it built; the page calls it once per task until then.
+#[wasm_bindgen(js_name = advanceStaticScene)]
+#[must_use]
+pub fn advance_static_scene() -> bool {
+    static_scene::advance_seeded()
+}
+
 /// Animated-part model matrices at a cosmetic clock, 16 floats per part.
 #[wasm_bindgen(js_name = staticSceneMotion)]
 pub fn static_scene_motion(seconds: f64, animate: bool) -> Vec<f32> {

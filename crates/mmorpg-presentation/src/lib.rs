@@ -322,6 +322,8 @@ pub struct SceneBuild {
     brook: Vec<Group>,
     water: Vec<Draw>,
     animated: Vec<Animated>,
+    /// The terrain tiles while they are built in pieces.
+    tiles: Option<tiles::TilesBuild>,
     terrain: Option<tiles::Tiles>,
     seed: Option<(String, ground::Weights)>,
     prefix: Option<String>,
@@ -412,13 +414,23 @@ impl SceneBuild {
                 self.groups.extend(outpost_kit::west_lane_windows(scenery));
             }
             7 => {
-                let weights = if let Some((prefix, weights)) = self.seed.take() {
-                    self.prefix = Some(prefix);
-                    weights
-                } else {
-                    ground::weights(scenery, &grid)
-                };
-                self.terrain = Some(tiles::Tiles::with_weights(scenery, &grid, weights))
+                // The tiles in pieces (#1919: in one, the browser's page blocked for 700 ms).
+                if self.tiles.is_none() {
+                    let weights = if let Some((prefix, weights)) = self.seed.take() {
+                        self.prefix = Some(prefix);
+                        weights
+                    } else {
+                        ground::weights(scenery, &grid)
+                    };
+                    self.tiles = Some(tiles::TilesBuild::new(weights));
+                    return None;
+                }
+                let built = self
+                    .tiles
+                    .as_mut()
+                    .and_then(|build| build.advance(scenery, &grid))?;
+                self.tiles = None;
+                self.terrain = Some(built);
             }
             8 => {
                 let terrain = self
@@ -453,6 +465,62 @@ impl SceneBuild {
         }
         self.step += 1;
         None
+    }
+}
+
+/// What one [`SkeletonBuild::advance`] did.
+pub enum SkeletonStep {
+    /// It built a piece; more follow.
+    More,
+    /// The scene is built.
+    Built(Box<StaticScene>),
+    /// The skeleton is damaged or another content revision's.
+    Refused,
+}
+
+/// [`StaticScene::from_skeleton`] in pieces (#1919): the skeleton decoded, then its terrain tiles a
+/// few dozen at a time. The browser's page realizes the scene its world-build worker derived one
+/// piece per task, so it never blocks on the whole (400 ms in one).
+#[derive(Default)]
+pub struct SkeletonBuild {
+    decoded: Option<(Skeleton<()>, tiles::TilesBuild)>,
+}
+
+impl SkeletonBuild {
+    /// Builds the next piece of `scenery`'s scene from its skeleton `bytes`, the same every call.
+    pub fn advance(&mut self, bytes: &[u8], scenery: &Scenery) -> SkeletonStep {
+        let grid = scenery.terrain_grid(TERRAIN_STEP_UNITS);
+        if self.decoded.is_none() {
+            let Ok(skeleton) = postcard::from_bytes::<Skeleton>(bytes) else {
+                return SkeletonStep::Refused;
+            };
+            let revision = format!("scenery:{}:", scenery.content_revision);
+            if !skeleton.prefix.starts_with(&revision)
+                || !skeleton.weights.fits(grid.columns * grid.rows)
+            {
+                return SkeletonStep::Refused;
+            }
+            let Skeleton {
+                prefix,
+                groups,
+                motions,
+                weights,
+            } = skeleton;
+            let parts = Skeleton {
+                prefix,
+                groups,
+                motions,
+                weights: (),
+            };
+            self.decoded = Some((parts, tiles::TilesBuild::new(weights)));
+            return SkeletonStep::More;
+        }
+        let (_, tiles) = self.decoded.as_mut().expect("decoded above");
+        let Some(terrain) = tiles.advance(scenery, &grid) else {
+            return SkeletonStep::More;
+        };
+        let (skeleton, _) = self.decoded.take().expect("decoded above");
+        SkeletonStep::Built(Box::new(StaticScene::from_parts(skeleton, terrain)))
     }
 }
 
@@ -557,18 +625,20 @@ impl StaticScene {
     /// revision's.
     #[must_use]
     pub fn from_skeleton(bytes: &[u8], scenery: &Scenery) -> Option<Self> {
-        let skeleton: Skeleton = postcard::from_bytes(bytes).ok()?;
-        let revision = format!("scenery:{}:", scenery.content_revision);
-        if !skeleton.prefix.starts_with(&revision) {
-            return None;
+        let mut build = SkeletonBuild::default();
+        loop {
+            match build.advance(bytes, scenery) {
+                SkeletonStep::More => {}
+                SkeletonStep::Built(scene) => return Some(*scene),
+                SkeletonStep::Refused => return None,
+            }
         }
-        let grid = scenery.terrain_grid(TERRAIN_STEP_UNITS);
-        if !skeleton.weights.fits(grid.columns * grid.rows) {
-            return None;
-        }
-        let mut terrain = tiles::Tiles::with_weights(scenery, &grid, skeleton.weights);
+    }
+
+    /// The scene of a decoded `skeleton` over its finished `terrain` tiles ([`Self::from_skeleton`]).
+    fn from_parts(skeleton: Skeleton<()>, mut terrain: tiles::Tiles) -> Self {
         terrain.set_prefix(&skeleton.prefix);
-        Some(Self {
+        Self {
             prefix: skeleton.prefix,
             groups: skeleton
                 .groups
@@ -592,7 +662,7 @@ impl StaticScene {
                 })
                 .collect(),
             terrain,
-        })
+        }
     }
 
     /// Height of the rendered terrain triangles at `(x, z)` metres, in metres.
