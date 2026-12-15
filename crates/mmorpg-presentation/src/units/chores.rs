@@ -192,6 +192,23 @@ impl Chores {
         self.chores.values()
     }
 
+    /// Every chore of the authored table, as [`Chores::items`] lists them, without the
+    /// settlements' days (#1919): those [`Chores::get`] resolves from the zone's terrain, which a
+    /// client listing the items ahead (the selection screen's equipment tables) must not build
+    /// before the world-build worker seeds it.
+    ///
+    /// # Panics
+    /// When `content/greyhaven/chores.json` does not parse.
+    pub fn authored_items() -> impl Iterator<Item = &'static Chore> {
+        static AUTHORED: OnceLock<Chores> = OnceLock::new();
+        AUTHORED
+            .get_or_init(|| {
+                serde_json::from_str(CHORES).expect("chores.json is resident-chores-v1")
+            })
+            .chores
+            .values()
+    }
+
     /// The chore NPC `npc` of `content` holds at zone `tick`, moving or not: none for an NPC
     /// without a routine or a day in the table.
     #[must_use]
@@ -213,6 +230,14 @@ impl Chores {
 mod tests {
     use super::{Activity, Chores};
     use mmorpg_core::{DAWN, DUSK, HOUR_TICKS};
+
+    #[test]
+    fn the_authored_items_are_the_whole_tables_items() {
+        // #1919: the equipment tables list them without the settlements' days.
+        let authored: Vec<_> = Chores::authored_items().collect();
+        let resolved: Vec<_> = Chores::get().items().collect();
+        assert_eq!(authored, resolved);
+    }
 
     #[test]
     fn routine_activities_map_to_their_items_and_sockets() {
