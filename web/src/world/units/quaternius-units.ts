@@ -3125,26 +3125,37 @@ export class QuaterniusUnits {
   #keepDuring: ReadonlySet<string> | null = null;
 
   /**
-   * Creates the figures `units` request (the expected entry's, #1812) as the world would, but hidden: their roots are
-   * returned for a prepare to compile and are never drawn. Replaces the previous warm figures.
+   * Creates more of the figures `units` request (the expected entry's, #1812) as the world would, but hidden: their roots
+   * (`warmRoots`) are for a prepare to compile and are never drawn. Each call makes figures until `createBudgetMs` has
+   * passed, at least one (#1919: all at once blocked the picker for half a second); true once a call made none, so every
+   * figure whose art has loaded is made. Call `releaseWarm` first for another entry's units.
    */
-  warm(units: readonly ImportedRequest[], viewer: Parameters<QuaterniusUnits["update"]>[1]): THREE.Object3D[] {
-    this.releaseWarm();
-    const requests = units.map((unit) => ({ ...unit, id: `warm:${unit.id}` }));
+  warmStep(units: readonly ImportedRequest[], viewer: Parameters<QuaterniusUnits["update"]>[1], createBudgetMs: number): boolean {
+    const requests = units.map((unit) => ({ ...unit, id: `warm:${unit.id}` })).filter(({ id }) => !this.#warm.has(id));
+    if (requests.length === 0) { return true; }
     this.#keepDuring = new Set(this.#instances.keys());
+    const before = this.#instances.size;
     try {
-      this.update(requests, viewer);
+      this.update(requests, viewer, createBudgetMs);
     } finally {
       this.#keepDuring = null;
     }
+    const made = this.#instances.size > before;
     for (const { id } of requests) {
       const instance = this.#instances.get(id);
       if (!instance) { continue; }
       this.#instances.delete(id);
       this.#warm.set(id, instance);
     }
-    this.#rootsChanged = true;
-    this.#rootsRevision += 1;
+    if (made) {
+      this.#rootsChanged = true;
+      this.#rootsRevision += 1;
+    }
+    return !made || requests.every(({ id }) => this.#warm.has(id));
+  }
+
+  /** The warm figures' roots (`warmStep`). */
+  warmRoots(): THREE.Object3D[] {
     return [...this.#warm.values()].map((instance) => instance.root);
   }
 

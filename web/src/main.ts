@@ -27,7 +27,7 @@ import { loadGraph, type ProgramInfo } from "./load-graph/load-graph";
 import { LoadOverlay, saveLoadReport } from "./load-graph/load-overlay";
 import type { LocalWorld } from "./world/local-world";
 import { LocalCharacters, VisitStorage } from "./world/local-characters";
-import { actionLabDefinitions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, soundManifest, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
+import { actionLabDefinitions, createScenarioWorld, importedRestClip, labExperiments, loadLocalWorld, prewarmLocalZone, presentZone, soundManifest, stopWorldBuildWorker, whenFarDerived, whenGrassDerived, whenSceneDerived } from "./world/wasm-runtime";
 import { usePickerBindings } from "./world/character-picker";
 import { WorldSound } from "./world/world-sound";
 import { ActionLabPanel, labQuery } from "./world/action-lab";
@@ -1292,6 +1292,8 @@ async function initializeEntryView(target: SessionTarget, signal: AbortSignal): 
 
 async function prepareWorld(target: SessionTarget, signal: AbortSignal): Promise<void> {
   markStartup("joined");
+  // The world-build worker answered the picker's entry projections (#1919); its heap goes with it.
+  stopWorldBuildWorker();
   showLinkState("connected");
   entry.preview.turntable.cancel();
   input.retire("enteredWorld");

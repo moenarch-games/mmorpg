@@ -132,26 +132,117 @@ pub struct Tiles {
     holes: Vec<[f64; 4]>,
 }
 
-impl Tiles {
-    /// The tiles of `g` over the overlay `weights` [`ground::weights`] derived for it. Without
-    /// `far`, no tile holds its far level and there are no [`Self::chunks`]: a client that
-    /// receives the far levels from where the scene was derived (#855) skips most of the cost,
-    /// and [`Self::far_level`] builds one on demand.
-    pub(crate) fn with_weights(s: &Scenery, g: &TerrainGrid, weights: Weights) -> Self {
-        let holes: Vec<_> = s
+/// Tiles a [`TilesBuild`] piece bounds at most (#1919): the tile loop is most of the build, about
+/// 400 ms in one task on the browser's page, so it runs in pieces of this many tiles.
+pub(crate) const TILES_PER_PIECE: usize = 48;
+
+/// The [`Tiles`] of a terrain grid over the overlay weights [`ground::weights`] derived for it, in
+/// pieces (#1919): the holes, biomes and overlays, the overlays cut into tiles, then
+/// [`TILES_PER_PIECE`] tiles at a time and the worn ground. The browser runs one piece per task,
+/// so the page never blocks on the whole. No tile holds its far level and there are no
+/// [`Tiles::chunks`]: a client that receives the far levels from where the scene was derived
+/// (#855) skips most of the cost, and [`Tiles::far_level`] builds one on demand.
+pub(crate) struct TilesBuild {
+    weights: Option<Weights>,
+    holes: Vec<[f64; 4]>,
+    biomes: Vec<Biome>,
+    /// The road and patch overlays, until they are cut into tiles.
+    extras: Layers,
+    /// The overlays cut into tiles, by tile and layer, until the tiles take them.
+    pieces: BTreeMap<(usize, Layer), Geometry>,
+    tiles: Vec<Tile>,
+    step: TilesStep,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TilesStep {
+    Overlays,
+    Cut,
+    Tiles,
+    Worn,
+}
+
+/// Tiles across and along `g`, their side in metres and the grid's origin in metres.
+fn tile_layout(g: &TerrainGrid) -> (usize, usize, f64, [f64; 2]) {
+    let (cells_x, cells_z) = (g.columns - 1, g.rows - 1);
+    let (columns, rows) = (cells_x.div_ceil(TILE_CELLS), cells_z.div_ceil(TILE_CELLS));
+    let size = metres(g.step) * TILE_CELLS as f64;
+    let origin = [metres(g.origin[0]), metres(g.origin[1])];
+    (columns, rows, size, origin)
+}
+
+impl TilesBuild {
+    /// A build of the tiles over the overlay `weights`.
+    #[must_use]
+    pub(crate) fn new(weights: Weights) -> Self {
+        Self {
+            weights: Some(weights),
+            holes: Vec::new(),
+            biomes: Vec::new(),
+            extras: Layers::new(),
+            pieces: BTreeMap::new(),
+            tiles: Vec::new(),
+            step: TilesStep::Overlays,
+        }
+    }
+
+    /// Builds the next piece of `s`'s tiles over `g`, returning the finished tiles once. Use
+    /// one build per grid.
+    pub(crate) fn advance(&mut self, s: &Scenery, g: &TerrainGrid) -> Option<Tiles> {
+        match self.step {
+            TilesStep::Overlays => {
+                self.overlays(s, g);
+                self.step = TilesStep::Cut;
+            }
+            TilesStep::Cut => {
+                self.cut(g);
+                self.step = TilesStep::Tiles;
+            }
+            TilesStep::Tiles => {
+                let (columns, rows, ..) = tile_layout(g);
+                let end = (self.tiles.len() + TILES_PER_PIECE).min(columns * rows);
+                for index in self.tiles.len()..end {
+                    let tile = self.tile(g, index % columns, index / columns);
+                    self.tiles.push(tile);
+                }
+                if end == columns * rows {
+                    self.step = TilesStep::Worn;
+                }
+            }
+            TilesStep::Worn => {
+                let (columns, rows, ..) = tile_layout(g);
+                return Some(Tiles {
+                    columns,
+                    rows,
+                    tiles: std::mem::take(&mut self.tiles),
+                    chunks: Vec::new(),
+                    prefix: "scenery".into(),
+                    grid: g.clone(),
+                    biomes: std::mem::take(&mut self.biomes),
+                    weights: self.weights.take().expect("one build per grid"),
+                    worn: worn(s, g),
+                    holes: std::mem::take(&mut self.holes),
+                });
+            }
+        }
+        None
+    }
+
+    /// The holes, biomes and the road and patch overlays.
+    fn overlays(&mut self, s: &Scenery, g: &TerrainGrid) {
+        self.holes = s
             .terrain_holes
             .iter()
             .map(|hole| [hole.min[0], hole.min[1], hole.max[0], hole.max[1]].map(metres))
             .collect();
-        let biomes = terrain::ground_biomes(g);
-        // The road and patch overlays, cut into tiles by their triangles' centres.
-        let mut extras = Layers::new();
+        self.biomes = terrain::ground_biomes(g);
+        let extras = &mut self.extras;
         if let Some(plaza) = terrain::bounds(g, "plaza") {
-            ground::patch(&mut extras, g, Layer::Path, 0x8e7e61, plaza, 1.2);
+            ground::patch(extras, g, Layer::Path, 0x8e7e61, plaza, 1.2);
         }
         for field in s.farmland() {
             let field = (field.min.map(metres), field.max.map(metres));
-            ground::patch(&mut extras, g, Layer::Mud, 0x7a5836, field, 1.);
+            ground::patch(extras, g, Layer::Mud, 0x7a5836, field, 1.);
         }
         // The walk-in cottages' (#843) packed-earth floors.
         if s.greyhaven() {
@@ -168,14 +259,16 @@ impl Tiles {
                         metres(cottage.centre[1] + hz),
                     ],
                 );
-                ground::patch(&mut extras, g, Layer::Path, 0x6e5a40, floor, 1.);
+                ground::patch(extras, g, Layer::Path, 0x6e5a40, floor, 1.);
             }
         }
-        ground::roads(&mut extras, s, g);
-        let (cells_x, cells_z) = (g.columns - 1, g.rows - 1);
-        let (columns, rows) = (cells_x.div_ceil(TILE_CELLS), cells_z.div_ceil(TILE_CELLS));
-        let size = metres(g.step) * TILE_CELLS as f64;
-        let origin = [metres(g.origin[0]), metres(g.origin[1])];
+        ground::roads(extras, s, g);
+    }
+
+    /// The overlays cut into tiles by their triangles' centres.
+    fn cut(&mut self, g: &TerrainGrid) {
+        let (columns, rows, size, origin) = tile_layout(g);
+        let extras = std::mem::take(&mut self.extras);
         // Each triangle's tile, by its centre.
         let tile_of = |geometry: &Geometry, tri: &[u32; 3]| {
             let centre = |axis: usize| {
@@ -252,74 +345,66 @@ impl Tiles {
                 }
             }
         }
-        let mut tiles = Vec::with_capacity(columns * rows);
-        for row in 0..rows {
-            for column in 0..columns {
-                let cells = [
-                    column * TILE_CELLS,
-                    row * TILE_CELLS,
-                    ((column + 1) * TILE_CELLS).min(cells_x),
-                    ((row + 1) * TILE_CELLS).min(cells_z),
-                ];
-                let ([x0, z0], [x1, z1]) = (
-                    g.sample_xz(cells[0], cells[1]),
-                    g.sample_xz(cells[2], cells[3]),
-                );
-                let rect = [x0, z0, x1, z1].map(metres);
-                let index = row * columns + column;
-                let extras: Vec<_> = Layer::ALL
-                    .iter()
-                    .filter_map(|&layer| {
-                        pieces
-                            .remove(&(index, layer))
-                            .map(|piece| (layer, Arc::new(piece)))
-                    })
-                    .collect();
-                let skirt = skirt_depth(g, cells);
-                let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
-                for r in cells[1]..=cells[3] {
-                    for c in cells[0]..=cells[2] {
-                        let h = metres(g.heights[r * g.columns + c]);
-                        low = low.min(h);
-                        high = high.max(h);
-                    }
-                }
-                for (_, piece) in &extras {
-                    for p in &piece.p {
-                        low = low.min(p[1]);
-                        high = high.max(p[1]);
-                    }
-                }
-                if let Some((fine_low, fine_high)) = crate::fine::range(g, cells) {
-                    (low, high) = (low.min(fine_low), high.max(fine_high));
-                }
-                tiles.push(Tile {
-                    column,
-                    row,
-                    cells,
-                    min: [rect[0], low - skirt, rect[1]],
-                    max: [rect[2], high + 0.1, rect[3]],
-                    always_near: holes.iter().any(|hole| overlaps(*hole, rect)),
-                    skirt,
-                    far: Vec::new(),
-                    extras,
-                });
-            }
-        }
-        Self {
-            columns,
-            rows,
-            tiles,
-            chunks: Vec::new(),
-            prefix: "scenery".into(),
-            grid: g.clone(),
-            biomes,
-            weights,
-            worn: worn(s, g),
-            holes,
-        }
+        self.pieces = pieces;
     }
 
+    /// The tile at `column` and `row`, with its overlay pieces and bounds.
+    fn tile(&mut self, g: &TerrainGrid, column: usize, row: usize) -> Tile {
+        let (cells_x, cells_z) = (g.columns - 1, g.rows - 1);
+        let (columns, ..) = tile_layout(g);
+        let cells = [
+            column * TILE_CELLS,
+            row * TILE_CELLS,
+            ((column + 1) * TILE_CELLS).min(cells_x),
+            ((row + 1) * TILE_CELLS).min(cells_z),
+        ];
+        let ([x0, z0], [x1, z1]) = (
+            g.sample_xz(cells[0], cells[1]),
+            g.sample_xz(cells[2], cells[3]),
+        );
+        let rect = [x0, z0, x1, z1].map(metres);
+        let index = row * columns + column;
+        let extras: Vec<_> = Layer::ALL
+            .iter()
+            .filter_map(|&layer| {
+                self.pieces
+                    .remove(&(index, layer))
+                    .map(|piece| (layer, Arc::new(piece)))
+            })
+            .collect();
+        let skirt = skirt_depth(g, cells);
+        let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
+        for r in cells[1]..=cells[3] {
+            for c in cells[0]..=cells[2] {
+                let h = metres(g.heights[r * g.columns + c]);
+                low = low.min(h);
+                high = high.max(h);
+            }
+        }
+        for (_, piece) in &extras {
+            for p in &piece.p {
+                low = low.min(p[1]);
+                high = high.max(p[1]);
+            }
+        }
+        if let Some((fine_low, fine_high)) = crate::fine::range(g, cells) {
+            (low, high) = (low.min(fine_low), high.max(fine_high));
+        }
+        Tile {
+            column,
+            row,
+            cells,
+            min: [rect[0], low - skirt, rect[1]],
+            max: [rect[2], high + 0.1, rect[3]],
+            always_near: self.holes.iter().any(|hole| overlaps(*hole, rect)),
+            skirt,
+            far: Vec::new(),
+            extras,
+        }
+    }
+}
+
+impl Tiles {
     /// Tile `index`'s far level: [`Tile::far`], or built now in tiles built without far levels.
     #[must_use]
     pub fn far_level(&self, index: usize) -> Vec<Draw> {

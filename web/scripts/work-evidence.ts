@@ -133,8 +133,8 @@ const MEASUREMENTS: Record<string, Measure> = {
   },
   "walk-in-frame": async (point) => ({ largest_frame_presenter_calls: (await walkInFrames(at(point, "frames"))).largestFrameCalls }),
   "entry-prebuild": async (point) => {
-    const { staticParts, prepares, warmSteps, frameStaticBuilds } = await prebuildThenEnter(at(point, "entries"));
-    return { frame_static_builds: frameStaticBuilds, static_parts: staticParts, prepares, warm_steps: warmSteps };
+    const { staticParts, staticPieces, prepares, warmSteps, frameStaticBuilds } = await prebuildThenEnter(at(point, "entries"));
+    return { frame_static_builds: frameStaticBuilds, static_parts: staticParts, static_pieces: staticPieces, prepares, warm_steps: warmSteps };
   },
   "paced-program-links": (point) => {
     const { callsDuringPrepare, largestFrameIssued, framesOverBudget, pacedFrames, completeBeforeLink } = pacedProgramLinks(at(point, "programs"));

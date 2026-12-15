@@ -545,6 +545,7 @@ impl PageWorld {
         let piece = match warm.step {
             WarmStep::Scenery => "scenery",
             WarmStep::Grid => "terrain grids",
+            WarmStep::Scene if !self.scene_seed.is_empty() => "scene seed",
             WarmStep::Scene => warm.builder.phase(),
             WarmStep::Presentation => "presentation",
             WarmStep::Frames | WarmStep::Done => "hidden frame",
@@ -574,10 +575,11 @@ impl PageWorld {
                 {
                     let scenery = warm.scenery.as_ref().expect("scenery prepared");
                     if !self.scene_seed.is_empty() {
+                        // Decoding the seed is a piece of its own (#1919: with the first build
+                        // step it blocked the page for half a second).
                         warm.builder
                             .seed(&std::mem::take(&mut self.scene_seed), scenery);
-                    }
-                    if let Some(built) = warm.builder.advance(scenery) {
+                    } else if let Some(built) = warm.builder.advance(scenery) {
                         let world = WorldScene::from_static(scenery, built);
                         world.set_lod_bias(self.quality.preset.preset().lod_bias);
                         self.scene = Some(Scene {

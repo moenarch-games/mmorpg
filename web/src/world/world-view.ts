@@ -129,6 +129,13 @@ const ZONE_NAME = "Greyhaven Vale";
 /** The time a world frame spends making new unit figures before the rest wait for later frames (#1919). */
 const UNIT_CREATE_BUDGET_MS = 8;
 /**
+ * The time a prebuild slice spends making the expected entry's hidden figures (#1919), at least one: all of them in one
+ * slice took half a second.
+ */
+const WARM_FIGURE_BUDGET_MS = 25;
+/** How the warm figures dress the viewer (`QuaterniusUnits.update`'s viewer). */
+type WarmViewer = Parameters<QuaterniusUnits["update"]>[1];
+/**
  * The selection turntable's class weapons, as the shared presenter's `Loadout::of_class`; the
  * Rogue's follows `imported::ROGUE_LOADOUT` (two daggers, #603).
  */
@@ -295,11 +302,17 @@ export class WorldView {
   /** Roots the running selection prebuild prepare compiles besides the world's: the warm figures (#1812). */
   #prepareAlso: readonly THREE.Object3D[] = [];
   /** The entry the selected character would make (`expectedEntry`), whose units the picker warms (#1812). */
-  #expectedEntry: { key: string; projection(): Uint8Array } | null = null;
-  /** The warm figures of the expected entry and what they were made for. */
-  #warmUnits: { key: string; roots: THREE.Object3D[] } | null = null;
-  /** The expected entry's projection and its entry's key: a prebuild slice of its own (#1919). */
-  #warmProjection: { key: string; bytes: Uint8Array } | null = null;
+  #expectedEntry: { key: string; projection(): Promise<Uint8Array> } | null = null;
+  /**
+   * The warm figures of the expected entry, what they were made for, the units they present and whether every one is
+   * made (#1919: one prebuild slice each).
+   */
+  #warmUnits: { key: string; units: readonly ImportedRequest[]; viewer: WarmViewer; done: boolean } | null = null;
+  /**
+   * The expected entry's projection and its entry's key, made by the world-build worker (#1919); null bytes while it is
+   * on its way, or after it failed.
+   */
+  #warmProjection: { key: string; bytes: Uint8Array | null; failed: boolean } | null = null;
   /** Authored hit/block bursts (#52) on zone-confirmed events; one permanent imported root. */
   readonly #impacts = new ImpactEffects();
   /** The hitbox debug overlay (#1311), drawn only under `?hitboxes`. */
@@ -924,7 +937,7 @@ export class WorldView {
   }
 
   /** The entry the selected character would make, whose units the picker warms (#1812); null for none. */
-  setExpectedEntry(expected: { key: string; projection(): Uint8Array } | null): void {
+  setExpectedEntry(expected: { key: string; projection(): Promise<Uint8Array> } | null): void {
     this.#expectedEntry = this.#gpuDrawn ? null : expected;
   }
 
@@ -939,63 +952,79 @@ export class WorldView {
     return `${this.#expectedEntry?.key ?? ""}|${this.#loadedModels.length}|${this.#models.residentsLoaded()}`;
   }
 
+  /** The warm figures made so far (`#warmUnitStep`), for the prebuild prepare to compile. */
+  #warmUnitRoots(): readonly THREE.Object3D[] {
+    return this.#warmUnits && !this.#gpuDrawn ? this.#models.warmRoots() : [];
+  }
+
   /**
-   * The figures of the expected entry's projection (what the selected character sees on joining, the same throwaway
-   * projection the WebGPU world warms with, #1455), created hidden through the world's own unit path so the prebuild
-   * prepare compiles their skinned programs in the world's passes while the picker shows (#1812). Before, the entry's
-   * prepare compiled them after Enter World. They stay until the world's first frame keeps those programs alive.
+   * One step of the figures of the expected entry's projection (what the selected character sees on joining, the same
+   * throwaway projection the WebGPU world warms with, #1455), created hidden through the world's own unit path so the
+   * prebuild prepare compiles their skinned programs in the world's passes while the picker shows (#1812). Before, the
+   * entry's prepare compiled them after Enter World. They stay until the world's first frame keeps those programs alive.
+   * The first step presents the projection's units; each later one makes figures for `WARM_FIGURE_BUDGET_MS` (#1919: all
+   * of them in one task took half a second). True once every figure whose art has loaded is made.
    */
-  #warmUnitRoots(world: ZoneWorld): readonly THREE.Object3D[] {
-    const expected = this.#expectedEntry;
-    const look = this.#selectionLook;
-    if (!expected || !look || this.#gpuDrawn) { return []; }
+  #warmUnitStep(world: ZoneWorld, bytes: Uint8Array, look: ViewerLook): boolean {
     const key = this.#warmUnitsKey();
-    if (this.#warmUnits?.key === key) { return this.#warmUnits.roots; }
-    const projection = new ProjectionDecoder().decodeComplete(this.#expectedProjection(expected));
+    const warm = this.#warmUnits;
+    if (warm?.key === key) {
+      if (warm.done) { return true; }
+      warm.done = this.#models.warmStep(warm.units, warm.viewer, WARM_FIGURE_BUDGET_MS);
+      if (warm.done) { loadGraph.report("derived:unit-warm", "warmed"); }
+      return warm.done;
+    }
+    this.#models.releaseWarm();
+    this.#warmUnits = null;
+    const projection = new ProjectionDecoder().decodeComplete(bytes);
     const ingested = ingestedProjection(projection);
-    if (!ingested) { return []; }
+    if (!ingested) { return true; }
     const units = new SharedUnits(world.scenery.unitPresenter(projection.viewerId));
     try {
       for (const [kind, clips, descriptor] of this.#loadedModels) { units.modelReady(kind, clips, descriptor); }
       if (this.#models.residentsLoaded()) { units.residentsReady(); }
       units.push(ingested, 0, presentedCombat(projection));
       const presented = units.frame(interpolated(0), projection, { seconds: 0, dt: 0, reducedMotion: true, barYaw: 0, look });
-      const roots = this.#models.warm(presented.imported, {
+      const viewer: WarmViewer = {
         headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex,
-      });
-      this.#warmUnits = { key, roots };
-      loadGraph.report("derived:unit-warm", "warmed");
-      return roots;
+      };
+      this.#warmUnits = { key, units: presented.imported, viewer, done: false };
+      return false;
     } finally {
       units.dispose();
     }
   }
 
-  /** The expected entry's projection (a read-only copy of its world, about 350 ms in Wasm), made once per entry. */
-  #expectedProjection(expected: { key: string; projection(): Uint8Array }): Uint8Array {
-    if (this.#warmProjection?.key !== expected.key) { this.#warmProjection = { key: expected.key, bytes: expected.projection() }; }
-    return this.#warmProjection.bytes;
-  }
-
   /**
-   * One prebuild slice of what the entry's prepare compiles besides the world (#1919): the expected entry's projection,
-   * then its figures (`#warmUnitRoots`). Together with the prepare in one slice they blocked the picker for 1.5 s. True
-   * once both are at hand.
+   * One prebuild slice of what the entry's prepare compiles besides the world (#1919): asking the world-build worker for
+   * the expected entry's projection (a read-only copy of its world, about 350 ms in Wasm), then its figures in steps
+   * (`#warmUnitStep`). Together with the prepare in one slice they blocked the picker for 1.5 s. "waiting" while the
+   * projection is on its way; the prebuild resumes when it arrives. True once the figures are at hand.
    */
-  #warmEntry(): boolean {
+  #warmEntry(): boolean | "waiting" {
     const expected = this.#expectedEntry;
     const world = this.#zone?.world;
-    if (!expected || !world || !this.#selectionLook || this.#gpuDrawn) { return true; }
-    if (this.#warmProjection?.key !== expected.key) {
-      this.#expectedProjection(expected);
-      return false;
+    const look = this.#selectionLook;
+    if (!expected || !world || !look || this.#gpuDrawn) { return true; }
+    let asked = this.#warmProjection;
+    if (asked?.key !== expected.key) {
+      const request = { key: expected.key, bytes: null as Uint8Array | null, failed: false };
+      this.#warmProjection = asked = request;
+      void expected.projection().then((bytes) => { request.bytes = bytes; }, (error: unknown) => {
+        request.failed = true;
+        console.warn("The entry's projection could not be made; Enter World compiles its figures' programs.", error);
+      }).finally(() => {
+        if (this.#warmProjection === request) { this.#lifecycle.resumePrebuild(); }
+      });
     }
+    if (asked.failed) { return true; }
+    if (!asked.bytes) { return "waiting"; }
     try {
-      this.#warmUnitRoots(world);
+      return this.#warmUnitStep(world, asked.bytes, look);
     } catch (error) {
       console.warn("Warming the entry's figures failed; Enter World compiles their programs.", error);
+      return true;
     }
-    return true;
   }
 
   /**
@@ -1018,7 +1047,7 @@ export class WorldView {
     this.#prepareWithout = this.#models.rootOf(SELECTION_PREVIEW);
     // The expected entry's figures (#1812), hidden, compile with the world's roots; a failure leaves them to the entry.
     try {
-      this.#prepareAlso = this.#warmUnitRoots(frame.world);
+      this.#prepareAlso = this.#warmUnitRoots();
     } catch (error) {
       console.warn("Warming the entry's figures failed; Enter World compiles their programs.", error);
       this.#prepareAlso = [];
