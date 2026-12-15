@@ -1039,8 +1039,8 @@ export class WorldView {
     markStartup("prebuild-prepared");
   }
 
-  buildStaticBeforeGround(world: ZoneWorld): void { this.#lifecycle.buildStaticBeforeGround(world); }
-  buildStaticBeforeGrass(world: ZoneWorld): void { this.#lifecycle.buildStaticBeforeGrass(world); }
+  buildStaticBeforeGround(world: ZoneWorld): Promise<void> { return this.#lifecycle.buildStaticBeforeGround(world); }
+  buildStaticBeforeGrass(world: ZoneWorld): Promise<void> { return this.#lifecycle.buildStaticBeforeGrass(world); }
 
   /** The directed-strike action's working binding labels, for the Heroic Strike slot hint. */
   setDirectedBinding(labels: readonly string[]): void {

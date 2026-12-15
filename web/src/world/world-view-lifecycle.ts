@@ -668,11 +668,18 @@ export class WorldViewLifecycle {
     };
   }
 
-  buildStaticBeforeGround(world: ZoneWorld): void { this.#buildBefore(world, GROUND_PART); }
-  buildStaticBeforeGrass(world: ZoneWorld): void { this.#buildBefore(world, GRASS_PART); }
+  buildStaticBeforeGround(world: ZoneWorld): Promise<void> { return this.#buildBefore(world, GROUND_PART); }
+  buildStaticBeforeGrass(world: ZoneWorld): Promise<void> { return this.#buildBefore(world, GRASS_PART); }
 
-  #buildBefore(world: ZoneWorld, part: number): void {
-    if (this.loaded && this.#zone?.matches(world)) { this.#zone.buildThrough(part); }
+  /**
+   * Builds the static scene's parts the prebuild has not, up to `part`, one per task (#1919): Enter World before the
+   * prebuild finished built them in the task the worker's scene arrived in (960 ms on WebGPU).
+   */
+  async #buildBefore(world: ZoneWorld, part: number): Promise<void> {
+    while (this.loaded && this.#zone?.matches(world) && this.#zone.staticParts < part) {
+      this.#zone.buildStaticPart();
+      if (this.#zone.staticParts < part) { await new Promise((resolve) => { setTimeout(resolve, 0); }); }
+    }
   }
 
   sceneForFrame(): BuiltScene {
