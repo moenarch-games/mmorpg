@@ -2840,13 +2840,13 @@
       "id": "local-zone-build",
       "description": "Browser local zone join (#1919): the page prepares the hosted content's collision in idle slices before Enter World (`CollisionPrewarm`: the terrain a part at a time, then its meshes' and rocks' shapes, 4,000 triangles a call, as many calls as a slice's deadline allows), then builds its world in tasks of its own (`LocalWorldBuild`, `mmorpg_core::ZoneBuild`: 1,000 authored colliders a call, the rest of the static world with its response lanes, the physics query tree, then the finish). Before, the join built Greyhaven's zone in one 260–630 ms task, preparing every mesh and rock twice (the zone and its response lane). Measured by mmorpg-local-host's zone_build_work example; a zone built in steps equals the one built at once (`a_world_built_in_steps_is_the_world_built_at_once`).",
       "dimensions": {
-        "checkpoint": {
-          "description": "1 when the world is joined from a saved checkpoint, 0 when fresh"
+        "join": {
+          "description": "How the world is joined: 1 fresh, 2 from a saved checkpoint (scale points are positive)"
         }
       },
       "scalePoints": [
-        { "checkpoint": 0 },
-        { "checkpoint": 1 }
+        { "join": 1 },
+        { "join": 2 }
       ],
       "metrics": [
         {
@@ -2860,19 +2860,22 @@
           "name": "prewarm_shape_preparations",
           "unit": "shapes",
           "signal": "operation-count",
-          "notes": "Shapes the prewarm prepared: one per distinct mesh geometry and rock shape and size (1,498 of Greyhaven's 2,455 authored meshes and rocks), shared by every world admitting them."
+          "notes": "Shapes the prewarm prepared: one per distinct mesh geometry and rock shape and size (1,498 of Greyhaven's 2,455 authored meshes and rocks), shared by every world admitting them. Never more than once per authored mesh or rock.",
+          "budget": { "max": 2455 }
         },
         {
           "name": "prewarm_calls",
           "unit": "calls",
           "signal": "operation-count",
-          "notes": "Prewarm calls: the terrain's grid description, grid and each fine patch, then the shapes; the grid's preparation is the largest call (physics-engine's PreparedHeightfield::new)."
+          "notes": "Prewarm calls: the terrain's grid description, grid and each fine patch, then the shapes; the grid's preparation is the largest call (physics-engine's PreparedHeightfield::new). 76 for Greyhaven.",
+          "budget": { "max": 128 }
         },
         {
           "name": "build_calls",
           "unit": "calls",
           "signal": "operation-count",
-          "notes": "Build calls before the finish: the authored colliders a thousand at a time, the rest of the static world, the query tree; the page runs as many in a task as 25 ms allow."
+          "notes": "Build calls before the finish: the authored colliders a thousand at a time, the rest of the static world, the query tree; the page runs as many in a task as 25 ms allow. 18 for Greyhaven.",
+          "budget": { "max": 32 }
         }
       ]
     },

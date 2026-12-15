@@ -50,14 +50,15 @@ fn main() {
         .expect("a world checkpoint");
     let restored = LocalWorldBuild::from_checkpoint(&checkpoint).expect("a checkpoint build");
     let (restored_calls, restored_shapes) = built(restored);
-    let sample = |checkpoint: u8, calls: usize, shapes: u64| {
+    // The `join` dimension: 1 fresh, 2 from a saved checkpoint (the contract's scale points are positive).
+    let sample = |join: u8, calls: usize, shapes: u64| {
         format!(
-            "{{\"dimensions\":{{\"checkpoint\":{checkpoint}}},\"metrics\":{{\"prewarm_calls\":{prewarm_calls},\"prewarm_shape_preparations\":{prewarm_shapes},\"build_calls\":{calls},\"join_shape_preparations\":{shapes}}}}}"
+            "{{\"dimensions\":{{\"join\":{join}}},\"metrics\":{{\"prewarm_calls\":{prewarm_calls},\"prewarm_shape_preparations\":{prewarm_shapes},\"build_calls\":{calls},\"join_shape_preparations\":{shapes}}}}}"
         )
     };
     println!(
         "{{\"operations\":[{{\"id\":\"local-zone-build\",\"samples\":[{},{}]}}]}}",
-        sample(0, fresh_calls, fresh_shapes),
-        sample(1, restored_calls, restored_shapes)
+        sample(1, fresh_calls, fresh_shapes),
+        sample(2, restored_calls, restored_shapes)
     );
 }
