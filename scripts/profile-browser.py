@@ -126,7 +126,8 @@ INIT_SCRIPT = r"""(() => {
       for (const e of list.getEntries()) {
         probe.loaf.push({ start: e.startTime, duration: e.duration, blocking: e.blockingDuration,
           render: e.renderStart ? e.startTime + e.duration - e.renderStart : 0,
-          scripts: (e.scripts ?? []).slice(0, 3).map((s) => ({ invoker: s.invoker, duration: s.duration, source: s.sourceFunctionName || s.sourceURL })) });
+          scripts: [...(e.scripts ?? [])].sort((a, b) => b.duration - a.duration).slice(0, 3).map((s) => ({ invoker: s.invoker,
+            duration: Math.round(s.duration), source: `${s.sourceFunctionName || "?"} ${(s.sourceURL || "").split("/").pop()}:${s.sourceCharPosition}` })) });
       }
     }).observe({ type: "long-animation-frame", buffered: true });
   } catch {}
@@ -210,7 +211,7 @@ RAF_PROBE = r"""(() => {
 LONG_TASK_PROBE = r"""(() => {
   const tasks = window.__longTasks = [];
   new PerformanceObserver((list) => {
-    for (const entry of list.getEntries()) tasks.push(entry.duration);
+    for (const entry of list.getEntries()) tasks.push([entry.startTime, entry.duration]);
   }).observe({ type: "longtask", buffered: true });
 })();"""
 
@@ -656,11 +657,19 @@ def entry_visits(browser, url, args, server):
     """Compare the first visit and a cache-warm reload without enabling frame profiling."""
     for kind in server.transfer:
         server.transfer[kind] = 0
+    # `--trace`: one Chromium trace of both visits, from page open (#1919), for the longest main-thread tasks.
+    trace = None
+    if args.trace:
+        args.trace.mkdir(parents=True, exist_ok=True)
+        trace = args.trace / f"entry-{args.renderer}.trace.json"
+        browser.start_tracing(path=str(trace), categories=TRACE_CATEGORIES)
     session = Session(browser, url, *args.size, 1, renderer=args.renderer, entry=True)
     page = session.page
 
     def checkpoint(name):
-        tasks = page.evaluate("window.__longTasks.splice(0)")
+        tasks = [duration for _, duration in page.evaluate("window.__longTasks.splice(0)")]
+        # The longest animation frames since the last checkpoint with their scripts, to attribute a long task (#1919).
+        frames = sorted(page.evaluate("window.__probe.loaf.splice(0)"), key=lambda e: -e["duration"])[:6]
         loading = page.evaluate("window.__valeDebug.loadingReport()")
         # The load graph's whole export (#1810) is stored beside the report; the report keeps its summary.
         graph = loading.pop("loadGraph", None)
@@ -677,7 +686,8 @@ def entry_visits(browser, url, args, server):
         return {
             "transferBytes": transferred,
             "longTasks": {"count": len(tasks), "maxMs": round(max(tasks, default=0), 2),
-                          "totalMs": round(sum(tasks), 2)},
+                          "totalMs": round(sum(tasks), 2), "over100Ms": sum(1 for t in tasks if t > 100)},
+            "longestAnimationFrames": [{k: (round(v) if isinstance(v, float) else v) for k, v in e.items()} for e in frames],
             "worldLoading": loading,
             "backend": graphics["backend"],
             "webgpuWarmup": graphics["gpu"]["entry"]["warm"] if graphics["gpu"] else None,
@@ -723,6 +733,10 @@ def entry_visits(browser, url, args, server):
             }
     finally:
         session.close()
+        if trace:
+            browser.stop_tracing()
+    if trace:
+        visits["trace"] = analyze_trace(trace, top=15)
     return visits
 
 
@@ -906,12 +920,13 @@ def creator_journey(browser, url, args):
     short = sorted(b - a for (_, a), (_, b) in zip(data["raf"], data["raf"][1:]) if b - a < 40)
     refresh = short[len(short) // 2] if short else 1000 / 60
     phases = {}
-    for name in CREATOR_PHASES:
+    for name in ["load", *CREATOR_PHASES]:
         stamps = [t for p, t in data["raf"] if p == name]
         tasks = [d for p, _, d in data["tasks"] if p == name]
         loaf = sorted((e for e in data["loaf"] if e["phase"] == name), key=lambda e: -e["duration"])
         phases[name] = {**frame_pacing(stamps, refresh),
-                        "longTasks": {"count": len(tasks), "maxMs": round(max(tasks, default=0)), "totalMs": round(sum(tasks))},
+                        "longTasks": {"count": len(tasks), "maxMs": round(max(tasks, default=0)), "totalMs": round(sum(tasks)),
+                                      "over100Ms": sum(1 for t in tasks if t > 100)},
                         "longestAnimationFrames": [{k: (round(v) if isinstance(v, float) else v) for k, v in e.items() if k != "phase"} for e in loaf[:3]]}
     every = [t for p, t in data["raf"] if p in CREATOR_PHASES]
     # The 1.5 s from the first selection prebuild prepare's start (`vale:prebuild-prepare`), whatever phase runs then:
@@ -927,7 +942,7 @@ def creator_journey(browser, url, args):
         "overall": frame_pacing(every, refresh), "phases": phases, "afterFirstPrepare": after_prepare,
         "inputToVisibleMs": {k: {"values": v, **dist([x for x in v if x is not None])} for k, v in settles.items()},
         "marks": data["marks"], "cpuProfiles": profiles, "pageErrors": errors,
-        "trace": analyze_trace(args.trace / "creator-trace.json") if tracing else None,
+        "trace": analyze_trace(args.trace / "creator-trace.json", top=15) if tracing else None,
     }
 
 
@@ -1002,8 +1017,8 @@ def profile_summary(profile, rows=25):
     return {"sampledMs": round(total), "self": top(own), "inclusive": top(inclusive)}
 
 
-def analyze_trace(path):
-    """Thread busy time and the longest renderer-main tasks inside the traced window."""
+def analyze_trace(path, top=5):
+    """Thread busy time and the `top` longest renderer-main tasks inside the traced window."""
     data = json.loads(Path(path).read_text())
     events = data["traceEvents"] if isinstance(data, dict) else data
     names = {}
@@ -1044,15 +1059,23 @@ def analyze_trace(path):
         if reach is None or task["ts"] >= reach:
             outermost.append(task)
             reach = task["ts"] + task["dur"]
-    for task in sorted(outermost, key=lambda e: -e["dur"])[:5]:
+    for task in sorted(outermost, key=lambda e: -e["dur"])[:top]:
         wrappers = {"ThreadControllerImpl::RunTask", "ProxyMain::BeginMainFrame", "FireAnimationFrame", "v8.callFunction", "FunctionCall", "RunTask"}
-        inner = [c for c in renderer_main if c is not task and c["name"] not in wrappers
-                 and c["ts"] >= task["ts"] and c["ts"] + c["dur"] <= task["ts"] + task["dur"]]
+        within = [c for c in renderer_main if c is not task and c["pid"] == task["pid"]
+                  and c["ts"] >= task["ts"] and c["ts"] + c["dur"] <= task["ts"] + task["dur"]]
+        inner = [c for c in within if c["name"] not in wrappers]
+        # The script the task ran (#1919): its longest function calls with their source.
+        calls = sorted((c for c in within if c["name"] == "FunctionCall"), key=lambda c: -c["dur"])[:3]
         by_name = {}
         for c in inner:
             by_name[c["name"]] = by_name.get(c["name"], 0) + c["dur"] / 1000
-        tops.append({"ms": round(task["dur"] / 1000, 2),
-                     "eventsByName": {k: round(v, 1) for k, v in sorted(by_name.items(), key=lambda kv: -kv[1])[:8]}})
+        def source(call):
+            data = call.get("args", {}).get("data", {})
+            return {"ms": round(call["dur"] / 1000, 1), "function": data.get("functionName") or "?",
+                    "url": (data.get("url") or "").split("/")[-1], "line": data.get("lineNumber")}
+        tops.append({"ms": round(task["dur"] / 1000, 2), "atMs": round((task["ts"] - start) / 1000),
+                     "eventsByName": {k: round(v, 1) for k, v in sorted(by_name.items(), key=lambda kv: -kv[1])[:8]},
+                     "calls": [source(c) for c in calls]})
     # Synchronous round trips to the GPU process (e.g. three.js reading a program's link status).
     waits = [e for e in renderer_main if e["name"] == "ImplementationBase::WaitForCmd"]
     return {
