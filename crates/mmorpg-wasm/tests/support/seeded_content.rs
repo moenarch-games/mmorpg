@@ -3,7 +3,9 @@
 //! its compiled base and Vale definitions from its world-build worker or from the release-keyed
 //! derived cache, then builds what it needs before entry: the hosted content and catalog, the
 //! presentation scenery and a joined local zone. None of that may rebuild a seeded part or
-//! definition. Each is built at most once per process, so the seeded page runs in a fresh process
+//! definition, nor may the selection screen's first frames before the seed arrives (#1919: they
+//! built the terrain and so made the page refuse the seed). Each is built at most once per
+//! process, so the seeded page runs in a fresh process
 //! of this same binary. Counters only; nothing is timed.
 
 use std::path::Path;
@@ -36,6 +38,11 @@ pub fn child(path: &Path) {
         .iter()
         .map(|&word| i32::from_le_bytes(word))
         .collect();
+    // The selection screen before the seed arrives (#1919): the figure's equipment tables and the
+    // lit turntable, whose first frame asks whether the zone is Greyhaven.
+    let _ = mmorpg_wasm::shared_presentation::equipment_tables();
+    let _ =
+        mmorpg_wasm::shared_presentation::scene_light(0.5, 0., true, 1., 12., None, None, 0., 0.);
     let seeded = seed_hosted_content(&seed);
     let _ = mmorpg_wasm::catalog::hosted_catalog_json();
     let _ = mmorpg_wasm::scenery::hosted_scenery();
