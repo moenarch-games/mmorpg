@@ -516,7 +516,9 @@ class PresentedZone {
 
 }
 
-type DrawPreparation = { pending: Promise<unknown>[]; signal?: AbortSignal };
+/** Enter World makes its figures over at most this many tasks before it prepares the frame (#580). */
+const MAX_FIGURE_ROUNDS = 400;
+type DrawPreparation = { pending: Promise<unknown>[]; signal?: AbortSignal; figuresOnly?: boolean };
 type KeptEntry = { nodes: readonly RendererSceneNode[]; instanceBatches: readonly RendererInstanceBatch[] };
 type PreviewReadiness = "new" | "pending" | "ready";
 type ViewHost = {
@@ -705,9 +707,9 @@ export class WorldViewLifecycle {
   }
 
   /** Collects the renderer's uploads during a synchronous composition, then waits for them. */
-  async prepareDraw(draw: () => void, signal?: AbortSignal): Promise<void> {
+  async prepareDraw(draw: () => void, signal?: AbortSignal, figuresOnly = false): Promise<void> {
     const pending: Promise<unknown>[] = [];
-    this.#preparation = signal ? { pending, signal } : { pending };
+    this.#preparation = { pending, ...(signal ? { signal } : {}), ...(figuresOnly ? { figuresOnly } : {}) };
     try {
       draw();
     } finally {
@@ -732,6 +734,14 @@ export class WorldViewLifecycle {
     const deadline = performance.now() + 30_000;
     while (true) {
       signal.throwIfAborted();
+      // The frame's figures first, a step's worth per task (#1919, render-engine#580: all of them in the prepare's one
+      // task took 0.5–0.7 s); the prepare then compiles and uploads them with the rest, in steps of its own.
+      for (let round = 0; !this.#zone?.gpuDrawn && round < MAX_FIGURE_ROUNDS; round++) {
+        await this.prepareDraw(() => this.host.frame(world, input, look, now), signal, true);
+        signal.throwIfAborted();
+        if (this.models.deferredFigures === 0) { break; }
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
       await this.prepareDraw(() => this.host.frame(world, input, look, now), signal);
       signal.throwIfAborted();
       // The viewer is drawn: its art model, or under the fresh fighting rules the zone's skeleton, which has none (#1904).

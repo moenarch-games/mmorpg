@@ -30,7 +30,7 @@ import {
 import type { RendererMaterialRequest } from "@moritzbrantner/three-d-renderer";
 import { profileRenderPasses } from "./frame-profile";
 import { HeldMatrices } from "./held-matrices";
-import { ENTRY_PACE, PacedLinks, SELECTION_PACE, type PacedLinkPace, type PacedLinkWork } from "./paced-links";
+import { ENTRY_PACE, PacedLinks, PREPARE_STEP_MS, SELECTION_PACE, type PacedLinkPace, type PacedLinkWork } from "./paced-links";
 import { shadowLodReady } from "./shadow-lod";
 import { loadWasm, wasm } from "../wasm";
 
@@ -349,6 +349,60 @@ export type LightingFrame = {
 };
 
 const negate = ([x, y, z]: Vec3): Vec3 => [-x, -y, -z];
+/** The least an idle slice gives a step: an idle period this short still makes progress. */
+const MIN_IDLE_STEP_MS = 4;
+
+/** A port as Node and Bun have it: a listening port keeps their process alive unless unreferenced. */
+type TaskPort = MessagePort & { ref?(): void; unref?(): void };
+
+let taskChannel: MessageChannel | null | undefined;
+const taskQueue: (() => void)[] = [];
+
+/**
+ * The channel steps take their tasks from, made on first use. Outside a browser its listening port holds the process
+ * open only while a step waits (#1923: the work evidence ran to completion and then never exited).
+ */
+function stepChannel(): MessageChannel | null {
+  if (taskChannel === undefined) {
+    taskChannel = typeof MessageChannel === "function" ? new MessageChannel() : null;
+    if (taskChannel) {
+      const port = taskChannel.port1 as TaskPort;
+      port.onmessage = () => {
+        taskQueue.shift()?.();
+        if (taskQueue.length === 0) { port.unref?.(); }
+      };
+      port.unref?.();
+    }
+  }
+  return taskChannel;
+}
+
+/** Resolves in a task of its own, without a timer's clamping, with the step budget it allows. */
+function nextTask(): Promise<number> {
+  return new Promise((resolve) => {
+    const channel = stepChannel();
+    if (!channel) { setTimeout(() => resolve(PREPARE_STEP_MS), 0); return; }
+    taskQueue.push(() => resolve(PREPARE_STEP_MS));
+    (channel.port1 as TaskPort).ref?.();
+    channel.port2.postMessage(null);
+  });
+}
+
+/** Resolves in the next idle period (a timer without idle callbacks), with what of it a step may take. */
+function nextIdle(): Promise<number> {
+  return new Promise((resolve) => {
+    if (typeof requestIdleCallback !== "function") { setTimeout(() => resolve(PREPARE_STEP_MS), 0); return; }
+    requestIdleCallback((deadline) => {
+      resolve(Math.min(PREPARE_STEP_MS, Math.max(MIN_IDLE_STEP_MS, deadline.timeRemaining())));
+    }, { timeout: 1_000 });
+  });
+}
+
+/** A step in the browser's performance timeline (`vale:prepare:<phase>`), for profiles and traces. */
+function measureStep(phase: string, start: number): void {
+  if (typeof performance === "undefined" || typeof performance.measure !== "function") { return; }
+  performance.measure(`vale:prepare:${phase}`, { start, end: performance.now() });
+}
 
 /** The page's `Lighting`: the day clock's sun and moon, the sky, fog and the scenery's point lights. */
 export class GreyhavenLighting {
@@ -579,33 +633,65 @@ export class GreyhavenLighting {
     }
     this.#skySupported ??= renderer.extensions.has("OES_texture_float_linear") && renderer.extensions.has("EXT_color_buffer_float");
     this.#configure(lighting, dayCycle, this.#frame, camera.position);
+    this.#configuredFor = null;
     onceAcrossPasses(scene, () => profileRenderPasses(renderer, scene, camera, lighting.sky !== null, () => lighting.render(renderer, scene, camera)));
   }
 
   /**
    * The renderer's `prepare` hook (#855): creates every program `draw` would draw the frame `apply` last set with (its
    * sky, sun cascades, local-light views, HDR and tone-mapping passes, with the defines each pass gives the lit
-   * materials), drawing nothing, so that frame creates none. With `KHR_parallel_shader_compile` it resolves once they
-   * have linked. Before the lighting loaded, three's own programs.
+   * materials), drawing nothing, so that frame creates none, and uploads the buffers and textures it draws. It runs in
+   * steps of at most `PREPARE_STEP_MS` (three-lighting's `prepareSteps`, render-engine#580): Enter World's one task
+   * per step, the selection prebuild's one idle slice per step, with the turntable drawing in between. Each step puts
+   * this frame's lighting back first. Resolves once the programs have linked and the uploads are done. Before the
+   * lighting loaded, three's own programs.
    */
   prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): Promise<unknown> {
     this.#resolveQuality(renderer);
     const parallel = renderer.extensions.has("KHR_parallel_shader_compile");
-    // Inside `pacedPrepare`, the programs it creates are issued a few per frame (#855); they resolve once all linked.
-    const create = <T>(compile: () => T): T => this.#pacing && parallel ? this.#pacedLinks(renderer).hold(compile) : compile();
+    // Inside `pacedPrepare` and `pacedEntry`, the programs it creates are issued a few per frame (#855).
+    const links = this.#pacing && parallel ? this.#pacedLinks(renderer) : null;
     const lighting = this.#lighting;
     const dayCycle = this.#dayCycle;
-    if (!lighting || !dayCycle || !this.#frame) { return create(() => renderer.compileAsync(scene, camera)); }
+    const frame = this.#frame;
+    if (!lighting || !dayCycle || !frame) {
+      return links ? links.hold(() => renderer.compileAsync(scene, camera)) : renderer.compileAsync(scene, camera);
+    }
     this.#skySupported ??= renderer.extensions.has("OES_texture_float_linear") && renderer.extensions.has("EXT_color_buffer_float");
-    this.#configure(lighting, dayCycle, this.#frame, camera.position);
-    const linked = create(() => lighting.prepare(renderer, scene, camera));
-    if (parallel) { return linked; }
-    // Without the extension the browser links each program in the order it was created, and the first use of one waits
-    // for it. Waiting here would only put that wait in front of the first frame, plus a timer yield per program; once
-    // the programs exist the GPU process links them while the page goes on to that frame.
-    linked.catch((error: unknown) => console.warn("Preparing the lighting's programs failed.", error));
-    return Promise.resolve();
+    const eye = camera.position.clone();
+    this.#configure(lighting, dayCycle, frame, eye);
+    const steps = lighting.prepareSteps(renderer, scene, camera);
+    this.#configuredFor = steps;
+    this.prepareWork.preparations += 1;
+    // Enter World has no turntable to keep smooth: the next step goes in the next task.
+    const next = this.#pace === ENTRY_PACE ? nextTask : nextIdle;
+    const step = (budget: number): boolean => {
+      // A frame drawn since (the turntable) configured the lighting for itself.
+      if (this.#configuredFor !== steps) {
+        this.#configure(lighting, dayCycle, frame, eye);
+        this.#configuredFor = steps;
+      }
+      const done = links ? links.hold(() => steps.step(budget)) : steps.step(budget);
+      this.prepareWork.steps += 1;
+      this.prepareWork.longestStepMs = Math.max(this.prepareWork.longestStepMs, steps.work.longestStepMs);
+      return done;
+    };
+    return (async () => {
+      while (true) {
+        const budget = await next();
+        const started = performance.now();
+        const done = step(budget);
+        measureStep(steps.phase, started);
+        if (done) { return; }
+      }
+    })();
   }
+
+  /** The stepped prepare the lighting was last configured for; null once a frame configured it for itself. */
+  #configuredFor: object | null = null;
+
+  /** What the stepped prepares did (`?debug`'s prebuild report, #580). */
+  readonly prepareWork = { preparations: 0, steps: 0, longestStepMs: 0 };
 
   /** The renderer `draw` last drew with: the one `prepareRoots` compiles for. */
   #renderer: THREE.WebGLRenderer | null = null;

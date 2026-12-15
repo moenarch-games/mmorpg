@@ -33,6 +33,7 @@ import { markStartup } from "../startup-marks";
 import type { DerivedParts, EntryPreview } from "./entry-prebuild";
 import { FrameStages, PanelGate, RootRegistry, emptyFrameWork, fixedRootEntry, rootEntry, type FrameWork } from "./frame-stages";
 import type { GreyhavenLighting } from "./lighting";
+import { PREPARE_STEP_MS } from "./paced-links";
 import type { PacedLinkWork } from "./paced-links";
 import type { GpuWorld, GpuWorldState } from "./gpu-world";
 import { ImpactEffects } from "./impact-effects";
@@ -1724,9 +1725,9 @@ export class WorldView {
     // The posed casters' spell origins: the next frames' beams leave the staff's head from there (#612).
     this.#imported = this.#unitArt(presented.imported);
     units.setChannelOrigins(this.#models.update(this.#imported, { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex },
-      // Enter World's prepare makes every figure, so their programs compile before the first frame; a world frame makes new
-      // ones within a budget (#1919).
-      this.#lifecycle.preparation ? Infinity : UNIT_CREATE_BUDGET_MS));
+      // Enter World's prepare makes every figure in steps of its own, so their programs compile before the first frame (#580); a
+      // world frame makes new ones within a budget (#1919).
+      this.#lifecycle.preparation ? PREPARE_STEP_MS : UNIT_CREATE_BUDGET_MS));
     const intensity = animate ? "strong" : "subtle";
     this.#impacts.preload(intensity);
     for (const cue of units.takeImpacts()) {
@@ -2010,6 +2011,11 @@ export class WorldView {
     // passes, wiping the sky (#600). The environment's fog still fogs the unlit sprites.
     const { background: _background, ...withoutBackground } = environment;
     const rendererFrame = { camera, nodes, instanceBatches: this.#plan?.groundOnly ? [] : sceneFrame.instanceBatches, environment: withoutBackground };
+    if (this.#lifecycle.preparation?.figuresOnly) {
+      // Enter World making its figures in steps (#580): nothing drawn or prepared until they exist.
+      frame.stopped = true;
+      return;
+    }
     if (this.#lifecycle.preparation) {
       // `prepare` (#547): the first world frame's programs and textures, without drawing it.
       const without = this.#prepareWithout;

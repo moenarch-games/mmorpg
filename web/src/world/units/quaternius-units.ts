@@ -2588,6 +2588,9 @@ export class QuaterniusUnits {
    */
   #retired: { materials: THREE.Material[]; update: number }[] = [];
   #updates = 0;
+  /** New figures the last `update` left for a later call, past its budget (#580: Enter World makes them in steps). */
+  #deferred = 0;
+  get deferredFigures(): number { return this.#deferred; }
   readonly #loaded: LoadedModel[] = [];
   #rootsChanged = false;
   #rootsRevision = 0;
@@ -2837,6 +2840,7 @@ export class QuaterniusUnits {
     createBudgetMs = Infinity): { entity: EntityRef; point: [number, number, number] }[] {
     const started = performance.now();
     let created = 0;
+    this.#deferred = 0;
     this.#updates += 1;
     this.#disposeRetired(this.#updates - 2);
     const seen = new Set<string>();
@@ -2904,7 +2908,10 @@ export class QuaterniusUnits {
       }
       // A new figure past this frame's budget waits for a later frame, drawn not at all until then (#1919); the
       // viewer's own never waits, and each frame makes at least one.
-      if (!instance && created > 0 && !own && performance.now() - started > createBudgetMs) { continue; }
+      if (!instance && created > 0 && !own && performance.now() - started > createBudgetMs) {
+        this.#deferred += 1;
+        continue;
+      }
       if (instance && changed) {
         this.#drop(unit.id, instance);
         instance = undefined;
