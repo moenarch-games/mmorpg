@@ -625,7 +625,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 [[package]]
 name = "bvh-kernels"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#20b49890517a14fcab5559bdcedda6ce4b282c41"
+source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#6caa455a7b689bdacf74c4fd276094b80254e39e"
 dependencies = [
  "spatial-kernels",
 ]
@@ -2126,7 +2126,7 @@ dependencies = [
 [[package]]
 name = "geometry-kernels"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#20b49890517a14fcab5559bdcedda6ce4b282c41"
+source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#6caa455a7b689bdacf74c4fd276094b80254e39e"
 dependencies = [
  "spatial-kernels",
 ]
@@ -6992,7 +6992,7 @@ dependencies = [
 [[package]]
 name = "spatial-kernels"
 version = "0.1.0"
-source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#20b49890517a14fcab5559bdcedda6ce4b282c41"
+source = "git+https://github.com/moritzbrantner/rust-kernels?branch=main#6caa455a7b689bdacf74c4fd276094b80254e39e"
 
 [[package]]
 name = "spin"
