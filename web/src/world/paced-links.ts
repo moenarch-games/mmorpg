@@ -29,6 +29,14 @@ export const LINK_COST = 20_000;
  * main thread on the measured machine, which leaves the turntable's own frame (about 2 ms there) room within 16.7 ms.
  */
 export const FRAME_BUDGET = 80_000;
+/**
+ * What Enter World issues per batch (#1919), with two batches at most before the GPU process (`ENTRY_PACE`): about
+ * 35 ms of its main thread each, where no turntable needs its frames. Issued all at once, the world's programs kept the
+ * GPU process busy for seconds, and every link-status query the lighting's prepare polls with waited behind all of them
+ * on the page's main thread (1.3 s on ANGLE's GL backend); paced, a query waits for two batches at most, and the GPU
+ * process always has the next one.
+ */
+export const ENTRY_FRAME_BUDGET = 300_000;
 
 const COMPLETION_STATUS_KHR = 0x91b1;
 
@@ -63,10 +71,12 @@ export type PacedLinkWork = {
   issuedEarly: number;
   /** Held programs deleted before their turn, never issued. */
   dropped: number;
+  /** Steps that issued nothing because the GPU process had not reached the earlier batches yet (#1919). */
+  heldBack: number;
 };
 
 export type PacedLinkScheduler = {
-  /** Runs `step` after the next animation frame was produced. */
+  /** Runs `step` at the next chance to issue: after the next animation frame was produced, or after a short timer. */
   afterFrame(step: () => void): void;
   /** Whether frames are being produced at all (a hidden page produces none). */
   producing(): boolean;
@@ -78,12 +88,37 @@ export const browserScheduler: PacedLinkScheduler = {
   producing: () => typeof document === "undefined" || document.visibilityState !== "hidden",
 };
 
+/** Enter World's (#1919): no turntable to keep smooth, so the next batch goes as soon as the GPU process reached the last. */
+export const entryScheduler: PacedLinkScheduler = {
+  afterFrame(step) { setTimeout(step, 4); },
+  producing: browserScheduler.producing,
+};
+
+/** How `PacedLinks` issues: what, when, and how many batches the GPU process may have before it at once. */
+export type PacedLinkPace = { budget: number; scheduler: PacedLinkScheduler; inFlight: number };
+
+/** The selection screen's pace: `FRAME_BUDGET` after each frame, one batch before the GPU process. */
+export const SELECTION_PACE: PacedLinkPace = { budget: FRAME_BUDGET, scheduler: browserScheduler, inFlight: 1 };
+/** Enter World's pace (#1919). */
+export const ENTRY_PACE: PacedLinkPace = { budget: ENTRY_FRAME_BUDGET, scheduler: entryScheduler, inFlight: 2 };
+
+const SYNC_GPU_COMMANDS_COMPLETE = 0x9117;
+const SYNC_STATUS = 0x9114;
+const SIGNALED = 0x9119;
+
 type Capture = { source(shader: WebGLShader, length: number): void; compile(shader: WebGLShader): void; link(program: WebGLProgram): void };
 
 export class PacedLinks {
   readonly gl: WebGL2RenderingContext;
-  readonly #scheduler: PacedLinkScheduler;
-  readonly #budget: number;
+  #scheduler: PacedLinkScheduler;
+  #budget: number;
+  #inFlight = 1;
+  /**
+   * A fence after each issued batch, oldest first, while the GPU process has not passed it (#1919). A batch waits until
+   * fewer than `inFlight` are ahead of it: a link-status query then waits for those alone. Its status is read without
+   * waiting (`getSyncParameter`); a context without fences (the tests' stand-in) issues as before.
+   */
+  readonly #fences: WebGLSync[] = [];
   /** The context's methods as they were before the overrides. */
   readonly #direct = new Map<string, Method>();
   /** Methods the context already had as its own properties (another wrapper), put back when the overrides go. */
@@ -94,7 +129,7 @@ export class PacedLinks {
   #capture: Capture | null = null;
   #installed = false;
   #scheduled = false;
-  readonly #work: PacedLinkWork = { held: 0, pacedFrames: 0, largestFrameIssued: 0, framesOverBudget: 0, issuedEarly: 0, dropped: 0 };
+  readonly #work: PacedLinkWork = { held: 0, pacedFrames: 0, largestFrameIssued: 0, framesOverBudget: 0, issuedEarly: 0, dropped: 0, heldBack: 0 };
 
   constructor(gl: WebGL2RenderingContext, scheduler: PacedLinkScheduler = browserScheduler, budget = FRAME_BUDGET) {
     this.gl = gl;
@@ -104,6 +139,13 @@ export class PacedLinks {
 
   /** Programs held and not yet issued. */
   get pending(): number { return this.#queue.length; }
+
+  /** Issues at `pace` from the next step on: Enter World's, or the selection screen's again. */
+  set pace(pace: PacedLinkPace) {
+    this.#budget = pace.budget;
+    this.#scheduler = pace.scheduler;
+    this.#inFlight = pace.inFlight;
+  }
 
   /** What pacing did so far. */
   get work(): PacedLinkWork { return { ...this.#work }; }
@@ -152,6 +194,12 @@ export class PacedLinks {
         this.issueAll();
         return;
       }
+      this.#retireFences();
+      if (this.#fences.length >= this.#inFlight) {
+        this.#work.heldBack += 1;
+        this.#schedule();
+        return;
+      }
       let count = 0;
       let cost = 0;
       while (count < this.#queue.length && (count === 0 || cost + this.#queue[count]!.cost <= this.#budget)) {
@@ -162,10 +210,21 @@ export class PacedLinks {
       this.#issueThrough(count);
       this.#work.pacedFrames += 1;
       this.#work.largestFrameIssued = Math.max(this.#work.largestFrameIssued, count);
+      if (this.#queue.length > 0 && typeof this.gl.fenceSync === "function") {
+        const fence = this.gl.fenceSync(SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (fence) { this.#fences.push(fence); }
+      }
       // Starts the GPU process on them now, not with the next frame's commands.
       this.gl.flush();
       if (this.#queue.length > 0) { this.#schedule(); }
     });
+  }
+
+  /** Forgets the fences the GPU process has passed (or every fence, `all`). */
+  #retireFences(all = false): void {
+    while (this.#fences.length > 0 && (all || this.gl.getSyncParameter(this.#fences[0]!, SYNC_STATUS) === SIGNALED)) {
+      this.gl.deleteSync(this.#fences.shift()!);
+    }
   }
 
   /** Issues the first `count` held programs, in order. */
@@ -277,6 +336,7 @@ export class PacedLinks {
   #uninstall(): void {
     if (!this.#installed) { return; }
     this.#installed = false;
+    if (this.#fences.length > 0) { this.#retireFences(true); }
     const gl = this.gl as unknown as Record<string, Method>;
     for (const name of USES) {
       const own = this.#own.get(name);

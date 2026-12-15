@@ -30,7 +30,7 @@ import {
 import type { RendererMaterialRequest } from "@moritzbrantner/three-d-renderer";
 import { profileRenderPasses } from "./frame-profile";
 import { HeldMatrices } from "./held-matrices";
-import { PacedLinks, type PacedLinkWork } from "./paced-links";
+import { ENTRY_PACE, PacedLinks, SELECTION_PACE, type PacedLinkPace, type PacedLinkWork } from "./paced-links";
 import { shadowLodReady } from "./shadow-lod";
 import { loadWasm, wasm } from "../wasm";
 
@@ -622,22 +622,33 @@ export class GreyhavenLighting {
     if (!renderer || !lighting) { return Promise.resolve(); }
     const standIns = kitStandIns(roots);
     if (standIns.children.length === 0) { return Promise.resolve(); }
-    const linked = lighting.prepare(renderer, standIns, camera);
-    if (renderer.extensions.has("KHR_parallel_shader_compile")) { return linked; }
+    const parallel = renderer.extensions.has("KHR_parallel_shader_compile");
+    // While Enter World paces its links (#1919), the kits arriving with it are paced with them.
+    const linked = this.#pacing && parallel ? this.#pacedLinks(renderer).hold(() => lighting.prepare(renderer, standIns, camera))
+      : lighting.prepare(renderer, standIns, camera);
+    if (parallel) { return linked; }
     linked.catch((error: unknown) => console.warn("Preparing the kit materials' programs failed.", error));
     return Promise.resolve();
   }
 
   #pacing = false;
   #links: PacedLinks | null = null;
+  /** How `#links` issues: faster, and fence-paced, while Enter World waits on them (#1919). */
+  #pace: PacedLinkPace = SELECTION_PACE;
 
   #pacedLinks(renderer: THREE.WebGLRenderer): PacedLinks {
     const gl = renderer.getContext() as WebGL2RenderingContext;
     if (this.#links?.gl !== gl) {
       this.#links?.issueAll();
       this.#links = new PacedLinks(gl);
+      this.#links.pace = this.#pace;
     }
     return this.#links;
+  }
+
+  #setPace(pace: PacedLinkPace): void {
+    this.#pace = pace;
+    if (this.#links) { this.#links.pace = pace; }
   }
 
   /**
@@ -654,8 +665,22 @@ export class GreyhavenLighting {
     }
   }
 
-  /** Issues every program a paced prepare still holds, at once: Enter World's first frame draws with them. */
-  issueHeldLinks(): void { this.#links?.issueAll(); }
+  /**
+   * Runs Enter World's `prepare` (#1919) with its program links paced too (`ENTRY_PACE`), and the programs a selection
+   * prebuild still holds issued at that pace rather than all at once: the lighting's prepare polls each program's link
+   * status, and a status query waits on the page's main thread until the GPU process has worked through everything
+   * issued before it (1.3 s of the cold entry on ANGLE's GL backend). Resolves as `prepare` does.
+   */
+  async pacedEntry<T>(prepare: () => Promise<T>): Promise<T> {
+    this.#pacing = true;
+    this.#setPace(ENTRY_PACE);
+    try {
+      return await prepare();
+    } finally {
+      this.#pacing = false;
+      this.#setPace(SELECTION_PACE);
+    }
+  }
 
   /** What link pacing did so far (`?debug`'s prebuild report). */
   get pacedLinkWork(): PacedLinkWork | null { return this.#links?.work ?? null; }

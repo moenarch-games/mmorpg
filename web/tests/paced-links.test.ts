@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createProgram, DEPTH, LIT, pacedLinks, pacedProgramLinks } from "./support/work/paced-links";
+import { createProgram, DEPTH, earlyUseIssues, LIT, pacedLinks, pacedProgramLinks } from "./support/work/paced-links";
 
 // The `paced-program-links` budget (#855, `.performance/contract.json`): a selection prebuild prepare's programs reach
 // the GPU process about 10 ms of work after each frame instead of in one ~350 ms block, and any use of a held program
@@ -11,7 +11,7 @@ describe("paced-program-links", () => {
   // A lit program fills a frame's budget alone; two depth programs share one.
   test.each([[8, 6], [32, 22], [128, 86]])("%i programs: none during the prepare, then within the budget each frame", (programs, frames) => {
     expect(pacedProgramLinks(programs)).toEqual({
-      held: programs, pacedFrames: frames, largestFrameIssued: 2, framesOverBudget: 0, issuedEarly: 0, dropped: 0,
+      held: programs, pacedFrames: frames, largestFrameIssued: 2, framesOverBudget: 0, issuedEarly: 0, dropped: 0, heldBack: 0,
       callsDuringPrepare: 0, completeBeforeLink: 0, overridesLeft: 0,
     });
   });
@@ -24,6 +24,10 @@ describe("paced-program-links", () => {
     frames.step();
     expect(gl.calls.slice(4)).toEqual(["compile s4", "compile s5", "link p3", "compile s7", "compile s8", "link p6", "flush"]);
     expect(frames.step()).toBe(false);
+  });
+
+  test.each([8, 32, 128])("%i programs held: using the last early issues one program", (programs) => {
+    expect(earlyUseIssues(programs)).toBe(1);
   });
 
   test("using a held program issues it alone first, and the rest keep their turns", () => {
@@ -39,6 +43,34 @@ describe("paced-program-links", () => {
     expect(context.getProgramParameter(programs[1]!, COMPLETION_STATUS_KHR)).toBe(true);
     while (frames.step()) { /* paced */ }
     expect(gl.calls.filter((call) => call.startsWith("link"))).toEqual(["link p3", "link p0", "link p6"]);
+  });
+
+  test("a batch waits until the GPU process has passed the earlier ones its pace allows ahead (#1919)", () => {
+    const { gl, context, frames, links } = pacedLinks();
+    const fences: { signaled: boolean; deleted: boolean }[] = [];
+    Object.assign(gl, {
+      fenceSync: () => { const fence = { signaled: false, deleted: false }; fences.push(fence); return fence; },
+      getSyncParameter: (fence: { signaled: boolean }) => (fence.signaled ? 0x9119 : 0x9118),
+      deleteSync: (fence: { deleted: boolean }) => { fence.deleted = true; },
+    });
+    links.hold(() => { for (let i = 0; i < 3; i += 1) { createProgram(context, LIT); } });
+    frames.step();
+    expect(gl.calls.filter((call) => call.startsWith("link"))).toEqual(["link p0"]);
+    // The GPU process has not reached the first batch: the next step issues nothing.
+    frames.step();
+    expect(gl.calls.filter((call) => call.startsWith("link"))).toEqual(["link p0"]);
+    expect(links.work.heldBack).toBe(1);
+    fences[0]!.signaled = true;
+    frames.step();
+    expect(gl.calls.filter((call) => call.startsWith("link"))).toEqual(["link p0", "link p3"]);
+    expect(fences[0]!.deleted).toBe(true);
+    // Enter World's pace keeps two batches before it.
+    links.pace = { budget: 80_000, scheduler: frames, inFlight: 2 };
+    frames.step();
+    expect(gl.calls.filter((call) => call.startsWith("link"))).toEqual(["link p0", "link p3", "link p6"]);
+    // The last batch needs no fence, and the earlier ones go with the overrides.
+    expect(fences).toHaveLength(2);
+    expect(fences.every((fence) => fence.deleted)).toBe(true);
   });
 
   test("reading a held shader's source issues nothing (the load graph's program log, #1812)", () => {

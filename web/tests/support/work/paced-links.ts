@@ -96,3 +96,14 @@ export function pacedProgramLinks(programs: number): PacedLinkWork & { callsDuri
   const overridesLeft = Object.getOwnPropertyNames(gl).filter((name) => typeof (gl as unknown as Record<string, unknown>)[name] === "function").length;
   return { ...links.work, callsDuringPrepare, completeBeforeLink, overridesLeft };
 }
+
+/**
+ * Programs reaching the context when one held program is used before its turn (#1919): a prepare holds `programs`
+ * programs, then the last of them is used. It issues alone; before, every program held before it went too.
+ */
+export function earlyUseIssues(programs: number): number {
+  const { gl, context, links } = pacedLinks();
+  const created = links.hold(() => Array.from({ length: programs }, (_, index) => createProgram(context, index % 3 === 0 ? LIT : DEPTH)));
+  context.useProgram(created.at(-1)!);
+  return gl.calls.filter((call) => call.startsWith("link")).length;
+}

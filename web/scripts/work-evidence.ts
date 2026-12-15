@@ -19,7 +19,7 @@ await import("../tests/support/wasm");
 const { shadowLodReady } = await import("../src/world/shadow-lod");
 const { largestClipsSampledPerFrame } = await import("../tests/support/work/ambient-clips");
 const { prebuildThenEnter } = await import("../tests/support/work/entry-prebuild");
-const { pacedProgramLinks } = await import("../tests/support/work/paced-links");
+const { earlyUseIssues, pacedProgramLinks } = await import("../tests/support/work/paced-links");
 const { ingestedRuleReads } = await import("../tests/support/work/projection-rules");
 const { pageFrameObjects } = await import("../tests/support/work/page-frame");
 const { walkInFrames } = await import("../tests/support/work/walk-in-frame");
@@ -133,14 +133,15 @@ const MEASUREMENTS: Record<string, Measure> = {
   },
   "walk-in-frame": async (point) => ({ largest_frame_presenter_calls: (await walkInFrames(at(point, "frames"))).largestFrameCalls }),
   "entry-prebuild": async (point) => {
-    const { staticParts, prepares, frameStaticBuilds } = await prebuildThenEnter(at(point, "entries"));
-    return { frame_static_builds: frameStaticBuilds, static_parts: staticParts, prepares };
+    const { staticParts, prepares, warmSteps, frameStaticBuilds } = await prebuildThenEnter(at(point, "entries"));
+    return { frame_static_builds: frameStaticBuilds, static_parts: staticParts, prepares, warm_steps: warmSteps };
   },
   "paced-program-links": (point) => {
     const { callsDuringPrepare, largestFrameIssued, framesOverBudget, pacedFrames, completeBeforeLink } = pacedProgramLinks(at(point, "programs"));
     return {
       prepare_compiles_and_links: callsDuringPrepare, largest_frame_programs: largestFrameIssued,
       frames_over_budget: framesOverBudget, paced_frames: pacedFrames, complete_before_link: completeBeforeLink,
+      early_use_programs: earlyUseIssues(at(point, "programs")),
     };
   },
   "hud-texts": (point) =>({ largest_projection_text_reads: hudTextReadsPerProjection(at(point, "frames")) }),

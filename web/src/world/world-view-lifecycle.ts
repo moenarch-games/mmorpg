@@ -526,6 +526,8 @@ type ViewHost = {
   selectionLoading(): "figure" | "dress" | null;
   animate(): boolean;
   composeEntry(entry: EntryPreview): boolean;
+  /** One prebuild slice warming what the entry prepare compiles besides the world (#1919); true once done. */
+  warmEntry(): boolean;
   entryPrepareKey(): string;
   prepareEntry(entry: EntryPreview): Promise<void>;
   frame(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number): void;
@@ -560,6 +562,7 @@ export class WorldViewLifecycle {
         : this.#zone?.staticParts === GRASS_PART ? this.#derived.grass : true,
       buildStaticPart: () => this.#zone?.buildStaticPart(),
       compose: (entry) => host.composeEntry(entry),
+      warm: () => host.warmEntry(),
       prepareKey: () => host.entryPrepareKey(),
       prepare: (entry) => host.prepareEntry(entry),
     });

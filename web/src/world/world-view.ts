@@ -126,6 +126,8 @@ export type WorldViewElements = {
 
 /** Outside every named area the HUD names the zone itself. */
 const ZONE_NAME = "Greyhaven Vale";
+/** The time a world frame spends making new unit figures before the rest wait for later frames (#1919). */
+const UNIT_CREATE_BUDGET_MS = 8;
 /**
  * The selection turntable's class weapons, as the shared presenter's `Loadout::of_class`; the
  * Rogue's follows `imported::ROGUE_LOADOUT` (two daggers, #603).
@@ -296,6 +298,8 @@ export class WorldView {
   #expectedEntry: { key: string; projection(): Uint8Array } | null = null;
   /** The warm figures of the expected entry and what they were made for. */
   #warmUnits: { key: string; roots: THREE.Object3D[] } | null = null;
+  /** The expected entry's projection and its entry's key: a prebuild slice of its own (#1919). */
+  #warmProjection: { key: string; bytes: Uint8Array } | null = null;
   /** Authored hit/block bursts (#52) on zone-confirmed events; one permanent imported root. */
   readonly #impacts = new ImpactEffects();
   /** The hitbox debug overlay (#1311), drawn only under `?hitboxes`. */
@@ -556,6 +560,7 @@ export class WorldView {
       selectionLoading: () => this.#selectionLoading(),
       animate: () => this.#animate,
       composeEntry: (entry) => this.#composeEntry(entry),
+      warmEntry: () => this.#warmEntry(),
       entryPrepareKey: () => this.#entryPrepareKey(),
       prepareEntry: (entry) => this.#prepareEntry(entry),
       frame: (world, input, look, now) => this.frame(world, input, look, 0, now),
@@ -946,7 +951,7 @@ export class WorldView {
     if (!expected || !look || this.#gpuDrawn) { return []; }
     const key = this.#warmUnitsKey();
     if (this.#warmUnits?.key === key) { return this.#warmUnits.roots; }
-    const projection = new ProjectionDecoder().decodeComplete(expected.projection());
+    const projection = new ProjectionDecoder().decodeComplete(this.#expectedProjection(expected));
     const ingested = ingestedProjection(projection);
     if (!ingested) { return []; }
     const units = new SharedUnits(world.scenery.unitPresenter(projection.viewerId));
@@ -964,6 +969,33 @@ export class WorldView {
     } finally {
       units.dispose();
     }
+  }
+
+  /** The expected entry's projection (a read-only copy of its world, about 350 ms in Wasm), made once per entry. */
+  #expectedProjection(expected: { key: string; projection(): Uint8Array }): Uint8Array {
+    if (this.#warmProjection?.key !== expected.key) { this.#warmProjection = { key: expected.key, bytes: expected.projection() }; }
+    return this.#warmProjection.bytes;
+  }
+
+  /**
+   * One prebuild slice of what the entry's prepare compiles besides the world (#1919): the expected entry's projection,
+   * then its figures (`#warmUnitRoots`). Together with the prepare in one slice they blocked the picker for 1.5 s. True
+   * once both are at hand.
+   */
+  #warmEntry(): boolean {
+    const expected = this.#expectedEntry;
+    const world = this.#zone?.world;
+    if (!expected || !world || !this.#selectionLook || this.#gpuDrawn) { return true; }
+    if (this.#warmProjection?.key !== expected.key) {
+      this.#expectedProjection(expected);
+      return false;
+    }
+    try {
+      this.#warmUnitRoots(world);
+    } catch (error) {
+      console.warn("Warming the entry's figures failed; Enter World compiles their programs.", error);
+    }
+    return true;
   }
 
   /**
@@ -1094,9 +1126,9 @@ export class WorldView {
    * not stall for most of a second. Call it after `enter` and draw nothing else until it resolves.
    */
   prepare(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number, signal: AbortSignal): Promise<void> {
-    // A selection prebuild's programs still paced over frames are issued now: this frame draws with them.
-    this.#lighting.issueHeldLinks();
-    return this.#lifecycle.prepare(world, input, look, now, signal);
+    // Its programs, and a selection prebuild's still held, are issued at Enter World's pace (#1919): all at once, the
+    // lighting's link-status polls waited on the main thread for every one of them.
+    return this.#lighting.pacedEntry(() => this.#lifecycle.prepare(world, input, look, now, signal));
   }
 
   /** Drops every imported unit model and takes them out of the shared renderer scene. */
@@ -1662,7 +1694,10 @@ export class WorldView {
     const { scenery } = world;
     // The posed casters' spell origins: the next frames' beams leave the staff's head from there (#612).
     this.#imported = this.#unitArt(presented.imported);
-    units.setChannelOrigins(this.#models.update(this.#imported, { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex }));
+    units.setChannelOrigins(this.#models.update(this.#imported, { headwear: viewerHeadwear(look), hair: viewerHair(look), face: look.face ?? {}, physique: look.physique ?? null, detail: look.detail ?? null, sex: look.sex },
+      // Enter World's prepare makes every figure, so their programs compile before the first frame; a world frame makes new
+      // ones within a budget (#1919).
+      this.#lifecycle.preparation ? Infinity : UNIT_CREATE_BUDGET_MS));
     const intensity = animate ? "strong" : "subtle";
     this.#impacts.preload(intensity);
     for (const cue of units.takeImpacts()) {

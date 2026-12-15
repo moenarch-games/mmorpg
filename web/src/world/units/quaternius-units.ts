@@ -2830,10 +2830,13 @@ export class QuaterniusUnits {
 
   /**
    * Poses every imported unit, and returns where each caster's spell starts in the world: its `channel`
-   * point on the posed hand (#612), for {@link SharedUnits.setChannelOrigins}.
+   * point on the posed hand (#612), for {@link SharedUnits.setChannelOrigins}. New figures are made until
+   * `createBudgetMs` has passed in this call (#1919: units streaming in made 150–360 ms frames); the rest wait.
    */
-  update(units: readonly ImportedRequest[], viewer: { headwear: Headwear; hair: Hair; face: FaceChoice; physique?: PhysiqueLook | null; sex?: "male" | "female"; detail?: FaceDetailSave | null }):
-    { entity: EntityRef; point: [number, number, number] }[] {
+  update(units: readonly ImportedRequest[], viewer: { headwear: Headwear; hair: Hair; face: FaceChoice; physique?: PhysiqueLook | null; sex?: "male" | "female"; detail?: FaceDetailSave | null },
+    createBudgetMs = Infinity): { entity: EntityRef; point: [number, number, number] }[] {
+    const started = performance.now();
+    let created = 0;
     this.#updates += 1;
     this.#disposeRetired(this.#updates - 2);
     const seen = new Set<string>();
@@ -2899,12 +2902,18 @@ export class QuaterniusUnits {
         }
         continue;
       }
+      // A new figure past this frame's budget waits for a later frame, drawn not at all until then (#1919); the
+      // viewer's own never waits, and each frame makes at least one.
+      if (!instance && created > 0 && !own && performance.now() - started > createBudgetMs) { continue; }
       if (instance && changed) {
         this.#drop(unit.id, instance);
         instance = undefined;
       }
       seen.add(unit.id);
-      instance ??= this.#create(unit, dress, asset);
+      if (!instance) {
+        instance = this.#create(unit, dress, asset);
+        created += 1;
+      }
       this.#pose(instance, asset, unit);
       const hand = unit.channel && jointOf(instance.posable.model, instance.joints, unit.channel.joint);
       if (unit.channel && hand) {

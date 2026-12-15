@@ -7,9 +7,9 @@ import { STATIC_PARTS, harness, prebuildThenEnter } from "./support/work/entry-p
 // builds no static scene. Switching characters composes and prepares again without rebuilding the static scene. The
 // measurement lives in `support/work/entry-prebuild.ts`, which `scripts/work-evidence.ts` emits as work evidence (#1120).
 
-test("the contract's scale points: static parts stay constant and prepares follow the entries selected", async () => {
+test("the contract's scale points: static parts stay constant, prepares and their warm steps follow the entries selected", async () => {
   for (const entries of [1, 2, 3]) {
-    expect(await prebuildThenEnter(entries)).toEqual({ staticParts: STATIC_PARTS, prepares: entries, frameStaticBuilds: 0 });
+    expect(await prebuildThenEnter(entries)).toEqual({ staticParts: STATIC_PARTS, prepares: entries, warmSteps: 2 * entries, frameStaticBuilds: 0 });
   }
 });
 
@@ -24,10 +24,34 @@ test("the prebuild builds the static scene in slices, then composes and prepares
   expect(slices).toBe(STATIC_PARTS + 2 + 1);
   expect(prebuild.settled).toBe(true);
   expect(prebuild.prepared).toBe(true);
-  expect(prebuild.work).toEqual({ staticParts: STATIC_PARTS, composeRounds: 2, prepares: 1, slices: STATIC_PARTS + 3 });
+  expect(prebuild.work).toEqual({ staticParts: STATIC_PARTS, composeRounds: 2, prepares: 1, warmSteps: 0, slices: STATIC_PARTS + 3 });
   // Enter World: the world frame builds no static scene once the prebuild completed.
   frame();
   expect(counts.frameStaticBuilds).toBe(0);
+});
+
+test("what the prepare compiles besides the view is warmed in slices of its own before it (#1919)", async () => {
+  const slices: (() => void)[] = [];
+  const order: string[] = [];
+  let warmLeft = 2;
+  const prebuild = new EntryPrebuild<{ at: number }>({
+    staticBuilt: () => true,
+    staticPartReady: () => true,
+    buildStaticPart: () => {},
+    compose: () => { order.push("compose"); return true; },
+    warm: () => { order.push("warm"); warmLeft -= 1; return warmLeft === 0; },
+    prepareKey: () => "roots",
+    prepare: () => { order.push("prepare"); return Promise.resolve(); },
+  }, (slice) => slices.push(slice));
+  prebuild.request({ at: 1 }, "1", true);
+  for (let ran = 0; slices.length > 0 && ran < 10; ran += 1) {
+    slices.shift()!();
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+  expect(order).toEqual(["compose", "warm", "warm", "prepare"]);
+  expect(prebuild.work).toEqual({ staticParts: 0, composeRounds: 1, prepares: 1, warmSteps: 2, slices: 4 });
+  expect(prebuild.prepared).toBe(true);
 });
 
 test("the view is prepared only once entry art allows it, and asking again redoes nothing", async () => {
