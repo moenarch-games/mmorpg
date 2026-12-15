@@ -1,5 +1,6 @@
 //! The complete fight rules of one fighter (#1904, Atlas 5.2.i1896): its skeleton, its
-//! motions, what a press does and what its limb touches.
+//! motions, what a press does and what its limb touches; and of one foe (#1916, Atlas
+//! 5.2.i1916), a creature that fights on a skeleton: its body, its attacks and what they touch.
 //!
 //! The crate owns what a fighter's body *does*; its host owns where the body *is* and what a
 //! hit *costs*. So there is one source for a fighter's body, hit and picture:
@@ -10,6 +11,8 @@
 //! - [`motion`] is a pose over time;
 //! - [`fighter`] is the driver: presses and the host's facts in, steering and events out, and
 //!   the pose the fighter is in now;
+//! - [`foe`] is a foe's body (a humanoid on the skeleton with a club, a wolf's capsules) and
+//!   the driver of its attacks; when it attacks is its host's AI's;
 //! - [`sweep`] tests a striking limb against any unit's capsules.
 //!
 //! It depends on no other rules crate, deliberately: nothing here can reach the earlier
@@ -22,6 +25,7 @@
 
 pub mod fighter;
 pub mod figure;
+pub mod foe;
 pub mod motion;
 pub mod rules;
 pub mod source;
@@ -29,6 +33,7 @@ pub mod sweep;
 
 pub use fighter::{Event, Facts, Fighter, Ground, Input, Press, Refusal, Steer, Token, dip};
 pub use figure::{Capsule, Channels, Gear, Parts, Stand, V};
+pub use foe::{Foe, FoeEvent, FoeFacts, FoeKind, FoeSteer, Foes};
 pub use rules::{Kit, Move, MoveRef, Rules, ticks};
 
 /// The fight runs at 60 ticks a second.

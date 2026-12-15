@@ -1,4 +1,4 @@
-import type { FightSkeleton, FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FightSkeletons, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { encodeCommand, type WorldCommand } from "../command-wire";
 import { FixedTickClock } from "../demo-clock";
 import { ProjectionDecoder, ticksFromMs, type ProjectionView } from "../replication";
@@ -273,6 +273,12 @@ export class LocalZoneSource implements WorldSource {
   fightSkeletons(): readonly FightSkeleton[] | null {
     if (this.#playback) return this.#playback.fightSkeletons();
     return this.#zone?.fightSkeletons?.()?.fighters ?? null;
+  }
+
+  /** The creatures that fight on a skeleton at the tick shown (#1916): the live zone's, or a played-back fight's. */
+  foeSkeletons(): readonly FoeSkeleton[] | null {
+    if (this.#playback) return this.#playback.foeSkeletons();
+    return this.#zone?.fightSkeletons?.()?.foes ?? null;
   }
 
   /** The combat sandbox's fight in this page's zone host (#1783). */

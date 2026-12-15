@@ -1,0 +1,13 @@
+{
+  "description": "The creatures that fight on a skeleton (content/fight/README.md). The shape is read by crates/sim-fight/src/source.rs; `cargo run -p mmorpg-core --example check-content` checks a file against it.",
+  "properties": {
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": "Greyhaven fight-foes file",
+  "type": "object"
+}

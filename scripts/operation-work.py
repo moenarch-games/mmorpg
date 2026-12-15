@@ -29,6 +29,7 @@ EXAMPLES = [
     ("mmorpg-core", "crossing_step_work"),
     ("mmorpg-core", "hurt_step_work"),
     ("mmorpg-core", "fight_step_work"),
+    ("mmorpg-core", "foe_step_work"),
     ("mmorpg-core", "sparring_release_work"),
     ("sim-foundation", "grounded_work"),
     ("mmorpg-game-server", "claim_expiry_work"),

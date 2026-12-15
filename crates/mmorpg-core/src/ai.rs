@@ -108,6 +108,40 @@ struct Pace {
 /// Subunits per unit, for steering in subunits per tick over unit offsets.
 const SUBUNITS: i64 = crate::physics::SUBUNITS_PER_UNIT as i64;
 
+/// The room a foe's attack leaves between its body and its target's (#1916): the demo leaves a
+/// quarter metre before a step.
+const FOE_GAP_UNITS: i32 = 25;
+
+/// A foe's attack carry `velocity` (subunits a tick) toward a target `(dx, dz)` units away,
+/// shortened so it ends no nearer than `meet`: a step or a lunge stops at the body it meets
+/// and never passes through it (#1916). A target behind the carry does not shorten it.
+fn foe_carry(velocity: [i32; 2], dx: i32, dz: i32, meet: i32) -> [i32; 2] {
+    let speed = i64::from(velocity[0]).pow(2) + i64::from(velocity[1]).pow(2);
+    if speed == 0 {
+        return velocity;
+    }
+    // Whether the target stands ahead along the carry.
+    let ahead = i64::from(dx) * i64::from(velocity[0]) + i64::from(dz) * i64::from(velocity[1]);
+    if ahead <= 0 {
+        return velocity;
+    }
+    let apart = xz_distance_squared([0, 0], [dx, dz]);
+    let room = (isqrt(apart) - i64::from(meet))
+        .max(0)
+        .saturating_mul(SUBUNITS);
+    let carry = isqrt(speed);
+    if carry <= room {
+        return velocity;
+    }
+    let scale = |axis: i32| i32::try_from(i64::from(axis) * room / carry).unwrap_or(0);
+    [scale(velocity[0]), scale(velocity[1])]
+}
+
+/// The whole square root of `value`, rounded down.
+fn isqrt(value: i64) -> i64 {
+    u64::try_from(value).map_or(0, |value| i64::try_from(value.isqrt()).unwrap_or(i64::MAX))
+}
+
 /// Chase velocity toward a target `(dx, dz)` away: `speed` while beyond
 /// `reach`, then a last step that ends inside it, and zero once inside.
 fn chase_velocity(dx: i32, dz: i32, reach: i32, speed: i32) -> [i32; 2] {
@@ -538,6 +572,17 @@ impl ZoneSimulation {
         };
         // A lure lying near it (#1019) draws its facing.
         let lured = self.lure_bearing(id, spawn.template, here);
+        // A foe (#1916) closes in to its foe's reach at its foe's speed, turning at its rate, and
+        // in an attack is turned and carried only as the attack allows.
+        let foe_rules = self.foe_rules(id);
+        let foe_move = match chase {
+            Some((_, to)) if foe_rules.is_some() => {
+                let (dx, dz) = offset(here, to);
+                self.foe_move(id, yaw_from_vector(dx, dz))
+            }
+            _ => None,
+        };
+        let foe_busy = foe_move.is_some_and(|motion| !motion.free);
         // A thrown body (#1627) stays where it fell until it is up, as a stunned one does.
         let fallen = self
             .hold(crate::EntityRef::Creature(id))
@@ -651,6 +696,15 @@ impl ZoneSimulation {
                         },
                     )
                 }
+                // A foe in its attack (#1916) goes where the attack carries it, but never into its
+                // target: the carry ends where the bodies meet, as the demo's bodies push apart.
+                Some((target, to)) if foe_busy => {
+                    let (dx, dz) = offset(here, to);
+                    let meet = template.half_width() + target_half_width(target) + FOE_GAP_UNITS;
+                    foe_move.map_or(([0, 0], None), |motion| {
+                        (foe_carry(motion.velocity, dx, dz, meet), motion.facing)
+                    })
+                }
                 // Winded after a missed charge or heavy attack (#1770), it stands still, its facing
                 // too: the opening to hit it, flank it or get away.
                 Some(_) if creature.winded > 0 => ([0, 0], None),
@@ -674,19 +728,23 @@ impl ZoneSimulation {
                 // adder's slither) to its leap's range; the rest run to reach.
                 Some((target, to)) => {
                     let (dx, dz) = offset(here, to);
-                    let (reach, speed) = match lunge {
-                        Some(lunge) => (
+                    let (reach, speed) = match (foe_rules, lunge) {
+                        (Some(rules), _) => (rules.reach, rules.speed),
+                        (None, Some(lunge)) => (
                             creature_reach(template, target) + lunge.leap_units,
                             lunge.approach_speed,
                         ),
-                        None => (
+                        (None, None) => (
                             creature_reach(template, target),
                             CREATURE_RUN_SPEED_SUBUNITS_PER_TICK,
                         ),
                     };
                     (
                         chase_velocity(dx, dz, reach, speed),
-                        yaw_from_vector(dx, dz),
+                        // A foe turns toward it at its own rate.
+                        foe_move
+                            .and_then(|motion| motion.facing)
+                            .or_else(|| yaw_from_vector(dx, dz)),
                     )
                 }
                 None => ([0, 0], None),
@@ -764,8 +822,10 @@ impl ZoneSimulation {
             // Standing its ground in a fight, it turns at a bounded rate (#949), so a player who
             // circles inside its reach can reach its flank; faster while it guards a flank just
             // struck.
-            let pivots = (creature.ai == CreatureAi::Engaged && !casting && velocity == [0, 0])
-                || lured.is_some();
+            // A foe's facing was already turned at its own rate (#1916).
+            let pivots = foe_rules.is_none()
+                && ((creature.ai == CreatureAi::Engaged && !casting && velocity == [0, 0])
+                    || lured.is_some());
             let turn = if creature.wary_ticks > 0 && lured.is_none() {
                 crate::WARY_TURN_PER_TICK
             } else {
@@ -811,6 +871,16 @@ impl ZoneSimulation {
         } else {
             (self.keep_out_of_deep_water(here, velocity), vertical)
         };
+        // A foe's stride follows how fast the AI moves it; an attack's carry is no stride (#1916).
+        if let Some(rules) = foe_rules {
+            #[allow(clippy::cast_precision_loss)]
+            let share = if foe_busy || rules.speed <= 0 {
+                0.0
+            } else {
+                libm::hypotf(velocity[0] as f32, velocity[1] as f32) / rules.speed as f32
+            };
+            self.foe_stride(id, share);
+        }
         if teleport_home {
             self.world
                 .set_position(

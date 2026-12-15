@@ -1,4 +1,4 @@
-import type { FightSkeleton, FightSkeletons, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FightSkeletons, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { ProjectionDecoder, TICK_HZ, type ProjectionView } from "../replication";
 import { interpolated, type ShownUnits } from "./world-source";
 
@@ -109,7 +109,7 @@ export class SandboxPlayback {
   #latest: ProjectionView | null = null;
   #latestTick = -1;
   #hitboxes: { tick: number; view: HitboxView } | null = null;
-  #fighters: { tick: number; fighters: readonly FightSkeleton[] | null } | null = null;
+  #fighters: { tick: number; fighters: readonly FightSkeleton[] | null; foes: readonly FoeSkeleton[] | null } | null = null;
   #inspection: Inspection | null = null;
   #summary: FightSummary | null = null;
 
@@ -212,9 +212,21 @@ export class SandboxPlayback {
 
   /** The fresh fighters at the replay's tick (#1904), as the zone re-simulated them; null in a fight by the earlier rules. */
   fightSkeletons(): readonly FightSkeleton[] | null {
+    return this.#skeletons().fighters;
+  }
+
+  /** The creatures that fight on a skeleton at the replay's tick (#1916); null in a fight by the earlier rules. */
+  foeSkeletons(): readonly FoeSkeleton[] | null {
+    return this.#skeletons().foes;
+  }
+
+  #skeletons(): { fighters: readonly FightSkeleton[] | null; foes: readonly FoeSkeleton[] | null } {
     const tick = this.#replay.tick;
-    if (this.#fighters?.tick !== tick) { this.#fighters = { tick, fighters: this.#replay.fightSkeletons?.()?.fighters ?? null }; }
-    return this.#fighters.fighters;
+    if (this.#fighters?.tick !== tick) {
+      const skeletons = this.#replay.fightSkeletons?.();
+      this.#fighters = { tick, fighters: skeletons?.fighters ?? null, foes: skeletons?.foes ?? null };
+    }
+    return this.#fighters;
   }
 
   /**

@@ -266,6 +266,7 @@ pub enum GearKind {
     Blade,
     Axe,
     Mace,
+    Club,
     Staff,
     Wand,
     Bow,
@@ -434,4 +435,120 @@ impl Slot {
         slot.recovery_ms = recovery_ms.unwrap_or(slot.recovery_ms);
         slot
     }
+}
+
+/// `foes.json` (#1916): the bodies and attacks of the creatures that fight on a skeleton, by
+/// name. A creature template names the one it is; when it attacks is its host's.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Foes {
+    pub version: u32,
+    #[serde(default, rename = "note")]
+    _note: IgnoredAny,
+    pub foes: BTreeMap<String, Foe>,
+}
+
+/// One foe: its body, what its host's AI reads of it, and its attacks.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Foe {
+    #[serde(default, rename = "note")]
+    _note: IgnoredAny,
+    pub body: FoeBody,
+    /// How near (centre to centre) it comes before it begins an attack.
+    pub reach_cm: u32,
+    /// How fast it closes in, and how fast it turns toward what it fights.
+    pub speed_cm_per_second: u32,
+    pub turn_degrees_per_second: f32,
+    /// How long after one attack began the next may begin, at least and at most.
+    pub cooldown_ms: [u32; 2],
+    /// The share of its attacks that are its heavy one, where it has one.
+    #[serde(default)]
+    pub heavy_percent: u8,
+    /// How fast it still turns while a motion winds up, and how long before the cut it stops.
+    #[serde(default)]
+    pub windup_turn_degrees_per_second: f32,
+    #[serde(default)]
+    pub turn_stops_before_cut_ms: u32,
+    pub attacks: Vec<FoeAttack>,
+}
+
+/// What a foe's body is.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub enum FoeBody {
+    /// The fighter's skeleton, resting in `stance` (one of `motions.json`'s), holding `gear`.
+    Humanoid {
+        stance: String,
+        height_cm: u32,
+        gear: Gear,
+    },
+    /// A wolf's capsules: body, neck and head, four legs, tail, in metres as written.
+    Wolf {},
+}
+
+/// One attack of a foe: a motion of its skeleton, or a beast's lunge.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FoeAttack {
+    #[serde(default, rename = "note")]
+    _note: IgnoredAny,
+    pub name: String,
+    /// The heavy attack, chosen by the foe's `heavy_percent`.
+    #[serde(default)]
+    pub heavy: bool,
+    /// Its share of the foe's damage, and what it does to the body it lands on.
+    pub damage_percent: u16,
+    #[serde(default)]
+    pub reaction: Reaction,
+    #[serde(default)]
+    pub throw_cm: u32,
+    /// A motion of `motions.json`, whose cut strikes with the weapon.
+    #[serde(default)]
+    pub motion: Option<String>,
+    /// Or a beast's lunge.
+    #[serde(default)]
+    pub lunge: Option<Lunge>,
+    /// A ground ring a heavy blow shows from its start and lands as its cut ends.
+    #[serde(default)]
+    pub ring: Option<Ring>,
+}
+
+/// A beast's lunge: it crouches (the tell), turning toward its prey, springs along its facing
+/// with its head (the bite) and recovers. Its phases are real time, not paced.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lunge {
+    #[serde(default, rename = "note")]
+    _note: IgnoredAny,
+    /// The crouch deepens over `crouch_ms`; the beast turns at `turn_degrees_per_second` for
+    /// `turn_ms`, then holds its aim; it springs after `wind_ms`.
+    pub crouch_ms: u32,
+    pub turn_ms: u32,
+    pub turn_degrees_per_second: f32,
+    pub wind_ms: u32,
+    /// It springs for `lunge_ms` at `lunge_cm_per_second`, out of the crouch and into full
+    /// stretch over `tense_ms`.
+    pub lunge_ms: u32,
+    pub lunge_cm_per_second: u32,
+    pub tense_ms: u32,
+    /// It recovers for `recover_ms`, its stretch settling over `settle_ms`.
+    pub recover_ms: u32,
+    pub settle_ms: u32,
+}
+
+/// A heavy blow's ground ring: `ahead_cm` in front of the foe, following it until
+/// `follows_until_before_cut_ms` before the cut, landing on what stands on the ground inside it
+/// as the cut ends.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ring {
+    pub radius_cm: u32,
+    pub ahead_cm: u32,
+    pub follows_until_before_cut_ms: u32,
+    pub damage_percent: u16,
+    #[serde(default)]
+    pub reaction: Reaction,
+    #[serde(default)]
+    pub throw_cm: u32,
 }

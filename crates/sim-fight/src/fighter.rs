@@ -12,6 +12,7 @@
 //! turn, and a newer press replaces it.
 
 use crate::figure::{self, Channels, Ease, Limb, Lines, Parts, Stand, V, channel, mix};
+use crate::motion::Motion;
 use crate::rules::{Feel, Kit, Move, MoveRef};
 use crate::{SLOTS, SWEEP_STEPS, TICK_HZ};
 
@@ -928,20 +929,15 @@ impl Fighter {
     /// flinch, a fall.
     #[must_use]
     pub fn channels(&self, kit: &Kit, at: Option<f32>) -> Channels {
-        use channel::{HEAD, LEAN, MAIN_ARM, MAIN_LEG, OFF_ARM, OFF_LEG, SPIN, TUMBLE, WEAPON};
+        use channel::LEAN;
         let stance = &kit.stance;
         let act = self
             .act
             .as_ref()
             .and_then(|act| Some((act, kit.mv(act.mv)?)));
-        let mut pose = if let Some((act, mv)) = act {
+        let pose = if let Some((act, mv)) = act {
             let at = at.unwrap_or(f32::from(act.tick));
-            let mut pose = mv.motion.pose(stance, at);
-            if at < BLEND_TICKS
-                && let Some(from) = &act.from_pose
-            {
-                pose = mix(from, &pose, Ease::Smooth.of(at / BLEND_TICKS));
-            }
+            let mut pose = acting(&mv.motion, stance, at, act.from_pose.as_ref());
             // A strike follows the look up and down: the body leans into it for as long as
             // the motion lasts.
             let left = f32::from(mv.motion.ticks) - at;
@@ -956,58 +952,91 @@ impl Fighter {
         } else {
             *stance
         };
-        let body = &self.body;
-        if body.air {
-            pose[MAIN_LEG..MAIN_LEG + 3].copy_from_slice(&[38.0, 8.0, 62.0]);
-            pose[OFF_LEG..OFF_LEG + 3].copy_from_slice(&[-6.0, 8.0, 46.0]);
-        } else if body.moving > 0.05 {
-            // The stride: the legs swing against each other and each knee lifts as its leg
-            // comes forward.
-            let (swing, lift) = (libm::sinf(self.gait), libm::cosf(self.gait));
-            let share = body.moving.clamp(0.0, 1.0);
-            pose[MAIN_LEG] = 34.0 * share * swing;
-            pose[MAIN_LEG + 2] = 10.0 + 46.0 * share * lift.max(0.0);
-            pose[OFF_LEG] = -34.0 * share * swing;
-            pose[OFF_LEG + 2] = 10.0 + 46.0 * share * (-lift).max(0.0);
-            pose[LEAN] += 6.0 * share;
-        }
-        if let Some(through) = body.rolling {
-            // Tucked, and once head over heels.
-            pose[LEAN] = 42.0;
-            pose[HEAD] = 30.0;
-            for arm in [MAIN_ARM, OFF_ARM] {
-                pose[arm..arm + 4].copy_from_slice(&[60.0, 10.0, 100.0, 30.0]);
-            }
-            for leg in [MAIN_LEG, OFF_LEG] {
-                pose[leg..leg + 3].copy_from_slice(&[72.0, 8.0, 125.0]);
-            }
-            pose[TUMBLE] = 360.0 * through;
-            pose[SPIN] = 0.0;
-        }
-        if body.stunned {
-            let mut sagged = pose;
-            sagged[LEAN] = -18.0;
-            sagged[HEAD] = 24.0;
-            for arm in [MAIN_ARM, OFF_ARM] {
-                sagged[arm..arm + 4].copy_from_slice(&[10.0, 16.0, 20.0, 0.0]);
-            }
-            sagged[WEAPON..WEAPON + 2].copy_from_slice(&[80.0, 0.0]);
-            pose = mix(&pose, &sagged, 0.85);
-        }
-        if self.flinch > 0 {
-            let mut flinched = pose;
-            flinched[LEAN] = -16.0;
-            flinched[HEAD] = -12.0;
-            let seconds = f32::from(self.flinch) / f32::from(TICK_HZ);
-            pose = mix(&pose, &flinched, (seconds * 4.0).clamp(0.0, 1.0));
-        }
-        if !self.alive {
-            let seconds = 0.001 + f32::from(self.fallen) / f32::from(TICK_HZ);
-            pose[TUMBLE] = -88.0 * Ease::Out.of(seconds / FALL_SECONDS);
-        }
-        pose
+        let life = (self.alive, self.fallen);
+        dressed(pose, &self.body, self.gait, self.flinch, life)
     }
+}
 
+/// The pose of `motion` `at` ticks in, over `stance`, blended out of `from` (the pose the
+/// motion began in) through its first ticks. Every humanoid body's motion is posed here: a
+/// fighter's and a foe's (#1916).
+pub(crate) fn acting(
+    motion: &Motion,
+    stance: &Channels,
+    at: f32,
+    from: Option<&Channels>,
+) -> Channels {
+    let pose = motion.pose(stance, at);
+    match from {
+        Some(from) if at < BLEND_TICKS => mix(from, &pose, Ease::Smooth.of(at / BLEND_TICKS)),
+        _ => pose,
+    }
+}
+
+/// `pose` with what the body does beyond its motion: what its legs do in the air or in a
+/// stride at the `gait` phase, a roll, a stagger, a flinch of `flinch` ticks, and a fall
+/// `life.1` ticks after death when `life.0` (alive) is false. Every humanoid body is dressed
+/// here: a fighter's and a foe's (#1916).
+pub(crate) fn dressed(
+    mut pose: Channels,
+    body: &Body,
+    gait: f32,
+    flinch: u8,
+    (alive, fallen): (bool, u16),
+) -> Channels {
+    use channel::{HEAD, LEAN, MAIN_ARM, MAIN_LEG, OFF_ARM, OFF_LEG, SPIN, TUMBLE, WEAPON};
+    if body.air {
+        pose[MAIN_LEG..MAIN_LEG + 3].copy_from_slice(&[38.0, 8.0, 62.0]);
+        pose[OFF_LEG..OFF_LEG + 3].copy_from_slice(&[-6.0, 8.0, 46.0]);
+    } else if body.moving > 0.05 {
+        // The stride: the legs swing against each other and each knee lifts as its leg
+        // comes forward.
+        let (swing, lift) = (libm::sinf(gait), libm::cosf(gait));
+        let share = body.moving.clamp(0.0, 1.0);
+        pose[MAIN_LEG] = 34.0 * share * swing;
+        pose[MAIN_LEG + 2] = 10.0 + 46.0 * share * lift.max(0.0);
+        pose[OFF_LEG] = -34.0 * share * swing;
+        pose[OFF_LEG + 2] = 10.0 + 46.0 * share * (-lift).max(0.0);
+        pose[LEAN] += 6.0 * share;
+    }
+    if let Some(through) = body.rolling {
+        // Tucked, and once head over heels.
+        pose[LEAN] = 42.0;
+        pose[HEAD] = 30.0;
+        for arm in [MAIN_ARM, OFF_ARM] {
+            pose[arm..arm + 4].copy_from_slice(&[60.0, 10.0, 100.0, 30.0]);
+        }
+        for leg in [MAIN_LEG, OFF_LEG] {
+            pose[leg..leg + 3].copy_from_slice(&[72.0, 8.0, 125.0]);
+        }
+        pose[TUMBLE] = 360.0 * through;
+        pose[SPIN] = 0.0;
+    }
+    if body.stunned {
+        let mut sagged = pose;
+        sagged[LEAN] = -18.0;
+        sagged[HEAD] = 24.0;
+        for arm in [MAIN_ARM, OFF_ARM] {
+            sagged[arm..arm + 4].copy_from_slice(&[10.0, 16.0, 20.0, 0.0]);
+        }
+        sagged[WEAPON..WEAPON + 2].copy_from_slice(&[80.0, 0.0]);
+        pose = mix(&pose, &sagged, 0.85);
+    }
+    if flinch > 0 {
+        let mut flinched = pose;
+        flinched[LEAN] = -16.0;
+        flinched[HEAD] = -12.0;
+        let seconds = f32::from(flinch) / f32::from(TICK_HZ);
+        pose = mix(&pose, &flinched, (seconds * 4.0).clamp(0.0, 1.0));
+    }
+    if !alive {
+        let seconds = 0.001 + f32::from(fallen) / f32::from(TICK_HZ);
+        pose[TUMBLE] = -88.0 * Ease::Out.of(seconds / FALL_SECONDS);
+    }
+    pose
+}
+
+impl Fighter {
     /// The fighter's body and gear where `stand` puts it, as it is now.
     #[must_use]
     pub fn parts(&self, kit: &Kit, stand: &Stand) -> Parts {
@@ -1040,7 +1069,7 @@ impl Fighter {
 }
 
 /// `pose` with its spin brought within half a turn, so a blend out of it takes the short way.
-fn unspun(mut pose: Channels) -> Channels {
+pub(crate) fn unspun(mut pose: Channels) -> Channels {
     let spin = &mut pose[channel::SPIN];
     *spin = ((*spin % 360.0) + 540.0) % 360.0 - 180.0;
     pose

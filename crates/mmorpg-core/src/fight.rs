@@ -29,10 +29,10 @@
 //!   `projectile`).
 //!
 //! Nothing here reads or starts the earlier strike code, and a test holds this file to that
-//! (`tests/combat/fresh_fight.rs`). Creatures are not converted: a creature keeps its own body
-//! and attacks, and meets a fresh fighter as plain geometry, its capsules against the fighter's
-//! weapon line and its attack against the fighter's skeleton capsules
-//! ([`ZoneSimulation::fight_capsules`]).
+//! (`tests/combat/fresh_fight.rs`). A creature whose template names a foe fights on its skeleton
+//! too (#1916, the foes' section below); every other creature keeps its own body and attacks, and
+//! meets a fresh fighter as plain geometry, its capsules against the fighter's weapon line and
+//! its attack against the fighter's skeleton capsules ([`ZoneSimulation::fight_capsules`]).
 //!
 //! **A tick** ([`ZoneSimulation::advance_fight`]), after the tick's commands were taken in and
 //! before the bodies move: the fighter gets this tick's presses (the fight command's, and a
@@ -640,17 +640,15 @@ impl ZoneSimulation {
         ))
     }
 
-    /// The capsules of a fresh fighter's skeleton with its body centred at `centre`, in zone
-    /// units: its hurt volumes, wherever the zone asks for a unit's. `None` for any unit that is
-    /// not a player under the fresh rules, which keeps its own body.
-    pub(crate) fn fight_capsules(
-        &self,
-        unit: EntityRef,
-        centre: [f32; 3],
-    ) -> Option<[Capsule; sim_fight::figure::BONES]> {
+    /// The capsules of a fresh fighter's skeleton, or of a foe's body (#1916), with its body
+    /// centred at `centre`, in zone units: its hurt volumes, wherever the zone asks for a unit's.
+    /// `None` for any unit that is neither, which keeps its own body.
+    pub(crate) fn fight_capsules(&self, unit: EntityRef, centre: [f32; 3]) -> Option<FightBody> {
         let rules = self.content.fight_rules()?;
-        let EntityRef::Player(player_id) = unit else {
-            return None;
+        let player_id = match unit {
+            EntityRef::Player(player_id) => player_id,
+            EntityRef::Creature(creature_id) => return self.foe_body(creature_id, centre),
+            EntityRef::Npc(_) | EntityRef::Minion(_) => return None,
         };
         let player = self.players.get(&player_id)?;
         let kit = kit_of(rules, player);
@@ -659,7 +657,10 @@ impl ZoneSimulation {
         let feet = [centre[0], centre[1] - half, centre[2]];
         let stand = Stand::new(in_metres(feet), heading(player.facing), HEIGHT);
         let parts = player.fight.fighter.parts(&kit.kit, &stand);
-        Some(parts_in_units(&parts).capsules)
+        Some(FightBody::of(
+            &parts_in_units(&parts).capsules,
+            &sim_fight::figure::BONE_PARTS,
+        ))
     }
 
     /// Whether `unit` is a fighter under the fresh rules: a player of a zone that binds them.
@@ -1957,3 +1958,693 @@ fn weapon_range(kit: &FightKit) -> i32 {
 
 /// The fighters' frames of a zone, by player.
 pub(crate) type FightFrames = BTreeMap<PlayerId, FightFrame>;
+
+// ---------------------------------------------------------------------------------------------
+// Foes (#1916, Atlas 5.2.i1916): the creatures that fight on a skeleton.
+//
+// A creature whose template names a foe ([`crate::ZoneContent::foe`]) fights, in a zone that
+// binds the fresh rules, by its foe's body and attacks alone: `sim_fight::Foe` owns the body,
+// the attack's motion or lunge and what its blow touches. The zone's creature AI keeps *when*
+// it attacks (target, approach to the foe's reach, cooldown and the heavy choice, read from the
+// foe's data through [`FoeRules`]) and calls [`ZoneSimulation::foe_begin`]; this adapter ticks
+// the attack ([`ZoneSimulation::advance_foe`]) and answers what it lands through the zone's own
+// damage, reactions and death. The earlier creature attack never runs for such a creature.
+// ---------------------------------------------------------------------------------------------
+
+/// A creature's state under the fresh rules (#1916): its foe's, whole, so a replay continues
+/// mid-attack. A creature outside those rules, or one that names no foe, carries it at rest.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FoeState {
+    pub foe: sim_fight::Foe,
+}
+
+// The state holds floats, none of them ever NaN ([`FoeState::is_valid`] refuses a recovered
+// one), so equality is total.
+impl Eq for FoeState {}
+
+impl Default for FoeState {
+    fn default() -> Self {
+        Self::REST
+    }
+}
+
+impl FoeState {
+    /// A creature that never fought as a foe.
+    pub const REST: Self = Self {
+        foe: sim_fight::Foe::REST,
+    };
+
+    /// Out of the fight: its attack is called off.
+    pub(crate) fn rest(&mut self) {
+        self.foe.cancel();
+    }
+
+    /// Whether nothing ever ran: what every creature that fights by its own body carries.
+    #[must_use]
+    pub fn is_quiet(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Whether a recovered state is reachable. Whether its creature is a foe is the zone's to
+    /// check.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        let foe = &self.foe;
+        let share = |value: f32| (0.0..=1.0).contains(&value);
+        let act = foe.act.as_ref().is_none_or(|act| {
+            act.from_pose
+                .as_ref()
+                .is_none_or(|pose| pose.iter().all(|value| value.is_finite()))
+                && act
+                    .ring
+                    .as_ref()
+                    .is_none_or(|ring| ring.iter().all(|value| value.is_finite()))
+        });
+        act && share(foe.crouch)
+            && share(foe.lunge)
+            && share(foe.moving)
+            && foe.gait.is_finite()
+            && (foe.alive || foe.act.is_none())
+    }
+
+    /// Whether its attack side still has something to run: an attack, a crouch or stretch
+    /// easing off, a flinch.
+    #[must_use]
+    pub(crate) fn is_running(&self) -> bool {
+        let foe = &self.foe;
+        foe.act.is_some() || foe.crouch > 0.0 || foe.lunge > 0.0 || foe.flinch > 0
+    }
+}
+
+/// What a creature's AI reads of the foe it is (#1916), in zone terms.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct FoeRules {
+    /// How near (centre to centre, units) it comes before it attacks.
+    pub(crate) reach: i32,
+    /// How fast it closes in, subunits a tick.
+    pub(crate) speed: i32,
+    /// Ticks after an attack began before the next may, at least and at most.
+    pub(crate) cooldown: [u16; 2],
+    /// The share of its attacks that are its heavy one, in percent.
+    pub(crate) heavy_percent: u8,
+}
+
+/// How a foe's body moves this tick (#1916).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct FoeMove {
+    /// No attack is in progress: the AI chases.
+    pub(crate) free: bool,
+    /// Its facing this tick, turned toward its target as fast as its foe allows.
+    pub(crate) facing: Option<u16>,
+    /// Where the attack carries it this tick, subunits a tick.
+    pub(crate) velocity: [i32; 2],
+}
+
+/// A heavy blow's ground ring, in zone units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FoeRing {
+    pub centre: [f32; 3],
+    pub radius: f32,
+    /// How far the blow has wound up, from 0 to 1.
+    pub fill: f32,
+}
+
+/// A foe's body as the zone has it this tick, in zone units: what a client draws the creature
+/// from, with nothing of its own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FoeSkeleton {
+    /// Which foe it is: `bandit`, `brute`, `wolf`.
+    pub foe: &'static str,
+    /// What an attack lands on, and what each capsule is.
+    pub capsules: Vec<Capsule>,
+    pub parts: Vec<sim_fight::figure::Part>,
+    /// A humanoid's weapon line, from the hand to the tip.
+    pub weapon: Option<Line>,
+    /// The lines its weapon lay along through this tick's cut, sample by sample.
+    pub swept: Vec<Line>,
+    /// A heavy blow's ring while it winds up.
+    pub ring: Option<FoeRing>,
+    pub alive: bool,
+}
+
+/// The lines each foe's weapon swept this tick, by creature (never canonical).
+pub(crate) type FoeFrames = BTreeMap<crate::CreatureId, Vec<Line>>;
+
+/// A posed body for the hurt volumes: a fighter's skeleton or a foe's body (#1916).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FightBody {
+    capsules: [Capsule; sim_fight::figure::BONES],
+    parts: [sim_fight::figure::Part; sim_fight::figure::BONES],
+    count: usize,
+}
+
+impl FightBody {
+    fn of(capsules: &[Capsule], parts: &[sim_fight::figure::Part]) -> Self {
+        let mut body = Self {
+            capsules: [Capsule::default(); sim_fight::figure::BONES],
+            parts: [sim_fight::figure::Part::Torso; sim_fight::figure::BONES],
+            count: capsules.len().min(sim_fight::figure::BONES),
+        };
+        body.capsules[..body.count].copy_from_slice(&capsules[..body.count]);
+        body.parts[..body.count].copy_from_slice(&parts[..body.count]);
+        body
+    }
+
+    /// The body's capsules, in zone units, with what each is.
+    pub(crate) fn volumes(&self) -> impl Iterator<Item = (Capsule, sim_fight::figure::Part)> + '_ {
+        self.capsules[..self.count]
+            .iter()
+            .copied()
+            .zip(self.parts[..self.count].iter().copied())
+    }
+}
+
+/// A capsule of the fight rules (metres) in zone units.
+fn capsule_in_units(capsule: &Capsule) -> Capsule {
+    Capsule {
+        a: in_units(capsule.a),
+        b: in_units(capsule.b),
+        r: capsule.r * UNITS,
+    }
+}
+
+/// Metres a tick as subunits a tick.
+fn subunits(metres: f32) -> i32 {
+    #[allow(clippy::cast_precision_loss)]
+    let per_metre = UNITS * crate::physics::SUBUNITS_PER_UNIT as f32;
+    #[allow(clippy::cast_possible_truncation)]
+    let whole = libm::roundf(metres * per_metre) as i32;
+    whole
+}
+
+impl ZoneSimulation {
+    /// The foe `creature_id` is under this zone's fresh rules (#1916), if it is one.
+    fn foe_kind(&self, creature_id: crate::CreatureId) -> Option<&'static sim_fight::FoeKind> {
+        let (_, template) = Self::creature_content(&self.content, creature_id).ok()?;
+        self.content.foe(template.id)
+    }
+
+    /// What `creature_id`'s AI reads of the foe it is (#1916); `None` for a creature that fights
+    /// by its own body.
+    pub(crate) fn foe_rules(&self, creature_id: crate::CreatureId) -> Option<FoeRules> {
+        let kind = self.foe_kind(creature_id)?;
+        #[allow(clippy::cast_possible_truncation)]
+        let reach = libm::roundf(kind.reach * UNITS) as i32;
+        Some(FoeRules {
+            reach,
+            speed: subunits(kind.speed / f32::from(crate::TICK_HZ)),
+            cooldown: kind.cooldown,
+            heavy_percent: kind.heavy_percent,
+        })
+    }
+
+    /// Where a foe's body stands now for its fight rules.
+    fn foe_stand(
+        &self,
+        creature_id: crate::CreatureId,
+        kind: &sim_fight::FoeKind,
+    ) -> Option<Stand> {
+        let unit = EntityRef::Creature(creature_id);
+        let body = self.world.body(body_id(unit))?;
+        #[allow(clippy::cast_precision_loss)]
+        let half = body.half_extents().y as f32;
+        let [x, y, z] = body.exact_position();
+        let facing = self.creatures.get(&creature_id)?.facing;
+        Some(sim_fight::Foe::stand(
+            kind,
+            in_metres([x, y - half, z]),
+            heading(facing),
+        ))
+    }
+
+    /// How a foe's body moves this tick, toward a target in the direction `aim` (#1916): free to
+    /// chase with no attack in progress, else turned and carried as its attack allows.
+    pub(crate) fn foe_move(
+        &self,
+        creature_id: crate::CreatureId,
+        aim: Option<u16>,
+    ) -> Option<FoeMove> {
+        let kind = self.foe_kind(creature_id)?;
+        let creature = self.creatures.get(&creature_id)?;
+        let steer = creature.foe.foe.steer(kind);
+        let facing = aim.map(|aim| turned_toward(creature.facing, aim, steer.turn_rate));
+        let [x, z] = heading(facing.unwrap_or(creature.facing));
+        let ahead = subunits(steer.ahead);
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        let velocity = [
+            libm::roundf(x * ahead as f32) as i32,
+            libm::roundf(z * ahead as f32) as i32,
+        ];
+        Some(FoeMove {
+            free: steer.free,
+            facing,
+            velocity,
+        })
+    }
+
+    /// A foe's body walks `share` of a full walk this tick (#1916): its stride.
+    pub(crate) fn foe_stride(&mut self, creature_id: crate::CreatureId, share: f32) {
+        if let Some(kind) = self.foe_kind(creature_id)
+            && let Some(creature) = self.creatures.get_mut(&creature_id)
+        {
+            creature.foe.foe.stride(kind, share);
+        }
+    }
+
+    /// Whether a foe's attack is in progress (#1916).
+    pub(crate) fn foe_busy(&self, creature_id: crate::CreatureId) -> bool {
+        self.creatures
+            .get(&creature_id)
+            .is_some_and(|creature| creature.foe.foe.act.is_some())
+    }
+
+    /// The creature AI begins a foe's attack (#1916): its heavy one when `heavy` and it has one,
+    /// else its first.
+    pub(crate) fn foe_begin(&mut self, creature_id: crate::CreatureId, heavy: bool) -> bool {
+        let Some(kind) = self.foe_kind(creature_id) else {
+            return false;
+        };
+        let (Some(attack), Some(stand)) = (kind.pick(heavy), self.foe_stand(creature_id, kind))
+        else {
+            return false;
+        };
+        let Some(creature) = self.creatures.get_mut(&creature_id) else {
+            return false;
+        };
+        creature.foe.foe.begin(kind, attack, &stand);
+        true
+    }
+
+    /// A blow landed on a foe (#1916): it flinches.
+    pub(crate) fn foe_hurt(&mut self, creature_id: crate::CreatureId) {
+        if self.foe_kind(creature_id).is_some()
+            && let Some(creature) = self.creatures.get_mut(&creature_id)
+        {
+            creature.foe.foe.on_hurt();
+        }
+    }
+
+    /// A foe died (#1916): it drops its attack and falls.
+    pub(crate) fn foe_died(&mut self, creature_id: crate::CreatureId) {
+        if self.foe_kind(creature_id).is_some()
+            && let Some(creature) = self.creatures.get_mut(&creature_id)
+        {
+            creature.foe.foe.on_death();
+        }
+    }
+
+    /// One tick of a foe's attack (#1916), after the bodies moved: it moves on where the body
+    /// now stands, and what it lands is answered. `stopped` calls the attack off (its fight is
+    /// over or it casts); `stunned` ends it and sags the body.
+    pub(crate) fn advance_foe(
+        &mut self,
+        creature_id: crate::CreatureId,
+        stopped: bool,
+        stunned: bool,
+    ) -> Result<(), ZoneError> {
+        self.foe_frames.remove(&creature_id);
+        let Some(kind) = self.foe_kind(creature_id) else {
+            return Ok(());
+        };
+        let Some(stand) = self.foe_stand(creature_id, kind) else {
+            return Ok(());
+        };
+        self.tick_work.foe_attacks_ticked += 1;
+        let tick = self.tick;
+        let Some(creature) = self.creatures.get_mut(&creature_id) else {
+            return Ok(());
+        };
+        if stopped {
+            creature.foe.foe.cancel();
+        }
+        // A chill (#1771) holds the attack on some ticks, as it holds any wind-up.
+        let held = crate::synergy::windup_held(&creature.auras, tick);
+        let mut events = Vec::new();
+        creature.foe.foe.tick(
+            kind,
+            &sim_fight::FoeFacts {
+                stand,
+                stunned,
+                held,
+            },
+            &mut events,
+        );
+        for event in events {
+            match event {
+                sim_fight::FoeEvent::Cut { thick } => {
+                    self.foe_cut(creature_id, kind, &stand, thick)?;
+                }
+                sim_fight::FoeEvent::Bite => self.foe_bite(creature_id, kind, &stand)?,
+                sim_fight::FoeEvent::Ring { centre, radius } => {
+                    self.foe_ring(creature_id, kind, centre, radius)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The units a foe fights: every player and minion on its threat table it may still hit.
+    fn foe_targets(&self, creature_id: crate::CreatureId) -> Vec<EntityRef> {
+        let source = EntityRef::Creature(creature_id);
+        let Some(creature) = self.creatures.get(&creature_id) else {
+            return Vec::new();
+        };
+        creature
+            .threat
+            .iter()
+            .map(|entry| entry.entity)
+            .filter(|&unit| match unit {
+                EntityRef::Player(id) => self.players.get(&id).is_some_and(|p| p.is_alive()),
+                EntityRef::Minion(id) => self.minions.contains_key(&id),
+                EntityRef::Creature(_) | EntityRef::Npc(_) => false,
+            })
+            .filter(|&unit| !self.combat_blocked(source, unit))
+            .collect()
+    }
+
+    /// The attack in progress of `creature_id`, its index among its foe's.
+    fn foe_attack(&self, creature_id: crate::CreatureId) -> Option<u8> {
+        Some(self.creatures.get(&creature_id)?.foe.foe.act?.attack)
+    }
+
+    /// A foe's weapon cuts this tick: its line is sampled between the last tick's pose and this
+    /// one's, and the first unit it fights that a sample touches, in sight, takes the blow.
+    fn foe_cut(
+        &mut self,
+        creature_id: crate::CreatureId,
+        kind: &'static sim_fight::FoeKind,
+        stand: &Stand,
+        thick: f32,
+    ) -> Result<(), ZoneError> {
+        let bodies: Vec<(EntityRef, Vec<Capsule>)> = self
+            .foe_targets(creature_id)
+            .into_iter()
+            .filter_map(|unit| Some((unit, self.fight_body(unit)?)))
+            .collect();
+        self.tick_work.foe_cut_bodies += bodies.len();
+        let eye = crate::physics::to_units(in_units([
+            stand.feet[0],
+            stand.feet[1] + SIGHT * stand.height,
+            stand.feet[2],
+        ]));
+        let Some(mut foe) = self.creatures.get(&creature_id).map(|c| c.foe.foe) else {
+            return Ok(());
+        };
+        let mut swept = Vec::new();
+        let mut struck = None;
+        for sample in 1..=sim_fight::SWEEP_STEPS {
+            let Some(line) = foe.limb_line(kind, stand, sample) else {
+                break;
+            };
+            self.tick_work.foe_sweep_samples += 1;
+            swept.push(line.map(in_units));
+            if !foe.may_strike() {
+                continue;
+            }
+            for (unit, capsules) in &bodies {
+                let Some(touch) = sim_fight::sweep::touch(line, capsules, thick) else {
+                    continue;
+                };
+                let point = crate::physics::to_units(in_units(touch.point));
+                if !self.sight_between(eye, point) {
+                    continue;
+                }
+                foe.struck(unit_code(*unit));
+                struck = Some(*unit);
+                break;
+            }
+        }
+        self.foe_frames.insert(creature_id, swept);
+        let Some(target) = struck else {
+            return Ok(());
+        };
+        if let Some(creature) = self.creatures.get_mut(&creature_id) {
+            creature.foe.foe.struck(unit_code(target));
+        }
+        let Some(attack) = self
+            .foe_attack(creature_id)
+            .and_then(|index| kind.attack(index))
+        else {
+            return Ok(());
+        };
+        self.foe_lands(
+            creature_id,
+            target,
+            (attack.damage_percent, attack.reaction, attack.throw_cm),
+        )
+    }
+
+    /// A foe's head is driven at its prey this tick: the prey, if the head meets its body.
+    fn foe_bite(
+        &mut self,
+        creature_id: crate::CreatureId,
+        kind: &'static sim_fight::FoeKind,
+        stand: &Stand,
+    ) -> Result<(), ZoneError> {
+        let Some(head) = self
+            .creatures
+            .get(&creature_id)
+            .and_then(|creature| creature.foe.foe.head(kind, stand))
+        else {
+            return Ok(());
+        };
+        let Some(prey) = self.smoke_view(creature_id) else {
+            return Ok(());
+        };
+        if !self.foe_targets(creature_id).contains(&prey) {
+            return Ok(());
+        }
+        let Some(capsules) = self.fight_body(prey) else {
+            return Ok(());
+        };
+        if sim_fight::sweep::touch([head.a, head.b], &capsules, head.r).is_none() {
+            return Ok(());
+        }
+        if let Some(creature) = self.creatures.get_mut(&creature_id) {
+            creature.foe.foe.struck(unit_code(prey));
+        }
+        let Some(attack) = self
+            .foe_attack(creature_id)
+            .and_then(|index| kind.attack(index))
+        else {
+            return Ok(());
+        };
+        self.foe_lands(
+            creature_id,
+            prey,
+            (attack.damage_percent, attack.reaction, attack.throw_cm),
+        )
+    }
+
+    /// A heavy blow's ring lands: every unit the foe fights that stands on the ground inside
+    /// it, but the one its weapon struck.
+    fn foe_ring(
+        &mut self,
+        creature_id: crate::CreatureId,
+        kind: &'static sim_fight::FoeKind,
+        centre: V,
+        radius: f32,
+    ) -> Result<(), ZoneError> {
+        let Some(attack) = self
+            .foe_attack(creature_id)
+            .and_then(|index| kind.attack(index))
+        else {
+            return Ok(());
+        };
+        let Some(ring) = attack.ring else {
+            return Ok(());
+        };
+        let struck = self
+            .creatures
+            .get(&creature_id)
+            .and_then(|creature| creature.foe.foe.struck_unit());
+        let centre = in_units(centre);
+        let reach = radius * UNITS;
+        for unit in self.foe_targets(creature_id) {
+            if struck == Some(unit_code(unit)) {
+                continue;
+            }
+            // A body in the air (a jump) is over the ring.
+            let aloft = matches!(unit, EntityRef::Player(id)
+                if self.players.get(&id).is_some_and(|p| p.fight.fighter.body.air));
+            let Ok(at) = self.unit_position(unit) else {
+                continue;
+            };
+            #[allow(clippy::cast_precision_loss)]
+            let off = libm::hypotf(at[0] as f32 - centre[0], at[2] as f32 - centre[2]);
+            if aloft || off > reach {
+                continue;
+            }
+            self.foe_lands(
+                creature_id,
+                unit,
+                (ring.damage_percent, ring.reaction, ring.throw_cm),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// A foe's blow lands on `target`: the creature's damage by the blow's share, through the
+    /// zone's damage functions without a miss or a critical, with its throw. A roll's middle
+    /// lets it pass.
+    fn foe_lands(
+        &mut self,
+        creature_id: crate::CreatureId,
+        target: EntityRef,
+        (percent, reaction, throw_cm): (u16, Reaction, u32),
+    ) -> Result<(), ZoneError> {
+        let source = EntityRef::Creature(creature_id);
+        let content = std::sync::Arc::clone(&self.content);
+        let (_, template) = Self::creature_content(&content, creature_id)?;
+        if let EntityRef::Player(player_id) = target
+            && self
+                .players
+                .get(&player_id)
+                .is_some_and(|player| player.roll.invulnerable(content.movement_feel()))
+        {
+            self.notify(player_id, ZoneEvent::Miss { source, target });
+            return Ok(());
+        }
+        let Some(level) = self.creatures.get(&creature_id).map(|c| c.level) else {
+            return Ok(());
+        };
+        let base = self.landed_damage(source, template.damage_at(level));
+        let amount = (base * u32::from(percent) / 100).max(1);
+        let Some(creature) = self.creatures.get_mut(&creature_id) else {
+            return Ok(());
+        };
+        let amount = creature.scale_damage(&content, template.id, amount);
+        creature.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
+        match target {
+            EntityRef::Player(player_id) => {
+                self.creature_damages_player(creature_id, player_id, amount, false)?;
+            }
+            EntityRef::Minion(minion) => self.damage_minion(source, minion, amount, false)?,
+            EntityRef::Creature(_) | EntityRef::Npc(_) => return Ok(()),
+        }
+        if reaction == Reaction::Knockback && self.unit_alive_now(target) {
+            let from = self.unit_position(source)?;
+            let at = self.unit_position(target)?;
+            let mut away = [i64::from(at[0] - from[0]), i64::from(at[2] - from[2])];
+            if away == [0, 0] {
+                let facing = self.creatures.get(&creature_id).map_or(0, |c| c.facing);
+                let (x, z) = crate::trig::direction(facing);
+                away = [i64::from(x), i64::from(z)];
+            }
+            self.knock_back(
+                target,
+                away,
+                i32::try_from(throw_cm).unwrap_or(i32::MAX),
+                None,
+                crate::HitReaction::Knockback,
+            );
+        }
+        Ok(())
+    }
+
+    /// The capsules of a foe's body with its body centred at `centre` (units), in zone units:
+    /// its hurt volumes (#1916). `None` for a creature that keeps its own body.
+    fn foe_body(&self, creature_id: crate::CreatureId, centre: [f32; 3]) -> Option<FightBody> {
+        let kind = self.foe_kind(creature_id)?;
+        let creature = self.creatures.get(&creature_id)?;
+        #[allow(clippy::cast_precision_loss)]
+        let half = self
+            .world
+            .body(body_id(EntityRef::Creature(creature_id)))?
+            .half_extents()
+            .y as f32;
+        let feet = [centre[0], centre[1] - half, centre[2]];
+        let stand = sim_fight::Foe::stand(kind, in_metres(feet), heading(creature.facing));
+        let figure = creature.foe.foe.figure(kind, &stand);
+        let capsules: Vec<Capsule> = figure.capsules().iter().map(capsule_in_units).collect();
+        Some(FightBody::of(&capsules, figure.parts()))
+    }
+
+    /// How far (units) from its feet's axis a foe's body may reach (#1916): twice its height, a
+    /// bound for its hurt volumes. `None` for any other unit.
+    pub(crate) fn foe_extent(&self, unit: EntityRef) -> Option<i32> {
+        let EntityRef::Creature(creature_id) = unit else {
+            return None;
+        };
+        let kind = self.foe_kind(creature_id)?;
+        #[allow(clippy::cast_possible_truncation)]
+        let extent = libm::roundf(2.0 * kind.height() * UNITS) as i32;
+        Some(extent)
+    }
+
+    /// Every foe's body this tick, by creature ID (#1916): all a client draws of the zone's
+    /// creatures that fight on a skeleton, the fallen among them. Empty outside the fresh rules.
+    #[must_use]
+    pub fn foe_skeletons(&self) -> Vec<(crate::CreatureId, FoeSkeleton)> {
+        if self.content.fight_rules().is_none() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for (&creature_id, creature) in self.creatures.iter() {
+            let Some(kind) = self.foe_kind(creature_id) else {
+                continue;
+            };
+            let (stand, foe) = match creature.life {
+                crate::creature::Life::Alive => {
+                    let Some(stand) = self.foe_stand(creature_id, kind) else {
+                        continue;
+                    };
+                    (stand, creature.foe.foe)
+                }
+                crate::creature::Life::Corpse { died_at, position } => {
+                    let Ok((_, template)) = Self::creature_content(&self.content, creature_id)
+                    else {
+                        continue;
+                    };
+                    #[allow(clippy::cast_precision_loss)]
+                    let feet = [
+                        position[0] as f32,
+                        (position[1] - template.half_extents[1]) as f32,
+                        position[2] as f32,
+                    ];
+                    let mut foe = creature.foe.foe;
+                    foe.on_death();
+                    foe.fallen =
+                        u16::try_from(self.tick.saturating_sub(died_at)).unwrap_or(u16::MAX);
+                    (
+                        sim_fight::Foe::stand(kind, in_metres(feet), heading(creature.facing)),
+                        foe,
+                    )
+                }
+                crate::creature::Life::Despawned { .. } => continue,
+            };
+            let figure = foe.figure(kind, &stand);
+            let weapon = match figure {
+                sim_fight::foe::FoeFigure::Humanoid(parts) => Some(parts.weapon.map(in_units)),
+                sim_fight::foe::FoeFigure::Wolf(_) => None,
+            };
+            let ring = foe.ring(kind).map(|ring| FoeRing {
+                centre: in_units(ring.centre),
+                radius: ring.radius * UNITS,
+                fill: ring.fill,
+            });
+            out.push((
+                creature_id,
+                FoeSkeleton {
+                    foe: kind_name(kind),
+                    capsules: figure.capsules().iter().map(capsule_in_units).collect(),
+                    parts: figure.parts().to_vec(),
+                    weapon,
+                    swept: self
+                        .foe_frames
+                        .get(&creature_id)
+                        .cloned()
+                        .unwrap_or_default(),
+                    ring,
+                    alive: foe.alive,
+                },
+            ));
+        }
+        out
+    }
+}
+
+/// A foe's name, as its data writes it.
+fn kind_name(kind: &'static sim_fight::FoeKind) -> &'static str {
+    kind.name.as_str()
+}

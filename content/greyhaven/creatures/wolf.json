@@ -4,6 +4,7 @@
     {
       "id": 1,
       "name": "Timber Wolf",
+      "fight": "wolf",
       "behaviour": "aggressive",
       "levels": [1, 2],
       "elite": false,

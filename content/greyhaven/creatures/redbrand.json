@@ -32,6 +32,7 @@
     {
       "id": 6,
       "name": "Redbrand Bandit",
+      "fight": "bandit",
       "behaviour": "aggressive",
       "levels": [3, 5],
       "elite": false,
@@ -74,6 +75,7 @@
     {
       "id": 15,
       "name": "Redbrand Brute",
+      "fight": "brute",
       "note": "The Greyfang cavern's shield-bearer (#160): twice a level 5 bandit's health, heavier and slower blows, and an Overhead Smash. Body: A broad-shouldered Redbrand, still smaller than a large creature (#160).",
       "behaviour": "aggressive",
       "levels": [5, 5],

@@ -20,6 +20,10 @@ use crate::{PROTOCOL_ID, ProtocolError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Layout {
     Current,
+    /// Before creatures fought as foes (#1916): the snapshot closed with its fighters and their
+    /// shots' tokens, without the foes that close it now. Every creature stands at rest as a foe;
+    /// the rest reads as [`Layout::Current`] reads it.
+    PreFoes,
     /// Before the equipped fight weapon (#1908): a fighter not at rest carried the fight weapon
     /// it had taken in hand after where it looks (a `u8`, 255 for none). It is read past, since
     /// a fighter now holds what its equipped items say, and a fighter at rest but for it stays
@@ -79,7 +83,8 @@ impl Layout {
     /// The layout whose decoder reads this one's bytes after its header.
     pub(crate) const fn decodes_as(self) -> Self {
         match self {
-            Self::PreEquippedWeapon
+            Self::PreFoes
+            | Self::PreEquippedWeapon
             | Self::PreSkeleton
             | Self::PreFight
             | Self::PreWinded
@@ -95,6 +100,7 @@ impl Layout {
     pub(crate) const fn protocol_id(self) -> u32 {
         match self {
             Self::Current => PROTOCOL_ID,
+            Self::PreFoes => 0x006e_fc39,
             Self::PreEquippedWeapon => 0x0000_c942,
             Self::PreSkeleton => 0x00c1_59ec,
             Self::PreFight => 0x001c_c8f1,
@@ -129,6 +135,11 @@ pub struct PreviousLayout {
 
 /// Every earlier canonical layout this release upgrades from, newest first.
 pub const PREVIOUS_LAYOUTS: &[PreviousLayout] = &[
+    PreviousLayout {
+        protocol_id: Layout::PreFoes.protocol_id(),
+        left_by: "#1916 creatures fighting as foes",
+        layout: Layout::PreFoes,
+    },
     PreviousLayout {
         protocol_id: Layout::PreEquippedWeapon.protocol_id(),
         left_by: "#1908 the equipped fight weapon",

@@ -614,6 +614,13 @@ async fn the_world_saved_before_the_equipped_fight_weapon_upgrades() {
     upgrades_saved_world("greyhaven-00c942").await;
 }
 
+/// Before creatures fought as foes (#1916) a world closed its snapshot with its fighters: it
+/// upgrades with every creature at rest as a foe.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_world_saved_before_creatures_fought_as_foes_upgrades() {
+    upgrades_saved_world("greyhaven-6efc39").await;
+}
+
 fn stored_character_bytes(url: &str) -> Vec<u8> {
     mmorpg_postgres::connect(url)
         .unwrap()

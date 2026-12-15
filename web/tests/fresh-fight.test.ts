@@ -374,3 +374,51 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
     }
   });
 });
+
+describe("the demo's enemies on their skeletons (#1916)", () => {
+  test("a brute in a fresh fight is exported as its skeleton and drawn by the one drawer, its ring with it", () => {
+    const templates = JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[];
+    const brute = templates.find((template) => template.name === "Redbrand Brute")!;
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    try {
+      const host = sandboxHost(zone)!;
+      const player = zone.scenarioPlayer!;
+      host.setFight({
+        ...host.state().fight,
+        opponents: [{ template: brute.id, level: brute.levels[0], count: 1, distance: 400, bearing: 0 }],
+        partner: null,
+      });
+      zone.tick();
+      const foes = () => zone.fightSkeletons()!.foes;
+      expect(foes().map((foe) => foe.foe)).toEqual(["brute"]);
+      const first = foes()[0]!;
+      expect(first.capsules).toHaveLength(10);
+      expect(first.parts).toEqual(["head", "torso", "arm", "arm", "arm", "arm", "leg", "leg", "leg", "leg"]);
+      expect(first.weapon).not.toBeNull();
+      // The club is held in the hand: its line starts at the end of the main forearm.
+      expect(apart(first.weapon![0], first.capsules[3]!.slice(3, 6))).toBeLessThan(1e-3);
+      const drawer = new FreshFighters(() => wasm.fightWeapons().weapons);
+      let ringed = false;
+      let cut = false;
+      for (let tick = 2; tick < 1_200 && !(ringed && cut); tick += 1) {
+        zone.tick();
+        drawer.update(zone.fightSkeletons()!.fighters, player, tick, tick / 60, foes());
+        expect([...drawer.creatures]).toEqual([first.creature]);
+        ringed ||= foes()[0]!.ring !== null;
+        cut ||= foes()[0]!.swept.length > 0;
+      }
+      expect(ringed).toBe(true);
+      expect(cut).toBe(true);
+      expect(drawer.root.getObjectByName(`fresh-foe-${first.creature}-ring`)).toBeDefined();
+      // The stick figures leave it to its drawer, as a fresh fighter.
+      const sticks = new StickFigures();
+      const view = zone.hitboxDebug();
+      sticks.update(view, player, undefined, drawer.players, drawer.creatures);
+      const all = new StickFigures();
+      all.update(view, player);
+      expect(sticks.drawn.instances).toBeLessThan(all.drawn.instances);
+    } finally {
+      zone.free();
+    }
+  }, 120_000);
+});

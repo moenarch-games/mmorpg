@@ -153,6 +153,7 @@ pub fn encode_canonical_snapshot(
     encode_footings(&mut payload, &snapshot.players)?;
     encode_winded(&mut payload, &snapshot.creatures)?;
     encode_fights(&mut payload, &snapshot.players, &snapshot.projectiles)?;
+    crate::fighters::encode_foes(&mut payload, &snapshot.foes)?;
     Ok(payload)
 }
 
@@ -1588,6 +1589,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         let depths = crate::character::decode_depths_record(payload, offset)?;
         let appearance = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreFoes
             | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
@@ -1626,6 +1628,7 @@ impl DecodeIn for CanonicalPlayerSnapshot {
         };
         let rares = match layout {
             crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreFoes
             | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
@@ -2221,6 +2224,7 @@ pub(crate) fn decode_canonical_in(
     let vendor_sales_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreFoes
             | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
@@ -2234,6 +2238,7 @@ pub(crate) fn decode_canonical_in(
     let reactions_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreFoes
             | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
@@ -2245,6 +2250,7 @@ pub(crate) fn decode_canonical_in(
     let tails_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreFoes
             | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
@@ -2255,6 +2261,7 @@ pub(crate) fn decode_canonical_in(
     let footings_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreFoes
             | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
@@ -2264,6 +2271,7 @@ pub(crate) fn decode_canonical_in(
     let winded_written = matches!(
         layout,
         crate::upgrade::Layout::Current
+            | crate::upgrade::Layout::PreFoes
             | crate::upgrade::Layout::PreEquippedWeapon
             | crate::upgrade::Layout::PreSkeleton
             | crate::upgrade::Layout::PreFight
@@ -2272,7 +2280,9 @@ pub(crate) fn decode_canonical_in(
     // it had taken in hand; the release before them closed with the pacing of its first fresh
     // rules (#1896), which no fighter plays by any more.
     let weapon_written = layout == crate::upgrade::Layout::PreEquippedWeapon;
-    let fights_written = weapon_written || layout == crate::upgrade::Layout::Current;
+    let foes_written = layout == crate::upgrade::Layout::Current;
+    let fights_written =
+        weapon_written || foes_written || layout == crate::upgrade::Layout::PreFoes;
     let pacing_written = layout == crate::upgrade::Layout::PreSkeleton;
     // The header names the release that wrote the bytes; the body reads as its shape.
     let layout = layout.decodes_as();
@@ -2365,6 +2375,11 @@ pub(crate) fn decode_canonical_in(
     if pacing_written {
         skip_fight_pacing(payload, &mut offset, &players)?;
     }
+    let foes = if foes_written {
+        crate::fighters::decode_foes(payload, &mut offset, &creatures)?
+    } else {
+        Vec::new()
+    };
     ensure_fully_consumed(payload, offset)?;
     Ok(CanonicalZoneSnapshot {
         rewards,
@@ -2409,6 +2424,7 @@ pub(crate) fn decode_canonical_in(
         depths,
         rewind_history,
         gathering,
+        foes,
     })
 }
 
@@ -4711,6 +4727,38 @@ pub(crate) mod tests {
                 veins: vec![0, 7_300],
                 skinned: [mmorpg_core::CreatureId::new(3)].into(),
             },
+            // A brute mid-smash and a wolf easing out of its crouch (#1916).
+            foes: vec![
+                (
+                    CreatureId::new(4),
+                    mmorpg_core::FoeState {
+                        foe: mmorpg_core::sim_fight::Foe {
+                            act: Some(mmorpg_core::sim_fight::foe::FoeAct {
+                                attack: 1,
+                                tick: 40,
+                                from_pose: Some([1.5; mmorpg_core::sim_fight::figure::CHANNELS]),
+                                struck: Some((1 << 32) | 7),
+                                ring: Some([1.0, 0.0, -2.5]),
+                            }),
+                            gait: 3.25,
+                            flinch: 4,
+                            ..mmorpg_core::sim_fight::Foe::REST
+                        },
+                    },
+                ),
+                (
+                    CreatureId::new(5),
+                    mmorpg_core::FoeState {
+                        foe: mmorpg_core::sim_fight::Foe {
+                            crouch: 0.5,
+                            lunge: 0.25,
+                            moving: 1.0,
+                            stunned: true,
+                            ..mmorpg_core::sim_fight::Foe::REST
+                        },
+                    },
+                ),
+            ],
         }
     }
 
@@ -4996,12 +5044,22 @@ pub(crate) mod tests {
     /// No fighter in `snapshot` under the fresh rules and no shot carrying a token (#1904), as
     /// every earlier layout had.
     fn without_fights(snapshot: &mut CanonicalZoneSnapshot) {
+        snapshot.foes.clear();
         for player in &mut snapshot.players {
             player.combat.fight = mmorpg_core::FightState::default();
         }
         for projectile in &mut snapshot.projectiles {
             projectile.token = 0;
         }
+    }
+
+    /// `snapshot`, which holds no foe, as the layouts before foes (#1916) wrote it: without the
+    /// empty foes' closing `u16` count.
+    fn encode_before_foes(snapshot: &CanonicalZoneSnapshot) -> Vec<u8> {
+        assert!(snapshot.foes.is_empty());
+        let mut encoded = encode_canonical_snapshot(snapshot).unwrap();
+        encoded.truncate(encoded.len() - 2);
+        encoded
     }
 
     /// `snapshot`, which runs no hit reaction and no action tail, as the layouts before them
@@ -5016,7 +5074,7 @@ pub(crate) mod tests {
                 .all(|player| player.combat.tail.is_none()
                     && player.combat.footing == mmorpg_core::Footing::STILL)
         );
-        let mut encoded = encode_canonical_snapshot(snapshot).unwrap();
+        let mut encoded = encode_before_foes(snapshot);
         encoded.truncate(encoded.len() - 12);
         encoded
     }
@@ -5056,7 +5114,7 @@ pub(crate) mod tests {
         let current = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_tails(&mut snapshot);
-        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        let mut encoded = encode_before_foes(&snapshot);
         // Without the empty tails', footings', winded creatures', fighters' and their shots'
         // closing `u16` counts.
         encoded.truncate(encoded.len() - 10);
@@ -5086,7 +5144,7 @@ pub(crate) mod tests {
             player.combat.footing = mmorpg_core::Footing::STILL;
         }
         without_winded(&mut snapshot);
-        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        let mut encoded = encode_before_foes(&snapshot);
         // Without the empty footings', winded creatures', fighters' and their shots' closing
         // `u16` counts.
         encoded.truncate(encoded.len() - 8);
@@ -5113,7 +5171,7 @@ pub(crate) mod tests {
         let current = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_winded(&mut snapshot);
-        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        let mut encoded = encode_before_foes(&snapshot);
         // Without the empty winded creatures', fighters' and their shots' closing `u16` counts.
         encoded.truncate(encoded.len() - 6);
         let previous = crate::upgrade::Layout::PreWinded.protocol_id();
@@ -5139,7 +5197,7 @@ pub(crate) mod tests {
         let current = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&current).unwrap(), snapshot);
         without_fights(&mut snapshot);
-        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        let mut encoded = encode_before_foes(&snapshot);
         // Without the empty fighters' and their shots' closing `u16` counts.
         encoded.truncate(encoded.len() - 4);
         let previous = crate::upgrade::Layout::PreFight.protocol_id();
@@ -5158,7 +5216,7 @@ pub(crate) mod tests {
     fn the_layout_before_the_skeleton_reads_every_fighter_at_rest() {
         let mut snapshot = snapshot();
         without_fights(&mut snapshot);
-        let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+        let mut encoded = encode_before_foes(&snapshot);
         // The pacing takes the place of the empty fighters' and shots' closing `u16` counts:
         // one fighter, its player, five tick counts and its chain step.
         encoded.truncate(encoded.len() - 4);
@@ -5187,7 +5245,8 @@ pub(crate) mod tests {
     /// weapon read past, and a fighter that was not at rest only for it stands at rest.
     #[test]
     fn the_layout_before_the_equipped_weapon_reads_past_a_fighters_weapon() {
-        let snapshot = snapshot();
+        let mut snapshot = snapshot();
+        snapshot.foes.clear();
         let fighters = snapshot
             .players
             .iter()
@@ -5199,15 +5258,15 @@ pub(crate) mod tests {
         // The fighters close the snapshot: where a snapshot without any writes its two empty
         // counts, this one writes its count, then the fighter's player (`u32`) and look
         // (five bytes), after which the earlier release wrote the weapon.
-        let closing = encode_canonical_snapshot(&rested).unwrap().len() - 4;
+        let closing = encode_before_foes(&rested).len() - 4;
         assert_eq!(
-            encode_canonical_snapshot(&rested).unwrap()[..closing],
-            encode_canonical_snapshot(&snapshot).unwrap()[..closing]
+            encode_before_foes(&rested)[..closing],
+            encode_before_foes(&snapshot)[..closing]
         );
         let weapon_at = closing + 2 + 4 + 5;
         let previous = crate::upgrade::Layout::PreEquippedWeapon.protocol_id();
         let earlier = |weapon: u8| {
-            let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
+            let mut encoded = encode_before_foes(&snapshot);
             encoded.insert(weapon_at, weapon);
             encoded[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
             encoded
@@ -5231,7 +5290,7 @@ pub(crate) mod tests {
         assert_eq!(fights[window_at..window_at + 2], 1_u16.to_be_bytes());
         fights[window_at + 1] = 0;
         fights.insert(2 + 4 + 5, 3);
-        let mut armed = encode_canonical_snapshot(&rested).unwrap();
+        let mut armed = encode_before_foes(&rested);
         armed.truncate(closing);
         armed.extend_from_slice(&fights);
         armed[..3].copy_from_slice(&previous.to_be_bytes()[1..]);
@@ -5245,24 +5304,24 @@ pub(crate) mod tests {
     /// malformed one is refused, and a shot's token names a shot.
     #[test]
     fn a_fighter_round_trips_whole_and_a_malformed_one_is_refused() {
-        let snapshot = snapshot();
+        let mut snapshot = snapshot();
+        snapshot.foes.clear();
         let fighter = snapshot.players[0].combat.fight;
         assert!(fighter.is_valid() && fighter.fighter.act.is_some());
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
         let decoded = decode_canonical_snapshot(&encoded).unwrap();
         assert_eq!(decoded.players[0].combat.fight, fighter);
         assert_eq!(decoded.projectiles[0].token, 9);
-        // The snapshot ends with its one shot's ID and token.
+        // Its one shot's ID and token come last but for the empty foes' `u16` count.
         let mut unknown = encoded.clone();
-        let shot = unknown.len() - 8;
+        let shot = unknown.len() - 8 - 2;
         unknown[shot..shot + 4].copy_from_slice(&77_u32.to_be_bytes());
         assert!(decode_canonical_snapshot(&unknown).is_err());
         let mut untokened = encoded;
-        let token = untokened.len() - 4;
-        untokened[token..].copy_from_slice(&0_u32.to_be_bytes());
+        let token = untokened.len() - 4 - 2;
+        untokened[token..token + 4].copy_from_slice(&0_u32.to_be_bytes());
         assert!(decode_canonical_snapshot(&untokened).is_err());
         // A fighter whose chain step no chain has is not reachable.
-        let mut snapshot = snapshot;
         snapshot.players[0].combat.fight.fighter.chain = 3;
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5276,7 +5335,7 @@ pub(crate) mod tests {
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         // The last reaction's code, before its `u16` ticks since the blow and the empty action
         // tails', footings' and winded creatures' `u16` counts.
-        let code = encoded.len() - 3 - 2 - 2 - 2 - 2 - 2;
+        let code = encoded.len() - 3 - 2 - 2 - 2 - 2 - 2 - 2;
         assert_eq!(encoded[code], mmorpg_core::HitReaction::Shove.code());
         encoded[code] = 5;
         assert!(decode_canonical_snapshot(&encoded).is_err());
@@ -5336,9 +5395,9 @@ pub(crate) mod tests {
             .map(|(byte, _)| *byte)
             .collect();
         assert_eq!(old.len() + 2 * snapshot.players.len(), ready.len());
-        // Without the empty purchase counts', hit reactions', action tails', footings' and winded
-        // creatures' `u16` counts that close this release's snapshot.
-        old.truncate(old.len() - 14);
+        // Without the empty purchase counts', hit reactions', action tails', footings', winded
+        // creatures', fighters', shots' and foes' `u16` counts that close this release's snapshot.
+        old.truncate(old.len() - 16);
         for layout in [
             crate::upgrade::Layout::PreResetCooldown,
             crate::upgrade::Layout::PreResetCharacter,
@@ -5384,8 +5443,8 @@ pub(crate) mod tests {
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
         // The last count is the session's: tag, player, NPC, offer, period and units, before
-        // the empty hit reactions', action tails', footings' and winded creatures' `u16` counts.
-        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 12;
+        // the empty hit reactions', action tails', footings' and winded creatures', fighters', shots' and foes' `u16` counts.
+        let tag = encoded.len() - (1 + 4 + 4 + 4 + 8 + 2) - 14;
         assert_eq!(encoded[tag], SESSION_SALE);
         encoded[tag] = 3;
         assert!(decode_canonical_snapshot(&encoded).is_err());

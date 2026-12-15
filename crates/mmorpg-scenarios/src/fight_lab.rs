@@ -3,7 +3,7 @@
 //! Bots fight by the fresh fighting rules in the combat sandbox's zone itself, through a
 //! player's commands: every fight weapon against every fight weapon (two bot-driven players
 //! hostile to each other, as the sandbox's trainee and its partner are), and every weapon
-//! against the sandbox's own enemy groups, which still fight by their earlier rules. The lab
+//! against the sandbox's own enemy groups, which fight on their skeletons (#1916). The lab
 //! owns no host, no rules and no numbers: the fight is the sandbox's content
 //! (`mmorpg_core::sandbox`) run by the ordinary zone simulation, the bots are
 //! `mmorpg-fight-bot`'s one brain, and what a fight measures (who is left standing, how long it
@@ -937,7 +937,7 @@ pub fn markdown(options: &Options, table: &Table) -> String {
     );
     let _ = writeln!(
         out,
-        "\n## Every weapon against the enemy groups\n\nWins in percent · seconds a fight lasts · health left after a win in percent. The creatures are level {LEVEL} (or the nearest their template allows) and fight by their earlier rules.\n"
+        "\n## Every weapon against the enemy groups\n\nWins in percent · seconds a fight lasts · health left after a win in percent. The creatures are level {LEVEL} (or the nearest their template allows) and fight on their skeletons as the demo's enemies do (#1916).\n"
     );
     let _ = write!(out, "| |");
     for pack in PACKS {

@@ -5,7 +5,7 @@
 //! disagree with the zone's. Only the browser's local zone host has it; it joins the player
 //! projection at the switch.
 
-use mmorpg_core::sim_fight::figure::{GearKind, Line, V};
+use mmorpg_core::sim_fight::figure::{GearKind, Line, Part, V};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -89,6 +89,41 @@ pub struct FightWeapon {
 #[tsify(missing_as_null)]
 pub struct FightSkeletons {
     pub fighters: Vec<FightSkeleton>,
+    /// The creatures that fight on a skeleton (#1916), the fallen among them.
+    pub foes: Vec<FoeSkeleton>,
+}
+
+/// A heavy blow's ground ring (#1916): its centre and radius in metres, and how far the blow
+/// has wound up, from 0 to 1.
+#[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct FoeRing {
+    pub centre: [f32; 3],
+    pub radius: f32,
+    pub fill: f32,
+}
+
+/// One creature that fights on a skeleton as the zone has it this tick (#1916,
+/// `mmorpg_core::FoeSkeleton`): the page draws it from this alone.
+#[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+#[tsify(missing_as_null)]
+pub struct FoeSkeleton {
+    pub creature: u32,
+    /// Which foe it is: `bandit`, `brute`, `wolf`.
+    pub foe: String,
+    /// Its capsules, `[ax, ay, az, bx, by, bz, radius]` each: a humanoid's ten in the fighter's
+    /// order, a wolf's eight (body, neck and head, four legs, tail, the head's tip).
+    pub capsules: Vec<[f32; 7]>,
+    /// What each capsule is: `head`, `torso`, `arm`, `leg` or `tail`.
+    pub parts: Vec<String>,
+    /// A humanoid's club, from the hand to the tip; null for a beast.
+    pub weapon: Option<[[f32; 3]; 2]>,
+    /// The lines its club lay along through this tick's cut, sample by sample.
+    pub swept: Vec<[[f32; 3]; 2]>,
+    /// A heavy blow's ring while it winds up.
+    pub ring: Option<FoeRing>,
+    pub alive: bool,
 }
 
 /// The fight weapons in index order.
@@ -110,7 +145,8 @@ fn line(line: Line) -> [[f32; 3]; 2] {
 #[must_use]
 pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
     let skeletons = zone.fight_skeletons();
-    if skeletons.is_empty() {
+    let foes = zone.foe_skeletons();
+    if skeletons.is_empty() && foes.is_empty() {
         return None;
     }
     let fighters = skeletons
@@ -150,7 +186,44 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
             }
         })
         .collect();
-    Some(FightSkeletons { fighters })
+    let foes = foes
+        .into_iter()
+        .map(|(creature, skeleton)| FoeSkeleton {
+            creature: creature.get(),
+            foe: skeleton.foe.to_owned(),
+            capsules: skeleton
+                .capsules
+                .iter()
+                .map(|capsule| {
+                    let ([ax, ay, az], [bx, by, bz]) = (metres(capsule.a), metres(capsule.b));
+                    [ax, ay, az, bx, by, bz, capsule.r / METRES]
+                })
+                .collect(),
+            parts: skeleton
+                .parts
+                .iter()
+                .map(|part| {
+                    match part {
+                        Part::Head => "head",
+                        Part::Torso => "torso",
+                        Part::Arm => "arm",
+                        Part::Leg => "leg",
+                        Part::Tail => "tail",
+                    }
+                    .to_owned()
+                })
+                .collect(),
+            weapon: skeleton.weapon.map(line),
+            swept: skeleton.swept.into_iter().map(line).collect(),
+            ring: skeleton.ring.map(|ring| FoeRing {
+                centre: ring.centre.map(|axis| axis / METRES),
+                radius: ring.radius / METRES,
+                fill: ring.fill,
+            }),
+            alive: skeleton.alive,
+        })
+        .collect();
+    Some(FightSkeletons { fighters, foes })
 }
 
 /// The fight weapons in index order: a fighter's view and a skeleton's `weapon` name one by its
@@ -167,6 +240,7 @@ pub fn weapons() -> FightWeapons {
                     GearKind::Blade => "blade",
                     GearKind::Axe => "axe",
                     GearKind::Mace => "mace",
+                    GearKind::Club => "club",
                     GearKind::Staff => "staff",
                     GearKind::Wand => "wand",
                     GearKind::Bow => "bow",

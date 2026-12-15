@@ -688,7 +688,7 @@ export class WorldView {
       this.#sticks.update(view, viewer, (player) => {
         const request = imported.find((unit) => unit.entity.kind === "player" && unit.entity.id === player);
         return request ? this.#models.carried(request.id) : null;
-      }, this.#fighters.players);
+      }, this.#fighters.players, this.#fighters.creatures);
     } else {
       this.#sticks.hide();
     }
@@ -1591,7 +1591,10 @@ export class WorldView {
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
     // The zone's fresh fighters at this tick (#1904): drawn whole from its skeletons, after the frame's ticks ran.
-    this.#fighters.update(source.fightSkeletons?.() ?? null, projection.viewerId, Number(projection.tick), this.#seconds);
+    // The creatures that fight on a skeleton (#1916) are drawn by the same drawer from the same read.
+    this.#fighters.update(
+      source.fightSkeletons?.() ?? null, projection.viewerId, Number(projection.tick), this.#seconds, source.foeSkeletons?.() ?? null,
+    );
     // Lise's stray and flock (#1019) are farm sheep, not figures: the presenter poses them from the same sample.
     if (!this.#gpuDrawn) { this.#zone?.livestock.update(units.livestock(this.#seconds, animate)); }
     frame.effectNodes = presented.effectNodes;
@@ -1642,12 +1645,15 @@ export class WorldView {
   /**
    * The art models to pose this frame: every presented one but a fresh fighter's (#1904). This is the one place a
    * fighter under the fresh fighting rules loses its art: without its model there is no clip, no socketed weapon, no
-   * carried item for the stick figures to box and no clip-driven effect origin, so only `FreshFighters` shows it.
+   * carried item for the stick figures to box and no clip-driven effect origin, so only `FreshFighters` shows it. A
+   * creature that fights on a skeleton (#1916) loses its art the same way.
    */
   #unitArt(imported: readonly ImportedRequest[]): readonly ImportedRequest[] {
     const fresh = this.#fighters.players;
-    if (fresh.size === 0) { return imported; }
-    return imported.filter((unit) => unit.entity.kind !== "player" || !fresh.has(unit.entity.id));
+    const foes = this.#fighters.creatures;
+    if (fresh.size === 0 && foes.size === 0) { return imported; }
+    return imported.filter((unit) => !(unit.entity.kind === "player" && fresh.has(unit.entity.id))
+      && !(unit.entity.kind === "creature" && foes.has(unit.entity.id)));
   }
 
   /** The three.js figures, impact sprites and raid smoke of the presented units (the WebGL 2 client's; #1382). */
