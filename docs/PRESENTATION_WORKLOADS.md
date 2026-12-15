@@ -719,3 +719,42 @@ This was one batched GPU run under the gpu-timing lease, in Chromium at 1440×90
 | Programs compiled on the first world frame | 22 | 16 (instanced, batched and a few skinned variants) |
 | Programs warmed on the picker (skinned) | 27 | 59 |
 | Native pipeline warm-up (first launch / second launch, driver cache only) | 4961 ms | 1125 ms |
+
+## Loading blocks the page (#1919, 2026-12-15)
+
+Owner target: no main-thread task over 100 ms from page open through 8 s in the world, on both renderers, cold and reload. `profile-browser.py --entry` now keeps each checkpoint's longest animation frames with their scripts, and `--trace` traces both visits from page open. The attribution below came from those and from a V8 CPU profile of an unminified build.
+
+**Causes removed.**
+
+- The selection screen built Greyhaven's content on the page before the world-build worker's seed arrived. Its first lit frame asked the built scenery whether the zone is Greyhaven (`sceneLight`, 2.3 s), and the figure's equipment tables resolved the chore table's settlement days (`Chores::get`, which builds the terrain, 0.56 s). With the terrain built, `seed_base` refused the worker's seed and the page rebuilt the content too. Both now answer without building, and `seeded-content-entry` plays those calls before it seeds.
+- The load graph's program log read each new program's shader source, which made `PacedLinks` issue every program held before it: all 160 of the prebuild prepare in one turntable frame, followed by a 10.7 s link-status wait. Reading a source now issues nothing, and an early use issues only that program.
+- Enter World issued its programs all at once. The lighting's prepare polls link status, and each query waited on the main thread for the GPU process to get through everything issued before it (1.3 s). Enter World's links, the prebuild's held ones and the kits arriving with it are now paced. A batch is about 35 ms of the GPU process, and the next one goes once a fence shows the GPU process has passed the batch two back.
+- The prebuild's prepare slice also made the expected entry's projection and its figures (1.5 s). Each is now an idle slice of its own. Enter World builds the static parts it still needs one per task. World frames make new unit figures within 8 ms; Enter World's prepare still makes all of them.
+
+**Measured.** One batched run per side, `--angle gl-egl`, 1440×900, RTX 3060 Ti. Main was 42426baa. The only other GPU apps were the desktop's and an idle Blender. Each cell shows long tasks / over 100 ms / longest / total, in ms.
+
+| Journey | WebGL 2 before | WebGL 2 after | WebGPU before | WebGPU after |
+| --- | --- | --- | --- | --- |
+| Cold: page open → picker | 21 / 12 / 2038 / 5903 | 24 / 13 / 432 / 3308 | 9 / 5 / 970 / 1953 | 9 / 5 / 960 / 1962 |
+| Cold: Enter World → first frame | 14 / 12 / 10756 / 15388 | 17 / 13 / 646 / 3967 | 21 / 12 / 723 / 3879 | 21 / 13 / 708 / 3512 |
+| Cold: first 8 s | 10 / 1 / 103 / 701 | 11 / 1 / 130 / 867 | 16 / 5 / 290 / 1550 | 18 / 6 / 236 / 1651 |
+| Reload: page open → picker | 20 / 9 / 1471 / 3944 | 23 / 9 / 396 / 2958 | 8 / 5 / 763 / 1624 | 8 / 5 / 815 / 1650 |
+| Reload: Enter World → first frame | 10 / 8 / 1408 / 3438 | 15 / 11 / 732 / 3763 | 17 / 11 / 717 / 2669 | 20 / 12 / 512 / 2819 |
+| Reload: first 8 s | 12 / 6 / 139 / 1151 | 10 / 3 / 104 / 868 | 12 / 4 / 368 / 1482 | 12 / 4 / 358 / 1436 |
+| Creator journey (all phases) | 44 / – / 1659 / 10361 | 49 / 25 / 615 / 7192 | 20 / – / 1019 / 3594 | 21 / 13 / 977 / 3645 |
+| Page open → first world frame, cold / reload | 33.4 / 18.5 s | 20.7 / 16.8 s | 25.1 / 11.2 s | 15.7 / 11.4 s |
+
+The before side's immediate Enter World reached the picker's button only after the 10.7 s stall, and by then its prebuild had prepared. Its `playableMs` (1736 / 1097 ms) is therefore a warmed entry. Warmed after this change, WebGL 2 took 1249 / 1115 ms. Immediate after, with the prebuild still running, it took 3118 / 2442 ms. WebGPU `playableMs` went from 8837 / 7408 to 8718 / 7701 ms.
+
+**Remaining over 100 ms**, each one task:
+
+| Work | Time | Where it would be fixed |
+| --- | --- | --- |
+| First world frame's geometry and texture uploads (`bufferData` 190 ms, `compressedTexSubImage2D` 75 ms) | 600–900 ms | an upload-ahead in the renderer (3d-lab or render-engine) |
+| Enter World's prepare: three-lighting's `prepare` creating the world's programs in JS, and the frame's unit figures | 700 ms | render-engine `prepare` over root subsets |
+| `StaticScene::from_skeleton` → `Tiles::with_weights` (prebuild static part 0) | 400 ms | resumable tile building, or tiles from the worker |
+| Prebuild warm steps: `entryProjection` (a read-only zone copy) and the entry's figures | 330 / 530 ms | the projection in the world worker; figures one per slice |
+| Physics prewarm: `PreparedHeightfield3::try_new`, of which two `f64::hypot` per triangle run as soft-float `hypot`/`fma` in wasm32 | 330 ms | rust-kernels (changes physics results in their last bits) |
+| Prebuild compose rounds, `buildSceneryScene`, `Ground`, `BatchedScenery`; kit loads (`BatchedRoots` casters, `InstancedLevels`, tangents) | 110–300 ms each | slicing inside each builder |
+| Join: `LocalZone.withWorldSeed` / `fromCheckpoint` | 260–630 ms | zone creation in steps |
+| WebGPU: the world module's frames while it prepares the scene and units (`mmorpg_webgpu`), and the worker-answer continuations: world creation, the picker's warm with its projection (960 ms), and the scene seed with the first static part (520 ms) | 100–960 ms | mmorpg-webgpu and the WebGPU warm |
