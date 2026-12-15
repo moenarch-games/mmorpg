@@ -19,7 +19,10 @@ const BUILD_COLLIDERS_PER_CALL: usize = 1_000;
 fn built(mut build: LocalWorldBuild) -> (usize, u64) {
     let before = shape_preparations();
     let mut calls = 1;
-    while !build.step(BUILD_COLLIDERS_PER_CALL).expect("the local world builds") {
+    while !build
+        .step(BUILD_COLLIDERS_PER_CALL)
+        .expect("the local world builds")
+    {
         calls += 1;
     }
     build.finish().expect("the local world finishes");

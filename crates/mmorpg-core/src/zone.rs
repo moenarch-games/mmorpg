@@ -2271,7 +2271,11 @@ pub(crate) fn physics_error(error: crate::physics::PhysicsError) -> ZoneError {
 
 fn authored_collision(content: &ZoneContent) -> Result<World, ZoneError> {
     let mut world = authored_world(content)?;
-    add_authored(&mut world, content, 0..content.definition().colliders().len())?;
+    add_authored(
+        &mut world,
+        content,
+        0..content.definition().colliders().len(),
+    )?;
     Ok(world)
 }
 

@@ -2087,8 +2087,9 @@ mod tests {
     /// canonical snapshot, fresh and from a checkpoint, and both play on alike.
     #[test]
     fn a_world_built_in_steps_is_the_world_built_at_once() {
-        let canonical =
-            |host: &LocalZoneHost| encode_canonical_snapshot(&host.zone.snapshot().unwrap()).unwrap();
+        let canonical = |host: &LocalZoneHost| {
+            encode_canonical_snapshot(&host.zone.snapshot().unwrap()).unwrap()
+        };
         let stepped = |mut build: LocalWorldBuild, colliders: usize| {
             let mut steps = 1;
             while !build.step(colliders).unwrap() {
@@ -2116,8 +2117,10 @@ mod tests {
 
         let checkpoint = at_once.world_checkpoint().unwrap();
         let mut restored = LocalZoneHost::from_world_checkpoint(&checkpoint).unwrap();
-        let mut restored_in_steps =
-            stepped(LocalWorldBuild::from_checkpoint(&checkpoint).unwrap(), 1_000);
+        let mut restored_in_steps = stepped(
+            LocalWorldBuild::from_checkpoint(&checkpoint).unwrap(),
+            1_000,
+        );
         assert_eq!(canonical(&restored_in_steps), canonical(&restored));
         assert_eq!(play(&mut restored_in_steps), play(&mut restored));
         assert_eq!(canonical(&restored_in_steps), canonical(&restored));

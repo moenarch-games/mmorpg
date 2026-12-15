@@ -21,7 +21,7 @@ pub struct ZoneBuild {
 
 enum Stage {
     /// Adding the authored colliders, the next one in content order.
-    Authored { world: World, next: usize },
+    Authored { world: Box<World>, next: usize },
     /// The static world stands, NPC bodies and response lanes included; `queries` once its
     /// physics query tree is built too.
     Standing {
@@ -49,7 +49,10 @@ impl ZoneBuild {
             zone_id,
             content,
             world_seed,
-            stage: Stage::Authored { world, next: 0 },
+            stage: Stage::Authored {
+                world: Box::new(world),
+                next: 0,
+            },
         })
     }
 
@@ -84,7 +87,8 @@ impl ZoneBuild {
             }
             return Ok(false);
         }
-        let Stage::Authored { world, .. } = std::mem::replace(&mut self.stage, Stage::Failed) else {
+        let Stage::Authored { world, .. } = std::mem::replace(&mut self.stage, Stage::Failed)
+        else {
             unreachable!("matched above");
         };
         let zone = ZoneSimulation::around_authored(
@@ -92,7 +96,7 @@ impl ZoneBuild {
             Arc::clone(&self.content),
             self.world_seed,
             false,
-            world,
+            *world,
         )?;
         self.stage = Stage::Standing {
             zone: Box::new(zone),

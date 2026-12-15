@@ -401,7 +401,10 @@ fn insert_response_body(
 ) -> Result<EngineId, PhysicsError> {
     match prepared_shape(body)? {
         Some(PreparedShape::Mesh(prepared)) => {
-            let mesh = body.mesh.as_ref().expect("a prepared mesh comes from a mesh body");
+            let mesh = body
+                .mesh
+                .as_ref()
+                .expect("a prepared mesh comes from a mesh body");
             engine.add_prepared_triangle_mesh(
                 &prepared,
                 vector(super::from_units(mesh.position)),
@@ -1178,7 +1181,9 @@ pub(super) fn prepare_terrain_part(terrain: &crate::Terrain) -> bool {
         return false;
     }
     if let Some(patch) = terrain.patches.get(state.fields.len() - 1) {
-        state.fields.push(prepare(&patch_heightfield(terrain, patch)));
+        state
+            .fields
+            .push(prepare(&patch_heightfield(terrain, patch)));
         return false;
     }
     let fields: Prepared = std::mem::take(&mut state.fields).into();
