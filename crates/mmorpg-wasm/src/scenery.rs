@@ -89,15 +89,34 @@ impl<T> PerZone<T> {
     }
 
     fn slot(&self, zone: ZoneId) -> &OnceLock<T> {
-        let slot = match zone {
-            seam_test::WEST_ZONE => 1,
-            seam_test::EAST_ZONE => 2,
-            depths if mmorpg_core::redbrand_depths::is_depths_zone(depths) => 3,
-            mmorpg_core::sandbox::ZONE_ID => 4,
-            _ => 0,
-        };
-        &self.0[slot]
+        &self.0[content_slot(zone)]
     }
+}
+
+/// Which presentable content `zone` shows: 0 Greyhaven Vale (every zone without its own), then
+/// the two Seam Test zones, the depths and the combat sandbox.
+fn content_slot(zone: ZoneId) -> usize {
+    match zone {
+        seam_test::WEST_ZONE => 1,
+        seam_test::EAST_ZONE => 2,
+        depths if mmorpg_core::redbrand_depths::is_depths_zone(depths) => 3,
+        mmorpg_core::sandbox::ZONE_ID => 4,
+        _ => 0,
+    }
+}
+
+/// Whether `zone` shows Greyhaven Vale's scenery ([`Scenery::greyhaven`]), known without building
+/// it: the selection screen's lighting asks on its first frame, long before the scenery is
+/// built in steps (#1919).
+#[must_use]
+pub fn greyhaven_zone(zone: ZoneId) -> bool {
+    content_slot(zone) == 0
+}
+
+/// Whether the presented zone shows Greyhaven Vale's scenery, without building it.
+#[must_use]
+pub fn presented_greyhaven() -> bool {
+    greyhaven_zone(presented_zone())
 }
 
 /// The content of the presented zone, which names and sizes its units.
@@ -620,6 +639,23 @@ mod tests {
         bad_biome[4 + 8 + 20 + grid.heights.len() * 4] = u8::MAX;
         assert!(!seed_terrain_grids(&bad_biome));
         assert_eq!(terrain_grid_cache(), bytes);
+    }
+
+    #[test]
+    fn greyhaven_is_known_from_the_zone_as_its_scenery_says() {
+        // #1919: the selection screen's lighting asks without building the scenery.
+        for zone in [
+            ZoneId::new(1),
+            seam_test::WEST_ZONE,
+            seam_test::EAST_ZONE,
+            mmorpg_core::sandbox::ZONE_ID,
+        ] {
+            assert_eq!(
+                greyhaven_zone(zone),
+                mmorpg_scenery::scenery_for_zone(zone).greyhaven(),
+                "{zone:?}"
+            );
+        }
     }
 
     #[test]

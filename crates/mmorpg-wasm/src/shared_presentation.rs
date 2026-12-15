@@ -90,9 +90,9 @@ fn tables() -> Value {
         .iter()
         .map(|style| (style.name().to_owned(), Value::from(style.entry())))
         .collect();
-    // Each distinct item on its socket: a figure carries every one hidden.
-    let chores: BTreeSet<_> = Chores::get()
-        .items()
+    // Each distinct item on its socket: a figure carries every one hidden. The authored table
+    // alone: the settlements' days would build the zone's terrain on the page (#1919).
+    let chores: BTreeSet<_> = Chores::authored_items()
         .map(|chore| (chore.item, chore.socket))
         .collect();
     let class_trim: serde_json::Map<_, _> = mmorpg_core::PlayerClass::VARIANTS
@@ -347,7 +347,9 @@ pub fn scene_light(
     eye_x: f64,
     eye_z: f64,
 ) -> Vec<f32> {
-    let greyhaven = crate::scenery::hosted_scenery().greyhaven();
+    // Known from the zone: the selection screen lights its first frame long before the scenery is
+    // built (#1919).
+    let greyhaven = crate::scenery::presented_greyhaven();
     let outpost = match (viewer_x, viewer_z) {
         (Some(x), Some(z)) if greyhaven => lighting::outpost_weight(x, z),
         _ => 0.,

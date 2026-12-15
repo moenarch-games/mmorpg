@@ -2743,12 +2743,20 @@
           "signal": "operation-count",
           "notes": "Entry views prepared: one per selected entry, again only when its render roots change (art arriving), at most MAX_PREPARES_PER_ENTRY (4) per entry.",
           "growth": [{ "dimension": "entries", "bound": "linear" }]
+        },
+        {
+          "name": "warm_steps",
+          "unit": "slices",
+          "signal": "operation-count",
+          "notes": "Slices warming what a prepare compiles besides the view, each its own idle slice ahead of it (#1919): the expected entry's projection, then its figures. In the prepare's slice they blocked the picker for 1.5 s.",
+          "budget": { "max": 6 },
+          "growth": [{ "dimension": "entries", "bound": "linear" }]
         }
       ]
     },
     {
       "id": "paced-program-links",
-      "description": "Browser selection prebuild prepare (#855): the shader compiles and program links its prepare creates are held on the WebGL context (PacedLinks, with KHR_parallel_shader_compile) and issued after each animation frame within a budget of shader source plus a fixed cost per link (about 10 ms of the GPU process's main thread on the measured machine), at least one program a frame. A use of a held program issues it and those before it first, a deleted one is never issued, and Enter World issues the rest at once. Before, all of them reached the GPU process in one block. Measured with a recording WebGL stand-in by web/tests/support/work/paced-links.ts: asserted by web/tests/paced-links.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "description": "Browser selection prebuild prepare (#855): the shader compiles and program links its prepare creates are held on the WebGL context (PacedLinks, with KHR_parallel_shader_compile) and issued after each animation frame within a budget of shader source plus a fixed cost per link (about 10 ms of the GPU process's main thread on the measured machine), at least one program a frame, and only once the GPU process has passed the previous batch's fence. A use of a held program issues it alone first (#1919: it issued every program held before it, and a link-status query then waited 10.7 s for 160 of them), reading a shader's source issues nothing, a deleted one is never issued, and Enter World issues the rest and its own programs at its own pace (about 35 ms of the GPU process a batch, two batches before it at most, the next as soon as it passes one) rather than at once. Before, all of them reached the GPU process in one block. Measured with a recording WebGL stand-in by web/tests/support/work/paced-links.ts: asserted by web/tests/paced-links.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": { "programs": { "description": "programs one prepare creates, a lit program then two shadow-depth ones in turn (about 70 in Greyhaven's first prebuild prepare)" } },
       "scalePoints": [{ "programs": 8 }, { "programs": 32 }, { "programs": 128 }],
       "metrics": [
@@ -2782,6 +2790,14 @@
           "growth": [{ "dimension": "programs", "bound": "linear" }]
         },
         {
+          "name": "early_use_programs",
+          "unit": "programs",
+          "signal": "operation-count",
+          "notes": "Programs issued when the last held program is used before its turn: that one alone (#1919).",
+          "budget": { "max": 1 },
+          "growth": [{ "dimension": "programs", "bound": "constant" }]
+        },
+        {
           "name": "complete_before_link",
           "unit": "queries",
           "signal": "operation-count",
@@ -2792,7 +2808,7 @@
     },
     {
       "id": "seeded-content-entry",
-      "description": "Browser world build (#855): a page whose zone content is seeded, from its world-build worker or the release-keyed derived cache, rebuilds none of the content's costly base parts (terrain heights, colliders, solid dressing) nor its compiled base and Vale definitions (procedural collision meshes, Outpost layout) while it builds the content, catalog, presentation scenery and local zone it enters.",
+      "description": "Browser world build (#855): a page whose zone content is seeded, from its world-build worker or the release-keyed derived cache, rebuilds none of the content's costly base parts (terrain heights, colliders, solid dressing) nor its compiled base and Vale definitions (procedural collision meshes, Outpost layout) while it builds the content, catalog, presentation scenery and local zone it enters, nor does its selection screen before the seed arrives (#1919: the figure's equipment tables built the terrain and the lit turntable the whole scenery, so the page refused the seed).",
       "dimensions": { "seeds": { "description": "content seeds a fresh page applies" } },
       "scalePoints": [{ "seeds": 1 }],
       "metrics": [

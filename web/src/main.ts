@@ -1303,12 +1303,14 @@ async function prepareWorld(target: SessionTarget, signal: AbortSignal): Promise
   await nextPaint();
   await whenSceneDerived();
   signal.throwIfAborted();
-  worldView.buildStaticBeforeGround(world);
+  await worldView.buildStaticBeforeGround(world);
+  signal.throwIfAborted();
   // WebGPU skips the three.js ground and grass, but the worker still seeds both for fallback (#1450).
   if (!worldView.gpuDrawn) {
     await whenFarDerived();
     signal.throwIfAborted();
-    worldView.buildStaticBeforeGrass(world);
+    await worldView.buildStaticBeforeGrass(world);
+    signal.throwIfAborted();
     await whenGrassDerived();
     signal.throwIfAborted();
   }

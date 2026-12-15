@@ -526,6 +526,8 @@ type ViewHost = {
   selectionLoading(): "figure" | "dress" | null;
   animate(): boolean;
   composeEntry(entry: EntryPreview): boolean;
+  /** One prebuild slice warming what the entry prepare compiles besides the world (#1919); true once done. */
+  warmEntry(): boolean;
   entryPrepareKey(): string;
   prepareEntry(entry: EntryPreview): Promise<void>;
   frame(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number): void;
@@ -560,6 +562,7 @@ export class WorldViewLifecycle {
         : this.#zone?.staticParts === GRASS_PART ? this.#derived.grass : true,
       buildStaticPart: () => this.#zone?.buildStaticPart(),
       compose: (entry) => host.composeEntry(entry),
+      warm: () => host.warmEntry(),
       prepareKey: () => host.entryPrepareKey(),
       prepare: (entry) => host.prepareEntry(entry),
     });
@@ -665,11 +668,18 @@ export class WorldViewLifecycle {
     };
   }
 
-  buildStaticBeforeGround(world: ZoneWorld): void { this.#buildBefore(world, GROUND_PART); }
-  buildStaticBeforeGrass(world: ZoneWorld): void { this.#buildBefore(world, GRASS_PART); }
+  buildStaticBeforeGround(world: ZoneWorld): Promise<void> { return this.#buildBefore(world, GROUND_PART); }
+  buildStaticBeforeGrass(world: ZoneWorld): Promise<void> { return this.#buildBefore(world, GRASS_PART); }
 
-  #buildBefore(world: ZoneWorld, part: number): void {
-    if (this.loaded && this.#zone?.matches(world)) { this.#zone.buildThrough(part); }
+  /**
+   * Builds the static scene's parts the prebuild has not, up to `part`, one per task (#1919): Enter World before the
+   * prebuild finished built them in the task the worker's scene arrived in (960 ms on WebGPU).
+   */
+  async #buildBefore(world: ZoneWorld, part: number): Promise<void> {
+    while (this.loaded && this.#zone?.matches(world) && this.#zone.staticParts < part) {
+      this.#zone.buildStaticPart();
+      if (this.#zone.staticParts < part) { await new Promise((resolve) => { setTimeout(resolve, 0); }); }
+    }
   }
 
   sceneForFrame(): BuiltScene {
