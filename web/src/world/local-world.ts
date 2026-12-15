@@ -47,8 +47,6 @@ export function createLocalWorld(module: LocalZoneModule, characters: LocalChara
   }
   const createZone = (checkpoint: Uint8Array | undefined) =>
     builtZone(checkpoint ? module.LocalZoneBuild.fromCheckpoint(checkpoint) : module.LocalZoneBuild.withWorldSeed(freshWorldSeed()));
-| undefined) =>
-    checkpoint ? module.LocalZone.fromCheckpoint(checkpoint) : module.LocalZone.withWorldSeed(freshWorldSeed());
   return { source: new LocalZoneSource(createZone, characters), scenery: provider, catalog };
 }
 

@@ -30,7 +30,7 @@ import {
 import type { RendererMaterialRequest } from "@moritzbrantner/three-d-renderer";
 import { profileRenderPasses } from "./frame-profile";
 import { HeldMatrices } from "./held-matrices";
-import { ENTRY_PACE, nextIdle, nextTask, PacedLinks, PREPARE_STEP_MS, SELECTION_PACE, type PacedLinkPace, type PacedLinkWork } from "./paced-links";
+import { ENTRY_PACE, nextIdle, nextTask, PacedLinks, SELECTION_PACE, type PacedLinkPace, type PacedLinkWork } from "./paced-links";
 import { shadowLodReady } from "./shadow-lod";
 import { loadWasm, wasm } from "../wasm";
 

@@ -2331,9 +2331,10 @@ pub struct CollisionPrewarm {
 }
 
 impl CollisionPrewarm {
-    /// Prepares about `budget` work: the terrain in one part, then colliders until their
-    /// preparation took `budget` (a mesh counts its triangles, see
-    /// [`crate::physics::prepare_shape`]). Returns whether all of `content` is prepared.
+    /// Prepares the next part: one part of the terrain ([`crate::physics::prepare_terrain_part`])
+    /// while it is not prepared, then colliders until their preparation took about `budget` (a
+    /// mesh counts its triangles, see [`crate::physics::prepare_shape`]). Returns whether all of
+    /// `content` is prepared.
     ///
     /// # Errors
     ///
@@ -2341,11 +2342,12 @@ impl CollisionPrewarm {
     pub fn step(&mut self, content: &ZoneContent, budget: usize) -> Result<bool, ZoneError> {
         let definition = content.definition();
         if !self.terrain {
-            self.terrain = true;
-            if let Some(terrain) = definition.terrain() {
-                crate::physics::prepare_terrain(terrain);
-                return Ok(self.next >= definition.colliders().len());
+            if let Some(terrain) = definition.terrain()
+                && !crate::physics::prepare_terrain_part(terrain)
+            {
+                return Ok(false);
             }
+            self.terrain = true;
         }
         let meshes = definition.static_meshes();
         let mut work = 0;

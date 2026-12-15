@@ -37,6 +37,13 @@ pub fn prepare_terrain(terrain: &crate::Terrain) {
     engine::prepare_terrain(terrain);
 }
 
+/// [`prepare_terrain`] a part at a time (#1919): the grid's description, the grid, then each
+/// fine patch, so a page that must not block prepares it over several tasks. Returns whether
+/// `terrain` is prepared; the result is the one [`prepare_terrain`] makes.
+pub fn prepare_terrain_part(terrain: &crate::Terrain) -> bool {
+    engine::prepare_terrain_part(terrain)
+}
+
 /// Prepares `body`'s authored geometry (a static mesh's BVH or a rock's hull) for the production
 /// backend ahead of the first world admitting it (#1919), as [`prepare_terrain`] does the
 /// terrain. Every world admits the shared preparation of the same geometry, which the engine

@@ -1122,6 +1122,68 @@ pub(super) fn prepare_terrain(terrain: &crate::Terrain) {
     drop(prepared_heightfield(terrain));
 }
 
+/// A terrain being prepared a part at a time ([`prepare_terrain_part`]).
+struct PartlyPrepared {
+    terrain: crate::Terrain,
+    /// The grid's description, made and not yet prepared.
+    grid: Option<HeightfieldDesc>,
+    /// The heightfields prepared so far, in [`prepare`]'s order.
+    fields: Vec<PreparedHeightfield>,
+}
+
+/// The one terrain [`prepare_terrain_part`] is preparing.
+static PARTLY: Mutex<Option<PartlyPrepared>> = Mutex::new(None);
+
+/// Prepares the next part of `terrain` (#1919): the grid's description, the grid, then one fine
+/// patch, each a part of [`prepare_terrain`] (the grid alone about 60 % of it). The last part
+/// makes the prepared terrain what [`prepare_terrain`] makes, for every world laid on it.
+/// Returns whether `terrain` is prepared.
+pub(super) fn prepare_terrain_part(terrain: &crate::Terrain) -> bool {
+    let known = PREPARED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .any(|(known, _)| known == terrain);
+    if known {
+        return true;
+    }
+    let mut partly = PARTLY.lock().unwrap_or_else(PoisonError::into_inner);
+    let state = match &mut *partly {
+        Some(state) if state.terrain == *terrain => state,
+        other => other.insert(PartlyPrepared {
+            terrain: terrain.clone(),
+            grid: None,
+            fields: Vec::new(),
+        }),
+    };
+    let prepare = |desc: &HeightfieldDesc| {
+        // Content validation already bounds the grid; an engine refusal is a broken invariant.
+        PreparedHeightfield::new(desc).expect("validated terrain is a valid heightfield")
+    };
+    if state.fields.is_empty() {
+        match state.grid.take() {
+            None => state.grid = Some(heightfield(terrain)),
+            Some(grid) => state.fields.push(prepare(&grid)),
+        }
+        return false;
+    }
+    if let Some(patch) = terrain.patches.get(state.fields.len() - 1) {
+        state.fields.push(prepare(&patch_heightfield(terrain, patch)));
+        return false;
+    }
+    let fields: Prepared = std::mem::take(&mut state.fields).into();
+    *partly = None;
+    drop(partly);
+    let mut prepared = PREPARED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !prepared.iter().any(|(known, _)| known == terrain) {
+        if prepared.len() == PREPARED_TERRAINS {
+            prepared.remove(0);
+        }
+        prepared.push((terrain.clone(), fields));
+    }
+    true
+}
+
 /// How many distinct terrains [`prepared_heightfield`] keeps prepared.
 const PREPARED_TERRAINS: usize = 4;
 
