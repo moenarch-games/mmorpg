@@ -346,3 +346,9 @@ export class PacedLinks {
     this.#own.clear();
   }
 }
+
+/**
+ * The most main-thread time one step of a stepped prepare takes (render-engine#580, #1919: no task over 100 ms): one
+ * step of three-lighting's `prepareSteps`, and Enter World's figures made per task before its prepare.
+ */
+export const PREPARE_STEP_MS = 25;
