@@ -2738,6 +2738,14 @@
           "growth": [{ "dimension": "entries", "bound": "constant" }]
         },
         {
+          "name": "static_pieces",
+          "unit": "slices",
+          "signal": "operation-count",
+          "notes": "Slices that built a piece of a static part without finishing it (#1919): the page realizes its seeded scene a piece per slice, the skeleton decoded, then its terrain tiles at most 48 at a time (`TilesBuild`, about 400 ms in one task before). The measurement's first part takes three pieces; a switch rebuilds none.",
+          "budget": { "max": 2 },
+          "growth": [{ "dimension": "entries", "bound": "constant" }]
+        },
+        {
           "name": "prepares",
           "unit": "prepares",
           "signal": "operation-count",
@@ -2748,7 +2756,7 @@
           "name": "warm_steps",
           "unit": "slices",
           "signal": "operation-count",
-          "notes": "Slices warming what a prepare compiles besides the view, each its own idle slice ahead of it (#1919): the expected entry's projection, then its figures. In the prepare's slice they blocked the picker for 1.5 s.",
+          "notes": "Slices warming what a prepare compiles besides the view, each its own idle slice ahead of it (#1919): asking the world-build worker for the expected entry's projection (the prebuild waits, unsettled, until it arrives), presenting its units, then their figures until 25 ms have passed in each slice. In the prepare's slice they blocked the picker for 1.5 s; the measurement's target warms in two.",
           "budget": { "max": 6 },
           "growth": [{ "dimension": "entries", "bound": "linear" }]
         }

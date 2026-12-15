@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { EntryPrebuild, MAX_COMPOSE_ROUNDS, MAX_PREPARES_PER_ENTRY } from "../src/world/entry-prebuild";
-import { STATIC_PARTS, harness, prebuildThenEnter } from "./support/work/entry-prebuild";
+import { FIRST_PART_PIECES, STATIC_PARTS, harness, prebuildThenEnter } from "./support/work/entry-prebuild";
 
 // The `entry-prebuild` budget (#855, `.performance/contract.json`): the selection screen builds the static scene once,
 // one part per idle slice, composes and prepares the selected character's entry view, and a world frame after that
@@ -9,7 +9,9 @@ import { STATIC_PARTS, harness, prebuildThenEnter } from "./support/work/entry-p
 
 test("the contract's scale points: static parts stay constant, prepares and their warm steps follow the entries selected", async () => {
   for (const entries of [1, 2, 3]) {
-    expect(await prebuildThenEnter(entries)).toEqual({ staticParts: STATIC_PARTS, prepares: entries, warmSteps: 2 * entries, frameStaticBuilds: 0 });
+    expect(await prebuildThenEnter(entries)).toEqual({
+      staticParts: STATIC_PARTS, staticPieces: FIRST_PART_PIECES - 1, prepares: entries, warmSteps: 2 * entries, frameStaticBuilds: 0,
+    });
   }
 });
 
@@ -24,7 +26,7 @@ test("the prebuild builds the static scene in slices, then composes and prepares
   expect(slices).toBe(STATIC_PARTS + 2 + 1);
   expect(prebuild.settled).toBe(true);
   expect(prebuild.prepared).toBe(true);
-  expect(prebuild.work).toEqual({ staticParts: STATIC_PARTS, composeRounds: 2, prepares: 1, warmSteps: 0, slices: STATIC_PARTS + 3 });
+  expect(prebuild.work).toEqual({ staticParts: STATIC_PARTS, staticPieces: 0, composeRounds: 2, prepares: 1, warmSteps: 0, slices: STATIC_PARTS + 3 });
   // Enter World: the world frame builds no static scene once the prebuild completed.
   frame();
   expect(counts.frameStaticBuilds).toBe(0);
@@ -37,7 +39,7 @@ test("what the prepare compiles besides the view is warmed in slices of its own 
   const prebuild = new EntryPrebuild<{ at: number }>({
     staticBuilt: () => true,
     staticPartReady: () => true,
-    buildStaticPart: () => {},
+    buildStaticPart: () => true,
     compose: () => { order.push("compose"); return true; },
     warm: () => { order.push("warm"); warmLeft -= 1; return warmLeft === 0; },
     prepareKey: () => "roots",
@@ -50,7 +52,49 @@ test("what the prepare compiles besides the view is warmed in slices of its own 
     await Promise.resolve();
   }
   expect(order).toEqual(["compose", "warm", "warm", "prepare"]);
-  expect(prebuild.work).toEqual({ staticParts: 0, composeRounds: 1, prepares: 1, warmSteps: 2, slices: 4 });
+  expect(prebuild.work).toEqual({ staticParts: 0, staticPieces: 0, composeRounds: 1, prepares: 1, warmSteps: 2, slices: 4 });
+  expect(prebuild.prepared).toBe(true);
+});
+
+test("the first static part's pieces each take a slice of their own and count as one part (#1919)", async () => {
+  const { prebuild, idle, counts } = harness(2, true, 0, 4);
+  prebuild.request({ at: 1 }, "1", true);
+  expect(await idle()).toBe(STATIC_PARTS + 3 + 2 + 1);
+  expect(counts).toMatchObject({ parts: STATIC_PARTS, pieces: STATIC_PARTS + 3 });
+  expect(prebuild.work).toMatchObject({ staticParts: STATIC_PARTS, staticPieces: 3 });
+});
+
+test("a warm step waiting for its input holds the prebuild unsettled until it resumes (#1919)", async () => {
+  const slices: (() => void)[] = [];
+  const order: string[] = [];
+  let arrived = false;
+  const prebuild = new EntryPrebuild<{ at: number }>({
+    staticBuilt: () => true,
+    staticPartReady: () => true,
+    buildStaticPart: () => true,
+    compose: () => true,
+    warm: () => { order.push("warm"); return arrived ? true : "waiting"; },
+    prepareKey: () => "roots",
+    prepare: () => { order.push("prepare"); return Promise.resolve(); },
+  }, (slice) => slices.push(slice));
+  const run = async () => {
+    for (let ran = 0; slices.length > 0 && ran < 10; ran += 1) {
+      slices.shift()!();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+  };
+  prebuild.request({ at: 1 }, "1", true);
+  await run();
+  expect(order).toEqual(["warm"]);
+  expect(prebuild.settled).toBe(false);
+  // Asking again while it waits schedules nothing.
+  prebuild.request({ at: 1 }, "1", true);
+  expect(slices.length).toBe(0);
+  arrived = true;
+  prebuild.resume();
+  await run();
+  expect(order).toEqual(["warm", "warm", "prepare"]);
   expect(prebuild.prepared).toBe(true);
 });
 
@@ -134,7 +178,7 @@ test("a late prepare from a retired zone cannot settle the same entry in its rep
   const prebuild = new EntryPrebuild({
     staticBuilt: () => true,
     staticPartReady: () => true,
-    buildStaticPart: () => {},
+    buildStaticPart: () => true,
     compose: () => true,
     prepareKey: () => "same-roots",
     prepare: () => ++prepares === 1 ? firstPrepare.promise : Promise.resolve(),

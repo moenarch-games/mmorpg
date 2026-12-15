@@ -34,15 +34,16 @@ export interface PrebuildTarget<Entry> {
   staticBuilt(): boolean;
   /** Whether the next static part's input has reached the page; until then the prebuild waits, unsettled. */
   staticPartReady(): boolean;
-  /** Builds the next part of the static scene. */
-  buildStaticPart(): void;
+  /** Builds the next piece of the static scene: true once it finished a part, false while a piece of the part is left (#1919). */
+  buildStaticPart(): boolean;
   /** One compose round of the view at `entry`; true once nothing more streams in around it. */
   compose(entry: Entry): boolean;
   /**
    * One step of what `prepare` compiles besides the view, each in a slice of its own (#1919: the expected entry's
-   * projection, then its figures); true once nothing is left. Without it the prepare does all of it.
+   * projection, then its figures); true once nothing is left, "waiting" while its input is on its way: the prebuild then
+   * waits, unsettled, until `resume`. Without it the prepare does all of it.
    */
-  warm?(): boolean;
+  warm?(): boolean | "waiting";
   /** What preparing `entry`'s view would prepare now (view, lighting, roots); a prepare reruns when it moves. */
   prepareKey(entry: Entry): string;
   /** Prepares `entry`'s view: its programs and textures, drawing nothing. */
@@ -56,6 +57,8 @@ export type IdleScheduler = (slice: () => void) => void;
 export type PrebuildWork = {
   /** Static scene parts built. */
   staticParts: number;
+  /** Slices that built a piece of a static part without finishing it (#1919: the seeded scene's terrain tiles). */
+  staticPieces: number;
   /** Compose rounds of an entry view. */
   composeRounds: number;
   /** Entry views prepared. */
@@ -79,7 +82,7 @@ export const idleScheduler: IdleScheduler = (slice) => {
 export class EntryPrebuild<Entry> {
   readonly #target: PrebuildTarget<Entry>;
   readonly #schedule: IdleScheduler;
-  readonly work: PrebuildWork = { staticParts: 0, composeRounds: 0, prepares: 0, warmSteps: 0, slices: 0 };
+  readonly work: PrebuildWork = { staticParts: 0, staticPieces: 0, composeRounds: 0, prepares: 0, warmSteps: 0, slices: 0 };
   #active = false;
   #scheduled = false;
   #entry: Entry | null = null;
@@ -90,6 +93,8 @@ export class EntryPrebuild<Entry> {
   #preparedKey: string | null = null;
   /** The prepare key at which the target last reported nothing left to warm. */
   #warmedKey: string | null = null;
+  /** The prepare key at which a warm step waits for its input (`resume`); a moved key warms again at once. */
+  #warmWaiting: string | null = null;
   #prepares = 0;
   #preparing = false;
   #generation = 0;
@@ -120,6 +125,12 @@ export class EntryPrebuild<Entry> {
     this.#active = false;
   }
 
+  /** A warm step's input arrived: the next step runs if the prebuild is still requested. */
+  resume(): void {
+    this.#warmWaiting = null;
+    this.#next();
+  }
+
   /** Forgets every view composed or prepared (a newly loaded world); the next request starts over. */
   reset(): void {
     this.#generation += 1;
@@ -129,6 +140,7 @@ export class EntryPrebuild<Entry> {
     this.#composedKey = null;
     this.#preparedKey = null;
     this.#warmedKey = null;
+    this.#warmWaiting = null;
     this.#rounds = 0;
     this.#prepares = 0;
   }
@@ -154,7 +166,8 @@ export class EntryPrebuild<Entry> {
     if (!this.#allowPrepare || this.#prepares >= MAX_PREPARES_PER_ENTRY) { return null; }
     const key = this.#prepareKey(entry);
     if (this.#preparedKey === key) { return null; }
-    return this.#target.warm && this.#warmedKey !== key ? "warm" : "prepare";
+    if (!this.#target.warm || this.#warmedKey === key) { return "prepare"; }
+    return this.#warmWaiting === key ? "waiting" : "warm";
   }
 
   #prepareKey(entry: Entry): string {
@@ -178,15 +191,19 @@ export class EntryPrebuild<Entry> {
     this.work.slices += 1;
     const started = typeof performance === "undefined" ? 0 : performance.now();
     if (pending === "static") {
-      this.work.staticParts += 1;
-      this.#target.buildStaticPart();
+      if (this.#target.buildStaticPart()) { this.work.staticParts += 1; } else { this.work.staticPieces += 1; }
     } else if (pending === "compose") {
       this.work.composeRounds += 1;
       this.#rounds += 1;
       if (this.#target.compose(this.#entry!) || this.#rounds >= MAX_COMPOSE_ROUNDS) { this.#composedKey = this.#entryKey; }
     } else if (pending === "warm") {
       this.work.warmSteps += 1;
-      if (this.#target.warm!()) { this.#warmedKey = this.#prepareKey(this.#entry!); }
+      const warmed = this.#target.warm!();
+      if (warmed === "waiting") {
+        this.#warmWaiting = this.#prepareKey(this.#entry!);
+      } else if (warmed) {
+        this.#warmedKey = this.#prepareKey(this.#entry!);
+      }
     } else if (pending === "prepare") {
       const key = this.#prepareKey(this.#entry!);
       const generation = this.#generation;

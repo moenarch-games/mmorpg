@@ -433,16 +433,18 @@ class PresentedZone {
    * Builds the static scene's next part (`STATIC_PARTS` in all): the page's module realizing its seeded scene (its
    * terrain tiles, on the first read of the rest transforms), the decoded scene, the batches its groups stream into, the
    * ground (its far levels as the worker packed them, once seeded), the grass. The selection screen's prebuild builds one
-   * per idle slice (#855).
+   * per idle slice (#855). The first part realizes the seeded scene a piece per call (#1919: its terrain tiles took 400 ms
+   * in one task): false while a piece of it is left, true once a part is built.
    */
-  buildStaticPart(): void {
+  buildStaticPart(): boolean {
     const part = this.staticParts;
-    this.staticParts += 1;
-    const content = this.scenery.staticScene;
     // The load graph (#1810): the terrain tiles realized, the scenery decoded and batched, the ground and the grass.
     const node = part === 0 ? "derived:terrain-tiles" : part <= 2 ? "part:static-scenery"
       : part === GROUND_PART ? "part:terrain" : part === GRASS_PART ? "part:grass" : null;
     if (node) { loadGraph.report(node, "fetching"); }
+    if (part === 0 && !wasm.advanceStaticScene()) { return false; }
+    this.staticParts += 1;
+    const content = this.scenery.staticScene;
     if (part === 0) {
       this.#restModels = content.staticSceneMotion(0, false);
       loadGraph.report("derived:terrain-tiles", "warmed");
@@ -484,6 +486,7 @@ class PresentedZone {
       loadGraph.report("part:grass", this.grass ? "warmed" : "failed");
       markStartup("static-built");
     }
+    return true;
   }
 
   /** Draws each ore vein full, or spent when the projection lists it (#917). */
@@ -526,8 +529,11 @@ type ViewHost = {
   selectionLoading(): "figure" | "dress" | null;
   animate(): boolean;
   composeEntry(entry: EntryPreview): boolean;
-  /** One prebuild slice warming what the entry prepare compiles besides the world (#1919); true once done. */
-  warmEntry(): boolean;
+  /**
+   * One prebuild slice warming what the entry prepare compiles besides the world (#1919); true once done, "waiting" while
+   * its input is on its way (`resumePrebuild` once it arrived).
+   */
+  warmEntry(): boolean | "waiting";
   entryPrepareKey(): string;
   prepareEntry(entry: EntryPreview): Promise<void>;
   frame(world: ZoneWorld, input: WorldInput, look: ViewerLook, now: number): void;
@@ -560,7 +566,7 @@ export class WorldViewLifecycle {
       staticBuilt: () => (this.#zone?.staticParts ?? 0) >= STATIC_PARTS,
       staticPartReady: () => this.#zone?.staticParts === GROUND_PART ? this.#derived.far
         : this.#zone?.staticParts === GRASS_PART ? this.#derived.grass : true,
-      buildStaticPart: () => this.#zone?.buildStaticPart(),
+      buildStaticPart: () => this.#zone?.buildStaticPart() ?? true,
       compose: (entry) => host.composeEntry(entry),
       warm: () => host.warmEntry(),
       prepareKey: () => host.entryPrepareKey(),
@@ -623,6 +629,11 @@ export class WorldViewLifecycle {
     }
     const key = entry && `${entry.feet.join(",")}|${entry.facing}|${wasm.zoneSkyHour(entry.tick, this.host.animate())}`;
     this.#prebuild.request(entry, key, prepare);
+  }
+
+  /** A warm step's input arrived (`warmEntry` said "waiting"): the prebuild goes on if it is still requested. */
+  resumePrebuild(): void {
+    this.#prebuild.resume();
   }
 
   keepEntry(entry: KeptEntry): void { this.#selectionKeep = entry; }
