@@ -352,16 +352,39 @@ const negate = ([x, y, z]: Vec3): Vec3 => [-x, -y, -z];
 /** The least an idle slice gives a step: an idle period this short still makes progress. */
 const MIN_IDLE_STEP_MS = 4;
 
-const taskChannel = typeof MessageChannel === "function" ? new MessageChannel() : null;
+/** A port as Node and Bun have it: a listening port keeps their process alive unless unreferenced. */
+type TaskPort = MessagePort & { ref?(): void; unref?(): void };
+
+let taskChannel: MessageChannel | null | undefined;
 const taskQueue: (() => void)[] = [];
-if (taskChannel) { taskChannel.port1.onmessage = () => { taskQueue.shift()?.(); }; }
+
+/**
+ * The channel steps take their tasks from, made on first use. Outside a browser its listening port holds the process
+ * open only while a step waits (#1923: the work evidence ran to completion and then never exited).
+ */
+function stepChannel(): MessageChannel | null {
+  if (taskChannel === undefined) {
+    taskChannel = typeof MessageChannel === "function" ? new MessageChannel() : null;
+    if (taskChannel) {
+      const port = taskChannel.port1 as TaskPort;
+      port.onmessage = () => {
+        taskQueue.shift()?.();
+        if (taskQueue.length === 0) { port.unref?.(); }
+      };
+      port.unref?.();
+    }
+  }
+  return taskChannel;
+}
 
 /** Resolves in a task of its own, without a timer's clamping, with the step budget it allows. */
 function nextTask(): Promise<number> {
   return new Promise((resolve) => {
-    if (!taskChannel) { setTimeout(() => resolve(PREPARE_STEP_MS), 0); return; }
+    const channel = stepChannel();
+    if (!channel) { setTimeout(() => resolve(PREPARE_STEP_MS), 0); return; }
     taskQueue.push(() => resolve(PREPARE_STEP_MS));
-    taskChannel.port2.postMessage(null);
+    (channel.port1 as TaskPort).ref?.();
+    channel.port2.postMessage(null);
   });
 }
 
