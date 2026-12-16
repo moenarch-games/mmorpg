@@ -51,7 +51,7 @@ pub struct FightParts {
 pub struct FightSkeleton {
     pub player: u32,
     /// The fight weapon in hand, as the fighter's equipped items say: its index among
-    /// [`weapons`], or null for hands that hold none (empty, or an item without moves).
+    /// [`weapons`], including fists, or null for an item without moves.
     pub weapon: Option<u8>,
     /// The model of the fight weapon in hand (#1910): the key of the main-hand item's own
     /// `humanoid-equipment` entry, drawn on `parts.weapon` (and, for a pair, on
@@ -171,8 +171,10 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
                         .collect(),
                     hand: metres(parts.hand),
                     off: metres(parts.off),
-                    weapon: weapon.map(|_| line(parts.weapon)),
-                    weapon2: parts.weapon2.map(line),
+                    weapon: weapon
+                        .filter(|_| parts.weapon[0] != parts.weapon[1])
+                        .map(|_| line(parts.weapon)),
+                    weapon2: parts.weapon2.filter(|[a, b]| a != b).map(line),
                     muzzle: metres(parts.muzzle),
                     off_arm: line(parts.off_arm),
                     shield: parts.shield.map(|shield| FightShield {
@@ -270,6 +272,7 @@ mod tests {
                 "bow",
                 "dagger",
                 "daggers",
+                "fists",
                 "greatsword",
                 "mace",
                 "staff",
@@ -286,7 +289,7 @@ mod tests {
         assert_eq!(
             kinds,
             [
-                "axe", "bow", "blade", "blade", "blade", "mace", "staff", "blade", "wand"
+                "axe", "bow", "blade", "blade", "none", "blade", "mace", "staff", "blade", "wand"
             ]
         );
     }

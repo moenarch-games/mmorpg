@@ -7,7 +7,7 @@
 //! the game knows: which class a class file belongs to and which catalogue ability a move's
 //! string ID names (`content/abilities/` and `content/fight/moves.json`). Every [`FightKit`] a
 //! fighter can play by (each weapon, with a shield where it takes one, with each class that has
-//! a file and without a class, and the kit of empty hands) is compiled once at load.
+//! a file and without a class, and the inactive kit for unsupported items) is compiled once at load.
 //!
 //! Which fight weapon a fighter holds is the equipped items' alone (#1908): an item names its
 //! [`FightWeapon`] in the item data, and [`FightArms`] is what a fighter's two hands give.
@@ -55,8 +55,8 @@ const FOES: &str = include_str!(concat!(
 ));
 const FOES_PATH: &str = "fight/foes.json";
 /// One file per fight weapon, in name order; the stem is the weapon's name.
-const WEAPONS: [(&str, &str); 9] = fight_files!(
-    "weapons": "axes", "bow", "dagger", "daggers", "greatsword", "mace", "staff", "sword", "wand"
+const WEAPONS: [(&str, &str); 10] = fight_files!(
+    "weapons": "axes", "bow", "dagger", "daggers", "fists", "greatsword", "mace", "staff", "sword", "wand"
 );
 /// One file per class with slots; the stem is [`PlayerClass::name`].
 const CLASSES: [(&str, &str); 3] = fight_files!("classes": "arcanist", "ranger", "warden");
@@ -112,7 +112,7 @@ impl FightWeapon {
 }
 
 /// What a fighter's hands hold for the fight (#1908): the fight weapon its main-hand item
-/// names, none when it names none (empty hands, a spear, a maul), and whether a shield is
+/// names, fists for an empty main hand, none for an unsupported item, and whether a shield is
 /// carried beside it. Only the equipped items say ([`FightRules::arms`]).
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct FightArms {
@@ -122,7 +122,7 @@ pub struct FightArms {
 }
 
 /// What one fighter plays by: a fight weapon, with a shield or not, with a class's slots or
-/// with none, and the catalogue ability each of its moves names; or empty hands, which have a
+/// with none, and the catalogue ability each of its moves names; or an unsupported item, with a
 /// body and no move.
 #[derive(Clone, Debug)]
 pub struct FightKit {
@@ -155,8 +155,9 @@ pub struct FightRules {
     classes: Vec<PlayerClass>,
     /// Per fight weapon, in [`FightWeapon`] order.
     weapons: Vec<WeaponKits>,
-    /// Empty hands.
-    unarmed: FightKit,
+    pub(crate) fists: FightWeapon,
+    /// A held item whose moves are unavailable.
+    unsupported: FightKit,
     /// The creatures that fight on a skeleton (#1916), by the name a creature template gives.
     foes: sim_fight::Foes,
     /// A hash of the files' text.
@@ -182,7 +183,7 @@ impl Eq for FightRules {}
 
 impl FightRules {
     /// What two hands hold for the fight: the fight weapon the main-hand item names (none for
-    /// an empty hand or an item without moves), and a shield only when one is worn beside a
+    /// an item without moves), and a shield only when one is worn beside a
     /// weapon that takes one, a striking weapon held in one hand.
     #[must_use]
     pub fn arms(&self, weapon: Option<FightWeapon>, shield_worn: bool) -> FightArms {
@@ -202,13 +203,16 @@ impl FightRules {
 
     /// The kit of `arms` in the hands of `class`: the weapon's moves with the class's slots
     /// when the class has a file, else without any; for hands without a fight weapon, the kit
-    /// of empty hands, whatever the class.
+    /// for unsupported items. Fists use only their own moves.
     #[must_use]
     pub fn kit(&self, arms: FightArms, class: Option<PlayerClass>) -> &FightKit {
         let Some(weapon) = arms.weapon else {
-            return &self.unarmed;
+            return &self.unsupported;
         };
         let kits = &self.weapons[usize::from(weapon.index())];
+        if weapon == self.fists {
+            return &kits.alone[0];
+        }
         let with_class = class
             .and_then(|class| self.classes.iter().position(|other| *other == class))
             .map_or(0, |index| index + 1);
@@ -386,11 +390,18 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
                 .ok_or_else(|| format!("{}: {stem} names no class", class_path(stem)))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let fists = FightWeapon::named("fists").ok_or("missing fist moves")?;
     let mut kits = Vec::with_capacity(WEAPONS.len());
     for weapon in FightWeapon::all() {
         let per_class = |shield: bool| {
             core::iter::once(None)
-                .chain(classed.iter().copied().map(Some))
+                .chain(
+                    classed
+                        .iter()
+                        .copied()
+                        .filter(|_| weapon != fists)
+                        .map(Some),
+                )
                 .map(|class| compile_kit(&rules, &catalog, weapon, shield, class))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(named)
@@ -417,7 +428,8 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
         tuning: rules.tuning,
         classes: classed,
         weapons: kits,
-        unarmed: FightKit {
+        fists,
+        unsupported: FightKit {
             kit: rules.unarmed_kit(),
             arms: FightArms::default(),
             class: None,
@@ -495,6 +507,7 @@ mod tests {
                 "bow",
                 "dagger",
                 "daggers",
+                "fists",
                 "greatsword",
                 "mace",
                 "staff",
@@ -502,7 +515,7 @@ mod tests {
                 "wand"
             ]
         );
-        assert_eq!(FightWeapon::from_index(9), None);
+        assert_eq!(FightWeapon::from_index(10), None);
         assert_eq!(FightWeapon::named("club"), None);
         for weapon in FightWeapon::all() {
             assert_eq!(FightWeapon::named(weapon.name()), Some(weapon));
@@ -524,6 +537,10 @@ mod tests {
                     PlayerClass::Arcanist,
                 ] {
                     let kit = rules.kit(arms, Some(class));
+                    if weapon == rules.fists {
+                        assert!(std::ptr::eq(kit, bare));
+                        continue;
+                    }
                     assert_eq!((kit.arms, kit.class), (arms, Some(class)));
                     assert_eq!(kit.kit.weapon_name, weapon.name());
                     assert_eq!(kit.kit.slots.len(), SLOTS);
@@ -560,7 +577,7 @@ mod tests {
         }
     }
 
-    /// Hands without a fight weapon play the kit of empty hands, whatever the class: a body
+    /// Hands without a fight weapon play the inactive kit for unsupported items, whatever the class: a body
     /// and no move (#1908).
     #[test]
     fn hands_without_a_fight_weapon_have_no_move() {

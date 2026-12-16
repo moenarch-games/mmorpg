@@ -203,7 +203,7 @@ pub enum ErrorCode {
     /// (#1589): come back once it refills.
     PurchaseLimit,
     /// Under the fresh fighting rules the fighter's hands hold nothing it can fight with
-    /// (#1908): empty hands, or an item whose moves do not exist yet. No move begins.
+    /// (#1908): an item whose moves do not exist yet. No move begins.
     NoFightWeapon,
 }
 

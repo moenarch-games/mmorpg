@@ -39,7 +39,7 @@ export function withKit(fight: SandboxFight, kit: { mainHand: number; offHand: n
 }
 
 /**
- * `fight` with `hand` holding catalog item `item`; "" keeps what the trainee entered with, "0" empties the off hand. A
+ * `fight` with `hand` holding catalog item `item`; "" keeps what the trainee entered with, "0" empties the selected hand. A
  * main-hand item that takes both hands (`bothHands` lists them) leaves no hand for a named off-hand item, which is let go.
  */
 export function withHand(fight: SandboxFight, hand: "mainHand" | "offHand", item: string, bothHands: readonly number[] = []): SandboxFight {
@@ -231,7 +231,7 @@ export class SandboxPanel {
       this.#partnerClass.replaceChildren(...[...catalog.classes.values()].map((record) => node("option", { value: record.name }, record.name)));
       const held = (slot: string) => [...catalog.items.values()].filter((item) => item.slot === slot)
         .map((item) => node("option", { value: String(item.id) }, item.name));
-      this.#partnerMainHand.replaceChildren(node("option", { value: "" }, "gear's own"), ...held("mainHand"));
+      this.#partnerMainHand.replaceChildren(node("option", { value: "" }, "gear's own"), node("option", { value: "0" }, "nothing"), ...held("mainHand"));
       this.#partnerOffHand.replaceChildren(node("option", { value: "" }, "gear's own"), node("option", { value: "0" }, "nothing"), ...held("offHand"));
     }
     this.#fillTemplates(this.templates);
@@ -333,7 +333,7 @@ export class SandboxPanel {
     if (items && this.#weapon.options.length !== items.weapons.length + 1) {
       // A kit's key: 1–9, then 0 for the tenth. A weapon in two kits (the sword, with a shield and without) shows both.
       const keys = (id: number) => items.kits.flatMap((kit, index) => (kit.mainHand === id && index < 10 ? [String((index + 1) % 10)] : []));
-      this.#weapon.replaceChildren(node("option", { value: "" }, "as I entered"), ...items.weapons.map((item) => {
+      this.#weapon.replaceChildren(node("option", { value: "" }, "as I entered"), node("option", { value: "0" }, "Fists"), ...items.weapons.map((item) => {
         const shortcut = keys(item.id);
         return node("option", { value: String(item.id) }, `${item.name} (${item.weapon})${shortcut.length > 0 ? ` · ${shortcut.join(", ")}` : ""}`);
       }));
@@ -343,7 +343,7 @@ export class SandboxPanel {
     const fresh = fight.fresh === true && items !== undefined;
     this.#weapon.disabled = !fresh;
     const held = items?.weapons.find((item) => item.id === fight.mainHand);
-    this.#shield.disabled = !fresh || (held !== undefined && !held.takesShield);
+    this.#shield.disabled = !fresh || fight.mainHand === 0 || (held !== undefined && !held.takesShield);
     if (document.activeElement !== this.#weapon) { this.#weapon.value = fight.mainHand === undefined ? "" : String(fight.mainHand); }
     if (document.activeElement !== this.#shield) { this.#shield.value = fight.offHand === undefined ? "" : String(fight.offHand); }
   }

@@ -572,6 +572,7 @@ pub(crate) fn centimetres(cm: u32) -> f32 {
 pub(crate) fn gear_of(gear: &source::Gear) -> Gear {
     Gear {
         kind: match gear.kind {
+            source::GearKind::Fists => GearKind::None,
             source::GearKind::Blade => GearKind::Blade,
             source::GearKind::Axe => GearKind::Axe,
             source::GearKind::Mace => GearKind::Mace,
