@@ -263,7 +263,7 @@ export class FreshFight {
   #paint(view: FightView): void {
     const open = view.opening > 0;
     const [bar] = view.bar;
-    // Hands without a fight weapon (empty, or an item whose moves do not exist yet) begin no move (#1908).
+    // An unsupported item has no moves. An empty main hand has the fist chain.
     const armed = view.weapon !== null;
     this.#note.textContent = !armed ? "You hold nothing you can fight with. Equip a weapon that has moves."
       : view.slots.length === 0 ? "This class has no kit under the new rules yet: its weapon's moves work." : "";

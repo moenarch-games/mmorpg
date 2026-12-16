@@ -98,7 +98,7 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
 
   test("a fighter fights with the items it has equipped: the fight names them, and no input takes a weapon in hand (#1908)", () => {
     const names = wasm.fightWeapons().weapons.map((weapon) => weapon.name);
-    expect(names).toEqual(["axes", "bow", "dagger", "daggers", "greatsword", "mace", "staff", "sword", "wand"]);
+    expect(names).toEqual(["axes", "bow", "dagger", "daggers", "fists", "greatsword", "mace", "staff", "sword", "wand"]);
     const items = JSON.parse(wasm.sandboxFightItems()) as SandboxFightItems;
     expect(items.kits.map((kit) => kit.name)).toEqual([
       "Sword and shield", "Bow", "Staff", "Wand", "Daggers", "Greatsword", "Axes", "Sword", "Dagger", "Mace",
@@ -143,6 +143,11 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
         expect(tier.hold).toBeGreaterThan(0);
         expect(tier).toMatchObject({ ability: null, name: null });
       }
+      host.setFight(withHand(host.state().fight, "mainHand", "0"));
+      zone.tick();
+      expect(held()).toEqual(["fists", false]);
+      expect(fighterOf(zone, player).parts).toMatchObject({ weapon: null, weapon2: null, shield: null });
+      expect(host.fightView(player)!.slots).toEqual([]);
       // "As I entered" gives the starters back.
       host.setFight(withHand(withHand(host.state().fight, "mainHand", ""), "offHand", ""));
       zone.tick();

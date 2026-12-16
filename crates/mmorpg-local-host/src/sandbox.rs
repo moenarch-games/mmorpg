@@ -121,7 +121,7 @@ pub struct PartnerDto {
     pub level: u8,
     /// `starter`, `standard` or `none`, as the lab's.
     pub gear: String,
-    /// A main-hand catalog item replacing the gear's (#1839); absent keeps it. One that takes
+    /// A main-hand catalog item replacing the gear's (#1839), 0 to clear it. Absent keeps it. One that takes
     /// both hands empties the off hand. Under the fresh rules the items in its hands are what
     /// the partner fights with (#1908). Equipped through the validated `Equipment::from_slots`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,7 +149,7 @@ pub struct Fight {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
     /// A main-hand catalog item the trainee fights the fight with (#1908), in place of the one
-    /// it entered with; absent keeps that. One that takes both hands empties the off hand.
+    /// it entered with, 0 to clear it. Absent keeps that. One that takes both hands empties the off hand.
     /// Under the fresh rules the equipped items alone say what a fighter holds, so this is how
     /// a fight picks the trainee's weapon. The record that entered is restored on leaving.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -275,7 +275,7 @@ fn partner_setup(partner: &PartnerDto) -> Result<LabSetup, String> {
 }
 
 /// Checks the hands a fight names (#1839, #1908): a main-hand catalog item, an off-hand one or
-/// 0 for an empty off hand, and no off-hand item beside a weapon that takes both hands.
+/// 0 to empty either hand, and no off-hand item beside a weapon that takes both hands.
 fn check_hands(main_hand: Option<u32>, off_hand: Option<u32>) -> Result<(), String> {
     let template = |item: u32, slot: EquipmentSlot| {
         mmorpg_core::item_template(ItemId::new(item))
@@ -283,6 +283,7 @@ fn check_hands(main_hand: Option<u32>, off_hand: Option<u32>) -> Result<(), Stri
             .ok_or_else(|| format!("item {item} is not a {} catalog item", slot.name()))
     };
     let main = main_hand
+        .filter(|&item| item != 0)
         .map(|item| template(item, EquipmentSlot::MainHand))
         .transpose()?;
     let off = off_hand
@@ -301,7 +302,7 @@ fn check_hands(main_hand: Option<u32>, off_hand: Option<u32>) -> Result<(), Stri
 }
 
 /// `equipment` with the hands a fight names in place of its own (#1908): the main-hand item,
-/// the off-hand item or an empty off hand for 0. A main hand that takes both hands, named or
+/// the off-hand item or 0 to empty either hand. A main hand that takes both hands, named or
 /// kept, leaves the off hand empty.
 fn with_hands(
     equipment: &Equipment,
@@ -312,7 +313,7 @@ fn with_hands(
     let [main, off] =
         [EquipmentSlot::MainHand, EquipmentSlot::OffHand].map(|slot| usize::from(slot.index()));
     if let Some(item) = main_hand {
-        slots[main] = Some(ItemId::new(item));
+        slots[main] = (item != 0).then_some(ItemId::new(item));
     }
     if let Some(item) = off_hand {
         slots[off] = (item != 0).then_some(ItemId::new(item));
@@ -540,6 +541,10 @@ mod tests {
             !serde_json::to_string(&fight("").unwrap())
                 .unwrap()
                 .contains("Hand")
+        );
+        assert_eq!(
+            armed(r#","mainHand":0,"offHand":0"#),
+            ([None, None], Some("fists"), false, true)
         );
         // The sword without its buckler; the Worn Mace (64) beside the buckler.
         let alone = [Some(62), None];

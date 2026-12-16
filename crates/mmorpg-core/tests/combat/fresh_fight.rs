@@ -649,12 +649,33 @@ fn the_skeleton_names_the_models_of_the_items_in_hand() {
     }
 }
 
-/// Hands that hold nothing with fight moves (bare, or a spear, whose moves do not exist yet)
+#[test]
+fn empty_main_hand_strikes_with_the_fists_and_no_equipment_model() {
+    let mut fighter = Fighter::new(fresh("Redbrand Bandit", 1, 120), WARDEN);
+    fighter.send(ZoneCommand::UnequipItem { equipment_slot: 0 });
+    fighter.tick();
+    fighter.calm_enemy();
+    assert_eq!(fighter.arms(), arms("fists", false));
+    let body = fighter.skeleton();
+    assert_eq!(body.models.weapon, None);
+    assert_eq!(body.parts.weapon, [body.parts.hand; 2]);
+    assert_eq!(body.parts.weapon2, Some([body.parts.off; 2]));
+    assert!(fighter.zone.fight_view(1).unwrap().slots.is_empty());
+    fighter.fight(FightInput::Basic);
+    fighter.ticks(60);
+    assert!(!fighter.blows(ENEMY).is_empty());
+    assert!(fighter.refusals().is_empty());
+}
+
+/// Items without fight moves (such as the spear)
 /// begin no move and borrow none (#1908): each press is refused with the notice, the fighter
 /// holds no weapon line and carries no shield, and it still rolls.
 #[test]
 fn hands_without_a_fight_weapon_begin_no_move_and_are_told_so() {
-    for (main_hand, off_hand) in [(None, None), (Some(MILITIA_SPEAR), Some(WORN_BUCKLER))] {
+    for (main_hand, off_hand) in [
+        (Some(MILITIA_SPEAR), Some(WORN_BUCKLER)),
+        (Some(MILITIA_SPEAR), None),
+    ] {
         let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
         warden.hold(main_hand, off_hand);
         assert_eq!(warden.arms(), FightArms::default(), "{main_hand:?}");

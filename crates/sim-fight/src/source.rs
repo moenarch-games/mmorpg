@@ -263,6 +263,7 @@ const fn thin() -> u32 {
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GearKind {
+    Fists,
     Blade,
     Axe,
     Mace,

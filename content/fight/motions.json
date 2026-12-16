@@ -1,7 +1,7 @@
 {
   "version": 1,
   "note": [
-    "The fresh fighting rules' body (#1904): each weapon's stance and every motion, as poses of the fighter's one skeleton over time. The stance `unarmed` is the one of empty hands, which have no motion (#1908).",
+    "The fresh fighting rules' body (#1904): each weapon's stance and every motion, as poses of the fighter's one skeleton over time. The stance `unarmed` is the one of an unsupported item. Fists have their own guard.",
     "The zone poses the skeleton from these alone. Its capsules are what an attack lands on, the weapon is fixed in its hand, a cut strikes what the weapon sweeps through, and a release leaves from the weapon. Nothing else is drawn in a fresh fight.",
     "Angles are whole degrees. main_arm and off_arm are [raise, out, bend, fold]: raise runs from hanging (0) through forward (90) to overhead (180); out swings the arm away from the body's middle; bend flexes the elbow upward; fold flexes it level across the body. weapon is [cock, fan] from the main forearm's line, off_weapon the same for a second weapon in the off hand. A weapon held in both hands takes the off hand to its grip, whatever off_arm says. main_leg and off_leg are [swing, spread, knee]. twist and spin turn to the left. advance is hundredths of the body's height.",
     "A key names only what it changes; the rest is the stance. A motion begins and ends in the stance. step_cm carries the body that far ahead between the motion's start and the end of its cut or its release, unless a body stands in the way. Times are milliseconds, rounded to 60 Hz ticks. First values, untuned."
@@ -59,6 +59,11 @@
       "off_arm": [45, -20, 80, 20],
       "main_leg": [-14, 8, 14], "off_leg": [18, 8, 24]
     },
+    "fists": {
+      "lean": 8, "twist": 16,
+      "main_arm": [24, 8, 118, 18], "off_arm": [38, 6, 100, 14],
+      "main_leg": [-12, 6, 12], "off_leg": [16, 6, 20]
+    },
     "unarmed": {
       "main_arm": [10, 12, 12, 0],
       "off_arm": [10, 12, 12, 0]
@@ -71,6 +76,31 @@
     }
   },
   "motions": {
+    "jab": {
+      "ms": 240, "step_cm": 38,
+      "cut": { "from_ms": 40, "to_ms": 120, "with": "off-weapon" },
+      "keys": [
+        { "at_ms": 40, "pose": { "twist": 12, "off_arm": [48, 6, 84, 10] } },
+        { "at_ms": 110, "ease": "out", "pose": { "twist": -24, "lean": 14, "advance": 10, "off_arm": [79, -6, 6, 0] } }
+      ]
+    },
+    "cross": {
+      "ms": 290, "step_cm": 45,
+      "cut": { "from_ms": 70, "to_ms": 160 },
+      "keys": [
+        { "at_ms": 70, "pose": { "twist": -25, "main_arm": [38, 12, 96, 12] } },
+        { "at_ms": 150, "ease": "out", "pose": { "twist": 28, "lean": 17, "advance": 12, "main_arm": [78, -8, 6, 0] } }
+      ]
+    },
+    "uppercut": {
+      "ms": 390, "step_cm": 32,
+      "cut": { "from_ms": 110, "to_ms": 230, "with": "off-weapon" },
+      "keys": [
+        { "at_ms": 110, "pose": { "twist": 32, "lean": 22, "off_arm": [8, 12, 65, 8] } },
+        { "at_ms": 175, "pose": { "twist": -10, "lean": 15, "advance": 10, "off_arm": [50, -8, 45, 0] } },
+        { "at_ms": 230, "pose": { "twist": -30, "lean": 4, "advance": 10, "off_arm": [84, -5, 48, 0] } }
+      ]
+    },
     "sword-cut-1": {
       "note": "Forehand: from high behind the right shoulder, level through the front, down to the left.",
       "ms": 400,

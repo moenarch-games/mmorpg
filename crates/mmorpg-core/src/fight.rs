@@ -11,8 +11,8 @@
 //! - which weapon and shield it holds from its equipped items alone (#1908, Atlas 5.2.i1908,
 //!   [`arms_of`]): the main-hand item names its fight weapon in the item data and the off-hand
 //!   item says whether it is a shield. Nothing is picked directly and nothing is guessed from a
-//!   weapon family or a class; hands that name no fight weapon play the kit of empty hands, which
-//!   has a body and no move, and their presses are refused ([`ErrorCode::NoFightWeapon`]);
+//!   weapon family or a class. An empty main hand uses fists. An equipped item without moves
+//!   refuses attacks ([`ErrorCode::NoFightWeapon`]);
 //! - which move a press begins, its timing, chain, charge and commitment, its pose and where its
 //!   weapon is from its [`sim_fight::Fighter`] alone ([`FightState::fighter`]);
 //! - where a blow lands from the line its skeleton's limb really sweeps
@@ -312,7 +312,7 @@ pub struct FightSlotView {
 /// the browser's local host for now; it joins the player projection at the switch.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FightView {
-    /// What the hands hold, as the equipped items say: no fight weapon for empty hands or an
+    /// What the hands hold, as the equipped items say: fists for an empty main hand, none for an
     /// item without moves, and then no chain, tier or slot either.
     pub arms: FightArms,
     /// Whether the weapon in hand looses moves, rather than striking.
@@ -546,10 +546,13 @@ const fn unit_code(unit: EntityRef) -> u64 {
 /// What `player`'s hands hold for the fight (#1908): the fight weapon its main-hand item names
 /// in the item data, and a shield when its off-hand item is one and the weapon takes one. The
 /// equipped items are the only owner of this: nothing is guessed from a family or a class, and
-/// hands without a fight weapon hold none.
+/// only an empty main hand uses fists.
 fn arms_of(rules: &FightRules, player: &PlayerState) -> FightArms {
     let item = |slot| player.equipment.item(slot).and_then(crate::item_template);
-    let weapon = item(crate::EquipmentSlot::MainHand).and_then(|template| template.fight);
+    let weapon = match player.equipment.item(crate::EquipmentSlot::MainHand) {
+        None => Some(rules.fists),
+        Some(id) => crate::item_template(id).and_then(|template| template.fight),
+    };
     let shield = item(crate::EquipmentSlot::OffHand).is_some_and(|template| template.shield);
     rules.arms(weapon, shield)
 }
@@ -572,7 +575,7 @@ fn models_of(arms: FightArms, player: &PlayerState) -> FightModels {
     }
 }
 
-/// The kit `player` plays by: its hands' with its class's slots, or the kit of empty hands.
+/// The kit `player` plays by: the equipped weapon with class slots, fists or an unsupported item.
 fn kit_of(rules: &'static FightRules, player: &PlayerState) -> &'static FightKit {
     rules.kit(
         arms_of(rules, player),
@@ -680,8 +683,7 @@ impl ZoneSimulation {
     /// Takes one fighting input in for the fighter's coming tick: the input becomes the presses
     /// [`Self::advance_fight`] hands its fighter, a placed slot's with the ground `aim` meets.
     /// (Where the fighter looks was set as the command arrived.) Outside the fresh rules it is
-    /// refused, and so is a press of hands that hold nothing to fight with (#1908): empty
-    /// hands, or an item whose moves do not exist yet, begin no move and borrow none.
+    /// refused, as is an attack with an equipped item whose moves do not exist yet.
     pub(crate) fn fight_input(&mut self, player_id: PlayerId, input: FightInput, aim: FightAim) {
         let Some(rules) = self.content.fight_rules() else {
             return self.fight_refuse(player_id, ErrorCode::NotReady);

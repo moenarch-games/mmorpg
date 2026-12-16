@@ -16,7 +16,7 @@ export type SandboxBehaviour = "idle" | "spar";
 export type SandboxBotSkill = string | { reactMs: number; aimTenths: number; dodgePercent: number; thinkMs: number; witsPercent: number };
 /**
  * A second player built like an Action Lab character, standing idle or sparring; `mainHand` a catalog item replacing its
- * gear's weapon (#1839) and `offHand` one replacing its off-hand item, 0 for an empty off hand (#1908), absent keeping
+ * gear's weapon (#1839) and `offHand` one replacing its off-hand item, 0 to empty either hand (#1908), absent keeping
  * the gear's. A main hand that takes both hands empties the off hand. Under the fresh rules the items in its hands are
  * what it fights with, and a sparring partner fights through the bot brain (#1906) at `skill` (absent average).
  */
@@ -27,7 +27,7 @@ export type SandboxPartner = {
 /**
  * `fresh` plays the fight by the fresh fighting rules (#1896); absent keeps the rules the world plays by. `mainHand` and
  * `offHand` are the catalog items the trainee fights the fight with (#1908), in place of the ones it entered with (0 an
- * empty off hand); absent keeps those. Under the fresh rules a fighter fights with what it has equipped, so these pick
+ * empty hand); absent keeps those. Under the fresh rules a fighter fights with what it has equipped, so these pick
  * its weapon and shield (`sandboxFightItems()`). `bot` lets a bot of that skill play the trainee (#1906), so two bots can
  * be watched.
  */
@@ -51,8 +51,8 @@ export type FightSlot = {
 };
 /**
  * `LocalZone.fightView()`: a fighter's own view of the fresh rules (#1896, #1904). `weapon` is the fight weapon its
- * equipped items give by its index among `fightWeapons()`, null for hands that hold none (#1908: empty, or an item
- * without moves; no move begins, and there are no tiers or slots), `shield` whether a shield is carried beside it,
+ * equipped items give by its index among `fightWeapons()`, including fists, or null for an item
+ * without moves. `shield` says whether a shield is carried beside it,
  * `ring` the placed slot whose ring the zone holds, and a charge tier that is the weapon's own blow names no ability.
  */
 export type FightView = {
@@ -185,7 +185,7 @@ export function describeOpponent(opponent: SandboxOpponent, templates: ReadonlyM
 export function describePartner(partner: SandboxPartner, items: ReadonlyMap<number, string> = new Map()): string {
   const name = partner.className.charAt(0).toUpperCase() + partner.className.slice(1);
   const item = (id: number) => items.get(id) ?? `item ${id}`;
-  const main = partner.mainHand ? `holding ${item(partner.mainHand)}` : "";
+  const main = partner.mainHand === undefined ? "" : partner.mainHand ? `holding ${item(partner.mainHand)}` : "unarmed";
   const off = partner.offHand === undefined ? "" : partner.offHand ? `with ${item(partner.offHand)}` : "with nothing in the off hand";
   const held = main || off ? `, ${[main, off].filter(Boolean).join(" ")}` : "";
   const fights = partner.skill ? `, fighting as ${describeSkill(partner.skill)}` : "";

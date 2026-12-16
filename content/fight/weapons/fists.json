@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "note": "Empty main hand only. Each strike sweeps the fist itself, with no extra reach.",
+  "gear": { "kind": "fists", "length_cm": 0, "thickness_cm": 10, "dual": true },
+  "chain": [
+    { "motion": "jab", "strike": { "damage_percent": 45, "cleave": 1 }, "recovery_ms": 240 },
+    { "motion": "cross", "strike": { "damage_percent": 55, "cleave": 1 }, "recovery_ms": 260 },
+    { "motion": "uppercut", "strike": { "damage_percent": 85, "cleave": 1, "reaction": "stagger" }, "recovery_ms": 380, "opens": true }
+  ],
+  "running": { "motion": "cross", "strike": { "damage_percent": 70, "cleave": 1 }, "recovery_ms": 320 },
+  "charged": [
+    { "hold_ms": 400, "motion": "uppercut", "strike": { "damage_percent": 130, "cleave": 1, "reaction": "stagger" }, "recovery_ms": 440, "opens": true }
+  ]
+}
