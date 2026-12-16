@@ -53,7 +53,7 @@ fn milliseconds_round_to_ticks_at_the_pace() {
 #[test]
 fn every_file_compiles_and_an_unknown_key_is_refused() {
     let rules = host::rules();
-    assert_eq!(rules.weapons().count(), 9);
+    assert_eq!(rules.weapons().count(), 10);
     assert_eq!(rules.classes().count(), 3);
     assert_eq!(rules.tuning.feel.pace_percent, 170);
     assert!(rules.kit("sword", "nobody", false).is_err());
