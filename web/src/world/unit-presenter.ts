@@ -111,6 +111,8 @@ export type PresentedUnit = {
 
 /** An imported model to skin this frame, with the clip and time the shared presenter chose. */
 export type ImportedRequest = {
+  /** A local fresh fighter follows the simulation's joints instead of playing layers. */
+  fightLines?: import("./units/fight-rig").FightLines;
   id: string;
   kind: ImportedModelKind;
   entity: EntityRef;

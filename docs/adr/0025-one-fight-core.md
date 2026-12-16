@@ -35,7 +35,7 @@ It was ported from the approved demo's rule core and compared against it: poses 
 | Body pose and hurt volumes | the fighter's skeleton | hurt tracks measured off clips |
 | Where and when a melee blow lands | the weapon line the skeleton sweeps | strike tables, blade traces, `melee.rs` strike resolution, cleave and flank rules |
 | Where a shot leaves | the skeleton's weapon | launch points by projectile kind |
-| What is drawn | the skeleton's capsules and weapon, as the zone has them | art models, clips, item boxes, clip-driven trails |
+| What is drawn | the dressed figure following the simulation joints and weapon line, with capsules for inspection or while loading (Atlas 5.2.i1692-2) | independently timed attack clips, duplicate held items, clip-driven trails |
 | Damage, death, threat, reward credit, combat log | the zone's damage functions, without dice | shared, one implementation |
 | Statuses and their payoffs | the zone's auras | shared |
 | Class bar and cooldowns | the player's resource clock and cooldown list | shared |
@@ -70,7 +70,7 @@ The demo's enemies fight by the same core (Atlas 5.2.i1916). A creature template
 | When it attacks: target, approach, cooldown, the heavy choice | the zone's creature AI (`ai.rs`, the creature swing step), reading the foe's reach, speed, turn, cooldown and heavy share from the data | a second AI: none exists |
 | Where the body is, and that a carry ends at the body it meets | the zone's movement and physics | |
 | What a hit costs, threat, death, rewards, the throw | the zone's damage functions without a miss or a critical, its forced movement | shared |
-| What is drawn | the foe's capsules, club and ring as the zone has them, in the one drawer | the creature's art model, clips and stick figure |
+| What is drawn | the same joint mapping for bandits and brutes, the wolf's capsules, the zone's club and ring | independent creature attack clips and duplicate stick figures |
 
 The adapter ticks a foe's attack in the creature swing step, after the bodies moved, and answers its events; the decision when to begin stays in `combat.rs` beside every other creature's. A foe's state mid-attack is canonical (`FoeState`).
 

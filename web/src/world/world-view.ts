@@ -320,13 +320,9 @@ export class WorldView {
   readonly #hitboxes = new HitboxOverlay();
   readonly #sticks = new StickFigures();
   #stickFigures = false;
-  /**
-   * The zone's fresh fighters (#1904), read once a frame in the unit stage: the only thing that draws a fighter under
-   * the fresh fighting rules, and the one place the page learns who is one (`#fighters.players`). Their art models are
-   * left out by `#unitArt`, the stick figures skip them, and the input stage sends none of the viewer's earlier
-   * fighting commands. The items in their hands are the equipped items' own models (#1910), through the art figures'
-   * loader of the equipment release.
-   */
+  /** The same simulation sample drives the dressed body, carried items and debug view. */
+  readonly #fightPlayers = new Map<number, wasm.FightParts["capsules"]>();
+  readonly #fightFoes = new Map<number, wasm.FightParts["capsules"]>();
   readonly #fighters = new FreshFighters(() => wasm.fightWeapons().weapons, (key) => this.#models.equipment(key));
   /** The imported models the last frame posed (#1839): stick figures draw their carried items. */
   #imported: readonly ImportedRequest[] = [];
@@ -1652,17 +1648,18 @@ export class WorldView {
     }
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
-    // The zone's fresh fighters at this tick (#1904): drawn whole from its skeletons, after the frame's ticks ran.
-    // The creatures that fight on a skeleton (#1916) are drawn by the same drawer from the same read.
-    this.#fighters.update(
-      source.fightSkeletons?.() ?? null, projection.viewerId, Number(projection.tick), this.#seconds, source.foeSkeletons?.() ?? null,
-    );
+    const fighters = source.fightSkeletons?.() ?? null;
+    const foes = source.foeSkeletons?.() ?? null;
+    this.#fightPlayers.clear();
+    this.#fightFoes.clear();
+    for (const fighter of fighters ?? []) this.#fightPlayers.set(fighter.player, fighter.parts.capsules);
+    for (const foe of foes ?? []) this.#fightFoes.set(foe.creature, foe.capsules);
     // Lise's stray and flock (#1019) are farm sheep, not figures: the presenter poses them from the same sample.
     if (!this.#gpuDrawn) { this.#zone?.livestock.update(units.livestock(this.#seconds, animate)); }
     frame.effectNodes = presented.effectNodes;
     this.#zone?.fortress?.place(presented.platforms);
     if (!this.#gpuDrawn) { this.#kitEffects.update(presented.effects); }
-    const viewerModel = presented.imported.find((unit) => unit.entity.kind === "player" && unit.entity.id === projection.viewerId);
+    const viewerModel = this.#fightPlayers.has(projection.viewerId) ? undefined : presented.imported.find((unit) => unit.entity.kind === "player" && unit.entity.id === projection.viewerId);
     this.#viewerClip = viewerModel?.clip ?? null;
     this.#viewerAnimation = viewerModel ? { upper: [viewerModel.clip, viewerModel.time], lower: viewerModel.lower, layers: viewerModel.layers } : null;
     const projected: ProjectedUnit[] = [];
@@ -1697,6 +1694,8 @@ export class WorldView {
     } else {
       this.#drawUnits(frame, units, presented);
     }
+    this.#fighters.update(fighters, projection.viewerId, Number(projection.tick), this.#seconds, foes,
+      this.#stickFigures || this.#gpuDrawn ? null : this.#models.fitted);
     profilePhase("units");
     if (!self) {
       throw new Error("The projection is missing the viewer's own unit.");
@@ -1704,18 +1703,21 @@ export class WorldView {
     frame.self = self;
   }
 
-  /**
-   * The art models to pose this frame: every presented one but a fresh fighter's (#1904). This is the one place a
-   * fighter under the fresh fighting rules loses its art: without its model there is no clip, no socketed weapon, no
-   * carried item for the stick figures to box and no clip-driven effect origin, so only `FreshFighters` shows it. A
-   * creature that fights on a skeleton (#1916) loses its art the same way.
-   */
+  /** Keep each humanoid's identity and wardrobe. FreshFighters alone carries its items.
+   * Non-humanoid foes retain their own skeleton view until their rigs are supported. */
   #unitArt(imported: readonly ImportedRequest[]): readonly ImportedRequest[] {
-    const fresh = this.#fighters.players;
-    const foes = this.#fighters.creatures;
-    if (fresh.size === 0 && foes.size === 0) { return imported; }
-    return imported.filter((unit) => !(unit.entity.kind === "player" && fresh.has(unit.entity.id))
-      && !(unit.entity.kind === "creature" && foes.has(unit.entity.id)));
+    if (!this.#fightPlayers.size && !this.#fightFoes.size) return imported;
+    const result: ImportedRequest[] = [];
+    for (const unit of imported) {
+      const { kind, id } = unit.entity;
+      const lines = kind === "player" ? this.#fightPlayers.get(id) : kind === "creature" ? this.#fightFoes.get(id) : undefined;
+      if (!lines) {
+        result.push(unit);
+      } else if (!this.#stickFigures && unit.kind === "Ranger" && lines.length === 10) {
+        result.push({ ...unit, fightLines: lines, loadout: null, channel: null, layers: [], placements: [], clip: "", time: 0 });
+      }
+    }
+    return result;
   }
 
   /** The three.js figures, impact sprites and raid smoke of the presented units (the WebGL 2 client's; #1382). */
@@ -2454,7 +2456,7 @@ export class WorldView {
       viewerAnimation: () => structuredClone(this.#viewerAnimation),
       /**
        * The fresh fighters (#1904): the players the zone's skeletons draw, what the last frame drew of them, those of
-       * them an art model still stands for (none), and the item models in their hands with the factor each was fitted
+       * them with a fitted character model, and the item models in their hands with the factor each was fitted
        * to its weapon line by (#1910).
        */
       freshFighters: () => {

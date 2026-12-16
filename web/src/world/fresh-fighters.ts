@@ -6,9 +6,9 @@ import { Batch, COLOURS } from "./stick-figures";
 import type { EquipmentModel, EquipmentSource } from "./units/equipment-models";
 
 /**
- * The one drawer of a fighter under the fresh fighting rules (#1904, Atlas 5.2.i1896): everything it shows of a fighter
+ * The weapon, sweep and debug drawer under the fresh fighting rules (#1904, Atlas 5.2.i1896): everything it shows of a fighter
  * is the zone's own skeleton of this tick (`LocalZone.fightSkeletons`), the same capsules the zone is struck on and the
- * same weapon line it strikes with. The body is its ten capsules as solid rounded limbs, and a cut leaves a ribbon
+ * same weapon line it strikes with. The debug body uses the ten capsules as solid limbs, and a cut leaves a ribbon
  * between the lines the zone swept, fading in a fraction of a second. Hands that hold no fight weapon (#1908: empty,
  * or an item without moves) are drawn empty.
  *
@@ -20,16 +20,14 @@ import type { EquipmentModel, EquipmentSource } from "./units/equipment-models";
  * the plain shape it was before: a rod on its line (a blade with its guard, an axe or a mace with its head, a wand
  * with its tip, a bow as its stave) and the shield its disc.
  *
- * Nothing here is timed, posed or placed by the page: no art model, clip, socket or item stands beside it (the world
- * view leaves those out for a fresh fighter, and the stick figures skip it), so the body, the weapon and the cut's
- * path cannot disagree. The look is the approved stick-figure demo's. The skeleton gives a weapon a line and no turn
+ * A fitted character uses these same endpoints through FightRig. Draw the capsules only in the debug view
+ * or while a compatible figure is unavailable. The skeleton gives a weapon a line and no turn
  * about it, so that one turn is the drawer's: a model's edge or head faces the way the zone's own swept lines say the
  * weapon cuts, and keeps that between cuts.
  *
  * The creatures that fight on a skeleton (#1916, `FoeSkeleton`) are drawn here too and from nothing else: a bandit's
  * and a brute's ten capsules with its club on the zone's line, a wolf's eight, the ribbon of a club's cut and a heavy
- * blow's ring on the ground filling as the blow winds up, in the approved demo's colours. The world view leaves their
- * art models out as it does a fresh fighter's ({@link FreshFighters.creatures}).
+ * blow's ring on the ground filling as the blow winds up, in the approved demo's colours. Wolves retain the capsule view.
  */
 const CAPACITY = { rods: 512, balls: 1_024, discs: 64, quads: 480 };
 /** How long a piece of a cut's ribbon stays, in seconds, and how bright it starts. */
@@ -58,9 +56,8 @@ const RING_COLOUR = "#e2604a";
 const RING_LIFT = 0.06;
 /** A club's radius on a body of the reference height, as the demo draws it. */
 const CLUB_RADIUS = 0.05;
-/** A humanoid's torso radius is this share of its height (`sim_fight::figure`), which gives a foe's size. */
-const TORSO_SHARE = 0.095;
-const REFERENCE_HEIGHT = 1.8;
+/** Length of the hip-to-chest line on the reference humanoid (sim_fight::figure). */
+const REFERENCE_SPINE = 0.29 * 1.8;
 /** A mace head's radius, in metres: about the thickness its blows strike with. */
 const MACE_HEAD = 0.085;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -200,7 +197,7 @@ export class FreshFighters {
    */
   update(
     fighters: readonly FightSkeleton[] | null, viewer: number, tick: number, seconds: number,
-    foes: readonly FoeSkeleton[] | null = null,
+    foes: readonly FoeSkeleton[] | null = null, fitted: ReadonlySet<FoeSkeleton["capsules"]> | null = null,
   ): void {
     for (const batch of this.#batches) batch.count = 0;
     this.#players.clear();
@@ -211,13 +208,13 @@ export class FreshFighters {
     for (const fighter of fighters ?? []) {
       this.#players.add(fighter.player);
       const weapon = fighter.weapon === null ? undefined : this.#weapons()[fighter.weapon];
-      this.#body(fighter, tick, fighter.player === viewer ? COLOURS.viewer : COLOURS.player, weapon);
+      this.#body(fighter, tick, fighter.player === viewer ? COLOURS.viewer : COLOURS.player, weapon, !fitted?.has(fighter.parts.capsules));
       const { player, swept, sweptLines } = fighter;
       this.#sweep(this.#kept, player, fighter.weapon, swept, sweptLines, tick, seconds, RIBBON_TINTS[weapon?.name ?? ""] ?? WHITE);
     }
     for (const foe of foes ?? []) {
       this.#creatures.add(foe.creature);
-      this.#foe(foe);
+      this.#foe(foe, !fitted?.has(foe.capsules));
       this.#sweep(this.#foeKept, foe.creature, null, foe.swept, 1, tick, seconds, FOE_RIBBON);
     }
     for (const player of this.#kept.keys()) {
@@ -252,15 +249,13 @@ export class FreshFighters {
    * One foe as the zone has it (#1916): its capsules in its colour, a humanoid's club on the zone's line (as thick as
    * the demo draws it on a body of its size) and a heavy blow's ring.
    */
-  #foe(foe: FoeSkeleton): void {
+  #foe(foe: FoeSkeleton, showBones: boolean): void {
     const colour = FOE_COLOURS[foe.foe] ?? COLOURS.creature;
     const capsules = foe.capsules as readonly number[][];
-    for (const [ax, ay, az, bx, by, bz, radius] of capsules) {
-      this.#capsule(this.#a.set(ax!, ay!, az!), this.#b.set(bx!, by!, bz!), radius!, colour);
-    }
+    if (showBones) this.#bones(capsules, colour);
     if (foe.weapon) {
-      const torso = capsules[1]?.[6] ?? TORSO_SHARE * REFERENCE_HEIGHT;
-      const size = torso / (TORSO_SHARE * REFERENCE_HEIGHT);
+      const [x, y, z, endX, endY, endZ] = foe.capsules[1]!;
+      const size = Math.hypot(endX - x, endY - y, endZ - z) / REFERENCE_SPINE;
       const [base, tip] = foe.weapon;
       this.#capsule(this.#a.set(base[0]!, base[1]!, base[2]!), this.#b.set(tip[0]!, tip[1]!, tip[2]!), CLUB_RADIUS * size, WOOD);
     }
@@ -289,11 +284,15 @@ export class FreshFighters {
     ring.fill.scale.setScalar(Math.max(0.01, fill));
   }
 
-  #body(fighter: FightSkeleton, tick: number, colour: THREE.Color, weapon: FightWeapon | undefined): void {
-    const { player, parts, shieldModel } = fighter;
-    for (const [ax, ay, az, bx, by, bz, radius] of parts.capsules as readonly number[][]) {
+  #bones(capsules: readonly number[][], colour: THREE.Color): void {
+    for (const [ax, ay, az, bx, by, bz, radius] of capsules) {
       this.#capsule(this.#a.set(ax!, ay!, az!), this.#b.set(bx!, by!, bz!), radius!, colour);
     }
+  }
+
+  #body(fighter: FightSkeleton, tick: number, colour: THREE.Color, weapon: FightWeapon | undefined, showBones: boolean): void {
+    const { player, parts, shieldModel } = fighter;
+    if (showBones) this.#bones(parts.capsules, colour);
     const kind = weapon?.kind ?? "blade";
     const bow = kind === "bow";
     // Hands without a fight weapon have no weapon line: nothing is drawn in them. A bow is held in the off hand.

@@ -1,3 +1,4 @@
+import { FightRig, type FightLines } from "./fight-rig";
 import * as THREE from "three";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -112,6 +113,7 @@ function headwearItems(headwear: Headwear): readonly { key: string; socket: stri
  * look (`headwear` and `hair` null) keep the bundle's default: the hood up, no hair.
  */
 type Dress = {
+  fight?: boolean;
   loadout: Loadout; headwear: Headwear | null; hair: Hair | null; face: FaceChoice | null; resident: string | null;
   /** The Ranger figure a resident is drawn on (`imported::Figure`, #493). */
   figure: string | null;
@@ -361,7 +363,14 @@ export function carryStandIns(model: THREE.Object3D, descriptor: unknown,
   }
 }
 
+// These static masks affect only fingers. No imported attack or locomotion track moves a combat joint.
+const CLOSED_HANDS: readonly ClipLayer[] = [
+  { clip: "Grip_Weapon_R", mask: "fingers_r", weight: 1, time: 0 },
+  { clip: "Grip_Weapon_L", mask: "fingers_l", weight: 1, time: 0 },
+];
+
 type Instance = {
+  fight: FightRig | null;
   kind: QuaterniusKind;
   dress: string;
   root: THREE.Group;
@@ -2581,6 +2590,8 @@ export class QuaterniusUnits {
   /** The monsters' coarser levels of detail (#1704) by `kind/variant`. */
   readonly #levels = new Map<string, Asset | "loading" | "failed">();
   readonly #instances = new Map<string, Instance>();
+  /** Only suppress the capsule drawing once a compatible model actually took this sample. */
+  readonly fitted = new Set<FightLines>();
   /**
    * Materials of dropped units, disposed two updates later (#855): a changed look's new figure draws with the same
    * shaders, and while the old materials still hold them three reuses their linked programs instead of deleting and
@@ -2841,6 +2852,7 @@ export class QuaterniusUnits {
     const started = performance.now();
     let created = 0;
     this.#deferred = 0;
+    this.fitted.clear();
     this.#updates += 1;
     this.#disposeRetired(this.#updates - 2);
     const seen = new Set<string>();
@@ -2881,7 +2893,8 @@ export class QuaterniusUnits {
       // A resident dressed from the library never waits for the Ranger figures' presets.
       if (unit.kind === "Ranger" && unit.resident && !garments && !this.#residentsLoaded) { continue; }
       const dress: Dress = {
-        loadout: unit.loadout, headwear: own ? viewer.headwear : null, hair: look?.hair ?? null,
+        ...(unit.fightLines ? { fight: true } : {}),
+        loadout: unit.fightLines ? null : unit.loadout, headwear: own ? viewer.headwear : null, hair: look?.hair ?? null,
         face: look?.face ?? null, physique: look?.physique ?? null, detail: look?.detail ?? null, resident: garments ? unit.resident : resident,
         figure: garments ? (sex === "female" ? figureKeys().bodyFemale : figureKeys().bodyMale) : resident !== null ? unit.figure : playerFigure,
         outfit: garments ? null : outfit, garments,
@@ -2995,6 +3008,7 @@ export class QuaterniusUnits {
     root.add(model);
     const instance: Instance = {
       kind: unit.kind, dress: dressKey(dress), root, posable,
+      fight: dress.fight ? FightRig.bind(model, held?.sockets) : null,
       clip: "", time: 0, layers: [], materials, tint: undefined, head: model.getObjectByName("Head") ?? null, chains: ChainSway.of(model), entity: unit.entity, merged,
       held, joints: held?.joints ?? new Map(), grip: offhandArmOf(model, held), book: bookArmOf(model, held), spine: model.getObjectByName(equipmentOf().upperBodyRoot) ?? null, posed: null, lods,
     };
@@ -3025,6 +3039,16 @@ export class QuaterniusUnits {
     // Animals fit their own rest bounds.
     const fit = instance.kind === "Ranger" ? figureScale(unit.heightMetres) : unit.heightMetres / (posable.bounds ?? asset).height;
     root.scale.setScalar(fit * (posable.scale ?? 1));
+    if (unit.fightLines) {
+      root.visible = instance.fight !== null;
+      if (instance.fight) {
+        if (!instance.posed || posable.standIn) posable.pose(CLOSED_HANDS);
+        instance.posed = unit;
+        instance.fight.pose(unit.fightLines);
+        this.fitted.add(unit.fightLines);
+      }
+      return;
+    }
     // A unit asking the pose it has keeps it (#1089): its joints and held items stay as they are, in the model's frame.
     if (instance.posed && !posable.standIn && samePose(instance.posed, unit)) { return; }
     instance.posed = unit;

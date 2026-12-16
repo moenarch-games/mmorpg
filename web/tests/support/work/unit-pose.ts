@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cuttingFighter } from "./fresh-fighters";
 import { carryStandIns, mixerPosable, QuaterniusUnits } from "../../../src/world/units/quaternius-units";
 import { PLACE, type HeldPlacement, type ImportedRequest } from "../../../src/world/unit-presenter";
 
@@ -8,8 +9,12 @@ import { PLACE, type HeldPlacement, type ImportedRequest } from "../../../src/wo
 
 /** The stand-in figure's joints, child after parent: a spine and two arms on the humanoid rig's names. */
 export const JOINTS: readonly [string, string | null][] = [
-  ["pelvis", null], ["spine_01", "pelvis"], ["upperarm_r", "spine_01"], ["lowerarm_r", "upperarm_r"], ["hand_r", "lowerarm_r"],
-  ["upperarm_l", "spine_01"], ["hand_l", "upperarm_l"],
+  ["pelvis", null], ["spine_01", "pelvis"], ["spine_02", "spine_01"], ["spine_03", "spine_02"],
+  ["upperarm_r", "spine_03"], ["lowerarm_r", "upperarm_r"], ["hand_r", "lowerarm_r"],
+  ["upperarm_l", "spine_03"], ["lowerarm_l", "upperarm_l"], ["hand_l", "lowerarm_l"],
+  ["neck_01", "spine_03"], ["Head", "neck_01"],
+  ["thigh_l", "pelvis"], ["calf_l", "thigh_l"], ["foot_l", "calf_l"],
+  ["thigh_r", "pelvis"], ["calf_r", "thigh_r"], ["foot_r", "calf_r"],
 ];
 
 /** Its sockets, as a `humanoid-sockets` descriptor: hands, the right hip, the back and its quiver (which hangs). */
@@ -138,8 +143,13 @@ function countingLookups<T>(counts: { lookups: number }, measure: () => T): T {
 export function unitPoseFrames(still: number, moving: number, frames: number) {
   const units = standInUnits();
   const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
-  const frame = (number: number) => units.update(
-    Array.from({ length: still + moving }, (_, index) => request(index, index < still, number)), viewer);
+  // Exercise an equally large group of retargeted fighters alongside the moving clip users.
+  const fighters = Array.from({ length: moving }, (_, index) => ({
+    ...request(still + moving + index, true, 0), fightLines: cuttingFighter(index, 1).parts.capsules,
+  }));
+  const frame = (number: number) => units.update([
+    ...Array.from({ length: still + moving }, (_, index) => request(index, index < still, number)), ...fighters,
+  ], viewer);
   frame(0);
   frame(1);
   const counts = { lookups: 0, matrices: 0, poses: 0 };

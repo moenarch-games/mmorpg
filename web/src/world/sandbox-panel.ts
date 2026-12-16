@@ -141,7 +141,7 @@ export class SandboxPanel {
       node("p", { className: "sandbox-legend" },
         "Stick figures: solid capsules are the zone's hurt volumes; the gold rod is the zone's strike trace. ",
         "Grey boxes are only the bounds of the items the full model carries, where it carries them: not hit geometry. ",
-        "A fighter under the new rules is always drawn as the zone's own skeleton, its weapon on the line it strikes with."),
+        "Under the new rules the same joints drive the dressed character and the stick figure. The weapon follows its strike line."),
       label("Hit marks", this.#hits),
       label("New fighting rules", this.#fresh),
       // A fighter fights with what it has equipped (#1908): the picker equips catalog items for the fight.
@@ -239,6 +239,7 @@ export class SandboxPanel {
     // The first fight of a visit plays by the fresh rules; the box turns them off.
     if (!this.#freshOffered) {
       this.#freshOffered = true;
+      this.#sticks.checked = !offerFresh && !state.fight.fresh;
       if (offerFresh && !state.fight.fresh) {
         host.setFight({ ...state.fight, fresh: true });
         state = host.state();

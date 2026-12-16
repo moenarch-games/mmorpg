@@ -78,3 +78,16 @@ a weapon family or a class:
 The mace, the one-hand dagger and the shieldless bash (Atlas `5.2.i1908-2`) came from the approved
 demo, as every weapon here did; the mace's and the dagger's numbers are first tuning from its bot
 fights.
+
+### Inspecting the character pose
+
+In the WebGL combat sandbox, use **Stick figures** to compare the dressed humanoid
+and its hurt volumes. Both modes use the current simulation sample, including when
+stepping a recording. The wolf still uses the capsule view.
+
+[The rig adapter](../../web/src/world/units/fight-rig.ts) resolves each dressed
+model's bind joints once. It reads the endpoints of the ten humanoid segments,
+in `sim_fight::figure::BONE_PARTS` order, and offsets each wrist by its grip socket.
+Only the fingers use static grip poses. The existing drawer keeps the weapon on
+the simulation line. For a different rig, map its joint names and palm sockets
+and check both hands with [the rig test](../../web/tests/fight-rig.test.ts).
