@@ -32,13 +32,21 @@ const ITEM_MIN_HALF = 0.01;
 
 /** Unit geometry shaded by a fixed light from above (multiplied with each instance's colour), so shapes read without scene lights. */
 function shaded(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const paint = geometry.getAttribute("color");
   const normals = geometry.getAttribute("normal");
   const light = new THREE.Vector3(0.35, 1, 0.25).normalize();
   const colours = new Float32Array(normals.count * 3);
   const normal = new THREE.Vector3();
   for (let i = 0; i < normals.count; i += 1) {
     normal.fromBufferAttribute(normals, i);
-    colours.fill(0.45 + 0.55 * Math.max(0, normal.dot(light)), i * 3, i * 3 + 3);
+    const shade = 0.45 + 0.55 * Math.max(0, normal.dot(light));
+    if (paint) {
+      colours[i * 3] = paint.getX(i) * shade;
+      colours[i * 3 + 1] = paint.getY(i) * shade;
+      colours[i * 3 + 2] = paint.getZ(i) * shade;
+    } else {
+      colours.fill(shade, i * 3, i * 3 + 3);
+    }
   }
   geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
   return geometry;

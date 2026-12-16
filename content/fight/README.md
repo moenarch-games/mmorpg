@@ -78,3 +78,17 @@ a weapon family or a class:
 The mace, the one-hand dagger and the shieldless bash (Atlas `5.2.i1908-2`) came from the approved
 demo, as every weapon here did; the mace's and the dagger's numbers are first tuning from its bot
 fights.
+
+### Inspecting the fit in the WebGL sandbox
+
+Enable **New fighting rules**. **Stick figures** shows the actual hurt capsules.
+Clear it to see the same pose wearing a procedural training suit. Pause a recording
+and toggle between the two views to compare the grip, stance and sweep at one tick.
+The suit is a visual aid shared by players, bandits and brutes. It does not represent
+equipped armour. Wolves retain their own eight capsules.
+
+[The suit profiles](../../web/src/world/fight-armour.ts) follow the humanoid bone
+order in `sim-fight`. Each ring uses a fraction of the bone span and multiples of
+the capsule radius. Edit the profiles for a different silhouette. Shoulder and hip
+directions come from the same sample as the limb endpoints. The existing equipped
+item models keep their own grips and the simulation's weapon lines in both views.

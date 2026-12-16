@@ -1654,6 +1654,7 @@ export class WorldView {
     frame.presented = presented;
     // The zone's fresh fighters at this tick (#1904): drawn whole from its skeletons, after the frame's ticks ran.
     // The creatures that fight on a skeleton (#1916) are drawn by the same drawer from the same read.
+    this.#fighters.armoured = !this.#stickFigures;
     this.#fighters.update(
       source.fightSkeletons?.() ?? null, projection.viewerId, Number(projection.tick), this.#seconds, source.foeSkeletons?.() ?? null,
     );

@@ -2,13 +2,14 @@ import * as THREE from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { FightSkeleton, FightWeapon, FoeSkeleton } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { litMaterial } from "./lighting";
+import { FightArmour } from "./fight-armour";
 import { Batch, COLOURS } from "./stick-figures";
 import type { EquipmentModel, EquipmentSource } from "./units/equipment-models";
 
 /**
  * The one drawer of a fighter under the fresh fighting rules (#1904, Atlas 5.2.i1896): everything it shows of a fighter
  * is the zone's own skeleton of this tick (`LocalZone.fightSkeletons`), the same capsules the zone is struck on and the
- * same weapon line it strikes with. The body is its ten capsules as solid rounded limbs, and a cut leaves a ribbon
+ * same weapon line it strikes with. The body uses ten capsules as solid limbs or as frames for fitted armour, and a cut leaves a ribbon
  * between the lines the zone swept, fading in a fraction of a second. Hands that hold no fight weapon (#1908: empty,
  * or an item without moves) are drawn empty.
  *
@@ -103,6 +104,9 @@ export class FreshFighters {
   readonly #rods = new Batch(new THREE.CylinderGeometry(1, 1, 1, 16, 1, true), CAPACITY.rods);
   readonly #balls = new Batch(new THREE.SphereGeometry(1, 16, 8), CAPACITY.balls);
   readonly #discs = new Batch(new THREE.CylinderGeometry(1, 1, 1, 22), CAPACITY.discs);
+  /** With Stick figures off, fit a suit over each humanoid skeleton. */
+  armoured = false;
+  #armour: FightArmour | null = null;
   readonly #batches = [this.#rods, this.#balls, this.#discs];
   readonly #ribbon: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   readonly #quads: Quad[] = [];
@@ -255,8 +259,10 @@ export class FreshFighters {
   #foe(foe: FoeSkeleton): void {
     const colour = FOE_COLOURS[foe.foe] ?? COLOURS.creature;
     const capsules = foe.capsules as readonly number[][];
-    for (const [ax, ay, az, bx, by, bz, radius] of capsules) {
-      this.#capsule(this.#a.set(ax!, ay!, az!), this.#b.set(bx!, by!, bz!), radius!, colour);
+    if (this.armoured && capsules.length === 10) {
+      this.#suit().draw(capsules, "foe");
+    } else {
+      this.#bones(capsules, colour);
     }
     if (foe.weapon) {
       const torso = capsules[1]?.[6] ?? TORSO_SHARE * REFERENCE_HEIGHT;
@@ -289,10 +295,30 @@ export class FreshFighters {
     ring.fill.scale.setScalar(Math.max(0.01, fill));
   }
 
+  #suit(): FightArmour {
+    if (!this.#armour) {
+      this.#armour = new FightArmour();
+      for (const batch of this.#armour.batches) {
+        this.#batches.push(batch);
+        this.root.add(batch.mesh);
+      }
+    }
+    return this.#armour;
+  }
+
+  #bones(capsules: readonly number[][], colour: THREE.Color): void {
+    for (const [ax, ay, az, bx, by, bz, radius] of capsules) {
+      this.#capsule(this.#a.set(ax!, ay!, az!), this.#b.set(bx!, by!, bz!), radius!, colour);
+    }
+  }
+
   #body(fighter: FightSkeleton, tick: number, colour: THREE.Color, weapon: FightWeapon | undefined): void {
     const { player, parts, shieldModel } = fighter;
-    for (const [ax, ay, az, bx, by, bz, radius] of parts.capsules as readonly number[][]) {
-      this.#capsule(this.#a.set(ax!, ay!, az!), this.#b.set(bx!, by!, bz!), radius!, colour);
+    const bones = parts.capsules as readonly number[][];
+    if (this.armoured) {
+      this.#suit().draw(bones, colour === COLOURS.viewer ? "viewer" : "partner");
+    } else {
+      this.#bones(bones, colour);
     }
     const kind = weapon?.kind ?? "blade";
     const bow = kind === "bow";
