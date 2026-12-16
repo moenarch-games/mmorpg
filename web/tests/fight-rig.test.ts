@@ -23,6 +23,13 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
       delete node.skin;
     }
     const model = (await new GLTFLoader().parseAsync(JSON.stringify({ nodes, scenes, scene, asset }), "")).scene;
+    const fromRest = (name: string) => {
+      const joint = model.getObjectByName(name)!;
+      const inverse = joint.getWorldQuaternion(new THREE.Quaternion()).invert();
+      return () => joint.getWorldQuaternion(new THREE.Quaternion()).multiply(inverse);
+    };
+    const hips = fromRest("pelvis"), lower = fromRest("spine_01"), middle = fromRest("spine_02");
+    const chest = fromRest("spine_03"), head = fromRest("Head"), foot = fromRest("foot_r");
     const descriptor = JSON.parse(readFileSync(file("humanoid-sockets.json"), "utf8"));
     carryStandIns(model, descriptor, []);
     const units = new QuaterniusUnits(() => "Idle", [["Ranger", {
@@ -32,7 +39,8 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
     try {
       zone.tick();
       zone.submit(zone.scenarioPlayer!, 100, encodeCommand({ kind: "fight", input: "basic", yaw: 32768, pitch: 0 }));
-      let cut = false;
+      let cut = false, woundUp = false;
+      const planted = new THREE.Quaternion();
       for (let tick = 0; tick < 24; tick += 1) {
         zone.tick();
         const { parts, swept } = zone.fightSkeletons()!.fighters[0]!;
@@ -40,6 +48,16 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
         const unit = { ...request(1, false, 1), channel: null, fightLines: parts.capsules };
         units.update([unit], viewer);
         expect(units.fitted.has(parts.capsules)).toBe(true);
+        if (!tick) planted.copy(foot());
+        expect(foot().angleTo(planted)).toBeLessThan(1e-5);
+        const base = hips();
+        if (base.angleTo(chest()) > 0.65) {
+          woundUp = true;
+          expect(base.angleTo(lower())).toBeGreaterThan(0);
+          expect(base.angleTo(lower())).toBeLessThan(base.angleTo(middle()));
+          expect(base.angleTo(middle())).toBeLessThan(base.angleTo(chest()));
+          expect(base.angleTo(head())).toBeLessThan(base.angleTo(chest()));
+        }
         for (const [hand, at] of [["hand_r", parts.hand], ["hand_l", parts.off]] as const) {
           const socket = descriptor.sockets.find((entry: { id: string }) => entry.id === hand + ".weapon");
           const grip = model.getObjectByName(hand)!.localToWorld(new THREE.Vector3().fromArray(socket.translation));
@@ -56,6 +74,7 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
         units.update([{ ...unit, fightLines: wider }], viewer);
         expect(snapshot()).toEqual(before);
       }
+      expect(woundUp).toBe(true);
       expect(cut).toBe(true);
     } finally {
       zone.free();

@@ -9,9 +9,10 @@ import { PLACE, type HeldPlacement, type ImportedRequest } from "../../../src/wo
 
 /** The stand-in figure's joints, child after parent: a spine and two arms on the humanoid rig's names. */
 export const JOINTS: readonly [string, string | null][] = [
-  ["pelvis", null], ["spine_01", "pelvis"], ["upperarm_r", "spine_01"], ["lowerarm_r", "upperarm_r"], ["hand_r", "lowerarm_r"],
-  ["upperarm_l", "spine_01"], ["lowerarm_l", "upperarm_l"], ["hand_l", "lowerarm_l"],
-  ["neck_01", "spine_01"], ["Head", "neck_01"],
+  ["pelvis", null], ["spine_01", "pelvis"], ["spine_02", "spine_01"], ["spine_03", "spine_02"],
+  ["upperarm_r", "spine_03"], ["lowerarm_r", "upperarm_r"], ["hand_r", "lowerarm_r"],
+  ["upperarm_l", "spine_03"], ["lowerarm_l", "upperarm_l"], ["hand_l", "lowerarm_l"],
+  ["neck_01", "spine_03"], ["Head", "neck_01"],
   ["thigh_l", "pelvis"], ["calf_l", "thigh_l"], ["foot_l", "calf_l"],
   ["thigh_r", "pelvis"], ["calf_r", "thigh_r"], ["foot_r", "calf_r"],
 ];
