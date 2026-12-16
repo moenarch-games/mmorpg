@@ -403,9 +403,6 @@ describe("the demo's enemies on their skeletons (#1916)", () => {
       // The club is held in the hand: its line starts at the end of the main forearm.
       expect(apart(first.weapon![0], first.capsules[3]!.slice(3, 6))).toBeLessThan(1e-3);
       const drawer = new FreshFighters(() => wasm.fightWeapons().weapons);
-      drawer.armoured = true;
-      drawer.update([], player, 1, 0, [first]);
-      expect(drawer.drawn.instances).toBe(10 + 3); // Ten plates and the club.
       let ringed = false;
       let cut = false;
       for (let tick = 2; tick < 1_200 && !(ringed && cut); tick += 1) {

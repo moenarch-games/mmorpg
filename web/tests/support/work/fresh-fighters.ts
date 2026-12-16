@@ -68,7 +68,6 @@ export function cuttingFighter(index: number, tick: number, modelled = false): F
 export function freshFighterFrames(fighters: number, frames: number) {
   const drawer = new FreshFighters(() => WEAPONS);
   const modelled = new FreshFighters(() => WEAPONS, null, [[DAGGER, standIn(0.4)], [SHIELD, standIn(0.3)]]);
-  modelled.armoured = true;
   const largest = { instances: 0, ribbon: 0, repeated: 0, models: 0, built: 0 };
   for (let tick = 1; tick <= frames; tick += 1) {
     const skeletons = Array.from({ length: fighters }, (_, index) => cuttingFighter(index, tick));
@@ -80,7 +79,6 @@ export function freshFighterFrames(fighters: number, frames: number) {
     largest.repeated = Math.max(largest.repeated, drawer.drawn.ribbon - ribbon);
     for (let frame = 0; frame < 2; frame += 1) {
       modelled.update(Array.from({ length: fighters }, (_, index) => cuttingFighter(index, tick, true)), 1, tick, tick / 60);
-      largest.instances = Math.max(largest.instances, modelled.drawn.instances);
       largest.models = Math.max(largest.models, modelled.models.placed);
       if (tick > 1 || frame > 0) { largest.built = Math.max(largest.built, modelled.models.built); }
     }

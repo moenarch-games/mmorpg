@@ -141,7 +141,7 @@ export class SandboxPanel {
       node("p", { className: "sandbox-legend" },
         "Stick figures: solid capsules are the zone's hurt volumes; the gold rod is the zone's strike trace. ",
         "Grey boxes are only the bounds of the items the full model carries, where it carries them: not hit geometry. ",
-        "Under the new rules, turn off Stick figures to see armour fitted to the same humanoid skeleton. The weapon stays on its strike line."),
+        "A fighter under the new rules is always drawn as the zone's own skeleton, its weapon on the line it strikes with."),
       label("Hit marks", this.#hits),
       label("New fighting rules", this.#fresh),
       // A fighter fights with what it has equipped (#1908): the picker equips catalog items for the fight.

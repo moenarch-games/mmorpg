@@ -60,14 +60,6 @@ describe("a fresh fighter holds the equipped item's own model (#1910)", () => {
         const slots = ["weapon", ...(parts.weapon2 ? ["weapon2"] : []), ...(parts.shield ? ["shield"] : [])];
         expect(drawer.held.map((each) => each.slot)).toEqual(slots);
         expect(drawer.models).toEqual({ placed: slots.length, built: slots.length });
-        const gripBefore = holder(drawer, player, "weapon").matrix.clone();
-        drawer.armoured = true;
-        drawer.update([fighter], player, 1, 0);
-        expect(drawer.drawn).toEqual({ instances: 10, ribbon: 0 });
-        // Reprojecting the edge about the same weapon axis can round at floating-point precision.
-        const after = holder(drawer, player, "weapon").matrix.elements;
-        expect(Math.max(...after.map((value, i) => Math.abs(value - gripBefore.elements[i]!)))).toBeLessThan(1e-10);
-        expect(drawer.models.built).toBe(0);
         const model = models.get(fighter.weaponModel!)!;
         for (const [slot, line, grip] of [
           ["weapon", parts.weapon!, kind === "bow" ? parts.off : parts.hand],
