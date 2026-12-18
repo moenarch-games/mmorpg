@@ -63,12 +63,33 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       };
       const before = health();
       expect(zone.fightSkeletons()!.foes[0]!.foe).toBe("wolf");
-      ticks(zone, 50);
+      const clips = new Set<string>();
+      let attempts = 0;
+      for (let tick = 0; tick < 50; tick++) {
+        zone.tick();
+        const wolf = zone.fightSkeletons()!.foes[0]!;
+        clips.add(wolf.pose!.clip);
+        if (!wolf.bite) continue;
+        attempts++;
+        expect(wolf.pose!.clip).toBe("Attack_A");
+        const jaw = wolf.bite;
+        expect(apart(jaw, jaw.slice(3))).toBeLessThan(0.12);
+        expect(jaw[6]).toBeLessThan(wolf.capsules[1]![6]);
+        expect(jaw[2]).toBeGreaterThan(wolf.capsules[1]![5]);
+      }
+      expect(attempts).toBeGreaterThan(0);
+      expect(health().player).toBeLessThan(before.player);
       fight("basic");
       let cuts = 0, cutting = false;
       for (let tick = 0; tick < 180; tick++) {
         zone.tick();
-        const { parts, swept } = fighterOf(zone, player);
+        const sample = zone.fightSkeletons()!;
+        const wolf = sample.foes[0]!;
+        clips.add(wolf.pose!.clip);
+        expect(wolf.bite).toBeUndefined();
+        expect(wolf.pose!.feet[2]).toBeLessThanOrEqual(9);
+        const { parts, swept, sweepRadius } = sample.fighters[0]!;
+        if (swept.length) expect(sweepRadius).toBeGreaterThan(0);
         if (swept.length && !cutting) cuts++;
         cutting = swept.length > 0;
         if (cutting) {
@@ -79,6 +100,17 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       expect(cuts).toBe(3);
       expect(health().wolf).toBeLessThan(before.wolf);
       expect(health().player).toBeLessThan(before.player);
+      expect(clips).toEqual(new Set(["Idle", "Run", "Attack_A", "Hit"]));
+      ticks(zone, 25);
+      expect(zone.fightSkeletons()!.foes[0]!.pose!.clip).toBe("Death");
+      const replay = new wasm.SandboxReplay(host.recording()!);
+      try {
+        expect(replay.seek(replay.endTick, 300)).toBe(true);
+        expect(replay.mismatch()).toBeUndefined();
+        expect(replay.fightSkeletons()!.foes).toEqual(zone.fightSkeletons()!.foes);
+      } finally {
+        replay.free();
+      }
       host.setFight(withKit(duel, items.kits.find(k => k.weapon === "wand")!));
       zone.tick();
       fight("basic");
@@ -416,6 +448,8 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
   test("a fresh-fighter frame draws linearly in its fighters and keeps a bounded ribbon (fresh-fighter-frame)", () => {
     for (const fighters of [1, 8, 32]) {
       const work = freshFighterFrames(fighters, 24);
+      expect(work.vertices).toBeGreaterThan(0);
+      expect(work.vertices).toBeLessThanOrEqual(60_000);
       expect(work.instances).toBeLessThanOrEqual(43 * fighters);
       expect(work.ribbon).toBeLessThanOrEqual(480);
       expect(work.repeated).toBe(0);

@@ -70,6 +70,7 @@ pub struct FightSkeleton {
     /// How many of `swept`'s lines one sample holds (1, or 2 for both weapons): each line
     /// joins the same weapon's line of the sample before into the cut's path.
     pub swept_lines: usize,
+    pub sweep_radius: f32,
 }
 
 /// One fight weapon as the picker names it and the page draws it.
@@ -106,12 +107,26 @@ pub struct FoeRing {
     pub fill: f32,
 }
 
+/// The authored animal clip and its exact simulated root, in metres.
+#[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
+pub struct AnimalPose {
+    pub clip: String,
+    pub time: f32,
+    pub feet: [f32; 3],
+    pub forward: [f32; 2],
+    pub height: f32,
+}
+
 /// One creature that fights on a skeleton as the zone has it this tick (#1916,
 /// `mmorpg_core::FoeSkeleton`): the page draws it from this alone.
 #[derive(Clone, Debug, Serialize, Deserialize, Tsify)]
 #[serde(rename_all = "camelCase")]
 #[tsify(missing_as_null)]
 pub struct FoeSkeleton {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pose: Option<AnimalPose>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bite: Option<[f32; 7]>,
     /// Current tick and the three phase boundaries of the beast's attack.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lunge: Option<[u16; 4]>,
@@ -200,6 +215,7 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
                 },
                 swept: skeleton.swept.into_iter().map(line).collect(),
                 swept_lines: skeleton.swept_lines,
+                sweep_radius: skeleton.sweep_radius / METRES,
             }
         })
         .collect();
@@ -208,6 +224,17 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
         .map(|(creature, skeleton)| FoeSkeleton {
             creature: creature.get(),
             foe: skeleton.foe.to_owned(),
+            pose: skeleton.pose.map(|p| AnimalPose {
+                clip: p.clip.to_owned(),
+                time: p.seconds,
+                feet: p.feet,
+                forward: p.forward,
+                height: mmorpg_core::sim_fight::wolf::HEIGHT,
+            }),
+            bite: skeleton.bite.map(|c| {
+                let ([x, y, z], [a, b, d]) = (metres(c.a), metres(c.b));
+                [x, y, z, a, b, d, c.r / METRES]
+            }),
             lunge: skeleton.lunge,
             capsules: skeleton
                 .capsules

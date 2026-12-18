@@ -318,6 +318,7 @@ export class WorldView {
   readonly #impacts = new ImpactEffects();
   /** The hitbox debug overlay (#1311), drawn only under `?hitboxes`. */
   readonly #hitboxes = new HitboxOverlay();
+  #combatGeometry = false;
   readonly #sticks = new StickFigures();
   #stickFigures = false;
   /** The same simulation sample drives the dressed body, carried items and debug view. */
@@ -676,6 +677,11 @@ export class WorldView {
   }
 
   /** Applies the Settings volume and mute preferences. */
+  showCombatGeometry(enabled: boolean): void {
+    if (this.#combatGeometry && !enabled) this.#hitboxes.hide();
+    this.#combatGeometry = enabled;
+  }
+
   /**
    * The hitbox debug overlay (#1311): draws the local zone's hit geometry round `viewer` (metres), or hides it for
    * `null`.
@@ -1650,6 +1656,7 @@ export class WorldView {
     frame.presented = presented;
     const fighters = source.fightSkeletons?.() ?? null;
     const foes = source.foeSkeletons?.() ?? null;
+    if (this.#combatGeometry) this.#hitboxes.combat(fighters, foes);
     this.#fightPlayers.clear();
     this.#fightFoes.clear();
     for (const fighter of fighters ?? []) this.#fightPlayers.set(fighter.player, fighter.parts);
@@ -1718,7 +1725,11 @@ export class WorldView {
       } else if (!this.#stickFigures && unit.kind === "Ranger" && lines.length === 10) {
         result.push({ ...unit, ...(player?.turns ? { fightTurns: player.turns } : {}), fightLines: lines, loadout: null, channel: null, layers: [], placements: [], clip: "", time: 0 });
       } else if (!this.#stickFigures && unit.kind === "Wolf" && lines.length === 8) {
-        if (foe?.alive && foe.lunge) {
+        if (foe?.pose) {
+          const { clip, time, feet, forward, height } = foe.pose;
+          result.push({ ...unit, wolfLines: lines, clip, time, feet, heightMetres: height, pitch: 0,
+            yaw: Math.atan2(forward[0], forward[1]), layers: [{ clip, time, weight: 1, mask: "all" }] });
+        } else if (foe?.alive && foe.lunge) {
           // The wolf draws back through frame 5, lunges through 9 and settles by 21 (24 fps).
           const [tick, wind, bite, end] = foe.lunge;
           const frame = tick < wind ? 5 * tick / wind : tick < bite

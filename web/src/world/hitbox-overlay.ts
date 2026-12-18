@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { FightSkeleton, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 
 /**
  * The hitbox debug overlay (#1311), `?hitboxes`: the browser's local zone's own hit geometry
@@ -262,6 +262,35 @@ export class HitboxOverlay {
     this.#previous = current;
     this.#flashes = this.#flashes.filter((flash) => flash.until > now);
     for (const flash of this.#flashes) flash.draw(lines, COLOURS.contact);
+    this.#publish();
+  }
+
+  /** The exact fresh fight sample, including the volume tested on the bite tick.
+   * A seek replaces all lines so a previous tick can never leave a hit behind. */
+  combat(fighters: readonly FightSkeleton[] | null, foes: readonly FoeSkeleton[] | null): number {
+    const lines = this.#lines;
+    lines.count = 0;
+    const bone = (segment: readonly number[], colour: THREE.Color) => {
+      const a = segment.slice(0, 3), b = segment.slice(3, 6);
+      lines.segment(a, b, colour);
+      capsule(lines, a, b, segment[6]!, colour);
+    };
+    for (const { parts, swept, sweepRadius } of fighters ?? []) {
+      for (const segment of parts.capsules) bone(segment, COLOURS.player);
+      if (parts.weapon) lines.segment(parts.weapon[0], parts.weapon[1], COLOURS.player);
+      for (const [a, b] of swept) capsule(lines, a, b, sweepRadius, COLOURS.winding);
+    }
+    for (const foe of foes ?? []) {
+      for (const segment of foe.capsules) bone(segment, COLOURS.creature);
+      for (const [a, b] of foe.swept) lines.segment(a, b, COLOURS.winding);
+      if (foe.bite) bone(foe.bite, COLOURS.contact);
+    }
+    this.#publish();
+    return lines.count;
+  }
+
+  #publish(): void {
+    const lines = this.#lines;
     const position = this.#geometry.getAttribute("position") as THREE.BufferAttribute;
     const colour = this.#geometry.getAttribute("color") as THREE.BufferAttribute;
     position.needsUpdate = true;

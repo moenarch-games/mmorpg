@@ -33,7 +33,7 @@ use crate::source::{self, Reaction};
 use crate::{SWEEP_STEPS, TICK_HZ};
 
 /// A flinch lasts this long (0.25 s), as a fighter's.
-const FLINCH_TICKS: u8 = 15;
+pub(crate) const FLINCH_TICKS: u8 = 15;
 /// A humanoid foe's stride, in radians a second at a full walk; a wolf's.
 const HUMANOID_GAIT: f32 = 10.0;
 const WOLF_GAIT: f32 = 16.0;
@@ -127,6 +127,7 @@ impl Attack {
 /// One kind of foe, compiled.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FoeKind {
+    pub sampled_wolf: bool,
     pub name: String,
     pub build: Build,
     /// How near (centre to centre, metres) its host's AI brings it before it attacks.
@@ -184,6 +185,13 @@ fn ticks_after(ms: u32) -> u16 {
 }
 
 impl Foes {
+    /// Opt wolf bodies into the sampled rig without changing the demo rules.
+    pub fn sample_wolves(&mut self) {
+        for kind in self.kinds.values_mut() {
+            kind.sampled_wolf = matches!(kind.build, Build::Wolf);
+        }
+    }
+
     /// The foes of `foes.json`'s text, with their motions and stances from `rules`.
     ///
     /// # Errors
@@ -284,6 +292,7 @@ impl Foes {
             kinds.insert(
                 name.clone(),
                 FoeKind {
+                    sampled_wolf: false,
                     name: name.clone(),
                     build,
                     reach: centimetres(foe.reach_cm),
@@ -335,7 +344,7 @@ pub struct Foe {
     /// A beast's crouch and stretch, each from 0 to 1.
     pub crouch: f32,
     pub lunge: f32,
-    /// The stride's phase, in radians, and its share of a full walk.
+    /// Stride phase (source frames on a sampled wolf, radians otherwise) and speed share.
     pub gait: f32,
     pub moving: f32,
     /// Ticks left of a flinch.
@@ -551,6 +560,12 @@ impl Foe {
     /// every tick it moves the body, with no attack in progress or not.
     pub fn stride(&mut self, kind: &FoeKind, share: f32) {
         self.moving = share.clamp(0.0, 1.0);
+        if kind.sampled_wolf {
+            // In source frames. Both cycles wrap evenly over 1040 frames.
+            let speed = if self.moving > 0.05 { self.moving } else { 1. };
+            self.gait = (self.gait + speed * 24. / f32::from(TICK_HZ)) % 1040.;
+            return;
+        }
         let rate = match kind.build {
             Build::Humanoid { .. } => HUMANOID_GAIT,
             Build::Wolf => WOLF_GAIT,
@@ -644,7 +659,16 @@ impl Foe {
     }
 
     /// A blow landed on this foe: it flinches.
-    pub fn on_hurt(&mut self) {
+    pub fn on_hurt(&mut self, kind: &FoeKind) {
+        // A hit after the bite replaces recovery. Never jump back into the
+        // interrupted attack when the shorter reaction finishes.
+        if kind.sampled_wolf
+            && let Some((attack, tick)) = self.doing(kind)
+            && let Way::Lunge(m) = &attack.way
+            && tick > m.wind + m.lunge
+        {
+            self.cancel();
+        }
         self.flinch = FLINCH_TICKS;
     }
 
@@ -708,7 +732,10 @@ impl Foe {
             Build::Humanoid { gear, .. } => {
                 FoeFigure::Humanoid(figure::parts(&self.channels(kind, None), stand, gear))
             }
-            Build::Wolf => FoeFigure::Wolf(self.wolf(stand)),
+            Build::Wolf => FoeFigure::Wolf(
+                self.wolf_pose(kind, stand)
+                    .map_or_else(|| self.wolf(stand), |p| p.body(stand)),
+            ),
         }
     }
 
@@ -728,10 +755,13 @@ impl Foe {
         Some(figure::parts(&self.channels(kind, Some(at)), stand, gear).limb(limb)[0])
     }
 
-    /// The head that bites, where `stand` puts the body: a beast's neck and head.
+    /// Biting volume at this tick. The original demo uses the whole neck and head.
     #[must_use]
     pub fn head(&self, kind: &FoeKind, stand: &Stand) -> Option<Capsule> {
-        matches!(kind.build, Build::Wolf).then(|| self.wolf(stand)[WOLF_HEAD])
+        matches!(kind.build, Build::Wolf).then(|| {
+            self.wolf_pose(kind, stand)
+                .map_or_else(|| self.wolf(stand)[WOLF_HEAD], |p| p.jaw(stand))
+        })
     }
 
     /// The ring the attack in progress shows.

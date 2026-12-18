@@ -1120,6 +1120,7 @@ function frame(now: number) {
       // Auto render scale times the frame on the GPU, unless the profiler's own pass timers do (they cannot nest).
       const timing = renderScale === "auto" && !profiling();
       if (timing) gpuFrameTimer()?.begin();
+      worldView.showCombatGeometry(sandboxTimeline.combatGeometry);
       worldView.frame(activeWorld, input.sample(), entry.preview.look(), paused ? 0 : deltaSeconds, now);
       trainingPanel.update(activeWorld.source.latestProjection());
       if (gameMenu.open) { showResetCooldown(); }

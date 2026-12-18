@@ -299,7 +299,7 @@ pub fn content_with(opponents: &[Opponent], fresh: bool) -> Result<Arc<ZoneConte
     content_with_clips(opponents, fresh, false)
 }
 
-/// An opt-in fight using the original sword combo. The host still owns all movement and hits.
+/// An opt-in fight using the original sword combo and wolf clips. The host still owns all movement and hits.
 pub fn content_with_clips(
     opponents: &[Opponent],
     fresh: bool,

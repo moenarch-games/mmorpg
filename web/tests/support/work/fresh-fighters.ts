@@ -1,3 +1,4 @@
+import { HitboxOverlay } from "../../../src/world/hitbox-overlay";
 import * as THREE from "three";
 import type { FightSkeleton, FightWeapon } from "../../../src/generated/mmorpg-wasm/mmorpg_wasm.js";
 import { FreshFighters } from "../../../src/world/fresh-fighters";
@@ -56,6 +57,7 @@ export function cuttingFighter(index: number, tick: number, modelled = false): F
       return [line(turn, 1.1), line(turn, 1)];
     }).flat(),
     sweptLines: 2,
+    sweepRadius: 0.1,
   } as FightSkeleton;
 }
 
@@ -68,10 +70,12 @@ export function cuttingFighter(index: number, tick: number, modelled = false): F
 export function freshFighterFrames(fighters: number, frames: number) {
   const drawer = new FreshFighters(() => WEAPONS);
   const modelled = new FreshFighters(() => WEAPONS, null, [[DAGGER, standIn(0.4)], [SHIELD, standIn(0.3)]]);
-  const largest = { instances: 0, ribbon: 0, repeated: 0, models: 0, built: 0 };
+  const geometry = new HitboxOverlay();
+  const largest = { vertices: 0, instances: 0, ribbon: 0, repeated: 0, models: 0, built: 0 };
   for (let tick = 1; tick <= frames; tick += 1) {
     const skeletons = Array.from({ length: fighters }, (_, index) => cuttingFighter(index, tick));
     drawer.update(skeletons, 1, tick, tick / 60);
+    largest.vertices = Math.max(largest.vertices, geometry.combat(skeletons, null));
     const { instances, ribbon } = drawer.drawn;
     drawer.update(skeletons, 1, tick, tick / 60);
     largest.instances = Math.max(largest.instances, instances);

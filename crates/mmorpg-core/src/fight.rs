@@ -265,6 +265,7 @@ pub(crate) struct FightFrame {
     swept: Vec<Line>,
     /// How many of `swept`'s lines one sample holds.
     swept_lines: usize,
+    sweep_radius: f32,
     /// The weapon move whose own blow is landing right now.
     striking: Option<MoveRef>,
     /// What the fighter's moves and abilities hurt this tick ([`ZoneSimulation::fight_hits`]).
@@ -421,6 +422,8 @@ pub struct FightSkeleton {
     /// How many of `swept`'s lines one sample holds: 2 for a limb of both weapons, else 1, so
     /// a client joins each line to the same weapon's line of the sample before.
     pub swept_lines: usize,
+    /// Radius of the active strike in zone units.
+    pub sweep_radius: f32,
 }
 
 /// What a fighting input would aim at right now: the unit a helped aim picks, and for a placed
@@ -1189,6 +1192,7 @@ impl ZoneSimulation {
         if let Some(frame) = self.fight_frames.get_mut(&player_id) {
             frame.swept = swept;
             frame.swept_lines = swept_lines;
+            frame.sweep_radius = thick * UNITS;
         }
         Ok(())
     }
@@ -1673,7 +1677,11 @@ impl ZoneSimulation {
                 };
                 let (theirs, wide) = (body.position(), body.half_extents().x);
                 let delta = [i64::from(theirs.x - at.x), i64::from(theirs.z - at.z)];
-                let gap = i64::from(radius + wide + STEP_GAP_UNITS);
+                let clearance = match other {
+                    EntityRef::Creature(id) => self.foe_kind(id).map_or(0, separation),
+                    _ => 0,
+                };
+                let gap = i64::from((radius + wide + STEP_GAP_UNITS).max(clearance));
                 delta[0] * delta[0] + delta[1] * delta[1] < gap * gap
                     && delta[0] * i64::from(x) + delta[1] * i64::from(z) > 0
             });
@@ -1831,6 +1839,7 @@ impl ZoneSimulation {
             models: models_of(kit.arms, player),
             parts: parts_in_units(&parts),
             swept: frame.map(|frame| frame.swept.clone()).unwrap_or_default(),
+            sweep_radius: frame.map_or(0., |frame| frame.sweep_radius),
             swept_lines: frame.map_or(1, |frame| frame.swept_lines.max(1)),
         })
     }
@@ -2045,9 +2054,17 @@ impl FoeState {
     }
 }
 
+// Leave room for the outstretched muzzle and the target's body during both
+// the lunge and a fighter's advancing cut. Ordinary walking still uses physics.
+fn separation(kind: &sim_fight::FoeKind) -> i32 {
+    if kind.sampled_wolf { 104 } else { 0 }
+}
+
 /// What a creature's AI reads of the foe it is (#1916), in zone terms.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct FoeRules {
+    /// Minimum centre separation at the end of an attack, in zone units.
+    pub(crate) separation: i32,
     /// How near (centre to centre, units) it comes before it attacks.
     pub(crate) reach: i32,
     /// How fast it closes in, subunits a tick.
@@ -2082,6 +2099,10 @@ pub struct FoeRing {
 /// from, with nothing of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FoeSkeleton {
+    /// Source pose and root, in metres, for an authored animal.
+    pub pose: Option<sim_fight::wolf::Pose>,
+    /// The actual biting volume tested on this tick, in zone units.
+    pub bite: Option<Capsule>,
     /// Attack clock for a lunging beast: now, push-off, end of bite, end of recovery.
     pub lunge: Option<[u16; 4]>,
     /// Which foe it is: `bandit`, `brute`, `wolf`.
@@ -2098,8 +2119,14 @@ pub struct FoeSkeleton {
     pub alive: bool,
 }
 
-/// The lines each foe's weapon swept this tick, by creature (never canonical).
-pub(crate) type FoeFrames = BTreeMap<crate::CreatureId, Vec<Line>>;
+/// The weapon lines or biting capsule tested this tick, by creature (never canonical).
+pub(crate) type FoeFrames = BTreeMap<crate::CreatureId, FoeFrame>;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct FoeFrame {
+    swept: Vec<Line>,
+    bite: Option<Capsule>,
+}
 
 /// A posed body for the hurt volumes: a fighter's skeleton or a foe's body (#1916).
 #[derive(Clone, Copy, Debug)]
@@ -2162,6 +2189,7 @@ impl ZoneSimulation {
         #[allow(clippy::cast_possible_truncation)]
         let reach = libm::roundf(kind.reach * UNITS) as i32;
         Some(FoeRules {
+            separation: separation(kind),
             reach,
             speed: subunits(kind.speed / f32::from(crate::TICK_HZ)),
             cooldown: kind.cooldown,
@@ -2248,10 +2276,10 @@ impl ZoneSimulation {
 
     /// A blow landed on a foe (#1916): it flinches.
     pub(crate) fn foe_hurt(&mut self, creature_id: crate::CreatureId) {
-        if self.foe_kind(creature_id).is_some()
+        if let Some(kind) = self.foe_kind(creature_id)
             && let Some(creature) = self.creatures.get_mut(&creature_id)
         {
-            creature.foe.foe.on_hurt();
+            creature.foe.foe.on_hurt(kind);
         }
     }
 
@@ -2385,7 +2413,7 @@ impl ZoneSimulation {
                 break;
             }
         }
-        self.foe_frames.insert(creature_id, swept);
+        self.foe_frames.entry(creature_id).or_default().swept = swept;
         let Some(target) = struck else {
             return Ok(());
         };
@@ -2419,6 +2447,7 @@ impl ZoneSimulation {
         else {
             return Ok(());
         };
+        self.foe_frames.entry(creature_id).or_default().bite = Some(capsule_in_units(&head));
         let Some(prey) = self.smoke_view(creature_id) else {
             return Ok(());
         };
@@ -2637,6 +2666,11 @@ impl ZoneSimulation {
             out.push((
                 creature_id,
                 FoeSkeleton {
+                    pose: foe.wolf_pose(kind, &stand),
+                    bite: self
+                        .foe_frames
+                        .get(&creature_id)
+                        .and_then(|frame| frame.bite),
                     foe: kind_name(kind),
                     lunge: foe
                         .doing(kind)
@@ -2655,7 +2689,7 @@ impl ZoneSimulation {
                     swept: self
                         .foe_frames
                         .get(&creature_id)
-                        .cloned()
+                        .map(|frame| frame.swept.clone())
                         .unwrap_or_default(),
                     ring,
                     alive: foe.alive,

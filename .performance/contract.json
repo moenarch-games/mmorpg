@@ -544,7 +544,7 @@
     },
     {
       "id": "foe-step",
-      "description": "The attack side of the creatures that fight on a skeleton one tick under the fresh fighting rules (#1916, ZoneSimulation::advance_foe from the creature swing step): each foe in a fight, or with a crouch, stretch or flinch still easing off, ticks its sim_fight::Foe once; a foe at rest is quiet and never visited, like any creature out of a fight (#1086). A foe whose club cuts that tick samples its line sim_fight::SWEEP_STEPS times between the last tick's pose and this one's and tests each sample against the bodies of the units it fights (its threat table's players and minions), placed once a cut; a wolf's bite tests its head against its prey alone and a ring the units it fights by their feet. Players here stand 10 m apart, brutes round each close enough to fight it at once, measured over 420 ticks through each brute's first attack and into its second; brutes beyond every player's aggro range cost nothing. Measured by mmorpg-core's foe_step_work example and foe_step test.",
+      "description": "The attack side of the creatures that fight on a skeleton one tick under the fresh fighting rules (#1916, ZoneSimulation::advance_foe from the creature swing step): each foe in a fight, or with a crouch, stretch or flinch still easing off, ticks its sim_fight::Foe once; a foe at rest is quiet and never visited, like any creature out of a fight (#1086). A foe whose club cuts that tick samples its line sim_fight::SWEEP_STEPS times between the last tick's pose and this one's and tests each sample against the bodies of the units it fights (its threat table's players and minions), placed once a cut; a wolf's bite tests one capsule against its prey alone (the sampled muzzle in authored fights, the head in the demo) and a ring the units it fights by their feet. Players here stand 10 m apart, brutes round each close enough to fight it at once, measured over 420 ticks through each brute's first attack and into its second; brutes beyond every player's aggro range cost nothing. Measured by mmorpg-core's foe_step_work example and foe_step test.",
       "dimensions": {
         "fighters": { "description": "players standing 10 m apart, each fought by the brutes round it" },
         "near": { "description": "brutes round each player, fighting it on their skeletons" },
@@ -2376,12 +2376,20 @@
     },
     {
       "id": "fresh-fighter-frame",
-      "description": "The fresh fighters' one drawer each frame (#1904): every fighter under the fresh fighting rules drawn from the zone's skeleton of the tick (LocalZone.fightSkeletons): its ten capsules, its weapon or weapons with their guards, its shield's disc, and a ribbon between the lines its cut swept, kept a fifth of a second. A tick's swept lines are taken into the ribbon once, however many frames show that tick, and the ribbon holds a fixed number of pieces. Where a fighter's items name their models (#1910) the frame places one copy of the model on each weapon line and on the shield instead of those plain shapes, and a model is copied only when a fighter first holds it. Measured over FreshFighters.update with stand-in skeletons and stand-in models by web/tests/support/work/fresh-fighters.ts: asserted by web/tests/fresh-fight.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
+      "description": "The fresh fighters' one drawer each frame (#1904): every fighter under the fresh fighting rules drawn from the zone's skeleton of the tick (LocalZone.fightSkeletons): its ten capsules, its weapon or weapons with their guards, its shield's disc, and a ribbon between the lines its cut swept, kept a fifth of a second. A tick's swept lines are taken into the ribbon once, however many frames show that tick, and the ribbon holds a fixed number of pieces. Where a fighter's items name their models (#1910) the frame places one copy of the model on each weapon line and on the shield instead of those plain shapes, and a model is copied only when a fighter first holds it. The optional combat overlay draws the same skeletons and swept capsules into one bounded line buffer. Measured over FreshFighters.update with stand-in skeletons and stand-in models by web/tests/support/work/fresh-fighters.ts: asserted by web/tests/fresh-fight.test.ts (bun test), emitted by web/scripts/work-evidence.ts.",
       "dimensions": {
         "fighters": { "description": "fresh fighters drawn, each cutting with two weapons and carrying a shield: the widest skeleton the zone gives" }
       },
       "scalePoints": [{ "fighters": 1 }, { "fighters": 8 }, { "fighters": 32 }],
       "metrics": [
+        {
+          "name": "combat_overlay_vertices",
+          "unit": "vertices",
+          "signal": "operation-count",
+          "notes": "Largest combat overlay for one frame of dual cuts, bounded by the existing hitbox line buffer.",
+          "budget": { "max": 60000 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }]
+        },
         {
           "name": "largest_frame_instances",
           "unit": "instances",

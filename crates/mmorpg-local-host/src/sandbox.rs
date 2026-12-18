@@ -148,7 +148,7 @@ pub struct Fight {
     /// keeps the rules the world plays by.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
-    /// Use the authored sword chain in the fresh sandbox.
+    /// Use the authored sword and wolf motions in the fresh sandbox.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub authored: bool,
     /// A main-hand catalog item the trainee fights the fight with (#1908), in place of the one

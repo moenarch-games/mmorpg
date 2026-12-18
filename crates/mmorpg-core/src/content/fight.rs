@@ -490,7 +490,7 @@ pub fn rules() -> &'static FightRules {
     &RULES
 }
 
-/// The sandbox's original animation option changes only the equipped sword chain.
+/// The sandbox's authored option samples the equipped sword chain and wolf bodies.
 pub(crate) fn authored_rules() -> &'static FightRules {
     static AUTHORED: LazyLock<FightRules> = LazyLock::new(|| {
         let mut compiled = rules().clone();
@@ -499,7 +499,9 @@ pub(crate) fn authored_rules() -> &'static FightRules {
                 sim_fight::clip::equip_sword(&mut kit.kit);
             }
         }
+        compiled.foes.sample_wolves();
         compiled.fingerprint = fnv(compiled.fingerprint, sim_fight::clip::SWORD);
+        compiled.fingerprint = fnv(compiled.fingerprint, sim_fight::wolf::SAMPLES);
         compiled
     });
     &AUTHORED

@@ -1,3 +1,4 @@
+import { wolfCoat } from "./wolf-coat";
 import { FightRig, type FightLines } from "./fight-rig";
 import * as THREE from "three";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
@@ -627,6 +628,7 @@ export function mixerPosable(model: THREE.Object3D, sources: ClipSource, dispose
 
 async function loadAnimal(loader: GLTFLoader, kind: Exclude<QuaterniusKind, "Ranger">, rest: string, variant = "default"): Promise<Asset> {
   const gltf = await loader.loadAsync(animalUrl(kind, variant));
+  if (kind === "Wolf" && variant === "default") wolfCoat(gltf.scene);
   const sources = new Map<string, THREE.AnimationClip>();
   for (const clip of gltf.animations) {
     // Blender prefixes clips with their armature ("AnimalArmature|Walk").

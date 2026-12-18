@@ -83,7 +83,7 @@ fights.
 
 In the WebGL combat sandbox, use **Stick figures** to compare the dressed humanoid
 and its hurt volumes. Both modes use the current simulation sample, including when
-stepping a recording. The wolf still uses the capsule view.
+stepping a recording. **Combat geometry** on the timeline draws the joints and volumes over the fitted models.
 
 [The rig adapter](../../web/src/world/units/fight-rig.ts) resolves each dressed
 model's bind joints once. It reads the endpoints of the ten humanoid segments,
@@ -94,7 +94,7 @@ and check both hands with [the rig test](../../web/tests/fight-rig.test.ts).
 
 ## Original sword motion in the sandbox
 
-The *Original sword combo* option replaces the equipped sword's grounded basic chain.
+The *Original sword and wolf animations* option replaces the equipped sword's grounded basic chain.
 The source is Quaternius' [Universal Animation Library 2](https://quaternius.com/packs/universalanimationlibrary2.html)
 (Standard GLB, CC0). The game reads the committed `sword-combo.bin`. To regenerate it
 after fetching the character bundles, run from the repository root with the asset-tooling checkout alongside it.
@@ -116,3 +116,26 @@ For another chain, supply its source tracks and lengths in the baker and map its
 recovery exits and active intervals in `crates/sim-fight/src/clip.rs`. Check the weapon
 sweep against the projected tip and the socket on both bodies. Movement, charge, aerial
 moves and other weapons still use their existing motions.
+
+## Wolf motion and contact
+
+With the same authored option, the Timber Wolf uses the fetched Greyhaven wildlife
+model. Run `cd web && bun scripts/bake-wolf.ts` from the repository root after
+fetching the bundles. Commit the regenerated `wolf.bin` with its source changes.
+The sampler and WebGL loader share the default wolf's coat shaping. All default
+WebGL wolves use the fuller ruff, broader paws and coat colours. Only the authored
+fight uses sampled combat poses.
+
+The sampler fits the idle bounds to 90 cm and writes 15 anchors per frame as signed
+little-endian millimetres. The five 24 fps clips include both endpoints. The zone
+interpolates adjacent samples and projects the clip, time, facing and feet to the
+renderer. The eight hurt capsules cover torso, neck, four legs, tail and skull.
+A separate short capsule follows the front of the skinned muzzle during bite checks.
+The asset has no jaw bone. The jaw radius is 6.5 cm, and attack travel leaves 104 cm
+between body centres for the muzzle and target. This clearance applies to attack
+steps, not voluntary movement. A hit after the bite interrupts the remaining recovery.
+
+To adapt another rig, identify its attack landmark and limb anchors in the sampler.
+Keep clip order, frame lengths and anchor order in sync with `sim-fight/src/wolf.rs`.
+Review a recording at approach, contact, hit reaction and death. Skinning between
+source frames and the straight capsules along the legs and tail are approximations.

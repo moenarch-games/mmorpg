@@ -31,6 +31,7 @@ pub mod motion;
 pub mod rules;
 pub mod source;
 pub mod sweep;
+pub mod wolf;
 
 pub use fighter::{Event, Facts, Fighter, Ground, Input, Press, Refusal, Steer, Token, dip};
 pub use figure::{Capsule, Channels, Gear, Parts, Stand, V};
