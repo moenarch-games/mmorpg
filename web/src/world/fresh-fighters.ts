@@ -26,7 +26,7 @@ import type { EquipmentModel, EquipmentSource } from "./units/equipment-models";
  * weapon cuts, and keeps that between cuts.
  *
  * The creatures that fight on a skeleton (#1916, `FoeSkeleton`) are drawn here too and from nothing else: a bandit's
- * and a brute's ten capsules with its club on the zone's line, a wolf's eight, the ribbon of a club's cut and a heavy
+ * and a brute's ten capsules with its club on the zone's line, a wolf's body, the ribbon of a club's cut and a heavy
  * blow's ring on the ground filling as the blow winds up, in the approved demo's colours. A fitted wolf hides these capsules until stick view is selected.
  */
 const CAPACITY = { rods: 512, balls: 1_024, discs: 64, quads: 480 };

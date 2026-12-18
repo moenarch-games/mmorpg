@@ -126,16 +126,45 @@ The sampler and WebGL loader share the default wolf's coat shaping. All default
 WebGL wolves use the fuller ruff, broader paws and coat colours. Only the authored
 fight uses sampled combat poses.
 
-The sampler fits the idle bounds to 90 cm and writes 15 anchors per frame as signed
+The sampler fits the idle bounds to 90 cm and writes 20 anchors per frame as signed
 little-endian millimetres. The five 24 fps clips include both endpoints. The zone
 interpolates adjacent samples and projects the clip, time, facing and feet to the
-renderer. The eight hurt capsules cover torso, neck, four legs, tail and skull.
+renderer. The 13 hurt capsules cover torso, neck and skull plus two segments per leg
+and two for the tail. Each pair shares a sampled joint (the lower leg or Tail5).
+The eight-capsule demo wolf keeps its original geometry.
 A separate short capsule follows the front of the skinned muzzle during bite checks.
 The asset has no jaw bone. The jaw radius is 6.5 cm, and attack travel leaves 104 cm
 between body centres for the muzzle and target. This clearance applies to attack
 steps, not voluntary movement. A hit after the bite interrupts the remaining recovery.
 
-To adapt another rig, identify its attack landmark and limb anchors in the sampler.
-Keep clip order, frame lengths and anchor order in sync with `sim-fight/src/wolf.rs`.
-Review a recording at approach, contact, hit reaction and death. Skinning between
-source frames and the straight capsules along the legs and tail are approximations.
+## Migrating a move or creature
+
+The reference fight runs in the WebGL combat sandbox with the authored option
+enabled. It covers the grounded sword chain and the Timber Wolf. Other player
+moves, including unarmed attacks, and the bandit and brute still use the sandbox
+motions. Ordinary world combat and native rendering have not migrated.
+
+1. Pick one encounter and one complete action. Record the current behaviour and
+   identify the equipped item or creature attack that selects it. For example,
+   a bandit club swing can reuse the humanoid rig and exercise an AI attacker.
+   Keep the existing fallback for other loadouts.
+2. Start from a licensed clip on the intended rig. Record its origin, scale,
+   facing, frame rate and duration. Use [sampleClip](../../web/scripts/motion-samples.ts)
+   for both endpoints and frame validation. The baker selects tracks and writes
+   the values the simulation needs. Commit the regenerated data with its reader.
+3. In sim-fight, match clip order, anchor order and units to the baker. Preserve
+   the original swing through follow-through. Place transitions at exits and
+   recoveries. Keep the weapon socket or biting point separate from hurt volumes.
+   Split a limb where a straight line misses a visible bend. Check the entire
+   body fits the zone’s hurt volume capacity.
+4. Let the zone apply travel against collision and resolve contact and damage.
+   Project the same pose and clock to the client. Fit skin to joint lines and
+   equipment to sockets. Changing a hurt radius must leave the mesh unchanged.
+5. Record a fresh duel after changing baked content. Keep the matching build for
+   older recordings. Toggle **Combat geometry** on the same paused frames during
+   approach, impact, recovery, hit reaction and death. Check both hits and misses.
+   Compare the zone’s live hurt volumes with the projected lines as in
+   [fresh-fight.test.ts](../../web/tests/fresh-fight.test.ts). Between samples,
+   linear interpolation can differ slightly from the skinned mesh.
+6. Once the motion reads clearly, tune timing or angles in the shared rules.
+   Check the affected matchups in the fight lab before widening the rollout.

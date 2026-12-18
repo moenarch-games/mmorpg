@@ -2,7 +2,7 @@
 //! has them. A humanoid foe (the bandit, the brute) is the fighter's skeleton holding a club,
 //! and its attacks are motions of `motions.json` whose cut strikes with the club's line; the
 //! brute's heavy smash shows a ring on the ground from its start and lands it as the cut ends.
-//! A wolf is a body of its own, eight capsules (body, neck and head, four legs, tail); its one
+//! A wolf has eight capsules in the demo and thirteen on the sampled rig. Its one
 //! attack is a lunge: it crouches (the tell), springs along its facing and bites with its head.
 //!
 //! As with a [`crate::Fighter`], this crate owns what the body *does* and its host owns where
@@ -429,6 +429,7 @@ pub enum FoeFigure {
     /// The fighter's skeleton with its gear.
     Humanoid(Parts),
     Wolf([Capsule; WOLF_BONES]),
+    SampledWolf([Capsule; crate::wolf::PARTS.len()]),
 }
 
 /// What each of a wolf's capsules is.
@@ -450,6 +451,7 @@ impl FoeFigure {
         match self {
             Self::Humanoid(parts) => &parts.capsules,
             Self::Wolf(capsules) => capsules,
+            Self::SampledWolf(capsules) => capsules,
         }
     }
 
@@ -459,6 +461,7 @@ impl FoeFigure {
         match self {
             Self::Humanoid(_) => &figure::BONE_PARTS,
             Self::Wolf(_) => &WOLF_PARTS,
+            Self::SampledWolf(_) => &crate::wolf::PARTS,
         }
     }
 }
@@ -732,10 +735,10 @@ impl Foe {
             Build::Humanoid { gear, .. } => {
                 FoeFigure::Humanoid(figure::parts(&self.channels(kind, None), stand, gear))
             }
-            Build::Wolf => FoeFigure::Wolf(
-                self.wolf_pose(kind, stand)
-                    .map_or_else(|| self.wolf(stand), |p| p.body(stand)),
-            ),
+            Build::Wolf => match self.wolf_pose(kind, stand) {
+                Some(pose) => FoeFigure::SampledWolf(pose.body(stand)),
+                None => FoeFigure::Wolf(self.wolf(stand)),
+            },
         }
     }
 

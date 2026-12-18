@@ -1,10 +1,28 @@
 //! Wolf motion sampled from the shipped model by web/scripts/bake-wolf.ts.
-//! Positions are millimetres in the standing wolf's frame, 15 points per source frame.
-use crate::figure::{Capsule, Stand, V, add, scaled, sub};
+//! Positions are millimetres in the standing wolf's frame, 20 points per source frame.
+use crate::figure::{Capsule, Part, Stand, V, add, scaled, sub};
 use crate::foe::{Foe, FoeKind, Way};
 
+const ANCHORS: usize = 20;
+/// Each animated chain contributes two contiguous volumes, root to tip.
+pub const PARTS: [Part; 13] = [
+    Part::Torso,
+    Part::Head,
+    Part::Leg,
+    Part::Leg,
+    Part::Leg,
+    Part::Leg,
+    Part::Leg,
+    Part::Leg,
+    Part::Leg,
+    Part::Leg,
+    Part::Tail,
+    Part::Tail,
+    Part::Head,
+];
+
 /// These same bytes enter the authored sandbox's content fingerprint.
-pub const SAMPLES: &[u8; 152 * 15 * 6] = include_bytes!("../../../content/fight/wolf.bin");
+pub const SAMPLES: &[u8; 152 * ANCHORS * 6] = include_bytes!("../../../content/fight/wolf.bin");
 /// The wolf's paws to ear tips at rest, in metres.
 pub const HEIGHT: f32 = 0.9;
 /// Radius around the last part of the muzzle that can deal damage.
@@ -28,7 +46,7 @@ fn mix(a: V, b: V, t: f32) -> V {
 impl Pose {
     fn point(self, joint: usize) -> V {
         let read = |frame: usize| {
-            let at = ((self.first + frame) * 15 + joint) * 6;
+            let at = ((self.first + frame) * ANCHORS + joint) * 6;
             std::array::from_fn(|axis| {
                 let i = at + axis * 2;
                 f32::from(i16::from_le_bytes([SAMPLES[i], SAMPLES[i + 1]])) / 1000.
@@ -45,33 +63,35 @@ impl Pose {
         }
     }
 
-    pub(crate) fn body(self, stand: &Stand) -> [Capsule; 8] {
-        let [
-            back,
-            chest,
-            neck,
-            head,
-            nose,
-            fl,
-            fp,
-            fr,
-            fq,
-            bl,
-            bp,
-            br,
-            bq,
-            tail,
-            tip,
-        ] = std::array::from_fn(|i| stand.point(self.point(i)));
+    pub(crate) fn body(self, stand: &Stand) -> [Capsule; PARTS.len()] {
+        // Sample each joint once. Both segments meet at the identical world point.
+        let points: [V; ANCHORS] = std::array::from_fn(|i| stand.point(self.point(i)));
+        let [back, chest, neck, head, nose, ..] = points;
         let cap = |a, b, r| Capsule { a, b, r };
+        let chain = |i: usize, upper, lower| {
+            [
+                cap(points[i], points[i + 1], upper),
+                cap(points[i + 1], points[i + 2], lower),
+            ]
+        };
+        let [front_left, left_shin] = chain(5, 0.057, 0.042);
+        let [front_right, right_shin] = chain(8, 0.057, 0.042);
+        let [back_left, left_hock] = chain(11, 0.075, 0.042);
+        let [back_right, right_hock] = chain(14, 0.075, 0.042);
+        let [tail, tip] = chain(17, 0.050, 0.034);
         [
             cap(back, chest, 0.158),
             cap(chest, neck, 0.118),
-            cap(fl, fp, 0.049),
-            cap(fr, fq, 0.049),
-            cap(bl, bp, 0.059),
-            cap(br, bq, 0.059),
-            cap(tail, tip, 0.043),
+            front_left,
+            left_shin,
+            front_right,
+            right_shin,
+            back_left,
+            left_hock,
+            back_right,
+            right_hock,
+            tail,
+            tip,
             cap(mix(neck, head, 0.65), mix(head, nose, 0.58), 0.103),
         ]
     }

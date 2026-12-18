@@ -201,7 +201,9 @@ fn play(rules: &sim_fight::Rules, kind: &FoeKind, attack: &str, distance: f32) -
             );
         }
         match foe.figure(kind, &stand) {
-            sim_fight::foe::FoeFigure::Wolf(capsules) => {
+            wolf @ (sim_fight::foe::FoeFigure::Wolf(_)
+            | sim_fight::foe::FoeFigure::SampledWolf(_)) => {
+                let capsules = wolf.capsules();
                 let busy = if foe.act.is_some() { "busy" } else { "-" };
                 states.push(json!(format!("{busy}|{:.4}|{:.4}", foe.crouch, foe.lunge)));
                 bodies.push(json!(
