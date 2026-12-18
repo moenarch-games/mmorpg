@@ -112,6 +112,7 @@ export class SandboxTimeline {
   readonly #controls = node("div", { className: "sandbox-timeline-row" });
   readonly #play = node("button", { type: "button", title: "Play or pause (Space)" }, "▶");
   readonly #speed = node("select", { title: "Playback speed" });
+  readonly #geometry = node("input", { type: "checkbox" });
   readonly #clock = node("span", { className: "sandbox-timeline-clock" });
   readonly #camera = node("select", { title: "Camera" });
   readonly #unit = node("select", { title: "Unit the camera orbits or looks down on" });
@@ -236,11 +237,19 @@ export class SandboxTimeline {
       const marker = index === undefined ? undefined : this.#playback?.markers[Number(index)];
       if (marker) { this.#requirePlayback().inspect(marker); }
     }));
-    this.#root.append(this.#idle, this.#controls, this.#track, this.#compareRow, this.#problem, this.#detail,
+    const geometry = node("label", {}, this.#geometry, " Combat geometry");
+    const key = node("span", { hidden: true }, " · Cyan player · Green foe · Yellow sweep · Red bite");
+    this.#geometry.addEventListener("change", () => { key.hidden = !this.#geometry.checked; });
+    this.#root.append(this.#idle, this.#controls, node("div", { className: "sandbox-timeline-row" }, geometry, key), this.#track, this.#compareRow, this.#problem, this.#detail,
       this.#inspector, this.#summary, node("details", {}, node("summary", {}, "Markers"), this.#legend));
     window.addEventListener("keydown", (event) => this.#key(event), { capture: true });
     parent.append(this.#root);
     this.#fillSaved();
+  }
+
+  /** Keep the playhead and the camera when toggling geometry, including while paused. */
+  get combatGeometry(): boolean {
+    return !this.#root.hidden && this.#geometry.checked;
   }
 
   /** The fight being played back, if any. */

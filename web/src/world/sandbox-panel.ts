@@ -159,7 +159,7 @@ export class SandboxPanel {
         "Under the new rules the same joints drive the dressed character and the stick figure. The weapon follows its strike line."),
       label("Hit marks", this.#hits),
       label("New fighting rules", this.#fresh),
-      label("Original sword combo", this.#authored),
+      label("Original sword and wolf animations", this.#authored),
       // A fighter fights with what it has equipped (#1908): the picker equips catalog items for the fight.
       label("Weapon", this.#weapon),
       label("Shield", this.#shield),

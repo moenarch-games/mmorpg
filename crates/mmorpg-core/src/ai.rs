@@ -700,7 +700,8 @@ impl ZoneSimulation {
                 // target: the carry ends where the bodies meet, as the demo's bodies push apart.
                 Some((target, to)) if foe_busy => {
                     let (dx, dz) = offset(here, to);
-                    let meet = template.half_width() + target_half_width(target) + FOE_GAP_UNITS;
+                    let meet = (template.half_width() + target_half_width(target) + FOE_GAP_UNITS)
+                        .max(foe_rules.map_or(0, |rules| rules.separation));
                     foe_move.map_or(([0, 0], None), |motion| {
                         (foe_carry(motion.velocity, dx, dz, meet), motion.facing)
                     })
