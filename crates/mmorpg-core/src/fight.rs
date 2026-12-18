@@ -665,10 +665,7 @@ impl ZoneSimulation {
         let feet = [centre[0], centre[1] - half, centre[2]];
         let stand = Stand::new(in_metres(feet), heading(player.facing), HEIGHT);
         let parts = player.fight.fighter.parts(&kit.kit, &stand);
-        Some(FightBody::of(
-            &parts_in_units(&parts).capsules,
-            &sim_fight::figure::BONE_PARTS,
-        ))
+        Some(FightBody(sim_fight::foe::FoeFigure::Humanoid(parts)))
     }
 
     /// Whether `unit` is a fighter under the fresh rules: a player of a zone that binds them.
@@ -2130,30 +2127,20 @@ pub(crate) struct FoeFrame {
 
 /// A posed body for the hurt volumes: a fighter's skeleton or a foe's body (#1916).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct FightBody {
-    capsules: [Capsule; sim_fight::figure::BONES],
-    parts: [sim_fight::figure::Part; sim_fight::figure::BONES],
-    count: usize,
-}
+pub(crate) struct FightBody(sim_fight::foe::FoeFigure);
 
 impl FightBody {
-    fn of(capsules: &[Capsule], parts: &[sim_fight::figure::Part]) -> Self {
-        let mut body = Self {
-            capsules: [Capsule::default(); sim_fight::figure::BONES],
-            parts: [sim_fight::figure::Part::Torso; sim_fight::figure::BONES],
-            count: capsules.len().min(sim_fight::figure::BONES),
-        };
-        body.capsules[..body.count].copy_from_slice(&capsules[..body.count]);
-        body.parts[..body.count].copy_from_slice(&parts[..body.count]);
-        body
-    }
-
-    /// The body's capsules, in zone units, with what each is.
+    /// Preserve the source shape until placement. A humanoid's bone count is
+    /// not a capacity limit for other rigs.
     pub(crate) fn volumes(&self) -> impl Iterator<Item = (Capsule, sim_fight::figure::Part)> + '_ {
-        self.capsules[..self.count]
+        let capsules = self.0.capsules();
+        let parts = self.0.parts();
+        assert_eq!(capsules.len(), parts.len());
+        assert!(capsules.len() <= crate::hurt::MAX_VOLUMES);
+        capsules
             .iter()
-            .copied()
-            .zip(self.parts[..self.count].iter().copied())
+            .map(capsule_in_units)
+            .zip(parts.iter().copied())
     }
 }
 
@@ -2595,9 +2582,7 @@ impl ZoneSimulation {
             .y as f32;
         let feet = [centre[0], centre[1] - half, centre[2]];
         let stand = sim_fight::Foe::stand(kind, in_metres(feet), heading(creature.facing));
-        let figure = creature.foe.foe.figure(kind, &stand);
-        let capsules: Vec<Capsule> = figure.capsules().iter().map(capsule_in_units).collect();
-        Some(FightBody::of(&capsules, figure.parts()))
+        Some(FightBody(creature.foe.foe.figure(kind, &stand)))
     }
 
     /// How far (units) from its feet's axis a foe's body may reach (#1916): twice its height, a
@@ -2656,7 +2641,9 @@ impl ZoneSimulation {
             let figure = foe.figure(kind, &stand);
             let weapon = match figure {
                 sim_fight::foe::FoeFigure::Humanoid(parts) => Some(parts.weapon.map(in_units)),
-                sim_fight::foe::FoeFigure::Wolf(_) => None,
+                sim_fight::foe::FoeFigure::Wolf(_) | sim_fight::foe::FoeFigure::SampledWolf(_) => {
+                    None
+                }
             };
             let ring = foe.ring(kind).map(|ring| FoeRing {
                 centre: in_units(ring.centre),

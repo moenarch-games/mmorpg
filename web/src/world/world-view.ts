@@ -1724,7 +1724,7 @@ export class WorldView {
         result.push(unit);
       } else if (!this.#stickFigures && unit.kind === "Ranger" && lines.length === 10) {
         result.push({ ...unit, ...(player?.turns ? { fightTurns: player.turns } : {}), fightLines: lines, loadout: null, channel: null, layers: [], placements: [], clip: "", time: 0 });
-      } else if (!this.#stickFigures && unit.kind === "Wolf" && lines.length === 8) {
+      } else if (!this.#stickFigures && unit.kind === "Wolf" && foe?.foe === "wolf") {
         if (foe?.pose) {
           const { clip, time, feet, forward, height } = foe.pose;
           result.push({ ...unit, wolfLines: lines, clip, time, feet, heightMetres: height, pitch: 0,

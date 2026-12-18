@@ -134,7 +134,7 @@ pub struct FoeSkeleton {
     /// Which foe it is: `bandit`, `brute`, `wolf`.
     pub foe: String,
     /// Its capsules, `[ax, ay, az, bx, by, bz, radius]` each: a humanoid's ten in the fighter's
-    /// order, a wolf's eight (body, neck and head, four legs, tail, the head's tip).
+    /// order, a wolf's eight demo or thirteen sampled capsules in body order.
     pub capsules: Vec<[f32; 7]>,
     /// What each capsule is: `head`, `torso`, `arm`, `leg` or `tail`.
     pub parts: Vec<String>,

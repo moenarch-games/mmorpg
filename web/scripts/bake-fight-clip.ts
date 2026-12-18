@@ -2,6 +2,7 @@
  * Use the original local rotations on the game's bind lengths. The host owns translation
  * along the floor, so export that separately from the body at each 60 Hz simulation tick. */
 import { fightJoints as names } from "../src/world/units/fight-rig";
+import { sampleClip } from "./motion-samples";
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import * as T from "three";
@@ -35,36 +36,32 @@ for (const id of ["hand_r.weapon", "hand_l.shield"]) {
 const inverse = names.map(name => rotation(name).invert());
 const frames: number[] = [];
 for (const [name, ticks] of [["Sword_Regular_Combo", 180], ["Sword_Regular_A_Rec", 58], ["Sword_Regular_B_Rec", 62]] as const) {
-  const clip = library.animations.find(c => c.name === name)!.clone();
-  if (Math.round(clip.duration * 60) !== ticks) throw Error(name);
+  const clip = library.animations.find(c => c.name === name)?.clone();
+  if (!clip) throw Error("Missing clip: " + name);
   clip.tracks = clip.tracks.filter(t => /^(root|pelvis)\.position$/.test(t.name) ||
     (t.name.endsWith(".quaternion") && !/^(thumb|index|middle|ring|pinky)_/.test(t.name)));
-  const mixer = new T.AnimationMixer(body);
-  const action = mixer.clipAction(clip).setLoop(T.LoopOnce, 1).play();
-  action.clampWhenFinished = true;
-  for (let tick = 0; tick <= ticks; tick++) {
-    mixer.setTime(tick / 60);
+  frames.push(...sampleClip(body, clip, name, 60, ticks, 127, () => {
+    const values: number[] = [];
     const root = point("root");
-    frames.push(root.z);
+    values.push(root.z);
     const head = point("Head"), up = new T.Vector3(0, 1, 0).applyQuaternion(rotation("Head").multiply(inverse[5]!));
     const shoulder = point("upperarm_r").lerp(point("upperarm_l"), 0.5);
     const anchors = [head, head.clone().addScaledVector(up, 0.14), point("pelvis"), shoulder,
       ...["upperarm_r", "lowerarm_r", "hand_r.weapon", "upperarm_l", "lowerarm_l", "hand_l.shield",
         "thigh_r", "calf_r", "foot_r", "thigh_l", "calf_l", "foot_l"].map(point)];
-    for (const p of anchors) frames.push(p.x, p.y, p.z - root.z);
+    for (const p of anchors) values.push(p.x, p.y, p.z - root.z);
     const blade = new T.Vector3(0, 1, 0).applyQuaternion(rotation("hand_r.weapon"));
     const shield = new T.Vector3(0, 0, 1).applyQuaternion(rotation("hand_l.shield"));
-    frames.push(...blade.toArray(), ...shield.toArray());
+    values.push(...blade.toArray(), ...shield.toArray());
     // Retarget the hands by socket, since each body has its own grip in the bind pose.
     for (const [i, bone] of names.entries()) {
       const turn = bone === "hand_r" ? rotation("hand_r.weapon") : bone === "hand_l"
         ? rotation("hand_l.shield") : rotation(bone).multiply(inverse[i]!);
-      frames.push(...turn.toArray());
+      values.push(...turn.toArray());
     }
-  }
-  mixer.stopAllAction();
+    return values;
+  }));
 }
-if (!frames.every(Number.isFinite)) throw Error("Invalid pose");
 const bytes = Buffer.alloc(frames.length * 4);
 frames.forEach((n, i) => bytes.writeFloatLE(n, i * 4));
 writeFileSync("../content/fight/sword-combo.bin", bytes);

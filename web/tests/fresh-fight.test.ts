@@ -42,6 +42,20 @@ const ticks = (zone: Zone, count: number) => { for (let tick = 0; tick < count; 
 const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
 const fighterOf = (zone: Zone, player: number): FightSkeleton => zone.fightSkeletons()!.fighters.find((fighter) => fighter.player === player)!;
 
+// Compare what the renderer sees with the rounded volumes that attacks actually test.
+// The zone rounds the body's centre and then each endpoint to centimetres.
+function expectCombatBody(zone: Zone, kind: "player" | "creature", id: number, lines: readonly number[][]) {
+  const body = zone.hitboxDebug().bodies.find(b => b.kind === kind && b.id === id)!;
+  expect(body.volumes).toHaveLength(lines.length);
+  for (const [i, { ends, radius }] of body.volumes.entries()) {
+    const line = lines[i]!;
+    expect(apart(ends[0], line)).toBeLessThan(0.018);
+    expect(apart(ends[1], line.slice(3))).toBeLessThan(0.018);
+    expect(Math.abs(radius - line[6]!)).toBeLessThan(0.0051);
+  }
+  return body.volumes.map(v => v.part);
+}
+
 describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
   test("the original sword combo and the wolf both land hits in the preset", () => {
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
@@ -64,10 +78,23 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       const before = health();
       expect(zone.fightSkeletons()!.foes[0]!.foe).toBe("wolf");
       const clips = new Set<string>();
+      expectCombatBody(zone, "player", player, fighterOf(zone, player).parts.capsules);
       let attempts = 0;
       for (let tick = 0; tick < 50; tick++) {
         zone.tick();
         const wolf = zone.fightSkeletons()!.foes[0]!;
+        if (!clips.has(wolf.pose!.clip)) {
+          const lines = wolf.capsules;
+          expect(wolf.parts).toEqual(["torso", "head", ...Array(8).fill("leg"), "tail", "tail", "head"]);
+          expect(expectCombatBody(zone, "creature", wolf.creature, lines)).toEqual(wolf.parts);
+          for (const index of [2, 4, 6, 8, 10]) {
+            const first = lines[index]!, second = lines[index + 1]!;
+            expect(first.slice(3, 6)).toEqual(second.slice(0, 3));
+            // An animated bend, not just two halves of the previous straight line.
+            const path = apart(first, second) + apart(second, second.slice(3));
+            expect(path).toBeGreaterThan(apart(first, second.slice(3)) + 0.00001);
+          }
+        }
         clips.add(wolf.pose!.clip);
         if (!wolf.bite) continue;
         attempts++;
@@ -478,6 +505,7 @@ describe("the demo's enemies on their skeletons (#1916)", () => {
       expect(foes().map((foe) => foe.foe)).toEqual(["brute"]);
       const first = foes()[0]!;
       expect(first.capsules).toHaveLength(10);
+      expect(expectCombatBody(zone, "creature", first.creature, first.capsules)).toEqual(first.parts);
       expect(first.parts).toEqual(["head", "torso", "arm", "arm", "arm", "arm", "leg", "leg", "leg", "leg"]);
       expect(first.weapon).not.toBeNull();
       // The club is held in the hand: its line starts at the end of the main forearm.
