@@ -29,6 +29,7 @@ pub struct Cut {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Motion {
     pub name: String,
+    pub clip: Option<crate::clip::Clip>,
     pub ticks: u16,
     /// In time order.
     pub keys: Vec<Key>,

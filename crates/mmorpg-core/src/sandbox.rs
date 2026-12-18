@@ -296,6 +296,15 @@ pub fn content(opponents: &[Opponent]) -> Result<Arc<ZoneContent>, ZoneError> {
 /// # Errors
 /// As [`content`].
 pub fn content_with(opponents: &[Opponent], fresh: bool) -> Result<Arc<ZoneContent>, ZoneError> {
+    content_with_clips(opponents, fresh, false)
+}
+
+/// An opt-in fight using the original sword combo. The host still owns all movement and hits.
+pub fn content_with_clips(
+    opponents: &[Opponent],
+    fresh: bool,
+    authored: bool,
+) -> Result<Arc<ZoneContent>, ZoneError> {
     crate::greyhaven_vale::install();
     let templates = templates();
     let spawns = spawns(opponents, &templates)?;
@@ -324,7 +333,11 @@ pub fn content_with(opponents: &[Opponent], fresh: bool) -> Result<Arc<ZoneConte
     let content = if fresh {
         // The demo's enemies fight on their skeletons (#1916).
         content
-            .with_fight_rules(crate::fight_rules())
+            .with_fight_rules(if authored {
+                crate::content::fight::authored_rules()
+            } else {
+                crate::fight_rules()
+            })
             .with_foes(crate::greyhaven_vale::units::foes())?
     } else {
         content

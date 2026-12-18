@@ -25,6 +25,9 @@ pub struct FightShield {
 #[serde(rename_all = "camelCase")]
 #[tsify(missing_as_null)]
 pub struct FightParts {
+    /// Facing (x,z) then the 18 turns (xyzw), bind-relative except for absolute hand sockets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<Vec<f32>>,
     /// The ten capsules, `[ax, ay, az, bx, by, bz, radius]` each, in
     /// `sim_fight::figure::BONE_PARTS` order: head, torso, the main arm's upper arm and
     /// forearm, the off arm's, the main leg's thigh and shin, the off leg's.
@@ -109,6 +112,9 @@ pub struct FoeRing {
 #[serde(rename_all = "camelCase")]
 #[tsify(missing_as_null)]
 pub struct FoeSkeleton {
+    /// Current tick and the three phase boundaries of the beast's attack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lunge: Option<[u16; 4]>,
     pub creature: u32,
     /// Which foe it is: `bandit`, `brute`, `wolf`.
     pub foe: String,
@@ -160,6 +166,15 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
                 weapon_model: skeleton.models.weapon.map(str::to_owned),
                 shield_model: skeleton.models.shield.map(str::to_owned),
                 parts: FightParts {
+                    turns: skeleton.clip.and_then(|(frame, forward)| {
+                        let turns = mmorpg_core::sim_fight::clip::turns(frame)?;
+                        Some(
+                            forward
+                                .into_iter()
+                                .chain(turns.into_iter().flatten())
+                                .collect(),
+                        )
+                    }),
                     capsules: parts
                         .capsules
                         .iter()
@@ -193,6 +208,7 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
         .map(|(creature, skeleton)| FoeSkeleton {
             creature: creature.get(),
             foe: skeleton.foe.to_owned(),
+            lunge: skeleton.lunge,
             capsules: skeleton
                 .capsules
                 .iter()

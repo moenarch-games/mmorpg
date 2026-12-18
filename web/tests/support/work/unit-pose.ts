@@ -144,8 +144,9 @@ export function unitPoseFrames(still: number, moving: number, frames: number) {
   const units = standInUnits();
   const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
   // Exercise an equally large group of retargeted fighters alongside the moving clip users.
+  const turns = [0, 1, ...Array.from({ length: 18 }, () => [0, 0, 0, 1]).flat()];
   const fighters = Array.from({ length: moving }, (_, index) => ({
-    ...request(still + moving + index, true, 0), fightLines: cuttingFighter(index, 1).parts.capsules,
+    ...request(still + moving + index, true, 0), ...(index % 2 ? { fightTurns: turns } : {}), fightLines: cuttingFighter(index, 1).parts.capsules,
   }));
   const frame = (number: number) => units.update([
     ...Array.from({ length: still + moving }, (_, index) => request(index, index < still, number)), ...fighters,

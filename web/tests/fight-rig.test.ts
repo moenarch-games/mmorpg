@@ -5,6 +5,8 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { wasm } from "../src/wasm";
 import { encodeCommand } from "../src/command-wire";
 import { carryStandIns, mixerPosable, QuaterniusUnits } from "../src/world/units/quaternius-units";
+import { sandboxHost } from "../src/world/sandbox";
+import { swordDuel } from "../src/world/sandbox-panel";
 import { request } from "./support/work/unit-pose";
 
 const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
@@ -76,6 +78,23 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
       }
       expect(woundUp).toBe(true);
       expect(cut).toBe(true);
+
+      sandboxHost(zone)!.setFight(swordDuel(JSON.parse(wasm.sandboxFightItems()), JSON.parse(wasm.sandboxTemplates())));
+      zone.tick();
+      zone.submit(zone.scenarioPlayer!, 101, encodeCommand({ kind: "fight", input: "basic", yaw: 32768, pitch: 0 }));
+      const socket = descriptor.sockets.find((entry: { id: string }) => entry.id === "hand_r.weapon");
+      const hand = model.getObjectByName("hand_r")!;
+      for (let tick = 0; tick < 180; tick++) {
+        zone.tick();
+        const { parts } = zone.fightSkeletons()!.fighters[0]!;
+        expect(parts.turns).toHaveLength(74);
+        units.update([{ ...request(1, false, 1), channel: null, fightLines: parts.capsules, fightTurns: parts.turns! }], viewer);
+        const grip = hand.localToWorld(new THREE.Vector3().fromArray(socket.translation));
+        expect(grip.distanceTo(new THREE.Vector3().fromArray(parts.hand))).toBeLessThan(1e-5);
+        const axis = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion().fromArray(socket.rotation))
+          .applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()));
+        expect(axis.angleTo(new THREE.Vector3().fromArray(parts.weapon![1]).sub(grip))).toBeLessThan(1e-4);
+      }
     } finally {
       zone.free();
     }

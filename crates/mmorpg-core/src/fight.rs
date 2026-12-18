@@ -402,6 +402,8 @@ pub struct FightModels {
 /// fighter and its blade path from, with nothing of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FightSkeleton {
+    /// Baked body frame and its world facing for the local dressed rig.
+    pub clip: Option<(u16, [f32; 2])>,
     /// What the hands hold, as the equipped items say. Without a fight weapon the hands are
     /// empty: there is no weapon line to draw (`parts.weapon` has no length).
     pub arms: FightArms,
@@ -1820,6 +1822,11 @@ impl ZoneSimulation {
         let parts = player.fight.fighter.parts(&kit.kit, &stand);
         let frame = self.fight_frames.get(&player_id);
         Some(FightSkeleton {
+            clip: player
+                .fight
+                .fighter
+                .clip_frame(&kit.kit)
+                .map(|id| (id, stand.forward)),
             arms: kit.arms,
             models: models_of(kit.arms, player),
             parts: parts_in_units(&parts),
@@ -2075,6 +2082,8 @@ pub struct FoeRing {
 /// from, with nothing of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FoeSkeleton {
+    /// Attack clock for a lunging beast: now, push-off, end of bite, end of recovery.
+    pub lunge: Option<[u16; 4]>,
     /// Which foe it is: `bandit`, `brute`, `wolf`.
     pub foe: &'static str,
     /// What an attack lands on, and what each capsule is.
@@ -2629,6 +2638,17 @@ impl ZoneSimulation {
                 creature_id,
                 FoeSkeleton {
                     foe: kind_name(kind),
+                    lunge: foe
+                        .doing(kind)
+                        .and_then(|(attack, tick)| match &attack.way {
+                            sim_fight::foe::Way::Lunge(motion) => Some([
+                                tick,
+                                motion.wind,
+                                motion.wind + motion.lunge,
+                                attack.ticks(),
+                            ]),
+                            sim_fight::foe::Way::Motion(_) => None,
+                        }),
                     capsules: figure.capsules().iter().map(capsule_in_units).collect(),
                     parts: figure.parts().to_vec(),
                     weapon,

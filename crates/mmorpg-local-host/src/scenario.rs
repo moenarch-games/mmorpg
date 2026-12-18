@@ -575,6 +575,7 @@ impl Scenario {
                     }],
                     partner: None,
                     fresh: false,
+                    authored: false,
                     main_hand: None,
                     off_hand: None,
                     bot: None,
@@ -594,6 +595,7 @@ impl Scenario {
                     bearing: 0,
                 }),
                 fresh: false,
+                authored: false,
                 main_hand: None,
                 off_hand: None,
                 bot: None,
@@ -621,6 +623,7 @@ impl Scenario {
                     ],
                     partner: None,
                     fresh: true,
+                    authored: false,
                     // Each fights with what its class starts with (#1908): the Warden's sword
                     // and buckler, the Ranger's bow, the Arcanist's wand.
                     main_hand: None,

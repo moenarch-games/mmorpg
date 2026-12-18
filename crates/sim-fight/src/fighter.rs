@@ -452,6 +452,15 @@ impl Fighter {
                 self.try_basic(&mut now);
             }
         }
+        // A held or buffered continuation may have replaced the exit since steering.
+        let steer = if self
+            .doing(kit)
+            .is_some_and(|(mv, tick)| tick == 0 && mv.motion.clip.is_some())
+        {
+            self.steer(&now, input)
+        } else {
+            steer
+        };
         self.advance(&mut now);
         steer
     }
@@ -509,16 +518,19 @@ impl Fighter {
         } else {
             REST_TURN
         };
-        // A motion's step carries the body ahead evenly until its cut ends or its shot leaves.
+        // A sampled attack follows its recorded travel. Keyed motions step evenly until contact ends.
         let mut step_ahead = 0.0;
         if let Some((mv, tick)) = act
             && !now.facts.stunned
             && !now.facts.leaping
             && !now.rolling()
             && let Some(to) = mv.motion.strikes_to()
-            && tick < to
         {
-            step_ahead = mv.motion.step / f32::from(to);
+            if let Some(clip) = mv.motion.clip {
+                step_ahead = clip.travel(tick);
+            } else if tick < to {
+                step_ahead = mv.motion.step / f32::from(to);
+            }
         }
         Steer {
             turn_rate,
@@ -618,6 +630,14 @@ impl Fighter {
             return true;
         }
         if now.busy() || self.committed(now.kit) || self.recovery > 0 || self.lock > 0 {
+            return false;
+        }
+        // The first press precedes the timer decrement, held presses follow it.
+        // Never skip the last frame of a sampled section when the timer runs out early.
+        if self
+            .doing(now.kit)
+            .is_some_and(|(mv, tick)| mv.motion.clip.is_some() && tick < mv.recovery)
+        {
             return false;
         }
         let named = self.next_basic(now.kit, now.grounded());
@@ -1040,6 +1060,9 @@ impl Fighter {
     /// The fighter's body and gear where `stand` puts it, as it is now.
     #[must_use]
     pub fn parts(&self, kit: &Kit, stand: &Stand) -> Parts {
+        if let Some((clip, tick)) = self.clip(kit) {
+            return clip.parts(tick, 0., stand, &kit.weapon.gear);
+        }
         figure::parts(&self.channels(kit, None), stand, &kit.weapon.gear)
     }
 
@@ -1050,6 +1073,17 @@ impl Fighter {
     pub fn limb_lines(&self, kit: &Kit, stand: &Stand, sample: u8) -> Option<Lines> {
         let (mv, tick) = self.doing(kit)?;
         let limb = mv.motion.cut?.limb;
+        if let Some(clip) = mv.motion.clip {
+            return Some(
+                clip.parts(
+                    tick.saturating_sub(1),
+                    f32::from(sample) / f32::from(SWEEP_STEPS),
+                    stand,
+                    &kit.weapon.gear,
+                )
+                .limb(limb),
+            );
+        }
         let at = f32::from(tick) - 1.0 + f32::from(sample) / f32::from(SWEEP_STEPS);
         let pose = self.channels(kit, Some(at));
         Some(figure::parts(&pose, stand, &kit.weapon.gear).limb(limb))

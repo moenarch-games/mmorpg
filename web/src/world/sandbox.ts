@@ -32,7 +32,7 @@ export type SandboxPartner = {
  * be watched.
  */
 export type SandboxFight = {
-  opponents: SandboxOpponent[]; partner: SandboxPartner | null; fresh?: boolean; mainHand?: number; offHand?: number; bot?: SandboxBotSkill;
+  opponents: SandboxOpponent[]; partner: SandboxPartner | null; fresh?: boolean; authored?: boolean; mainHand?: number; offHand?: number; bot?: SandboxBotSkill;
 };
 /**
  * `sandboxFightItems()` (#1908): what a sandbox fighter can be armed with under the fresh rules. `kits` are the ten

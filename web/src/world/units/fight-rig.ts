@@ -5,17 +5,18 @@ import type { FightParts } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 export type FightLines = FightParts["capsules"];
 type Socket = { matrix: THREE.Matrix4 };
 const spine = ["spine_01", "spine_02", "spine_03"] as const;
-const names = ["pelvis", ...spine, "neck_01", "Head",
+export const fightJoints = ["pelvis", ...spine, "neck_01", "Head",
   "upperarm_r", "lowerarm_r", "hand_r", "upperarm_l", "lowerarm_l", "hand_l",
   "thigh_r", "calf_r", "foot_r", "thigh_l", "calf_l", "foot_l"] as const;
-type Name = typeof names[number];
-type Joint = { node: THREE.Object3D; rest: THREE.Quaternion; point: THREE.Vector3 };
+type Name = typeof fightJoints[number];
+type Joint = { node: THREE.Object3D; rest: THREE.Quaternion; point: THREE.Vector3; local: THREE.Vector3 };
 
 /** A dressed Ranger in its bind pose. Keep its authored skin and offsets. Moving the joints
  * also poses the face, hair and clothes that already follow them. No clip mixer runs here. */
 export class FightRig {
   readonly #joint: Record<Name, Joint>;
   readonly #spineOffsets: THREE.Vector3[];
+  readonly #socketInverse: THREE.Quaternion[];
   readonly #grips: THREE.Vector3[];
   readonly #a = new THREE.Vector3();
   readonly #b = new THREE.Vector3();
@@ -34,19 +35,26 @@ export class FightRig {
   static bind(model: THREE.Object3D, sockets?: ReadonlyMap<string, Socket>): FightRig | null {
     model.updateWorldMatrix(true, true);
     const joints = {} as Record<Name, Joint>;
-    for (const name of names) {
+    for (const name of fightJoints) {
       const node = model.getObjectByName(name);
       if (!node?.parent) return null;
-      joints[name] = { node, rest: node.getWorldQuaternion(new THREE.Quaternion()), point: node.getWorldPosition(new THREE.Vector3()) };
+      joints[name] = { node, local: node.position.clone(), rest: node.getWorldQuaternion(new THREE.Quaternion()), point: node.getWorldPosition(new THREE.Vector3()) };
     }
     const grips = ["hand_r.weapon", "hand_l.weapon"].map((key) => {
       const socket = sockets?.get(key);
       return socket ? new THREE.Vector3().setFromMatrixPosition(socket.matrix) : new THREE.Vector3();
     });
-    return new FightRig(joints, grips);
+    const socketInverse = (["hand_r", "hand_l"] as const).map((name, i) => {
+      const socket = sockets?.get(name + (i ? ".shield" : ".weapon"));
+      const orientation = new THREE.Quaternion();
+      socket?.matrix.decompose(new THREE.Vector3(), orientation, new THREE.Vector3());
+      return orientation.premultiply(joints[name].rest).invert();
+    });
+    return new FightRig(joints, grips, socketInverse);
   }
 
-  private constructor(joints: Record<Name, Joint>, grips: THREE.Vector3[]) {
+  private constructor(joints: Record<Name, Joint>, grips: THREE.Vector3[], socketInverse: THREE.Quaternion[]) {
+    this.#socketInverse = socketInverse;
     this.#joint = joints;
     this.#grips = grips;
     const scale = joints.pelvis.node.getWorldScale(this.#x).y;
@@ -100,7 +108,33 @@ export class FightRig {
     this.#place(joint, this.#turn, start);
   }
 
-  pose(lines: FightLines): void {
+  // Positions alone lose wrist roll. The baked pose carries each joint's rotation
+  // from rest, except the hands which carry absolute socket orientations.
+  #sample(lines: FightLines, turns: readonly number[]): void {
+    this.#hips.setFromAxisAngle(this.#y.set(0, 1, 0), Math.atan2(turns[0]!, turns[1]!));
+    for (let i = 0; i < fightJoints.length; i++) {
+      const joint = this.#joint[fightJoints[i]!];
+      this.#turn.fromArray(turns, 2 + i * 4).premultiply(this.#hips);
+      if (i < 6) {
+        if (i >= 1 && i <= 3) joint.node.position.copy(joint.local);
+        this.#place(joint, this.#turn, i === 0 ? this.#a.fromArray(lines[1]!) : i === 5 ? this.#a.fromArray(lines[0]!) : undefined);
+        continue;
+      }
+      const limb = Math.floor((i - 6) / 3), part = (i - 6) % 3;
+      const line = lines[2 + limb * 2 + Math.min(part, 1)]!;
+      const target = this.#a.fromArray(line, part === 2 ? 3 : 0);
+      if (part === 2 && limb < 2) {
+        this.#turn.multiply(this.#socketInverse[limb]!);
+        this.#place(joint, this.#turn);
+        joint.node.updateWorldMatrix(true, false);
+        target.sub(this.#b.copy(this.#grips[limb]!).applyMatrix3(this.#linear.setFromMatrix4(joint.node.matrixWorld)));
+      }
+      this.#place(joint, this.#turn, target);
+    }
+  }
+
+  pose(lines: FightLines, turns?: readonly number[]): void {
+    if (turns) return this.#sample(lines, turns);
     this.#basis(lines, 6, 8, this.#hips);
     this.#basis(lines, 2, 4, this.#chest);
     this.#place(this.#joint.pelvis, this.#hips, this.#a.fromArray(lines[1]!));

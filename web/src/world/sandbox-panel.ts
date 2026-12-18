@@ -27,7 +27,7 @@ const DEFAULT_SKILL = "average";
  */
 export function fightToSet(fight: SandboxFight): SandboxFight {
   if (fight.fresh) { return fight; }
-  const { bot: _bot, partner, ...rest } = fight;
+  const { bot: _bot, authored: _authored, partner, ...rest } = fight;
   if (!partner) { return { ...rest, partner }; }
   const { skill: _skill, ...plain } = partner;
   return { ...rest, partner: plain };
@@ -50,6 +50,15 @@ export function withHand(fight: SandboxFight, hand: "mainHand" | "offHand", item
     return alone;
   }
   return next;
+}
+
+/** Use catalog gear and a real opponent so changing hands or resetting uses the normal sandbox path. */
+export function swordDuel(items: SandboxFightItems, templates: readonly SandboxTemplate[]): SandboxFight {
+  const kit = items.kits.find(entry => entry.weapon === "sword" && entry.offHand !== 0);
+  const wolf = templates.find(entry => entry.name === "Timber Wolf");
+  if (!kit || !wolf) throw Error("The sword and buckler or Timber Wolf is missing");
+  return withKit({ fresh: true, authored: true, partner: null,
+    opponents: [{ template: wolf.id, level: wolf.levels[0], count: 1, distance: 300, bearing: 0 }] }, kit);
 }
 
 const GEARS: readonly SandboxGear[] = ["standard", "starter", "none"];
@@ -86,6 +95,7 @@ export class SandboxPanel {
    * The items the viewer's fighter fights with under the fresh rules (#1908): a catalog weapon that has fight moves, and
    * a shield or none beside it. Picking one sets the fight, which starts it again with the item equipped.
    */
+  readonly #authored = node("input", { type: "checkbox", name: "authored" });
   readonly #weapon = node("select", { name: "weapon", disabled: true });
   readonly #shield = node("select", { name: "shield", disabled: true });
   readonly #template = node("select", { name: "template" });
@@ -132,6 +142,11 @@ export class SandboxPanel {
     this.#root.append(node("h3", {}, "Combat sandbox"), this.#status);
     section("Fight", this.#fightList,
       // The fight starts again with the same items in hand (#1908).
+      button("Sword vs wolf", () => {
+        if (!this.fight) return;
+        this.#sticks.checked = false;
+        this.#setFight(swordDuel(this.fight.items(), this.templates()));
+      }),
       button("Reset fight", () => this.#setFight(this.#requireHost().state().fight)),
       button("Clear all", () => this.#setFight({ ...this.#requireHost().state().fight, opponents: [], partner: null })),
       button("Refill", () => { this.send("refill-resource"); this.send("reset-cooldowns"); }),
@@ -144,6 +159,7 @@ export class SandboxPanel {
         "Under the new rules the same joints drive the dressed character and the stick figure. The weapon follows its strike line."),
       label("Hit marks", this.#hits),
       label("New fighting rules", this.#fresh),
+      label("Original sword combo", this.#authored),
       // A fighter fights with what it has equipped (#1908): the picker equips catalog items for the fight.
       label("Weapon", this.#weapon),
       label("Shield", this.#shield),
@@ -157,6 +173,8 @@ export class SandboxPanel {
         "equip a weapon and start the fight again; hands without a weapon that has moves cannot attack. Nothing is ",
         "selected; hold a placed ability's key to show its ring, release to cast, right mouse calls it off. Warden, Ranger ",
         "and Arcanist have kits so far."));
+    this.#authored.addEventListener("change", () => this.#act(() =>
+      this.#setFight({ ...this.#requireHost().state().fight, authored: this.#authored.checked })));
     this.#fresh.addEventListener("change", () => this.#act(() => this.#setFight({ ...this.#requireHost().state().fight, fresh: this.#fresh.checked })));
     const setBot = () => this.#act(() => {
       const { bot: _, ...fight } = this.#requireHost().state().fight;
@@ -246,6 +264,8 @@ export class SandboxPanel {
       }
     }
     this.#fresh.checked = state.fight.fresh === true;
+    this.#authored.disabled = !this.#fresh.checked;
+    this.#authored.checked = state.fight.authored === true;
     this.#showWeapon(state.fight);
     this.#showBots(state.fight);
     const key = JSON.stringify(state.fight);
