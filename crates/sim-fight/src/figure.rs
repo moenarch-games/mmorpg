@@ -195,6 +195,19 @@ const FOREARM_RADIUS: f32 = 0.037;
 const THIGH_RADIUS: f32 = 0.056;
 const SHIN_RADIUS: f32 = 0.046;
 
+pub(crate) const RADII: [f32; BONES] = [
+    HEAD_RADIUS,
+    TORSO_RADIUS,
+    UPPER_ARM_RADIUS,
+    FOREARM_RADIUS,
+    UPPER_ARM_RADIUS,
+    FOREARM_RADIUS,
+    THIGH_RADIUS,
+    SHIN_RADIUS,
+    THIGH_RADIUS,
+    SHIN_RADIUS,
+];
+
 const DOWN: V = [0.0, -1.0, 0.0];
 const FORWARD: V = [0.0, 0.0, 1.0];
 
@@ -242,7 +255,7 @@ pub(crate) fn length(v: V) -> f32 {
 }
 
 /// `v` at length one; a vector of no length stays as it is.
-fn unit(v: V) -> V {
+pub(crate) fn unit(v: V) -> V {
     let long = length(v);
     if long > 0.0 { scaled(v, 1.0 / long) } else { v }
 }
@@ -544,6 +557,10 @@ const SHIELD_RADIUS: f32 = 0.32;
 pub fn parts(pose: &Channels, stand: &Stand, gear: &Gear) -> Parts {
     let grip = gear.two_handed.then(|| gear.off_grip / stand.height);
     let skeleton = solve(pose, grip);
+    equipped(&skeleton, stand, gear)
+}
+
+pub(crate) fn equipped(skeleton: &Skeleton, stand: &Stand, gear: &Gear) -> Parts {
     let capsules = skeleton.bones.map(|bone| Capsule {
         a: stand.point(bone.a),
         b: stand.point(bone.b),

@@ -490,6 +490,21 @@ pub fn rules() -> &'static FightRules {
     &RULES
 }
 
+/// The sandbox's original animation option changes only the equipped sword chain.
+pub(crate) fn authored_rules() -> &'static FightRules {
+    static AUTHORED: LazyLock<FightRules> = LazyLock::new(|| {
+        let mut compiled = rules().clone();
+        for weapon in &mut compiled.weapons {
+            for kit in weapon.alone.iter_mut().chain(&mut weapon.shielded) {
+                sim_fight::clip::equip_sword(&mut kit.kit);
+            }
+        }
+        compiled.fingerprint = fnv(compiled.fingerprint, sim_fight::clip::SWORD);
+        compiled
+    });
+    &AUTHORED
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;

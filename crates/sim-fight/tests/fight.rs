@@ -464,3 +464,40 @@ fn a_stun_ends_the_move_and_a_dead_fighter_presses_nothing() {
     );
     assert_eq!(standing[figure::channel::TUMBLE], 0.0);
 }
+
+#[test]
+fn authored_sword_plays_one_take_and_tapping_exits_into_recovery() {
+    let mut kit = host::rules().kit("sword", "warden", true).unwrap();
+    sim_fight::clip::equip_sword(&mut kit);
+    let mut held = Host::new(kit.clone());
+    held.step(&[Press::BasicDown]);
+    for tick in 1..180 {
+        assert_eq!(held.fighter.clip_frame(&kit), Some(tick));
+        let parts = held.fighter.parts(&kit, &held.stand());
+        let swept = held
+            .fighter
+            .limb_lines(&kit, &held.stand(), SWEEP_STEPS)
+            .unwrap();
+        assert!(apart(swept[0][1], parts.weapon[1]) < 0.00001);
+        held.step(&[]);
+    }
+    assert_eq!(
+        begun(&held),
+        [
+            (0, MoveRef::Chain(0)),
+            (26, MoveRef::Chain(1)),
+            (58, MoveRef::Chain(2))
+        ]
+    );
+    let mut tap = Host::new(kit);
+    tap.step(&TAP);
+    for _ in 1..27 {
+        tap.step(&[]);
+    }
+    assert_eq!(tap.fighter.clip_frame(&tap.kit), Some(182));
+    for _ in 27..85 {
+        tap.step(&[]);
+    }
+    assert_eq!(tap.fighter.clip_frame(&tap.kit), Some(0));
+    assert_eq!(begun(&tap).len(), 1);
+}

@@ -6,7 +6,7 @@ import { decodeSnapshot } from "../src/replication";
 import { earlierFightCommand } from "../src/world/fresh-fight";
 import { FreshFighters } from "../src/world/fresh-fighters";
 import { sandboxHost, type SandboxFightItems, type SandboxTemplate } from "../src/world/sandbox";
-import { withHand, withKit } from "../src/world/sandbox-panel";
+import { swordDuel, withHand, withKit } from "../src/world/sandbox-panel";
 import { SandboxPlayback } from "../src/world/sandbox-playback";
 import { StickFigures } from "../src/world/stick-figures";
 import { freshFighterFrames } from "./support/work/fresh-fighters";
@@ -43,6 +43,52 @@ const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0]! -
 const fighterOf = (zone: Zone, player: number): FightSkeleton => zone.fightSkeletons()!.fighters.find((fighter) => fighter.player === player)!;
 
 describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
+  test("the original sword combo and the wolf both land hits in the preset", () => {
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    try {
+      zone.tick();
+      const host = sandboxHost(zone)!;
+      const player = zone.scenarioPlayer!;
+      const items = JSON.parse(wasm.sandboxFightItems()) as SandboxFightItems;
+      const duel = swordDuel(items, JSON.parse(wasm.sandboxTemplates()));
+      host.setFight(duel);
+      zone.tick();
+      const fight = fighting(zone, player, aimAhead(zone, player));
+      const health = () => {
+        const { entities } = decodeSnapshot(zone.projection(player));
+        return {
+          wolf: entities.find(e => e.kind === "creature")?.healthPercent ?? 0,
+          player: entities.find(e => e.kind === "player")!.healthPercent,
+        };
+      };
+      const before = health();
+      expect(zone.fightSkeletons()!.foes[0]!.foe).toBe("wolf");
+      ticks(zone, 50);
+      fight("basic");
+      let cuts = 0, cutting = false;
+      for (let tick = 0; tick < 180; tick++) {
+        zone.tick();
+        const { parts, swept } = fighterOf(zone, player);
+        if (swept.length && !cutting) cuts++;
+        cutting = swept.length > 0;
+        if (cutting) {
+          expect(parts.turns).toHaveLength(74);
+          expect(apart(parts.weapon![0], parts.hand)).toBeLessThan(1e-5);
+        }
+      }
+      expect(cuts).toBe(3);
+      expect(health().wolf).toBeLessThan(before.wolf);
+      expect(health().player).toBeLessThan(before.player);
+      host.setFight(withKit(duel, items.kits.find(k => k.weapon === "wand")!));
+      zone.tick();
+      fight("basic");
+      zone.tick();
+      expect(fighterOf(zone, player).parts.turns).toBeFalsy();
+    } finally {
+      zone.free();
+    }
+  }, 60_000);
+
   test("a fight that names them answers fight inputs; one that does not keeps the earlier rules", () => {
     const zone = wasm.LocalZone.forScenario("sandbox-spar", 0n);
     try {

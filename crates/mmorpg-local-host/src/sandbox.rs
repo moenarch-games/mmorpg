@@ -148,6 +148,9 @@ pub struct Fight {
     /// keeps the rules the world plays by.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
+    /// Use the authored sword chain in the fresh sandbox.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub authored: bool,
     /// A main-hand catalog item the trainee fights the fight with (#1908), in place of the one
     /// it entered with, 0 to clear it. Absent keeps that. One that takes both hands empties the off hand.
     /// Under the fresh rules the equipped items alone say what a fighter holds, so this is how
@@ -219,7 +222,7 @@ impl Fight {
     pub fn content(
         &self,
     ) -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, mmorpg_core::ZoneError> {
-        sandbox::content_with(&self.opponents(), self.fresh)
+        sandbox::content_with_clips(&self.opponents(), self.fresh, self.authored)
     }
 
     /// The trainee as this fight starts it (#1908): `entry` (the record that entered) at the

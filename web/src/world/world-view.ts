@@ -321,8 +321,8 @@ export class WorldView {
   readonly #sticks = new StickFigures();
   #stickFigures = false;
   /** The same simulation sample drives the dressed body, carried items and debug view. */
-  readonly #fightPlayers = new Map<number, wasm.FightParts["capsules"]>();
-  readonly #fightFoes = new Map<number, wasm.FightParts["capsules"]>();
+  readonly #fightPlayers = new Map<number, wasm.FightParts>();
+  readonly #fightFoes = new Map<number, wasm.FoeSkeleton>();
   readonly #fighters = new FreshFighters(() => wasm.fightWeapons().weapons, (key) => this.#models.equipment(key));
   /** The imported models the last frame posed (#1839): stick figures draw their carried items. */
   #imported: readonly ImportedRequest[] = [];
@@ -1652,8 +1652,8 @@ export class WorldView {
     const foes = source.foeSkeletons?.() ?? null;
     this.#fightPlayers.clear();
     this.#fightFoes.clear();
-    for (const fighter of fighters ?? []) this.#fightPlayers.set(fighter.player, fighter.parts.capsules);
-    for (const foe of foes ?? []) this.#fightFoes.set(foe.creature, foe.capsules);
+    for (const fighter of fighters ?? []) this.#fightPlayers.set(fighter.player, fighter.parts);
+    for (const foe of foes ?? []) this.#fightFoes.set(foe.creature, foe);
     // Lise's stray and flock (#1019) are farm sheep, not figures: the presenter poses them from the same sample.
     if (!this.#gpuDrawn) { this.#zone?.livestock.update(units.livestock(this.#seconds, animate)); }
     frame.effectNodes = presented.effectNodes;
@@ -1704,17 +1704,30 @@ export class WorldView {
   }
 
   /** Keep each humanoid's identity and wardrobe. FreshFighters alone carries its items.
-   * Non-humanoid foes retain their own skeleton view until their rigs are supported. */
+   * A wolf uses its own bite clip on the zone's lunge clock. */
   #unitArt(imported: readonly ImportedRequest[]): readonly ImportedRequest[] {
     if (!this.#fightPlayers.size && !this.#fightFoes.size) return imported;
     const result: ImportedRequest[] = [];
     for (const unit of imported) {
       const { kind, id } = unit.entity;
-      const lines = kind === "player" ? this.#fightPlayers.get(id) : kind === "creature" ? this.#fightFoes.get(id) : undefined;
+      const player = kind === "player" ? this.#fightPlayers.get(id) : undefined;
+      const foe = kind === "creature" ? this.#fightFoes.get(id) : undefined;
+      const lines = player?.capsules ?? foe?.capsules;
       if (!lines) {
         result.push(unit);
       } else if (!this.#stickFigures && unit.kind === "Ranger" && lines.length === 10) {
-        result.push({ ...unit, fightLines: lines, loadout: null, channel: null, layers: [], placements: [], clip: "", time: 0 });
+        result.push({ ...unit, ...(player?.turns ? { fightTurns: player.turns } : {}), fightLines: lines, loadout: null, channel: null, layers: [], placements: [], clip: "", time: 0 });
+      } else if (!this.#stickFigures && unit.kind === "Wolf" && lines.length === 8) {
+        if (foe?.alive && foe.lunge) {
+          // The wolf draws back through frame 5, lunges through 9 and settles by 21 (24 fps).
+          const [tick, wind, bite, end] = foe.lunge;
+          const frame = tick < wind ? 5 * tick / wind : tick < bite
+            ? 5 + 4 * (tick - wind) / (bite - wind) : 9 + 12 * (tick - bite) / (end - bite);
+          const clip = "Attack_A", time = frame / 24;
+          result.push({ ...unit, wolfLines: lines, clip, time, layers: [{ clip, time, weight: 1, mask: "all" }] });
+        } else {
+          result.push({ ...unit, wolfLines: lines });
+        }
       }
     }
     return result;

@@ -668,6 +668,7 @@ pub(crate) fn compile_motion(
         return Err(format!("motion {name}: its release is not before its end"));
     }
     Ok(Motion {
+        clip: None,
         name: name.to_owned(),
         ticks: length,
         keys,
@@ -681,7 +682,7 @@ pub(crate) fn compile_motion(
 /// How far ahead of the body each cutting move of `kit` reaches: the motion is played on a
 /// body of the reference height at rest, and the farthest point of its striking limb taken,
 /// with as much of the motion's step as the body has made by then.
-fn measure(kit: &mut Kit) {
+pub(crate) fn measure(kit: &mut Kit) {
     let (stance, gear) = (kit.stance, kit.weapon.gear);
     let stand = Stand::new([0.0; 3], [0.0, 1.0], figure::REFERENCE_HEIGHT);
     let reach = |motion: &Motion| {
@@ -689,8 +690,17 @@ fn measure(kit: &mut Kit) {
         let mut best: f32 = 0.0;
         for tick in cut.from..=cut.to {
             let pose = motion.pose(&stance, f32::from(tick));
-            let stepped = motion.step * f32::from(tick) / f32::from(cut.to);
-            let parts = figure::parts(&pose, &stand, &gear);
+            let (stepped, parts) = if let Some(clip) = motion.clip {
+                (
+                    (0..tick).map(|t| clip.travel(t)).sum::<f32>(),
+                    clip.parts(tick, 0., &stand, &gear),
+                )
+            } else {
+                (
+                    motion.step * f32::from(tick) / f32::from(cut.to),
+                    figure::parts(&pose, &stand, &gear),
+                )
+            };
             for line in parts.limb(cut.limb).iter() {
                 for point in line {
                     best = best.max(point[2] + stepped);

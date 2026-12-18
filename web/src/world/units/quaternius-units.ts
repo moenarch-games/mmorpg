@@ -3039,12 +3039,13 @@ export class QuaterniusUnits {
     // Animals fit their own rest bounds.
     const fit = instance.kind === "Ranger" ? figureScale(unit.heightMetres) : unit.heightMetres / (posable.bounds ?? asset).height;
     root.scale.setScalar(fit * (posable.scale ?? 1));
+    if (unit.wolfLines) this.fitted.add(unit.wolfLines);
     if (unit.fightLines) {
       root.visible = instance.fight !== null;
       if (instance.fight) {
         if (!instance.posed || posable.standIn) posable.pose(CLOSED_HANDS);
         instance.posed = unit;
-        instance.fight.pose(unit.fightLines);
+        instance.fight.pose(unit.fightLines, unit.fightTurns);
         this.fitted.add(unit.fightLines);
       }
       return;

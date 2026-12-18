@@ -91,3 +91,28 @@ in `sim_fight::figure::BONE_PARTS` order, and offsets each wrist by its grip soc
 Only the fingers use static grip poses. The existing drawer keeps the weapon on
 the simulation line. For a different rig, map its joint names and palm sockets
 and check both hands with [the rig test](../../web/tests/fight-rig.test.ts).
+
+## Original sword motion in the sandbox
+
+The *Original sword combo* option replaces the equipped sword's grounded basic chain.
+The source is Quaternius' [Universal Animation Library 2](https://quaternius.com/packs/universalanimationlibrary2.html)
+(Standard GLB, CC0). The game reads the committed `sword-combo.bin`. To regenerate it
+after fetching the character bundles, run from the repository root with the asset-tooling checkout alongside it.
+
+```sh
+cd web
+bun scripts/bake-fight-clip.ts ../../asset-tooling/assets/canonical/quaternius.universal-animation-library-2-standard.ual2-standard-glb/UAL2_Standard.glb
+```
+
+The baker checks the source hash and samples the original tracks on the Ranger at 60 Hz.
+It writes the forward root offset, joint anchors, blade and shield directions and 18 rotations
+as little-endian floats. Hand rotations describe the equipped sockets so each skin can use
+its own bind pose. The zone applies movement through its collision step and uses the equipped
+item's length. Rendering reads that same pose and never reports hits.
+
+Holding attack plays all of `Sword_Regular_Combo` at source speed. At frames 26 and 58
+a released attack exits through `Sword_Regular_A_Rec` or `Sword_Regular_B_Rec`.
+For another chain, supply its source tracks and lengths in the baker and map its sections,
+recovery exits and active intervals in `crates/sim-fight/src/clip.rs`. Check the weapon
+sweep against the projected tip and the socket on both bodies. Movement, charge, aerial
+moves and other weapons still use their existing motions.
