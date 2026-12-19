@@ -423,17 +423,17 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       // The replayed fighter holds the two-handed sword from the first tick to the last, and its cut is replayed.
       playback.seek(playback.start + 2);
       playback.advance(0);
-      const early = playback.fightSkeletons()!.find((fighter) => fighter.player === player)!;
+      const early = playback.fightSkeletons()!.fighters.find((fighter) => fighter.player === player)!;
       expect(early.parts.capsules).toHaveLength(10);
       expect(names[early.weapon!]).toBe("greatsword");
       let replayed = 0;
       for (let tick = playback.start + 2; tick <= playback.end; tick += 1) {
         playback.seek(tick);
         playback.advance(0);
-        if (playback.fightSkeletons()!.find((fighter) => fighter.player === player)!.swept.length > 0) { replayed += 1; }
+        if (playback.fightSkeletons()!.fighters.find((fighter) => fighter.player === player)!.swept.length > 0) { replayed += 1; }
       }
       expect(replayed).toBe(cut);
-      expect(names[playback.fightSkeletons()!.find((fighter) => fighter.player === player)!.weapon!]).toBe("greatsword");
+      expect(names[playback.fightSkeletons()!.fighters.find((fighter) => fighter.player === player)!.weapon!]).toBe("greatsword");
     } finally {
       playback.dispose();
     }
