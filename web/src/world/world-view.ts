@@ -1652,7 +1652,8 @@ export class WorldView {
     }
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
-    const skeletons = source.fightSkeletons?.();
+    const skeletons = source.fightSkeletons?.()
+      ?? (projection.viewer.fight ? wasm.projectedFightSkeletons(projection) : undefined);
     const fighters = skeletons?.fighters ?? null;
     const foes = skeletons?.foes ?? null;
     if (this.#combatGeometry) this.#hitboxes.combat(fighters, foes);

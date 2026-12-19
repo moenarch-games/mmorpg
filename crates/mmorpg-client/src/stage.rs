@@ -152,6 +152,7 @@ fn projection(content: &ZoneContent, zone_id: ZoneId) -> ZoneSnapshot {
         raid: None,
         party: None,
         depths_loot: None,
+        fight_poses: Vec::new(),
         looks: Vec::new(),
     }
 }

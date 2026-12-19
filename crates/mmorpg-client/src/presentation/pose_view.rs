@@ -105,6 +105,7 @@ impl HeldUnit {
         let layers = &unit.animation.layers;
         let resting = settled_idle(unit.kind.clips().idle, &old.animation.layers, layers);
         same_art(old, unit)
+            && old.fight == unit.fight
             && self.detail == detail
             && old.height == unit.height
             && old.tint == unit.tint

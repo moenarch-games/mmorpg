@@ -165,6 +165,9 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       const view = host.fightView(player)!;
       const projected = decodeSnapshot(zone.projection(player));
       expect(JSON.parse(wasm.projectedFightView(projected)!)).toEqual(view);
+      const body = wasm.projectedFightSkeletons(projected)!.fighters.find(unit => unit.player === player)!;
+      expect(body.parts.capsules).toHaveLength(10);
+      expect(body.weapon).toBe(view.weapon);
       expect(wasm.actionBar(projected).map(slot => slot.ability)).toEqual(view.slots.map(slot => slot.ability));
       expect(view.slots).toHaveLength(4);
       expect(view.slots.some((slot) => slot.placed)).toBe(true);

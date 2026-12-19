@@ -1036,6 +1036,14 @@ The look appends, after the facial hair colour (Atlas 5.1.i1372): the skin tone 
 
 Viewer flag bit 2 still marks Outpost training. Bit 3 now carries the four-slot combat bar
 in place of the old trainer masks. It is clear in worlds using the earlier combat rules.
+
+That same bit adds a pose count (u8) after the entity records, before projectiles.
+Poses correspond to the first players in visible entity order, skipping other units.
+Each has flags (bit 0 at rest, bit 1 sampled), main and off-hand item IDs (u32 each,
+zero for empty), then either a sword sample index (u16) or the 25 channels of
+`sim_fight::figure` (i16 at 16 units per channel unit). The host reserves the
+viewer and target records before fitting poses. Distant players can have no pose
+in a crowded datagram. The server alone resolves hits at full precision.
 When set, the following six bytes precede the target.
 
 | Bytes | Meaning |
@@ -1057,7 +1065,7 @@ Canonical players and character records carry the sorted stable IDs of taught te
 
 ### Reset Character cooldown (#1588)
 
-Each canonical player ends its record, after the recorded rares and before an optional training session, with Reset Character's cooldown: the ticks left (`u16`, at most 7,200, two minutes). The character record carries the same `u16` after its taught techniques (schema `0x3025`; records of schema `0x3288` and earlier load ready, with 0). The viewer's flags byte uses bit 5 while the cooldown runs; the ticks left (`u16`, 1–7,200) then follow the encounter claim, like the trainer masks outside the projection's fixed part, so `MAX_WIRE_ENTITIES` is unchanged. Error code 77 `ResetNotReady` refuses a reset on its cooldown. Commands are unchanged. The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `d95323`'s checkpoints (fixture `fixtures/persistence/greyhaven-d95323/`, recorded on that release) and `4235a0`'s, which only the commands separate from it, with every player ready to reset.
+Each canonical player ends its record, after the recorded rares and before an optional training session, with Reset Character's cooldown: the ticks left (`u16`, at most 7,200, two minutes). The character record carries the same `u16` after its taught techniques (schema `0x3025`; records of schema `0x3288` and earlier load ready, with 0). The viewer's flags byte uses bit 5 while the cooldown runs; the ticks left (`u16`, 1–7,200) then follow the encounter claim, outside the projection's fixed part, so `MAX_WIRE_ENTITIES` is unchanged. Error code 77 `ResetNotReady` refuses a reset on its cooldown. Commands are unchanged. The canonical layout changed, so `PREVIOUS_LAYOUTS` reads protocol `d95323`'s checkpoints (fixture `fixtures/persistence/greyhaven-d95323/`, recorded on that release) and `4235a0`'s, which only the commands separate from it, with every player ready to reset.
 
 ### Vendor stock limits (#1589)
 

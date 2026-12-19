@@ -2,8 +2,8 @@
 //! [`mmorpg_core::ZoneSimulation::fight_skeletons`], the skeletons the zone strikes and is struck
 //! with, the models its equipped items name (#1910) and the fight weapons' names and shapes. The
 //! page draws a fresh fighter from this alone, so its body, its weapon and its cut's path cannot
-//! disagree with the zone's. Only the browser's local zone host has it; it joins the player
-//! projection at the switch.
+//! disagree with the zone's. The local host adds debugging sweeps. Connected clients rebuild
+//! the visible poses from the projection.
 
 use mmorpg_core::sim_fight::figure::{GearKind, Line, Part, V};
 use serde::{Deserialize, Serialize};
@@ -165,8 +165,27 @@ fn line(line: Line) -> [[f32; 3]; 2] {
 /// Every fresh fighter of `zone` this tick; `None` outside the fresh rules.
 #[must_use]
 pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
-    let skeletons = zone.fight_skeletons();
-    let foes = zone.foe_skeletons();
+    figures(zone.fight_skeletons(), zone.foe_skeletons())
+}
+
+pub(crate) fn projected(snapshot: &mmorpg_core::ZoneSnapshot) -> Option<FightSkeletons> {
+    let players = snapshot
+        .entities
+        .iter()
+        .filter(|unit| unit.kind == mmorpg_core::EntityKind::Player);
+    let skeletons = snapshot
+        .fight_poses
+        .iter()
+        .zip(players)
+        .filter_map(|(pose, unit)| Some((pose.player, pose.skeleton(unit)?)))
+        .collect();
+    figures(skeletons, Vec::new())
+}
+
+fn figures(
+    skeletons: Vec<(u32, mmorpg_core::FightSkeleton)>,
+    foes: Vec<(mmorpg_core::CreatureId, mmorpg_core::FoeSkeleton)>,
+) -> Option<FightSkeletons> {
     if skeletons.is_empty() && foes.is_empty() {
         return None;
     }

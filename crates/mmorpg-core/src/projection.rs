@@ -250,8 +250,8 @@ pub struct ProjectionWork {
     /// Looks listed for the appearance sheet (#1371): one per projected player with a class,
     /// read from the entity records already built, never the zone population.
     pub looks_listed: usize,
-    /// Trainer technique availability checks for this viewer only.
-    pub techniques_checked: usize,
+    /// Public fighter poses built after the interest and priority caps.
+    pub fight_poses_built: usize,
 }
 
 /// What the projections of one publication round share (#1883): every unit's record, its look
@@ -362,6 +362,8 @@ pub struct ZoneSnapshot {
     /// Chat lines the viewer heard this tick, in delivery order.
     pub chat: Vec<crate::ChatLine>,
     pub entities: Vec<EntitySnapshot>,
+    /// Visible fighters in entity priority order.
+    pub fight_poses: Vec<crate::FightPose>,
     /// Every content door's state, in door-ID order (#158).
     pub doors: Vec<crate::DoorView>,
     /// Projectiles within the interest radius, nearest first (#286).
@@ -600,13 +602,14 @@ impl ZoneSimulation {
                 entities.push(entity);
             }
         }
+        let fight_poses = self.fight_poses(&entities);
         let mut work = ProjectionWork {
             positions_read,
             units_ranked,
             entity_records_built,
             sheets_built: 0,
             looks_listed: 0,
-            techniques_checked: 0,
+            fight_poses_built: fight_poses.len(),
         };
         // The face detail (#1372) of the viewer and its nearest players only, in priority order.
         for look in looks.iter_mut().skip(crate::MAX_FACE_DETAILS) {
@@ -781,6 +784,7 @@ impl ZoneSimulation {
                 },
                 events,
                 chat: viewer.chat.clone(),
+                fight_poses,
                 entities,
                 doors: if build_world {
                     views.doors.clone()

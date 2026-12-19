@@ -512,6 +512,135 @@ pub struct FightModels {
     pub shield: Option<&'static str>,
 }
 
+fn at_rest(fighter: &sim_fight::Fighter) -> bool {
+    fighter.alive
+        && fighter.act.is_none()
+        && fighter.charge == 0
+        && fighter.ring.is_none()
+        && fighter.flinch == 0
+        && !fighter.body.stunned
+        && fighter.body.rolling.is_none()
+}
+
+/// Public pose only. No pending attacks, aim, hit ledger or private bar.
+/// Angles use sixteenths of a degree. Sampled clips instead carry their exact frame.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum FightMotion {
+    Frame(u16),
+    Angles([i16; sim_fight::figure::CHANNELS]),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FightPose {
+    pub player: PlayerId,
+    pub hands: [u32; 2],
+    pub at_rest: bool,
+    pub motion: FightMotion,
+}
+
+impl FightPose {
+    /// Resolve only the public equipment, validating slot and two-handed restrictions.
+    #[must_use]
+    pub fn equipment(&self) -> Option<crate::Equipment> {
+        let mut slots = [None; crate::EQUIPMENT_SLOTS];
+        for (slot, item) in [
+            crate::EquipmentSlot::MainHand,
+            crate::EquipmentSlot::OffHand,
+        ]
+        .into_iter()
+        .zip(self.hands)
+        {
+            slots[usize::from(slot.index())] = (item != 0).then_some(crate::ItemId::new(item));
+        }
+        crate::Equipment::from_slots(slots).ok()
+    }
+
+    /// Rebuild the public figure at the projected centre. Strike contacts stay on the host.
+    #[must_use]
+    pub fn skeleton(&self, unit: &crate::EntitySnapshot) -> Option<FightSkeleton> {
+        if unit.entity() != EntityRef::Player(self.player) {
+            return None;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let mut feet = in_metres(unit.position.map(|axis| axis as f32));
+        feet[1] -= HEIGHT * 0.5;
+        let stand = Stand::new(feet, heading(unit.facing), HEIGHT);
+        self.placed(&stand)
+    }
+
+    /// The same pose relative to the feet, for a client that interpolates the root itself.
+    #[must_use]
+    pub fn local_skeleton(&self) -> Option<FightSkeleton> {
+        self.placed(&Stand::new([0.; 3], [0., 1.], HEIGHT))
+    }
+
+    fn placed(&self, stand: &Stand) -> Option<FightSkeleton> {
+        let equipment = self.equipment()?;
+        let rules = crate::fight_rules();
+        let arms = arms_of(rules, &equipment);
+        let gear = &rules.kit(arms, None).kit.weapon.gear;
+        let (parts, clip) = match self.motion {
+            FightMotion::Frame(frame) => (
+                sim_fight::clip::frame_parts(frame, stand, gear)?,
+                Some((frame, stand.forward)),
+            ),
+            FightMotion::Angles(angles) => (
+                sim_fight::figure::parts(&angles.map(|a| f32::from(a) / 16.), stand, gear),
+                None,
+            ),
+        };
+        Some(FightSkeleton {
+            at_rest: self.at_rest,
+            clip,
+            arms,
+            models: models_of(arms, &equipment),
+            parts: parts_in_units(&parts),
+            swept: Vec::new(),
+            swept_lines: 1,
+            sweep_radius: 0.,
+        })
+    }
+}
+
+impl ZoneSimulation {
+    pub(crate) fn fight_poses(&self, entities: &[crate::EntitySnapshot]) -> Vec<FightPose> {
+        let Some(rules) = self.content.fight_rules() else {
+            return Vec::new();
+        };
+        entities
+            .iter()
+            .filter_map(|unit| {
+                let EntityRef::Player(id) = unit.entity() else {
+                    return None;
+                };
+                let player = self.players.get(&id)?;
+                let kit = &kit_of(rules, player).kit;
+                let fighter = &player.fight.fighter;
+                let motion = match fighter.clip_frame(kit) {
+                    Some(frame) => FightMotion::Frame(frame),
+                    None => {
+                        #[allow(clippy::cast_possible_truncation)]
+                        let angles = fighter
+                            .channels(kit, None)
+                            .map(|a| (a * 16.).round() as i16);
+                        FightMotion::Angles(angles)
+                    }
+                };
+                Some(FightPose {
+                    player: id,
+                    at_rest: at_rest(fighter),
+                    motion,
+                    hands: [
+                        crate::EquipmentSlot::MainHand,
+                        crate::EquipmentSlot::OffHand,
+                    ]
+                    .map(|slot| player.equipment.item(slot).map_or(0, crate::ItemId::get)),
+                })
+            })
+            .collect()
+    }
+}
+
 /// A fighter's skeleton as the zone has it this tick, in zone units: what a client draws the
 /// fighter and its blade path from, with nothing of its own.
 #[derive(Clone, Debug, PartialEq)]
@@ -667,9 +796,9 @@ const fn unit_code(unit: EntityRef) -> u64 {
 /// in the item data, and a shield when its off-hand item is one and the weapon takes one. The
 /// equipped items are the only owner of this: nothing is guessed from a family or a class, and
 /// only an empty main hand uses fists.
-fn arms_of(rules: &FightRules, player: &PlayerState) -> FightArms {
-    let item = |slot| player.equipment.item(slot).and_then(crate::item_template);
-    let weapon = match player.equipment.item(crate::EquipmentSlot::MainHand) {
+fn arms_of(rules: &FightRules, equipment: &crate::Equipment) -> FightArms {
+    let item = |slot| equipment.item(slot).and_then(crate::item_template);
+    let weapon = match equipment.item(crate::EquipmentSlot::MainHand) {
         None => Some(rules.fists),
         Some(id) => crate::item_template(id).and_then(|template| template.fight),
     };
@@ -679,9 +808,9 @@ fn arms_of(rules: &FightRules, player: &PlayerState) -> FightArms {
 
 /// The models of what `arms` are (#1910): the main-hand item's for its fight weapon and the
 /// off-hand item's for a shield that is carried, each as the item data names it.
-fn models_of(arms: FightArms, player: &PlayerState) -> FightModels {
+fn models_of(arms: FightArms, equipment: &crate::Equipment) -> FightModels {
     let model = |slot| {
-        let template = crate::item_template(player.equipment.item(slot)?)?;
+        let template = crate::item_template(equipment.item(slot)?)?;
         template.model
     };
     FightModels {
@@ -698,7 +827,7 @@ fn models_of(arms: FightArms, player: &PlayerState) -> FightModels {
 /// The kit `player` plays by: the equipped weapon with class slots, fists or an unsupported item.
 fn kit_of(rules: &'static FightRules, player: &PlayerState) -> &'static FightKit {
     rules.kit(
-        arms_of(rules, player),
+        arms_of(rules, &player.equipment),
         player.class.map(|choice| choice.class),
     )
 }
@@ -1880,7 +2009,7 @@ impl ZoneSimulation {
 
     pub(crate) fn fight_bar(&self, player: &PlayerState) -> Option<FightBar> {
         let rules = self.content.fight_rules()?;
-        let arms = arms_of(rules, player);
+        let arms = arms_of(rules, &player.equipment);
         let fighter = &player.fight.fighter;
         Some(FightBar {
             weapon: arms.weapon.map(crate::FightWeapon::index),
@@ -1979,20 +2108,14 @@ impl ZoneSimulation {
         let frame = self.fight_frames.get(&player_id);
         let fighter = &player.fight.fighter;
         Some(FightSkeleton {
-            at_rest: fighter.alive
-                && fighter.act.is_none()
-                && fighter.charge == 0
-                && fighter.ring.is_none()
-                && fighter.flinch == 0
-                && !fighter.body.stunned
-                && fighter.body.rolling.is_none(),
+            at_rest: at_rest(fighter),
             clip: player
                 .fight
                 .fighter
                 .clip_frame(&kit.kit)
                 .map(|id| (id, stand.forward)),
             arms: kit.arms,
-            models: models_of(kit.arms, player),
+            models: models_of(kit.arms, &player.equipment),
             parts: parts_in_units(&parts),
             swept: frame.map(|frame| frame.swept.clone()).unwrap_or_default(),
             sweep_radius: frame.map_or(0., |frame| frame.sweep_radius),

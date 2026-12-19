@@ -261,6 +261,33 @@ mod tests {
         });
         assert_eq!(decoded.unwrap(), bar);
         layout.push_str(&describe_fields("projected-fight", &sample, &reads));
+        for (name, motion) in [
+            (
+                "projected-player-sample",
+                mmorpg_core::FightMotion::Frame(12),
+            ),
+            (
+                "projected-player-angles",
+                mmorpg_core::FightMotion::Angles([-12; mmorpg_core::sim_fight::figure::CHANNELS]),
+            ),
+        ] {
+            let pose = mmorpg_core::FightPose {
+                player: 1,
+                hands: [0; 2],
+                at_rest: false,
+                motion,
+            };
+            sample.clear();
+            sample.push(1);
+            crate::projection::encode_pose(&mut sample, &pose).unwrap();
+            let (decoded, reads) = trace::fields(&sample, |bytes| {
+                let mut offset = 0;
+                let _count = crate::wire::read_u8(bytes, &mut offset)?;
+                crate::projection::read_pose(bytes, &mut offset, 1)
+            });
+            assert_eq!(decoded.unwrap(), pose);
+            layout.push_str(&describe_fields(name, &sample, &reads));
+        }
         for (message, snapshot) in [
             (
                 "player-snapshot",

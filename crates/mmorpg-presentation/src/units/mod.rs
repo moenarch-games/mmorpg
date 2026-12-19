@@ -18,6 +18,7 @@ pub mod creator;
 pub mod creatures;
 pub mod effects;
 pub mod face;
+pub mod fight_rig;
 pub mod garments;
 pub mod grip;
 pub mod hair;
@@ -223,6 +224,7 @@ pub struct Interaction {
 /// An imported model to skin and draw this frame.
 #[derive(Clone, Debug)]
 pub struct ImportedUnit {
+    pub fight: Option<mmorpg_core::FightPose>,
     pub entity: EntityRef,
     pub id: String,
     pub kind: Kind,
@@ -2801,7 +2803,16 @@ impl UnitPresenter {
                     }),
                     ..root
                 };
+                let fight = match entity {
+                    EntityRef::Player(id) if !shifted => snapshot
+                        .fight_poses
+                        .iter()
+                        .find(|p| p.player == id)
+                        .cloned(),
+                    _ => None,
+                };
                 let mut imported = ImportedUnit {
+                    fight,
                     entity,
                     id: id.clone(),
                     kind,

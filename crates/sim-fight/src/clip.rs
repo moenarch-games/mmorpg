@@ -37,42 +37,57 @@ impl Clip {
     pub(crate) fn parts(self, tick: u16, fraction: f32, stand: &Stand, gear: &Gear) -> Parts {
         let a = self.frame(tick);
         let b = self.frame(tick + 1);
-        let vector = |index: usize| -> V {
-            let from = triple(a, index);
-            add(from, scaled(sub(triple(b, index), from), fraction))
-        };
-        let point = |index| scaled(vector(index), 1.0 / figure::REFERENCE_HEIGHT);
-        let bones = [
-            (0, 1),
-            (2, 3),
-            (4, 5),
-            (5, 6),
-            (7, 8),
-            (8, 9),
-            (10, 11),
-            (11, 12),
-            (13, 14),
-            (14, 15),
-        ];
-        let skeleton = figure::Skeleton {
-            bones: std::array::from_fn(|i| figure::Capsule {
-                a: point(bones[i].0),
-                b: point(bones[i].1),
-                r: figure::RADII[i],
-            }),
-            hands: [point(6), point(9)],
-            elbows: [point(5), point(8)],
-            weapon: figure::unit(vector(16)),
-            face: figure::unit(vector(17)),
-            off_weapon: [0.; 3],
-            stave: [0.; 3],
-        };
-        let mut parts = figure::equipped(&skeleton, stand, gear);
-        if let Some(shield) = &mut parts.shield {
-            shield.centre = parts.off;
-        }
-        parts
+        interpolate(a, b, fraction, stand, gear)
     }
+}
+
+/// Place the joints of a projected sample using exactly the strike solver's joint layout.
+#[must_use]
+pub fn frame_parts(frame: u16, stand: &Stand, gear: &Gear) -> Option<Parts> {
+    valid_frame(frame).then(|| interpolate(frame, frame, 0., stand, gear))
+}
+
+#[must_use]
+pub const fn valid_frame(frame: u16) -> bool {
+    (frame as usize) < SWORD.len() / STRIDE
+}
+
+fn interpolate(a: u16, b: u16, fraction: f32, stand: &Stand, gear: &Gear) -> Parts {
+    let vector = |index: usize| -> V {
+        let from = triple(a, index);
+        add(from, scaled(sub(triple(b, index), from), fraction))
+    };
+    let point = |index| scaled(vector(index), 1.0 / figure::REFERENCE_HEIGHT);
+    let bones = [
+        (0, 1),
+        (2, 3),
+        (4, 5),
+        (5, 6),
+        (7, 8),
+        (8, 9),
+        (10, 11),
+        (11, 12),
+        (13, 14),
+        (14, 15),
+    ];
+    let skeleton = figure::Skeleton {
+        bones: std::array::from_fn(|i| figure::Capsule {
+            a: point(bones[i].0),
+            b: point(bones[i].1),
+            r: figure::RADII[i],
+        }),
+        hands: [point(6), point(9)],
+        elbows: [point(5), point(8)],
+        weapon: figure::unit(vector(16)),
+        face: figure::unit(vector(17)),
+        off_weapon: [0.; 3],
+        stave: [0.; 3],
+    };
+    let mut parts = figure::equipped(&skeleton, stand, gear);
+    if let Some(shield) = &mut parts.shield {
+        shield.centre = parts.off;
+    }
+    parts
 }
 
 fn value(frame: u16, index: usize) -> f32 {
@@ -87,7 +102,7 @@ fn triple(frame: u16, index: usize) -> V {
 /// Bind-relative rotations before facing, with absolute socket rotations for the hands.
 #[must_use]
 pub fn turns(frame: u16) -> Option<[[f32; 4]; 18]> {
-    (usize::from(frame) < SWORD.len() / STRIDE)
+    valid_frame(frame)
         .then(|| std::array::from_fn(|i| std::array::from_fn(|j| value(frame, 55 + i * 4 + j))))
 }
 

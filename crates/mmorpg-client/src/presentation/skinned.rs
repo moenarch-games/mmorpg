@@ -33,6 +33,7 @@ use three_d_core::{Color3, Mesh, Tangent4, Vec2, Vec3, VertexAttributes};
 
 #[cfg(test)]
 mod blade_sweeps;
+mod fight;
 pub(super) mod garments;
 #[cfg(test)]
 mod hurt_volumes;
@@ -616,6 +617,7 @@ pub(super) struct Model {
     slots: Vec<(usize, M4)>,
     /// The sway chains (Atlas 6.6.39) this model's joints form, resolved on first use.
     chains: OnceLock<Arc<[ModelChain]>>,
+    fight_rig: OnceLock<Option<Arc<fight::Rig>>>,
     /// Each primitive's bind-pose upload, built on first draw (#595).
     binds: OnceLock<Arc<[Option<Bind>]>>,
     /// Each primitive baked in the rest pose, for static draws, built on first draw.
@@ -1107,6 +1109,7 @@ impl Model {
             primitives,
             slots: model_slots,
             chains: OnceLock::new(),
+            fight_rig: OnceLock::new(),
             binds: OnceLock::new(),
             rests: OnceLock::new(),
             clips: Arc::new(clips),
@@ -2101,6 +2104,7 @@ impl Model {
             primitives: Vec::new(),
             slots: Vec::new(),
             chains: OnceLock::new(),
+            fight_rig: OnceLock::new(),
             binds: OnceLock::new(),
             rests: OnceLock::new(),
             clips: Arc::default(),
@@ -2131,6 +2135,7 @@ impl Model {
                 .collect(),
             slots: self.slots.clone(),
             chains: OnceLock::new(),
+            fight_rig: OnceLock::new(),
             binds: OnceLock::new(),
             rests: OnceLock::new(),
             clips: Arc::default(),
@@ -3262,6 +3267,14 @@ fn socket_of(
     descriptor: &serde_json::Value,
     id: &str,
 ) -> Option<(&'static str, three_d_animation::Mat4)> {
+    let (joint, matrix) = socket_transform(descriptor, id)?;
+    Some((Box::leak(joint.to_owned().into_boxed_str()), matrix))
+}
+
+fn socket_transform<'a>(
+    descriptor: &'a serde_json::Value,
+    id: &str,
+) -> Option<(&'a str, three_d_animation::Mat4)> {
     let entry = descriptor["sockets"]
         .as_array()
         .and_then(|sockets| sockets.iter().find(|socket| socket["id"] == id))?;
@@ -3280,14 +3293,7 @@ fn socket_of(
     let (t, q) = (numbers("translation"), numbers("rotation"));
     let mut matrix = three_d_animation::Mat4::IDENTITY;
     matrix.elements = trs([t[0], t[1], t[2]], [q[0], q[1], q[2], q[3]], [1.; 3]);
-    let joint: &'static str = Box::leak(
-        entry["joint"]
-            .as_str()
-            .expect("a socket names its joint")
-            .to_owned()
-            .into_boxed_str(),
-    );
-    Some((joint, matrix))
+    Some((entry["joint"].as_str()?, matrix))
 }
 
 impl Equipment {

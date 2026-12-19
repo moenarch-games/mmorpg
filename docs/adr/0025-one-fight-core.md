@@ -99,7 +99,7 @@ Since #1906 (Atlas 5.2.i1906) the balance lab's bots fight in the zone itself: o
 - A fresh fighter cannot disagree with itself: pose, hurt volumes, blade path and picture are one computation.
 - Until the world switch the repository holds both rule sets, separated per zone. They never meet inside one fighter.
 - The demo's enemies (bandit, brute, wolf) and the ordinary raiders and marauders fight on their skeletons in a fresh zone; the other creature families still fight by their own bodies and attacks there until #1896 step 4, and they meet a fresh fighter as plain capsules and lines.
-- Online play needs the fighter's state in the player projection; until then only the browser's local host shows fresh fights.
+- The projection now carries public player poses and the private viewer bar. Foe poses and reticle previews still require the local host.
 - Shared services still carry rules written for the earlier combat. Those that would change a number for a fresh fighter were switched off under the fresh rules (movement stance, faith for damage dealt, rage for a hit taken, passive bar regeneration). Companions use the same landed-blow rule as other combatants. A foe with a skeleton no longer inherits the earlier template’s invisible shield against arrows and class strikes.
 
 ### Connected fight bars
@@ -109,3 +109,18 @@ through `FightBar`. Both clients reconstruct the same slots as the local host wi
 `ZoneSnapshot::fight_view`, using the existing class, resource and cooldown fields.
 The viewer receives neither queued inputs nor another player's private bar. Camera
 direction is a request. The zone still resolves assistance, contacts and costs.
+
+
+### Dressed players in connected worlds
+
+The simulation publishes a sword sample or the final pose channels for each
+visible player, with only the IDs of the items in hand. The projection omits
+queued presses, sweep history and contact decisions. The client places these
+poses relative to its interpolated root. The host resolves collisions using the
+original unquantised channels and exact body positions.
+
+The native and WebGPU renderer cache the dressed model’s joint indices and
+socket offsets. An active pose moves the joints and their attachments together.
+Between attacks the authored walk and idle continue under the arm grips.
+Climbs and emotes keep their full clip. To fit a new model, supply the joints
+listed by `units::fight_rig::JOINTS` and the two weapon and left shield sockets.

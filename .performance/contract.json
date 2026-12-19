@@ -172,12 +172,15 @@
           "budget": { "max": 0 }
         },
         {
-          "name": "techniques_checked",
-          "unit": "checks",
+          "name": "fight_poses_built",
+          "unit": "records",
           "signal": "operation-count",
-          "notes": "Only the viewing character's six trainer-taught techniques are queried.",
-          "budget": { "max": 6 },
-          "growth": [{ "dimension": "population", "bound": "constant" }]
+          "notes": "Public combat poses are built once per visible player after the interest cap, regardless of distant players.",
+          "budget": { "max": 64 },
+          "growth": [
+            { "dimension": "population", "bound": "constant" },
+            { "dimension": "local", "bound": "linear" }
+          ]
         },
         {
           "name": "looks_listed",

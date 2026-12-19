@@ -909,6 +909,7 @@ mod tests {
         ZoneSnapshot {
             party: None,
             depths_loot: None,
+            fight_poses: Vec::new(),
             looks: Vec::new(),
             doors: Vec::new(),
             projectiles: Vec::new(),

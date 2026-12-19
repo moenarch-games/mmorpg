@@ -210,6 +210,16 @@ impl SlotState {
     }
 }
 
+/// The same dressed figures as the local host, reconstructed from public poses.
+#[wasm_bindgen(js_name = projectedFightSkeletons)]
+pub fn projected_fight_skeletons(
+    snapshot: ProjectionArg,
+) -> Result<Option<Ts<crate::fight::FightSkeletons>>, JsError> {
+    Ok(crate::fight::projected(core_snapshot(&snapshot)?.as_ref())
+        .map(|skeletons| skeletons.into_ts())
+        .transpose()?)
+}
+
 /// The viewer's four combat slots from a received projection, without a local host.
 #[wasm_bindgen(js_name = projectedFightView)]
 pub fn projected_fight_view(snapshot: ProjectionArg) -> Result<Option<String>, JsError> {

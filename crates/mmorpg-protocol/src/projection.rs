@@ -118,6 +118,7 @@ pub struct PackedSnapshot {
     pub payload: Vec<u8>,
     /// Leading entities of the projection that fit; the rest were omitted.
     pub packed_entities: usize,
+    pub packed_poses: usize,
     /// Leading projectiles that fit; the rest were omitted.
     pub packed_projectiles: usize,
     /// Leading pieces of debris that fit; the rest were omitted (#288).
@@ -260,7 +261,7 @@ fn pack(
             .ok_or_else(|| ProtocolError::new("invalid hit reaction hold"))?;
         payload.push(ticks | if hold.movement { HOLD_MOVEMENT_BIT } else { 0 });
     }
-    // Reset Character's cooldown (#1588), like the trainer masks only while it runs.
+    // Reset Character's cooldown (#1588) travels only while it runs.
     if viewer.reset_cooldown > 0 {
         payload.extend_from_slice(&viewer.reset_cooldown.to_be_bytes());
     }
@@ -322,6 +323,12 @@ fn pack(
     for line in &snapshot.chat {
         crate::chat::encode_line(&mut chat_payload, line);
     }
+    // A fight section follows the entities. Only a prefix of visible players may have
+    // poses, so no remote identity or private simulation state can leak through it.
+    let pose_header = usize::from(viewer.fight.is_some());
+    if pose_header == 0 && !snapshot.fight_poses.is_empty() {
+        return Err(ProtocolError::new("fighter poses outside combat rules"));
+    }
     // Sheets the client lacks take what this tick's sections, the viewer and its target leave;
     // the rest wait for a later tick (#544).
     let mut room = budget.saturating_sub(
@@ -333,6 +340,7 @@ fn pack(
             + chat_payload.len()
             + 2
             + 2 * ENTITY_RECORD_BYTES
+            + pose_header
             + 1
             + 1,
     );
@@ -370,12 +378,34 @@ fn pack(
     let reserved =
         payload.len() + 1 + usize::from(event_count) * EVENT_RECORD_BYTES + chat_payload.len() + 2;
     // Projectiles (#286) come after the viewer and its target but before other entities.
-    let projectiles = (budget.saturating_sub(reserved + 1 + 2 * ENTITY_RECORD_BYTES)
+    let projectiles = (budget.saturating_sub(reserved + pose_header + 2 + 2 * ENTITY_RECORD_BYTES)
         / PROJECTILE_RECORD_BYTES)
         .min(MAX_WIRE_PROJECTILES)
         .min(snapshot.projectiles.len());
     // The projectile count and records, then the debris count byte.
-    let reserved = reserved + 1 + projectiles * PROJECTILE_RECORD_BYTES + 1;
+    let reserved = reserved + 1 + projectiles * PROJECTILE_RECORD_BYTES + 1 + pose_header;
+    let mut reserved = reserved;
+    let mut packed_poses = 0;
+    if pose_header > 0 {
+        for ((index, entity), pose) in snapshot
+            .entities
+            .iter()
+            .take(MAX_WIRE_ENTITIES)
+            .enumerate()
+            .filter(|(_, e)| e.kind == EntityKind::Player)
+            .zip(&snapshot.fight_poses)
+        {
+            if entity.id != pose.player {
+                return Err(ProtocolError::new("fighter poses out of entity order"));
+            }
+            let bytes = pose_bytes(pose);
+            if reserved + bytes + (index + 1).max(2) * ENTITY_RECORD_BYTES > budget {
+                break;
+            }
+            packed_poses += 1;
+            reserved += bytes;
+        }
+    }
     let planned = (budget.saturating_sub(reserved) / ENTITY_RECORD_BYTES)
         .min(MAX_WIRE_ENTITIES)
         .min(snapshot.entities.len());
@@ -419,6 +449,12 @@ fn pack(
         packed_entities += 1;
     }
     payload[count_offset..count_offset + 2].copy_from_slice(&packed_entities.to_be_bytes());
+    if pose_header > 0 {
+        payload.push(u8::try_from(packed_poses).expect("at most MAX_WIRE_ENTITIES"));
+        for pose in &snapshot.fight_poses[..packed_poses] {
+            encode_pose(&mut payload, pose)?;
+        }
+    }
     payload.push(u8::try_from(projectiles).unwrap_or(u8::MAX));
     for projectile in &snapshot.projectiles[..projectiles] {
         projectile.encode(&mut payload)?;
@@ -442,6 +478,7 @@ fn pack(
     Ok(PackedSnapshot {
         payload,
         packed_entities: usize::from(packed_entities),
+        packed_poses,
         packed_projectiles: projectiles,
         packed_debris: debris,
         packed_loads: loads,
@@ -455,6 +492,7 @@ fn pack(
 pub fn encode_snapshot(snapshot: &ZoneSnapshot) -> Result<Vec<u8>, ProtocolError> {
     let packed = pack_snapshot(snapshot)?;
     if packed.packed_entities < snapshot.entities.len()
+        || packed.packed_poses < snapshot.fight_poses.len()
         || packed.packed_projectiles < snapshot.projectiles.len()
         || packed.packed_debris < snapshot.debris.len()
         || packed.packed_loads < snapshot.loads.len()
@@ -491,6 +529,7 @@ pub fn encode_complete_snapshot(snapshot: &ZoneSnapshot) -> Result<Vec<u8>, Prot
         COMPLETE_SNAPSHOT_BYTES,
     )?;
     if packed.packed_entities < snapshot.entities.len()
+        || packed.packed_poses < snapshot.fight_poses.len()
         || packed.packed_projectiles < snapshot.projectiles.len()
         || packed.packed_debris < snapshot.debris.len()
         || packed.packed_loads < snapshot.loads.len()
@@ -511,6 +550,82 @@ pub fn encode_complete_snapshot(snapshot: &ZoneSnapshot) -> Result<Vec<u8>, Prot
 pub fn decode_complete_snapshot(payload: &[u8]) -> Result<ZoneSnapshot, ProtocolError> {
     let (snapshot, _) = decode_projection(payload, &Default::default(), COMPLETE_SNAPSHOT_BYTES)?;
     Ok(snapshot)
+}
+
+fn pose_bytes(pose: &mmorpg_core::FightPose) -> usize {
+    9 + match pose.motion {
+        mmorpg_core::FightMotion::Frame(_) => 2,
+        mmorpg_core::FightMotion::Angles(angles) => angles.len() * 2,
+    }
+}
+
+pub(crate) fn encode_pose(
+    payload: &mut Vec<u8>,
+    pose: &mmorpg_core::FightPose,
+) -> Result<(), ProtocolError> {
+    use mmorpg_core::FightMotion;
+    if pose.equipment().is_none() {
+        return Err(ProtocolError::new("invalid fighter equipment"));
+    }
+    payload.push(
+        u8::from(pose.at_rest) | (u8::from(matches!(pose.motion, FightMotion::Frame(_))) << 1),
+    );
+    for item in pose.hands {
+        payload.extend_from_slice(&item.to_be_bytes());
+    }
+    match pose.motion {
+        FightMotion::Frame(frame) => {
+            if !mmorpg_core::sim_fight::clip::valid_frame(frame) {
+                return Err(ProtocolError::new("invalid fighter frame"));
+            }
+            payload.extend_from_slice(&frame.to_be_bytes());
+        }
+        FightMotion::Angles(angles) => {
+            for angle in angles {
+                payload.extend_from_slice(&angle.to_be_bytes());
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn read_pose(
+    payload: &[u8],
+    offset: &mut usize,
+    player: u32,
+) -> Result<mmorpg_core::FightPose, ProtocolError> {
+    use mmorpg_core::{FightMotion, FightPose};
+    let flags = read_u8(payload, offset)?;
+    if flags > 3 {
+        return Err(ProtocolError::new("invalid fighter flags"));
+    }
+    let hands = [
+        u32::from_be_bytes(take(payload, offset)?),
+        u32::from_be_bytes(take(payload, offset)?),
+    ];
+    let motion = if flags & 2 != 0 {
+        let frame = u16::from_be_bytes(take(payload, offset)?);
+        if !mmorpg_core::sim_fight::clip::valid_frame(frame) {
+            return Err(ProtocolError::new("invalid fighter frame"));
+        }
+        FightMotion::Frame(frame)
+    } else {
+        let mut angles = [0; mmorpg_core::sim_fight::figure::CHANNELS];
+        for angle in &mut angles {
+            *angle = i16::from_be_bytes(take(payload, offset)?);
+        }
+        FightMotion::Angles(angles)
+    };
+    let pose = FightPose {
+        player,
+        hands,
+        motion,
+        at_rest: flags & 1 != 0,
+    };
+    if pose.equipment().is_none() {
+        return Err(ProtocolError::new("invalid fighter equipment"));
+    }
+    Ok(pose)
 }
 
 /// The viewer's weapon, chain, equipped shield, held placement, charge and opening.
@@ -849,6 +964,25 @@ fn decode_projection(
     for _ in 0..count {
         entities.push(EntitySnapshot::decode(payload, &mut offset)?);
     }
+    let mut fight_poses = Vec::new();
+    if has_fight {
+        let count = decode_u8_count(
+            payload,
+            &mut offset,
+            entities.len(),
+            "too many fighter poses",
+        )?;
+        for entity in entities
+            .iter()
+            .filter(|e| e.kind == EntityKind::Player)
+            .take(count)
+        {
+            fight_poses.push(read_pose(payload, &mut offset, entity.id)?);
+        }
+        if fight_poses.len() != count {
+            return Err(ProtocolError::new("fighter without visible player"));
+        }
+    }
     let count = decode_u8_count(
         payload,
         &mut offset,
@@ -1052,6 +1186,7 @@ fn decode_projection(
         party,
         depths_loot,
         looks,
+        fight_poses,
     };
     Ok((snapshot, sheets))
 }
@@ -1310,6 +1445,7 @@ pub(crate) mod tests {
             party: None,
             depths_loot: None,
             // The viewer's own nondefault look (#1371).
+            fight_poses: Vec::new(),
             looks: vec![mmorpg_core::PlayerLook {
                 player: 7,
                 look: mmorpg_core::AppearanceView {
@@ -2881,6 +3017,7 @@ pub(crate) mod tests {
         let snapshot = ZoneSnapshot {
             party: None,
             depths_loot: None,
+            fight_poses: Vec::new(),
             looks: Vec::new(),
             raid: Some(mmorpg_core::RaidView {
                 phase: 2,

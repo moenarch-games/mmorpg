@@ -1683,8 +1683,20 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
         let hold = imported
             .loadout
             .and_then(|loadout| skinned::Equipment::loadout_on(player_look.figure, loadout).hold());
-        let posed =
-            asset.frame_pose_holding(&imported.animation.layers, imported.swing, hold.as_ref());
+        let posed = imported
+            .fight
+            .as_ref()
+            .and_then(|fight| {
+                asset.fight_pose(
+                    fight,
+                    &imported.animation.layers,
+                    imported.height,
+                    player_look.figure,
+                )
+            })
+            .unwrap_or_else(|| {
+                asset.frame_pose_holding(&imported.animation.layers, imported.swing, hold.as_ref())
+            });
         let mut body = asset.draws_posed(&id, placement, &posed, imported.tint, &[]);
         // The player's own hair (#1371), unless a garment (a hood, helm or cowl) or the viewer's
         // headwear hides it; everyone else wears their outfit's headwear.
