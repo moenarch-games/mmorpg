@@ -64,7 +64,7 @@ pub fn world_action_registry() -> ActionRegistry {
             .copied()
             .map(|action| {
                 let (id, context, stroke) = action.definition();
-                ActionDefinition {
+                let mut definition = ActionDefinition {
                     id: id.into(),
                     title: id.into(),
                     description: None,
@@ -92,7 +92,21 @@ pub fn world_action_registry() -> ActionRegistry {
                         },
                     }],
                     provenance: None,
+                };
+                if action == WorldAction::Interact {
+                    definition.defaults.push(Binding {
+                        id: format!("{id}.fight"),
+                        sequence: vec![InputStroke::Keyboard(KeyStroke {
+                            key: KeyMatch::Physical {
+                                value: "KeyG".into(),
+                            },
+                            modifiers: Modifiers::default(),
+                        })],
+                        when: WhenExpr::Context { id: "fight".into() },
+                        ..definition.defaults[0].clone()
+                    });
                 }
+                definition
             })
             .collect(),
     }
@@ -112,6 +126,7 @@ pub struct WorldControls {
     runtime: InputRuntime,
     state: SemanticControlState,
     interaction: bool,
+    fight: bool,
     sources: crate::controls::KeyboardSources,
     pointer_sources: std::collections::BTreeMap<u16, InputStroke>,
 }
@@ -138,6 +153,7 @@ impl WorldControls {
             runtime,
             state: SemanticControlState::new(),
             interaction: false,
+            fight: false,
             sources: crate::controls::KeyboardSources::default(),
             pointer_sources: std::collections::BTreeMap::new(),
         }
@@ -155,14 +171,27 @@ impl WorldControls {
             return;
         }
         self.interaction = active;
-        let decision = if active {
-            self.runtime.push_context(ContextLayer {
-                id: "interaction".into(),
-                blocks_lower: false,
-            })
-        } else {
-            self.runtime.pop_context().1
+        self.restack();
+    }
+    pub fn set_fight(&mut self, fight: bool) {
+        if self.fight != fight {
+            self.fight = fight;
+            self.restack();
+        }
+    }
+    fn restack(&mut self) {
+        let layer = |id: &str| ContextLayer {
+            id: id.to_owned(),
+            blocks_lower: false,
         };
+        let mut stack = vec![layer("world")];
+        if self.fight {
+            stack.push(layer("fight"));
+        }
+        if self.interaction {
+            stack.push(layer("interaction"));
+        }
+        let decision = self.runtime.set_context_stack(Some(stack));
         self.state.apply_decisions(&[decision]);
     }
     pub fn key(&mut self, key: KeyCode, down: bool, repeat: bool) -> Vec<WorldAction> {
@@ -243,6 +272,30 @@ impl WorldControls {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn four_slots_and_interact_use_distinct_keys() {
+        use crate::controls::{ControlAction, NativeControls};
+        let mut world = WorldControls::new();
+        let mut combat = NativeControls::new();
+        world.set_fight(true);
+        combat.set_fight(true);
+        for (code, action) in [
+            (KeyCode::KeyR, ControlAction::AbilitySlot(1)),
+            (KeyCode::KeyF, ControlAction::AbilitySlot(2)),
+            (KeyCode::KeyE, ControlAction::AbilitySlot(3)),
+            (KeyCode::KeyQ, ControlAction::AbilitySlot(4)),
+            (KeyCode::ShiftLeft, ControlAction::Roll),
+        ] {
+            assert!(world.key(code, true, false).is_empty());
+            assert_eq!(combat.key_down(code, false), vec![action]);
+            world.key(code, false, false);
+            combat.key_up(code);
+        }
+        assert_eq!(
+            world.key(KeyCode::KeyG, true, false),
+            vec![WorldAction::Interact]
+        );
+    }
     #[test]
     fn npc_detail_h_still_owns_the_interaction_context() {
         let mut controls = WorldControls::new();

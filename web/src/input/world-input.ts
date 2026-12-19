@@ -30,6 +30,8 @@ export function createWorldInput(host: InputHost) {
   let rolls = 0;
   let lastWeaponDrawn: boolean | null = null;
   // The Interact prompt names the working Interact and weapon toggle keys (#1649).
+  let fightTalk: readonly string[] = [];
+  let fightKeys: readonly string[] = [];
   let interactKeys: { talk: readonly string[]; sheathe: readonly string[] } = { talk: [], sheathe: [] };
   const controls = new GameControls({
     screen: () => {
@@ -38,7 +40,7 @@ export function createWorldInput(host: InputHost) {
       const viewer = world?.source.latestProjection()?.viewer;
       return world && view
         // A four-slot fighter always has the bound attack, secondary and slot controls.
-        ? { phase: "world", panelOpen: view.panelOpen, weaponDrawn: Boolean(viewer?.weaponDrawn) || view.freshFight,
+        ? { phase: "world", panelOpen: view.panelOpen, fight: view.freshFight && !viewer?.dead, weaponDrawn: Boolean(viewer?.weaponDrawn) || view.freshFight,
           casting: Boolean(viewer?.cast) && !view.freshFight, settingsOpen: host.modal() }
         // A pending join is modal like creation: Escape cancels it.
         : { phase: "selection", ...host.selection(), settingsOpen: host.modal() };
@@ -291,21 +293,23 @@ export function createWorldInput(host: InputHost) {
   controls.attach({ window, document });
   return {
     sample: worldInput,
-    /** Counts one dodge-roll press, as the roll key does: the fresh fighting rules' roll key (#1896). */
-    roll: () => { rolls += 1; },
     wheelAction: runWheelAction,
     retire: controls.retire.bind(controls),
     resetTouch: () => touchControls.reset(),
     bind(profile: Profile) {
       controls.setProfile(profile);
       host.view()?.setDirectedBinding(actionBindingLabels("combat.directedStrike", profile));
+      fightTalk = actionBindingLabels("ui.talk", profile, true);
+      fightKeys = (["ability.slot1", "ability.slot2", "ability.slot3", "ability.slot4"] as const)
+        .map(action => actionBindingLabels(action, profile, true).find(key => !key.startsWith("Pad ")) ?? "");
       interactKeys = { talk: actionBindingLabels("ui.talk", profile), sheathe: actionBindingLabels("combat.toggleWeapon", profile) };
     },
     setMenu(menu: Parameters<TouchControls["setMenu"]>[0]) {
       touchControls.setMenu(menu);
     },
     update(view: WorldView) {
-      view.setInteractBindings(interactKeys.talk, interactKeys.sheathe);
+      if (view.freshFight) { host.fight()?.setSlotKeys(fightKeys); }
+      view.setInteractBindings(view.freshFight ? fightTalk : interactKeys.talk, interactKeys.sheathe);
       if (lastWeaponDrawn !== null && lastWeaponDrawn !== view.weaponDrawn) {
         controls.retire("weaponModeChanged");
         touchControls.reset();

@@ -7,11 +7,11 @@ import { contextStack, GAME_ACTION_REGISTRY, type GameAction } from "./game-cont
  * the combat context (an unbound, removed or conflicting binding yields no label). Presentation
  * only: `input-bindings` owns the bindings themselves.
  */
-export function actionBindingLabels(action: GameAction, profile: Profile): string[] {
+export function actionBindingLabels(action: GameAction, profile: Profile, fight = false): string[] {
   const defaults: Binding[] = GAME_ACTION_REGISTRY.actions.flatMap((entry) => entry.defaults ?? []);
   const { bindings } = applyProfile(defaults, profile);
   // Preview the combat bindings even before the player draws their weapon (#802).
-  const stack = contextStack({ phase: "world", panelOpen: false, weaponDrawn: true });
+  const stack = contextStack({ phase: "world", panelOpen: false, weaponDrawn: true, fight });
   const labels: string[] = [];
   for (const binding of bindings) {
     const [stroke] = binding.sequence;

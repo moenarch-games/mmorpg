@@ -1192,7 +1192,7 @@ impl GameUi {
                                     for (offset, slot) in row_slots.iter().enumerate() {
                                         let index = row * per_row + offset;
                                         let key = if snapshot.viewer.fight.is_some() {
-                                            ["R", "F", "E", "Q"][index].to_owned()
+                                            self.settings.bindings.key_label(&format!("ability.slot{}",index+1),true).unwrap_or_default()
                                         } else {
                                             mmorpg_client_model::hud::slot_key_label(index)
                                         };

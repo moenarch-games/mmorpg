@@ -109,11 +109,11 @@ export type GameAction = (typeof GAME_ACTIONS)[number];
  * - `settings`: the Settings modal blocks every lower context on either screen, so no game key
  *   resolves (or suppresses a browser default) while it is open; the dialog owns its keys.
  */
-export type GameContext = "selection" | "creation" | "nameKeyboard" | "selectionPanel" | "world" | "gameplay" | "exploration" | "combat" | "casting" | "panels" | "settings";
+export type GameContext = "selection" | "creation" | "nameKeyboard" | "selectionPanel" | "world" | "gameplay" | "exploration" | "combat" | "fight" | "casting" | "panels" | "settings";
 
 export type ControlScreen =
   | { phase: "selection"; creating: boolean; nameKeyboard?: boolean; padPanel?: boolean; settingsOpen?: boolean }
-  | { phase: "world"; panelOpen: boolean; weaponDrawn?: boolean; casting?: boolean; settingsOpen?: boolean };
+  | { phase: "world"; panelOpen: boolean; weaponDrawn?: boolean; fight?: boolean; casting?: boolean; settingsOpen?: boolean };
 
 export function contextStack(screen: ControlScreen): ContextLayer[] {
   const settings: ContextLayer[] = screen.settingsOpen ? [{ id: "settings", blocksLower: true }] : [];
@@ -127,6 +127,7 @@ export function contextStack(screen: ControlScreen): ContextLayer[] {
     { id: "world" },
     { id: "gameplay" },
     { id: screen.weaponDrawn ? "combat" : "exploration" },
+    ...(screen.fight ? [{ id: "fight" }] : []),
     ...(screen.casting ? [{ id: "casting" }] : []),
     ...(screen.panelOpen ? [{ id: "panels" }] : []),
     ...settings,
@@ -187,9 +188,15 @@ export const GAME_ACTION_REGISTRY: ActionRegistry = {
     ...SHARED_ACTIONS,
     action("ui.toggleVendor", "Toggle vendor", "gameplay", [key("KeyV")]),
     // Interact (#158; E since #515): talk to the selected NPC, or open or close a door in reach.
-    // E remains an explicit interaction attempt in combat so the drawn-weapon hint is actionable.
+    // The four-slot layer takes E for the third ability and G for Interact.
     // The native client interacts through its own `world.interact`.
-    action("ui.talk", "Interact: talk, or open or close a door", "gameplay", [key("KeyE"), button(9)]),
+    {
+      ...action("ui.talk", "Interact: talk, or open or close a door", "gameplay", []),
+      defaults: [
+        { id: "ui.talk.fight", action: "ui.talk", sequence: [key("KeyG")], when: { op: "context", id: "fight" } },
+        ...action("ui.talk", "", "gameplay", [key("KeyE"), button(9)]).defaults!,
+      ],
+    },
     action("ui.closePanel", "Close panel", "panels", [key("Escape"), button(1)]),
     // Escape opens the game menu (#636): an open panel claims it first, and the menu holds the
     // return to characters. The touch menu still returns directly.
@@ -339,6 +346,7 @@ export class GameControls {
       focusTarget: targets.window,
       visibilityTarget: targets.document,
       mode: "physical",
+      keyboardOptions: { ignoreModifierOnly: false },
       ignoreTextEntry: true,
     });
     const detachGamepad = attachGamepadRuntime(this.#controller, {

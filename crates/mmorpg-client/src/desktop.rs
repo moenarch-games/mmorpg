@@ -1047,31 +1047,6 @@ impl App {
         }
     }
 
-    fn fight_key(&mut self, code: KeyCode, pressed: bool, repeat: bool) -> bool {
-        if !self.fighting() || self.interface_owns_pointer() {
-            return false;
-        }
-        let slot = match code {
-            KeyCode::KeyR => 0,
-            KeyCode::KeyF => 1,
-            KeyCode::KeyE => 2,
-            KeyCode::KeyQ => 3,
-            KeyCode::ShiftLeft | KeyCode::ShiftRight => {
-                if pressed && !repeat {
-                    self.roll();
-                }
-                return true;
-            }
-            _ => return false,
-        };
-        if !pressed {
-            self.release_fight_slot(slot, false);
-        } else if !repeat {
-            self.press_slot(slot + 1);
-        }
-        true
-    }
-
     fn retire_fight(&mut self) {
         let held = std::mem::take(&mut self.control.fight);
         if held.basic {
@@ -2069,6 +2044,9 @@ impl App {
         if self.control.controls.weapon_drawn() != drawn {
             self.retire_held_input();
         }
+        let fight = self.fighting();
+        self.control.controls.set_fight(fight);
+        self.control.world_controls.set_fight(fight);
         self.control.controls.set_weapon_drawn(drawn);
         self.control.pad.set_weapon_drawn(drawn || self.fighting());
         self.control.controls.set_casting(casting);
@@ -2408,9 +2386,6 @@ impl ApplicationHandler for App {
                         && event.state == ElementState::Pressed
                         && code != KeyCode::Escape
                     {
-                        return;
-                    }
-                    if self.fight_key(code, event.state == ElementState::Pressed, event.repeat) {
                         return;
                     }
                     let context_was_open = self.panels.npc_context.npc.is_some();

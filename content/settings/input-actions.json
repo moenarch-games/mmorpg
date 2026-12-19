@@ -74,6 +74,8 @@
       "allowedDevices": ["keyboard", "gamepad"],
       "provenance": {"source": "mmorpg", "version": "1"},
       "defaults": [
+        {"id": "move.roll.fight0", "action": "move.roll", "sequence": [{"key": {"kind": "physical", "value": "ShiftLeft"}, "modifiers": {"shift": true}}], "when": {"op": "context", "id": "fight"}},
+        {"id": "move.roll.fight1", "action": "move.roll", "sequence": [{"key": {"kind": "physical", "value": "ShiftRight"}, "modifiers": {"shift": true}}], "when": {"op": "context", "id": "fight"}},
         {"id": "move.roll.0", "action": "move.roll", "sequence": [{"key": {"kind": "physical", "value": "KeyF"}}], "when": {"op": "context", "id": "gameplay"}},
         {"id": "move.roll.1", "action": "move.roll", "sequence": [{"device": "gamepadButton", "button": 1, "threshold": 50}], "when": {"op": "context", "id": "gameplay"}}
       ]
@@ -133,6 +135,7 @@
       "allowedDevices": ["keyboard", "gamepad"],
       "provenance": {"source": "mmorpg", "version": "1"},
       "defaults": [
+        {"id": "ability.slot1.fight0", "action": "ability.slot1", "sequence": [{"key": {"kind": "physical", "value": "KeyR"}}], "when": {"op": "context", "id": "fight"}},
         {"id": "ability.slot1.0", "action": "ability.slot1", "sequence": [{"key": {"kind": "physical", "value": "Digit1"}}], "when": {"op": "context", "id": "combat"}},
         {"id": "ability.slot1.1", "action": "ability.slot1", "sequence": [{"device": "gamepadButton", "button": 12, "threshold": 50}], "when": {"op": "context", "id": "combat"}}
       ]
@@ -145,6 +148,7 @@
       "allowedDevices": ["keyboard", "gamepad"],
       "provenance": {"source": "mmorpg", "version": "1"},
       "defaults": [
+        {"id": "ability.slot2.fight0", "action": "ability.slot2", "sequence": [{"key": {"kind": "physical", "value": "KeyF"}}], "when": {"op": "context", "id": "fight"}},
         {"id": "ability.slot2.0", "action": "ability.slot2", "sequence": [{"key": {"kind": "physical", "value": "Digit2"}}], "when": {"op": "context", "id": "combat"}},
         {"id": "ability.slot2.1", "action": "ability.slot2", "sequence": [{"device": "gamepadButton", "button": 15, "threshold": 50}], "when": {"op": "context", "id": "combat"}}
       ]
@@ -157,6 +161,7 @@
       "allowedDevices": ["keyboard", "gamepad"],
       "provenance": {"source": "mmorpg", "version": "1"},
       "defaults": [
+        {"id": "ability.slot3.fight0", "action": "ability.slot3", "sequence": [{"key": {"kind": "physical", "value": "KeyE"}}], "when": {"op": "context", "id": "fight"}},
         {"id": "ability.slot3.0", "action": "ability.slot3", "sequence": [{"key": {"kind": "physical", "value": "Digit3"}}], "when": {"op": "context", "id": "combat"}},
         {"id": "ability.slot3.1", "action": "ability.slot3", "sequence": [{"device": "gamepadButton", "button": 13, "threshold": 50}], "when": {"op": "context", "id": "combat"}}
       ]
@@ -169,6 +174,7 @@
       "allowedDevices": ["keyboard", "gamepad"],
       "provenance": {"source": "mmorpg", "version": "1"},
       "defaults": [
+        {"id": "ability.slot4.fight0", "action": "ability.slot4", "sequence": [{"key": {"kind": "physical", "value": "KeyQ"}}], "when": {"op": "context", "id": "fight"}},
         {"id": "ability.slot4.0", "action": "ability.slot4", "sequence": [{"key": {"kind": "physical", "value": "Digit4"}}], "when": {"op": "context", "id": "combat"}},
         {"id": "ability.slot4.1", "action": "ability.slot4", "sequence": [{"device": "gamepadButton", "button": 14, "threshold": 50}], "when": {"op": "context", "id": "combat"}}
       ]

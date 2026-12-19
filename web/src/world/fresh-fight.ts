@@ -7,7 +7,6 @@ import type { ProjectionView } from "../replication";
 import type { FightView, SandboxHost } from "./sandbox";
 
 /** The four class slots' default keys (Atlas 5.2.i1896-11) and the labels the bar shows for them. */
-const SLOT_KEYS = ["KeyR", "KeyF", "KeyE", "KeyQ"] as const;
 const SLOT_LABELS = ["R", "F", "E", "Q"] as const;
 /**
  * The number keys arm the fighter with a shortcut kit (#1908), in the demo's order: 1–9 the first nine, 0 the tenth.
@@ -49,8 +48,6 @@ export type FreshFightDeps = {
   camera: THREE.PerspectiveCamera;
   /** Queues a command for the zone. */
   send(command: WorldCommand): void;
-  /** Counts one dodge-roll press, as the roll key does: the zone starts the roll when the fighter grants it. */
-  roll(): void;
   /** Whether a window, the game menu or Settings holds the keys. */
   blocked(): boolean;
   /** The fight weapons in index order (`fightWeapons()`): the bar names the one the equipped items give. */
@@ -116,11 +113,10 @@ export class FreshFight {
       overlay.setAttribute("aria-hidden", "true");
     }
     (deps.canvas.parentElement ?? document.body).append(this.#root, this.#chargeBar, this.#pick, this.#ring);
-    // Capture, so the page's other handlers (select on click, Interact on E, roll on F) never see what this takes.
+    // Capture the fight pointer and sandbox kit shortcuts. Gameplay keys use the character profile.
     window.addEventListener("pointerdown", (event) => this.#pointerDown(event), { capture: true });
     window.addEventListener("pointerup", (event) => this.#pointerUp(event), { capture: true });
     window.addEventListener("keydown", (event) => this.#keyDown(event), { capture: true });
-    window.addEventListener("keyup", (event) => this.#keyUp(event), { capture: true });
     window.addEventListener("blur", () => this.#letGo());
     document.addEventListener("pointerlockchange", () => {
       if (document.pointerLockElement !== deps.canvas) { this.#letGo(); }
@@ -218,22 +214,21 @@ export class FreshFight {
 
   #keyDown(event: KeyboardEvent): void {
     if (!this.#fighting() || this.#typing(event) || event.ctrlKey || event.altKey || event.metaKey) { return; }
-    const slot = SLOT_KEYS.indexOf(event.code as typeof SLOT_KEYS[number]);
-    const roll = event.code === "ShiftLeft" || event.code === "ShiftRight";
     const digit = this.#host ? KIT_KEY.exec(event.code)?.[1] : undefined;
     // 1–9 are the first nine kits, 0 the tenth.
     const kit = digit === undefined ? -1 : (Number(digit) + 9) % 10;
-    if (slot < 0 && !roll && !(kit >= 0 && kit < this.#deps.kits())) { return; }
+    if (!(kit >= 0 && kit < this.#deps.kits())) { return; }
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.repeat) { return; }
-    if (roll) {
-      this.#deps.roll();
-    } else if (slot < 0) {
-      this.#deps.arm(kit);
-    } else {
-      this.slot(slot, "press");
-    }
+    this.#deps.arm(kit);
+  }
+
+  #labels: readonly string[] = SLOT_LABELS;
+  setSlotKeys(labels: readonly string[]): void {
+    if (this.#labels === labels || labels.length !== this.#slots.length) { return; }
+    this.#labels = labels;
+    this.#slots.forEach((element, index) => { element.children[0]!.textContent = labels[index]!; });
   }
 
   /** The input runtime retires held controls on blur, disconnect or a changed profile. */
@@ -264,14 +259,6 @@ export class FreshFight {
       this.#placing = null;
       this.#send(phase === "release" && this.#fighting() ? { ability: slot } : "cancel");
     }
-  }
-
-  #keyUp(event: KeyboardEvent): void {
-    if (this.#view === null) { return; }
-    const slot = SLOT_KEYS.indexOf(event.code as typeof SLOT_KEYS[number]);
-    if (slot < 0) { return; }
-    event.stopImmediatePropagation();
-    this.slot(slot, "release");
   }
 
   /** Lets go of everything held without striking: focus or pointer lock was lost, or the fight ended. */

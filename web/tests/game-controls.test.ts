@@ -115,6 +115,16 @@ describe("MMORPG semantic controls", () => {
     expect(app.controls.heldIntent()).toEqual({ forward: 0, strafe: 0, steering: true, rise: 0 });
   });
 
+  test("four-slot controls take priority over older shortcuts and leave Interact available", () => {
+    const app = harness({ phase: "world", panelOpen: false, weaponDrawn: true, fight: true });
+    for (const code of ["KeyR", "KeyF", "KeyE", "KeyQ", "KeyG", "ShiftLeft"]) {
+      const event = code === "ShiftLeft" ? { ...key(code), key: "Shift", shiftKey: true } : key(code);
+      app.window.emit("keydown", event);
+      app.window.emit("keyup", event);
+    }
+    expect(app.actions).toEqual(["ability.slot1", "ability.slot2", "ability.slot3", "ability.slot4", "ui.talk", "move.roll"]);
+  });
+
   test("H toggles modes; exploration prevents Q and slots, E still interacts (#802)", () => {
     const app = harness();
     app.window.emit("keydown", key("KeyQ"));

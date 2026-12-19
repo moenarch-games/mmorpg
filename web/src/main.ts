@@ -1130,7 +1130,6 @@ function frame(now: number) {
       freshFight ??= new FreshFight({
         canvas, camera,
         send: (command) => worldView.queueIntent(() => command),
-        roll: input.roll,
         blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen,
         weapons: fightWeapons,
         // The number keys equip a shortcut kit's items through the sandbox panel, which sets the fight (#1908).

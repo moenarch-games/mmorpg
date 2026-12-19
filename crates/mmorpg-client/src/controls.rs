@@ -259,6 +259,7 @@ pub struct NativeControls {
     state: SemanticControlState,
     casting: bool,
     weapon_drawn: bool,
+    fight: bool,
     sources: KeyboardSources,
     /// Slot releases not yet drained.
     releases: Vec<SlotRelease>,
@@ -301,6 +302,7 @@ impl NativeControls {
             state: SemanticControlState::new(),
             casting: false,
             weapon_drawn: false,
+            fight: false,
             sources: KeyboardSources::default(),
             releases: Vec::new(),
             hold_releases: Vec::new(),
@@ -348,6 +350,13 @@ impl NativeControls {
         self.weapon_drawn
     }
 
+    pub fn set_fight(&mut self, fight: bool) {
+        if self.fight != fight {
+            self.fight = fight;
+            self.restack();
+        }
+    }
+
     fn restack(&mut self) {
         let mut stack = vec![
             layer(WORLD),
@@ -358,6 +367,9 @@ impl NativeControls {
                 EXPLORATION
             }),
         ];
+        if self.fight {
+            stack.push(layer("fight"));
+        }
         if self.casting {
             stack.push(layer(CASTING));
         }
@@ -377,6 +389,11 @@ impl NativeControls {
         repeat: bool,
         modifiers: Modifiers,
     ) -> Vec<ControlAction> {
+        // Winit may deliver the modifier-state change after the Shift key itself.
+        let mut modifiers = modifiers;
+        if matches!(key, KeyCode::ShiftLeft | KeyCode::ShiftRight) {
+            modifiers.shift = true;
+        }
         let stroke = self.sources.down(key, modifiers);
         let decisions = self.runtime.input_down(stroke, repeat, NO_CLOCK_MS);
         self.apply(&decisions);

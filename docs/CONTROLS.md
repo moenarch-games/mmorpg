@@ -17,6 +17,7 @@ Ranged attacks against players use exact aim. A move can still assist aim agains
 | Shift | Dodge roll, the only defence in the first step. |
 | Space | Jump. |
 | R, F, E, Q | The four class abilities, chosen from the class pool. Usable mid-chain. With a sword, mace or dagger, R is Shield Bash while a shield is worn and the weapon's own bash without one (Pommel Strike, Ram, Gouge). |
+| G | Interact with an NPC, door or object. E stays available for the third ability. |
 | Gamepad X / left trigger | Hold X for the basic chain. Hold the trigger to charge and release it to strike. Disconnecting cancels the hold. |
 | Gamepad D-pad | Use the four slots. Hold a placed slot to aim and release to cast. |
 | Touch Attack / Charge | Hold for the basic chain or charged attack. Releasing Charge strikes. |
