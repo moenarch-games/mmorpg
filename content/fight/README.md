@@ -81,6 +81,16 @@ The mace, the one-hand dagger and the shieldless bash (Atlas `5.2.i1908-2`) came
 demo. The spear and new great weapons use provisional tuning. The mace's and the dagger's numbers are first tuning from its bot
 fights.
 
+### Contact for existing creature clips
+
+For an animal or monster with an authored contact point, keep its movement and
+wind-up in the zone. On the announced tick, `fight_creature_contact` places that
+part on the creature and tests it against the target's capsules with the same
+`sim_fight::sweep::touch` call as the sampled wolf's jaw. This supports a point
+(the boar's tusks or the bear's paw) and a segment (the wolf's jaw). It preserves
+the creature's existing attack timing, including follow-up blows. A family that
+needs continuous contact across frames still needs a sampled motion in `sim-fight`.
+
 ### Inspecting the character pose
 
 In the WebGL combat sandbox, use **Stick figures** to compare the dressed humanoid

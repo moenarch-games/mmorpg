@@ -1130,6 +1130,27 @@ fn watch_foe(fighter: &mut Fighter, ticks: u32) -> Vec<mmorpg_core::FoeSkeleton>
 }
 
 #[test]
+fn authored_creature_contacts_reach_a_fighter_on_their_contact_tick() {
+    for name in ["Young Boar", "Brown Bear"] {
+        let mut ranger = Fighter::new(fresh(name, 1, 500), RANGER);
+        // The boar is neutral until the first arrow.
+        ranger.fight(FightInput::Basic);
+        ranger.tick();
+        ranger.fight(FightInput::BasicUp);
+        ranger.ticks(480);
+        let (hurt, _) = foe_hits(&ranger, ENEMY);
+        assert!(!hurt.is_empty(), "{name} did not connect");
+        assert!(
+            ranger.events.iter().any(|(tick, event)| {
+                matches!(event, ZoneEvent::CreatureAttackBegan { source: ENEMY, contact, .. }
+                    if tick + u64::from(*contact) == hurt[0])
+            }),
+            "{name} missed its announced contact tick"
+        );
+    }
+}
+
+#[test]
 fn ordinary_humanoid_opponents_share_the_club_skeleton() {
     for name in [
         "Field Marauder",

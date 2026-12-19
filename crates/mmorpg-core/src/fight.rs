@@ -1079,20 +1079,10 @@ impl ZoneSimulation {
     /// The capsules of `unit`'s body where it stands now, as the fight rules measure them
     /// (metres): any unit's will do for a cut, whatever skeleton it stands on.
     fn fight_body(&self, unit: EntityRef) -> Option<Vec<Capsule>> {
-        #[allow(clippy::cast_precision_loss)]
-        let metres = |point: [i32; 3]| point.map(|axis| axis as f32 / UNITS);
         let body = self.hurt_of(unit)?;
         Some(
             body.volumes()
-                .map(|volume| {
-                    let [a, b] = volume.capsule.ends;
-                    #[allow(clippy::cast_precision_loss)]
-                    Capsule {
-                        a: metres(a),
-                        b: metres(b),
-                        r: volume.capsule.radius as f32 / UNITS,
-                    }
-                })
+                .map(|volume| capsule_in_metres(volume.capsule.ends, volume.capsule.radius))
                 .collect(),
         )
     }
@@ -2203,7 +2193,16 @@ impl FightBody {
     }
 }
 
-/// A capsule of the fight rules (metres) in zone units.
+/// A zone contact or hurt capsule in the fight rules’ metres.
+#[allow(clippy::cast_precision_loss)]
+fn capsule_in_metres([a, b]: [[i32; 3]; 2], radius: i32) -> Capsule {
+    Capsule {
+        a: in_metres(a.map(|axis| axis as f32)),
+        b: in_metres(b.map(|axis| axis as f32)),
+        r: radius as f32 / UNITS,
+    }
+}
+
 fn capsule_in_units(capsule: &Capsule) -> Capsule {
     Capsule {
         a: in_units(capsule.a),
@@ -2479,6 +2478,31 @@ impl ZoneSimulation {
         )
     }
 
+    /// The striking part of an authored animal or monster clip at contact. Its
+    /// descriptor gives the centre and radius in zone units. Resolve it against
+    /// the same capsules as the sampled wolf's jaw, without a second hit roll.
+    pub(crate) fn fight_creature_contact(
+        &self,
+        id: crate::CreatureId,
+        target: EntityRef,
+        heavy: bool,
+    ) -> bool {
+        let Some((point, radius)) = self.creature_blow_ball(id, heavy) else {
+            return false;
+        };
+        let contact = capsule_in_metres([point, point], radius);
+        self.foe_touches(target, &contact)
+    }
+
+    fn foe_touches(&self, target: EntityRef, contact: &Capsule) -> bool {
+        self.hurt_of(target).is_some_and(|body| {
+            body.volumes().any(|volume| {
+                let capsule = capsule_in_metres(volume.capsule.ends, volume.capsule.radius);
+                sim_fight::sweep::touch([contact.a, contact.b], &[capsule], contact.r).is_some()
+            })
+        })
+    }
+
     /// A foe's head is driven at its prey this tick: the prey, if the head meets its body.
     fn foe_bite(
         &mut self,
@@ -2500,10 +2524,7 @@ impl ZoneSimulation {
         if !self.foe_targets(creature_id).contains(&prey) {
             return Ok(());
         }
-        let Some(capsules) = self.fight_body(prey) else {
-            return Ok(());
-        };
-        if sim_fight::sweep::touch([head.a, head.b], &capsules, head.r).is_none() {
+        if !self.foe_touches(prey, &head) {
             return Ok(());
         }
         if let Some(creature) = self.creatures.get_mut(&creature_id) {

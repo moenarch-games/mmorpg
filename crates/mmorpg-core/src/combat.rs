@@ -1975,7 +1975,13 @@ impl ZoneSimulation {
             .get(&player_id)
             .is_some_and(|player| player.roll.invulnerable(self.content.movement_feel())));
         let blocked = !rolled_through && self.combat_blocked(source, target);
-        let lands = !rolled_through && !blocked && self.blow_lands(source, target, heavy);
+        let lands = !rolled_through
+            && !blocked
+            && if self.content.fight_rules().is_some() {
+                self.fight_creature_contact(creature_id, target, heavy)
+            } else {
+                self.blow_lands(source, target, heavy)
+            };
         self.explain_blow(source, target, pending.attack, blocked, lands);
         if !lands {
             self.creature_whiffs(source, (target, victim));
