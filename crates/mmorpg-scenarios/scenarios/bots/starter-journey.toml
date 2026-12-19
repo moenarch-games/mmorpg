@@ -8,16 +8,15 @@
 # combat (#1525) from inside the inn to the graveyard at half health, once (the repeat
 # refused by its two-minute cooldown, #1588), with purse, bag and experience untouched; the
 # walk to the courtyard, where Sergeant Ada Greywatch gives *A Soldier's Discipline* and
-# starts its lesson; the sparring partner targeted, Heroic Strike refused before the lesson
+# starts its lesson; Heroic Strike aimed at the partner, refused without rage
 # and credited once rage allows, Reset Character refused in combat; the turn-in at Marshal
 # Elden Greywatch with its experience and copper, a duplicate turn-in refused without a second
 # grant; the partner stands down and the recruit is out of combat once the fight lingers out
-# (#1584). *Silence the Horn* stays closed: it
-# teaches Shield Bash, a level 2 technique (`open_to` in core apprenticeship.rs), an intentional gate.
+# (#1584). *Silence the Horn* stays closed: it requires level 2.
 # Death and release are `vale-wolf-hunt`'s; the remaining coverage map is docs/SCENARIOS.md.
 name = "starter-journey"
 zone = 1
-ticks = 1659
+ticks = 1799
 digest_interval = 50
 
 [[bots]]
@@ -238,47 +237,44 @@ bot = "recruit"
 action = "quest_action"
 npc = 72
 
-[[steps]]
-tick = 1129
-bot = "recruit"
-action = "select_target"
-entity = "creature:3400"
-
+# Aim the second slot at the partner before there is enough rage to use it.
 [[steps]]
 tick = 1131
 bot = "recruit"
-action = "use_ability"
-ability = 1
+action = "fight"
+input = 5
+entity = "creature:3400"
 
-# Swings build the rage (the first contact credits the first drill), then Heroic Strike.
+# Tap the sword chain to build rage, then strike with the second slot.
 [[steps]]
 tick = 1135
 bot = "recruit"
 action = "swing"
 entity = "creature:3400"
-until = 1339
-every = 75
+until = 1270
+every = 10
 
 [[steps]]
-tick = 1309
+tick = 1379
 bot = "recruit"
-action = "use_ability"
-ability = 1
+action = "fight"
+input = 5
+entity = "creature:3400"
 
 # Still fighting the partner, so no reset (combat is refused before the cooldown); sheathed,
 # back across the plaza to the Marshal.
 [[steps]]
-tick = 1313
+tick = 1453
 bot = "recruit"
 action = "reset_character"
 
 [[steps]]
-tick = 1315
+tick = 1455
 bot = "recruit"
 action = "sheathe"
 
 [[steps]]
-tick = 1317
+tick = 1457
 bot = "recruit"
 action = "move"
 forward = 1
@@ -286,7 +282,7 @@ strafe = 0
 facing = 51516
 
 [[steps]]
-tick = 1427
+tick = 1573
 bot = "recruit"
 action = "move"
 forward = 1
@@ -294,16 +290,16 @@ strafe = 0
 facing = 40960
 
 [[steps]]
-tick = 1487
+tick = 1627
 bot = "recruit"
 action = "move"
 forward = 0
 strafe = 0
 facing = 40960
 
-# The turn-in pays 15 experience and 1 copper once; the repeat is refused and pays nothing.
+# The turn-in pays 15 experience and 10 copper once; the repeat is refused and pays nothing.
 [[steps]]
-tick = 1489
+tick = 1629
 bot = "recruit"
 action = "complete_quest"
 npc = 1
@@ -311,7 +307,7 @@ quest = 101
 choice = 0
 
 [[steps]]
-tick = 1491
+tick = 1631
 bot = "recruit"
 action = "complete_quest"
 npc = 1
@@ -453,13 +449,13 @@ experience = 0
 kind = "target"
 bot = "recruit"
 tick = 1130
-entity = "creature:3400"
+entity = "none"
 
 [[expect]]
 kind = "event"
 bot = "recruit"
 tick = 1132
-event = "error:not_learned"
+event = "error:not_enough_resource"
 
 [[expect]]
 kind = "quest"
@@ -472,7 +468,7 @@ progress = [1, 0, 0]
 [[expect]]
 kind = "quest"
 bot = "recruit"
-tick = 1310
+tick = 1450
 quest = 101
 quest_state = "active"
 progress = [1, 1, 0]
@@ -480,59 +476,59 @@ progress = [1, 1, 0]
 [[expect]]
 kind = "event"
 bot = "recruit"
-tick = 1314
+tick = 1454
 event = "error:in_combat"
 
 [[expect]]
 kind = "unit"
 bot = "recruit"
-tick = 1314
+tick = 1454
 entity = "bot:recruit"
 state = "in_combat"
 
 [[expect]]
 kind = "quest"
 bot = "recruit"
-tick = 1490
+tick = 1630
 quest = 101
 quest_state = "completed"
 
 [[expect]]
 kind = "copper"
 bot = "recruit"
-tick = 1490
-copper = 1
+tick = 1630
+copper = 10
 
 [[expect]]
 kind = "progression"
 bot = "recruit"
-tick = 1490
+tick = 1630
 level = 1
 experience = 15
 
 [[expect]]
 kind = "event"
 bot = "recruit"
-tick = 1492
+tick = 1632
 event = "error:invalid_quest"
 
 [[expect]]
 kind = "copper"
 bot = "recruit"
-tick = 1499
-copper = 1
+tick = 1639
+copper = 10
 
 [[expect]]
 kind = "progression"
 bot = "recruit"
-tick = 1499
+tick = 1639
 level = 1
 experience = 15
 
 [[expect]]
 kind = "marker"
 bot = "recruit"
-tick = 1499
+tick = 1639
 npc = 72
 marker = "none"
 
@@ -541,7 +537,7 @@ marker = "none"
 [[expect]]
 kind = "unit"
 bot = "recruit"
-by_tick = 1639
-from_tick = 1499
+by_tick = 1779
+from_tick = 1639
 entity = "bot:recruit"
 state = "out_of_combat"

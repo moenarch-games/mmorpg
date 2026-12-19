@@ -69,7 +69,7 @@ name = "alice"
 [[steps]]                   # applied at `tick`, before it advances to tick + 1
 tick = 0
 bot = "alice"
-action = "join"             # join | move | jump | select_target | swing | release_spirit | move_item | loot | guard
+action = "join"             # join | move | jump | select_target | swing | fight | release_spirit | move_item | loot | guard
                             # | quest_action | sheathe | reset_character | disconnect | reconnect (and the vocabularies below)
 
 [[steps]]
@@ -129,6 +129,8 @@ Step outcome tags are `joined`, `applied`, `ignored_stale`, `disconnected`, `res
 | `unit` | `entity` (not `none`), `state`, `tick` or `by_tick` | shows the unit `alive`, `dead` (a corpse or a dead player), `absent`, `in_combat`, `out_of_combat` (alive and not in combat), `evading`, `targets_viewer` or `tapped_by_other` |
 
 Error codes are `no_target`, `out_of_range`, `target_dead`, `not_attackable`, `you_are_dead`, `not_dead`, `invalid_target`, `too_many_intents`, `invalid_inventory_move`, `inventory_full`, `invalid_loot`, `not_loot_owner`, `empty_loot`, `money_overflow`, `no_class`, `not_learned`, `not_ready`, `not_enough_resource`, `stunned`, `already_casting`, `invalid_class`, `not_equippable`, `invalid_vendor`, `not_enough_money`, `chat_throttled`, `invalid_quest`, `quest_log_full` and `quest_incomplete`. Units are named `bot:<name>`, `creature:<id>` (the spawn ID of the vale content) or `npc:<id>`.
+
+A `fight` step sends one control edge with either a fixed `facing` or an `entity` to aim at. Its `input` is the [FightInput wire code](../crates/mmorpg-core/src/fight.rs). Codes 0 and 8 press and release basic attack, 1 and 2 start and release a charge, 3 cancels, 4–7 use the four slots, and 9–12 start placing those slots. Check a fighter's active projected motion with a `unit` expectation using `state = "fighting_pose"`.
 
 A `jump` or `release_spirit` step submits that command. Greyhaven fighters aim without selecting enemies. A `swing` taps the basic attack, sending its release only after the press is accepted. A fixed `facing` aims level. With an `entity` the bot aims at its projected centre, including pitch. Set `until` and `every` to repeat the tap. A melee bot steps inside the shortest strike of its equipped chain by 10 cm. A shooter closes to weapon range. Each step in uses `approach::step_in_facing` to stop short of the unit and turn with it. An explicit `move` replaces the approach. Earlier rulesets still receive a single `Swing`. Like `move`, every command takes optional `seq` and `connection_epoch` overrides. A well-formed command the zone refuses, such as a swing while dead, is still `applied`: the refusal arrives as an `error:<code>` event in the next snapshot. `select_target` of a bot that has not joined yet is `rejected:unknown_entity` and sends nothing.
 
@@ -341,9 +343,9 @@ refused while locked; the run into the inn, where Innkeeper Bram Tolliver buys t
 (1 copper each) and the Worn Dagger (1), refuses a 4-copper purchase from 3 copper and sells the
 dagger back (#1558's per-vendor prices); Reset Character out of combat from inside the inn to
 the graveyard at half health, a repeat changing nothing, purse and experience untouched; the
-lesson started at the Sergeant, the sparring partner targeted, Heroic Strike refused before
-the lesson (`not_learned`) and credited once 15 rage allows; Reset Character refused in
-combat; the turn-in at the Marshal paying 15 experience and 1 copper once, and a duplicate
+lesson started at the Sergeant, Heroic Strike aimed at the partner without a selection,
+refused at zero rage and credited on contact after spending 25 rage; Reset Character refused in
+combat; the turn-in at the Marshal paying 15 experience and 10 copper once, and a duplicate
 turn-in refused (`invalid_quest`) without a second grant. Death and release stay with
 `vale-wolf-hunt`.
 
@@ -361,7 +363,7 @@ window after the last snapshot, so it holds under every ADR 0023 crash-loss poli
 
 **Injected failure.** Removing Reset Character's in-combat refusal (`if false &&` before
 `self.player_in_combat` in `crates/mmorpg-core/src/reset.rs`) fails `starter-journey` at its
-first affected expectation, `t=1314 expect recruit event error:in_combat FAIL got events[]`, and
+first affected expectation, `t=1454 expect recruit event error:in_combat FAIL got events[]`, and
 then at the turn-in, because the reset teleported the recruit out of the Marshal's reach. Core's
 `resets_are_refused_in_combat_released_when_dead_and_bounded_when_repeated` catches it too.
 
