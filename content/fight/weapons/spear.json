@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "note": "Lead with the point, clear space with the haft, then drive through the opening. The running thrust and retreat keep opponents at reach.",
+  "gear": { "kind": "staff", "length_cm": 235, "thickness_cm": 6, "butt_cm": 65, "two_handed": true, "off_grip_cm": -45 },
+  "chain": [
+    { "motion": "staff-thrust", "strike": { "damage_percent": 110, "cleave": 1 }, "recovery_ms": 380 },
+    { "motion": "staff-sweep", "strike": { "damage_percent": 70, "cleave": 5, "reaction": "knockback", "throw_cm": 80 }, "recovery_ms": 460 },
+    { "motion": "staff-heavy", "strike": { "damage_percent": 165, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 560, "opens": true }
+  ],
+  "slots": [
+    { "note": "What this weapon changes in its class's slots, in slot order. It carries no shield, so the bash is this weapon's own blow; the second slot's strike is this weapon's finisher.", "ability": "pole-jab", "empowered": "pole-slam", "motion": "staff-butt" },
+    { "motion": "staff-heavy" }
+  ],
+  "running": { "motion": "staff-lunge", "strike": { "damage_percent": 145, "cleave": 1, "reaction": "knockback", "throw_cm": 200 }, "recovery_ms": 440 },
+  "backing": { "motion": "staff-retreat", "strike": { "damage_percent": 75, "cleave": 5, "reaction": "knockback", "throw_cm": 150 }, "recovery_ms": 440 },
+  "airborne": { "motion": "staff-plunge", "strike": { "damage_percent": 145, "cleave": 3, "reaction": "stagger" }, "recovery_ms": 460 },
+  "charged": [
+    { "hold_ms": 300, "motion": "staff-heavy", "strike": { "damage_percent": 205, "cleave": 3, "reaction": "knockback", "throw_cm": 300 }, "recovery_ms": 480, "opens": true },
+    { "hold_ms": 900, "motion": "staff-whirl", "strike": { "damage_percent": 115, "cleave": 6, "reaction": "knockback", "throw_cm": 250 }, "recovery_ms": 680, "opens": true }
+  ]
+}

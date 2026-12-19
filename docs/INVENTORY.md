@@ -15,7 +15,7 @@ copper. A weapon may also name the fight weapon it is under the fresh fighting r
 file of [`content/fight/weapons/`](../content/fight/README.md#which-weapon-a-fighter-holds)) and be
 a `pair`, one item that is a weapon in each hand and takes both hands; an off-hand item may be a
 `shield` (#1908, Atlas 5.2.i1908). Under those rules the equipped items alone say what a fighter
-holds, and a weapon without `fight` has no moves yet; the earlier rules read only the `weapon`
+holds. All current weapons have moves. The earlier rules read only the `weapon`
 family. `starter` lists the classes whose new characters start with the item equipped (#1884):
 the Warden a Worn Shortsword and Worn Buckler, the Ranger a Worn Shortbow, the Rogue a pair of
 Worn Daggers, the Arcanist and the Necromancer a Worn Wand, the Druid a Worn Staff, the Cleric a

@@ -576,9 +576,12 @@ mod tests {
             armed(r#","mainHand":68"#),
             (pair, Some("daggers"), false, true)
         );
-        // The Militia Spear (23) has no moves yet: the hands hold no fight weapon.
+        // The spear uses both hands for its moves, even with a buckler equipped.
         let spear = [Some(23), Some(66)];
-        assert_eq!(armed(r#","mainHand":23"#), (spear, None, false, false));
+        assert_eq!(
+            armed(r#","mainHand":23"#),
+            (spear, Some("spear"), false, false)
+        );
         // The Pine Buckler (5) is no main hand, the spear no off hand, and no shield goes
         // beside a pair.
         for refused in [
@@ -617,10 +620,10 @@ mod tests {
         assert!(!serde_json::to_string(&own).unwrap().contains("Hand"));
     }
 
-    /// The page's picker (#1908): the sandbox's ten kits as items, every catalog item with a
+    /// The page's picker (#1908): the sandbox's kits as items, every catalog item with a
     /// fight weapon, and the shields.
     #[test]
-    fn the_picker_offers_the_ten_kits_as_items() {
+    fn the_picker_offers_the_fight_kits_as_items() {
         let items = fight_items();
         let kits: Vec<_> = items["kits"]
             .as_array()
@@ -647,13 +650,15 @@ mod tests {
                 ("Sword", 62, 0),
                 ("Dagger", 2, 0),
                 ("Mace", 64, 0),
+                ("Spear", 23, 0),
+                ("Maul", 32, 0),
+                ("Great axe", 34, 0),
             ]
         );
         let weapons = items["weapons"].as_array().unwrap();
         assert!(weapons.iter().all(|item| item["weapon"].is_string()));
-        // No spear, maul, great hammer or great axe: their moves do not exist yet.
-        for without in [23, 26, 30, 32, 33, 34] {
-            assert!(weapons.iter().all(|item| item["id"] != without));
+        for supported in [23, 26, 30, 32, 33, 34] {
+            assert!(weapons.iter().any(|item| item["id"] == supported));
         }
         let shields: Vec<_> = items["shields"]
             .as_array()

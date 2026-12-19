@@ -162,7 +162,7 @@ pub struct FightKitItems {
 
 /// The kits the sandbox offers as shortcuts and the fight lab measures, in the approved demo's
 /// order: a name, the fight weapon, and whether a shield goes with it.
-const FIGHT_KITS: [(&str, &str, bool); 10] = [
+const FIGHT_KITS: [(&str, &str, bool); 13] = [
     ("Sword and shield", "sword", true),
     ("Bow", "bow", false),
     ("Staff", "staff", false),
@@ -173,6 +173,9 @@ const FIGHT_KITS: [(&str, &str, bool); 10] = [
     ("Sword", "sword", false),
     ("Dagger", "dagger", false),
     ("Mace", "mace", false),
+    ("Spear", "spear", false),
+    ("Maul", "maul", false),
+    ("Great axe", "greataxe", false),
 ];
 
 /// The sandbox's fight kits (#1908): every fight weapon as items a fighter equips, the sword

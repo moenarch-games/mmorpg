@@ -39,7 +39,7 @@ async function modelsOf(index: unknown, fighters: readonly FightSkeleton[], into
 const holder = (drawer: FreshFighters, player: number, slot: string) => drawer.root.getObjectByName(`fresh-fighter-${player}-${slot}`)!;
 
 describe("a fresh fighter holds the equipped item's own model (#1910)", () => {
-  test("each of the ten kits holds its items' models, grip in the hand and tip on the weapon line's tip", async () => {
+  test("each of the fight kits holds its items' models, grip in the hand and tip on the weapon line's tip", async () => {
     const index = fetchedEquipmentIndex();
     if (!index) { return; }
     const weapons = wasm.fightWeapons().weapons;

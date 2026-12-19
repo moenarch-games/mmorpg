@@ -54,8 +54,8 @@ const FOES: &str = include_str!(concat!(
 ));
 const FOES_PATH: &str = "fight/foes.json";
 /// One file per fight weapon, in name order; the stem is the weapon's name.
-const WEAPONS: [(&str, &str); 10] = fight_files!(
-    "weapons": "axes", "bow", "dagger", "daggers", "fists", "greatsword", "mace", "staff", "sword", "wand"
+const WEAPONS: [(&str, &str); 13] = fight_files!(
+    "weapons": "axes", "bow", "dagger", "daggers", "fists", "greataxe", "greatsword", "mace", "maul", "spear", "staff", "sword", "wand"
 );
 /// One file per class with slots; the stem is [`PlayerClass::name`].
 const CLASSES: [(&str, &str); 7] = fight_files!(
@@ -522,14 +522,17 @@ mod tests {
                 "dagger",
                 "daggers",
                 "fists",
+                "greataxe",
                 "greatsword",
                 "mace",
+                "maul",
+                "spear",
                 "staff",
                 "sword",
                 "wand"
             ]
         );
-        assert_eq!(FightWeapon::from_index(10), None);
+        assert_eq!(FightWeapon::from_index(13), None);
         assert_eq!(FightWeapon::named("club"), None);
         for weapon in FightWeapon::all() {
             assert_eq!(FightWeapon::named(weapon.name()), Some(weapon));

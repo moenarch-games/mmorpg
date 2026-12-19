@@ -197,9 +197,9 @@ which keeps the baseline, is in [docs/reviews/party-pve/README.md](reviews/party
 
 `mmorpg-scenario fight-lab` lets bots fight by the fresh fighting rules in the combat sandbox's
 zone (Atlas 5.2.i1906). Its fighters are armed with catalog items alone, as every fighter is
-(#1908): the sandbox's ten kits, every fight weapon as its plainest item and the sword with a
+(#1908): the sandbox's kits, every fight weapon as its plainest item and the sword with a
 shield and without (`sword+shield`, `bow`, `staff`, `wand`, `daggers`, `greatsword`, `axes`,
-`sword`, `dagger`, `mace`). Every kit meets every kit as two players hostile to each other, and
+`sword`, `dagger`, `mace`, `spear`, `maul`, `greataxe`). Every kit meets every kit as two players hostile to each other, and
 every kit meets the sandbox's enemy groups (three wolves, two bandits, a brute, two bandits and a
 brute). The bots are `mmorpg-fight-bot`'s one brain: each reads only
 what the zone shows its player and sends only a player's commands, with a skill (`--skill

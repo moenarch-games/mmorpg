@@ -15,8 +15,7 @@ use support::classes;
 
 const WARDEN: u8 = 0;
 const RANGER: u8 = 1;
-/// Catalog items: the starters, the single Worn Dagger of every bag and a spear, which has no
-/// moves yet.
+/// Catalog items: the starters, the single Worn Dagger of every bag and a spear.
 const WORN_DAGGER: u32 = 2;
 const MILITIA_SPEAR: u32 = 23;
 const WORN_SHORTSWORD: u32 = 62;
@@ -706,9 +705,9 @@ fn the_skeleton_names_the_models_of_the_items_in_hand() {
     );
     warden.hold(Some(WORN_MACE), None);
     assert_eq!(models(&warden), (Some("equipment.mace.ridged"), None));
-    // Hands without a fight weapon are drawn empty, whatever they hold.
+    // A spear occupies both hands even when a buckler is equipped.
     warden.hold(Some(MILITIA_SPEAR), Some(WORN_BUCKLER));
-    assert_eq!(models(&warden), (None, None));
+    assert_eq!(models(&warden), (Some("equipment.spear.leaf"), None));
     // Every fight weapon and shield of the catalog names a model.
     for item in mmorpg_core::item_catalog() {
         if item.fight.is_some() || item.shield {
@@ -735,46 +734,30 @@ fn empty_main_hand_strikes_with_the_fists_and_no_equipment_model() {
     assert!(fighter.refusals().is_empty());
 }
 
-/// Items without fight moves (such as the spear)
-/// begin no move and borrow none (#1908): each press is refused with the notice, the fighter
-/// holds no weapon line and carries no shield, and it still rolls.
 #[test]
-fn hands_without_a_fight_weapon_begin_no_move_and_are_told_so() {
-    for (main_hand, off_hand) in [
-        (Some(MILITIA_SPEAR), Some(WORN_BUCKLER)),
-        (Some(MILITIA_SPEAR), None),
+fn spears_and_great_weapons_strike_with_the_equipped_model() {
+    for (item, weapon, model) in [
+        (23, "spear", "equipment.spear.leaf"),
+        (26, "spear", "equipment.spear.leaf"),
+        (30, "spear", "equipment.spear.hollowpine-hunter"),
+        (32, "maul", "equipment.warhammer.maul"),
+        (33, "maul", "equipment.hammer.great"),
+        (34, "greataxe", "equipment.axe.great"),
     ] {
         let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 150), WARDEN);
-        warden.hold(main_hand, off_hand);
-        assert_eq!(warden.arms(), FightArms::default(), "{main_hand:?}");
+        warden.hold(Some(item), None);
+        warden.calm_enemy();
+        assert_eq!(warden.arms(), arms(weapon, false));
+        assert_eq!(warden.skeleton().models.weapon, Some(model));
         let view = warden.zone.fight_view(1).unwrap();
-        assert!(view.slots.is_empty() && view.tiers.is_empty());
-        let presses = [
-            FightInput::Basic,
-            FightInput::Hold,
-            FightInput::Ability(0),
-            FightInput::Place(2),
-        ];
-        for input in presses {
-            warden.fight(input);
-            warden.ticks(3);
-            assert_eq!(warden.act(), None, "{input:?}");
-            let skeleton = warden.skeleton();
-            assert_eq!(skeleton.arms.weapon, None);
-            let [base, tip] = skeleton.parts.weapon;
-            assert!(distance(base, tip) < 0.001, "no weapon line");
-            assert!(skeleton.parts.weapon2.is_none() && skeleton.parts.shield.is_none());
-            assert!(skeleton.swept.is_empty());
-        }
-        assert_eq!(warden.refusals(), [ErrorCode::NoFightWeapon; 4]);
-        // Letting go and calling off ask for nothing, and say nothing.
-        for input in [FightInput::BasicUp, FightInput::Release, FightInput::Cancel] {
-            warden.fight(input);
-        }
-        warden.ticks(3);
-        assert_eq!(warden.refusals().len(), 4);
-        assert!(warden.blows(ENEMY).is_empty());
-        // The body is still the fighter's: it rolls.
+        assert_eq!(view.slots.len(), 4);
+        assert_eq!(view.tiers.len(), 2);
+        warden.fight(FightInput::Basic);
+        warden.tick();
+        warden.fight(FightInput::BasicUp);
+        warden.ticks(120);
+        assert!(!warden.blows(ENEMY).is_empty(), "{weapon}");
+        assert!(warden.refusals().is_empty());
         warden.send(ZoneCommand::Roll);
         warden.ticks(3);
         assert!(matches!(warden.state().combat.roll, Roll::Rolling { .. }));

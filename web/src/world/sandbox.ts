@@ -35,7 +35,7 @@ export type SandboxFight = {
   opponents: SandboxOpponent[]; partner: SandboxPartner | null; fresh?: boolean; authored?: boolean; mainHand?: number; offHand?: number; bot?: SandboxBotSkill;
 };
 /**
- * `sandboxFightItems()` (#1908): what a sandbox fighter can be armed with under the fresh rules. `kits` are the ten
+ * `sandboxFightItems()` (#1908): what a sandbox fighter can be armed with under the fresh rules. `kits` are the
  * shortcuts (every fight weapon as its plainest catalog item, the sword with a shield and without; `offHand` 0 is an
  * empty off hand), `weapons` every catalog item that names a fight weapon, `shields` the off-hand items that are shields.
  */

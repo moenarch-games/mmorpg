@@ -8,7 +8,7 @@ import {
 
 /**
  * What the panel's picker arms a fighter with under the fresh rules (#1908): the catalog items that have a fight weapon,
- * the shields and the ten shortcut kits (`sandboxFightItems()`). A fighter fights with what it has equipped, so the
+ * the shields and the shortcut kits (`sandboxFightItems()`). A fighter fights with what it has equipped, so the
  * picker chooses items; the fight carries them.
  */
 export type SandboxWeapons = {
