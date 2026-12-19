@@ -25,7 +25,7 @@ use std::{
 use game_server::{SnapshotReassembler, WELCOME_BYTES, Welcome};
 use mmorpg_characters::{CharacterStore, PostgresEntries};
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CharacterRecord, ClassChoice, EntityKind, EntityRef,
+    CharacterId, CharacterLocation, CharacterRecord, ClassChoice, EntityKind, EntityRef, FightAim,
     GREYHAVEN_ZONE, PLAYER_HALF_EXTENTS_UNITS, PartyRefusal, PlayerClass, QuestEntry, QuestId, Sex,
     ZoneCommand, ZoneSimulation, ZoneSnapshot, greyhaven_vale,
 };
@@ -417,7 +417,6 @@ impl Player {
     /// Runs to the creature `rat` and swings at it until `done` holds for this player.
     async fn fight(&mut self, rat: u32, done: impl Fn(&ZoneSnapshot) -> bool) {
         let unit = EntityRef::new(EntityKind::Creature, rat);
-        self.send(ZoneCommand::SelectTarget(Some(unit)));
         let mut last_swing = 0;
         let (mut walking, mut aim) = (0_i8, 0_u16);
         let mut seen = String::from("never seen");
@@ -446,10 +445,11 @@ impl Player {
                     f64::from(foe.position[0] - me[0]),
                     f64::from(foe.position[2] - me[2]),
                 ];
-                let facing =
-                    ((dx.atan2(dz) / std::f64::consts::TAU).rem_euclid(1.0) * 65_536.0) as u16;
-                // Within a sword's reach (#1249: 1.55 m centre to centre) it stands and swings,
-                // stepping in when the rat runs and back when it crowds the blade.
+                let Some(toward) = FightAim::between(me, foe.position) else {
+                    continue;
+                };
+                let facing = toward.yaw;
+                // Close to sword range, backing off if the rat crowds the blade.
                 let range = dx.hypot(dz);
                 let forward = if range > 140.0 {
                     1
@@ -469,7 +469,9 @@ impl Player {
                 }
                 if forward == 0 && view.tick >= last_swing + 30 {
                     last_swing = view.tick;
-                    self.send(ZoneCommand::Swing { facing, aim: None });
+                    for command in toward.basic_attack() {
+                        self.send(command);
+                    }
                 }
             }
         })

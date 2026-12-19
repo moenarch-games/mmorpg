@@ -1302,10 +1302,11 @@ impl<'a> World<'a> {
             if distance <= SWING_UNITS && tick >= client.next_swing {
                 client.next_swing = tick + SWING_EVERY_TICKS;
                 commands.extend(
-                    crate::basic_attack(mmorpg_core::FightAim {
+                    (mmorpg_core::FightAim {
                         yaw: facing,
                         pitch: 0,
                     })
+                    .basic_attack()
                     .map(|command| Scripted {
                         tick,
                         member,
@@ -1355,10 +1356,12 @@ impl<'a> World<'a> {
             );
         }
         if distance <= SWING_UNITS && tick.is_multiple_of(SWING_EVERY_TICKS) {
-            for command in crate::basic_attack(mmorpg_core::FightAim {
+            for command in (mmorpg_core::FightAim {
                 yaw: facing,
                 pitch: 0,
-            }) {
+            })
+            .basic_attack()
+            {
                 self.send_command(usize::MAX, command, tick);
             }
         }

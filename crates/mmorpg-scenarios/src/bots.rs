@@ -1130,7 +1130,7 @@ impl Runner<'_> {
                     .filter(|v| v.viewer.fight.is_some())
                 {
                     let aim = self.fight_aim(view, step, facing)?;
-                    let [down, up] = crate::basic_attack(aim);
+                    let [down, up] = aim.basic_attack();
                     let intent = format!("{entity} facing={} pitch={}", aim.yaw, aim.pitch);
                     let (tag, detail) =
                         self.send(index, lease, down, &intent, step.seq, step.connection_epoch)?;
@@ -2005,9 +2005,7 @@ impl Runner<'_> {
             && let Some(me) = visible_player(view, view.viewer_id)
             && let Some(unit) = view.entities.iter().find(|e| e.entity() == target)
         {
-            #[allow(clippy::cast_precision_loss)]
-            let delta = std::array::from_fn(|i| (unit.position[i] - me.position[i]) as f32);
-            return Ok(FightAim::from_direction(delta).unwrap_or(level));
+            return Ok(FightAim::between(me.position, unit.position).unwrap_or(level));
         }
         Ok(level)
     }

@@ -113,6 +113,21 @@ impl FightAim {
         Some(FightAim { yaw, pitch })
     }
 
+    /// Aim from one projected centre at another, including the height of a low creature.
+    #[must_use]
+    pub fn between(from: [i32; 3], to: [i32; 3]) -> Option<Self> {
+        #[allow(clippy::cast_precision_loss)]
+        let delta = std::array::from_fn(|i| (i64::from(to[i]) - i64::from(from[i])) as f32);
+        Self::from_direction(delta)
+    }
+
+    /// One tap of the basic attack. A client submits each edge with its own sequence.
+    #[must_use]
+    pub fn basic_attack(self) -> [crate::ZoneCommand; 2] {
+        [FightInput::Basic, FightInput::BasicUp]
+            .map(|input| crate::ZoneCommand::Fight { input, aim: self })
+    }
+
     /// The unit vector the aim points along, in units (X, up, Z).
     #[must_use]
     pub fn direction(self) -> [f32; 3] {
