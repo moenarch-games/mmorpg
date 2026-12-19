@@ -283,3 +283,19 @@ pub fn walk_in_houses_keep_the_roof_solid_when_hidden_indoors() {
         }
     }
 }
+
+#[test]
+fn barrowdown_tomb_has_an_open_doorway_and_a_solid_sarcophagus() {
+    // Approach from Cobb's diggings, climb the shallow porch and cross the lintel.
+    let mut player = Player::at([43_300, 666, 58_600]);
+    player.walk(16_384, 120);
+    let [x, y, _] = player.feet();
+    assert!(
+        (43_710. ..43_800.).contains(&x),
+        "sarcophagus: {:?}",
+        player.feet()
+    );
+    assert!((y - 681.).abs() < 2., "stone floor: {:?}", player.feet());
+    player.walk(49_152, 100);
+    assert!(player.feet()[0] < 43_370., "exit: {:?}", player.feet());
+}

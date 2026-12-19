@@ -114,7 +114,7 @@ impl Interior {
 
 impl Spec {
     /// A placed two-part mausoleum, from the monuments kit's actual descriptor attachment.
-    /// This does not place it in any zone; placement belongs to #683.
+    /// Live placements and the camera tests use the same generated kit descriptor.
     pub fn mausoleum(descriptor: &str, origin: [i32; 3], quarters: u8) -> Result<Self, String> {
         #[derive(serde::Deserialize)]
         struct Room {
@@ -205,7 +205,35 @@ impl Spec {
     }
 }
 
-/// Every walk-in building: [`BUILDINGS`], then the walk-in cottages (#843), in the order
+// Emitted with the authoritative meshes by collision.py. These positions are absolute,
+// like a cottage's floor, so the presentation must not add relief a second time.
+const KIT_ROOMS: &str = include_str!("../../../content/greyhaven/kit-rooms.json");
+
+fn kit_rooms(scenery: &Scenery) -> impl Iterator<Item = Spec> + '_ {
+    #[derive(serde::Deserialize)]
+    struct Placement {
+        asset: String,
+        position: [i32; 3],
+        quarters: u8,
+    }
+    #[derive(serde::Deserialize)]
+    struct Rooms {
+        placements: Vec<Placement>,
+    }
+
+    let rooms: Rooms = serde_json::from_str(KIT_ROOMS).expect("generated kit room placements");
+    rooms.placements.into_iter().map(|room| {
+        let [x, y, z] = room.position;
+        let origin = [x, y - scenery.height_at(x, z), z];
+        match room.asset.as_str() {
+            "monuments.kit.mausoleum-walk-in" => Spec::mausoleum(KIT_ROOMS, origin, room.quarters)
+                .expect("generated mausoleum interior"),
+            other => panic!("unknown walk-in room {other}"),
+        }
+    })
+}
+
+/// Every walk-in building: [`BUILDINGS`], then the walk-in cottages (#843) and kit rooms, in the order
 /// clients present them; none outside Greyhaven Vale.
 #[must_use]
 pub fn specs(scenery: &Scenery) -> Vec<Spec> {
@@ -222,6 +250,7 @@ pub fn specs(scenery: &Scenery) -> Vec<Spec> {
                 cottage.floor - scenery.height_at(cottage.centre[0], cottage.centre[1]);
             spec
         }))
+        .chain(kit_rooms(scenery))
         .collect()
 }
 
@@ -586,12 +615,33 @@ mod tests {
         WalkIn::new(spec, &mmorpg_scenery::greyhaven_vale_scenery())
     }
 
-    // Actual monuments release descriptor excerpt; both authored pieces, no substitute geometry.
-    const MONUMENTS: &str = include_str!("fixtures/monuments-interior.json");
+    #[test]
+    fn barrowdown_tomb_has_one_frame_for_the_roof_and_the_room() {
+        let scenery = mmorpg_scenery::greyhaven_vale_scenery();
+        let mut buildings = WalkIn::all(&scenery);
+        let room = buildings
+            .iter_mut()
+            .find(|room| room.spec.bundle == "monuments.kit")
+            .unwrap();
+        assert_eq!(scenery.height_at(43_740, 58_600), 0);
+        assert!(
+            !scenery
+                .collision_surfaces
+                .iter()
+                .any(|mesh| mesh.id == 65_500)
+        );
+        let feet = [437.4, 6.81, 586.];
+        assert!(room.inside(feet));
+        assert_eq!(room.lighting(feet), 1.);
+        let parts = room.frame(false, Some(feet), 0., true);
+        assert!(parts[0].visible && !parts[1].visible);
+        assert_eq!(parts[0].model, parts[1].model);
+        assert!(room.frame(false, Some([435., 6.81, 586.]), 0., true)[1].visible);
+    }
 
     #[test]
     fn mausoleum_room_hides_only_the_roof_and_clears_the_camera_with_a_lamp() {
-        let mut room = building(Spec::mausoleum(MONUMENTS, [0; 3], 0).unwrap());
+        let mut room = building(Spec::mausoleum(KIT_ROOMS, [0; 3], 0).unwrap());
         let feet = [1.5, 0.28, -0.6];
         assert!(room.inside(feet));
         assert!(!room.inside([0., 0.28, 2.8])); // porch, still on the stepped footprint
@@ -615,7 +665,7 @@ mod tests {
         let light = room.light().unwrap();
         assert!(room.inside(light.position));
         assert!(light.lumens > 0. && light.range >= 5.);
-        let mut turned = building(Spec::mausoleum(MONUMENTS, [1000, 200, 1000], 1).unwrap());
+        let mut turned = building(Spec::mausoleum(KIT_ROOMS, [1000, 200, 1000], 1).unwrap());
         let floor = turned.origin[1] + 0.28;
         assert!(turned.inside([9.4, floor, 8.5]));
         assert!(!turned.inside([12.8, floor, 10.]));

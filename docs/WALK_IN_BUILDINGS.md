@@ -7,14 +7,21 @@ heights define the room. Generated wall and furniture boxes from
 `structures::walk_in_parts` retract the camera in each building's local frame.
 Both keep outdoor daylight and their existing lights.
 
-The monuments kit is fetched by `scripts/fetch-bundles.sh` into
-`web/public/buildings/monuments.kit`; native builds embed its two walk-in entries.
-`Spec::mausoleum(descriptor, origin, quarters)` reads the kit's descriptor
-attachment, including `interior.volume` and `collisionProxies`. The browser's
-`BuildingPresenter.mausoleum` exposes the same constructor. Origin is in zone
-units and receives the usual scenery relief; quarter turns rotate about +Y.
-Neither constructor registers a zone placement. Placing the mausoleum and its
-authoritative collision remains #683.
+## Barrowdown mausoleum
+
+East of Cobb’s diggings, the mausoleum faces west at X 438 m, Z 586 m.
+Enter through the open porch. The sarcophagus, columns, lintel and walls are
+solid. Both clients draw the body and detachable roof from the same
+`monuments.kit` release. The roof remains solid when hidden.
+
+Add another placement to [kit-rooms.json](../content/greyhaven/authoring/kit-rooms.json).
+Give it a unique collider ID, an absolute position in centimetres and a
+quarter turn about +Y. Run `python3 content/greyhaven/authoring/collision.py`
+against the fetched bundles. Its `kit_rooms()` pass emits the descriptor
+excerpt and placements for both clients and a separate collision file for the
+zone. Review the floor height and approach on the chosen terrain. New room
+types also need a matching building spec and both entries in the client bundle
+list. The generated mesh bounds keep scenery relief and scatter clear.
 
 The room volume, including its vertical bounds, decides whether the roof hides;
 the porch and stepped footprint do not. Both entries retain the same transform,
@@ -56,8 +63,6 @@ chimney are the kit's own collision, generated from its art (#683,
 [static collision](STATIC_COLLISION.md)); a farmhouse's leave both its front doorway and its
 partition's doorway free.
 
-The focused Rust building test uses an excerpt of the actual monuments release
-descriptor (bundle ref `77387a7c0f9c7e193bd6e2f0e546d0c8c2da6d0d7ec50be987c3328593ebbc75`,
-descriptor attachment `f2b9e29ab4242ee412658534458fc57eb79a4c85de5af886f696cd8791e8f81a`).
-It checks the presentation contract without adding a mausoleum to Greyhaven.
-Runtime visual acceptance of a placed mausoleum remains unverified until #683.
+The Rust building tests use the generated release descriptor, including a
+rotated room. The world traversal test approaches from Cobb’s side, crosses
+the threshold, stops at the sarcophagus and walks out again.

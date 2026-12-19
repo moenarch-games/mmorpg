@@ -2528,6 +2528,7 @@ pub fn drawn_over(id: u32) -> bool {
             .collect()
     });
     kit_buildings::is_part(id)
+        || fort::is_kit_room(id)
         || (structures::contains(id) && !fort::dresses(id))
         || OVER_BOXES.contains(&id)
         || village_props::is_village_prop(id)

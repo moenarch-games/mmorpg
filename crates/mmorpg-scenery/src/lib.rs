@@ -1032,7 +1032,7 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         .collect();
     // The walk-in cottages (#843) are walls round open rooms, not one box: their footprints
     // still level the ground and keep the scatter out, as a house did.
-    let cottages: Vec<_> = greyhaven_vale::cottages::cottages()
+    let rooms: Vec<_> = greyhaven_vale::cottages::cottages()
         .iter()
         .map(|cottage| {
             let [hx, hz] = cottage.plan.half();
@@ -1043,6 +1043,15 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
                 half_extents: [hx, hy, hz],
             }
         })
+        // A two-part kit room has one generated solid mesh. Use its footprint for
+        // relief and scatter only. The room's walls and doorway remain the mesh's.
+        .chain(
+            definition
+                .static_meshes()
+                .iter()
+                .filter(|mesh| greyhaven_vale::fort::is_kit_room(mesh.id))
+                .map(|mesh| mesh.bounds().expect("valid kit room bounds")),
+        )
         .collect();
     // The villages' clutter (#851, #891) is drawn by its kit alone; the proxies of what stands
     // on the terrain level the ground and keep the scatter out like a crate's.
@@ -1056,7 +1065,7 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
         structures
             .iter()
             .map(|(collider, kind)| (*collider, *kind))
-            .chain(cottages.iter().map(|cottage| (cottage, PropKind::House)))
+            .chain(rooms.iter().map(|room| (room, PropKind::House)))
             .chain(village.iter().map(|collider| (collider, PropKind::Crate))),
         &roads,
         &water,
@@ -1133,7 +1142,7 @@ fn unmasked_greyhaven_vale_scenery() -> Scenery {
             .map(|(collider, _)| *collider)
             .filter(|collider| !greyhaven_vale::basin_rim::is_segment(collider.id))
             .chain(market)
-            .chain(cottages.iter())
+            .chain(rooms.iter())
             .chain(village.iter()),
     );
     let mut placer = Placer {

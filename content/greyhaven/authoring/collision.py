@@ -3,9 +3,12 @@
 
 The art is the only collision source: everything here is read from what the clients draw, and
 the zone reads only the committed output, so a new art release changes no collision until this
-is rerun and its diff reviewed (TECH-008/TECH-009). It writes four files under
+is rerun and its diff reviewed (TECH-008/TECH-009). It writes the following files under
 `crates/mmorpg-core/content/collision/`:
 
+- `kit-rooms.json`: the walk-in kits' descriptor solids and a hull of each detachable
+  roof. The same pass emits the room volumes and placements for both clients in
+  `content/greyhaven/kit-rooms.json`.
 - `greyhaven-dressing.json`: each world dressing placement (`content/greyhaven/dressing/*.json`)
   that names a `collider` collides as its kit asset's `collisionMesh` (a closed, outward-wound
   triangle mesh in metres in the asset's frame; or, for a kit that declares only
@@ -260,6 +263,43 @@ def lines_of(items):
 
 # --- The world dressing -------------------------------------------------------------------------
 
+def kit_rooms():
+    """Emit the camera volumes and the solid body and roof in the same placement frame.
+    A kit room's roof is a separate, hideable draw. Its hull still closes the room."""
+    rooms = json.loads((AUTHORING / 'kit-rooms.json').read_text())['placements']
+    sources, assets, roofs = {}, {}, {}
+    placements, occupied = [], set()
+    for room in rooms:
+        key, collider = room['asset'], room['collider']
+        if room['quarters'] not in range(4) or collider in occupied:
+            raise SystemExit(f'{room["id"]}: invalid turn or duplicate collider')
+        occupied.add(collider)
+        prefix = next(p for p in KITS if key.startswith(p))
+        if key not in assets:
+            directory, name = KITS[prefix]
+            kit, digest = descriptor(directory, name)
+            sources[name] = digest
+            body = next(a for a in kit['assets'] if a['key'] == key)
+            assets[key] = {field: body[field] for field in ('key', 'interior', 'collisionProxies')}
+            roof = prefix + body['interior']['roof']
+            manifest = json.loads((directory / 'manifest.json').read_text())
+            entry = next(a for a in manifest['assets'] if a['key'] == roof
+                         and a['path'].endswith('/default.gltf'))
+            sources[roof] = entry['sha256']
+            vertices, triangles = hull(tuple(units(c) for c in point)
+                                       for _, positions, _ in gltf_primitives(directory / entry['path'])
+                                       for point in positions)
+            roofs[roof] = {'shape': 'triangle-mesh', 'triangles': triangles,
+                           'vertices': [[c / 100 for c in vertex] for vertex in vertices]}
+        for asset in (key, prefix + assets[key]['interior']['roof']):
+            placements.append(dict(room, asset=asset, yaw=room['quarters'] * 16384,
+                                   scale=[1000] * 3, grip='sheer'))
+    lines = header('kit-rooms', sources) + ['"assets":['] + lines_of(list(assets.values()))
+    lines += ['], "placements":['] + lines_of(rooms) + [']', '}']
+    (DRESSING.parent / 'kit-rooms.json').write_text('\n'.join(lines) + '\n')
+    write_dressing(placements, OUT / 'kit-rooms.json', roofs, sources)
+
+
 def dressing():
     placements = []
     for path in sorted(DRESSING.glob('*.json')):
@@ -276,8 +316,8 @@ def candidate_dressing(folder):
     write_dressing(placements, folder / 'collision.json')
 
 
-def write_dressing(placements, path):
-    kits, sources = {}, {}
+def write_dressing(placements, path, roofs=None, extra_sources=None):
+    kits, sources = {}, dict(extra_sources or {})
     asset_grips = json.loads((AUTHORING / 'asset-grips.json').read_text())['grips']
     meshes = {}
     for placement in placements:
@@ -293,6 +333,8 @@ def write_dressing(placements, path):
             kits[prefix] = kit_assets(value)
             sources[name] = {'descriptor': digest, 'bundle': release(bundle)}
         mesh, declared = kits[prefix].get(asset, (None, None))
+        if roofs and asset in roofs:
+            mesh = roofs[asset]
         grip = placement.get('grip', asset_grips.get(asset, declared))
         if grip is not None and grip not in GRIPS:
             raise SystemExit(f'{placement["id"]}: unknown grip {grip!r}')
@@ -821,6 +863,7 @@ def main():
         candidate_dressing(sys.argv[2])
         return
     dressing()
+    kit_rooms()
     outpost_buildings()
     settlement_props()
     structures()

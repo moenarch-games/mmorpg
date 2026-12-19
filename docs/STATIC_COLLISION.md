@@ -27,12 +27,15 @@ its Blender source is `content/greyhaven/authoring/sunken_shore.py`.
 
 World structures collide as their art draws them, through one path (#683, owner decision
 2026-11-29). **One generator**, `python3 content/greyhaven/authoring/collision.py` (after
-`scripts/fetch-bundles.sh`), reads the art and writes four committed files here. The zone
+`scripts/fetch-bundles.sh`), reads the art and writes the committed files here. The zone
 only places them. Neither core nor any host links presentation, and the zone reads only the
 committed output, so a new art release changes no collision until the generator is rerun and
 its diff reviewed. Each mesh or part is one line, and each file's header names the
 descriptor, bundle and art digests it came from.
 
+- `kit-rooms.json` holds each [walk-in kit room](WALK_IN_BUILDINGS.md) as one
+  placed mesh. The descriptor supplies its floor, walls, lintel and furniture.
+  A convex hull of the separate roof closes the room above the doorway.
 - `greyhaven-dressing.json`: each world dressing placement (`content/greyhaven/dressing/*.json`)
   that names a `collider` collides as its kit asset's `collisionMesh` (or its solid
   `collisionProxies` boxes), scaled and turned by the placement. The asset meshes are closed
