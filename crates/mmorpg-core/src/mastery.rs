@@ -13,9 +13,8 @@
 //!   ([`ZoneSimulation::kill_credit_eligible`]). A foe that is never killed, or a leash reset,
 //!   pays nothing; a player banks at most [`MAX_PRACTICE`] foes at once, the oldest dropped.
 //! - **Mastery.** Banked practice fills the next level's [`practice_to_next_level`]; the levels
-//!   end at [`MAX_MASTERY_LEVEL`]. Level [`LEAPING_SLASH_LEVEL`] unlocks the action graph's
-//!   `LeapingSlash` edge ([`crate::action::Condition::SwordMastery`]): a Warden's jumping
-//!   strike lands into an immediate Heroic Strike. Spear level [`RUNNING_THRUST_LEVEL`] unlocks
+//!   end at [`MAX_MASTERY_LEVEL`]. Sword levels are recorded without a technique reward.
+//!   Spear level [`RUNNING_THRUST_LEVEL`] unlocks
 //!   the Running Thrust ([`running_thrust`]): a running strike that connects opens the chain's
 //!   second thrust and its follow-up at once. The basic strikes are whole from the first
 //!   equip; mastery adds no damage, so classes, resources and future talents compose with it.
@@ -37,7 +36,7 @@ pub const MAX_PRACTICE: usize = 4;
 pub const TRIVIAL_LEVELS_BELOW: u8 = 5;
 /// The highest mastery level.
 pub const MAX_MASTERY_LEVEL: u8 = 3;
-/// The mastery level that unlocks the Leaping Slash.
+/// Historical threshold for saved Action Lab graphs that include Leaping Slash.
 pub const LEAPING_SLASH_LEVEL: u8 = 1;
 /// The spear mastery level that unlocks the Running Thrust.
 pub const RUNNING_THRUST_LEVEL: u8 = 1;

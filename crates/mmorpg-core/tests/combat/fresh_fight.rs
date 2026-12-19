@@ -392,6 +392,33 @@ fn a_dagger_stab_aimed_down_hits_a_wolf_and_aimed_level_passes_over_it() {
 }
 
 #[test]
+fn the_bows_magnet_helps_against_creatures_but_never_bends_to_a_player() {
+    // At 16 m a 4 degree miss lies inside the bow's cone and outside the exact ray.
+    let aim = FightAim {
+        yaw: sandbox::START_FACING + 728,
+        pitch: 0,
+    };
+    let pick = |fighter: &Fighter, look| {
+        fighter
+            .zone
+            .fight_aim_preview(1, FightInput::Basic, look)
+            .unwrap()
+            .unit
+    };
+    let creature = Fighter::new(fresh("Redbrand Bandit", 1, 1600), RANGER);
+    assert_eq!(pick(&creature, aim), Some(ENEMY));
+
+    let mut duel = Fighter::new(sandbox::content_with(&[], true).unwrap(), RANGER);
+    duel.zone.add_player(2).unwrap();
+    let mut state = duel.zone.snapshot().unwrap();
+    state.players[1].position = state.players[0].position;
+    state.players[1].position[2] -= 1600.;
+    duel.zone = ZoneSimulation::from_snapshot(state, Arc::clone(duel.zone.content())).unwrap();
+    assert_eq!(pick(&duel, level()), Some(EntityRef::Player(2)));
+    assert_eq!(pick(&duel, aim), None);
+}
+
+#[test]
 fn a_bow_shot_leaves_the_skeletons_bow_hand_and_lands() {
     let mut ranger = Fighter::new(fresh("Redbrand Bandit", 1, 800), RANGER);
     assert!(ranger.zone.fight_view(1).unwrap().ranged, "its bow");

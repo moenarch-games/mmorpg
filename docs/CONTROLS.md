@@ -8,7 +8,7 @@ The browser training yard opens the combat sandbox with all seven class kits and
 
 Friendly spells prefer a valid selected ally, then an ally near the reticle, then the caster. Necromancer and Druid companions attack the last creature you hit and return to defending you when it dies or escapes. The native client and Greyhaven still run the earlier combat rules. Sandbox controls currently use the keyboard and mouse defaults below.
 
-Nearby hostiles show health bars overhead. In the sandbox, the Selected nameplate setting temporarily uses Relevant. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
+Ranged attacks against players use exact aim. A move can still assist aim against creatures. Nearby hostiles show health bars overhead. In the sandbox, the Selected nameplate setting temporarily uses Relevant. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
 
 | Input (default, rebindable) | Action |
 | --- | --- |

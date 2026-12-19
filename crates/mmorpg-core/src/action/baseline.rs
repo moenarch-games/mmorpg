@@ -8,9 +8,7 @@
 //! itself) and a guard break; a broken guard protects again after its recovery
 //! (5.2.59); death lowers the guard, discards the opening and ends a cast
 //! (5.2.51). A slash that damages two or more units also opens another Warden
-//! melee use free of its global cooldown in the same window (#910), and a sword
-//! master's jumping strike lands into a Heroic Strike free of the landing's hold
-//! and the global cooldown, the Leaping Slash (#915). Casters stand still to cast
+//! melee use free of its global cooldown in the same window (#910). Casters stand still to cast
 //! or channel: moving or jumping cancels a cast.
 //!
 //! The basic strikes move under first values for playtesting (#1247, not final
@@ -30,7 +28,7 @@
 use super::*;
 
 /// The baseline edges.
-pub const EDGES: [EdgeDef; 3] = [
+pub const EDGES: [EdgeDef; 2] = [
     EdgeDef {
         id: EdgeId::SlashToShieldBash,
         from: ActionId::DirectedSlash,
@@ -60,21 +58,6 @@ pub const EDGES: [EdgeDef; 3] = [
         effects: &[Effect::IgnoreGlobalCooldown],
         precision: None,
         priority: 1,
-    },
-    EdgeDef {
-        id: EdgeId::LeapingSlash,
-        from: ActionId::Landing,
-        input: ActionInput::WardenMelee,
-        anchor: Anchor::Landing,
-        window: Window {
-            open_after_ms: 100,
-            actionable_ms: 300,
-            buffer_ms: 100,
-        },
-        conditions: &[Condition::Warden, Condition::Alive, Condition::AttackedAirborne, Condition::SwordMastery],
-        effects: &[Effect::IgnoreGlobalCooldown],
-        precision: None,
-        priority: 2,
     },
 ];
 

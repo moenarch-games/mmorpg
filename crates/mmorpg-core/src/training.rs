@@ -545,7 +545,6 @@ pub struct Range {
     player: PlayerId,
     facing: u16,
     inventory_revision: u64,
-    trainer_access: [u8; 2],
 }
 
 impl Range {
@@ -584,7 +583,6 @@ impl Range {
             player,
             facing: snapshot.entities.first().map_or(0, |entity| entity.facing),
             inventory_revision: u64::MAX,
-            trainer_access: [u8::MAX; 2],
         };
         range.observe_pose(snapshot)?;
         Ok(range)
@@ -622,9 +620,7 @@ impl Range {
         let facing_changed = self.facing != pose.facing;
         self.facing = pose.facing;
         let equipment_changed = snapshot.inventory_revision != self.inventory_revision;
-        let access_changed = snapshot.viewer.trainer_access != self.trainer_access;
         self.inventory_revision = snapshot.inventory_revision;
-        self.trainer_access = snapshot.viewer.trainer_access;
         self.zone.update_player(self.player, |p| {
             if facing_changed {
                 p.facing = pose.facing;
@@ -634,16 +630,6 @@ impl Range {
             p.mastery = snapshot.viewer.mastery;
             if equipment_changed {
                 p.equipment = snapshot.equipment.unwrap_or_default().into();
-            }
-            if access_changed {
-                p.quests.taught = crate::apprenticeship::TECHNIQUES
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| {
-                        (self.trainer_access[0] | self.trainer_access[1]) & (1 << index) == 0
-                    })
-                    .map(|(_, (ability, _))| *ability)
-                    .collect();
             }
         });
         Ok(())

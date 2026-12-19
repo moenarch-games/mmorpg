@@ -145,7 +145,7 @@ pub struct GuardView {
 /// The viewer's own exact unit state.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ViewerState {
-    /// Trainer technique masks in apprenticeship::TECHNIQUES order: locked, exercise-only.
+    /// Reserved trainer masks for wire compatibility. Current zones send both clear.
     pub trainer_access: [u8; 2],
     pub training: Option<crate::training::TrainingView>,
     /// The connected isolated claim of the selected target, provided by the hosted adapter.
@@ -680,7 +680,7 @@ impl ZoneSimulation {
                 tick: self.tick,
                 viewer: ViewerState {
                     claimed_encounter: None,
-                    trainer_access: self.trainer_view(player_id, &mut work.techniques_checked),
+                    trainer_access: [0; 2],
                     training: self
                         .training_eligible(
                             player_id,

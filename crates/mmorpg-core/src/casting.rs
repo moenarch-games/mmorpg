@@ -245,7 +245,6 @@ impl ZoneSimulation {
                     EntityRef::Npc(_) | EntityRef::Minion(_) => false,
                 };
                 if !alive
-                    || !self.technique_access(player_id, ability.id).permits(entity)
                     || self.training_blocks(EntityRef::Player(player_id), entity)
                     || !self.visible_to(player_id, entity)?
                 {
@@ -502,9 +501,6 @@ impl ZoneSimulation {
         let Some(ability) = learned(choice.class, player.level, AbilityId::new(ability)) else {
             return Some(Err(ErrorCode::NotLearned));
         };
-        if self.technique_access(player_id, ability.id) == crate::apprenticeship::Access::Locked {
-            return Some(Err(ErrorCode::NotLearned));
-        }
         if directed && !crate::strike::has_directed_mode(ability.id) {
             return Some(Err(ErrorCode::NotLearned));
         }
@@ -787,12 +783,11 @@ impl ZoneSimulation {
             AbilityEffect::Cleave { extra, radius } => {
                 if let Some(victim) = target {
                     let centre = self.unit_position(victim)?;
-                    let access = self.technique_access(player_id, ability.id);
                     let mut victims = vec![victim];
                     victims.extend(
                         self.living_hostiles_near(player_id, [centre[0], centre[2]], radius)?
                             .into_iter()
-                            .filter(|&other| other != victim && access.permits(other))
+                            .filter(|&other| other != victim)
                             .take(usize::from(extra)),
                     );
                     let mut landed = 0;
@@ -1258,12 +1253,6 @@ impl ZoneSimulation {
             knockback,
             fallback,
         } = blast;
-        let access = leap.map_or(crate::apprenticeship::Access::Known, |id| {
-            self.technique_access(attacker, id)
-        });
-        if access == crate::apprenticeship::Access::Locked {
-            return Ok(());
-        }
         let mut landed = 0;
         for (victim, distance) in self.blast_victims(
             centre,
@@ -1271,8 +1260,7 @@ impl ZoneSimulation {
             source.is_some()
                 || self.content.player_combat_policy() == crate::PlayerCombatPolicy::FreeForAll,
         )? {
-            if !access.permits(victim) || self.training_blocks(EntityRef::Player(attacker), victim)
-            {
+            if self.training_blocks(EntityRef::Player(attacker), victim) {
                 continue;
             }
             if source.is_none()
@@ -1326,8 +1314,7 @@ impl ZoneSimulation {
         if landed >= 2 {
             self.try_drill(attacker, crate::apprenticeship::Drill::Leap);
         }
-        if self.practising(attacker) || matches!(access, crate::apprenticeship::Access::Exercise(_))
-        {
+        if self.practising(attacker) {
             return Ok(());
         }
         // Destructible pieces (#305) take the blast's top roll, after the units it reached.
@@ -2356,12 +2343,6 @@ impl ZoneSimulation {
         ability: AbilityId,
         amount: u32,
     ) {
-        if ability == ids::RALLYING_CRY
-            && healer == EntityRef::Player(player_id)
-            && !self.rally_can_heal(player_id)
-        {
-            return;
-        }
         let Some(player) = self.players.get_mut(&player_id) else {
             return;
         };

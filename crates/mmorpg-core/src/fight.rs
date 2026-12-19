@@ -1419,8 +1419,9 @@ impl ZoneSimulation {
             }
             _ => match ability.range {
                 AbilityRange::Melee | AbilityRange::Units(_) => {
-                    let Some(target) =
-                        self.fight_pick(player_id, kit, cast.help, aim, launch, range)
+                    let Some(target) = self
+                        .fight_pick(player_id, kit, cast.help, aim, launch, range)
+                        .1
                     else {
                         return Ok(Some(ErrorCode::NoTarget));
                     };
@@ -1456,11 +1457,9 @@ impl ZoneSimulation {
         Some(in_units(player.fight.fighter.shot_origin(&kit.kit, &stand)))
     }
 
-    /// The hostile unit a helped aim picks (Atlas 5.2.i1896-3): the attackable unit in sight
-    /// within `range` of `from` whose aim point lies nearest the aim line, inside the help's
-    /// cone or on the line itself; ties go to the nearer unit, then in `EntityRef` order.
-    /// `None` for an exact aim, or with nobody in the cone.
-    pub(crate) fn fight_pick(
+    /// The exact endpoint and optional aim candidate. An enemy player on the ray
+    /// keeps the exact endpoint, even with a creature in the assistance cone.
+    fn fight_pick(
         &self,
         player_id: PlayerId,
         kit: &FightKit,
@@ -1468,10 +1467,16 @@ impl ZoneSimulation {
         aim: FightAim,
         from: [f32; 3],
         range: i32,
-    ) -> Option<EntityRef> {
-        self.pick_in_cone(kit, help, aim, from, range, |unit| {
-            unit != EntityRef::Player(player_id) && self.attackable_by_player(player_id, unit)
-        })
+    ) -> ([f32; 3], Option<EntityRef>) {
+        #[allow(clippy::cast_precision_loss)]
+        let (end, direct) = self.fight_ray(player_id, from, aim.direction(), range as f32);
+        if matches!(direct, Some(EntityRef::Player(_))) {
+            return (end, direct);
+        }
+        let helped = self.pick_in_cone(kit, help, aim, from, range, |unit| {
+            matches!(unit, EntityRef::Creature(_)) && self.attackable_by_player(player_id, unit)
+        });
+        (end, helped)
     }
 
     /// Prefer a valid selected ally, then the ally nearest the reticle. None means self.
@@ -1560,7 +1565,8 @@ impl ZoneSimulation {
         range: i32,
         speed: f32,
     ) -> [f32; 3] {
-        if let Some(unit) = self.fight_pick(player_id, kit, help, aim, from, range)
+        let (end, picked) = self.fight_pick(player_id, kit, help, aim, from, range);
+        if let Some(unit @ EntityRef::Creature(_)) = picked
             && let Some(at) = self.unit_aim(unit)
         {
             // Lead its walk over the shot's flight; its rise and fall are not led.
@@ -1578,9 +1584,7 @@ impl ZoneSimulation {
                 at[2] + velocity[1] * ticks,
             ];
         }
-        #[allow(clippy::cast_precision_loss)]
-        self.fight_ray(player_id, from, aim.direction(), range as f32)
-            .0
+        end
     }
 
     /// The end of the aim line from `from` along `direction`: the first hostile unit on it (its
@@ -2004,7 +2008,7 @@ impl ZoneSimulation {
             unit: if ability.is_friendly() {
                 self.fight_ally(player_id, kit, aim, from, range)
             } else {
-                self.fight_pick(player_id, kit, help, aim, from, range)
+                self.fight_pick(player_id, kit, help, aim, from, range).1
             },
             ground: None,
         })
