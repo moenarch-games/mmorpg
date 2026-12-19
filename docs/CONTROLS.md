@@ -4,19 +4,22 @@
 
 ## Fresh fighting controls (#1896)
 
-The browser training yard opens the combat sandbox with all seven class kits and the sampled sword and wolf animations. Use the **Weapon** and **Shield** pickers or number keys to equip items and restart. An empty main hand gives you fists without class slots. A held item without moves, such as a spear, cannot attack. See the [move tables](../content/fight/README.md) and Atlas 5.2.i1896.
+The browser training yard opens the combat sandbox with all seven class kits and the sampled sword and wolf animations. Use the **Weapon** and **Shield** pickers or number keys to equip items and restart. An empty main hand gives you fists without class slots. Spears, mauls and greataxes have their own moves. A held item without moves cannot attack. See the [move tables](../content/fight/README.md) and Atlas 5.2.i1896.
 
-Friendly spells prefer a valid selected ally, then an ally near the reticle, then the caster. Necromancer and Druid companions attack the last creature you hit and return to defending you when it dies or escapes. The native client and Greyhaven still run the earlier combat rules. Sandbox controls currently use the keyboard and mouse defaults below.
+Friendly spells prefer a valid selected ally, then an ally near the reticle, then the caster. Necromancer and Druid companions attack the last creature you hit and return to defending you when it dies or escapes. Greyhaven still runs the earlier combat rules. Both clients use the four slots when the zone projects a fight bar. The keyboard and mouse defaults below are still fixed in the sandbox.
 
-Ranged attacks against players use exact aim. A move can still assist aim against creatures. Nearby hostiles show health bars overhead. In the sandbox, the Selected nameplate setting temporarily uses Relevant. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
+Ranged attacks against players use exact aim. A move can still assist aim against creatures. Nearby hostiles show health bars overhead. Even with Selected nameplates, nearby hostiles keep their health bars. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
 
-| Input (default, rebindable) | Action |
+| Default input | Action |
 | --- | --- |
 | Left mouse | The weapon's basic chain; held, it keeps chaining; its last hit is a finisher. Attacking while running forward, backing off or in the air gives a different move. |
 | Right mouse | Hold to charge the weapon's charged move, release to strike. Cancels a ground placement being held. Later: block with a shield. |
 | Shift | Dodge roll, the only defence in the first step. |
 | Space | Jump. |
 | R, F, E, Q | The four class abilities, chosen from the class pool. Usable mid-chain. With a sword, mace or dagger, R is Shield Bash while a shield is worn and the weapon's own bash without one (Pommel Strike, Ram, Gouge). |
+| Gamepad X / left trigger | Hold X for the basic chain. Hold the trigger to charge and release it to strike. Disconnecting cancels the hold. |
+| Gamepad D-pad | Use the four slots. Hold a placed slot to aim and release to cast. |
+| Touch Attack / Charge | Hold for the basic chain or charged attack. Releasing Charge strikes. |
 | 1 to 9, 0 (sandbox) | Equip a starter-grade weapon and start the fight again: sword and shield, bow, staff, wand, pair of daggers, two-handed sword, pair of axes, sword alone, one dagger, mace. |
 | Escape | Game menu. |
 

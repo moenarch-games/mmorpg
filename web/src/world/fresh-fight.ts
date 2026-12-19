@@ -1,5 +1,6 @@
 import { wasm } from "../wasm";
 import type * as THREE from "three";
+import type { HoldPhase } from "../input/game-controls";
 import type { WorldCommand } from "../command-wire";
 import type { EntityKind, FightWeapon } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 import type { ProjectionView } from "../replication";
@@ -200,20 +201,14 @@ export class FreshFight {
       return;
     }
     this.#buttons.add(event.button);
-    if (event.button === 0) {
-      this.#send("basic");
-    } else {
-      // The zone begins the weapon's charge, or calls a held ring off: its key's release then casts nothing.
-      this.#placing = null;
-      this.#send("hold");
-    }
+    this.weapon(event.button === 2, "press");
   }
 
   #pointerUp(event: PointerEvent): void {
     if (!this.#buttons.delete(event.button)) { return; }
     event.preventDefault();
     event.stopImmediatePropagation();
-    this.#send(event.button === 0 ? "basic-up" : "release");
+    this.weapon(event.button === 2, "release");
   }
 
   #typing(event: KeyboardEvent): boolean {
@@ -225,7 +220,7 @@ export class FreshFight {
     if (!this.#fighting() || this.#typing(event) || event.ctrlKey || event.altKey || event.metaKey) { return; }
     const slot = SLOT_KEYS.indexOf(event.code as typeof SLOT_KEYS[number]);
     const roll = event.code === "ShiftLeft" || event.code === "ShiftRight";
-    const digit = KIT_KEY.exec(event.code)?.[1];
+    const digit = this.#host ? KIT_KEY.exec(event.code)?.[1] : undefined;
     // 1–9 are the first nine kits, 0 the tenth.
     const kit = digit === undefined ? -1 : (Number(digit) + 9) % 10;
     if (slot < 0 && !roll && !(kit >= 0 && kit < this.#deps.kits())) { return; }
@@ -236,11 +231,38 @@ export class FreshFight {
       this.#deps.roll();
     } else if (slot < 0) {
       this.#deps.arm(kit);
-    } else if (this.#view?.slots[slot]?.placed) {
-      this.#placing = slot;
-      this.#send({ place: slot });
-    } else if (this.#view?.slots[slot]) {
-      this.#send({ ability: slot });
+    } else {
+      this.slot(slot, "press");
+    }
+  }
+
+  /** The input runtime retires held controls on blur, disconnect or a changed profile. */
+  weapon(secondary: boolean, phase: HoldPhase): void {
+    if (!this.#view || (phase === "press" && !this.#fighting())) { return; }
+    if (!secondary) {
+      this.#send(phase === "press" ? "basic" : "basic-up");
+    } else if (phase === "press") {
+      this.#placing = null;
+      this.#send("hold");
+    } else {
+      this.#send(phase === "release" && this.#fighting() ? "release" : "cancel");
+    }
+  }
+
+  /** All devices address the same zero-based slots. A retired placement never casts. */
+  slot(slot: number, phase: HoldPhase): void {
+    const action = this.#view?.slots[slot];
+    if (phase === "press") {
+      if (!action || !this.#fighting()) { return; }
+      if (action.placed) {
+        this.#placing = slot;
+        this.#send({ place: slot });
+      } else {
+        this.#send({ ability: slot });
+      }
+    } else if (this.#placing === slot) {
+      this.#placing = null;
+      this.#send(phase === "release" && this.#fighting() ? { ability: slot } : "cancel");
     }
   }
 
@@ -249,10 +271,7 @@ export class FreshFight {
     const slot = SLOT_KEYS.indexOf(event.code as typeof SLOT_KEYS[number]);
     if (slot < 0) { return; }
     event.stopImmediatePropagation();
-    if (this.#placing === slot) {
-      this.#placing = null;
-      this.#send({ ability: slot });
-    }
+    this.slot(slot, "release");
   }
 
   /** Lets go of everything held without striking: focus or pointer lock was lost, or the fight ended. */

@@ -447,7 +447,10 @@ const hudArrangement = new HudArrangement({
 });
 /** Whether the Settings modal is open: it blocks game keys and pauses only the local zone (#41 Q8). */
 let settingsOpen = false;
+/** The fresh fighting rules' controls (#1897), made with the first world frame, once the camera exists. */
+let freshFight: FreshFight | null = null;
 const input = createWorldInput({
+  fight: () => freshFight,
   current: () => session.active?.world ?? null,
   view: () => worldView,
   // Edit HUD (#1650) owns the keyboard and pointer like Settings; the world keeps running.
@@ -1065,8 +1068,6 @@ const trainingPanel = new TrainingPanel(document.body, (control) => {
 const feelPanel = import.meta.env.DEV || new URLSearchParams(location.search).has("feel")
   ? new FeelPanelView(document.body, () => new wasm.FeelPanel(), import.meta.env.DEV)
   : null;
-/** The fresh fighting rules' controls (#1897), made with the first world frame, once the camera exists. */
-let freshFight: FreshFight | null = null;
 /** The fight weapons in index order (#1904), read from the rules once. */
 let fightWeaponList: readonly FightWeapon[] | null = null;
 const fightWeapons = () => (fightWeaponList ??= wasm.fightWeapons().weapons);

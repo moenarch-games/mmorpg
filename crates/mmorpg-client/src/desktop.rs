@@ -1523,7 +1523,17 @@ impl App {
         for action in self.control.pad.sample(&pads) {
             self.pad_action(action);
         }
-        self.control.pad_guard = self.control.pad.guarding().then(|| guard_lane(&pads));
+        let fighting = self.fighting();
+        for edge in self.control.pad.drain_fight_edges() {
+            if fighting {
+                if edge == FightInput::Hold {
+                    self.control.fight.placing = None;
+                }
+                self.fight_input(edge);
+            }
+        }
+        self.control.pad_guard =
+            (!fighting && self.control.pad.guarding()).then(|| guard_lane(&pads));
         let [dx, mut dy] = camera_orbit(&pads, seconds);
         // While the pad guards, the right stick's vertical aims the shield.
         if self.control.pad_guard.is_some() {
@@ -1550,6 +1560,7 @@ impl App {
             PadAction::Roll => self.roll(),
             PadAction::TargetNext => self.combat_key(KeyCode::Tab),
             PadAction::ToggleWeapon => self.control(ControlAction::ToggleWeapon),
+            PadAction::Swing if self.fighting() => {}
             PadAction::Swing => self.swing(),
             PadAction::ReleaseSpirit => self.combat_key(KeyCode::KeyR),
             PadAction::AbilitySlot(slot) => self.press_slot(slot),
@@ -2059,7 +2070,7 @@ impl App {
             self.retire_held_input();
         }
         self.control.controls.set_weapon_drawn(drawn);
-        self.control.pad.set_weapon_drawn(drawn);
+        self.control.pad.set_weapon_drawn(drawn || self.fighting());
         self.control.controls.set_casting(casting);
         self.control.pad.set_casting(casting);
         let latest = self.scene.presentation.latest();

@@ -288,6 +288,7 @@ export type GameControlsOptions = {
   screen: () => ControlScreen;
   onAction: (action: GameAction) => void;
   onHold?: (action: HeldAction, phase: HoldPhase) => void;
+  onSwingUp?: () => void;
   /** A pressed ability slot's key went up (`release`) or its hold was retired (`cancel`). */
   onRelease?: (action: ReleasedAction, phase: Exclude<HoldPhase, "press">) => void;
 };
@@ -318,6 +319,8 @@ export class GameControls {
         }
         if (dispatch.phase === "press" && isGameAction(dispatch.action)) {
           options.onAction(dispatch.action);
+        } else if (dispatch.phase === "release" && dispatch.action === "combat.swing") {
+          options.onSwingUp?.();
         } else if (dispatch.phase === "release" && isReleasedAction(dispatch.action)) {
           options.onRelease?.(dispatch.action, dispatch.reason === "keyUp" ? "release" : "cancel");
         }

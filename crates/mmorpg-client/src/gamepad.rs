@@ -29,7 +29,7 @@ use crate::controls::{Panel, SlotRelease, slot_releases};
 use input_bindings_core::{
     ActionDefinition, ActionRegistry, AxisDirection, Binding, ContextLayer, DeviceClass,
     DeviceStroke, InputRuntime, InputRuntimeOptions, InputStroke, Provenance, RepeatPolicy,
-    RuntimeDecision, SemanticControlState, WhenExpr,
+    RuntimeActionPhase, RuntimeDecision, RuntimeDispatchReason, SemanticControlState, WhenExpr,
 };
 
 /// A semantic pad action that dispatches once per press.
@@ -268,6 +268,7 @@ pub struct PadControls {
     inactive: bool,
     /// Slot releases not yet drained.
     releases: Vec<SlotRelease>,
+    fight_edges: Vec<mmorpg_core::FightInput>,
 }
 
 impl Default for PadControls {
@@ -315,6 +316,7 @@ impl PadControls {
             settings: false,
             inactive: false,
             releases: Vec::new(),
+            fight_edges: Vec::new(),
         }
     }
 
@@ -336,8 +338,7 @@ impl PadControls {
     pub fn set_profile(&mut self, profile: input_bindings_core::Profile) -> Result<(), String> {
         crate::bindings::validate_profile(&profile)?;
         let decision = self.runtime.update_profile(Some(profile));
-        self.releases
-            .extend(slot_releases(std::slice::from_ref(&decision)));
+        self.record_edges(std::slice::from_ref(&decision));
         self.state.apply_decisions(&[decision]);
         self.state.drain_presses();
         // Await physical release before admitting a held control under its new mapping.
@@ -418,7 +419,7 @@ impl PadControls {
     /// resumes under the new contexts; a still-held button stays latched
     /// until released, so it never fires twice.
     fn settle(&mut self, decisions: &[RuntimeDecision]) {
-        self.releases.extend(slot_releases(decisions));
+        self.record_edges(decisions);
         self.state.apply_decisions(decisions);
         self.state.drain_presses();
         for (stroke, active) in &mut self.triggers {
@@ -454,13 +455,38 @@ impl PadControls {
             }
             *active = next;
         }
-        self.releases.extend(slot_releases(&decisions));
+        self.record_edges(&decisions);
         self.state.apply_decisions(&decisions);
         self.state
             .drain_presses()
             .iter()
             .filter_map(|id| pad_action(id))
             .collect()
+    }
+
+    fn record_edges(&mut self, decisions: &[RuntimeDecision]) {
+        use mmorpg_core::FightInput;
+        self.releases.extend(slot_releases(decisions));
+        for dispatch in decisions.iter().flat_map(|d| &d.dispatches) {
+            let edge = match (dispatch.action.as_str(), &dispatch.phase) {
+                ("combat.swing", RuntimeActionPhase::Press) => FightInput::Basic,
+                ("combat.swing", RuntimeActionPhase::Release) => FightInput::BasicUp,
+                (GUARD, RuntimeActionPhase::Press) => FightInput::Hold,
+                (GUARD, RuntimeActionPhase::Release)
+                    if dispatch.reason == RuntimeDispatchReason::KeyUp =>
+                {
+                    FightInput::Release
+                }
+                (GUARD, RuntimeActionPhase::Release) => FightInput::Cancel,
+                _ => continue,
+            };
+            self.fight_edges.push(edge);
+        }
+    }
+
+    /// The bound attack and secondary control, including context retirement.
+    pub fn drain_fight_edges(&mut self) -> Vec<mmorpg_core::FightInput> {
+        std::mem::take(&mut self.fight_edges)
     }
 
     /// The slot releases since the last drain, in order: button-ups and retirements.
@@ -689,6 +715,26 @@ mod tests {
                 strafe: 0,
                 steering: true
             }
+        );
+    }
+
+    #[test]
+    fn fight_holds_release_on_button_up_and_cancel_on_retirement() {
+        use mmorpg_core::FightInput;
+        let mut controls = PadControls::new();
+        controls.set_weapon_drawn(true);
+        controls.sample(&[pressed(standard::X)]);
+        controls.sample(&[]);
+        controls.sample(&[pressed(standard::LT)]);
+        controls.retire("gamepadDisconnected");
+        assert_eq!(
+            controls.drain_fight_edges(),
+            [
+                FightInput::Basic,
+                FightInput::BasicUp,
+                FightInput::Hold,
+                FightInput::Cancel,
+            ]
         );
     }
 

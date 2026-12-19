@@ -4,6 +4,7 @@ import { cancelCast, minionCommand, useAbilitySlot, type MinionAction } from "..
 import { padGuardLane } from "../world/units/shield-guard";
 import { nextTabTarget } from "../world/units/targeting";
 import type { WorldInput } from "../world/world-interaction";
+import type { FreshFight } from "../world/fresh-fight";
 import type { WorldView } from "../world/world-view";
 import type { ZoneWorld } from "../world/world-source";
 import { actionBindingLabels } from "./binding-labels";
@@ -14,6 +15,7 @@ import { mergeHeld } from "./touch-layout";
 type InputHost = {
   current(): ZoneWorld | null;
   view(): WorldView | undefined;
+  fight(): FreshFight | null;
   modal(): boolean;
   selection(): { creating: boolean; nameKeyboard: boolean; padPanel: boolean };
   selectionAction(action: GameAction): void;
@@ -35,16 +37,14 @@ export function createWorldInput(host: InputHost) {
       const view = host.view();
       const viewer = world?.source.latestProjection()?.viewer;
       return world && view
-        // The game menu is modal like Settings: it blocks game keys and retires held ones (#636). A fighter under the
-        // fresh rules (#1904) is outside the earlier rules' `combat` and `casting` key contexts, so none of their keys
-        // (swing, the numbered slots, the directed strike, the guard), however bound, starts a gesture; its own
-        // controls are `FreshFight`'s, and the world view sends none of the earlier commands either way.
-        ? { phase: "world", panelOpen: view.panelOpen, weaponDrawn: Boolean(viewer?.weaponDrawn) && !view.freshFight,
+        // A four-slot fighter always has the bound attack, secondary and slot controls.
+        ? { phase: "world", panelOpen: view.panelOpen, weaponDrawn: Boolean(viewer?.weaponDrawn) || view.freshFight,
           casting: Boolean(viewer?.cast) && !view.freshFight, settingsOpen: host.modal() }
         // A pending join is modal like creation: Escape cancels it.
         : { phase: "selection", ...host.selection(), settingsOpen: host.modal() };
     },
     onAction: (action) => runAction(action),
+    onSwingUp: () => host.fight()?.weapon(false, "release"),
     onHold: (action, phase) => runHold(action, phase),
     onRelease: (action, phase) => runRelease(action, phase),
   });
@@ -52,6 +52,7 @@ export function createWorldInput(host: InputHost) {
   trackInputMode(document.documentElement, window);
   const chatFrame = requireElement<HTMLElement>("#chat");
   const touchControls = new TouchControls(requireElement<HTMLElement>("#touch-controls"), {
+    fight: host.fight,
     onAction: (action) => {
       if (host.current() && !host.modal()) {
         runAction(action);
@@ -110,6 +111,7 @@ export function createWorldInput(host: InputHost) {
         rolls += 1;
         return;
       case "target.next":
+        if (worldView.freshFight) { return; }
         worldView.queueIntent((projection) => {
           const target = nextTabTarget(projection);
           return target ? { kind: "select-target", target } : null;
@@ -119,6 +121,7 @@ export function createWorldInput(host: InputHost) {
         worldView.interaction.toggleWeapon();
         return;
       case "combat.swing":
+        if (worldView.freshFight) { host.fight()?.weapon(false, "press"); return; }
         worldView.interaction.swing();
         return;
       case "ability.slot1":
@@ -141,7 +144,9 @@ export function createWorldInput(host: InputHost) {
       case "ability.slot18":
       case "ability.slot19":
       case "ability.slot20": {
-        worldView.interaction.pressSlot(Number(action.slice("ability.slot".length)));
+        const slot = Number(action.slice("ability.slot".length));
+        if (worldView.freshFight) { host.fight()?.slot(slot - 1, "press"); return; }
+        worldView.interaction.pressSlot(slot);
         return;
       }
       case "combat.cancelCast":
@@ -209,6 +214,7 @@ export function createWorldInput(host: InputHost) {
       return;
     }
     const slot = Number(action.slice("ability.slot".length));
+    if (worldView.freshFight) { host.fight()?.slot(slot - 1, phase); return; }
     // A held power shot fires on its deliberate release, ahead of the release report (#607).
     worldView.interaction.releaseSlot(slot, phase === "cancel");
     const catalog = world.catalog;
@@ -227,6 +233,10 @@ export function createWorldInput(host: InputHost) {
     const worldView = host.view();
     if (!worldView) { return; }
     const open = host.current() !== null && !host.modal() && !worldView.panelOpen;
+    if (worldView.freshFight) {
+      if (action === "combat.guard") { host.fight()?.weapon(true, phase); }
+      return;
+    }
     switch (action) {
       case "combat.directedStrike":
         if (!open || phase === "cancel") {
