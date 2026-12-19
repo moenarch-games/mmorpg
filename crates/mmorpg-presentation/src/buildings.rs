@@ -10,7 +10,7 @@
 //! building colliders decide everything.
 use mmorpg_core::{
     DoorId,
-    greyhaven_vale::{cottages, inn, marshal_house},
+    greyhaven_vale::{cottages, inn, marshal_house, structures},
 };
 use mmorpg_scenery::Scenery;
 
@@ -36,18 +36,14 @@ pub struct Spec {
     pub entries: &'static [&'static str],
     /// Entries hidden from an indoor viewer.
     pub hidden: &'static [&'static str],
-    /// Authored room and camera obstacles; absent on the older footprint-based buildings.
-    pub interior: Option<Interior>,
-    /// Height of the old rooms' ceilings, in local units; never treat their rooftops as indoors.
-    room_ceiling: Option<i32>,
+    /// Room, camera obstacles and lighting in the building's own frame.
+    pub interior: Interior,
     /// The door this building presents.
     pub door: Option<DoorId>,
     /// The frame's origin in the zone, units.
     origin: [i32; 3],
     /// Quarter turns about +Y (+Z toward +X) from the frame to the zone.
     quarters: u8,
-    /// The footprint's half extents in the frame, units.
-    footprint: [i32; 3],
     /// The walk-in cottage (#843) this is, by its house collider: the Outpost kit draws it, and
     /// clients hide its roof parts (`outpost_kit::cottage_roofs`) while the viewer is inside.
     pub cottage: Option<u32>,
@@ -75,6 +71,13 @@ pub struct Volume {
 }
 
 impl Volume {
+    fn from_bounds((min, max): ([i32; 3], [i32; 3])) -> Self {
+        Self {
+            center: std::array::from_fn(|i| metres(min[i] + max[i]) / 2.),
+            size: std::array::from_fn(|i| metres(max[i] - min[i])),
+        }
+    }
+
     fn contains(&self, p: [f64; 3]) -> bool {
         (0..3).all(|i| (p[i] - self.center[i]).abs() <= self.size[i] / 2. + 1e-6)
     }
@@ -85,6 +88,28 @@ impl Volume {
 pub struct Interior {
     pub volume: Volume,
     pub obstacles: Vec<Volume>,
+    lighting: RoomLighting,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum RoomLighting {
+    Daylight,
+    OccupiedLamp,
+    Enclosed,
+}
+
+impl Interior {
+    /// The two door bundles use generated descriptor boxes, loaded at placement.
+    const fn dwelling([x, _, z]: [i32; 3], ceiling: i32) -> Self {
+        Self {
+            volume: Volume {
+                center: [0., metres(ceiling - 10) / 2., 0.],
+                size: [metres(2 * x), metres(ceiling + 10), metres(2 * z)],
+            },
+            obstacles: Vec::new(),
+            lighting: RoomLighting::Daylight,
+        }
+    }
 }
 
 impl Spec {
@@ -135,14 +160,13 @@ impl Spec {
             ],
             hidden: &["monuments.kit.mausoleum-walk-in-roof"],
             door: None,
-            interior: Some(Interior {
+            interior: Interior {
                 volume: room.volume,
                 obstacles: body.collision_proxies,
-            }),
-            room_ceiling: None,
+                lighting: RoomLighting::Enclosed,
+            },
             origin,
             quarters: quarters % 4,
-            footprint: [0; 3],
             hinge: [0.; 3],
             cottage: None,
         })
@@ -153,25 +177,28 @@ impl Spec {
     /// furniture the camera's obstacles.
     #[must_use]
     pub fn cottage(cottage: &cottages::Cottage) -> Self {
-        let volume = |(min, max): ([i32; 3], [i32; 3])| Volume {
-            center: std::array::from_fn(|i| metres(min[i] + max[i]) / 2.),
-            size: std::array::from_fn(|i| metres(max[i] - min[i])),
-        };
         let [hx, hz] = cottage.plan.half();
         let wall = cottages::WALL;
         Self {
             bundle: "",
             entries: &[],
             hidden: &[],
-            interior: Some(Interior {
-                volume: volume(([-hx + wall, -30, -hz + wall], [hx - wall, 330, hz - wall])),
-                obstacles: cottage.plan.boxes().into_iter().map(volume).collect(),
-            }),
-            room_ceiling: None,
+            interior: Interior {
+                volume: Volume::from_bounds((
+                    [-hx + wall, -30, -hz + wall],
+                    [hx - wall, 330, hz - wall],
+                )),
+                obstacles: cottage
+                    .plan
+                    .boxes()
+                    .into_iter()
+                    .map(Volume::from_bounds)
+                    .collect(),
+                lighting: RoomLighting::OccupiedLamp,
+            },
             door: None,
             origin: [cottage.centre[0], 0, cottage.centre[1]],
             quarters: cottage.quarters,
-            footprint: [hx, cottages::WALL_HEIGHT / 2, hz],
             hinge: [0.; 3],
             cottage: Some(cottage.house),
         }
@@ -209,12 +236,10 @@ pub const INN: Spec = Spec {
         "greyhaven.inn.door",
     ],
     hidden: &["greyhaven.inn.ceiling", "greyhaven.inn.roof"],
-    interior: None,
-    room_ceiling: Some(inn::CEILING_UNDERSIDE),
+    interior: Interior::dwelling(inn::FOOTPRINT_HALF_EXTENTS, inn::CEILING_UNDERSIDE),
     door: Some(inn::DOOR),
     origin: inn::ORIGIN,
     quarters: 0,
-    footprint: inn::FOOTPRINT_HALF_EXTENTS,
     hinge: [-0.6, 0., 4.53],
     cottage: None,
 };
@@ -233,12 +258,13 @@ pub const MARSHAL_HOUSE: Spec = Spec {
         "greyhaven.marshal-house.ceiling",
         "greyhaven.marshal-house.roof",
     ],
-    interior: None,
-    room_ceiling: Some(marshal_house::CEILING_UNDERSIDE),
+    interior: Interior::dwelling(
+        marshal_house::FOOTPRINT_HALF_EXTENTS,
+        marshal_house::CEILING_UNDERSIDE,
+    ),
     door: Some(marshal_house::DOOR),
     origin: marshal_house::ORIGIN,
     quarters: 2,
-    footprint: marshal_house::FOOTPRINT_HALF_EXTENTS,
     hinge: [-0.58, 0.01, 2.88],
     cottage: None,
 };
@@ -354,7 +380,13 @@ pub struct WalkIn {
 impl WalkIn {
     /// `spec`'s building on `scenery`'s relief, door closed until the first frame says otherwise.
     #[must_use]
-    pub fn new(spec: Spec, scenery: &Scenery) -> Self {
+    pub fn new(mut spec: Spec, scenery: &Scenery) -> Self {
+        if spec.door.is_some() {
+            spec.interior.obstacles = structures::walk_in_parts(spec.bundle)
+                .iter()
+                .map(|part| Volume::from_bounds(part.bounds()))
+                .collect();
+        }
         let [x, y, z] = spec.origin;
         Self {
             spec,
@@ -383,24 +415,10 @@ impl WalkIn {
         &self.spec
     }
 
-    /// Whether feet at `position` (metres, zone frame) stand inside the authored room,
-    /// or the legacy footprint below its actual ceiling when no room descriptor exists.
+    /// Whether the viewer's feet are in the room, including its vertical bounds.
     #[must_use]
     pub fn inside(&self, position: [f64; 3]) -> bool {
-        if let Some(interior) = &self.spec.interior {
-            return interior.volume.contains(self.local(position));
-        }
-        if let Some(ceiling) = self.spec.room_ceiling {
-            let y = position[1] - self.origin[1];
-            if !(-0.1..metres(ceiling)).contains(&y) {
-                return false;
-            }
-        }
-        let [mut hx, _, mut hz] = self.spec.footprint.map(metres);
-        if self.spec.quarters % 2 == 1 {
-            std::mem::swap(&mut hx, &mut hz);
-        }
-        (position[0] - self.origin[0]).abs() < hx && (position[2] - self.origin[2]).abs() < hz
+        self.spec.interior.volume.contains(self.local(position))
     }
 
     /// The entries this frame: the door eased `dt` seconds toward `open` (snapped on the first
@@ -469,9 +487,8 @@ impl WalkIn {
         reduced: bool,
     ) -> [f64; 3] {
         let mut safe: f64 = 1.;
-        if self.inside(viewer)
-            && let Some(room) = &self.spec.interior
-        {
+        if self.inside(viewer) {
+            let room = &self.spec.interior;
             let start = self.local(target);
             let end = self.local(eye);
             let ray: [f64; 3] = std::array::from_fn(|i| end[i] - start[i]);
@@ -517,7 +534,7 @@ impl WalkIn {
     /// world outside, which keeps its light, exposure and grade as the viewer steps in or out.
     #[must_use]
     pub fn lighting(&self, viewer: [f64; 3]) -> f32 {
-        if self.spec.interior.is_some() && self.spec.cottage.is_none() && self.inside(viewer) {
+        if self.spec.interior.lighting == RoomLighting::Enclosed && self.inside(viewer) {
             1.
         } else {
             0.
@@ -527,10 +544,12 @@ impl WalkIn {
     /// A warm steady lamp above the room, in the building's actual frame.
     #[must_use]
     pub fn light(&self) -> Option<crate::lights::PointLight> {
-        if self.spec.cottage.is_some() && !self.occupied {
-            return None;
+        let room = &self.spec.interior;
+        match room.lighting {
+            RoomLighting::Daylight => return None,
+            RoomLighting::OccupiedLamp if !self.occupied => return None,
+            RoomLighting::OccupiedLamp | RoomLighting::Enclosed => {}
         }
-        let room = self.spec.interior.as_ref()?;
         let mut position = room.volume.center;
         position[1] += room.volume.size[1] * 0.25;
         Some(crate::lights::PointLight {
@@ -617,7 +636,7 @@ mod tests {
             };
             cottages += 1;
             // The middle of the room, at floor height.
-            let room = set.buildings[index].spec.interior.clone().unwrap();
+            let room = set.buildings[index].spec.interior.clone();
             let mut centre = room.volume.center;
             centre[1] = 0.;
             let feet = crate::geometry::point(set.buildings[index].frame_transform(), centre);
@@ -657,6 +676,25 @@ mod tests {
                 .iter()
                 .all(|part| part.visible)
         );
+    }
+
+    #[test]
+    fn both_door_bundles_retract_the_camera_at_the_back_wall_in_daylight() {
+        for spec in BUILDINGS {
+            let mut room = building(spec);
+            let [x, y, z] = room.origin;
+            let feet = [x, y, z];
+            let target = [x, y + 1.6, z];
+            let eye = [
+                x,
+                y + 1.6,
+                z + if room.spec.quarters == 0 { -9. } else { 9. },
+            ];
+            let safe = room.camera(feet, eye, target, 0., true);
+            assert!((safe[2] - z).abs() < room.spec.interior.volume.size[2] / 2.);
+            assert_eq!(room.lighting(feet), 0.);
+            assert!(room.light().is_none());
+        }
     }
 
     #[test]

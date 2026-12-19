@@ -2,7 +2,10 @@
 
 Both clients use `mmorpg-presentation::buildings::WalkIn` for entry transforms,
 door animation, roof hiding and interior camera distance. The inn and Marshal's
-house retain their existing footprint behavior.
+house use the same room volumes as cottages. Their floor plans and ceiling
+heights define the room. Generated wall and furniture boxes from
+`structures::walk_in_parts` retract the camera in each building's local frame.
+Both keep outdoor daylight and their existing lights.
 
 The monuments kit is fetched by `scripts/fetch-bundles.sh` into
 `web/public/buildings/monuments.kit`; native builds embed its two walk-in entries.
