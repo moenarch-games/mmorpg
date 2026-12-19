@@ -716,6 +716,9 @@ impl Range {
                 .clear();
             zone.consume_intents()?;
             zone.update_landings()?;
+            if zone.content.fight_rules().is_some() {
+                zone.check_training_exit(self.player);
+            }
             zone.advance_player_combat(now)?;
             zone.update_timers(now)?;
             zone.advance_combos();

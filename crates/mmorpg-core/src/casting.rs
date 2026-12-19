@@ -141,6 +141,15 @@ fn take_starter_kit(player: &mut crate::zone::PlayerState, class: PlayerClass) {
     let _ = player.commit_bag(bag.into(), Some(equipment));
 }
 
+fn advance_cooldowns(player: &mut crate::zone::PlayerState) {
+    player.global_cooldown = player.global_cooldown.saturating_sub(1);
+    for cooldown in &mut player.cooldowns {
+        cooldown.remaining = cooldown.remaining.saturating_sub(1);
+    }
+    player.cooldowns.retain(|cooldown| cooldown.remaining > 0);
+    player.reset_cooldown = player.reset_cooldown.saturating_sub(1);
+}
+
 impl ZoneSimulation {
     /// A one-time class choice; the resource starts at the class's start value and the class's
     /// starter kit goes into the empty equipment slots (#1884).
@@ -1641,21 +1650,23 @@ impl ZoneSimulation {
         Ok(xz_distance_squared([from[0], from[2]], [to[0], to[2]]))
     }
 
-    /// Step 6, first part: global cooldowns, cooldowns and casts of players,
-    /// then creature ability timers and casts, in ID order.
-    pub(crate) fn advance_casts(&mut self, now: u64) -> Result<(), ZoneError> {
+    /// Fighter abilities resolve in the move. Only their clocks remain at this point.
+    pub(crate) fn advance_fighter_cooldowns(&mut self) {
+        for player in self.players.values_mut() {
+            advance_cooldowns(player);
+        }
+    }
+
+    /// The earlier rules can finish a cast, which may change the next player's state.
+    pub(crate) fn advance_player_casts(&mut self, now: u64) -> Result<(), ZoneError> {
         let players: Vec<_> = self.players.keys().copied().collect();
+        self.tick_work.player_cast_candidates += players.len();
         for player_id in players {
             self.check_training_exit(player_id);
             let Some(player) = self.players.get_mut(&player_id) else {
                 continue;
             };
-            player.global_cooldown = player.global_cooldown.saturating_sub(1);
-            for cooldown in &mut player.cooldowns {
-                cooldown.remaining = cooldown.remaining.saturating_sub(1);
-            }
-            player.cooldowns.retain(|cooldown| cooldown.remaining > 0);
-            player.reset_cooldown = player.reset_cooldown.saturating_sub(1);
+            advance_cooldowns(player);
             let Some(mut cast) = player.cast else {
                 continue;
             };
@@ -1723,6 +1734,10 @@ impl ZoneSimulation {
                 Ok::<_, ZoneError>(())
             })?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn advance_creature_casts(&mut self) -> Result<(), ZoneError> {
         // Only creatures whose cast bit is set (#1086): one neither casting nor waiting on its
         // ability would change nothing.
         let mut after = None;

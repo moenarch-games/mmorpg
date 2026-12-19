@@ -520,6 +520,14 @@
       ],
       "metrics": [
         {
+          "name": "player_cast_candidates",
+          "unit": "players",
+          "signal": "operation-count",
+          "notes": "Fighter cooldowns tick in place. No player IDs are collected for legacy cast or channel resolution.",
+          "budget": { "max": 0 },
+          "growth": [{ "dimension": "fighters", "bound": "constant" }, { "dimension": "near", "bound": "constant" }, { "dimension": "far", "bound": "constant" }]
+        },
+        {
           "name": "fight_fighters_ticked",
           "unit": "fighters",
           "signal": "operation-count",
