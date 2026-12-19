@@ -874,7 +874,10 @@ impl Bot {
                 {
                     self.last_swing = Some(now);
                     self.stats.swings += 1;
-                    for command in crate::basic_attack(facing) {
+                    for command in crate::basic_attack(mmorpg_core::FightAim {
+                        yaw: facing,
+                        pitch: 0,
+                    }) {
                         self.send(command)?;
                     }
                     return Ok(());

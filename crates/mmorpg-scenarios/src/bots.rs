@@ -16,8 +16,8 @@ use game_server::{
     RuntimeError, SessionLease,
 };
 use mmorpg_core::{
-    Area, EntityKind, EntityRef, EntitySnapshot, MAX_PLAYERS_PER_ZONE, PlayerId, ZoneCommand,
-    ZoneId, ZoneSnapshot, greyhaven_vale,
+    Area, EntityKind, EntityRef, EntitySnapshot, FightAim, MAX_PLAYERS_PER_ZONE, PlayerId,
+    ZoneCommand, ZoneId, ZoneSnapshot, greyhaven_vale,
 };
 use mmorpg_game_server::{ZoneGameServerAdapter, build_zone_host, zone_match_id};
 use mmorpg_protocol::{SnapshotDecoder, encode_acknowledged_command, encode_command};
@@ -1081,6 +1081,34 @@ impl Runner<'_> {
                         },
                         format!("{entity} facing={facing} stepping_in"),
                     )
+                } else if let Some(view) = self.bots[index]
+                    .view
+                    .as_ref()
+                    .filter(|v| v.viewer.fight.is_some())
+                {
+                    let mut aim = FightAim {
+                        yaw: facing,
+                        pitch: 0,
+                    };
+                    if let Some(target) = self.resolve_unit(step.entity.as_ref())?
+                        && let Some(me) = visible_player(view, view.viewer_id)
+                        && let Some(unit) = view.entities.iter().find(|e| e.entity() == target)
+                    {
+                        #[allow(clippy::cast_precision_loss)]
+                        let delta =
+                            std::array::from_fn(|i| (unit.position[i] - me.position[i]) as f32);
+                        aim = FightAim::from_direction(delta).unwrap_or(aim);
+                    }
+                    let [down, up] = crate::basic_attack(aim);
+                    let intent = format!("{entity} facing={} pitch={}", aim.yaw, aim.pitch);
+                    let (tag, detail) =
+                        self.send(index, lease, down, &intent, step.seq, step.connection_epoch)?;
+                    if tag != "applied" {
+                        return Ok((tag, detail));
+                    }
+                    let (release, info) =
+                        self.send(index, lease, up, "", None, step.connection_epoch)?;
+                    return Ok((release, format!("{detail} release {info}")));
                 } else {
                     (
                         ZoneCommand::Swing { facing, aim: None },
@@ -1928,7 +1956,7 @@ impl Runner<'_> {
                     .ok_or("unit expectation needs a unit")?;
                 let record = view.entities.iter().find(|entity| entity.entity() == unit);
                 let shown = record.map_or_else(|| "absent".into(), record_summary);
-                if state.holds(record) {
+                if state.holds(record, view) {
                     Ok(shown)
                 } else {
                     Err(format!("got {shown}"))
@@ -1969,14 +1997,30 @@ impl Runner<'_> {
         if unit.flags.dead {
             return None;
         }
-        let family = me
-            .flags
-            .weapon
-            .unwrap_or(mmorpg_core::WeaponFamily::Unarmed);
+        let stand_off = if let Some(bar) = view.viewer.fight {
+            let kit =
+                mmorpg_core::fight_rules().kit(bar.arms()?, view.viewer.class.map(|c| c.class));
+            let weapon = &kit.kit.weapon;
+            let reach = if weapon.ranged {
+                weapon.range
+            } else {
+                weapon.chain.iter().map(|m| m.reach).reduce(f32::min)?
+            };
+            // Leave a hand's breadth inside the shortest standing attack.
+            #[allow(clippy::cast_possible_truncation)]
+            let units = (reach * 100.0) as i32;
+            (units - 10).max(1)
+        } else {
+            let family = me
+                .flags
+                .weapon
+                .unwrap_or(mmorpg_core::WeaponFamily::Unarmed);
+            mmorpg_core::FamilyMelee::of(family).step_in_units()
+        };
         mmorpg_core::approach::step_in_facing(
             [me.position[0], me.position[2]],
             [unit.position[0], unit.position[2]],
-            mmorpg_core::FamilyMelee::of(family).step_in_units(),
+            stand_off,
         )
     }
 
