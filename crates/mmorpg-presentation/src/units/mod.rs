@@ -2732,13 +2732,13 @@ impl UnitPresenter {
                         footwork: resident == Some(Resident::RedbrandBandit)
                             && unit.record.flags.in_combat,
                         shield_guard: shield_guards(resident, &unit.record) && !stunned,
-                        // A player's loops keep the zone's phase (#1645), a beast's or raised
-                        // skeleton's its gait clock's (#1692, #1724).
+                        // A player's loops keep the zone's phase (#1645), each resident, beast or
+                        // raised skeleton keeps its own gait clock (#1692, #1724).
                         tick: match entity {
                             _ if unit.record.kind == EntityKind::Player => {
                                 self.tick_clock.at(seconds)
                             }
-                            EntityRef::Creature(_) | EntityRef::Minion(_) if beast => {
+                            _ if beast || matches!(entity, EntityRef::Npc(_)) => {
                                 #[allow(clippy::cast_precision_loss)]
                                 let offset = mmorpg_core::hurt::gait_clock(0, entity.id()) as f64;
                                 self.tick_clock.at(seconds).map(|tick| tick + offset)

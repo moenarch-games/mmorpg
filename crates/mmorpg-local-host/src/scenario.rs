@@ -143,6 +143,8 @@ pub enum Scenario {
     /// Woods* turned in and *Word from the Downs* accepted, facing Gwen Barrow at the Barrow
     /// Rest: play the Greyhaven region's first chain from its first errand.
     GreyhavenDowns,
+    /// Two Outpost residents leave for their daytime errands in view of the player.
+    VillageErrands,
     /// A level 2 Warden 6 m west of the Millbrook Badger's sett (#998), facing it: step within
     /// 3 m to start the fight, then read its guard and its claw-and-bite flurry.
     BadgerSett,
@@ -252,6 +254,7 @@ impl Scenario {
             Self::DruidCasts => "druid-casts",
             Self::WardenWarcry => "warden-warcry",
             Self::GreyhavenDowns => "greyhaven-downs",
+            Self::VillageErrands => "village-errands",
             Self::BadgerSett => "badger-sett",
             Self::HighlandRam => "highland-ram",
             Self::BogToad => "bog-toad",
@@ -293,6 +296,7 @@ impl Scenario {
             | Self::RedbrandCavern
             | Self::RedbrandDepths
             | Self::RedbrandThorn
+            | Self::VillageErrands
             | Self::GreyhavenDowns
             | Self::BadgerSett
             | Self::HighlandRam
@@ -437,7 +441,7 @@ impl Scenario {
             | Self::RedbrandCrossbowman
             | Self::RogueRedbrands => 8,
             // The Downs' Field Marauders are level 2–3.
-            Self::GreyhavenDowns => 4,
+            Self::VillageErrands | Self::GreyhavenDowns => 4,
             // The wildlife reviews (#998-#1000): about the creature's own level.
             Self::BadgerSett => 2,
             Self::BogToad | Self::WolfrunNotch => 3,
@@ -519,6 +523,7 @@ impl Scenario {
             Self::ClimbLadder => ([16_700, -5_500], 32_768),
             Self::ClimbRope => ([-12_950, -34_980], 32_768),
             // On Barrowdown Lane at the hamlet's north edge; facing south down it to the inn.
+            Self::VillageErrands => ([-1_600, 2_000], 0),
             Self::GreyhavenDowns => ([54_700, 65_000], 0),
             // 6 m west of Millbrook Badger 3200 at (9 860, 8 880), outside its 3 m sett; facing east.
             Self::BadgerSett => ([9_260, 8_880], 16_384),
@@ -641,7 +646,30 @@ impl Scenario {
     pub fn content(self, seed: u64) -> Arc<ZoneContent> {
         let content = hosted_content();
         let reseeded = content.rng_seed() ^ seed;
-        Arc::new(ZoneContent::clone(&content).with_rng_seed(reseeded))
+        let mut world = ZoneContent::clone(&content).with_rng_seed(reseeded);
+        if self == Self::VillageErrands {
+            // Keep the actual routes, items and work posts. Only the departure
+            // times change, so the review need not wait for mid-morning.
+            let mut routines = world.routines().to_vec();
+            for (id, delay) in [(18, 3), (19, 6)] {
+                let routine = routines
+                    .iter_mut()
+                    .find(|r| r.npc.get() == id)
+                    .expect("Outpost resident");
+                routine.errands[0].leave =
+                    mmorpg_core::ZONE_START_TIME + delay * u32::from(mmorpg_core::TICK_HZ);
+            }
+            let closed = world
+                .npcs()
+                .iter()
+                .filter(|n| world.closed_at_night(n.id))
+                .map(|n| n.id)
+                .collect();
+            world = world
+                .with_routines(routines, closed)
+                .expect("Outpost review errands");
+        }
+        Arc::new(world)
     }
 
     /// The ephemeral character's record: a freshly created character of the

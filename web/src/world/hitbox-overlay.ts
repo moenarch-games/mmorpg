@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fightJoints } from "./units/fight-rig";
 import type { FightSkeleton, FoeSkeleton, HitboxView } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
 
 /**
@@ -33,6 +34,8 @@ const MAX_VERTICES = 60_000;
 const COLOURS = {
   player: new THREE.Color("#34d4ff"),
   creature: new THREE.Color("#4cff6a"),
+  resident: new THREE.Color("#48f1dd"),
+  joint: new THREE.Color("#ffbb38"),
   other: new THREE.Color("#c0c0c0"),
   winding: new THREE.Color("#ffe14a"),
   ahead: new THREE.Color("#6e5f22"),
@@ -55,6 +58,34 @@ class LineBuffer {
       this.positions.set(point.slice(0, 3), this.count * 3);
       this.colours.set([colour.r, colour.g, colour.b], this.count * 3);
       this.count += 1;
+    }
+  }
+}
+
+const rigJoints = new WeakMap<THREE.Object3D, THREE.Object3D[]>();
+
+/** Compare the dressed rig (amber) with the zone's volumes (teal). Use the
+ * actual bone hierarchy, skipping twist bones and clothing attachments. */
+function skeleton(lines: LineBuffer, model: THREE.Object3D): void {
+  model.updateWorldMatrix(true, true);
+  const points = new Map<THREE.Object3D, number[]>();
+  let joints = rigJoints.get(model);
+  if (!joints) {
+    joints = fightJoints.map(name => model.getObjectByName(name)).filter(node => node !== undefined);
+    rigJoints.set(model, joints);
+  }
+  for (const joint of joints) {
+    points.set(joint, new THREE.Vector3().setFromMatrixPosition(joint.matrixWorld).toArray());
+  }
+  for (const [joint, p] of points) {
+    let parent = joint.parent;
+    while (parent && !points.has(parent)) parent = parent.parent;
+    if (parent) lines.segment(points.get(parent)!, p, COLOURS.joint);
+    for (let axis = 0; axis < 3; axis++) {
+      const a = [...p], b = [...p];
+      a[axis] = p[axis]! - 0.025;
+      b[axis] = p[axis]! + 0.025;
+      lines.segment(a, b, COLOURS.joint);
     }
   }
 }
@@ -199,12 +230,14 @@ export class HitboxOverlay {
   }
 
   /** Draws `view` round `viewer` (metres) at `now` (ms). */
-  update(view: HitboxView, viewer: readonly number[], now: number): void {
+  update(view: HitboxView, viewer: readonly number[], now: number, resident?: (id: number) => THREE.Object3D | null): void {
     const lines = this.#lines;
     lines.count = 0;
     const near = (point: readonly number[]) => Math.hypot(point[0]! - viewer[0]!, point[2]! - viewer[2]!) <= RANGE_METRES;
     for (const body of view.bodies) {
       if (!near(body.centre)) continue;
+      const model = body.kind === "npc" ? resident?.(body.id) : null;
+      if (body.kind === "npc" && resident && !model) continue;
       // The movement box only moves the unit: faint, trimmed by its posture (#1605) and narrowed
       // in wolf form (#1692). Its head, torso and limbs take the hits (#1539).
       const [below, above, side = 0] = body.trim;
@@ -212,7 +245,8 @@ export class HitboxOverlay {
       const half = [body.half[0]! - side, body.half[1]! - (below + above) / 2, body.half[2]! - side];
       box(lines, centre, half, COLOURS.collision);
       const colour = body.kind === "player" ? COLOURS.player : body.kind === "creature" ? COLOURS.creature : COLOURS.other;
-      for (const volume of body.volumes) capsule(lines, volume.ends[0], volume.ends[1], volume.radius, colour);
+      for (const volume of body.volumes) capsule(lines, volume.ends[0], volume.ends[1], volume.radius, model ? COLOURS.resident : colour);
+      if (model) skeleton(lines, model);
     }
     const current = new Map<string, Flash>();
     for (const strike of view.strikes) {
