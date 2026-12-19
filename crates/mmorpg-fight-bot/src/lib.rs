@@ -8,7 +8,7 @@
 //! nothing itself. Its [`Skill`] says how late it sees, how its hand wanders, how many blows
 //! it escapes and how often it decides right, and its dice are seeded, so a fight replays.
 //!
-//! It owns no rules. The headless fight lab (`mmorpg-scenarios`' `fight-lab`) and the browser's
+//! It owns no rules. The fight lab and class balance runner (`mmorpg-scenarios`) and the browser's
 //! combat sandbox (`mmorpg-local-host`) drive their bots with this one brain; no rule owner and
 //! no network host links it.
 
