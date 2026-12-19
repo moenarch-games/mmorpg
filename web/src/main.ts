@@ -1130,7 +1130,7 @@ function frame(now: number) {
       freshFight ??= new FreshFight({
         canvas, camera,
         send: (command) => worldView.queueIntent(() => command),
-        blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen,
+        blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen || worldView.interaction.wheelOpen,
         weapons: fightWeapons,
         placementPreview: (yaw, pitch) => {
           const source: WorldSource | undefined = session.active?.world.source;

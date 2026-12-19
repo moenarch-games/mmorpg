@@ -124,6 +124,7 @@ export class WorldInteraction {
 
   get cameraMode(): CameraMode { return this.#cameraMode; }
   get pointerOwner(): PointerOwner { return this.#pointerOwner; }
+  get wheelOpen(): boolean { return this.#mouse.owner() === "wheel"; }
   get aiming(): boolean { return this.#mouse.owner() === "aim"; }
 
   /** Resets transient targeting when the view changes worlds. */

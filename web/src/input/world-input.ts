@@ -237,12 +237,9 @@ export function createWorldInput(host: InputHost) {
     const worldView = host.view();
     if (!worldView) { return; }
     const open = host.current() !== null && !host.modal() && !worldView.panelOpen;
-    if (worldView.freshFight) {
-      if (action === "combat.guard") { host.fight()?.weapon(true, phase); }
-      return;
-    }
     switch (action) {
       case "combat.directedStrike":
+        if (worldView.freshFight) { return; }
         if (!open || phase === "cancel") {
           worldView.interaction.cancelDirectedStrike();
         } else if (phase === "press") {
@@ -252,6 +249,7 @@ export function createWorldInput(host: InputHost) {
         }
         return;
       case "combat.guard":
+        if (worldView.freshFight) { host.fight()?.weapon(true, open ? phase : "cancel"); return; }
         // Release and every retirement lower the guard; only a press in the open world raises it.
         if (phase === "press" && open) {
           worldView.interaction.beginGuard();

@@ -188,16 +188,11 @@ export class FreshFight {
 
   #pointerDown(event: PointerEvent): void {
     if (event.target !== this.#deps.canvas || !this.#fighting()) { return; }
+    // Free clicks, touch drags and wheel picks belong to WorldInteraction.
+    if (event.pointerType === "touch" || document.pointerLockElement !== this.#deps.canvas) { return; }
     if (event.button !== 0 && event.button !== 2) { return; }
     event.preventDefault();
     event.stopImmediatePropagation();
-    // A click on the world while the mouse is free takes the mouse for the fight: under the fresh rules it never
-    // selects an enemy (Atlas 5.2.i1896-2).
-    if (document.pointerLockElement !== this.#deps.canvas) {
-      this.#deps.canvas.focus();
-      Promise.resolve(this.#deps.canvas.requestPointerLock()).catch(() => { /* The browser refused; the next click asks again. */ });
-      return;
-    }
     this.#buttons.add(event.button);
     this.weapon(event.button === 2, "press");
   }

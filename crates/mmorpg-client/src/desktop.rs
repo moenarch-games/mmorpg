@@ -1023,7 +1023,12 @@ impl App {
     }
 
     fn fight_button(&mut self, button: MouseButton, pressed: bool) -> bool {
-        if pressed && (!self.control.grabbed || self.interface_owns_pointer() || !self.fighting()) {
+        if pressed
+            && (!self.control.grabbed
+                || self.control.mouse.wheel().is_some()
+                || self.interface_owns_pointer()
+                || !self.fighting())
+        {
             return false;
         }
         let held = &mut self.control.fight;

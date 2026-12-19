@@ -2317,14 +2317,17 @@ export class WorldView {
       centred ? 0 : ((event.clientX - rect.left) / rect.width) * 2 - 1,
       centred ? 0 : 1 - ((event.clientY - rect.top) / rect.height) * 2,
     );
-    // Every other living player is selectable: a foe to attack or a friend to heal and shield (#303).
+    // A free click on an enemy recaptures look just like a click on the ground.
     const viewerId = this.#lastProjection?.viewerId;
     const selectablePlayers = new Set<number>();
     const units = this.#lastProjection?.units;
     for (let index = 0; units && index < units.count; index += 1) {
       if (units.kind(index) === "player" && units.id(index) !== viewerId && !units.has(index, "dead")) { selectablePlayers.add(units.id(index)); }
     }
-    return this.#gpuDrawn ? this.#gpuPick(event, centred, rect, selectablePlayers) : this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#zone?.inn.pickables() ?? []), ...[this.#zone?.outpost, this.#zone?.fortifications, this.#zone?.settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
+    const picked = this.#gpuDrawn ? this.#gpuPick(event, centred, rect, selectablePlayers) : this.#picking.pick(point, this.#camera, this.#lastSceneryNodes, this.#lastUnitNodes, this.#lastInstanceBatches, this.#models.pickables(), [...(this.#zone?.inn.pickables() ?? []), ...[this.#zone?.outpost, this.#zone?.fortifications, this.#zone?.settlement].flatMap((kit) => kit?.pickables() ?? [])], selectablePlayers, { width: rect.width, height: rect.height, pointerType: event.pointerType });
+    if (picked && picked.kind !== "door" && this.freshFight
+      && earlierFightCommand({ kind: "select-target", target: picked }, this.#lastProjection)) { return null; }
+    return picked;
   }
 
   /**

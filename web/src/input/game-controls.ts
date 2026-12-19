@@ -3,6 +3,7 @@ import { InputRuntimeController, SemanticControlState } from "@moritzbrantner/in
 import {
   attachGamepadRuntime,
   attachKeyboardRuntime,
+  gamepadStrokeActive,
   type FrameScheduler,
   type GamepadLike,
   type RuntimeEventTargetLike,
@@ -307,6 +308,11 @@ export type GameControlsOptions = {
 export class GameControls {
   readonly #controller: InputRuntimeController;
   readonly #state = new SemanticControlState();
+  // The adapter reports keyUp for both a button release and a vanished pad.
+  // Remember which pad began a hold so unplugging it cannot fire a charge.
+  readonly #heldPads = new Map<string, number>();
+  #pads: readonly (GamepadLike | null)[] = [];
+  #departed: number | undefined;
 
   constructor(options: GameControlsOptions) {
     this.#controller = new InputRuntimeController({
@@ -316,11 +322,27 @@ export class GameControls {
       consumePolicy: "matched",
       onDispatch: (dispatch) => {
         this.#state.apply(dispatch);
+        let deliberate = dispatch.reason === "keyUp";
+        if (isHeldAction(dispatch.action) || isReleasedAction(dispatch.action)) {
+          const stroke = dispatch.sequence.at(-1);
+          if (dispatch.phase === "press" && stroke && "device" in stroke
+            && (stroke.device === "gamepadButton" || stroke.device === "gamepadAxis")) {
+            const pad = this.#pads.find((p) => p && p.connected !== false && p.index !== this.#departed
+              && gamepadStrokeActive(stroke, [p]));
+            if (pad) { this.#heldPads.set(dispatch.bindingId, pad.index); }
+          } else if (dispatch.phase === "release") {
+            const index = this.#heldPads.get(dispatch.bindingId);
+            this.#heldPads.delete(dispatch.bindingId);
+            if (index !== undefined) {
+              deliberate &&= index !== this.#departed && this.#pads.some((p) => p?.index === index && p.connected !== false);
+            }
+          }
+        }
         if (isHeldAction(dispatch.action)) {
           if (dispatch.phase === "press") {
             options.onHold?.(dispatch.action, "press");
           } else if (dispatch.phase === "release") {
-            options.onHold?.(dispatch.action, dispatch.reason === "keyUp" ? "release" : "cancel");
+            options.onHold?.(dispatch.action, deliberate ? "release" : "cancel");
           }
           return;
         }
@@ -329,7 +351,7 @@ export class GameControls {
         } else if (dispatch.phase === "release" && dispatch.action === "combat.swing") {
           options.onSwingUp?.();
         } else if (dispatch.phase === "release" && isReleasedAction(dispatch.action)) {
-          options.onRelease?.(dispatch.action, dispatch.reason === "keyUp" ? "release" : "cancel");
+          options.onRelease?.(dispatch.action, deliberate ? "release" : "cancel");
         }
       },
     });
@@ -349,12 +371,20 @@ export class GameControls {
       keyboardOptions: { ignoreModifierOnly: false },
       ignoreTextEntry: true,
     });
+    // A disconnect event can precede the browser removing the pad from getGamepads.
+    const departing = (event: unknown) => { this.#departed = (event as GamepadEvent).gamepad?.index; };
+    const departed = () => { this.#departed = undefined; };
+    targets.window.addEventListener("gamepaddisconnected", departing);
     const detachGamepad = attachGamepadRuntime(this.#controller, {
       // Pad connect/disconnect events arrive on the same window as the keys.
       eventTarget: targets.window,
-      ...(targets.getGamepads ? { getGamepads: targets.getGamepads } : {}),
+      getGamepads: () => {
+        this.#pads = targets.getGamepads?.() ?? globalThis.navigator?.getGamepads?.() ?? [];
+        return this.#pads;
+      },
       ...(targets.frameScheduler ? { scheduler: targets.frameScheduler } : {}),
     });
+    targets.window.addEventListener("gamepaddisconnected", departed);
     // Typing into a text-like control must not leave movement held; buttons do not take
     // movement keys, so focusing an overlay button keeps running.
     const onFocusIn = (event: unknown) => {
@@ -365,6 +395,9 @@ export class GameControls {
     targets.document.addEventListener("focusin", onFocusIn);
     return () => {
       targets.document.removeEventListener("focusin", onFocusIn);
+      targets.window.removeEventListener("gamepaddisconnected", departing);
+      targets.window.removeEventListener("gamepaddisconnected", departed);
+      this.#pads = [];
       detachGamepad();
       detachKeyboard();
       this.#state.clear();

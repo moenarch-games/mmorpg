@@ -12,7 +12,8 @@ Ranged attacks against players use exact aim. Each move gives mouse and gamepad 
 
 | Default input | Action |
 | --- | --- |
-| Left mouse | The weapon's basic chain; held, it keeps chaining; its last hit is a finisher. Attacking while running forward, backing off or in the air gives a different move. |
+| Free cursor | Click a friendly player, NPC or door to interact. Click the ground or an enemy to resume mouse look. Touch drags turn the camera. |
+| Left mouse in mouse look | The weapon's basic chain; held, it keeps chaining; its last hit is a finisher. Attacking while running forward, backing off or in the air gives a different move. |
 | Right mouse | Hold to charge the weapon's charged move, release to strike. Cancels a ground placement being held. Later: block with a shield. |
 | Shift | Dodge roll, the only defence in the first step. |
 | Space | Jump. |

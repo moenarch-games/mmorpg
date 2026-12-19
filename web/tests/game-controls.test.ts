@@ -68,11 +68,17 @@ function harness(initial: ControlScreen = { phase: "world", panelOpen: false }) 
   const window = new FakeTarget();
   const document = new FakeTarget();
   const frames = new Frames();
-  const controls = new GameControls({ screen: () => screen, onAction: (action) => actions.push(action) });
+  const holds: string[] = [];
+  const controls = new GameControls({
+    screen: () => screen,
+    onAction: (action) => actions.push(action),
+    onHold: (action, phase) => holds.push(`${action} ${phase}`),
+  });
   const detach = controls.attach({ window, document, getGamepads: () => pads, frameScheduler: frames });
   return {
     controls,
     actions,
+    holds,
     window,
     document,
     detach,
@@ -123,6 +129,25 @@ describe("MMORPG semantic controls", () => {
       app.window.emit("keyup", event);
     }
     expect(app.actions).toEqual(["ability.slot1", "ability.slot2", "ability.slot3", "ability.slot4", "ui.talk", "move.roll"]);
+  });
+
+  test("a fighter can open either wheel, release a pad charge and retire it on unplug", () => {
+    const app = harness({ phase: "world", panelOpen: false, weaponDrawn: true, fight: true });
+    for (const code of ["KeyK", "KeyT"]) {
+      app.window.emit("keydown", key(code));
+      app.window.emit("keyup", key(code));
+    }
+    app.pad([0, 0], [6]);
+    app.pad([0, 0], []);
+    app.pad([0, 0], [6]);
+    app.window.emit("gamepaddisconnected", { gamepad: { index: 0 } });
+    app.pad([0, 0], [6]);
+    app.unplug();
+    expect(app.holds).toEqual([
+      "wheel.context press", "wheel.context release", "wheel.fixed press", "wheel.fixed release",
+      "combat.guard press", "combat.guard release", "combat.guard press", "combat.guard cancel",
+      "combat.guard press", "combat.guard cancel",
+    ]);
   });
 
   test("H toggles modes; exploration prevents Q and slots, E still interacts (#802)", () => {
