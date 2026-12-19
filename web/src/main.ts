@@ -47,7 +47,7 @@ import { publishTopbarEdge } from "./hud/topbar-edge";
 import { createArenaWorld, createPracticeWorld } from "./world/battle-royale/world";
 import "./world/battle-royale/style.css";
 import { WorldSession, type SessionTarget } from "./world/active-session";
-import type { LinkState, ZoneWorld } from "./world/world-source";
+import type { LinkState, WorldSource, ZoneWorld } from "./world/world-source";
 import { GraphicsSession } from "./graphics-session";
 import type { WorldView } from "./world/world-view";
 import type { GameAction } from "./input/game-controls";
@@ -1132,7 +1132,10 @@ function frame(now: number) {
         send: (command) => worldView.queueIntent(() => command),
         blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen,
         weapons: fightWeapons,
-        placementPreview: (yaw, pitch) => session.active?.world.source.placementPreview?.(yaw, pitch),
+        placementPreview: (yaw, pitch) => {
+          const source: WorldSource | undefined = session.active?.world.source;
+          return source?.placementPreview?.(yaw, pitch);
+        },
         // The number keys equip a shortcut kit's items through the sandbox panel, which sets the fight (#1908).
         kits: () => fightItems().kits.length,
         arm: (kit) => sandboxPanel.arm(kit),
