@@ -238,6 +238,8 @@ use mmorpg_client_model::solo_combat::{CombatOverlay, PresentedCombatEvents};
 /// Two successive locally simulated poses for presentation between prediction ticks.
 #[derive(Clone, Copy, Debug)]
 pub struct PredictedBody {
+    /// Centre and radius in zone units, while holding a ground placement.
+    pub placement: Option<([i32; 3], i32)>,
     pub combat: CombatOverlay,
     previous: [f64; 3],
     current: Pose,
@@ -321,7 +323,10 @@ impl ClientSession {
         })
     }
 
-    pub(crate) fn step_prediction(&mut self) -> Result<(), mmorpg_core::ZoneError> {
+    pub(crate) fn step_prediction(
+        &mut self,
+        aim: Option<mmorpg_core::FightAim>,
+    ) -> Result<(), mmorpg_core::ZoneError> {
         if let Some(prediction) = &mut self.prediction {
             prediction.model.step()?;
             if let Some((position, facing)) = prediction.model.position() {
@@ -330,7 +335,11 @@ impl ClientSession {
                     .body
                     .borrow()
                     .map_or(position, |body| body.current.position);
+                let placement = aim
+                    .and_then(|aim| prediction.model.placement_preview(aim))
+                    .map(|(point, radius, _)| (point, radius));
                 prediction.body.send_replace(Some(PredictedBody {
+                    placement,
                     combat: prediction.model.combat_overlay(),
                     previous,
                     current: Pose {

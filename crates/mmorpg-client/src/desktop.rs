@@ -1,5 +1,5 @@
 mod smoke;
-use mmorpg_core::FightInput;
+use mmorpg_core::{FightAim, FightInput};
 
 #[derive(Default)]
 struct HeldFight {
@@ -1004,16 +1004,18 @@ impl App {
             .is_some_and(|s| s.viewer.fight.is_some() && !s.viewer.dead)
     }
 
+    fn camera_aim(&self, view: CameraView) -> Option<FightAim> {
+        let snapshot = self.scene.presentation.latest()?;
+        let units = |point: [f32; 3]| point.map(|axis| axis * 100.0);
+        snapshot.fight_reticle(units(view.eye), units(view.target))
+    }
+
     fn fight_input(&self, edge: FightInput) {
-        let Some(snapshot) = self.scene.presentation.latest() else {
-            return;
-        };
         let view = self.control.camera.view_above_ground(
             self.scene.presentation.camera_target(Instant::now()),
             |x, z| self.scene.world.surface_y(x, z),
         );
-        let units = |point: [f32; 3]| point.map(|axis| axis * 100.0);
-        if let Some(aim) = snapshot.fight_reticle(units(view.eye), units(view.target)) {
+        if let Some(aim) = self.camera_aim(view) {
             self.session
                 .input
                 .send_modify(|input| input.fight.push(edge, aim));
@@ -1794,7 +1796,7 @@ impl App {
     }
 
     /// Runs one egui pass over the latest projection and applies its intents.
-    fn interface(&mut self, now: Instant, view: CameraView) {
+    fn interface(&mut self, now: Instant, view: CameraView, placement: Option<([i32; 3], i32)>) {
         let (Some(egui), Some(window)) = (self.panels.egui.as_mut(), self.display.window.as_ref())
         else {
             return;
@@ -1927,6 +1929,21 @@ impl App {
                     egui::Stroke::new(1.2, egui::Color32::from_rgb(245, 237, 211)),
                 );
                 painter.circle_filled(center, 1.0, egui::Color32::WHITE);
+                if let Some(([x, y, z], radius)) = placement {
+                    let stroke = egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 213, 122));
+                    let mut previous = None;
+                    for step in 0..=32_u16 {
+                        let angle = f32::from(step) * std::f32::consts::TAU / 32.0;
+                        let (sin, cos) = angle.sin_cos();
+                        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+                        let offset = |axis: f32| (axis * radius as f32).round() as i32;
+                        let point = project(presentation.rendered([x + offset(cos), y, z + offset(sin)]));
+                        if let (Some(a), Some(b)) = (previous, point) {
+                            painter.line_segment([a, b], stroke);
+                        }
+                        previous = point;
+                    }
+                }
                 if let Some(at) = landing {
                     let stroke = egui::Stroke::new(2.0, egui::Color32::from_rgb(255, 178, 74));
                     painter.circle_stroke(at, 14.0, stroke);
@@ -2785,21 +2802,33 @@ impl ApplicationHandler for App {
                     })
                     .flatten();
                 let view = capture_view.unwrap_or(view);
-                let combat = match &*self.session.updates.borrow() {
+                let placing = self.scene.presentation.latest().is_some_and(|snapshot| {
+                    !snapshot.viewer.dead
+                        && snapshot.viewer.fight.is_some_and(|bar| bar.ring.is_some())
+                });
+                let aim = placing.then(|| self.camera_aim(view)).flatten();
+                self.session.input.send_if_modified(|input| {
+                    if input.placement_aim == aim {
+                        return false;
+                    }
+                    input.placement_aim = aim;
+                    true
+                });
+                let body = match &*self.session.updates.borrow() {
                     NetworkUpdate::Snapshot {
                         own_body: Some(body),
                         ..
-                    } => body
-                        .borrow()
-                        .map_or_else(Default::default, |body| body.combat),
-                    _ => Default::default(),
+                    } => *body.borrow(),
+                    _ => None,
                 };
+                let combat = body.map_or_else(Default::default, |body| body.combat);
+                let placement = body.and_then(|body| body.placement).filter(|_| placing);
                 self.scene.presentation.set_combat_overlay(combat, now);
                 let frame = match &mut self.scene.stage {
                     Some(stage) => stage.presentation.frame(&stage.world, now, view),
                     None => self.scene.presentation.frame(&self.scene.world, now, view),
                 };
-                self.interface(now, view);
+                self.interface(now, view, placement);
                 // The egui action bar replaces the flat combat HUD rectangles.
                 let overlay = self
                     .panels

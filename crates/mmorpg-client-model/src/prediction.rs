@@ -268,6 +268,7 @@ impl PredictedMovement {
     /// # Errors
     /// Fails when the private zone does.
     pub fn reconcile_snapshot(&mut self, snapshot: &ZoneSnapshot) -> Result<(), ZoneError> {
+        self.predictor.observe_placement(snapshot);
         self.acknowledge(snapshot.tick, snapshot.acknowledged_sequence);
         let Some(own) = snapshot.entities.iter().find(|entity| {
             entity.kind == mmorpg_core::EntityKind::Player && entity.id == snapshot.viewer_id
@@ -283,6 +284,12 @@ impl PredictedMovement {
             snapshot.viewer.footing,
         )
         .map(|_| ())
+    }
+
+    /// A visual estimate only. A cast still sends just its ordinary input and aim.
+    #[must_use]
+    pub fn placement_preview(&self, aim: mmorpg_core::FightAim) -> Option<([i32; 3], i32, u8)> {
+        self.predictor.placement_preview(aim)
     }
 
     /// Follows a dev feel panel's live tuning from now on (#1763, [`mmorpg_core::live_tuning`]):
@@ -309,6 +316,10 @@ impl PredictedMovement {
 
     /// Enables solo combat for a content-verified ordinary hosted session.
     pub fn enable_solo_combat(&mut self, content: &ZoneContent) {
+        // Earlier speculative swings and cast starts cannot match a fighter's presses.
+        if content.fight_rules().is_some() {
+            return;
+        }
         if content.player_combat_policy() == mmorpg_core::PlayerCombatPolicy::Safe
             && content.hit_rewind().is_none()
         {

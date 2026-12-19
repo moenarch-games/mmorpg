@@ -434,6 +434,22 @@ impl crate::ZoneSnapshot {
         })
     }
 
+    /// Reach and effect radius of the currently held placement, in zone units.
+    pub(crate) fn held_placement(&self) -> Option<(i32, i32)> {
+        let bar = self.viewer.fight?;
+        let slot = bar.ring?;
+        let kit =
+            crate::fight_rules().kit(bar.arms()?, self.viewer.class.map(|choice| choice.class));
+        if self.viewer.dead || !kit.kit.slots.get(usize::from(slot))?.placed {
+            return None;
+        }
+        let ability = crate::ability_by_id(kit.ability(MoveRef::Slot {
+            slot,
+            empowered: false,
+        })?)?;
+        Some(placement(kit, ability))
+    }
+
     /// Rebuild the four slots from this viewer's projection without access to the zone.
     #[must_use]
     pub fn fight_view(&self) -> Option<FightView> {
@@ -1047,18 +1063,12 @@ impl ZoneSimulation {
                 empowered: false,
             })
             .and_then(crate::ability_by_id);
-        let weapon = weapon_range(kit);
-        let (reach, ok) = match ability.map(|ability| (ability.effect, ability.range)) {
-            Some((AbilityEffect::Leap { distance, .. }, _)) => (
-                distance.min(weapon),
-                self.can_be_force_moved(source) && self.leap_can_start(player_id).unwrap_or(false),
-            ),
-            Some((_, range)) => (range.reach().map_or(weapon, |own| own.min(weapon)), true),
-            None => (weapon, true),
-        };
+        let reach = ability.map_or_else(|| weapon_range(kit), |one| placement(kit, one).0);
+        let ok = !ability.is_some_and(|one| matches!(one.effect, AbilityEffect::Leap { .. }))
+            || (self.can_be_force_moved(source) && self.leap_can_start(player_id).unwrap_or(false));
         match self.launch_point(source) {
             Ok(from) => Ground {
-                point: self.fight_ground(player_id, from, aim, reach),
+                point: self.fight_ground(player_id, from, aim, reach).0,
                 ok,
             },
             Err(_) => Ground {
@@ -1694,6 +1704,7 @@ impl ZoneSimulation {
                 }
                 let to = cast.ground.unwrap_or_else(|| {
                     self.fight_ground(player_id, launch, aim, distance.min(weapon))
+                        .0
                 });
                 #[allow(clippy::cast_possible_truncation)]
                 let reach = (libm::hypotf(to[0] - launch[0], to[2] - launch[2]).round() as i32)
@@ -1942,13 +1953,13 @@ impl ZoneSimulation {
 
     /// The ground a placed move lands on: where the aim line from `from` first meets something
     /// solid within `range`, else the ground below the line's end.
-    fn fight_ground(
+    pub(crate) fn fight_ground(
         &self,
         player_id: PlayerId,
         from: [f32; 3],
         aim: FightAim,
         range: i32,
-    ) -> [f32; 3] {
+    ) -> ([f32; 3], u8) {
         let owner = EntityRef::Player(player_id);
         let direction = aim.direction();
         // The reach is measured along the ground, so a level aim still lands `range` away.
@@ -1966,13 +1977,14 @@ impl ZoneSimulation {
             direction[2] * reach,
         ];
         if let Some(hit) = solid(from, segment) {
-            return along(from, direction, hit.fraction * reach);
+            return (along(from, direction, hit.fraction * reach), 1);
         }
         let end = along(from, direction, reach);
-        match solid(end, [0.0, -GROUND_PROBE_UNITS, 0.0]) {
+        let point = match solid(end, [0.0, -GROUND_PROBE_UNITS, 0.0]) {
             Some(hit) => [end[0], end[1] - hit.fraction * GROUND_PROBE_UNITS, end[2]],
             None => end,
-        }
+        };
+        (point, 2)
     }
 
     /// How `player_id`'s fighter scales this tick's walk: the keys are measured from where it
@@ -2253,15 +2265,8 @@ impl ZoneSimulation {
             .map_or(weapon, |reach| reach.min(weapon));
         let from = self.launch_point(source).ok()?;
         if placed {
-            let reach = match ability.effect {
-                AbilityEffect::Leap { distance, .. } => distance.min(weapon),
-                _ => range,
-            };
-            let radius = match ability.effect {
-                AbilityEffect::Leap { radius, .. } | AbilityEffect::Blast { radius, .. } => radius,
-                _ => 0,
-            };
-            let ground = self.fight_ground(player_id, from, aim, reach);
+            let (reach, radius) = placement(kit, ability);
+            let ground = self.fight_ground(player_id, from, aim, reach).0;
             return Some(FightAimPreview {
                 unit: None,
                 ground: Some((crate::physics::to_units(ground), radius)),
@@ -2275,6 +2280,19 @@ impl ZoneSimulation {
             },
             ground: None,
         })
+    }
+}
+
+/// Shared by the actual cast, the local preview and both connected clients.
+fn placement(kit: &FightKit, ability: &Ability) -> (i32, i32) {
+    let weapon = weapon_range(kit);
+    let reach = ability.range.reach().map_or(weapon, |own| own.min(weapon));
+    match ability.effect {
+        AbilityEffect::Leap {
+            distance, radius, ..
+        } => (distance.min(weapon), radius),
+        AbilityEffect::Blast { radius, .. } => (reach, radius),
+        _ => (reach, 0),
     }
 }
 

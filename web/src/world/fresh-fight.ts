@@ -52,6 +52,7 @@ export type FreshFightDeps = {
   blocked(): boolean;
   /** The fight weapons in index order (`fightWeapons()`): the bar names the one the equipped items give. */
   weapons(): readonly FightWeapon[];
+  placementPreview?(yaw: number, pitch: number): Int32Array | undefined;
   /** How many shortcut kits the sandbox offers (`sandboxFightItems().kits`), and arming the fighter with one. */
   kits(): number;
   arm(kit: number): void;
@@ -310,8 +311,9 @@ export class FreshFight {
       this.#chargeBar.dataset.tier = String(reached);
       (this.#chargeBar.firstElementChild as HTMLElement).style.width = `${Math.min(100, (view.charge / full) * 100)}%`;
     }
-    const engaged = this.#fighting() && document.pointerLockElement === this.#deps.canvas;
-    const aim = engaged && this.#host ? this.#aim() : null;
+    const placing = view.ring !== null;
+    const engaged = placing || (this.#host && document.pointerLockElement === this.#deps.canvas);
+    const aim = engaged && this.#fighting() ? this.#aim() : null;
     // What the zone holds decides what is previewed: its ring, its charge, else the basic attack.
     const code = view.ring !== null ? AIM_CODE.slot + view.ring : view.charge > 0 ? AIM_CODE.hold : AIM_CODE.basic;
     const preview = aim ? this.#host?.fightAim(this.#player, code, aim[0], aim[1]) ?? null : null;
@@ -326,12 +328,13 @@ export class FreshFight {
       this.#pick.hidden = !at.shown;
     }
     // A placed slot's ring on the ground, as wide on screen as its radius looks from here.
-    const ground = view.ring !== null ? preview?.ground ?? null : null;
+    const predicted = placing && aim && !this.#host ? this.#deps.placementPreview?.(aim[0], aim[1]) : undefined;
+    const ground = placing ? preview?.ground ?? predicted ?? null : null;
     this.#ring.hidden = ground === null;
     if (ground) {
-      const [x, y, z] = ground;
+      const x = ground[0]!, y = ground[1]!, z = ground[2]!;
       const centre = this.#screen(x, y, z);
-      const radius = Math.max(preview?.radius ?? 0, 60);
+      const radius = Math.max(preview?.radius ?? predicted?.[3] ?? 0, 60);
       const right = this.#deps.camera.position.clone().setFromMatrixColumn(this.#deps.camera.matrixWorld, 0).multiplyScalar(radius);
       const edge = this.#screen(x + right.x, y + right.y, z + right.z);
       const size = 2 * Math.hypot(edge.left - centre.left, edge.top - centre.top);

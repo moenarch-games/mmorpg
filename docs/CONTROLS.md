@@ -25,7 +25,7 @@ Ranged attacks against players use exact aim. Each move gives mouse and gamepad 
 | Escape | Game menu. |
 
 - **Aim help belongs to the move.** *Exact* lands where the reticle points. *Magnet* marks the enemy nearest the reticle, bends the shot a few degrees to meet it and leads its movement, then flies straight. *Sticky* picks within a wider cone and follows its unit; ally spells use it.
-- **Ground-placed moves** show a ring where the reticle meets the ground while the key is held and cast on release.
+- **Ground-placed moves** show a ring while held and cast on release. Connected clients use the movement predictor for terrain and cover. The zone checks the landing again on release.
 - **Ally spells** go to the ally near the reticle, else to the caster. An ally selected by party frame or party key receives them wherever the caster looks, while in sight and range.
 - **Pace.** No cast bars and no global cooldown. Basic hits fill the class bar; class abilities spend it.
 - **Combos.** An ability cuts short a basic hit's recovery. A finisher or charged hit that lands opens a short window in which the ability slots glow and the next ability is its stronger version.

@@ -391,6 +391,51 @@ fn a_dagger_stab_aimed_down_hits_a_wolf_and_aimed_level_passes_over_it() {
 }
 
 #[test]
+fn connected_placement_matches_the_zone_for_leaps_and_blasts() {
+    for class in [WARDEN, RANGER, PlayerClass::Arcanist.code()] {
+        let content = sandbox::content_with_clips(&[], true, true).unwrap();
+        let mut predictor =
+            mmorpg_core::MovementPredictor::new(sandbox::ZONE_ID, content.clone()).unwrap();
+        let mut fighter = Fighter::new(content, class);
+        fighter.fight(FightInput::Place(2));
+        fighter.tick();
+        let snapshot = fighter.zone.snapshot_for_player(1).unwrap();
+        let own = &snapshot.entities[0];
+        predictor
+            .reset(
+                snapshot.tick,
+                own.position,
+                snapshot.viewer.velocity,
+                own.facing,
+                snapshot.viewer.footing,
+            )
+            .unwrap();
+        predictor.observe_placement(&snapshot);
+        for aim in [
+            level(),
+            FightAim {
+                pitch: -5200,
+                ..level()
+            },
+        ] {
+            let expected = fighter
+                .zone
+                .fight_aim_preview(1, FightInput::Place(2), aim)
+                .unwrap()
+                .ground
+                .unwrap();
+            let (point, radius, rays) = predictor.placement_preview(aim).unwrap();
+            assert_eq!((point, radius), expected, "class {class}");
+            assert!(radius > 0 && (1..=2).contains(&rays));
+        }
+        fighter.fight(FightInput::Cancel);
+        fighter.tick();
+        predictor.observe_placement(&fighter.zone.snapshot_for_player(1).unwrap());
+        assert_eq!(predictor.placement_preview(level()), None);
+    }
+}
+
+#[test]
 fn the_bows_magnet_helps_against_creatures_but_never_bends_to_a_player() {
     // At 16 m a 4 degree miss lies inside the bow's cone and outside the exact ray.
     let aim = FightAim {

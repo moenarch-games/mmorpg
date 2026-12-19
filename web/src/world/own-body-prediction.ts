@@ -10,6 +10,7 @@ export type PredictionHandle = {
   reconcileProjection?(store: IngestedProjection["store"], id: number): void;
   /** `[x, y, z, facing]`, and `airborne` (1 or 0, #1527) where the binding has it. */
   position(): Float32Array;
+  placementPreview?(yaw: number, pitch: number): Int32Array | undefined;
   observeCombat?(store: IngestedProjection["store"], id: number): Float64Array;
   combatOverlay?(): Float64Array;
   free(): void;
@@ -66,6 +67,10 @@ export class OwnBodyPrediction {
       this.#handle.reconcile(newest.tick, units.x(own), units.y(own), units.z(own), units.vx(own), units.vy(own), units.vz(own), units.facing(own));
     }
     this.#reconciled = true;
+  }
+
+  placementPreview(yaw: number, pitch: number): Int32Array | undefined {
+    return this.#handle.placementPreview?.(yaw, pitch);
   }
 
   /** Remembers where the prediction stands after this local tick, once it was reconciled. */

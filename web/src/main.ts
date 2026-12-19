@@ -1132,6 +1132,7 @@ function frame(now: number) {
         send: (command) => worldView.queueIntent(() => command),
         blocked: () => settingsOpen || gameMenu.open || hudArrangement.editing || worldView.panelOpen,
         weapons: fightWeapons,
+        placementPreview: (yaw, pitch) => session.active?.world.source.placementPreview?.(yaw, pitch),
         // The number keys equip a shortcut kit's items through the sandbox panel, which sets the fight (#1908).
         kits: () => fightItems().kits.length,
         arm: (kit) => sandboxPanel.arm(kit),

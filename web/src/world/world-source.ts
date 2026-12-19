@@ -73,6 +73,8 @@ export function classChoiceCodes(character: JoinCharacter): { classId: number; s
 export type WorldSource = {
   /** The zone's own hit geometry for the hitbox debug overlay (#1311), where this page hosts the zone; else absent. */
   hitboxDebug?(): HitboxView | null;
+  /** The connected movement predictor’s ground ring, in zone units. */
+  placementPreview?(yaw: number, pitch: number): Int32Array | undefined;
   /** One combat sample for all fighters and foes at the tick shown. */
   fightSkeletons?(): FightSkeletons | null;
   /** The combat sandbox's fight (#1783), where this page hosts the zone; else absent. */

@@ -94,6 +94,8 @@ impl FightEdges {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct PlayerInput {
     pub fight: FightEdges,
+    /// Local prediction only. The outbox sends no command for a moving preview.
+    pub placement_aim: Option<FightAim>,
     pub forward: i8,
     pub strafe: i8,
     pub facing: u16,
@@ -715,7 +717,7 @@ async fn run_connected_session(
                 Err(_) => { session.release_character().await?; return Ok(()); },
             },
             _ = prediction_clock.tick() => {
-                session.step_prediction()?;
+                session.step_prediction(input.borrow().placement_aim)?;
                 None
             },
             snapshot = session.receive_snapshot() => match snapshot {

@@ -3040,6 +3040,15 @@ impl MovementPrediction {
             .map_err(|error| JsError::new(&error.to_string()))
     }
 
+    /// Placement centre and radius in zone units, only while a slot is held.
+    #[wasm_bindgen(js_name = placementPreview)]
+    pub fn placement_preview(&self, yaw: u16, pitch: i16) -> Option<Vec<i32>> {
+        let ([x, y, z], radius, _) = self
+            .inner
+            .placement_preview(mmorpg_core::FightAim { yaw, pitch })?;
+        Some(vec![x, y, z, radius])
+    }
+
     /// Every projection's tick and acknowledged sequence, in order.
     pub fn acknowledge(&mut self, tick: u64, acknowledged: u32) {
         self.inner.acknowledge(tick, acknowledged);

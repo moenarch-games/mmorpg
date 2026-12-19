@@ -10,6 +10,7 @@ import { swordDuel, withHand, withKit } from "../src/world/sandbox-panel";
 import { SandboxPlayback } from "../src/world/sandbox-playback";
 import { StickFigures } from "../src/world/stick-figures";
 import { freshFighterFrames } from "./support/work/fresh-fighters";
+import { testCharacters } from "./support/local-characters";
 import { playerView } from "./support/work/stick-figures";
 
 type FightInput = Extract<WorldCommand, { kind: "fight" }>["input"];
@@ -55,6 +56,35 @@ function expectCombatBody(zone: Zone, kind: "player" | "creature", id: number, l
   }
   return body.volumes.map(v => v.part);
 }
+
+test("the connected ground ring follows Greyhaven placement and clears on cancel", () => {
+  const zone = new wasm.LocalZone();
+  const store = new wasm.ProjectionStore();
+  const prediction = wasm.MovementPrediction.forZone(1, false);
+  const { entries } = testCharacters();
+  const player = zone.enter(entries, "local-1", 2, 0, 1n);
+  try {
+    const aim = [0, -5200] as const;
+    const press = fighting(zone, player, aim);
+    const reconcile = () => {
+      zone.tick();
+      prediction.reconcileProjection(store, store.ingest(zone.projection(player)).id);
+    };
+    press({ place: 2 });
+    reconcile();
+    const expected = sandboxHost(zone)!.fightAim(player, 6, ...aim)!;
+    expect(expected.radius).toBeGreaterThan(0);
+    expect(Array.from(prediction.placementPreview(...aim)!)).toEqual([...expected.ground!, expected.radius]);
+    press("cancel");
+    reconcile();
+    expect(prediction.placementPreview(...aim)).toBeUndefined();
+  } finally {
+    zone.exit(entries, player);
+    prediction.free();
+    store.free();
+    zone.free();
+  }
+});
 
 describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
   test("the original sword combo and the wolf both land hits in the preset", () => {

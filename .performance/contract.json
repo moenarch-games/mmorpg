@@ -2040,6 +2040,14 @@
           "growth": [{ "dimension": "pending_ticks", "bound": "linear" }]
         },
         {
+          "name": "placement_rays",
+          "unit": "queries",
+          "signal": "operation-count",
+          "notes": "A held placement traces the aim once and, only on a miss, probes below its endpoint. No query runs during replay.",
+          "budget": { "max": 2 },
+          "growth": [{ "dimension": "pending_ticks", "bound": "constant" }]
+        },
+        {
           "name": "combat_entities_checked",
           "unit": "records",
           "signal": "operation-count",
