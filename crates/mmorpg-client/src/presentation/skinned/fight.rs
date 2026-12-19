@@ -8,7 +8,7 @@ use mmorpg_presentation::units::{
     fight_rig::{BIND_HEIGHT, Bind, CombatPose, JOINTS},
     imported::Layer,
 };
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub(super) struct Rig {
     bind: Bind,
@@ -66,6 +66,15 @@ impl Rig {
     }
 }
 
+fn hands_free(fight: &CombatPose, layers: &[Layer]) -> bool {
+    matches!(fight,CombatPose::Player(p) if p.at_rest)
+        && layers.iter().any(|layer| {
+            ["Climb", "Ladder", "Rope", "Mantle", "Emote_"]
+                .iter()
+                .any(|part| layer.clip.contains(part))
+        })
+}
+
 impl Model {
     pub(in crate::presentation) fn fight_pose(
         &self,
@@ -73,13 +82,7 @@ impl Model {
         layers: &[Layer],
         figure: Figure,
     ) -> Option<Posed> {
-        if matches!(fight,CombatPose::Player(p) if p.at_rest)
-            && layers.iter().any(|layer| {
-                ["Climb", "Ladder", "Rope", "Mantle", "Emote_"]
-                    .iter()
-                    .any(|part| layer.clip.contains(part))
-            })
-        {
+        if hands_free(fight, layers) {
             return None;
         }
         let rig = self
@@ -106,11 +109,170 @@ impl Model {
     }
 }
 
+/// A model in its own grip frame. Resolve the release once per item, including the bow's skin.
+struct Held {
+    item: Model,
+    inverse: three_d_animation::Mat4,
+    reach: f64,
+}
+
+impl Held {
+    fn get(key: &'static str) -> Option<&'static Self> {
+        type Items =
+            std::collections::HashMap<&'static str, (&'static str, OnceLock<Option<Held>>)>;
+        static ITEMS: OnceLock<Items> = OnceLock::new();
+        let items = ITEMS.get_or_init(|| {
+            super::ranger_bundle::ENTRIES
+                .iter()
+                .filter_map(|&(id, path)| {
+                    Some((id.strip_suffix("/default")?, (path, OnceLock::new())))
+                })
+                .collect()
+        });
+        let (path, cell) = items.get(key)?;
+        if let Some(known) = cell.get() {
+            return known.as_ref();
+        }
+        let files = super::ranger_bundle::files();
+        if !files.ready(path) {
+            return None;
+        }
+        cell.get_or_init(|| {
+            let item = Model::parse_material(&super::ranger_model(path)).ok()?;
+            let grip = item.joint("grip", &[])?;
+            let inverse = grip.inverse()?;
+            let tip = super::item_frame(path, "strike.tip")
+                .map(|point| point[1])
+                .filter(|y| *y > 0.);
+            let reach = f64::from(tip.unwrap_or(item.floor + item.height - grip.elements[13]));
+            Some(Self {
+                item,
+                inverse,
+                reach,
+            })
+        })
+        .as_ref()
+    }
+}
+
+/// A weapon's +Y spans the strike line, a shield's +Z faces out of its disc.
+/// All placements are relative to the same interpolated feet as the dressed body.
+pub(in crate::presentation) fn draw_gear(
+    imported: &mmorpg_presentation::units::ImportedUnit,
+    pose: &CombatPose,
+    body: &mut Vec<super::SceneDraw>,
+) {
+    use mmorpg_presentation::{
+        geometry::{cross, dot, norm, sub},
+        units::kit::{from_axes, model},
+    };
+    use three_d_animation::Mat4;
+    let (parts, weapon, shield, bow) = match pose {
+        CombatPose::Player(player) => {
+            if hands_free(pose, &imported.animation.layers) {
+                return;
+            }
+            let Some(skeleton) = player.local_skeleton() else {
+                return;
+            };
+            let kit = mmorpg_core::fight_rules().kit(skeleton.arms, None);
+            (
+                skeleton.parts,
+                skeleton.models.weapon,
+                skeleton.models.shield,
+                kit.kit.weapon.gear.kind == mmorpg_core::sim_fight::figure::GearKind::Bow,
+            )
+        }
+        CombatPose::Foe(foe) => {
+            let Some(kind) = foe.kind() else { return };
+            let Some(parts) = foe.local_parts(kind.height()) else {
+                return;
+            };
+            (parts, Some("equipment.mace.club"), None, false)
+        }
+    };
+    let id = super::DrawKey::unit(imported.entity);
+    let root = Mat4 {
+        elements: model(imported.root, [1.; 3]),
+    };
+    let metres = |v: [f32; 3]| v.map(|a| f64::from(a) / f64::from(mmorpg_core::UNITS_PER_METRE));
+    let mut draw = |held: &Held, index, p, x, y, z, scale| {
+        let placement = Mat4 {
+            elements: model(
+                Frame {
+                    p,
+                    q: from_axes(x, y, z),
+                },
+                [scale; 3],
+            ),
+        };
+        body.extend(held.item.draws_placed(
+            &id.part(super::Part::Item(index)),
+            root * placement * held.inverse,
+            &[],
+            imported.tint,
+        ));
+    };
+    let across = |axis, reference| {
+        let mut x = cross(axis, reference);
+        if dot(x, x) < 1e-6 {
+            x = cross(axis, [0., 1., 0.]);
+        }
+        if dot(x, x) < 1e-6 {
+            x = cross(axis, [1., 0., 0.]);
+        }
+        norm(x)
+    };
+    if let Some(held) = weapon.and_then(Held::get).filter(|held| held.reach > 0.) {
+        for (i, line) in [Some(parts.weapon), parts.weapon2].into_iter().enumerate() {
+            let Some([base, tip]) = line.map(|line| line.map(metres)) else {
+                continue;
+            };
+            let grip = metres(if bow || i == 1 { parts.off } else { parts.hand });
+            let y = norm(sub(tip, base));
+            let reach = dot(sub(tip, grip), y);
+            if reach <= 0. {
+                continue;
+            }
+            let arm = &parts.capsules[if bow || i == 1 { 5 } else { 3 }];
+            let x = across(y, sub(metres(arm.b), metres(arm.a)));
+            draw(held, i, grip, x, y, cross(x, y), reach / held.reach);
+        }
+    }
+    if let (Some(held), Some(disc)) = (shield.and_then(Held::get), parts.shield) {
+        let z = norm(disc.normal.map(f64::from));
+        let x = across(z, [0., -1., 0.]);
+        draw(held, 2, metres(disc.centre), x, cross(z, x), z, 1.);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use mmorpg_core::{FightMotion, FightPose, PlayerClass, Sex};
     use mmorpg_presentation::units::appearance::PlayerLook;
+
+    #[test]
+    fn fighter_items_have_a_grip_and_measurable_reach() {
+        for key in [
+            "equipment.sword.footman",
+            "equipment.bow.short",
+            "equipment.mace.club",
+            "equipment.spear.leaf",
+            "equipment.shield.heater",
+            "equipment.wand.bone",
+        ] {
+            let Some(held) = Held::get(key) else {
+                assert_eq!(
+                    std::env::var("MMORPG_ALLOW_MISSING_BUNDLES").as_deref(),
+                    Ok("1"),
+                    "missing {key}, run scripts/fetch-bundles.sh"
+                );
+                return;
+            };
+            assert!(held.reach > 0., "{key}");
+        }
+    }
 
     #[test]
     fn both_dressed_figures_follow_the_projected_palm() {

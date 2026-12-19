@@ -1594,7 +1594,9 @@ fn unit_body(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<pose
     }
     let (asset, placement, posed, mut body, figure, preset) = dressed(imported)?;
     // A player on the woman's body holds her weapons on her own sockets (#1371).
-    if let Some(weapon) = imported
+    if let Some(fight) = &imported.fight {
+        skinned::fight::draw_gear(imported, fight, &mut body);
+    } else if let Some(weapon) = imported
         .loadout
         .map(|loadout| skinned::Equipment::loadout_on(figure, loadout))
     {
@@ -1682,6 +1684,7 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
         // Two hands on a great weapon or spear's haft (#1718).
         let hold = imported
             .loadout
+            .filter(|_| imported.fight.is_none())
             .and_then(|loadout| skinned::Equipment::loadout_on(player_look.figure, loadout).hold());
         let posed = imported
             .fight

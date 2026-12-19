@@ -33,7 +33,7 @@ use three_d_core::{Color3, Mesh, Tangent4, Vec2, Vec3, VertexAttributes};
 
 #[cfg(test)]
 mod blade_sweeps;
-mod fight;
+pub(super) mod fight;
 pub(super) mod garments;
 #[cfg(test)]
 mod hurt_volumes;
@@ -3013,6 +3013,10 @@ impl Equipment {
 /// The `grip.offhand` frame (#1718) of the bundle item drawn from glTF `entry`, in its frame;
 /// `None` for an item held in one hand, or while its descriptor is not at hand.
 fn offhand_point(entry: &str) -> Option<[f32; 3]> {
+    item_frame(entry, grip::OFFHAND_FRAME)
+}
+
+fn item_frame(entry: &str, name: &str) -> Option<[f32; 3]> {
     let stem = entry.strip_suffix(".gltf")?;
     let path = format!("{stem}.humanoid-item.json");
     let files = ranger_bundle::files();
@@ -3021,7 +3025,7 @@ fn offhand_point(entry: &str) -> Option<[f32; 3]> {
     let frame = item["frames"]
         .as_array()?
         .iter()
-        .find(|frame| frame["name"] == grip::OFFHAND_FRAME)?;
+        .find(|frame| frame["name"] == name)?;
     let at = frame["translation"].as_array()?;
     Some(std::array::from_fn(|axis| {
         at.get(axis)
