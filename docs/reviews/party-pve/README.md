@@ -26,7 +26,10 @@ repeat reproduced exactly.
 composition the `bots` runner uses: Greyhaven through `ZoneGameServerAdapter` in `game-server`'s
 `MatchRuntime`, with replay capture. It builds no other simulation.
 
-- **Fight.** One, two or five level 4 Wardens fight the Eastwater Fen pack. The pack is three
+- **Fight.** One, two or five level 4 Wardens fight the Eastwater Fen pack.
+  The current runner equips the Worn Dagger from the starter bag and taps the basic attack
+  towards each wolf. Its chain avoids forced movement, which ends an isolated claim.
+  The measurements below predate the change to four-slot combat. The pack is three
   level 2 timber wolves inside one assist radius on a level, clear meadow (#932). The members
   hold the party view the party service would submit (`party::party_input`, ADR 0008), so
   `ZoneSimulation::claimed_encounter` (#1513) classifies the fight as one isolated party claim.

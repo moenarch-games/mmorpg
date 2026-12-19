@@ -36,7 +36,7 @@ use game_server::{
 };
 use mmorpg_core::{
     CanonicalZoneSnapshot, CharacterId, CharacterRecord, ClassChoice, CreatureId, CreatureLife,
-    EntityKind, EntityRef, PLAYER_HALF_EXTENTS_UNITS, PartyMember, PartyRoster, PartyState,
+    EntityKind, FightInput, PLAYER_HALF_EXTENTS_UNITS, PartyMember, PartyRoster, PartyState,
     PlayerClass, Sex, TICK_HZ, ZoneCommand, ZoneContent, ZoneId, ZoneSimulation, ZoneSnapshot,
     ZoneTickWork, content_for_zone, greyhaven_vale::fen_pack, trig,
 };
@@ -58,11 +58,11 @@ const PACK: [CreatureId; 3] = [fen_pack::LEAD, fen_pack::FOLLOWER, fen_pack::FLA
 const GATHER_NORTH_UNITS: i32 = 900;
 const MEMBER_SPACING_UNITS: i32 = 110;
 const LEVEL: u8 = 4;
-/// The Militia Spear's stable item ID (`content/greyhaven/items/weapons.json`).
-const MILITIA_SPEAR: u32 = 23;
-/// Close in to this distance before swinging; within the sword's reach.
-const ENGAGE_UNITS: i64 = 150;
-const SWING_UNITS: i64 = 220;
+/// The Worn Dagger's stable item ID (`content/greyhaven/items/weapons.json`).
+const WORN_DAGGER: u32 = 2;
+/// Close in to this distance before swinging; within dagger reach.
+const ENGAGE_UNITS: i64 = 95;
+const SWING_UNITS: i64 = 145;
 const SWING_EVERY_TICKS: u64 = 30;
 /// A recorded script ends this long after the last wolf dies, or at [`MAX_SCRIPT_TICKS`].
 const SETTLE_TICKS: u64 = 120;
@@ -559,7 +559,6 @@ struct Member {
     /// Recording policy state.
     last_move: Option<ZoneCommand>,
     next_swing: u64,
-    target: Option<CreatureId>,
 }
 
 /// One message from a client to the zone.
@@ -685,22 +684,19 @@ impl<'a> World<'a> {
             )
             .map_err(|e| e.to_string())?;
             record.level = LEVEL;
-            // The experiment measures coordination, not the sword's arcade cleave (#1802): a
-            // sword's knockbacks and launches are forced moves, which the claim (#1513) counts as
-            // world interference, so its Wardens fight with the Militia Spear, which throws nobody.
-            let mut slots = *record.inventory.slots();
-            let free = slots
+            // Forced movement breaks the isolated claim. The starter dagger's basic
+            // chain and running attack keep the wolves in place, even on a combo.
+            let dagger = record
+                .inventory
+                .slots()
                 .iter()
-                .position(Option::is_none)
-                .ok_or("a free bag slot for the spear")?;
-            slots[free] = Some(
-                mmorpg_core::ItemStack::new(mmorpg_core::ItemId::new(MILITIA_SPEAR), 1)
-                    .map_err(|e| format!("{e:?}"))?,
-            );
-            record.inventory = mmorpg_core::Inventory::from_slots(slots);
+                .position(|slot| {
+                    slot.is_some_and(|stack| stack.item() == mmorpg_core::ItemId::new(WORN_DAGGER))
+                })
+                .ok_or("the Warden's starter dagger")?;
             record
                 .equipment
-                .equip(&mut record.inventory, free, Some(PlayerClass::Warden))
+                .equip(&mut record.inventory, dagger, Some(PlayerClass::Warden))
                 .map_err(|e| format!("{e:?}"))?;
             record.health = mmorpg_core::unit::player_max_health(record.level)
                 + record.equipment.totals().bonus_health();
@@ -725,7 +721,6 @@ impl<'a> World<'a> {
                 predicted: None,
                 last_move: None,
                 next_swing: 0,
-                target: None,
             };
             if outsider {
                 members.push(member);
@@ -1279,15 +1274,6 @@ impl<'a> World<'a> {
             );
             let distance = (i64::from(dx).pow(2) + i64::from(dz).pow(2)).isqrt();
             let facing = trig::yaw_from_vector(dx, dz).unwrap_or(me.facing);
-            let id = CreatureId::new(target.id);
-            if client.target != Some(id) {
-                client.target = Some(id);
-                commands.push(Scripted {
-                    tick,
-                    member,
-                    command: ZoneCommand::SelectTarget(Some(EntityRef::Creature(id))),
-                });
-            }
             let forward = i8::from(distance > ENGAGE_UNITS);
             let turned = client.last_move.is_none_or(|command| match command {
                 ZoneCommand::Move {
@@ -1315,11 +1301,11 @@ impl<'a> World<'a> {
             }
             if distance <= SWING_UNITS && tick >= client.next_swing {
                 client.next_swing = tick + SWING_EVERY_TICKS;
-                commands.push(Scripted {
+                commands.extend(crate::basic_attack(facing).map(|command| Scripted {
                     tick,
                     member,
-                    command: ZoneCommand::Swing { facing, aim: None },
-                });
+                    command,
+                }));
             }
         }
         commands
@@ -1363,7 +1349,9 @@ impl<'a> World<'a> {
             );
         }
         if distance <= SWING_UNITS && tick.is_multiple_of(SWING_EVERY_TICKS) {
-            self.send_command(usize::MAX, ZoneCommand::Swing { facing, aim: None }, tick);
+            for command in crate::basic_attack(facing) {
+                self.send_command(usize::MAX, command, tick);
+            }
         }
     }
 
@@ -1490,7 +1478,13 @@ impl<'a> World<'a> {
                         if let Ok(envelope) = mmorpg_protocol::decode_command_envelope(payload) {
                             // The third party's first strike is the fault the zone must notice.
                             if message.member == usize::MAX
-                                && matches!(envelope.command, ZoneCommand::Swing { .. })
+                                && matches!(
+                                    envelope.command,
+                                    ZoneCommand::Fight {
+                                        input: FightInput::Basic,
+                                        ..
+                                    }
+                                )
                             {
                                 self.fault_at.get_or_insert(tick);
                             }
