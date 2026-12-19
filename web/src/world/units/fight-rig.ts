@@ -9,10 +9,10 @@ export const fightJoints = ["pelvis", ...spine, "neck_01", "Head",
   "upperarm_r", "lowerarm_r", "hand_r", "upperarm_l", "lowerarm_l", "hand_l",
   "thigh_r", "calf_r", "foot_r", "thigh_l", "calf_l", "foot_l"] as const;
 type Name = typeof fightJoints[number];
-type Joint = { node: THREE.Object3D; rest: THREE.Quaternion; point: THREE.Vector3; local: THREE.Vector3 };
+type Joint = { node: THREE.Object3D; localTurn: THREE.Quaternion; rest: THREE.Quaternion; point: THREE.Vector3; local: THREE.Vector3 };
 
 /** A dressed Ranger in its bind pose. Keep its authored skin and offsets. Moving the joints
- * also poses the face, hair and clothes that already follow them. No clip mixer runs here. */
+ * also poses the face, hair and clothes that already follow them. Between strikes the presentation mixer can drive the same joints. */
 export class FightRig {
   readonly #joint: Record<Name, Joint>;
   readonly #spineOffsets: THREE.Vector3[];
@@ -38,7 +38,7 @@ export class FightRig {
     for (const name of fightJoints) {
       const node = model.getObjectByName(name);
       if (!node?.parent) return null;
-      joints[name] = { node, local: node.position.clone(), rest: node.getWorldQuaternion(new THREE.Quaternion()), point: node.getWorldPosition(new THREE.Vector3()) };
+      joints[name] = { node, localTurn: node.quaternion.clone(), local: node.position.clone(), rest: node.getWorldQuaternion(new THREE.Quaternion()), point: node.getWorldPosition(new THREE.Vector3()) };
     }
     const grips = ["hand_r.weapon", "hand_l.weapon"].map((key) => {
       const socket = sockets?.get(key);
@@ -133,6 +133,27 @@ export class FightRig {
     }
   }
 
+  /** A combat pose changes even translations that an authored clip may leave unkeyed. */
+  reset(): void {
+    for (const name of fightJoints) {
+      const joint = this.#joint[name];
+      joint.node.position.copy(joint.local);
+      joint.node.quaternion.copy(joint.localTurn);
+      joint.node.updateMatrix();
+    }
+  }
+
+  #arms(lines: FightLines): void {
+    this.#limb("upperarm_r", "lowerarm_r", "hand_r", lines, 2, this.#grips[0]);
+    this.#limb("upperarm_l", "lowerarm_l", "hand_l", lines, 4, this.#grips[1]);
+  }
+
+  /** Keep the clip's gait, torso and head while the arms meet the equipped items. */
+  grip(lines: FightLines): void {
+    this.#basis(lines, 2, 4, this.#chest);
+    this.#arms(lines);
+  }
+
   pose(lines: FightLines, turns?: readonly number[]): void {
     if (turns) return this.#sample(lines, turns);
     this.#basis(lines, 6, 8, this.#hips);
@@ -156,8 +177,7 @@ export class FightRig {
     this.#gaze.setFromUnitVectors(this.#y.set(0, 1, 0).applyQuaternion(this.#hips), axis).multiply(this.#hips);
     this.#place(this.#joint.neck_01, this.#neck.slerpQuaternions(this.#turn, this.#gaze, 0.4));
     this.#place(this.#joint.Head, this.#turn.slerp(this.#gaze, 0.8), this.#a.fromArray(head));
-    this.#limb("upperarm_r", "lowerarm_r", "hand_r", lines, 2, this.#grips[0]);
-    this.#limb("upperarm_l", "lowerarm_l", "hand_l", lines, 4, this.#grips[1]);
+    this.#arms(lines);
     this.#limb("thigh_r", "calf_r", "foot_r", lines, 6);
     this.#limb("thigh_l", "calf_l", "foot_l", lines, 8);
   }

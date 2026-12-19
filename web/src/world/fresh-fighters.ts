@@ -198,6 +198,7 @@ export class FreshFighters {
   update(
     fighters: readonly FightSkeleton[] | null, viewer: number, tick: number, seconds: number,
     foes: readonly FoeSkeleton[] | null = null, fitted: ReadonlySet<FoeSkeleton["capsules"]> | null = null,
+    freeHands?: ReadonlySet<FightSkeleton["parts"]["capsules"]>,
   ): void {
     for (const batch of this.#batches) batch.count = 0;
     this.#players.clear();
@@ -208,7 +209,10 @@ export class FreshFighters {
     for (const fighter of fighters ?? []) {
       this.#players.add(fighter.player);
       const weapon = fighter.weapon === null ? undefined : this.#weapons()[fighter.weapon];
-      this.#body(fighter, tick, fighter.player === viewer ? COLOURS.viewer : COLOURS.player, weapon, !fitted?.has(fighter.parts.capsules));
+      const dressed = fitted?.has(fighter.parts.capsules);
+      if (!dressed || !freeHands?.has(fighter.parts.capsules)) {
+        this.#body(fighter, tick, fighter.player === viewer ? COLOURS.viewer : COLOURS.player, weapon, !dressed);
+      }
       const { player, swept, sweptLines } = fighter;
       this.#sweep(this.#kept, player, fighter.weapon, swept, sweptLines, tick, seconds, RIBBON_TINTS[weapon?.name ?? ""] ?? WHITE);
     }

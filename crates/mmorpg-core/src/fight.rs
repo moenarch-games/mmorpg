@@ -403,6 +403,8 @@ pub struct FightModels {
 /// fighter and its blade path from, with nothing of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FightSkeleton {
+    /// The fighter is between combat poses. A dressed model may play its ordinary clips.
+    pub at_rest: bool,
     /// Baked body frame and its world facing for the local dressed rig.
     pub clip: Option<(u16, [f32; 2])>,
     /// What the hands hold, as the equipped items say. Without a fight weapon the hands are
@@ -1873,7 +1875,15 @@ impl ZoneSimulation {
         let stand = self.fight_stand(player_id)?;
         let parts = player.fight.fighter.parts(&kit.kit, &stand);
         let frame = self.fight_frames.get(&player_id);
+        let fighter = &player.fight.fighter;
         Some(FightSkeleton {
+            at_rest: fighter.alive
+                && fighter.act.is_none()
+                && fighter.charge == 0
+                && fighter.ring.is_none()
+                && fighter.flinch == 0
+                && !fighter.body.stunned
+                && fighter.body.rolling.is_none(),
             clip: player
                 .fight
                 .fighter

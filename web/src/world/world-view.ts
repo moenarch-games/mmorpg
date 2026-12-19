@@ -1702,7 +1702,7 @@ export class WorldView {
       this.#drawUnits(frame, units, presented);
     }
     this.#fighters.update(fighters, projection.viewerId, Number(projection.tick), this.#seconds, foes,
-      this.#stickFigures || this.#gpuDrawn ? null : this.#models.fitted);
+      this.#stickFigures || this.#gpuDrawn ? null : this.#models.fitted, this.#models.freeHands);
     profilePhase("units");
     if (!self) {
       throw new Error("The projection is missing the viewer's own unit.");
@@ -1723,7 +1723,13 @@ export class WorldView {
       if (!lines) {
         result.push(unit);
       } else if (!this.#stickFigures && unit.kind === "Ranger" && lines.length === 10) {
-        result.push({ ...unit, ...(player?.turns ? { fightTurns: player.turns } : {}), fightLines: lines, loadout: null, channel: null, layers: [], placements: [], clip: "", time: 0 });
+        const body = { ...unit, fightLines: lines, loadout: null, channel: null, placements: [] };
+        if (player?.atRest && unit.layers.length) {
+          const free = unit.layers.some(layer => /^(Climb|Ladder|Rope|Mantle|Emote)_/.test(layer.clip));
+          result.push({ ...body, fightClip: free ? "free" : "gripped" });
+        } else {
+          result.push({ ...body, ...(player?.turns ? { fightTurns: player.turns } : {}), layers: [], clip: "", time: 0 });
+        }
       } else if (!this.#stickFigures && unit.kind === "Wolf" && foe?.pose) {
         const { clip, time, feet, forward, height } = foe.pose;
         result.push({ ...unit, wolfLines: lines, clip, time, feet, heightMetres: height, pitch: 0,

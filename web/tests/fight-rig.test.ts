@@ -7,7 +7,7 @@ import { encodeCommand } from "../src/command-wire";
 import { carryStandIns, mixerPosable, QuaterniusUnits } from "../src/world/units/quaternius-units";
 import { sandboxHost } from "../src/world/sandbox";
 import { swordDuel } from "../src/world/sandbox-panel";
-import { request } from "./support/work/unit-pose";
+import { CLIPS, request } from "./support/work/unit-pose";
 
 const viewer = { headwear: "none" as const, hair: { style: "bald" as const, color: "brown" as const }, face: {} };
 
@@ -35,10 +35,12 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
     const descriptor = JSON.parse(readFileSync(file("humanoid-sockets.json"), "utf8"));
     carryStandIns(model, descriptor, []);
     const units = new QuaterniusUnits(() => "Idle", [["Ranger", {
-      clips: new Map(), floor: 0, height: 1.8, centre: [0, 0], instantiate: () => mixerPosable(model, new Map()),
+      clips: new Map(), floor: 0, height: 1.8, centre: [0, 0], instantiate: () => mixerPosable(model, CLIPS),
     }]]);
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
     try {
+      const host = sandboxHost(zone)!;
+      host.setFight({ ...host.state().fight, authored: false });
       zone.tick();
       zone.submit(zone.scenarioPlayer!, 100, encodeCommand({ kind: "fight", input: "basic", yaw: 32768, pitch: 0 }));
       let cut = false, woundUp = false;
@@ -78,6 +80,21 @@ for (const figure of ["humanoid.ranger.male", "humanoid.body.female"]) {
       }
       expect(woundUp).toBe(true);
       expect(cut).toBe(true);
+
+      // Leave a cut for an ordinary clip, release both hands, then return to combat on the same rig.
+      const { parts } = zone.fightSkeletons()!.fighters[0]!;
+      const body = { ...request(1, false, 1), channel: null, fightLines: parts.capsules };
+      const clip = (time: number) => [{ clip: "Idle", mask: "all" as const, time, weight: 1 }];
+      units.update([{ ...body, fightClip: "gripped", layers: clip(0) }], viewer);
+      const start = lower();
+      units.update([{ ...body, fightClip: "gripped", layers: clip(0.75) }], viewer);
+      expect(lower().angleTo(start)).toBeGreaterThan(0.1);
+      expect(units.freeHands.has(parts.capsules)).toBe(false);
+      units.update([{ ...body, fightClip: "free", layers: clip(0.75) }], viewer);
+      expect(units.freeHands.has(parts.capsules)).toBe(true);
+      units.update([body], viewer);
+      expect(units.freeHands.has(parts.capsules)).toBe(false);
+      expect(foot().angleTo(planted)).toBeLessThan(1e-5);
 
       sandboxHost(zone)!.setFight(swordDuel(JSON.parse(wasm.sandboxFightItems()), JSON.parse(wasm.sandboxTemplates())));
       zone.tick();

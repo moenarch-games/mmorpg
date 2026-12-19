@@ -25,6 +25,9 @@ pub struct FightShield {
 #[serde(rename_all = "camelCase")]
 #[tsify(missing_as_null)]
 pub struct FightParts {
+    /// Ordinary movement and social clips may pose this body between moves.
+    #[serde(default)]
+    pub at_rest: bool,
     /// Facing (x,z) then the 18 turns (xyzw), bind-relative except for absolute hand sockets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turns: Option<Vec<f32>>,
@@ -178,6 +181,7 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
                 weapon_model: skeleton.models.weapon.map(str::to_owned),
                 shield_model: skeleton.models.shield.map(str::to_owned),
                 parts: FightParts {
+                    at_rest: skeleton.at_rest,
                     turns: skeleton.clip.and_then(|(frame, forward)| {
                         let turns = mmorpg_core::sim_fight::clip::turns(frame)?;
                         Some(

@@ -63,9 +63,11 @@ a weapon family or a class:
 - A shield is an off-hand item marked `shield` in
   [armour.json](../greyhaven/items/armour.json). It is carried only beside a striking weapon
   held in one hand (`sword`, `mace`, `dagger`); beside a bow or a wand it is not.
-- An item that names no fight weapon (a spear, the maul, the great hammer, the great axe) has no
-  moves yet. Hands that hold it begin no basic, charged or slot move, are told
-  so and are drawn empty; they still walk, jump and roll. Nothing borrows another weapon's moves.
+- All current weapons have moves and models. The spears use the pole motions, the maul
+  and great hammer share one heavy kit, and the great axe has its own reach and sweep.
+  New items can reuse a kit by naming it and supplying their own equipment model.
+  For a new kit, add a weapon file, a stance, and entries in `WEAPONS` and `FIGHT_KITS`.
+  Unmapped items still fail closed.
 - An empty main hand uses [fists](weapons/fists.json), without a shield or class slots.
   Its two zero-length lines track the knuckles. Tune the strike radius with `thickness_cm`,
   and set `with` to `off-weapon` on a motion's cut to strike with the other fist.
@@ -76,7 +78,7 @@ a weapon family or a class:
   beside `fresh`); the sandbox's picker and its number keys set them.
 
 The mace, the one-hand dagger and the shieldless bash (Atlas `5.2.i1908-2`) came from the approved
-demo, as every weapon here did; the mace's and the dagger's numbers are first tuning from its bot
+demo. The spear and new great weapons use provisional tuning. The mace's and the dagger's numbers are first tuning from its bot
 fights.
 
 ### Inspecting the character pose
@@ -88,13 +90,16 @@ stepping a recording. **Combat geometry** on the timeline draws the joints and v
 [The rig adapter](../../web/src/world/units/fight-rig.ts) resolves each dressed
 model's bind joints once. It reads the endpoints of the ten humanoid segments,
 in `sim_fight::figure::BONE_PARTS` order, and offsets each wrist by its grip socket.
-Only the fingers use static grip poses. The existing drawer keeps the weapon on
+Between combat motions, the presentation mixer plays movement and idle clips
+on the same joints. The arms keep their grips except during climbing, mantling
+and emotes, which use both hands and temporarily hide the gear. Combat poses
+restore the simulation joints and use static finger grips. The existing drawer keeps the weapon on
 the simulation line. For a different rig, map its joint names and palm sockets
 and check both hands with [the rig test](../../web/tests/fight-rig.test.ts).
 
 ## Original sword motion in the sandbox
 
-The *Original sword and wolf animations* option replaces the equipped sword's grounded basic chain.
+Training uses the original sword and wolf animations by default. The sword clip supplies the grounded basic chain.
 The source is Quaternius' [Universal Animation Library 2](https://quaternius.com/packs/universalanimationlibrary2.html)
 (Standard GLB, CC0). The game reads the committed `sword-combo.bin`. To regenerate it
 after fetching the character bundles, run from the repository root with the asset-tooling checkout alongside it.
