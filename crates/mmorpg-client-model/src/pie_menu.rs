@@ -39,15 +39,6 @@ impl WheelKind {
     }
 }
 
-/// A minion group order (#295), as the `minions.*` actions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, VariantArray)]
-pub enum MinionCall {
-    Attack,
-    Defend,
-    Follow,
-    Retreat,
-}
-
 /// One existing action a wheel sector runs. Each has the same id as its key binding where one
 /// exists, so a wheel never invents a second copy of an action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -66,8 +57,6 @@ pub enum WheelAction {
     Interact,
     /// `ui.toggleVendor`: the selected vendor's wares (native: its NPC context).
     Trade,
-    /// `minions.*`.
-    Minions(MinionCall),
     /// `emote.*`: the emote chat commands.
     Emote(Emote),
 }
@@ -87,7 +76,6 @@ impl WheelAction {
                 Self::Interact,
                 Self::Trade,
             ])
-            .chain(MinionCall::VARIANTS.iter().copied().map(Self::Minions))
             .chain(Emote::VARIANTS.iter().copied().map(Self::Emote))
             .collect()
     }
@@ -103,7 +91,6 @@ impl WheelAction {
             Self::ClearTarget => "target.clear".into(),
             Self::Interact => "ui.talk".into(),
             Self::Trade => "ui.toggleVendor".into(),
-            Self::Minions(call) => format!("minions.{}", call_name(call)),
             Self::Emote(emote) => format!("emote.{}", emote_name(emote)),
         }
     }
@@ -127,24 +114,11 @@ impl WheelAction {
             Self::ClearTarget => "Clear target".into(),
             Self::Interact => "Talk / use".into(),
             Self::Trade => "Trade".into(),
-            Self::Minions(MinionCall::Attack) => "Minions: attack".into(),
-            Self::Minions(MinionCall::Defend) => "Minions: defend".into(),
-            Self::Minions(MinionCall::Follow) => "Minions: follow".into(),
-            Self::Minions(MinionCall::Retreat) => "Minions: retreat".into(),
             Self::Emote(emote) => {
                 let name = emote_name(emote);
                 name[..1].to_uppercase() + &name[1..]
             }
         }
-    }
-}
-
-const fn call_name(call: MinionCall) -> &'static str {
-    match call {
-        MinionCall::Attack => "attack",
-        MinionCall::Defend => "defend",
-        MinionCall::Follow => "follow",
-        MinionCall::Retreat => "retreat",
     }
 }
 
@@ -179,10 +153,8 @@ impl Wheel {
         let mut wheel = Self::fixed(choices);
         if let Some(view) = snapshot.fight_view() {
             for sector in &mut wheel.sectors {
-                if matches!(
-                    sector,
-                    Some(WheelAction::TargetNext | WheelAction::Minions(_))
-                ) || matches!(sector, Some(WheelAction::Slot(n)) if usize::from(*n) > view.slots.len())
+                if matches!(sector, Some(WheelAction::TargetNext))
+                    || matches!(sector, Some(WheelAction::Slot(n)) if usize::from(*n) > view.slots.len())
                 {
                     *sector = None;
                 }
@@ -217,15 +189,11 @@ impl Wheel {
     /// - Dead: nothing; death ends any wheel (Atlas `5.2.i636-2`).
     /// - A selected NPC: talk, trade when content lists it as a vendor, clear target.
     /// - A fighter gets the current slots and can clear a friendly selection.
-    /// - A selected attackable unit in an earlier ruleset: swing, the learned class abilities that reach a target, a
-    ///   Necromancer's minion attack, next target, clear target.
-    /// - Nothing selected: next target, use what is in reach, a Necromancer's minion follow, and
-    ///   the wave and cheer emotes.
+    /// - A selected attackable unit in an earlier ruleset: swing, learned attacks, next and clear.
     #[must_use]
     pub fn context(snapshot: &ZoneSnapshot, content: &ZoneContent) -> Self {
         let viewer = &snapshot.viewer;
         let class = viewer.class.map(|choice| choice.class);
-        let necromancer = class == Some(PlayerClass::Necromancer);
         let mut actions = Vec::new();
         let me = EntityRef::Player(snapshot.viewer_id);
         let selected = viewer.target.filter(|target| *target != me);
@@ -270,9 +238,6 @@ impl Wheel {
                     }
                 }
             }
-            if necromancer {
-                actions.push(WheelAction::Minions(MinionCall::Attack));
-            }
             // The last two sectors always stay: next and clear.
             actions.truncate(WHEEL_SECTORS - 2);
             actions.push(WheelAction::TargetNext);
@@ -280,9 +245,6 @@ impl Wheel {
         } else {
             actions.push(WheelAction::TargetNext);
             actions.push(WheelAction::Interact);
-            if necromancer {
-                actions.push(WheelAction::Minions(MinionCall::Follow));
-            }
             if selected.is_some_and(|target| target.kind() != EntityKind::Npc) {
                 actions.push(WheelAction::ClearTarget);
             }

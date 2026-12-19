@@ -35,6 +35,8 @@ pub struct GuardLaneRule {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SharedCatalog {
     registry_version: u32,
+    retired_bindings: Vec<String>,
+    retired_sectors: Vec<String>,
     guard_lane: GuardLaneRule,
     actions: Vec<ActionDefinition>,
 }
@@ -44,6 +46,15 @@ fn shared_catalog() -> &'static SharedCatalog {
     CATALOG.get_or_init(|| {
         serde_json::from_str(SHARED_CATALOG).expect("content/settings/input-actions.json parses")
     })
+}
+
+pub(crate) fn retired_sector(id: &str) -> bool {
+    let catalog = shared_catalog();
+    catalog
+        .retired_bindings
+        .iter()
+        .chain(&catalog.retired_sectors)
+        .any(|retired| retired == id)
 }
 
 /// The catalog version stored with each portable binding profile, shared with the browser.
@@ -196,6 +207,13 @@ pub fn load(directory: &Path, character: &str) -> Result<Profile, String> {
     };
     let mut configuration: PortableConfigurationV1 =
         serde_json::from_str(&json).map_err(|error| error.to_string())?;
+    // Companion control is automatic. Keep unrelated remaps in older profiles.
+    configuration.patches.retain(|patch| {
+        let (PortableBindingPatch::Add { action_id, .. }
+        | PortableBindingPatch::Remove { action_id, .. }
+        | PortableBindingPatch::Replace { action_id, .. }) = patch;
+        !shared_catalog().retired_bindings.contains(action_id)
+    });
     rename_legacy_pad_bindings(&mut configuration);
     let report = resolve_portable_configuration(
         &configuration,
@@ -390,6 +408,10 @@ mod tests {
             profile_id: "character:a".into(),
             preset_id: None,
             patches: vec![
+                PortableBindingPatch::Remove {
+                    action_id: "minions.attack".into(),
+                    binding_id: "minions.attack.0".into(),
+                },
                 PortableBindingPatch::Remove {
                     action_id: "move.jump".into(),
                     binding_id: "move.jump.pad0".into(),

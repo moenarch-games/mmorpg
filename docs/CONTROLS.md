@@ -113,11 +113,15 @@ While the wheel owns mouse motion, the **same over-the-shoulder camera holds its
 
 **Combos:** selecting a combat action with a quick directional flick may serve as one input in an existing timed, authored combination. Repeated menu uses should be responsive enough to sequence actions, but server authority still decides attack timing, actual struck targets, hit confirmation and legal follow-up windows. Nested or multi-stroke gesture chains may be explored later; the first implementation should reuse the current action graph and avoid inventing a new combo engine.
 
+### Companion controls
+
+Necromancer and Druid companions follow the last enemy you damaged and defend you when there is no valid quarry. The clients discard retired pet commands when loading character bindings and keep the other remaps. List retired binding IDs in `retiredBindings` in the shared input catalog. For choices that only leave the fixed wheel, use `retiredSectors`. Both clients use these lists when importing earlier wheels.
+
 ### Radial wheels as delivered (#653)
 
 Wheels are **off by default**: Settings → **Wheels** → *Radial wheels* turns them on (Atlas `5.2.i653-2`: an option, combined with the locked camera). Two held, rebindable keys open them from free look or focus, never during a strike or guard hold or an aim, nor over an open window:
 
-- **T opens the fixed wheel.** Pick eight directions in Settings → Wheels, starting at north. A direction saved for enemy targeting, a manual pet order or a slot outside the current kit stays empty. The other directions keep their places.
+- **T opens the fixed wheel.** Pick eight directions in Settings → Wheels, starting at north. West now defaults to interaction. A direction saved for enemy targeting, a manual pet order or a slot outside the current kit stays empty. The other directions keep their places.
 - **K opens the context wheel.** A fighter gets the basic attack, current class slots, roll and interaction. You can also clear a selected ally. A selected NPC offers interaction, trade where available and clear target. Both wheels follow the current weapon and show empowered abilities during an opening.
 
 The wheel appears around the screen centre while the **camera holds still** and a focused target stays focused; relative mouse motion lights the sector it points at (a 24 px dead zone in the centre). **Releasing the key out of the centre runs the lit action** (a quick flick needs no wait). A **tap** of under 250 ms in the centre keeps the wheel open: move toward a sector and **left-click** to run it, or click the centre to close it. **Right click**, a second press of the key, a held release in the centre, a window or menu, lost pointer lock or focus, death and a stun all close it **without an action**. The chosen action runs exactly as its own key would (a slot is used at once, like an action-bar click); the wheel never decides legality, cooldowns, hits or combo windows, and the zone validates every command. Native shows a vendor's wares in the NPC context, so *Trade* opens it there as *Talk* does. Both clients run the same rules: `mmorpg-client-model::pie_menu` and `mouse_owner` (the browser through `mmorpg-wasm`).

@@ -12,6 +12,35 @@ use std::{
     path::Path,
 };
 
+// Preserve the direction of every surviving action when importing an earlier wheel.
+fn migrate_wheel(json: &str) -> std::borrow::Cow<'_, str> {
+    let Ok(mut saved) = serde_json::from_str::<serde_json::Value>(json) else {
+        return json.into();
+    };
+    let mut changed = false;
+    for key in WHEEL_SECTORS {
+        let Some(entry) = saved
+            .get_mut("overrides")
+            .and_then(|values| values.get_mut(key))
+        else {
+            continue;
+        };
+        if entry["type"] == "choice"
+            && entry["value"]
+                .as_str()
+                .is_some_and(crate::bindings::retired_sector)
+        {
+            entry["value"] = "none".into();
+            changed = true;
+        }
+    }
+    if changed {
+        saved.to_string().into()
+    } else {
+        json.into()
+    }
+}
+
 pub const FIELD_OF_VIEW: &str = "camera.field_of_view";
 pub const LOOK_SENSITIVITY: &str = "controls.look_sensitivity";
 pub const INVERT_VERTICAL_LOOK: &str = "controls.invert_vertical_look";
@@ -225,8 +254,8 @@ impl Preferences {
     }
 
     pub fn preview_user_import(&self, json: &str) -> Result<UserImport, String> {
-        let report =
-            import_scope_json(&self.registry, SettingScope::User, json).map_err(message)?;
+        let report = import_scope_json(&self.registry, SettingScope::User, &migrate_wheel(json))
+            .map_err(message)?;
         let baseline = self.export(SettingScope::User)?;
         let before = &self.scopes[&SettingScope::User].state;
         let after = &report.state;
@@ -414,7 +443,8 @@ impl Preferences {
         if !self.scopes.contains_key(&scope) {
             return Err("Unsupported native preference scope".into());
         }
-        let report = import_scope_json(&self.registry, scope, json).map_err(message)?;
+        let report =
+            import_scope_json(&self.registry, scope, &migrate_wheel(json)).map_err(message)?;
         let diagnostics = report
             .diagnostics
             .iter()
@@ -700,6 +730,25 @@ mod tests {
 #[cfg(test)]
 mod import_tests {
     use super::*;
+    #[test]
+    fn retired_wheel_choices_leave_gaps() {
+        let mut preferences = Preferences::new().unwrap();
+        preferences
+            .import(
+                SettingScope::User,
+                include_str!("../../../fixtures/settings/earlier-wheel.json"),
+            )
+            .unwrap();
+        let exported: serde_json::Value =
+            serde_json::from_str(&preferences.export(SettingScope::User).unwrap()).unwrap();
+        for (index, expected) in ["none", "ui.talk", "none", "none"].iter().enumerate() {
+            assert_eq!(
+                exported["overrides"][WHEEL_SECTORS[index]]["value"],
+                *expected
+            );
+        }
+    }
+
     #[test]
     fn the_shared_portable_profile_preserves_dormant_entries_through_resets() {
         let directory = tempfile::tempdir().unwrap();

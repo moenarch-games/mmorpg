@@ -56,10 +56,6 @@ export const GAME_ACTIONS = [
   "wheel.fixed",
   "wheel.context",
   "combat.cancelCast",
-  "minions.attack",
-  "minions.defend",
-  "minions.follow",
-  "minions.retreat",
   "player.releaseSpirit",
   "ui.toggleBags",
   "ui.toggleCharacter",
@@ -137,6 +133,7 @@ export function contextStack(screen: ControlScreen): ContextLayer[] {
 
 /** The catalog version stored with each portable binding profile, shared with the native client. */
 export const GAME_ACTION_REGISTRY_VERSION: number = sharedCatalog.registryVersion;
+export const RETIRED_BINDINGS: readonly string[] = sharedCatalog.retiredBindings;
 
 /**
  * The shared pad guard rule (#156, owner answer #156.Q1 A): a pad holding `triggerButton` past

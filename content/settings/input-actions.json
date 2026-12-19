@@ -1,5 +1,7 @@
 {
   "registryVersion": 1,
+  "retiredBindings": ["minions.attack", "minions.defend", "minions.follow", "minions.retreat"],
+  "retiredSectors": ["target.next", "ability.slot5", "ability.slot6", "ability.slot7", "ability.slot8", "ability.slot9", "ability.slot10", "ability.slot11", "ability.slot12", "ability.slot13", "ability.slot14", "ability.slot15", "ability.slot16", "ability.slot17", "ability.slot18", "ability.slot19", "ability.slot20"],
   "guardLane": {"triggerButton": 6, "triggerThreshold": 50, "stickAxis": 3, "deflection": 50},
   "actions": [
     {
@@ -409,50 +411,6 @@
       "provenance": {"source": "mmorpg", "version": "1"},
       "defaults": [
         {"id": "wheel.context.0", "action": "wheel.context", "sequence": [{"key": {"kind": "physical", "value": "KeyK"}}], "when": {"op": "context", "id": "gameplay"}}
-      ]
-    },
-    {
-      "id": "minions.attack",
-      "title": "Minions: attack target",
-      "categoryPath": ["Combat"],
-      "repeatPolicy": "never",
-      "allowedDevices": ["keyboard", "gamepad"],
-      "provenance": {"source": "mmorpg", "version": "1"},
-      "defaults": [
-        {"id": "minions.attack.0", "action": "minions.attack", "sequence": [{"key": {"kind": "physical", "value": "KeyY"}}], "when": {"op": "context", "id": "gameplay"}}
-      ]
-    },
-    {
-      "id": "minions.defend",
-      "title": "Minions: defend here",
-      "categoryPath": ["Combat"],
-      "repeatPolicy": "never",
-      "allowedDevices": ["keyboard", "gamepad"],
-      "provenance": {"source": "mmorpg", "version": "1"},
-      "defaults": [
-        {"id": "minions.defend.0", "action": "minions.defend", "sequence": [{"key": {"kind": "physical", "value": "KeyU"}}], "when": {"op": "context", "id": "gameplay"}}
-      ]
-    },
-    {
-      "id": "minions.follow",
-      "title": "Minions: follow",
-      "categoryPath": ["Combat"],
-      "repeatPolicy": "never",
-      "allowedDevices": ["keyboard", "gamepad"],
-      "provenance": {"source": "mmorpg", "version": "1"},
-      "defaults": [
-        {"id": "minions.follow.0", "action": "minions.follow", "sequence": [{"key": {"kind": "physical", "value": "KeyI"}}], "when": {"op": "context", "id": "gameplay"}}
-      ]
-    },
-    {
-      "id": "minions.retreat",
-      "title": "Minions: retreat",
-      "categoryPath": ["Combat"],
-      "repeatPolicy": "never",
-      "allowedDevices": ["keyboard", "gamepad"],
-      "provenance": {"source": "mmorpg", "version": "1"},
-      "defaults": [
-        {"id": "minions.retreat.0", "action": "minions.retreat", "sequence": [{"key": {"kind": "physical", "value": "KeyO"}}], "when": {"op": "context", "id": "gameplay"}}
       ]
     },
     {

@@ -11,7 +11,7 @@ use mmorpg_client::session::{CharacterSelection, NetworkUpdate, PartyClient, Pla
 use mmorpg_client::{
     ClientError,
     camera::{CameraControl, CameraMode, CameraView, OrbitCamera, PointerOwner},
-    controls::{ControlAction, MinionCommand, NativeControls},
+    controls::{ControlAction, NativeControls},
     gamepad::{
         PadAction, PadControls, PadMovement, PadState, camera_orbit, guard_lane, interface_key,
         read_pad,
@@ -32,7 +32,7 @@ use mmorpg_client_model::mouse_owner::{
     AimStyle, Begin, Gesture, Hold, HoldCamera, HoldRelease, LeftClick, MouseOwners, RightClick,
     WheelRelease,
 };
-use mmorpg_client_model::pie_menu::{MinionCall, Wheel, WheelAction, WheelKind, WheelUsage};
+use mmorpg_client_model::pie_menu::{Wheel, WheelAction, WheelKind, WheelUsage};
 use mmorpg_client_model::power_draw::{DrawRelease, PowerDraw};
 use mmorpg_core::{EntityKind, EntityRef, PlayerClass, Sex, ZoneContent, ZoneId};
 use mmorpg_scenery::Scenery;
@@ -1213,12 +1213,6 @@ impl App {
             WheelAction::Interact | WheelAction::Trade => {
                 self.world_action(WorldAction::Interact);
             }
-            WheelAction::Minions(call) => self.control(ControlAction::Minions(match call {
-                MinionCall::Attack => MinionCommand::Attack,
-                MinionCall::Defend => MinionCommand::Defend,
-                MinionCall::Follow => MinionCommand::Follow,
-                MinionCall::Retreat => MinionCommand::Retreat,
-            })),
             WheelAction::Emote(emote) => {
                 self.send_interaction(mmorpg_core::ZoneCommand::Emote(emote));
             }
@@ -1424,8 +1418,7 @@ impl App {
             }
             ControlAction::TogglePanel(panel) => self.panels.ui.toggle(panel),
             ControlAction::OpenChat => self.panels.ui.open_chat(),
-            ControlAction::DirectedStrike | ControlAction::Guard | ControlAction::Minions(_)
-                if self.fighting() => {}
+            ControlAction::DirectedStrike | ControlAction::Guard if self.fighting() => {}
             ControlAction::DirectedStrike => self.begin_strike(),
             ControlAction::Guard => {
                 // The raised shield takes the mouse (5.2.37) and supersedes an unanswered
@@ -1436,32 +1429,9 @@ impl App {
                 }
                 self.update_guard();
             }
-            ControlAction::Minions(command) => {
-                if let Some(order) = self.minion_order(command) {
-                    self.send_interaction(mmorpg_core::ZoneCommand::CommandMinions(order));
-                }
-            }
             ControlAction::FixedWheel => self.open_wheel(WheelKind::Fixed),
             ControlAction::ContextWheel => self.open_wheel(WheelKind::Context),
         }
-    }
-
-    /// A minion group order (#295) from the latest projection: attack the selected unit or
-    /// defend where the viewer stands. The zone checks it.
-    fn minion_order(&self, command: MinionCommand) -> Option<mmorpg_core::MinionOrder> {
-        use mmorpg_core::MinionOrder;
-        let latest = self.scene.presentation.latest()?;
-        Some(match command {
-            MinionCommand::Attack => MinionOrder::Attack(latest.viewer.target?),
-            MinionCommand::Defend => {
-                let me = latest.entities.iter().find(|unit| {
-                    unit.entity() == mmorpg_core::EntityRef::Player(latest.viewer_id)
-                })?;
-                MinionOrder::Defend([me.position[0], me.position[2]])
-            }
-            MinionCommand::Follow => MinionOrder::Follow,
-            MinionCommand::Retreat => MinionOrder::Retreat,
-        })
     }
 
     /// The held guard lane follows the pointer's vertical travel since the

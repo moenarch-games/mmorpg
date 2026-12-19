@@ -48,24 +48,10 @@ pub enum ControlAction {
     DirectedStrike,
     /// Hold the Warden's shield guard; mouse motion picks the lane (#156).
     Guard,
-    /// A Necromancer's group order for all its minions (#295, Atlas 5.2.84).
-    Minions(MinionCommand),
     /// Hold for the player's fixed radial wheel; flick and release, or tap and click (#653).
     FixedWheel,
     /// Hold for the context radial wheel: the target's and situation's actions (#653).
     ContextWheel,
-}
-
-/// The four minion orders, as in the browser's `minions.*` actions.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::VariantArray)]
-pub enum MinionCommand {
-    /// Attack the selected creature.
-    #[default]
-    Attack,
-    /// Defend the spot the summoner stands on.
-    Defend,
-    Follow,
-    Retreat,
 }
 
 /// A toggled interface window, as in the browser's `ui.toggle*` actions.
@@ -82,8 +68,7 @@ pub enum Panel {
 pub const ABILITY_SLOTS: u8 = 20;
 
 impl ControlAction {
-    /// Every control action in catalog order: declaration order, with its slots, panels and
-    /// minion commands flattened.
+    /// Every control action in catalog order: declaration order, with slots and panels flattened.
     pub fn all() -> impl Iterator<Item = Self> {
         Self::iter().flat_map(|action| -> Vec<Self> {
             match action {
@@ -92,11 +77,6 @@ impl ControlAction {
                     .iter()
                     .copied()
                     .map(Self::TogglePanel)
-                    .collect(),
-                Self::Minions(_) => MinionCommand::VARIANTS
-                    .iter()
-                    .copied()
-                    .map(Self::Minions)
                     .collect(),
                 action => vec![action],
             }
@@ -148,10 +128,6 @@ impl ControlAction {
             Self::OpenChat => "ui.openChat",
             Self::DirectedStrike => "combat.directedStrike",
             Self::Guard => "combat.guard",
-            Self::Minions(MinionCommand::Attack) => "minions.attack",
-            Self::Minions(MinionCommand::Defend) => "minions.defend",
-            Self::Minions(MinionCommand::Follow) => "minions.follow",
-            Self::Minions(MinionCommand::Retreat) => "minions.retreat",
             Self::FixedWheel => "wheel.fixed",
             Self::ContextWheel => "wheel.context",
         }

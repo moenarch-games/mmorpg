@@ -1,3 +1,4 @@
+import actions from "../../../content/settings/input-actions.json";
 import catalog from "../../../content/settings/catalog.json";
 import qualityTable from "../../../content/settings/graphics-quality.json";
 import type {
@@ -77,6 +78,20 @@ export const MOTION_CHOICES = ["system", "reduce", "full"] as const;
 export type MotionPreference = (typeof MOTION_CHOICES)[number];
 export type HoldCamera = "locked" | "free";
 export type AimStyle = "hold" | "armed";
+/** Keep each formerly bound direction empty when its action is retired. */
+function migrateWheel(json: string): string {
+  const saved = JSON.parse(json);
+  let changed = false;
+  for (const key of WHEEL_SECTOR_SETTINGS) {
+    const entry = saved?.overrides?.[key];
+    if (entry?.type === "choice" && (actions.retiredBindings.includes(entry.value) || actions.retiredSectors.includes(entry.value))) {
+      entry.value = "none";
+      changed = true;
+    }
+  }
+  return changed ? JSON.stringify(saved) : json;
+}
+
 /** The fixed wheel's eight sector settings (#653), north first and clockwise. */
 export const WHEEL_SECTOR_SETTINGS = [1, 2, 3, 4, 5, 6, 7, 8].map((sector) => `controls.wheel_sector_${sector}`);
 /** Radial wheels (#653): on, the opt-in local usage counters, and the fixed wheel's action ids. */
@@ -290,7 +305,7 @@ export class Preferences {
       return;
     }
     try {
-      const diagnostics = this.#session.importScope("user", snapshot);
+      const diagnostics = this.#session.importScope("user", migrateWheel(snapshot));
       if (diagnostics.length > 0) {
         console.warn("Settings snapshot diagnostics", diagnostics);
       }
@@ -379,7 +394,7 @@ export class Preferences {
     const { createSettingsSession } = await import("@moritzbrantner/settings-browser");
     const candidate = await createSettingsSession(SETTINGS_DEFINITIONS, SETTINGS_PRESENTATION);
     try {
-      const diagnostics = candidate.importScope("user", json);
+      const diagnostics = candidate.importScope("user", migrateWheel(json));
       if (generation !== this.#importGeneration || this.exportUserProfile() !== baseline) {
         throw new Error("Preferences changed or import was cancelled; preview the file again.");
       }

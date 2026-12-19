@@ -1,6 +1,6 @@
 import type { Profile } from "@moritzbrantner/input-bindings";
 import { requireElement } from "../page-shell";
-import { cancelCast, minionCommand, useAbilitySlot, type MinionAction } from "../world/units/abilities";
+import { cancelCast, useAbilitySlot } from "../world/units/abilities";
 import { padGuardLane } from "../world/units/shield-guard";
 import { nextTabTarget } from "../world/units/targeting";
 import type { WorldInput } from "../world/world-interaction";
@@ -82,8 +82,9 @@ export function createWorldInput(host: InputHost) {
   });
 
   function worldInput(): WorldInput {
-    const pads = typeof navigator.getGamepads === "function" ? navigator.getGamepads() : [];
-    return { held: mergeHeld(controls.heldIntent(), touchControls.heldIntent()), jumps, rolls, padGuard: padGuardLane(pads) };
+    const padGuard = !host.view()?.freshFight && typeof navigator.getGamepads === "function"
+      ? padGuardLane(navigator.getGamepads()) : null;
+    return { held: mergeHeld(controls.heldIntent(), touchControls.heldIntent()), jumps, rolls, padGuard };
   }
 
   function runAction(action: GameAction): void {
@@ -155,15 +156,6 @@ export function createWorldInput(host: InputHost) {
         if (worldView.freshFight) { host.fight()?.cancel(); return; }
         worldView.queueIntent(cancelCast);
         return;
-      case "minions.attack":
-      case "minions.defend":
-      case "minions.follow":
-      case "minions.retreat": {
-        if (worldView.freshFight) { return; }
-        const order = action.slice("minions.".length) as MinionAction;
-        worldView.queueIntent((projection) => minionCommand(order, projection));
-        return;
-      }
       case "player.releaseSpirit":
         worldView.queueIntent((projection) => (projection.viewer.dead ? { kind: "release-spirit" } : null));
         return;
