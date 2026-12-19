@@ -8,7 +8,7 @@ The browser training yard opens the combat sandbox with all seven class kits and
 
 Friendly spells prefer a valid selected ally, then an ally near the reticle, then the caster. Necromancer and Druid companions attack the last creature you hit and return to defending you when it dies or escapes. Both clients use the four slots when the zone projects a fight bar.
 
-Ranged attacks against players use exact aim. Each move gives mouse and gamepad the same aim assistance against creatures. Nearby hostiles show health bars overhead even with Selected nameplates. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
+Ranged attacks against players use exact aim. Each move gives mouse and gamepad the same aim assistance against creatures. Nearby hostiles show health bars overhead even with Selected nameplates. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. You can select allies and interact with NPCs.
 
 | Default input | Action |
 | --- | --- |
@@ -116,8 +116,8 @@ While the wheel owns mouse motion, the **same over-the-shoulder camera holds its
 
 Wheels are **off by default**: Settings → **Wheels** → *Radial wheels* turns them on (Atlas `5.2.i653-2`: an option, combined with the locked camera). Two held, rebindable keys open them from free look or focus, never during a strike or guard hold or an aim, nor over an open window:
 
-- **T: fixed wheel.** Eight sectors, north first and clockwise, each chosen in Settings → Wheels (*Fixed wheel: north* … *north-west*) from the action-bar slots 1–20, swing, dodge roll, next target, clear target, interact, trade, the four minion orders and the five emotes. Default: slots 1–4 from north to south-east, then dodge roll, wave, next target and cheer. An empty sector is shown as a dash and does nothing.
-- **K: context wheel.** Only what the current selection supports: a selected NPC offers *Talk / use*, *Trade* when content lists it as a vendor, and *Clear target*; a selected attackable unit offers *Swing*, the learned class abilities that reach a target (Melee or ranged), a Necromancer's *Minions: attack*, *Next target* and *Clear target*; with nothing selected it offers *Next target*, *Talk / use*, a Necromancer's *Minions: follow*, and the wave and cheer emotes. Death opens no wheel.
+- **T opens the fixed wheel.** Pick eight directions in Settings → Wheels, starting at north. A direction saved for enemy targeting, a manual pet order or a slot outside the current kit stays empty. The other directions keep their places.
+- **K opens the context wheel.** A fighter gets the basic attack, current class slots, roll and interaction. You can also clear a selected ally. A selected NPC offers interaction, trade where available and clear target. Both wheels follow the current weapon and show empowered abilities during an opening.
 
 The wheel appears around the screen centre while the **camera holds still** and a focused target stays focused; relative mouse motion lights the sector it points at (a 24 px dead zone in the centre). **Releasing the key out of the centre runs the lit action** (a quick flick needs no wait). A **tap** of under 250 ms in the centre keeps the wheel open: move toward a sector and **left-click** to run it, or click the centre to close it. **Right click**, a second press of the key, a held release in the centre, a window or menu, lost pointer lock or focus, death and a stun all close it **without an action**. The chosen action runs exactly as its own key would (a slot is used at once, like an action-bar click); the wheel never decides legality, cooldowns, hits or combo windows, and the zone validates every command. Native shows a vendor's wares in the NPC context, so *Trade* opens it there as *Talk* does. Both clients run the same rules: `mmorpg-client-model::pie_menu` and `mouse_owner` (the browser through `mmorpg-wasm`).
 

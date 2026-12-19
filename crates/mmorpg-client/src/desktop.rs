@@ -1164,7 +1164,8 @@ impl App {
                     .iter()
                     .map(String::as_str)
                     .collect();
-                Wheel::fixed(&choices)
+                let Some(snapshot) = latest else { return };
+                Wheel::fixed_for(&choices, snapshot)
             }
             WheelKind::Context => match latest {
                 Some(latest) => Wheel::context(latest, self.scene.presentation.content()),
@@ -1406,6 +1407,11 @@ impl App {
                         .prepare_attack(ability, Instant::now());
                 }
             }
+            ControlAction::CancelCast if self.fighting() => {
+                self.control.fight.placing = None;
+                self.control.fight.charge = false;
+                self.fight_input(FightInput::Cancel);
+            }
             ControlAction::CancelCast => {
                 self.session.input.send_modify(|input| {
                     input.cancels = input.cancels.wrapping_add(1);
@@ -1413,6 +1419,8 @@ impl App {
             }
             ControlAction::TogglePanel(panel) => self.panels.ui.toggle(panel),
             ControlAction::OpenChat => self.panels.ui.open_chat(),
+            ControlAction::DirectedStrike | ControlAction::Guard | ControlAction::Minions(_)
+                if self.fighting() => {}
             ControlAction::DirectedStrike => self.begin_strike(),
             ControlAction::Guard => {
                 // The raised shield takes the mouse (5.2.37) and supersedes an unanswered
@@ -1854,17 +1862,11 @@ impl App {
             .and_then(|point| project(presentation.rendered(point)));
         // An open radial wheel (#653): each sector's label, north first and clockwise, and the
         // sector the mouse points at.
-        let class = presentation
-            .latest()
-            .and_then(|latest| latest.viewer.class)
-            .map(|choice| choice.class);
-        let wheel = self.control.mouse.wheel().map(|wheel| {
-            let labels: Vec<Option<String>> = wheel
-                .sectors()
-                .iter()
-                .map(|sector| sector.map(|action| action.label(class)))
-                .collect();
-            (labels, self.control.mouse.wheel_sector())
+        let wheel = self.control.mouse.wheel().and_then(|wheel| {
+            Some((
+                wheel.labels(presentation.latest()?),
+                self.control.mouse.wheel_sector(),
+            ))
         });
         let mut raw = egui.state.take_egui_input(window);
         raw.events.append(&mut self.panels.pad_ui);

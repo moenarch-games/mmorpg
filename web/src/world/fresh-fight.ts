@@ -263,6 +263,12 @@ export class FreshFight {
     }
   }
 
+  cancel(): void {
+    this.#buttons.delete(2);
+    this.#placing = null;
+    this.#send("cancel");
+  }
+
   /** Lets go of everything held without striking: focus or pointer lock was lost, or the fight ended. */
   #letGo(): void {
     const basic = this.#buttons.has(0);

@@ -152,12 +152,14 @@ export function createWorldInput(host: InputHost) {
         return;
       }
       case "combat.cancelCast":
+        if (worldView.freshFight) { host.fight()?.cancel(); return; }
         worldView.queueIntent(cancelCast);
         return;
       case "minions.attack":
       case "minions.defend":
       case "minions.follow":
       case "minions.retreat": {
+        if (worldView.freshFight) { return; }
         const order = action.slice("minions.".length) as MinionAction;
         worldView.queueIntent((projection) => minionCommand(order, projection));
         return;
@@ -278,7 +280,11 @@ export function createWorldInput(host: InputHost) {
   function runWheelAction(id: string): void {
     const worldView = host.view();
     if (!host.current() || !worldView) { return; }
-    if (id === "target.clear") {
+    if (id === "combat.swing" && worldView.freshFight) {
+      const fight = host.fight();
+      fight?.weapon(false, "press");
+      fight?.weapon(false, "release");
+    } else if (id === "target.clear") {
       worldView.queueIntent(() => ({ kind: "select-target", target: null }));
     } else if (id.startsWith("emote.")) {
       const emote = id.slice("emote.".length) as "wave" | "bow" | "cheer" | "laugh" | "point";

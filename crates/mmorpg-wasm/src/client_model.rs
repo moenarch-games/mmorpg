@@ -922,15 +922,13 @@ impl MouseOwners {
         choices: Vec<String>,
         snapshot: ProjectionArg,
     ) -> Result<bool, JsError> {
+        let snapshot = core_snapshot(&snapshot)?;
         let wheel = match kind.to_rust()? {
             WheelKindName::Fixed => {
                 let choices: Vec<&str> = choices.iter().map(String::as_str).collect();
-                pie_menu::Wheel::fixed(&choices)
+                pie_menu::Wheel::fixed_for(&choices, &snapshot)
             }
-            WheelKindName::Context => {
-                let snapshot = core_snapshot(&snapshot)?;
-                pie_menu::Wheel::context(&snapshot, &hosted_content())
-            }
+            WheelKindName::Context => pie_menu::Wheel::context(&snapshot, &hosted_content()),
         };
         Ok(self.owners.open_wheel(wheel))
     }
@@ -940,10 +938,7 @@ impl MouseOwners {
         let Some(wheel) = self.owners.wheel() else {
             return Ok(JsValue::NULL);
         };
-        let class = core_snapshot(&snapshot)?
-            .viewer
-            .class
-            .map(|choice| choice.class);
+        let snapshot = core_snapshot(&snapshot)?;
         let view = WheelView {
             kind: match wheel.kind {
                 pie_menu::WheelKind::Fixed => WheelKindName::Fixed,
@@ -952,10 +947,11 @@ impl MouseOwners {
             sectors: wheel
                 .sectors()
                 .iter()
-                .map(|sector| {
-                    sector.map(|action| WheelSector {
-                        id: action.id(),
-                        label: action.label(class),
+                .zip(wheel.labels(&snapshot))
+                .map(|(sector, label)| {
+                    Some(WheelSector {
+                        id: (*sector)?.id(),
+                        label: label?,
                     })
                 })
                 .collect(),

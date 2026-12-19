@@ -173,12 +173,51 @@ impl Wheel {
         }
     }
 
+    /// Keep a saved direction stable when its action is retired or unavailable.
+    #[must_use]
+    pub fn fixed_for(choices: &[&str], snapshot: &ZoneSnapshot) -> Self {
+        let mut wheel = Self::fixed(choices);
+        if let Some(view) = snapshot.fight_view() {
+            for sector in &mut wheel.sectors {
+                if matches!(
+                    sector,
+                    Some(WheelAction::TargetNext | WheelAction::Minions(_))
+                ) || matches!(sector, Some(WheelAction::Slot(n)) if usize::from(*n) > view.slots.len())
+                {
+                    *sector = None;
+                }
+            }
+        }
+        wheel
+    }
+
+    /// The bar owns the actual ability, including weapon overrides and openings.
+    pub fn labels(&self, snapshot: &ZoneSnapshot) -> Vec<Option<String>> {
+        let class = snapshot.viewer.class.map(|choice| choice.class);
+        let hud = snapshot
+            .viewer
+            .fight
+            .map(|_| crate::hud::CombatHud::from_projection(snapshot));
+        self.sectors()
+            .iter()
+            .map(|sector| {
+                let action = (*sector)?;
+                if let (WheelAction::Slot(n), Some(hud)) = (action, &hud) {
+                    let slot = hud.slots.get(usize::from(n).checked_sub(1)?)?;
+                    return Some(ability_by_id(AbilityId::new(slot.ability))?.name.into());
+                }
+                Some(action.label(class))
+            })
+            .collect()
+    }
+
     /// The context wheel: only actions the projection says are relevant now. The zone still
     /// decides whether each one succeeds; nothing here grants availability.
     ///
     /// - Dead: nothing; death ends any wheel (Atlas `5.2.i636-2`).
     /// - A selected NPC: talk, trade when content lists it as a vendor, clear target.
-    /// - A selected attackable unit: swing, the learned class abilities that reach a target, a
+    /// - A fighter gets the current slots and can clear a friendly selection.
+    /// - A selected attackable unit in an earlier ruleset: swing, the learned class abilities that reach a target, a
     ///   Necromancer's minion attack, next target, clear target.
     /// - Nothing selected: next target, use what is in reach, a Necromancer's minion follow, and
     ///   the wave and cheer emotes.
@@ -204,6 +243,16 @@ impl Wheel {
                 actions.push(WheelAction::Trade);
             }
             actions.push(WheelAction::ClearTarget);
+        } else if let Some(view) = snapshot.fight_view() {
+            actions.push(WheelAction::Swing);
+            actions.extend(
+                (1..=view.slots.len())
+                    .filter_map(|slot| u8::try_from(slot).ok().map(WheelAction::Slot)),
+            );
+            actions.extend([WheelAction::Roll, WheelAction::Interact]);
+            if selected.is_some() {
+                actions.push(WheelAction::ClearTarget);
+            }
         } else if attackable {
             actions.push(WheelAction::Swing);
             if let Some(class) = class {
@@ -479,6 +528,59 @@ mod tests {
                 ..EntityFlags::default()
             },
         }
+    }
+
+    #[test]
+    fn fighter_wheels_use_the_equipped_slots_without_target_or_companion_orders() {
+        let mut view = snapshot(1, 1);
+        view.viewer.class = Some(ClassChoice {
+            class: PlayerClass::Warden,
+            sex: mmorpg_core::Sex::Male,
+        });
+        view.viewer.fight = Some(mmorpg_core::FightBar {
+            weapon: Some(mmorpg_core::FightWeapon::named("sword").unwrap().index()),
+            shield: true,
+            chain: 0,
+            charge: 0,
+            opening: 0,
+            ring: None,
+        });
+        let wheel = Wheel::context(&view, &mmorpg_core::greyhaven_vale::content());
+        assert_eq!(
+            wheel.sectors(),
+            &[
+                Some(WheelAction::Swing),
+                Some(WheelAction::Slot(1)),
+                Some(WheelAction::Slot(2)),
+                Some(WheelAction::Slot(3)),
+                Some(WheelAction::Slot(4)),
+                Some(WheelAction::Roll),
+                Some(WheelAction::Interact)
+            ]
+        );
+        let fixed = Wheel::fixed_for(
+            &[
+                "target.next",
+                "ability.slot1",
+                "ability.slot15",
+                "minions.follow",
+                "ability.slot4",
+            ],
+            &view,
+        );
+        assert_eq!(
+            &fixed.sectors()[..5],
+            &[
+                None,
+                Some(WheelAction::Slot(1)),
+                None,
+                None,
+                Some(WheelAction::Slot(4))
+            ]
+        );
+        assert_eq!(fixed.labels(&view)[1].as_deref(), Some("Shield Bash"));
+        view.viewer.fight.as_mut().unwrap().opening = 20;
+        assert_eq!(fixed.labels(&view)[1].as_deref(), Some("Shield Slam"));
     }
 
     #[test]
