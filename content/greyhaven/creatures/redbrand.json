@@ -18,6 +18,7 @@
     {
       "id": 42,
       "name": "Roadside Raider",
+      "fight": "bandit",
       "behaviour": "neutral",
       "levels": [3, 3],
       "elite": false,
@@ -91,6 +92,7 @@
     {
       "id": 27,
       "name": "Redbrand Courier",
+      "fight": "bandit",
       "note": "The east gate's courier (#1019): a level 4 bandit's body; he stands only when unmasked.",
       "behaviour": "aggressive",
       "levels": [4, 4],
@@ -106,6 +108,7 @@
     {
       "id": 30,
       "name": "Redbrand Packbearer",
+      "fight": "bandit",
       "note": "The Downs supply patrol's packbearer (#1019): a level 4 bandit's body under a load, a little sturdier and slower to swing; he stands only while the patrol marches.",
       "behaviour": "aggressive",
       "levels": [4, 4],

@@ -1147,6 +1147,23 @@ fn watch_foe(fighter: &mut Fighter, ticks: u32) -> Vec<mmorpg_core::FoeSkeleton>
 }
 
 #[test]
+fn ordinary_humanoid_opponents_share_the_club_skeleton() {
+    for name in [
+        "Field Marauder",
+        "Grave Robber",
+        "Roadside Raider",
+        "Redbrand Courier",
+        "Redbrand Packbearer",
+    ] {
+        let mut warden = Fighter::new(fresh(name, 1, 600), WARDEN);
+        let seen = watch_foe(&mut warden, 1);
+        assert_eq!(seen.len(), 1, "{name}");
+        assert_eq!(seen[0].foe, "bandit", "{name}");
+        assert!(seen[0].weapon.is_some(), "{name}");
+    }
+}
+
+#[test]
 fn a_bandit_closes_in_and_its_club_lands_where_its_line_passes_without_the_earlier_attack() {
     let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 600), WARDEN);
     let seen = watch_foe(&mut warden, 600);
