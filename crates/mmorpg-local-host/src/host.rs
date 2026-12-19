@@ -295,7 +295,7 @@ impl LocalZoneHost {
             review: DepthsReview::default(),
             sparring_partner: None,
             sandbox: None,
-            fight: Fight::default(),
+            fight: Fight::training(),
             last_recording: None,
             world_seed,
         }
@@ -438,7 +438,7 @@ impl LocalZoneHost {
             review: DepthsReview::default(),
             sparring_partner: None,
             sandbox: None,
-            fight: Fight::default(),
+            fight: Fight::training(),
             last_recording: None,
             world_seed: 0,
         })

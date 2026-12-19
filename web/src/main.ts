@@ -1137,9 +1137,7 @@ function frame(now: number) {
         arm: (kit) => sandboxPanel.arm(kit),
       });
       freshFight.update(sandboxTimeline.playback ? null : activeWorld.source.sandbox?.() ?? null, projection);
-      // The first fight of a visit to the player's own sandbox plays by the fresh fighting rules (#1896).
-      sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog,
-        session.active?.kind !== "scenario");
+      sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog);
       sandboxTimeline.update(projection, activeWorld.source, wasm.sandboxZoneId());
       // The hitbox debug overlay (#1311) and the sandbox's stick figures (#1783): the local zone's own hit geometry.
       worldView.setHitMarks(sandboxPanel.hitMarks);

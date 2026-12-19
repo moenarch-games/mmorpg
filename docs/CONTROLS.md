@@ -4,9 +4,11 @@
 
 ## Fresh fighting controls (#1896)
 
-Canonical decisions: Atlas `5.2.i1896` to `5.2.i1896-12`. Status: the fighter on its one skeleton ([#1904](https://github.com/moenarch-games/mmorpg/issues/1904), after step 1 [#1897](https://github.com/moenarch-games/mmorpg/issues/1897)) is implemented in the browser's combat sandbox: nine fight weapons and the Warden's, Ranger's and Arcanist's class slots, checked by tests and a scripted run in a real browser, not yet playtested. **A character fights with the weapon it has equipped** ([#1908](https://github.com/moenarch-games/mmorpg/issues/1908), Atlas `5.2.i1908`): the weapon is no input. The sandbox panel's **Weapon** and **Shield** pickers, and its number keys, equip catalog items for the fight and start it again; hands that hold nothing with moves (empty, or a spear) cannot attack and say so. The page draws such a fighter only from the zone's skeleton (its capsules, the weapon on the line it strikes with, the path its cut swept), sends only the edges of the inputs below, and sends none of the earlier fighting commands. Enter the sandbox from the Outpost training yard: its first fight plays by the new rules, and the panel's **New fighting rules** box turns them off and on. The tables are data, [content/fight](../content/fight/README.md). Not yet: the other four classes' kits (their weapons' moves work), block, the selected-ally override and sticky ally aim, the native client, touch and gamepad, and the keys' rebinding (the sandbox uses the defaults below).
+The browser training yard opens the combat sandbox with all seven class kits and the sampled sword and wolf animations. Use the **Weapon** and **Shield** pickers or number keys to equip items and restart. An empty main hand gives you fists without class slots. A held item without moves, such as a spear, cannot attack. See the [move tables](../content/fight/README.md) and Atlas 5.2.i1896.
 
-The shoulder camera and its centred reticle stay as they are. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
+Friendly spells prefer a valid selected ally, then an ally near the reticle, then the caster. Necromancer and Druid companions attack the last creature you hit and return to defending you when it dies or escapes. The native client and Greyhaven still run the earlier combat rules. Sandbox controls currently use the keyboard and mouse defaults below.
+
+Nearby hostiles show health bars overhead. In the sandbox, the Selected nameplate setting temporarily uses Relevant. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
 
 | Input (default, rebindable) | Action |
 | --- | --- |

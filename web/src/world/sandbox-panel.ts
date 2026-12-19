@@ -87,15 +87,10 @@ export class SandboxPanel {
   readonly #status = node("p", { className: "sandbox-status" });
   readonly #sticks = node("input", { type: "checkbox", checked: true });
   readonly #hits = node("input", { type: "checkbox", checked: true });
-  /** Whether the fight plays by the fresh fighting rules (#1896). */
-  readonly #fresh = node("input", { type: "checkbox" });
-  /** The fresh rules are offered on once per visit, so the first fight is the new one. */
-  #freshOffered = false;
   /**
    * The items the viewer's fighter fights with under the fresh rules (#1908): a catalog weapon that has fight moves, and
    * a shield or none beside it. Picking one sets the fight, which starts it again with the item equipped.
    */
-  readonly #authored = node("input", { type: "checkbox", name: "authored" });
   readonly #weapon = node("select", { name: "weapon", disabled: true });
   readonly #shield = node("select", { name: "shield", disabled: true });
   readonly #template = node("select", { name: "template" });
@@ -158,24 +153,17 @@ export class SandboxPanel {
         "Grey boxes are only the bounds of the items the full model carries, where it carries them: not hit geometry. ",
         "Under the new rules the same joints drive the dressed character and the stick figure. The weapon follows its strike line."),
       label("Hit marks", this.#hits),
-      label("New fighting rules", this.#fresh),
-      label("Original sword and wolf animations", this.#authored),
       // A fighter fights with what it has equipped (#1908): the picker equips catalog items for the fight.
       label("Weapon", this.#weapon),
       label("Shield", this.#shield),
       // Two bots to watch (#1906): a bot plays the viewer's fighter against a sparring partner or the creatures.
       label("A bot plays my fighter", this.#bot),
       label("Its skill", this.#botSkill),
-      // The fresh rules' controls (#1896, #1904): what the keys do while the box is ticked.
       node("p", { className: "sandbox-legend" },
-        "New rules: left mouse is the weapon's chain (hold to keep chaining), right mouse charges, Shift rolls, Space jumps ",
-        "and R F E Q are the class abilities. You fight with the items you have equipped: the pickers above, or 1–9 and 0, ",
-        "equip a weapon and start the fight again; hands without a weapon that has moves cannot attack. Nothing is ",
-        "selected; hold a placed ability's key to show its ring, release to cast, right mouse calls it off. Warden, Ranger ",
-        "and Arcanist have kits so far."));
-    this.#authored.addEventListener("change", () => this.#act(() =>
-      this.#setFight({ ...this.#requireHost().state().fight, authored: this.#authored.checked })));
-    this.#fresh.addEventListener("change", () => this.#act(() => this.#setFight({ ...this.#requireHost().state().fight, fresh: this.#fresh.checked })));
+        "Hold left mouse to chain attacks or right mouse to charge. Shift rolls and Space jumps. ",
+        "Use R, F, E and Q for class abilities. Hold a ground ability to aim, release to cast or right-click to cancel. ",
+        "Choose equipment above or press 1–9 or 0 to switch kits. Empty hands use fists. ",
+        "Companions attack the last creature you hit and defend you when it falls or escapes."));
     const setBot = () => this.#act(() => {
       const { bot: _, ...fight } = this.#requireHost().state().fight;
       this.#setFight(this.#bot.checked ? { ...fight, bot: this.#botSkill.value || DEFAULT_SKILL } : fight);
@@ -232,16 +220,12 @@ export class SandboxPanel {
     return !this.#root.hidden && this.#sticks.checked;
   }
 
-  /**
-   * Shows the panel while `projection` stands in a page-hosted sandbox (`sandboxZone`), else hides it. With `offerFresh`
-   * (the player's own world, not a review scenario) the first fight of a visit plays by the fresh fighting rules (#1896).
-   */
-  update(projection: ProjectionView | null, host: SandboxHost | null, sandboxZone: number, catalog: ContentCatalog | null, offerFresh = false): void {
+  update(projection: ProjectionView | null, host: SandboxHost | null, sandboxZone: number, catalog: ContentCatalog | null): void {
     const shown = projection !== null && host !== null && projection.zoneId === sandboxZone;
+    const entering = shown && this.#root.hidden;
     this.#root.hidden = !shown;
     this.#host = shown ? host : null;
     if (!shown) {
-      this.#freshOffered = false;
       return;
     }
     if (catalog && catalog !== this.#catalog) {
@@ -253,19 +237,8 @@ export class SandboxPanel {
       this.#partnerOffHand.replaceChildren(node("option", { value: "" }, "gear's own"), node("option", { value: "0" }, "nothing"), ...held("offHand"));
     }
     this.#fillTemplates(this.templates);
-    let state = host.state();
-    // The first fight of a visit plays by the fresh rules; the box turns them off.
-    if (!this.#freshOffered) {
-      this.#freshOffered = true;
-      this.#sticks.checked = !offerFresh && !state.fight.fresh;
-      if (offerFresh && !state.fight.fresh) {
-        host.setFight({ ...state.fight, fresh: true });
-        state = host.state();
-      }
-    }
-    this.#fresh.checked = state.fight.fresh === true;
-    this.#authored.disabled = !this.#fresh.checked;
-    this.#authored.checked = state.fight.authored === true;
+    const state = host.state();
+    if (entering) { this.#sticks.checked = !state.fight.fresh; }
     this.#showWeapon(state.fight);
     this.#showBots(state.fight);
     const key = JSON.stringify(state.fight);

@@ -10,6 +10,24 @@ import { fightToSet, withHand, withKit } from "../src/world/sandbox-panel";
 const boar = (count: number) => ({ template: 7, level: 3, count, distance: 800, bearing: -20 });
 
 describe("combat sandbox fights (#1783)", () => {
+  test("the new class scenarios start with their own four slots and sampled foes", () => {
+    for (const [name, first] of Object.entries({
+      cleric: "Smite", druid: "Wrath", necromancer: "Shadow Bolt", rogue: "Gouge",
+    })) {
+      const zone = wasm.LocalZone.forScenario(`fresh-${name}`, 0n);
+      try {
+        zone.tick();
+        const host = sandboxHost(zone)!;
+        const slots = host.fightView(zone.scenarioPlayer!)!.slots;
+        expect(slots).toHaveLength(4);
+        expect(slots[0]!.name).toBe(first);
+        expect(zone.fightSkeletons()!.foes.some(foe => foe.foe === "wolf" && foe.pose)).toBe(true);
+      } finally {
+        zone.free();
+      }
+    }
+  }, 60_000);
+
   test("groups are added up to the creature cap and removed by index", () => {
     const empty: SandboxFight = { opponents: [], partner: null };
     const one = withOpponent(empty, boar(3));

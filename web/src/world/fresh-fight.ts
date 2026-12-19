@@ -18,23 +18,25 @@ const AIM_CODE = { basic: 0, hold: 1, slot: 4 };
 
 type FightInput = Extract<WorldCommand, { kind: "fight" }>["input"];
 
-/**
- * Whether `command` is one of the earlier rules' fighting commands: a swing, a directed strike, the guard, an ability
- * used, released or called off, or a unit selected. A zone under the fresh rules refuses each of them, so in a fresh
- * fight the world view sends none (`WorldView`'s input stage, the one switch): whatever key, button, touch control or
- * panel asked for it. Clearing the selection stays allowed.
- */
-export function earlierFightCommand(command: WorldCommand): boolean {
+/** Selection is available for friendly players only. The zone validates it again. */
+function isAlly(projection: ProjectionView | null, id: number): boolean {
+  if (!projection) { return false; }
+  const index = projection.units.find("player", id);
+  return index >= 0 && !projection.units.has(index, "attackable") && !projection.units.has(index, "hostile");
+}
+
+export function earlierFightCommand(command: WorldCommand, projection: ProjectionView | null = null): boolean {
   switch (command.kind) {
     case "swing":
     case "directed-strike":
     case "guard":
     case "use-ability":
     case "release-ability":
+    case "command-minions":
     case "cancel-cast":
       return true;
     case "select-target":
-      return command.target !== null;
+      return command.target !== null && (command.target.kind !== "player" || !isAlly(projection, command.target.id));
     default:
       return false;
   }
@@ -144,7 +146,10 @@ export class FreshFight {
     const view = host && projection ? host.fightView(this.#player) : null;
     if (!view && this.#view) { this.#letGo(); }
     // Entering a fight that plays by the fresh rules lets go of an enemy selected before it.
-    if (view && !this.#view && projection?.viewer.target) { this.#deps.send({ kind: "select-target", target: null }); }
+    const target = projection?.viewer.target;
+    if (view && !this.#view && target && (target.kind !== "player" || !isAlly(projection, target.id))) {
+      this.#deps.send({ kind: "select-target", target: null });
+    }
     this.#view = view;
     this.#root.hidden = view === null;
     document.documentElement.toggleAttribute("data-fresh-fight", view !== null);
@@ -266,7 +271,7 @@ export class FreshFight {
     // An unsupported item has no moves. An empty main hand has the fist chain.
     const armed = view.weapon !== null;
     this.#note.textContent = !armed ? "You hold nothing you can fight with. Equip a weapon that has moves."
-      : view.slots.length === 0 ? "This class has no kit under the new rules yet: its weapon's moves work." : "";
+      : view.slots.length === 0 ? "Equip a supported weapon to use class abilities." : "";
     const name = armed ? this.#deps.weapons()[view.weapon!]?.name ?? "" : "";
     const keys = this.#deps.kits() > 0 ? " · 1–9, 0 equip a weapon" : "";
     this.#weapon.textContent = !armed ? `No fight weapon${keys}`

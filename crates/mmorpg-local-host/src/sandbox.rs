@@ -169,6 +169,16 @@ pub struct Fight {
 }
 
 impl Fight {
+    /// Start a playable session on the sampled motions. Recordings without the flags
+    /// retain the rule set and motion data that produced their original commands.
+    pub(crate) fn training() -> Self {
+        Self {
+            fresh: true,
+            authored: true,
+            ..Self::default()
+        }
+    }
+
     /// Parses and checks a fight: its opponents build a valid sandbox and its partner a valid
     /// character.
     pub fn parse(json: &str) -> Result<Self, String> {

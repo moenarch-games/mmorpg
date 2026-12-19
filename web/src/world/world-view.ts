@@ -1513,7 +1513,7 @@ export class WorldView {
     const fresh = this.freshFight;
     for (const { intent, onSent } of this.#intents.splice(0)) {
       const command = latest ? intent(latest) : null;
-      if (command && fresh && earlierFightCommand(command)) {
+      if (command && fresh && earlierFightCommand(command, latest)) {
         onSent?.(null);
       } else if (command) {
         // Send first: an optional call would skip evaluating its argument when there is no callback.
@@ -1711,7 +1711,7 @@ export class WorldView {
   }
 
   /** Keep each humanoid's identity and wardrobe. FreshFighters alone carries its items.
-   * A wolf uses its own bite clip on the zone's lunge clock. */
+   * Only fit a wolf to a sampled zone pose. Earlier recordings retain their capsule body. */
   #unitArt(imported: readonly ImportedRequest[]): readonly ImportedRequest[] {
     if (!this.#fightPlayers.size && !this.#fightFoes.size) return imported;
     const result: ImportedRequest[] = [];
@@ -1724,21 +1724,10 @@ export class WorldView {
         result.push(unit);
       } else if (!this.#stickFigures && unit.kind === "Ranger" && lines.length === 10) {
         result.push({ ...unit, ...(player?.turns ? { fightTurns: player.turns } : {}), fightLines: lines, loadout: null, channel: null, layers: [], placements: [], clip: "", time: 0 });
-      } else if (!this.#stickFigures && unit.kind === "Wolf" && foe?.foe === "wolf") {
-        if (foe?.pose) {
-          const { clip, time, feet, forward, height } = foe.pose;
-          result.push({ ...unit, wolfLines: lines, clip, time, feet, heightMetres: height, pitch: 0,
-            yaw: Math.atan2(forward[0], forward[1]), layers: [{ clip, time, weight: 1, mask: "all" }] });
-        } else if (foe?.alive && foe.lunge) {
-          // The wolf draws back through frame 5, lunges through 9 and settles by 21 (24 fps).
-          const [tick, wind, bite, end] = foe.lunge;
-          const frame = tick < wind ? 5 * tick / wind : tick < bite
-            ? 5 + 4 * (tick - wind) / (bite - wind) : 9 + 12 * (tick - bite) / (end - bite);
-          const clip = "Attack_A", time = frame / 24;
-          result.push({ ...unit, wolfLines: lines, clip, time, layers: [{ clip, time, weight: 1, mask: "all" }] });
-        } else {
-          result.push({ ...unit, wolfLines: lines });
-        }
+      } else if (!this.#stickFigures && unit.kind === "Wolf" && foe?.pose) {
+        const { clip, time, feet, forward, height } = foe.pose;
+        result.push({ ...unit, wolfLines: lines, clip, time, feet, heightMetres: height, pitch: 0,
+          yaw: Math.atan2(forward[0], forward[1]), layers: [{ clip, time, weight: 1, mask: "all" }] });
       }
     }
     return result;
@@ -2227,6 +2216,7 @@ export class WorldView {
     const health = combat?.[8] ?? -1;
     const provisional = target?.kind === "creature" && target.id === combat?.[6] && health >= 0
       ? { key: `creature:${target.id}`, health } : undefined;
+    this.#nameplates.setFreshFight(this.freshFight);
     this.#nameplates.setReducedMotion(!this.#animate);
     this.#nameplates.update(projection, this.#quests.markedNpcs(), frame.presented.units, project, view.eye, { width, height }, provisional);
   }
