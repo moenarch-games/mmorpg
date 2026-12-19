@@ -2050,14 +2050,15 @@ impl App {
             .map_or((false, false), |latest| {
                 (latest.viewer.cast.is_some(), latest.viewer.weapon_drawn)
             });
-        if self.control.controls.weapon_drawn() != drawn {
+        let fight = self.fighting();
+        // Beginning a move draws the weapon. Keep its hold through that projection.
+        if self.control.controls.weapon_drawn() != (drawn || fight) {
             self.retire_held_input();
         }
-        let fight = self.fighting();
         self.control.controls.set_fight(fight);
         self.control.world_controls.set_fight(fight);
-        self.control.controls.set_weapon_drawn(drawn);
-        self.control.pad.set_weapon_drawn(drawn || self.fighting());
+        self.control.controls.set_weapon_drawn(drawn || fight);
+        self.control.pad.set_weapon_drawn(drawn || fight);
         self.control.controls.set_casting(casting);
         self.control.pad.set_casting(casting);
         let latest = self.scene.presentation.latest();

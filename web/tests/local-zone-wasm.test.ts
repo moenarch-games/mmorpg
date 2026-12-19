@@ -452,8 +452,11 @@ describe("WASM local zone host", () => {
     expect(projection.viewer).toEqual({
       copper: 0, health: 50, maxHealth: 50, experience: 0, experienceToNextLevel: 100, level: 1, dead: false, inCombat: false, weaponDrawn: false, target: null,
       classChoice: { classId: "arcanist", sex: "female" }, resource: { kind: "mana", value: 110, max: 110 }, cast: null, globalCooldown: 0, globalCooldownTotal: 0, resetCooldown: 0, damage: { min: 3, max: 6 },
-      guard: { raised: null, protecting: false, broken: 0 }, stance: null, combo: null, breath: wireCatalog().breathMaxTicks, reckoning: 0, swordMastery: 0, swordPractice: 0, swordPracticeToNext: 30, spearMastery: 0, spearPractice: 0, spearPracticeToNext: 30, waystones: [], discoveries: [], rares: [], vendorLimits: [], training: null, claimedEncounter: null, fight: null,
+      guard: { raised: null, protecting: false, broken: 0 }, stance: null, combo: null, breath: wireCatalog().breathMaxTicks, reckoning: 0, swordMastery: 0, swordPractice: 0, swordPracticeToNext: 30, spearMastery: 0, spearPractice: 0, spearPracticeToNext: 30, waystones: [], discoveries: [], rares: [], vendorLimits: [], training: null, claimedEncounter: null,
+      fight: { weapon: wasm.fightWeapons().weapons.findIndex(w => w.name === "wand"), shield: false, chain: 0, charge: 0, opening: 0, ring: null },
     });
+    expect(JSON.parse(wasm.projectedFightView(projection)!).slots).toHaveLength(4);
+    expect(wasm.projectedFightSkeletons(projection)!.fighters[0]?.player).toBe(player);
     expect(() => zone.submit(player, 1, Uint8Array.of(1, 1, 0, 0, 0, 0))).toThrow();
     expect(zone.submit(player, 1, encodeCommand({ kind: "jump" }))).toBe(true);
     expect(zone.submit(player, 1, encodeCommand({ kind: "jump" }))).toBe(false);

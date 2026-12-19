@@ -88,9 +88,9 @@ remains for the Redbrand Depths boss outcome, nor any combat stream.
 The next tick requires a living sender, that exact unexpired corpse death,
 ownership by its tapper, inclusive 300-unit (3 m) Euclidean distance between
 authoritative centres in XYZ, and nonempty remaining rewards. Ownership does
-not depend on the client's selection. The corpse's projected lootable flag
-means owned rewards exist; range and player life are separate eligibility checks.
-The selected eligible corpse's complete sheet is repeated on every projection.
+not depend on the client's selection. Greyhaven projects the nearest eligible visible corpse by 3D distance and then ID.
+Its complete sheet repeats until the claim changes or leaves reach. After looting,
+an owned corpse in reach can still carry the lootable flag for skinning.
 
 Settlement stages the fixed bag and u32 copper balance, preflights any bag revision
 increment, then commits both credits and consumes remaining loot together. Full
@@ -124,14 +124,14 @@ compatibility and [SCENARIOS.md](SCENARIOS.md) for the scenario vocabulary.
 
 ## Browser projection state (#108)
 
-`LootState` copies only received copper and the complete optional selected-corpse
+`LootState` copies only received copper and the complete optional corpse
 sheet. Increasing ticks within the joined zone/content/viewer identity replace
 that state; absence clears loot, while a dropped publication recovers from the
 next complete sheet. Target/death changes clear old feedback. Reset invalidates
 queued actions even when a session-local ID is reused.
 
 `claimIntent()` queues one existing `Loot` command, then rechecks the freshest
-projection's identity, tick, living viewer, selected creature and death fence at
+projection's identity, tick, living viewer, claim creature and death fence at
 dispatch. It never changes rewards, copper or bags. Refused claims retain the
 received sheet; a later acknowledged projection restores the control even when
 cosmetic refusal feedback was lost. Bag recovery stays in the existing bag cache.
@@ -139,10 +139,8 @@ The DOM window and real Chromium interaction are delivered by the separate #109 
 
 ## Browser Loot window (#109)
 
-The Loot toolbar control opens an accessible pane and submits selection intent
-for the current owned corpse, or the nearest visible owned corpse with stable
-ID tie-breaking. Selection uses projected ownership flags; core decides visibility
-and claim reach. Within reach, the pane displays only the received copper and
+Use Interact or the Loot toolbar to open the pane. In Greyhaven this preserves
+the selected ally. The zone decides ownership, visibility and claim reach. Within reach, the pane displays only the received copper and
 optional named item/quantity, and Claim rewards queues the existing fenced intent.
 Repeated clicks while pending cannot produce another action. Full-bag and other
 refusals retain received rewards; specific corpse feedback takes precedence over

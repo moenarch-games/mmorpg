@@ -565,9 +565,8 @@ impl ZoneContent {
     }
 
     /// Plays this zone by the fresh fighting rules (#1896, Atlas 5.2.i1896): no enemy selection,
-    /// weapon moves, build and spend, the opening. The combat sandbox binds
-    /// [`crate::fight_rules`]; every other zone keeps the earlier rules until the one switch.
-    /// The revision records them.
+    /// weapon moves, build and spend, the opening. Greyhaven, its dungeon and training
+    /// use authored motions. The revision records the binding.
     #[must_use]
     pub fn with_fight_rules(mut self, rules: &'static crate::FightRules) -> Self {
         self.fight_rules = Some(rules);

@@ -6,8 +6,8 @@ use mmorpg_core::apprenticeship::{
     SOLDIERS_DISCIPLINE, YARD_MASTER,
 };
 use mmorpg_core::{
-    AbilityId, CanonicalZoneSnapshot, CharacterId, CreatureId, EntityRef, ErrorCode, FightAim,
-    FightInput, GREYHAVEN_ZONE, NpcId, QuestId, ZoneCommand, ZoneEvent, ZoneSimulation,
+    CanonicalZoneSnapshot, CharacterId, CreatureId, EntityRef, ErrorCode, FightAim, FightInput,
+    GREYHAVEN_ZONE, NpcId, QuestId, ZoneCommand, ZoneEvent, ZoneSimulation,
 };
 use std::sync::Arc;
 
@@ -36,15 +36,6 @@ impl Recruit {
                 .extend(previous.iter().copied().map(QuestId::new))
         });
         me
-    }
-
-    fn fighter(level: u8, previous: &[u32]) -> Self {
-        let content = mmorpg_core::greyhaven_vale::bind_fights(
-            mmorpg_core::greyhaven_vale::content().as_ref().clone(),
-            true,
-        )
-        .unwrap();
-        Self::with_content(level, previous, Arc::new(content))
     }
 
     fn press(&mut self, target: EntityRef, input: FightInput) {
@@ -94,16 +85,6 @@ impl Recruit {
         assert_ok(&self.send(ZoneCommand::QuestAction { npc }));
     }
 
-    fn cast(&mut self, id: AbilityId, target: CreatureId) -> Vec<ZoneEvent> {
-        let unit = EntityRef::Creature(target);
-        let facing = arena::aim_at(&self.zone, 1, unit).map(|p| p.0);
-        self.send(ZoneCommand::UseAbility {
-            ability: id.get(),
-            target: Some(unit),
-            facing,
-        })
-    }
-
     fn ticks(&mut self, count: u32) {
         for _ in 0..count {
             self.zone.advance_tick().unwrap();
@@ -144,7 +125,7 @@ fn refused(events: &[ZoneEvent], reason: ErrorCode) -> bool {
 }
 
 #[test]
-fn broken_patrol_requires_the_recruits_actual_rush_and_knockback() {
+fn broken_patrol_requires_the_recruits_charged_knockback() {
     let mut me = Recruit::new(3, &[SOLDIERS_DISCIPLINE.get(), SILENCE_THE_HORN.get()]);
     me.change(|s| {
         s.players[0]
@@ -152,26 +133,35 @@ fn broken_patrol_requires_the_recruits_actual_rush_and_knockback() {
             .taught
             .extend([ids::SHIELD_BASH, ids::HEROIC_STRIKE]);
     });
-    assert_eq!(me.zone.snapshot_for_player(1).unwrap().viewer.fight, None);
+    assert!(
+        me.zone
+            .snapshot_for_player(1)
+            .unwrap()
+            .viewer
+            .fight
+            .is_some()
+    );
     me.accept(BROKEN_PATROL.get());
     me.start(ROAD_GUARD);
-    // A walk into reach and a real point-blank Charge move the raider, without earning the rescue.
+    // A basic contact and a bash are not charged weapon hits.
     me.stand([RAID_AT[0] - 140, RAID_AT[1]]);
     let retry = me.zone.snapshot().unwrap();
-    assert_ok(&me.cast(ids::CHARGE, ROAD_RAIDER));
-    me.ticks(30);
+    let target = EntityRef::Creature(ROAD_RAIDER);
+    me.swing(ROAD_RAIDER);
+    me.ticks(60);
     assert_eq!(me.progress(BROKEN_PATROL.get())[0], 0);
-    // A Shield Bash uses the very same knockback distance. It cannot supply the Charge result.
     me.zone = ZoneSimulation::from_snapshot(retry.clone(), Arc::clone(me.zone.content())).unwrap();
     me.change(|s| s.players[0].combat.abilities.resource = 50);
-    assert_ok(&me.cast(ids::SHIELD_BASH, ROAD_RAIDER));
-    me.ticks(30);
+    me.press(target, FightInput::Ability(0));
+    me.ticks(60);
     assert_eq!(me.progress(BROKEN_PATROL.get())[0], 0);
     me.zone = ZoneSimulation::from_snapshot(retry, Arc::clone(me.zone.content())).unwrap();
-    me.stand([RAID_AT[0] - 950, RAID_AT[1]]);
-    assert_ok(&me.cast(ids::CHARGE, ROAD_RAIDER));
+    me.press(target, FightInput::Hold);
+    let full = me.zone.fight_view(1).unwrap().tiers.last().unwrap().0;
+    me.ticks(u32::from(full));
+    me.press(target, FightInput::Release);
     assert_eq!(me.progress(BROKEN_PATROL.get())[0], 0);
-    // Restore in mid-rush, then drive the physical impact to completion.
+    // Restore in mid-strike, then drive the physical impact to completion.
     me.ticks(10);
     me.change(|_| {});
     me.ticks(72);
@@ -218,13 +208,13 @@ fn broken_patrol_requires_the_recruits_actual_rush_and_knockback() {
             .unwrap()
             .viewer
             .fight
-            .is_none()
+            .is_some()
     );
 }
 
 #[test]
 fn the_charged_sword_moves_the_raider_clear_of_the_guard() {
-    let mut me = Recruit::fighter(3, &[SOLDIERS_DISCIPLINE.get(), SILENCE_THE_HORN.get()]);
+    let mut me = Recruit::new(3, &[SOLDIERS_DISCIPLINE.get(), SILENCE_THE_HORN.get()]);
     me.accept(BROKEN_PATROL.get());
     me.start(ROAD_GUARD);
     me.stand([RAID_AT[0] - 140, RAID_AT[1]]);
@@ -241,7 +231,7 @@ fn the_charged_sword_moves_the_raider_clear_of_the_guard() {
 #[test]
 fn courtyard_drills_accept_weapon_contacts_and_the_four_slot_strike() {
     use mmorpg_core::apprenticeship::SPARRING_PARTNER;
-    let mut me = Recruit::fighter(1, &[]);
+    let mut me = Recruit::new(1, &[]);
     let quest = SOLDIERS_DISCIPLINE.get();
     me.accept(quest);
     me.start(YARD_MASTER);
@@ -271,27 +261,27 @@ fn courtyard_rage_and_strike_earn_pay_without_granting_a_technique() {
     me.start(YARD_MASTER);
     me.stand([-530, 1040]);
     let target = EntityRef::Creature(SPARRING_PARTNER);
-    assert_eq!(me.zone.snapshot_for_player(1).unwrap().viewer.fight, None);
-    for _ in 0..10 {
-        let facing = arena::aim_at(&me.zone, 1, target).unwrap().0;
-        assert_ok(&me.send(ZoneCommand::Swing { facing, aim: None }));
-        me.ticks(75);
-        if me
-            .zone
+    assert!(
+        me.zone
             .snapshot_for_player(1)
             .unwrap()
             .viewer
-            .resource
-            .unwrap()
-            .value
-            >= 15
-            && me.progress(SOLDIERS_DISCIPLINE.get())[0] == 1
-        {
+            .fight
+            .is_some()
+    );
+    me.press(target, FightInput::Basic);
+    for _ in 0..180 {
+        me.ticks(1);
+        let view = me.zone.fight_view(1).unwrap();
+        if view.bar[0] >= view.slots[1].cost && me.progress(SOLDIERS_DISCIPLINE.get())[0] == 1 {
             break;
         }
     }
+    me.press(target, FightInput::BasicUp);
     assert_eq!(me.progress(SOLDIERS_DISCIPLINE.get()), [1, 0, 0]);
-    assert_ok(&me.cast(ids::HEROIC_STRIKE, SPARRING_PARTNER));
+    me.ticks(60);
+    me.press(target, FightInput::Ability(1));
+    me.ticks(50);
     assert_eq!(me.progress(SOLDIERS_DISCIPLINE.get()), [1, 1, 0]);
     assert!(!me.record().quests.taught.contains(&ids::HEROIC_STRIKE));
     // The lesson is over: the partner stands down instead of following the recruit to the
@@ -325,8 +315,8 @@ impl Recruit {
 
     fn swing(&mut self, id: CreatureId) {
         let target = EntityRef::Creature(id);
-        let facing = arena::aim_at(&self.zone, 1, target).unwrap().0;
-        assert_ok(&self.send(ZoneCommand::Swing { facing, aim: None }));
+        self.press(target, FightInput::Basic);
+        self.press(target, FightInput::BasicUp);
     }
 
     /// The sparring partner has let the recruit go, is back at its post, and the recruit is
@@ -388,7 +378,14 @@ fn the_scouts_horn_can_be_interrupted_after_an_abandoned_lesson() {
     me.accept(id);
     me.start(NpcId::new(9));
     assert_ok(&me.send(ZoneCommand::AbandonQuest { quest: id }));
-    assert_eq!(me.zone.snapshot_for_player(1).unwrap().viewer.fight, None);
+    assert!(
+        me.zone
+            .snapshot_for_player(1)
+            .unwrap()
+            .viewer
+            .fight
+            .is_some()
+    );
     me.accept(id);
     me.start(NpcId::new(9));
     me.stand([3_550, 2_500]);
@@ -402,12 +399,18 @@ fn the_scouts_horn_can_be_interrupted_after_an_abandoned_lesson() {
     // Sitting out an uninterrupted call is ordinary combat. The provoking blow lands before
     // the call begins.
     me.swing(SCOUT);
-    me.ticks(250);
+    for _ in 0..500 {
+        if !me.creature(REINFORCEMENT).threat.is_empty() {
+            break;
+        }
+        me.ticks(1);
+    }
+    assert!(!me.creature(REINFORCEMENT).threat.is_empty());
     assert_eq!(me.progress(id), [0; 3]);
     me.start(NpcId::new(9));
     me.stand([3_550, 2_500]);
     me.swing(SCOUT);
-    for _ in 0..90 {
+    for _ in 0..180 {
         if me.creature(SCOUT).abilities.cast.is_some() {
             break;
         }
@@ -417,7 +420,8 @@ fn the_scouts_horn_can_be_interrupted_after_an_abandoned_lesson() {
         me.creature(SCOUT).abilities.cast.unwrap().ability,
         ids::SIGNAL_HORN
     );
-    assert_ok(&me.cast(ids::SHIELD_BASH, SCOUT));
+    me.press(EntityRef::Creature(SCOUT), FightInput::Ability(0));
+    me.ticks(60);
     assert_eq!(me.progress(id), [1, 0, 0]);
     assert!(me.creature(REINFORCEMENT).threat.is_empty());
 }
@@ -449,27 +453,21 @@ fn the_farm_demands_real_damage_healing_and_a_two_raider_leap_landing() {
             .resource
             .unwrap()
             .value
-            >= 20
+            >= 50
             && me.progress(id)[0] == 1
         {
             break;
         }
     }
     assert_eq!(me.progress(id), [1, 0, 0]);
-    assert_ok(&me.send(ZoneCommand::UseAbility {
-        ability: ids::RALLYING_CRY.get(),
-        target: None,
-        facing: None,
-    }));
+    me.press(EntityRef::Creature(foe), FightInput::Ability(3));
     me.ticks(100);
     assert_eq!(me.progress(id), [1, 1, 0]);
     let at = mmorpg_core::physics::to_units(me.creature(foe).position);
     me.stand([at[0] - 780, at[2]]);
-    assert_ok(&me.send(ZoneCommand::UseAbility {
-        ability: ids::HEROIC_LEAP.get(),
-        target: None,
-        facing: Some(mmorpg_core::trig::facing::EAST),
-    }));
+    let target = EntityRef::Creature(foe);
+    me.press(target, FightInput::Place(2));
+    me.press(target, FightInput::Ability(2));
     assert_eq!(me.progress(id), [1, 1, 0]);
     me.ticks(165);
     assert_eq!(me.progress(id), [1, 1, 1]);
@@ -531,7 +529,8 @@ fn the_oath_starts_aldos_crossing_without_fenford_prerequisites_and_cleaves_its_
             break;
         }
     }
-    assert_ok(&me.cast(ids::CLEAVE, REED_BANDITS[0]));
+    me.swing(REED_BANDITS[0]);
+    me.ticks(60);
     assert_eq!(me.progress(id), [1, 0, 0]);
     let crossing = me.zone.content().crossing(CARTER_ALDO).unwrap().clone();
     for attack in 0..80 {
@@ -546,17 +545,9 @@ fn the_oath_starts_aldos_crossing_without_fenford_prerequisites_and_cleaves_its_
         {
             let at = mmorpg_core::physics::to_units(me.creature(foe).position);
             me.stand([at[0] - 120, at[2]]);
-            if me
-                .zone
-                .snapshot_for_player(1)
-                .unwrap()
-                .viewer
-                .resource
-                .unwrap()
-                .value
-                >= 15
-            {
-                me.cast(ids::HEROIC_STRIKE, foe);
+            let view = me.zone.fight_view(1).unwrap();
+            if view.bar[0] >= view.slots[1].cost {
+                me.press(EntityRef::Creature(foe), FightInput::Ability(1));
             }
             me.swing(foe);
         } else {

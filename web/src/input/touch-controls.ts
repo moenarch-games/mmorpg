@@ -264,6 +264,8 @@ export class TouchControls {
     if (context.interact !== null && this.#context.interact.textContent !== context.label) {
       this.#context.interact.textContent = context.label;
     }
+    this.#modifier.hidden = Boolean(fresh);
+    if (fresh) { this.#chord.reset(); }
     const page = this.#chord.page(now);
     const key = `${page}:${this.#options.facesKey()}`;
     if (key !== this.#shownKey) {
@@ -271,7 +273,7 @@ export class TouchControls {
       this.#showPage(page);
     }
     this.#mirrorSlots();
-    this.#faces.forEach((entry, index) => { entry.disabled = !context.weaponDrawn || this.#sources[index] === null; });
+    this.#faces.forEach((entry, index) => { entry.disabled = context.dead || (!fresh && !context.weaponDrawn) || this.#sources[index] === null; });
   }
 
   /** Shows the slots the next tap fires: the action bar's own icon, cooldown sweep and timer, and the slot number. */

@@ -909,9 +909,16 @@ impl ZoneSimulation {
 
     /// Step 6: swings in `EntityRef` order, players first.
     pub(crate) fn resolve_combat(&mut self, now: u64) -> Result<(), ZoneError> {
-        let players: Vec<_> = self.players.keys().copied().collect();
-        for player_id in players {
-            self.player_swing(player_id, now)?;
+        if self.content.fight_rules().is_some() {
+            // The fighter has already resolved its contacts. Only combat expiry is shared.
+            for player in self.players.values_mut() {
+                player.combat_timer = player.combat_timer.saturating_sub(1);
+            }
+        } else {
+            let players: Vec<_> = self.players.keys().copied().collect();
+            for player_id in players {
+                self.player_swing(player_id, now)?;
+            }
         }
         // Only creatures whose swing bit is set (#1086): a quiet one would change nothing.
         let mut after = None;

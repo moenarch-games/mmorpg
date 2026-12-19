@@ -2,9 +2,9 @@
 //!
 //! `sim-fight` holds one fighter's complete fight rules: its skeleton, its motions, what a press
 //! does and what its limb touches. It knows nothing of the game. This module plugs it into a zone
-//! whose content binds the rules ([`crate::ZoneContent::with_fight_rules`], the combat sandbox
-//! for now), and it is the only code that does. Every other zone refuses
-//! [`crate::ZoneCommand::Fight`] and keeps the earlier rules until the one switch.
+//! whose content binds the rules ([`crate::ZoneContent::with_fight_rules`]). Greyhaven, the
+//! Redbrand Depths and training share this adapter. Zones without a binding refuse
+//! [`crate::ZoneCommand::Fight`].
 //!
 //! **One owner per capability.** Under the fresh rules a player fighter gets
 //!

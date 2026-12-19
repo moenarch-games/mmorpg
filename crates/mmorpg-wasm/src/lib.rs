@@ -866,7 +866,7 @@ impl LocalZone {
     /// move begins, and there are no tiers or slots), `shield` whether a shield is carried
     /// beside it, `ring` the placed slot whose ring is held or null, and a tier of a weapon's
     /// own blow has a null `ability`. Undefined outside a fight that plays by them. The local
-    /// host reads it from the zone for now; it joins the player projection at the switch.
+    /// host can inspect it directly. Connected clients read the projected fight bar.
     #[wasm_bindgen(js_name = fightView)]
     pub fn fight_view(&self, player: u32) -> Option<String> {
         let view = self.host.zone().fight_view(player)?;

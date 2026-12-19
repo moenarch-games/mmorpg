@@ -83,7 +83,7 @@ export class LootPanel {
   reset(snapshot: ProjectionView | null = null): void {
     this.#state.reset(snapshot);
     this.#name = "Corpse loot";
-    this.#empty = snapshot.viewer.fight ? "Move within reach of a corpse with rewards." : "Select an owned corpse and move within reach.";
+    this.#empty = snapshot?.viewer.fight ? "Move within reach of a corpse with rewards." : "Select an owned corpse and move within reach.";
     this.#elements.panel.hidden = true;
     this.#elements.toggle.setAttribute("aria-expanded", "false");
     if (snapshot !== null) {

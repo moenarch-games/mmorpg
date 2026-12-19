@@ -1914,6 +1914,13 @@ mod tests {
             is_depths_zone(host.zone_id()),
             "the first tick in the strip enters a private run"
         );
+        assert!(host.zone().fight_view(player).is_some());
+        assert!(
+            host.zone()
+                .content()
+                .foe(redbrand_depths::THORN_TEMPLATE)
+                .is_some()
+        );
         let run = host.zone().depths_run().unwrap();
         assert_eq!(run.profile(), 1);
         let run_id = run.run_id;
@@ -2256,7 +2263,16 @@ mod tests {
             .admit(ReconnectToken([4; RECONNECT_TOKEN_BYTES]))
             .unwrap();
         let player = local.join().unwrap();
+        assert!(local.zone().fight_view(player).is_some());
         let commands = [
+            ZoneCommand::Fight {
+                input: mmorpg_core::FightInput::Basic,
+                aim: mmorpg_core::FightAim { yaw: 0, pitch: 0 },
+            },
+            ZoneCommand::Fight {
+                input: mmorpg_core::FightInput::BasicUp,
+                aim: mmorpg_core::FightAim { yaw: 0, pitch: 0 },
+            },
             ZoneCommand::Swing {
                 facing: 0,
                 aim: None,

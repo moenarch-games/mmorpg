@@ -284,7 +284,14 @@ export function createWorldInput(host: InputHost) {
       const emote = id.slice("emote.".length) as "wave" | "bow" | "cheer" | "laugh" | "point";
       worldView.queueIntent(() => ({ kind: "emote", emote }));
     } else if (id.startsWith("ability.slot")) {
-      worldView.interaction.useSlot(Number(id.slice("ability.slot".length)));
+      const slot = Number(id.slice("ability.slot".length));
+      if (worldView.freshFight) {
+        const fight = host.fight();
+        fight?.slot(slot - 1, "press");
+        fight?.slot(slot - 1, "release");
+      } else {
+        worldView.interaction.useSlot(slot);
+      }
     } else if ((GAME_ACTIONS as readonly string[]).includes(id)) {
       runAction(id as GameAction);
     }
@@ -310,7 +317,7 @@ export function createWorldInput(host: InputHost) {
     update(view: WorldView) {
       if (view.freshFight) { host.fight()?.setSlotKeys(fightKeys); }
       view.setInteractBindings(view.freshFight ? fightTalk : interactKeys.talk, interactKeys.sheathe);
-      if (lastWeaponDrawn !== null && lastWeaponDrawn !== view.weaponDrawn) {
+      if (!view.freshFight && lastWeaponDrawn !== null && lastWeaponDrawn !== view.weaponDrawn) {
         controls.retire("weaponModeChanged");
         touchControls.reset();
       }

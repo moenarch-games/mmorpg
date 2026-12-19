@@ -27,7 +27,7 @@
       "giver": "Sergeant Ada Greywatch",
       "ender": "Farmer Osric Mill",
       "prerequisite": "Silence the Horn",
-      "text": "Our wounded road guard is just east of the gate. Speak to him. Start at least eight metres west of the raider and face east along the road. Drive him more than three metres clear of the guard with a charge.",
+      "text": "Our wounded road guard is just east of the gate. Speak to him. Stand within sword reach west of the raider and face east along the road. Fully charge your weapon and release it to drive him more than three metres clear of the guard.",
       "objectives": [{"hook": "apprenticeship.break_patrol"}],
       "rewards": {"experience": 45, "copper": 30}
     },

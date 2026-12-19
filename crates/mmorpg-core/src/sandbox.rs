@@ -322,8 +322,7 @@ pub fn content_with_clips(
     .with_rng_seed(crate::greyhaven_vale::RNG_SEED)
     .with_player_combat(crate::PlayerCombatPolicy::FreeForAll)
     .with_sandbox()
-    // The same strikes, creature abilities and shields as Greyhaven's (#1783).
-    .with_timed_combat(crate::TimedCombat::ARENA)?
+    // The same creature abilities and shields as Greyhaven's (#1783).
     .with_creature_abilities(crate::greyhaven_vale::units::creature_abilities())?
     .with_shielded(crate::greyhaven_vale::units::greyhaven_shielded())?
     // Greyhaven's movement feel, so a roll passes through a charge as it does there (#1770).
@@ -336,7 +335,7 @@ pub fn content_with_clips(
     let content = if fresh {
         crate::greyhaven_vale::bind_fights(content, authored)?
     } else {
-        content
+        content.with_timed_combat(crate::TimedCombat::ARENA)?
     };
     Ok(Arc::new(content))
 }

@@ -65,8 +65,8 @@ function node<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, 
 }
 
 /**
- * The fresh fighting rules' controls and bar (#1896, #1897, #1904) while the viewer fights a sandbox fight that plays by
- * them. The page sends only edges and the zone's fighter decides what they do: left mouse down and up are the basic
+ * Controls and bar for the projected fighter (#1896, #1897, #1904).
+ * The page sends only edges and the zone's fighter decides what they do. Left mouse down and up are the basic
  * attack pressed and let go (held, the zone keeps chaining), right mouse down and up the charge held and released (a
  * press also calls a held ring off), Shift asks for a roll and Space, through the ordinary jump, for a jump. R, F, E, Q
  * are the four class slots: a placed slot's key holds its ring while down and casts on release, any other slot is used
@@ -215,7 +215,7 @@ export class FreshFight {
 
   #keyDown(event: KeyboardEvent): void {
     if (!this.#fighting() || this.#typing(event) || event.ctrlKey || event.altKey || event.metaKey) { return; }
-    const digit = this.#host ? KIT_KEY.exec(event.code)?.[1] : undefined;
+    const digit = this.#host && this.#projection?.zoneId === wasm.sandboxZoneId() ? KIT_KEY.exec(event.code)?.[1] : undefined;
     // 1–9 are the first nine kits, 0 the tenth.
     const kit = digit === undefined ? -1 : (Number(digit) + 9) % 10;
     if (!(kit >= 0 && kit < this.#deps.kits())) { return; }
@@ -287,7 +287,7 @@ export class FreshFight {
     this.#note.textContent = !armed ? "You hold nothing you can fight with. Equip a weapon that has moves."
       : view.slots.length === 0 ? "Equip a supported weapon to use class abilities." : "";
     const name = armed ? this.#deps.weapons()[view.weapon!]?.name ?? "" : "";
-    const keys = this.#deps.kits() > 0 ? " · 1–9, 0 equip a weapon" : "";
+    const keys = this.#host && this.#projection?.zoneId === wasm.sandboxZoneId() && this.#deps.kits() > 0 ? " · 1–9, 0 equip a weapon" : "";
     this.#weapon.textContent = !armed ? `No fight weapon${keys}`
       : name ? `${name.charAt(0).toUpperCase()}${name.slice(1)}${view.shield ? " and shield" : ""}${keys}` : "";
     this.#slots.forEach((element, index) => {
@@ -311,7 +311,7 @@ export class FreshFight {
       (this.#chargeBar.firstElementChild as HTMLElement).style.width = `${Math.min(100, (view.charge / full) * 100)}%`;
     }
     const engaged = this.#fighting() && document.pointerLockElement === this.#deps.canvas;
-    const aim = engaged ? this.#aim() : null;
+    const aim = engaged && this.#host ? this.#aim() : null;
     // What the zone holds decides what is previewed: its ring, its charge, else the basic attack.
     const code = view.ring !== null ? AIM_CODE.slot + view.ring : view.charge > 0 ? AIM_CODE.hold : AIM_CODE.basic;
     const preview = aim ? this.#host?.fightAim(this.#player, code, aim[0], aim[1]) ?? null : null;

@@ -1652,8 +1652,12 @@ export class WorldView {
     }
     const presented = units.frame(shown, projection, { seconds: this.#seconds, dt: deltaSeconds, reducedMotion: !animate, barYaw: this.#barYaw, look, standOnly: this.#gpuDrawn });
     frame.presented = presented;
-    const skeletons = source.fightSkeletons?.()
-      ?? (projection.viewer.fight ? wasm.projectedFightSkeletons(projection) : undefined);
+    // Only the isolated sandbox needs full sweep geometry for debugging and playback.
+    // Even a page-hosted world must stay within its viewer's interest set.
+    const sandbox = projection.zoneId === wasm.sandboxZoneId();
+    const skeletons = this.#gpuDrawn && !this.#combatGeometry ? undefined
+      : (sandbox ? source.fightSkeletons?.() : null)
+        ?? (projection.viewer.fight ? wasm.projectedFightSkeletons(projection) : undefined);
     const fighters = skeletons?.fighters ?? null;
     const foes = skeletons?.foes ?? null;
     if (this.#combatGeometry) this.#hitboxes.combat(fighters, foes);

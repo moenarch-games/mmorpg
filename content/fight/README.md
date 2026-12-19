@@ -1,8 +1,8 @@
 # Fresh fighting rules
 
 The tables of the fresh fighting rules (#1896, #1904, #1908, #1916, Atlas `5.2.i1896` to `5.2.i1896-12`,
-`5.2.i1908`, `5.2.i1916`). A zone plays by them only when its content binds them; for now that is a combat
-sandbox fight that names them. Every other zone keeps the earlier rules until the one switch.
+`5.2.i1908`, `5.2.i1916`). Greyhaven, the Redbrand Depths and training bind the authored rules at content construction.
+Add each new enemy to the roster or supply measured contact frames for its own rig.
 
 The `sim-fight` crate owns the files' shape and everything a fighter's body does with them
 (`crates/sim-fight/src/source.rs` reads them, `rules.rs` compiles them, `figure.rs` is the
@@ -157,7 +157,7 @@ steps, not voluntary movement. A hit after the bite interrupts the remaining rec
 The reference fight runs in the WebGL combat sandbox with the authored option
 enabled. It covers the grounded sword chain and the Timber Wolf. Other player
 moves, including unarmed attacks, and the bandit and brute still use the sandbox
-motions. Ordinary world combat and native rendering have not migrated.
+motions. The world uses the same motions on WebGL, WebGPU and native clients.
 
 1. Pick one encounter and one complete action. Record the current behaviour and
    identify the equipped item or creature attack that selects it. For example,

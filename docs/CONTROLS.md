@@ -1,14 +1,14 @@
 # Over-the-shoulder movement, focus and aiming
 
-> **Approved replacement (owner, 2026-12-12, [#1896](https://github.com/moenarch-games/mmorpg/issues/1896)).** The fighting system is being built fresh; see [Fresh fighting controls](#fresh-fighting-controls-1896). The new controls play in the combat sandbox first. The rest of this document describes what the world runs until the one switch of Atlas `5.2.i1896`.
+> **Approved replacement (owner, 2026-12-12, [#1896](https://github.com/moenarch-games/mmorpg/issues/1896)).** [Four-slot fighting](#fresh-fighting-controls-1896) applies in Greyhaven, the Redbrand Depths and training. Earlier combat controls below apply only to scenarios that still use those rules.
 
 ## Fresh fighting controls (#1896)
 
 The browser training yard opens the combat sandbox with all seven class kits and the sampled sword and wolf animations. Use the **Weapon** and **Shield** pickers or number keys to equip items and restart. An empty main hand gives you fists without class slots. Spears, mauls and greataxes have their own moves. A held item without moves cannot attack. See the [move tables](../content/fight/README.md) and Atlas 5.2.i1896.
 
-Friendly spells prefer a valid selected ally, then an ally near the reticle, then the caster. Necromancer and Druid companions attack the last creature you hit and return to defending you when it dies or escapes. Greyhaven still runs the earlier combat rules. Both clients use the four slots when the zone projects a fight bar. The keyboard and mouse defaults below are still fixed in the sandbox.
+Friendly spells prefer a valid selected ally, then an ally near the reticle, then the caster. Necromancer and Druid companions attack the last creature you hit and return to defending you when it dies or escapes. Both clients use the four slots when the zone projects a fight bar.
 
-Ranged attacks against players use exact aim. Each move gives mouse and gamepad the same aim assistance against creatures. Nearby hostiles show health bars overhead. Even with Selected nameplates, nearby hostiles keep their health bars. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
+Ranged attacks against players use exact aim. Each move gives mouse and gamepad the same aim assistance against creatures. Nearby hostiles show health bars overhead even with Selected nameplates. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
 
 | Default input | Action |
 | --- | --- |
