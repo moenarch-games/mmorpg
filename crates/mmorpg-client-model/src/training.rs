@@ -292,6 +292,7 @@ impl Practice {
         };
         let local = range.target().is_some() || !reserves_regular_combat(self.host_target);
         let consume = match command {
+            C::Fight { input, .. } => local && range.exercise_input(input),
             C::Training(_) => true,
             C::SelectTarget(Some(target)) if dummy_target(target) => true,
             C::SelectTarget(target) => {
@@ -361,23 +362,44 @@ mod tests {
         let mut snapshot = zone.snapshot_for_player(1).unwrap();
         practice.receive(&mut snapshot).unwrap();
         assert_eq!(snapshot.viewer.target, Some(guard));
-        assert!(
-            practice
-                .consume(ZoneCommand::Swing {
-                    facing: 49_152,
-                    aim: Some(0),
-                })
-                .unwrap()
-        );
-
+        let aim = mmorpg_core::FightAim {
+            yaw: 49_152,
+            pitch: 0,
+        };
+        for command in aim.basic_attack() {
+            assert!(practice.consume(command).unwrap());
+        }
+        let slot = |index| ZoneCommand::Fight {
+            input: mmorpg_core::FightInput::Ability(index),
+            aim,
+        };
+        // Wrath is an exercise. Rejuvenation and Call Companion need the real world.
+        assert!(!practice.consume(slot(1)).unwrap());
+        assert!(!practice.consume(slot(3)).unwrap());
+        let mut posed = false;
         for _ in 0..40 {
             zone.advance_tick().unwrap();
             snapshot = zone.snapshot_for_player(1).unwrap();
             practice.receive(&mut snapshot).unwrap();
+            posed |= snapshot
+                .fight_poses
+                .iter()
+                .any(|pose| pose.player == 1 && !pose.at_rest);
+            assert_eq!(
+                zone.snapshot_for_player(1)
+                    .unwrap()
+                    .viewer
+                    .training
+                    .unwrap()
+                    .hits,
+                0
+            );
         }
+        assert!(posed);
         assert_eq!(snapshot.viewer.target, Some(guard));
         let training = snapshot.viewer.training.unwrap();
         assert!(training.total > 0);
+        assert!(practice.consume(slot(0)).unwrap());
     }
 
     #[test]

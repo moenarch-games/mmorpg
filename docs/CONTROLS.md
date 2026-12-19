@@ -4,6 +4,8 @@
 
 ## Fresh fighting controls (#1896)
 
+At Greyhaven’s practice dummies, aim directly and use ordinary weapon attacks or offensive slots. The private range shows your fighter’s pose, resource and cooldowns. Healing, summons and traversal still go to the host.
+
 The browser training yard opens the combat sandbox with all seven class kits and the sampled sword and wolf animations. Use the **Weapon** and **Shield** pickers or number keys to equip items and restart. An empty main hand gives you fists without class slots. Spears, mauls and greataxes have their own moves. A held item without moves cannot attack. See the [move tables](../content/fight/README.md) and Atlas 5.2.i1896.
 
 Friendly spells prefer a valid selected ally, then an ally near the reticle, then the caster. Necromancer and Druid companions attack the last creature you hit and return to defending you when it dies or escapes. Both clients use the four slots when the zone projects a fight bar.

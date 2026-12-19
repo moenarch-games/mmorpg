@@ -662,40 +662,43 @@ impl FightPose {
 
 impl ZoneSimulation {
     pub(crate) fn fight_poses(&self, entities: &[crate::EntitySnapshot]) -> Vec<FightPose> {
-        let Some(rules) = self.content.fight_rules() else {
+        if self.content.fight_rules().is_none() {
             return Vec::new();
-        };
+        }
         entities
             .iter()
-            .filter_map(|unit| {
-                let EntityRef::Player(id) = unit.entity() else {
-                    return None;
-                };
-                let player = self.players.get(&id)?;
-                let kit = &kit_of(rules, player).kit;
-                let fighter = &player.fight.fighter;
-                let motion = match fighter.clip_frame(kit) {
-                    Some(frame) => FightMotion::Frame(frame),
-                    None => {
-                        #[allow(clippy::cast_possible_truncation)]
-                        let angles = fighter
-                            .channels(kit, None)
-                            .map(|a| (a * 16.).round() as i16);
-                        FightMotion::Angles(angles)
-                    }
-                };
-                Some(FightPose {
-                    player: id,
-                    at_rest: at_rest(fighter),
-                    motion,
-                    hands: [
-                        crate::EquipmentSlot::MainHand,
-                        crate::EquipmentSlot::OffHand,
-                    ]
-                    .map(|slot| player.equipment.item(slot).map_or(0, crate::ItemId::get)),
-                })
+            .filter_map(|unit| match unit.entity() {
+                EntityRef::Player(id) => self.fight_pose(id),
+                _ => None,
             })
             .collect()
+    }
+
+    pub(crate) fn fight_pose(&self, id: PlayerId) -> Option<FightPose> {
+        let rules = self.content.fight_rules()?;
+        let player = self.players.get(&id)?;
+        let kit = &kit_of(rules, player).kit;
+        let fighter = &player.fight.fighter;
+        let motion = match fighter.clip_frame(kit) {
+            Some(frame) => FightMotion::Frame(frame),
+            None => {
+                #[allow(clippy::cast_possible_truncation)]
+                let angles = fighter
+                    .channels(kit, None)
+                    .map(|a| (a * 16.).round() as i16);
+                FightMotion::Angles(angles)
+            }
+        };
+        Some(FightPose {
+            player: id,
+            at_rest: at_rest(fighter),
+            motion,
+            hands: [
+                crate::EquipmentSlot::MainHand,
+                crate::EquipmentSlot::OffHand,
+            ]
+            .map(|slot| player.equipment.item(slot).map_or(0, crate::ItemId::get)),
+        })
     }
 }
 

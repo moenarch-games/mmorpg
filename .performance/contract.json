@@ -113,6 +113,7 @@
       "metrics": [
         { "name": "damage_buckets_read", "unit": "ticks", "signal": "operation-count", "budget": { "max": 300 } },
         { "name": "attack_rows_copied", "unit": "records", "signal": "operation-count", "budget": { "max": 8 } },
+        { "name": "fighter_ticks", "unit": "ticks", "signal": "operation-count", "budget": { "max": 8 }, "notes": "Only the private trainee steps, once per recovered tick." },
         { "name": "combat_ticks_advanced", "unit": "ticks", "signal": "operation-count", "budget": { "max": 8 } }
       ]
     },

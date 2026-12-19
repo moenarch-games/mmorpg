@@ -310,6 +310,7 @@ impl ZoneSimulation {
         p.global_cooldown_total = reserve.global_cooldown_total;
         p.cooldowns = reserve.cooldowns;
         p.swing_timer = reserve.swing_timer;
+        p.fight = Default::default();
         p.swing_queued = false;
         p.swing = None;
         p.melee = crate::MeleeState::default();
@@ -534,6 +535,7 @@ pub const MAX_RANGE_CATCH_UP_TICKS: u64 = 8;
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct RangeWork {
     pub combat_ticks_advanced: u64,
+    pub fighter_ticks: usize,
     pub damage_buckets_read: usize,
     pub attack_rows_copied: usize,
 }
@@ -647,6 +649,30 @@ impl Range {
         self.zone.players[&self.player].target
     }
 
+    /// Keep traversal, summons and friendly effects in the real world.
+    #[must_use]
+    pub fn exercise_input(&self, input: crate::FightInput) -> bool {
+        use crate::FightInput as I;
+        if self.zone.content.fight_rules().is_none() {
+            return false;
+        }
+        match input {
+            I::Basic | I::BasicUp | I::Hold | I::Release | I::Cancel => true,
+            I::Ability(index) | I::Place(index) => {
+                self.zone.fight_view(self.player).is_some_and(|view| {
+                    view.slots.get(usize::from(index)).is_some_and(|slot| {
+                        let ability = if view.opening > 0 {
+                            slot.empowered.unwrap_or(slot.ability)
+                        } else {
+                            slot.ability
+                        };
+                        exercise_ability(ability.get())
+                    })
+                })
+            }
+        }
+    }
+
     /// These commands can change the range. Every command beyond this allowlist remains
     /// a host command, and a range has no way to forward one or publish a canonical image.
     pub fn submit(&mut self, command: crate::ZoneCommand) -> Result<(), crate::ZoneError> {
@@ -654,6 +680,7 @@ impl Range {
         let yard = self.zone.content.training_yard();
         let dummy_target = |target| yard.is_some_and(|yard| yard.holds(target));
         let permitted = match command {
+            C::Fight { input, .. } => self.exercise_input(input),
             C::Training(_)
             | C::Swing { .. }
             | C::CancelCast
@@ -680,7 +707,7 @@ impl Range {
             self.zone.apply_command(self.player, sequence, command)?;
             if matches!(
                 command,
-                C::Swing { .. } | C::DirectedStrike { .. } | C::UseAbility { .. }
+                C::Fight { .. } | C::Swing { .. } | C::DirectedStrike { .. } | C::UseAbility { .. }
             ) {
                 self.zone
                     .start_training(self.player, self.zone.tick.saturating_add(1));
@@ -706,6 +733,7 @@ impl Range {
             .max(snapshot.tick.saturating_sub(MAX_RANGE_CATCH_UP_TICKS));
         let combat_ticks_advanced = snapshot.tick - self.zone.tick;
         let mut feedback = Vec::new();
+        let mut fighter_ticks = 0;
         while self.zone.tick < snapshot.tick {
             let zone = &mut self.zone;
             let now = zone.tick + 1;
@@ -714,14 +742,19 @@ impl Range {
                 .expect("range player")
                 .events
                 .clear();
+            zone.tick_work = Default::default();
             zone.consume_intents()?;
+            zone.advance_fight(now)?;
+            fighter_ticks += zone.tick_work.fight_fighters_ticked;
             zone.update_landings()?;
             if zone.content.fight_rules().is_some() {
                 zone.check_training_exit(self.player);
             }
             zone.advance_player_combat(now)?;
             zone.update_timers(now)?;
-            zone.advance_combos();
+            if zone.content.fight_rules().is_none() {
+                zone.advance_combos();
+            }
             zone.tick = now;
             feedback.extend_from_slice(&zone.players[&self.player].events);
         }
@@ -733,6 +766,7 @@ impl Range {
             self.overlay(snapshot, show_private_combat, feedback);
         Ok(RangeWork {
             combat_ticks_advanced,
+            fighter_ticks,
             damage_buckets_read,
             attack_rows_copied,
         })
@@ -758,7 +792,20 @@ impl Range {
             |session| session.journal.project(self.zone.tick),
         );
         let rows = view.log.len();
-        if show_private_combat {
+        if show_private_combat && p.training.is_some() {
+            if let Some(pose) = self.zone.fight_pose(self.player) {
+                snapshot.viewer.fight = self.zone.fight_bar(p);
+                if let Some(own) = snapshot
+                    .fight_poses
+                    .iter_mut()
+                    .find(|own| own.player == self.player)
+                {
+                    *own = pose;
+                }
+                if let Some(unit) = snapshot.entities.first_mut() {
+                    unit.facing = p.facing;
+                }
+            }
             view.strike = p.melee.pending.map(|pending| {
                 let profile = crate::melee::strike_profile_of(p, pending.family, pending.variant);
                 self.zone
