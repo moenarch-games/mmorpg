@@ -1195,11 +1195,11 @@ impl GameUi {
                                         );
                                         let name = definition.map_or("?", |ability| ability.name);
                                         let locked = !slot.learned;
-                                        let labels = hud::slot_labels(slot, frame.content);
-                                        let label = if labels.badge.is_empty() {
+                                        let badge = hud::slot_badge(slot);
+                                        let label = if badge.is_empty() {
                                             format!("{key}\n{name}")
                                         } else {
-                                            format!("{key}\n{name}\n{}", labels.badge)
+                                            format!("{key}\n{name}\n{}", badge)
                                         };
                                         let text = RichText::new(label).size(12.0);
                                         // A selection beyond reach reddens the label (#1647).
@@ -1284,16 +1284,10 @@ impl GameUi {
                                             tip.push_str(&line);
                                         }
                                         let availability =
-                                            hud::availability_line(slot, &labels, resource);
+                                            hud::availability_line(slot, resource);
                                         if let Some(line) = &availability {
                                             tip.push('\n');
                                             tip.push_str(line);
-                                        }
-                                        if let Some(lesson) = labels.lesson.filter(|lesson| {
-                                            !locked && availability.as_ref() != Some(lesson)
-                                        }) {
-                                            tip.push('\n');
-                                            tip.push_str(&lesson);
                                         }
                                         response
                                             .on_hover_text(tip.as_str())

@@ -161,8 +161,6 @@ pub struct SlotState {
     pub learned: bool,
     /// Level at which the class learns the ability.
     pub unlock_level: u8,
-    pub lesson: Option<u32>,
-    pub exercise: bool,
     /// The class resource is below the cost.
     pub resource_short: bool,
     /// The target is known and farther than the ability reaches.
@@ -172,11 +170,9 @@ pub struct SlotState {
     /// A stagger or a fall holds the viewer's actions (#1627): the slot cannot be used now.
     pub held: bool,
     pub cooldown: Option<SlotCooldown>,
-    /// The badge under the name: `Practice`, `Trainer`, `Lv 4` or empty once learned (#1231).
+    /// The badge under the name: `Lv 4` or empty once learned (#1231).
     pub badge: String,
-    /// The lesson that teaches a trainer's technique, or `null`.
-    pub lesson_note: Option<String>,
-    /// The tooltip's plain availability line (#1647): trainer or unlock guidance, `Ready in 3
+    /// The tooltip's plain availability line (#1647): unlock guidance, `Ready in 3
     /// seconds`, `Not enough Rage`, `Target out of range`; `null` while nothing holds it back.
     pub availability: Option<String>,
     /// A conditional combo of the ability holds on the current target (#1771): the slot glows.
@@ -186,25 +182,17 @@ pub struct SlotState {
 }
 
 impl SlotState {
-    fn of(
-        slot: &hud::SlotState,
-        content: &core::ZoneContent,
-        resource: Option<core::ResourceKind>,
-    ) -> Self {
-        let labels = hud::slot_labels(slot, content);
+    fn of(slot: &hud::SlotState, resource: Option<core::ResourceKind>) -> Self {
         Self {
-            availability: hud::availability_line(slot, &labels, resource),
+            availability: hud::availability_line(slot, resource),
             combo_ready: slot.combo_ready,
             combos: core::ability_by_id(core::AbilityId::new(slot.ability))
                 .map(hud::combo_lines)
                 .unwrap_or_default(),
-            badge: labels.badge,
-            lesson_note: labels.lesson,
+            badge: hud::slot_badge(slot),
             ability: slot.ability,
             learned: slot.learned,
             unlock_level: slot.unlock_level,
-            lesson: slot.lesson.map(core::QuestId::get),
-            exercise: slot.exercise,
             resource_short: slot.resource_short,
             out_of_range: slot.out_of_range,
             casting: slot.casting,
@@ -226,13 +214,12 @@ impl SlotState {
 #[wasm_bindgen(js_name = actionBar, unchecked_return_type = "SlotState[]")]
 pub fn action_bar(snapshot: ProjectionArg) -> Result<JsValue, JsError> {
     let snapshot = core_snapshot(&snapshot)?;
-    let content = hosted_content();
     let hud = hud::CombatHud::from_projection(&snapshot);
     let resource = hud.resource.map(|resource| resource.kind);
     let slots: Vec<SlotState> = hud
         .slots
         .iter()
-        .map(|slot| SlotState::of(slot, &content, resource))
+        .map(|slot| SlotState::of(slot, resource))
         .collect();
     to_js(&slots)
 }

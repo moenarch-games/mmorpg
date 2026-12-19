@@ -144,14 +144,6 @@ pub const TECHNIQUES: [(AbilityId, QuestId); 6] = [
 ];
 
 #[must_use]
-pub fn trainer(id: AbilityId) -> Option<(u8, QuestId)> {
-    TECHNIQUES
-        .iter()
-        .enumerate()
-        .find_map(|(index, &(ability, quest))| (ability == id).then_some((1 << index, quest)))
-}
-
-#[must_use]
 pub fn previously_taught(class: PlayerClass, level: u8) -> BTreeSet<AbilityId> {
     if class != PlayerClass::Warden {
         return BTreeSet::new();
