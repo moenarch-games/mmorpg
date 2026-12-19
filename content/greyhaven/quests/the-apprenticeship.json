@@ -18,7 +18,7 @@
       "giver": "Sergeant Ada Greywatch",
       "ender": "Sergeant Ada Greywatch",
       "prerequisite": "A Soldier's Discipline",
-      "text": "A Redbrand scout lurks outside the east gate. Speak to the east guard, draw your weapon and attack the scout. Save ten Rage to Shield Bash while his horn sounds. Stop the call before his partner comes.",
+      "text": "A Redbrand scout lurks outside the east gate. Speak to the east guard, draw your weapon and attack the scout. Save enough Rage for Shield Bash and use it while his horn sounds. Stop the call before his partner comes.",
       "objectives": [{"hook": "apprenticeship.silence_horn"}],
       "rewards": {"experience": 30, "copper": 20}
     },
@@ -27,7 +27,7 @@
       "giver": "Sergeant Ada Greywatch",
       "ender": "Farmer Osric Mill",
       "prerequisite": "Silence the Horn",
-      "text": "Our wounded road guard is just east of the gate. Speak to him. Stand at least eight metres west of the raider, face east along the road and Charge. Knock him more than three metres clear of the guard.",
+      "text": "Our wounded road guard is just east of the gate. Speak to him. Start at least eight metres west of the raider and face east along the road. Drive him more than three metres clear of the guard with a charge.",
       "objectives": [{"hook": "apprenticeship.break_patrol"}],
       "rewards": {"experience": 45, "copper": 30}
     },
@@ -49,7 +49,7 @@
       "giver": "Farmer Osric Mill",
       "ender": "Marshal Elden Greywatch",
       "prerequisite": "Stand Your Ground",
-      "text": "Carter Aldo is carrying wares across Fenford. Speak to him on the south bank to start his crossing. Draw the ambushers together, strike two with one Cleave and get his cargo across. Report to Marshal Elden as a defender.",
+      "text": "Carter Aldo is carrying wares across Fenford. Speak to him on the south bank to start his crossing. Draw the ambushers together, cleave through two with one swing and get his cargo across. Report to Marshal Elden as a defender.",
       "objectives": [
         {"hook": "apprenticeship.cleave"},
         {"crossing": {"npc": "Carter Aldo"}}

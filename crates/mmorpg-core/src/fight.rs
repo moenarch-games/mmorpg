@@ -1347,6 +1347,30 @@ impl ZoneSimulation {
         struck?;
         let landed =
             self.fight_health(target) < before.0 || self.training_hits(player_id) > before.1;
+        if landed {
+            use crate::apprenticeship::Drill;
+            if Drill::BuildRage.target(target) && !matches!(mv, MoveRef::Charged(_)) {
+                self.try_drill(player_id, Drill::BuildRage);
+            }
+            // Contacts can span ticks. The current cut already remembers distinct victims.
+            if Drill::Cleave.target(target)
+                && let Some(act) = self
+                    .players
+                    .get(&player_id)
+                    .and_then(|p| p.fight.fighter.act)
+                && Drill::Cleave
+                    .foes()
+                    .iter()
+                    .filter(|&&id| {
+                        act.struck[..usize::from(act.struck_count)]
+                            .contains(&unit_code(EntityRef::Creature(id)))
+                    })
+                    .nth(1)
+                    .is_some()
+            {
+                self.try_drill(player_id, Drill::Cleave);
+            }
+        }
         if !landed || !self.unit_alive_now(target) || self.is_prop(target) {
             return Ok(());
         }
@@ -1373,13 +1397,16 @@ impl ZoneSimulation {
                     let (x, z) = crate::trig::direction(facing);
                     away = [i64::from(x), i64::from(z)];
                 }
-                self.knock_back(
+                if self.knock_back(
                     target,
                     away,
                     i32::try_from(strike.throw_cm).unwrap_or(i32::MAX),
                     Some(player_id),
                     crate::HitReaction::Knockback,
-                );
+                ) && matches!(mv, MoveRef::Charged(_))
+                {
+                    self.patrol_push(target, player_id, [at[0], at[2]]);
+                }
             }
         }
         Ok(())

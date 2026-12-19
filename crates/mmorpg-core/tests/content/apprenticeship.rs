@@ -6,8 +6,8 @@ use mmorpg_core::apprenticeship::{
     SOLDIERS_DISCIPLINE, YARD_MASTER,
 };
 use mmorpg_core::{
-    AbilityId, CanonicalZoneSnapshot, CharacterId, CreatureId, EntityRef, ErrorCode,
-    GREYHAVEN_ZONE, NpcId, QuestId, ZoneCommand, ZoneEvent, ZoneSimulation,
+    AbilityId, CanonicalZoneSnapshot, CharacterId, CreatureId, EntityRef, ErrorCode, FightAim,
+    FightInput, GREYHAVEN_ZONE, NpcId, QuestId, ZoneCommand, ZoneEvent, ZoneSimulation,
 };
 use std::sync::Arc;
 
@@ -18,7 +18,10 @@ struct Recruit {
 
 impl Recruit {
     fn new(level: u8, previous: &[u32]) -> Self {
-        let content = mmorpg_core::greyhaven_vale::content();
+        Self::with_content(level, previous, mmorpg_core::greyhaven_vale::content())
+    }
+
+    fn with_content(level: u8, previous: &[u32], content: Arc<mmorpg_core::ZoneContent>) -> Self {
         let mut zone = ZoneSimulation::with_content(GREYHAVEN_ZONE, content).unwrap();
         zone.add_player(1).unwrap();
         let mut me = Self {
@@ -33,6 +36,23 @@ impl Recruit {
                 .extend(previous.iter().copied().map(QuestId::new))
         });
         me
+    }
+
+    fn fighter(level: u8, previous: &[u32]) -> Self {
+        let content = mmorpg_core::greyhaven_vale::bind_fights(
+            mmorpg_core::greyhaven_vale::content().as_ref().clone(),
+            true,
+        )
+        .unwrap();
+        Self::with_content(level, previous, Arc::new(content))
+    }
+
+    fn press(&mut self, target: EntityRef, input: FightInput) {
+        let yaw = arena::aim_at(&self.zone, 1, target).unwrap().0;
+        assert_ok(&self.send(ZoneCommand::Fight {
+            input,
+            aim: FightAim { yaw, pitch: 0 },
+        }));
     }
 
     fn change(&mut self, f: impl FnOnce(&mut CanonicalZoneSnapshot)) {
@@ -200,6 +220,47 @@ fn broken_patrol_requires_the_recruits_actual_rush_and_knockback() {
             .fight
             .is_none()
     );
+}
+
+#[test]
+fn the_charged_sword_moves_the_raider_clear_of_the_guard() {
+    let mut me = Recruit::fighter(3, &[SOLDIERS_DISCIPLINE.get(), SILENCE_THE_HORN.get()]);
+    me.accept(BROKEN_PATROL.get());
+    me.start(ROAD_GUARD);
+    me.stand([RAID_AT[0] - 140, RAID_AT[1]]);
+    let target = EntityRef::Creature(ROAD_RAIDER);
+    me.press(target, FightInput::Hold);
+    let full = me.zone.fight_view(1).unwrap().tiers.last().unwrap().0;
+    me.ticks(u32::from(full));
+    me.press(target, FightInput::Release);
+    assert_eq!(me.progress(BROKEN_PATROL.get())[0], 0);
+    me.ticks(60);
+    assert_eq!(me.progress(BROKEN_PATROL.get())[0], 1);
+}
+
+#[test]
+fn courtyard_drills_accept_weapon_contacts_and_the_four_slot_strike() {
+    use mmorpg_core::apprenticeship::SPARRING_PARTNER;
+    let mut me = Recruit::fighter(1, &[]);
+    let quest = SOLDIERS_DISCIPLINE.get();
+    me.accept(quest);
+    me.start(YARD_MASTER);
+    me.stand([-530, 1040]);
+    let target = EntityRef::Creature(SPARRING_PARTNER);
+    me.press(target, FightInput::Basic);
+    for _ in 0..180 {
+        me.ticks(1);
+        let view = me.zone.fight_view(1).unwrap();
+        if view.bar[0] >= view.slots[1].cost && me.progress(quest)[0] == 1 {
+            break;
+        }
+    }
+    me.press(target, FightInput::BasicUp);
+    assert_eq!(me.progress(quest), [1, 0, 0]);
+    me.ticks(60);
+    me.press(target, FightInput::Ability(1));
+    me.ticks(50);
+    assert_eq!(me.progress(quest), [1, 1, 0]);
 }
 
 #[test]

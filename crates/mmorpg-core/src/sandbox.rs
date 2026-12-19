@@ -334,14 +334,7 @@ pub fn content_with_clips(
     // Greyhaven travellers keep their quest logs here; the quests wait.
     .with_carried_quests(crate::greyhaven_vale::quests::quests());
     let content = if fresh {
-        // The demo's enemies fight on their skeletons (#1916).
-        content
-            .with_fight_rules(if authored {
-                crate::content::fight::authored_rules()
-            } else {
-                crate::fight_rules()
-            })
-            .with_foes(crate::greyhaven_vale::units::foes())?
+        crate::greyhaven_vale::bind_fights(content, authored)?
     } else {
         content
     };

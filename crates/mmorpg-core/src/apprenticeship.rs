@@ -73,26 +73,22 @@ impl Drill {
             Self::BuildRage => "Build Rage with an ordinary hit on the courtyard sparring partner",
             Self::HeroicStrike => "Land Heroic Strike on the courtyard sparring partner",
             Self::SilenceHorn => "Interrupt the east gate scout's Signal Horn with Shield Bash",
-            Self::BreakPatrol => {
-                "Charge east from at least 8 m and drive the raider beyond 3 m from the wounded guard"
-            }
+            Self::BreakPatrol => "Drive the raider beyond 3 m from the wounded guard with a charge",
             Self::TakeBlow => "Take a raider's blow at Millbrook Farm",
             Self::Rally => "Recover health with Rallying Cry in the farm fight",
             Self::Leap => "Land Heroic Leap among both farm raiders",
-            Self::Cleave => "Strike two of the carter's ambushers with one Cleave",
+            Self::Cleave => "Strike two of the carter's ambushers with one sweeping blow",
         }
     }
 
-    #[must_use]
-    pub const fn technique(self) -> Option<AbilityId> {
+    /// Keep the apprenticeship's level progression independent of the action bar.
+    const fn level(self) -> u8 {
         match self {
-            Self::BuildRage | Self::TakeBlow => None,
-            Self::HeroicStrike => Some(ids::HEROIC_STRIKE),
-            Self::SilenceHorn => Some(ids::SHIELD_BASH),
-            Self::BreakPatrol => Some(ids::CHARGE),
-            Self::Rally => Some(ids::RALLYING_CRY),
-            Self::Leap => Some(ids::HEROIC_LEAP),
-            Self::Cleave => Some(ids::CLEAVE),
+            Self::BuildRage | Self::HeroicStrike => 1,
+            Self::SilenceHorn => 2,
+            Self::BreakPatrol => 3,
+            Self::TakeBlow | Self::Rally | Self::Leap => 4,
+            Self::Cleave => 6,
         }
     }
 
@@ -117,7 +113,7 @@ impl Drill {
         }
     }
 
-    fn foes(self) -> &'static [CreatureId] {
+    pub(crate) fn foes(self) -> &'static [CreatureId] {
         match self {
             Self::BuildRage | Self::HeroicStrike => &[SPARRING_PARTNER],
             Self::SilenceHorn => &[SCOUT, REINFORCEMENT],
@@ -155,19 +151,13 @@ pub fn previously_taught(class: PlayerClass, level: u8) -> BTreeSet<AbilityId> {
 }
 
 impl crate::Quest {
-    pub fn techniques(&self) -> impl Iterator<Item = AbilityId> + '_ {
-        self.objectives
-            .iter()
-            .filter_map(|objective| match objective {
-                QuestObjective::Drill { drill } => drill.technique(),
-                _ => None,
-            })
-    }
-
     #[must_use]
     pub fn open_to(&self, class: Option<PlayerClass>, level: u8) -> bool {
-        self.techniques().all(|id| {
-            class.is_some_and(|class| crate::ability::learned(class, level, id).is_some())
+        self.objectives.iter().all(|objective| match objective {
+            QuestObjective::Drill { drill } => {
+                class == Some(PlayerClass::Warden) && level >= drill.level()
+            }
+            _ => true,
         })
     }
 }

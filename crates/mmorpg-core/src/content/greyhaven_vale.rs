@@ -2737,6 +2737,20 @@ fn content_with_spawns(
     ))
 }
 
+/// Bind the same fighter motions and foe catalogue in training and in a world.
+/// Recordings with procedural strikes keep their original motion source.
+///
+/// # Errors
+/// A creature template names an unknown foe.
+pub fn bind_fights(content: ZoneContent, authored: bool) -> Result<ZoneContent, crate::ZoneError> {
+    let rules = if authored {
+        crate::content::fight::authored_rules()
+    } else {
+        crate::fight_rules()
+    };
+    content.with_fight_rules(rules).with_foes(units::foes())
+}
+
 /// The complete hosted content: collision definition, areas, creatures,
 /// NPCs and graveyard, validated once and shared.
 #[must_use]

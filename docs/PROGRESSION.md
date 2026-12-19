@@ -140,6 +140,12 @@ The five Warden apprenticeship quests award 10, 20, 30, 40 and 50 copper respect
 alongside XP. Their drills still require the appropriate class and level. Existing
 characters keep their old training records. The four-slot kit is independent of them.
 
+The drills open to Wardens at levels 1, 2, 3, 4 and 6. With the four-slot rules
+bound, an ordinary weapon contact on the partner starts the first drill. A fully
+charged sword swing can clear the road raider. The zone checks actual displacement
+after physics, just as it does for Charge. At the crossing, a swing must hit two
+distinct ambushers during one cut, even if contact happens on different ticks.
+
 | Rule | Value |
 | --- | --- |
 | Landed basic sword strike | 1 practice |
