@@ -459,6 +459,9 @@ pub struct Foe {
     #[serde(default, rename = "note")]
     _note: IgnoredAny,
     pub body: FoeBody,
+    /// Optional motion up to contact for the host's interruptible special.
+    #[serde(default)]
+    pub special_motion: Option<String>,
     /// How near (centre to centre) it comes before it begins an attack.
     pub reach_cm: u32,
     /// How fast it closes in, and how fast it turns toward what it fights.

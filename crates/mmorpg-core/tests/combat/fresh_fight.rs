@@ -1186,6 +1186,48 @@ fn ordinary_humanoid_opponents_share_the_club_skeleton() {
 }
 
 #[test]
+fn special_windups_and_melee_share_one_body() {
+    for (opponent, key, distance) in [
+        ("Redbrand Crossbowman", "crossbow-bolt", 650),
+        ("Garrick Redbrand", "redbrand-whirl", 320),
+        ("Hill Ogre", "stomp", 300),
+        ("Redbrand Deserter", "overhead-smash", 160),
+    ] {
+        let mut fighter = Fighter::new(fresh(opponent, 1, distance), WARDEN);
+        let mut tells = Vec::new();
+        let released = |fighter: &Fighter| {
+            fighter.events.iter().any(|(_, event)| match *event {
+                ZoneEvent::AbilityUsed {
+                    source: ENEMY,
+                    ability,
+                    ..
+                } => name(ability) == key,
+                _ => false,
+            })
+        };
+        for _ in 0..600 {
+            fighter.tick();
+            let state = fighter.zone.snapshot().unwrap();
+            let enemy = &state.creatures[0];
+            assert!(enemy.attack.is_none());
+            if enemy.abilities.cast.is_some() {
+                assert!(state.foes.iter().all(|(_, state)| state.foe.act.is_none()));
+                tells.push(fighter.zone.foe_skeletons()[0].1.weapon.unwrap());
+            }
+            if released(&fighter) {
+                break;
+            }
+        }
+        assert!(
+            tells.windows(2).any(|lines| lines[0] != lines[1]),
+            "{opponent} wound up"
+        );
+        assert!(released(&fighter), "{opponent} used {key}");
+        assert!(!foe_hits(&fighter, ENEMY).1, "no instant melee");
+    }
+}
+
+#[test]
 fn a_bandit_closes_in_and_its_club_lands_where_its_line_passes_without_the_earlier_attack() {
     let mut warden = Fighter::new(fresh("Redbrand Bandit", 1, 600), WARDEN);
     let seen = watch_foe(&mut warden, 600);

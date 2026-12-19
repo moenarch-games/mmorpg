@@ -827,6 +827,15 @@
         { "at_ms": 300, "pose": { "twist": 0, "lean": 10, "spin": 360, "main_arm": [85, 70, 0, 0], "weapon": [0, 0], "main_leg": [10, 14, 30], "off_leg": [10, 14, 30] } }
       ]
     },
+    "foe-tend": {
+      "note": "The signal or bandage is held near the face and chest until the zone releases the effect.",
+      "ms": 1000,
+      "release_ms": 850,
+      "keys": [
+        { "at_ms": 300, "ease": "out", "pose": { "twist": -15, "lean": 8, "off_arm": [48, 25, 0, 130], "main_arm": [20, 30, 40, 35] } },
+        { "at_ms": 850, "pose": { "twist": -15, "lean": 5, "off_arm": [55, 25, 0, 135], "main_arm": [20, 30, 40, 35] } }
+      ]
+    },
     "foe-swing": {
       "note": "A humanoid foe's club swing (#1916, foes.json), in the stance `foe`: the approved demo's. The club comes round from over the shoulder across the body.",
       "ms": 1000,

@@ -4,6 +4,7 @@
     {
       "id": 41,
       "name": "Redbrand Horn Scout",
+      "fight": "bandit",
       "behaviour": "neutral",
       "levels": [2, 2],
       "elite": false,
@@ -48,6 +49,7 @@
     {
       "id": 7,
       "name": "Garrick Redbrand",
+      "fight": "captain",
       "behaviour": "aggressive",
       "levels": [5, 5],
       "elite": true,
@@ -62,6 +64,7 @@
     {
       "id": 8,
       "name": "Redbrand Crossbowman",
+      "fight": "marksman",
       "behaviour": "aggressive",
       "levels": [3, 5],
       "elite": false,
@@ -124,6 +127,7 @@
     {
       "id": 36,
       "name": "Redbrand Deserter",
+      "fight": "enforcer",
       "note": "Body: The Redbrand Deserter (#1388): a big man, between a bandit and Garrick.",
       "behaviour": "aggressive",
       "levels": [5, 5],

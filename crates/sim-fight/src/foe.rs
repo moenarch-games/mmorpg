@@ -143,6 +143,8 @@ pub struct FoeKind {
     pub windup_turn: f32,
     pub turn_stops: u16,
     pub attacks: Vec<Attack>,
+    /// Only the wind-up. The host resolves the spell, signal or area effect exactly once.
+    pub special: Option<Motion>,
 }
 
 impl FoeKind {
@@ -230,6 +232,21 @@ impl Foes {
                 },
                 source::FoeBody::Wolf {} => Build::Wolf,
             };
+            let special = foe
+                .special_motion
+                .as_deref()
+                .map(|name| {
+                    let motion = rules.motion(name).map_err(|e| format!("{what}: {e}"))?;
+                    if !matches!(build, Build::Humanoid { .. })
+                        || motion.strikes_from().unwrap_or(0) == 0
+                    {
+                        return Err(format!(
+                            "{what}: a special needs a humanoid motion with a wind-up"
+                        ));
+                    }
+                    Ok(motion.clone())
+                })
+                .transpose()?;
             let mut attacks = Vec::new();
             for attack in &foe.attacks {
                 let what = format!("{what} attack {}", attack.name);
@@ -293,6 +310,7 @@ impl Foes {
                 name.clone(),
                 FoeKind {
                     sampled_wolf: false,
+                    special,
                     name: name.clone(),
                     build,
                     reach: centimetres(foe.reach_cm),
@@ -686,6 +704,13 @@ impl Foe {
     /// the plain stance of a body without a skeleton.
     #[must_use]
     pub fn channels(&self, kind: &FoeKind, at: Option<f32>) -> Channels {
+        self.pose(kind, at, None)
+    }
+
+    /// The host owns the elapsed and total ticks of a special. Its motion cannot
+    /// start another cut and does not advance a second clock.
+    #[must_use]
+    pub fn pose(&self, kind: &FoeKind, at: Option<f32>, special: Option<(u16, u16)>) -> Channels {
         let Build::Humanoid { stance, .. } = &kind.build else {
             return STRAIGHT;
         };
@@ -705,7 +730,18 @@ impl Foe {
                     self.act.and_then(|act| act.from_pose).as_ref(),
                 )
             }
-            _ => *stance,
+            _ => match (&kind.special, special) {
+                (Some(motion), Some((elapsed, total)))
+                    if self.alive && !self.stunned && total > 0 =>
+                {
+                    let contact = motion.strikes_from().unwrap_or(0);
+                    motion.pose(
+                        stance,
+                        f32::from(contact) * f32::from(elapsed.min(total)) / f32::from(total),
+                    )
+                }
+                _ => *stance,
+            },
         };
         let body = Body {
             air: false,
@@ -731,9 +767,20 @@ impl Foe {
     /// The body as it stands now where `stand` puts it.
     #[must_use]
     pub fn figure(&self, kind: &FoeKind, stand: &Stand) -> FoeFigure {
+        self.figure_during(kind, stand, None)
+    }
+
+    /// The same body for contacts and for drawing during a host-timed special.
+    #[must_use]
+    pub fn figure_during(
+        &self,
+        kind: &FoeKind,
+        stand: &Stand,
+        special: Option<(u16, u16)>,
+    ) -> FoeFigure {
         match &kind.build {
             Build::Humanoid { gear, .. } => {
-                FoeFigure::Humanoid(figure::parts(&self.channels(kind, None), stand, gear))
+                FoeFigure::Humanoid(figure::parts(&self.pose(kind, None, special), stand, gear))
             }
             Build::Wolf => match self.wolf_pose(kind, stand) {
                 Some(pose) => FoeFigure::SampledWolf(pose.body(stand)),

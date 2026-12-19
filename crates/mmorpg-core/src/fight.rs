@@ -2887,7 +2887,11 @@ impl ZoneSimulation {
             .y as f32;
         let feet = [centre[0], centre[1] - half, centre[2]];
         let stand = sim_fight::Foe::stand(kind, in_metres(feet), heading(creature.facing));
-        Some(FightBody(creature.foe.foe.figure(kind, &stand)))
+        Some(FightBody(creature.foe.foe.figure_during(
+            kind,
+            &stand,
+            creature.special_progress(),
+        )))
     }
 
     /// How far (units) from its feet's axis a foe's body may reach (#1916): twice its height, a
@@ -2943,7 +2947,7 @@ impl ZoneSimulation {
                 }
                 crate::creature::Life::Despawned { .. } => continue,
             };
-            let figure = foe.figure(kind, &stand);
+            let figure = foe.figure_during(kind, &stand, creature.special_progress());
             let ring = foe.ring(kind).map(|ring| FoeRing {
                 centre: in_units(ring.centre),
                 radius: ring.radius * UNITS,
@@ -3169,7 +3173,9 @@ impl ZoneSimulation {
                 }
                 let motion = match &kind.build {
                     sim_fight::foe::Build::Humanoid { .. } => FoeMotion::Humanoid {
-                        angles: foe.channels(kind, None).map(|a| (a * 16.).round() as i16),
+                        angles: foe
+                            .pose(kind, None, creature.special_progress())
+                            .map(|a| (a * 16.).round() as i16),
                         ring: foe.ring(kind).map(|r| {
                             (
                                 in_units(r.centre).map(|v| v.round() as i32),

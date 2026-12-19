@@ -98,8 +98,8 @@ Since #1906 (Atlas 5.2.i1906) the balance lab's bots fight in the zone itself: o
 
 - A fresh fighter cannot disagree with itself: pose, hurt volumes, blade path and picture are one computation.
 - Until the world switch the repository holds both rule sets, separated per zone. They never meet inside one fighter.
-- The demo's enemies (bandit, brute, wolf) and the ordinary raiders and marauders fight on their skeletons in a fresh zone; the other creature families still fight by their own bodies and attacks there until #1896 step 4, and they meet a fresh fighter as plain capsules and lines.
-- The projection now carries public player poses and the private viewer bar. Foe poses and reticle previews still require the local host.
+- All humanoid melee attacks, the ogres and the Timber Wolf use foe bodies in zones that bind the new rules. A template can opt into a special wind-up. The zone owns its timing and existing spell, signal or area effect. A special and an ordinary motion cannot overlap. Other animals still use family-specific attack clocks and authored contact geometry.
+- The projection carries the private viewer bar, visible player and foe poses, and the heavy blow's warning circle. Camera obstruction queries, reticle previews and swept-line debugging still require the local host.
 - Shared services still carry rules written for the earlier combat. Those that would change a number for a fresh fighter were switched off under the fresh rules (movement stance, faith for damage dealt, rage for a hit taken, passive bar regeneration). Companions use the same landed-blow rule as other combatants. A foe with a skeleton no longer inherits the earlier template’s invisible shield against arrows and class strikes.
 
 ### Connected fight bars

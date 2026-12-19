@@ -1334,7 +1334,12 @@ impl ZoneSimulation {
             let Some(creature) = self.creatures.get_mut(&id) else {
                 return Err(ZoneError::new("snapshot foe names an absent creature"));
             };
-            if !named || !state.is_valid() || state.is_quiet() || creature.attack.is_some() {
+            if !named
+                || !state.is_valid()
+                || state.is_quiet()
+                || creature.attack.is_some()
+                || (state.foe.act.is_some() && creature.cast.is_some())
+            {
                 return Err(ZoneError::new("snapshot foe state is inconsistent"));
             }
             creature.foe = state;

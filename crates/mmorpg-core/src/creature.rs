@@ -111,6 +111,15 @@ pub(crate) struct CreatureState {
 }
 
 impl CreatureState {
+    /// Public wind-up clock for a creature special. The target and outcome stay in the zone.
+    pub(crate) fn special_progress(&self) -> Option<(u16, u16)> {
+        let special = self.cast?;
+        Some((
+            special.elapsed,
+            crate::ability_by_id(special.ability)?.cast.ticks(),
+        ))
+    }
+
     pub(crate) const fn is_alive(&self) -> bool {
         matches!(self.life, Life::Alive)
     }
