@@ -170,12 +170,13 @@ export class FreshFight {
     // The camera is a root object: its position is its world position.
     const eye = camera.position.clone();
     const direction = camera.getWorldDirection(eye.clone());
+    const toward = direction.multiplyScalar(10).add(eye);
     if (!this.#host) {
-      const aim = wasm.fightDirection(direction.x, direction.y, direction.z);
+      if (!this.#projection) { return null; }
+      const aim = wasm.projectedFightReticle(this.#projection, Float32Array.from(eye.toArray()), Float32Array.from(toward.toArray()));
       return aim ? [aim[0]!, aim[1]!] : null;
     }
-    const toward = direction.multiplyScalar(10).add(eye);
-    return this.#host?.fightReticle(this.#player, eye.toArray(), toward.toArray()) ?? null;
+    return this.#host.fightReticle(this.#player, eye.toArray(), toward.toArray()) ?? null;
   }
 
   #send(input: FightInput): void {

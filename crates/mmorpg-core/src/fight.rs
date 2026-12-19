@@ -409,6 +409,31 @@ impl FightBar {
 }
 
 impl crate::ZoneSnapshot {
+    /// Reproject a connected camera's centre line from the launch point (world units).
+    /// A visible body supplies depth only. Never pull the ray toward its centre.
+    /// The zone still resolves cover, contact and creature assistance on the command.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn fight_reticle(&self, eye: [f32; 3], toward: [f32; 3]) -> Option<FightAim> {
+        let bar = self.viewer.fight?;
+        let kit =
+            crate::fight_rules().kit(bar.arms()?, self.viewer.class.map(|choice| choice.class));
+        let mut from = self.entities.first()?.position.map(|n| n as f32);
+        from[1] += crate::projectile::LAUNCH_HEIGHT_UNITS;
+        reticle_aim(from, eye, toward, |start, direction| {
+            let mut depth = weapon_range(kit) as f32;
+            for entity in &self.entities {
+                if entity.flags.attackable
+                    && let Some(ahead) =
+                        ray_depth(start, direction, entity.position.map(|n| n as f32), depth)
+                {
+                    depth = ahead;
+                }
+            }
+            along(start, direction, depth)
+        })
+    }
+
     /// Rebuild the four slots from this viewer's projection without access to the zone.
     #[must_use]
     pub fn fight_view(&self) -> Option<FightView> {
@@ -686,6 +711,30 @@ struct Cast {
     ground: Option<[f32; 3]>,
     shots: u8,
     spread: i32,
+}
+
+fn ray_depth(from: [f32; 3], direction: [f32; 3], at: [f32; 3], limit: f32) -> Option<f32> {
+    let delta = sub(at, from);
+    let ahead = dot(delta, direction);
+    let beside = libm::sqrtf((dot(delta, delta) - ahead * ahead).max(0.0));
+    (ahead > 0.0 && ahead <= limit && beside <= ON_LINE_UNITS).then_some(ahead)
+}
+
+fn reticle_aim(
+    from: [f32; 3],
+    eye: [f32; 3],
+    toward: [f32; 3],
+    trace: impl FnOnce([f32; 3], [f32; 3]) -> [f32; 3],
+) -> Option<FightAim> {
+    let look = sub(toward, eye);
+    let span = length(look);
+    if !span.is_finite() || span <= 0.0 {
+        return None;
+    }
+    let direction = look.map(|axis| axis / span);
+    // Ignore everything between the camera and the fighter.
+    let start = along(eye, direction, dot(sub(from, eye), direction).max(0.0));
+    FightAim::from_direction(sub(trace(start, direction), from))
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -1878,12 +1927,9 @@ impl ZoneSimulation {
             let Some(at) = self.unit_aim(unit) else {
                 continue;
             };
-            let delta = sub(at, from);
-            let ahead = dot(delta, direction);
-            let beside = libm::sqrtf((dot(delta, delta) - ahead * ahead).max(0.0));
-            if ahead <= 0.0 || ahead > limit || beside > ON_LINE_UNITS {
+            let Some(ahead) = ray_depth(from, direction, at, limit) else {
                 continue;
-            }
+            };
             if first.is_none_or(|(nearest, _)| ahead < nearest) {
                 first = Some((ahead, unit));
             }
@@ -2151,19 +2197,11 @@ impl ZoneSimulation {
         let rules = self.content.fight_rules()?;
         let kit = kit_of(rules, self.players.get(&player_id)?);
         let from = self.launch_point(EntityRef::Player(player_id)).ok()?;
-        let look = sub(toward, eye);
-        let span = length(look);
-        if span <= 0.0 {
-            return None;
-        }
-        let direction = [look[0] / span, look[1] / span, look[2] / span];
-        // The line starts level with the fighter, so nothing between camera and fighter counts.
-        let behind = dot(sub(from, eye), direction).max(0.0);
-        let start = along(eye, direction, behind);
-        #[allow(clippy::cast_precision_loss)]
-        let (end, _) = self.fight_ray(player_id, start, direction, weapon_range(kit) as f32);
-        let delta = sub(end, from);
-        FightAim::from_direction(delta)
+        reticle_aim(from, eye, toward, |start, direction| {
+            #[allow(clippy::cast_precision_loss)]
+            self.fight_ray(player_id, start, direction, weapon_range(kit) as f32)
+                .0
+        })
     }
 
     /// What `input` would aim at along `aim` right now, for the fighter's reticle: the unit a

@@ -229,11 +229,21 @@ pub fn projected_fight_view(snapshot: ProjectionArg) -> Result<Option<String>, J
         .map(crate::fight::view_json))
 }
 
-/// A connected client's camera aim. Contact and assistance are resolved in the zone.
-#[wasm_bindgen(js_name = fightDirection)]
-pub fn fight_direction(x: f32, y: f32, z: f32) -> Option<Vec<i32>> {
-    let aim = core::FightAim::from_direction([x, y, z])?;
-    Some(vec![i32::from(aim.yaw), i32::from(aim.pitch)])
+/// Connected camera in metres. Only the zone resolves contact and assistance.
+#[wasm_bindgen(js_name = projectedFightReticle)]
+pub fn projected_fight_reticle(
+    snapshot: ProjectionArg,
+    eye: &[f32],
+    toward: &[f32],
+) -> Result<Option<Vec<i32>>, JsError> {
+    let units = |point: &[f32]| -> Result<[f32; 3], JsError> {
+        let xyz =
+            <[f32; 3]>::try_from(point).map_err(|_| JsError::new("expected a camera point"))?;
+        Ok(xyz.map(|n| n * 100.0))
+    };
+    Ok(core_snapshot(&snapshot)?
+        .fight_reticle(units(eye)?, units(toward)?)
+        .map(|aim| vec![i32::from(aim.yaw), i32::from(aim.pitch)]))
 }
 
 /// The action bar for a projection: the viewer's class kit, slot by slot.

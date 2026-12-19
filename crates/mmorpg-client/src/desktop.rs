@@ -1,5 +1,5 @@
 mod smoke;
-use mmorpg_core::{FightAim, FightInput};
+use mmorpg_core::FightInput;
 
 #[derive(Default)]
 struct HeldFight {
@@ -1005,10 +1005,15 @@ impl App {
     }
 
     fn fight_input(&self, edge: FightInput) {
-        let view = self.control.camera.view([0.; 3]);
-        if let Some(aim) =
-            FightAim::from_direction(std::array::from_fn(|i| view.target[i] - view.eye[i]))
-        {
+        let Some(snapshot) = self.scene.presentation.latest() else {
+            return;
+        };
+        let view = self.control.camera.view_above_ground(
+            self.scene.presentation.camera_target(Instant::now()),
+            |x, z| self.scene.world.surface_y(x, z),
+        );
+        let units = |point: [f32; 3]| point.map(|axis| axis * 100.0);
+        if let Some(aim) = snapshot.fight_reticle(units(view.eye), units(view.target)) {
             self.session
                 .input
                 .send_modify(|input| input.fight.push(edge, aim));

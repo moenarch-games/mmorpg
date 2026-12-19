@@ -415,6 +415,17 @@ fn the_bows_magnet_helps_against_creatures_but_never_bends_to_a_player() {
     duel.zone = ZoneSimulation::from_snapshot(state, Arc::clone(duel.zone.content())).unwrap();
     assert_eq!(pick(&duel, level()), Some(EntityRef::Player(2)));
     assert_eq!(pick(&duel, aim), None);
+    // The camera is offset to the right. Reproject to the depth of the other
+    // player, keeping the crosshair 25 units to their right, even in PvP.
+    let view = duel.zone.snapshot_for_player(1).unwrap();
+    #[allow(clippy::cast_precision_loss)]
+    let [x, y, z] = view.entities[0].position.map(|n| n as f32);
+    let eye = [x + 25., y + 20., z + 300.];
+    let toward = [x + 25., y + 20., z - 1600.];
+    assert_eq!(
+        view.fight_reticle(eye, toward),
+        FightAim::from_direction([25., 0., -1600.])
+    );
 }
 
 #[test]
