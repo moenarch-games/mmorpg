@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { decodeSnapshot, TICK_HZ, type EntityState } from "../src/replication";
+import { loadWasm } from "../src/wasm";
 import { encodeCommand } from "../src/command-wire";
 import { parseSessionRoute } from "../src/session/route";
 import {
@@ -13,6 +14,10 @@ import { FakeZoneHost, ManualClock, TICK_MS, type FakeZoneHostOptions } from "./
 import { worldSourceContract } from "./support/world-source-contract";
 import { PROTOCOL_BYTE } from "./support/wire";
 import { entitiesOf } from "./support/snapshots";
+
+// The preload initializes the bindings, but join also awaits the compiled module.
+// Finish real I/O before the manual clock can advance through the admission deadline.
+await loadWasm();
 
 /** The protocol byte every command leads with, as hex. */
 const P = PROTOCOL_BYTE.toString(16).padStart(2, "0");

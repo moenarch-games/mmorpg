@@ -8,7 +8,7 @@
 /** One family's animation file and the clips it holds, as the download index declares them. */
 export type ClipFamily = { family: string; file: string; clips: { name: string; durationSeconds: number }[] };
 
-/** The family every figure loads up front: locomotion, idles, jumps, grips. */
+/** The family every figure loads up front, reduced to the starter set on WebGL. */
 export const BASE_FAMILY = "base";
 
 /**
@@ -86,4 +86,24 @@ export class FamilyClips<Clip> {
     }
     return this.#loaded.get(standIn(family.family));
   }
+}
+
+/** Clips needed before an unarmed resident can stand, turn or cross the square.
+ * Keep both stand-ins available even if a guard appears before its weapon clips. */
+const STARTER = new Set(["Idle_Loop", "Walk_Loop", "Walk_Start", "Walk_Stop", "Turn_Left", "Turn_Right",
+  "Jog_Fwd_Loop", "Run_Fwd_Loop", "Sprint_Loop", "Sword_Idle", "Grip_Weapon_R", "Grip_Weapon_L"]);
+
+/** The same partition drives the build and the WebGL loader. Older releases
+ * without the required stand-ins continue to use their published base file. */
+export function starterFamilies(families: ClipFamily[]): ClipFamily[] {
+  const base = families.find(f => f.family === BASE_FAMILY);
+  if (!base || !base.file.endsWith(".glb")) return families;
+  const starter = base.clips.filter(c => STARTER.has(c.name));
+  if (starter.length !== STARTER.size || starter.length === base.clips.length) return families;
+  const stem = base.file.slice(0, -4);
+  return [
+    { family: BASE_FAMILY, file: stem + ".starter.glb", clips: starter },
+    { family: "extended-base", file: stem + ".extended.glb", clips: base.clips.filter(c => !STARTER.has(c.name)) },
+    ...families.filter(f => f !== base),
+  ];
 }

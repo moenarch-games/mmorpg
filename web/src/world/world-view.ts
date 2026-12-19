@@ -688,7 +688,7 @@ export class WorldView {
    */
   showHitboxes(view: HitboxView | null, viewer: readonly number[], now: number): void {
     if (view) {
-      this.#hitboxes.update(view, viewer, now);
+      this.#hitboxes.update(view, viewer, now, id => this.#models.rootOf(`unit-npc-${id}`));
     } else {
       this.#hitboxes.hide();
     }

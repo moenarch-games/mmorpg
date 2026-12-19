@@ -185,7 +185,7 @@ pub struct Cues<'a> {
     /// gets past it.
     pub shield_guard: bool,
     /// The zone tick this frame shows, fractional between ticks, for a player (#1645), and a
-    /// beast creature's gait clock (`hurt::gait_clock`, #1692): its idle, walk and run loops
+    /// resident’s or beast creature’s gait clock (`hurt::gait_clock`, #1692): its idle, walk and run loops
     /// are phased by it, as the zone phases the loops of its hurt volumes. `None` for any other
     /// unit, whose loops keep their own clocks.
     pub tick: Option<f64>,
@@ -1507,11 +1507,27 @@ impl Playback {
         let poses = self.step_poses(&frame, &footing);
         let shown = self.strike_wants(&frame, &footing);
         let (ground, chore) = self.ground_want(&frame, &footing, &poses);
+        // The carried load and hand-held bucket clips have no pelvis or leg
+        // tracks. Keep the actual idle or walk underneath, on the same clock.
+        let (ground, carry_pose) = match ground.clip {
+            "Carry_Hang_Walk_Loop" | "Carry_Walk_Loop" if footing.layered => {
+                let rate = gait_rate(cues.motions, clips.walk, cues.speed, ground.rate);
+                (
+                    frame.phased(Want::looped(clips.walk, rate)),
+                    Some(frame.phased(Want::looped(ground.clip, rate))),
+                )
+            }
+            "Carry_Hang_Idle_Loop" | "Carry_Idle_Loop" if footing.layered => (
+                frame.phased(Want::looped(clips.idle, 1.)),
+                Some(frame.phased(ground)),
+            ),
+            _ => (ground, None),
+        };
         let (roll, base) = self.base_want(&frame, &footing, ground);
         let (lower, upper) = self.region_wants(&frame, &footing, &poses, &shown, roll, base);
         let (first, held_dt) = self.step_legs(&frame, &footing, base, lower);
         self.step_attitude(&frame, roll.is_some(), poses.turned, first);
-        self.step_upper(&frame, upper, shown.split, held_dt);
+        self.step_upper(&frame, upper.or(carry_pose), shown.split, held_dt);
         let mut layers = self.compose_layers(&frame);
         let carry = self.step_carry(&frame, chore);
         let lower = self
@@ -5524,7 +5540,10 @@ mod tests {
         };
         let mut playback = Playback::default();
         let walking = step(&mut playback, loaded(1.5));
-        assert_eq!(walking.lower.0, "Carry_Walk_Loop");
+        assert_eq!(
+            (walking.lower.0, walking.upper.0),
+            ("Walk_Loop", "Carry_Walk_Loop")
+        );
         assert_eq!(walking.carry.chore, Some(sack));
         let mut playback = Playback::default();
         let first = step(&mut playback, loaded(run));
@@ -5555,7 +5574,10 @@ mod tests {
                 ..Cues::default()
             },
         );
-        assert_eq!(hand.lower.0, "Carry_Walk_Loop");
+        assert_eq!(
+            (hand.lower.0, hand.upper.0),
+            ("Walk_Loop", "Carry_Walk_Loop")
+        );
     }
 
     /// Both fetched Rangers carry the whole heavy running set the clip choice names (#1073).

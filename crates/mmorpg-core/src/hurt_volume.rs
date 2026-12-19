@@ -359,7 +359,7 @@ impl ZoneSimulation {
                 Some((plan, 2 * half, minion.facing))
             }
             EntityRef::Npc(id) => {
-                let npc = self.content.npc(id)?;
+                let npc = self.npc_placement(id)?;
                 Some((
                     BodyPlan::Humanoid,
                     2 * crate::PLAYER_HALF_EXTENTS_UNITS[1],
@@ -391,6 +391,34 @@ impl ZoneSimulation {
     /// authoritative state.
     #[must_use]
     pub fn hurt_track(&self, unit: EntityRef) -> Option<(HurtTrack, u64, u16)> {
+        if let EntityRef::Npc(id) = unit {
+            // Routine residents follow the same idle and travel clips as the
+            // unarmed humanoid. A job may override the hands in presentation.
+            self.content.routine(id)?;
+            if self.content.npc(id)?.role != crate::NpcRole::Resident {
+                return None;
+            }
+            let placement = self.npc_placement(id)?;
+            let [x, z] = placement.velocity;
+            let motion = loop_motion(Vec3i::new(i32::from(x), 0, i32::from(z)), placement.facing);
+            // The measurement run has no slowed classless character. The
+            // undrawn Walk_Loop is shared by all holstered one-hand kits.
+            let family = if matches!(motion, LoopMotion::Walk(_)) {
+                crate::WeaponFamily::Sword
+            } else {
+                crate::WeaponFamily::Unarmed
+            };
+            let track = HurtLoop {
+                motion,
+                family,
+                drawn: false,
+            };
+            return Some((
+                HurtTrack::Loop(track),
+                hurt::gait_clock(self.tick, id.get()),
+                placement.facing,
+            ));
+        }
         let (plan, _, facing) = self.body_plan(unit)?;
         let reaction = self.reaction(unit);
         let along = |state: crate::ReactionState| {

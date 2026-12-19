@@ -142,7 +142,8 @@ impl ZoneSimulation {
         let facing = match entity {
             EntityRef::Player(_) => player.map(|player| player.facing),
             EntityRef::Creature(id) => self.creatures.get(&id).map(|creature| creature.facing),
-            EntityRef::Npc(_) | EntityRef::Minion(_) => None,
+            EntityRef::Npc(id) => self.npc_placement(id).map(|npc| npc.facing),
+            EntityRef::Minion(_) => None,
         };
         Some(UnitBody {
             entity,
@@ -222,6 +223,13 @@ impl ZoneSimulation {
                 contact: creature.attack.map(|pending| pending.contact),
                 blow: self.creature_blow_ball(creature_id, heavy),
             });
+        }
+        for npc in self.content.npcs() {
+            if !self.npc_hidden(npc.id)
+                && let Some(unit) = self.debug_body(EntityRef::Npc(npc.id))
+            {
+                debug.bodies.push(unit);
+            }
         }
         for &minion_id in self.minions.keys() {
             if let Some(unit) = self.debug_body(EntityRef::Minion(minion_id)) {

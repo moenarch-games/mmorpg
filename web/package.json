@@ -27,6 +27,8 @@
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
     "@types/geojson": "7946.0.16",
     "@types/node": "26.6.5",
     "@types/react": "19.3.0",

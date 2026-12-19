@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clipFamilies, FamilyClips } from "../src/world/units/clip-families";
+import { clipFamilies, FamilyClips, starterFamilies } from "../src/world/units/clip-families";
 
 const index = {
   clips: {
@@ -47,4 +47,26 @@ describe("Ranger clip families (#898)", () => {
     expect(clipFamilies({ clips: { file: "ranger.clips.glb" } })).toEqual({ combined: "ranger.clips.glb", families: [] });
     expect(clipFamilies({ clips: { file: "ranger.clips.glb", families: [index.clips.families[1]] } }).families).toEqual([]);
   });
+});
+
+test("starter packs keep walking and both stand-ins available and defer the rest together", async () => {
+  const names = ["Idle_Loop", "Walk_Loop", "Walk_Start", "Walk_Stop", "Turn_Left", "Turn_Right", "Jog_Fwd_Loop",
+    "Sprint_Loop", "Run_Fwd_Loop", "Sword_Idle", "Grip_Weapon_R", "Grip_Weapon_L", "Grip_Bow_L", "Jump_Start"];
+  const families = starterFamilies([{ family: "base", file: "figure.base.glb",
+    clips: names.map(name => ({ name, durationSeconds: 1 })) }]);
+  const loaded = new Map(families[0]!.clips.map(c => [c.name, c.name]));
+  const requests: string[] = [];
+  const library = new FamilyClips(loaded, new Map(), families, async family => {
+    requests.push(family.file);
+    return new Map(family.clips.map(c => [c.name, c.name]));
+  });
+  expect(library.get("Walk_Loop")).toBe("Walk_Loop");
+  expect(library.get("Sword_Idle")).toBe("Sword_Idle");
+  expect(requests).toEqual([]);
+  expect(library.get("Jump_Start")).toBe("Idle_Loop");
+  expect(library.get("Grip_Bow_L")).toBe("Idle_Loop");
+  await Promise.resolve();
+  expect(requests).toEqual(["figure.base.extended.glb"]);
+  expect(library.get("Jump_Start")).toBe("Jump_Start");
+  expect([...loaded.keys()].sort()).toEqual([...names].sort());
 });

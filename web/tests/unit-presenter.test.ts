@@ -173,3 +173,28 @@ describe("the shared unit presenter in the browser", () => {
       appearanceCode({ classId: null, sex: "female" })]).toEqual([1, 6, 0]);
   });
 });
+
+test("the village review follows two residents on independent errands", () => {
+  const zone = wasm.LocalZone.forScenario("village-errands", 0n);
+  try {
+    const body = (id: number) => zone.hitboxDebug().bodies.find(b => b.kind === "npc" && b.id === id)!;
+    const stride = (id: number) => {
+      const { centre, volumes } = body(id);
+      return volumes.filter(v => v.part === "leg").map(v => v.ends[1].map((x, i) => Math.round((x - centre[i]!) * 100)));
+    };
+    zone.tick();
+    const ada = body(18), ben = body(19);
+    for (let i = 1; i < 210; i++) zone.tick();
+    expect(body(18).centre).not.toEqual(ada.centre);
+    expect(body(18).facing).not.toBe(ada.facing);
+    expect(body(19).centre).toEqual(ben.centre);
+    const walking = stride(18);
+    expect(walking.length).toBeGreaterThan(0);
+    for (let i = 0; i < 12; i++) zone.tick();
+    expect(stride(18)).not.toEqual(walking);
+    for (let i = 222; i < 390; i++) zone.tick();
+    expect(body(19).centre).not.toEqual(ben.centre);
+  } finally {
+    zone.free();
+  }
+});
