@@ -8,7 +8,7 @@ The browser training yard opens the combat sandbox with all seven class kits and
 
 Friendly spells prefer a valid selected ally, then an ally near the reticle, then the caster. Necromancer and Druid companions attack the last creature you hit and return to defending you when it dies or escapes. Greyhaven still runs the earlier combat rules. Both clients use the four slots when the zone projects a fight bar. The keyboard and mouse defaults below are still fixed in the sandbox.
 
-Ranged attacks against players use exact aim. A move can still assist aim against creatures. Nearby hostiles show health bars overhead. Even with Selected nameplates, nearby hostiles keep their health bars. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
+Ranged attacks against players use exact aim. Each move gives mouse and gamepad the same aim assistance against creatures. Nearby hostiles show health bars overhead. Even with Selected nameplates, nearby hostiles keep their health bars. **No enemy is ever selected**: a hostile move lands on what it physically hits and can see. Only allies can be selected.
 
 | Default input | Action |
 | --- | --- |
@@ -17,7 +17,7 @@ Ranged attacks against players use exact aim. A move can still assist aim agains
 | Shift | Dodge roll, the only defence in the first step. |
 | Space | Jump. |
 | R, F, E, Q | The four class abilities, chosen from the class pool. Usable mid-chain. With a sword, mace or dagger, R is Shield Bash while a shield is worn and the weapon's own bash without one (Pommel Strike, Ram, Gouge). |
-| G | Interact with an NPC, door or object. E stays available for the third ability. |
+| G | Interact with an NPC, door or object, loot the nearest eligible corpse or skin it after looting. Your ally stays selected. |
 | Gamepad X / left trigger | Hold X for the basic chain. Hold the trigger to charge and release it to strike. Disconnecting cancels the hold. |
 | Gamepad D-pad | Use the four slots. Hold a placed slot to aim and release to cast. |
 | Touch Attack / Charge | Hold for the basic chain or charged attack. Releasing Charge strikes. |

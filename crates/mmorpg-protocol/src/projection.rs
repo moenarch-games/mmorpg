@@ -1198,7 +1198,7 @@ fn decode_projection(
         None => None,
     };
     let loot = match loot {
-        Some(view) if !loot_matches(view, dead, target, tick, &entities) => {
+        Some(view) if !loot_matches(view, dead, target, tick, &entities, has_fight) => {
             if current[Sheet::Loot.index()] {
                 return Err(ProtocolError::new("corpse loot sheet is inconsistent"));
             }
@@ -1341,19 +1341,33 @@ fn decode_projection(
     Ok((snapshot, sheets))
 }
 
-/// Whether a corpse sheet belongs to the viewer's living selection of a lootable corpse.
+/// A sheet is bound to the selected corpse or the nearby corpse reserved after the fighter.
 fn loot_matches(
     view: mmorpg_core::LootView,
     dead: bool,
     target: Option<mmorpg_core::EntityRef>,
     tick: u64,
     entities: &[EntitySnapshot],
+    fight: bool,
 ) -> bool {
-    let corpse = entities
-        .iter()
-        .find(|entity| entity.entity() == mmorpg_core::EntityRef::Creature(view.claim.creature));
+    let identity = mmorpg_core::EntityRef::Creature(view.claim.creature);
+    let corpse = if fight {
+        entities.get(1).filter(|unit| {
+            unit.entity() == identity
+                && entities[0]
+                    .position
+                    .into_iter()
+                    .zip(unit.position)
+                    .map(|(a, b)| (i128::from(a) - i128::from(b)).pow(2))
+                    .sum::<i128>()
+                    <= i128::from(mmorpg_core::LOOT_REACH_UNITS).pow(2)
+        })
+    } else {
+        entities
+            .iter()
+            .find(|entity| entity.entity() == identity && target == Some(identity))
+    };
     !(dead
-        || target != Some(mmorpg_core::EntityRef::Creature(view.claim.creature))
         || view.claim.died_at > tick
         || (view.rewards.money == 0
             && view.rewards.item.is_none()
@@ -2477,6 +2491,27 @@ pub(crate) mod tests {
         // A dead target has no target detail.
         snapshot.target_detail = TargetDetail::default();
         snapshot
+    }
+
+    #[test]
+    fn a_fighter_receives_loot_without_selecting_the_dead() {
+        let mut snapshot = loot_fixture_snapshot();
+        snapshot.viewer.target = None;
+        snapshot.viewer.fight = Some(mmorpg_core::FightBar {
+            weapon: None,
+            shield: false,
+            chain: 0,
+            charge: 0,
+            opening: 0,
+            ring: None,
+        });
+        snapshot.entities[1].position = snapshot.entities[0].position;
+        let bytes = encode_snapshot(&snapshot).unwrap();
+        let decoded = decode_snapshot(&bytes).unwrap();
+        assert_eq!(decoded.loot, snapshot.loot);
+        assert!(decoded.viewer.target.is_none());
+        snapshot.entities[1].position[0] += mmorpg_core::LOOT_REACH_UNITS + 1;
+        assert!(decode_snapshot(&encode_snapshot(&snapshot).unwrap()).is_err());
     }
 
     #[test]

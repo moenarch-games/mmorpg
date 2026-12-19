@@ -21,6 +21,17 @@ function intent(state: LootState) {
   return action;
 }
 
+test("four-slot loot follows the death claim across ally selections", () => {
+  const state = new LootState();
+  const fight = { weapon: null, shield: false, chain: 0, charge: 0, opening: 0, ring: null };
+  const viewer = { ...HEALTHY_VIEWER, fight };
+  state.update(pageView({ ...projection(), viewer }));
+  const queued = intent(state);
+  const next = pageView({ ...projection(13n), viewer: { ...viewer, target: { kind: "player", id: 2 } } });
+  state.update(next);
+  expect(queued(next)).toEqual({ kind: "loot", creatureId: 108, diedAt: 10n });
+});
+
 test("a claim is one fenced command, never a local reward or repeated dispatch", () => {
   const state = new LootState();
   expect(state.claimIntent()).toBeNull();

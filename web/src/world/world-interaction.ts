@@ -574,6 +574,9 @@ export class WorldInteraction {
         this.host.queue(() => command);
         return;
       }
+      case "loot":
+        if (!this.host.loot.open) { this.host.loot.toggle(); }
+        return;
       case "talk":
         this.#talkTo(press.npc, press.selected);
         return;

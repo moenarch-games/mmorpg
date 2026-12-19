@@ -37,6 +37,8 @@ pub const SHEATHE_FIRST: &str = "Sheathe your weapon to interact (H)";
 /// One thing Interact can do.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Interaction {
+    /// Open the projected claim without changing the selected ally.
+    Loot(mmorpg_core::CreatureId),
     /// Send this command; the zone checks it again.
     Command(ZoneCommand),
     /// Talk to `npc`: open its dialog or trade. `selected` says the viewer already selected it;
@@ -55,6 +57,7 @@ impl Interaction {
     #[must_use]
     pub const fn label(&self) -> &'static str {
         match self {
+            Self::Loot(_) => "Loot",
             Self::Talk { .. } => "Talk",
             Self::Command(command) => match command {
                 ZoneCommand::Operate { .. } => "Work",
@@ -155,6 +158,18 @@ pub fn next_interaction(
             return command(ZoneCommand::Skin { creature });
         }
         _ => {}
+    }
+    if snapshot.viewer.fight.is_some() {
+        if let Some(loot) = snapshot.loot {
+            return Some(Interaction::Loot(loot.claim.creature));
+        }
+        for corpse in snapshot.entities.iter().filter(|unit| unit.flags.lootable) {
+            if let EntityRef::Creature(creature) = corpse.entity()
+                && skinnable(snapshot, content, at, creature)
+            {
+                return command(ZoneCommand::Skin { creature });
+            }
+        }
     }
     if carrying {
         return command(ZoneCommand::SetDown);

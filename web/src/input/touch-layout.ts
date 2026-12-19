@@ -183,7 +183,7 @@ export function touchContext(snapshot: ProjectionView | null, inputs: TouchConte
   const next = inputs.next;
   const talk = next?.kind === "talk" ? next.npc : null;
   const weaponDrawn = snapshot.viewer.weaponDrawn;
-  if (corpse) {
+  if (snapshot.viewer.fight ? next?.kind === "loot" : corpse) {
     return { combat, dead: false, weaponDrawn, interact: "loot", label: INTERACT_LABELS.loot, npc: null };
   }
   if (talk !== null) {

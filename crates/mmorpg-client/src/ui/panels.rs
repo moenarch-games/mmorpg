@@ -715,7 +715,7 @@ impl GameUi {
         intents: &mut Vec<UiIntent>,
     ) {
         let Some(view) = snapshot.loot else { return };
-        if self.dismissed_loot == Some(view.claim) {
+        if !self.loot_window_open(Some(snapshot)) {
             return;
         }
         let mut open = true;

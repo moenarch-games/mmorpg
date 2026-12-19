@@ -1468,6 +1468,7 @@ pub fn shrine_status(snapshot: ProjectionArg) -> Result<Vec<String>, JsError> {
     rename_all_fields = "camelCase"
 )]
 pub enum InteractPress {
+    Loot,
     /// Send `command`; `label` names it on a button ("Open", "Mine", "Skin").
     Command {
         command: WorldCommand,
@@ -1526,6 +1527,7 @@ impl From<interaction::Interaction> for InteractPress {
     fn from(next: interaction::Interaction) -> Self {
         let label = next.label().to_owned();
         match next {
+            interaction::Interaction::Loot(_) => Self::Loot,
             interaction::Interaction::Command(command) => Self::Command {
                 command: interact_command(command),
                 label,

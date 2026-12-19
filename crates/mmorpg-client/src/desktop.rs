@@ -819,6 +819,10 @@ impl App {
                 match press(snapshot, self.scene.presentation.content(), entries) {
                     Press::Nothing => {}
                     Press::SheatheFirst => self.panels.npc_context.feedback = SHEATHE_FIRST.into(),
+                    Press::Interact(Interaction::Loot(_)) => {
+                        self.panels.ui.open_loot(snapshot);
+                        self.retire_held_input();
+                    }
                     Press::Interact(Interaction::Command(command)) => {
                         if let mmorpg_core::ZoneCommand::QuestAction { npc } = command
                             && let Some(label) = mmorpg_client_model::quest::quest_action_label_at(

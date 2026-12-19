@@ -238,6 +238,7 @@ pub struct GameUi {
     /// When the target's pending blow lands, for the cast bar's marker (#1770).
     blows: mmorpg_client_model::blow_clock::BlowClock,
     dismissed_loot: Option<LootClaim>,
+    opened_loot: Option<LootClaim>,
 }
 
 const REFUSAL_SECONDS: Duration = Duration::from_secs(3);
@@ -322,6 +323,7 @@ impl GameUi {
             floating: world_labels::FloatingTexts::default(),
             blows: mmorpg_client_model::blow_clock::BlowClock::default(),
             dismissed_loot: None,
+            opened_loot: None,
         }
     }
 
@@ -443,6 +445,7 @@ impl GameUi {
         self.refusal = None;
         self.journal_seen = None;
         self.journal_notice = None;
+        self.opened_loot = None;
         self.dismissed_loot = None;
     }
 
@@ -466,6 +469,9 @@ impl GameUi {
         }
         if self.journal_seen.as_ref() != Some(rares) {
             self.journal_seen = Some(rares.clone());
+        }
+        if snapshot.loot.map(|view| view.claim) != self.opened_loot {
+            self.opened_loot = None;
         }
         if snapshot.loot.is_none() {
             self.dismissed_loot = None;
@@ -526,11 +532,19 @@ impl GameUi {
     }
 
     /// Whether the loot window is showing the projected corpse (#619).
+    pub fn open_loot(&mut self, snapshot: &ZoneSnapshot) {
+        self.opened_loot = snapshot.loot.map(|loot| loot.claim);
+        self.dismissed_loot = None;
+    }
+
     #[must_use]
     pub fn loot_window_open(&self, snapshot: Option<&ZoneSnapshot>) -> bool {
-        snapshot
-            .and_then(|snapshot| snapshot.loot)
-            .is_some_and(|loot| self.dismissed_loot != Some(loot.claim))
+        snapshot.is_some_and(|s| {
+            s.loot.is_some_and(|loot| {
+                self.dismissed_loot != Some(loot.claim)
+                    && (s.viewer.fight.is_none() || self.opened_loot == Some(loot.claim))
+            })
+        })
     }
 
     /// Whether a closable window (bags, character, quest log or an
@@ -543,9 +557,7 @@ impl GameUi {
             || self.game_menu_open
             || self.world_map.is_some()
             || self.hud.editing()
-            || snapshot
-                .and_then(|snapshot| snapshot.loot)
-                .is_some_and(|loot| self.dismissed_loot != Some(loot.claim))
+            || self.loot_window_open(snapshot)
     }
 
     /// The gamepad's close: open windows first, then an undismissed loot
@@ -555,7 +567,7 @@ impl GameUi {
             return true;
         }
         match snapshot.and_then(|snapshot| snapshot.loot) {
-            Some(loot) if self.dismissed_loot != Some(loot.claim) => {
+            Some(loot) if self.loot_window_open(snapshot) => {
                 self.dismissed_loot = Some(loot.claim);
                 true
             }
