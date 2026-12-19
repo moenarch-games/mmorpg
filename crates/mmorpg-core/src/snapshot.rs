@@ -1159,7 +1159,12 @@ impl ZoneSimulation {
                 "a class player needs content that binds the ability catalog",
             ));
         }
-        validate_player_abilities(&combat.abilities, combat.level, combat.health > 0)?;
+        validate_player_abilities(
+            &combat.abilities,
+            combat.level,
+            combat.health > 0,
+            self.content.fight_rules(),
+        )?;
         if let Some(session) = &combat.training {
             let reserve = CanonicalPlayerAbilities {
                 class: combat.abilities.class,
@@ -1171,7 +1176,7 @@ impl ZoneSimulation {
                 cooldowns: session.cooldowns.clone(),
                 ..Default::default()
             };
-            validate_player_abilities(&reserve, combat.level, true)?;
+            validate_player_abilities(&reserve, combat.level, true, self.content.fight_rules())?;
             if !session.journal.valid_at(self.tick) {
                 return Err(ZoneError::new("invalid training journal"));
             }
@@ -1658,7 +1663,7 @@ impl ZoneSimulation {
                     if self.creatures.get(&id).is_some_and(|corpse| matches!(corpse.life, Life::Corpse { .. })))
                     && matches!(unit, EntityRef::Player(id) if self.players.get(&id).is_some_and(|player| {
                         player.is_alive() && player.class.is_some_and(|choice| {
-                            learned(choice.class, player.level, aura.ability).is_some()
+                            learned(choice.class, player.level, aura.ability).is_some() || self.content.fight_rules().is_some_and(|rules| rules.permits_aura(choice.class, aura.ability))
                         })
                     }));
             }
@@ -1671,6 +1676,10 @@ impl ZoneSimulation {
                     && caster.class.is_some_and(|choice| {
                         learned(choice.class, caster.level, aura.ability).is_some()
                             || crate::ability::applied_by(choice.class, caster.level, aura.ability)
+                            || self
+                                .content
+                                .fight_rules()
+                                .is_some_and(|rules| rules.permits_aura(choice.class, aura.ability))
                     })
             });
             let ability = ability_by_id(aura.ability);
@@ -1824,6 +1833,7 @@ pub(crate) fn validate_player_abilities(
     abilities: &CanonicalPlayerAbilities,
     level: u8,
     alive: bool,
+    rules: Option<&crate::FightRules>,
 ) -> Result<(), ZoneError> {
     let Some(ClassChoice { class, .. }) = abilities.class else {
         if *abilities != CanonicalPlayerAbilities::default() {
@@ -1844,9 +1854,10 @@ pub(crate) fn validate_player_abilities(
             .windows(2)
             .all(|pair| pair[0].ability < pair[1].ability)
         && abilities.cooldowns.iter().all(|cooldown: &Cooldown| {
-            learned(class, level, cooldown.ability).is_some_and(|ability| {
-                cooldown.remaining > 0 && cooldown.remaining <= ability.cooldown
-            })
+            cooldown.remaining > 0
+                && (rules.is_some_and(|rules| rules.permits_cooldown(class, cooldown))
+                    || learned(class, level, cooldown.ability)
+                        .is_some_and(|ability| cooldown.remaining <= ability.cooldown))
         });
     if !clock.is_valid(class.resource(), level)
         || abilities.global_cooldown > abilities.global_cooldown_total

@@ -220,6 +220,41 @@ impl FightRules {
         }
     }
 
+    // A cooldown or aura can outlive the weapon that started it. Restore
+    // against all kits the class can equip, including shield variants.
+    fn class_kits(&self, class: PlayerClass) -> impl Iterator<Item = &FightKit> {
+        self.weapons
+            .iter()
+            .flat_map(|weapon| weapon.alone.iter().chain(&weapon.shielded))
+            .filter(move |kit| kit.class == Some(class))
+    }
+
+    pub(crate) fn permits_cooldown(&self, class: PlayerClass, cooldown: &crate::Cooldown) -> bool {
+        self.class_kits(class).any(|kit| {
+            kit.kit.slots.iter().enumerate().any(|(index, slot)| {
+                let Ok(slot_id) = u8::try_from(index) else {
+                    return false;
+                };
+                u32::from(cooldown.remaining) <= cooldown_ticks(slot.cooldown_ms)
+                    && kit.ability(MoveRef::Slot {
+                        slot: slot_id,
+                        empowered: false,
+                    }) == Some(cooldown.ability)
+            })
+        })
+    }
+
+    pub(crate) fn permits_aura(&self, class: PlayerClass, id: AbilityId) -> bool {
+        self.class_kits(class).any(|kit| {
+            kit.abilities.iter().any(|&(_, source)| {
+                source == id
+                    || crate::ability_by_id(source).is_some_and(|ability| {
+                        ability.combos.iter().any(|combo| combo.apply == Some(id))
+                    })
+            })
+        })
+    }
+
     /// The foe a creature template names (#1916): its body, attacks and what the zone's AI
     /// reads of it.
     #[must_use]

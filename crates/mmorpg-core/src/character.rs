@@ -516,6 +516,7 @@ impl ZoneSimulation {
             },
             record.level,
             alive,
+            self.content.fight_rules(),
         )?;
         if record.location.zone_id == self.zone_id
             && !within_world_limits(vector(record.location.position))

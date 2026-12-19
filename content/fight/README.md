@@ -197,3 +197,11 @@ for its overhead attack. A bolt wind-up draws the crossbow stock from the
 trigger hand toward the supporting hand. Release or interruption restores the
 melee weapon. Leave the field out for a foe whose attacks handle their own
 effects, such as the brute's heavy ring.
+
+### Saving a running effect
+
+A slot starts its cooldown under the plain ability ID, including when empowered.
+The zone checks that ID and duration against the class's kits on character admission
+and snapshot restore. The player can have switched weapons since starting it.
+Auras can also come from a weapon move, an empowered slot or its combo effect.
+Earlier learned abilities still validate for characters saved before the switch.

@@ -1440,3 +1440,56 @@ fn a_foes_step_and_lunge_stop_at_the_body_they_meet() {
         );
     }
 }
+
+#[test]
+fn a_new_rangers_rapid_fire_survives_recovery_and_character_admission() {
+    use mmorpg_core::{CharacterId, ClassChoice, Sex, ZoneId, greyhaven_vale};
+
+    let content = greyhaven_vale::content();
+    let new_zone = || ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
+    let mut zone = new_zone();
+    zone.create_character(
+        1,
+        ClassChoice {
+            class: PlayerClass::Ranger,
+            sex: Sex::Female,
+        },
+    )
+    .unwrap();
+    let rapid = zone.fight_view(1).unwrap().slots[3];
+    zone.apply_command(
+        1,
+        1,
+        ZoneCommand::Fight {
+            input: FightInput::Ability(3),
+            aim: level(),
+        },
+    )
+    .unwrap();
+    for _ in 0..45 {
+        zone.advance_tick().unwrap();
+    }
+    let snapshot = zone.snapshot().unwrap();
+    let cooldowns = &snapshot.players[0].combat.abilities.cooldowns;
+    assert_eq!(cooldowns.len(), 1);
+    assert_eq!(cooldowns[0].ability, rapid.ability);
+    assert!(cooldowns[0].remaining > 0);
+    let remaining = cooldowns[0].remaining;
+    let restored = ZoneSimulation::from_snapshot(snapshot, Arc::clone(&content)).unwrap();
+    let mut record = restored
+        .capture_character(1, CharacterId::new("rapid-fire").unwrap())
+        .unwrap();
+    let mut admitted = new_zone();
+    admitted.admit_character(1, &record).unwrap();
+    assert_eq!(admitted.fight_view(1).unwrap().slots[3].cooldown, remaining);
+    record.cooldowns[0].remaining = rapid.cooldown_total + 1;
+    assert!(new_zone().admit_character(1, &record).is_err());
+    record.cooldowns[0].remaining = 1;
+    record.cooldowns[0].ability = kit("wand", PlayerClass::Arcanist)
+        .ability(MoveRef::Slot {
+            slot: 3,
+            empowered: false,
+        })
+        .unwrap();
+    assert!(new_zone().admit_character(1, &record).is_err());
+}
