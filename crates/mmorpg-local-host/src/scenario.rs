@@ -596,11 +596,7 @@ impl Scenario {
                         bearing: 0,
                     }],
                     partner: None,
-                    fresh: false,
-                    authored: false,
-                    main_hand: None,
-                    off_hand: None,
-                    bot: None,
+                    ..Fight::training()
                 })
             }
             Self::SandboxSpar => Some(Fight {
@@ -616,11 +612,7 @@ impl Scenario {
                     distance: 500,
                     bearing: 0,
                 }),
-                fresh: false,
-                authored: false,
-                main_hand: None,
-                off_hand: None,
-                bot: None,
+                ..Fight::training()
             }),
             // Wolves ahead, bandits to the right, a brute to the left: the fresh rules' first fight.
             Self::FreshWarden

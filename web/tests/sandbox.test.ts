@@ -75,7 +75,7 @@ describe("combat sandbox fights (#1783)", () => {
 });
 
 describe("sandbox bots under the fresh rules (#1906)", () => {
-  test("a partner's items and skill are described, the fight keeps its fighters' items, and only a fresh fight keeps its bots", () => {
+  test("a live setup keeps the fighters’ equipment and bot skills across imports", () => {
     const partner = {
       className: "ranger", level: 6, gear: "standard" as const, mainHand: 63, offHand: 0, skill: "expert", behaviour: "spar" as const,
       distance: 800, bearing: 0,
@@ -88,11 +88,9 @@ describe("sandbox bots under the fresh rules (#1906)", () => {
     expect(describeSkill("novice")).toBe("a novice");
     expect(describeSkill({ reactMs: 300, aimTenths: 40, dodgePercent: 50, thinkMs: 200, witsPercent: 70 })).toBe("a custom bot");
     const fresh: SandboxFight = { opponents: [], partner, fresh: true, mainHand: 62, offHand: 66, bot: "average" };
-    // A fresh fight is set as it is: its items and its bots stay.
-    expect(fightToSet(fresh)).toEqual(fresh);
-    // A fight by the earlier rules keeps the items in its fighters' hands and has no bots.
-    const { skill: _skill, ...plain } = partner;
-    expect(fightToSet({ ...fresh, fresh: false })).toEqual({ opponents: [], partner: plain, fresh: false, mainHand: 62, offHand: 66 });
+    const live = { ...fresh, authored: true };
+    expect(fightToSet(fresh)).toEqual(live);
+    expect(fightToSet({ ...fresh, fresh: false })).toEqual(live);
   });
 
   test("the picker sets the items in the trainee's hands: a kit, one hand, or what it entered with (#1908)", () => {

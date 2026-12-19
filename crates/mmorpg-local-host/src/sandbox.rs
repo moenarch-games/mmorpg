@@ -18,7 +18,7 @@
 use mmorpg_core::sandbox::{self, Opponent};
 use mmorpg_core::{
     CharacterLocation, CharacterRecord, CreatureTemplateId, Equipment, EquipmentSlot, ItemId,
-    PLAYER_HALF_EXTENTS_UNITS, PlayerId, ZoneCommand, ZoneSimulation,
+    PLAYER_HALF_EXTENTS_UNITS, ZoneSimulation,
 };
 use mmorpg_fight_bot::{Bot, Skill};
 use serde::{Deserialize, Serialize};
@@ -52,8 +52,7 @@ pub enum Behaviour {
     /// Stands where it starts: a dummy that fights back only when it is a creature.
     #[default]
     Idle,
-    /// Fights back: under the fresh rules through the one bot brain ([`Fight::partner_bot`],
-    /// #1906), under the earlier ones it closes in, circles and swings ([`spar`]).
+    /// Fights back through the same brain as the fight lab ([`Fight::partner_bot`]).
     Spar,
 }
 
@@ -144,11 +143,10 @@ pub struct PartnerDto {
 pub struct Fight {
     pub opponents: Vec<OpponentDto>,
     pub partner: Option<PartnerDto>,
-    /// Whether the fight plays by the fresh fighting rules (#1896, Atlas 5.2.i1896): absent
-    /// keeps the rules the world plays by.
+    /// Retained to identify the rules of an exported recording. Always true for live play.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
-    /// Use the authored sword and wolf motions in the fresh sandbox.
+    /// Retained for procedural recordings. Live fights use authored motions.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub authored: bool,
     /// A main-hand catalog item the trainee fights the fight with (#1908), in place of the one
@@ -172,11 +170,15 @@ impl Fight {
     /// Start a playable session on the sampled motions. Recordings without the flags
     /// retain the rule set and motion data that produced their original commands.
     pub(crate) fn training() -> Self {
-        Self {
-            fresh: true,
-            authored: true,
-            ..Self::default()
-        }
+        Self::default().for_play()
+    }
+
+    /// Imported setups keep their equipment and opponents. Only a recording can
+    /// request playback with its original rules, through [`Self::content`].
+    pub(crate) fn for_play(mut self) -> Self {
+        self.fresh = true;
+        self.authored = true;
+        self
     }
 
     /// Parses and checks a fight: its opponents build a valid sandbox and its partner a valid
@@ -184,7 +186,7 @@ impl Fight {
     pub fn parse(json: &str) -> Result<Self, String> {
         let fight: Self = serde_json::from_str(json).map_err(|error| format!("fight: {error}"))?;
         fight.check()?;
-        Ok(fight)
+        Ok(fight.for_play())
     }
 
     pub fn check(&self) -> Result<(), String> {
@@ -246,9 +248,7 @@ impl Fight {
         Ok(fighter(&record))
     }
 
-    /// The bot that plays the sparring partner (#1906): under the fresh rules a partner that
-    /// spars fights through the one brain, with its dice from the fight's `seed`. `None` for a
-    /// partner that stands idle, and under the earlier rules, where [`spar`] moves it.
+    /// The sparring partner's brain, with its dice from the fight seed. Idle partners have none.
     #[must_use]
     pub fn partner_bot(&self, seed: u64) -> Option<Bot> {
         let partner = self.partner.as_ref().filter(|_| self.fresh)?;
@@ -421,78 +421,6 @@ pub fn fighter(entry: &CharacterRecord) -> CharacterRecord {
     crate::scenario::restore_health(&mut record);
     record.resource = record.class.class.resource().max(record.level);
     record
-}
-
-/// Ticks between the partner's decisions.
-const DECIDE_TICKS: u64 = 6;
-/// It swings this often while within reach.
-const SWING_TICKS: u64 = 48;
-/// It circles one way this long, then the other.
-const CIRCLE_TICKS: u64 = 90;
-
-/// The partner's commands this tick, sparring with `foe` (#1783): it draws, closes in to its
-/// weapon's standing reach (`FamilyMelee::step_in_units`, as the scenario bots step in), circles
-/// there and swings. Deterministic: it reads only the zone and its tick.
-#[must_use]
-pub fn spar(zone: &ZoneSimulation, partner: PlayerId, foe: PlayerId) -> Vec<ZoneCommand> {
-    let tick = zone.current_tick();
-    if !tick.is_multiple_of(DECIDE_TICKS) {
-        return Vec::new();
-    }
-    let (Some((me, _)), Some((them, _))) = (zone.player_motion(partner), zone.player_motion(foe))
-    else {
-        return Vec::new();
-    };
-    if zone.player_is_alive(partner) != Some(true) {
-        return Vec::new();
-    }
-    let still = ZoneCommand::Move {
-        forward: 0,
-        strafe: 0,
-        facing: 0,
-    };
-    if zone.player_is_alive(foe) != Some(true) {
-        return vec![still];
-    }
-    // Units are centimetres; the exact positions are already in them.
-    let (dx, dz) = ((them[0] - me[0]) as i32, (them[2] - me[2]) as i32);
-    let Some(facing) = mmorpg_core::trig::yaw_from_vector(dx, dz) else {
-        return vec![still];
-    };
-    let mut commands = Vec::new();
-    if tick == DECIDE_TICKS {
-        commands.push(ZoneCommand::SetWeaponDrawn(true));
-    }
-    // Within its weapon's reach: a fixed 2.2 m left a sword's swings short (#1789).
-    let reach = mmorpg_core::FamilyMelee::of(
-        zone.player_weapon_family(partner)
-            .unwrap_or(mmorpg_core::WeaponFamily::Unarmed),
-    )
-    .step_in_units();
-    let close = i64::from(dx) * i64::from(dx) + i64::from(dz) * i64::from(dz)
-        <= i64::from(reach) * i64::from(reach);
-    if close {
-        let strafe = if (tick / CIRCLE_TICKS).is_multiple_of(2) {
-            1
-        } else {
-            -1
-        };
-        commands.push(ZoneCommand::Move {
-            forward: 0,
-            strafe,
-            facing,
-        });
-        if tick.is_multiple_of(SWING_TICKS) {
-            commands.push(ZoneCommand::Swing { facing, aim: None });
-        }
-    } else {
-        commands.push(ZoneCommand::Move {
-            forward: 1,
-            strafe: 0,
-            facing,
-        });
-    }
-    commands
 }
 
 #[cfg(test)]

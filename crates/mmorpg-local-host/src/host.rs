@@ -830,7 +830,7 @@ impl LocalZoneHost {
         fight
             .check()
             .map_err(|error| LocalZoneError::Zone(ZoneError::new(error)))?;
-        self.fight = fight;
+        self.fight = fight.for_play();
         self.reset_sandbox()
     }
 
@@ -923,8 +923,7 @@ impl LocalZoneHost {
         })
     }
 
-    /// The sparring partner's commands for the coming tick, applied like a player's: the bot
-    /// brain's in a fight by the fresh rules (#1906), else the earlier sparring's.
+    /// Apply and record the bot's commands exactly as for a player.
     fn drive_partner(&mut self) -> Result<(), LocalZoneError> {
         let Some(session) = self.sandbox.as_mut() else {
             return Ok(());
@@ -932,11 +931,10 @@ impl LocalZoneHost {
         let Some((partner, Behaviour::Spar)) = session.partner else {
             return Ok(());
         };
-        let commands = match session.partner_bot.as_mut() {
-            Some(bot) => bot.play(&self.zone, partner),
-            None => sandbox_fight::spar(&self.zone, partner, session.player),
-        };
-        for command in commands {
+        let bot = session.partner_bot.as_mut().ok_or_else(|| {
+            LocalZoneError::Zone(ZoneError::new("sparring partner has no fight brain"))
+        })?;
+        for command in bot.play(&self.zone, partner) {
             session.partner_sequence += 1;
             self.zone
                 .apply_command(partner, session.partner_sequence, command)
@@ -1677,24 +1675,45 @@ mod tests {
     #[test]
     fn the_sparring_partner_swings_from_within_its_reach() {
         let (mut host, player) = LocalZoneHost::scenario(Scenario::SandboxSpar, 0).unwrap();
-        let partner = host.sandbox_partner().unwrap();
-        let (mut reached, mut short) = (0, 0);
-        for _ in 0..30 * u64::from(mmorpg_core::TICK_HZ) {
-            host.tick().unwrap();
-            for event in host.zone().player_events(partner) {
-                match *event {
-                    mmorpg_core::ZoneEvent::AttackPerformed { source, target }
-                        if source == mmorpg_core::EntityRef::Player(partner) =>
-                    {
-                        if target == Some(mmorpg_core::EntityRef::Player(player)) {
-                            reached += 1;
-                        } else {
-                            short += 1;
-                        }
+        let mut reached = 0;
+        let mut short = 0;
+        // A fresh fight has no AttackPerformed event. Count each continuous
+        // sweep once, and check its actual damage ledger before the next cut.
+        for _ in 0..20 {
+            let partner = host.sandbox_partner().unwrap();
+            let mut cut = None;
+            for _ in 0..30 * u64::from(mmorpg_core::TICK_HZ) {
+                host.tick().unwrap();
+                let zone = host.zone();
+                // Shield Bash sweeps the shield arm and can stun without dealing sword damage.
+                let swinging = zone
+                    .fight_tell(partner)
+                    .unwrap()
+                    .doing
+                    .is_some_and(|(mv, _)| {
+                        !matches!(mv, mmorpg_core::sim_fight::MoveRef::Slot { .. })
+                    });
+                let sweeping = swinging && !zone.fight_skeleton(partner).unwrap().swept.is_empty();
+                if sweeping {
+                    let landed = zone.fight_hits(partner).iter().any(|hit| {
+                        hit.target == mmorpg_core::EntityRef::Player(player) && hit.amount > 0
+                    });
+                    *cut.get_or_insert(false) |= landed;
+                } else if let Some(landed) = cut.take() {
+                    if landed {
+                        reached += 1;
+                    } else {
+                        short += 1;
                     }
-                    _ => {}
+                }
+                if reached >= 20 || zone.player_is_alive(player) != Some(true) {
+                    break;
                 }
             }
+            if reached >= 20 {
+                break;
+            }
+            host.reset_sandbox().unwrap();
         }
         assert!(
             reached >= 20 && short <= 2,

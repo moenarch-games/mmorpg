@@ -539,7 +539,7 @@
           "name": "fight_cut_bodies",
           "unit": "bodies",
           "signal": "operation-count",
-          "notes": "ZoneTickWork::fight_cut_bodies in the largest measured tick: one per attackable unit standing near a cutting fighter, its hurt volumes placed once for the tick's samples; a unit beyond the reach is ruled out by its centre's distance and never placed.",
+          "notes": "ZoneTickWork::fight_cut_bodies in the largest measured tick: one per attackable unit standing near a cutting fighter, its hurt volumes placed once for the tick's samples with their part IDs retained for contact marks; a unit beyond the reach is ruled out by its centre's distance and never placed.",
           "budget": { "max": 96 },
           "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "linear" }, { "dimension": "far", "bound": "constant" }]
         }

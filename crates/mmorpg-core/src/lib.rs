@@ -31,6 +31,7 @@ mod cleave;
 mod combat;
 mod combo;
 mod construction;
+mod contact;
 mod content;
 mod corpse;
 mod corpse_loot;
@@ -157,13 +158,14 @@ pub use chat::{
     CHAT_INTERVAL_TICKS, ChatChannel, ChatLine, ChatMessage, ChatText, Emote, MAX_CHAT_BYTES,
     MAX_CHAT_PER_TICK, SAY_RANGE_UNITS, YELL_RANGE_UNITS,
 };
-pub use cleave::{BladeContact, cut_direction};
+pub use cleave::cut_direction;
 pub use climb::{ClimbSurfaces, Grip, Ledge, Traversal, TraversalView};
 pub use combo::{COMBO_IMPACT_TICKS, COMBO_WINDOW_TICKS, ComboOpening, ComboPhase};
 pub use construction::{
     ConstructionSite, ConstructionState, MAX_CONSTRUCTION_MATERIALS, MAX_CONSTRUCTION_SITES,
     STAND_TICKS as CONSTRUCTION_STAND_TICKS,
 };
+pub use contact::BladeContact;
 pub use content::combat_feel::{
     CombatFeel, CombatRules, HitFeedback, combat as combat_feel, parse_combat_feel,
 };

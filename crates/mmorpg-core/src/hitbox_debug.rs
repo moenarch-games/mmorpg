@@ -110,11 +110,20 @@ pub struct BiteArea {
     pub blow: Option<([i32; 3], i32)>,
 }
 
+/// The sample of a striking limb that met a body, in zone units.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CutContact {
+    pub player: PlayerId,
+    pub ends: [[i32; 3]; 2],
+    pub radius: i32,
+}
+
 /// Everything a hitbox overlay draws.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct HitboxDebug {
     pub bodies: Vec<UnitBody>,
     pub strikes: Vec<StrikeArea>,
+    pub cuts: Vec<CutContact>,
     pub bites: Vec<BiteArea>,
 }
 

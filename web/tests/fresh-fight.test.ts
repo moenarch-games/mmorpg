@@ -181,18 +181,18 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
     }
   }, 60_000);
 
-  test("a fight that names them answers fight inputs; one that does not keeps the earlier rules", () => {
+  test("sparring and imported setups both use the authored fighter", () => {
     const zone = wasm.LocalZone.forScenario("sandbox-spar", 0n);
     try {
       const host = sandboxHost(zone)!;
       const player = zone.scenarioPlayer!;
       zone.tick();
-      // The review's own fight plays by the earlier rules: no fighter's view and no skeleton.
-      expect(host.fightView(player)).toBeNull();
-      expect(zone.fightSkeletons()).toBeUndefined();
+      expect(host.fightView(player)?.slots).toHaveLength(4);
+      expect(zone.fightSkeletons()?.fighters).toHaveLength(2);
+      expect(host.state().fight.authored).toBe(true);
       const templates = JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[];
       const boar = templates.find((template) => template.name === "Young Boar")!;
-      host.setFight({ opponents: [{ template: boar.id, level: 3, count: 1, distance: 150, bearing: 0 }], partner: null, fresh: true });
+      host.setFight({ opponents: [{ template: boar.id, level: 3, count: 1, distance: 150, bearing: 0 }], partner: null });
       expect(host.state().fight.fresh).toBe(true);
       zone.tick();
       const view = host.fightView(player)!;

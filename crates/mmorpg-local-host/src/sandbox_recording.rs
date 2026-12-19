@@ -390,6 +390,29 @@ fn tick_markers(zone: &ZoneSimulation, fighters: &[PlayerId]) -> Vec<Marker> {
     let mut seen = BTreeSet::new();
     let mut markers = Vec::new();
     for &fighter in fighters {
+        if let Some(tell) = zone.fight_tell(fighter)
+            && let Some((named, 1)) = tell.doing
+            && let Some(mv) = mmorpg_core::fight_rules()
+                .kit(tell.arms, tell.class)
+                .kit
+                .mv(named)
+            && let Some(contact) = mv
+                .motion
+                .cut
+                .map(|cut| cut.from)
+                .or_else(|| mv.motion.release.map(|tick| tick.saturating_sub(1)))
+        {
+            markers.push(Marker {
+                tick,
+                kind: "attack".into(),
+                source: Some(unit(EntityRef::Player(fighter))),
+                target: None,
+                amount: None,
+                critical: false,
+                ability: None,
+                detail: Some(format!("{named:?}, contact in {contact} ticks")),
+            });
+        }
         for &event in zone.player_events(fighter) {
             if let Some(marker) = marker(tick, event)
                 && seen.insert(marker.clone())
@@ -760,13 +783,26 @@ impl Replay {
         }
         // Only a tick whose canonical digest matched may contribute a kept contact.
         if self.contact_limit > 0 {
-            for &event in self.zone.player_events(self.recording.viewer) {
-                if matches!(event, ZoneEvent::StrikeContact { .. }) {
-                    if self.contacts.len() == self.contact_limit {
-                        self.contacts.pop_front();
-                    }
-                    self.contacts.push_back(event);
+            let viewer = self.recording.viewer;
+            let cuts = std::iter::once(viewer)
+                .chain(self.recording.partner)
+                .flat_map(|player| {
+                    self.zone
+                        .fight_hits(player)
+                        .iter()
+                        .filter_map(move |hit| Some(hit.contact?.event(player, hit.target)))
+                });
+            let recorded = self
+                .zone
+                .player_events(viewer)
+                .iter()
+                .copied()
+                .filter(|event| matches!(event, ZoneEvent::StrikeContact { .. }));
+            for event in recorded.chain(cuts) {
+                if self.contacts.len() == self.contact_limit {
+                    self.contacts.pop_front();
                 }
+                self.contacts.push_back(event);
             }
         }
         if (tick - self.recording.start_tick).is_multiple_of(CHECKPOINT_TICKS) {
@@ -873,11 +909,18 @@ mod tests {
                         facing: 32_768,
                     },
                 ),
-                30 => send(
+                30 | 31 => send(
                     &mut host,
-                    ZoneCommand::Swing {
-                        facing: 32_768,
-                        aim: None,
+                    ZoneCommand::Fight {
+                        input: if tick % 90 == 30 {
+                            mmorpg_core::FightInput::Basic
+                        } else {
+                            mmorpg_core::FightInput::BasicUp
+                        },
+                        aim: mmorpg_core::FightAim {
+                            yaw: 32_768,
+                            pitch: 0,
+                        },
                     },
                 ),
                 60 => send(&mut host, ZoneCommand::Roll),
@@ -925,15 +968,20 @@ mod tests {
         let recording = host.sandbox_recording().unwrap();
         let mut sequential = Replay::new(recording.clone()).unwrap();
         let mut expected = VecDeque::new();
-        // Compare with raw authoritative events, without relying on the history implementation.
+        // Compare with raw authoritative hits, without relying on the history implementation.
         while sequential.tick() < recording.end_tick {
             assert!(sequential.seek(sequential.tick() + 1, 1).unwrap());
-            for &event in sequential.zone().player_events(recording.viewer) {
-                if matches!(event, ZoneEvent::StrikeContact { .. }) {
-                    if expected.len() == 3 {
-                        expected.pop_front();
+            for player in [Some(recording.viewer), recording.partner]
+                .into_iter()
+                .flatten()
+            {
+                for hit in sequential.zone().fight_hits(player) {
+                    if let Some(contact) = hit.contact {
+                        if expected.len() == 3 {
+                            expected.pop_front();
+                        }
+                        expected.push_back(contact.event(player, hit.target));
                     }
-                    expected.push_back(event);
                 }
             }
         }

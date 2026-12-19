@@ -524,6 +524,8 @@ pub struct FightTell {
 /// One unit a fighter's move or ability hurt this tick (#1906, [`ZoneSimulation::fight_hits`]).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FightHit {
+    /// The accepted limb contact, if any. Replay geometry only.
+    pub contact: Option<crate::BladeContact>,
     pub from: FightFrom,
     pub target: EntityRef,
     /// Health it took.
@@ -1345,6 +1347,7 @@ impl ZoneSimulation {
             (None, None) => FightFrom::Other,
         };
         frame.hits.push(FightHit {
+            contact: None,
             from,
             target,
             amount: dealt,
@@ -1379,11 +1382,21 @@ impl ZoneSimulation {
 
     /// The capsules of `unit`'s body where it stands now, as the fight rules measure them
     /// (metres): any unit's will do for a cut, whatever skeleton it stands on.
-    fn fight_body(&self, unit: EntityRef) -> Option<Vec<Capsule>> {
+    fn fight_body(
+        &self,
+        unit: EntityRef,
+        mut parts: Option<&mut crate::contact::ContactParts>,
+    ) -> Option<Vec<Capsule>> {
         let body = self.hurt_of(unit)?;
         Some(
             body.volumes()
-                .map(|volume| capsule_in_metres(volume.capsule.ends, volume.capsule.radius))
+                .enumerate()
+                .map(|(index, volume)| {
+                    if let Some(parts) = &mut parts {
+                        parts.set(index, volume.part);
+                    }
+                    capsule_in_metres(volume.capsule.ends, volume.capsule.radius)
+                })
                 .collect(),
         )
     }
@@ -1430,7 +1443,7 @@ impl ZoneSimulation {
                 x * x + z * z <= i64::from(near) * i64::from(near)
             })
         };
-        let bodies: Vec<(EntityRef, Vec<Capsule>)> = self
+        let bodies: Vec<_> = self
             .interest
             .near(feet[0], feet[2], near)
             .into_iter()
@@ -1440,7 +1453,11 @@ impl ZoneSimulation {
                     && self.attackable_by_player(player_id, unit)
                     && !self.training_blocks(source, unit)
             })
-            .filter_map(|unit| Some((unit, self.fight_body(unit)?)))
+            .filter_map(|unit| {
+                let mut parts = crate::contact::ContactParts::default();
+                let capsules = self.fight_body(unit, Some(&mut parts))?;
+                Some((unit, capsules, parts))
+            })
             .collect();
         self.tick_work.fight_cut_bodies += bodies.len();
         let eye = crate::physics::to_units(in_units([
@@ -1458,7 +1475,7 @@ impl ZoneSimulation {
             self.tick_work.fight_sweep_samples += 1;
             for &line in lines.iter() {
                 swept.push(line.map(in_units));
-                for (unit, capsules) in &bodies {
+                for (unit, capsules, parts) in &bodies {
                     let may = self.players.get(&player_id).is_some_and(|player| {
                         player.fight.fighter.may_strike(&kit.kit, unit_code(*unit))
                     });
@@ -1475,7 +1492,50 @@ impl ZoneSimulation {
                     self.update_player(player_id, |player| {
                         player.fight.fighter.struck(unit_code(*unit));
                     });
+                    let ends = line.map(|p| crate::physics::to_units(in_units(p)));
+                    if self.explaining()
+                        && let Some(body) = self.debug_body(*unit)
+                    {
+                        let contact = crate::hitbox_debug::CutContact {
+                            player: player_id,
+                            ends,
+                            radius: crate::physics::to_units(in_units([thick; 3]))[0],
+                        };
+                        self.explained(
+                            source,
+                            Some(*unit),
+                            crate::explain::Step::Cut {
+                                contact,
+                                body,
+                                capsule: touch.capsule,
+                            },
+                        );
+                    }
+                    let centre = self.world.body(body_id(*unit)).map(|body| body.position());
+                    let before = self.fight_hits(player_id).len();
                     self.fight_lands(player_id, kit, mv, token, *unit, now)?;
+                    if let Some(centre) = centre
+                        && let Some(frame) = self.fight_frames.get_mut(&player_id)
+                        && let Some(hit) = frame.hits[before..]
+                            .iter_mut()
+                            .find(|hit| hit.target == *unit && hit.amount > 0)
+                    {
+                        // Adjacent samples of the same line give its direction. On the first
+                        // sample the contact encoder falls back to the fighter's facing.
+                        let travel = if sample > 1 {
+                            let previous = swept[swept.len() - 1 - swept_lines][1];
+                            let tip = swept[swept.len() - 1][1];
+                            crate::physics::to_units(std::array::from_fn(|i| tip[i] - previous[i]))
+                        } else {
+                            [0; 3]
+                        };
+                        let facing = self.players.get(&player_id).map_or(0, |p| p.facing);
+                        hit.contact = Some(crate::BladeContact::from_witness(
+                            centre,
+                            facing,
+                            (parts.at(touch.capsule, point), travel),
+                        ));
+                    }
                 }
             }
         }
@@ -1526,6 +1586,15 @@ impl ZoneSimulation {
         // The weapon's damage, by the move's share of it: a blow that connects always lands.
         let weapon = self.landed_damage(target, range);
         let amount = (weapon * u32::from(strike.damage_percent) / 100).max(1);
+        self.explained(
+            source,
+            Some(target),
+            crate::explain::Step::WeaponDamage {
+                weapon,
+                percent: strike.damage_percent,
+                amount,
+            },
+        );
         let before = (self.fight_health(target), self.training_hits(player_id));
         self.fight_striking(player_id, Some(mv));
         let struck = self.fight_crediting(player_id, token, |zone| {
@@ -2704,7 +2773,7 @@ impl ZoneSimulation {
         let bodies: Vec<(EntityRef, Vec<Capsule>)> = self
             .foe_targets(creature_id)
             .into_iter()
-            .filter_map(|unit| Some((unit, self.fight_body(unit)?)))
+            .filter_map(|unit| Some((unit, self.fight_body(unit, None)?)))
             .collect();
         self.tick_work.foe_cut_bodies += bodies.len();
         let eye = crate::physics::to_units(in_units([
