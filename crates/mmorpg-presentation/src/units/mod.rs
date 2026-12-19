@@ -224,7 +224,7 @@ pub struct Interaction {
 /// An imported model to skin and draw this frame.
 #[derive(Clone, Debug)]
 pub struct ImportedUnit {
-    pub fight: Option<mmorpg_core::FightPose>,
+    pub fight: Option<fight_rig::CombatPose>,
     pub entity: EntityRef,
     pub id: String,
     pub kind: Kind,
@@ -2467,8 +2467,17 @@ impl UnitPresenter {
         };
         let mut out = UnitFrame::default();
         let mut anchors = BTreeMap::new();
+        let foes: BTreeMap<_, _> = snapshot
+            .foe_poses
+            .iter()
+            .filter_map(|pose| {
+                let unit = snapshot.entities.get(usize::from(pose.index))?;
+                Some((unit.entity(), pose))
+            })
+            .collect();
         for unit in input.units {
             let entity = unit.record.entity();
+            let foe = foes.get(&entity).copied();
             // Livestock (#1019) is drawn as a farm animal ([`crate::livestock`]), not a figure.
             if crate::livestock::is_livestock(&self.content, entity) {
                 continue;
@@ -2664,7 +2673,7 @@ impl UnitPresenter {
                 let rung_lift = *rung_lift;
                 let (posture, face, bed) = self.social_cues(snapshot, unit, entity, yaw);
                 let durations = &self.durations;
-                let animation = self.playbacks.entry(entity).or_default().advance(
+                let mut animation = self.playbacks.entry(entity).or_default().advance(
                     kind.clips(),
                     |clip| {
                         durations
@@ -2733,7 +2742,9 @@ impl UnitPresenter {
                         // The Redbrand Bandit flanks and falls back on its sword footwork (#963).
                         footwork: resident == Some(Resident::RedbrandBandit)
                             && unit.record.flags.in_combat,
-                        shield_guard: shield_guards(resident, &unit.record) && !stunned,
+                        shield_guard: snapshot.viewer.fight.is_none()
+                            && shield_guards(resident, &unit.record)
+                            && !stunned,
                         // A player's loops keep the zone's phase (#1645), each resident, beast or
                         // raised skeleton keeps its own gait clock (#1692, #1724).
                         tick: match entity {
@@ -2808,9 +2819,30 @@ impl UnitPresenter {
                         .fight_poses
                         .iter()
                         .find(|p| p.player == id)
-                        .cloned(),
+                        .cloned()
+                        .map(fight_rig::CombatPose::Player),
+                    EntityRef::Creature(_) if kind == Kind::Ranger => {
+                        foe.cloned().map(fight_rig::CombatPose::Foe)
+                    }
                     _ => None,
                 };
+                let mut combat_height = None;
+                if let Some(foe) = foe {
+                    if kind == Kind::Wolf
+                        && let Some(pose) = foe.wolf_clip()
+                    {
+                        animation.layers.clear();
+                        animation.layers.push(imported::Layer {
+                            clip: pose.clip,
+                            time: pose.seconds,
+                            weight: 1.,
+                            mask: imported::Mask::All,
+                        });
+                        combat_height = Some(f64::from(mmorpg_core::sim_fight::wolf::HEIGHT));
+                    } else if kind == Kind::Ranger {
+                        combat_height = foe.kind().map(|kind| f64::from(kind.height()));
+                    }
+                }
                 let mut imported = ImportedUnit {
                     fight,
                     entity,
@@ -2819,7 +2851,9 @@ impl UnitPresenter {
                     root: swim::lean(root, animation.attitude, f64::from(half[1]) * 2.),
                     // The shifted Druid is drawn at the wolf form's one height (#1692), the
                     // height it is struck and collides at, on its own feet.
-                    height: if shifted {
+                    height: if let Some(height) = combat_height {
+                        height
+                    } else if shifted {
                         f64::from(position_f32(mmorpg_core::WOLF_FORM_HALF_EXTENTS_UNITS)[1]) * 2.
                     } else {
                         f64::from(half[1]) * 2.
@@ -2929,6 +2963,32 @@ impl UnitPresenter {
                     .and_then(|swing| swing.trail(&id, feet, mmorpg_core::DIRECTED_PITCH, seconds))
             {
                 out.draws.push(trail);
+            }
+            if let Some(mmorpg_core::FoeMotion::Humanoid {
+                ring: Some((centre, radius, fill)),
+                ..
+            }) = foe.map(|pose| &pose.motion)
+            {
+                let radius = metres(i32::from(*radius));
+                for (layer, r, opacity) in [
+                    ("area", radius, 0.22),
+                    ("windup", radius * f64::from(*fill) / 65535., 0.48),
+                ] {
+                    if r <= 0. {
+                        continue;
+                    }
+                    let mut p = centre.map(metres);
+                    p[1] += if layer == "area" { 0.025 } else { 0.035 };
+                    let mut warning = self.resources.primitive(
+                        format!("{id}-smash-{layer}"),
+                        Primitive::Post(r, 0.015),
+                        0xef4825,
+                        Frame { p, q: IQ },
+                    );
+                    warning.material.opacity = opacity;
+                    warning.material.unlit = true;
+                    out.draws.push(warning);
+                }
             }
             // Health shows in each client's screen-space nameplate (#1651), not as world boxes.
             if entity.kind() != EntityKind::Player && snapshot.viewer.target == Some(entity) {

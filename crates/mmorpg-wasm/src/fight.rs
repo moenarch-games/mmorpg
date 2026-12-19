@@ -179,7 +179,14 @@ pub(crate) fn projected(snapshot: &mmorpg_core::ZoneSnapshot) -> Option<FightSke
         .zip(players)
         .filter_map(|(pose, unit)| Some((pose.player, pose.skeleton(unit)?)))
         .collect();
-    figures(skeletons, Vec::new())
+    figures(
+        skeletons,
+        snapshot
+            .foe_poses
+            .iter()
+            .filter_map(|pose| pose.skeleton(&snapshot.entities))
+            .collect(),
+    )
 }
 
 fn figures(

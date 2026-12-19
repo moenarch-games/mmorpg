@@ -1016,6 +1016,7 @@ async fn fragmented_projection_reaches_the_native_client() {
         party: None,
         depths_loot: None,
         fight_poses: Vec::new(),
+        foe_poses: Vec::new(),
         looks: Vec::new(),
         doors: Vec::new(),
         projectiles: Vec::new(),

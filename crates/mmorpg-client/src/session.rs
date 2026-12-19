@@ -910,6 +910,7 @@ mod tests {
             party: None,
             depths_loot: None,
             fight_poses: Vec::new(),
+            foe_poses: Vec::new(),
             looks: Vec::new(),
             doors: Vec::new(),
             projectiles: Vec::new(),

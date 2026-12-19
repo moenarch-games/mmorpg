@@ -288,6 +288,53 @@ mod tests {
             assert_eq!(decoded.unwrap(), pose);
             layout.push_str(&describe_fields(name, &sample, &reads));
         }
+        for (name, kind, motion) in [
+            (
+                "projected-brute",
+                "brute",
+                mmorpg_core::FoeMotion::Humanoid {
+                    angles: [12; 25],
+                    ring: Some(([11, -2, 7], 240, 321)),
+                },
+            ),
+            (
+                "projected-wolf",
+                "wolf",
+                mmorpg_core::FoeMotion::Wolf {
+                    sampled: true,
+                    stride: 7.5_f32.to_bits(),
+                    shares: [200, 0, 50],
+                    fallen: 0,
+                    flinch: 0,
+                    attack: Some((0, 5)),
+                },
+            ),
+        ] {
+            let kind = u8::try_from(
+                mmorpg_core::fight_rules()
+                    .foe_names()
+                    .position(|k| k == kind)
+                    .unwrap(),
+            )
+            .unwrap();
+            let pose = mmorpg_core::FoePose {
+                index: 2,
+                kind,
+                half_height: 90,
+                alive: true,
+                motion,
+            };
+            sample.clear();
+            sample.push(1);
+            crate::projection::encode_foe(&mut sample, &pose).unwrap();
+            let (decoded, reads) = trace::fields(&sample, |bytes| {
+                let mut offset = 0;
+                let _count = crate::wire::read_u8(bytes, &mut offset)?;
+                crate::projection::read_foe(bytes, &mut offset)
+            });
+            assert_eq!(decoded.unwrap(), pose);
+            layout.push_str(&describe_fields(name, &sample, &reads));
+        }
         for (message, snapshot) in [
             (
                 "player-snapshot",

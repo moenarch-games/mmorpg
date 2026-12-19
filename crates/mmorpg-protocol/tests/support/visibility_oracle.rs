@@ -187,6 +187,7 @@ pub fn exhaustive_projection(
         party: None,
         depths_loot: None,
         fight_poses: Vec::new(),
+        foe_poses: Vec::new(),
         looks: Vec::new(),
     }
 }

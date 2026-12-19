@@ -84,6 +84,9 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
         zone.tick();
         const wolf = zone.fightSkeletons()!.foes[0]!;
         if (!clips.has(wolf.pose!.clip)) {
+          const projected = wasm.projectedFightSkeletons(decodeSnapshot(zone.projection(player)))!.foes[0]!;
+          expect(projected.pose!.clip).toBe(wolf.pose!.clip);
+          expect(projected.pose!.time).toBeCloseTo(wolf.pose!.time, 4);
           const lines = wolf.capsules;
           expect(wolf.parts).toEqual(["torso", "head", ...Array(8).fill("leg"), "tail", "tail", "head"]);
           expect(expectCombatBody(zone, "creature", wolf.creature, lines)).toEqual(wolf.parts);
@@ -519,7 +522,15 @@ describe("the demo's enemies on their skeletons (#1916)", () => {
         zone.tick();
         drawer.update(zone.fightSkeletons()!.fighters, player, tick, tick / 60, foes());
         expect([...drawer.creatures]).toEqual([first.creature]);
-        ringed ||= foes()[0]!.ring !== null;
+        const ring = foes()[0]!.ring;
+        if (ring && !ringed) {
+          const projected = wasm.projectedFightSkeletons(decodeSnapshot(zone.projection(player)))!.foes[0]!;
+          expect(projected.foe).toBe("brute");
+          expect(projected.ring!.radius).toBeCloseTo(ring.radius, 3);
+          expect(projected.ring!.fill).toBeCloseTo(ring.fill, 4);
+          expect(projected.capsules).toHaveLength(10);
+          ringed = true;
+        }
         cut ||= foes()[0]!.swept.length > 0;
       }
       expect(ringed).toBe(true);

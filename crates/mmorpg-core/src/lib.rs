@@ -257,8 +257,8 @@ pub use evidence::{
 };
 pub use fight::{
     FightAim, FightAimPreview, FightBar, FightFrom, FightHit, FightInput, FightModels, FightMotion,
-    FightPose, FightSkeleton, FightSlotView, FightState, FightTell, FightView, FoeRing,
-    FoeSkeleton, FoeState, MAX_AIM_PITCH,
+    FightPose, FightSkeleton, FightSlotView, FightState, FightTell, FightView, FoeMotion, FoePose,
+    FoeRing, FoeSkeleton, FoeState, MAX_AIM_PITCH,
 };
 pub use finds::{
     ItemFind, ItemQuality, ItemTrait, NamedWeapon, STANDARD_FIND_WEIGHT, find_text, item_find,

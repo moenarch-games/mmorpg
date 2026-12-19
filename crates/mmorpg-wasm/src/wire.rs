@@ -2143,6 +2143,9 @@ pub struct ZoneSnapshot {
         type = "{ player: number; hands: [number, number]; at_rest: boolean; motion: { Frame: number } | { Angles: number[] } }[]"
     )]
     pub fight_poses: Vec<core::FightPose>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[tsify(optional, type = "unknown[]")]
+    pub foe_poses: Vec<core::FoePose>,
 }
 
 /// A projected player's public look (#1371): `mmorpg-core`'s stable option codes and the
@@ -2442,6 +2445,7 @@ impl From<&core::ZoneSnapshot> for ZoneSnapshot {
                 })
                 .collect(),
             fight_poses: snapshot.fight_poses.clone(),
+            foe_poses: snapshot.foe_poses.clone(),
             looks: snapshot.looks.iter().map(PlayerLookState::from).collect(),
         }
     }
@@ -2914,6 +2918,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             // The party sheet only informs the page's own frame; nothing presents it back.
             party: None,
             fight_poses: snapshot.fight_poses.clone(),
+            foe_poses: snapshot.foe_poses.clone(),
             looks: snapshot
                 .looks
                 .iter()

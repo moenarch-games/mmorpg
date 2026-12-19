@@ -5,7 +5,7 @@ use super::{
     walked,
 };
 use mmorpg_presentation::units::{
-    fight_rig::{Bind, JOINTS},
+    fight_rig::{BIND_HEIGHT, Bind, CombatPose, JOINTS},
     imported::Layer,
 };
 use std::sync::Arc;
@@ -23,13 +23,13 @@ fn translation(m: &[f32; 16]) -> [f32; 3] {
 }
 
 impl Rig {
-    fn new(model: &Model, figure: Figure, height: f64) -> Option<Arc<Self>> {
+    fn new(model: &Model, figure: Figure) -> Option<Arc<Self>> {
         let sockets = garments::sockets(figure)?;
         let socket = |name| socket_transform(sockets, name).map(|(_, m)| m.elements);
         let rest = model.globals_of(&model.rest);
         let origin = [model.centre[0], model.floor, model.centre[1]];
-        let scale =
-            mmorpg_presentation::units::garments::figure_scale(height) * f64::from(model.lift);
+        let scale = mmorpg_presentation::units::garments::figure_scale(f64::from(BIND_HEIGHT))
+            * f64::from(model.lift);
         let mut indices = vec![None; rest.len()];
         let mut scales = [1.; 18];
         let mut joints = [Frame {
@@ -69,12 +69,11 @@ impl Rig {
 impl Model {
     pub(in crate::presentation) fn fight_pose(
         &self,
-        fight: &mmorpg_core::FightPose,
+        fight: &CombatPose,
         layers: &[Layer],
-        height: f64,
         figure: Figure,
     ) -> Option<Posed> {
-        if fight.at_rest
+        if matches!(fight,CombatPose::Player(p) if p.at_rest)
             && layers.iter().any(|layer| {
                 ["Climb", "Ladder", "Rope", "Mantle", "Emote_"]
                     .iter()
@@ -85,9 +84,9 @@ impl Model {
         }
         let rig = self
             .fight_rig
-            .get_or_init(|| Rig::new(self, figure, height))
+            .get_or_init(|| Rig::new(self, figure))
             .as_ref()?;
-        let fitted = rig.bind.fit(&fight.local_skeleton()?);
+        let fitted = rig.bind.fit(fight)?;
         let local = self.locals(layers);
         let mut globals = vec![IDENTITY; self.rest.len()];
         walked();
@@ -137,7 +136,7 @@ mod tests {
                     motion,
                 };
                 let body = model
-                    .fight_pose(&pose, &[], 1.8, look.figure)
+                    .fight_pose(&CombatPose::Player(pose.clone()), &[], look.figure)
                     .expect("bound fighter");
                 let hand = model.joint_posed("hand_r", &body).unwrap();
                 let (_, socket) =

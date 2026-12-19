@@ -1687,12 +1687,7 @@ fn dressed(imported: &mmorpg_presentation::units::ImportedUnit) -> Option<Dresse
             .fight
             .as_ref()
             .and_then(|fight| {
-                asset.fight_pose(
-                    fight,
-                    &imported.animation.layers,
-                    imported.height,
-                    player_look.figure,
-                )
+                asset.fight_pose(fight, &imported.animation.layers, player_look.figure)
             })
             .unwrap_or_else(|| {
                 asset.frame_pose_holding(&imported.animation.layers, imported.swing, hold.as_ref())

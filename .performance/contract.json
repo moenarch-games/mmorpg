@@ -175,7 +175,7 @@
           "name": "fight_poses_built",
           "unit": "records",
           "signal": "operation-count",
-          "notes": "Public combat poses are built once per visible player after the interest cap, regardless of distant players.",
+          "notes": "Public combat poses are built once per visible fighter or foe after the interest cap, regardless of distant units.",
           "budget": { "max": 64 },
           "growth": [
             { "dimension": "population", "bound": "constant" },

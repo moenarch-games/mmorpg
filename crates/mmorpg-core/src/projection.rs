@@ -364,6 +364,7 @@ pub struct ZoneSnapshot {
     pub entities: Vec<EntitySnapshot>,
     /// Visible fighters in entity priority order.
     pub fight_poses: Vec<crate::FightPose>,
+    pub foe_poses: Vec<crate::FoePose>,
     /// Every content door's state, in door-ID order (#158).
     pub doors: Vec<crate::DoorView>,
     /// Projectiles within the interest radius, nearest first (#286).
@@ -603,13 +604,14 @@ impl ZoneSimulation {
             }
         }
         let fight_poses = self.fight_poses(&entities);
+        let foe_poses = self.foe_poses(&entities);
         let mut work = ProjectionWork {
             positions_read,
             units_ranked,
             entity_records_built,
             sheets_built: 0,
             looks_listed: 0,
-            fight_poses_built: fight_poses.len(),
+            fight_poses_built: fight_poses.len() + foe_poses.len(),
         };
         // The face detail (#1372) of the viewer and its nearest players only, in priority order.
         for look in looks.iter_mut().skip(crate::MAX_FACE_DETAILS) {
@@ -785,6 +787,7 @@ impl ZoneSimulation {
                 events,
                 chat: viewer.chat.clone(),
                 fight_poses,
+                foe_poses,
                 entities,
                 doors: if build_world {
                     views.doors.clone()

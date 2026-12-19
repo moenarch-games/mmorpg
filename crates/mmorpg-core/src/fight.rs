@@ -2944,12 +2944,6 @@ impl ZoneSimulation {
                 crate::creature::Life::Despawned { .. } => continue,
             };
             let figure = foe.figure(kind, &stand);
-            let weapon = match figure {
-                sim_fight::foe::FoeFigure::Humanoid(parts) => Some(parts.weapon.map(in_units)),
-                sim_fight::foe::FoeFigure::Wolf(_) | sim_fight::foe::FoeFigure::SampledWolf(_) => {
-                    None
-                }
-            };
             let ring = foe.ring(kind).map(|ring| FoeRing {
                 centre: in_units(ring.centre),
                 radius: ring.radius * UNITS,
@@ -2957,24 +2951,14 @@ impl ZoneSimulation {
             });
             out.push((
                 creature_id,
-                FoeSkeleton {
-                    pose: foe.wolf_pose(kind, &stand),
-                    bite: self
-                        .foe_frames
-                        .get(&creature_id)
-                        .and_then(|frame| frame.bite),
-                    foe: kind_name(kind),
-                    capsules: figure.capsules().iter().map(capsule_in_units).collect(),
-                    parts: figure.parts().to_vec(),
-                    weapon,
-                    swept: self
-                        .foe_frames
-                        .get(&creature_id)
-                        .map(|frame| frame.swept.clone())
-                        .unwrap_or_default(),
+                foe_picture(
+                    kind,
+                    figure,
+                    foe.wolf_pose(kind, &stand),
                     ring,
-                    alive: foe.alive,
-                },
+                    foe.alive,
+                    self.foe_frames.get(&creature_id),
+                ),
             ));
         }
         out
@@ -2984,4 +2968,235 @@ impl ZoneSimulation {
 /// A foe's name, as its data writes it.
 fn kind_name(kind: &'static sim_fight::FoeKind) -> &'static str {
     kind.name.as_str()
+}
+
+/// Public animation data only. The entity index refers to this projection's visible prefix.
+/// Motion channels include any blend from an interrupted pose. No hit ledger is replicated.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FoePose {
+    pub index: u8,
+    pub kind: u8,
+    pub half_height: u16,
+    pub alive: bool,
+    pub motion: FoeMotion,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum FoeMotion {
+    Humanoid {
+        angles: [i16; sim_fight::figure::CHANNELS],
+        ring: Option<([i32; 3], u16, u16)>,
+    },
+    Wolf {
+        sampled: bool,
+        stride: u32,
+        shares: [u8; 3],
+        fallen: u16,
+        flinch: u8,
+        attack: Option<(u8, u16)>,
+    },
+}
+
+impl FoePose {
+    #[must_use]
+    pub fn kind(&self) -> Option<&'static sim_fight::FoeKind> {
+        let rules = if matches!(self.motion, FoeMotion::Wolf { sampled: true, .. }) {
+            crate::content::fight::authored_rules()
+        } else {
+            crate::fight_rules()
+        };
+        let kind = rules.foe(rules.foe_names().nth(usize::from(self.kind))?)?;
+        match (&kind.build, &self.motion) {
+            (sim_fight::foe::Build::Humanoid { .. }, FoeMotion::Humanoid { .. }) => Some(kind),
+            (sim_fight::foe::Build::Wolf, FoeMotion::Wolf { attack, stride, .. }) => {
+                if !f32::from_bits(*stride).is_finite() {
+                    return None;
+                }
+                if let Some((id, tick)) = attack
+                    && *tick > kind.attack(*id)?.ticks()
+                {
+                    return None;
+                }
+                Some(kind)
+            }
+            _ => None,
+        }
+    }
+
+    /// Fit a humanoid to a model whose root will be scaled to the foe's height.
+    #[must_use]
+    pub fn local_parts(&self, bind_height: f32) -> Option<Parts> {
+        let kind = self.kind()?;
+        let stand = Stand::new([0.; 3], [0., 1.], bind_height);
+        Some(parts_in_units(&self.humanoid(kind, &stand)?))
+    }
+
+    /// The clip alone for a client that interpolates the animal's root.
+    #[must_use]
+    pub fn wolf_clip(&self) -> Option<sim_fight::wolf::Pose> {
+        let kind = self.kind()?;
+        self.wolf()?
+            .wolf_pose(kind, &sim_fight::Foe::stand(kind, [0.; 3], [0., 1.]))
+    }
+
+    fn wolf(&self) -> Option<sim_fight::Foe> {
+        let FoeMotion::Wolf {
+            stride,
+            shares,
+            fallen,
+            flinch,
+            attack,
+            ..
+        } = &self.motion
+        else {
+            return None;
+        };
+        let [moving, crouch, lunge] = shares.map(|v| f32::from(v) / 255.);
+        let foe = sim_fight::Foe {
+            alive: self.alive,
+            gait: f32::from_bits(*stride),
+            moving,
+            crouch,
+            lunge,
+            fallen: *fallen,
+            flinch: *flinch,
+            act: attack.map(|(attack, tick)| sim_fight::foe::FoeAct {
+                attack,
+                tick,
+                from_pose: None,
+                struck: None,
+                ring: None,
+            }),
+            ..sim_fight::Foe::REST
+        };
+        Some(foe)
+    }
+
+    fn humanoid(&self, kind: &sim_fight::FoeKind, stand: &Stand) -> Option<Parts> {
+        let sim_fight::foe::Build::Humanoid { gear, .. } = &kind.build else {
+            return None;
+        };
+        let FoeMotion::Humanoid { angles, .. } = &self.motion else {
+            return None;
+        };
+        Some(sim_fight::figure::parts(
+            &angles.map(|a| f32::from(a) / 16.),
+            stand,
+            gear,
+        ))
+    }
+
+    /// The public pose at the projected creature's feet.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn skeleton(
+        &self,
+        entities: &[crate::EntitySnapshot],
+    ) -> Option<(crate::CreatureId, FoeSkeleton)> {
+        let unit = entities.get(usize::from(self.index))?;
+        let EntityRef::Creature(id) = unit.entity() else {
+            return None;
+        };
+        let mut feet = unit.position.map(|p| p as f32);
+        feet[1] -= f32::from(self.half_height);
+        let kind = self.kind()?;
+        let stand = sim_fight::Foe::stand(kind, in_metres(feet), heading(unit.facing));
+        let (figure, pose, ring) = match &self.motion {
+            FoeMotion::Humanoid { ring, .. } => (
+                sim_fight::foe::FoeFigure::Humanoid(self.humanoid(kind, &stand)?),
+                None,
+                ring.map(|(centre, radius, fill)| FoeRing {
+                    centre: centre.map(|v| v as f32),
+                    radius: f32::from(radius),
+                    fill: f32::from(fill) / 65535.,
+                }),
+            ),
+            FoeMotion::Wolf { .. } => {
+                let foe = self.wolf()?;
+                (foe.figure(kind, &stand), foe.wolf_pose(kind, &stand), None)
+            }
+        };
+        Some((id, foe_picture(kind, figure, pose, ring, self.alive, None)))
+    }
+}
+
+fn foe_picture(
+    kind: &'static sim_fight::FoeKind,
+    figure: sim_fight::foe::FoeFigure,
+    pose: Option<sim_fight::wolf::Pose>,
+    ring: Option<FoeRing>,
+    alive: bool,
+    frame: Option<&FoeFrame>,
+) -> FoeSkeleton {
+    let weapon = match &figure {
+        sim_fight::foe::FoeFigure::Humanoid(parts) => Some(parts.weapon.map(in_units)),
+        _ => None,
+    };
+    FoeSkeleton {
+        pose,
+        bite: frame.and_then(|frame| frame.bite),
+        foe: kind_name(kind),
+        capsules: figure.capsules().iter().map(capsule_in_units).collect(),
+        parts: figure.parts().to_vec(),
+        weapon,
+        swept: frame.map(|frame| frame.swept.clone()).unwrap_or_default(),
+        ring,
+        alive,
+    }
+}
+
+impl ZoneSimulation {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub(crate) fn foe_poses(&self, entities: &[crate::EntitySnapshot]) -> Vec<FoePose> {
+        let Some(rules) = self.content.fight_rules() else {
+            return Vec::new();
+        };
+        entities
+            .iter()
+            .enumerate()
+            .filter_map(|(index, unit)| {
+                let EntityRef::Creature(id) = unit.entity() else {
+                    return None;
+                };
+                let kind = self.foe_kind(id)?;
+                let creature = self.creatures.get(&id)?;
+                let (_, template) = Self::creature_content(&self.content, id).ok()?;
+                let mut foe = creature.foe.foe;
+                if let crate::creature::Life::Corpse { died_at, .. } = creature.life {
+                    foe.on_death();
+                    foe.fallen =
+                        u16::try_from(self.tick.saturating_sub(died_at)).unwrap_or(u16::MAX);
+                }
+                let motion = match &kind.build {
+                    sim_fight::foe::Build::Humanoid { .. } => FoeMotion::Humanoid {
+                        angles: foe.channels(kind, None).map(|a| (a * 16.).round() as i16),
+                        ring: foe.ring(kind).map(|r| {
+                            (
+                                in_units(r.centre).map(|v| v.round() as i32),
+                                (r.radius * UNITS).round() as u16,
+                                (r.fill * 65535.).round() as u16,
+                            )
+                        }),
+                    },
+                    sim_fight::foe::Build::Wolf => FoeMotion::Wolf {
+                        sampled: kind.sampled_wolf,
+                        stride: foe.gait.to_bits(),
+                        shares: [foe.moving, foe.crouch, foe.lunge]
+                            .map(|s| (s * 255.).round() as u8),
+                        fallen: foe.fallen,
+                        flinch: foe.flinch,
+                        attack: foe.act.map(|act| (act.attack, act.tick)),
+                    },
+                };
+                Some(FoePose {
+                    index: u8::try_from(index).ok()?,
+                    kind: u8::try_from(rules.foe_names().position(|name| name == kind.name)?)
+                        .ok()?,
+                    half_height: u16::try_from(template.half_extents[1]).ok()?,
+                    alive: foe.alive,
+                    motion,
+                })
+            })
+            .collect()
+    }
 }

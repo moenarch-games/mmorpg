@@ -34,14 +34,30 @@ pub struct Bind {
     pub sockets: [Q; 2],
 }
 
+/// Shared dressed model space. Placement scales the result to the fighter's stature.
+pub const BIND_HEIGHT: f32 = 1.8;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CombatPose {
+    Player(mmorpg_core::FightPose),
+    Foe(mmorpg_core::FoePose),
+}
+
 impl Bind {
     /// An idle or walking fighter keeps the presentation clip outside the arms.
     /// Traversal and emotes keep the entire clip and never call this method.
     #[must_use]
-    pub fn fit(&self, skeleton: &mmorpg_core::FightSkeleton) -> [Option<Frame>; 18] {
+    pub fn fit(&self, pose: &CombatPose) -> Option<[Option<Frame>; 18]> {
+        let (parts, clip, at_rest) = match pose {
+            CombatPose::Player(pose) => {
+                let body = pose.local_skeleton()?;
+                (body.parts, body.clip, body.at_rest)
+            }
+            CombatPose::Foe(pose) => (pose.local_parts(BIND_HEIGHT)?, None, false),
+        };
         let metres =
             |v: [f32; 3]| v.map(|value| f64::from(value) / f64::from(mmorpg_core::UNITS_PER_METRE));
-        let bones = &skeleton.parts.capsules;
+        let bones = &parts.capsules;
         let start = |i: usize| metres(bones[i].a);
         let end = |i: usize| metres(bones[i].b);
         let basis = |right: usize, left: usize| {
@@ -52,9 +68,7 @@ impl Bind {
         };
         let hips = basis(6, 8);
         let chest = basis(2, 4);
-        let sampled = skeleton
-            .clip
-            .and_then(|(frame, _)| mmorpg_core::sim_fight::clip::turns(frame));
+        let sampled = clip.and_then(|(frame, _)| mmorpg_core::sim_fight::clip::turns(frame));
         let turn = |index: usize, procedural: Q| {
             sampled
                 .as_ref()
@@ -62,7 +76,7 @@ impl Bind {
         };
         let bind = &self.joints;
         let mut fitted = [None; 18];
-        if !skeleton.at_rest {
+        if !at_rest {
             let mut last = start(1);
             for i in 0..6 {
                 let base = match i {
@@ -85,7 +99,7 @@ impl Bind {
                 last = p;
             }
         }
-        for limb in 0..if skeleton.at_rest { 2 } else { 4 } {
+        for limb in 0..if at_rest { 2 } else { 4 } {
             let joint = 6 + limb * 3;
             let bone = 2 + limb * 2;
             let base = if limb < 2 { chest } else { hips };
@@ -112,6 +126,6 @@ impl Bind {
             }
             fitted[i] = Some(Frame { p, q });
         }
-        fitted
+        Some(fitted)
     }
 }
