@@ -29,7 +29,7 @@ async fn hosted_movement_predicts_and_reconciles_using_the_live_session_sequence
         panic!("hosted gameplay publishes a predicted own body")
     };
     session.send_move(1, 0, 0).await.unwrap();
-    session.step_prediction().unwrap();
+    session.step_prediction(None).unwrap();
     let predicted = body.borrow().unwrap().sample(Instant::now()).pose.position;
     assert!(predicted[2] > first_position[2] + 1.0);
     assert_eq!(first.acknowledged_sequence, 0);
@@ -43,8 +43,8 @@ async fn hosted_movement_predicts_and_reconciles_using_the_live_session_sequence
     };
     let stopped_position = stopped.entities[0].position.map(f64::from);
     publish(&updates, &mut session, stopped).unwrap();
-    session.step_prediction().unwrap();
-    session.step_prediction().unwrap();
+    session.step_prediction(None).unwrap();
+    session.step_prediction(None).unwrap();
     let pose = body.borrow().unwrap().sample(Instant::now()).pose;
     assert!((pose.position[2] - stopped_position[2]).abs() <= 1.0);
 }
