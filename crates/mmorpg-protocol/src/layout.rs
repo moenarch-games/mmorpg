@@ -246,6 +246,21 @@ mod tests {
         });
         decoded.expect("projected encounter claim");
         layout.push_str(&describe_fields("projected-claim", &sample, &reads));
+        sample.clear();
+        let bar = mmorpg_core::FightBar {
+            weapon: mmorpg_core::FightWeapon::named("sword").map(mmorpg_core::FightWeapon::index),
+            shield: true,
+            chain: 1,
+            charge: 12,
+            opening: 48,
+            ring: None,
+        };
+        crate::projection::encode_fight_bar(&mut sample, bar).unwrap();
+        let (decoded, reads) = trace::fields(&sample, |bytes| {
+            crate::projection::read_fight_bar(bytes, &mut 0)
+        });
+        assert_eq!(decoded.unwrap(), bar);
+        layout.push_str(&describe_fields("projected-fight", &sample, &reads));
         for (message, snapshot) in [
             (
                 "player-snapshot",

@@ -55,9 +55,6 @@ export class NameplateLayer {
   #views: readonly NameplateView[] = [];
   #observed: ProjectionView | null = null;
   #quests = "";
-  #mode: NameplateMode = "all";
-  #scale = 1;
-  #fresh = false;
   #points = new Float32Array(0);
 
   constructor(root: HTMLElement) {
@@ -66,17 +63,8 @@ export class NameplateLayer {
 
   /** The Settings choices: which plates show and their size. */
   setOptions(mode: NameplateMode, scale: number): void {
-    this.#mode = mode;
-    this.#scale = scale;
-    // Without enemy selection, Relevant keeps every nearby hostile's health visible.
-    this.#rules.setOptions(this.#fresh && mode === "selected" ? "relevant" : mode, scale);
+    this.#rules.setOptions(mode, scale);
     this.#observed = null;
-  }
-
-  setFreshFight(fresh: boolean): void {
-    if (this.#fresh === fresh) { return; }
-    this.#fresh = fresh;
-    this.setOptions(this.#mode, this.#scale);
   }
 
   /** Under reduced motion no plate animates its lost health. */

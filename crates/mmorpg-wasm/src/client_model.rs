@@ -210,6 +210,22 @@ impl SlotState {
     }
 }
 
+/// The viewer's four combat slots from a received projection, without a local host.
+#[wasm_bindgen(js_name = projectedFightView)]
+pub fn projected_fight_view(snapshot: ProjectionArg) -> Result<Option<String>, JsError> {
+    Ok(core_snapshot(&snapshot)?
+        .fight_view()
+        .as_ref()
+        .map(crate::fight::view_json))
+}
+
+/// A connected client's camera aim. Contact and assistance are resolved in the zone.
+#[wasm_bindgen(js_name = fightDirection)]
+pub fn fight_direction(x: f32, y: f32, z: f32) -> Option<Vec<i32>> {
+    let aim = core::FightAim::from_direction([x, y, z])?;
+    Some(vec![i32::from(aim.yaw), i32::from(aim.pitch)])
+}
+
 /// The action bar for a projection: the viewer's class kit, slot by slot.
 #[wasm_bindgen(js_name = actionBar, unchecked_return_type = "SlotState[]")]
 pub fn action_bar(snapshot: ProjectionArg) -> Result<JsValue, JsError> {

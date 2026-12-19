@@ -132,14 +132,7 @@ fn broken_patrol_requires_the_recruits_actual_rush_and_knockback() {
             .taught
             .extend([ids::SHIELD_BASH, ids::HEROIC_STRIKE]);
     });
-    assert_eq!(
-        me.zone
-            .snapshot_for_player(1)
-            .unwrap()
-            .viewer
-            .trainer_access,
-        [0; 2]
-    );
+    assert_eq!(me.zone.snapshot_for_player(1).unwrap().viewer.fight, None);
     me.accept(BROKEN_PATROL.get());
     me.start(ROAD_GUARD);
     // A walk into reach and a real point-blank Charge move the raider, without earning the rescue.
@@ -199,7 +192,14 @@ fn broken_patrol_requires_the_recruits_actual_rush_and_knockback() {
     let mut joined =
         ZoneSimulation::with_content(GREYHAVEN_ZONE, Arc::clone(me.zone.content())).unwrap();
     joined.admit_character(2, &completed).unwrap();
-    assert!(joined.snapshot_for_player(2).unwrap().viewer.trainer_access[0] & 4 == 0);
+    assert!(
+        joined
+            .snapshot_for_player(2)
+            .unwrap()
+            .viewer
+            .fight
+            .is_none()
+    );
 }
 
 #[test]
@@ -210,14 +210,7 @@ fn courtyard_rage_and_strike_earn_pay_without_granting_a_technique() {
     me.start(YARD_MASTER);
     me.stand([-530, 1040]);
     let target = EntityRef::Creature(SPARRING_PARTNER);
-    assert_eq!(
-        me.zone
-            .snapshot_for_player(1)
-            .unwrap()
-            .viewer
-            .trainer_access,
-        [0; 2]
-    );
+    assert_eq!(me.zone.snapshot_for_player(1).unwrap().viewer.fight, None);
     for _ in 0..10 {
         let facing = arena::aim_at(&me.zone, 1, target).unwrap().0;
         assert_ok(&me.send(ZoneCommand::Swing { facing, aim: None }));
@@ -334,14 +327,7 @@ fn the_scouts_horn_can_be_interrupted_after_an_abandoned_lesson() {
     me.accept(id);
     me.start(NpcId::new(9));
     assert_ok(&me.send(ZoneCommand::AbandonQuest { quest: id }));
-    assert_eq!(
-        me.zone
-            .snapshot_for_player(1)
-            .unwrap()
-            .viewer
-            .trainer_access,
-        [0; 2]
-    );
+    assert_eq!(me.zone.snapshot_for_player(1).unwrap().viewer.fight, None);
     me.accept(id);
     me.start(NpcId::new(9));
     me.stand([3_550, 2_500]);

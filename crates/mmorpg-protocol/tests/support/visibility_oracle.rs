@@ -83,7 +83,7 @@ pub fn exhaustive_projection(
         zone_id: canonical.zone_id,
         tick: canonical.tick,
         viewer: ViewerState {
-            trainer_access: Default::default(),
+            fight: None,
             training: None,
             claimed_encounter: None,
             copper: observer.copper,

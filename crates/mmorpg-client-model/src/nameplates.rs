@@ -245,7 +245,10 @@ pub fn plate(
     let shown = match options.mode {
         NameplateMode::All => true,
         NameplateMode::Relevant => emphasis > Emphasis::Quiet,
-        NameplateMode::Selected => selected,
+        // The four-slot rules have no enemy selection. Keep the setting for friends.
+        NameplateMode::Selected => {
+            selected || (snapshot.viewer.fight.is_some() && tone == Tone::Hostile)
+        }
     };
     if !shown {
         return None;
@@ -572,6 +575,34 @@ mod tests {
         assert_eq!(plate(&view, &friend, "Player 2", false, selected), None);
         view.viewer.target = Some(stranger.entity());
         assert!(plate(&view, &stranger, "Player 3", false, selected).is_some());
+    }
+
+    #[test]
+    fn nearby_hostiles_keep_their_bars_without_enemy_selection() {
+        let mut view = snapshot(1, 1);
+        let options = NameplateOptions {
+            mode: NameplateMode::Selected,
+            ..Default::default()
+        };
+        view.viewer.fight = Some(mmorpg_core::FightBar {
+            weapon: None,
+            shield: false,
+            chain: 0,
+            charge: 0,
+            opening: 0,
+            ring: None,
+        });
+        for kind in [EntityKind::Player, EntityKind::Creature] {
+            let mut enemy = unit(kind, 2);
+            assert!(plate(&view, &enemy, "Neutral", false, options).is_none());
+            enemy.flags.hostile = true;
+            assert_eq!(
+                plate(&view, &enemy, "Enemy", false, options)
+                    .unwrap()
+                    .health,
+                Some(100)
+            );
+        }
     }
 
     #[test]

@@ -1295,6 +1295,10 @@ vendor-limits @29 8B
 projected-claim @0 4B
 projected-claim @4 8B
 projected-claim @12 8B
+projected-fight @0 1B
+projected-fight @1 1B
+projected-fight @2 2B
+projected-fight @4 2B
 player-snapshot @0 3B
 player-snapshot @3 1B
 player-snapshot @4 4B

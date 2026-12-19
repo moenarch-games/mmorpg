@@ -466,20 +466,38 @@ fn an_opening_empowers_the_next_slot_and_every_slot_spends_the_bar() {
         assert!(warden.zone.current_tick() < 130, "the chain lands");
     }
     warden.fight(FightInput::BasicUp);
-    let view = warden.zone.fight_view(1).unwrap();
+    let view = warden
+        .zone
+        .snapshot_for_player(1)
+        .unwrap()
+        .fight_view()
+        .unwrap();
+    assert_eq!(Some(&view), warden.zone.fight_view(1).as_ref());
     assert!(view.opening > 0);
     assert_eq!(view.bar[0], 62, "each hit gives its share of the bar");
     // In the opening the first slot is its stronger version, landing where its limb touches.
     warden.fight(FightInput::Ability(0));
     warden.ticks(70);
     assert_eq!(warden.used(), ["shield-slam"]);
-    let view = warden.zone.fight_view(1).unwrap();
+    let view = warden
+        .zone
+        .snapshot_for_player(1)
+        .unwrap()
+        .fight_view()
+        .unwrap();
+    assert_eq!(Some(&view), warden.zone.fight_view(1).as_ref());
     assert_eq!((view.opening, view.bar[0]), (0, 37));
     // Out of an opening a slot is its plain self; it spends the bar and starts its cooldown.
     warden.fight(FightInput::Ability(3));
     warden.ticks(30);
     assert_eq!(warden.used(), ["shield-slam", "rallying-cry"]);
-    let view = warden.zone.fight_view(1).unwrap();
+    let view = warden
+        .zone
+        .snapshot_for_player(1)
+        .unwrap()
+        .fight_view()
+        .unwrap();
+    assert_eq!(Some(&view), warden.zone.fight_view(1).as_ref());
     assert_eq!(view.bar[0], 17);
     assert!(view.slots[3].cooldown > 0);
     // A slot that cannot be paid for is refused.

@@ -1,3 +1,4 @@
+import { wasm } from "../wasm";
 import type * as THREE from "three";
 import type { WorldCommand } from "../command-wire";
 import type { EntityKind, FightWeapon } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
@@ -143,7 +144,8 @@ export class FreshFight {
     this.#projection = projection;
     this.#host = host;
     this.#player = projection?.viewerId ?? 0;
-    const view = host && projection ? host.fightView(this.#player) : null;
+    const projected = projection?.viewer.fight ? wasm.projectedFightView(projection) : undefined;
+    const view: FightView | null = projected ? JSON.parse(projected) : null;
     if (!view && this.#view) { this.#letGo(); }
     // Entering a fight that plays by the fresh rules lets go of an enemy selected before it.
     const target = projection?.viewer.target;
@@ -170,7 +172,12 @@ export class FreshFight {
     const camera = this.#deps.camera;
     // The camera is a root object: its position is its world position.
     const eye = camera.position.clone();
-    const toward = camera.getWorldDirection(eye.clone()).multiplyScalar(10).add(eye);
+    const direction = camera.getWorldDirection(eye.clone());
+    if (!this.#host) {
+      const aim = wasm.fightDirection(direction.x, direction.y, direction.z);
+      return aim ? [aim[0]!, aim[1]!] : null;
+    }
+    const toward = direction.multiplyScalar(10).add(eye);
     return this.#host?.fightReticle(this.#player, eye.toArray(), toward.toArray()) ?? null;
   }
 

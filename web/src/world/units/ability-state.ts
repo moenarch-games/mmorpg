@@ -68,7 +68,7 @@ export type Tooltip = {
   title: string;
   lines: readonly string[];
   description: string;
-  /** The shared availability line of the slot (#1647): `Not enough Rage`, `Ready in 3 seconds`, the trainer guidance, … */
+  /** The shared availability line of the slot (#1647): `Not enough Rage`, `Ready in 3 seconds`, the required level, … */
   availability: string | null;
   /** The slot's combo lines (#1771): `Shatter: against a Chilled target, 60% more damage and consumes Chilled`. */
   combos: readonly string[];

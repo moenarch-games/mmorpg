@@ -145,8 +145,8 @@ pub struct GuardView {
 /// The viewer's own exact unit state.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ViewerState {
-    /// Reserved trainer masks for wire compatibility. Current zones send both clear.
-    pub trainer_access: [u8; 2],
+    /// Present only in a zone running the four-slot combat rules.
+    pub fight: Option<crate::FightBar>,
     pub training: Option<crate::training::TrainingView>,
     /// The connected isolated claim of the selected target, provided by the hosted adapter.
     pub claimed_encounter: Option<crate::ClaimedEncounterId>,
@@ -680,7 +680,7 @@ impl ZoneSimulation {
                 tick: self.tick,
                 viewer: ViewerState {
                     claimed_encounter: None,
-                    trainer_access: [0; 2],
+                    fight: self.fight_bar(viewer),
                     training: self
                         .training_eligible(
                             player_id,

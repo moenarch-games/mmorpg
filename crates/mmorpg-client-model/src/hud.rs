@@ -329,7 +329,7 @@ pub fn cast_bar(cast: CastView) -> CastBar {
 pub struct CombatHud {
     pub resource: Option<ResourceView>,
     pub cast: Option<CastBar>,
-    /// The projected class kit in catalog order; empty without a class.
+    /// The projected slots in input order. Empty without a class.
     pub slots: Vec<SlotState>,
     pub dead: bool,
 }
@@ -338,6 +338,36 @@ impl CombatHud {
     #[must_use]
     pub fn from_projection(snapshot: &ZoneSnapshot) -> Self {
         let viewer = &snapshot.viewer;
+        if let Some(fight) = snapshot.fight_view() {
+            let slots = fight
+                .slots
+                .iter()
+                .map(|slot| {
+                    let empowered = slot.empowered.filter(|_| fight.opening > 0);
+                    SlotState {
+                        ability: empowered.unwrap_or(slot.ability).get(),
+                        learned: true,
+                        unlock_level: 1,
+                        resource_short: fight.bar[0] < slot.cost,
+                        out_of_range: false,
+                        casting: false,
+                        held: viewer.hold.is_some(),
+                        cooldown: (slot.cooldown > 0).then_some(SlotCooldown {
+                            kind: CooldownKind::Ability,
+                            remaining: slot.cooldown,
+                            total: slot.cooldown_total,
+                        }),
+                        combo_ready: empowered.is_some(),
+                    }
+                })
+                .collect();
+            return Self {
+                resource: viewer.resource,
+                cast: None,
+                slots,
+                dead: viewer.dead,
+            };
+        }
         let distance = target_distance(snapshot);
         // Each slot counts the selection only where the zone would aim at it (#884).
         let slots = viewer
@@ -993,7 +1023,7 @@ mod tests {
 
     #[test]
     fn trainer_techniques_now_show_only_the_unlock_level() {
-        let (cleave, _) = mmorpg_core::apprenticeship::TECHNIQUES[5];
+        let cleave = mmorpg_core::ability::ids::CLEAVE;
         let slot = SlotState {
             ability: cleave.get(),
             learned: false,
@@ -1127,7 +1157,7 @@ mod tests {
 
     #[test]
     fn a_locked_slot_shows_its_level_before_other_reasons() {
-        let (cleave, _) = mmorpg_core::apprenticeship::TECHNIQUES[5];
+        let cleave = mmorpg_core::ability::ids::CLEAVE;
         let slot = SlotState {
             ability: cleave.get(),
             learned: false,

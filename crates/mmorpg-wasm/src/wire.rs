@@ -837,7 +837,10 @@ impl From<VendorLimitState> for core::VendorLimitView {
 #[tsify(missing_as_null)]
 pub struct ViewerState {
     #[serde(default)]
-    pub trainer_access: [u8; 2],
+    #[tsify(
+        type = "{ weapon: number | null; shield: boolean; chain: number; charge: number; opening: number; ring: number | null } | null"
+    )]
+    pub fight: Option<core::FightBar>,
     #[serde(default)]
     #[tsify(
         type = "{ started: bigint; total: bigint; hits: number; crits: number; rolling: number; log: { tick: bigint; ability: number; dummy: number; damage: number; outcome: 'hit' | 'critical' | 'miss' | 'block' }[] } | null"
@@ -2453,7 +2456,7 @@ impl ProjectionPage {
             viewer_id: snapshot.viewer_id,
             frame,
             viewer: ViewerState {
-                trainer_access: viewer.trainer_access,
+                fight: viewer.fight,
                 training: viewer.training.clone(),
                 claimed_encounter: viewer.claimed_encounter.map(|claim| ClaimedEncounterId {
                     zone: claim.zone.get(),
@@ -2699,7 +2702,7 @@ impl TryFrom<&ZoneSnapshot> for core::ZoneSnapshot {
             zone_id: core::ZoneId::new(snapshot.zone_id),
             tick: snapshot.tick,
             viewer: core::ViewerState {
-                trainer_access: viewer.trainer_access,
+                fight: viewer.fight,
                 training: viewer.training.clone(),
                 claimed_encounter: viewer
                     .claimed_encounter

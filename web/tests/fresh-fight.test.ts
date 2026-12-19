@@ -163,6 +163,9 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
       expect(host.state().fight.fresh).toBe(true);
       zone.tick();
       const view = host.fightView(player)!;
+      const projected = decodeSnapshot(zone.projection(player));
+      expect(JSON.parse(wasm.projectedFightView(projected)!)).toEqual(view);
+      expect(wasm.actionBar(projected).map(slot => slot.ability)).toEqual(view.slots.map(slot => slot.ability));
       expect(view.slots).toHaveLength(4);
       expect(view.slots.some((slot) => slot.placed)).toBe(true);
       expect(view.opening).toBe(0);

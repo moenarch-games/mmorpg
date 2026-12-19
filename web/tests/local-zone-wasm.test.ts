@@ -452,7 +452,7 @@ describe("WASM local zone host", () => {
     expect(projection.viewer).toEqual({
       copper: 0, health: 50, maxHealth: 50, experience: 0, experienceToNextLevel: 100, level: 1, dead: false, inCombat: false, weaponDrawn: false, target: null,
       classChoice: { classId: "arcanist", sex: "female" }, resource: { kind: "mana", value: 110, max: 110 }, cast: null, globalCooldown: 0, globalCooldownTotal: 0, resetCooldown: 0, damage: { min: 3, max: 6 },
-      guard: { raised: null, protecting: false, broken: 0 }, stance: null, combo: null, breath: wireCatalog().breathMaxTicks, reckoning: 0, swordMastery: 0, swordPractice: 0, swordPracticeToNext: 30, spearMastery: 0, spearPractice: 0, spearPracticeToNext: 30, waystones: [], discoveries: [], rares: [], vendorLimits: [], training: null, claimedEncounter: null, trainerAccess: [0, 0],
+      guard: { raised: null, protecting: false, broken: 0 }, stance: null, combo: null, breath: wireCatalog().breathMaxTicks, reckoning: 0, swordMastery: 0, swordPractice: 0, swordPracticeToNext: 30, spearMastery: 0, spearPractice: 0, spearPracticeToNext: 30, waystones: [], discoveries: [], rares: [], vendorLimits: [], training: null, claimedEncounter: null, fight: null,
     });
     expect(() => zone.submit(player, 1, Uint8Array.of(1, 1, 0, 0, 0, 0))).toThrow();
     expect(zone.submit(player, 1, encodeCommand({ kind: "jump" }))).toBe(true);
@@ -808,10 +808,10 @@ describe("WASM local zone combat intents", () => {
       const { source } = createLocalWorld(wasm, testCharacters());
       await source.join({ id: "local-1", classId, sex: "male" });
       run(source, 1);
-      // Neither a new recruit awaiting the first lesson nor a Ranger knows Heroic Strike.
+      // The Warden knows Heroic Strike but has no Rage. The Ranger cannot learn it.
       source.sendCommand({ kind: "directed-strike", ability: 1, facing: 0, aim: { side: "left", height: "high" } });
       run(source, 1);
-      expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: "not-learned", target: null }]);
+      expect(eventsOf(source.latestProjection())).toEqual([{ kind: "error", code: classId === "warden" ? "not-enough-resource" : "not-learned", target: null }]);
     }
   });
 

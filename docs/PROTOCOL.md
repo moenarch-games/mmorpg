@@ -124,8 +124,8 @@ Sections follow in fixed order: header, self (including class, resource, cast, m
 | 41 | 4 | Self: current-level XP |
 | 45 | 4 | Self: XP to next level (0 at level 10) |
 | 49 | 4 | Self: copper |
-| 53 | 1 | Self flags: bit 0 dead, 1 in combat, 2 training, 3 trainer masks, 4 encounter claim |
-| 54 | 5 | Self: target (entity reference, kind 0 for none). Two trainer mask bytes precede it when bit 3 is set. |
+| 53 | 1 | Self flags: bit 0 dead, 1 in combat, 2 training, 3 fight bar, 4 encounter claim |
+| 54 | 5 | Self: target (entity reference, kind 0 for none). Six fight bar bytes precede it when bit 3 is set. |
 | Optional after target | 20 | Encounter claim: anchor creature ID (`u32`), life generation (`u64`) and first tap tick (`u64`) when bit 4 is set. Following offsets advance by 20. |
 | 59 | 1 | Self: class code, 0 without a class, otherwise `1 + class × 2 + sex` (1–14) |
 | 60 | 1 | Self: resource kind, 0 none, 1 rage, 2 focus, 3 mana, 4 faith |
@@ -1032,9 +1032,26 @@ The look appends, after the facial hair colour (Atlas 5.1.i1372): the skin tone 
 - **Looks sheet:** 12 bytes per look, the skin tone after the morphs. **Faces sheet** (bit 9): the face detail of the viewer and its nearest players (`mmorpg_core::MAX_FACE_DETAILS` = 16, in the entities' priority order) whose detail differs from the default, 36 bytes each after the player ID; the core gives the other looks the default detail, since 64 full looks do not fit one budgeted sheet. It travels beside the looks sheet, present (perhaps empty) whenever looks are, so a detail back at the default clears.
 - The canonical player and `CustomizeAppearance` carry the extended look; layout and fixtures were re-recorded, so the protocol ID changed. A stopped world's checkpoint of the previous ID (`11bed9`) is converted by the upgrade step: `PREVIOUS_LAYOUTS` reads its players' looks with the default skin and face detail (fixture `fixtures/persistence/greyhaven-11bed9/`, recorded on that release); `9f142a`, `e205cd` and `365e56` stay readable too.
 
-### Trainer-taught techniques (#1251)
+### Viewer combat bar (#1896)
 
-The viewer flags byte uses bit 2 for Outpost training eligibility and bit 3 for trainer access. When bit 3 is set, two bytes immediately after the flags mark locked techniques and techniques lent for an exercise. The Warden bits in each mask represent Heroic Strike, Shield Bash, Charge, Rallying Cry, Heroic Leap and Cleave in that order. A quest sheet starts with the viewer's level in its high nibble and class code plus one in its low nibble (zero for unclassed).
+Viewer flag bit 2 still marks Outpost training. Bit 3 now carries the four-slot combat bar
+in place of the old trainer masks. It is clear in worlds using the earlier combat rules.
+When set, the following six bytes precede the target.
+
+| Bytes | Meaning |
+| --- | --- |
+| 0 | Weapon index in the shared fight catalogue plus one, or zero for unsupported equipment |
+| 1 | Chain step in bits 0–1, shield in bit 2, held placement slot plus one in bits 3–7 (zero when absent) |
+| 2–3 | Charge ticks held, big-endian |
+| 4–5 | Opening ticks remaining, big-endian |
+
+The client reconstructs slot costs, charge tiers, empowered abilities and cooldowns from
+the same kit as the zone, using the existing class, resource and cooldown fields.
+The viewer receives no other player's queued inputs or hit ledger.
+
+### Earlier training records
+
+A quest sheet starts with the viewer's level in its high nibble and class code plus one in its low nibble (zero for unclassed).
 
 Canonical players and character records carry the sorted stable IDs of taught techniques beside their quest logs. Previous layouts reconstruct the eligible Warden repertoire from the saved class and level and retain the saved quest history. Canonical forced movement also carries a tagged Broken Patrol approach origin or the responsible player's ID and the victim's knockback origin while the relevant physical move is active.
 

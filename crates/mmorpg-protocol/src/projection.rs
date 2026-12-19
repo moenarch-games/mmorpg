@@ -231,14 +231,14 @@ fn pack(
         viewer.dead,
         viewer.in_combat,
         viewer.training.is_some(),
-        viewer.trainer_access != [0, 0],
+        viewer.fight.is_some(),
         viewer.claimed_encounter.is_some(),
         viewer.reset_cooldown > 0,
         viewer.hold.is_some(),
         moving(viewer),
     ]));
-    if viewer.trainer_access != [0, 0] {
-        payload.extend_from_slice(&viewer.trainer_access);
+    if let Some(bar) = viewer.fight {
+        encode_fight_bar(&mut payload, bar)?;
     }
     encode_entity_ref(&mut payload, viewer.target);
     if let Some(claim) = viewer.claimed_encounter {
@@ -513,6 +513,40 @@ pub fn decode_complete_snapshot(payload: &[u8]) -> Result<ZoneSnapshot, Protocol
     Ok(snapshot)
 }
 
+/// The viewer's weapon, chain, equipped shield, held placement, charge and opening.
+pub(crate) fn encode_fight_bar(
+    payload: &mut Vec<u8>,
+    bar: mmorpg_core::FightBar,
+) -> Result<(), ProtocolError> {
+    bar.arms()
+        .ok_or_else(|| ProtocolError::new("invalid fight bar"))?;
+    payload.push(bar.weapon.map_or(0, |index| index + 1));
+    payload
+        .push(bar.chain | (u8::from(bar.shield) << 2) | (bar.ring.map_or(0, |slot| slot + 1) << 3));
+    payload.extend_from_slice(&bar.charge.to_be_bytes());
+    payload.extend_from_slice(&bar.opening.to_be_bytes());
+    Ok(())
+}
+
+pub(crate) fn read_fight_bar(
+    payload: &[u8],
+    offset: &mut usize,
+) -> Result<mmorpg_core::FightBar, ProtocolError> {
+    let weapon = read_u8(payload, offset)?.checked_sub(1);
+    let bits = read_u8(payload, offset)?;
+    let bar = mmorpg_core::FightBar {
+        weapon,
+        chain: bits & 3,
+        shield: bits & 4 != 0,
+        ring: (bits >> 3).checked_sub(1),
+        charge: u16::from_be_bytes(take(payload, offset)?),
+        opening: u16::from_be_bytes(take(payload, offset)?),
+    };
+    bar.arms()
+        .ok_or_else(|| ProtocolError::new("invalid fight bar"))?;
+    Ok(bar)
+}
+
 pub(crate) fn encode_claim(payload: &mut Vec<u8>, claim: mmorpg_core::ClaimedEncounterId) {
     payload.extend_from_slice(&claim.anchor.get().to_be_bytes());
     payload.extend_from_slice(&claim.generation.to_be_bytes());
@@ -619,23 +653,17 @@ fn decode_projection(
         dead,
         in_combat,
         has_training,
-        has_trainer,
+        has_fight,
         has_claim,
         has_reset_cooldown,
         has_hold,
         has_footing,
     ] = read_flags(read_u8(payload, &mut offset)?)?;
-    let trainer_access = if has_trainer {
-        take(payload, &mut offset)?
+    let fight = if has_fight {
+        Some(read_fight_bar(payload, &mut offset)?)
     } else {
-        [0, 0]
+        None
     };
-    let [locked, exercise] = trainer_access;
-    if locked & exercise != 0
-        || (locked | exercise) >> mmorpg_core::apprenticeship::TECHNIQUES.len() != 0
-    {
-        return Err(ProtocolError::new("invalid trainer access masks"));
-    }
     let target = decode_entity_ref(payload, &mut offset)?;
     let claimed_encounter = if has_claim {
         let claim = read_claim(payload, &mut offset, zone_id)?;
@@ -961,7 +989,7 @@ fn decode_projection(
         zone_id,
         tick,
         viewer: ViewerState {
-            trainer_access,
+            fight,
             training,
             claimed_encounter,
             experience,
@@ -1412,7 +1440,7 @@ pub(crate) mod tests {
             zone_id: ZoneId::new(42),
             tick: 99,
             viewer: ViewerState {
-                trainer_access: Default::default(),
+                fight: None,
                 training: None,
                 claimed_encounter: None,
                 copper: 42,
@@ -2892,7 +2920,7 @@ pub(crate) mod tests {
             zone_id: ZoneId::new(u32::MAX),
             tick: u64::MAX,
             viewer: ViewerState {
-                trainer_access: Default::default(),
+                fight: None,
                 training: None,
                 claimed_encounter: None,
                 copper: 0,

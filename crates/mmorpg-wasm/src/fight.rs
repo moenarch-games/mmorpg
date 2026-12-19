@@ -337,3 +337,38 @@ mod tests {
         );
     }
 }
+
+/// Local and network projections expose the same slot names and timing.
+pub(crate) fn view_json(view: &mmorpg_core::FightView) -> String {
+    let name = |ability: mmorpg_core::AbilityId| {
+        mmorpg_core::ability_by_id(ability).map(|ability| ability.name)
+    };
+    serde_json::json!({
+        "weapon": view.arms.weapon.map(mmorpg_core::FightWeapon::index),
+        "shield": view.arms.shield,
+        "ring": view.ring,
+        "ranged": view.ranged,
+        "chain": view.chain,
+        "charge": view.charge,
+        "tiers": view.tiers.iter().map(|&(hold, ability)| serde_json::json!({
+            "hold": hold,
+            // A weapon's own blow names no ability (#1904).
+            "ability": ability.map(mmorpg_core::AbilityId::get),
+            "name": ability.and_then(name),
+        })).collect::<Vec<_>>(),
+        "opening": view.opening,
+        "openingTotal": view.opening_total,
+        "bar": view.bar,
+        "slots": view.slots.iter().map(|slot| serde_json::json!({
+            "ability": slot.ability.get(),
+            "name": name(slot.ability),
+            "empowered": slot.empowered.map(mmorpg_core::AbilityId::get),
+            "empoweredName": slot.empowered.and_then(name),
+            "cost": slot.cost,
+            "cooldown": slot.cooldown,
+            "cooldownTotal": slot.cooldown_total,
+            "placed": slot.placed,
+        })).collect::<Vec<_>>(),
+    })
+    .to_string()
+}

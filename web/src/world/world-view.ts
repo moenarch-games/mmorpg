@@ -1318,12 +1318,10 @@ export class WorldView {
   }
 
   /**
-   * Whether the viewer fights by the fresh fighting rules (#1904): the zone gave its skeleton with the last frame's
-   * fighters. The earlier rules' fighting commands and key context are off while it does.
+   * The viewer's projected combat bar selects the input rules, including before a model has loaded.
    */
   get freshFight(): boolean {
-    const viewer = this.#lastProjection?.viewerId;
-    return viewer !== undefined && this.#fighters.players.has(viewer);
+    return this.#lastProjection?.viewer.fight != null;
   }
 
   /** Ticks until Reset Character may be used again (#1588): 0 when ready or before a projection. */
@@ -2223,7 +2221,6 @@ export class WorldView {
     const health = combat?.[8] ?? -1;
     const provisional = target?.kind === "creature" && target.id === combat?.[6] && health >= 0
       ? { key: `creature:${target.id}`, health } : undefined;
-    this.#nameplates.setFreshFight(this.freshFight);
     this.#nameplates.setReducedMotion(!this.#animate);
     this.#nameplates.update(projection, this.#quests.markedNpcs(), frame.presented.units, project, view.eye, { width, height }, provisional);
   }

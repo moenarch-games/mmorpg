@@ -94,6 +94,25 @@ pub struct FightAim {
 }
 
 impl FightAim {
+    /// Convert a camera direction or the vector to a reticle contact to a command aim.
+    #[must_use]
+    pub fn from_direction(delta: [f32; 3]) -> Option<Self> {
+        if !delta.into_iter().all(f32::is_finite) {
+            return None;
+        }
+        let level = libm::hypotf(delta[0], delta[2]);
+        if level <= 0.0 && delta[1] == 0.0 {
+            return None;
+        }
+        let turn = |radians: f32| (radians * (65_536.0 / core::f32::consts::TAU)).round();
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let yaw = (turn(libm::atan2f(delta[0], delta[2])) as i32).rem_euclid(65_536) as u16;
+        #[allow(clippy::cast_possible_truncation)]
+        let pitch = (turn(libm::atan2f(delta[1], level)) as i32)
+            .clamp(i32::from(-MAX_AIM_PITCH), i32::from(MAX_AIM_PITCH)) as i16;
+        Some(FightAim { yaw, pitch })
+    }
+
     /// The unit vector the aim points along, in units (X, up, Z).
     #[must_use]
     pub fn direction(self) -> [f32; 3] {
@@ -309,8 +328,102 @@ pub struct FightSlotView {
     pub placed: bool,
 }
 
-/// A fighter's own view of the fresh rules: what its bar and reticle show. Read from the zone by
-/// the browser's local host for now; it joins the player projection at the switch.
+/// The viewer's public combat controls. The kit supplies static ability data.
+/// Class, resources and running cooldowns already travel with the viewer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FightBar {
+    pub weapon: Option<u8>,
+    pub shield: bool,
+    pub chain: u8,
+    pub charge: u16,
+    pub opening: u16,
+    pub ring: Option<u8>,
+}
+
+impl FightBar {
+    /// Reject unknown gear, impossible shield combinations and invalid input slots.
+    #[must_use]
+    pub fn arms(self) -> Option<FightArms> {
+        let weapon = match self.weapon {
+            Some(index) => Some(crate::FightWeapon::from_index(index)?),
+            None => None,
+        };
+        let arms = crate::fight_rules().arms(weapon, self.shield);
+        (arms.shield == self.shield
+            && self.chain < 3
+            && self.ring.is_none_or(|slot| usize::from(slot) < SLOTS))
+        .then_some(arms)
+    }
+
+    fn view(
+        self,
+        kit: &FightKit,
+        [value, max]: [u16; 2],
+        cooldowns: &[crate::Cooldown],
+    ) -> FightView {
+        let slots = (0..kit.kit.slots.len())
+            .filter_map(|index| {
+                let slot = &kit.kit.slots[index];
+                #[allow(clippy::cast_possible_truncation)]
+                let named = |empowered| MoveRef::Slot {
+                    slot: index as u8,
+                    empowered,
+                };
+                let ability = kit.ability(named(false))?;
+                Some(FightSlotView {
+                    ability,
+                    empowered: kit.ability(named(true)),
+                    cost: bar_share(max, slot.cost),
+                    cooldown: cooldowns
+                        .iter()
+                        .find(|cooldown| cooldown.ability == ability)
+                        .map_or(0, |cooldown| cooldown.remaining),
+                    cooldown_total: u16::try_from(cooldown_ticks(slot.cooldown_ms))
+                        .unwrap_or(u16::MAX),
+                    placed: slot.placed,
+                })
+            })
+            .collect();
+        #[allow(clippy::cast_possible_truncation)]
+        let tiers = kit
+            .kit
+            .weapon
+            .charged
+            .iter()
+            .enumerate()
+            .map(|(tier, one)| (one.hold, kit.ability(MoveRef::Charged(tier as u8))))
+            .collect();
+        FightView {
+            arms: kit.arms,
+            ranged: kit.kit.weapon.ranged,
+            chain: self.chain,
+            charge: self.charge,
+            tiers,
+            opening: self.opening,
+            opening_total: kit.kit.tuning.opening,
+            bar: [value, max],
+            ring: self.ring,
+            slots,
+        }
+    }
+}
+
+impl crate::ZoneSnapshot {
+    /// Rebuild the four slots from this viewer's projection without access to the zone.
+    #[must_use]
+    pub fn fight_view(&self) -> Option<FightView> {
+        let bar = self.viewer.fight?;
+        let kit =
+            crate::fight_rules().kit(bar.arms()?, self.viewer.class.map(|choice| choice.class));
+        let resource = self
+            .viewer
+            .resource
+            .map_or([0, 0], |bar| [bar.value, bar.max]);
+        Some(bar.view(kit, resource, &self.cooldowns))
+    }
+}
+
+/// A fighter's bar and reticle, shared by local and connected clients.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FightView {
     /// What the hands hold, as the equipped items say: fists for an empty main hand, none for an
@@ -1738,65 +1851,37 @@ impl ZoneSimulation {
         ]
     }
 
-    /// A fighter's own view of the fresh rules; `None` outside them or for a player not here.
-    #[must_use]
-    pub fn fight_view(&self, player_id: PlayerId) -> Option<FightView> {
+    pub(crate) fn fight_bar(&self, player: &PlayerState) -> Option<FightBar> {
         let rules = self.content.fight_rules()?;
-        let player = self.players.get(&player_id)?;
-        let kit = kit_of(rules, player);
+        let arms = arms_of(rules, player);
         let fighter = &player.fight.fighter;
-        let max = player
-            .class
-            .map_or(0, |choice| choice.class.resource().max(player.level));
-        let slots = (0..kit.kit.slots.len())
-            .filter_map(|index| {
-                let slot = &kit.kit.slots[index];
-                #[allow(clippy::cast_possible_truncation)]
-                let named = |empowered| MoveRef::Slot {
-                    slot: index as u8,
-                    empowered,
-                };
-                let ability = kit.ability(named(false))?;
-                Some(FightSlotView {
-                    ability,
-                    empowered: kit.ability(named(true)),
-                    cost: bar_share(max, slot.cost),
-                    cooldown: player
-                        .cooldowns
-                        .iter()
-                        .find(|cooldown| cooldown.ability == ability)
-                        .map_or(0, |cooldown| cooldown.remaining),
-                    cooldown_total: u16::try_from(cooldown_ticks(slot.cooldown_ms))
-                        .unwrap_or(u16::MAX),
-                    placed: slot.placed,
-                })
-            })
-            .collect();
-        #[allow(clippy::cast_possible_truncation)]
-        let tiers = kit
-            .kit
-            .weapon
-            .charged
-            .iter()
-            .enumerate()
-            .map(|(tier, one)| (one.hold, kit.ability(MoveRef::Charged(tier as u8))))
-            .collect();
-        Some(FightView {
-            arms: kit.arms,
-            ranged: kit.kit.weapon.ranged,
+        Some(FightBar {
+            weapon: arms.weapon.map(crate::FightWeapon::index),
+            shield: arms.shield,
             chain: if fighter.chain_window > 0 {
                 fighter.chain
             } else {
                 0
             },
             charge: fighter.charge,
-            tiers,
             opening: fighter.opening,
-            opening_total: kit.kit.tuning.opening,
-            bar: [player.resource.value, max],
             ring: fighter.ring,
-            slots,
         })
+    }
+
+    /// The local host uses the same slot builder as a connected client.
+    #[must_use]
+    pub fn fight_view(&self, player_id: PlayerId) -> Option<FightView> {
+        let rules = self.content.fight_rules()?;
+        let player = self.players.get(&player_id)?;
+        let max = player
+            .class
+            .map_or(0, |choice| choice.class.resource().max(player.level));
+        Some(self.fight_bar(player)?.view(
+            kit_of(rules, player),
+            [player.resource.value, max],
+            &player.cooldowns,
+        ))
     }
 
     /// What `player_id`'s body shows whoever watches it ([`FightTell`]); `None` outside the
@@ -1928,17 +2013,7 @@ impl ZoneSimulation {
         #[allow(clippy::cast_precision_loss)]
         let (end, _) = self.fight_ray(player_id, start, direction, weapon_range(kit) as f32);
         let delta = sub(end, from);
-        let level = libm::hypotf(delta[0], delta[2]);
-        if level <= 0.0 && delta[1] == 0.0 {
-            return None;
-        }
-        let turn = |radians: f32| (radians * (65_536.0 / core::f32::consts::TAU)).round();
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let yaw = (turn(libm::atan2f(delta[0], delta[2])) as i32).rem_euclid(65_536) as u16;
-        #[allow(clippy::cast_possible_truncation)]
-        let pitch = (turn(libm::atan2f(delta[1], level)) as i32)
-            .clamp(i32::from(-MAX_AIM_PITCH), i32::from(MAX_AIM_PITCH)) as i16;
-        Some(FightAim { yaw, pitch })
+        FightAim::from_direction(delta)
     }
 
     /// What `input` would aim at along `aim` right now, for the fighter's reticle: the unit a

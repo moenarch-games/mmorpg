@@ -1,7 +1,7 @@
 //! Greyhaven combat drills award quest pay. Class and level determine ability access.
 //!
 //! This module is Greyhaven-bound quest policy, not a generic rule (#1575): its quest, NPC and
-//! creature IDs, the guard's and the raid's positions and [`TECHNIQUES`] are handles into
+//! creature IDs and the guard's and raid's positions are handles into
 //! Greyhaven's quests (`content/greyhaven/quests/the-apprenticeship.json`) and spawns, and its
 //! drills are the named behaviours (hooks) those quests' objectives name. Loading Greyhaven's
 //! quests checks each quest and NPC handle by name, and loading its spawns checks the wounded road
@@ -133,16 +133,6 @@ impl Drill {
 }
 
 /// The IDs once supplied by the Warden's active class repertoire, frozen at migration.
-/// The six bit positions identify these techniques only in the compact viewer readout.
-pub const TECHNIQUES: [(AbilityId, QuestId); 6] = [
-    (ids::HEROIC_STRIKE, SOLDIERS_DISCIPLINE),
-    (ids::SHIELD_BASH, SILENCE_THE_HORN),
-    (ids::CHARGE, BROKEN_PATROL),
-    (ids::RALLYING_CRY, STAND_YOUR_GROUND),
-    (ids::HEROIC_LEAP, STAND_YOUR_GROUND),
-    (ids::CLEAVE, WARDENS_OATH),
-];
-
 #[must_use]
 pub fn previously_taught(class: PlayerClass, level: u8) -> BTreeSet<AbilityId> {
     if class != PlayerClass::Warden {
