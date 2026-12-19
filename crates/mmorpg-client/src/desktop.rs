@@ -1,4 +1,12 @@
 mod smoke;
+use mmorpg_core::{FightAim, FightInput};
+
+#[derive(Default)]
+struct HeldFight {
+    basic: bool,
+    charge: bool,
+    placing: Option<u8>,
+}
 use mmorpg_client::session::{CharacterSelection, NetworkUpdate, PartyClient, PlayerInput};
 use mmorpg_client::{
     ClientError,
@@ -275,6 +283,7 @@ pub fn run(
                 .unwrap_or_default(),
             controls: NativeControls::new(),
             power_draw: PowerDraw::default(),
+            fight: HeldFight::default(),
             world_controls: WorldControls::new(),
             pointer_origin: None,
             gilrs: open_gamepads(),
@@ -529,6 +538,7 @@ struct PlayerControls {
     controls: NativeControls,
     /// The held Aimed or Piercing Shot draw, the shared rule the browser also runs (#607).
     power_draw: PowerDraw,
+    fight: HeldFight,
     world_controls: WorldControls,
     /// A left press remains a click only within five physical pixels.
     pointer_origin: Option<PhysicalPosition<f64>>,
@@ -679,6 +689,7 @@ impl App {
     }
 
     fn retire_pointer(&mut self) {
+        self.retire_fight();
         self.control.pointer_origin = None;
         self.control.orbit_buttons.clear();
         self.control.world_controls.reset();
@@ -754,6 +765,11 @@ impl App {
             if self.scene.presentation.latest().is_some_and(|s| {
                 s.entities.iter().any(|e| {
                     e.entity() == target
+                        && (s.viewer.fight.is_none()
+                            || e.kind == EntityKind::Npc
+                            || (e.kind == EntityKind::Player
+                                && !e.flags.hostile
+                                && !e.flags.attackable))
                         && (matches!(e.kind, EntityKind::Creature | EntityKind::Npc)
                             || (e.kind == EntityKind::Player && e.id != s.viewer_id))
                 })
@@ -977,9 +993,103 @@ impl App {
             .send_modify(|input| input.rolls = input.rolls.wrapping_add(1));
     }
 
+    fn fighting(&self) -> bool {
+        self.scene
+            .presentation
+            .latest()
+            .is_some_and(|s| s.viewer.fight.is_some() && !s.viewer.dead)
+    }
+
+    fn fight_input(&self, edge: FightInput) {
+        let view = self.control.camera.view([0.; 3]);
+        if let Some(aim) =
+            FightAim::from_direction(std::array::from_fn(|i| view.target[i] - view.eye[i]))
+        {
+            self.session
+                .input
+                .send_modify(|input| input.fight.push(edge, aim));
+        }
+    }
+
+    fn fight_button(&mut self, button: MouseButton, pressed: bool) -> bool {
+        if pressed && (!self.control.grabbed || self.interface_owns_pointer() || !self.fighting()) {
+            return false;
+        }
+        let held = &mut self.control.fight;
+        let edge = match (button, pressed) {
+            (MouseButton::Left, true) => {
+                held.basic = true;
+                FightInput::Basic
+            }
+            (MouseButton::Left, false) if std::mem::take(&mut held.basic) => FightInput::BasicUp,
+            (MouseButton::Right, true) => {
+                held.charge = true;
+                held.placing = None;
+                FightInput::Hold
+            }
+            (MouseButton::Right, false) if std::mem::take(&mut held.charge) => FightInput::Release,
+            _ => return false,
+        };
+        if self.fighting() {
+            self.fight_input(edge);
+        }
+        true
+    }
+
+    fn release_fight_slot(&mut self, slot: u8, retired: bool) {
+        if self.control.fight.placing == Some(slot) {
+            self.control.fight.placing = None;
+            self.fight_input(if retired {
+                FightInput::Cancel
+            } else {
+                FightInput::Ability(slot)
+            });
+        }
+    }
+
+    fn fight_key(&mut self, code: KeyCode, pressed: bool, repeat: bool) -> bool {
+        if !self.fighting() || self.interface_owns_pointer() {
+            return false;
+        }
+        let slot = match code {
+            KeyCode::KeyR => 0,
+            KeyCode::KeyF => 1,
+            KeyCode::KeyE => 2,
+            KeyCode::KeyQ => 3,
+            KeyCode::ShiftLeft | KeyCode::ShiftRight => {
+                if pressed && !repeat {
+                    self.roll();
+                }
+                return true;
+            }
+            _ => return false,
+        };
+        if !pressed {
+            self.release_fight_slot(slot, false);
+        } else if !repeat {
+            self.press_slot(slot + 1);
+        }
+        true
+    }
+
+    fn retire_fight(&mut self) {
+        let held = std::mem::take(&mut self.control.fight);
+        if held.basic {
+            self.fight_input(FightInput::BasicUp);
+        }
+        if held.charge || held.placing.is_some() {
+            self.fight_input(FightInput::Cancel);
+        }
+    }
+
     /// One weapon swing where the character faces (#517); the zone resolves what it hits, and
     /// a press while dead sends nothing.
     fn swing(&mut self) {
+        if self.fighting() && self.connected() {
+            self.fight_input(FightInput::Basic);
+            self.fight_input(FightInput::BasicUp);
+            return;
+        }
         if self.connected() && !self.dead() {
             self.drop_power_draw();
             // The camera's pitch aims the slash high or low (#1319).
@@ -1193,6 +1303,24 @@ impl App {
     /// A key or pad button (anything with a release) pressed `slot`: a power shot draws and
     /// waits for the release (#607); everything else goes straight to the slot's control.
     fn press_slot(&mut self, slot: u8) {
+        if let Some(view) = self
+            .scene
+            .presentation
+            .latest()
+            .and_then(|s| s.fight_view())
+        {
+            if let Some(index) = slot.checked_sub(1)
+                && let Some(action) = view.slots.get(usize::from(index))
+            {
+                if action.placed {
+                    self.control.fight.placing = Some(index);
+                    self.fight_input(FightInput::Place(index));
+                } else {
+                    self.fight_input(FightInput::Ability(index));
+                }
+            }
+            return;
+        }
         let Some(ability) = self.slot_ability(slot) else {
             return;
         };
@@ -1228,7 +1356,7 @@ impl App {
     fn combat_key(&self, code: KeyCode) {
         let latest = self.scene.presentation.latest();
         match code {
-            KeyCode::Tab => {
+            KeyCode::Tab if !self.fighting() => {
                 if let Some(target) = self.scene.presentation.next_tab_target() {
                     self.session.input.send_modify(|input| {
                         input.target = Some(target);
@@ -1272,6 +1400,13 @@ impl App {
             // The one place a slot use is sent: a press that cannot draw, an action-bar click or
             // a held power shot's deliberate release (#607).
             ControlAction::AbilitySlot(slot) => {
+                if self.fighting() {
+                    self.press_slot(slot);
+                    if let Some(index) = slot.checked_sub(1) {
+                        self.release_fight_slot(index, false);
+                    }
+                    return;
+                }
                 if let Some(ability) = self.slot_ability(slot) {
                     self.control.power_draw.cancel();
                     self.session.input.send_modify(|input| {
@@ -1458,6 +1593,12 @@ impl App {
         let releases = self.control.controls.drain_releases();
         let pad_releases = self.control.pad.drain_releases();
         for release in releases.into_iter().chain(pad_releases) {
+            if self.fighting() {
+                if let Some(index) = release.slot.checked_sub(1) {
+                    self.release_fight_slot(index, release.retired);
+                }
+                continue;
+            }
             // A held aim throws on its deliberate release (#649); a retirement ends it unthrown.
             let aimed = self.control.mouse.gesture() == Some(Gesture::Aim);
             match self
@@ -1503,6 +1644,7 @@ impl App {
     /// Held keys, armed clicks and held semantic actions let go, e.g. when
     /// the chat field takes the keyboard.
     fn retire_held_input(&mut self) {
+        self.retire_fight();
         self.control.controls.focus_lost();
         self.control.world_controls.reset();
         self.control.orbit_buttons.clear();
@@ -2112,6 +2254,9 @@ impl ApplicationHandler for App {
             WindowEvent::MouseWheel { .. } if ui_consumed => {}
             WindowEvent::MouseInput { state, button, .. } => {
                 let pressed = state == ElementState::Pressed;
+                if self.fight_button(button, pressed) {
+                    return;
+                }
                 if pressed
                     && button == MouseButton::Left
                     && !self.control.grabbed
@@ -2252,6 +2397,9 @@ impl ApplicationHandler for App {
                         && event.state == ElementState::Pressed
                         && code != KeyCode::Escape
                     {
+                        return;
+                    }
+                    if self.fight_key(code, event.state == ElementState::Pressed, event.repeat) {
                         return;
                     }
                     let context_was_open = self.panels.npc_context.npc.is_some();

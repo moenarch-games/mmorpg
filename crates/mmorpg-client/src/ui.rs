@@ -1019,7 +1019,9 @@ impl GameUi {
                             !viewer.weapon_drawn,
                         )));
                     }
-                    if viewer.weapon_drawn {
+                    if viewer.fight.is_some() {
+                        ui.small("Left attack · Right charge · Shift roll · R/F/E/Q abilities");
+                    } else if viewer.weapon_drawn {
                         ui.small("Sheathe your weapon to interact");
                     } else {
                         ui.small("E interact · H draw · Q/1–20/G/Z fight mode");
@@ -1189,7 +1191,11 @@ impl GameUi {
                                 ui.horizontal(|ui| {
                                     for (offset, slot) in row_slots.iter().enumerate() {
                                         let index = row * per_row + offset;
-                                        let key = mmorpg_client_model::hud::slot_key_label(index);
+                                        let key = if snapshot.viewer.fight.is_some() {
+                                            ["R", "F", "E", "Q"][index].to_owned()
+                                        } else {
+                                            mmorpg_client_model::hud::slot_key_label(index)
+                                        };
                                         let definition = ability_by_id(
                                             mmorpg_core::AbilityId::new(slot.ability),
                                         );

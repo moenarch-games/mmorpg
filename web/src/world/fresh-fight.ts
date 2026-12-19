@@ -37,7 +37,7 @@ export function earlierFightCommand(command: WorldCommand, projection: Projectio
     case "cancel-cast":
       return true;
     case "select-target":
-      return command.target !== null && (command.target.kind !== "player" || !isAlly(projection, command.target.id));
+      return command.target !== null && command.target.kind !== "npc" && (command.target.kind !== "player" || !isAlly(projection, command.target.id));
     default:
       return false;
   }
@@ -149,7 +149,7 @@ export class FreshFight {
     if (!view && this.#view) { this.#letGo(); }
     // Entering a fight that plays by the fresh rules lets go of an enemy selected before it.
     const target = projection?.viewer.target;
-    if (view && !this.#view && target && (target.kind !== "player" || !isAlly(projection, target.id))) {
+    if (view && !this.#view && target && target.kind !== "npc" && (target.kind !== "player" || !isAlly(projection, target.id))) {
       this.#deps.send({ kind: "select-target", target: null });
     }
     this.#view = view;
