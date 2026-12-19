@@ -1,3 +1,4 @@
+import { buildStarterClips } from "./scripts/starter-clips";
 import { cpSync, mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
@@ -46,7 +47,10 @@ if (Boolean(certificate) !== Boolean(privateKey)) {
 export default defineConfig({
   base: "/mmorpg/",
   // The tuning loop (#1591): dev server only.
-  plugins: [sharedInterface, contentReload(contentRoot)],
+  plugins: [sharedInterface, contentReload(contentRoot), {
+    name: "humanoid-starter-clips",
+    buildStart: () => buildStarterClips(fileURLToPath(new URL("./public/characters/", import.meta.url))),
+  }],
   // The Maps library's WASM loader finds the .wasm beside its own module (new URL(..., import.meta.url)),
   // which dependency pre-bundling would move away from it; the rest of the library is pre-bundled. The
   // settings adapter and the audio library load their WASM the same way, so they are not pre-bundled either (#1628).

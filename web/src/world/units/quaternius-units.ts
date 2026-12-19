@@ -25,7 +25,7 @@ import {
 } from "./equipment-models";
 import type { FigureKeys } from "../../generated/mmorpg-wasm/mmorpg_wasm.js";
 import { bundleUrl, presentationAssets } from "../presentation-assets";
-import { BASE_FAMILY, clipFamilies, FamilyClips } from "./clip-families";
+import { BASE_FAMILY, clipFamilies, FamilyClips, starterFamilies } from "./clip-families";
 import { PLACE, type ChoreCarry, type ClassOutfit, type ClipLayer, type Hair as PresentedHair, type HeldPlacement, type ImportedModelKind, type ImportedRequest, type LayerMask, type Loadout as CarriedLoadout } from "../unit-presenter";
 
 type QuaterniusKind = ImportedModelKind;
@@ -1609,7 +1609,7 @@ async function loadFigure(loader: GLTFLoader, character: string, keys: readonly 
     }
   };
   // The base clip family with the model, the others on first use (#898); the combined file without families.
-  const { families } = clipFamilies(manifest);
+  const families = starterFamilies(clipFamilies(manifest).families);
   const base = families.find((family) => family.family === BASE_FAMILY);
   const library = base?.file ?? entry.clips;
   if (!library) { throw new Error(`The ${character} download index has no shared clips.`); }
