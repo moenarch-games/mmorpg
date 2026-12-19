@@ -574,7 +574,9 @@ pub fn decode_complete_snapshot(payload: &[u8]) -> Result<ZoneSnapshot, Protocol
 fn foe_bytes(pose: &mmorpg_core::FoePose) -> usize {
     use mmorpg_core::FoeMotion;
     5 + match &pose.motion {
-        FoeMotion::Humanoid { angles, ring } => angles.len() * 2 + 16 * usize::from(ring.is_some()),
+        FoeMotion::Humanoid { angles, ring, .. } => {
+            angles.len() * 2 + 16 * usize::from(ring.is_some())
+        }
         FoeMotion::Wolf { attack, .. } => 10 + 3 * usize::from(attack.is_some()),
     }
 }
@@ -591,8 +593,12 @@ pub(crate) fn encode_foe(
     payload.extend(pose.half_height.to_be_bytes());
     let alive = u8::from(pose.alive);
     match &pose.motion {
-        FoeMotion::Humanoid { angles, ring } => {
-            payload.push(alive | u8::from(ring.is_some()) << 2);
+        FoeMotion::Humanoid {
+            angles,
+            ring,
+            crossbow,
+        } => {
+            payload.push(alive | u8::from(ring.is_some()) << 2 | u8::from(*crossbow) << 3);
             for angle in angles {
                 payload.extend(angle.to_be_bytes());
             }
@@ -635,7 +641,7 @@ pub(crate) fn read_foe(
     let kind = read_u8(payload, offset)?;
     let half_height = u16::from_be_bytes(take(payload, offset)?);
     let flags = read_u8(payload, offset)?;
-    if flags > 15 || flags & 10 == 8 {
+    if flags > 15 {
         return Err(ProtocolError::new("invalid foe flags"));
     }
     let motion = if flags & 2 == 0 {
@@ -656,7 +662,11 @@ pub(crate) fn read_foe(
         } else {
             None
         };
-        FoeMotion::Humanoid { angles, ring }
+        FoeMotion::Humanoid {
+            angles,
+            ring,
+            crossbow: flags & 8 != 0,
+        }
     } else {
         FoeMotion::Wolf {
             sampled: flags & 8 != 0,

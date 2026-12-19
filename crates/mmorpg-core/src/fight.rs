@@ -2506,7 +2506,8 @@ pub struct FoeSkeleton {
     /// What an attack lands on, and what each capsule is.
     pub capsules: Vec<Capsule>,
     pub parts: Vec<sim_fight::figure::Part>,
-    /// A humanoid's weapon line, from the hand to the tip.
+    /// A crossbow rests along the two hands. A club extends from grip to tip.
+    pub crossbow: bool,
     pub weapon: Option<Line>,
     /// The lines its weapon lay along through this tick's cut, sample by sample.
     pub swept: Vec<Line>,
@@ -3086,6 +3087,7 @@ impl ZoneSimulation {
                     foe.wolf_pose(kind, &stand),
                     ring,
                     foe.alive,
+                    creature.bracing_crossbow(),
                     self.foe_frames.get(&creature_id),
                 ),
             ));
@@ -3113,6 +3115,7 @@ pub struct FoePose {
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum FoeMotion {
     Humanoid {
+        crossbow: bool,
         angles: [i16; sim_fight::figure::CHANNELS],
         ring: Option<([i32; 3], u16, u16)>,
     },
@@ -3127,6 +3130,11 @@ pub enum FoeMotion {
 }
 
 impl FoePose {
+    #[must_use]
+    pub const fn crossbow(&self) -> bool {
+        matches!(self.motion, FoeMotion::Humanoid { crossbow: true, .. })
+    }
+
     #[must_use]
     pub fn kind(&self) -> Option<&'static sim_fight::FoeKind> {
         let rules = if matches!(self.motion, FoeMotion::Wolf { sampled: true, .. }) {
@@ -3245,7 +3253,10 @@ impl FoePose {
                 (foe.figure(kind, &stand), foe.wolf_pose(kind, &stand), None)
             }
         };
-        Some((id, foe_picture(kind, figure, pose, ring, self.alive, None)))
+        Some((
+            id,
+            foe_picture(kind, figure, pose, ring, self.alive, self.crossbow(), None),
+        ))
     }
 }
 
@@ -3255,13 +3266,22 @@ fn foe_picture(
     pose: Option<sim_fight::wolf::Pose>,
     ring: Option<FoeRing>,
     alive: bool,
+    crossbow: bool,
     frame: Option<&FoeFrame>,
 ) -> FoeSkeleton {
     let weapon = match &figure {
-        sim_fight::foe::FoeFigure::Humanoid(parts) => Some(parts.weapon.map(in_units)),
+        sim_fight::foe::FoeFigure::Humanoid(parts) => {
+            let line = if crossbow {
+                [parts.hand, parts.off]
+            } else {
+                parts.weapon
+            };
+            Some(line.map(in_units))
+        }
         _ => None,
     };
     FoeSkeleton {
+        crossbow,
         pose,
         bite: frame.and_then(|frame| frame.bite),
         foe: kind_name(kind),
@@ -3298,6 +3318,7 @@ impl ZoneSimulation {
                 }
                 let motion = match &kind.build {
                     sim_fight::foe::Build::Humanoid { .. } => FoeMotion::Humanoid {
+                        crossbow: creature.bracing_crossbow(),
                         angles: foe
                             .pose(kind, None, creature.special_progress())
                             .map(|a| (a * 16.).round() as i16),

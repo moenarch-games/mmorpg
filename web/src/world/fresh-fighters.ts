@@ -90,7 +90,7 @@ export class FreshFighters {
   readonly #source: EquipmentSource | null;
   /** The item models by key: loaded, still loading, or not to be had (the plain weapon stays). */
   readonly #models = new Map<string, EquipmentModel | "loading" | "failed">();
-  /** Each fighter's held copies by {@link Slot}. */
+  /** Held copies by slot. Positive IDs are players, negative IDs are creatures. */
   readonly #held = new Map<number, (Held | null)[]>();
   #update = 0;
   #placed = 0;
@@ -218,7 +218,7 @@ export class FreshFighters {
     }
     for (const foe of foes ?? []) {
       this.#creatures.add(foe.creature);
-      this.#foe(foe, !fitted?.has(foe.capsules));
+      this.#foe(foe, tick, !fitted?.has(foe.capsules));
       this.#sweep(this.#foeKept, foe.creature, null, foe.swept, 1, tick, seconds, FOE_RIBBON);
     }
     for (const player of this.#kept.keys()) {
@@ -242,7 +242,7 @@ export class FreshFighters {
           slots[slot] = null;
         }
       }
-      if (!this.#players.has(player)) this.#held.delete(player);
+      if (slots.every((slot) => !slot)) this.#held.delete(player);
     }
     for (const batch of this.#batches) batch.finish();
     this.#drawRibbon(seconds);
@@ -253,11 +253,11 @@ export class FreshFighters {
    * One foe as the zone has it (#1916): its capsules in its colour, a humanoid's club on the zone's line (as thick as
    * the demo draws it on a body of its size) and a heavy blow's ring.
    */
-  #foe(foe: FoeSkeleton, showBones: boolean): void {
+  #foe(foe: FoeSkeleton, tick: number, showBones: boolean): void {
     const colour = FOE_COLOURS[foe.foe] ?? COLOURS.creature;
     const capsules = foe.capsules as readonly number[][];
     if (showBones) this.#bones(capsules, colour);
-    if (foe.weapon) {
+    if (foe.weapon && !this.#lineModel(foe, tick, 0, foe.weapon, foe.weapon[0], null)) {
       const [x, y, z, endX, endY, endZ] = foe.capsules[1]!;
       const size = Math.hypot(endX - x, endY - y, endZ - z) / REFERENCE_SPINE;
       const [base, tip] = foe.weapon;
@@ -369,8 +369,9 @@ export class FreshFighters {
    * The way the zone swept `fighter`'s weapon line `slot` through this tick's cut, square to the line `along` (the
    * line now, `line`), into `out`; false in a tick without a cut of that weapon, or when it only thrust along itself.
    */
-  #cut({ parts, swept, sweptLines }: FightSkeleton, slot: 0 | 1, line: Line, along: THREE.Vector3, out: THREE.Vector3): boolean {
-    const lines = Math.max(1, sweptLines);
+  #cut(fighter: FightSkeleton | FoeSkeleton, slot: 0 | 1, line: Line, along: THREE.Vector3, out: THREE.Vector3): boolean {
+    const { swept } = fighter;
+    const lines = "sweptLines" in fighter ? Math.max(1, fighter.sweptLines) : 1;
     const samples = Math.floor(swept.length / lines);
     if (samples < 2) return false;
     let index: number = slot;
@@ -380,7 +381,7 @@ export class FreshFighters {
       const [base, tip] = swept[samples - 1]!;
       const apart = (other: Line) => Math.hypot(base[0]! - other[0][0]!, base[1]! - other[0][1]!, base[2]! - other[0][2]!);
       const direction = this.#d.set(tip[0]! - base[0]!, tip[1]! - base[1]!, tip[2]! - base[2]!).normalize();
-      const other = slot === 0 ? parts.weapon2 : parts.weapon;
+      const other = "player" in fighter ? (slot === 0 ? fighter.parts.weapon2 : fighter.parts.weapon) : null;
       if (direction.dot(along) < 0.98 || apart(line) > 0.3 || (other && apart(other) < apart(line))) return false;
       index = 0;
     } else if (slot >= lines) {
@@ -434,8 +435,9 @@ export class FreshFighters {
    * turns its back (+Z) along the forearm that holds it out, so its string is toward the fighter. False when the item
    * names no model or its model is not loaded: the plain weapon is drawn instead.
    */
-  #lineModel(fighter: FightSkeleton, tick: number, slot: 0 | 1, line: Line, grip: readonly number[], offArm: Line | null): boolean {
-    const { player, weaponModel: key } = fighter;
+  #lineModel(fighter: FightSkeleton | FoeSkeleton, tick: number, slot: 0 | 1, line: Line, grip: readonly number[], offArm: Line | null): boolean {
+    const player = "player" in fighter ? fighter.player : -fighter.creature;
+    const key = fighter.weaponModel;
     const model = key ? this.#model(key) : null;
     if (!key || !model) return false;
     const base = this.#a.set(line[0][0]!, line[0][1]!, line[0][2]!);
@@ -445,6 +447,14 @@ export class FreshFighters {
     if (length < 1e-4) return false;
     along.divideScalar(length);
     const at = this.#c.set(grip[0]!, grip[1]!, grip[2]!);
+    if ("crossbow" in fighter && fighter.crossbow) {
+      // The stock runs along local +Z from the trigger hand toward the supporting hand.
+      const x = this.#x.crossVectors(UP, along);
+      if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
+      x.normalize();
+      this.#fit(this.#hold(player, slot, key, model), model, at, x, this.#z.crossVectors(along, x), along, 1);
+      return true;
+    }
     const reach = this.#d.copy(tip).sub(at).dot(along);
     if (reach < 1e-4) return false;
     const held = this.#hold(player, slot, key, model);

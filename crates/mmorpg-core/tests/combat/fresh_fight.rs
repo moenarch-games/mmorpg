@@ -1286,7 +1286,22 @@ fn special_windups_and_melee_share_one_body() {
             assert!(enemy.attack.is_none());
             if enemy.abilities.cast.is_some() {
                 assert!(state.foes.iter().all(|(_, state)| state.foe.act.is_none()));
-                tells.push(fighter.zone.foe_skeletons()[0].1.weapon.unwrap());
+                let local = &fighter.zone.foe_skeletons()[0].1;
+                let view = fighter.zone.snapshot_for_player(1).unwrap();
+                let projected = &view.foe_poses[0];
+                assert_eq!(local.crossbow, key == "crossbow-bolt");
+                assert_eq!(projected.crossbow(), local.crossbow);
+                let (_, picture) = projected.skeleton(&view.entities).unwrap();
+                for (a, b) in local
+                    .weapon
+                    .unwrap()
+                    .into_iter()
+                    .flatten()
+                    .zip(picture.weapon.unwrap().into_iter().flatten())
+                {
+                    assert!((a - b).abs() < 2., "projected grip {a} versus {b}");
+                }
+                tells.push(local.weapon.unwrap());
             }
             if released(&fighter) {
                 break;

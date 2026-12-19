@@ -2427,7 +2427,7 @@
           "name": "largest_frame_models_placed",
           "unit": "models",
           "signal": "operation-count",
-          "notes": "Item models one frame placed for fighters whose items name them: 3 a fighter (a weapon in each hand and a shield), one matrix each.",
+          "notes": "One matrix per held model. A player carries at most three models. A humanoid foe uses the same placement path for one club or crossbow.",
           "budget": { "max": 96 },
           "growth": [{ "dimension": "fighters", "bound": "linear" }]
         },

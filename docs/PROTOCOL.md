@@ -1046,8 +1046,9 @@ viewer and target records before fitting poses. Distant players can have no pose
 in a crowded datagram. The server alone resolves hits at full precision.
 The player poses are followed by a count (u8) of foe poses, in increasing
 visible entity index order. Each carries that index, the sorted foe kind (u8 each),
-the centre-to-feet offset (u16), and flags for alive, wolf, optional data and
-sampled wolf. A humanoid has the same 25 channels and optionally a ring centre
+the centre-to-feet offset (u16), and flags for alive, wolf and optional data
+(bits 0–2). Bit 3 marks an authored wolf sample or a humanoid bracing a crossbow
+during a bolt wind-up. A humanoid has the same 25 channels and optionally a ring centre
 (3 × i32), radius and fill (u16 each, fill normalized). A wolf has stride (f32),
 movement, crouch and lunge (normalized bytes), fallen ticks (u16), flinch (u8)
 and optionally an attack index (u8) and tick (u16). No strike ledger is sent.

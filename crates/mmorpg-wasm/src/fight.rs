@@ -138,7 +138,9 @@ pub struct FoeSkeleton {
     pub capsules: Vec<[f32; 7]>,
     /// What each capsule is: `head`, `torso`, `arm`, `leg` or `tail`.
     pub parts: Vec<String>,
-    /// A humanoid's club, from the hand to the tip; null for a beast.
+    /// Grip to club tip or to the supporting hand of a crossbow.
+    pub crossbow: bool,
+    pub weapon_model: Option<String>,
     pub weapon: Option<[[f32; 3]; 2]>,
     /// The lines its club lay along through this tick's cut, sample by sample.
     pub swept: Vec<[[f32; 3]; 2]>,
@@ -284,6 +286,10 @@ fn figures(
                     .to_owned()
                 })
                 .collect(),
+            crossbow: skeleton.crossbow,
+            weapon_model: skeleton.weapon.map(|_| {
+                mmorpg_presentation::units::fight_rig::foe_weapon(skeleton.crossbow).to_owned()
+            }),
             weapon: skeleton.weapon.map(line),
             swept: skeleton.swept.into_iter().map(line).collect(),
             ring: skeleton.ring.map(|ring| FoeRing {

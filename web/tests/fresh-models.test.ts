@@ -4,7 +4,7 @@ import { encodeCommand, type WorldCommand } from "../src/command-wire";
 import type { FightSkeleton } from "../src/generated/mmorpg-wasm/mmorpg_wasm.js";
 import { wasm } from "../src/wasm";
 import { FreshFighters } from "../src/world/fresh-fighters";
-import { sandboxHost, type SandboxFightItems } from "../src/world/sandbox";
+import { sandboxHost, type SandboxTemplate, type SandboxFightItems } from "../src/world/sandbox";
 import { withKit } from "../src/world/sandbox-panel";
 import type { EquipmentModel } from "../src/world/units/equipment-models";
 import { fetchedEquipment, fetchedEquipmentIndex } from "./support/equipment";
@@ -39,6 +39,39 @@ async function modelsOf(index: unknown, fighters: readonly FightSkeleton[], into
 const holder = (drawer: FreshFighters, player: number, slot: string) => drawer.root.getObjectByName(`fresh-fighter-${player}-${slot}`)!;
 
 describe("a fresh fighter holds the equipped item's own model (#1910)", () => {
+  test("a marksman braces the crossbow for a bolt and returns to the club", async () => {
+    const index = fetchedEquipmentIndex();
+    if (!index) return;
+    const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    try {
+      const host = sandboxHost(zone)!;
+      const template = (JSON.parse(wasm.sandboxTemplates()) as SandboxTemplate[]).find((t) => t.name === "Redbrand Crossbowman")!;
+      host.setFight({ ...host.state().fight, partner: null,
+        opponents: [{ template: template.id, level: template.levels[0], count: 1, distance: 650, bearing: 0 }] });
+      const models = new Map<string, EquipmentModel>();
+      for (const key of ["equipment.crossbow", "equipment.mace.club"]) models.set(key, await fetchedEquipment(index, key));
+      const drawer = new FreshFighters(() => wasm.fightWeapons().weapons, null, models);
+      const changes: string[] = [];
+      for (let tick = 1; tick <= 600; tick++) {
+        zone.tick();
+        const foe = zone.fightSkeletons()!.foes[0]!;
+        drawer.update([], zone.scenarioPlayer!, tick, tick / 60, [foe]);
+        const key = drawer.held[0]!.model;
+        const changed = key !== changes.at(-1);
+        expect(drawer.models).toEqual({ placed: 1, built: changed ? 1 : 0 });
+        if (changed) changes.push(key);
+        if (foe.crossbow) {
+          const [trigger, support] = foe.weapon!;
+          const stock = holder(drawer, -foe.creature, "weapon").matrix;
+          expect(new THREE.Vector3().setFromMatrixPosition(stock).distanceTo(point(trigger))).toBeLessThan(0.001);
+          expect(new THREE.Vector3(0,0,1).transformDirection(stock).dot(point(support).sub(point(trigger)).normalize())).toBeGreaterThan(0.999);
+        }
+        if (changes.length === 3) break;
+      }
+      expect(changes).toEqual(["equipment.mace.club", "equipment.crossbow", "equipment.mace.club"]);
+    } finally { zone.free(); }
+  }, 60_000);
+
   test("each of the fight kits holds its items' models, grip in the hand and tip on the weapon line's tip", async () => {
     const index = fetchedEquipmentIndex();
     if (!index) { return; }

@@ -188,7 +188,14 @@ pub(in crate::presentation) fn draw_gear(
             let Some(parts) = foe.local_parts(kind.height()) else {
                 return;
             };
-            (parts, Some("equipment.mace.club"), None, false)
+            (
+                parts,
+                Some(mmorpg_presentation::units::fight_rig::foe_weapon(
+                    foe.crossbow(),
+                )),
+                None,
+                false,
+            )
         }
     };
     let id = super::DrawKey::unit(imported.entity);
@@ -223,6 +230,16 @@ pub(in crate::presentation) fn draw_gear(
         }
         norm(x)
     };
+    if matches!(pose, CombatPose::Foe(foe) if foe.crossbow()) {
+        // The stock runs along local +Z, from the trigger hand to the supporting hand.
+        if let Some(held) = weapon.and_then(Held::get) {
+            let grip = metres(parts.hand);
+            let z = norm(sub(metres(parts.off), grip));
+            let x = across(z, [0., -1., 0.]);
+            draw(held, 0, grip, x, cross(z, x), z, 1.);
+        }
+        return;
+    }
     if let Some(held) = weapon.and_then(Held::get).filter(|held| held.reach > 0.) {
         for (i, line) in [Some(parts.weapon), parts.weapon2].into_iter().enumerate() {
             let Some([base, tip]) = line.map(|line| line.map(metres)) else {

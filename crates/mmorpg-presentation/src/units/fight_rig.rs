@@ -6,6 +6,16 @@ use super::{
 };
 use crate::geometry::{V, add, cross, norm, sub};
 
+/// The kit's ordinary striking implement and the stock used for a bolt wind-up.
+#[must_use]
+pub const fn foe_weapon(crossbow: bool) -> &'static str {
+    if crossbow {
+        super::imported::CROSSBOW_ITEM
+    } else {
+        "equipment.mace.club"
+    }
+}
+
 pub const JOINTS: [&str; 18] = [
     "pelvis",
     "spine_01",

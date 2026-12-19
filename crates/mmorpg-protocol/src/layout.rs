@@ -293,8 +293,18 @@ mod tests {
                 "projected-brute",
                 "brute",
                 mmorpg_core::FoeMotion::Humanoid {
+                    crossbow: false,
                     angles: [12; 25],
                     ring: Some(([11, -2, 7], 240, 321)),
+                },
+            ),
+            (
+                "projected-crossbow",
+                "marksman",
+                mmorpg_core::FoeMotion::Humanoid {
+                    crossbow: true,
+                    angles: [17; 25],
+                    ring: None,
                 },
             ),
             (
