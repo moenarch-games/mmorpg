@@ -383,7 +383,7 @@ impl Rules {
         let slot = |index: usize| {
             let change = changes
                 .get(index)
-                .filter(|change| !(change.without_shield && shield))
+                .filter(|change| slots[index].weapon_override && !(change.without_shield && shield))
                 .cloned()
                 .unwrap_or_default();
             self.compile_slot(&slots[index].changed(&change))

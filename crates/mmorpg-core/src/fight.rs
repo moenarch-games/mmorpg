@@ -1419,15 +1419,27 @@ impl ZoneSimulation {
             }
             _ => match ability.range {
                 AbilityRange::Melee | AbilityRange::Units(_) => {
-                    let facing = self.players.get(&player_id).map_or(aim.yaw, |p| p.facing);
-                    let Some(target) = self.aimed_unit(player_id, ability, facing, None)? else {
+                    let Some(target) =
+                        self.fight_pick(player_id, kit, cast.help, aim, launch, range)
+                    else {
                         return Ok(Some(ErrorCode::NoTarget));
                     };
+                    if matches!(ability.effect, AbilityEffect::Reckoning { .. })
+                        && self.harm_against(player_id, Some(target)) == 0
+                    {
+                        return Ok(Some(ErrorCode::InvalidTarget));
+                    }
                     self.notify_units([Some(source), Some(target)], used(Some(target)));
                     self.apply_player_effect(player_id, ability, Some(target), now)?;
                     Ok(None)
                 }
-                AbilityRange::SelfCentred | AbilityRange::Friendly(_) => {
+                AbilityRange::Friendly(_) => {
+                    let target = self.fight_ally(player_id, kit, aim, launch, range);
+                    self.notify_units([Some(source), target], used(target));
+                    self.apply_player_effect(player_id, ability, target, now)?;
+                    Ok(None)
+                }
+                AbilityRange::SelfCentred => {
                     self.notify_units([Some(source), None], used(None));
                     self.apply_player_effect(player_id, ability, None, now)?;
                     Ok(None)
@@ -1457,6 +1469,37 @@ impl ZoneSimulation {
         from: [f32; 3],
         range: i32,
     ) -> Option<EntityRef> {
+        self.pick_in_cone(kit, help, aim, from, range, |unit| {
+            unit != EntityRef::Player(player_id) && self.attackable_by_player(player_id, unit)
+        })
+    }
+
+    /// Prefer a valid selected ally, then the ally nearest the reticle. None means self.
+    fn fight_ally(
+        &self,
+        player_id: PlayerId,
+        kit: &FightKit,
+        aim: FightAim,
+        from: [f32; 3],
+        range: i32,
+    ) -> Option<EntityRef> {
+        let eligible = |unit| matches!(unit, EntityRef::Player(id) if matches!(self.ally_refusal(player_id, id, range), Ok(None)));
+        self.players
+            .get(&player_id)?
+            .target
+            .filter(|&unit| eligible(unit))
+            .or_else(|| self.pick_in_cone(kit, AimHelp::Sticky, aim, from, range, eligible))
+    }
+
+    fn pick_in_cone(
+        &self,
+        kit: &FightKit,
+        help: AimHelp,
+        aim: FightAim,
+        from: [f32; 3],
+        range: i32,
+        eligible: impl Fn(EntityRef) -> bool,
+    ) -> Option<EntityRef> {
         let tuning = &kit.kit.tuning;
         let cone = match help {
             AimHelp::Exact => return None,
@@ -1471,7 +1514,7 @@ impl ZoneSimulation {
         // (cosine off the line, distance, unit) of the best so far.
         let mut best: Option<(f32, f32, EntityRef)> = None;
         for unit in self.interest.near(origin[0], origin[2], range) {
-            if unit == EntityRef::Player(player_id) || !self.attackable_by_player(player_id, unit) {
+            if !eligible(unit) {
                 continue;
             }
             let Some(at) = self.unit_aim(unit) else {
@@ -1958,7 +2001,11 @@ impl ZoneSimulation {
             });
         }
         Some(FightAimPreview {
-            unit: self.fight_pick(player_id, kit, help, aim, from, range),
+            unit: if ability.is_friendly() {
+                self.fight_ally(player_id, kit, aim, from, range)
+            } else {
+                self.fight_pick(player_id, kit, help, aim, from, range)
+            },
             ground: None,
         })
     }
@@ -2100,8 +2147,6 @@ pub struct FoeSkeleton {
     pub pose: Option<sim_fight::wolf::Pose>,
     /// The actual biting volume tested on this tick, in zone units.
     pub bite: Option<Capsule>,
-    /// Attack clock for a lunging beast: now, push-off, end of bite, end of recovery.
-    pub lunge: Option<[u16; 4]>,
     /// Which foe it is: `bandit`, `brute`, `wolf`.
     pub foe: &'static str,
     /// What an attack lands on, and what each capsule is.
@@ -2659,17 +2704,6 @@ impl ZoneSimulation {
                         .get(&creature_id)
                         .and_then(|frame| frame.bite),
                     foe: kind_name(kind),
-                    lunge: foe
-                        .doing(kind)
-                        .and_then(|(attack, tick)| match &attack.way {
-                            sim_fight::foe::Way::Lunge(motion) => Some([
-                                tick,
-                                motion.wind,
-                                motion.wind + motion.lunge,
-                                attack.ticks(),
-                            ]),
-                            sim_fight::foe::Way::Motion(_) => None,
-                        }),
                     capsules: figure.capsules().iter().map(capsule_in_units).collect(),
                     parts: figure.parts().to_vec(),
                     weapon,

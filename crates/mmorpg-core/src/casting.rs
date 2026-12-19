@@ -286,21 +286,10 @@ impl ZoneSimulation {
                     if id != player_id && !self.players_are_hostile(player_id, id) =>
                 {
                     let entity = EntityRef::Player(id);
-                    let alive = self.players.get(&id).is_some_and(|unit| unit.is_alive());
-                    if !alive
-                        || self.combat_blocked(EntityRef::Player(player_id), entity)
-                        || !self.visible_to(player_id, entity)?
+                    if let Some(code) =
+                        self.ally_refusal(player_id, id, ability.range.reach().unwrap_or(0))?
                     {
-                        return Ok(Some((ErrorCode::InvalidTarget, Some(entity))));
-                    }
-                    let reach = ability.range.reach().unwrap_or(0);
-                    if self.unit_distance_squared(EntityRef::Player(player_id), entity)?
-                        > i64::from(reach).pow(2)
-                    {
-                        return Ok(Some((ErrorCode::OutOfRange, Some(entity))));
-                    }
-                    if !self.line_of_sight(EntityRef::Player(player_id), entity)? {
-                        return Ok(Some((ErrorCode::LineOfSight, Some(entity))));
+                        return Ok(Some((code, Some(entity))));
                     }
                     Some(entity)
                 }
@@ -1634,6 +1623,29 @@ impl ZoneSimulation {
         };
         let (spawn, _) = Self::creature_content(&self.content, creature_id)?;
         Ok(creature.scale_damage(&self.content, spawn.template, amount))
+    }
+
+    /// The same eligibility check applies to a selected ally and a reticle candidate.
+    pub(crate) fn ally_refusal(
+        &self,
+        caster: PlayerId,
+        ally: PlayerId,
+        reach: i32,
+    ) -> Result<Option<ErrorCode>, ZoneError> {
+        let source = EntityRef::Player(caster);
+        let target = EntityRef::Player(ally);
+        if caster == ally
+            || self.players_are_hostile(caster, ally)
+            || !self.players.get(&ally).is_some_and(|unit| unit.is_alive())
+            || self.combat_blocked(source, target)
+            || !self.visible_to(caster, target)?
+        {
+            return Ok(Some(ErrorCode::InvalidTarget));
+        }
+        if self.unit_distance_squared(source, target)? > i64::from(reach).pow(2) {
+            return Ok(Some(ErrorCode::OutOfRange));
+        }
+        Ok((!self.line_of_sight(source, target)?).then_some(ErrorCode::LineOfSight))
     }
 
     fn unit_distance_squared(&self, from: EntityRef, to: EntityRef) -> Result<i64, ZoneError> {

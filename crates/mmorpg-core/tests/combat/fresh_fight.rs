@@ -570,6 +570,42 @@ fn a_fight_input_is_an_edge_and_unknown_codes_fail_closed() {
     );
 }
 
+#[test]
+fn summoned_fighters_follow_the_owners_hit_without_a_selection() {
+    for class in [PlayerClass::Necromancer, PlayerClass::Druid] {
+        let mut fighter = Fighter::new(fresh("Redbrand Brute", 1, 1800), class.code());
+        fighter.set_bar(class.resource().max(6));
+        fighter.calm_enemy();
+        fighter.fight(FightInput::Ability(3));
+        fighter.ticks(80);
+        let summoned = fighter.zone.snapshot().unwrap().minions;
+        assert_eq!(summoned.len(), 1, "{class:?}");
+        assert_eq!(summoned[0].minion.order, mmorpg_core::MinionOrder::Follow);
+        fighter.fight(FightInput::Ability(0));
+        for _ in 0..120 {
+            fighter.tick();
+            if fighter
+                .zone
+                .fight_hits(1)
+                .iter()
+                .any(|hit| hit.target == ENEMY)
+            {
+                break;
+            }
+        }
+        let state = fighter.zone.snapshot().unwrap();
+        assert_eq!(
+            state.minions[0].minion.order,
+            mmorpg_core::MinionOrder::Attack(ENEMY),
+            "{class:?} {:?} {:?} {:?}",
+            fighter.used(),
+            fighter.refusals(),
+            fighter.zone.fight_view(1)
+        );
+        assert_eq!(state.minions[0].minion.target, Some(ENEMY));
+    }
+}
+
 /// Owner decision 2026-12-13 (#1908): a character fights with the weapon it has equipped, and
 /// every class starts with one it can fight with. A new character of each class holds its
 /// starter's fight weapon in a fresh zone, the Warden with its shield, and a basic press begins
@@ -590,6 +626,11 @@ fn every_class_starts_with_a_weapon_whose_basic_move_begins() {
         let tell = fighter.zone.fight_tell(1).unwrap();
         let played = mmorpg_core::fight_rules().kit(tell.arms, tell.class);
         assert_eq!(played.kit.weapon_name, weapon);
+        assert_eq!(
+            fighter.zone.fight_view(1).unwrap().slots.len(),
+            4,
+            "{class:?}"
+        );
         let skeleton = fighter.skeleton();
         assert_eq!(skeleton.parts.shield.is_some(), shield, "{class:?}");
         let [base, tip] = skeleton.parts.weapon;

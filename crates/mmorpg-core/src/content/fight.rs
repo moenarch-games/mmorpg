@@ -6,8 +6,7 @@
 //! compiled in, read through [`Sources`] so the dev loop reloads an edit, and joined to what only
 //! the game knows: which class a class file belongs to and which catalogue ability a move's
 //! string ID names (`content/abilities/` and `content/fight/moves.json`). Every [`FightKit`] a
-//! fighter can play by (each weapon, with a shield where it takes one, with each class that has
-//! a file and without a class, and the inactive kit for unsupported items) is compiled once at load.
+//! fighter can play by (each weapon, with a shield where it takes one, with every class and without a class, and the inactive kit for unsupported items) is compiled once at load.
 //!
 //! Which fight weapon a fighter holds is the equipped items' alone (#1908): an item names its
 //! [`FightWeapon`] in the item data, and [`FightArms`] is what a fighter's two hands give.
@@ -59,7 +58,9 @@ const WEAPONS: [(&str, &str); 10] = fight_files!(
     "weapons": "axes", "bow", "dagger", "daggers", "fists", "greatsword", "mace", "staff", "sword", "wand"
 );
 /// One file per class with slots; the stem is [`PlayerClass::name`].
-const CLASSES: [(&str, &str); 3] = fight_files!("classes": "arcanist", "ranger", "warden");
+const CLASSES: [(&str, &str); 7] = fight_files!(
+    "classes": "arcanist", "cleric", "druid", "necromancer", "ranger", "rogue", "warden"
+);
 
 /// The class abilities a character fights with (Atlas 5.2.i1896-7).
 pub const SLOTS: usize = sim_fight::SLOTS;
@@ -151,8 +152,6 @@ impl FightKit {
 pub struct FightRules {
     /// The tuning every kit shares.
     pub tuning: sim_fight::rules::Tuning,
-    /// The classes with slots, in [`CLASSES`] order.
-    classes: Vec<PlayerClass>,
     /// Per fight weapon, in [`FightWeapon`] order.
     weapons: Vec<WeaponKits>,
     pub(crate) fists: FightWeapon,
@@ -202,7 +201,7 @@ impl FightRules {
     }
 
     /// The kit of `arms` in the hands of `class`: the weapon's moves with the class's slots
-    /// when the class has a file, else without any; for hands without a fight weapon, the kit
+    /// for a classed fighter; for hands without a fight weapon, the kit
     /// for unsupported items. Fists use only their own moves.
     #[must_use]
     pub fn kit(&self, arms: FightArms, class: Option<PlayerClass>) -> &FightKit {
@@ -213,9 +212,7 @@ impl FightRules {
         if weapon == self.fists {
             return &kits.alone[0];
         }
-        let with_class = class
-            .and_then(|class| self.classes.iter().position(|other| *other == class))
-            .map_or(0, |index| index + 1);
+        let with_class = class.map_or(0, |class| usize::from(class.code()) + 1);
         if arms.shield && !kits.shielded.is_empty() {
             &kits.shielded[with_class]
         } else {
@@ -380,16 +377,17 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
     let rules = sim_fight::Rules::from_json(tuning, motions, &weapons, &classes).map_err(named)?;
     let foes_text = sources.text(FOES_PATH, FOES);
     let foes = sim_fight::Foes::from_json(&rules, foes_text).map_err(named)?;
-    let classed = CLASSES
-        .iter()
-        .map(|&(stem, _)| {
-            PlayerClass::VARIANTS
-                .iter()
-                .copied()
-                .find(|class| class.name() == stem)
-                .ok_or_else(|| format!("{}: {stem} names no class", class_path(stem)))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    // Kits are indexed directly by the stable class code after the unclassed kit.
+    let mut classed = PlayerClass::VARIANTS.to_vec();
+    classed.sort_by_key(|class| class.code());
+    for (index, class) in classed.iter().enumerate() {
+        if usize::from(class.code()) != index || !rules.classes().any(|name| name == class.name()) {
+            return Err(format!(
+                "missing fight kit for class {index} ({})",
+                class.name()
+            ));
+        }
+    }
     let fists = FightWeapon::named("fists").ok_or("missing fist moves")?;
     let mut kits = Vec::with_capacity(WEAPONS.len());
     for weapon in FightWeapon::all() {
@@ -426,7 +424,6 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
     }
     Ok(FightRules {
         tuning: rules.tuning,
-        classes: classed,
         weapons: kits,
         fists,
         unsupported: FightKit {
@@ -545,14 +542,8 @@ mod tests {
                 assert_eq!(arms.shield, shield && takes);
                 let bare = rules.kit(arms, None);
                 assert!(bare.kit.slots.is_empty());
-                // A class without a file has no slots yet.
-                let rogue = rules.kit(arms, Some(PlayerClass::Rogue));
-                assert!(rogue.kit.slots.is_empty());
-                for class in [
-                    PlayerClass::Warden,
-                    PlayerClass::Ranger,
-                    PlayerClass::Arcanist,
-                ] {
+                use strum::VariantArray;
+                for &class in PlayerClass::VARIANTS {
                     let kit = rules.kit(arms, Some(class));
                     if weapon == rules.fists {
                         assert!(std::ptr::eq(kit, bare));

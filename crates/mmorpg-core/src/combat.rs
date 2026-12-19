@@ -1479,6 +1479,16 @@ impl ZoneSimulation {
         // Under the fresh rules (#1904) a fighter hears of each unit a use of its move hurts.
         if dealt > 0 && source == EntityRef::Player(player_id) {
             self.fight_landed(player_id, target, dealt);
+            // A companion follows the last real creature hit, never a prop or a pet's hit.
+            // Follow already defends the summoner when the ordered enemy dies or escapes.
+            if !prop && !self.minions.is_empty() && self.content.fight_rules().is_some() {
+                let order = if dead {
+                    crate::MinionOrder::Follow
+                } else {
+                    crate::MinionOrder::Attack(target)
+                };
+                self.command_minions(player_id, order)?;
+            }
         }
         // Damage gives the thrower away: the creature sees through their smoke (#949).
         if !prop && !self.smoke.is_empty() && source == EntityRef::Player(player_id) {

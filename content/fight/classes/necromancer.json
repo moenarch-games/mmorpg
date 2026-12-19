@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "slots": [
+    { "ability": "shadow-bolt", "motion": "wand-bolt", "cost_percent": 20, "aim": "magnet", "recovery_ms": 300 },
+    { "ability": "corruption", "motion": "wand-sweep", "cost_percent": 25, "aim": "magnet", "recovery_ms": 300 },
+    { "ability": "bone-shield", "motion": "wand-quick", "cost_percent": 25, "cooldown_ms": 12000, "recovery_ms": 300 },
+    { "ability": "raise-skeleton", "motion": "wand-raise", "cost_percent": 30, "cooldown_ms": 3000, "recovery_ms": 300 }
+  ]
+}

@@ -1064,6 +1064,7 @@ impl ZoneSimulation {
                 | ZoneCommand::Guard { .. }
                 | ZoneCommand::UseAbility { .. }
                 | ZoneCommand::ReleaseAbility { .. }
+                | ZoneCommand::CommandMinions(_)
                 | ZoneCommand::CancelCast => true,
                 // No enemy is selected (Atlas 5.2.i1896-2).
                 ZoneCommand::SelectTarget(Some(target)) => match target {

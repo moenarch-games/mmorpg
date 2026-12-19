@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "slots": [
+    { "ability": "smite", "motion": "wand-bolt", "cost_percent": 15, "aim": "magnet", "recovery_ms": 300 },
+    { "ability": "renew", "motion": "wand-raise", "cost_percent": 25, "aim": "sticky", "recovery_ms": 300 },
+    { "ability": "divine-reckoning", "motion": "wand-sweep", "cost_percent": 30, "cooldown_ms": 6000, "aim": "magnet", "recovery_ms": 300 },
+    { "ability": "divine-shield", "motion": "wand-quick", "cost_percent": 35, "cooldown_ms": 12000, "aim": "sticky", "recovery_ms": 300 }
+  ]
+}

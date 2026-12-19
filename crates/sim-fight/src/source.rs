@@ -359,6 +359,9 @@ pub struct Class {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Slot {
+    /// This slot accepts the equipped weapon's matching substitution.
+    #[serde(default)]
+    pub weapon_override: bool,
     #[serde(default, rename = "note")]
     _note: IgnoredAny,
     pub ability: String,

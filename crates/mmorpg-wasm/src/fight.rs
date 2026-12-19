@@ -127,9 +127,6 @@ pub struct FoeSkeleton {
     pub pose: Option<AnimalPose>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bite: Option<[f32; 7]>,
-    /// Current tick and the three phase boundaries of the beast's attack.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lunge: Option<[u16; 4]>,
     pub creature: u32,
     /// Which foe it is: `bandit`, `brute`, `wolf`.
     pub foe: String,
@@ -235,7 +232,6 @@ pub fn skeletons(zone: &mmorpg_core::ZoneSimulation) -> Option<FightSkeletons> {
                 let ([x, y, z], [a, b, d]) = (metres(c.a), metres(c.b));
                 [x, y, z, a, b, d, c.r / METRES]
             }),
-            lunge: skeleton.lunge,
             capsules: skeleton
                 .capsules
                 .iter()
