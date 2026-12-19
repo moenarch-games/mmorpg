@@ -2741,14 +2741,26 @@ fn content_with_spawns(
 /// Recordings with procedural strikes keep their original motion source.
 ///
 /// # Errors
-/// A creature template names an unknown foe.
+/// A creature names an unknown foe or has no authored attack timing.
 pub fn bind_fights(content: ZoneContent, authored: bool) -> Result<ZoneContent, crate::ZoneError> {
     let rules = if authored {
         crate::content::fight::authored_rules()
     } else {
         crate::fight_rules()
     };
-    content.with_fight_rules(rules).with_foes(units::foes())
+    let bound = content.with_fight_rules(rules).with_foes(units::foes())?;
+    for template in bound.creature_templates() {
+        if template.prop().is_none()
+            && bound.foe(template.id).is_none()
+            && crate::contact_ticks(template.family, crate::CreatureAttack::Quick).is_none()
+        {
+            return Err(crate::ZoneError::new(format!(
+                "{} needs a foe motion or a measured attack clip",
+                template.name
+            )));
+        }
+    }
+    Ok(bound)
 }
 
 /// The complete hosted content: collision definition, areas, creatures,

@@ -4,7 +4,6 @@
     {
       "id": 13,
       "name": "Hill Ogre",
-      "fight": "ogre",
       "note": "A large creature (#297): slow heavy swings, shoves and stomps. Body: 1.4 m across and 2.8 m tall: a large creature (#297).",
       "behaviour": "aggressive",
       "levels": [5, 5],
@@ -20,7 +19,6 @@
     {
       "id": 28,
       "name": "Shrine Warden",
-      "fight": "ogre",
       "note": "The Sunken Shrine's warden (#1019): a level 6 elite of an ogre's frame and heavy, slow blows, turned aside by its ward until a glyph exposes its weak point; Garrick's respawn. Body: 1.4 m across and 2.8 m tall: a large creature (#297).",
       "behaviour": "aggressive",
       "levels": [6, 6],

@@ -60,19 +60,6 @@
         { "name": "swing", "motion": "foe-swing", "damage_percent": 100 }
       ]
     },
-    "ogre": {
-      "body": { "humanoid": { "stance": "foe", "height_cm": 280, "gear": { "kind": "club", "length_cm": 116, "thickness_cm": 8 } } },
-      "special_motion": "foe-smash",
-      "reach_cm": 250,
-      "speed_cm_per_second": 245,
-      "turn_degrees_per_second": 343.77,
-      "cooldown_ms": [2850, 3550],
-      "windup_turn_degrees_per_second": 229.18,
-      "turn_stops_before_cut_ms": 117,
-      "attacks": [
-        { "name": "swing", "motion": "foe-swing", "damage_percent": 100 }
-      ]
-    },
     "partner": {
       "body": { "humanoid": { "stance": "foe", "height_cm": 180, "gear": { "kind": "club", "length_cm": 80, "thickness_cm": 8 } } },
       "reach_cm": 170,

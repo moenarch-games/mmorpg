@@ -1186,11 +1186,29 @@ fn ordinary_humanoid_opponents_share_the_club_skeleton() {
 }
 
 #[test]
+fn the_ogre_keeps_its_stomp_and_its_own_rigged_club_contact() {
+    let mut fighter = Fighter::new(fresh("Hill Ogre", 1, 300), WARDEN);
+    fighter.ticks(600);
+    assert!(fighter.used().contains(&"stomp"));
+    let (hurt, _) = foe_hits(&fighter, ENEMY);
+    assert!(
+        fighter.events.iter().any(|(tick, event)| match event {
+            ZoneEvent::CreatureAttackBegan {
+                source: ENEMY,
+                contact,
+                ..
+            } => hurt.contains(&(tick + u64::from(*contact))),
+            _ => false,
+        }),
+        "the measured ogre attack meets the fighter on its announced tick"
+    );
+}
+
+#[test]
 fn special_windups_and_melee_share_one_body() {
     for (opponent, key, distance) in [
         ("Redbrand Crossbowman", "crossbow-bolt", 650),
         ("Garrick Redbrand", "redbrand-whirl", 320),
-        ("Hill Ogre", "stomp", 300),
         ("Redbrand Deserter", "overhead-smash", 160),
     ] {
         let mut fighter = Fighter::new(fresh(opponent, 1, distance), WARDEN);

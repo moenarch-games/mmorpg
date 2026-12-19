@@ -192,6 +192,6 @@ set the kind's `special_motion` to a motion with a nonzero wind-up. The zone
 advances the ability timer once. The foe samples from the start to the first
 cut or release across that interval for both hurt volumes and drawing.
 The motion does not apply extra damage. For example, the marksman winds up
-`bow-shot` for the crossbow projectile and the ogre winds up `foe-smash`
-for its stomp. Leave the field out for a foe whose attacks handle their own
+`bow-shot` for the crossbow projectile and the enforcer winds up `foe-smash`
+for its overhead attack. Leave the field out for a foe whose attacks handle their own
 effects, such as the brute's heavy ring.
