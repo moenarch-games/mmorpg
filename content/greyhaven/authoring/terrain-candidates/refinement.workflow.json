@@ -1,0 +1,330 @@
+{
+  "format": "@moritzbrantner/workflow-editor/document",
+  "version": 1,
+  "exportedAt": "2026-12-09T00:00:00.000Z",
+  "document": {
+    "nodes": [
+      {
+        "id": "fixture",
+        "label": "Protected geography",
+        "kind": "greyhaven.fixture",
+        "x": 0,
+        "y": 100,
+        "inputs": [],
+        "outputs": [
+          {
+            "id": "geography",
+            "label": "geography",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "geography"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "preview",
+        "label": "Preview amplification",
+        "kind": "worldgen.amplify.preview",
+        "x": 260,
+        "y": 0,
+        "inputs": [
+          {
+            "id": "geography",
+            "label": "geography",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "geography"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "preview",
+            "label": "preview",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "preview"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "settings": {
+            "areaSeeds": {},
+            "profile": {
+              "roughness": 0.45,
+              "slopeGain": 2,
+              "ridge": 0.5
+            },
+            "areaProfiles": {},
+            "regionBlendCells": 4,
+            "protectionRampCells": 2,
+            "blendWeight": 0.35
+          }
+        }
+      },
+      {
+        "id": "coarse",
+        "label": "Coarse amplification",
+        "kind": "worldgen.amplify.coarse",
+        "x": 260,
+        "y": 210,
+        "inputs": [
+          {
+            "id": "geography",
+            "label": "geography",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "geography"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "coarse",
+            "label": "coarse",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "coarse"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "data": {
+          "settings": {
+            "areaSeeds": {},
+            "profile": {
+              "roughness": 0.45,
+              "slopeGain": 2,
+              "ridge": 0.5
+            },
+            "areaProfiles": {},
+            "regionBlendCells": 4,
+            "protectionRampCells": 2,
+            "blendWeight": 0.35
+          }
+        }
+      },
+      {
+        "id": "erosion",
+        "label": "Erode the coarse grid",
+        "kind": "worldgen.erode",
+        "x": 540,
+        "y": 210,
+        "inputs": [
+          {
+            "id": "geography",
+            "label": "geography",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "geography"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "coarse",
+            "label": "coarse",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "coarse"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "eroded",
+            "label": "eroded",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "eroded"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "candidate",
+        "label": "Quantize, package and check",
+        "kind": "greyhaven.package",
+        "x": 820,
+        "y": 100,
+        "inputs": [
+          {
+            "id": "geography",
+            "label": "geography",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "geography"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "preview",
+            "label": "preview",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "preview"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "id": "eroded",
+            "label": "eroded",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "eroded"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "outputs": [
+          {
+            "id": "candidate",
+            "label": "candidate",
+            "type": {
+              "kind": "object",
+              "properties": {
+                "artifact": {
+                  "type": {
+                    "kind": "literal",
+                    "value": "candidate"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "fixture-preview",
+        "sourceNodeId": "fixture",
+        "sourcePortId": "geography",
+        "targetNodeId": "preview",
+        "targetPortId": "geography"
+      },
+      {
+        "id": "fixture-coarse",
+        "sourceNodeId": "fixture",
+        "sourcePortId": "geography",
+        "targetNodeId": "coarse",
+        "targetPortId": "geography"
+      },
+      {
+        "id": "fixture-erosion",
+        "sourceNodeId": "fixture",
+        "sourcePortId": "geography",
+        "targetNodeId": "erosion",
+        "targetPortId": "geography"
+      },
+      {
+        "id": "coarse-erosion",
+        "sourceNodeId": "coarse",
+        "sourcePortId": "coarse",
+        "targetNodeId": "erosion",
+        "targetPortId": "coarse"
+      },
+      {
+        "id": "fixture-candidate",
+        "sourceNodeId": "fixture",
+        "sourcePortId": "geography",
+        "targetNodeId": "candidate",
+        "targetPortId": "geography"
+      },
+      {
+        "id": "preview-candidate",
+        "sourceNodeId": "preview",
+        "sourcePortId": "preview",
+        "targetNodeId": "candidate",
+        "targetPortId": "preview"
+      },
+      {
+        "id": "erosion-candidate",
+        "sourceNodeId": "erosion",
+        "sourcePortId": "eroded",
+        "targetNodeId": "candidate",
+        "targetPortId": "eroded"
+      }
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 0,
+      "zoom": 1
+    }
+  },
+  "documentId": "delving-heights-refinement",
+  "documentName": "Delving Heights refinement",
+  "documentVersion": 1
+}
