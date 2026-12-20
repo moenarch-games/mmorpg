@@ -657,6 +657,8 @@ export class WorldInteraction {
       this.#mousePress(event);
       return;
     }
+    // Only the two fingers that started a pinch can move or end it.
+    if (this.#pinch !== null) { return; }
     this.#powerDraw.cancel();
     // A finger supersedes mouse capture; existing touch drag/pinch stays authoritative.
     this.releasePointerLock();
