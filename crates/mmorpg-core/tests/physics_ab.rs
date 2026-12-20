@@ -119,6 +119,10 @@ fn ground_heights_agree((x, z, left): (i32, i32, f32), right: f32) -> bool {
 }
 /// A unit at rest this many ticks must be grounded.
 const REST_TICKS: usize = 3;
+/// A unit within this gap (units) of another unit below it may be held up by that unit: both
+/// bodies keep their contact offsets apart, and a body wedged against a steep edge beside them
+/// rests a little further off (#1893).
+const HELD_BY_UNIT_GAP: f32 = 1.0;
 /// Penetration is checked on every this-many-th tick (and the last), over every content box.
 const PENETRATION_EVERY: usize = mmorpg_core::golden::t30(10) as usize;
 /// Query parity is checked on Rapier's state every this-many-th tick (and the last).
@@ -362,16 +366,29 @@ fn check_invariants(
                 })
             });
             // A weightless unit (a swimmer #274, a climber #490) rests without ground under it.
+            // So does a unit held up by another unit's body (on its head): another unit is no
+            // ground (#271), and its held fall ends each tick (#1893).
             if rested
                 && unit.body.exact_velocity() == [0.0; 3]
                 && !unit.grounded
                 && !unit.body.weightless()
+                && !held_by_unit(unit, units)
             {
                 return Err(format!("{:?} rests ungrounded at tick {tick}", unit.unit));
             }
         }
     }
     Ok(())
+}
+
+/// Whether `unit` touches another unit below it, which may hold it up (#1893).
+fn held_by_unit(unit: &UnitBody, units: &[UnitBody]) -> bool {
+    let y = unit.body.exact_position()[1];
+    units.iter().any(|other| {
+        other.unit != unit.unit
+            && other.body.exact_position()[1] < y
+            && capsule_gap(unit, other) <= HELD_BY_UNIT_GAP
+    })
 }
 
 /// The gap between two upright capsules given as unit bodies (their game centres).
