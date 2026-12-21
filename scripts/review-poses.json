@@ -236,6 +236,24 @@
       "note": "The basin's north spire under its cliffs, close: the outcrop's full detail baked in object space (#1791)",
       "eye": [-18, 8, -22],
       "target": [-38, 2, -40]
+    },
+    {
+      "name": "cathedral-crown-pines",
+      "note": "Crown Pines' densest stand of old-growth giants from 50 m off, over the nature kit's conifers (#1302)",
+      "eye": [-969.0, 68.4, -562.1],
+      "target": [-994.0, 84.8, -605.4]
+    },
+    {
+      "name": "cathedral-westmere",
+      "note": "A Westmere Woods stand from its edge: giants towering behind the nature kit's conifers (#1302)",
+      "eye": [-690.4, 10.1, -120.2],
+      "target": [-690.4, 22.8, -170.2]
+    },
+    {
+      "name": "cathedral-greyfang",
+      "note": "Greyfang Pines' giants on the slope, bare boles and high crowns (#1302)",
+      "eye": [-79.4, 76.7, -833.9],
+      "target": [-122.7, 84.9, -858.9]
     }
   ]
 }

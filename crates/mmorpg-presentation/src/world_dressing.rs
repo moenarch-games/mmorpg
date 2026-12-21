@@ -66,7 +66,7 @@ const BEFORE_NATURE: [&str; 7] = [
 ];
 
 /// The remaining dressing files, after the nature placements in placement order.
-const AFTER_NATURE: [&str; 16] = [
+const AFTER_NATURE: [&str; 17] = [
     // The remaining procedural barrels, crates, carts, signposts, lamps, waystones and fences
     // as settlement props over their colliders, composed offline by
     // `examples/export-prop-dressing.rs`.
@@ -163,6 +163,14 @@ const AFTER_NATURE: [&str; 16] = [
     include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../content/greyhaven/dressing/stillwater-shore.json"
+    )),
+    // The cathedral conifer forests (#1302): the pines kit's old-growth giants, pole-stage and
+    // young spruces and snags in irregular stands over the designed conifer and mixed forests,
+    // with needle litter, fallen wood, ferns, bracken, moss and mossy stones on their floor,
+    // composed by `examples/export-cathedral-forest.rs`.
+    include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../content/greyhaven/dressing/cathedral-forest.json"
     )),
 ];
 
@@ -871,7 +879,10 @@ mod tests {
                 "monuments",
                 "moss",
                 "ivy",
-                "old-growth"
+                "old-growth",
+                "pines",
+                "deadwood",
+                "forest-floor"
             ]
         );
         // The Sunken Shrine (#431): every one of the kit's 14 modules, 40 placed with the
