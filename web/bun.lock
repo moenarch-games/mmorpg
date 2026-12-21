@@ -12,7 +12,7 @@
         "@moritzbrantner/input-bindings-web": "github:moritzbrantner/input-bindings#dist/input-bindings-web",
         "@moritzbrantner/maps": "github:moritzbrantner/maps#main",
         "@moritzbrantner/settings-browser": "github:moritzbrantner/settings#browser-dist",
-        "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#main",
+        "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#dist/three-d-renderer",
         "@moritzbrantner/three-lighting": "github:moritzbrantner/render-engine#dist/three-lighting",
         "@moritzbrantner/ui": "github:moritzbrantner/ui#main",
         "meshoptimizer": "1.1.1",
@@ -159,7 +159,7 @@
 
     "@moritzbrantner/settings-browser": ["@moritzbrantner/settings-browser@github:moritzbrantner/settings#3ccd2a7", { "peerDependencies": { "@moritzbrantner/ui": ">=1.1.0", "react": ">=19.0.0" }, "optionalPeers": ["@moritzbrantner/ui", "react"] }, "moritzbrantner-settings-3ccd2a7", "sha512-qJL6ZWCAW1CTvvneY9J3Nd/tyJjIPKVXm44tLdbmdQCppntMLHWNkuqBEQfccG3PEmvJi3l0b8lfb5h3kSHWmA=="],
 
-    "@moritzbrantner/three-d-renderer": ["@moritzbrantner/three-d-renderer@github:moritzbrantner/3d-lab#ea4de1c", { "dependencies": { "three": "0.187.0" } }, "moritzbrantner-3d-lab-ea4de1c", "sha512-gSmzdhHjy3gD+wFPBPAUSPGtwGyycAJXiO3vKGn138MiTlP1/bSpsfwSt550jHIGOCLhWmvtfDnMPcYKN+cotw=="],
+    "@moritzbrantner/three-d-renderer": ["@moritzbrantner/three-d-renderer@github:moritzbrantner/3d-lab#735a371", { "dependencies": { "three": "0.187.0" } }, "moritzbrantner-3d-lab-735a371", "sha512-EemBXmox5cs6L8/y9LbxDiobSdQe0lK+rIriVXXUr5AchTvl4nR+jYIW1skreq0pQh56QK7POa/cynpWSaA0bQ=="],
 
     "@moritzbrantner/three-lighting": ["@moritzbrantner/three-lighting@github:moritzbrantner/render-engine#7d39534", { "peerDependencies": { "three": ">=0.186.0 <0.188.0" } }, "moritzbrantner-render-engine-7d39534", "sha512-jW8+z8nZUK+vbRT2+ysOg8uu4xFtG9Im3v4jP48kR/W2Xyps3EjSYzYiv6IPgXBa0Ke4LotUhc19SFLgNNsZwQ=="],
 

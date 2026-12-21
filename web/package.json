@@ -18,7 +18,7 @@
     "@moritzbrantner/input-bindings-web": "github:moritzbrantner/input-bindings#dist/input-bindings-web",
     "@moritzbrantner/maps": "github:moritzbrantner/maps#main",
     "@moritzbrantner/settings-browser": "github:moritzbrantner/settings#browser-dist",
-    "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#main",
+    "@moritzbrantner/three-d-renderer": "github:moritzbrantner/3d-lab#dist/three-d-renderer",
     "@moritzbrantner/three-lighting": "github:moritzbrantner/render-engine#dist/three-lighting",
     "@moritzbrantner/ui": "github:moritzbrantner/ui#main",
     "meshoptimizer": "1.1.1",
