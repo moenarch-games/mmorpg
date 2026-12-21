@@ -15,10 +15,14 @@ fi
 # shellcheck source-path=SCRIPTDIR source=lib/dev-tls.sh
 source "$ROOT_DIR/scripts/lib/dev-tls.sh"
 ensure_dev_certificate "$TLS_DIR"
-cargo build --manifest-path "$MODE_ROOT/Cargo.toml" --locked --release -p battle-royale-game-server --bin battle-royale-host
+# shellcheck source-path=SCRIPTDIR source=lib/arena-host.sh
+source "$ROOT_DIR/scripts/lib/arena-host.sh"
+host_binary=$(build_arena_host "$MODE_ROOT" --release)
+readonly host_binary
+bun "$ROOT_DIR/web/scripts/arena-wire.ts" pages "$host_binary"
 # Match IDs use present-timeline combat unless explicitly suffixed with :rewind for diagnostics.
 exec env -u BATTLE_ROYALE_RECOVERY_DIR BATTLE_ROYALE_INVITE=1 \
   BATTLE_ROYALE_CERT_PEM="$TLS_DIR/cert.pem" BATTLE_ROYALE_KEY_PEM="$TLS_DIR/key.pem" \
   BATTLE_ROYALE_MATCH_IDS="${BATTLE_ROYALE_MATCH_IDS:-1,2}" \
   BATTLE_ROYALE_PORT="${MMORPG_DEV_TRANSPORT_PORT:-4433}" BATTLE_ROYALE_STATUS_PORT="${MMORPG_DEV_STATUS_PORT:-8080}" \
-  cargo run --manifest-path "$MODE_ROOT/Cargo.toml" --locked --release -q -p battle-royale-game-server --bin battle-royale-host
+  "$host_binary"

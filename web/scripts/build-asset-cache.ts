@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ARENA_MANIFEST, browserIdentity } from "./arena-wire";
 import { MANIFEST_FILE, isCacheableFile } from "../src/asset-cache/policy";
 
 export async function assetManifest(dist: string): Promise<{ files: Record<string, string> }> {
@@ -24,6 +25,7 @@ export async function assetManifest(dist: string): Promise<{ files: Record<strin
 
 if (import.meta.main) {
   const dist = fileURLToPath(new URL("../dist/", import.meta.url));
+  await writeFile(path.join(dist, ARENA_MANIFEST), `${JSON.stringify(await browserIdentity())}\n`);
   const manifest = await assetManifest(dist);
   await writeFile(path.join(dist, MANIFEST_FILE), `${JSON.stringify(manifest)}\n`);
   const built = await Bun.build({
