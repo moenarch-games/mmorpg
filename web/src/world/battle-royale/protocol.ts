@@ -10,6 +10,7 @@ import type { WorldCommand } from "../../command-wire";
 import type { ProjectionDecoder, ProjectionView } from "../../replication";
 import { classChoiceCodes, type JoinCharacter } from "../world-source";
 
+export const ARENA_PROTOCOL = 3;
 export const ARENA_ZONE_ID = 100;
 const PHASES = ["waiting", "drop", "combat", "finished"] as const;
 const CAUSES = [null, "storm", "session-expired", "combat"] as const;
@@ -80,7 +81,7 @@ class Reader {
  */
 export function decodeMatchProjection(bytes: Uint8Array, contentRevisions: readonly bigint[], sheets: ProjectionDecoder): MatchProjection {
   const reader = new Reader(bytes);
-  if (new TextDecoder().decode(reader.bytes(4)) !== "BRPL" || reader.u16() !== 3 || reader.u16() !== 2 || reader.u64() !== 3n) {
+  if (new TextDecoder().decode(reader.bytes(4)) !== "BRPL" || reader.u16() !== ARENA_PROTOCOL || reader.u16() !== 2 || reader.u64() !== 3n) {
     throw new Error("Unsupported Battle Royale projection version.");
   }
   const matchId = reader.u64();
@@ -124,7 +125,7 @@ export function decodeMatchProjection(bytes: Uint8Array, contentRevisions: reado
 export function encodeCharacterCommand(command: Uint8Array, sheets: ProjectionDecoder): Uint8Array {
   const inner = sheets.acknowledge(command);
   const bytes = new Uint8Array(3 + inner.byteLength);
-  bytes.set([3, 0, 3]);
+  bytes.set([ARENA_PROTOCOL & 0xff, ARENA_PROTOCOL >> 8, 3]);
   bytes.set(inner, 3);
   return bytes;
 }
@@ -132,7 +133,7 @@ export function encodeCharacterCommand(command: Uint8Array, sheets: ProjectionDe
 export function encodeBuild(character: JoinCharacter, equipment: ArenaEquipment): Uint8Array {
   const { classId, sex } = classChoiceCodes(character);
   const bytes = new Uint8Array(5 + equipment.length * 4);
-  bytes.set([3, 0, 2, classId, sex]);
+  bytes.set([ARENA_PROTOCOL & 0xff, ARENA_PROTOCOL >> 8, 2, classId, sex]);
   const view = new DataView(bytes.buffer);
   equipment.forEach((id, slot) => {
     if (id !== null && (!Number.isInteger(id) || id < 1 || id > 0xffff_ffff)) {
