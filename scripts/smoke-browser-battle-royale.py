@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One real two-browser Battle Royale fight, result and between-life edit/next match.
 
-Build web/dist and pass the pinned battle-royale-host executable with --host.
+Build web/dist and pass the matching battle-royale-host executable with --host.
 Reuses the online smoke's certificate, disposable ports and static-file handler.
 """
 from __future__ import annotations
@@ -67,6 +67,8 @@ def face_target(page):
 
 
 def run(host_binary: Path):
+    subprocess.run(["bun", str(ROOT / "web/scripts/arena-wire.ts"), "dist", str(host_binary.resolve())],
+                   check=True, timeout=30)
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     with ExitStack() as cleanup:
         directory = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="mmorpg-arena-smoke-"))
@@ -107,7 +109,7 @@ def run(host_binary: Path):
         url = server.url + "?" + urllib.parse.urlencode(
             {"debug": "", "activity": "battle-royale", "arenaServer": route, "certHash": certificate_hash})
         playwright = cleanup.enter_context(sync_playwright())
-        browser = playwright.chromium.launch(args=SOFTWARE_GL_FLAGS)
+        browser = playwright.chromium.launch(args=SOFTWARE_GL_FLAGS if HELPERS["SOFTWARE"] else HELPERS["GPU_ARGS"])
         cleanup.callback(browser.close)
         pages = []
         errors = []
@@ -178,6 +180,6 @@ def run(host_binary: Path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", type=Path, required=True, help="built battle-royale-host at the documented compatible pin")
+    parser.add_argument("--host", type=Path, required=True, help="built battle-royale-host from the compatible checkout")
     args = parser.parse_args()
     run(args.host)
