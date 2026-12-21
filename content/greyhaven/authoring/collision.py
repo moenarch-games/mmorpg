@@ -85,6 +85,11 @@ KITS = {
     # The ruins' hero trees' trunks and mossy boulders (#1706).
     'greyhaven-old-growth.kit.': (ROOT / 'web/public/scenery/greyhaven-old-growth.kit',
                                   'greyhaven-old-growth-descriptor'),
+    # The cathedral forests' trunks and fallen wood (#1302).
+    'greyhaven-pines.kit.': (ROOT / 'web/public/scenery/greyhaven-pines.kit',
+                             'greyhaven-pines-descriptor'),
+    'greyhaven-deadwood.kit.': (ROOT / 'web/public/scenery/greyhaven-deadwood.kit',
+                                'greyhaven-deadwood-descriptor'),
 }
 # The procedural models walked as a whole: one hull of all they draw.
 WHOLE = ('Ramp',)
