@@ -1027,10 +1027,11 @@ pub struct SandboxReplay {
 #[wasm_bindgen]
 impl SandboxReplay {
     /// Prepares a recording's JSON for playback at its first tick; throws for a malformed one,
-    /// or one of another protocol or content.
+    /// or one of another protocol or content. A headless fight lab fight
+    /// (`mmorpg-headless-fight`, #1785) is recorded here first, by playing its commands again.
     #[wasm_bindgen(constructor)]
     pub fn new(recording: &str) -> Result<SandboxReplay, JsError> {
-        let recording = sandbox_recording::Recording::parse(recording)
+        let recording = sandbox_recording::open(recording)
             .and_then(|recording| {
                 sandbox_recording::Replay::with_contact_history(
                     recording,
@@ -1089,6 +1090,33 @@ impl SandboxReplay {
     pub fn setup(&self) -> String {
         let recording = self.replay.recording();
         serde_json::json!({ "fight": recording.fight, "seed": recording.seed }).to_string()
+    }
+
+    /// The recording itself as JSON: a loaded headless fight's as recorded here (#1785).
+    pub fn recording(&self) -> Result<String, JsError> {
+        serde_json::to_string(self.replay.recording())
+            .map_err(|error| JsError::new(&error.to_string()))
+    }
+
+    /// The Action Lab configuration's name this recording was played again under (#1785);
+    /// undefined for the rules it was fought by.
+    #[wasm_bindgen(getter)]
+    pub fn configuration(&self) -> Option<String> {
+        self.replay
+            .recording()
+            .config
+            .as_ref()
+            .map(|config| config.name.clone())
+    }
+
+    /// This recording's fight played again under an Action Lab configuration's JSON (#1785),
+    /// as the JSON of a second recording to compare with it; throws for a fight by the fresh
+    /// rules or an invalid configuration.
+    pub fn rerun(&self, config: &str) -> Result<String, JsError> {
+        let config = lab_experiment::Config::parse(config).map_err(|error| JsError::new(&error))?;
+        let recording = sandbox_recording::rerun(self.replay.recording(), config)
+            .map_err(|error| JsError::new(&error))?;
+        serde_json::to_string(&recording).map_err(|error| JsError::new(&error.to_string()))
     }
 
     /// Moves toward `target`, running at most `budget` ticks; whether it is there.

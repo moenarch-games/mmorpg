@@ -29,6 +29,10 @@ export type ReplayHandle = {
   inspectedGeometry(): HitboxView;
   summary(): string;
   compare(other: never): string;
+  /** The fight played again under an Action Lab configuration's JSON, as a second recording's JSON (#1785). */
+  rerun(config: string): string;
+  /** The Action Lab configuration it was played again under; undefined for the rules it was fought by. */
+  readonly configuration?: string | undefined;
   free(): void;
 };
 
@@ -84,11 +88,14 @@ export function topDownHeight(distance: number): number {
   return distance * TOP_DOWN_HEIGHT_PER_DISTANCE;
 }
 
-/** Whether `json` is a sandbox recording (`mmorpg-sandbox-recording`), for loading a file. */
+/**
+ * Whether `json` is a sandbox recording (`mmorpg-sandbox-recording`) or a headless fight lab fight the replay records
+ * as it opens it (`mmorpg-headless-fight`, `mmorpg-scenario fight-lab --record`, #1785), for loading a file.
+ */
 export function isSandboxRecording(json: string): boolean {
   try {
     const parsed = JSON.parse(json) as { format?: unknown };
-    return parsed.format === "mmorpg-sandbox-recording";
+    return parsed.format === "mmorpg-sandbox-recording" || parsed.format === "mmorpg-headless-fight";
   } catch {
     return false;
   }
@@ -253,6 +260,16 @@ export class SandboxPlayback {
   summary(): FightSummary {
     this.#summary ??= JSON.parse(this.#replay.summary()) as FightSummary;
     return this.#summary;
+  }
+
+  /** This fight played again under an Action Lab configuration's JSON, as the second recording's JSON (#1785). */
+  rerun(config: string): string {
+    return this.#replay.rerun(config);
+  }
+
+  /** The Action Lab configuration this recording was played again under, if any. */
+  get configuration(): string | undefined {
+    return this.#replay.configuration;
   }
 
   /** This recording lined up with `other`'s by ticks from their starts. */

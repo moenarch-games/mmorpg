@@ -16,10 +16,20 @@
 //! It owns no rules: commands go through `ZoneSimulation::apply_command`, ticks through
 //! `advance_tick`, and the host's own sandbox settlement is mirrored exactly (moves refused,
 //! except the trainee's leave that ended a recording).
+//!
+//! Two more ways make a recording (#1785, Atlas 5.6.i1785), both by re-simulating commands
+//! through the one [`Recorder`], so their digests and markers are the page's own:
+//! - [`open`] reads a [`HeadlessFight`], the start and the bots' commands of a fight the
+//!   headless fight lab played (`mmorpg-scenario fight-lab --record`), as a recording, so the
+//!   page's *Load* plays it back, inspects it and compares it like a fight fought in the page.
+//! - [`rerun`] plays a recording's commands again under an Action Lab configuration
+//!   ([`Config`]): a second recording of the same fight that names its configuration, which
+//!   its replay applies, to line up beside the first and see where the tuning parts the fight.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
+use mmorpg_core::action::ActionGraph;
 use mmorpg_core::sandbox::SandboxMove;
 use mmorpg_core::{EntityRef, ErrorCode, PlayerId, ZoneContent, ZoneEvent, ZoneSimulation};
 use mmorpg_protocol::{
@@ -27,10 +37,13 @@ use mmorpg_protocol::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::lab_experiment::Config;
 use crate::sandbox::Fight;
 
 /// The `format` of an exported recording.
 pub const RECORDING_FORMAT: &str = "mmorpg-sandbox-recording";
+/// The `format` of a headless fight's start and commands (#1785), which [`open`] records.
+pub const HEADLESS_FORMAT: &str = "mmorpg-headless-fight";
 /// Ticks between a replay's restore points: five seconds.
 pub const CHECKPOINT_TICKS: u64 = 5 * mmorpg_core::TICK_HZ as u64;
 /// The longest recording: thirty minutes of ticks. A longer fight stops recording there.
@@ -91,6 +104,8 @@ pub enum Ending {
     Reset,
     /// It reached [`MAX_RECORDING_TICKS`].
     Full,
+    /// A headless fight ended: a side fell or its time ran out (#1785).
+    Over,
 }
 
 /// A recorded sandbox fight (#1784), as it is saved and exported.
@@ -120,6 +135,10 @@ pub struct Recording {
     /// each, concatenated.
     pub digests: String,
     pub markers: Vec<Marker>,
+    /// The Action Lab configuration the fight was played again under ([`rerun`], #1785);
+    /// absent for the rules it was fought by. Its replay plays under it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<Config>,
 }
 
 impl Recording {
@@ -436,6 +455,7 @@ impl Recorder {
                 commands: Vec::new(),
                 digests: String::new(),
                 markers: Vec::new(),
+                config: None,
             },
             digests: vec![digest],
         })
@@ -554,6 +574,8 @@ pub struct Replay {
     contact_limit: usize,
     contacts: VecDeque<ZoneEvent>,
     mismatch: Option<Mismatch>,
+    /// The action graph of the recording's configuration, applied after every restore.
+    graph: Option<&'static ActionGraph>,
 }
 
 impl Replay {
@@ -601,7 +623,8 @@ impl Replay {
         {
             return Err("the recording's commands are out of order".to_owned());
         }
-        let zone = restore(&recording.start, &content)?;
+        let graph = recording.config.as_ref().map(Config::graph).transpose()?;
+        let zone = restore(&recording.start, &content, graph)?;
         if zone.current_tick() != recording.start_tick || fnv1a(&recording.start) != digests[0] {
             return Err("the recording's start does not match its first digest".to_owned());
         }
@@ -623,6 +646,7 @@ impl Replay {
             contact_limit: limit,
             contacts: VecDeque::new(),
             mismatch: None,
+            graph,
         })
     }
 
@@ -710,7 +734,7 @@ impl Replay {
             .range(..=tick)
             .next_back()
             .ok_or("no restore point precedes the tick")?;
-        self.zone = restore(&point.bytes, &self.content)?;
+        self.zone = restore(&point.bytes, &self.content, self.graph)?;
         self.contacts.clone_from(&point.contacts);
         if self.zone.current_tick() != at {
             return Err("a restore point is at the wrong tick".to_owned());
@@ -728,26 +752,16 @@ impl Replay {
         while let Some(command) = self.recording.commands.get(self.next)
             && command.tick == now
         {
-            let (decoded, observed) = decode_observed_command(&command.bytes)
-                .map_err(|error| format!("a recorded command does not decode: {error:?}"))?;
-            match observed {
-                Some(observed) => self.zone.apply_observed_command(
-                    command.player,
-                    command.sequence,
-                    decoded,
-                    observed,
-                ),
-                None => self
-                    .zone
-                    .apply_command(command.player, command.sequence, decoded),
-            }
-            .map_err(|error| format!("a recorded command was refused: {error}"))?;
+            apply(&mut self.zone, command)?;
             self.next += 1;
         }
         self.zone
             .advance_tick()
             .map_err(|error| error.to_string())?;
-        self.settle()?;
+        let leaving = (self.zone.current_tick() == self.recording.end_tick
+            && self.recording.ending == Ending::Left)
+            .then_some(self.recording.viewer);
+        settle(&mut self.zone, leaving)?;
         let tick = self.zone.current_tick();
         let index = usize::try_from(tick - self.recording.start_tick).map_err(|_| "too long")?;
         let expected = *self.digests.get(index).ok_or("past the recording's end")?;
@@ -777,36 +791,220 @@ impl Replay {
         }
         Ok(())
     }
-
-    /// The host's sandbox settlement, as it went in the recording: every move is refused but the
-    /// trainee's leave that ended it.
-    fn settle(&mut self) -> Result<(), String> {
-        let at_end = self.zone.current_tick() == self.recording.end_tick
-            && self.recording.ending == Ending::Left;
-        let mut moves = self.zone.take_sandbox_moves().into_iter();
-        let first = moves.next();
-        let mut refused: Vec<PlayerId> = moves.map(|(player, _)| player).collect();
-        if let Some((player, motion)) = first
-            && !(at_end && player == self.recording.viewer && motion == SandboxMove::Leave)
-        {
-            refused.push(player);
-        }
-        for player in refused {
-            self.zone
-                .queue_notice(player, ErrorCode::NotReady)
-                .map_err(|error| error.to_string())?;
-        }
-        Ok(())
-    }
 }
 
-/// A sandbox zone restored from canonical `bytes`.
-fn restore(bytes: &[u8], content: &Arc<ZoneContent>) -> Result<ZoneSimulation, String> {
+/// Applies one recorded command to `zone`, as the host applied it.
+fn apply(zone: &mut ZoneSimulation, command: &RecordedCommand) -> Result<(), String> {
+    let (decoded, observed) = decode_observed_command(&command.bytes)
+        .map_err(|error| format!("a recorded command does not decode: {error:?}"))?;
+    match observed {
+        Some(observed) => {
+            zone.apply_observed_command(command.player, command.sequence, decoded, observed)
+        }
+        None => zone.apply_command(command.player, command.sequence, decoded),
+    }
+    .map_err(|error| format!("a recorded command was refused: {error}"))
+}
+
+/// The host's sandbox settlement, as it went in the recording: every move is refused but the
+/// leave of `leaving`, the trainee whose leave ended it at this tick.
+fn settle(zone: &mut ZoneSimulation, leaving: Option<PlayerId>) -> Result<(), String> {
+    let mut moves = zone.take_sandbox_moves().into_iter();
+    let first = moves.next();
+    let mut refused: Vec<PlayerId> = moves.map(|(player, _)| player).collect();
+    if let Some((player, motion)) = first
+        && !(Some(player) == leaving && motion == SandboxMove::Leave)
+    {
+        refused.push(player);
+    }
+    for player in refused {
+        zone.queue_notice(player, ErrorCode::NotReady)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// A sandbox zone restored from canonical `bytes`, playing by `graph` when one is given.
+fn restore(
+    bytes: &[u8],
+    content: &Arc<ZoneContent>,
+    graph: Option<&'static ActionGraph>,
+) -> Result<ZoneSimulation, String> {
     let snapshot = decode_canonical_snapshot(bytes).map_err(|error| format!("{error:?}"))?;
     let mut zone = ZoneSimulation::from_snapshot(snapshot, Arc::clone(content))
         .map_err(|error| error.to_string())?;
     zone.enable_sandbox_entry();
+    if let Some(graph) = graph {
+        zone.set_action_graph(graph)
+            .map_err(|error| format!("the configuration's action graph: {error:?}"))?;
+    }
     Ok(zone)
+}
+
+/// A fight the headless fight lab played (#1785): what a [`Recording`] holds but its digests
+/// and markers, which [`open`] makes by playing the commands again. Written by
+/// `mmorpg-scenario fight-lab --record`, which cannot link this host.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HeadlessFight {
+    pub format: String,
+    /// The sandbox fight it is, so its content builds here; and the world seed, decimal.
+    pub fight: Fight,
+    pub seed: String,
+    pub content_revision: String,
+    pub protocol_id: u32,
+    /// Side A, whose projection playback draws, and side B when it is a fighter.
+    pub viewer: PlayerId,
+    #[serde(default)]
+    pub partner: Option<PlayerId>,
+    pub start_tick: u64,
+    pub end_tick: u64,
+    /// The sandbox zone's canonical snapshot at `start_tick`, as hex.
+    #[serde(with = "hex_bytes")]
+    pub start: Vec<u8>,
+    pub commands: Vec<RecordedCommand>,
+}
+
+/// What a re-simulation starts from and how it ends.
+struct Script<'a> {
+    fight: &'a Fight,
+    seed: &'a str,
+    content_revision: &'a str,
+    protocol_id: u32,
+    viewer: PlayerId,
+    partner: Option<PlayerId>,
+    start: &'a [u8],
+    end_tick: u64,
+    ending: Ending,
+    commands: &'a [RecordedCommand],
+}
+
+/// Plays `script` through the one [`Recorder`], under `config` when one is given. Without one
+/// every command must be taken as it was; under one a command the configuration refuses is
+/// left out of the new recording, since its fight has parted from the first.
+fn resimulate(script: &Script, config: Option<Config>) -> Result<Recording, String> {
+    if script.protocol_id != PROTOCOL_ID {
+        return Err(format!(
+            "the fight's commands are protocol {:#08x}, this build reads {PROTOCOL_ID:#08x}",
+            script.protocol_id
+        ));
+    }
+    let seed: u64 = script
+        .seed
+        .parse()
+        .map_err(|_| format!("the world seed {:?} is not a number", script.seed))?;
+    let content = script.fight.content().map_err(|error| error.to_string())?;
+    let revision = format!("{:016x}", content.revision());
+    if revision != script.content_revision {
+        return Err(format!(
+            "the fight is of content {}, this build's sandbox is {revision}",
+            script.content_revision
+        ));
+    }
+    let graph = config.as_ref().map(Config::graph).transpose()?;
+    let mut zone = restore(script.start, &content, graph)?;
+    let start_tick = zone.current_tick();
+    if script.end_tick < start_tick
+        || script.end_tick - start_tick > MAX_RECORDING_TICKS
+        || script
+            .commands
+            .windows(2)
+            .any(|pair| pair[0].tick > pair[1].tick)
+        || script
+            .commands
+            .iter()
+            .any(|command| command.tick < start_tick || command.tick >= script.end_tick)
+    {
+        return Err("the fight's ticks or commands are out of order".to_owned());
+    }
+    let mut recorder = Recorder::start(&zone, script.fight, seed, script.viewer, script.partner)?;
+    recorder.recording.config = config;
+    let tolerant = graph.is_some();
+    let mut commands = script.commands.iter().peekable();
+    while zone.current_tick() < script.end_tick {
+        let now = zone.current_tick();
+        while let Some(command) = commands.next_if(|command| command.tick == now) {
+            match apply(&mut zone, command) {
+                Ok(()) => recorder.command(now, command.player, command.sequence, &command.bytes),
+                Err(_) if tolerant => {}
+                Err(error) => return Err(error),
+            }
+        }
+        zone.advance_tick().map_err(|error| error.to_string())?;
+        let leaving = (zone.current_tick() == script.end_tick && script.ending == Ending::Left)
+            .then_some(script.viewer);
+        settle(&mut zone, leaving)?;
+        recorder.finish_tick(&zone)?;
+    }
+    recorder.end(script.ending);
+    Ok(recorder.recording())
+}
+
+/// Reads an exported recording, or a [`HeadlessFight`] as the recording of its fight (#1785).
+///
+/// # Errors
+/// A malformed file, or a headless fight of another protocol or content, or one whose commands
+/// this build does not take as they were.
+pub fn open(json: &str) -> Result<Recording, String> {
+    #[derive(Deserialize)]
+    struct Format {
+        format: String,
+    }
+    let format = serde_json::from_str::<Format>(json)
+        .map_err(|error| format!("recording: {error}"))?
+        .format;
+    if format != HEADLESS_FORMAT {
+        return Recording::parse(json);
+    }
+    let fight: HeadlessFight =
+        serde_json::from_str(json).map_err(|error| format!("headless fight: {error}"))?;
+    resimulate(
+        &Script {
+            fight: &fight.fight,
+            seed: &fight.seed,
+            content_revision: &fight.content_revision,
+            protocol_id: fight.protocol_id,
+            viewer: fight.viewer,
+            partner: fight.partner,
+            start: &fight.start,
+            end_tick: fight.end_tick,
+            ending: Ending::Over,
+            commands: &fight.commands,
+        },
+        None,
+    )
+}
+
+/// `recording`'s fight played again from its start under `config` (#1785): the same commands
+/// at the same ticks, by the Action Lab's rules in place of the ones it was fought by, as a
+/// second recording to compare with the first. A fight by the fresh fighting rules plays by
+/// `content/fight/`, which no action graph changes, so it is refused.
+///
+/// # Errors
+/// A fight by the fresh rules, an invalid configuration, or a recording of another protocol or
+/// content.
+pub fn rerun(recording: &Recording, config: Config) -> Result<Recording, String> {
+    if recording.fight.fresh {
+        return Err(
+            "a fight by the fresh rules plays by content/fight/, not by an Action Lab configuration"
+                .to_owned(),
+        );
+    }
+    resimulate(
+        &Script {
+            fight: &recording.fight,
+            seed: &recording.seed,
+            content_revision: &recording.content_revision,
+            protocol_id: recording.protocol_id,
+            viewer: recording.viewer,
+            partner: recording.partner,
+            start: &recording.start,
+            end_tick: recording.end_tick,
+            ending: recording.ending,
+            commands: &recording.commands,
+        },
+        Some(config),
+    )
 }
 
 /// Bytes as lowercase hex in JSON.
@@ -1005,5 +1203,74 @@ mod tests {
         let mut replay = Replay::new(left).unwrap();
         assert!(replay.seek(u64::MAX, u32::MAX).unwrap());
         assert_eq!(replay.mismatch(), None);
+    }
+
+    /// #1785: a headless fight, the start and the commands without digests or markers, opens as
+    /// the very recording the page would have made of it.
+    #[test]
+    fn a_headless_fight_opens_as_the_recording_of_its_fight() {
+        let (host, _, _) = fight(CHECKPOINT_TICKS + 40);
+        let recording = host.sandbox_recording().unwrap();
+        let headless = HeadlessFight {
+            format: HEADLESS_FORMAT.to_owned(),
+            fight: recording.fight.clone(),
+            seed: recording.seed.clone(),
+            content_revision: recording.content_revision.clone(),
+            protocol_id: recording.protocol_id,
+            viewer: recording.viewer,
+            partner: recording.partner,
+            start_tick: recording.start_tick,
+            end_tick: recording.end_tick,
+            start: recording.start.clone(),
+            commands: recording.commands.clone(),
+        };
+        let opened = open(&serde_json::to_string(&headless).unwrap()).unwrap();
+        assert_eq!(opened.ending, Ending::Over);
+        assert_eq!(opened.digests, recording.digests);
+        assert_eq!(opened.markers, recording.markers);
+        assert_eq!(opened.commands, recording.commands);
+        assert_eq!(opened.start, recording.start);
+        let mut replay = Replay::new(opened).unwrap();
+        assert!(replay.seek(u64::MAX, u32::MAX).unwrap());
+        assert_eq!(replay.mismatch(), None);
+        // An exported recording opens as itself.
+        let json = serde_json::to_string(&recording).unwrap();
+        assert_eq!(open(&json).unwrap(), recording);
+        // Another content's fight is refused.
+        let mut stale = headless;
+        stale.content_revision = "0000000000000000".to_owned();
+        assert!(open(&serde_json::to_string(&stale).unwrap()).is_err());
+    }
+
+    /// #1785: a recording played again under an Action Lab configuration is a second recording
+    /// that names it and replays under it; under the production graph it is the first again.
+    #[test]
+    fn a_rerun_under_a_configuration_replays_under_it() {
+        let (host, _, _) = fight(CHECKPOINT_TICKS + 40);
+        let recording = host.sandbox_recording().unwrap();
+        let same = rerun(&recording, Config::baseline()).unwrap();
+        assert_eq!(same.digests, recording.digests);
+        assert_eq!(same.markers, recording.markers);
+        assert_eq!(same.config, Some(Config::baseline()));
+
+        let mut config = Config::baseline();
+        config.name = "longer window".to_owned();
+        config.edges[0].actionable_ms += 300;
+        config.edges[1].actionable_ms += 300;
+        let other = rerun(&recording, config.clone()).unwrap();
+        assert_eq!(other.config, Some(config));
+        assert_eq!(other.end_tick, recording.end_tick);
+        let json = serde_json::to_string(&other).unwrap();
+        let mut replay = Replay::new(Recording::parse(&json).unwrap()).unwrap();
+        assert!(replay.seek(u64::MAX, u32::MAX).unwrap());
+        assert_eq!(replay.mismatch(), None);
+        // Seeking back restores a restore point under the configuration too.
+        assert!(replay.seek(recording.start_tick + 5, u32::MAX).unwrap());
+        assert!(replay.seek(u64::MAX, u32::MAX).unwrap());
+        assert_eq!(replay.mismatch(), None);
+
+        let mut fresh = recording;
+        fresh.fight.fresh = true;
+        assert!(rerun(&fresh, Config::baseline()).is_err());
     }
 }

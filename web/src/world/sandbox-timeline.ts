@@ -130,6 +130,9 @@ export class SandboxTimeline {
   readonly #compareRow = node("div", { className: "sandbox-timeline-row sandbox-compare" });
   readonly #compareWith = node("select", { title: "Line another recording up with this one" });
   readonly #compareFile = node("input", { type: "file", accept: "application/json,.json", title: "Load a recording to compare" });
+  /** #1785: this fight played again under an Action Lab configuration, lined up as the second recording. */
+  readonly #compareConfig = node("input", { type: "file", accept: "application/json,.json",
+    title: "Play this fight again under an Action Lab configuration and compare" });
   readonly #compareText = node("span", { className: "sandbox-compare-text" });
   readonly #otherMarks = node("div", { className: "sandbox-timeline-marks sandbox-timeline-other" });
   readonly #divergence = node("div", { className: "sandbox-timeline-divergence", hidden: true });
@@ -189,7 +192,12 @@ export class SandboxTimeline {
       button("Back to live", "Close playback and fight on", () => this.close()));
     this.#compareRow.append(node("span", {}, "Compare with "), this.#compareWith,
       node("label", { className: "sandbox-timeline-load" }, "Load ", this.#compareFile),
+      node("label", { className: "sandbox-timeline-load" }, "Under configuration ", this.#compareConfig),
       button("✕", "Stop comparing", () => this.#stopComparing()), this.#compareText);
+    this.#compareConfig.addEventListener("change", () => void this.#compareConfig.files?.[0]?.text().then((text) => {
+      this.#compareConfig.value = "";
+      this.#act(() => this.#compare(this.#requirePlayback().rerun(text)));
+    }));
     this.#compareWith.addEventListener("change", () => this.#act(() => {
       const choice = this.#compareWith.value;
       this.#compareWith.value = "";
@@ -349,7 +357,8 @@ export class SandboxTimeline {
     this.#stopComparing();
     this.#other = other;
     this.#comparison = playback.compare(other);
-    this.#compareText.textContent = comparisonText(this.#comparison);
+    const under = other.configuration === undefined ? "" : `Under “${other.configuration}”: `;
+    this.#compareText.textContent = under + comparisonText(this.#comparison);
     this.#drawn = { start: -1, end: -1, limit: -1, kinds: "" };
   }
 
