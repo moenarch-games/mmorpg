@@ -65,6 +65,8 @@ fn zone_transit_tick(bindings: u32, frozen: u32) -> Result<String, Box<dyn std::
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = [(16, 1), (128, 1), (1024, 1), (128, 16), (128, 64)]
         .into_iter()
         .map(|(bindings, frozen)| zone_transit_tick(bindings, frozen))

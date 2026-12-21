@@ -709,6 +709,8 @@ fn grass_walk(scene: &StaticScene, scenery: &mmorpg_scenery::Scenery) -> Vec<Str
 }
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     if std::env::args().any(|arg| arg == "--report") {
         report(&scene);

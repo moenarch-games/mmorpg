@@ -6,6 +6,8 @@
 mod smoke_step;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = smoke_step::SCALE_POINTS
         .iter()
         .map(|&(clouds, idle)| smoke_step::sample(clouds, idle))

@@ -145,6 +145,8 @@ fn suffix(log: &ReplayLog, from: usize) -> Result<ReplayLog, Error> {
 }
 
 fn main() -> Result<(), Error> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let mut zone = Zone::new()?;
     let mut samples = Vec::new();
     // One zone grows through the scale points: admissions are the slow part.

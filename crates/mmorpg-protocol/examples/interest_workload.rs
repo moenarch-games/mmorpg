@@ -14,6 +14,8 @@ mod visibility_oracle;
 use visibility_oracle::exhaustive_projection;
 
 fn main() -> Result<(), Box<dyn Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     for name in ["sparse-grid-512", "dense-hub-512", "vale-spawn-512"] {
         measure(name)?;
     }

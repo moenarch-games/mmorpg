@@ -53,6 +53,8 @@ fn zone_diagnostics_tick(players: u32, creatures: u32) -> String {
 }
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples: Vec<_> = [(4, 64), (16, 64), (64, 64), (16, 16), (16, 256)]
         .into_iter()
         .map(|(players, creatures)| zone_diagnostics_tick(players, creatures))

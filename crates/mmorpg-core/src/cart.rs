@@ -211,15 +211,16 @@ impl CartRun {
 pub(crate) fn cart_floor(content: &crate::ZoneContent, seed: u64, tick: u64) -> u32 {
     let next = tick.saturating_add(1);
     let day = incident(next);
-    let holding = ambush_day(seed, next)
-        && content.cart().is_some_and(|run| {
-            content.npc(run.merchant).is_some_and(|merchant| {
+    // A zone without a cart (or a game without incident tuning, #1633) reads no cart tuning.
+    let holding = content.cart().is_some_and(|run| {
+        ambush_day(seed, next)
+            && content.npc(run.merchant).is_some_and(|merchant| {
                 time_of_day(next)
                     < run
                         .arrival(merchant.position)
                         .saturating_add(tuning().hold_ticks)
             })
-        });
+    });
     if holding { day } else { day.saturating_add(1) }
 }
 

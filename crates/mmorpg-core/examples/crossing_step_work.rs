@@ -6,6 +6,8 @@
 mod crossing_step;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = crossing_step::SCALE_POINTS
         .iter()
         .map(|&(crossings, idle)| crossing_step::sample(crossings, idle))

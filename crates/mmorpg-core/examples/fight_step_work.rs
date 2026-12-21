@@ -6,6 +6,8 @@
 mod fight_step;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = fight_step::SCALE_POINTS
         .iter()
         .map(|&(fighters, near, far)| fight_step::sample(fighters, near, far))
