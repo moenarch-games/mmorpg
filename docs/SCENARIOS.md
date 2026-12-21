@@ -209,7 +209,11 @@ length of a fight, the winner's health, and where each weapon's damage came from
 finisher, running, backing, airborne, charged, each ability), as Markdown and JSON (`--out DIR`,
 `mmorpg-fight-lab`); the same `--seed` gives the same table on any `--threads`. `--mirror` fights
 the mirror matches again with the player numbers swapped, and `--trace sword+shield bow` follows
-one fight. The table and what it says are in
+one fight. `--record sword+shield camp fight.json` writes one fight as a headless fight
+(`mmorpg-headless-fight`: the sandbox fight it is, the zone's start and both bots' commands,
+#1785); the combat sandbox's playback bar opens it with *Load*, plays it again through the page's
+own recorder, and its inspector, summary and comparison work on it as on a fight fought in the
+page. The table and what it says are in
 [docs/reviews/fight-lab/README.md](reviews/fight-lab/README.md).
 
 ## Expected outputs

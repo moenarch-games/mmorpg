@@ -26,7 +26,7 @@ use mmorpg_core::{
 use mmorpg_fight_bot::{Bot, Skill};
 use mmorpg_greyhaven::sandbox;
 
-const USAGE: &str = "usage: mmorpg-scenario fight-lab [--fights N] [--skill novice|average|expert] [--distance METRES] [--seed S] [--threads N] [--out DIR]\n       mmorpg-scenario fight-lab [--fights N] [--skill NAME] [--distance METRES] [--seed S] [--threads N] --mirror\n       mmorpg-scenario fight-lab [--skill NAME] [--distance METRES] [--seed S] --trace WEAPON <WEAPON|wolves|bandits|brute|camp>";
+const USAGE: &str = "usage: mmorpg-scenario fight-lab [--fights N] [--skill novice|average|expert] [--distance METRES] [--seed S] [--threads N] [--out DIR]\n       mmorpg-scenario fight-lab [--fights N] [--skill NAME] [--distance METRES] [--seed S] [--threads N] --mirror\n       mmorpg-scenario fight-lab [--skill NAME] [--distance METRES] [--seed S] --trace WEAPON <WEAPON|wolves|bandits|brute|camp>\n       mmorpg-scenario fight-lab [--skill NAME] [--distance METRES] [--seed S] --record WEAPON <WEAPON|wolves|bandits|brute|camp> OUT.json";
 
 /// The players of a fight: side A, and side B when it is a fighter.
 const A: PlayerId = 1;
@@ -317,6 +317,8 @@ impl Side {
 
 /// What a fight shows whoever follows it.
 pub enum Watch<'a> {
+    /// The zone as the fight starts: its fighters in, before any command.
+    Start(&'a ZoneSimulation),
     /// A command a bot sends, with its player, before the zone takes it.
     Command(PlayerId, &'a ZoneCommand),
     /// The zone after a tick.
@@ -366,6 +368,7 @@ pub fn fight_watched(records: &Records, setup: &Setup, mut watch: impl FnMut(Wat
         ));
     }
     let kit_a = fight_kit(&zone, a);
+    watch(Watch::Start(&zone));
     let mut outcome = Outcome::default();
     let mut fallen = 0;
     let alive = |zone: &ZoneSimulation, player| zone.player_is_alive(player) == Some(true);
@@ -434,6 +437,115 @@ pub fn fight(records: &Records, setup: &Setup) -> Outcome {
     fight_watched(records, setup, |_| {})
 }
 
+/// The format of a [`record`]ed fight, which the combat sandbox's *Load* opens (#1785).
+pub const HEADLESS_FORMAT: &str = "mmorpg-headless-fight";
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
+}
+
+/// Plays one fight and writes it as a headless fight (#1785, Atlas 5.6.i1785): the sandbox fight
+/// it is (as `mmorpg_local_host::sandbox::Fight` reads it), the zone's canonical snapshot as the
+/// fight starts and every command both bots sent, with the tick, player and sequence the zone
+/// took it at. The browser's local host plays it again through its one recorder
+/// (`sandbox_recording::open`), so the page's *Load* opens it as a sandbox recording: its
+/// inspector, summary and comparison work on it. Side A is the recording's viewer, side B its
+/// partner when it is a fighter; `skill` names the bots' skill for the fight's setup.
+///
+/// # Panics
+/// As [`fight_watched`], or when the sandbox's snapshot does not encode, a defect of the zone.
+#[must_use]
+pub fn record(records: &Records, setup: &Setup, skill: &str) -> (Outcome, serde_json::Value) {
+    let mut start = None;
+    let mut tick = 0;
+    let mut sequences: BTreeMap<PlayerId, u32> = BTreeMap::new();
+    let mut commands = Vec::new();
+    let mut revision = 0;
+    let outcome = fight_watched(records, setup, |watch| match watch {
+        Watch::Start(zone) => {
+            let snapshot = zone.snapshot().expect("the sandbox has a snapshot");
+            tick = zone.current_tick();
+            start = Some((
+                mmorpg_protocol::encode_canonical_snapshot(&snapshot)
+                    .expect("a sandbox snapshot encodes"),
+                tick,
+            ));
+            revision = zone.content().revision();
+        }
+        Watch::Command(player, command) => {
+            let sequence = sequences.entry(player).or_default();
+            *sequence += 1;
+            commands.push(serde_json::json!({
+                "tick": tick,
+                "player": player,
+                "sequence": *sequence,
+                "bytes": hex(&mmorpg_protocol::encode_command(*command)),
+            }));
+        }
+        Watch::Tick(zone) => tick = zone.current_tick(),
+    });
+    let (start, start_tick) = start.expect("every fight starts");
+    let (a, b) = if setup.swapped { (B, A) } else { (A, B) };
+    let hands = |kit: Kit| {
+        (
+            kit.main_hand.get(),
+            kit.off_hand.map_or(0, mmorpg_core::ItemId::get),
+        )
+    };
+    let (main_hand, off_hand) = hands(setup.kit);
+    let (opponents, partner) = match setup.foe {
+        Foe::Pack(pack) => (opponents(pack, setup.distance), None),
+        Foe::Fighter(kit, _) => {
+            let (main_hand, off_hand) = hands(kit);
+            (
+                Vec::new(),
+                Some(serde_json::json!({
+                    "className": kit.class.name(),
+                    "level": LEVEL,
+                    "gear": "standard",
+                    "mainHand": main_hand,
+                    "offHand": off_hand,
+                    "skill": skill,
+                    "behaviour": "spar",
+                    "distance": setup.distance,
+                    "bearing": 0,
+                })),
+            )
+        }
+    };
+    let fight = serde_json::json!({
+        "opponents": opponents.iter().map(|group| serde_json::json!({
+            "template": group.template.get(),
+            "level": group.level,
+            "count": group.count,
+            "distance": group.distance,
+            "bearing": group.bearing,
+        })).collect::<Vec<_>>(),
+        "partner": partner,
+        "fresh": true,
+        "mainHand": main_hand,
+        "offHand": off_hand,
+        "bot": skill,
+    });
+    let file = serde_json::json!({
+        "format": HEADLESS_FORMAT,
+        "fight": fight,
+        "seed": setup.seed.to_string(),
+        "contentRevision": format!("{revision:016x}"),
+        "protocolId": mmorpg_protocol::PROTOCOL_ID,
+        "viewer": a,
+        "partner": matches!(setup.foe, Foe::Fighter(..)).then_some(b),
+        "startTick": start_tick,
+        "endTick": tick,
+        "start": hex(&start),
+        "commands": commands,
+    });
+    (outcome, file)
+}
+
 /// Plays one fight and prints what happens in it: each fight input and roll a bot sends, each
 /// hit with where it came from, and once a second where the fighters stand. For checking what a
 /// bot does.
@@ -448,7 +560,7 @@ fn trace(records: &Records, setup: &Setup) -> Outcome {
             );
         }
         Watch::Command(player, ZoneCommand::Roll) => println!("{tick:5} player {player} rolls"),
-        Watch::Command(..) => {}
+        Watch::Start(_) | Watch::Command(..) => {}
         Watch::Tick(zone) => {
             tick = zone.current_tick();
             for (player, fights) in [A, B].into_iter().zip(fighters) {
@@ -1048,6 +1160,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
     let mut options = Options::default();
     let mut out = None;
     let mut traced = None;
+    let mut recorded = None;
     let mut mirror = false;
     let mut arguments = arguments.iter();
     while let Some(argument) = arguments.next() {
@@ -1106,8 +1219,8 @@ pub fn main(arguments: &[String]) -> ExitCode {
                 mirror = true;
                 Ok(())
             }
-            "--trace" => value("--trace").and_then(|a| {
-                let b = value("--trace")?;
+            flag @ ("--trace" | "--record") => value(flag).and_then(|a| {
+                let b = value(flag)?;
                 let kit = |name: &str| KITS.iter().copied().find(|kit| kit.key == name);
                 let a = kit(&a).ok_or_else(|| format!("{a} names no fight weapon"))?;
                 let b = match (kit(&b), PACKS.iter().find(|pack| pack.key == b)) {
@@ -1117,6 +1230,9 @@ pub fn main(arguments: &[String]) -> ExitCode {
                         return Err(format!("{b} names no fight weapon or enemy group"));
                     }
                 };
+                if flag == "--record" {
+                    recorded = Some(std::path::PathBuf::from(value(flag)?));
+                }
                 traced = Some((a, b));
                 Ok(())
             }),
@@ -1133,17 +1249,27 @@ pub fn main(arguments: &[String]) -> ExitCode {
             Foe::Fighter(kit, _) => Foe::Fighter(kit, options.skill),
             pack @ Foe::Pack(_) => pack,
         };
-        trace(
-            &Records::new(),
-            &Setup {
-                kit,
-                skill: options.skill,
-                foe,
-                distance: options.distance,
-                seed: options.seed,
-                swapped: false,
-            },
-        );
+        let setup = Setup {
+            kit,
+            skill: options.skill,
+            foe,
+            distance: options.distance,
+            seed: options.seed,
+            swapped: false,
+        };
+        let Some(path) = recorded else {
+            trace(&Records::new(), &setup);
+            return ExitCode::SUCCESS;
+        };
+        // One fight written for the combat sandbox's Load (#1785).
+        let (outcome, file) = record(&Records::new(), &setup, &options.skill_name);
+        let mut text = serde_json::to_string(&file).expect("the fight is plain JSON");
+        text.push('\n');
+        if let Err(error) = std::fs::write(&path, text) {
+            eprintln!("{}: {error}", path.display());
+            return ExitCode::from(2);
+        }
+        println!("{outcome:?}\nwritten to {}", path.display());
         return ExitCode::SUCCESS;
     }
     if mirror {
@@ -1301,7 +1427,7 @@ mod tests {
                     Watch::Command(_, ZoneCommand::Fight { .. }) => kinds[1] += 1,
                     Watch::Command(_, ZoneCommand::Roll | ZoneCommand::Jump) => kinds[2] += 1,
                     Watch::Command(_, other) => panic!("a bot sent {other:?}"),
-                    Watch::Tick(_) => {}
+                    Watch::Start(_) | Watch::Tick(_) => {}
                 },
             );
             assert!(outcome.ticks > 0);
