@@ -143,6 +143,7 @@ fn strike_with(
 
 #[test]
 fn a_warden_swapping_sword_for_spear_changes_reach_arc_and_timing() {
+    mmorpg_greyhaven::install();
     // 2 m straight ahead: beyond the sword's 1.55 m, inside the spear's 2.33 m thrust (#1249).
     let ahead = [0, -200];
     // 1.25 m away, 0.75 m to the right of the facing: inside the sword chop's slash, outside the
@@ -174,6 +175,7 @@ fn a_warden_swapping_sword_for_spear_changes_reach_arc_and_timing() {
 
 #[test]
 fn a_class_may_only_equip_the_weapon_families_it_wields() {
+    mmorpg_greyhaven::install();
     // The Arcanist (2) wields no spear: the equip is refused and it keeps its staff strikes.
     let (refusal, outcome) = strike(2, [0, -300], true);
     assert_eq!(refusal, Some(ErrorCode::NotEquippable));
@@ -186,6 +188,7 @@ fn a_class_may_only_equip_the_weapon_families_it_wields() {
 
 #[test]
 fn a_warden_with_a_great_weapon_strikes_later_and_further_than_with_a_mace() {
+    mmorpg_greyhaven::install();
     // 1.6 m straight ahead (its torso 1.4 m, #1539): beyond the mace's reach, inside the great
     // weapon's (#1249);
     // the maul, drawn 0.4 m shorter than the greatsword, reaches as its own head does (#1378).

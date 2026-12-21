@@ -1013,6 +1013,7 @@ mod tests {
 
     #[test]
     fn every_drop_garment_is_an_armour_item_in_its_slot() {
+        mmorpg_greyhaven::install();
         let slot = |slot: EquipmentSlot| match slot {
             EquipmentSlot::Head => Some(HELM_SLOT),
             EquipmentSlot::Chest => Some("chest"),

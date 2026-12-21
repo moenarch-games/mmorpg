@@ -319,13 +319,13 @@ pub fn load(sources: Sources) -> Result<AbilityCatalog, String> {
     )
 }
 
-#[cfg(test)]
+#[cfg(feature = "schemas")]
 pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     vec![("abilities", schemars::schema_for!(FileSource))]
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct FileSource {
     version: u32,
@@ -338,7 +338,7 @@ struct FileSource {
 /// ability names its learn level and cost, a creature's has neither, and a status (#1771) has
 /// no range either.
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct AbilitySource {
     id: u32,
@@ -369,7 +369,7 @@ struct AbilitySource {
 /// One combo (#1771): an optional condition and the payoffs it unlocks. Omitted payoffs are
 /// neutral.
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct ComboSource {
     /// The tooltip's name for it: `Shatter`.
@@ -404,7 +404,7 @@ struct ComboSource {
 /// A combo's condition: `{ "status": "root" }` (any caster's) or `{ "aura": "serpent-sting" }`
 /// (the caster's own).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 enum WhenSource {
     Status(StatusSource),
@@ -413,7 +413,7 @@ enum WhenSource {
 
 /// An aura kind as content names it.
 #[derive(Clone, Copy, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum StatusSource {
     DamageOverTime,
@@ -450,7 +450,7 @@ impl StatusSource {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum RangeSource {
     Melee,
@@ -461,7 +461,7 @@ enum RangeSource {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum ProjectileSource {
     Arrow,
@@ -477,7 +477,7 @@ enum ProjectileSource {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 enum TerrainSource {
     IceWall,
@@ -486,7 +486,7 @@ enum TerrainSource {
 
 /// [`AbilityEffect`]'s numbers, named by kind; ticks are authored in milliseconds.
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 enum EffectSource {
     WeaponStrike {

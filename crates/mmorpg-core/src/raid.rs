@@ -733,7 +733,11 @@ impl RaidState {
         let last_ok = self.last.is_none_or(|last| {
             last.at <= now && last.incident >= 1 && last.incident <= self.incidents
         });
-        if !active_ok || !last_ok || self.damage > tuning().objective_integrity {
+        // A game without incident tuning (#1633) runs no raid, so it holds no damage.
+        let integrity = crate::ruleset::active()
+            .incidents()
+            .map_or(0, |tuning| tuning.raid.objective_integrity);
+        if !active_ok || !last_ok || self.damage > integrity {
             return Err(ZoneError::new("raid state is out of range"));
         }
         Ok(())

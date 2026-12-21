@@ -201,6 +201,7 @@ mod tests {
 
     #[test]
     fn sheets_reach_the_page_only_when_they_change() {
+        mmorpg_greyhaven::install();
         let first = fixture("player-snapshot.hex");
         let mut store = ProjectionStore::new();
         let ingested = store.ingest(&first).unwrap();
@@ -256,6 +257,7 @@ mod tests {
 
     #[test]
     fn only_recent_projections_stay_readable() {
+        mmorpg_greyhaven::install();
         let bytes = fixture("player-snapshot.hex");
         let mut store = ProjectionStore::new();
         let first = store.ingest_local(&bytes).unwrap().id;

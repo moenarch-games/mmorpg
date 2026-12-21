@@ -70,6 +70,7 @@ mod tests {
 
     #[test]
     fn the_kit_loads_every_outcrop_the_dressing_places() {
+        mmorpg_greyhaven::install();
         let s = mmorpg_scenery::greyhaven_vale_scenery();
         let assets = crate::world_dressing::assets(&s, crate::Kit::Crag);
         assert!(!assets.is_empty());

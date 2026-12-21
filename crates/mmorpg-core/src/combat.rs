@@ -1441,7 +1441,7 @@ impl ZoneSimulation {
             .get(&creature_id)
             .is_some_and(|creature| creature.winded > 0)
         {
-            crate::content::greyhaven_vale::combat_tuning::winded().punish(amount)
+            crate::content::combat_tuning::winded().punish(amount)
         } else {
             amount
         };

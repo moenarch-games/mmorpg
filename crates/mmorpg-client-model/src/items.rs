@@ -217,6 +217,7 @@ mod tests {
 
     #[test]
     fn a_sale_is_the_whole_stack_at_the_vendors_own_price() {
+        mmorpg_greyhaven::install();
         let ore = mmorpg_core::IRON_ORE;
         let bram = mmorpg_greyhaven::starter_vendor_stock();
         let smith = mmorpg_greyhaven::smith_stock();
@@ -234,6 +235,7 @@ mod tests {
 
     #[test]
     fn an_offer_names_price_materials_and_detail() {
+        mmorpg_greyhaven::install();
         let item = mmorpg_core::item_catalog()
             .iter()
             .find(|item| item.stats != ItemStats::NONE)

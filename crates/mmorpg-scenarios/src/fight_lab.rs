@@ -21,9 +21,10 @@ use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterRecord, ClassChoice, EntityRef,
     EphemeralCharacterBuild, Equipment, EquipmentSlot, FightFrom, FightKit, ItemId,
     PLAYER_HALF_EXTENTS_UNITS, PlayerClass, PlayerId, Sex, TICK_HZ, ZoneCommand, ZoneEvent,
-    ZoneSimulation, sandbox,
+    ZoneSimulation,
 };
 use mmorpg_fight_bot::{Bot, Skill};
+use mmorpg_greyhaven::sandbox;
 
 const USAGE: &str = "usage: mmorpg-scenario fight-lab [--fights N] [--skill novice|average|expert] [--distance METRES] [--seed S] [--threads N] [--out DIR]\n       mmorpg-scenario fight-lab [--fights N] [--skill NAME] [--distance METRES] [--seed S] [--threads N] --mirror\n       mmorpg-scenario fight-lab [--skill NAME] [--distance METRES] [--seed S] --trace WEAPON <WEAPON|wolves|bandits|brute|camp>";
 

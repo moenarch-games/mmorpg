@@ -133,6 +133,7 @@ fn began(events: &[ZoneEvent]) -> bool {
 
 #[test]
 fn a_standing_strike_winds_up_and_hits_on_its_contact_tick() {
+    mmorpg_greyhaven::install();
     let mut warden = Striker::new(0, SOUTH);
     warden.send(ZoneCommand::Swing {
         facing: SOUTH,
@@ -156,6 +157,7 @@ fn a_standing_strike_winds_up_and_hits_on_its_contact_tick() {
 
 #[test]
 fn pressing_again_in_the_window_chains_first_second_and_finisher() {
+    mmorpg_greyhaven::install();
     let mut warden = Striker::new(0, SOUTH);
     let mut strikes = Vec::new();
     for _ in 0..4 {
@@ -208,6 +210,7 @@ fn a_press_after_the_window_starts_the_chain_over() {
 
 #[test]
 fn a_running_strike_lunges_its_distance_and_ends_the_chain() {
+    mmorpg_greyhaven::install();
     // Running north, away from the creature, so nothing stops the lunge.
     let mut warden = Striker::new(0, NORTH);
     warden.send(arena::walk(NORTH));
@@ -271,6 +274,7 @@ fn a_jumping_strike_lands_its_blow_on_touchdown_then_recovers() {
 
 #[test]
 fn every_class_strikes_with_its_weapon_family() {
+    mmorpg_greyhaven::install();
     for (class, family) in [
         (0, WeaponFamily::Sword),
         (1, WeaponFamily::Bow),
@@ -308,6 +312,7 @@ fn every_class_strikes_with_its_weapon_family() {
 /// jab's timing.
 #[test]
 fn an_empty_main_hand_strikes_unarmed() {
+    mmorpg_greyhaven::install();
     for class in [0, 1, 2, 4, 5] {
         let mut striker = Striker::new(class, SOUTH);
         assert!(
@@ -482,6 +487,7 @@ fn a_jumping_strike_timed_with_its_landing_halves_its_recovery() {
 
 #[test]
 fn a_press_inside_the_follow_up_window_swings_at_once() {
+    mmorpg_greyhaven::install();
     let mut warden = Striker::new(0, SOUTH);
     warden.send(ZoneCommand::Swing {
         facing: SOUTH,
@@ -510,6 +516,7 @@ fn a_press_inside_the_follow_up_window_swings_at_once() {
 
 #[test]
 fn a_press_after_the_follow_up_window_waits_out_the_recovery() {
+    mmorpg_greyhaven::install();
     let mut warden = Striker::new(0, SOUTH);
     warden.send(ZoneCommand::Swing {
         facing: SOUTH,
@@ -680,6 +687,7 @@ mod graph {
 
     #[test]
     fn a_standing_strike_runs_through_its_wind_up_recovery_and_chain_window() {
+        mmorpg_greyhaven::install();
         let mut warden = Striker::new(0, SOUTH);
         assert_eq!(warden.offense().action, None);
         warden.send(ZoneCommand::Swing {
@@ -754,6 +762,7 @@ mod graph {
 
     #[test]
     fn the_graph_decides_what_a_stun_does_to_a_wind_up() {
+        mmorpg_greyhaven::install();
         let contact_ticks = SWORD.chain[0].contact_ticks;
         let mut outcomes = Vec::new();
         for consequence in [
@@ -805,6 +814,7 @@ mod graph {
 
     #[test]
     fn a_zone_restored_mid_recovery_reports_the_same_strike() {
+        mmorpg_greyhaven::install();
         let mut original = Striker::new(0, SOUTH);
         original.send(ZoneCommand::Swing {
             facing: SOUTH,
@@ -848,6 +858,7 @@ mod graph {
 
     #[test]
     fn authored_wind_up_movement_shapes_the_lunge_it_drives() {
+        mmorpg_greyhaven::install();
         // The drive comes first, then the phase's authored movement (#1226): a lunge no
         // longer replaces what the graph authors for the strike's wind-up.
         static HALF_STEERING: [MovementRule; 1] = [MovementRule {

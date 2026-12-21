@@ -9,6 +9,7 @@ use workload::{SCALE_POINTS, measure};
 
 #[test]
 fn flock_work_follows_the_strays_and_not_the_idle_population() {
+    mmorpg_greyhaven::install();
     let runs: Vec<_> = SCALE_POINTS
         .iter()
         .map(|&(strays, idle)| ((strays, idle), measure(strays, idle).unwrap()))

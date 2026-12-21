@@ -46,6 +46,7 @@ mod tests {
 
     #[test]
     fn saved_family_is_the_exact_original_acceptance_and_other_scenery_is_unchanged() {
+        mmorpg_greyhaven::install();
         let before = unmasked_greyhaven_vale_scenery();
         // The scenery the family was accepted against (captured under content
         // revisions 3 and 4; the hash leaves the revision out).

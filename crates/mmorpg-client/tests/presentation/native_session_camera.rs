@@ -63,6 +63,7 @@ fn close(a: CameraView, b: CameraView) {
 }
 #[test]
 fn session_first_view_matches_published_heading_pitch_and_rendered_ground() {
+    mmorpg_greyhaven::install();
     let scenery = mmorpg_scenery::greyhaven_vale_scenery();
     let content = greyhaven_vale::content();
     let world = WorldScene::new(&scenery);
@@ -115,6 +116,7 @@ fn session_first_view_matches_published_heading_pitch_and_rendered_ground() {
 
 #[test]
 fn ground_sampler_matches_independent_four_metre_triangle_barycentres() {
+    mmorpg_greyhaven::install();
     let scenery = mmorpg_scenery::greyhaven_vale_scenery();
     let grid = scenery.terrain_grid(400);
     let world = WorldScene::new(&scenery);
@@ -169,6 +171,7 @@ fn ground_sampler_matches_independent_four_metre_triangle_barycentres() {
 
 #[test]
 fn no_viewer_does_not_consume_first_session_framing() {
+    mmorpg_greyhaven::install();
     let scenery = mmorpg_scenery::greyhaven_vale_scenery();
     let world = WorldScene::new(&scenery);
     let content = greyhaven_vale::content();

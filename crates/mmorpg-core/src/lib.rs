@@ -9,6 +9,11 @@
 //! [`ZoneSimulation::advance_tick`]. Physics integration and collision stay in
 //! Physics Engine, embedded in [`physics`] (#648; Rapier only under the `physics-ab`
 //! diagnostics); wire formats live in `mmorpg-protocol`.
+//!
+//! Core authors no game (#1633): a game's content (Greyhaven's, in `mmorpg-greyhaven`) plugs in
+//! as [`ZoneContent`] and installs the rules core reads process-wide as its [`ruleset`]; core
+//! never depends on it. [`authoring`] gathers the content-loading helpers such a crate builds
+//! with.
 
 pub mod ability;
 pub mod action;
@@ -17,6 +22,7 @@ mod appearance;
 pub mod apprenticeship;
 mod areas;
 mod aura;
+pub mod authoring;
 mod boss;
 mod boulder;
 mod breakable;
@@ -77,7 +83,7 @@ mod movable;
 mod nav;
 mod npc_quest;
 mod party;
-mod patrol;
+pub mod patrol;
 #[cfg(feature = "physics-ab")]
 pub mod physics_ab;
 mod physique;
@@ -167,23 +173,12 @@ pub use construction::{
 pub use content::combat_feel::{
     CombatFeel, CombatRules, HitFeedback, combat as combat_feel, parse_combat_feel,
 };
+pub use content::combat_tuning;
 pub use content::feel::{CameraFeel, MovementFeel, movement as movement_feel, parse_movement_feel};
 pub use content::fight::{
     FightArms, FightKit, FightRules, FightWeapon, SLOTS as FIGHT_SLOTS, rules as fight_rules,
 };
-pub use content::greyhaven_vale::ZONE as GREYHAVEN_ZONE;
-pub use content::greyhaven_vale::economy::{
-    fenford_trader_stock, loot_table, smith_stock, starter_vendor_stock,
-};
-pub use content::greyhaven_vale::items::{class_starter_items, item_origin, item_value};
-pub use content::greyhaven_vale::waystones::{
-    BARROWDOWN, FENFORD, GREYHAVEN_OUTPOST, WESTMERE_LODGE,
-};
-pub use content::greyhaven_vale::{self, greyhaven_vale_definition};
 pub use content::incidents;
-pub use content::redbrand_depths;
-pub use content::seam_test::{self, content_for_zone};
-pub use content::seam_test::{SEAM_TEST_EAST, SEAM_TEST_WEST};
 pub use content::sources as content_sources;
 pub use content::{
     CharacterPersistence, CreatureBehaviour, CreatureFamily, CreatureSpawn, CreatureTemplate,
@@ -293,7 +288,7 @@ pub use hurt_volume::WOLF_FORM_HALF_EXTENTS_UNITS;
 pub use interest::{InterestMaintenanceStats, InterestQueryStats, PlayerProjection};
 pub use inventory::{
     GreatWeapon, INVENTORY_SLOTS, Inventory, InventoryError, ItemId, ItemStack, ItemTemplate,
-    item_catalog, item_template,
+    class_starter_items, item_catalog, item_template, item_value,
 };
 pub use landmark::{Landmark, LandmarkKind};
 pub use loot::{
@@ -352,6 +347,8 @@ pub use projection::{
     PublicationRound, ResourceView, SheetStamp, SheetStamps, TargetDetail, ViewerState,
     ZoneSnapshot,
 };
+#[doc(hidden)]
+pub use quest::QuestRequest;
 pub use quest::{
     DecisionOption, MAX_DECISION_BYTES, MAX_DECISION_COPPER, MAX_DECISION_OPTIONS,
     MAX_QUEST_EXPERIENCE, MAX_QUEST_LOG, MAX_QUEST_NAME_BYTES, MAX_QUEST_OBJECTIVES,
@@ -706,6 +703,3 @@ pub fn set_live_feel(movement: Option<MovementFeel>, combat: Option<CombatFeel>)
 pub fn feel_sources() -> (&'static str, &'static str) {
     (content::feel::source(), content::combat_feel::source())
 }
-
-#[cfg(test)]
-mod quest_transition_tests;

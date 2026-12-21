@@ -1276,9 +1276,11 @@ fn reclaim_supplies(
     true
 }
 
-/// A quest request at an NPC.
+/// A quest request at an NPC. Public only for the catalogue-driven quest transition tests
+/// (#1845), which settle requests without a tick.
+#[doc(hidden)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum QuestRequest {
+pub enum QuestRequest {
     Accept { npc: NpcId, quest: u32 },
     Complete { npc: NpcId, quest: u32, choice: u8 },
     Abandon { quest: u32 },
@@ -1290,7 +1292,8 @@ impl ZoneSimulation {
     /// Tick step 1 of the quest intents. Accepting and turning in need a
     /// living player within reach of the quest's giver or ender; refusals
     /// change nothing. A turn-in settles bag, copper and log together.
-    pub(crate) fn quest_request(
+    #[doc(hidden)]
+    pub fn quest_request(
         &mut self,
         player_id: PlayerId,
         request: QuestRequest,
@@ -1331,11 +1334,8 @@ impl ZoneSimulation {
     }
 
     /// Whether the player's feet are within quest reach of `npc`'s.
-    pub(crate) fn within_quest_reach(
-        &self,
-        player_id: PlayerId,
-        npc: NpcId,
-    ) -> Result<bool, ZoneError> {
+    #[doc(hidden)]
+    pub fn within_quest_reach(&self, player_id: PlayerId, npc: NpcId) -> Result<bool, ZoneError> {
         self.npc_within_reach(player_id, npc, QUEST_REACH_UNITS)
     }
 
@@ -1775,7 +1775,8 @@ impl ZoneSimulation {
 
     /// Tick step 8: talk and explore objectives of living players, in
     /// player-ID order, against the positions after this tick's movement.
-    pub(crate) fn advance_quest_objectives(&mut self) -> Result<(), ZoneError> {
+    #[doc(hidden)]
+    pub fn advance_quest_objectives(&mut self) -> Result<(), ZoneError> {
         let content = std::sync::Arc::clone(&self.content);
         if content.quests().is_empty() {
             return Ok(());

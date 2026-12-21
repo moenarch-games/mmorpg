@@ -93,6 +93,7 @@ fn baseline(image: &RecoveryImage) -> Vec<u8> {
 
 #[test]
 fn the_previous_release_wardens_record_keeps_eligible_techniques_without_completing_lessons() {
+    mmorpg_greyhaven::install();
     use mmorpg_characters::{decode_entry, encode_entry};
     use mmorpg_core::{CharacterId, QuestId, ability::ids};
     let rows = std::fs::read_to_string(fixture("greyhaven-c76b3f").join("database.sql")).unwrap();

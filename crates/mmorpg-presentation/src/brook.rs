@@ -786,6 +786,7 @@ mod tests {
 
     #[test]
     fn currents_stay_in_water_and_foam_is_local_to_disturbances() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
         let mut animated = vec![];
@@ -858,6 +859,7 @@ mod tests {
 
     #[test]
     fn upper_water_clears_the_terrain_to_the_lake() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
         // Within half a metre of the centre line: Greyhaven ground 4 (#1598) shapes the banks to
@@ -891,6 +893,7 @@ mod tests {
 
     #[test]
     fn village_water_covers_the_course_and_meets_its_actual_banks() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
         let channel = content::channel();

@@ -8,6 +8,7 @@ fn source() -> Value {
 
 #[test]
 fn saved_overrides_reopen_with_matching_authoritative_and_visual_placements() {
+    mmorpg_greyhaven::install();
     let mut document = source();
     // Move an existing house, suppress another, and reuse its clear plot for the new prefab: the
     // plots where Greyhaven ground 4 (#1598) stands houses 106 and 104, south of the brook's

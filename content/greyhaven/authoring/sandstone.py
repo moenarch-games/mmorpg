@@ -43,7 +43,7 @@ KIT = ROOT / 'web/public/buildings/sandstone.kit'
 CRAG = ROOT / 'web/public/scenery/crag.kit'
 CONTEXT = ROOT / 'artifacts/sandstone/site.json'
 OUT = ROOT / 'content/greyhaven/dressing/sandstone.json'
-COLLISION = ROOT / 'crates/mmorpg-core/content/collision/greyhaven-dressing.json'
+COLLISION = ROOT / 'crates/mmorpg-greyhaven/content/collision/greyhaven-dressing.json'
 NAME = 'Sandstone steading (683)'
 
 # The clearing in the Highland Stones, in units, and the half size of the exported context.

@@ -6,6 +6,7 @@ use mmorpg_scenery::{PropKind, greyhaven_vale_scenery};
 
 #[test]
 fn every_structure_renders_its_exact_collision_box() {
+    mmorpg_greyhaven::install();
     // The structures that collide as they are drawn (#683) stand at their placements.
     let placements =
         mmorpg_greyhaven::greyhaven_vale::placements(greyhaven_vale_definition().colliders());

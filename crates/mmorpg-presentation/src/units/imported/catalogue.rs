@@ -1491,6 +1491,7 @@ mod tests {
 
     #[test]
     fn classes_wear_their_starter_outfit_and_drops_replace_its_slot_pieces() {
+        mmorpg_greyhaven::install();
         let presets: Vec<_> = PlayerClass::VARIANTS
             .iter()
             .copied()
@@ -1528,6 +1529,7 @@ mod tests {
     /// `humanoid-equipment` release does not offer is refused.
     #[test]
     fn every_item_model_is_a_default_entry_of_the_fetched_equipment_release() {
+        mmorpg_greyhaven::install();
         let Some(index) = crate::fetched_bundles::read(
             "characters/humanoid.equipment/humanoid-equipment.index.json",
         ) else {

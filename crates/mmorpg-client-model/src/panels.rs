@@ -187,6 +187,7 @@ mod tests {
 
     #[test]
     fn loot_rows_count_down_rounding_up_and_name_each_state() {
+        mmorpg_greyhaven::install();
         let tick_hz = u64::from(TICK_HZ);
         let rows = depths_loot_rows(
             &view(&[

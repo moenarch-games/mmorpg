@@ -41,7 +41,7 @@ wasm-bindgen = "0.2"
 [features]
 # The dev build's tuning loop only (#1591, `bun run dev`): exports `devCheckContent` and
 # `devInstallContent`. Never in the Pages build.
-dev-content = ["mmorpg-core/dev-content"]
+dev-content = ["mmorpg-greyhaven/dev-content"]
 
 [dev-dependencies]
 # Parity evidence only: the local host must match the network host's session

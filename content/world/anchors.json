@@ -7,7 +7,7 @@
       "name": "Greyhaven Vale",
       "zone": 1,
       "authority": [
-        "crates/mmorpg-core/src/content/greyhaven_vale.rs",
+        "crates/mmorpg-greyhaven/src/greyhaven_vale.rs",
         "content/greyhaven/landscape.json",
         "content/greyhaven/paint/",
         "content/greyhaven/outpost-layout.json"

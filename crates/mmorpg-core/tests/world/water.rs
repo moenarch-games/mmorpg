@@ -238,3 +238,52 @@ fn drowning_kills_through_the_normal_death_rules() {
         "the dead hold no breath clock"
     );
 }
+
+/// The box test in front of a footprint's exact maths never changes its answer (#1874), over
+/// every Greyhaven water. Moved from core's unit tests (#1633).
+#[test]
+fn the_box_test_never_changes_a_footprint_answer() {
+    let content = greyhaven_vale::content();
+    let (mut inside, mut outside) = (0, 0);
+    for water in content.waters() {
+        // The footprint's own box, and as much again on every side.
+        let (xs, zs): (Vec<i32>, Vec<i32>) = match &water.channel {
+            Some(channel) => channel
+                .points
+                .iter()
+                .map(|point| (point[0], point[1]))
+                .unzip(),
+            None => (vec![water.centre[0]], vec![water.centre[1]]),
+        };
+        let reach = match &water.channel {
+            Some(channel) => [channel.half_width; 2],
+            None => water.radii,
+        };
+        let low = [
+            xs.iter().min().unwrap() - reach[0],
+            zs.iter().min().unwrap() - reach[1],
+        ];
+        let high = [
+            xs.iter().max().unwrap() + reach[0],
+            zs.iter().max().unwrap() + reach[1],
+        ];
+        let span = [high[0] - low[0], high[1] - low[1]];
+        for i in -24..=72 {
+            for j in -24..=72 {
+                let x = low[0] + span[0] * i / 48;
+                let z = low[1] + span[1] * j / 48;
+                let held = water.contains_exactly(x, z);
+                assert_eq!(water.contains(x, z), held, "{} at ({x}, {z})", water.name);
+                if held {
+                    inside += 1;
+                } else {
+                    outside += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        inside > 0 && outside > 0,
+        "{inside} inside, {outside} outside"
+    );
+}

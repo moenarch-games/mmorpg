@@ -219,3 +219,42 @@ fn contacts_at_the_edge_of_a_strike_land_alike_with_the_bounds_on_and_off() {
     assert!(fighters_hurt(&on) > 0, "struck targets strike back");
     assert!(with.rejections > 0, "{with:?}");
 }
+
+/// The broad reach every candidate query widens by covers every Greyhaven creature's whole-body
+/// bound (#1653): no body any volume of which an attack could reach is left out before its
+/// bound is tested. Moved from core's unit tests (#1633), which keep the players, minions and
+/// companions.
+#[test]
+fn the_broad_reach_covers_every_greyhaven_creatures_bound() {
+    use mmorpg_core::hurt::{BodyPlan, HurtBound};
+    use mmorpg_core::hurt_volume::{HURT_BROAD_UNITS, family_plan};
+    use mmorpg_greyhaven::{greyhaven_vale, redbrand_depths, seam_test};
+
+    for content in [
+        greyhaven_vale::content(),
+        redbrand_depths::content(),
+        seam_test::west(),
+        seam_test::east(),
+    ] {
+        for template in content.creature_templates() {
+            let half = template.half_extents;
+            let plan = match template.prop() {
+                Some(mmorpg_core::PropKind::TrainingDummy) => Some(BodyPlan::Dummy),
+                Some(_) => None,
+                None => family_plan(template.family),
+            };
+            let bound = match plan {
+                Some(plan) => {
+                    HurtBound::of_plan(plan, mmorpg_core::physics::Vec3i::ZERO, 2 * half[1])
+                }
+                None => HurtBound::of_box([0, 0, 0], half),
+            };
+            assert!(
+                bound.radius <= HURT_BROAD_UNITS,
+                "{} ({plan:?}, {half:?}) reaches {} units from its centre",
+                template.name,
+                bound.radius
+            );
+        }
+    }
+}

@@ -116,6 +116,7 @@ fn sell(bag_slot: u8, quantity: u16) -> ZoneCommand {
 
 #[test]
 fn buying_and_selling_move_items_and_copper_together_under_the_bag_revision() {
+    mmorpg_greyhaven::install();
     let mut zone = near(starter_bag(), 30);
     let before = zone.snapshot().unwrap().players.remove(0);
     assert!(step(&mut zone, 1, buy(BOOTS_OFFER, 1)).is_empty());
@@ -151,6 +152,7 @@ fn buying_and_selling_move_items_and_copper_together_under_the_bag_revision() {
 
 #[test]
 fn every_refusal_leaves_bag_copper_and_revision_unchanged() {
+    mmorpg_greyhaven::install();
     let mut full = [stack(FUR, 20); INVENTORY_SLOTS];
     full[0] = stack(DAGGER, 1);
     let vendor = Some(EntityRef::Npc(VENDOR));
@@ -367,6 +369,7 @@ fn every_refusal_leaves_bag_copper_and_revision_unchanged() {
 
 #[test]
 fn content_without_vendors_refuses_every_trade_and_binding_is_validated() {
+    mmorpg_greyhaven::install();
     let plain = arena::arena(
         vec![],
         vec![],
@@ -414,6 +417,7 @@ fn content_without_vendors_refuses_every_trade_and_binding_is_validated() {
 
 #[test]
 fn vendor_stock_is_validated() {
+    mmorpg_greyhaven::install();
     let offer = |item, price| VendorOffer {
         item: ItemId::new(item),
         price,
@@ -469,6 +473,7 @@ fn greyhaven_binds_bram_tolliver_trader_maren_and_the_smith_as_its_vendors() {
 
 #[test]
 fn pending_trades_continue_exactly_after_canonical_recovery() {
+    mmorpg_greyhaven::install();
     let mut original = near(starter_bag(), 40);
     original.apply_command(1, 1, buy(BOOTS_OFFER, 1)).unwrap();
     original.apply_command(1, 2, sell(0, 3)).unwrap();
@@ -495,6 +500,7 @@ fn pending_trades_continue_exactly_after_canonical_recovery() {
 
 #[test]
 fn a_recovered_player_at_the_coordinate_limit_is_out_of_reach_without_overflow() {
+    mmorpg_greyhaven::install();
     let zone = near(starter_bag(), 30);
     let mut state = zone.snapshot().unwrap();
     state.players[0].position =
@@ -518,6 +524,7 @@ fn a_recovered_player_at_the_coordinate_limit_is_out_of_reach_without_overflow()
 /// them out again never mints copper.
 #[test]
 fn a_vendor_refuses_lent_trial_arms_and_quest_supplies() {
+    mmorpg_greyhaven::install();
     const TRIAL_BLADE: ItemId = ItemId::new(36);
     const CLEAN_BANDAGE: ItemId = ItemId::new(39);
     let mut bag = [None; INVENTORY_SLOTS];
@@ -552,6 +559,7 @@ fn a_vendor_refuses_lent_trial_arms_and_quest_supplies() {
 /// nothing changed.
 #[test]
 fn two_vendors_buy_and_sell_the_same_goods_at_their_own_prices() {
+    mmorpg_greyhaven::install();
     const TRADER: NpcId = NpcId::new(42);
     const SMITH: NpcId = NpcId::new(43);
     const ORE: ItemId = mmorpg_core::IRON_ORE;

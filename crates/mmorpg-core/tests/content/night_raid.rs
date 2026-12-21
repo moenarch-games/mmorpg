@@ -58,6 +58,7 @@ fn reserved_raiders_stand_only_for_a_committed_incident() {
 
 #[test]
 fn phases_scale_their_waves_with_participants_up_to_a_bound() {
+    mmorpg_greyhaven::install();
     assert_eq!(wave_size(1, 1), 3);
     assert_eq!(wave_size(3, 1), 4);
     assert_eq!(wave_size(2, 3), 5);

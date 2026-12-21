@@ -84,6 +84,7 @@ fn continue_equally(left: &mut ZoneSimulation, right: &mut ZoneSimulation, ticks
 
 #[test]
 fn pending_and_consumed_claims_survive_wire_recovery_without_double_credit() {
+    mmorpg_greyhaven::install();
     let mut zone = corpse();
     let claim = zone.snapshot_for_player(1).unwrap().loot.unwrap().claim;
     zone.apply_command(1, 1_003, ZoneCommand::Loot(claim))
@@ -106,6 +107,7 @@ fn pending_and_consumed_claims_survive_wire_recovery_without_double_credit() {
 
 #[test]
 fn refusal_checkpoints_retain_the_exact_reward_and_dedicated_rng_state() {
+    mmorpg_greyhaven::install();
     let mut zone = corpse();
     let claim = zone.snapshot_for_player(1).unwrap().loot.unwrap().claim;
     let mut state = zone.snapshot().unwrap();
@@ -128,6 +130,7 @@ fn refusal_checkpoints_retain_the_exact_reward_and_dedicated_rng_state() {
 
 #[test]
 fn a_looted_weapon_is_equipped_and_both_continue_identically_from_canonical_bytes() {
+    mmorpg_greyhaven::install();
     let shortsword = ItemId::new(3);
     let mut zone = corpse_dropping(shortsword, 1);
     let claim = zone.snapshot_for_player(1).unwrap().loot.unwrap().claim;

@@ -793,6 +793,7 @@ mod tests {
     /// zone without dressing.
     #[test]
     fn mixed_placements_give_each_kit_its_former_placements() {
+        mmorpg_greyhaven::install();
         use crate::{nature, river, terrain_patch::MEADOW_ENTRIES};
         for s in [
             mmorpg_scenery::greyhaven_vale_scenery(),
@@ -829,6 +830,7 @@ mod tests {
 
     #[test]
     fn greyhaven_dressing_stands_over_its_generated_collision() {
+        mmorpg_greyhaven::install();
         let s = mmorpg_scenery::greyhaven_vale_scenery();
         let definition = mmorpg_greyhaven::greyhaven_vale::greyhaven_vale_definition();
         let placed = placed(&s);
@@ -861,6 +863,7 @@ mod tests {
 
     #[test]
     fn ordinary_placed_kits_own_their_entries_and_are_placed() {
+        mmorpg_greyhaven::install();
         use crate::{nature, river, terrain_patch::MEADOW_ENTRIES};
         let s = mmorpg_scenery::greyhaven_vale_scenery();
         let mixed = MixedPlacements::new(&s);

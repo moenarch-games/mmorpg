@@ -2064,6 +2064,7 @@ mod ground_cover_tests {
 
     #[test]
     fn short_turf_reaches_the_settlement_and_its_roots_follow_the_ground() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let grid = scenery.terrain_grid(crate::TERRAIN_STEP_UNITS);
         let mut batcher = Batcher::default();

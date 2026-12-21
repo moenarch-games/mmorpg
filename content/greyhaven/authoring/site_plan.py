@@ -11,7 +11,7 @@ import collision
 from geography_fixture import REPO, Refused, sha256
 
 ROAD = "Delving Track"
-KIT = REPO / "crates/mmorpg-core/content/collision/settlement-props.json"
+KIT = REPO / "crates/mmorpg-greyhaven/content/collision/settlement-props.json"
 # The pilot reserves a 16 m square on existing ground. The two props sit one grid
 # step either side of the centre, leaving the full centre line open to pedestrians.
 PAD_CELLS = 2

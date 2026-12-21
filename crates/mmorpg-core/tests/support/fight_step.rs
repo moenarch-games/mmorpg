@@ -141,7 +141,7 @@ pub fn warm_zone(
     zone.advance_tick()?;
     // A fighter fights with what it has equipped (#1908): the pair of axes, one item in both
     // hands, before its class's starter kit fills the empty slots.
-    let axes = mmorpg_core::sandbox::fight_kits()
+    let axes = mmorpg_greyhaven::sandbox::fight_kits()
         .into_iter()
         .find(|kit| kit.weapon.name() == WEAPON)
         .ok_or("no item names the axes")?

@@ -3563,6 +3563,7 @@ mod tests {
 
     #[test]
     fn golden_projections_survive_the_browser_shape() {
+        mmorpg_greyhaven::install();
         for name in [
             "player-snapshot.hex",
             "player-loot.hex",

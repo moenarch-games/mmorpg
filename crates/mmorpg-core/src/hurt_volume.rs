@@ -223,7 +223,7 @@ pub(crate) const fn wolf_box(height: i32) -> [i32; 3] {
 /// How far past a unit's centre its volumes may reach (units), for broad queries: a large
 /// creature's head or an ogre's arm, and an ogre thrown flat on its back (#1704), its head
 /// 2.8 m from its feet.
-pub(crate) const HURT_BROAD_UNITS: i32 = 280;
+pub const HURT_BROAD_UNITS: i32 = 280;
 
 /// The body plan creatures of `family` take; `None` for a prop.
 #[must_use]
@@ -1074,11 +1074,12 @@ impl ZoneSimulation {
 mod tests {
     use super::*;
 
-    /// Every body the shipped zones place, plan and height (#1653): players and their wolf form,
-    /// minions and companions, and every creature template, a dummy or prop by its box.
+    /// Every body core places, plan and height (#1653): players and their wolf form, minions and
+    /// companions. A game's creature templates are checked over its content
+    /// (`tests/combat/hurt_bounds.rs` for Greyhaven's, #1633).
     fn shipped_bodies() -> Vec<(String, Option<BodyPlan>, [i32; 3])> {
         let player = crate::PLAYER_HALF_EXTENTS_UNITS;
-        let mut bodies = vec![
+        vec![
             ("player".to_owned(), Some(BodyPlan::Humanoid), player),
             (
                 "wolf form".to_owned(),
@@ -1095,24 +1096,7 @@ mod tests {
                 Some(BodyPlan::Wolf),
                 crate::minion::COMPANION_HALF_EXTENTS_UNITS,
             ),
-        ];
-        let zones = [
-            crate::content::greyhaven_vale::content(),
-            crate::content::redbrand_depths::content(),
-            crate::content::seam_test::west(),
-            crate::content::seam_test::east(),
-        ];
-        for content in zones {
-            for template in content.creature_templates() {
-                let plan = match template.prop() {
-                    Some(crate::PropKind::TrainingDummy) => Some(BodyPlan::Dummy),
-                    Some(_) => None,
-                    None => family_plan(template.family),
-                };
-                bodies.push((template.name.clone(), plan, template.half_extents));
-            }
-        }
-        bodies
+        ]
     }
 
     /// The broad reach every candidate query and [`ZoneSimulation::hurt_near`] widen by covers

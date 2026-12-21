@@ -22,6 +22,7 @@ fn choice(class: PlayerClass) -> ClassChoice {
 
 #[test]
 fn all_supported_classes_seed_legal_max_level_state_and_restore_exactly() {
+    mmorpg_greyhaven::install();
     for &class in PlayerClass::VARIANTS {
         let build = EphemeralCharacterBuild::standard(choice(class)).unwrap();
         let content = content();
@@ -106,6 +107,7 @@ fn temporary_lives_cannot_overwrite_or_import_durable_progress() {
 
 #[test]
 fn admission_and_selection_fail_closed_before_mutating_ordinary_zones() {
+    mmorpg_greyhaven::install();
     let class = choice(PlayerClass::Warden);
     let build = EphemeralCharacterBuild::standard(class).unwrap();
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();

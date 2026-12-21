@@ -213,6 +213,7 @@ mod tests {
 
     #[test]
     fn greyhaven_campfires_lamps_and_its_lantern_post_cast_light() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let scene = StaticScene::new(&scenery);
         let lights = point_lights(&scene, &scenery);

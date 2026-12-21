@@ -434,6 +434,7 @@ mod tests {
 
     #[test]
     fn every_tree_bush_and_unclimbable_rock_is_placed() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let placements = placements(&scenery);
         let drawn: Vec<_> = scenery
@@ -470,6 +471,7 @@ mod tests {
 
     #[test]
     fn the_committed_dressing_is_the_composed_nature() {
+        mmorpg_greyhaven::install();
         // Regenerate with `examples/export-nature-dressing.rs` when the scenery's props move.
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let composed = compose_all(&scenery);
@@ -537,6 +539,7 @@ mod tests {
     /// one way and the bush pick drew diagonal stripes.
     #[test]
     fn neighbours_vary_no_less_than_chance() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let composed = compose_all(&scenery);
         let same_mesh = |a: &Composed, b: &Composed| a.entry == b.entry;

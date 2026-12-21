@@ -2501,6 +2501,7 @@ pub const fn get_up_ticks(plan: BodyPlan, reaction: HitReaction) -> u16 {{
 
 #[test]
 fn hurt_volumes_follow_the_models() {
+    mmorpg_greyhaven::install();
     let generated = table();
     let tracks = track_table();
     if std::env::var_os("MMORPG_UPDATE_FIXTURES").is_some() {

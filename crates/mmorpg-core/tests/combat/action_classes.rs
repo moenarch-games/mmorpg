@@ -327,6 +327,7 @@ fn a_ranger_shoots_on_the_move_through_the_shared_global_cooldown() {
 
 #[test]
 fn ranger_overrides_resolve_ability_over_weapon_over_class() {
+    mmorpg_greyhaven::install();
     let mut ranger = Hero::new(PlayerClass::Ranger, &RANGER_TUNED);
     let class = Origin::Override(Scope::Class(PlayerClass::Ranger));
     assert_eq!(
@@ -610,6 +611,7 @@ fn every_caster_class_casts_on_the_same_model() {
 
 #[test]
 fn conflicting_and_unsupported_overrides_are_refused() {
+    mmorpg_greyhaven::install();
     action::validate().unwrap();
     RANGER_TUNED.validate().unwrap();
     FIREBOLT_ON_THE_MOVE.validate().unwrap();

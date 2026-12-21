@@ -770,6 +770,7 @@ fn identical_inputs_produce_identical_canonical_state() {
 /// (#928), and a swing that covers nobody whiffs.
 #[test]
 fn a_swing_hits_everything_in_its_arc_and_whiffs_without_anyone() {
+    mmorpg_greyhaven::install();
     // A Warden: content with the ability catalog, so a class can be chosen.
     let content = Arc::new(
         mmorpg_core::ZoneContent::new(

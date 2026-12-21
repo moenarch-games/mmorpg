@@ -1398,7 +1398,7 @@ impl ZoneSimulation {
         }
         if !(template.min_level..=template.max_level).contains(&record.level)
             || record.wary_ticks > crate::FLANK_WARY_TICKS
-            || record.winded > crate::content::greyhaven_vale::combat_tuning::winded().max_ticks()
+            || record.winded > crate::content::combat_tuning::winded().max_ticks()
             || record.health > scaled_max_health(&content, template, &record)
             || record.threat.len() > MAX_THREAT_ENTRIES
             || record

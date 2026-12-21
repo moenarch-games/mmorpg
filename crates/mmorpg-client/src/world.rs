@@ -1211,6 +1211,7 @@ mod tests {
 
     #[test]
     fn particle_sites_follow_authored_campfires_and_water_and_are_stable_across_frames() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let world = WorldScene::new(&scenery);
         let a = world.frame(0.0, true, [0.0, 4.0, 10.0], None);

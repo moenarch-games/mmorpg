@@ -340,6 +340,7 @@ mod tests {
 
     #[test]
     fn every_animal_stays_on_its_loop_and_cycles_its_clips() {
+        mmorpg_greyhaven::install();
         let scenery = greyhaven_vale_scenery();
         let mut clips = [[false; 3]; BEATS.len()];
         for step in 0..1_200 {
@@ -370,6 +371,7 @@ mod tests {
 
     #[test]
     fn no_loop_crosses_a_structure() {
+        mmorpg_greyhaven::install();
         let scenery = greyhaven_vale_scenery();
         let blocked: Vec<_> = scenery
             .props
@@ -395,6 +397,7 @@ mod tests {
 
     #[test]
     fn cats_cover_one_stride_per_walk_cycle_and_rest_in_place() {
+        mmorpg_greyhaven::install();
         // #799: while a cat walks, its ground travel tracks its Walk clip at the stride its paws
         // plant at; resting, or under reduced motion, it holds still in Idle.
         let scenery = greyhaven_vale_scenery();
@@ -439,6 +442,7 @@ mod tests {
 
     #[test]
     fn reduced_motion_holds_each_animal_still() {
+        mmorpg_greyhaven::install();
         let scenery = greyhaven_vale_scenery();
         assert_eq!(poses(&scenery, 3., false), poses(&scenery, 40., false));
     }

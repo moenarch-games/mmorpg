@@ -2,18 +2,17 @@
 //! alone from the Outpost training yard's dummy menu, to spawn any creature and fight it, or a
 //! sparring partner, on a flat walled floor.
 //!
-//! A sandbox zone runs the shared zone rules: Greyhaven's creature templates, abilities and
-//! timed combat, players allowed to fight each other (the partner). Its content is marked
-//! [`crate::ZoneContent::is_sandbox`], so kills earn no experience, quest or mastery credit and
-//! nothing drops: it cannot be farmed. The fight is data ([`Opponent`]s and the world seed), so
-//! the same setup and seed always build the same fight.
+//! A sandbox zone runs the shared zone rules: a game's creature templates, abilities and timed
+//! combat ([`floor`]; Greyhaven's sandbox is `mmorpg_greyhaven::sandbox`), players allowed
+//! to fight each other (the partner). Its content is marked [`crate::ZoneContent::is_sandbox`],
+//! so kills earn no experience, quest or mastery credit and nothing drops: it cannot be farmed.
+//! The fight is data ([`Opponent`]s and the world seed), so the same setup and seed always
+//! build the same fight.
 //!
 //! The zone only answers the sandbox controls ([`crate::training::Control::EnterSandbox`],
 //! [`crate::training::Control::LeaveSandbox`]) by queuing a [`SandboxMove`] for a host that
 //! opens sandboxes ([`ZoneSimulation::enable_sandbox_entry`]); the host moves the character
 //! through the ordinary fenced transfer and restores the record that entered when it leaves.
-
-use std::sync::{Arc, LazyLock};
 
 use sim_foundation::trig;
 
@@ -123,11 +122,12 @@ pub const fn on_floor(at: [i32; 2], half: i32) -> bool {
         && at[1] <= SOUTH - half
 }
 
-/// Greyhaven's creature templates, each spawnable from its own minimum level up to the highest
-/// player level (#1783): above its authored range it keeps its per-level growth, as far as its
-/// swing damage stays in range.
-fn templates() -> Vec<crate::CreatureTemplate> {
-    crate::greyhaven_vale::units::creature_templates()
+/// A game's creature templates as a sandbox spawns them: each from its own minimum level up to
+/// the highest player level (#1783). Above its authored range it keeps its per-level growth, as
+/// far as its swing damage stays in range.
+#[must_use]
+pub fn spawnable(templates: Vec<crate::CreatureTemplate>) -> Vec<crate::CreatureTemplate> {
+    templates
         .into_iter()
         .map(|mut template| {
             let top = template.max_level.max(crate::MAX_PLAYER_LEVEL);
@@ -142,84 +142,6 @@ fn templates() -> Vec<crate::CreatureTemplate> {
                 template.max_level = top;
             }
             template
-        })
-        .collect()
-}
-
-/// One way to arm a sandbox fighter under the fresh rules (#1908): the items its two hands
-/// hold.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct FightKitItems {
-    /// What the kit is called: "Sword and shield", "Mace".
-    pub name: &'static str,
-    /// The fight weapon the main-hand item names, and whether a shield is carried beside it.
-    pub weapon: crate::FightWeapon,
-    pub shield: bool,
-    pub main_hand: crate::ItemId,
-    /// The shield item, for a kit that carries one.
-    pub off_hand: Option<crate::ItemId>,
-}
-
-/// The kits the sandbox offers as shortcuts and the fight lab measures, in the approved demo's
-/// order: a name, the fight weapon, and whether a shield goes with it.
-const FIGHT_KITS: [(&str, &str, bool); 10] = [
-    ("Sword and shield", "sword", true),
-    ("Bow", "bow", false),
-    ("Staff", "staff", false),
-    ("Wand", "wand", false),
-    ("Daggers", "daggers", false),
-    ("Greatsword", "greatsword", false),
-    ("Axes", "axes", false),
-    ("Sword", "sword", false),
-    ("Dagger", "dagger", false),
-    ("Mace", "mace", false),
-];
-
-/// The sandbox's fight kits (#1908): every fight weapon as items a fighter equips, the sword
-/// with a shield and without. Each kit holds the plainest catalog item that names its fight
-/// weapon (the least valuable, the lowest ID among equals: the starters where they exist) and,
-/// with a shield, the plainest shield. A weapon no item names yet has no kit.
-#[must_use]
-pub fn fight_kits() -> Vec<FightKitItems> {
-    let plainest = |fits: &dyn Fn(&crate::ItemTemplate) -> bool| {
-        crate::item_catalog()
-            .iter()
-            .filter(|item| fits(item))
-            .min_by_key(|item| {
-                let copper = crate::item_value(item.id).map_or(u32::MAX, |value| value.copper);
-                (copper, item.id)
-            })
-            .map(|item| item.id)
-    };
-    let shield_item = plainest(&|item| item.shield);
-    FIGHT_KITS
-        .iter()
-        .filter_map(|&(name, weapon, shield)| {
-            let weapon = crate::FightWeapon::named(weapon)?;
-            let main_hand = plainest(&|item| item.fight == Some(weapon))?;
-            let off_hand = if shield { Some(shield_item?) } else { None };
-            Some(FightKitItems {
-                name,
-                weapon,
-                shield,
-                main_hand,
-                off_hand,
-            })
-        })
-        .collect()
-}
-
-/// The creatures a sandbox fight may spawn (Greyhaven's, #1783), as `(id, name, levels)`.
-#[must_use]
-pub fn opponent_templates() -> Vec<(CreatureTemplateId, String, [u8; 2])> {
-    templates()
-        .into_iter()
-        .map(|template| {
-            (
-                template.id,
-                template.name,
-                [template.min_level, template.max_level],
-            )
         })
         .collect()
 }
@@ -279,36 +201,19 @@ fn spawns(
     Ok(spawns)
 }
 
-/// The sandbox's content with `opponents`: validated like any zone's, so an opponent standing
-/// in a wall or another body is refused.
+/// The sandbox's floor with `opponents` of `templates` ([`spawnable`] ones): validated like any
+/// zone's, so an opponent standing in a wall or another body is refused. Players may fight each
+/// other (the partner), and the content is [`ZoneContent::is_sandbox`]; the game adds its
+/// creatures' abilities, its feel and its seed.
 ///
 /// # Errors
 /// An unknown template, too many creatures or a placement the content refuses.
-pub fn content(opponents: &[Opponent]) -> Result<Arc<ZoneContent>, ZoneError> {
-    content_with(opponents, false)
-}
-
-/// [`content`], played by the fresh fighting rules when `fresh` (#1896, Atlas 5.2.i1896): the
-/// same floor, creatures and feel, with [`crate::fight_rules`] bound, so its fighters answer
-/// [`crate::ZoneCommand::Fight`], a blow that connects always lands, and the class bar is
-/// built by hits. A fight names which rules it plays by, so its replay builds the same content.
-///
-/// # Errors
-/// As [`content`].
-pub fn content_with(opponents: &[Opponent], fresh: bool) -> Result<Arc<ZoneContent>, ZoneError> {
-    content_with_clips(opponents, fresh, false)
-}
-
-/// An opt-in fight using the original sword combo and wolf clips. The host still owns all movement and hits.
-pub fn content_with_clips(
+pub fn floor(
+    templates: Vec<crate::CreatureTemplate>,
     opponents: &[Opponent],
-    fresh: bool,
-    authored: bool,
-) -> Result<Arc<ZoneContent>, ZoneError> {
-    crate::greyhaven_vale::install();
-    let templates = templates();
+) -> Result<ZoneContent, ZoneError> {
     let spawns = spawns(opponents, &templates)?;
-    let content = ZoneContent::new(
+    Ok(ZoneContent::new(
         definition()?,
         ZoneAreas::default(),
         templates,
@@ -316,42 +221,8 @@ pub fn content_with_clips(
         Vec::new(),
         GRAVEYARD,
     )?
-    .with_rng_seed(crate::greyhaven_vale::RNG_SEED)
     .with_player_combat(crate::PlayerCombatPolicy::FreeForAll)
-    .with_sandbox()
-    // The same strikes, creature abilities and shields as Greyhaven's (#1783).
-    .with_timed_combat(crate::TimedCombat::ARENA)?
-    .with_creature_abilities(crate::greyhaven_vale::units::creature_abilities())?
-    .with_shielded(crate::greyhaven_vale::units::greyhaven_shielded())?
-    // Greyhaven's movement feel, so a roll passes through a charge as it does there (#1770).
-    .with_movement_feel(crate::movement_feel().walk)
-    // Greyhaven's queue window, aim magnetism and reach tolerance (#1840), so the sandbox is
-    // the shipped combat feel; a feel panel still retunes it live (#1834).
-    .with_combat_rules(crate::combat_feel().rules)?
-    // Greyhaven travellers keep their quest logs here; the quests wait.
-    .with_carried_quests(crate::greyhaven_vale::quests::quests());
-    let content = if fresh {
-        // The demo's enemies fight on their skeletons (#1916).
-        content
-            .with_fight_rules(if authored {
-                crate::content::fight::authored_rules()
-            } else {
-                crate::fight_rules()
-            })
-            .with_foes(crate::greyhaven_vale::units::foes())?
-    } else {
-        content
-    };
-    Ok(Arc::new(content))
-}
-
-static EMPTY: LazyLock<Arc<ZoneContent>> =
-    LazyLock::new(|| content(&[]).expect("the empty combat sandbox is valid"));
-
-/// The sandbox without opponents: what clients present for [`ZONE_ID`].
-#[must_use]
-pub fn empty() -> Arc<ZoneContent> {
-    Arc::clone(&EMPTY)
+    .with_sandbox())
 }
 
 /// A move a sandbox control asks of the host.
@@ -494,48 +365,6 @@ impl ZoneSimulation {
 mod tests {
     use super::*;
 
-    fn template(name: &str) -> u32 {
-        opponent_templates()
-            .into_iter()
-            .find(|(_, found, _)| found == name)
-            .unwrap()
-            .0
-            .get()
-    }
-
-    fn opponent(template: u32, count: u8, distance: u16, bearing: i16) -> Opponent {
-        Opponent {
-            template: CreatureTemplateId::new(template),
-            level: 3,
-            count,
-            distance,
-            bearing,
-        }
-    }
-
-    #[test]
-    fn the_same_fight_builds_the_same_content_and_an_empty_one_is_valid() {
-        let boars = [opponent(template("Young Boar"), 3, 1_000, 0)];
-        let a = content(&boars).unwrap();
-        let b = content(&boars).unwrap();
-        assert_eq!(a.revision(), b.revision());
-        assert_eq!(a.creature_spawns().len(), 3);
-        assert!(a.is_sandbox());
-        assert_ne!(empty().revision(), a.revision());
-    }
-
-    #[test]
-    fn every_fight_moves_and_fights_by_greyhavens_shipped_feel() {
-        // #1840: the sandbox is the shipped combat feel, not the code default.
-        let greyhaven = crate::greyhaven_vale::content();
-        assert_ne!(greyhaven.combat_rules(), crate::CombatRules::NONE);
-        let boars = [opponent(template("Young Boar"), 2, 1_000, 0)];
-        for sandbox in [empty(), content(&boars).unwrap()] {
-            assert_eq!(sandbox.combat_rules(), greyhaven.combat_rules());
-            assert_eq!(sandbox.movement_feel(), greyhaven.movement_feel());
-        }
-    }
-
     #[test]
     fn opponents_stand_ahead_of_the_start_facing_it() {
         let (at, facing) = placement(1_000, 0);
@@ -544,16 +373,5 @@ mod tests {
         let (right, _) = placement(1_000, 90);
         assert_eq!(right[1], START[1]);
         assert_ne!(right[0], START[0]);
-    }
-
-    #[test]
-    fn a_placement_inside_a_wall_or_too_many_creatures_is_refused() {
-        let boar = template("Young Boar");
-        assert!(content(&[opponent(boar, 1, 3_000, 180)]).is_err());
-        // Wholly inside the walled pen behind the south palisade (#1794).
-        assert!(content(&[opponent(boar, 1, 2_000, 180)]).is_err());
-        assert!(content(&[opponent(boar, 1, 800, 180)]).is_ok());
-        assert!(content(&[opponent(boar, 33, 2_000, 0)]).is_err());
-        assert!(content(&[opponent(99_999, 1, 1_000, 0)]).is_err());
     }
 }

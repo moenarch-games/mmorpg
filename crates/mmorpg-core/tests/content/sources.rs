@@ -1,10 +1,10 @@
 //! The tuning sources (#1591): `check` names every misshapen file and runs the loaders'
 //! validation over an edited set, and `plan` keeps the changed tuning files. Moved from
-//! `content/sources.rs`'s unit tests (#1633); the schema stale-check stays there, as the
-//! schemas come from the loaders' test-only `JsonSchema` derives.
+//! `content/sources.rs`'s unit tests (#1633); the full set is Greyhaven's
+//! (`mmorpg_greyhaven::sources`), whose unit tests keep the schema stale-check.
 use std::collections::BTreeMap;
 
-use mmorpg_core::content_sources::{Sources, check, files, plan};
+use mmorpg_greyhaven::sources::{Sources, check, files, plan};
 
 #[test]
 fn the_compiled_files_check_clean() {

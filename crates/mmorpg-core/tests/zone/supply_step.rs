@@ -8,6 +8,7 @@ use workload::{SCALE_POINTS, measure};
 
 #[test]
 fn supply_work_follows_the_patrols_and_not_the_idle_population() {
+    mmorpg_greyhaven::install();
     let runs: Vec<_> = SCALE_POINTS
         .iter()
         .map(|&(patrols, idle)| ((patrols, idle), measure(patrols, idle).unwrap()))

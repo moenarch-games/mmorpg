@@ -47,7 +47,7 @@ CRAG = ROOT / 'web/public/scenery/crag.kit'
 CLIMBING = ROOT / 'web/public/scenery/climbing.kit'
 CONTEXT = ROOT / 'artifacts/crags/site.json'
 OUT = ROOT / 'content/greyhaven/dressing/crags.json'
-COLLISION = ROOT / 'crates/mmorpg-core/content/collision/greyhaven-dressing.json'
+COLLISION = ROOT / 'crates/mmorpg-greyhaven/content/collision/greyhaven-dressing.json'
 NAME = 'Highland crags as outcrop groups (1195)'
 
 SITE = (0, -45000)
@@ -430,7 +430,7 @@ def review(site, placed):
     root.children.link(collision)
     collision.hide_viewport = collision.hide_render = True
     boxes = {}
-    highlands = ROOT / 'crates/mmorpg-core/src/content/greyhaven_vale/highlands.rs'
+    highlands = ROOT / 'crates/mmorpg-greyhaven/src/greyhaven_vale/highlands.rs'
     import re
     text = highlands.read_text()
     block = text[text.index('pub const CRAGS'):text.index('/// Level ground')].replace('_', '')

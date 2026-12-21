@@ -76,6 +76,7 @@ fn travel(zone: &mut ZoneSimulation, sequence: u32, to: WaystoneId) -> Vec<Error
 
 #[test]
 fn reaching_a_stone_unlocks_it_durably() {
+    mmorpg_greyhaven::install();
     let mut zone = ZoneSimulation::with_content(ZONE, two_stone_content()).unwrap();
     zone.create_character(1, warden()).unwrap();
     zone.advance_tick().unwrap();
@@ -102,6 +103,7 @@ fn reaching_a_stone_unlocks_it_durably() {
 
 #[test]
 fn travel_moves_the_player_to_an_unlocked_stone_of_the_zone() {
+    mmorpg_greyhaven::install();
     let mut zone = beside(two_stone_content(), SEAM_TEST_WEST, 0);
     zone.advance_tick().unwrap();
     // Greyhaven's stone is still locked.
@@ -133,6 +135,7 @@ fn travel_moves_the_player_to_an_unlocked_stone_of_the_zone() {
 
 #[test]
 fn travel_is_refused_in_combat_away_from_stones_and_across_zones() {
+    mmorpg_greyhaven::install();
     let content = two_stone_content();
     let (x, z) = stone_centre(GREYHAVEN_OUTPOST);
 

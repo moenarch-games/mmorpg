@@ -8,6 +8,7 @@ use workload::{SCALE_POINTS, measure};
 
 #[test]
 fn crossing_work_follows_the_crossings_and_not_the_idle_population() {
+    mmorpg_greyhaven::install();
     let runs: Vec<_> = SCALE_POINTS
         .iter()
         .map(|&(crossings, idle)| ((crossings, idle), measure(crossings, idle).unwrap()))

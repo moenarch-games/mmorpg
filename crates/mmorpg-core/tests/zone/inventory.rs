@@ -35,6 +35,7 @@ fn totals(bag: &Inventory) -> [u32; 2] {
 
 #[test]
 fn catalog_and_stack_import_fail_closed_at_boundaries() {
+    mmorpg_greyhaven::install();
     assert_eq!(item_template(FUR).unwrap().name, "Torn Fur");
     assert_eq!(item_template(DAGGER).unwrap().name, "Worn Dagger");
     for id in [0, 99, u32::MAX] {
@@ -63,6 +64,7 @@ fn catalog_and_stack_import_fail_closed_at_boundaries() {
 
 #[test]
 fn insert_fills_matching_stacks_before_first_empty_slots_without_reordering() {
+    mmorpg_greyhaven::install();
     let mut slots = [None; INVENTORY_SLOTS];
     slots[9] = stack(FUR, 18);
     slots[14] = stack(FUR, 5);
@@ -85,6 +87,7 @@ fn insert_fills_matching_stacks_before_first_empty_slots_without_reordering() {
 
 #[test]
 fn capacity_failures_retain_every_original_slot_even_after_possible_partial_fill() {
+    mmorpg_greyhaven::install();
     let mut slots = [stack(FUR, 20); INVENTORY_SLOTS];
     slots[7] = stack(FUR, 19);
     let mut bag = Inventory::from_slots(slots);
@@ -107,6 +110,7 @@ fn capacity_failures_retain_every_original_slot_even_after_possible_partial_fill
 
 #[test]
 fn split_merge_move_swap_and_same_slot_preserve_items() {
+    mmorpg_greyhaven::install();
     let mut bag = bag();
     bag.move_stack(0, 4, 5).unwrap();
     assert_eq!(bag.slots()[0], stack(FUR, 7));
@@ -127,6 +131,7 @@ fn split_merge_move_swap_and_same_slot_preserve_items() {
 
 #[test]
 fn invalid_moves_are_atomic_and_never_silently_move_a_partial_quantity() {
+    mmorpg_greyhaven::install();
     let mut bag = bag();
     let before = bag.clone();
     for (source, destination, quantity, expected) in [
@@ -146,6 +151,7 @@ fn invalid_moves_are_atomic_and_never_silently_move_a_partial_quantity() {
 
 #[test]
 fn bounded_move_matrix_conserves_item_totals_and_preserves_every_refused_bag() {
+    mmorpg_greyhaven::install();
     let original = bag();
     let expected = totals(&original);
     for source in 0..=INVENTORY_SLOTS {

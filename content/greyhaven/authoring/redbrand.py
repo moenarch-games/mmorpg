@@ -5,7 +5,7 @@ Run in Blender's Python console with this file's __file__ set to its real path.
 import bpy, bmesh, math, json, pathlib
 from mathutils import Vector
 ROOT=pathlib.Path(__file__).resolve().parents[3]
-OUT=ROOT/'crates/mmorpg-core/content/collision/redbrand.json'
+OUT=ROOT/'crates/mmorpg-greyhaven/content/collision/redbrand.json'
 EXTERIOR=json.loads((ROOT/'content/greyhaven/landscape.json').read_text())['redbrandExterior']
 NAME='Redbrand rounded north entrance'
 old=bpy.data.collections.get(NAME)

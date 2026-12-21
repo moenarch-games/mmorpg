@@ -656,6 +656,7 @@ mod tests {
 
     #[test]
     fn greyhaven_authored_sites_parse() {
+        mmorpg_greyhaven::install();
         // Each stands on Greyhaven's drawn ground (the Wolfrun ruins' glade, #1693, among them).
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         for site in greyhaven_sites() {

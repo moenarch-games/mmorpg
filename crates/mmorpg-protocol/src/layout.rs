@@ -282,6 +282,7 @@ mod tests {
 
     #[test]
     fn the_layout_description_matches_the_decoders() {
+        mmorpg_greyhaven::install();
         let layout = layout();
         let checked_in = mmorpg_core::golden::golden(
             mmorpg_core::golden::workspace_root().join("fixtures/protocol/layout.txt"),

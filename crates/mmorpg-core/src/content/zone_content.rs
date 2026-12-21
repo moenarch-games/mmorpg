@@ -2171,10 +2171,7 @@ impl ZoneContent {
         hash.finish()
     }
 
-    pub(crate) fn with_training_yard(
-        mut self,
-        yard: crate::training::Yard,
-    ) -> Result<Self, ZoneError> {
+    pub fn with_training_yard(mut self, yard: crate::training::Yard) -> Result<Self, ZoneError> {
         if yard.min.iter().zip(yard.max).any(|(&min, max)| min >= max)
             || yard.targets().windows(2).any(|ids| ids[0] >= ids[1])
             || yard.dummies.iter().any(|dummy| {
@@ -2206,7 +2203,7 @@ impl ZoneContent {
     /// (#1570) and the combat tuning (#1770). The tuning stays out of the simulation fingerprint,
     /// so it never moves the RNG seed.
     fn compute_fingerprint(&self) -> u64 {
-        let winded = super::greyhaven_vale::combat_tuning::winded();
+        let winded = super::combat_tuning::winded();
         let mut hash = Fnv1a::new();
         hash.bytes(b"mmorpg.zone-content/combat-tuning-v1");
         hash.u64(self.compute_incident_fingerprint());

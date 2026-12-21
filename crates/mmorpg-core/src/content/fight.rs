@@ -444,13 +444,13 @@ pub(crate) fn load(sources: Sources) -> Result<FightRules, String> {
 /// links no schema generator (it links no crate but `serde` and `libm`, #1904): the editor is
 /// told only that each is a versioned object, and `check-content` and the loader say what is
 /// wrong with one.
-#[cfg(test)]
+#[cfg(feature = "schemas")]
 pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     let schema = |what: &str| {
         schemars::json_schema!({
             "description": format!(
                 "{what} The shape is read by crates/sim-fight/src/source.rs; \
-                 `cargo run -p mmorpg-core --example check-content` checks a file against it."
+                 `cargo run -p mmorpg-greyhaven --example check-content` checks a file against it."
             ),
             "type": "object",
             "required": ["version"],
@@ -491,7 +491,7 @@ pub fn rules() -> &'static FightRules {
 }
 
 /// The sandbox's authored option samples the equipped sword chain and wolf bodies.
-pub(crate) fn authored_rules() -> &'static FightRules {
+pub fn authored_rules() -> &'static FightRules {
     static AUTHORED: LazyLock<FightRules> = LazyLock::new(|| {
         let mut compiled = rules().clone();
         for weapon in &mut compiled.weapons {

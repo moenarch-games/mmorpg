@@ -19,13 +19,13 @@ use mmorpg_characters::{CharacterLease, CharacterStore, EntryBackend, LeaseHolde
 use mmorpg_control_plane::instance::{
     InstanceDirectory, SlotReport, ThresholdAnswer, ThresholdHolds, entry_candidates,
 };
-use mmorpg_core::sandbox::{self as sandbox_zone, SandboxMove};
 use mmorpg_core::{
     Appearance, CharacterId, CharacterLocation, ClassChoice, EphemeralCharacterBuild, Physique,
     PlayerId, TransferId, ZoneContent, ZoneDefinition, ZoneError, ZoneId, ZoneSimulation,
 };
 use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_greyhaven::redbrand_depths::{self, is_depths_zone};
+use mmorpg_greyhaven::sandbox::{self as sandbox_zone, SandboxMove};
 use mmorpg_protocol::{
     ProtocolError, decode_boss_outcome, decode_observed_command,
     decode_upgradable_canonical_snapshot, encode_boss_outcome, encode_canonical_snapshot,
@@ -1385,6 +1385,7 @@ mod tests {
 
     #[test]
     fn a_netcode_trial_arena_admits_a_sparring_partner_and_sets_rewind_per_match() {
+        mmorpg_greyhaven::install();
         let build = EphemeralCharacterBuild::standard(ClassChoice {
             class: mmorpg_core::PlayerClass::Ranger,
             sex: mmorpg_core::Sex::Female,
@@ -1409,6 +1410,7 @@ mod tests {
 
     #[test]
     fn the_practice_arena_admits_a_max_level_build_that_walks_and_hits_a_target() {
+        mmorpg_greyhaven::install();
         let build = EphemeralCharacterBuild::standard(ClassChoice {
             class: mmorpg_core::PlayerClass::Warden,
             sex: mmorpg_core::Sex::Male,

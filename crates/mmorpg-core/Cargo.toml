@@ -19,6 +19,9 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
 # Names the JSON path of a content file's shape error (#1591).
 serde_path_to_error = "0.1"
+# The content schemas of core's tuning files (content/schemas/, #1591), for the game crate that
+# writes them; only with the `schemas` feature.
+schemars = { version = "1", features = ["derive"], optional = true }
 # Diagnostic timing also runs in the real WASM acceptance harness.
 web-time = { version = "=1.1.0", optional = true }
 
@@ -28,10 +31,9 @@ physics-ab = ["sim-foundation/physics-ab", "dep:rapier3d", "dep:web-time"]
 # Dev builds of the browser's local host only (#1591): installs edited tuning files over the
 # compiled-in ones before anything reads content. Never in release, hosted or Pages builds.
 dev-content = []
-
-[build-dependencies]
-# Reads a terrain candidate's world.json (#1598): the brook level it sets is a constant.
-serde_json = "=1.0.154"
+# Derives the JSON schemas of core's tuning files (`content_sources::schemas`) for the game crate
+# that commits them (`mmorpg-greyhaven`, #1633).
+schemas = ["dep:schemars"]
 
 [dev-dependencies]
 # Greyhaven content for the integration tests and the workload examples (#1633): the crate
@@ -43,8 +45,6 @@ physics-engine.workspace = true
 toml = { version = "=1.2.0", default-features = false, features = ["parse", "serde", "std"] }
 libtest-mimic.workspace = true
 wasm-bindgen = "=0.2.130"
-# Generates the committed content schemas (content/schemas/, #1591).
-schemars = { version = "1", features = ["derive"] }
 
 # One trial per workload, so nextest runs them in parallel (#540).
 [[test]]

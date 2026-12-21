@@ -18,6 +18,7 @@ on:
       - "fixtures/protocol/session-frames-v3.hex"
       - "fixtures/scenery/**"
       - "crates/mmorpg-core/**"
+      - "crates/mmorpg-greyhaven/**"
       - "crates/mmorpg-protocol/**"
       - "crates/mmorpg-wasm/**"
       - "crates/mmorpg-local-host/**"

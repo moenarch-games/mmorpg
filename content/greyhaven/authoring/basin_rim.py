@@ -30,7 +30,7 @@ Run headless with `python3` from the repository root, after exporting its input:
     cargo run -p mmorpg-scenery --example export-basin-context > artifacts/basin/context.json
     python3 content/greyhaven/authoring/basin_rim.py
 
-It writes `crates/mmorpg-core/content/collision/basin-rim.json` (the segments) and
+It writes `crates/mmorpg-greyhaven/content/collision/basin-rim.json` (the segments) and
 `content/greyhaven/dressing/basin-rim.json` (ivy on a few climbable faces), and checks that the
 skin covers every stepped terrain cell it should and none of the keep-clear ground. The output
 depends only on the context, so it regenerates byte for byte.
@@ -56,7 +56,7 @@ from hollow_cliffs import earclip, orient, check_closed, ray  # noqa: E402
 
 ROOT = HERE.parents[2]
 CONTEXT = ROOT / 'artifacts/basin/context.json'
-COLLISION = ROOT / 'crates/mmorpg-core/content/collision/basin-rim.json'
+COLLISION = ROOT / 'crates/mmorpg-greyhaven/content/collision/basin-rim.json'
 DRESSING_OUT = ROOT / 'content/greyhaven/dressing/basin-rim.json'
 NAME = 'Basin rock band (1195 part 4)'
 UNITS = 100

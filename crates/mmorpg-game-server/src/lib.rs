@@ -737,6 +737,7 @@ mod tests {
 
     #[test]
     fn adapter_keeps_canonical_and_player_scoped_snapshots_separate() {
+        mmorpg_greyhaven::install();
         let mut adapter = ZoneGameServerAdapter::new(ZoneId::new(7));
         // One default spawn row: player 24 stands beyond player 1's 45 m radius.
         for player_id in 1..=24 {
@@ -762,6 +763,7 @@ mod tests {
 
     #[test]
     fn shared_game_server_runtime_drives_the_same_zone_authority() {
+        mmorpg_greyhaven::install();
         let adapter = ZoneGameServerAdapter::new(ZoneId::new(9));
         let mut runtime = MatchRuntime::new(adapter, 120);
         let lease = runtime
@@ -801,6 +803,7 @@ mod tests {
 
     #[test]
     fn game_server_recovery_restores_zone_and_reconnect_state() {
+        mmorpg_greyhaven::install();
         let zone_id = ZoneId::new(9);
         let previous_token = ReconnectToken([7; RECONNECT_TOKEN_BYTES]);
         let replacement_token = ReconnectToken([8; RECONNECT_TOKEN_BYTES]);

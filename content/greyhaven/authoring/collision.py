@@ -4,7 +4,7 @@
 The art is the only collision source: everything here is read from what the clients draw, and
 the zone reads only the committed output, so a new art release changes no collision until this
 is rerun and its diff reviewed (TECH-008/TECH-009). It writes four files under
-`crates/mmorpg-core/content/collision/`:
+`crates/mmorpg-greyhaven/content/collision/`:
 
 - `greyhaven-dressing.json`: each world dressing placement (`content/greyhaven/dressing/*.json`)
   that names a `collider` collides as its kit asset's `collisionMesh` (a closed, outward-wound
@@ -19,11 +19,11 @@ is rerun and its diff reviewed (TECH-008/TECH-009). It writes four files under
   quarter turns into the composition's frame (origin at the footprint's floor centre, door in
   the +Z wall). Each part says whether it lies within the footprint (`body`), outside it
   (`outside`: corners, chimney, verges) or is the door (`door`); the zone places the parts at
-  every building's frame (`mmorpg_core::greyhaven_vale::kit_buildings`).
+  every building's frame (`mmorpg_greyhaven::greyhaven_vale::kit_buildings`).
 - `settlement-props.json`: each `settlement.props` asset's solid proxies, one closed part each in
   its own frame, which the zone places where its content stands the props: the villages'
   clutter, the market square, the walk-in houses' furniture and the Outpost layout's lamps and
-  signposts (`mmorpg_core::greyhaven_vale::settlement_props`).
+  signposts (`mmorpg_greyhaven::greyhaven_vale::settlement_props`).
 - `structures.json`: the structures no kit declares collision for collide as the convex hulls of
   the objects they draw. The authored fort bundle's objects (`web/public/authored/greyhaven-fort`:
   the Outpost's keep, palisade, towers and gates, Millbrook's barn and windmill, the brook mill,
@@ -64,7 +64,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 AUTHORING = ROOT / 'content/greyhaven/authoring'
 DRESSING = ROOT / 'content/greyhaven/dressing'
-OUT = ROOT / 'crates/mmorpg-core/content/collision'
+OUT = ROOT / 'crates/mmorpg-greyhaven/content/collision'
 # Each kit by its asset-key prefix: the fetched bundle and its descriptor attachment.
 KITS = {
     'crag.kit.': (ROOT / 'web/public/scenery/crag.kit', 'crag-descriptor'),
@@ -397,7 +397,7 @@ def settlement_props():
     """Each `settlement.props` asset's solid proxies, one closed part each in its own frame (feet
     at y = 0, front toward +Z) in units, in the descriptor's order. The zone places them where
     its own content puts the props: the villages' clutter, the market square and the walk-in
-    houses' furniture (`mmorpg_core::greyhaven_vale::settlement_props`). A paper-thin proxy (a
+    houses' furniture (`mmorpg_greyhaven::greyhaven_vale::settlement_props`). A paper-thin proxy (a
     rug's) is walked over and collides not at all."""
     bundle, name = KITS['settlement.props.']
     kit, digest = descriptor(bundle, name)

@@ -580,9 +580,7 @@ impl ZoneSimulation {
         {
             factors.push(Factor {
                 name: "winded: punish window",
-                percent: u32::from(
-                    crate::content::greyhaven_vale::combat_tuning::winded().damage_percent,
-                ),
+                percent: u32::from(crate::content::combat_tuning::winded().damage_percent),
             });
         }
         self.explained(

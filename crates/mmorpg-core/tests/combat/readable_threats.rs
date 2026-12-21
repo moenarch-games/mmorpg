@@ -8,13 +8,13 @@ use crate::support;
 
 use std::sync::Arc;
 
+use mmorpg_core::combat_tuning;
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     BOAR_RUSH_TICKS, CanonicalCreatureSnapshot, CreatureAi, CreatureAttack, CreatureBehaviour,
     CreatureFamily, CreatureId, CreatureSpawn, CreatureTemplate, EntityRef, ZoneCommand,
     ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
 };
-use mmorpg_greyhaven::greyhaven_vale::combat_tuning;
 use support::arena::{self, BOAR, NORTHWARD};
 
 const TUSKER: CreatureId = CreatureId::new(1);

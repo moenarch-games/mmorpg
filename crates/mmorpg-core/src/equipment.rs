@@ -126,7 +126,7 @@ pub fn max_equipped_stamina() -> u16 {
 }
 
 /// The largest stamina any combination of `items` reaches: the most-stamina item of every slot.
-pub(crate) fn stamina_bound(items: &[ItemTemplate]) -> u16 {
+pub fn stamina_bound(items: &[ItemTemplate]) -> u16 {
     EquipmentSlot::VARIANTS
         .iter()
         .map(|&slot| {

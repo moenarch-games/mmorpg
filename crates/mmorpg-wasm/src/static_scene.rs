@@ -803,6 +803,7 @@ mod tests {
 
     #[test]
     fn the_layout_indexes_every_draw_into_the_shared_buffers() {
+        mmorpg_greyhaven::install();
         let layout: serde_json::Value = serde_json::from_str(layout()).unwrap();
         let geometries = layout["geometries"].as_array().unwrap();
         let last = geometries.last().unwrap();
@@ -843,6 +844,7 @@ mod tests {
     /// are refused.
     #[test]
     fn seeded_far_levels_match_the_built_ones() {
+        mmorpg_greyhaven::install();
         let stream = TerrainStream::new(false);
         let built: Vec<_> = (0..stream.count()).map(|index| stream.far(index)).collect();
         let levels = far_levels();

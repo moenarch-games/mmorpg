@@ -171,6 +171,7 @@ fn first_wolf(state: &CanonicalZoneSnapshot) -> &CanonicalCreatureSnapshot {
 
 #[test]
 fn recovery_during_a_fight_reproduces_every_following_tick() {
+    mmorpg_greyhaven::install();
     verify_checkpoints(
         pack(),
         &[
@@ -197,6 +198,7 @@ fn recovery_during_a_fight_reproduces_every_following_tick() {
 
 #[test]
 fn recovery_around_a_corpse_reproduces_despawn_and_respawn() {
+    mmorpg_greyhaven::install();
     verify_checkpoints(
         lone_wolf(),
         &[

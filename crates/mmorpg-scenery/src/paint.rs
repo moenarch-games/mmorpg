@@ -239,6 +239,7 @@ mod tests {
 
     #[test]
     fn committed_height_paint_leaves_locked_ground_alone() {
+        mmorpg_greyhaven::install();
         let locked = locked_cells(&greyhaven_vale_scenery());
         // The Outpost, the first thing a lock must protect, is locked at its centre.
         let centre = (2_000 - terrain::ORIGIN[1]) / terrain::STEP * i32::from(terrain::COLUMNS)

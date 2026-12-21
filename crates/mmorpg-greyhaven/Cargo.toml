@@ -7,11 +7,28 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Greyhaven's content over core (#1633). For now a facade over the content that still lives in
-# mmorpg-core, so every consumer already imports it from here; the code moves in a later step.
-# It links only the simulation (mmorpg-game-server/tests/dependency_boundary.rs).
+# Greyhaven's content over core (#1633): its loaders, areas, world setup, quests, economy and
+# the values of the rules core reads process-wide. Core never depends on it; it links only the
+# simulation (mmorpg-game-server/tests/dependency_boundary.rs).
 [dependencies]
 mmorpg-core.workspace = true
+strum.workspace = true
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
+
+[build-dependencies]
+# Reads a terrain candidate's world.json (#1598): the brook level it sets is a constant.
+serde_json = "=1.0.154"
+
+[features]
+# Dev builds of the browser's local host only (#1591): installs edited tuning files over the
+# compiled-in ones before anything reads content. Never in release, hosted or Pages builds.
+dev-content = ["mmorpg-core/dev-content"]
+
+[dev-dependencies]
+# The content schemas (content/schemas/, #1591) come from core's and Greyhaven's loaders.
+mmorpg-core = { workspace = true, features = ["schemas"] }
+schemars = { version = "1", features = ["derive"] }
 
 [lints]
 workspace = true

@@ -33,8 +33,8 @@
 //! content, so a rerun on unchanged content writes the same file.
 use std::collections::BTreeMap;
 
-use mmorpg_core::greyhaven_vale::{self, design, ids, landscape, rares};
 use mmorpg_core::rng::splitmix64;
+use mmorpg_greyhaven::greyhaven_vale::{self, design, ids, landscape, rares};
 use mmorpg_presentation::{Cull, lod::TINTS, world_dressing::Placed};
 use mmorpg_scenery::Scenery;
 

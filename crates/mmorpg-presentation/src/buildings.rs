@@ -570,6 +570,7 @@ mod tests {
 
     #[test]
     fn mausoleum_room_hides_only_the_roof_and_clears_the_camera_with_a_lamp() {
+        mmorpg_greyhaven::install();
         let mut room = building(Spec::mausoleum(MONUMENTS, [0; 3], 0).unwrap());
         let feet = [1.5, 0.28, -0.6];
         assert!(room.inside(feet));
@@ -606,6 +607,7 @@ mod tests {
     /// lamp comes on.
     #[test]
     fn a_cottage_keeps_the_worlds_daylight_and_lights_its_lamp_inside() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let mut set = WalkInSet::all(&scenery);
         let mut cottages = 0;
@@ -632,6 +634,7 @@ mod tests {
 
     #[test]
     fn the_door_eases_open_over_its_swing_and_hides_the_roof_inside() {
+        mmorpg_greyhaven::install();
         let mut inn = building(INN);
         inn.frame(false, None, 0., false);
         // The leaf waits for the palm to meet it (#619).
@@ -659,6 +662,7 @@ mod tests {
 
     #[test]
     fn eldens_house_turns_its_door_toward_the_square() {
+        mmorpg_greyhaven::install();
         let mut house = building(MARSHAL_HOUSE);
         let parts = house.frame(false, Some([-24., 0., 37.]), 0., false);
         assert!(parts.iter().all(|part| part.visible

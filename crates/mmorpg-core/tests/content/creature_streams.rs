@@ -124,6 +124,7 @@ fn hunt_in(dummy: bool, world_seed: u64) -> (Trace, ZoneSimulation) {
 
 #[test]
 fn another_spawn_changes_no_existing_creature_roll() {
+    mmorpg_greyhaven::install();
     let (alone, base) = hunt(false);
     let (beside, extended) = hunt(true);
     // The fight was a real one: the wolf rolled a level, swung and hit, and dropped loot.
@@ -151,6 +152,7 @@ const OTHER_WORLD: u64 = 0x5eed_0000_1111_0002;
 
 #[test]
 fn a_world_seed_rerolls_the_same_creature_life() {
+    mmorpg_greyhaven::install();
     let loot = |world_seed| {
         let (_, zone) = hunt_in(false, world_seed);
         let wolf = creature(&zone, HUNTED);
@@ -171,6 +173,7 @@ fn a_world_seed_rerolls_the_same_creature_life() {
 
 #[test]
 fn a_restored_world_keeps_its_seed_and_its_next_draws() {
+    mmorpg_greyhaven::install();
     let (_, mut live) = hunt_in(false, WORLD);
     let checkpoint = live.snapshot().unwrap();
     assert_eq!(checkpoint.world_seed, WORLD);

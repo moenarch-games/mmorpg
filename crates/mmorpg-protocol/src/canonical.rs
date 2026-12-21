@@ -4764,6 +4764,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_loot_stream_balance_rewards_and_pending_fences_round_trip() {
+        mmorpg_greyhaven::install();
         let mut state = snapshot();
         state.loot_rng_state = 0xfedc_ba98_7654_3210;
         state.players[0].copper = u32::MAX;
@@ -4798,6 +4799,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_class_casts_cooldowns_auras_and_creature_abilities_round_trip() {
+        mmorpg_greyhaven::install();
         let mut state = snapshot();
         let wolf = EntityRef::Creature(CreatureId::new(4));
         let blizzard = AbilityId::new(12);
@@ -4953,6 +4955,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_snapshot_round_trip_preserves_continuation_state() {
+        mmorpg_greyhaven::install();
         let snapshot = snapshot();
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(
@@ -5004,6 +5007,7 @@ pub(crate) mod tests {
     /// A pending Reset Character (#1525) is a bare intent code, like a spirit release.
     #[test]
     fn a_pending_reset_character_round_trips() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.players[0].combat.intents = queued([PlayerIntent::ResetCharacter]);
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
@@ -5083,6 +5087,7 @@ pub(crate) mod tests {
     /// reactions: its worlds read as this one's with none running.
     #[test]
     fn the_layout_before_hit_reactions_reads_with_none_running() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         assert!(!snapshot.reactions.is_empty());
         let current = encode_canonical_snapshot(&snapshot).unwrap();
@@ -5104,6 +5109,7 @@ pub(crate) mod tests {
     /// worlds read as this one's with no body finishing a roll or landing.
     #[test]
     fn the_layout_before_action_tails_reads_with_none() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         assert!(
             snapshot
@@ -5131,6 +5137,7 @@ pub(crate) mod tests {
     /// its worlds read as this one's with every walk still and no jump buffered.
     #[test]
     fn the_layout_before_footings_reads_every_walk_still() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         assert!(
             snapshot
@@ -5161,6 +5168,7 @@ pub(crate) mod tests {
     /// creatures: its worlds read as this one's with no beast standing winded.
     #[test]
     fn the_layout_before_winded_creatures_reads_with_none() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         assert!(
             snapshot
@@ -5187,6 +5195,7 @@ pub(crate) mod tests {
     /// fighters: its worlds read as this one's with every fighter at rest.
     #[test]
     fn the_layout_before_the_fresh_fight_reads_every_fighter_at_rest() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         assert!(
             snapshot
@@ -5214,6 +5223,7 @@ pub(crate) mod tests {
     /// paced stands at rest.
     #[test]
     fn the_layout_before_the_skeleton_reads_every_fighter_at_rest() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         without_fights(&mut snapshot);
         let mut encoded = encode_before_foes(&snapshot);
@@ -5245,6 +5255,7 @@ pub(crate) mod tests {
     /// weapon read past, and a fighter that was not at rest only for it stands at rest.
     #[test]
     fn the_layout_before_the_equipped_weapon_reads_past_a_fighters_weapon() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.foes.clear();
         let fighters = snapshot
@@ -5304,6 +5315,7 @@ pub(crate) mod tests {
     /// malformed one is refused, and a shot's token names a shot.
     #[test]
     fn a_fighter_round_trips_whole_and_a_malformed_one_is_refused() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.foes.clear();
         let fighter = snapshot.players[0].combat.fight;
@@ -5330,6 +5342,7 @@ pub(crate) mod tests {
     /// Hit reactions refuse an unknown reaction code (#1627).
     #[test]
     fn hit_reactions_refuse_an_unknown_code() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         without_tails(&mut snapshot);
         let mut encoded = encode_canonical_snapshot(&snapshot).unwrap();
@@ -5345,6 +5358,7 @@ pub(crate) mod tests {
     /// struck none yet: its bytes lack the units struck, a count and the units.
     #[test]
     fn the_layout_before_first_contact_reads_pending_strikes_as_unstruck() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.reactions.clear();
         without_tails(&mut snapshot);
@@ -5376,6 +5390,7 @@ pub(crate) mod tests {
     /// the commands. Neither wrote purchase counts (#1589).
     #[test]
     fn the_pre_cooldown_layouts_read_every_player_ready() {
+        mmorpg_greyhaven::install();
         let mut snapshot = without_pending_strikes();
         snapshot.vendor_sales.clear();
         for player in &mut snapshot.players {
@@ -5417,6 +5432,7 @@ pub(crate) mod tests {
     /// offer starts full.
     #[test]
     fn the_layout_before_vendor_limits_reads_without_purchase_counts() {
+        mmorpg_greyhaven::install();
         let mut snapshot = without_pending_strikes();
         let current = encode_canonical_snapshot(&snapshot).unwrap();
         snapshot.vendor_sales.clear();
@@ -5436,6 +5452,7 @@ pub(crate) mod tests {
     /// Purchase counts round-trip by buyer kind and refuse an unknown buyer tag (#1589).
     #[test]
     fn purchase_counts_round_trip_and_refuse_an_unknown_buyer() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         snapshot.reactions.clear();
         without_tails(&mut snapshot);
@@ -5452,6 +5469,7 @@ pub(crate) mod tests {
 
     #[test]
     fn pending_trades_round_trip_with_exact_records() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         let npc = mmorpg_core::NpcId::new(0x0102_0304);
         snapshot.players[0].combat.intents = queued([
@@ -5491,6 +5509,7 @@ pub(crate) mod tests {
 
     #[test]
     fn quest_logs_and_pending_quest_intents_round_trip_with_exact_records() {
+        mmorpg_greyhaven::install();
         let mut snapshot = snapshot();
         let npc = mmorpg_core::NpcId::new(0x0102_0304);
         snapshot.players[0].combat.intents = queued([
@@ -5574,6 +5593,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_decoding_rejects_malformed_unit_state() {
+        mmorpg_greyhaven::install();
         let encoded = encode_canonical_snapshot(&snapshot()).unwrap();
         // Player 7's queued-swing flag follows its target reference.
         let player = 16 + 32 + 2;
@@ -5643,6 +5663,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_equipment_rejects_unknown_and_misplaced_items() {
+        mmorpg_greyhaven::install();
         let encoded = encode_canonical_snapshot(&snapshot()).unwrap();
         // Player 7's equipment follows its 104-byte inventory block (revision and slots).
         let equipment = 16 + 32 + 2 + 44 + 104;
@@ -5664,6 +5685,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_wire_restores_a_zone_and_its_content_identity() {
+        mmorpg_greyhaven::install();
         let mut zone =
             ZoneSimulation::with_definition(ZoneId::new(1), ZoneDefinition::default()).unwrap();
         zone.add_player(1).unwrap();
@@ -5688,6 +5710,7 @@ pub(crate) mod tests {
     }
     #[test]
     fn canonical_combo_keeps_player_and_creature_target_kinds_distinct() {
+        mmorpg_greyhaven::install();
         for target in [
             EntityRef::Player(2),
             EntityRef::Creature(CreatureId::new(2)),
@@ -5729,6 +5752,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_claim_and_world_interference_round_trip() {
+        mmorpg_greyhaven::install();
         let snapshot = claimed_snapshot();
         let encoded = encode_canonical_snapshot(&snapshot).unwrap();
         assert_eq!(decode_canonical_snapshot(&encoded).unwrap(), snapshot);
@@ -5736,6 +5760,7 @@ pub(crate) mod tests {
 
     #[test]
     fn canonical_players_and_creatures_round_trip() {
+        mmorpg_greyhaven::install();
         use crate::codec::generate::{CASES, Gen, round_trip};
         let sample = snapshot();
         assert!(!sample.players.is_empty() && !sample.creatures.is_empty());

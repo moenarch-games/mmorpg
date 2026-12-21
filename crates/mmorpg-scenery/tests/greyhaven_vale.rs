@@ -96,6 +96,7 @@ fn beyond_walls(x: i32, z: i32) -> bool {
 /// #855), is the layout composed over the hosted definition and validated on its own.
 #[test]
 fn stepped_and_hosted_scenery_match_the_plain_composition() {
+    mmorpg_greyhaven::install();
     let plain = mmorpg_scenery::layout::compose(
         greyhaven_vale::layout::SOURCE,
         &greyhaven_vale_definition(),
@@ -114,6 +115,7 @@ fn stepped_and_hosted_scenery_match_the_plain_composition() {
 
 #[test]
 fn scenery_is_deterministic_with_a_stable_hash() {
+    mmorpg_greyhaven::install();
     let first = greyhaven_vale_scenery();
     let second = greyhaven_vale_scenery();
     assert_eq!(first, second);
@@ -133,6 +135,7 @@ fn scenery_is_deterministic_with_a_stable_hash() {
 
 #[test]
 fn authored_grass_retains_stable_ids_and_clears_the_selected_approach() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let clearing = Rect {
         min: [-2_800, 800],
@@ -178,6 +181,7 @@ fn authored_grass_retains_stable_ids_and_clears_the_selected_approach() {
 
 #[test]
 fn every_structure_collider_has_exactly_one_visual_and_vice_versa() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let mut visuals: BTreeMap<u32, Vec<PropKind>> = BTreeMap::new();
     for prop in &scenery.props {
@@ -267,6 +271,7 @@ fn every_structure_collider_has_exactly_one_visual_and_vice_versa() {
 
 #[test]
 fn no_prop_intersects_a_collider_it_does_not_visualise() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let structures: Vec<_> = vale_colliders()
         .iter()
@@ -323,6 +328,7 @@ fn no_prop_intersects_a_collider_it_does_not_visualise() {
 
 #[test]
 fn walkable_water_has_no_colliders() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     // Stillwater Lake, then the wetlands' lake and pools (#426) beyond the Vale, then the
     // region's designed lakes (#816).
@@ -368,6 +374,7 @@ fn walkable_water_has_no_colliders() {
 
 #[test]
 fn relief_is_flat_under_structures_roads_plaza_spawns_and_water() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let flat = |x: i32, z: i32| scenery.height_at(x, z) == 0;
     // Solid dressing and the market square (#577) stand on the drawn surface, like the
@@ -437,6 +444,7 @@ fn relief_is_flat_under_structures_roads_plaza_spawns_and_water() {
 
 #[test]
 fn relief_is_gentle_inside_and_mountains_rise_beyond_the_walls() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let mut rolling = 0;
     for x in (PLAYABLE_BOUNDS.min[0]..=PLAYABLE_BOUNDS.max[0]).step_by(800) {
@@ -467,6 +475,7 @@ fn relief_is_gentle_inside_and_mountains_rise_beyond_the_walls() {
 
 #[test]
 fn terrain_grid_samples_relief_and_biomes() {
+    mmorpg_greyhaven::install();
     let scenery: Scenery = greyhaven_vale_scenery();
     let grid = scenery.terrain_grid(200);
     assert_eq!(grid.step, 200);
@@ -516,6 +525,7 @@ fn terrain_grid_samples_relief_and_biomes() {
 
 #[test]
 fn terrain_biomes_name_every_vertex_colour() {
+    mmorpg_greyhaven::install();
     let ids: Vec<u8> = Biome::VARIANTS.iter().map(|biome| biome.id()).collect();
     assert_eq!(
         ids,
@@ -591,6 +601,7 @@ fn terrain_biomes_name_every_vertex_colour() {
 
 #[test]
 fn prop_counts_stay_within_their_budgets() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let mut counts: BTreeMap<PropKind, usize> = BTreeMap::new();
     let mut background_trees = 0;
@@ -671,6 +682,7 @@ fn prop_counts_stay_within_their_budgets() {
 
 #[test]
 fn prop_kind_names_are_unique_and_cover_every_placed_kind() {
+    mmorpg_greyhaven::install();
     let mut names: Vec<_> = PropKind::all().iter().map(|kind| kind.name()).collect();
     assert!(names.iter().all(|name| {
         !name.is_empty()
@@ -689,6 +701,7 @@ fn prop_kind_names_are_unique_and_cover_every_placed_kind() {
 
 #[test]
 fn the_far_ring_continues_the_same_relief_into_distant_ranges() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let far = scenery.far_terrain_grid(2_000);
     assert_eq!((far.columns, far.rows), (231, 179));

@@ -100,6 +100,7 @@ fn strike(weapon: ItemId, creature: [i32; 2]) -> (u16, bool, u16) {
 
 #[test]
 fn two_finds_of_one_base_item_play_differently() {
+    mmorpg_greyhaven::install();
     let ahead = [0, -200];
     let (base, _, base_strength) = strike(SHORTSWORD, ahead);
     let (fine, _, fine_strength) = strike(FINE_SHORTSWORD, ahead);
@@ -165,6 +166,7 @@ fn reload(state: &CanonicalZoneSnapshot, zone: &ZoneSimulation) -> ZoneSimulatio
 
 #[test]
 fn garricks_cleaver_drops_from_his_encounter_and_a_looted_find_saves_and_replays() {
+    mmorpg_greyhaven::install();
     let garrick = loot_table(GARRICK_REDBRAND).unwrap();
     assert!(
         garrick

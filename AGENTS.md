@@ -35,7 +35,7 @@ Each crate's `src/lib.rs` header is the full statement of what it owns and must 
 | `sim-combat` | Combat rules shared by every game, over `sim-foundation`: unit baseline, hit table, swing reach and height band, player classes and resources; no zones, quests or content |
 | `sim-fight` | The complete fresh fight rules of one fighter (#1904): the data of `content/fight/`, the capsule skeleton and its motions, what a press does (chain, charge, slots, commitment) and what a striking limb touches; and of one foe (#1916): a creature's skeleton body, its attacks (club motions, the brute's ring, the wolf's lunge) and what they touch, the host's AI deciding when it attacks. The host owns where the body is and what a hit costs. Links no other workspace crate, so it cannot reach `sim-combat`, `sim-movement` or zone code |
 | `mmorpg-core` | Deterministic zone-local gameplay and interest/visibility policy, composed over the `sim-*` crates |
-| `mmorpg-greyhaven` | Greyhaven's content (the vale, Redbrand Depths, the Seam Test zones, the world map) and its ruleset `install()`; every consumer imports Greyhaven from here. For now a facade over the content still in `mmorpg-core` (#1633); links only the simulation, and core uses it only in its integration tests and examples |
+| `mmorpg-greyhaven` | Greyhaven's content (#1633): the vale, Redbrand Depths, the Seam Test zones, the combat sandbox's creatures and the world map, the values of the rules core reads process-wide and its ruleset `install()`, and every tuning file's loader and check (`sources`); every consumer imports Greyhaven from here. Links only the simulation, and core uses it only in its integration tests and examples |
 | `mmorpg-protocol` | Command/snapshot wire encoding |
 | `mmorpg-game-server` | Adapter from a zone simulation into `game-server` |
 | `mmorpg-control-plane` | Placement, leases, fencing and handoff metadata, the party and depths run directories, authorized zone routing (in memory or, with `postgres`, stored); logical-zone partition maps are a reference model no host runs yet |
@@ -71,7 +71,7 @@ cargo build -p mmorpg-core -p mmorpg-protocol -p mmorpg-wasm --target wasm32-unk
 (cd web && bun install --frozen-lockfile && bun test && bun run build)
 cargo test -p mmorpg-core --features physics-ab --test physics_ab --locked                                     # Rapier vs physics-engine A/B invariants (docs/PHYSICS_AB.md)
 cargo run --release -p mmorpg-core --example physics_ab --features physics-ab --locked                           # manual A/B physics timing
-cargo run -p mmorpg-core --example check-content --locked                                                          # every tuning loader over content/ without a client; `bun run dev` reloads edits live (docs/TUNING.md, #1591)
+cargo run -p mmorpg-greyhaven --example check-content --locked                                                          # every tuning loader over content/ without a client; `bun run dev` reloads edits live (docs/TUNING.md, #1591)
 cargo run -p mmorpg-scenarios --locked -- bots crates/mmorpg-scenarios/scenarios/bots/*.toml                    # headless multiplayer bots, no GPU
 cargo run -p mmorpg-scenarios --locked -- control-plane crates/mmorpg-scenarios/scenarios/control-plane/*.toml  # lease/handoff invariants
 cargo test --release -p mmorpg-core --locked --test world stuck_sweep::climbs -- --ignored --nocapture  # opt-in traversal soft-lock sweep: drops near the basin climbs that end stuck airborne (#1526)

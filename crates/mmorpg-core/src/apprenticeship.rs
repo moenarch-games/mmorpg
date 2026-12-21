@@ -47,7 +47,7 @@ pub const GUARD_AT: [i32; 2] = [4_000, 2_130];
 pub const RAID_AT: [i32; 2] = [4_130, 2_000];
 /// Cleave's steward and foes: Fenford's carter on the south bank and the crossing's raiders, two
 /// bandits from the south bank's reeds and one down the north-east bank
-/// ([`crate::greyhaven_vale::fenford`] names them by these IDs).
+/// (`mmorpg_greyhaven::greyhaven_vale::fenford` names them by these IDs).
 pub const CARTER_ALDO: NpcId = NpcId::new(64);
 pub const REED_BANDITS: [CreatureId; 2] = [CreatureId::new(2_960), CreatureId::new(2_961)];
 pub const BANK_BANDIT: CreatureId = CreatureId::new(2_962);
@@ -405,29 +405,6 @@ impl Access {
             Self::Locked => false,
         }
     }
-}
-
-pub(crate) fn spawns() -> impl Iterator<Item = crate::CreatureSpawn> {
-    use crate::greyhaven_vale::units::templates::{
-        HORN_SCOUT, PATROL_RAIDER, REDBRAND_BANDIT, YARD_PARTNER,
-    };
-    [
-        (SPARRING_PARTNER, YARD_PARTNER, [-530, 920], 1),
-        (SCOUT, HORN_SCOUT, [3550, 2380], 2),
-        (REINFORCEMENT, HORN_SCOUT, [4200, 100], 2),
-        (ROAD_RAIDER, PATROL_RAIDER, RAID_AT, 3),
-        (FARM_RAIDERS[0], REDBRAND_BANDIT, [6440, 3420], 4),
-        (FARM_RAIDERS[1], REDBRAND_BANDIT, [6680, 3420], 4),
-    ]
-    .into_iter()
-    .map(|(id, template, position, level)| crate::CreatureSpawn {
-        id,
-        template,
-        position,
-        facing: crate::trig::facing::WEST,
-        wander_radius: 0,
-        levels: Some([level, level]),
-    })
 }
 
 /// A lesson opponent waiting off the map until a recruit starts that encounter.

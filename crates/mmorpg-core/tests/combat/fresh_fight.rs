@@ -9,8 +9,9 @@ use mmorpg_core::sim_fight::MoveRef;
 use mmorpg_core::{
     AbilityId, CreatureId, EntityRef, Equipment, ErrorCode, FightAim, FightArms, FightInput,
     FightKit, FightSkeleton, FightWeapon, ItemId, ItemStack, PlayerClass, Roll, ZoneCommand,
-    ZoneContent, ZoneEvent, ZoneSimulation, sandbox,
+    ZoneContent, ZoneEvent, ZoneSimulation,
 };
+use mmorpg_greyhaven::sandbox;
 use support::classes;
 
 const WARDEN: u8 = 0;
