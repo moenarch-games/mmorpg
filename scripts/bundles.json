@@ -218,6 +218,24 @@
       "about": "Old growth for the forest floor (asset-tooling#974): ancient oak, beech and yew with trunk collision and impostor LOD chains, a mossy boulder with a hull collider, roots, mossy stones, pebbles, branches and ferns. The Wolfrun ruins place it (#1706)."
     },
     {
+      "dest": "scenery/greyhaven-pines.kit",
+      "release": "greyhaven-pines",
+      "archive": "greyhaven-pines.kit",
+      "about": "Greyhaven's conifers (asset-tooling#569, #844): the towering old-growth spruces, silver firs and Scots pines with trunk collision and impostor LOD chains, the pole-stage and young spruces, and the needle-litter scatter. The cathedral forests place it (#1302)."
+    },
+    {
+      "dest": "scenery/greyhaven-deadwood.kit",
+      "release": "greyhaven-deadwood",
+      "archive": "greyhaven-deadwood.kit",
+      "about": "Fallen wood for the forest floor (asset-tooling): logs, stumps and an upturned root plate with trunk collision, and walk-through branch piles. The cathedral forests place it (#1302)."
+    },
+    {
+      "dest": "scenery/greyhaven-forest-floor.kit",
+      "release": "greyhaven-forest-floor",
+      "archive": "greyhaven-forest-floor.kit",
+      "about": "Walk-through woodland ground cover (asset-tooling): ferns, bracken, bluebells, wood anemones, mushrooms and leaf litter. The cathedral forests place its ferns and bracken (#1302)."
+    },
+    {
       "dest": "scenery/surface-detail",
       "release": "surface-detail",
       "archive": "surface-detail",

@@ -241,6 +241,57 @@
         "greyhaven-old-growth.kit.fern-hartstongue-small",
         "greyhaven-old-growth.kit.fern-polypody"
       ]
+    },
+    {
+      "name": "pines",
+      "bundle": "scenery/greyhaven-pines.kit",
+      "descriptor": "greyhaven-pines-descriptor",
+      "about": "The cathedral forests' conifers (#1302, asset-tooling#844): old-growth spruces, silver firs and Scots pines down to impostors, the pole-stage and young spruces, grey snags and the needle litter under them.",
+      "entries": [
+        "greyhaven-pines.kit.spruce-giant",
+        "greyhaven-pines.kit.spruce-giant-2",
+        "greyhaven-pines.kit.spruce-giant-3",
+        "greyhaven-pines.kit.silver-fir-giant",
+        "greyhaven-pines.kit.silver-fir-giant-2",
+        "greyhaven-pines.kit.silver-fir-giant-3",
+        "greyhaven-pines.kit.scots-pine-giant",
+        "greyhaven-pines.kit.scots-pine-giant-2",
+        "greyhaven-pines.kit.scots-pine-giant-3",
+        "greyhaven-pines.kit.spruce-pole",
+        "greyhaven-pines.kit.spruce-pole-2",
+        "greyhaven-pines.kit.spruce-pole-3",
+        "greyhaven-pines.kit.spruce-young",
+        "greyhaven-pines.kit.spruce-young-2",
+        "greyhaven-pines.kit.spruce-young-3",
+        "greyhaven-pines.kit.pine-dead",
+        "greyhaven-pines.kit.pine-dead-2",
+        "greyhaven-pines.kit.pine-dead-3",
+        "greyhaven-pines.kit.needle-litter"
+      ]
+    },
+    {
+      "name": "deadwood",
+      "bundle": "scenery/greyhaven-deadwood.kit",
+      "descriptor": "greyhaven-deadwood-descriptor",
+      "about": "The cathedral forests' fallen wood (#1302): pine logs, stumps and upturned root plates, which collide as their art, and walk-through scattered branches.",
+      "entries": [
+        "greyhaven-deadwood.kit.log-pine",
+        "greyhaven-deadwood.kit.stump-pine",
+        "greyhaven-deadwood.kit.root-plate",
+        "greyhaven-deadwood.kit.branches-scatter"
+      ]
+    },
+    {
+      "name": "forest-floor",
+      "bundle": "scenery/greyhaven-forest-floor.kit",
+      "descriptor": "greyhaven-forest-floor-descriptor",
+      "about": "The cathedral forests' walk-through ground cover (#1302): ferns in the damp and round trunks, bracken on the stands' edges and small mushroom clusters on fallen wood.",
+      "entries": [
+        "greyhaven-forest-floor.kit.fern",
+        "greyhaven-forest-floor.kit.fern-large",
+        "greyhaven-forest-floor.kit.bracken",
+        "greyhaven-forest-floor.kit.mushrooms"
+      ]
     }
   ]
 }
