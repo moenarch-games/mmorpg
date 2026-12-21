@@ -1,8 +1,9 @@
 use mmorpg_client::{camera::OrbitCamera, presentation::Presentation};
 use mmorpg_core::{
     CreatureId, EntityFlags, EntityKind, EntityRef, EntitySnapshot, NpcId, TargetDetail,
-    ViewerState, ZoneId, ZoneSnapshot, greyhaven_vale,
+    ViewerState, ZoneId, ZoneSnapshot,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_scenery::greyhaven_vale_scenery;
 use std::{
     f32::consts::TAU,
@@ -270,8 +271,8 @@ fn a_followed_redirect_presents_the_destination_zone_without_greyhavens_kits() {
     let now = Instant::now();
     let mut presentation = presentation(now);
     presentation.push(snapshot(40, [0, 0, 0]), now).unwrap();
-    let zone = mmorpg_core::seam_test::EAST_ZONE;
-    let content = mmorpg_core::content_for_zone(zone);
+    let zone = mmorpg_greyhaven::seam_test::EAST_ZONE;
+    let content = mmorpg_greyhaven::content_for_zone(zone);
     presentation
         .enter_zone(
             1,

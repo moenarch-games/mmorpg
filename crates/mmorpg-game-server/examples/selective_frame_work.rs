@@ -11,8 +11,9 @@
 //! logged only with the interval), so the frame carries every character. The worker only
 //! queues the frame: the WAL's writer thread writes and syncs it, and it takes no database
 //! round trip.
-use mmorpg_core::{CharacterId, ClassChoice, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{CharacterId, ClassChoice, ZoneId, ZoneSimulation};
 use mmorpg_game_server::persistence::{SelectiveWork, classify, evidence_outcome_frame};
+use mmorpg_greyhaven::greyhaven_vale;
 
 const ZONE: ZoneId = ZoneId::new(1);
 

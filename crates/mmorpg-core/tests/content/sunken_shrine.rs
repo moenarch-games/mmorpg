@@ -2,13 +2,13 @@
 //! the lurkers that trail submerged players, and no combat across the water's surface.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::quests::{item_named, npc_named, quest_named};
-use mmorpg_core::greyhaven_vale::{self, lake, shrine};
 use mmorpg_core::water::{BREATH_MAX_TICKS, TRAIL_TICKS};
 use mmorpg_core::{
     CreatureAi, CreatureId, EntityRef, QuestEntry, QuestLog, ThreatEntry, WaterMode, ZoneCommand,
     ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::quests::{item_named, npc_named, quest_named};
+use mmorpg_greyhaven::greyhaven_vale::{self, lake, shrine};
 
 /// World-axis heading from the western lake toward the relocated altar.
 const TOWARD_ALTAR: u16 = 49_152;

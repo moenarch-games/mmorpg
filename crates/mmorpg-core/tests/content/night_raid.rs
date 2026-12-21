@@ -4,12 +4,13 @@
 //! the next incident. Recovery mid-raid continues exactly.
 use std::sync::Arc;
 
-use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::raid::{raid_night, wave_size};
 use mmorpg_core::{
     CanonicalCreatureSnapshot, CreatureLife, DAY_TICKS, RaidLeg, RaidOutcome, ZONE_START_TIME,
-    ZoneId, ZoneSimulation, greyhaven_vale,
+    ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::incidents::raid as tuning;
 
 fn zone() -> ZoneSimulation {
     ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap()

@@ -16,7 +16,8 @@ use crate::{
     presentation::Presentation,
     world::WorldScene,
 };
-use mmorpg_core::{ZoneId, ZoneSnapshot, content_for_zone};
+use mmorpg_core::{ZoneId, ZoneSnapshot};
+use mmorpg_greyhaven::content_for_zone;
 pub use mmorpg_presentation::quality::GraphicsQuality;
 use mmorpg_scenery::{Scenery, SceneryBuild};
 use render_engine_web::{App, DeviceLost, Error, FrameInfo, Gpu, wgpu};

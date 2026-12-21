@@ -10,10 +10,8 @@ use crate::{
     ground::{self, Ground, Layer},
     terrain::{noise, surface},
 };
-use mmorpg_core::{
-    WaterChannel,
-    greyhaven_vale::{brook as content, lake},
-};
+use mmorpg_core::WaterChannel;
+use mmorpg_greyhaven::greyhaven_vale::{brook as content, lake};
 use mmorpg_scenery::{Scenery, TerrainGrid};
 use std::sync::Arc;
 
@@ -55,7 +53,7 @@ pub(crate) fn village_drawn() -> &'static [[i32; 2]] {
 
 pub(crate) fn water_course(points: &[[i32; 2]]) -> Vec<[f64; 2]> {
     let course: Vec<[f64; 2]> = points.iter().map(|point| point.map(metres)).collect();
-    let line = mmorpg_core::greyhaven_vale::design::corner_cut(&course, 2, false);
+    let line = mmorpg_greyhaven::greyhaven_vale::design::corner_cut(&course, 2, false);
     let mut stations = vec![line[0]];
     for pair in line.windows(2) {
         let (a, b) = (pair[0], pair[1]);
@@ -411,7 +409,7 @@ pub(crate) fn build(
     let level = metres(content::SURFACE) + 0.012;
     water.push(draw("greyhaven-waterfall", cascade(), 0x9fb8af, 0.56));
     // The region's rivers (#816), each reach at its own surface.
-    for river in &mmorpg_core::greyhaven_vale::design::data().rivers {
+    for river in &mmorpg_greyhaven::greyhaven_vale::design::data().rivers {
         for (index, reach) in river.reaches.iter().enumerate() {
             water.push(stream_draw(
                 &format!(
@@ -426,7 +424,7 @@ pub(crate) fn build(
                     None,
                     None,
                 ),
-                mmorpg_core::greyhaven_vale::design::RIVER_CURRENT,
+                mmorpg_greyhaven::greyhaven_vale::design::RIVER_CURRENT,
             ));
         }
     }
@@ -654,7 +652,7 @@ pub(crate) fn culvert(b: &mut Batcher) {
         .filter(|c| (content::CULVERT_POST..=content::CULVERT_TOP).contains(&c.id))
     {
         // Where a terrain candidate moves it (#1598), as the zone's collider.
-        let by = mmorpg_core::greyhaven_vale::world_changes::moved(c.id).unwrap_or([0; 3]);
+        let by = mmorpg_greyhaven::greyhaven_vale::world_changes::moved(c.id).unwrap_or([0; 3]);
         let p = [0, 1, 2].map(|axis| metres(c.position[axis] + by[axis]));
         let h = c.half_extents.map(metres);
         let shape = box_shape();
@@ -722,7 +720,7 @@ const STILLWATER_REED_BEDS: [f64; 3] = [-165., 36., -128.];
 /// Stillwater's reeds: a handful of clumps in each of a few beds, rooted in its ankle-deep
 /// margin, so the shore keeps its open views across the water.
 fn stillwater_reeds(b: &mut Batcher, g: &TerrainGrid) {
-    let lake = mmorpg_core::greyhaven_vale::stillwater_lake();
+    let lake = mmorpg_greyhaven::greyhaven_vale::stillwater_lake();
     let [cx, cz] = lake.centre.map(metres);
     let [rx, rz] = lake.radii.map(metres);
     let level = metres(lake.surface);

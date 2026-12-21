@@ -392,7 +392,7 @@ fn a_leap_in_flight_and_a_blink_cooldown_survive_a_canonical_restore() {
 
 #[test]
 fn greyhaven_has_its_authored_hazards() {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let kinds: Vec<_> = content.surfaces().iter().map(|patch| patch.kind).collect();
     assert_eq!(kinds, [SurfaceKind::Ice, SurfaceKind::Tar]);
 }

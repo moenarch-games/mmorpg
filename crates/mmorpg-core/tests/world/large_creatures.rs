@@ -227,7 +227,7 @@ fn stomp_hurts_and_knocks_back_the_players_around_the_ogre() {
 
 #[test]
 fn ogres_are_large_and_ordinary_creatures_are_not() {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let large: Vec<_> = content
         .creature_templates()
         .iter()
@@ -237,7 +237,7 @@ fn ogres_are_large_and_ordinary_creatures_are_not() {
     // The Shrine Warden (#1019) has an ogre's frame.
     assert_eq!(large, ["Hill Ogre", "Shrine Warden"]);
     assert_eq!(
-        content.creature_ability(mmorpg_core::greyhaven_vale::units::templates::HILL_OGRE),
+        content.creature_ability(mmorpg_greyhaven::greyhaven_vale::units::templates::HILL_OGRE),
         Some(ids::STOMP)
     );
 }

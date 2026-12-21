@@ -11,11 +11,11 @@ use crate::support;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, fenford, quests};
 use mmorpg_core::{
     CharacterId, CharacterLocation, ErrorCode, EvidenceId, ItemId, LoadKind, LoadSpotId, NpcId,
     QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, fenford, quests};
 use support::classes;
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
@@ -325,7 +325,7 @@ fn fenfords_spots_stand_on_their_ground_and_its_people_at_their_posts() {
         quests::item_named("Smuggler's Token"),
     ] {
         assert_eq!(
-            mmorpg_core::item_value(item).map(|value| value.category),
+            mmorpg_greyhaven::item_value(item).map(|value| value.category),
             Some(mmorpg_core::ItemCategory::Quest)
         );
     }
@@ -497,7 +497,7 @@ fn spring_water_is_carried_on_foot_from_the_alders_to_hob_ferris() {
     let events = world.send(
         1,
         ZoneCommand::UseWaystone {
-            waystone: mmorpg_core::GREYHAVEN_OUTPOST,
+            waystone: mmorpg_greyhaven::GREYHAVEN_OUTPOST,
         },
     );
     assert_eq!(refusal(&events), Some(ErrorCode::HandsFull));

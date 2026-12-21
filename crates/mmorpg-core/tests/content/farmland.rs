@@ -3,8 +3,8 @@
 //! southern edge, all on the zone's own physics.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, farmland};
 use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, farmland};
 
 fn player_at(feet: [i32; 2]) -> ZoneSimulation {
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), greyhaven_vale::content()).unwrap();

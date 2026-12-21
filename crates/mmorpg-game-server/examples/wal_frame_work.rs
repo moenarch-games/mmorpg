@@ -12,9 +12,10 @@
 use std::collections::BTreeMap;
 
 use game_server::{MatchRuntime, ReconnectToken, ReplayLog, SessionLease};
-use mmorpg_core::{CharacterId, ClassChoice, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{CharacterId, ClassChoice, ZoneCommand, ZoneId, ZoneSimulation};
 use mmorpg_game_server::ZoneGameServerAdapter;
 use mmorpg_game_server::persistence::{WalWork, evidence_frame};
+use mmorpg_greyhaven::greyhaven_vale;
 
 const ZONE: ZoneId = ZoneId::new(1);
 /// Ticks newly admitted characters get to come to rest on the spawn line.

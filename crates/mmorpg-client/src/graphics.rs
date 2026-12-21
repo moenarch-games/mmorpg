@@ -755,7 +755,8 @@ pub(crate) const CROWD_VIEW: CameraView = debug_view([0.0, 9.0, 32.0], [0.0, 1.0
 mod tests {
     use super::*;
     use crate::{camera::OrbitCamera, presentation::Presentation};
-    use mmorpg_core::{ZoneId, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
     use mmorpg_scenery::greyhaven_vale_scenery;
     use std::time::Instant;
 
@@ -3154,7 +3155,8 @@ mod tests {
     #[test]
     #[ignore = "requires a GPU; manual resident evidence"]
     fn resident_shots() {
-        use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot, ZoneCommand, redbrand_depths};
+        use mmorpg_core::{EntityFlags, EntityKind, EntitySnapshot, ZoneCommand};
+        use mmorpg_greyhaven::redbrand_depths;
         use mmorpg_presentation::units::imported::Resident;
         use strum::VariantArray;
         let Some(directory) = std::env::var_os("MMORPG_RESIDENT_SHOTS") else {
@@ -4245,7 +4247,7 @@ mod tests {
                                 // The Brute's case (#1770) faces the Brute alone of its family.
                                 && (act != Monster(mmorpg_core::CreatureFamily::Redbrand)
                                     || template.id
-                                        == mmorpg_core::greyhaven_vale::units::templates::REDBRAND_BRUTE)
+                                        == mmorpg_greyhaven::greyhaven_vale::units::templates::REDBRAND_BRUTE)
                                 && (matches!(act, Struck(..))
                                     || matches!(
                                         template.behaviour,
@@ -4340,7 +4342,7 @@ mod tests {
                         .terrain()
                         .map_or(0, |terrain| terrain.height_at(x, z))
                         .max(
-                            mmorpg_core::greyhaven_vale::landscape_rock_top([x, z])
+                            mmorpg_greyhaven::greyhaven_vale::landscape_rock_top([x, z])
                                 .unwrap_or(i32::MIN),
                         );
                     [x, ground, z]
@@ -6725,10 +6727,8 @@ mod tests {
             ui::{GameUi, UiFrame, overlay::EguiPaint},
         };
         use mmorpg_client_model::hud::CombatHud;
-        use mmorpg_core::{
-            EntityKind, EntityRef, NpcId, UNITS_PER_METRE, ZoneCommand,
-            greyhaven_vale::units::templates::TIMBER_WOLF,
-        };
+        use mmorpg_core::{EntityKind, EntityRef, NpcId, UNITS_PER_METRE, ZoneCommand};
+        use mmorpg_greyhaven::greyhaven_vale::units::templates::TIMBER_WOLF;
         let Some(directory) = std::env::var_os("MMORPG_NAMEPLATE_SHOTS") else {
             return;
         };

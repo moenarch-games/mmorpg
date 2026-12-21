@@ -12,11 +12,11 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::{self, fen_pack};
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureId, EntityRef, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
     ZoneSnapshot,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, fen_pack};
 use support::{arena, classes};
 
 const DRUID: u32 = 1;

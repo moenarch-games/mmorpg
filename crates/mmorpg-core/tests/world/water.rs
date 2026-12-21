@@ -2,11 +2,11 @@
 //! and drowning in the deepened basin.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, lake, lake_depth, shrine, terrain};
 use mmorpg_core::water::{
     BREATH_MAX_TICKS, BREATH_REFILL_PER_TICK, DROWN_INTERVAL_TICKS, FLOAT_DEPTH_UNITS,
 };
 use mmorpg_core::{WaterMode, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, lake, lake_depth, shrine, terrain};
 
 /// World-axis heading of forward movement toward +X.
 const INTO_LAKE: u16 = 49_152;

@@ -6,8 +6,9 @@ use std::{error::Error, sync::Arc};
 
 use mmorpg_core::{
     CanonicalPlayerCombat, CanonicalPlayerSnapshot, CreatureLife, EntityRef,
-    PLAYER_HALF_EXTENTS_UNITS, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
+    PLAYER_HALF_EXTENTS_UNITS, ZoneCommand, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 pub const TICKS: usize = 360;
 

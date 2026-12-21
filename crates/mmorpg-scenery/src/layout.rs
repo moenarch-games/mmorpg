@@ -1,9 +1,10 @@
 //! The Outpost layout's houses and decoration composed after base generation.
 //!
-//! Core parses and validates the layout (`mmorpg_core::greyhaven_vale::layout`); its lamps and
+//! Core parses and validates the layout (`mmorpg_greyhaven::greyhaven_vale::layout`); its lamps and
 //! signposts collide there (#577), and this draws each decoration where core put it.
-use mmorpg_core::greyhaven_vale::layout::{self as core_layout, DecorationKind};
-use mmorpg_core::{ZoneDefinition, greyhaven_vale};
+use mmorpg_core::ZoneDefinition;
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::greyhaven_vale::layout::{self as core_layout, DecorationKind};
 
 pub use core_layout::Decoration;
 
@@ -125,7 +126,7 @@ fn dress(
     scenery.props.retain_mut(|prop| {
         if let Some(id) = prop.collider.filter(|id| (103..=106).contains(id)) {
             // Elden's walk-in house (#158) collides through its parts; its anchor stands for it.
-            let anchor = (id == mmorpg_core::greyhaven_vale::ids::MARSHAL_HOUSE)
+            let anchor = (id == mmorpg_greyhaven::greyhaven_vale::ids::MARSHAL_HOUSE)
                 .then(crate::marshal_house_anchor);
             if let Some(collider) = anchor.as_ref().or_else(|| {
                 definition

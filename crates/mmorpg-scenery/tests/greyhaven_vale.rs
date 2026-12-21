@@ -4,8 +4,9 @@
 use std::collections::BTreeMap;
 use strum::VariantArray;
 
-use mmorpg_core::greyhaven_vale::{self, PLAYABLE_BOUNDS, SPAWN_GRID, SPAWN_PLAZA, ids};
-use mmorpg_core::{Area, MAX_PLAYERS_PER_ZONE, StaticCollider, greyhaven_vale_definition};
+use mmorpg_core::{Area, MAX_PLAYERS_PER_ZONE, StaticCollider};
+use mmorpg_greyhaven::greyhaven_vale::{self, PLAYABLE_BOUNDS, SPAWN_GRID, SPAWN_PLAZA, ids};
+use mmorpg_greyhaven::greyhaven_vale_definition;
 use mmorpg_scenery::{
     Biome, FAR_PEAK_UNITS, FAR_TERRAIN_BOUNDS, LAKE_BED_COLOR, PLAZA_COLOR, PropKind, ROAD_COLOR,
     Rect, SNOW_COLOR, SNOW_LINE_UNITS, Scenery, TERRAIN_BOUNDS, WALKABLE_RELIEF_UNITS,

@@ -732,8 +732,10 @@ impl WorldScene {
             point_lights,
             particle_sites,
             water_bodies: if scenery.greyhaven() {
-                mmorpg_presentation::water::bodies(mmorpg_core::greyhaven_vale::content().waters())
-                    .into()
+                mmorpg_presentation::water::bodies(
+                    mmorpg_greyhaven::greyhaven_vale::content().waters(),
+                )
+                .into()
             } else {
                 Arc::new([])
             },

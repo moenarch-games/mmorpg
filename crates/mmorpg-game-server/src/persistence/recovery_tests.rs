@@ -22,12 +22,12 @@ use mmorpg_characters::{Committed, PostgresEntries};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterRecord, ClassChoice, CreatureId, CreatureLife,
     EntityRef, PlayerClass, QuestObjective, RewardKey, Sex, ZoneCommand, ZoneId, ZoneSimulation,
-    content_for_zone,
 };
+use mmorpg_greyhaven::content_for_zone;
 use std::sync::Arc;
 use std::time::Duration;
 
-const ZONE: ZoneId = mmorpg_core::GREYHAVEN_ZONE;
+const ZONE: ZoneId = mmorpg_greyhaven::GREYHAVEN_ZONE;
 const SEED: u64 = 0x1548_0000_0000_5eed;
 const GRACE: u64 = 30;
 /// How long a statement, or the WAL writer's work after a snapshot, may take before a test
@@ -270,7 +270,7 @@ impl World {
                 // Greyhaven's stone and one in another zone, to travel to.
                 record.waystones = mmorpg_core::WaystoneSet::from_ids([
                     content_for_zone(ZONE).waystones()[0],
-                    mmorpg_core::SEAM_TEST_WEST,
+                    mmorpg_greyhaven::SEAM_TEST_WEST,
                 ])
                 .unwrap();
             }
@@ -1217,7 +1217,7 @@ fn selective_a_reward_a_cancelled_freeze_wrote_is_not_paid_again() {
         world.command(
             &mut warden,
             ZoneCommand::UseWaystone {
-                waystone: mmorpg_core::SEAM_TEST_WEST,
+                waystone: mmorpg_greyhaven::SEAM_TEST_WEST,
             },
         );
         world.tick();

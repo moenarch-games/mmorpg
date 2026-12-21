@@ -1890,7 +1890,8 @@ pub(crate) fn observed_imported_draws(count: usize, time: f32) -> Vec<crate::wor
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{ZoneEvent, ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     /// A confirmed hit becomes exactly one GPU impact on the struck, presented unit (#769);
     /// a repeated projection admits nothing twice, and an unseen unit's impact is dropped.

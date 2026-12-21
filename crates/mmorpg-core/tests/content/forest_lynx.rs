@@ -6,13 +6,13 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, area_at, lynx, units, wilds};
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     CreatureAi, CreatureAttack, CreatureFamily, CreatureId, CreatureSpawn, EntityRef,
     POUNCE_LEAP_TICKS, POUNCE_LEAP_UNITS, POUNCE_RECOVER_TICKS, ZoneContent, ZoneEvent, ZoneId,
     ZoneSimulation, contact_ticks,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, lynx, units, wilds};
 use support::arena::{self, NORTHWARD};
 
 const LYNX: CreatureId = CreatureId::new(3_100);
@@ -130,7 +130,7 @@ fn forest_lynxes_lie_up_on_the_southwood_edge() {
     assert_eq!(template.family, CreatureFamily::Lynx);
     assert!(template.family.ambushes() && template.family.pounces());
     assert!(
-        mmorpg_core::loot_table(template.id).is_some(),
+        mmorpg_greyhaven::loot_table(template.id).is_some(),
         "it drops loot"
     );
 }

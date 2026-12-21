@@ -4,11 +4,11 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, quests};
 use mmorpg_core::{
     CharacterId, CharacterLocation, QuestEntry, QuestLog, QuestObjective, ZoneCommand, ZoneEvent,
     ZoneId, ZoneSimulation, item_template,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, quests};
 use support::classes;
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);

@@ -124,7 +124,7 @@ fn prepare_zone(
         std::thread::sleep(Duration::from_millis(10));
     };
     let now = Instant::now();
-    let content = mmorpg_core::content_for_zone(zone);
+    let content = mmorpg_greyhaven::content_for_zone(zone);
     // The zone's areas join the plan, the viewer's area as the spawn area (#1810).
     let spawn = snapshot
         .as_ref()
@@ -2404,7 +2404,7 @@ impl ApplicationHandler for App {
                                     span("derived:world-build", || WorldScene::new(&scenery));
                                 // Not prepared on the thread: the plan learns the zone here.
                                 let spawn = snapshot.entities.first().and_then(|viewer| {
-                                    mmorpg_core::content_for_zone(zone)
+                                    mmorpg_greyhaven::content_for_zone(zone)
                                         .areas()
                                         .area_at(viewer.position[0], viewer.position[2])
                                         .map(|area| area.id().get())
@@ -2412,7 +2412,7 @@ impl ApplicationHandler for App {
                                 mmorpg_client::load_graph::attach_zone(&scenery, spawn);
                                 (scenery, world)
                             });
-                            let content = mmorpg_core::content_for_zone(zone);
+                            let content = mmorpg_greyhaven::content_for_zone(zone);
                             // The stage keeps showing until the zone's first frame is resident.
                             if let Some(stage) = &mut self.scene.stage {
                                 stage.entered = true;

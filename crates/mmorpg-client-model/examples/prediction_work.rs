@@ -1,7 +1,8 @@
 //! Deterministic work of the shared hosted movement predictor. Nothing is timed.
 
 use mmorpg_client_model::prediction::PredictedMovement;
-use mmorpg_core::{ZoneCommand, ZoneId, greyhaven_vale};
+use mmorpg_core::{ZoneCommand, ZoneId};
+use mmorpg_greyhaven::greyhaven_vale;
 use serde_json::json;
 
 fn solo_work(
@@ -11,8 +12,8 @@ fn solo_work(
     use mmorpg_core::{
         ClassChoice, CreatureId, EntityKind, EntityRef, MeleeStance, PlayerClass, ResourceKind,
         ResourceView, Sex, WeaponFamily, ZoneEvent, ZoneSimulation,
-        greyhaven_vale::units::templates::TIMBER_WOLF,
     };
+    use mmorpg_greyhaven::greyhaven_vale::units::templates::TIMBER_WOLF;
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
     zone.add_player(1).unwrap();
     let mut snapshot = zone.snapshot_for_player(1).unwrap();

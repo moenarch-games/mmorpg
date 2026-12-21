@@ -11,8 +11,9 @@ use std::sync::Arc;
 use crate::support::arena;
 use mmorpg_core::{
     CharacterId, ClassChoice, LandingState, PlayerClass, Ramp, RampRise, Sex, ZoneAreas,
-    ZoneCommand, ZoneContent, ZoneId, ZoneSimulation, greyhaven_vale,
+    ZoneCommand, ZoneContent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// Yaw 0 faces +Z; half a turn faces -Z.
 const SOUTH: u16 = 0;

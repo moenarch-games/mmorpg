@@ -207,7 +207,7 @@ fn genesis(
     // checkpoint carry it, so recovery onto a fresh adapter takes it from there.
     let mut adapter = ZoneGameServerAdapter::with_world_seed(
         zone,
-        mmorpg_core::content_for_zone(zone),
+        mmorpg_greyhaven::content_for_zone(zone),
         crate::world_seed::fresh()?,
     )?;
     adapter.zone_mut().enable_reward_tracking(known, grants)?;
@@ -492,7 +492,7 @@ impl Characters {
                 runtime.block_on(self.wait(store, context.player_id, Some(character)))?;
                 return Ok(vec![1, 1]);
             }
-            if mmorpg_core::redbrand_depths::is_depths_zone(zone) {
+            if mmorpg_greyhaven::redbrand_depths::is_depths_zone(zone) {
                 return Err("the depths admit characters only through their threshold".into());
             }
         }
@@ -711,7 +711,7 @@ pub async fn upgrade_postgres_world(settings: &HostSettings) -> Result<()> {
         zones
             .into_iter()
             .map(|zone| {
-                let content = mmorpg_core::content_for_zone(zone);
+                let content = mmorpg_greyhaven::content_for_zone(zone);
                 super::upgrade::upgrade_zone(&mut backend, &objects, &runtime, zone, &content)
                     .map(|outcome| format!("zone {}: {outcome}", zone.get()))
             })
@@ -813,7 +813,11 @@ pub async fn serve_postgres_character_host(
             for (zone, image) in baselines {
                 let previous = backend.retired_fence(zone, None).map_err(message)?;
                 let prepared = objects
-                    .prepare_world_reset(&previous, mmorpg_core::content_for_zone(zone), &image)
+                    .prepare_world_reset(
+                        &previous,
+                        mmorpg_greyhaven::content_for_zone(zone),
+                        &image,
+                    )
                     .map_err(message)?;
                 let verified = runtime
                     .block_on(objects.upload_world_reset(&prepared))
@@ -1067,7 +1071,7 @@ async fn serve_durable(
                 objects: checkpoints.store(zone),
                 checkpoint_limits: object_limits,
                 checkpoint_interval_ticks: interval,
-                content: mmorpg_core::content_for_zone(zone),
+                content: mmorpg_greyhaven::content_for_zone(zone),
                 match_id: id.clone(),
                 startup,
                 authority: Some(Arc::clone(&grant.permit)),
@@ -1090,9 +1094,11 @@ async fn serve_durable(
             });
             let recovered = store.recovered().clone();
             stores.insert(id.clone(), store);
-            let mut adapter =
-                ZoneGameServerAdapter::with_content(zone, mmorpg_core::content_for_zone(zone))?
-                    .with_authority(Arc::clone(&grant.permit))?;
+            let mut adapter = ZoneGameServerAdapter::with_content(
+                zone,
+                mmorpg_greyhaven::content_for_zone(zone),
+            )?
+            .with_authority(Arc::clone(&grant.permit))?;
             adapter.require_durable_character_claims();
             adapter.attach_releases(releases);
             let channel = crate::party::PartyChannel::default();

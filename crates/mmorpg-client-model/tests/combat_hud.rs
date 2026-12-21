@@ -14,8 +14,9 @@ use mmorpg_client_model::hud::{CastBar, CombatHud, CooldownKind, SlotCooldown, c
 use mmorpg_core::{
     AbilityId, CastView, ClassChoice, Cooldown, EntityFlags, EntityKind, EntityRef, EntitySnapshot,
     GLOBAL_COOLDOWN_TICKS, PlayerClass, ResourceKind, ResourceView, Sex, TargetDetail, ViewerState,
-    ZoneCommand, ZoneId, ZoneSimulation, ZoneSnapshot, ability_by_id, greyhaven_vale,
+    ZoneCommand, ZoneId, ZoneSimulation, ZoneSnapshot, ability_by_id,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use std::sync::Arc;
 
 const EPSILON: f32 = 1e-6;

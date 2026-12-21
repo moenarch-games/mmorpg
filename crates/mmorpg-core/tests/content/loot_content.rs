@@ -2,8 +2,9 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     CreatureTemplateId, ItemId, LootOutcome, LootTable, MAX_CREATURE_TEMPLATES, ZoneCommand,
-    ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation, greyhaven_vale,
+    ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 const WOLF: CreatureTemplateId = CreatureTemplateId::new(1);
 const BOAR: CreatureTemplateId = CreatureTemplateId::new(2);

@@ -30,7 +30,7 @@ fn built(mut build: LocalWorldBuild) -> (usize, u64) {
 }
 
 fn main() {
-    mmorpg_core::greyhaven_vale::install();
+    mmorpg_greyhaven::install();
     let content = hosted_content();
     let before = shape_preparations();
     let mut prewarm = CollisionPrewarm::default();

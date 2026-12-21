@@ -16,8 +16,9 @@ use mmorpg_client::{
 };
 use mmorpg_core::{
     CreatureId, EntityKind, EntityRef, MeleeStance, PlayerClass, Sex, ZoneEvent, ZoneId,
-    ZoneSnapshot, greyhaven_vale,
+    ZoneSnapshot,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use tokio::sync::{oneshot, watch};
 
 use super::connected_world::{HostMode, LocalHost, next_snapshot};

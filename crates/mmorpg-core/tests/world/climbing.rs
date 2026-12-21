@@ -5,11 +5,11 @@
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, ids};
 use mmorpg_core::{
     Grip, Ledge, StaticCollider, Traversal, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition,
     ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, ids};
 
 /// Yaw 32 768 faces −Z, north on the map.
 const NORTH: u16 = 32_768;

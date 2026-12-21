@@ -13,13 +13,13 @@ use crate::support::{arena, classes};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, quests, settlements, westmere};
-use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureLife, EntityRef, ErrorCode, EvidenceId, ItemId, NpcId,
     PartyMember, PartyRoster, PartyState, QuestId, QuestLog, RaidNotice, ZoneCommand, ZoneEvent,
     ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, quests, settlements, westmere};
+use mmorpg_greyhaven::incidents::raid as tuning;
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
 const WARDEN: u8 = 0;
@@ -277,7 +277,7 @@ fn westmeres_spots_and_people_stand_where_authored() {
         quests::item_named("Netcutter's Hook"),
     ] {
         assert_eq!(
-            mmorpg_core::item_value(item).map(|value| value.category),
+            mmorpg_greyhaven::item_value(item).map(|value| value.category),
             Some(mmorpg_core::ItemCategory::Quest)
         );
     }

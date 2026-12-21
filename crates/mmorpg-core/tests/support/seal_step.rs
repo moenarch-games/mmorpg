@@ -7,8 +7,8 @@
 
 use std::error::Error;
 
-use mmorpg_core::greyhaven_vale::{self, shrine::vault};
 use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, shrine::vault};
 
 /// Warm ticks before the measurement.
 pub const WARM_UP_TICKS: usize = 4;

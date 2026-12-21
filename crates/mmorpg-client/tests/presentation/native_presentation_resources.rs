@@ -1,6 +1,7 @@
 //! Resource lifetime follows actual submitted dynamic effects, not a numeric cache budget.
 use mmorpg_client::{camera::OrbitCamera, presentation::Presentation, world::WorldScene};
-use mmorpg_core::{AbilityId, EntityRef, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{AbilityId, EntityRef, ZoneEvent, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use std::{
     sync::Arc,
     time::{Duration, Instant},

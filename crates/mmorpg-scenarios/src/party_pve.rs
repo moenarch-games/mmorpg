@@ -38,9 +38,10 @@ use mmorpg_core::{
     CanonicalZoneSnapshot, CharacterId, CharacterRecord, ClassChoice, CreatureId, CreatureLife,
     EntityKind, EntityRef, PLAYER_HALF_EXTENTS_UNITS, PartyMember, PartyRoster, PartyState,
     PlayerClass, Sex, TICK_HZ, ZoneCommand, ZoneContent, ZoneId, ZoneSimulation, ZoneSnapshot,
-    ZoneTickWork, content_for_zone, greyhaven_vale::fen_pack, trig,
+    ZoneTickWork, trig,
 };
 use mmorpg_game_server::{ZoneGameServerAdapter, build_zone_matches, party::party_input};
+use mmorpg_greyhaven::{content_for_zone, greyhaven_vale::fen_pack};
 use mmorpg_protocol::{
     SnapshotDecoder, encode_acknowledged_command, encode_canonical_snapshot, encode_command,
     encode_snapshot,

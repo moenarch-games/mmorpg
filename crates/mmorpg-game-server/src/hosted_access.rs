@@ -109,7 +109,7 @@ impl ManagedWorld {
         let content = crate::shared_assets::installed_directory().and_then(|path| {
             crate::shared_assets::Catalogue::open(
                 &path,
-                mmorpg_core::content_for_zone(mmorpg_core::ZoneId::new(1)).revision(),
+                mmorpg_greyhaven::content_for_zone(mmorpg_core::ZoneId::new(1)).revision(),
             )
         });
         if let Err(error) = &content {

@@ -5,10 +5,9 @@ mod arena;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::quests::{item_named, npc_named, quest_named};
-use mmorpg_core::{
-    CreatureId, CreatureLife, EntityRef, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
-};
+use mmorpg_core::{CreatureId, CreatureLife, EntityRef, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::greyhaven_vale::quests::{item_named, npc_named, quest_named};
 use mmorpg_protocol::{
     decode_canonical_snapshot, decode_snapshot, encode_canonical_snapshot, pack_snapshot,
 };

@@ -402,7 +402,7 @@ impl Summary {
             results.len(),
             fights,
             self.seeds,
-            mmorpg_core::greyhaven_vale::content().revision(),
+            mmorpg_greyhaven::greyhaven_vale::content().revision(),
         );
         let _ = writeln!(out, "## Target bands (proposed)\n");
         let _ = writeln!(

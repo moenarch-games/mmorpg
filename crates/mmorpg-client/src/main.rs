@@ -15,7 +15,8 @@ use mmorpg_client::{
     },
     world::WorldScene,
 };
-use mmorpg_core::{PlayerClass, Sex, ZoneId, content_for_zone};
+use mmorpg_core::{PlayerClass, Sex, ZoneId};
+use mmorpg_greyhaven::content_for_zone;
 use mmorpg_scenery::scenery_for_zone;
 use std::{
     path::PathBuf,
@@ -148,7 +149,7 @@ impl Options {
 
 fn main() -> Result<(), ClientError> {
     // The client draws, and Host World hosts, Greyhaven's game (#1633).
-    mmorpg_core::greyhaven_vale::install();
+    mmorpg_greyhaven::install();
     let Some(mut options) = Options::parse(std::env::args().skip(1))? else {
         println!(
             "mmorpg-client [--url https://host:4433/game/matches/zone-1] [--zone 1 | --directory https://routes:8443] [--certificate cert.pem] [--join-invite https://moenarch.com/native.html?... ] [--class warden|ranger|arcanist] [--sex female|male] [--character-id ID] [--smoke | --autopilot] [--frames N]\nW/S move, A/D strafe, Space jumps (hold to swim up), Shift dodge-rolls, X swims down; Tab targets the nearest creature, Q swings, hold G (a Warden's directed strike) or Z (shield guard) and move the mouse to aim, 1-8 use the class abilities, Y/U/I/O order a Necromancer's skeletons to attack the target, defend here, follow or retreat, R releases a dead spirit; left click selects, right click cancels a held strike, guard or cast, wheel zooms. E talks to a selected NPC or uses a door in reach, Enter chats, B bags, C character, L quests, M the world map. Escape closes panels, otherwise opens the game menu. --smoke connects, chooses the class and verifies an offscreen GPU frame. --autopilot claims the character in a Seam Test zone (901/902) on trusted-LAN handoff hosts, walks it through the seam and teleports it back by waystone, following each redirect, without a window.\nWithout --certificate, system certificate trust is used. Without --class the window offers character selection (smoke uses a male Warden)."

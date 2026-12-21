@@ -9,7 +9,6 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, area_at, badger, road_distance, units};
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     BADGER_BITE_CONTACT_TICKS, BADGER_CLAW_CONTACT_TICKS, BADGER_RECOVER_TICKS, CreatureAi,
@@ -17,6 +16,7 @@ use mmorpg_core::{
     SETT_RADIUS_UNITS, ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
     contact_ticks, follow_up,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, badger, road_distance, units};
 use support::arena::{self, NORTHWARD};
 
 const BADGER: CreatureId = CreatureId::new(3_200);
@@ -118,7 +118,7 @@ fn the_millbrook_badger_keeps_a_sett_off_the_field_and_roads() {
         "it hunkers behind a guard"
     );
     assert!(
-        mmorpg_core::loot_table(template.id).is_some(),
+        mmorpg_greyhaven::loot_table(template.id).is_some(),
         "it drops loot"
     );
 }

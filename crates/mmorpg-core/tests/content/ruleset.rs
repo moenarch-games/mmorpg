@@ -1,7 +1,7 @@
 //! Greyhaven's ruleset is the process's game (#1633): installing it again is accepted, another
 //! game is refused. Moved from `ruleset.rs`'s unit tests (#1633).
-use mmorpg_core::greyhaven_vale;
 use mmorpg_core::ruleset::{Game, active, game, install};
+use mmorpg_greyhaven::greyhaven_vale;
 
 #[test]
 fn greyhaven_installs_once_and_refuses_another_game() {

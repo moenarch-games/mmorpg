@@ -1,6 +1,7 @@
 //! Damage buckets read and history rows copied from continuous practice (#1466).
 use mmorpg_core::training::{Attack, Journal, Outcome, Range};
-use mmorpg_core::{ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 fn main() {
     let content = greyhaven_vale::content();

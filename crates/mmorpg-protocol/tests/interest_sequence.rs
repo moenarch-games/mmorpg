@@ -6,8 +6,8 @@ use std::sync::Arc;
 use mmorpg_core::{
     CanonicalPlayerCombat, CanonicalPlayerSnapshot, INTEREST_RADIUS_UNITS,
     MAX_CONTENT_COORDINATE_UNITS, ZoneCommand, ZoneDefinition, ZoneId, ZoneSimulation,
-    greyhaven_vale_definition,
 };
+use mmorpg_greyhaven::greyhaven_vale_definition;
 use mmorpg_protocol::encode_snapshot;
 use visibility_oracle::exhaustive_projection;
 

@@ -2,7 +2,7 @@
 //! collider. Presentation only; it comes straight from the depths' colliders so what is drawn
 //! is what collides.
 
-use mmorpg_core::redbrand_depths;
+use mmorpg_greyhaven::redbrand_depths;
 
 use crate::{Prop, PropKind, Scenery};
 

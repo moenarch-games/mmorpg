@@ -8,9 +8,10 @@ use mmorpg_client::{
 };
 use mmorpg_core::{
     EntityFlags, EntityKind, EntitySnapshot, MAX_VISIBLE_ENTITIES, PLAYER_HALF_EXTENTS_UNITS,
-    TICK_HZ, TargetDetail, ViewerState, ZoneId, ZoneSnapshot, greyhaven_vale,
+    TICK_HZ, TargetDetail, ViewerState, ZoneId, ZoneSnapshot,
 };
 use mmorpg_game_server::{ZoneGameServerAdapter, zone_match_id};
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_protocol::{
     DATAGRAM_SAFETY_MARGIN_BYTES, ENTITY_RECORD_BYTES, MAX_PLAYER_PROJECTION_BYTES,
     MAX_WIRE_ENTITIES, MEASURED_MIN_DATAGRAM_BYTES, PLAYER_SNAPSHOT_FIXED_BYTES,
@@ -772,7 +773,8 @@ async fn door_reaches(
 /// door state change.
 #[tokio::test]
 async fn the_inn_journey_crosses_real_transport_and_both_players_see_the_door() {
-    use mmorpg_core::{NpcId, ZoneCommand, greyhaven_vale::inn};
+    use mmorpg_core::{NpcId, ZoneCommand};
+    use mmorpg_greyhaven::greyhaven_vale::inn;
     let zone_id = ZoneId::new(1);
     let local = LocalHost::start(
         mmorpg_game_server::build_zone_host([zone_id], 120).unwrap(),

@@ -9,11 +9,11 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::{self, powder_watch};
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureAi, CreatureId, CreatureLife, EXPLOSION_RADIUS_UNITS, EntityRef,
     ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, powder_watch};
 use support::{arena, classes};
 
 const PLAYER: u32 = 1;

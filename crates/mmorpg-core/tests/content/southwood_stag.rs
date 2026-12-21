@@ -7,13 +7,13 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, area_at, design, roads, stag, units, wilds};
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     CreatureAi, CreatureAttack, CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn,
     EntityRef, STAG_ALERT_TICKS, STAG_CHARGE_TICKS, STAG_CHARGE_UNITS, STAG_RECOVER_TICKS,
     ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, design, roads, stag, units, wilds};
 use support::arena::{self, NORTHWARD};
 
 const STAG: CreatureId = CreatureId::new(3_180);
@@ -179,7 +179,7 @@ fn southwood_stags_graze_the_western_meadow_off_the_roads() {
     assert_eq!(template.behaviour, CreatureBehaviour::Neutral);
     assert!(template.family.territorial() && !template.is_large());
     assert!(
-        mmorpg_core::loot_table(template.id).is_some(),
+        mmorpg_greyhaven::loot_table(template.id).is_some(),
         "it drops loot"
     );
 }

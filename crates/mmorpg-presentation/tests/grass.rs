@@ -1,7 +1,7 @@
 //! The grass field's tiles (#1760): thick on Barrowdown's green, never inside a house, on a lane
 //! or in water, rooted on the drawn ground; the Outpost's composed ground grows where its cards
 //! stood and nowhere else.
-use mmorpg_core::greyhaven_vale::settlements::{self, Building};
+use mmorpg_greyhaven::greyhaven_vale::settlements::{self, Building};
 use mmorpg_presentation::{
     StaticScene,
     grass::{FIELD_STEP, FieldTile, GRASS_CARDS, Grass},

@@ -5,12 +5,13 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::units::templates::{GARRICK_REDBRAND, REDBRAND_BANDIT};
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureBehaviour, CreatureId, CreatureLife, CreatureTemplate,
     EntityRef, EquipmentSlot, Inventory, ItemId, ItemQuality, ItemStack, LootClaim, LootOutcome,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, item_find, loot_table,
+    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, item_find,
 };
+use mmorpg_greyhaven::greyhaven_vale::units::templates::{GARRICK_REDBRAND, REDBRAND_BANDIT};
+use mmorpg_greyhaven::loot_table;
 use support::arena::{self, GRAVEYARD, WOLF};
 
 const SOUTH: u16 = 32_768;

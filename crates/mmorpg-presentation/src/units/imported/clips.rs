@@ -1935,7 +1935,8 @@ impl Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{CreatureAttack, CreatureId, NpcId, greyhaven_vale};
+    use mmorpg_core::{CreatureAttack, CreatureId, NpcId};
+    use mmorpg_greyhaven::greyhaven_vale;
     use strum::VariantArray;
 
     use crate::units::swim::Attitude;

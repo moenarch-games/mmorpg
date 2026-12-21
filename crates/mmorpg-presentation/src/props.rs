@@ -701,7 +701,7 @@ pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
     if !s.greyhaven() {
         return;
     }
-    use mmorpg_core::greyhaven_vale::{SPAWN_PLAZA, VALE_BOUNDS};
+    use mmorpg_greyhaven::greyhaven_vale::{SPAWN_PLAZA, VALE_BOUNDS};
 
     let blade = blade();
     let bank_grass = brook_turf();
@@ -757,7 +757,7 @@ pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
             .iter()
             .filter(|mesh| {
                 // The mill and the world dressing's rocks (#683) stand on the bank.
-                mmorpg_core::greyhaven_vale::fort::BROOK_MILL.contains(&mesh.id)
+                mmorpg_greyhaven::greyhaven_vale::fort::BROOK_MILL.contains(&mesh.id)
                     || crate::world_dressing::stand_in(s, mesh.id).is_some()
                     || crate::world_dressing::own_collider(s, mesh.id)
             })
@@ -779,7 +779,7 @@ pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
             }),
     );
 
-    let bank_channels: Vec<_> = mmorpg_core::greyhaven_vale::brook::waters()
+    let bank_channels: Vec<_> = mmorpg_greyhaven::greyhaven_vale::brook::waters()
         .into_iter()
         .filter_map(|water| water.channel)
         .map(|mut channel| {
@@ -808,14 +808,14 @@ pub(crate) fn ground_cover(b: &mut Batcher, s: &Scenery, g: &TerrainGrid) {
     );
     for ([x, z], seed) in roots {
         if !VALE_BOUNDS.contains(x, z)
-            || mmorpg_core::greyhaven_vale::beyond_core(x, z) > 0
+            || mmorpg_greyhaven::greyhaven_vale::beyond_core(x, z) > 0
             || (SPAWN_PLAZA.contains(x, z) && !in_brook_cover(x, z))
             || s.road_distance([x, z]) < if in_brook_cover(x, z) { 35 } else { 240 }
             || s.water_distance_within([x, z], 230) < if in_brook_cover(x, z) { 100 } else { 230 }
             || if in_brook_cover(x, z) {
                 bank_channels.iter().any(|channel| channel.contains(x, z))
             } else {
-                mmorpg_core::greyhaven_vale::brook::wet_ground(x, z)
+                mmorpg_greyhaven::greyhaven_vale::brook::wet_ground(x, z)
             }
             || s.farmland().iter().any(|field| field.distance([x, z]) == 0)
             || s.terrain_holes
@@ -1013,9 +1013,9 @@ fn cave_roof(p: &Prop, index: usize, scenery: &Scenery) -> Animated {
         // The Sunken Shrine's cave cover lies in Stillwater's bed and under its shore (#1343):
         // its top takes the bed's colour under the water and the meadow's grass ashore, so it
         // reads as the ground it closes, not as a slab laid on it.
-        let lake = mmorpg_core::greyhaven_vale::ids::SHRINE_CAVE_ROOF
+        let lake = mmorpg_greyhaven::greyhaven_vale::ids::SHRINE_CAVE_ROOF
             .contains(&mesh.id)
-            .then(mmorpg_core::greyhaven_vale::stillwater_lake);
+            .then(mmorpg_greyhaven::greyhaven_vale::stillwater_lake);
         // The top faces that show the ground they stand for, by its layer: turf ashore, the
         // bed's sand, gravel and silt under the water.
         let mut tops: std::collections::BTreeMap<crate::ground::Layer, Geometry> =
@@ -1266,9 +1266,9 @@ pub(crate) fn build(
         // The shrine (#431) is asset-tooling's kit, an ordinary placed kit (`crate::world_dressing`).
         // Elden's house (#158) is its walk-in bundle too.
         if matches!(p.kind, PropKind::Inn | PropKind::ShrineKit)
-            || p.collider == Some(mmorpg_core::greyhaven_vale::ids::MARSHAL_HOUSE)
+            || p.collider == Some(mmorpg_greyhaven::greyhaven_vale::ids::MARSHAL_HOUSE)
             || p.collider
-                .is_some_and(|id| mmorpg_core::greyhaven_vale::ids::PALISADE.contains(&id))
+                .is_some_and(|id| mmorpg_greyhaven::greyhaven_vale::ids::PALISADE.contains(&id))
         {
             continue;
         }
@@ -1915,7 +1915,7 @@ pub(crate) fn build(
             .collider
             .and_then(|id| crate::world_dressing::stand_in(s, id));
         if let Some(id) = p.collider.filter(|&id| {
-            mmorpg_core::greyhaven_vale::fort::dresses(id) || stand_in == Some(Kit::Outpost)
+            mmorpg_greyhaven::greyhaven_vale::fort::dresses(id) || stand_in == Some(Kit::Outpost)
         }) {
             animations.push(animated(
                 m,
@@ -2003,7 +2003,7 @@ pub(crate) fn build(
         if entry != "settlement.props.well-windlass" {
             continue;
         }
-        let (_, [r, h, _]) = mmorpg_core::greyhaven_vale::village_props::curb();
+        let (_, [r, h, _]) = mmorpg_greyhaven::greyhaven_vale::village_props::curb();
         let (r, h) = (metres(r), metres(h) * 2.);
         let mut m = Model::new(Cull::Always);
         m.put(
@@ -2075,14 +2075,13 @@ mod ground_cover_tests {
             .filter(|draw| draw.id.contains("greyhaven-brook-turf"))
             .collect();
         assert!(!turf.is_empty());
-        assert!(
-            turf.iter()
-                .any(|draw| mmorpg_core::greyhaven_vale::SPAWN_PLAZA.contains(
-                    (draw.model[12] * 100.) as i32,
-                    (draw.model[14] * 100.) as i32
-                ))
-        );
-        let water = mmorpg_core::greyhaven_vale::brook::channel();
+        assert!(turf.iter().any(
+            |draw| mmorpg_greyhaven::greyhaven_vale::SPAWN_PLAZA.contains(
+                (draw.model[12] * 100.) as i32,
+                (draw.model[14] * 100.) as i32
+            )
+        ));
+        let water = mmorpg_greyhaven::greyhaven_vale::brook::channel();
         for draw in turf {
             let m = draw.model.map(f64::from);
             for p in draw

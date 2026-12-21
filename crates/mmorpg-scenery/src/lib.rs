@@ -48,8 +48,8 @@ use strum::{IntoEnumIterator, VariantArray};
 
 pub use geometry::Rect;
 use geometry::{Ellipse, Rng, polyline_distance, splitmix64, value_noise};
-use mmorpg_core::greyhaven_vale::{self, PLAYABLE_BOUNDS, SPAWN_PLAZA, dressing, ids};
 use mmorpg_core::{AreaId, StaticCollider, XzBounds, trig};
+use mmorpg_greyhaven::greyhaven_vale::{self, PLAYABLE_BOUNDS, SPAWN_PLAZA, dressing, ids};
 pub use outpost_grass::outpost_grass_placements;
 pub use redbrand_depths::redbrand_depths_scenery;
 pub use sandbox::sandbox_scenery;
@@ -156,7 +156,7 @@ pub enum PropKind {
     /// A ladder (#490): two rails and rungs up its collider, against a tower.
     Ladder,
     /// A climbable rope (#621): a column from the face it hangs down out to the rope's axis
-    /// (`mmorpg_core::greyhaven_vale::Rope`).
+    /// (`mmorpg_greyhaven::greyhaven_vale::Rope`).
     Rope,
     /// Graybox level geometry (#552), each fitted exactly to its collider box with a lighter
     /// walkable top: a wall, parapet or solid column;
@@ -870,15 +870,17 @@ pub fn base_scenery() -> Scenery {
     scenery
 }
 
-/// The scenery of the content a host runs as `zone` (`mmorpg_core::content_for_zone`): a
+/// The scenery of the content a host runs as `zone` (`mmorpg_greyhaven::content_for_zone`): a
 /// Seam Test zone's (#145) or the Redbrand Depths' (#404) by its ID, Greyhaven Vale's otherwise.
 #[must_use]
 pub fn scenery_for_zone(zone: mmorpg_core::ZoneId) -> Scenery {
     match zone {
-        mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE => {
+        mmorpg_greyhaven::seam_test::WEST_ZONE | mmorpg_greyhaven::seam_test::EAST_ZONE => {
             seam_test_scenery(zone)
         }
-        zone if mmorpg_core::redbrand_depths::is_depths_zone(zone) => redbrand_depths_scenery(),
+        zone if mmorpg_greyhaven::redbrand_depths::is_depths_zone(zone) => {
+            redbrand_depths_scenery()
+        }
         mmorpg_core::sandbox::ZONE_ID => sandbox_scenery(),
         _ => greyhaven_vale_scenery(),
     }
@@ -897,8 +899,8 @@ impl SceneryBuild {
     pub fn advance(&mut self, zone: mmorpg_core::ZoneId) -> Option<Scenery> {
         if matches!(
             zone,
-            mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE
-        ) || mmorpg_core::redbrand_depths::is_depths_zone(zone)
+            mmorpg_greyhaven::seam_test::WEST_ZONE | mmorpg_greyhaven::seam_test::EAST_ZONE
+        ) || mmorpg_greyhaven::redbrand_depths::is_depths_zone(zone)
             || zone == mmorpg_core::sandbox::ZONE_ID
         {
             return Some(scenery_for_zone(zone));
@@ -924,15 +926,17 @@ impl SceneryBuild {
 
 /// The colliders of the content a host runs as `zone` as scenery places its structures: Greyhaven's
 /// that collide as they are drawn (#683) stand at their placements
-/// (`mmorpg_core::greyhaven_vale::placements`).
+/// (`mmorpg_greyhaven::greyhaven_vale::placements`).
 #[must_use]
 pub fn placements_for_zone(
     zone: mmorpg_core::ZoneId,
     colliders: &[StaticCollider],
 ) -> Vec<StaticCollider> {
     match zone {
-        mmorpg_core::seam_test::WEST_ZONE | mmorpg_core::seam_test::EAST_ZONE => colliders.to_vec(),
-        zone if mmorpg_core::redbrand_depths::is_depths_zone(zone) => colliders.to_vec(),
+        mmorpg_greyhaven::seam_test::WEST_ZONE | mmorpg_greyhaven::seam_test::EAST_ZONE => {
+            colliders.to_vec()
+        }
+        zone if mmorpg_greyhaven::redbrand_depths::is_depths_zone(zone) => colliders.to_vec(),
         mmorpg_core::sandbox::ZONE_ID => colliders.to_vec(),
         _ => greyhaven_vale::placements(colliders),
     }

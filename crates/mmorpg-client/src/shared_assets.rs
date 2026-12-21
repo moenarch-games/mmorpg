@@ -172,7 +172,7 @@ pub async fn load_for_session(
     if let Some(client) = session.content_client().await {
         Some(tokio::spawn(receive(
             client,
-            mmorpg_core::content_for_zone(mmorpg_core::ZoneId::new(1)).revision(),
+            mmorpg_greyhaven::content_for_zone(mmorpg_core::ZoneId::new(1)).revision(),
         )))
     } else if session.is_peer_session() {
         Some(tokio::spawn(async {
@@ -180,7 +180,8 @@ pub async fn load_for_session(
         }))
     } else if session.zone_id() == mmorpg_core::ZoneId::new(1) {
         Some(tokio::task::spawn_blocking(|| {
-            let revision = mmorpg_core::content_for_zone(mmorpg_core::ZoneId::new(1)).revision();
+            let revision =
+                mmorpg_greyhaven::content_for_zone(mmorpg_core::ZoneId::new(1)).revision();
             let catalogue = mmorpg_game_server::shared_assets::Catalogue::open(
                 &mmorpg_game_server::shared_assets::installed_directory()?,
                 revision,

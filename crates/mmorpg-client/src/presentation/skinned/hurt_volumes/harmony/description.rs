@@ -34,7 +34,7 @@ const SOURCES: [&str; 4] = [
 
 /// Every beast template: its plan, name and box height (cm).
 fn templates() -> Vec<(BodyPlan, String, i32)> {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     content
         .creature_templates()
         .iter()
@@ -77,7 +77,7 @@ fn inputs() -> String {
     add(format!("{:?}", templates()).as_bytes());
     // The collision boxes the agreement measures (#1692 slice 6): every template's, the wolf
     // form's trim and the companion's box.
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let boxes: Vec<[i32; 3]> = content
         .creature_templates()
         .iter()

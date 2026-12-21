@@ -2,15 +2,15 @@
 //! corridors, walkable woods, disjoint named areas and blocking structures.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{
-    self, PLAYABLE_BOUNDS, ROAD_CLEARANCE_UNITS, SPAWN_GRID, SPAWN_PLAZA, area_at, areas,
-    clear_of_roads, ids, roads,
-};
 use mmorpg_core::{
     Area, AreaId, MAX_CONTENT_COORDINATE_UNITS, MAX_PLAYERS_PER_ZONE, MAX_STATIC_COLLIDERS,
     PLAYER_HALF_EXTENTS_UNITS, StaticCollider, ZoneCommand, ZoneId, ZoneSimulation,
-    greyhaven_vale_definition,
 };
+use mmorpg_greyhaven::greyhaven_vale::{
+    self, PLAYABLE_BOUNDS, ROAD_CLEARANCE_UNITS, SPAWN_GRID, SPAWN_PLAZA, area_at, areas,
+    clear_of_roads, ids, roads,
+};
+use mmorpg_greyhaven::greyhaven_vale_definition;
 
 /// Map north is −Z (the Redbrand cliffs); yaw 0 faces +Z.
 const FACE_NORTH: u16 = 32_768;

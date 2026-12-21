@@ -11,9 +11,10 @@ use std::sync::Arc;
 
 use mmorpg_core::apprenticeship::{SOLDIERS_DISCIPLINE, SPARRING_PARTNER, YARD_MASTER};
 use mmorpg_core::{
-    CanonicalZoneSnapshot, CreatureAi, EntityRef, GREYHAVEN_ZONE, NpcId, ThreatEntry, ZoneCommand,
-    ZoneContent, ZoneSimulation, greyhaven_vale,
+    CanonicalZoneSnapshot, CreatureAi, EntityRef, NpcId, ThreatEntry, ZoneCommand, ZoneContent,
+    ZoneSimulation,
 };
+use mmorpg_greyhaven::{GREYHAVEN_ZONE, greyhaven_vale};
 
 /// Warm ticks before the measurement.
 pub const WARM_UP_TICKS: usize = 4;

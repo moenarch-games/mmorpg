@@ -13,11 +13,11 @@ use crate::support::{arena, classes};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, crayfish, fenford, quests, wilds};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureId, CreatureLife, EntityRef, ErrorCode, EvidenceId,
     ItemId, LoadSpotId, NpcId, QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, crayfish, fenford, quests, wilds};
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
 const WARDEN: u8 = 0;
@@ -364,7 +364,7 @@ fn the_crossings_stand_where_their_stories_put_them() {
             .any(|x| water_depth(&zone, [x, nell[1]]) > mmorpg_core::water::SWIM_DEPTH_UNITS)
     );
     assert_eq!(
-        mmorpg_core::item_value(quests::CRAYFISH_LURE).map(|value| value.category),
+        mmorpg_greyhaven::item_value(quests::CRAYFISH_LURE).map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
 }

@@ -469,7 +469,8 @@ mod tests {
     use crate::ZoneGameServerAdapter;
     use game_server::MatchRuntime;
     use mmorpg_control_plane::{HostId, ZoneLease};
-    use mmorpg_core::{ZoneId, greyhaven_vale};
+    use mmorpg_core::ZoneId;
+    use mmorpg_greyhaven::greyhaven_vale;
 
     #[tokio::test]
     async fn rustfs_checkpoint_round_trip_is_immutable_bounded_and_context_checked() {

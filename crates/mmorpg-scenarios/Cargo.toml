@@ -15,6 +15,7 @@ path = "src/main.rs"
 strum.workspace = true
 game-server.workspace = true
 mmorpg-core.workspace = true
+mmorpg-greyhaven.workspace = true
 mmorpg-protocol.workspace = true
 mmorpg-game-server.workspace = true
 mmorpg-control-plane.workspace = true

@@ -17,7 +17,7 @@ use mmorpg_control_plane::{
 };
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterTransfer, ClassChoice, PlayerClass, Sex, TransferId,
-    ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
+    ZoneCommand, ZoneId, ZoneSimulation,
 };
 use mmorpg_game_server::handoff::{
     HandoffError, InboundOutcome, OutboundOutcome, OutboundRequest, Resolution, accept_inbound,
@@ -27,6 +27,7 @@ use mmorpg_game_server::handoff::{
 use mmorpg_game_server::transfer_link::{
     LinkError, TransferLink, TransferLinkHandler, serve_transfer_link,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use tokio::net::TcpListener;
 
 const WEST: ZoneId = ZoneId::new(1);

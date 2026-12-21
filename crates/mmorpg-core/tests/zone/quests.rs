@@ -10,8 +10,9 @@ use mmorpg_core::{
     Area, AreaId, CreatureBehaviour, CreatureFamily, CreatureId, CreatureLife, CreatureTemplate,
     CreatureTemplateId, EntityRef, ErrorCode, ItemId, ItemStack, MAX_QUEST_LOG, Npc, NpcId,
     NpcMarker, NpcRole, Quest, QuestEntry, QuestId, QuestMarker, QuestObjective, QuestRewards,
-    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale,
+    ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use support::arena;
 
 const BOAR: CreatureTemplateId = CreatureTemplateId::new(2);

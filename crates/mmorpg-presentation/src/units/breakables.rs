@@ -104,7 +104,7 @@ pub fn training_target(
     template: &mmorpg_core::CreatureTemplate,
 ) -> Vec<Draw> {
     let h = metres(template.half_extents[1]) * 2.;
-    let armored = template.id == mmorpg_core::greyhaven_vale::units::templates::ARMORED_DUMMY;
+    let armored = template.id == mmorpg_greyhaven::greyhaven_vale::units::templates::ARMORED_DUMMY;
     let mut draws = Vec::new();
     if armored {
         let steel = 0x7d8b99;

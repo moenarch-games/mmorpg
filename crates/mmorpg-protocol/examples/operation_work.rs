@@ -371,8 +371,8 @@ fn tick_maintenance(population: usize, moved: usize) -> Result<String> {
 /// Indexed area lookups (#1063) on a `side` × `side` grid over Greyhaven's playable bounds:
 /// the most polygon edges one lookup tests stays fixed however densely the zone is sampled.
 fn area_lookup(side: usize) -> Result<String> {
-    let bounds = mmorpg_core::greyhaven_vale::PLAYABLE_BOUNDS;
-    let areas = mmorpg_core::greyhaven_vale::areas();
+    let bounds = mmorpg_greyhaven::greyhaven_vale::PLAYABLE_BOUNDS;
+    let areas = mmorpg_greyhaven::greyhaven_vale::areas();
     let steps = i32::try_from(side)?;
     let mut largest = 0;
     for row in 0..steps {

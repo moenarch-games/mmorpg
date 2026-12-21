@@ -2,8 +2,8 @@
 //! heart's authored rim without a seam, which the zone's physics walks units on.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, SPAWN_PLAZA, design, terrain};
 use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, SPAWN_PLAZA, design, terrain};
 
 fn ground_at(x: i32, z: i32) -> i32 {
     greyhaven_vale::content().definition().ground_at(x, z)

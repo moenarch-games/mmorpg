@@ -10,9 +10,8 @@ use std::time::Duration;
 
 use mmorpg_characters::postgres::migrate;
 use mmorpg_characters::{CharacterStore, LeaseHolder, PostgresEntries, StoreError};
-use mmorpg_core::{
-    CharacterId, ClassChoice, PlayerClass, Sex, ZoneId, ZoneSimulation, greyhaven_vale,
-};
+use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 

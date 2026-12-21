@@ -1,8 +1,9 @@
 //! Everything in Greyhaven that looks solid collides (#577): every placed prop of a solid kind
 //! inside the walls is drawn from a collider of the hosted content, and the market square's
 //! kit props each have their collision proxies. Foliage alone stays walk-through.
-use mmorpg_core::greyhaven_vale::{self, ids};
-use mmorpg_core::{StaticCollider, greyhaven_vale_definition};
+use mmorpg_core::StaticCollider;
+use mmorpg_greyhaven::greyhaven_vale::{self, ids};
+use mmorpg_greyhaven::greyhaven_vale_definition;
 use mmorpg_scenery::{PropKind, Rect, greyhaven_vale_scenery};
 
 /// Whether a kind looks solid. Every kind decides here, so a new prop kind cannot ship

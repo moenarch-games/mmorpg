@@ -77,7 +77,7 @@ pub fn committed_area(entries: &CharacterEntries, character: &str) -> Result<Opt
         .map_err(|error| JsError::new(&error.to_string()))?;
     Ok(committed.and_then(|committed| {
         let [x, _, z] = committed.record.location.position;
-        mmorpg_core::greyhaven_vale::area_at(x, z).map(|area| area.id().get())
+        mmorpg_greyhaven::greyhaven_vale::area_at(x, z).map(|area| area.id().get())
     }))
 }
 

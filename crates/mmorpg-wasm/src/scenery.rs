@@ -42,8 +42,8 @@ use strum::VariantArray;
 
 use mmorpg_core::{
     PLAYER_HALF_EXTENTS_UNITS, StaticCollider, UNITS_PER_METRE, ZoneAreas, ZoneContent, ZoneId,
-    content_for_zone, seam_test,
 };
+use mmorpg_greyhaven::{content_for_zone, seam_test};
 use mmorpg_presentation::minimap::{MapBounds, MinimapLayers};
 use mmorpg_scenery::{PropKind, Scenery, SceneryBuild, TerrainGrid, scenery_for_zone};
 use serde::Serialize;
@@ -99,7 +99,7 @@ fn content_slot(zone: ZoneId) -> usize {
     match zone {
         seam_test::WEST_ZONE => 1,
         seam_test::EAST_ZONE => 2,
-        depths if mmorpg_core::redbrand_depths::is_depths_zone(depths) => 3,
+        depths if mmorpg_greyhaven::redbrand_depths::is_depths_zone(depths) => 3,
         mmorpg_core::sandbox::ZONE_ID => 4,
         _ => 0,
     }
@@ -250,13 +250,13 @@ pub struct AreaExport {
 /// round, which the Outpost's shelter and the region art follow, not its traced outline
 /// (#1063); elsewhere its bounding box.
 fn area_exports(areas: &ZoneAreas) -> Vec<AreaExport> {
-    let greyhaven = areas == mmorpg_core::greyhaven_vale::areas();
+    let greyhaven = areas == mmorpg_greyhaven::greyhaven_vale::areas();
     areas
         .areas()
         .iter()
         .map(|area| {
             let footprint = greyhaven
-                .then(|| mmorpg_core::greyhaven_vale::footprint(area.id()))
+                .then(|| mmorpg_greyhaven::greyhaven_vale::footprint(area.id()))
                 .flatten();
             let (min_xz, max_xz) = footprint.map_or((area.min_xz(), area.max_xz()), |bounds| {
                 (bounds.min, bounds.max.map(|value| value - 1))
@@ -613,7 +613,8 @@ pub(crate) fn hex([red, green, blue]: [u8; 3]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{MAX_PLAYERS_PER_ZONE, greyhaven_vale, greyhaven_vale::SPAWN_GRID};
+    use mmorpg_core::MAX_PLAYERS_PER_ZONE;
+    use mmorpg_greyhaven::{greyhaven_vale, greyhaven_vale::SPAWN_GRID};
     use mmorpg_scenery::{FAR_TERRAIN_BOUNDS, TERRAIN_BOUNDS, visual_kind};
     use serde_json::Value;
 

@@ -8,11 +8,12 @@
 use std::{path::PathBuf, sync::Arc};
 
 use game_server::{MatchRuntime, RecoveryImage, ReplayRecord};
-use mmorpg_core::{CreatureId, CreatureLife, ZoneSimulation, content_for_zone};
+use mmorpg_core::{CreatureId, CreatureLife, ZoneSimulation};
 use mmorpg_game_server::{
     ZoneGameServerAdapter,
     world_upgrade::{CheckpointIdentity, convert_boundary},
 };
+use mmorpg_greyhaven::content_for_zone;
 
 /// Stopped-world fixtures for previous content and layout boundaries, newest first.
 const FIXTURES: [&str; 10] = [
@@ -125,7 +126,7 @@ fn an_earlier_releases_stopped_world_upgrades_to_this_release() {
 fn upgrades(name: &str) {
     let (reference, image) = saved_world_of(name);
     let identity = identity(&reference);
-    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    let content = content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE);
     assert!(mmorpg_protocol::reads_canonical_layout(
         identity.protocol_id
     ));
@@ -133,8 +134,11 @@ fn upgrades(name: &str) {
         assert_ne!(identity.content_revision, content.revision());
         let (_, previous) = saved_world_of(name);
         let refused = MatchRuntime::restore_from_recovery(
-            ZoneGameServerAdapter::with_content(mmorpg_core::GREYHAVEN_ZONE, Arc::clone(&content))
-                .unwrap(),
+            ZoneGameServerAdapter::with_content(
+                mmorpg_greyhaven::GREYHAVEN_ZONE,
+                Arc::clone(&content),
+            )
+            .unwrap(),
             previous,
         )
         .err()
@@ -155,7 +159,7 @@ fn upgrades(name: &str) {
         "player IDs continue"
     );
     let mut runtime = MatchRuntime::restore_from_recovery(
-        ZoneGameServerAdapter::with_content(mmorpg_core::GREYHAVEN_ZONE, Arc::clone(&content))
+        ZoneGameServerAdapter::with_content(mmorpg_greyhaven::GREYHAVEN_ZONE, Arc::clone(&content))
             .unwrap(),
         converted,
     )
@@ -206,7 +210,7 @@ fn a_changed_content_carries_the_worlds_durable_facts() {
         previous.content_revision,
         identity(&reference).content_revision
     );
-    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    let content = content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE);
     let (zone, report) = ZoneSimulation::carried_from(&previous, Arc::clone(&content)).unwrap();
     let world = zone.snapshot().unwrap();
     assert_eq!(
@@ -263,7 +267,7 @@ fn a_shortened_vein_cooldown_still_carries() {
     let (_, image) = saved_world();
     let mut previous =
         mmorpg_protocol::decode_upgradable_canonical_snapshot(&baseline(&image)).unwrap();
-    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    let content = content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE);
     let respawn = u64::from(content.gather_nodes()[0].respawn_ticks);
     // Saved under a release whose first vein regrew three times slower.
     previous.gathering.veins[0] = previous.tick + 3 * respawn;
@@ -292,7 +296,7 @@ fn an_unknown_or_inconsistent_save_fails_closed_with_a_diagnosis() {
         "names the protocols it upgrades from: {error}"
     );
 
-    let content = content_for_zone(mmorpg_core::GREYHAVEN_ZONE);
+    let content = content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE);
     let wrong = CheckpointIdentity {
         tick: identity(&reference).tick + 1,
         ..identity(&reference)

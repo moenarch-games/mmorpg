@@ -2,9 +2,9 @@
 //! every collider, idling without getting stuck, and inside the protocol's entity packet budget.
 use std::collections::BTreeMap;
 
-use mmorpg_core::greyhaven_vale::{self, highland_bandits, highlands, ids};
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{CreatureSpawn, INTEREST_RADIUS_UNITS, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, highland_bandits, highlands, ids};
 
 /// `MAX_WIRE_ENTITIES` in `mmorpg-protocol`: the entity records one projection can carry.
 const WIRE_ENTITIES: usize = 32;

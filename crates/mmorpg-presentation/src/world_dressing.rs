@@ -173,7 +173,7 @@ fn greyhaven_sources(nature: &str) -> Vec<&str> {
         .chain(AFTER_NATURE)
         .collect();
     // The terrain refinements' added dressing (#1598): the adopted ones' and a candidate's.
-    for source in mmorpg_core::greyhaven_vale::world_changes::dressing_sources() {
+    for source in mmorpg_greyhaven::greyhaven_vale::world_changes::dressing_sources() {
         sources.push(source);
     }
     sources
@@ -183,7 +183,7 @@ fn greyhaven_sources(nature: &str) -> Vec<&str> {
 /// candidate's: the ones they take away go, and the ones over a collider they move (their
 /// `collider` or `fallbackCollider`) or that they name move with it.
 fn refinement_changes(mut placements: Vec<Placed>) -> Vec<Placed> {
-    use mmorpg_core::greyhaven_vale::world_changes;
+    use mmorpg_greyhaven::greyhaven_vale::world_changes;
     let removed: BTreeSet<&str> = world_changes::removed_dressing().collect();
     placements.retain(|placed| !removed.contains(placed.id.as_str()));
     for placed in &mut placements {
@@ -715,7 +715,7 @@ pub fn vein_slots(s: &Scenery) -> Vec<[usize; 2]> {
             .position(|p| p.asset == entry && [p.position[0], p.position[2]] == at)
             .expect("every ore vein has its full and spent placements")
     };
-    mmorpg_core::greyhaven_vale::ore::VEINS
+    mmorpg_greyhaven::greyhaven_vale::ore::VEINS
         .iter()
         .map(|&at| {
             [
@@ -788,7 +788,7 @@ mod tests {
         use crate::{nature, river, terrain_patch::MEADOW_ENTRIES};
         for s in [
             mmorpg_scenery::greyhaven_vale_scenery(),
-            mmorpg_scenery::scenery_for_zone(mmorpg_core::seam_test::WEST_ZONE),
+            mmorpg_scenery::scenery_for_zone(mmorpg_greyhaven::seam_test::WEST_ZONE),
         ] {
             // The former per-kit derivation.
             let mut all = nature::placements(&s);
@@ -822,7 +822,7 @@ mod tests {
     #[test]
     fn greyhaven_dressing_stands_over_its_generated_collision() {
         let s = mmorpg_scenery::greyhaven_vale_scenery();
-        let definition = mmorpg_core::greyhaven_vale::greyhaven_vale_definition();
+        let definition = mmorpg_greyhaven::greyhaven_vale::greyhaven_vale_definition();
         let placed = placed(&s);
         assert!(!placed.is_empty());
         let mut seen = BTreeSet::new();
@@ -833,7 +833,7 @@ mod tests {
                 continue;
             }
             // Placed over a structure's box (#683), its collision is no drawn surface.
-            let drawn_over = mmorpg_core::greyhaven_vale::drawn_over(id);
+            let drawn_over = mmorpg_greyhaven::greyhaven_vale::drawn_over(id);
             let mesh = s
                 .collision_surfaces
                 .iter()
@@ -895,7 +895,7 @@ mod tests {
                 kit.name
             );
             // A kit only a terrain candidate places (#1598) has placements in a candidate build.
-            let candidate_build = mmorpg_core::greyhaven_vale::candidate::embedded();
+            let candidate_build = mmorpg_greyhaven::greyhaven_vale::candidate::embedded();
             assert!(
                 (kit.candidate && !candidate_build) || !kit.placements(&s, &mixed).is_empty(),
                 "{} is placed",

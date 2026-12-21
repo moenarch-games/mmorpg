@@ -11,11 +11,11 @@ use crate::support;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, hamlet_stories as hamlet, quests};
 use mmorpg_core::{
     CharacterId, CharacterLocation, ErrorCode, EvidenceId, ItemId, LoadKind, LoadSpotId, NpcId,
     PieceId, QuestId, QuestLog, SEAL_OPEN_TICKS, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, hamlet_stories as hamlet, quests};
 use support::classes;
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
@@ -542,7 +542,7 @@ fn bertils_locket_is_found_from_his_directions_alone_and_is_worth_nothing_to_a_v
     assert_eq!(refusal(&events), Some(ErrorCode::InvalidQuest));
     assert_eq!(world.carries(1, LOCKET), 1);
     assert_eq!(
-        mmorpg_core::item_value(LOCKET).map(|value| value.category),
+        mmorpg_greyhaven::item_value(LOCKET).map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
 

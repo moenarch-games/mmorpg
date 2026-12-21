@@ -9,7 +9,6 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids::BOG_SPIT;
-use mmorpg_core::greyhaven_vale::{self, area_at, marsh, toad, units};
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     CreatureAttack, CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn, EntityRef,
@@ -17,6 +16,7 @@ use mmorpg_core::{
     ZoneAreas, ZoneContent, ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation, ability_by_id,
     contact_ticks,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, marsh, toad, units};
 use support::arena::{self, NORTHWARD};
 
 const TOAD: CreatureId = CreatureId::new(3_240);
@@ -137,7 +137,7 @@ fn bog_toads_squat_on_the_heron_pools_dry_rim() {
         Some(BOG_SPIT)
     );
     assert!(
-        mmorpg_core::loot_table(template.id).is_some(),
+        mmorpg_greyhaven::loot_table(template.id).is_some(),
         "it drops loot"
     );
 }

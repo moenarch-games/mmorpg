@@ -1,8 +1,9 @@
 //! A mode schedules its hazard, while the shared zone owns health and death.
 use mmorpg_core::{
     ClassChoice, EntityRef, GuardState, PlayerClass, Sex, StrikeHeight, ZoneCommand, ZoneEvent,
-    ZoneId, ZoneSimulation, greyhaven_vale,
+    ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 #[test]
 fn host_damage_continues_exactly_and_uses_normal_death_cleanup_without_a_killer() {

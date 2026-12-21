@@ -130,7 +130,7 @@ impl NativeApplication {
     fn new() -> Self {
         use winit::platform::x11::EventLoopBuilderExtX11;
         let runtime = Arc::new(tokio::runtime::Runtime::new().unwrap());
-        let original = mmorpg_core::greyhaven_vale::content();
+        let original = mmorpg_greyhaven::greyhaven_vale::content();
         // Freeze wandering/aggro in the fixture, preserving actual names,
         // bodies, NPC identities, supported roles, quests and vendor catalog.
         let templates = original
@@ -1113,7 +1113,11 @@ fn native_pointer_application_contract() {
             let after = &app.snapshot().players[0];
             after.inventory_revision == before.inventory_revision + 1
                 && after.copper
-                    == before.copper - mmorpg_core::starter_vendor_stock().offer(0).unwrap().price
+                    == before.copper
+                        - mmorpg_greyhaven::starter_vendor_stock()
+                            .offer(0)
+                            .unwrap()
+                            .price
                 && after.inventory.count(mmorpg_core::ItemId::new(2))
                     == before.inventory.count(mmorpg_core::ItemId::new(2)) + 1
         },
@@ -1128,7 +1132,7 @@ fn native_pointer_application_contract() {
             let after = &app.snapshot().players[0];
             after.inventory_revision == before.inventory_revision + 1
                 && after.copper.checked_sub(before.copper)
-                    == mmorpg_core::starter_vendor_stock().sale_price(sold)
+                    == mmorpg_greyhaven::starter_vendor_stock().sale_price(sold)
                 && after.inventory.count(sold) + 1 == before.inventory.count(sold)
         },
     );

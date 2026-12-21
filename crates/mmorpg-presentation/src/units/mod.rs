@@ -3712,7 +3712,7 @@ fn rendered_on(scenery: &Scenery, position: [i32; 3]) -> [f32; 3] {
 /// Where `quest`'s accept line points (#619), for `Talk_Gesture_B`: the two lines that name a
 /// place to go.
 fn directing_line(quest: u32) -> Option<[i32; 2]> {
-    use mmorpg_core::greyhaven_vale::{lake, quests};
+    use mmorpg_greyhaven::greyhaven_vale::{lake, quests};
     // "Something stirs at Stillwater Lake, north-west of the outpost."
     // "The Redbrand bandits camp in the hollow under the northern cliffs."
     const HOLLOW: [i32; 2] = [0, -11_300];
@@ -3728,7 +3728,7 @@ fn directing_line(quest: u32) -> Option<[i32; 2]> {
 /// `lyingPelvis` depth (0.52 m) off the mattress centre toward the room, turned away from the
 /// bed. Only Elden has a bed (Atlas 5.1.48). A resident without one stays upright.
 fn bed_of(npc: mmorpg_core::NpcId) -> Option<[f64; 2]> {
-    use mmorpg_core::greyhaven_vale::marshal_house as house;
+    use mmorpg_greyhaven::greyhaven_vale::marshal_house as house;
     const LYING_PELVIS_DEPTH: f64 = 0.52;
     (npc == house::RESIDENT).then(|| {
         [
@@ -3751,7 +3751,7 @@ mod tests {
         };
 
         let id = ZoneId::new(1);
-        let content = mmorpg_core::content_for_zone(id);
+        let content = mmorpg_greyhaven::content_for_zone(id);
         let mut zone = ZoneSimulation::with_content(id, Arc::clone(&content)).unwrap();
         zone.create_character(
             1,
@@ -3773,7 +3773,8 @@ mod tests {
             let mut projected = snapshot.entities[0].clone();
             projected.kind = EntityKind::Creature;
             projected.id = wolf.id();
-            projected.appearance = mmorpg_core::greyhaven_vale::units::templates::TIMBER_WOLF.get();
+            projected.appearance =
+                mmorpg_greyhaven::greyhaven_vale::units::templates::TIMBER_WOLF.get();
             snapshot.entities.push(projected);
         }
         let mut presenter =
@@ -3857,7 +3858,7 @@ mod tests {
         use mmorpg_core::{MinionId, PlayerClass, Sex, ZoneId, ZoneSimulation};
 
         let id = ZoneId::new(1);
-        let content = mmorpg_core::content_for_zone(id);
+        let content = mmorpg_greyhaven::content_for_zone(id);
         let mut zone = ZoneSimulation::with_content(id, Arc::clone(&content)).unwrap();
         zone.create_character(
             1,

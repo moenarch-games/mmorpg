@@ -346,7 +346,8 @@ impl CombatTextFeed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{CreatureId, ZoneId, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{CreatureId, ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     fn snapshot() -> ZoneSnapshot {
         let content = greyhaven_vale::content();

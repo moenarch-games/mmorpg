@@ -5,11 +5,12 @@
 //! character to defenders and helpers only.
 use std::sync::Arc;
 
-use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
     AidKind, CreatureAi, EntityKind, EntityRef, ErrorCode, PlayerId, RaidOutcome, RewardKey,
-    ThreatEntry, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale,
+    ThreatEntry, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::incidents::raid as tuning;
 
 /// The open aid tasks from `first` on, of the farm's five.
 fn open_from(first: u32) -> std::collections::BTreeSet<u32> {

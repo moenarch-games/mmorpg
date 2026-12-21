@@ -1,7 +1,8 @@
 //! Already-received native interaction feedback must survive GUI snapshot coalescing.
 //! This does not promise recovery of lost network datagrams.
 use super::*;
-use mmorpg_core::{ErrorCode, NpcId, ZoneId, greyhaven_vale};
+use mmorpg_core::{ErrorCode, NpcId, ZoneId};
+use mmorpg_greyhaven::greyhaven_vale;
 #[path = "native_pointer_host.rs"]
 mod host;
 

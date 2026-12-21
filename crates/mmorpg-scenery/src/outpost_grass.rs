@@ -80,10 +80,12 @@ mod tests {
         // the 118 accepted ones remain, but for the one under the market square's stall, which
         // now collides (#577) and keeps the scatter off.
         let market = |tuft: &Prop| {
-            mmorpg_core::greyhaven_vale::base_definition()
+            mmorpg_greyhaven::greyhaven_vale::base_definition()
                 .colliders()
                 .iter()
-                .filter(|collider| mmorpg_core::greyhaven_vale::ids::MARKET.contains(&collider.id))
+                .filter(|collider| {
+                    mmorpg_greyhaven::greyhaven_vale::ids::MARKET.contains(&collider.id)
+                })
                 .any(|collider| {
                     tuft.footprint().intersects(crate::Rect::around(
                         [collider.position[0], collider.position[2]],

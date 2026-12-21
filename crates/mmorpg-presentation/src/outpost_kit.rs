@@ -91,7 +91,7 @@ pub fn cottage_roofs(scenery: &Scenery) -> Vec<(usize, u32)> {
                     .strip_prefix("outpost.kit.")
                     .is_some_and(|name| name.starts_with(part))
             });
-            (roof && mmorpg_core::greyhaven_vale::cottages::is_house(house))
+            (roof && mmorpg_greyhaven::greyhaven_vale::cottages::is_house(house))
                 .then_some((index, house))
         })
         .collect()
@@ -165,7 +165,7 @@ pub(crate) fn fallbacks(scenery: &Scenery) -> Vec<crate::Group> {
     scenery
         .collision_surfaces
         .iter()
-        .filter(|mesh| mmorpg_core::greyhaven_vale::fort::dresses(mesh.id))
+        .filter(|mesh| mmorpg_greyhaven::greyhaven_vale::fort::dresses(mesh.id))
         .map(|mesh| {
             let mut geometry = Geometry::default();
             for triangle in &mesh.triangles {

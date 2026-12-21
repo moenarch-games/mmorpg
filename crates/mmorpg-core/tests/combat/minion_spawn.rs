@@ -8,12 +8,12 @@ use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
 use mmorpg_core::golden::t30;
-use mmorpg_core::greyhaven_vale;
 use mmorpg_core::{
     CanonicalMinion, EntityRef, ErrorCode, MAX_MINIONS_PER_SUMMONER, MinionId,
     RAISE_HEIGHT_BAND_UNITS, SpawnGrid, StaticCollider, ZoneCommand, ZoneContent, ZoneDefinition,
     ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use support::{arena, classes};
 
 /// Yaw 0 faces +Z: "behind" the summoner is -Z.

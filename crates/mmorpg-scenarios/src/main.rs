@@ -16,7 +16,7 @@ const USAGE: &str = "usage: mmorpg-scenario <bots|control-plane> [--json] <scena
 
 fn main() -> ExitCode {
     // Every scenario runs Greyhaven's rules (#1633).
-    mmorpg_core::greyhaven_vale::install();
+    mmorpg_greyhaven::install();
     let mut arguments = std::env::args().skip(1);
     let Some(tool) = arguments.next() else {
         eprintln!("{USAGE}");

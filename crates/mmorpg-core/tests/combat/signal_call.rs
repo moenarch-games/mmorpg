@@ -5,11 +5,11 @@
 use crate::support;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::{self, signal_post};
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureAi, CreatureId, EntityRef, ZoneCommand, ZoneEvent, ZoneId,
     ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, signal_post};
 use support::{arena, classes};
 
 const PLAYER: u32 = 1;

@@ -2299,8 +2299,9 @@ impl Effects {
 mod tests {
     use super::*;
     use mmorpg_core::{
-        CreatureId, EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSimulation, greyhaven_vale,
+        CreatureId, EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSimulation,
     };
+    use mmorpg_greyhaven::greyhaven_vale;
     use std::sync::LazyLock;
 
     const BRUTE: EntityRef = EntityRef::Creature(CreatureId::new(4));

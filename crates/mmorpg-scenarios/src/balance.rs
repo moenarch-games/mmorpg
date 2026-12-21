@@ -16,13 +16,13 @@ mod sheet;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::units;
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterRecord, ClassChoice, CreatureBehaviour, CreatureId,
     CreatureSpawn, CreatureTemplate, EphemeralCharacterBuild, PLAYER_HALF_EXTENTS_UNITS,
     PlayerClass, ResourceKind, Sex, StaticCollider, TICK_HZ, ZoneAreas, ZoneContent,
     ZoneDefinition, ZoneId, ZoneSimulation, ZoneSnapshot,
 };
+use mmorpg_greyhaven::greyhaven_vale::units;
 use strum::VariantArray;
 
 pub use sheet::{Cell, CellResult, Summary};
@@ -249,7 +249,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
     }
     if trace {
         // Every selected cell's first seed, tick by tick: for checking what a bot does.
-        mmorpg_core::greyhaven_vale::install();
+        mmorpg_greyhaven::install();
         for cell in cells(&options) {
             println!("# {cell:?}");
             let fight = fight(&cell, 0, options.skill, true);
@@ -297,7 +297,7 @@ pub fn main(arguments: &[String]) -> ExitCode {
 /// in pulls of two and three for the aggressive ordinary templates.
 #[must_use]
 pub fn cells(options: &Options) -> Vec<Cell> {
-    let hosted = mmorpg_core::greyhaven_vale::content();
+    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
     let mut cells = Vec::new();
     for template in hosted.creature_templates() {
         if template.prop().is_some()
@@ -347,7 +347,7 @@ pub fn cells(options: &Options) -> Vec<Cell> {
 /// cell order whatever the thread count.
 #[must_use]
 pub fn run(options: &Options) -> Vec<CellResult> {
-    mmorpg_core::greyhaven_vale::install();
+    mmorpg_greyhaven::install();
     let cells = cells(options);
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut results: Vec<Option<CellResult>> = vec![None; cells.len()];
@@ -378,7 +378,7 @@ pub fn run(options: &Options) -> Vec<CellResult> {
 /// The arena a cell fights in: 200 m of flat ground, the template's creatures to the north and
 /// the hosted rules that bind to the template.
 fn arena(cell: &Cell, seed: u64) -> Arc<ZoneContent> {
-    let hosted = mmorpg_core::greyhaven_vale::content();
+    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
     let template = hosted
         .creature_templates()
         .iter()
@@ -662,7 +662,7 @@ mod tests {
 
     #[test]
     fn a_cell_replays_exactly_and_the_matrix_covers_every_class() {
-        mmorpg_core::greyhaven_vale::install();
+        mmorpg_greyhaven::install();
         let options = Options {
             template: Some(1),
             ..Options::default()
@@ -688,7 +688,7 @@ mod tests {
     /// A skilled bot rolls from a boar's charges (#1770) and takes less from it.
     #[test]
     fn a_skilled_bot_rolls_from_a_boars_charges() {
-        mmorpg_core::greyhaven_vale::install();
+        mmorpg_greyhaven::install();
         let options = Options {
             template: Some(2),
             class: Some(PlayerClass::Warden),

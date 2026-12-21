@@ -6,9 +6,10 @@ use mmorpg_core::apprenticeship::{
     SOLDIERS_DISCIPLINE, YARD_MASTER,
 };
 use mmorpg_core::{
-    AbilityId, CanonicalZoneSnapshot, CharacterId, CreatureId, EntityRef, ErrorCode,
-    GREYHAVEN_ZONE, NpcId, QuestId, ZoneCommand, ZoneEvent, ZoneSimulation,
+    AbilityId, CanonicalZoneSnapshot, CharacterId, CreatureId, EntityRef, ErrorCode, NpcId,
+    QuestId, ZoneCommand, ZoneEvent, ZoneSimulation,
 };
+use mmorpg_greyhaven::GREYHAVEN_ZONE;
 use std::sync::Arc;
 
 struct Recruit {
@@ -18,7 +19,7 @@ struct Recruit {
 
 impl Recruit {
     fn new(level: u8, previous: &[u32]) -> Self {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let mut zone = ZoneSimulation::with_content(GREYHAVEN_ZONE, content).unwrap();
         zone.add_player(1).unwrap();
         let mut me = Self {
@@ -415,7 +416,7 @@ fn the_farm_demands_real_damage_healing_and_a_two_raider_leap_landing() {
 #[test]
 fn the_oath_starts_aldos_crossing_without_fenford_prerequisites_and_cleaves_its_ambush() {
     use mmorpg_core::apprenticeship::{STAND_YOUR_GROUND, WARDENS_OATH};
-    use mmorpg_core::greyhaven_vale::fenford::{CARTER_ALDO, REED_BANDITS};
+    use mmorpg_greyhaven::greyhaven_vale::fenford::{CARTER_ALDO, REED_BANDITS};
     let mut me = Recruit::new(
         6,
         &[

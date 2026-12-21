@@ -6,12 +6,12 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, adder, area_at, road_distance, units, vale};
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     ADDER_RECOVER_TICKS, ADDER_WARN_TICKS, CreatureAi, CreatureAttack, CreatureFamily, CreatureId,
     CreatureSpawn, EntityRef, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, adder, area_at, road_distance, units, vale};
 use support::arena::{self, NORTHWARD};
 
 /// Away from the adder, which lies north (+Z) of the player.
@@ -138,7 +138,7 @@ fn marsh_adders_lie_coiled_in_the_fen_off_its_road() {
     assert_eq!(template.family, CreatureFamily::Adder);
     assert!(template.family.ambushes());
     assert!(
-        mmorpg_core::loot_table(template.id).is_some(),
+        mmorpg_greyhaven::loot_table(template.id).is_some(),
         "it drops loot"
     );
 }

@@ -27,7 +27,7 @@ fn js_error(error: impl std::fmt::Display) -> JsValue {
 /// Makes Greyhaven the module's game when it is instantiated (#1633).
 #[wasm_bindgen(start)]
 fn start() {
-    mmorpg_core::greyhaven_vale::install();
+    mmorpg_greyhaven::install();
 }
 
 /// Installs the site's nature dressing and reuses the worker's immutable Greyhaven base parts.
@@ -36,7 +36,7 @@ fn start() {
 pub fn seed_world_data(nature: &[u8], base: Option<Vec<i32>>) -> Result<(), JsValue> {
     mmorpg_presentation::world_dressing::seed_nature(nature).map_err(js_error)?;
     if let Some(base) = base {
-        mmorpg_core::greyhaven_vale::base_seed::install(&base);
+        mmorpg_greyhaven::greyhaven_vale::base_seed::install(&base);
     }
     Ok(())
 }
@@ -148,7 +148,7 @@ pub fn read_bundle_files() -> Vec<String> {
 #[wasm_bindgen(js_name = carriesContent)]
 #[must_use]
 pub fn carries_content(revision: u64) -> bool {
-    mmorpg_core::greyhaven_vale::content().revision() == revision
+    mmorpg_greyhaven::greyhaven_vale::content().revision() == revision
 }
 
 /// What [`WorldRenderer::frame`] reports.

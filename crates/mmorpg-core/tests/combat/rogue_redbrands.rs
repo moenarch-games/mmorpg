@@ -14,12 +14,12 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::{self, units::templates::REDBRAND_BANDIT};
 use mmorpg_core::{
     AbilityId, CanonicalZoneSnapshot, CreatureId, EntityRef, GLOBAL_COOLDOWN_TICKS, SpawnGrid,
     StaticCollider, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent, ZoneId,
     ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, units::templates::REDBRAND_BANDIT};
 use support::arena::{self, NORTHWARD};
 
 const ROGUE: u8 = 4;

@@ -426,7 +426,7 @@ mod tests {
     /// dressing (#1598: Greyhaven ground 4's sink is framed with the limestone kit's blocks):
     /// authored, not composed from the scenery, and placed after the committed files' own.
     fn added_by_refinements() -> usize {
-        mmorpg_core::greyhaven_vale::world_changes::dressing_sources()
+        mmorpg_greyhaven::greyhaven_vale::world_changes::dressing_sources()
             .flat_map(|source| world_dressing::parse(&[source]).unwrap())
             .filter(|placed| matches!(placed.kit(), Some(Kit::Nature | Kit::Limestone)))
             .count()

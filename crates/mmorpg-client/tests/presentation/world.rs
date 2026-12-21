@@ -1,6 +1,6 @@
 //! Static world prop blockouts that reuse the server's collision boxes exactly.
 use mmorpg_client::world::WorldScene;
-use mmorpg_core::greyhaven_vale_definition;
+use mmorpg_greyhaven::greyhaven_vale_definition;
 use mmorpg_presentation::geometry::position_f32;
 use mmorpg_scenery::{PropKind, greyhaven_vale_scenery};
 
@@ -8,7 +8,7 @@ use mmorpg_scenery::{PropKind, greyhaven_vale_scenery};
 fn every_structure_renders_its_exact_collision_box() {
     // The structures that collide as they are drawn (#683) stand at their placements.
     let placements =
-        mmorpg_core::greyhaven_vale::placements(greyhaven_vale_definition().colliders());
+        mmorpg_greyhaven::greyhaven_vale::placements(greyhaven_vale_definition().colliders());
     let scenery = greyhaven_vale_scenery();
     let world = WorldScene::new(&scenery);
     assert!(world.props.len() >= scenery.props.len());

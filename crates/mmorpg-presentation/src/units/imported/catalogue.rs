@@ -1083,7 +1083,7 @@ impl Resident {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::greyhaven_vale;
+    use mmorpg_greyhaven::greyhaven_vale;
     use strum::VariantArray;
 
     /// A projected great weapon (#1073) picks its own loadout, which carries that weapon in both

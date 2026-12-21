@@ -5,7 +5,8 @@ use crate::{
     presentation::Presentation,
     world::WorldScene,
 };
-use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use std::{path::Path, sync::Arc, time::Instant};
 
 fn save(name: &str, pixels: &[u8]) {

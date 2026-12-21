@@ -1030,7 +1030,7 @@ fn build_identity() -> Value {
         "package": env!("CARGO_PKG_VERSION"),
         "commit": option_env!("MMORPG_BUILD_COMMIT").unwrap_or("unknown"),
         "protocolId": format!("{:08x}", mmorpg_protocol::PROTOCOL_ID),
-        "greyhavenContentRevision": format!("{:016x}", mmorpg_core::content_for_zone(ZoneId::new(1)).revision()),
+        "greyhavenContentRevision": format!("{:016x}", mmorpg_greyhaven::content_for_zone(ZoneId::new(1)).revision()),
         "profile": if cfg!(debug_assertions) { "debug" } else { "release" },
     })
 }

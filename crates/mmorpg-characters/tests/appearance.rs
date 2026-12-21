@@ -6,8 +6,9 @@ use mmorpg_characters::{CharacterStore, FileEntries, LeaseHolder};
 use mmorpg_core::{
     Age, Appearance, CharacterId, ClassChoice, Face, FaceControl, FaceDetail, FacialHair,
     HairColour, HairStyle, Iris, Physique, PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId,
-    ZoneSimulation, greyhaven_vale,
+    ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_protocol::{decode_character_record, encode_character_record};
 
 const ZONE: ZoneId = ZoneId::new(1);

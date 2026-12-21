@@ -235,7 +235,8 @@ fn extreme_player_positions_never_overflow_combat_and_ai_arithmetic() {
 /// cooldown, which admission checks against that same length, as the restored player resumes it.
 #[test]
 fn a_character_saved_during_its_global_cooldown_enters_again() {
-    use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex, greyhaven_vale};
+    use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     let warden = ClassChoice {
         class: PlayerClass::Warden,

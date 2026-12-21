@@ -4,7 +4,8 @@ use mmorpg_client::{
     presentation::Presentation,
     world::WorldScene,
 };
-use mmorpg_core::{ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use std::{sync::Arc, time::Instant};
 
 fn obstructed(

@@ -10,11 +10,11 @@ use crate::support;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, flock, quests};
 use mmorpg_core::{
     CharacterId, CharacterLocation, EntityKind, ErrorCode, EvidenceId, ItemId, NpcId, QuestId,
     QuestLog, StrayState, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, flock, quests};
 use support::classes;
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
@@ -337,7 +337,7 @@ fn a_stray_left_alone_bolts_back_to_where_it_was_found() {
     let still = world.zone.stray(EWE).unwrap().still;
     assert!(still > 0);
     world.restore(|state| {
-        state.strays[0].still = mmorpg_core::incidents::flock().stray_timeout_ticks - 1
+        state.strays[0].still = mmorpg_greyhaven::incidents::flock().stray_timeout_ticks - 1
     });
     let mut events = Vec::new();
     for _ in 0..3 {
@@ -359,11 +359,11 @@ fn the_hedges_at_dusk_holds_when_two_ewes_stand_and_credits_the_party_on_watch()
     assert_eq!(world.carries(1, mutton_item()), 1);
     assert_eq!(world.carries(1, snare_item()), 1);
     assert_eq!(
-        mmorpg_core::item_value(mutton_item()).map(|value| value.category),
+        mmorpg_greyhaven::item_value(mutton_item()).map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
     assert_eq!(
-        mmorpg_core::item_value(snare_item()).map(|value| value.category),
+        mmorpg_greyhaven::item_value(snare_item()).map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
     // The watch waits for the bait and the snare.
@@ -444,7 +444,7 @@ fn prowlers_are_held_at_their_gap_then_bite_the_flock() {
     }
     let held = world.zone.watch().unwrap().held[0];
     assert!(
-        held > 0 && held < mmorpg_core::incidents::flock().gap_hold_ticks,
+        held > 0 && held < mmorpg_greyhaven::incidents::flock().gap_hold_ticks,
         "{held}"
     );
     // ... then goes for the nearest ewe and bites.
@@ -452,7 +452,7 @@ fn prowlers_are_held_at_their_gap_then_bite_the_flock() {
     let at = world.zone.npc_placement(sheep).unwrap().position;
     let ground = world.zone.content().definition().ground_at(at[0], at[1]);
     world.restore(|state| {
-        state.watch.as_mut().unwrap().held[0] = mmorpg_core::incidents::flock().gap_hold_ticks;
+        state.watch.as_mut().unwrap().held[0] = mmorpg_greyhaven::incidents::flock().gap_hold_ticks;
         let record = state
             .creatures
             .iter_mut()

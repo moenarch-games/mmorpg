@@ -7,7 +7,8 @@ mod greyhaven_workload;
 
 use std::sync::Arc;
 
-use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// Advances both zones through `ticks` ticks of `drive`, comparing canonical state every tick and
 /// every player's projection every `every` ticks. Returns (activity-driven, reference) visits.

@@ -414,7 +414,8 @@ fn cue(
 mod tests {
     use super::*;
     use crate::interaction::{Press, press};
-    use mmorpg_core::{EntityFlags, EntitySnapshot, MAX_QUEST_OBJECTIVES, greyhaven_vale};
+    use mmorpg_core::{EntityFlags, EntitySnapshot, MAX_QUEST_OBJECTIVES};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     const VIEWER: u32 = 7;
 

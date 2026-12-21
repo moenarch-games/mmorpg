@@ -1,6 +1,6 @@
 //! Development-only Blender scene context from the real Greyhaven content and scenery.
 //! No authoring data or Blender dependency enters either runtime.
-use mmorpg_core::greyhaven_vale;
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_scenery::PropKind;
 use serde_json::json;
 

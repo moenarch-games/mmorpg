@@ -463,7 +463,7 @@ impl Grass {
         }
         // The walk-in cottages (#843) have no house box, but nothing grows on their floors.
         if s.greyhaven() {
-            use mmorpg_core::greyhaven_vale::cottages;
+            use mmorpg_greyhaven::greyhaven_vale::cottages;
             blocked.extend(
                 cottages::cottages()
                     .iter()
@@ -583,11 +583,11 @@ impl Grass {
         if self.greyhaven {
             let units = |v: f64| (v * 100.).round() as i32;
             let (ux, uz) = (units(x), units(z));
-            let river = mmorpg_core::greyhaven_vale::design::river_distance(ux, uz);
+            let river = mmorpg_greyhaven::greyhaven_vale::design::river_distance(ux, uz);
             if river != i64::MAX {
                 nearest = nearest.min(river as f64 / 100.);
             }
-            if mmorpg_core::greyhaven_vale::brook::wet_ground(ux, uz) {
+            if mmorpg_greyhaven::greyhaven_vale::brook::wet_ground(ux, uz) {
                 nearest = nearest.min(0.);
             }
         }

@@ -395,7 +395,8 @@ pub fn paint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{CreatureId, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{CreatureId, ZoneEvent, ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     #[test]
     fn a_projection_floats_its_texts_once_for_their_lifetime() {

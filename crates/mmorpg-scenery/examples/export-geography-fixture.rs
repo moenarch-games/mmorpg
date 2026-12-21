@@ -16,8 +16,8 @@
 //! NAME was baked over, and with NAME (#1598).
 use std::collections::{BTreeMap, BTreeSet};
 
-use mmorpg_core::greyhaven_vale::{self, crossings, design, paint as height_paint, terrain};
 use mmorpg_core::{AreaId, QuestObjective, StaticMesh, Terrain};
+use mmorpg_greyhaven::greyhaven_vale::{self, crossings, design, paint as height_paint, terrain};
 use mmorpg_scenery::paint::{self, SampleWindow, lock};
 use mmorpg_scenery::{Biome, greyhaven_vale_scenery};
 use serde::Serialize;
@@ -1245,7 +1245,7 @@ fn checks(
 
 #[cfg(test)]
 mod tests {
-    use mmorpg_core::greyhaven_vale;
+    use mmorpg_greyhaven::greyhaven_vale;
 
     use super::{DEFAULT_AREA, DEFAULT_MARGIN_METRES, bit, export};
 

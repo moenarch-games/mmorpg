@@ -1,7 +1,8 @@
 use mmorpg_core::{
     INVENTORY_SLOTS, Inventory, InventoryError, ItemId, ItemStack, LootRewards,
-    LootSettlementError, ZoneId, ZoneSimulation, greyhaven_vale, settle_loot,
+    LootSettlementError, ZoneId, ZoneSimulation, settle_loot,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 const FUR: ItemId = ItemId::new(1);
 const DAGGER: ItemId = ItemId::new(2);

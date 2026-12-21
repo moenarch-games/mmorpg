@@ -242,7 +242,7 @@ mod tests {
     use super::*;
     #[test]
     fn projection_changes_drive_bounded_debris_and_rebuild_without_cold_replay() {
-        let pieces = mmorpg_core::greyhaven_vale::watch_post();
+        let pieces = mmorpg_greyhaven::greyhaven_vale::watch_post();
         let destroyed = [PieceView {
             piece: pieces[0].id,
             stage: PieceStage::Destroyed,
@@ -286,7 +286,7 @@ mod tests {
     }
     #[test]
     fn missing_deck_stays_missing_and_roof_cutaway_only_hides_standing_deck() {
-        let pieces = mmorpg_core::greyhaven_vale::watch_post();
+        let pieces = mmorpg_greyhaven::greyhaven_vale::watch_post();
         let mut presenter = Structures::new(&pieces);
         let viewer = Some([-35.0, 0.0, -117.0]);
         let inside = presenter.frame(&[], 0.0, viewer, true);

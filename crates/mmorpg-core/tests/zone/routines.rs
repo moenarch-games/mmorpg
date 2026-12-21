@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     DAWN, DAY_TICKS, DUSK, ErrorCode, HOUR_TICKS, NpcId, QuestId, ZONE_START_TIME, ZoneCommand,
-    ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale, is_night, time_of_day,
+    ZoneEvent, ZoneId, ZoneSimulation, is_night, time_of_day,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 const HILDA: NpcId = NpcId::new(2);
 const BRAM: NpcId = NpcId::new(3);

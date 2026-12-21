@@ -7,7 +7,7 @@
 //! `cargo run -p mmorpg-scenery --example export-site-context -- --centre x,z --half hx,hz`
 //!
 //! Coordinates are in units (100 per metre); the JSON goes to stdout.
-use mmorpg_core::greyhaven_vale::{self, ids};
+use mmorpg_greyhaven::greyhaven_vale::{self, ids};
 use serde_json::json;
 
 const STEP: i32 = 100;

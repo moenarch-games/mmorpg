@@ -10,8 +10,9 @@ use crate::support::arena;
 use mmorpg_core::{
     CharacterId, CharacterRecord, ClassChoice, ErrorCode, PlayerClass, QuestId,
     RESET_CHARACTER_COOLDOWN_TICKS, Sex, StaticCollider, ZoneAreas, ZoneCommand, ZoneContent,
-    ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale,
+    ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 const SOUTH: u16 = 0;
 const WOLFRUN_NOTCH: [i32; 3] = [-4_664, 716, -2_025];

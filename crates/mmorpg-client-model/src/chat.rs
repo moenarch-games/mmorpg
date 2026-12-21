@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn events_fill_the_combat_log_and_refusals_come_back() {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let mut snapshot = crate::test_support::snapshot(7, 5);
         snapshot.events = vec![
             ZoneEvent::Died {

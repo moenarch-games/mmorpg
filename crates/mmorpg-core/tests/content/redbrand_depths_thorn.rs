@@ -4,12 +4,12 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, units::templates};
-use mmorpg_core::redbrand_depths::{self, THORN, THORN_TEMPLATE};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureId, CreatureLife, DepthsRunStart, DropState, DropView,
     EntityRef, RollChoice, ZoneCommand, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, units::templates};
+use mmorpg_greyhaven::redbrand_depths::{self, THORN, THORN_TEMPLATE};
 use support::{arena, classes};
 
 const SLOT: ZoneId = ZoneId::new(20_000);

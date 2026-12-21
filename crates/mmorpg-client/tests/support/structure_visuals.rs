@@ -8,7 +8,7 @@ fn replicated_structure_stages_change_native_pixels() {
     tokio::runtime::Runtime::new().unwrap().block_on(async {
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let world = WorldScene::new(&scenery);
-        let pieces = mmorpg_core::greyhaven_vale::watch_post();
+        let pieces = mmorpg_greyhaven::greyhaven_vale::watch_post();
         let lift = scenery.height_at(-3_500, -11_700) as f32 / 100.0;
         let view = CameraView {
             field_of_view_degrees: 50.0,

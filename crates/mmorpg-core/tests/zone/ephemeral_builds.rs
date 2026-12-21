@@ -1,8 +1,9 @@
 //! Temporary builds use ordinary character rules, with an explicit no-durable-export boundary.
 use mmorpg_core::{
     CharacterId, CharacterPersistence, ClassChoice, EphemeralCharacterBuild, ItemId,
-    MAX_PLAYER_LEVEL, PlayerClass, Sex, ZoneId, ZoneSimulation, greyhaven_vale,
+    MAX_PLAYER_LEVEL, PlayerClass, Sex, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use std::sync::Arc;
 use strum::VariantArray;
 

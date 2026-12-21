@@ -11,6 +11,7 @@ publish.workspace = true
 mmorpg-characters.workspace = true
 mmorpg-client-model.workspace = true
 mmorpg-core.workspace = true
+mmorpg-greyhaven.workspace = true
 mmorpg-local-host.workspace = true
 mmorpg-presentation.workspace = true
 mmorpg-protocol.workspace = true

@@ -8,7 +8,8 @@
 
 use std::error::Error;
 
-use mmorpg_core::{RaidLeg, RaidMember, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{RaidLeg, RaidMember, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// Warm ticks before the measurement.
 pub const WARM_UP_TICKS: usize = 4;

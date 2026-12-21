@@ -27,8 +27,9 @@ use game_server::{
 };
 use mmorpg_core::{
     EntityKind, EntityRef, EntitySnapshot, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSnapshot,
-    content_for_zone, trig,
+    trig,
 };
+use mmorpg_greyhaven::content_for_zone;
 use mmorpg_protocol::{RedirectNotice, SnapshotDecoder};
 use serde_json::{Value, json};
 use wtransport::endpoint::endpoint_side::Client;

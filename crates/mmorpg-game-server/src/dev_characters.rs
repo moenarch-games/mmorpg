@@ -448,7 +448,7 @@ fn stored_characters(
     id: &MatchId,
     payload: &[u8],
 ) -> Result<Vec<crate::character_admission::StoredCharacter>, String> {
-    let content = mmorpg_core::content_for_zone(crate::match_zone(id)?);
+    let content = mmorpg_greyhaven::content_for_zone(crate::match_zone(id)?);
     ZoneGameServerAdapter::stored_characters(payload, content).map_err(message)
 }
 
@@ -458,7 +458,7 @@ fn checkpoint_characters(
     id: &MatchId,
     payload: &[u8],
 ) -> Result<Vec<crate::character_admission::StoredCharacter>, String> {
-    let content = mmorpg_core::content_for_zone(crate::match_zone(id)?);
+    let content = mmorpg_greyhaven::content_for_zone(crate::match_zone(id)?);
     ZoneGameServerAdapter::decode_stored_snapshot(payload, &content)
         .map(|(_, characters)| characters)
         .map_err(message)
@@ -573,7 +573,7 @@ impl<B: EntryBackend> DevCharacterService<B> {
                 Err("session already has a character".into())
             };
         }
-        if mmorpg_core::redbrand_depths::is_depths_zone(zone) {
+        if mmorpg_greyhaven::redbrand_depths::is_depths_zone(zone) {
             return Err("the depths admit characters only through their threshold".into());
         }
         let holder = storage.holder(zone);
@@ -777,7 +777,7 @@ mod tests {
     /// Players 1, 2 and 3 as characters "player-1" … in zone 1.
     fn characters(parked: &[u32]) -> Captured {
         let mut simulation =
-            ZoneSimulation::with_content(ZONE, mmorpg_core::content_for_zone(ZONE)).unwrap();
+            ZoneSimulation::with_content(ZONE, mmorpg_greyhaven::content_for_zone(ZONE)).unwrap();
         let stored = (1..=3)
             .map(|player| {
                 simulation.create_character(player, CLASS).unwrap();

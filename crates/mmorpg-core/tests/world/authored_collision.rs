@@ -1,5 +1,6 @@
 //! Authored surfaces on production physics: Redbrand's cave and Millbrook's round windmill.
-use mmorpg_core::{ZoneCommand, ZoneContent, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneCommand, ZoneContent, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use std::sync::Arc;
 
 struct Player {

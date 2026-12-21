@@ -56,7 +56,7 @@ pub struct Kit {
 
 /// The lab's kits: every fight weapon as items, the sword with a shield and without.
 pub static KITS: LazyLock<Vec<Kit>> = LazyLock::new(|| {
-    mmorpg_core::greyhaven_vale::install();
+    mmorpg_greyhaven::install();
     sandbox::fight_kits()
         .into_iter()
         .map(|kit| {
@@ -166,7 +166,7 @@ impl Records {
     /// checked-in content does.
     #[must_use]
     pub fn new() -> Self {
-        mmorpg_core::greyhaven_vale::install();
+        mmorpg_greyhaven::install();
         let content = sandbox::empty();
         let mut by_kit: Vec<(Kit, CharacterRecord)> = Vec::new();
         for &kit in KITS.iter() {

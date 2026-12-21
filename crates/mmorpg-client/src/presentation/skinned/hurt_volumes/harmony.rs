@@ -519,7 +519,7 @@ type Shipped = (String, [i32; 3], Vec<(String, i32)>);
 
 /// The shipped body of a beast `kind`.
 fn shipped(kind: Kind) -> Option<Shipped> {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let templates: Vec<_> = content
         .creature_templates()
         .iter()

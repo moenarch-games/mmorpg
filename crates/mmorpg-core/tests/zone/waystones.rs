@@ -6,10 +6,10 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CharacterId, ClassChoice, ErrorCode, GREYHAVEN_OUTPOST, PlayerClass, SEAM_TEST_EAST,
-    SEAM_TEST_WEST, Sex, WaystoneId, WaystoneSet, ZoneCommand, ZoneContent, ZoneEvent, ZoneId,
-    ZoneSimulation, seam_test, waystone,
+    CharacterId, ClassChoice, ErrorCode, PlayerClass, Sex, WaystoneId, WaystoneSet, ZoneCommand,
+    ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, waystone,
 };
+use mmorpg_greyhaven::{GREYHAVEN_OUTPOST, SEAM_TEST_EAST, SEAM_TEST_WEST, seam_test};
 use support::arena;
 
 const ZONE: ZoneId = ZoneId::new(5);
@@ -197,7 +197,7 @@ fn travel_is_refused_in_combat_away_from_stones_and_across_zones() {
     assert_eq!(travel(&mut west, 3, GREYHAVEN_OUTPOST), []);
     assert_eq!(
         west.departure(1).unwrap().destination.zone_id,
-        mmorpg_core::GREYHAVEN_ZONE
+        mmorpg_greyhaven::GREYHAVEN_ZONE
     );
     west.freeze_for_transfer(
         1,
@@ -242,7 +242,7 @@ fn seam_test_walkers_cross_once_into_the_neighbour() {
 fn every_bound_stone_arrival_is_clear_of_colliders() {
     let half = mmorpg_core::PLAYER_HALF_EXTENTS_UNITS;
     for content in [
-        mmorpg_core::greyhaven_vale::content(),
+        mmorpg_greyhaven::greyhaven_vale::content(),
         seam_test::west(),
         seam_test::east(),
     ] {
@@ -269,7 +269,7 @@ fn every_bound_stone_arrival_is_clear_of_colliders() {
 
 #[test]
 fn greyhaven_quest_logs_cross_into_the_seam_test_zones_unchanged() {
-    let quest = mmorpg_core::greyhaven_vale::quests::quests()
+    let quest = mmorpg_greyhaven::greyhaven_vale::quests::quests()
         .into_iter()
         .find(|quest| quest.prerequisite.is_none())
         .unwrap();

@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use mmorpg_core::physics::{Backend, Vec3i, World};
-use mmorpg_core::{ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 #[test]
 fn engine_is_default_and_diagnostic_rapier_is_feature_gated() {

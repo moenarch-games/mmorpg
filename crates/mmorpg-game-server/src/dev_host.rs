@@ -55,7 +55,7 @@ async fn prepare(
             let zone = crate::match_zone(id)?;
             let mut adapter = ZoneGameServerAdapter::with_world_seed(
                 zone,
-                mmorpg_core::content_for_zone(zone),
+                mmorpg_greyhaven::content_for_zone(zone),
                 world_seed,
             )
             .map_err(|error| error.to_string())?;
@@ -362,7 +362,7 @@ fn stopped_snapshots(directory: &Path, ids: &[MatchId]) -> HostResult<Vec<(Match
             let expected = crate::match_zone(id)?;
             let (zone, _) = ZoneGameServerAdapter::decode_stored_zone(
                 &snapshot.payload,
-                mmorpg_core::content_for_zone(expected),
+                mmorpg_greyhaven::content_for_zone(expected),
             )?;
             if zone.zone_id() != expected || zone.current_tick() != image.current_tick {
                 return Err(format!(
@@ -385,7 +385,7 @@ mod tests {
         let mut runtime = game_server::MatchRuntime::new_with_replay_capture(
             ZoneGameServerAdapter::with_content(
                 ZoneId::new(1),
-                mmorpg_core::content_for_zone(ZoneId::new(1)),
+                mmorpg_greyhaven::content_for_zone(ZoneId::new(1)),
             )
             .unwrap(),
             120,

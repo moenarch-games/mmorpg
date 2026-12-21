@@ -3,12 +3,12 @@
 //! of each other and of the hub spawn plaza.
 use std::collections::BTreeMap;
 
-use mmorpg_core::greyhaven_vale::{self, SPAWN_GRID, area_at, units, wilds};
 use mmorpg_core::physics::{BodyId, RigidBody, Vec3i, World};
 use mmorpg_core::{
     AreaId, CreatureBehaviour, CreatureFamily, INTEREST_RADIUS_UNITS, MAX_PLAYERS_PER_ZONE,
     NpcRole, PropKind, ZoneCommand, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, SPAWN_GRID, area_at, units, wilds};
 
 #[test]
 fn the_content_identity_is_pinned() {
