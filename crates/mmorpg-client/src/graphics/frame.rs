@@ -837,6 +837,10 @@ pub(super) struct Review {
     /// Temporal anti-aliasing (`Some(true)`) or 4× MSAA (`Some(false)`) instead of the
     /// player's choice (#1791).
     pub taa: Option<bool>,
+    /// The ambient life (#1698) drawn, and lit by the scene's lights (#1759); unlit draws it
+    /// as before #1759.
+    pub life: bool,
+    pub life_lit: bool,
 }
 
 impl Review {
@@ -854,6 +858,8 @@ impl Review {
         hidden: None,
         mist: None,
         taa: None,
+        life: true,
+        life_lit: true,
     };
 }
 
@@ -1925,7 +1931,7 @@ impl FrameRenderer {
             &mut self.world,
             &frame.particle_sites,
             self.ambient_particles,
-            self.ambient_particles && self.phase0,
+            self.ambient_particles && self.phase0 && self.review.life,
             &[],
             frame.particle_seconds,
             frame.particles_animated,
@@ -2065,6 +2071,7 @@ impl FrameRenderer {
                 }
             }
         }
+        self.effects.light_life(&mut self.world, review.life_lit);
         self.review = review;
         self.apply_post();
         self.apply_water();
@@ -2894,7 +2901,7 @@ impl FrameRenderer {
             &mut self.world,
             &frame.particle_sites,
             self.ambient_particles,
-            self.ambient_particles && self.phase0,
+            self.ambient_particles && self.phase0 && self.review.life,
             &frame.impacts,
             frame.particle_seconds,
             frame.particles_animated,
