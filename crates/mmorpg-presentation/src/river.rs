@@ -387,13 +387,11 @@ const LAKE_BED_DEPTHS: std::ops::Range<f64> = 0.06..1.6;
 
 /// The boxes of Stillwater's shore talus and its dock, which carry their own stone or planks.
 fn lake_solids(s: &Scenery) -> Vec<mmorpg_core::StaticCollider> {
-    let dock = mmorpg_greyhaven::greyhaven_vale::dressing::dock().id;
+    use mmorpg_greyhaven::greyhaven_vale::{dressing, fort};
+    let dock = dressing::dock().id;
     s.collision_surfaces
         .iter()
-        .filter(|mesh| {
-            mmorpg_greyhaven::greyhaven_vale::fort::SHORE_ROCKS.contains(&mesh.id)
-                || mesh.id == dock
-        })
+        .filter(|mesh| fort::SHORE_ROCKS.contains(&mesh.id) || mesh.id == dock)
         .filter_map(|mesh| mesh.bounds().ok())
         .collect()
 }
