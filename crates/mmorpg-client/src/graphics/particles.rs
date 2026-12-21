@@ -63,6 +63,8 @@ struct Life {
     sprites: [Option<TextureId>; 3],
     /// Sites looked at by the last reselection (its work), for the frame profile.
     scanned: usize,
+    /// Drawn unlit whatever the description says: review's before (#1759).
+    unlit: bool,
 }
 
 /// The emitters of one scene's [`ParticleSites`].
@@ -149,6 +151,20 @@ impl Effects {
         self.environment
             .as_ref()
             .map_or(0, |live| live.emitters.len())
+    }
+
+    /// Review only (#1759): draws the ambient life unlit (`lit` false), the frame before it was
+    /// lit; a change respawns its emitters on the next sync.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn light_life(&mut self, world: &mut World, lit: bool) {
+        if self.life.unlit != lit {
+            return;
+        }
+        self.life.unlit = !lit;
+        for (_, (id, _)) in std::mem::take(&mut self.life.live) {
+            world.remove_emitter(id);
+        }
+        self.life.eye = None;
     }
 
     /// The running ambient-life sites and how many sites the last choice of them looked at.
@@ -285,7 +301,8 @@ impl Life {
                     continue;
                 }
                 let site = &life.sites()[index as usize];
-                let description = ambient_life::emitter(site, index, hour);
+                let mut description = ambient_life::emitter(site, index, hour);
+                description.lit &= !self.unlit;
                 let texture = sprite_texture(&mut self.sprites, world, description.sprite);
                 let id = world.add_emitter(&life_emitter(&description, texture));
                 world.set_emitter_transform(id, Mat4::from_translation(Vec3::from(site.centre)));
@@ -296,7 +313,8 @@ impl Life {
         for (&index, (id, active)) in &mut self.live {
             let site = &life.sites()[index as usize];
             if site.kind.active_at(hour) != *active {
-                let description = ambient_life::emitter(site, index, hour);
+                let mut description = ambient_life::emitter(site, index, hour);
+                description.lit &= !self.unlit;
                 *active = description.active;
                 let texture = self.sprites[sprite_slot(description.sprite)];
                 world.set_emitter(*id, &life_emitter(&description, texture));
@@ -884,7 +902,8 @@ fn texture_with_mips(size: u32, rgba: Vec<u8>) -> TextureData {
 mod tests {
     use super::*;
 
-    /// Every kind's emitter is cosmetic, fogged and draws its own sprite (#1698).
+    /// Every kind's emitter is cosmetic, fogged and draws its own sprite (#1698), the day kinds
+    /// lit (#1759).
     #[test]
     fn ambient_life_emitters_are_cosmetic_and_textured() {
         use ambient_life::{Kind, Site};
@@ -899,7 +918,9 @@ mod tests {
             assert!(effect.cosmetic && effect.fog);
             assert_eq!(effect.init.len(), 5);
             assert_eq!(effect.active, kind.active_at(12.0));
-            assert!(effect.lighting.is_none(), "unlit until render-engine#285");
+            // The day kinds are shaded by the scene's lights (#1759); fireflies glow.
+            let lit = kind != Kind::Fireflies;
+            assert_eq!(effect.lighting, lit.then(ParticleLighting::diffuse));
         }
     }
 

@@ -1064,7 +1064,8 @@ mod tests {
             // and `phase3=off` override the preset, `figlods=off` draws dressed figures at lod0
             // (#1735), `detail=off` draws kit stone without its detail normals and moss (#1745),
             // `aa=taa|msaa` anti-aliases temporally or by 4× MSAA and `crown=off` draws trees
-            // without their crown volume (#1791);
+            // without their crown volume (#1791), `life=off|unlit` draws without the ambient
+            // life or with it unlit, as before #1759;
             // an empty variant is the shipped frame. An
             // area's art pass before it (#1750): `hide=<x0>/<z0>/<x1>/<z1>` leaves out the meadow
             // and old-growth kits' placements in that rectangle (metres), `mist=<path>` draws the
@@ -1113,6 +1114,10 @@ mod tests {
                                         "detail" => review.surface_detail = value != "off",
                                         "aa" => review.taa = Some(value == "taa"),
                                         "crown" => review.crown = value != "off",
+                                        "life" => {
+                                            review.life = value != "off";
+                                            review.life_lit = value != "unlit";
+                                        }
                                         "animals" => animals = value != "off",
                                         "hide" => {
                                             let rect: Vec<f32> = value

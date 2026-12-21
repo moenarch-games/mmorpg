@@ -631,9 +631,9 @@ broadleaves, butterflies in clearings and at the wood's edge) and the still wate
 its own sites there (the Wolfrun ruins' glade, #1693; Greyhaven Outpost's market, yards and brook, #1737; Stillwater Lake's banks and reed beds, #1750). The twelve nearest sites within 60 m run one cosmetic render-engine
 emitter each (chosen again after 4 m), spawning in their kind's hours of the zone clock:
 fireflies 18.6–5.5 h (HDR colour, so they bloom), butterflies 7–18.2 h, dust 6.5–19 h and leaves
-6–20 h, all unlit until render-engine #285 fixes lit alpha-blended particles. The quality profile's
+6–20 h; butterflies, dust and leaves are shaded by the scene's lights (diffuse, #1759). The quality profile's
 `cosmetic_particles` thins them (half on medium). The WebGL 2 page runs the same sites and
-emitter descriptions on three-lighting's CPU emitters. `greyhaven_phase0_shots`
+emitter descriptions on three-lighting's CPU emitters, which light them the same way. `greyhaven_phase0_shots`
 (`MMORPG_PHASE0_SHOTS=<dir>`, `--ignored`) shoots poses at each preset before and after
 these effects, with GPU time per pass. `scale_auto` runs render-engine's
 `RenderScaleController` on its `GpuFrameTimer`; without timestamp queries it holds
