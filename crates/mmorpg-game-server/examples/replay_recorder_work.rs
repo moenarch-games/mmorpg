@@ -11,9 +11,10 @@
 //! earlier batch of moving ticks holds the rest). Recording stays in memory, off the
 //! tick path, and takes no storage I/O.
 use game_server::{MatchRuntime, ReconnectToken, ReplayLog};
-use mmorpg_core::{CharacterId, ClassChoice, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{CharacterId, ClassChoice, ZoneCommand, ZoneId, ZoneSimulation};
 use mmorpg_game_server::ZoneGameServerAdapter;
 use mmorpg_game_server::diagnostics::replay::{RecorderWork, ReplayRecorder};
+use mmorpg_greyhaven::greyhaven_vale;
 
 const ZONE: ZoneId = ZoneId::new(1);
 

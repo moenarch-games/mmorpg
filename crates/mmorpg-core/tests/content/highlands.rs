@@ -3,8 +3,8 @@
 //! bandit stronghold and back into the Vale, all on the zone's own physics (#816).
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, highlands, terrain};
 use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, highlands, terrain};
 
 /// The walking route tested on bare terrain: the region's Redbrand garrison (#502) has its own
 /// test, and a level 1 walker would not survive it.

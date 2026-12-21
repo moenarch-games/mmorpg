@@ -154,7 +154,7 @@ pub fn cave_interior(viewer: Option<[f64; 3]>) -> f32 {
     let Some([x, y, z]) = viewer else {
         return 0.;
     };
-    let cave = mmorpg_core::greyhaven_vale::cave::GREYFANG;
+    let cave = mmorpg_greyhaven::greyhaven_vale::cave::GREYFANG;
     if ![x, y, z].iter().all(|v| v.is_finite()) || !(10.5..15.5).contains(&y) {
         return 0.;
     }

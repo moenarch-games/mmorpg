@@ -4,8 +4,8 @@
 //! zone's own physics.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, marsh};
 use mmorpg_core::{WaterMode, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, marsh};
 
 /// The full-length walk runs on bare terrain: a level 1 walker would not survive the region's
 /// creatures (#506), which have their own test. The short water walk keeps real content.

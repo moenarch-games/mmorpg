@@ -6,8 +6,9 @@
 //! Over the whole claim timeout, the per-tick expiry visits only the waiting sessions,
 //! once each on the tick their wait ends, however many characters play.
 use game_server::{MatchRuntime, ReconnectToken};
-use mmorpg_core::{CharacterId, ClassChoice, ZoneId, ZoneSimulation, content_for_zone};
+use mmorpg_core::{CharacterId, ClassChoice, ZoneId, ZoneSimulation};
 use mmorpg_game_server::{CLAIM_TIMEOUT_TICKS, ZoneGameServerAdapter};
+use mmorpg_greyhaven::content_for_zone;
 use std::error::Error;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;

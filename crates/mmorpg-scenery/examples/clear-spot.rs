@@ -20,7 +20,7 @@
 //! - `--count n` (default 5): how many spots, each at least two radii from the others.
 //! - `--max-distance d` (default 20000): how far from `--near` to look.
 //! - `--step s` (default 50): the candidate grid spacing.
-use mmorpg_core::greyhaven_vale::{self, brook, cottages, ids, terrain};
+use mmorpg_greyhaven::greyhaven_vale::{self, brook, cottages, ids, terrain};
 use mmorpg_scenery::{Biome, Scenery, TERRAIN_BOUNDS, greyhaven_vale_scenery};
 use std::collections::HashMap;
 

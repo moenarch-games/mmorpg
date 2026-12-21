@@ -2,7 +2,7 @@
 //! Runtime clients read only the committed result; hosts read only core collision, which places
 //! each composition's collision generated from the kit's art in the same frame
 //! (`greyhaven_vale::kit_buildings`).
-use mmorpg_core::greyhaven_vale::kit_buildings;
+use mmorpg_greyhaven::greyhaven_vale::kit_buildings;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeMap;

@@ -1248,7 +1248,7 @@ pub(crate) mod tests {
                 prep: mmorpg_core::RaidPrep::Brace(1),
             },
             ZoneCommand::UseWaystone {
-                waystone: mmorpg_core::SEAM_TEST_WEST,
+                waystone: mmorpg_greyhaven::SEAM_TEST_WEST,
             },
             ZoneCommand::UseDoor {
                 door: mmorpg_core::DoorId::new(1),

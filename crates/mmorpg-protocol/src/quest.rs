@@ -289,7 +289,8 @@ pub(crate) fn decode_sheet(
 
 #[cfg(test)]
 mod tests {
-    use mmorpg_core::{NpcMarker, QuestMarker, greyhaven_vale};
+    use mmorpg_core::{NpcMarker, QuestMarker};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     use super::*;
 

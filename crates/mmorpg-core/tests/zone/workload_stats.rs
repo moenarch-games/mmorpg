@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use mmorpg_core::{ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 #[test]
 fn tick_work_counts_real_ai_and_engine_work_without_entering_recovery() {

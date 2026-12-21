@@ -224,7 +224,7 @@ impl Practice {
         );
         if self.link != Some(link) {
             self.reset();
-            let content = mmorpg_core::content_for_zone(snapshot.zone_id);
+            let content = mmorpg_greyhaven::content_for_zone(snapshot.zone_id);
             self.yard = content
                 .training_yard()
                 .filter(|_| content.revision() == snapshot.content_revision);
@@ -246,7 +246,7 @@ impl Practice {
             Some(range) => range,
             None => self.range.insert(mmorpg_core::training::Range::new(
                 snapshot,
-                mmorpg_core::content_for_zone(snapshot.zone_id),
+                mmorpg_greyhaven::content_for_zone(snapshot.zone_id),
             )?),
         };
         range.present(
@@ -332,7 +332,8 @@ impl Practice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{NpcId, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{NpcId, ZoneCommand, ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     #[test]
     fn a_selected_guard_does_not_send_a_practice_swing_to_the_host() {

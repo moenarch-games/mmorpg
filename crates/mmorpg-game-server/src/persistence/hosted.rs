@@ -2944,7 +2944,8 @@ mod tests {
     use super::super::postgres::{install_writer, migrate, record_retirement};
     use super::*;
     use mmorpg_control_plane::{HostId, ZoneLease};
-    use mmorpg_core::{ClassChoice, PlayerClass, Sex, ZoneId, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{ClassChoice, PlayerClass, Sex, ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     #[tokio::test]
     async fn hosted_worker_snapshots_characters_and_recovers_from_s3() {

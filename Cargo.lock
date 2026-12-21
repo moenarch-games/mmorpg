@@ -3516,6 +3516,7 @@ dependencies = [
  "mmorpg-characters",
  "mmorpg-client-model",
  "mmorpg-core",
+ "mmorpg-greyhaven",
  "mmorpg-local-host",
  "mmorpg-presentation",
  "mmorpg-protocol",
@@ -3528,6 +3529,7 @@ name = "mmorpg-characters"
 version = "0.1.0"
 dependencies = [
  "mmorpg-core",
+ "mmorpg-greyhaven",
  "mmorpg-postgres",
  "mmorpg-protocol",
  "postgres",
@@ -3558,6 +3560,7 @@ dependencies = [
  "mmorpg-client-model",
  "mmorpg-core",
  "mmorpg-game-server",
+ "mmorpg-greyhaven",
  "mmorpg-presentation",
  "mmorpg-protocol",
  "mmorpg-scenery",
@@ -3595,6 +3598,7 @@ name = "mmorpg-client-model"
 version = "0.1.0"
 dependencies = [
  "mmorpg-core",
+ "mmorpg-greyhaven",
  "mmorpg-protocol",
  "serde",
  "serde_json",
@@ -3618,6 +3622,7 @@ version = "0.1.0"
 dependencies = [
  "libm",
  "libtest-mimic",
+ "mmorpg-greyhaven",
  "physics-engine",
  "rapier3d",
  "schemars 1.2.3",
@@ -3657,6 +3662,7 @@ dependencies = [
  "mmorpg-characters",
  "mmorpg-control-plane",
  "mmorpg-core",
+ "mmorpg-greyhaven",
  "mmorpg-postgres",
  "mmorpg-protocol",
  "object_store",
@@ -3677,6 +3683,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mmorpg-greyhaven"
+version = "0.1.0"
+dependencies = [
+ "mmorpg-core",
+]
+
+[[package]]
 name = "mmorpg-local-host"
 version = "0.1.0"
 dependencies = [
@@ -3687,6 +3700,7 @@ dependencies = [
  "mmorpg-core",
  "mmorpg-fight-bot",
  "mmorpg-game-server",
+ "mmorpg-greyhaven",
  "mmorpg-protocol",
  "serde",
  "serde_json",
@@ -3709,6 +3723,7 @@ version = "0.1.0"
 dependencies = [
  "mmorpg-client-model",
  "mmorpg-core",
+ "mmorpg-greyhaven",
  "mmorpg-protocol",
  "mmorpg-scenery",
  "postcard",
@@ -3723,6 +3738,7 @@ name = "mmorpg-protocol"
 version = "0.1.0"
 dependencies = [
  "mmorpg-core",
+ "mmorpg-greyhaven",
 ]
 
 [[package]]
@@ -3735,6 +3751,7 @@ dependencies = [
  "mmorpg-core",
  "mmorpg-fight-bot",
  "mmorpg-game-server",
+ "mmorpg-greyhaven",
  "mmorpg-protocol",
  "serde",
  "serde_json",
@@ -3749,6 +3766,7 @@ name = "mmorpg-scenery"
 version = "0.1.0"
 dependencies = [
  "mmorpg-core",
+ "mmorpg-greyhaven",
  "serde",
  "serde_json",
  "strum",
@@ -3765,6 +3783,7 @@ dependencies = [
  "mmorpg-client-model",
  "mmorpg-core",
  "mmorpg-game-server",
+ "mmorpg-greyhaven",
  "mmorpg-local-host",
  "mmorpg-presentation",
  "mmorpg-protocol",
@@ -3785,6 +3804,7 @@ dependencies = [
  "mmorpg-client",
  "mmorpg-client-model",
  "mmorpg-core",
+ "mmorpg-greyhaven",
  "mmorpg-presentation",
  "mmorpg-protocol",
  "serde_json",

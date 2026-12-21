@@ -372,7 +372,7 @@ impl ZoneGameServerAdapter {
     }
 
     /// Private tick-boundary records for off-tick persistence, never a player
-    /// projection. `content` is the zone's own ([`mmorpg_core::content_for_zone`]).
+    /// projection. `content` is the zone's own ([`mmorpg_greyhaven::content_for_zone`]).
     pub(crate) fn stored_characters(
         payload: &[u8],
         content: std::sync::Arc<mmorpg_core::ZoneContent>,
@@ -600,7 +600,8 @@ impl ZoneGameServerAdapter {
 mod tests {
     use super::*;
     use game_server::{GameSimulation, MatchRuntime, ReconnectToken, verify_replay};
-    use mmorpg_core::{ClassChoice, ZoneId, greyhaven_vale};
+    use mmorpg_core::{ClassChoice, ZoneId};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     fn record() -> CharacterRecord {
         let mut zone =
@@ -952,7 +953,7 @@ mod tests {
         );
         let stored = ZoneGameServerAdapter::stored_characters(
             &snapshot.payload,
-            mmorpg_core::greyhaven_vale::content(),
+            mmorpg_greyhaven::greyhaven_vale::content(),
         )
         .unwrap();
         assert_eq!(stored.len(), 1);
@@ -1025,10 +1026,8 @@ mod tests {
 mod direct_capture_tests {
     use super::*;
     use game_server::GameSimulation;
-    use mmorpg_core::{
-        ClassChoice, SEAM_TEST_EAST, SEAM_TEST_WEST, TransferId, WaystoneSet, ZoneCommand,
-        seam_test, waystone,
-    };
+    use mmorpg_core::{ClassChoice, TransferId, WaystoneSet, ZoneCommand, waystone};
+    use mmorpg_greyhaven::{SEAM_TEST_EAST, SEAM_TEST_WEST, seam_test};
 
     fn durable(player: u32, id: &str, at: Option<(f32, f32)>) -> CharacterRecord {
         let content = seam_test::west();

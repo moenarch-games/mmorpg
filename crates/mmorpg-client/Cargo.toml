@@ -16,6 +16,7 @@ sha2 = "=0.11.1"
 serde = { version = "=1.0.229", features = ["derive"] }
 gltf = { version = "=1.4.1", default-features = false, features = ["import", "utils", "names", "extras"] }
 mmorpg-core.workspace = true
+mmorpg-greyhaven.workspace = true
 mmorpg-protocol.workspace = true
 mmorpg-scenery.workspace = true
 mmorpg-presentation.workspace = true

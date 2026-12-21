@@ -6,8 +6,9 @@ use mmorpg_core::{
     EntityKind, EntityRef, EntitySnapshot, EquipmentSlot, ItemId, MeleeStance, MovementPredictor,
     PlayerClass, PostureView, PredictedContact, PredictedStrike, RAGE_PER_HIT_DEALT, ResourceView,
     StrikeVariant, TraversalView, WeaponFamily, ZoneCommand, ZoneEvent, ZoneSnapshot,
-    ability::ids::HEROIC_STRIKE, ability_by_id, greyhaven_vale::units::templates::TIMBER_WOLF,
+    ability::ids::HEROIC_STRIKE, ability_by_id,
 };
+use mmorpg_greyhaven::greyhaven_vale::units::templates::TIMBER_WOLF;
 
 const EXPIRES: u64 = (mmorpg_core::TICK_HZ as u64) / 2;
 const CORRECTION: u64 = 6;

@@ -7,11 +7,11 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::{self, hunt};
 use mmorpg_core::{
     CreatureLife, DAY_TICKS, EntityKind, EntityRef, PostureView, ZONE_START_TIME, ZoneCommand,
     ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, hunt};
 use support::{arena, classes};
 
 const ROGUE: u8 = 4;
@@ -181,5 +181,5 @@ fn unwatched_outings_end_by_the_day_and_a_helper_can_turn_a_confrontation() {
 }
 
 fn hunt_injured() -> u8 {
-    mmorpg_core::incidents::hunt().injured_health_percent
+    mmorpg_greyhaven::incidents::hunt().injured_health_percent
 }

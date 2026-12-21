@@ -117,7 +117,7 @@ pub fn objective_label(objective: QuestObjective, content: &ZoneContent) -> Stri
                 .map_or("the area", |area| area.name())
         ),
         QuestObjective::DefeatThorn => {
-            format!("Defeat {}", mmorpg_core::redbrand_depths::THORN_NAME)
+            format!("Defeat {}", mmorpg_greyhaven::redbrand_depths::THORN_NAME)
         }
         QuestObjective::Inspect { spot } => format!(
             "Inspect {}",
@@ -524,7 +524,7 @@ pub fn defence_status(
     Some(format!(
         "{} under attack: wave {phase} of {}, {standing} of {} of its people standing ({} must stand)",
         site.name,
-        mmorpg_core::incidents::raid().phases,
+        mmorpg_greyhaven::incidents::raid().phases,
         site.civilians.len(),
         site.hold()
     ))
@@ -1067,9 +1067,8 @@ pub fn shrine_status(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{
-        EntityFlags, EntityRef, EntitySnapshot, MAX_QUEST_OBJECTIVES, QuestEntry, greyhaven_vale,
-    };
+    use mmorpg_core::{EntityFlags, EntityRef, EntitySnapshot, MAX_QUEST_OBJECTIVES, QuestEntry};
+    use mmorpg_greyhaven::greyhaven_vale;
     use std::sync::Arc;
 
     fn content() -> Arc<ZoneContent> {
@@ -1079,8 +1078,8 @@ mod tests {
     #[test]
     fn a_consumed_confrontation_can_be_retried_only_while_its_kill_is_open() {
         let content = content();
-        let courier = mmorpg_core::greyhaven_vale::quests::npc_named("Courier Wat Ferrow");
-        let quest = mmorpg_core::greyhaven_vale::quests::quest_named("The Man at the Gate");
+        let courier = mmorpg_greyhaven::greyhaven_vale::quests::npc_named("Courier Wat Ferrow");
+        let quest = mmorpg_greyhaven::greyhaven_vale::quests::quest_named("The Man at the Gate");
         assert_eq!(
             quest_action_label_at(&content, &[entry(quest, &[1, 1, 0])], courier),
             Some("Confront Courier Wat Ferrow again".into())

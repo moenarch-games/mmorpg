@@ -8,11 +8,11 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::{self, cart};
 use mmorpg_core::{
     CreatureId, CreatureLife, DAY_TICKS, EntityKind, EntityRef, PostureView, ZONE_START_TIME,
     ZoneCommand, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, cart};
 use support::{arena, classes};
 
 const ROGUE: u8 = 4;
@@ -88,8 +88,8 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
     let run = content.cart().unwrap();
     let post = content.npc(cart::MERCHANT).unwrap().position;
     let arrival = run.arrival(post);
-    let hold = mmorpg_core::incidents::cart().hold_ticks;
-    let linger = mmorpg_core::incidents::cart().linger_ticks;
+    let hold = mmorpg_greyhaven::incidents::cart().hold_ticks;
+    let linger = mmorpg_greyhaven::incidents::cart().linger_ticks;
     let (quiet, ambush) = days();
     let fresh = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
     assert!(
@@ -125,7 +125,7 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
         (
             cart::SITE,
             PostureView::Hauling,
-            mmorpg_core::incidents::cart().threatened_health_percent
+            mmorpg_greyhaven::incidents::cart().threatened_health_percent
         )
     );
     // ... take the cart when the hold ends: Rowan limps home hurt, the robbers linger ...
@@ -137,7 +137,7 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
         (posture, health),
         (
             PostureView::Hurt,
-            mmorpg_core::incidents::cart().robbed_health_percent
+            mmorpg_greyhaven::incidents::cart().robbed_health_percent
         )
     );
     assert!(feet[1] < cart::SITE[1], "{feet:?}");
@@ -155,7 +155,7 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
         (
             post,
             PostureView::Hurt,
-            mmorpg_core::incidents::cart().robbed_health_percent
+            mmorpg_greyhaven::incidents::cart().robbed_health_percent
         )
     );
 
@@ -206,7 +206,7 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
     assert!(matches!(lives(&zone)[0], CreatureLife::Corpse { .. }));
     assert_eq!(
         copper(&zone),
-        paid + mmorpg_core::incidents::cart().reward_copper
+        paid + mmorpg_greyhaven::incidents::cart().reward_copper
     );
     assert_eq!(zone.raid().cart_rewarded, vec![1]);
     // Restoring mid-fight and replaying the same ticks agree, and neither pays again.
@@ -220,7 +220,7 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
     assert!(matches!(lives(&zone)[1], CreatureLife::Corpse { .. }));
     assert_eq!(
         copper(&zone),
-        paid + mmorpg_core::incidents::cart().reward_copper
+        paid + mmorpg_greyhaven::incidents::cart().reward_copper
     );
     assert!(zone.snapshot().unwrap().tick < start + u64::from(hold));
     // Saved: Rowan travels on with his cart, whole, and the hold's end robs nothing.
@@ -231,7 +231,7 @@ fn unwatched_journeys_resolve_and_one_defender_saves_the_cart_and_is_paid_once()
     assert!(feet[1] > cart::SITE[1], "{feet:?}");
     assert_eq!(
         copper(&zone),
-        paid + mmorpg_core::incidents::cart().reward_copper
+        paid + mmorpg_greyhaven::incidents::cart().reward_copper
     );
 }
 

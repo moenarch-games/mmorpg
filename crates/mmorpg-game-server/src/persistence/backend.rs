@@ -477,7 +477,8 @@ mod tests {
     use super::*;
     use crate::persistence::postgres::{JournalLimits, PostgresJournal};
     use mmorpg_characters::LeaseHolder;
-    use mmorpg_core::{ClassChoice, PlayerClass, Sex, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{ClassChoice, PlayerClass, Sex, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     fn role(url: &str, role: &str) -> String {
         let separator = if url.contains('?') { '&' } else { '?' };

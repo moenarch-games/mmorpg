@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     CreatureFamily, EntityFlags, EntityKind, EntitySnapshot, ZoneId, ZoneSimulation, ZoneSnapshot,
-    greyhaven_vale,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_presentation::tiles::{BUILDS_PER_FRAME, Level, Streamer};
 use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer, imported::Kind};
 use mmorpg_presentation::{Draw, GROUP_BUILDS_PER_FRAME, Kits, StaticScene};

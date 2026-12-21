@@ -219,7 +219,7 @@ fn powder_barrels_chain_react_hurting_and_hurling_everything_near() {
 
 #[test]
 fn redbrand_cave_supplies_break_against_the_authored_wall_and_recover_exactly() {
-    let shipped = mmorpg_core::greyhaven_vale::content();
+    let shipped = mmorpg_greyhaven::greyhaven_vale::content();
     let spawns: Vec<_> = shipped
         .creature_spawns()
         .iter()

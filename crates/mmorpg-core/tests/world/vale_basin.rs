@@ -6,8 +6,8 @@
 //! Wolfrun Ridge Path joins the woods to the Hollow. All walked on the zone's own physics.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, basin};
 use mmorpg_core::{EntityKind, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, basin};
 
 const EAST: u16 = 16_384;
 

@@ -7,13 +7,13 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, bat, cave, units};
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     BAT_DIVE_TICKS, BAT_RECOVER_TICKS, CreatureAi, CreatureAttack, CreatureFamily, CreatureId,
     CreatureSpawn, EntityRef, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
     flight,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, bat, cave, units};
 use support::arena::{self, NORTHWARD};
 
 /// Away from the bat, which roosts north (+Z) of the player.
@@ -183,7 +183,7 @@ fn cave_bats_roost_in_the_greyfang_cave_and_hang_there() {
     assert_eq!(template.family, CreatureFamily::Bat);
     assert!(template.family.flies() && template.family.ambushes());
     assert!(
-        mmorpg_core::loot_table(template.id).is_some(),
+        mmorpg_greyhaven::loot_table(template.id).is_some(),
         "it drops loot"
     );
     for spawn in &bats {

@@ -17,11 +17,11 @@ use mmorpg_control_plane::ZoneLease;
 use mmorpg_control_plane::instance::{
     EntryCandidate, InstanceAuthority, SlotReport, ThresholdAnswer, entry_candidates,
 };
-use mmorpg_core::redbrand_depths::is_depths_zone;
 use mmorpg_core::{
     BossReport, CharacterId, CharacterLocation, DepthsRunStart, ErrorCode, PlayerId,
     ThresholdRequest, ZoneId,
 };
+use mmorpg_greyhaven::redbrand_depths::is_depths_zone;
 use mmorpg_protocol::{
     decode_boss_outcome, decode_depths_run_start, encode_boss_outcome, encode_depths_run_start,
     error_code_from_wire, error_code_to_wire,

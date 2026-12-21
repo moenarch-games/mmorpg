@@ -9,8 +9,9 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     AbilityId, AuraKind, CanonicalCreatureSnapshot, CanonicalZoneSnapshot, CreatureId, EntityRef,
-    ErrorCode, TICK_HZ, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation, greyhaven_vale,
+    ErrorCode, TICK_HZ, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// The rooted marauder and the one the wolf bites.
 const ROOTED: CreatureId = CreatureId::new(221);

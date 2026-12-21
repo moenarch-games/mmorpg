@@ -248,7 +248,7 @@ mod tests {
 
     #[test]
     fn the_waystone_panel_offers_the_unlocked_other_stones() {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let stone = waystones()
             .iter()
             .find(|site| waystone_within_reach(&content, site.stone) == Some(site.id))

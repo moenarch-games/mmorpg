@@ -6,7 +6,7 @@
 //! are presentation only and do not obstruct wading. The sink is limestone rocks over a dark
 //! opening where the brook drains; the brook's sink rock collides as these rocks' kit collision
 //! (#683, [`sink_parts`]).
-use mmorpg_core::greyhaven_vale::brook as content;
+use mmorpg_greyhaven::greyhaven_vale::brook as content;
 use mmorpg_scenery::{Scenery, TerrainGrid};
 
 use crate::{
@@ -51,7 +51,7 @@ const FORD_STONES: usize = 6;
 /// Where the stepping stones cross: the accepted ford, or a terrain candidate's on its own
 /// course (#1598).
 fn ford() -> [f64; 2] {
-    mmorpg_core::greyhaven_vale::world_changes::brook_course()
+    mmorpg_greyhaven::greyhaven_vale::world_changes::brook_course()
         .and_then(|course| course.ford)
         .map_or(FORD, |at| at.map(metres))
 }
@@ -387,12 +387,11 @@ const LAKE_BED_DEPTHS: std::ops::Range<f64> = 0.06..1.6;
 
 /// The boxes of Stillwater's shore talus and its dock, which carry their own stone or planks.
 fn lake_solids(s: &Scenery) -> Vec<mmorpg_core::StaticCollider> {
-    let dock = mmorpg_core::greyhaven_vale::dressing::dock().id;
+    use mmorpg_greyhaven::greyhaven_vale::{dressing, fort};
+    let dock = dressing::dock().id;
     s.collision_surfaces
         .iter()
-        .filter(|mesh| {
-            mmorpg_core::greyhaven_vale::fort::SHORE_ROCKS.contains(&mesh.id) || mesh.id == dock
-        })
+        .filter(|mesh| fort::SHORE_ROCKS.contains(&mesh.id) || mesh.id == dock)
         .filter_map(|mesh| mesh.bounds().ok())
         .collect()
 }
@@ -400,8 +399,9 @@ fn lake_solids(s: &Scenery) -> Vec<mmorpg_core::StaticCollider> {
 /// Whether `(x, z)` (metres) is clear of `solids` and of the shrine cave's cover.
 fn lake_clear(solids: &[mmorpg_core::StaticCollider], x: f64, z: f64) -> bool {
     let [ux, uz] = [x, z].map(|v| (v * 100.).round() as i32);
-    let mouth = mmorpg_core::greyhaven_vale::shrine::PLAZA.0[0];
-    let cover = ux < mouth + 100 && (uz - mmorpg_core::greyhaven_vale::shrine::CAVE_Z).abs() < 750;
+    let mouth = mmorpg_greyhaven::greyhaven_vale::shrine::PLAZA.0[0];
+    let cover =
+        ux < mouth + 100 && (uz - mmorpg_greyhaven::greyhaven_vale::shrine::CAVE_Z).abs() < 750;
     !cover
         && !solids.iter().any(|b| {
             (ux - b.position[0]).abs() < b.half_extents[0] + 60
@@ -414,7 +414,7 @@ fn lake_clear(solids: &[mmorpg_core::StaticCollider], x: f64, z: f64) -> bool {
 /// water, so its edge is no traced ellipse and its shallows show their bed. All presentation:
 /// nothing stands up out of the water to wade through.
 fn lake_shore(out: &mut Vec<Placement>, s: &Scenery, g: &TerrainGrid) {
-    let lake = mmorpg_core::greyhaven_vale::stillwater_lake();
+    let lake = mmorpg_greyhaven::greyhaven_vale::stillwater_lake();
     let [cx, cz] = lake.centre.map(metres);
     let [rx, rz] = lake.radii.map(metres);
     let level = metres(lake.surface);

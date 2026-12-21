@@ -3,9 +3,10 @@
 //! the unit tests of `equipment.rs` and `finds.rs` (#1633).
 use mmorpg_core::{
     EQUIPMENT_SLOTS, Equipment, EquipmentSlot, GreatWeapon, INVENTORY_SLOTS, Inventory,
-    InventoryError, ItemId, ItemStack, ItemStats, PlayerClass, WeaponFamily, greyhaven_vale,
-    item_catalog, item_template, max_equipped_stamina, roll_variant, rolls_as,
+    InventoryError, ItemId, ItemStack, ItemStats, PlayerClass, WeaponFamily, item_catalog,
+    item_template, max_equipped_stamina, roll_variant, rolls_as,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use strum::VariantArray;
 
 const BUCKLER: ItemId = ItemId::new(5);

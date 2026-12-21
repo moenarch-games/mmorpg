@@ -5,12 +5,12 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::ZoneCommand;
-use mmorpg_core::greyhaven_vale::traps::{CAMP_SPIKES, ROCKFALL_TRAP};
 use mmorpg_core::{
     Blade, CreatureId, CreatureSpawn, CreatureTemplate, EntityRef, RockDrop, Rockfall, SpawnGrid,
     StaticCollider, Trap, TrapEffect, TrapId, TrapTrigger, TriggerVolume, ZoneContent,
     ZoneDefinition, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::traps::{CAMP_SPIKES, ROCKFALL_TRAP};
 use support::arena::{self, BOAR};
 
 const PLATE: TrapId = TrapId::new(1);
@@ -308,7 +308,7 @@ fn snapshots_reject_trap_state_that_does_not_match_content() {
 
 #[test]
 fn the_vale_authors_visible_traps_that_validate() {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     assert_eq!(content.traps().len(), 4);
     assert!(
         content
@@ -320,7 +320,7 @@ fn the_vale_authors_visible_traps_that_validate() {
 
 /// The Vale with one player standing with feet at `at` on the camp or cave's floor.
 fn vale_player_at(at: [i32; 2]) -> ZoneSimulation {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), Arc::clone(&content)).unwrap();
     zone.add_player(1).unwrap();
     let mut state = zone.snapshot().unwrap();

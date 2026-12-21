@@ -1,4 +1,4 @@
-use mmorpg_core::greyhaven_vale::{self, layout};
+use mmorpg_greyhaven::greyhaven_vale::{self, layout};
 use mmorpg_scenery::layout::compose;
 use serde_json::{Value, json};
 

@@ -15,9 +15,11 @@ use mmorpg_control_plane::{
     HandoffTicket, HostId, HostRegistry, ReferenceAuthority, ZoneDirectory, ZoneLease,
 };
 use mmorpg_core::{
-    CharacterId, CharacterTransfer, ClassChoice, GREYHAVEN_OUTPOST, PlayerId, SEAM_TEST_EAST,
-    SEAM_TEST_WEST, TransferId, WaystoneId, WaystoneSet, ZoneCommand, ZoneId, ZoneSimulation,
-    content_for_zone, seam_test,
+    CharacterId, CharacterTransfer, ClassChoice, PlayerId, TransferId, WaystoneId, WaystoneSet,
+    ZoneCommand, ZoneId, ZoneSimulation,
+};
+use mmorpg_greyhaven::{
+    GREYHAVEN_OUTPOST, SEAM_TEST_EAST, SEAM_TEST_WEST, content_for_zone, seam_test,
 };
 use tokio::sync::{Barrier, Semaphore};
 

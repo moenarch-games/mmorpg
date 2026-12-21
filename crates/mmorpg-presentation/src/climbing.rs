@@ -21,7 +21,7 @@
 //! The shared [`Lods`] picks each part's level from the descriptor's `lodSelection`. While a
 //! client does not draw the kit, the static scene draws the procedural ladders and ropes
 //! ([`crate::Kit::Climbing`] fallback groups) and no ivy. Presentation only.
-use mmorpg_core::greyhaven_vale::{self, ids};
+use mmorpg_greyhaven::greyhaven_vale::{self, ids};
 use mmorpg_scenery::{Prop, PropKind, Scenery, TerrainGrid};
 
 use crate::{

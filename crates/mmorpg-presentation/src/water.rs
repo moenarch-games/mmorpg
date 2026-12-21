@@ -97,7 +97,7 @@ const ABOVE_SURFACE_UNITS: i32 = 300;
 /// clear.
 #[must_use]
 pub fn still(name: &str) -> Water {
-    if mmorpg_core::greyhaven_vale::marsh::WATERS
+    if mmorpg_greyhaven::greyhaven_vale::marsh::WATERS
         .iter()
         .any(|marsh| marsh.name == name)
     {
@@ -267,7 +267,7 @@ pub const POOL: Water = Water {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::greyhaven_vale;
+    use mmorpg_greyhaven::greyhaven_vale;
 
     #[test]
     fn the_camera_takes_the_body_over_it_but_not_in_an_air_pocket() {

@@ -1,9 +1,8 @@
 //! Explicit arena policy stays outside ordinary safe-world combat.
 use crate::support;
 use mmorpg_core::ability::ids;
-use mmorpg_core::{
-    PlayerClass, PlayerCombatPolicy, ZoneContent, ZoneId, ZoneSimulation, greyhaven_vale,
-};
+use mmorpg_core::{PlayerClass, PlayerCombatPolicy, ZoneContent, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use std::sync::Arc;
 
 #[test]

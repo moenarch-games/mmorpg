@@ -76,7 +76,7 @@ use crate::scenario::Scenario;
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(start)]
 fn start() {
-    mmorpg_core::greyhaven_vale::install();
+    mmorpg_greyhaven::install();
 }
 
 /// Installs the site's nature dressing before deriving the static scene.
@@ -303,7 +303,7 @@ pub fn entry_preview(
             )
         }
         None => (
-            mmorpg_core::greyhaven_vale::SPAWN_GRID
+            mmorpg_greyhaven::greyhaven_vale::SPAWN_GRID
                 .feet(0)
                 .unwrap_or([0, 0, 0]),
             0,
@@ -459,10 +459,10 @@ pub fn loadout_attachments() -> String {
 /// `[{"area": id, "models": ["Wolf", …]}]` in area order (#240).
 #[wasm_bindgen(js_name = regionModels)]
 pub fn region_models() -> String {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let regions: Vec<_> = mmorpg_presentation::load_graph::region_models(
         &content,
-        mmorpg_core::greyhaven_vale::areas(),
+        mmorpg_greyhaven::greyhaven_vale::areas(),
     )
     .into_iter()
     .map(|(area, models)| serde_json::json!({ "area": area, "models": models }))
@@ -3038,7 +3038,7 @@ impl MovementPrediction {
     #[wasm_bindgen(js_name = forZone)]
     pub fn for_zone(zone_id: u32, baseline: Option<bool>) -> Result<MovementPrediction, JsError> {
         let zone_id = mmorpg_core::ZoneId::new(zone_id);
-        let content = mmorpg_core::content_for_zone(zone_id);
+        let content = mmorpg_greyhaven::content_for_zone(zone_id);
         let mut model = Self::over(zone_id, content.clone())?;
         if baseline != Some(true) {
             model.inner.enable_solo_combat(&content);

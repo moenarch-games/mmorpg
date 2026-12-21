@@ -8,10 +8,8 @@
 //! eases toward the replicated state over [`SWING_SECONDS`]; the roof and ceiling are hidden
 //! while the viewer stands inside the room. Presentation only: the zone's door bodies and
 //! building colliders decide everything.
-use mmorpg_core::{
-    DoorId,
-    greyhaven_vale::{cottages, inn, marshal_house},
-};
+use mmorpg_core::DoorId;
+use mmorpg_greyhaven::greyhaven_vale::{cottages, inn, marshal_house};
 use mmorpg_scenery::Scenery;
 
 use crate::{

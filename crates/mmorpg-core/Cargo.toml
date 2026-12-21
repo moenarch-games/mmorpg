@@ -34,6 +34,9 @@ dev-content = []
 serde_json = "=1.0.154"
 
 [dev-dependencies]
+# Greyhaven content for the integration tests and the workload examples (#1633): the crate
+# depends on this one, which is legal for tests and examples only; unit tests never use it.
+mmorpg-greyhaven.workspace = true
 # The authored-backend A/B test drives the production engine directly.
 physics-engine.workspace = true
 # Reads the bot scenario files the physics A/B test replays.

@@ -22,14 +22,15 @@ use mmorpg_control_plane::postgres as directory;
 use mmorpg_control_plane::{HostId, LocalZonePermit};
 use mmorpg_core::{
     CharacterId, CharacterLocation, ClassChoice, CreatureLife, EntityRef, ItemId, PlayerClass,
-    QuestEntry, QuestObjective, Sex, ZoneCommand, ZoneId, ZoneSimulation, content_for_zone,
+    QuestEntry, QuestObjective, Sex, ZoneCommand, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::content_for_zone;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(5);
-const ZONE: ZoneId = mmorpg_core::GREYHAVEN_ZONE;
+const ZONE: ZoneId = mmorpg_greyhaven::GREYHAVEN_ZONE;
 const HOST: &str = "greyhaven-upgrade-fixture";
 const CHARACTER: &str = "upgrade-fixture-warden";
 const WORLD_SEED: u64 = 0x1357_0000_0000_5eed;

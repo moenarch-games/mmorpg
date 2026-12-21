@@ -12,7 +12,7 @@
 //! - `softShoulder`: the soft southern shoulder's boxes, where the band leaves the slope bare.
 //!
 //! `cargo run -p mmorpg-scenery --example export-basin-context > artifacts/basin/context.json`
-use mmorpg_core::greyhaven_vale::{self, basin, terrain};
+use mmorpg_greyhaven::greyhaven_vale::{self, basin, terrain};
 use serde_json::json;
 
 /// The box round the basin: x and z, min and max (units), on the terrain lattice.

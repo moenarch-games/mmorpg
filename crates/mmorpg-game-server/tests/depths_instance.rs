@@ -6,16 +6,17 @@ use std::collections::BTreeMap;
 
 use game_server::GameSimulation;
 use mmorpg_control_plane::instance::{EntryCandidate, InstanceDirectory};
-use mmorpg_core::greyhaven_vale::{self, cave, quests};
 use mmorpg_core::{
     CharacterId, CharacterTransfer, ClassChoice, DepthsRunStart, ErrorCode, PartyMember,
     PartyRoster, PartyState, PlayerClass, Sex, TransferId, ZoneEvent, ZoneId, ZoneSimulation,
-    depths_arrival, redbrand_depths,
+    depths_arrival,
 };
 use mmorpg_game_server::ZoneGameServerAdapter;
 use mmorpg_game_server::instance::{
     InstanceChannel, bind_run_input, enter_depths_input, refuse_input,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, cave, quests};
+use mmorpg_greyhaven::redbrand_depths;
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
 const SLOT: ZoneId = ZoneId::new(20_000);

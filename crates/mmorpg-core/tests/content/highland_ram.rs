@@ -9,7 +9,6 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, area_at, ram, road_distance, units, wilds};
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     CreatureAi, CreatureAttack, CreatureBehaviour, CreatureFamily, CreatureId, CreatureSpawn,
@@ -17,6 +16,7 @@ use mmorpg_core::{
     StaticCollider, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneEvent, ZoneId,
     ZoneSimulation, contact_ticks,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, area_at, ram, road_distance, units, wilds};
 use support::arena::{self, NORTHWARD};
 
 const RAM: CreatureId = CreatureId::new(3_220);
@@ -137,7 +137,7 @@ fn highland_rams_graze_a_foothill_slope_off_the_roads() {
     assert!(template.family.territorial() && template.family.shoves_on_contact());
     assert!(!template.is_large(), "a ram shoves only with its butt");
     assert!(
-        mmorpg_core::loot_table(template.id).is_some(),
+        mmorpg_greyhaven::loot_table(template.id).is_some(),
         "it drops loot"
     );
 }

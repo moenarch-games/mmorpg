@@ -5,17 +5,18 @@ use crate::support;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{
+use mmorpg_core::{
+    CharacterId, CreatureId, CreatureLife, DepthsRunStart, ZoneCommand, ZoneId, ZoneSimulation,
+    depths_arrival,
+};
+use mmorpg_greyhaven::content_for_zone;
+use mmorpg_greyhaven::greyhaven_vale::{
     self,
     cave::{self, THRESHOLD},
     quests,
     units::templates,
 };
-use mmorpg_core::redbrand_depths::{self, ARRIVAL, is_depths_zone};
-use mmorpg_core::{
-    CharacterId, CreatureId, CreatureLife, DepthsRunStart, ZoneCommand, ZoneId, ZoneSimulation,
-    content_for_zone, depths_arrival,
-};
+use mmorpg_greyhaven::redbrand_depths::{self, ARRIVAL, is_depths_zone};
 use support::classes;
 
 const SLOT: ZoneId = ZoneId::new(20_000);

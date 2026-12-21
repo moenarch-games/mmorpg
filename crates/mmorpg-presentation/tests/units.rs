@@ -6,8 +6,9 @@ use mmorpg_core::{
     AbilityId, ChatLine, ChatMessage, CreatureFamily, DoorView, Emote, EntityFlags, EntityKind,
     EntityRef, EntitySnapshot, ErrorCode, LootClaim, LootRewards, LootView, NpcId, PostureView,
     StrikeAim, StrikeHeight, StrikeSide, StrikeVariant, WeaponFamily, ZoneEvent, ZoneId,
-    ZoneSimulation, ZoneSnapshot, greyhaven_vale,
+    ZoneSimulation, ZoneSnapshot,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_presentation::{
     Draw,
     units::{
@@ -614,7 +615,7 @@ const CASTER_CLIPS: [(&str, f32); 23] = [
 
 /// The family of `class`'s starter weapon, which a new character holds (#1884).
 fn starter_family(class: mmorpg_core::PlayerClass) -> Option<WeaponFamily> {
-    mmorpg_core::class_starter_items(class)
+    mmorpg_greyhaven::class_starter_items(class)
         .find_map(|item| mmorpg_core::item_template(item).and_then(|template| template.weapon))
 }
 

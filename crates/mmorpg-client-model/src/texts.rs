@@ -829,9 +829,8 @@ pub fn status_line(snapshot: &ZoneSnapshot, content: &ZoneContent) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{
-        CastView, CreatureId, MinionId, NpcId, ResourceView, StrikeAim, greyhaven_vale,
-    };
+    use mmorpg_core::{CastView, CreatureId, MinionId, NpcId, ResourceView, StrikeAim};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     #[test]
     fn every_refusal_reads_as_a_sentence() {

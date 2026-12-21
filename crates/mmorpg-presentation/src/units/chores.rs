@@ -120,7 +120,7 @@ pub struct Chores {
 impl Chores {
     /// The authored table, parsed once, with the days of the migrated settlements' people
     /// (#1655), which their settlement files resolve
-    /// ([`mmorpg_core::greyhaven_vale::settlement_model`]).
+    /// ([`mmorpg_greyhaven::greyhaven_vale::settlement_model`]).
     ///
     /// # Panics
     /// When `content/greyhaven/chores.json` does not parse, or gives a settlement person a row
@@ -131,7 +131,7 @@ impl Chores {
         CHORES_TABLE.get_or_init(|| {
             let mut table: Self =
                 serde_json::from_str(CHORES).expect("chores.json is resident-chores-v1");
-            for person in mmorpg_core::greyhaven_vale::settlement_model::committed().people() {
+            for person in mmorpg_greyhaven::greyhaven_vale::settlement_model::committed().people() {
                 let day = Day {
                     work: person.work.as_ref().map(|chore| chore.value.as_str()),
                     errands: person.errand_chores(),
@@ -271,7 +271,7 @@ mod tests {
 
         // Every resident in the table is a routine NPC with one entry per authored errand, and
         // every chore it names exists.
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         for (name, day) in &chores.residents {
             let npc = content
                 .npcs()

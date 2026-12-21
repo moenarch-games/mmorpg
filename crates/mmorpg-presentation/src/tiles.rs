@@ -246,7 +246,7 @@ impl TilesBuild {
         }
         // The walk-in cottages' (#843) packed-earth floors.
         if s.greyhaven() {
-            use mmorpg_core::greyhaven_vale::cottages;
+            use mmorpg_greyhaven::greyhaven_vale::cottages;
             for cottage in cottages::cottages() {
                 let [hx, hz] = cottage.plan.half();
                 let floor = (

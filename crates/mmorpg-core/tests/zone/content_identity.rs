@@ -1,7 +1,8 @@
 //! The content revision covers private homes and seats on their own (#1002), and content
 //! construction hashes the terrain once (#1008).
 
-use mmorpg_core::{PlayerCombatPolicy, Seat, SeatId, ZoneContent, ZoneDefinition, greyhaven_vale};
+use mmorpg_core::{PlayerCombatPolicy, Seat, SeatId, ZoneContent, ZoneDefinition};
+use mmorpg_greyhaven::greyhaven_vale;
 
 #[test]
 fn private_homes_change_the_revision() {

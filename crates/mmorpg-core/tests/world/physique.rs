@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     CharacterId, ClassChoice, PHYSIQUE_NEUTRAL, PHYSIQUE_PARAMS, PHYSIQUE_SCALE, Physique,
-    PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale,
+    PhysiqueParam, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 const PLAYER: u32 = 7;
 

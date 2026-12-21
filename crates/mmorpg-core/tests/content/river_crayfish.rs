@@ -7,12 +7,14 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, area_at, crayfish, design, road_distance, units, wilds};
 use mmorpg_core::physics::to_units;
 use mmorpg_core::{
     CRAYFISH_CONTACT_TICKS, CRAYFISH_RECOVER_TICKS, CreatureAi, CreatureAttack, CreatureFamily,
     CreatureId, CreatureSpawn, EntityRef, ZoneAreas, ZoneCommand, ZoneContent, ZoneEvent, ZoneId,
     ZoneSimulation, contact_ticks,
+};
+use mmorpg_greyhaven::greyhaven_vale::{
+    self, area_at, crayfish, design, road_distance, units, wilds,
 };
 use support::arena::{self, NORTHWARD};
 
@@ -88,7 +90,7 @@ fn river_crayfish_lie_on_the_fenwater_bank_and_stay_there() {
         "its shell guards its front"
     );
     assert!(
-        mmorpg_core::loot_table(template.id).is_some(),
+        mmorpg_greyhaven::loot_table(template.id).is_some(),
         "it drops loot"
     );
 

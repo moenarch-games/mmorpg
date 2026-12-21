@@ -12,11 +12,11 @@ use crate::support::{arena, classes};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, downs, quests};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureId, CreatureLife, EntityRef, ErrorCode, ItemId, NpcId,
     QuestId, QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, downs, quests};
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
 const WARDEN: u8 = 0;
@@ -286,11 +286,12 @@ fn the_beacon_and_the_lookout_stand_above_the_road_the_patrol_walks() {
         assert!(matches!(record.life, CreatureLife::Despawned { .. }));
     }
     assert_eq!(
-        mmorpg_core::item_value(quests::item_named("Signal Tinder")).map(|value| value.category),
+        mmorpg_greyhaven::item_value(quests::item_named("Signal Tinder"))
+            .map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
     assert_eq!(
-        mmorpg_core::item_value(quests::item_named("Redbrand Order Pouch"))
+        mmorpg_greyhaven::item_value(quests::item_named("Redbrand Order Pouch"))
             .map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );

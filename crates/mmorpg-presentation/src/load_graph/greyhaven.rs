@@ -360,8 +360,8 @@ impl ZoneArt {
     /// Greyhaven's art, built once per process (the browser's `areaPieces`).
     #[must_use]
     pub fn greyhaven(scenery: &Scenery) -> Self {
-        let areas = mmorpg_core::greyhaven_vale::areas();
-        let content = mmorpg_core::greyhaven_vale::content();
+        let areas = mmorpg_greyhaven::greyhaven_vale::areas();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         Self::new(region_models(&content, areas), areas, scenery)
     }
 

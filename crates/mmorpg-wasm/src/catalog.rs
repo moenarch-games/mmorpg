@@ -376,7 +376,7 @@ pub fn catalog(content: &ZoneContent) -> CatalogExport {
             .iter()
             // The browser joins depths zones with this one catalog; their boss is named too.
             .chain(
-                mmorpg_core::redbrand_depths::content()
+                mmorpg_greyhaven::redbrand_depths::content()
                     .creature_templates()
                     .iter()
                     .filter(|template| content.creature_template(template.id).is_none()),
@@ -640,7 +640,7 @@ mod tests {
         let quests = value["quests"].as_array().unwrap();
         assert_eq!(
             quests.len(),
-            mmorpg_core::greyhaven_vale::content().quests().len()
+            mmorpg_greyhaven::greyhaven_vale::content().quests().len()
         );
         assert_eq!(
             quests[1],

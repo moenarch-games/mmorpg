@@ -1,5 +1,6 @@
 //! Greyhaven's inhabited brook crossing on authoritative physics terrain.
-use mmorpg_core::{WaterMode, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{WaterMode, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use std::sync::Arc;
 struct Walker {
     zone: ZoneSimulation,

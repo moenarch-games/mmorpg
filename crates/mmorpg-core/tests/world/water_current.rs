@@ -9,8 +9,9 @@ use std::sync::Arc;
 use mmorpg_core::physics::{DebrisBody, PieceShape, Vec3i};
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureId, CreatureSpawn, Debris, PropKind, WaterChannel, WaterVolume,
-    ZoneAreas, ZoneContent, ZoneId, ZoneSimulation, greyhaven_vale,
+    ZoneAreas, ZoneContent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use support::arena::{self, GRAVEYARD};
 
 /// Ticks per second.

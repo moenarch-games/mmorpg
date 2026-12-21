@@ -28,14 +28,14 @@ use mmorpg_characters::{
 };
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterRecord, ClassChoice, PLAYER_HALF_EXTENTS_UNITS,
-    PlayerClass, SEAM_TEST_EAST, SEAM_TEST_WEST, Sex, WaystoneSet, ZoneCommand, ZoneId,
-    ZoneSimulation, seam_test,
+    PlayerClass, Sex, WaystoneSet, ZoneCommand, ZoneId, ZoneSimulation,
 };
 use mmorpg_game_server::accounts::{IdTokenVerifier, OidcSettings, unix_now};
 use mmorpg_game_server::routing::service::{
     RouteAuthorization, RouteService, RouteServiceConfig, serve, tls_config,
 };
 use mmorpg_game_server::routing::{RouteAnswer, RouteClient, RouteFailure};
+use mmorpg_greyhaven::{SEAM_TEST_EAST, SEAM_TEST_WEST, seam_test};
 use mmorpg_protocol::{
     RedirectNotice, decode_redirect_notice, decode_snapshot, is_redirect_notice,
 };
@@ -162,7 +162,7 @@ impl Issuer {
 /// A Seam Test warden placed at `position` in `zone`, with both Seam Test waystones.
 fn record(id: &CharacterId, zone: ZoneId, position: [i32; 2]) -> CharacterRecord {
     let mut simulation =
-        ZoneSimulation::with_content(zone, mmorpg_core::content_for_zone(zone)).unwrap();
+        ZoneSimulation::with_content(zone, mmorpg_greyhaven::content_for_zone(zone)).unwrap();
     simulation.create_character(1, CLASS).unwrap();
     let mut record = simulation.capture_character(1, id.clone()).unwrap();
     record.location = CharacterLocation {

@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn the_context_wheel_follows_the_selection() {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let mut view = snapshot(1, 1);
         view.viewer.class = Some(ClassChoice {
             class: PlayerClass::Warden,

@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn the_stage_presents_only_the_previewed_character_in_the_afternoon() {
-        let content = mmorpg_core::content_for_zone(ZoneId::new(1));
+        let content = mmorpg_greyhaven::content_for_zone(ZoneId::new(1));
         let scenery = scenery(&content);
         assert_eq!(scenery.props.len(), boxes().len());
         assert!(!scenery.greyhaven());

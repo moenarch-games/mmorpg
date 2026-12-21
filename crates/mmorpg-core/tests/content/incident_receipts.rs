@@ -4,12 +4,12 @@
 //! expiry continues exactly like the unbroken run.
 use std::sync::Arc;
 
-use mmorpg_core::incidents::raid as tuning;
 use mmorpg_core::{
     CanonicalZoneSnapshot, CreatureAi, DAY_TICKS, EntityRef, PlayerId, QuestId, RaidOutcome,
     RaidResolution, RewardKey, ThreatEntry, ZONE_START_TIME, ZoneId, ZoneSimulation,
-    greyhaven_vale,
 };
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::incidents::raid as tuning;
 
 /// A zone at a late tick with reward tracking at `(known, 16)` and `players` players at the
 /// barn, each having discovered every area so only incident rewards count.
@@ -203,7 +203,7 @@ fn a_cart_day_expires_as_its_ambush_hold_ends_and_recovers_exactly() {
     // The last tick of the hold comes next.
     let last = tick_at(
         ambush,
-        arrival + mmorpg_core::incidents::cart().hold_ticks - 1,
+        arrival + mmorpg_greyhaven::incidents::cart().hold_ticks - 1,
     );
     let mut zone = restored(&zone_with(1, 64), |state| state.tick = last - 1);
     let day = mmorpg_core::cart::incident(last);

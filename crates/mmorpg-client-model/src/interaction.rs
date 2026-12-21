@@ -339,7 +339,8 @@ fn nearest_npc(snapshot: &ZoneSnapshot, at: [i32; 3]) -> Option<NpcId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{CreatureFamily, EntityFlags, greyhaven_vale};
+    use mmorpg_core::{CreatureFamily, EntityFlags};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     const VIEWER: u32 = 7;
 

@@ -11,12 +11,12 @@ use crate::support;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, quests, shrine::vault};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureLife, EntityKind, EntityRef, ErrorCode, EvidenceId,
     ItemId, NpcId, QuestId, QuestLog, SEAL_OPEN_TICKS, SEAL_WINDOW_TICKS, ZoneCommand, ZoneEvent,
     ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, quests, shrine::vault};
 use support::{arena, classes};
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
@@ -249,7 +249,7 @@ fn a_diver_takes_a_rubbing_of_the_drowned_inscription_and_the_marshal_reads_it()
     assert_eq!(refusal(&events), Some(ErrorCode::InvalidQuest));
     assert_eq!(world.carries(1, RUBBING), 1);
     assert_eq!(
-        mmorpg_core::item_value(RUBBING).map(|value| value.category),
+        mmorpg_greyhaven::item_value(RUBBING).map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
 

@@ -440,7 +440,7 @@ fn against_dummy(
             .map(|ends| ends.map(local))
             .collect(),
     };
-    let armed = dummy.template == mmorpg_core::greyhaven_vale::units::templates::ARMORED_DUMMY;
+    let armed = dummy.template == mmorpg_greyhaven::greyhaven_vale::units::templates::ARMORED_DUMMY;
     let h = 2. * half_height;
     let mut best: Option<(Contact, Surface)> = None;
     for (centre, half, surface) in [

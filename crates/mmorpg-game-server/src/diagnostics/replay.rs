@@ -277,7 +277,7 @@ pub struct SliceContents {
 }
 
 fn content_revision(zone: ZoneId) -> u64 {
-    mmorpg_core::content_for_zone(zone).revision()
+    mmorpg_greyhaven::content_for_zone(zone).revision()
 }
 
 fn spoken(message: &ChatMessage) -> bool {
@@ -345,7 +345,7 @@ impl ReplaySlice {
     #[must_use]
     pub fn contents(&self) -> SliceContents {
         let mut contents = SliceContents::default();
-        let content = mmorpg_core::content_for_zone(self.zone);
+        let content = mmorpg_greyhaven::content_for_zone(self.zone);
         let mut snapshot_chat = |payload: &[u8]| {
             // The adapter's own checkpoint layout: the canonical zone, then its characters. One
             // that does not decode fails replay, and export replays first.
@@ -415,7 +415,7 @@ impl ReplaySlice {
         }
         let mut adapter = ZoneGameServerAdapter::with_content(
             self.zone,
-            mmorpg_core::content_for_zone(self.zone),
+            mmorpg_greyhaven::content_for_zone(self.zone),
         )?;
         // As on the durable host the slice came from.
         adapter.require_durable_character_claims();
@@ -526,7 +526,8 @@ pub fn export(source: &Path, destination: &Path, include_chat: bool) -> Result<V
 mod tests {
     use super::*;
     use game_server::{MatchRuntime, ReconnectToken};
-    use mmorpg_core::{ChatChannel, ChatText, ClassChoice, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{ChatChannel, ChatText, ClassChoice, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     /// A short journal of the real zone from a committed-style baseline: a stored
     /// character admitted, one chat line and a few ticks.
@@ -592,7 +593,7 @@ mod tests {
         let zone = ZoneId::new(100);
         let mut live = ZoneGameServerAdapter::with_world_seed(
             zone,
-            mmorpg_core::content_for_zone(zone),
+            mmorpg_greyhaven::content_for_zone(zone),
             0x5eed_1496,
         )
         .unwrap();
@@ -602,7 +603,8 @@ mod tests {
         for index in 0..4u8 {
             let lease = runtime.admit(ReconnectToken([index + 1; 16])).unwrap();
             let mut scratch =
-                ZoneSimulation::with_content(zone, mmorpg_core::content_for_zone(zone)).unwrap();
+                ZoneSimulation::with_content(zone, mmorpg_greyhaven::content_for_zone(zone))
+                    .unwrap();
             scratch
                 .create_character(99, ClassChoice::from_appearance(4).unwrap())
                 .unwrap();

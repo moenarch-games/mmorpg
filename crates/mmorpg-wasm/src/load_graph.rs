@@ -16,8 +16,8 @@ fn zone_art() -> &'static ZoneArt {
         // The unit models by area as `regionModels` lists them; kit placements over the
         // presented zone's areas, as the page's `areaAt` finds them.
         let regions = region_models(
-            &mmorpg_core::greyhaven_vale::content(),
-            mmorpg_core::greyhaven_vale::areas(),
+            &mmorpg_greyhaven::greyhaven_vale::content(),
+            mmorpg_greyhaven::greyhaven_vale::areas(),
         );
         let mut art = ZoneArt::new(regions, scenery::hosted_areas(), scenery::hosted_scenery());
         // Where each placed kit stands, as the page's kits place it (#1811): its tier.

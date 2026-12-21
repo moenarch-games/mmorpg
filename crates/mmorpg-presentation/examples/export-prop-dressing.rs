@@ -12,7 +12,8 @@
 //!
 //! `cargo run --quiet --locked -p mmorpg-presentation --example export-prop-dressing
 //! > content/greyhaven/dressing/props.json`
-use mmorpg_core::{greyhaven_vale, trig::YAW_QUARTER_TURN};
+use mmorpg_core::trig::YAW_QUARTER_TURN;
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_presentation::world_dressing::{self, Placed};
 use mmorpg_scenery::PropKind;
 

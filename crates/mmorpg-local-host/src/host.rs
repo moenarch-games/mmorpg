@@ -19,13 +19,13 @@ use mmorpg_characters::{CharacterLease, CharacterStore, EntryBackend, LeaseHolde
 use mmorpg_control_plane::instance::{
     InstanceDirectory, SlotReport, ThresholdAnswer, ThresholdHolds, entry_candidates,
 };
-use mmorpg_core::redbrand_depths::{self, is_depths_zone};
 use mmorpg_core::sandbox::{self as sandbox_zone, SandboxMove};
 use mmorpg_core::{
     Appearance, CharacterId, CharacterLocation, ClassChoice, EphemeralCharacterBuild, Physique,
     PlayerId, TransferId, ZoneContent, ZoneDefinition, ZoneError, ZoneId, ZoneSimulation,
-    greyhaven_vale,
 };
+use mmorpg_greyhaven::greyhaven_vale;
+use mmorpg_greyhaven::redbrand_depths::{self, is_depths_zone};
 use mmorpg_protocol::{
     ProtocolError, decode_boss_outcome, decode_observed_command,
     decode_upgradable_canonical_snapshot, encode_boss_outcome, encode_canonical_snapshot,
@@ -195,7 +195,7 @@ impl LocalWorldBuild {
     /// A fresh world whose rolls derive from `world_seed`; see [`LocalZoneHost::with_world_seed`].
     pub fn fresh(world_seed: u64) -> Result<Self, LocalZoneError> {
         // The browser's single-player world is Greyhaven's game (#1633).
-        mmorpg_core::greyhaven_vale::install();
+        mmorpg_greyhaven::install();
         let build = mmorpg_core::ZoneBuild::new(LOCAL_ZONE_ID, hosted_content(), world_seed)
             .map_err(LocalZoneError::Zone)?;
         Ok(Self {
@@ -1637,7 +1637,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             quests.entries[0].quest,
-            mmorpg_core::greyhaven_vale::quests::quest_named("Word from the Downs")
+            mmorpg_greyhaven::greyhaven_vale::quests::quest_named("Word from the Downs")
         );
     }
 
@@ -1941,7 +1941,7 @@ mod tests {
         assert!(snapshot.players[0].position[0] > 6_000.0);
 
         // The directory holds the run while it is unfinished: walking back in resumes it.
-        let floor = (mmorpg_core::greyhaven_vale::cave::GREYFANG.floor_y + 90) as f32;
+        let floor = (mmorpg_greyhaven::greyhaven_vale::cave::GREYFANG.floor_y + 90) as f32;
         teleport(&mut host, player, [7_890.0, floor, -13_620.0]);
         host.tick().unwrap();
         assert!(is_depths_zone(host.zone_id()));
@@ -1991,7 +1991,7 @@ mod tests {
             player,
             [
                 7_890.0,
-                (mmorpg_core::greyhaven_vale::cave::GREYFANG.floor_y + 90) as f32,
+                (mmorpg_greyhaven::greyhaven_vale::cave::GREYFANG.floor_y + 90) as f32,
                 -13_620.0,
             ],
         );

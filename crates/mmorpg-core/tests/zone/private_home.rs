@@ -9,8 +9,8 @@ use mmorpg_core::{
     DAY_TICKS, DUSK, ErrorCode, HOUR_TICKS, NpcId, PRIVATE_DOOR_CLOSE_TICKS, QuestEntry, QuestId,
     QuestLog, WAKE_IDLE_TICKS, WAKE_RISE_TICKS, ZONE_START_TIME, ZoneCommand, ZoneEvent, ZoneId,
     ZoneSimulation,
-    greyhaven_vale::{self, marshal_house},
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, marshal_house};
 
 const ELDEN: NpcId = marshal_house::RESIDENT;
 const DOOR: mmorpg_core::DoorId = marshal_house::DOOR;

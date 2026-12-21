@@ -351,8 +351,8 @@ pub const ROLL_PLAYERS: [(u32, [f32; 2], bool); 3] = [
 /// collision its art generates (#683), a few centimetres under its ramps.
 #[must_use]
 pub fn dock_deck() -> f32 {
-    use mmorpg_core::greyhaven_vale::{basin, ids};
-    let content = mmorpg_core::greyhaven_vale::content();
+    use mmorpg_greyhaven::greyhaven_vale::{basin, ids};
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let dock = content
         .definition()
         .static_meshes()
@@ -399,7 +399,7 @@ fn roll_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 
 /// The roll workload's zone: [`ROLL_PLAYERS`] placed with their feet on the terrain or the dock.
 fn roll_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), std::sync::Arc::clone(&content))?;
     for &(player, ..) in &ROLL_PLAYERS {
         zone.add_player(player)?;
@@ -580,7 +580,7 @@ fn barrel_chain_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
 
 /// Greyhaven with the barrel chain's sixteen powder barrels.
 fn barrel_chain_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box<dyn Error>> {
-    let hosted = mmorpg_core::greyhaven_vale::content();
+    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
     let barrel = hosted
         .creature_templates()
         .iter()
@@ -598,7 +598,7 @@ fn barrel_chain_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Bo
         wander_radius: 0,
         levels: None,
     });
-    Ok(mmorpg_core::greyhaven_vale::content_with_extra_spawns(
+    Ok(mmorpg_greyhaven::greyhaven_vale::content_with_extra_spawns(
         spawns,
     )?)
 }
@@ -641,7 +641,7 @@ pub const BROOK_FLOAT_TICKS: usize = mmorpg_core::golden::t30(240) as usize;
 /// it (Greyhaven ground 4's, #1598), the Warden 0.8 m upstream inside an unarmed strike's reach
 /// (#1249), facing downstream.
 pub fn brook_float_site() -> ([i32; 2], [f32; 2], u16) {
-    let points = mmorpg_core::greyhaven_vale::brook::village();
+    let points = mmorpg_greyhaven::greyhaven_vale::brook::village();
     let length = |pair: &[[i32; 2]]| {
         f64::from(pair[1][0] - pair[0][0]).hypot(f64::from(pair[1][1] - pair[0][1]))
     };
@@ -681,7 +681,7 @@ pub const BROOK_FLOAT_LAKE: [[f32; 2]; 2] = [[-9_200.0, -5_300.0], [-8_000.0, -5
 /// Greyhaven with a barrel in the brook ([`brook_float_site`]) and a heavy crate and a boulder on
 /// Stillwater's south shore.
 fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box<dyn Error>> {
-    let hosted = mmorpg_core::greyhaven_vale::content();
+    let hosted = mmorpg_greyhaven::greyhaven_vale::content();
     let template = |kind| {
         hosted
             .creature_templates()
@@ -698,23 +698,25 @@ fn brook_float_content() -> Result<std::sync::Arc<mmorpg_core::ZoneContent>, Box
         wander_radius: 0,
         levels: None,
     };
-    Ok(mmorpg_core::greyhaven_vale::content_with_extra_spawns([
-        spawn(
-            BROOK_FLOAT_BARREL,
-            template(mmorpg_core::PropKind::Barrel)?,
-            brook_float_site().0,
-        ),
-        spawn(
-            BROOK_FLOAT_CRATE,
-            template(mmorpg_core::PropKind::HeavyCrate)?,
-            [-9_000, -6_700],
-        ),
-        spawn(
-            BROOK_FLOAT_BOULDER,
-            template(mmorpg_core::PropKind::Boulder)?,
-            [-9_200, -6_700],
-        ),
-    ])?)
+    Ok(mmorpg_greyhaven::greyhaven_vale::content_with_extra_spawns(
+        [
+            spawn(
+                BROOK_FLOAT_BARREL,
+                template(mmorpg_core::PropKind::Barrel)?,
+                brook_float_site().0,
+            ),
+            spawn(
+                BROOK_FLOAT_CRATE,
+                template(mmorpg_core::PropKind::HeavyCrate)?,
+                [-9_000, -6_700],
+            ),
+            spawn(
+                BROOK_FLOAT_BOULDER,
+                template(mmorpg_core::PropKind::Boulder)?,
+                [-9_200, -6_700],
+            ),
+        ],
+    )?)
 }
 
 /// The brook-float zone: the players placed, the Warden at level 6, the crate and the boulder
@@ -727,7 +729,7 @@ fn brook_float_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
         player.combat.health = mmorpg_core::unit::player_max_health(6);
     }
     #[allow(clippy::cast_precision_loss)]
-    let surface = mmorpg_core::greyhaven_vale::lake::SURFACE as f32;
+    let surface = mmorpg_greyhaven::greyhaven_vale::lake::SURFACE as f32;
     for creature in &mut state.creatures {
         let (at, over) = match creature.creature_id.get() {
             BROOK_FLOAT_CRATE => (BROOK_FLOAT_LAKE[0], 40.0),
@@ -1056,7 +1058,7 @@ pub const MILL_HOIST_TICKS: usize = mmorpg_core::golden::t30(640) as usize;
 /// The hoist ride's commands: player 1 stands on the resting hoist from the start and walks
 /// east onto the windmill's gallery once the hoist is up.
 fn mill_hoist_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
-    let top = mmorpg_core::greyhaven_vale::MILL_HOIST;
+    let top = mmorpg_greyhaven::greyhaven_vale::MILL_HOIST;
     let up = usize::try_from(top.dwell + top.travel_ticks()).expect("ticks fit");
     let walk = |forward| ZoneCommand::Move {
         forward,
@@ -1075,15 +1077,15 @@ fn mill_hoist_commands(tick: usize) -> Vec<(u32, ZoneCommand)> {
 
 /// The hoist ride's initial zone: Greyhaven with player 1 on the resting hoist.
 fn mill_hoist_zone() -> Result<ZoneSimulation, Box<dyn Error>> {
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), std::sync::Arc::clone(&content))?;
     zone.add_player(1)?;
     let mut state = zone.snapshot()?;
-    let [x, _, z] = mmorpg_core::greyhaven_vale::MILL_HOIST.low;
+    let [x, _, z] = mmorpg_greyhaven::greyhaven_vale::MILL_HOIST.low;
     #[allow(clippy::cast_precision_loss)]
     let feet = [
         x as f32,
-        (mmorpg_core::greyhaven_vale::basin::TERRACE_Y + 90) as f32,
+        (mmorpg_greyhaven::greyhaven_vale::basin::TERRACE_Y + 90) as f32,
         z as f32,
     ];
     state.players[0].position = feet;
@@ -1170,7 +1172,7 @@ fn traversal_zone(players: &[(u32, [f32; 2])]) -> Result<ZoneSimulation, Box<dyn
 
 /// Greyhaven with `players` placed at their feet XZ, standing on the ground.
 fn placed_zone(players: &[(u32, [f32; 2])]) -> Result<ZoneSimulation, Box<dyn Error>> {
-    placed_zone_in(mmorpg_core::greyhaven_vale::content(), players)
+    placed_zone_in(mmorpg_greyhaven::greyhaven_vale::content(), players)
 }
 
 /// [`placed_zone`] in `content`.
@@ -1224,7 +1226,7 @@ impl Workload {
         match self {
             Self::BarrelChain => barrel_chain_content(),
             Self::BrookFloat => brook_float_content(),
-            _ => Ok(mmorpg_core::greyhaven_vale::content()),
+            _ => Ok(mmorpg_greyhaven::greyhaven_vale::content()),
         }
     }
 
@@ -1307,7 +1309,7 @@ impl Run {
             Workload::Bots(scenario) => (
                 ZoneSimulation::with_content(
                     ZoneId::new(scenario.zone),
-                    mmorpg_core::greyhaven_vale::content(),
+                    mmorpg_greyhaven::greyhaven_vale::content(),
                 )?,
                 scenario.bots.len(),
             ),

@@ -17,6 +17,8 @@
 //!   them can reach the earlier combat, movement or zone code.
 //! - The one bot brain of the fresh rules (`mmorpg-fight-bot`, #1906) is linked only by the
 //!   headless fight lab and the browser's local host: no rule owner and no network host.
+//! - Greyhaven's content (`mmorpg-greyhaven`, #1633) links only the simulation, and no
+//!   simulation crate links it.
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -32,14 +34,16 @@ const WORLD_STUDIO: &str = "mmorpg-world-studio";
 const PRODUCTION_STUDIO: &str = "production-studio";
 const FIGHT: &str = "sim-fight";
 const FIGHT_BOT: &str = "mmorpg-fight-bot";
+const GREYHAVEN: &str = "mmorpg-greyhaven";
 
 /// Crates a network zone host builds from, and the headless tooling that runs them.
-const HOST_SIDE: [&str; 10] = [
+const HOST_SIDE: [&str; 11] = [
     "sim-foundation",
     "sim-movement",
     "sim-combat",
     FIGHT,
     "mmorpg-core",
+    GREYHAVEN,
     "mmorpg-protocol",
     "mmorpg-control-plane",
     "mmorpg-characters",
@@ -231,6 +235,7 @@ fn the_client_model_holds_only_client_rules_over_core() {
         direct,
         BTreeMap::from([
             ("mmorpg-core", normal.clone()),
+            (GREYHAVEN, normal.clone()),
             ("mmorpg-protocol", BTreeSet::from([Kind::Dev])),
             ("serde", normal.clone()),
             ("serde_json", normal.clone()),
@@ -377,6 +382,53 @@ fn only_the_fight_lab_and_the_local_host_link_the_one_bot_brain() {
     );
 }
 
+/// Greyhaven's content (#1633) plugs into the simulation, never the other way round: no
+/// simulation crate links it (core's integration tests and examples read it only as a test-only
+/// edge), and it links nothing but core and the `sim-*` crates beneath it.
+#[test]
+fn the_simulation_never_links_greyhaven() {
+    let graph = workspace();
+    assert_never_links(
+        graph,
+        &[
+            "sim-foundation",
+            "sim-movement",
+            "sim-combat",
+            FIGHT,
+            "mmorpg-core",
+            "mmorpg-protocol",
+            "mmorpg-control-plane",
+            "mmorpg-characters",
+        ],
+        &[GREYHAVEN],
+    );
+}
+
+#[test]
+fn greyhaven_links_only_the_simulation() {
+    let graph = workspace();
+    let normal: Vec<_> = workspace_edges(graph, GREYHAVEN)
+        .into_iter()
+        .filter(|(_, kinds)| kinds.contains(&Kind::Normal))
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(normal, ["mmorpg-core"]);
+    let reached: Vec<_> = linked(graph, GREYHAVEN)
+        .into_iter()
+        .filter(|name| is_workspace_crate(name))
+        .collect();
+    assert_eq!(
+        reached,
+        [
+            "mmorpg-core",
+            "sim-combat",
+            "sim-fight",
+            "sim-foundation",
+            "sim-movement"
+        ]
+    );
+}
+
 /// Physics Engine is a normal dependency of the foundation, shared by native/WASM production;
 /// Rapier is optional and enabled only by the independent A/B diagnostic feature.
 #[test]
@@ -432,6 +484,7 @@ fn production_builds_use_the_foundation_owned_physics_backend() {
             "mmorpg-characters",
             include_str!("../../mmorpg-characters/Cargo.toml"),
         ),
+        (GREYHAVEN, include_str!("../../mmorpg-greyhaven/Cargo.toml")),
     ] {
         assert!(
             !manifest.contains("physics-ab") && !manifest.contains("physics-engine"),

@@ -79,7 +79,7 @@ async fn main() -> Result<(), ClientError> {
             let access = mmorpg_game_server::guest_access::GuestAccess::open(&directory()?)?;
             let catalogue = mmorpg_game_server::shared_assets::Catalogue::open(
                 &mmorpg_game_server::shared_assets::installed_directory()?,
-                mmorpg_core::content_for_zone(ZoneId::new(1)).revision(),
+                mmorpg_greyhaven::content_for_zone(ZoneId::new(1)).revision(),
             )?;
             let lobby = Lobby::create(mmorpg_game_server::invitation::setup_config()?, 4).await?;
             let lobby_id = lobby.lobby_id().to_owned();
@@ -87,7 +87,7 @@ async fn main() -> Result<(), ClientError> {
             let runtime = game_server::MatchRuntime::new(
                 mmorpg_game_server::ZoneGameServerAdapter::with_content(
                     ZoneId::new(1),
-                    mmorpg_core::content_for_zone(ZoneId::new(1)),
+                    mmorpg_greyhaven::content_for_zone(ZoneId::new(1)),
                 )?,
                 u64::from(mmorpg_core::TICK_HZ) * 20,
             );
@@ -125,7 +125,7 @@ async fn main() -> Result<(), ClientError> {
                 &world.url(),
                 Some(&world.certificate),
                 ZoneId::new(1),
-                mmorpg_core::content_for_zone(ZoneId::new(1)).revision(),
+                mmorpg_greyhaven::content_for_zone(ZoneId::new(1)).revision(),
             )
             .await?;
             session.set_local_owner(world.clone());

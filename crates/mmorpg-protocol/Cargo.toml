@@ -9,5 +9,9 @@ publish.workspace = true
 [dependencies]
 mmorpg-core.workspace = true
 
+[dev-dependencies]
+# Greyhaven content for the tests and the workload examples only (#1633).
+mmorpg-greyhaven.workspace = true
+
 [lints]
 workspace = true

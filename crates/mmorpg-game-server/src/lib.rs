@@ -419,7 +419,7 @@ pub fn build_zone_matches_in_world(
             let match_id = zone_match_id(zone_id).map_err(ZoneHostBuildError::MatchId)?;
             let simulation = ZoneGameServerAdapter::with_world_seed(
                 zone_id,
-                mmorpg_core::content_for_zone(zone_id),
+                mmorpg_greyhaven::content_for_zone(zone_id),
                 world_seed,
             )
             .map_err(ZoneHostBuildError::Content)?;
@@ -842,7 +842,7 @@ mod tests {
         // On the instant walk (#1763): the swing pressed with the first step is a running strike
         // only when that step is already at a run.
         let content = std::sync::Arc::new(
-            (*mmorpg_core::greyhaven_vale::content())
+            (*mmorpg_greyhaven::greyhaven_vale::content())
                 .clone()
                 .with_movement_feel(mmorpg_core::WalkFeel::INSTANT),
         );
@@ -902,7 +902,7 @@ mod tests {
         let canonical = decode_canonical_snapshot(&expected).unwrap();
         assert_eq!(
             canonical.creatures.len(),
-            mmorpg_core::greyhaven_vale::content()
+            mmorpg_greyhaven::greyhaven_vale::content()
                 .creature_spawns()
                 .len(),
             "the vale's creatures are hosted"
@@ -992,9 +992,9 @@ mod tests {
 
         // Each first player starts on spawn slot 0 of the hosted vale, and runs up the movement
         // feel's start ramp (#1763): `ticks` of it from `from`, rounded to the wire's whole units.
-        let [spawn_x, spawn_z] = mmorpg_core::greyhaven_vale::SPAWN_GRID.origin;
+        let [spawn_x, spawn_z] = mmorpg_greyhaven::greyhaven_vale::SPAWN_GRID.origin;
         let ramp = |from: i32, ticks: u32, sign: f32| {
-            let feel = mmorpg_core::greyhaven_vale::content().movement_feel();
+            let feel = mmorpg_greyhaven::greyhaven_vale::content().movement_feel();
             let run = mmorpg_core::RUN_SPEED_SUBUNITS_PER_TICK;
             let mut drive = [0, 0];
             let mut covered = 0;
@@ -1029,7 +1029,7 @@ mod tests {
         let hosted = |seed| {
             ZoneGameServerAdapter::with_world_seed(
                 zone_id,
-                mmorpg_core::greyhaven_vale::content(),
+                mmorpg_greyhaven::greyhaven_vale::content(),
                 seed,
             )
             .unwrap()

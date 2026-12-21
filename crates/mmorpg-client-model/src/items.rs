@@ -218,8 +218,8 @@ mod tests {
     #[test]
     fn a_sale_is_the_whole_stack_at_the_vendors_own_price() {
         let ore = mmorpg_core::IRON_ORE;
-        let bram = mmorpg_core::starter_vendor_stock();
-        let smith = mmorpg_core::smith_stock();
+        let bram = mmorpg_greyhaven::starter_vendor_stock();
+        let smith = mmorpg_greyhaven::smith_stock();
         let sold = sale(&bram, ore, 3);
         assert_eq!(sold.quantity, 3);
         assert_eq!(sold.value, Some(bram.sale_price(ore).unwrap() * 3));

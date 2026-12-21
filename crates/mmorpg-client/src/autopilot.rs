@@ -11,9 +11,8 @@ use crate::{
     ClientError,
     network::{ClientSession, SessionError},
 };
-use mmorpg_core::{
-    EntityKind, ZoneCommand, ZoneId, ZoneSnapshot, content_for_zone, trig, waystone,
-};
+use mmorpg_core::{EntityKind, ZoneCommand, ZoneId, ZoneSnapshot, trig, waystone};
+use mmorpg_greyhaven::content_for_zone;
 use mmorpg_protocol::RedirectNotice;
 
 /// Close enough to a waystone to unlock and use it (reach is 8 m).

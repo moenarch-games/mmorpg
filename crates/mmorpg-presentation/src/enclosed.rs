@@ -1,11 +1,11 @@
 //! Placed art enclosed underground (#1709): the Sunken Shrine's flooded cave runs under the
-//! joined rock cover, the lake bed and the eastern shore ([`mmorpg_core::greyhaven_vale::shrine`]),
+//! joined rock cover, the lake bed and the eastern shore ([`mmorpg_greyhaven::greyhaven_vale::shrine`]),
 //! so its cells, rooms and their dressing are seen only from inside or through its mouth on the
 //! plaza at the bottom of Stillwater. Renderers leave what lies past the cave's first two cells
 //! undrawn while the eye is neither in the cave nor at the lake: from anywhere else the ground
 //! hides it, yet the camera, its shadows and the water's reflections drew all of it
 //! (`docs/reviews/frame-budget/`, 14 tunnel cells of 6,528 triangles each). Presentation only.
-use mmorpg_core::greyhaven_vale::{lake, shrine};
+use mmorpg_greyhaven::greyhaven_vale::{lake, shrine};
 
 /// Centimetres to metres.
 fn metres(cm: i32) -> f64 {

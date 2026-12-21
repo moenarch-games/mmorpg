@@ -15,6 +15,7 @@ strum.workspace = true
 mmorpg-characters.workspace = true
 mmorpg-control-plane.workspace = true
 mmorpg-core.workspace = true
+mmorpg-greyhaven.workspace = true
 # The one bot brain of the fresh fighting rules (#1906): the sandbox's sparring partner, and
 # its trainee on request, fight through it.
 mmorpg-fight-bot.workspace = true

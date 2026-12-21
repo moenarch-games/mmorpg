@@ -6,8 +6,8 @@
 //! `MMORPG_ROUTE_TRAIL=<file>` writes the walked trail as CSV for the review's route profile.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale;
 use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// The Delving Run's footbridge and the road either side of it.
 const BRIDGE: [[i32; 2]; 5] = [

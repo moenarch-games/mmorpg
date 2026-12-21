@@ -2,8 +2,8 @@
 //! the Delving Run and down the other, on the zone's own physics.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, crossings};
 use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, crossings};
 
 const EAST: u16 = 16_384;
 

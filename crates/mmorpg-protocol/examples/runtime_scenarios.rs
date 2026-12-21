@@ -9,7 +9,8 @@
 use std::error::Error;
 use std::time::Instant;
 
-use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_protocol::pack_snapshot;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;

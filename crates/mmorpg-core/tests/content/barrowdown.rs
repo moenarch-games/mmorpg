@@ -11,12 +11,12 @@ use crate::support::{arena, classes};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, barrowdown, quests};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CreatureLife, EntityRef, Equipment, EquipmentSlot, ErrorCode,
     EvidenceId, ItemId, MechanismId, NpcId, PartyMember, PartyRoster, PartyState, QuestId,
     QuestLog, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, barrowdown, quests};
 
 const GREYHAVEN: ZoneId = ZoneId::new(1);
 const WARDEN: u8 = 0;
@@ -270,7 +270,7 @@ fn the_ring_spots_and_stones_stand_on_their_ground_and_cobb_digs_west_of_it() {
     );
     assert!(content.routine(COBB).is_none());
     assert_eq!(
-        mmorpg_core::item_value(quests::item_named("Barrow Torc")).map(|value| value.category),
+        mmorpg_greyhaven::item_value(quests::item_named("Barrow Torc")).map(|value| value.category),
         Some(mmorpg_core::ItemCategory::Quest)
     );
 }

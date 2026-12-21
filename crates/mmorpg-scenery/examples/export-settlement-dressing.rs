@@ -6,10 +6,8 @@
 //! `greyhaven_vale::cottages`; runtime clients read only the result.
 //!
 //! `cargo run -p mmorpg-scenery --example export-settlement-dressing > content/greyhaven/dressing/settlements.json`
-use mmorpg_core::{
-    greyhaven_vale::{self, cottages, farmland, settlements, village_props},
-    trig::YAW_QUARTER_TURN,
-};
+use mmorpg_core::trig::YAW_QUARTER_TURN;
+use mmorpg_greyhaven::greyhaven_vale::{self, cottages, farmland, settlements, village_props};
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -135,7 +133,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }));
         }
     }
-    for dummy in &mmorpg_core::greyhaven_vale::practice_yard::practice_yard().dummies {
+    for dummy in &mmorpg_greyhaven::greyhaven_vale::practice_yard::practice_yard().dummies {
         let [x, z] = dummy.position;
         placements.push(json!({
             "id": format!("training-dummy-{}", dummy.id.get()),

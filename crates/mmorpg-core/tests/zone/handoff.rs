@@ -9,8 +9,9 @@ use std::sync::Arc;
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterTransfer, ClassChoice, CreatureAi, CreatureId,
     EntityRef, ErrorCode, HandoffCorridor, LootClaim, NpcId, NpcRole, PlayerClass, Sex, TransferId,
-    XzBounds, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation, starter_vendor_stock,
+    XzBounds, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::starter_vendor_stock;
 use support::{arena, classes};
 
 const WEST: ZoneId = ZoneId::new(1);

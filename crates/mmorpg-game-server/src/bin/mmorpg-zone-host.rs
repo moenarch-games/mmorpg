@@ -26,7 +26,7 @@ impl Error for ConfigError {}
 
 fn main() -> Result<(), Box<dyn Error>> {
     // This host runs the world map, which is Greyhaven's game (#1633).
-    mmorpg_core::greyhaven_vale::install();
+    mmorpg_greyhaven::install();
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     if arguments.len() == 1 && arguments[0] == "--version" {
         println!("{}", serde_json::to_string_pretty(&build_identity())?);
@@ -100,7 +100,7 @@ fn build_identity() -> serde_json::Value {
         "protocolId": format!("{:08x}", mmorpg_protocol::PROTOCOL_ID),
         "greyhavenContentRevision": format!(
             "{:016x}",
-            mmorpg_core::content_for_zone(ZoneId::new(1)).revision()
+            mmorpg_greyhaven::content_for_zone(ZoneId::new(1)).revision()
         ),
         "postgres": cfg!(feature = "postgres"),
     })

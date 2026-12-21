@@ -1040,7 +1040,7 @@ mod tests {
 
     #[test]
     fn slot_labels_name_the_lesson_that_teaches_a_technique() {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let (cleave, wardens_oath) = mmorpg_core::apprenticeship::TECHNIQUES[5];
         let quest = content.quest(wardens_oath).unwrap();
         let trainer = &content.npc(quest.giver).unwrap().name;
@@ -1092,7 +1092,7 @@ mod tests {
         cooldowns: &[Cooldown],
         distance: Option<f64>,
     ) -> Option<String> {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let slot = slot_state(ability, viewer, cooldowns, distance);
         availability_line(
             &slot,
@@ -1202,7 +1202,7 @@ mod tests {
 
     #[test]
     fn a_locked_slot_keeps_its_trainer_and_unlock_guidance() {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let (cleave, wardens_oath) = mmorpg_core::apprenticeship::TECHNIQUES[5];
         let slot = SlotState {
             ability: cleave.get(),

@@ -1,8 +1,8 @@
 //! Real Redbrand JSON and Greyhaven rock proxies on both collision backends.
 //! These tests use the same core fixtures on native and WASM, without substitute geometry.
 
-use mmorpg_core::greyhaven_vale;
 use mmorpg_core::physics::{Backend, BodyId, DebrisBody, RigidBody, Vec3i, World};
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// A two-sided ray through an actual input triangle, starting outside the mesh's bounds.
 /// It remains meaningful when the region's authored coordinates and topology change.

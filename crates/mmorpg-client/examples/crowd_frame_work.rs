@@ -7,7 +7,8 @@
 #![allow(unsafe_code)]
 
 use mmorpg_client::{camera::CameraView, presentation::Presentation, world::WorldScene};
-use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale};
+use mmorpg_core::{ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_scenery::greyhaven_vale_scenery;
 use std::{
     alloc::{GlobalAlloc, Layout, System},

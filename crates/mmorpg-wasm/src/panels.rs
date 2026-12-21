@@ -450,7 +450,7 @@ mod tests {
 
     #[test]
     fn a_projection_without_panels_shows_empty_views() {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let mut zone =
             mmorpg_core::ZoneSimulation::with_content(core::ZoneId::new(1), content.clone())
                 .unwrap();

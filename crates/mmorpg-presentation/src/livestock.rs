@@ -104,11 +104,11 @@ mod tests {
 
     #[test]
     fn the_flock_and_the_stray_draw_as_farm_sheep_that_walk_graze_and_fall() {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let scenery = greyhaven_vale_scenery();
-        let lise = mmorpg_core::greyhaven_vale::flock::SHEPHERD_LISE.get();
-        let ewe = mmorpg_core::greyhaven_vale::flock::STRAY_EWE.get();
-        let [first, ..] = mmorpg_core::greyhaven_vale::flock::FLOCK.map(NpcId::get);
+        let lise = mmorpg_greyhaven::greyhaven_vale::flock::SHEPHERD_LISE.get();
+        let ewe = mmorpg_greyhaven::greyhaven_vale::flock::STRAY_EWE.get();
+        let [first, ..] = mmorpg_greyhaven::greyhaven_vale::flock::FLOCK.map(NpcId::get);
         let units = [
             unit(lise, [0; 3], 100),
             unit(ewe, [0, 0, 4], 100),

@@ -17,9 +17,10 @@ use game_server::{
 };
 use mmorpg_core::{
     Area, EntityKind, EntityRef, EntitySnapshot, MAX_PLAYERS_PER_ZONE, PlayerId, ZoneCommand,
-    ZoneId, ZoneSnapshot, greyhaven_vale,
+    ZoneId, ZoneSnapshot,
 };
 use mmorpg_game_server::{ZoneGameServerAdapter, build_zone_host, zone_match_id};
+use mmorpg_greyhaven::greyhaven_vale;
 use mmorpg_protocol::{SnapshotDecoder, encode_acknowledged_command, encode_command};
 use serde::Deserialize;
 use serde_json::json;
@@ -985,7 +986,7 @@ impl Runner<'_> {
                             .map_err(|e| e.to_string())?;
                     let mut record = mmorpg_core::CharacterRecord::fresh(
                         zone,
-                        mmorpg_core::content_for_zone(zone),
+                        mmorpg_greyhaven::content_for_zone(zone),
                         mmorpg_core::ClassChoice {
                             class,
                             sex: mmorpg_core::Sex::Male,

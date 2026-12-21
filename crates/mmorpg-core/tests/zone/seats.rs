@@ -6,8 +6,8 @@ use std::sync::Arc;
 use mmorpg_core::{
     CanonicalPlayerSnapshot, DAY_TICKS, ErrorCode, NpcId, PlayerId, PostureView, Seat, SeatId,
     Sitting, ZONE_START_TIME, ZoneCommand, ZoneContent, ZoneEvent, ZoneId, ZoneSimulation,
-    greyhaven_vale,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 const P: PlayerId = 1;
 const OTHER: PlayerId = 2;

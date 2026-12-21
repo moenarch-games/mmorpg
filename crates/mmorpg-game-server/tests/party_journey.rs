@@ -26,9 +26,10 @@ use game_server::{SnapshotReassembler, WELCOME_BYTES, Welcome};
 use mmorpg_characters::{CharacterStore, PostgresEntries};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterRecord, ClassChoice, EntityKind, EntityRef,
-    GREYHAVEN_ZONE, PLAYER_HALF_EXTENTS_UNITS, PartyRefusal, PlayerClass, QuestEntry, QuestId, Sex,
-    ZoneCommand, ZoneSimulation, ZoneSnapshot, greyhaven_vale,
+    PLAYER_HALF_EXTENTS_UNITS, PartyRefusal, PlayerClass, QuestEntry, QuestId, Sex, ZoneCommand,
+    ZoneSimulation, ZoneSnapshot,
 };
+use mmorpg_greyhaven::{GREYHAVEN_ZONE, greyhaven_vale};
 use mmorpg_protocol::party::{PartyRequest, decode_party_reply};
 use wtransport::{ClientConfig, Connection, Endpoint, Identity};
 

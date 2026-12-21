@@ -178,7 +178,8 @@ fn garment_dress(characters: usize, looks: usize) -> DressWork {
 }
 
 fn training_guides() -> Vec<String> {
-    use mmorpg_core::{EntityRef, ZoneCommand, ZoneId, ZoneSimulation, greyhaven_vale, training};
+    use mmorpg_core::{EntityRef, ZoneCommand, ZoneId, ZoneSimulation, training};
+    use mmorpg_greyhaven::greyhaven_vale;
     use mmorpg_presentation::units::{FrameInput, UnitPresenter, Viewer};
     use std::{collections::BTreeSet, sync::Arc};
 
@@ -260,7 +261,7 @@ fn combat_marks() -> Vec<String> {
     use mmorpg_presentation::units::{FrameInput, SampledUnit, UnitPresenter, Viewer};
     use std::sync::Arc;
 
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let scenery = Arc::new(greyhaven_vale_scenery());
     let mut zone = ZoneSimulation::with_content(ZoneId::new(1), content.clone()).unwrap();
     zone.add_player(1).unwrap();
@@ -394,7 +395,7 @@ fn combat_marks() -> Vec<String> {
 /// dry land (every body tested), under Stillwater, over the village brook and in the Sunken
 /// Shrine's air pocket.
 fn water_lookup() -> Vec<String> {
-    use mmorpg_core::greyhaven_vale;
+    use mmorpg_greyhaven::greyhaven_vale;
     use mmorpg_presentation::water::{LookupWork, bodies, body_at_counted};
     let content = greyhaven_vale::content();
     let all = bodies(content.waters());

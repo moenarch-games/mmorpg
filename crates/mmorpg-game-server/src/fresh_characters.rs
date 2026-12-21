@@ -20,7 +20,7 @@ type Templates = BTreeMap<ClassChoice, Result<CharacterRecord, ZoneError>>;
 static TEMPLATES: Mutex<BTreeMap<ZoneId, Templates>> = Mutex::new(BTreeMap::new());
 
 /// Exactly [`CharacterRecord::fresh`] for `zone`'s own content
-/// ([`mmorpg_core::content_for_zone`]).
+/// ([`mmorpg_greyhaven::content_for_zone`]).
 pub(crate) fn fresh_record(
     zone: ZoneId,
     class: ClassChoice,
@@ -34,7 +34,7 @@ pub(crate) fn fresh_record(
     let template = match templates.get(&class) {
         Some(template) => template.clone()?,
         None => {
-            let content = mmorpg_core::content_for_zone(zone);
+            let content = mmorpg_greyhaven::content_for_zone(zone);
             return CharacterRecord::fresh(zone, content, class, character);
         }
     };
@@ -47,7 +47,7 @@ pub(crate) fn fresh_record(
 /// [`CharacterRecord::fresh`] for every class choice from one scratch zone: each is created as
 /// the same player at the first spawn slot, captured and removed again.
 fn templates(zone: ZoneId) -> Result<Templates, ZoneError> {
-    let mut scratch = ZoneSimulation::with_content(zone, mmorpg_core::content_for_zone(zone))?;
+    let mut scratch = ZoneSimulation::with_content(zone, mmorpg_greyhaven::content_for_zone(zone))?;
     let placeholder = CharacterId::new("fresh-template")?;
     Ok((1..=14)
         .filter_map(ClassChoice::from_appearance)
@@ -68,8 +68,8 @@ mod tests {
 
     #[test]
     fn every_copied_fresh_record_equals_a_built_one() {
-        for zone in [ZoneId::new(1), mmorpg_core::seam_test::EAST_ZONE] {
-            let content = mmorpg_core::content_for_zone(zone);
+        for zone in [ZoneId::new(1), mmorpg_greyhaven::seam_test::EAST_ZONE] {
+            let content = mmorpg_greyhaven::content_for_zone(zone);
             for code in 1..=14 {
                 let class = ClassChoice::from_appearance(code).unwrap();
                 let id = CharacterId::new(format!("hero-{code}")).unwrap();

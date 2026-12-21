@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, MILL_RAMPS, ids};
 use mmorpg_core::{RampRise, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, MILL_RAMPS, ids};
 
 /// Yaw 0 faces +Z; a quarter turn faces +X.
 const EAST: u16 = 16_384;

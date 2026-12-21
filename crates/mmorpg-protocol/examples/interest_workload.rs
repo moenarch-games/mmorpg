@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use mmorpg_core::{
     CanonicalPlayerCombat, CanonicalPlayerSnapshot, INTEREST_RADIUS_UNITS, MAX_PLAYERS_PER_ZONE,
-    PLAYER_HALF_EXTENTS_UNITS, ZoneDefinition, ZoneId, ZoneSimulation, greyhaven_vale,
-    greyhaven_vale_definition,
+    PLAYER_HALF_EXTENTS_UNITS, ZoneDefinition, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::{greyhaven_vale, greyhaven_vale_definition};
 use mmorpg_protocol::{PROTOCOL_ID, encode_canonical_snapshot, pack_snapshot};
 #[path = "../tests/support/visibility_oracle.rs"]
 mod visibility_oracle;

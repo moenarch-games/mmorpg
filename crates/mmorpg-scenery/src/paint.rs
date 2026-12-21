@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use mmorpg_core::StaticCollider;
-use mmorpg_core::greyhaven_vale::{self, brook, cave, ids, layout, shrine, terrain};
+use mmorpg_greyhaven::greyhaven_vale::{self, brook, cave, ids, layout, shrine, terrain};
 use serde::Deserialize;
 
 use crate::{Biome, Scenery, is_dressing};
@@ -216,7 +216,7 @@ pub fn lock_reasons(scenery: &Scenery, window: SampleWindow) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use mmorpg_core::greyhaven_vale::{paint, terrain};
+    use mmorpg_greyhaven::greyhaven_vale::{paint, terrain};
 
     use super::{locked_cells, parse};
     use crate::greyhaven_vale_scenery;

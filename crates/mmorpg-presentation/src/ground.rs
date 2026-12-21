@@ -25,7 +25,7 @@
 use crate::colour::{mix, rgb, shade};
 use crate::geometry::{Geometry, V, metres, metres_of, norm, overlaps};
 use crate::terrain::{SampleNormals, ground_biomes, height, noise, surface};
-use mmorpg_core::greyhaven_vale::brook;
+use mmorpg_greyhaven::greyhaven_vale::brook;
 use mmorpg_scenery::{Biome, Scenery, TerrainGrid};
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -518,7 +518,7 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
     // Stillwater's bed is the terrain under its water (#1343).
     let woodland_lake = s
         .greyhaven()
-        .then(mmorpg_core::greyhaven_vale::stillwater_lake);
+        .then(mmorpg_greyhaven::greyhaven_vale::stillwater_lake);
     let river = s.greyhaven().then(brook::channel);
     let mut layers: [Vec<f64>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0.; count]);
     let mut colors: [Vec<u32>; OVERLAYS.len()] = std::array::from_fn(|_| vec![0; count]);
@@ -535,8 +535,8 @@ pub(crate) fn weights(s: &Scenery, g: &TerrainGrid) -> Weights {
             metres_of(water as f64)
         };
         // The wetlands' designed ground, not the wider area traced round it (#1063).
-        let marsh = mmorpg_core::greyhaven_vale::footprint_at(ux, uz)
-            == Some(mmorpg_core::greyhaven_vale::marsh::MARSH_LAKE_WETLANDS);
+        let marsh = mmorpg_greyhaven::greyhaven_vale::footprint_at(ux, uz)
+            == Some(mmorpg_greyhaven::greyhaven_vale::marsh::MARSH_LAKE_WETLANDS);
         // Steep ground turns to rock over 30°–46° (#1195), through broad seeded patches at
         // nine and 23 metres, so grass and rock meet in soft, irregular tongues rather than
         // along a contour; the layer's height blend breaks the edge up below the grid.
@@ -879,7 +879,7 @@ pub(crate) fn roads(layers: &mut Layers, s: &Scenery, g: &TerrainGrid) {
     let lift = Layer::Path.lift();
     let up = [0., 1., 0.];
     let color = |x: f64, z: f64| tinted(0x827154, x, z, 5.);
-    let waters = mmorpg_core::greyhaven_vale::brook::waters();
+    let waters = mmorpg_greyhaven::greyhaven_vale::brook::waters();
     for road in &s.roads {
         let points: Vec<[f64; 2]> = road.points.iter().map(|p| p.map(metres)).collect();
         let width = metres(road.half_width);
@@ -975,7 +975,7 @@ pub(crate) fn roads(layers: &mut Layers, s: &Scenery, g: &TerrainGrid) {
         }
         for &[x, z] in &points {
             if s.greyhaven()
-                && mmorpg_core::greyhaven_vale::brook::wet_ground(
+                && mmorpg_greyhaven::greyhaven_vale::brook::wet_ground(
                     (x * 100.) as i32,
                     (z * 100.) as i32,
                 )

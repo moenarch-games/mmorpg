@@ -49,11 +49,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A rock the zone already collides with as authored rock (the quarry's and the caves' walls,
     // the crags) keeps that collision: only a cliff drawn over a placement box collides as drawn.
     let authored: std::collections::BTreeSet<u32> =
-        mmorpg_core::greyhaven_vale::greyhaven_vale_definition()
+        mmorpg_greyhaven::greyhaven_vale::greyhaven_vale_definition()
             .static_meshes()
             .iter()
             .map(|mesh| mesh.id)
-            .filter(|&id| !mmorpg_core::greyhaven_vale::structures::contains(id))
+            .filter(|&id| !mmorpg_greyhaven::greyhaven_vale::structures::contains(id))
             .collect();
     let mut structures = BTreeMap::<u32, (PropKind, Vec<Vec<[f64; 3]>>)>::new();
     for part in mmorpg_presentation::drawn_parts(&scenery) {
@@ -117,7 +117,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .push(piece(entry, frame));
     }
     for (entry, frame) in mmorpg_presentation::river::sink_parts(&scenery) {
-        kits.entry(mmorpg_core::greyhaven_vale::brook::SINK_ROCK)
+        kits.entry(mmorpg_greyhaven::greyhaven_vale::brook::SINK_ROCK)
             .or_insert_with(|| ("Sink".to_owned(), Vec::new()))
             .1
             .push(piece(entry, frame));

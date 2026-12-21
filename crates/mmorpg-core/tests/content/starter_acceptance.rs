@@ -7,8 +7,9 @@ use std::sync::Arc;
 use mmorpg_core::ability::ids;
 use mmorpg_core::{
     ClassChoice, EntityKind, ItemId, PlayerClass, Sex, ZoneCommand, ZoneId, ZoneSimulation,
-    greyhaven_vale, item_template,
+    item_template,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 /// Ten seconds of ticks per fight; far more than any marauder needs.
 const MAX_TICKS: u64 = 30 * 60 * 20;

@@ -292,7 +292,7 @@ impl ClientSession {
             return Ok(ReconciledPrediction::default());
         }
         if self.prediction.is_none() {
-            let content = mmorpg_core::content_for_zone(snapshot.zone_id);
+            let content = mmorpg_greyhaven::content_for_zone(snapshot.zone_id);
             if content.revision() != snapshot.content_revision {
                 return Ok(ReconciledPrediction::default());
             }
@@ -416,7 +416,7 @@ impl ClientSession {
             practice: std::sync::Mutex::default(),
             resume_available: true,
             zone_id,
-            content_revision: mmorpg_core::content_for_zone(zone_id).revision(),
+            content_revision: mmorpg_greyhaven::content_for_zone(zone_id).revision(),
             durable_character: false,
             character_service: None,
             created_account_character: false,
@@ -495,7 +495,7 @@ impl ClientSession {
             &route.url,
             certificate,
             zone,
-            mmorpg_core::content_for_zone(zone).revision(),
+            mmorpg_greyhaven::content_for_zone(zone).revision(),
         )
         .await?;
         session.directory = Some(directory);
@@ -896,7 +896,7 @@ impl ClientSession {
             // Another zone sends its own sheets.
             *self.sheets_mut() = SnapshotDecoder::new();
             self.zone_id = zone;
-            self.content_revision = mmorpg_core::content_for_zone(zone).revision();
+            self.content_revision = mmorpg_greyhaven::content_for_zone(zone).revision();
             let from_account = matches!(
                 self.character_service,
                 Some(CharacterService::Account { .. })

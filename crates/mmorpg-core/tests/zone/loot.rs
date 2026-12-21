@@ -1,7 +1,8 @@
 use mmorpg_core::{
     CreatureTemplateId, ItemId, LootOutcome, LootRolls, LootTable, LootTableError,
-    MAX_LOOT_OUTCOMES, ZoneId, ZoneSimulation, greyhaven_vale, loot_table,
+    MAX_LOOT_OUTCOMES, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::{greyhaven_vale, loot_table};
 
 const FUR: ItemId = ItemId::new(1);
 const DAGGER: ItemId = ItemId::new(2);

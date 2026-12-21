@@ -8,9 +8,9 @@ use std::sync::Arc;
 use mmorpg_core::{
     EntityRef, ErrorCode, INVENTORY_SLOTS, Inventory, ItemId, ItemStack, Npc, NpcId, NpcRole,
     VENDOR_REACH_UNITS, VendorOffer, VendorStock, VendorStockError, ZoneCommand, ZoneContent,
-    ZoneEvent, ZoneId, ZoneSimulation, fenford_trader_stock, greyhaven_vale, smith_stock,
-    starter_vendor_stock,
+    ZoneEvent, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::{fenford_trader_stock, greyhaven_vale, smith_stock, starter_vendor_stock};
 use support::arena;
 
 const FUR: ItemId = ItemId::new(1);
@@ -461,10 +461,10 @@ fn greyhaven_binds_bram_tolliver_trader_maren_and_the_smith_as_its_vendors() {
     // Fenford's trader (#826).
     assert_eq!(content.npc(*trader).unwrap().name, "Trader Maren");
     assert_eq!(content.npc(*trader).unwrap().role, NpcRole::Vendor);
-    assert_eq!(trader_stock, &mmorpg_core::fenford_trader_stock());
+    assert_eq!(trader_stock, &mmorpg_greyhaven::fenford_trader_stock());
     // The Outpost smith's recipe (#917).
     assert_eq!(content.npc(*smith).unwrap().name, "Smith Wulfric Hale");
-    assert_eq!(smith_stock, &mmorpg_core::smith_stock());
+    assert_eq!(smith_stock, &mmorpg_greyhaven::smith_stock());
 }
 
 #[test]

@@ -288,7 +288,8 @@ fn dialogue_pages(quest: &mmorpg_core::Quest, content: &ZoneContent) -> Vec<Stri
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mmorpg_core::{ZoneId, ZoneSimulation, greyhaven_vale};
+    use mmorpg_core::{ZoneId, ZoneSimulation};
+    use mmorpg_greyhaven::greyhaven_vale;
 
     #[test]
     fn every_catalog_offer_and_bag_slot_remains_reachable() {

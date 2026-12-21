@@ -20,8 +20,8 @@
 use std::collections::BTreeMap;
 
 use mmorpg_characters::{EntryBackend, EntryChange, LeaseHolder, StoreError};
-use mmorpg_core::greyhaven_vale::{inn, structures};
 use mmorpg_core::{CharacterId, ClassChoice, PlayerClass, Sex, ZoneCommand, ZoneEvent};
+use mmorpg_greyhaven::greyhaven_vale::{inn, structures};
 use mmorpg_protocol::{decode_snapshot, encode_command};
 use mmorpg_wasm::host::{LOCAL_ZONE_ID, LocalZoneHost};
 

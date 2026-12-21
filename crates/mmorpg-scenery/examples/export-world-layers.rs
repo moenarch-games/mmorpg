@@ -1,7 +1,7 @@
 //! Greyhaven's terrain grid as JSON on stdout, for `mmorpg-world-studio`, the one
 //! consumer: heights, biomes, the samples paint may not move, the
 //! paintable palette and the committed paint.
-use mmorpg_core::greyhaven_vale::{paint as height_paint, terrain};
+use mmorpg_greyhaven::greyhaven_vale::{paint as height_paint, terrain};
 use mmorpg_scenery::{greyhaven_vale_scenery, paint};
 use serde_json::json;
 

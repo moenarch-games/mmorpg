@@ -32,7 +32,6 @@ use mmorpg_client_model::camera::{
     RESTING_PITCH_RADIANS, SHOULDER_OFFSET_METRES,
 };
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale::settlement_props;
 use mmorpg_core::hurt::{self, BodyPlan, HurtPose};
 use mmorpg_core::{
     Aura, ClassChoice, EntityRef, EphemeralCharacterBuild, EquipmentSlot, FamilyMelee, GreatWeapon,
@@ -41,6 +40,7 @@ use mmorpg_core::{
     ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation, ZoneSnapshot, item_find, item_template,
     physics, strike_geometry, trace,
 };
+use mmorpg_greyhaven::greyhaven_vale::settlement_props;
 use mmorpg_presentation::units::imported::{
     self, Figure, Kind, Loadout, Outfit, melee_clips, placements,
 };
@@ -894,7 +894,7 @@ pub fn export(options: &Options) -> Result<Value, String> {
             "id": "mmorpg",
             "revision": options.game_revision,
             "protocolId": format!("{:08x}", mmorpg_protocol::PROTOCOL_ID),
-            "contentRevision": format!("{:016x}", mmorpg_core::greyhaven_vale::content().revision()),
+            "contentRevision": format!("{:016x}", mmorpg_greyhaven::greyhaven_vale::content().revision()),
             "stageContentRevision": format!("{:016x}", content.revision()),
             "exporter": "crates/mmorpg-presentation/examples/export-gameplay-geometry.rs",
         },

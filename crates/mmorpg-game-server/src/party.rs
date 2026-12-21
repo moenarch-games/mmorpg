@@ -401,7 +401,7 @@ pub async fn serve_open_zone_host(
                 let zone = attached.get(id).ok_or("unknown zone")?;
                 let mut adapter = ZoneGameServerAdapter::with_world_seed(
                     zone.zone,
-                    mmorpg_core::content_for_zone(zone.zone),
+                    mmorpg_greyhaven::content_for_zone(zone.zone),
                     world_seed,
                 )
                 .map_err(|error| error.to_string())?;

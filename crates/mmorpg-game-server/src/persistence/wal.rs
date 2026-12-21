@@ -1039,8 +1039,8 @@ mod tests {
 
     fn record(id: &str) -> CharacterRecord {
         let mut zone = mmorpg_core::ZoneSimulation::with_content(
-            mmorpg_core::GREYHAVEN_ZONE,
-            mmorpg_core::content_for_zone(mmorpg_core::GREYHAVEN_ZONE),
+            mmorpg_greyhaven::GREYHAVEN_ZONE,
+            mmorpg_greyhaven::content_for_zone(mmorpg_greyhaven::GREYHAVEN_ZONE),
         )
         .unwrap();
         zone.create_character(
@@ -1106,7 +1106,7 @@ mod tests {
     /// entry wins.
     #[test]
     fn outcome_frames_keep_each_characters_latest_entry() {
-        let fence = evidence_fence(mmorpg_core::GREYHAVEN_ZONE).unwrap();
+        let fence = evidence_fence(mmorpg_greyhaven::GREYHAVEN_ZONE).unwrap();
         let (mut a, b) = (record("a"), record("b"));
         let mut work = SelectiveWork::default();
         let entry = |player, revision| WalCharacter {

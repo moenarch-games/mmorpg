@@ -3,8 +3,8 @@ use mmorpg_core::ability::ids;
 use mmorpg_core::training::{Control, Dummy, Journal, Outcome, Range, ResourceClock, Session};
 use mmorpg_core::{
     CharacterId, EntityRef, ErrorCode, ZoneCommand, ZoneEvent, ZoneId, ZoneSimulation,
-    greyhaven_vale,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 
 const WEST: u16 = 49_152;
 

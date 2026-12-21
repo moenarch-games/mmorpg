@@ -1452,7 +1452,8 @@ mod tests {
             })
             .unwrap();
         let mut simulation =
-            ZoneSimulation::with_content(zone, mmorpg_core::greyhaven_vale::content()).unwrap();
+            ZoneSimulation::with_content(zone, mmorpg_greyhaven::greyhaven_vale::content())
+                .unwrap();
         simulation
             .create_character(
                 1,

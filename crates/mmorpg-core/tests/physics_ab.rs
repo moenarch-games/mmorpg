@@ -440,7 +440,7 @@ fn check_ogre(
 
 /// Millbrook Farm's terrace (#423), which the dock, its ramps and the hoist stand on.
 #[allow(clippy::cast_precision_loss)]
-const TERRACE: f32 = mmorpg_core::greyhaven_vale::basin::TERRACE_Y as f32;
+const TERRACE: f32 = mmorpg_greyhaven::greyhaven_vale::basin::TERRACE_Y as f32;
 
 /// The ramp walk on one backend (#59): the walker is on the dock's deck when it turns back and
 /// on the ground at the end; the chute never lets the other player onto the dock.
@@ -469,9 +469,9 @@ fn check_mill_ramps(trace: &Trace) -> std::result::Result<(), String> {
 /// The climb (#490): the climber ends standing on the crag's domed crown, within 2.5 m of its
 /// peak (#1195), the mantler on the dock's deck within a unit of it.
 fn check_wall_climb(trace: &Trace) -> Result<()> {
-    use mmorpg_core::greyhaven_vale::ids;
+    use mmorpg_greyhaven::greyhaven_vale::ids;
     let last = trace.snapshots.last().ok_or("empty climb trace")?;
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let top = |collider: &mmorpg_core::StaticCollider| {
         #[allow(clippy::cast_precision_loss)]
         let top = (collider.position[1] + collider.half_extents[1]) as f32;
@@ -506,7 +506,7 @@ fn check_wall_climb(trace: &Trace) -> Result<()> {
 /// The rolls (#516): every player rolls at some tick, the crag roller never climbs, and the
 /// dock roller ends on the ground beyond the deck's edge.
 fn check_rolls(trace: &Trace) -> Result<()> {
-    use mmorpg_core::greyhaven_vale::ids;
+    use mmorpg_greyhaven::greyhaven_vale::ids;
     for player in 0..drivers::ROLL_PLAYERS.len() {
         if !trace
             .snapshots
@@ -523,7 +523,7 @@ fn check_rolls(trace: &Trace) -> Result<()> {
     {
         return Err("the crag roller climbs".into());
     }
-    let content = mmorpg_core::greyhaven_vale::content();
+    let content = mmorpg_greyhaven::greyhaven_vale::content();
     let deck = content
         .definition()
         .colliders()
@@ -681,7 +681,7 @@ fn check_barrel_chain(name: &str, rapier: &Trace, engine: &Trace) {
 /// the end the heavy crate dropped into Stillwater has settled at the depth its density gives
 /// and the boulder sinks.
 fn check_brook_float(name: &str, rapier: &Trace, engine: &Trace) {
-    use mmorpg_core::greyhaven_vale::{brook, lake};
+    use mmorpg_greyhaven::greyhaven_vale::{brook, lake};
     let broke = |trace: &Trace| {
         trace
             .snapshots
@@ -1205,7 +1205,7 @@ fn check_workload(workload: Workload) -> Result<()> {
         // On each backend the fight breaks pieces of the post (#305).
         for (trace, backend) in [(&rapier, "rapier"), (&engine, "engine")] {
             let last = trace.snapshots.last().ok_or("empty watch post trace")?;
-            let content = mmorpg_core::greyhaven_vale::content();
+            let content = mmorpg_greyhaven::greyhaven_vale::content();
             let damaged: Vec<_> = last
                 .pieces
                 .iter()
@@ -1241,7 +1241,7 @@ fn check_workload(workload: Workload) -> Result<()> {
                 .find(|unit| unit.creature_id.get() == 413)
                 .unwrap();
             let centre = mmorpg_core::physics::to_units(target.position);
-            let content = mmorpg_core::greyhaven_vale::content();
+            let content = mmorpg_greyhaven::greyhaven_vale::content();
             for id in damaged_ids(trace) {
                 let piece = content
                     .pieces()

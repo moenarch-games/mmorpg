@@ -143,7 +143,7 @@ fn coarse_cliff_faces_keep_rock_detail_on_the_existing_surface() {
 #[test]
 fn lake_beds_follow_the_actual_terrace_instead_of_world_zero() {
     let scene = StaticScene::new(&greyhaven_vale_scenery());
-    let stillwater = mmorpg_core::greyhaven_vale::stillwater_lake();
+    let stillwater = mmorpg_greyhaven::greyhaven_vale::stillwater_lake();
     let mut vertices = 0;
     for draw in scene
         .groups
@@ -179,7 +179,7 @@ fn lake_beds_follow_the_actual_terrace_instead_of_world_zero() {
     for &[x, _, z] in &lake.geometry.p {
         assert!(
             scene.surface_y(x, z)
-                < mmorpg_core::greyhaven_vale::lake::SURFACE as f64 / 100. - 0.007,
+                < mmorpg_greyhaven::greyhaven_vale::lake::SURFACE as f64 / 100. - 0.007,
             "visible water surface intersects the raised shoreline at {x},{z}"
         );
     }
@@ -218,7 +218,7 @@ fn remaining_ground_cover_is_instanced_and_keeps_routes_and_water_clear() {
             assert!(scenery.road_distance(point) >= if brook_slice { 35 } else { 230 });
             assert!(scenery.water_distance(point) >= if brook_slice { 100 } else { 220 });
             if brook_slice {
-                for mut channel in mmorpg_core::greyhaven_vale::brook::waters()
+                for mut channel in mmorpg_greyhaven::greyhaven_vale::brook::waters()
                     .into_iter()
                     .filter_map(|water| water.channel)
                 {
@@ -226,7 +226,7 @@ fn remaining_ground_cover_is_instanced_and_keeps_routes_and_water_clear() {
                     assert!(!channel.contains(point[0], point[1]));
                 }
             } else {
-                assert!(!mmorpg_core::greyhaven_vale::brook::wet_ground(
+                assert!(!mmorpg_greyhaven::greyhaven_vale::brook::wet_ground(
                     point[0], point[1]
                 ));
             }

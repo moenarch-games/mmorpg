@@ -1204,7 +1204,7 @@ pub(crate) mod tests {
     /// of a cold pack of the complete projection.
     #[test]
     fn published_projections_skip_unchanged_sheets_byte_for_byte() {
-        let content = mmorpg_core::greyhaven_vale::content();
+        let content = mmorpg_greyhaven::greyhaven_vale::content();
         let mut zone = mmorpg_core::ZoneSimulation::with_content(ZoneId::new(1), content).unwrap();
         let players: Vec<PlayerId> = (1..=4).collect();
         for &player in &players {

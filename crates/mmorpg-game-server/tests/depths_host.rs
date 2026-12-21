@@ -16,13 +16,13 @@ use std::{
 
 use game_server::{SnapshotReassembler, WELCOME_BYTES};
 use mmorpg_characters::{CharacterStore, LeaseHolder, PostgresEntries};
-use mmorpg_core::greyhaven_vale::{cave::GREYFANG, quests};
-use mmorpg_core::redbrand_depths::{self, ARRIVAL};
 use mmorpg_core::{
     CharacterId, CharacterLocation, CharacterRecord, ClassChoice, ErrorCode,
     PLAYER_HALF_EXTENTS_UNITS, PlayerClass, Sex, WaystoneSet, ZoneCommand, ZoneEvent, ZoneId,
     ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{cave::GREYFANG, quests};
+use mmorpg_greyhaven::redbrand_depths::{self, ARRIVAL};
 use mmorpg_protocol::{
     RedirectNotice, decode_redirect_notice, decode_snapshot, is_redirect_notice,
 };
@@ -78,7 +78,8 @@ fn session_route(port: u16, zone: ZoneId) -> String {
 
 fn threshold_record(id: &CharacterId, qualified: bool, offset: i32) -> CharacterRecord {
     let mut simulation =
-        ZoneSimulation::with_content(GREYHAVEN, mmorpg_core::content_for_zone(GREYHAVEN)).unwrap();
+        ZoneSimulation::with_content(GREYHAVEN, mmorpg_greyhaven::content_for_zone(GREYHAVEN))
+            .unwrap();
     simulation.create_character(1, CLASS).unwrap();
     let mut record = simulation.capture_character(1, id.clone()).unwrap();
     record.location = CharacterLocation {

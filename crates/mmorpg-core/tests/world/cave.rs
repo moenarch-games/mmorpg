@@ -1,8 +1,8 @@
 //! The Greyfang cave (#159): a real enclosed chamber the zone's physics walks units into.
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, cave::GREYFANG};
 use mmorpg_core::{ZoneCommand, ZoneContent, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, cave::GREYFANG};
 
 const NORTH: u16 = 32_768;
 const EAST: u16 = 16_384;

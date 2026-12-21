@@ -945,7 +945,7 @@ impl<S: HostCharacters, Z: ZoneInputs, L: TransferLinks> TransferZone for LiveZo
         // Validate against this zone's content without touching the live zone.
         let zone_id = self.zone_id();
         let mut scratch =
-            ZoneSimulation::with_content(zone_id, mmorpg_core::content_for_zone(zone_id))?;
+            ZoneSimulation::with_content(zone_id, mmorpg_greyhaven::content_for_zone(zone_id))?;
         scratch.stage_transfer(transfer.clone())?;
         self.inbound()?.insert(
             transfer_id,

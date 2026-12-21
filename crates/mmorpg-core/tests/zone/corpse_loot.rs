@@ -433,7 +433,7 @@ fn malformed_canonical_corpse_rewards_and_ownership_refuse_recovery() {
 #[test]
 fn binding_and_generating_loot_leave_combat_ai_physics_and_their_rng_unchanged() {
     let mut baseline = fixture(None);
-    let mut candidate = fixture(Some(mmorpg_core::loot_table(WOLF).unwrap().clone()));
+    let mut candidate = fixture(Some(mmorpg_greyhaven::loot_table(WOLF).unwrap().clone()));
     for zone in [&mut baseline, &mut candidate] {
         command(zone, 1, ZoneCommand::SelectTarget(Some(TARGET)));
     }

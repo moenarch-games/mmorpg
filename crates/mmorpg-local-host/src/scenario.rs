@@ -685,7 +685,7 @@ impl Scenario {
             self.location(),
         )?;
         if self == Self::SunkenShrine {
-            use mmorpg_core::greyhaven_vale::quests::{SCOUT_THE_LAKE, quest_named};
+            use mmorpg_greyhaven::greyhaven_vale::quests::{SCOUT_THE_LAKE, quest_named};
             // The chain through *Scout the Lake* turned in; the shrine quest accepted.
             record.quests = mmorpg_core::QuestLog {
                 taught: Default::default(),
@@ -700,7 +700,7 @@ impl Scenario {
             };
         }
         if matches!(self, Self::RedbrandDepths | Self::RedbrandThorn) {
-            use mmorpg_core::greyhaven_vale::quests::GARRICK_REDBRAND_QUEST;
+            use mmorpg_greyhaven::greyhaven_vale::quests::GARRICK_REDBRAND_QUEST;
             record.quests = mmorpg_core::QuestLog {
                 taught: Default::default(),
                 entries: Vec::new(),
@@ -711,7 +711,7 @@ impl Scenario {
             };
         }
         if self == Self::RedbrandCavern {
-            use mmorpg_core::greyhaven_vale::quests::quest_named;
+            use mmorpg_greyhaven::greyhaven_vale::quests::quest_named;
             // The Garrick chain through *Return to Greyhaven* turned in; quest 11 accepted.
             record.quests = mmorpg_core::QuestLog {
                 taught: Default::default(),
@@ -726,7 +726,7 @@ impl Scenario {
             };
         }
         if self == Self::GreyhavenDowns {
-            use mmorpg_core::greyhaven_vale::quests::quest_named;
+            use mmorpg_greyhaven::greyhaven_vale::quests::quest_named;
             // *The Wolfrun Cart* turned in; the errand to Barrowdown accepted.
             record.quests = mmorpg_core::QuestLog {
                 taught: Default::default(),
@@ -799,7 +799,7 @@ pub(crate) fn fresh_record(
         .definition()
         .terrain()
         .map_or(0, |terrain| terrain.height_at(x, z))
-        .max(mmorpg_core::greyhaven_vale::landscape_rock_top([x, z]).unwrap_or(i32::MIN));
+        .max(mmorpg_greyhaven::greyhaven_vale::landscape_rock_top([x, z]).unwrap_or(i32::MIN));
     record.level = level;
     record.experience = 0;
     record.location = CharacterLocation {

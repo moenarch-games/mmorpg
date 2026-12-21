@@ -165,7 +165,7 @@ pub fn training_target(entry: &str, model: &[f32; 16]) -> Option<mmorpg_core::Cr
         return None;
     }
     let xz = [model[12], model[14]];
-    let yard = mmorpg_core::greyhaven_vale::practice_yard::practice_yard();
+    let yard = mmorpg_greyhaven::greyhaven_vale::practice_yard::practice_yard();
     yard.dummies.iter().find_map(|dummy| {
         xz.into_iter()
             .zip(dummy.position)
@@ -198,10 +198,10 @@ const SOIL: u32 = 0x6b5a3e;
 const STRAW: u32 = 0xc9a94e;
 
 /// The fallback boxes of `entry` in its own frame: the descriptor's solid collision proxies
-/// the zone collides with (`mmorpg_core::greyhaven_vale::market`), as
+/// the zone collides with (`mmorpg_greyhaven::greyhaven_vale::market`), as
 /// `(centre, half extents, colour)` in metres.
 pub(crate) fn fallback(entry: &str) -> Vec<([f64; 3], [f64; 3], u32)> {
-    use mmorpg_core::greyhaven_vale::market::Item;
+    use mmorpg_greyhaven::greyhaven_vale::market::Item;
     // The footbridge (#828) stands in as its deck, end ramps and rails, in its own frame.
     if entry == "settlement.props.footbridge" {
         return vec![
@@ -241,7 +241,7 @@ pub(crate) fn fallback(entry: &str) -> Vec<([f64; 3], [f64; 3], u32)> {
     // The villages' clutter (#851), as its proxies in the zone.
     let name = entry.strip_prefix("settlement.props.").unwrap_or(entry);
     let village = {
-        use mmorpg_core::greyhaven_vale::village_props::{PROPS, SETTLEMENT_PROPS, proxies};
+        use mmorpg_greyhaven::greyhaven_vale::village_props::{PROPS, SETTLEMENT_PROPS, proxies};
         if PROPS
             .iter()
             .chain(&SETTLEMENT_PROPS)
@@ -266,7 +266,7 @@ pub(crate) fn fallback(entry: &str) -> Vec<([f64; 3], [f64; 3], u32)> {
             .map(|(centre, half)| (centre.map(metres), half.map(metres), colour))
             .collect();
     }
-    let Some(item) = mmorpg_core::greyhaven_vale::market::SQUARE
+    let Some(item) = mmorpg_greyhaven::greyhaven_vale::market::SQUARE
         .iter()
         .map(|(item, ..)| *item)
         .find(|item| entry.strip_prefix("settlement.props.") == Some(item.name()))

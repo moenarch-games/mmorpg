@@ -66,7 +66,7 @@ pub fn descriptor_lods(json: &str) -> Result<Vec<EntryLods>, String> {
 mod tests {
     use super::*;
     use crate::world_dressing::{Grip, committed};
-    use mmorpg_core::greyhaven_vale::{SHEER_CRAGS, highlands, ids};
+    use mmorpg_greyhaven::greyhaven_vale::{SHEER_CRAGS, highlands, ids};
 
     #[test]
     fn the_kit_loads_every_outcrop_the_dressing_places() {

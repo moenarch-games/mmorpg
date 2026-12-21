@@ -5,6 +5,7 @@ members = [
   "crates/sim-combat",
   "crates/sim-fight",
   "crates/mmorpg-core",
+  "crates/mmorpg-greyhaven",
   "crates/mmorpg-protocol",
   "crates/mmorpg-game-server",
   "crates/mmorpg-control-plane",
@@ -43,6 +44,7 @@ sim-movement = { path = "crates/sim-movement" }
 sim-combat = { path = "crates/sim-combat" }
 sim-fight = { path = "crates/sim-fight" }
 mmorpg-core = { path = "crates/mmorpg-core" }
+mmorpg-greyhaven = { path = "crates/mmorpg-greyhaven" }
 mmorpg-control-plane = { path = "crates/mmorpg-control-plane" }
 mmorpg-characters = { path = "crates/mmorpg-characters" }
 mmorpg-character-wasm = { path = "crates/mmorpg-character-wasm" }

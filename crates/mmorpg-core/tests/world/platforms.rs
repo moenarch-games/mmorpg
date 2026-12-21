@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, MILL_HOIST, basin::TERRACE_Y};
 use mmorpg_core::{PlatformPhase, ZoneCommand, ZoneId, ZoneSimulation};
+use mmorpg_greyhaven::greyhaven_vale::{self, MILL_HOIST, basin::TERRACE_Y};
 
 const EAST: u16 = 16_384;
 

@@ -10,11 +10,11 @@ use crate::support;
 
 use std::sync::Arc;
 
-use mmorpg_core::greyhaven_vale::{self, fen_pack};
 use mmorpg_core::{
     CreatureId, EntityRef, Inventory, ItemId, ItemStack, WeaponFamily, ZoneCommand, ZoneEvent,
     ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale::{self, fen_pack};
 use support::{arena, classes};
 
 const PLAYER: u32 = 1;

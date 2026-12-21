@@ -7,12 +7,12 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::ability::ids;
-use mmorpg_core::greyhaven_vale;
 use mmorpg_core::{
     CreatureBehaviour, CreatureFamily, CreatureId, CreatureLife, CreatureTemplate,
     CreatureTemplateId, EntityRef, IMPACT_SPEED, PropKind, RETURN_TICKS, StaticCollider,
     WALK_PUSH_SPEED, ZoneAreas, ZoneCommand, ZoneContent, ZoneDefinition, ZoneId, ZoneSimulation,
 };
+use mmorpg_greyhaven::greyhaven_vale;
 use support::arena;
 
 const BOULDER: CreatureTemplateId = CreatureTemplateId::new(6);

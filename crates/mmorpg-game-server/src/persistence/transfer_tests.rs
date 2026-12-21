@@ -36,9 +36,11 @@ use mmorpg_characters::{
 use mmorpg_control_plane::postgres::{self as directory, PostgresHandoffs};
 use mmorpg_control_plane::{ControlPlaneError, HandoffAuthority, HostId, LocalZonePermit};
 use mmorpg_core::{
-    CharacterId, CharacterLocation, CharacterTransfer, ClassChoice, GREYHAVEN_OUTPOST, PlayerId,
-    SEAM_TEST_EAST, SEAM_TEST_WEST, TransferId, WaystoneSet, ZoneCommand, ZoneId, ZoneSimulation,
-    content_for_zone, seam_test,
+    CharacterId, CharacterLocation, CharacterTransfer, ClassChoice, PlayerId, TransferId,
+    WaystoneSet, ZoneCommand, ZoneId, ZoneSimulation,
+};
+use mmorpg_greyhaven::{
+    GREYHAVEN_OUTPOST, SEAM_TEST_EAST, SEAM_TEST_WEST, content_for_zone, seam_test,
 };
 use object_store::memory::InMemory;
 use std::collections::BTreeMap;
