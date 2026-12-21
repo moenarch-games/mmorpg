@@ -158,6 +158,7 @@ fn experience(zone: &ZoneSimulation, player: u32) -> u32 {
 
 #[test]
 fn a_shared_kill_credits_party_members_once_and_leaves_strangers_out() {
+    mmorpg_greyhaven::install();
     let mut zone = zone();
     assert!(
         zone.apply_party_state(LEADER, party(5, LEADER, MATE))
@@ -195,6 +196,7 @@ fn a_shared_kill_credits_party_members_once_and_leaves_strangers_out() {
 
 #[test]
 fn a_member_out_of_range_or_with_a_view_not_yet_updated_shares_nothing() {
+    mmorpg_greyhaven::install();
     let mut zone = zone();
     assert!(
         zone.apply_party_state(LEADER, party(5, LEADER, MATE))
@@ -228,6 +230,7 @@ fn a_member_out_of_range_or_with_a_view_not_yet_updated_shares_nothing() {
 
 #[test]
 fn party_members_can_claim_the_corpse_and_strangers_cannot() {
+    mmorpg_greyhaven::install();
     let mut zone = zone();
     assert!(
         zone.apply_party_state(LEADER, party(5, LEADER, MATE))
@@ -284,6 +287,7 @@ fn party_members_can_claim_the_corpse_and_strangers_cannot() {
 
 #[test]
 fn stale_party_views_fail_closed_and_the_canonical_view_round_trips() {
+    mmorpg_greyhaven::install();
     let mut zone = zone();
     assert!(
         zone.apply_party_state(LEADER, party(5, LEADER, MATE))
@@ -319,6 +323,7 @@ fn stale_party_views_fail_closed_and_the_canonical_view_round_trips() {
 
 #[test]
 fn removing_a_player_drops_its_party_view_and_passes_a_corpse_to_the_party() {
+    mmorpg_greyhaven::install();
     let mut zone = zone();
     assert!(
         zone.apply_party_state(LEADER, party(5, LEADER, MATE))
@@ -356,6 +361,7 @@ fn restored_without_players(zone: &ZoneSimulation) -> CanonicalZoneSnapshot {
 
 #[test]
 fn a_playerless_snapshot_equals_restoring_and_removing_every_player() {
+    mmorpg_greyhaven::install();
     let mut zone = zone();
     for player in [LEADER, MATE] {
         assert!(

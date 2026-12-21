@@ -5,6 +5,8 @@ use mmorpg_client_model::nameplates::{Candidate, Emphasis, arrange};
 use serde_json::json;
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = [32_usize, 64, 128].map(|units| {
         // A tight crowd: plates every 30 px on a 6-wide grid, the nearest selected; beyond the
         // 24 loudest and nearest, more units add no work.

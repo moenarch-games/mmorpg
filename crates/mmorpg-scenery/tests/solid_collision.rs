@@ -62,6 +62,7 @@ fn footprint(collider: &StaticCollider) -> Rect {
 
 #[test]
 fn every_solid_prop_inside_the_walls_has_its_collider() {
+    mmorpg_greyhaven::install();
     let definition = greyhaven_vale_definition();
     // The structures that collide as they are drawn (#683) stand at their placements.
     let placements = greyhaven_vale::placements(definition.colliders());
@@ -107,6 +108,7 @@ fn every_solid_prop_inside_the_walls_has_its_collider() {
 
 #[test]
 fn foliage_stays_walk_through() {
+    mmorpg_greyhaven::install();
     for prop in &greyhaven_vale_scenery().props {
         if !solid(prop.kind) {
             assert_eq!(prop.collider, None, "{prop:?}");

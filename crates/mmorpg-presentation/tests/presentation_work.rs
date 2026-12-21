@@ -12,6 +12,7 @@ use presentation_work::{FRAME_BUILD_BUDGET, LAP_FRAMES, camera_only, region_walk
 
 #[test]
 fn camera_only_frames_rebuild_and_upload_no_static_scenery() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     for radius in [0., 6.] {
         let work = camera_only(&scene, radius, LAP_FRAMES);

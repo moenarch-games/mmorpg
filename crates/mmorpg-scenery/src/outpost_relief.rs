@@ -50,6 +50,7 @@ mod tests {
 
     #[test]
     fn every_saved_sample_has_exact_world_calibration_and_original_capture() {
+        mmorpg_greyhaven::install();
         assert_eq!(AUTHORED.origin, [-3_500, -1_300]);
         assert_eq!(
             (AUTHORED.step, AUTHORED.columns, AUTHORED.rows),
@@ -122,6 +123,7 @@ mod tests {
 
     #[test]
     fn adoption_preserves_other_scenery_and_surrounding_relief_with_centimetre_seams() {
+        mmorpg_greyhaven::install();
         // The same composed scenery without the authored relief: the layout's lamps collide
         // (#577), so they are no longer base scenery.
         let mut before = greyhaven_vale_scenery();

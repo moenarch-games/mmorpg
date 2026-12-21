@@ -52,6 +52,7 @@ fn seats_change_the_revision_without_routines() {
 /// `zone_content.rs`'s unit tests (#1633).
 #[test]
 fn identity_is_unchanged_and_the_terrain_is_hashed_once() {
+    mmorpg_greyhaven::install();
     let hashes = ZoneContent::simulation_hashes_on_this_thread;
     let definition = greyhaven_vale::greyhaven_vale_definition();
     let before = hashes();

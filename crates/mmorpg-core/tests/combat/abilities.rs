@@ -425,6 +425,7 @@ fn a_warden_builds_rage_and_spends_it_on_strikes_bashes_cries_and_cleaves() {
 
 #[test]
 fn a_ranger_spends_focus_on_shots_stings_snares_and_haste() {
+    mmorpg_greyhaven::install();
     let content = classes::arena(
         vec![arena::wolf(300, [1, 1])],
         vec![

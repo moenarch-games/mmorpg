@@ -515,6 +515,7 @@ mod tests {
 
     #[test]
     fn stones_keep_clear_of_the_crossings_and_every_entry_is_used() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let placed = placements(&scenery);
         for placement in placed
@@ -544,6 +545,7 @@ mod tests {
 
     #[test]
     fn stepping_stones_stand_clear_of_the_water() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let level = metres(content::SURFACE) as f32;
         for placement in placements(&scenery)

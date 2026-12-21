@@ -108,6 +108,7 @@ fn assert_valid(draw: &Draw) {
 
 #[test]
 fn every_prop_kind_draws_valid_geometry_and_the_same_scenery_builds_the_same_scene() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     for draw in scene
@@ -266,6 +267,7 @@ fn every_prop_kind_draws_valid_geometry_and_the_same_scenery_builds_the_same_sce
 
 #[test]
 fn props_stand_on_the_drawn_terrain() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     for kind in [
@@ -312,6 +314,7 @@ fn slice(triangles: &[[V; 3]], y: f64) -> Vec<[f64; 2]> {
 
 #[test]
 fn walls_at_body_height_stay_on_their_collider() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let definition = greyhaven_vale_definition();
     // What collides as its art (#683) also has a placement, which its stand-in is drawn in.
@@ -368,6 +371,7 @@ fn walls_at_body_height_stay_on_their_collider() {
 
 #[test]
 fn repeated_props_add_instance_transforms_not_geometry() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     for kind in [
         PropKind::Tree(TreeVariant::Oak),
@@ -407,6 +411,7 @@ fn repeated_props_add_instance_transforms_not_geometry() {
 
 #[test]
 fn scenery_classes_keep_their_distance_policy() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     for (kind, collidable, cull) in [
         (PropKind::Tree(TreeVariant::Oak), false, Cull::Always),
@@ -447,6 +452,7 @@ fn scenery_classes_keep_their_distance_policy() {
 
 #[test]
 fn animated_parts_only_move_with_time() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     assert!(!scene.animated.is_empty());
     assert_eq!(scene.motion(3., false), scene.motion(9., false));
@@ -468,6 +474,7 @@ fn animated_parts_only_move_with_time() {
 
 #[test]
 fn the_cave_roof_is_cut_away_while_the_viewer_stands_under_it() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let roof = first(&scenery, PropKind::CaveRoof);
     let scene = only(vec![roof]);
@@ -511,6 +518,7 @@ fn the_cave_roof_is_cut_away_while_the_viewer_stands_under_it() {
 
 #[test]
 fn the_outpost_kit_buildings_keep_their_blockouts_only_as_the_fallback() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let fallback = |kit| {
@@ -571,6 +579,7 @@ fn the_outpost_kit_buildings_keep_their_blockouts_only_as_the_fallback() {
 
 #[test]
 fn the_market_square_dresses_the_outpost_without_touching_colliders_or_paths() {
+    mmorpg_greyhaven::install();
     use mmorpg_greyhaven::greyhaven_vale::market;
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
@@ -750,6 +759,7 @@ fn handholds(scene: &StaticScene) -> Vec<V> {
 
 #[test]
 fn climbable_rock_wears_handholds_and_sheer_rock_stays_smooth() {
+    mmorpg_greyhaven::install();
     // The highland crags are sculpted outcrops (#1195), their rock the crag kit's art: their
     // climbable and sheer outcrops are the dressing's, not boxes worn here.
     use mmorpg_greyhaven::greyhaven_vale::{
@@ -791,6 +801,7 @@ fn climbable_rock_wears_handholds_and_sheer_rock_stays_smooth() {
 
 #[test]
 fn the_cave_ceiling_stays_textured_below_the_cutaway_roof() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     let draws = scene.frame(
         0.,
@@ -816,6 +827,7 @@ fn the_cave_ceiling_stays_textured_below_the_cutaway_roof() {
 
 #[test]
 fn the_brook_crossing_retains_its_fallback_until_settlement_art_is_ready() {
+    mmorpg_greyhaven::install();
     let scene = StaticScene::new(&greyhaven_vale_scenery());
     let frame = |ready| {
         scene.frame(
@@ -853,6 +865,7 @@ fn the_brook_crossing_retains_its_fallback_until_settlement_art_is_ready() {
 /// streaming, lights and the terrain as the derived one, and refuses another revision's skeleton.
 #[test]
 fn a_scene_rebuilt_from_its_skeleton_answers_as_the_derived_one() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let skeleton = scene.skeleton();

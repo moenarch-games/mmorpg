@@ -42,6 +42,7 @@ mod millbrook_defence;
 mod missing_family;
 mod night_raid;
 mod quest_chain;
+mod quest_transitions;
 mod raid_aftermath;
 mod raid_forewarning;
 mod rare_enemies;

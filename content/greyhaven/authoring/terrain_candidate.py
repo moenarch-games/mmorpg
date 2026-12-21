@@ -53,9 +53,9 @@ REPO = HERE.parents[2]
 SPECS = HERE / "terrain-candidates"
 FORMAT = "mmorpg.greyhaven.terrain-candidate"
 REFINEMENT_FORMAT = "mmorpg.greyhaven.terrain-refinement"
-# Adopted refinements: content, read by crates/mmorpg-core/src/content/greyhaven_vale/refinement.rs.
+# Adopted refinements: content, read by crates/mmorpg-greyhaven/src/greyhaven_vale/refinement.rs.
 REFINEMENTS = REPO / "content" / "greyhaven" / "terrain-refinements"
-# crates/mmorpg-core/src/content/greyhaven_vale/candidate.rs reads this layout, and version 2
+# crates/mmorpg-greyhaven/src/greyhaven_vale/candidate.rs reads this layout, and version 2
 # with fine patches after it (fine_ground.py, #1625).
 MAGIC = fine_ground.MAGIC_V1
 VARIABLE = "MMORPG_TERRAIN_CANDIDATE"
@@ -145,7 +145,7 @@ def read_body(folder: Path, name: str) -> tuple[dict, np.ndarray]:
 
 
 # A candidate's world changes beside candidate.bin, which a candidate build embeds (#1598,
-# crates/mmorpg-core/build.rs): the brook's level, moves and removals; added dressing; its
+# crates/mmorpg-greyhaven/build.rs): the brook's level, moves and removals; added dressing; its
 # collision from the one collision generator.
 WORLD_FILES = ("world.json", "dressing.json", "collision.json")
 
@@ -164,13 +164,13 @@ def with_world(doc: dict, world: dict) -> dict:
                 water = water | {"surface": surface}
             if course is not None:
                 # A new course (candidate 4): its points and their bed, as the build reads them
-                # (mmorpg_core::greyhaven_vale::candidate::brook_course).
+                # (mmorpg_greyhaven::greyhaven_vale::candidate::brook_course).
                 water = water | {"centre": course["points"][0],
                                  "channel": water["channel"] | {"points": course["points"], "bed": course["bed"]}}
                 race = course.get("millRace")
                 if race:
                     # The reach above the mill's wheel at its own level
-                    # (mmorpg_core::greyhaven_vale::brook::mill_race).
+                    # (mmorpg_greyhaven::greyhaven_vale::brook::mill_race).
                     waters.append({"name": "Greyhaven Mill Race", "centre": race["points"][0], "radii": [250, 250],
                                    "surface": race["surface"],
                                    "channel": {"current": water["channel"]["current"], "halfWidth": 250,

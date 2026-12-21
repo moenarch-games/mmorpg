@@ -6,6 +6,8 @@
 mod flock_step;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = flock_step::SCALE_POINTS
         .iter()
         .map(|&(strays, idle)| flock_step::sample(strays, idle))

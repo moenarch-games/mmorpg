@@ -5,13 +5,11 @@
 //! lives here; each authored zone is its own submodule.
 
 pub mod combat_feel;
+pub mod combat_tuning;
 pub(crate) mod entries;
 pub mod feel;
 pub mod fight;
-pub mod greyhaven_vale;
 pub mod incidents;
-pub mod redbrand_depths;
-pub mod seam_test;
 pub mod sources;
 mod units;
 mod zone_content;

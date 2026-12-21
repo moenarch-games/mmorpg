@@ -1,7 +1,7 @@
 //! Private combat practice (#1466): a yard whose stationary dummies a player strikes alone,
 //! with a damage journal and resets. A zone's content binds its yard
 //! ([`crate::ZoneContent::with_training_yard`]); Greyhaven's is the Outpost's,
-//! `content/greyhaven/practice-yard.json` ([`crate::greyhaven_vale::practice_yard`]).
+//! `content/greyhaven/practice-yard.json` (`mmorpg_greyhaven::greyhaven_vale::practice_yard`).
 use crate::{CreatureId, CreatureTemplateId, EntityRef, PlayerId, ZoneSimulation};
 
 /// Every yard holds this many dummies; the journal and the wire name one by its index.

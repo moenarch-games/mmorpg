@@ -566,7 +566,7 @@ impl Scenario {
         use crate::sandbox::{Behaviour, Fight, OpponentDto, PartnerDto};
         match self {
             Self::SandboxBoars => {
-                let boar = mmorpg_core::sandbox::opponent_templates()
+                let boar = mmorpg_greyhaven::sandbox::opponent_templates()
                     .into_iter()
                     .find(|(_, name, _)| name == "Young Boar")?
                     .0;
@@ -607,7 +607,7 @@ impl Scenario {
             }),
             // Wolves ahead, bandits to the right, a brute to the left: the fresh rules' first fight.
             Self::FreshWarden | Self::FreshRanger | Self::FreshArcanist => {
-                let templates = mmorpg_core::sandbox::opponent_templates();
+                let templates = mmorpg_greyhaven::sandbox::opponent_templates();
                 let group = |name: &str, count: u8, distance: u16, bearing: i16| {
                     templates
                         .iter()

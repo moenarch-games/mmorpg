@@ -6,6 +6,8 @@
 mod creature_tick;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = creature_tick::SCALE_POINTS
         .iter()
         .map(|&(idle, active)| creature_tick::sample(idle, active))

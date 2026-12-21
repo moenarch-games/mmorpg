@@ -6,6 +6,8 @@
 mod hurt_step;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = hurt_step::SCALE_POINTS
         .iter()
         .map(|&(pairs, idle, crowd)| hurt_step::sample(pairs, idle, crowd))

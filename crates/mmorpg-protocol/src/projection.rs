@@ -1158,6 +1158,7 @@ pub(crate) mod tests {
 
     #[test]
     fn unchanged_inventory_sheets_reuse_their_encoding_byte_for_byte() {
+        mmorpg_greyhaven::install();
         let mut snapshot = fixture_snapshot();
         let mut cache = SheetEncodingCache::default();
         let mut decoder = SnapshotDecoder::new();
@@ -1808,6 +1809,7 @@ pub(crate) mod tests {
 
     #[test]
     fn observation_records_round_trip_through_the_shared_fixture() {
+        mmorpg_greyhaven::install();
         let view = observation_fixture_snapshot();
         let bytes = encode_snapshot(&view).unwrap();
         let expected = crate::fixture::golden_wire_hex(
@@ -1932,6 +1934,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_host_can_publish_or_withdraw_a_claim_without_changing_the_target() {
+        mmorpg_greyhaven::install();
         let mut snapshot = claimed_fixture_snapshot();
         let mut decoder = super::SnapshotDecoder::new();
         let decoded = decoder
@@ -1954,6 +1957,7 @@ pub(crate) mod tests {
     /// after its flag, which its predictor restarts from.
     #[test]
     fn the_viewer_footing_travels_when_set() {
+        mmorpg_greyhaven::install();
         let mut snapshot = fixture_snapshot();
         let still = encode_snapshot(&snapshot).unwrap();
         snapshot.viewer.footing = mmorpg_core::Footing {
@@ -1974,6 +1978,7 @@ pub(crate) mod tests {
 
     #[test]
     fn player_snapshot_matches_the_shared_golden_fixture() {
+        mmorpg_greyhaven::install();
         let snapshot = fixture_snapshot();
         let encoded = encode_snapshot(&snapshot).unwrap();
         assert_eq!(
@@ -2035,6 +2040,7 @@ pub(crate) mod tests {
 
     #[test]
     fn debris_ends_the_projection_and_round_trips() {
+        mmorpg_greyhaven::install();
         let mut snapshot = fixture_snapshot();
         snapshot.debris = vec![
             mmorpg_core::DebrisView {
@@ -2081,6 +2087,7 @@ pub(crate) mod tests {
     /// a projection without loads keeps its bytes.
     #[test]
     fn set_down_loads_follow_the_debris_and_round_trip() {
+        mmorpg_greyhaven::install();
         let mut snapshot = fixture_snapshot();
         snapshot.debris = vec![mmorpg_core::DebrisView {
             id: 9,
@@ -2166,6 +2173,7 @@ pub(crate) mod tests {
 
     #[test]
     fn complete_corpse_sheet_matches_shared_bytes_and_rejects_inconsistent_claims() {
+        mmorpg_greyhaven::install();
         let snapshot = loot_fixture_snapshot();
         let bytes = encode_snapshot(&snapshot).unwrap();
         let expected = crate::fixture::golden_wire_hex(
@@ -2218,6 +2226,7 @@ pub(crate) mod tests {
     /// whether movement is held too; a zero or oversized hold fails closed.
     #[test]
     fn the_viewers_hold_round_trips_in_one_byte() {
+        mmorpg_greyhaven::install();
         let plain = fixture_snapshot();
         let without = encode_snapshot(&plain).unwrap();
         for hold in [
@@ -2248,6 +2257,7 @@ pub(crate) mod tests {
 
     #[test]
     fn player_snapshot_decoder_is_strict() {
+        mmorpg_greyhaven::install();
         let encoded = fixture_bytes();
         for length in 0..encoded.len() {
             assert!(decode_snapshot(&encoded[..length]).is_err(), "{length}");
@@ -2427,6 +2437,7 @@ pub(crate) mod tests {
 
     #[test]
     fn progression_decoder_rejects_invalid_self_state() {
+        mmorpg_greyhaven::install();
         for (level, experience, threshold) in [
             (1, 100, 100),
             (1, 0, 0),
@@ -2444,6 +2455,7 @@ pub(crate) mod tests {
 
     #[test]
     fn inventory_decoder_rejects_corrupt_slots_and_missing_revision() {
+        mmorpg_greyhaven::install();
         let encoded = fixture_bytes();
         let mut zero_revision = encoded.clone();
         zero_revision[INVENTORY..INVENTORY + 8].fill(0);
@@ -2481,6 +2493,7 @@ pub(crate) mod tests {
     /// timers running down, until the sheet changes (#544).
     #[test]
     fn acknowledged_sheets_stay_home_and_the_decoder_keeps_them() {
+        mmorpg_greyhaven::install();
         let snapshot = fixture_snapshot();
         let mut decoder = SnapshotDecoder::new();
         assert_eq!(decoder.revisions(), SheetRevisions::default());
@@ -2583,6 +2596,7 @@ pub(crate) mod tests {
     /// per tick and its decoder keeps it; a changed look or another player in view sends it again.
     #[test]
     fn looks_travel_when_they_change_not_every_tick() {
+        mmorpg_greyhaven::install();
         let looks = 1 << Sheet::Looks.index();
         let mut snapshot = fixture_snapshot();
         let mut decoder = SnapshotDecoder::new();
@@ -2633,6 +2647,7 @@ pub(crate) mod tests {
     /// one are listed, an edit travels, and a detail back at the default clears the held one.
     #[test]
     fn face_details_travel_beside_the_looks() {
+        mmorpg_greyhaven::install();
         let faces = 1 << Sheet::Faces.index();
         let mut snapshot = fixture_snapshot();
         snapshot.looks.push(mmorpg_core::PlayerLook {
@@ -2717,6 +2732,7 @@ pub(crate) mod tests {
 
     #[test]
     fn equipment_decoder_rejects_unknown_misplaced_items_and_wrong_totals() {
+        mmorpg_greyhaven::install();
         let encoded = fixture_bytes();
         assert_eq!(encoded[EQUIPMENT..EQUIPMENT + 4], [0, 0, 0, 4], "the wand");
         // Slot 0 holds the wand; slot 1 (off hand) is empty.
@@ -2754,6 +2770,7 @@ pub(crate) mod tests {
 
     #[test]
     fn snapshot_decoder_rejects_counts_and_sizes_above_the_budget_before_allocation() {
+        mmorpg_greyhaven::install();
         let mut encoded = encode_snapshot(&ZoneSnapshot {
             events: Vec::new(),
             entities: vec![fixture_snapshot().entities[0].clone()],
@@ -2778,6 +2795,7 @@ pub(crate) mod tests {
     /// many nearest units as fit, within one datagram.
     #[test]
     fn the_largest_projection_packs_into_the_datagram_budget() {
+        mmorpg_greyhaven::install();
         assert_eq!(MAX_PLAYER_PROJECTION_BYTES, 1_161 - 20 - 64);
         assert_eq!(
             (
@@ -3172,6 +3190,7 @@ pub(crate) mod tests {
 
     #[test]
     fn snapshot_encoding_fails_closed_on_missing_viewer_or_excess_events() {
+        mmorpg_greyhaven::install();
         let mut no_viewer = fixture_snapshot();
         no_viewer.entities.clear();
         let mut viewer_second = fixture_snapshot();
@@ -3230,6 +3249,7 @@ mod posture_tests {
 
     #[test]
     fn player_weapon_mode_survives_packed_projection_without_changing_threat() {
+        mmorpg_greyhaven::install();
         let mut snapshot = fixture_snapshot();
         snapshot.viewer.weapon_drawn = true;
         snapshot.entities[0].flags.weapon_drawn = true;

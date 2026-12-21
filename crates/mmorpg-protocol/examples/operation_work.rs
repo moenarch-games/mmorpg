@@ -473,6 +473,8 @@ fn incident_receipt_expiry(players: usize, held: usize) -> Result<String> {
 }
 
 fn main() -> Result<()> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let operations = [
         (
             "project-one-viewer",

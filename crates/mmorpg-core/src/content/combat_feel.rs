@@ -88,7 +88,7 @@ pub struct CombatFeel {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
@@ -103,7 +103,7 @@ struct Source {
 
 /// The ability queue window (authoritative).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Queue {
     #[serde(default, rename = "note")]
@@ -114,7 +114,7 @@ struct Queue {
 
 /// The basic strike's forgiveness (authoritative).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Melee {
     #[serde(default, rename = "note")]
@@ -127,7 +127,7 @@ struct Melee {
 
 /// The hit-stop (presentation only).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct HitStop {
     #[serde(default, rename = "note")]
@@ -138,7 +138,7 @@ struct HitStop {
 
 /// The hit feedback (presentation only).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Feedback {
     #[serde(default, rename = "note")]
@@ -155,7 +155,7 @@ struct Feedback {
 
 /// The hit sounds' weights (presentation only).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Sound {
     #[serde(default, rename = "note")]
@@ -259,7 +259,7 @@ pub fn parse_combat_feel(text: &str) -> Result<CombatFeel, String> {
     parse(text)
 }
 
-#[cfg(test)]
+#[cfg(feature = "schemas")]
 pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     vec![("combat-feel", schemars::schema_for!(Source))]
 }

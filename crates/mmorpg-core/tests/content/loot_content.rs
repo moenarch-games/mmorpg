@@ -62,6 +62,7 @@ fn bound(tables: Vec<(CreatureTemplateId, LootTable)>) -> ZoneContent {
 
 #[test]
 fn binding_orders_template_ids_and_keeps_missing_templates_explicit() {
+    mmorpg_greyhaven::install();
     let first = bound(vec![(BOAR, rule()), (WOLF, rule())]);
     let second = bound(vec![(WOLF, rule()), (BOAR, rule())]);
     assert_eq!(first, second);
@@ -98,6 +99,7 @@ fn binding_orders_template_ids_and_keeps_missing_templates_explicit() {
 
 #[test]
 fn malformed_bindings_fail_closed() {
+    mmorpg_greyhaven::install();
     for tables in [
         vec![(WOLF, rule()), (WOLF, rule())],
         vec![(CreatureTemplateId::new(u32::MAX), rule())],
@@ -109,6 +111,7 @@ fn malformed_bindings_fail_closed() {
 
 #[test]
 fn every_authored_reward_field_changes_identity_and_refuses_old_recovery() {
+    mmorpg_greyhaven::install();
     let original = bound(vec![(WOLF, rule())]);
     let mut zone =
         ZoneSimulation::with_content(ZoneId::new(1), Arc::new(original.clone())).unwrap();

@@ -1191,7 +1191,7 @@ impl SandboxReplay {
 #[wasm_bindgen(js_name = sandboxTemplates)]
 #[must_use]
 pub fn sandbox_templates() -> String {
-    let templates: Vec<_> = mmorpg_core::sandbox::opponent_templates()
+    let templates: Vec<_> = mmorpg_greyhaven::sandbox::opponent_templates()
         .into_iter()
         .map(|(id, name, levels)| serde_json::json!({ "id": id.get(), "name": name, "levels": levels }))
         .collect();
@@ -3165,6 +3165,7 @@ mod placed_kit_tests {
     /// each animal rests on its first waypoint.
     #[test]
     fn folded_kits_serve_their_former_exports() {
+        mmorpg_greyhaven::install();
         use mmorpg_presentation::{ambient, outpost_kit, settlement_props};
         let scenery = scenery::hosted_scenery();
         let outpost = outpost_kit::parts(scenery);
@@ -3225,6 +3226,7 @@ mod placed_kit_tests {
     /// and each keeps its former placements.
     #[test]
     fn mixed_kits_share_one_derivation_per_zone() {
+        mmorpg_greyhaven::install();
         use mmorpg_presentation::{nature, river, terrain_patch::MEADOW_ENTRIES, world_dressing};
         let kits = ["river", "nature", "meadow", "limestone"];
         for kit in kits.iter().chain(kits.iter().rev()) {

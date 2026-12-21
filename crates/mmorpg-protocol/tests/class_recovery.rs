@@ -201,6 +201,7 @@ const CHECKPOINTS: [Checkpoint; 7] = [
 
 #[test]
 fn recovery_during_a_class_fight_reproduces_every_following_tick() {
+    mmorpg_greyhaven::install();
     let mut run = Run::new();
     let mut taken = [false; CHECKPOINTS.len()];
     let mut copies: Vec<(&str, Run, u64)> = Vec::new();

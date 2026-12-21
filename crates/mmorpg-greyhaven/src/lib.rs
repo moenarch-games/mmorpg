@@ -1,18 +1,31 @@
 #![forbid(unsafe_code)]
+// No platform-libm float functions in authoritative code (clippy.toml, #1109).
+#![cfg_attr(not(test), warn(clippy::disallowed_methods))]
+
 //! Greyhaven's game content (#1633): the vale and its settlements, Redbrand Depths, the Seam
-//! Test zones and the world map that names a zone's content, together with the values of the
-//! rules core reads process-wide (items, finds, waystones, incident tuning).
+//! Test zones, the combat sandbox's creatures and the world map that names a zone's content,
+//! together with the values of the rules core reads process-wide (items, finds, waystones,
+//! incident tuning) and every tuning file's loader and check.
 //!
 //! Every consumer imports Greyhaven from this crate, and each entry point (zone host, browser
-//! local host, WASM adapters, scenario runners, native client) calls [`install`] at start-up.
-//! For now the content still lives in `mmorpg-core` and this crate re-exports it; the code moves
-//! here in #1633's next step, without changing these paths. It links only the simulation: core
+//! local host, WASM adapters, scenario runners, native client) calls [`install`] at start-up;
+//! every zone content of the world map installs it too. It links only the simulation: core
 //! never depends on it, and it never links presentation, the client rules or a host.
 
-pub use mmorpg_core::greyhaven_vale::install;
-pub use mmorpg_core::{
-    BARROWDOWN, FENFORD, GREYHAVEN_OUTPOST, GREYHAVEN_ZONE, SEAM_TEST_EAST, SEAM_TEST_WEST,
-    WESTMERE_LODGE, class_starter_items, content_for_zone, fenford_trader_stock, greyhaven_vale,
-    greyhaven_vale_definition, incidents, item_origin, item_value, loot_table, redbrand_depths,
-    seam_test, smith_stock, starter_vendor_stock,
+pub mod greyhaven_vale;
+pub mod incidents;
+pub mod redbrand_depths;
+pub mod sandbox;
+pub mod seam_test;
+pub mod sources;
+
+pub use greyhaven_vale::ZONE as GREYHAVEN_ZONE;
+pub use greyhaven_vale::economy::{
+    fenford_trader_stock, loot_table, smith_stock, starter_vendor_stock,
 };
+pub use greyhaven_vale::greyhaven_vale_definition;
+pub use greyhaven_vale::install;
+pub use greyhaven_vale::items::item_origin;
+pub use greyhaven_vale::waystones::{BARROWDOWN, FENFORD, GREYHAVEN_OUTPOST, WESTMERE_LODGE};
+pub use mmorpg_core::{class_starter_items, item_value};
+pub use seam_test::{SEAM_TEST_EAST, SEAM_TEST_WEST, content_for_zone};

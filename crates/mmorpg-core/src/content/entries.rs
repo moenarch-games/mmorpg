@@ -8,7 +8,7 @@ use serde::de::{Deserializer, MapAccess, Visitor};
 
 /// A JSON object read as its entries in authored order, refusing a repeated key (a plain map
 /// would keep only the last).
-pub(crate) struct Entries<T>(pub(crate) Vec<(String, T)>);
+pub struct Entries<T>(pub Vec<(String, T)>);
 
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for Entries<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
@@ -40,7 +40,7 @@ impl<T> Default for Entries<T> {
 }
 
 /// An object of `T`s by any key; the schema cannot say that keys do not repeat.
-#[cfg(test)]
+#[cfg(feature = "schemas")]
 impl<T: schemars::JsonSchema> schemars::JsonSchema for Entries<T> {
     fn schema_name() -> std::borrow::Cow<'static, str> {
         format!("Entries_{}", T::schema_name()).into()

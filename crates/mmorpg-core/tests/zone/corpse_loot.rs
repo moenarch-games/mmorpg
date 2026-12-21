@@ -126,6 +126,7 @@ fn refuse(zone: &mut ZoneSimulation, player: u32, claim: LootClaim, code: ErrorC
 
 #[test]
 fn death_rolls_once_on_a_separate_stream_and_recovery_preserves_the_rewards() {
+    mmorpg_greyhaven::install();
     let mut zone = fixture(Some(rule(2, true)));
     let rng = zone.snapshot().unwrap().loot_rng_state;
     let claim = kill(&mut zone);
@@ -159,6 +160,7 @@ fn death_rolls_once_on_a_separate_stream_and_recovery_preserves_the_rewards() {
 
 #[test]
 fn sequenced_pending_claim_recovers_and_commits_items_and_copper_once() {
+    mmorpg_greyhaven::install();
     let (mut zone, claim) = corpse();
     let before = zone.snapshot().unwrap();
     command(&mut zone, 1, ZoneCommand::Loot(claim));
@@ -203,6 +205,7 @@ fn sequenced_pending_claim_recovers_and_commits_items_and_copper_once() {
 
 #[test]
 fn later_duplicates_in_one_intent_queue_cannot_mint_another_reward() {
+    mmorpg_greyhaven::install();
     let (mut zone, claim) = corpse();
     for _ in 0..6 {
         command(&mut zone, 1, ZoneCommand::Loot(claim));
@@ -230,6 +233,7 @@ fn later_duplicates_in_one_intent_queue_cannot_mint_another_reward() {
 
 #[test]
 fn ownership_life_and_three_dimensional_reach_are_authoritative() {
+    mmorpg_greyhaven::install();
     let (mut zone, claim) = corpse();
     zone.add_player(2).unwrap();
     refuse(&mut zone, 2, claim, ErrorCode::NotLootOwner);
@@ -264,6 +268,7 @@ fn ownership_life_and_three_dimensional_reach_are_authoritative() {
 
 #[test]
 fn removing_and_reusing_player_identity_cannot_inherit_corpse_ownership() {
+    mmorpg_greyhaven::install();
     let (mut zone, claim) = corpse();
     assert!(zone.remove_player(1));
     let corpse = &zone.snapshot().unwrap().creatures[0];
@@ -276,6 +281,7 @@ fn removing_and_reusing_player_identity_cannot_inherit_corpse_ownership() {
 
 #[test]
 fn bag_full_refusals_retain_all_rewards_and_retry_without_rerolling() {
+    mmorpg_greyhaven::install();
     let (mut zone, claim) = corpse();
     restore(&mut zone, |state| {
         state.players[0].inventory = Inventory::from_slots(
@@ -299,6 +305,7 @@ fn bag_full_refusals_retain_all_rewards_and_retry_without_rerolling() {
 
 #[test]
 fn copper_and_inventory_revision_overflows_refuse_without_consuming_the_claim() {
+    mmorpg_greyhaven::install();
     for revision_overflow in [false, true] {
         let (mut zone, claim) = corpse();
         restore(&mut zone, |state| {
@@ -330,6 +337,7 @@ fn copper_and_inventory_revision_overflows_refuse_without_consuming_the_claim() 
 
 #[test]
 fn money_only_rewards_work_with_a_full_bag_and_exhausted_inventory_revision() {
+    mmorpg_greyhaven::install();
     let mut zone = fixture(Some(rule(2, false)));
     let claim = kill(&mut zone);
     restore(&mut zone, |state| {
@@ -350,6 +358,7 @@ fn money_only_rewards_work_with_a_full_bag_and_exhausted_inventory_revision() {
 
 #[test]
 fn stale_unknown_and_expiry_boundary_claims_fail_closed() {
+    mmorpg_greyhaven::install();
     let (mut zone, claim) = corpse();
     refuse(
         &mut zone,
@@ -403,6 +412,7 @@ fn stale_unknown_and_expiry_boundary_claims_fail_closed() {
 
 #[test]
 fn malformed_canonical_corpse_rewards_and_ownership_refuse_recovery() {
+    mmorpg_greyhaven::install();
     let (zone, _) = corpse();
     let original = zone.snapshot().unwrap();
     for case in 0..7 {
@@ -461,6 +471,7 @@ fn binding_and_generating_loot_leave_combat_ai_physics_and_their_rng_unchanged()
 
 #[test]
 fn durable_receipts_block_rewards_after_weaker_world_reset() {
+    mmorpg_greyhaven::install();
     use mmorpg_core::RewardKey;
     let mut zone = fixture(Some(rule(2, true)));
     zone.enable_reward_tracking(64, 16).unwrap();
@@ -529,6 +540,7 @@ fn durable_receipts_block_rewards_after_weaker_world_reset() {
 
 #[test]
 fn a_claim_without_receipt_room_is_refused_and_the_corpse_keeps_it_for_a_retry() {
+    mmorpg_greyhaven::install();
     // #1112: the kill's experience receipt leaves room for one more, the claim needs two.
     let mut zone = fixture(Some(rule(2, true)));
     zone.enable_reward_tracking(2, 16).unwrap();

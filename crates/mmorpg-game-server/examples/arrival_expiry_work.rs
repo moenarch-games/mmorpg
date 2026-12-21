@@ -42,6 +42,8 @@ fn arrival_expiry(claimed: u64, unclaimed: u64) -> String {
 }
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples: Vec<_> = [(16, 4), (256, 4), (4_096, 4), (256, 64)]
         .into_iter()
         .map(|(claimed, unclaimed)| arrival_expiry(claimed, unclaimed))

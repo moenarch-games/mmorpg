@@ -97,6 +97,8 @@ fn publish(zone: &mut ZoneSimulation, players: u32) -> Result<String> {
 }
 
 fn main() -> Result<()> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let mut scenarios = Vec::new();
     for players in POPULATIONS {
         let mut zone = populated(players)?;

@@ -602,6 +602,7 @@ mod tests {
     /// their materials and pipelines; every node is listed once, after what it needs.
     #[test]
     fn the_outpost_spawn_enters_with_the_viewer_and_the_inn() {
+        mmorpg_greyhaven::install();
         let art = art();
         let spawn = outpost(&art);
         assert_eq!(art.inn_area, Some(spawn), "the inn stands in the Outpost");
@@ -676,6 +677,7 @@ mod tests {
     /// The same inputs make the same plan, and the native client's derived work differs.
     #[test]
     fn plans_are_deterministic_per_client() {
+        mmorpg_greyhaven::install();
         let art = art();
         let spawn = Some(outpost(&art));
         let plan = |client| art.plan(client, &[], spawn, Closures::new());
@@ -688,6 +690,7 @@ mod tests {
     /// #1811); one standing far from it and its neighbours streams in with the rest.
     #[test]
     fn placed_kits_are_tiered_by_where_they_stand() {
+        mmorpg_greyhaven::install();
         let mut art = art();
         let spawn = outpost(&art);
         let home = art.area(spawn).expect("the Outpost").clone();
@@ -735,6 +738,7 @@ mod tests {
     /// browser knows; neighbours are other areas.
     #[test]
     fn area_pieces_are_known_pieces() {
+        mmorpg_greyhaven::install();
         let art = art();
         let known: BTreeSet<&str> = art.all_pieces.iter().map(String::as_str).collect();
         for area in &art.areas {

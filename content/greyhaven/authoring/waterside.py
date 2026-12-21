@@ -63,7 +63,7 @@ def yaw_of(dx: float, dz: float) -> int:
 
 
 def corner_cut(points, rounds: int = 2) -> np.ndarray:
-    """mmorpg_core::greyhaven_vale::design::corner_cut, open: the drawn course of a water."""
+    """mmorpg_greyhaven::greyhaven_vale::design::corner_cut, open: the drawn course of a water."""
     line = [tuple(map(float, p)) for p in points]
     for _ in range(rounds):
         if len(line) < 3:

@@ -12,7 +12,7 @@ zero on the patch's border, so the fine ground meets the cells beside it without
 mirrors sim-foundation's `TerrainPatch`, which the physics, the hosts and both clients share.
 
 A candidate file with patches is MMTC version 2: version 1's block and offsets, then the patches
-(crates/mmorpg-core/src/content/greyhaven_vale/candidate.rs reads it). terrain_candidate.py writes
+(crates/mmorpg-greyhaven/src/greyhaven_vale/candidate.rs reads it). terrain_candidate.py writes
 the patches a spec's `fine` section names. A stage that shapes the ground at fine resolution, such
 as #1598's channel stage, works on a patch's fine surface in centimetres:
 

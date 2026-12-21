@@ -622,6 +622,7 @@ mod tests {
 
     #[test]
     fn the_terrain_grid_cache_round_trips_and_rejects_damage() {
+        mmorpg_greyhaven::install();
         let scenery = hosted_scenery();
         let bytes = terrain_grid_cache();
         assert!(seed_terrain_grids(&bytes));
@@ -644,6 +645,7 @@ mod tests {
 
     #[test]
     fn greyhaven_is_known_from_the_zone_as_its_scenery_says() {
+        mmorpg_greyhaven::install();
         // #1919: the selection screen's lighting asks without building the scenery.
         for zone in [
             ZoneId::new(1),
@@ -736,6 +738,7 @@ mod tests {
 
     #[test]
     fn every_scenery_prop_is_one_record_standing_on_the_relief() {
+        mmorpg_greyhaven::install();
         let scenery = hosted_scenery();
         let export = hosted_export();
         assert_eq!(export.props.len(), scenery.props.len());
@@ -891,6 +894,7 @@ mod tests {
 
     #[test]
     fn every_spawn_slot_stands_on_flat_relief() {
+        mmorpg_greyhaven::install();
         for slot in 0..MAX_PLAYERS_PER_ZONE {
             let [x, _, z] = SPAWN_GRID.feet(u16::try_from(slot).unwrap()).unwrap();
             assert_eq!(relief_at(x, z), 0, "spawn slot {slot}");

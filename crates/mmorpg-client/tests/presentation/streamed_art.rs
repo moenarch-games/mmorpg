@@ -96,6 +96,7 @@ fn units_are_drawn_once_their_art_is_handed_over_and_not_before() {
 
 #[test]
 fn the_page_can_build_the_world_and_request_a_single_coarse_level() {
+    mmorpg_greyhaven::install();
     use mmorpg_client::{ground, nature};
     use mmorpg_presentation::ground::Layer;
 

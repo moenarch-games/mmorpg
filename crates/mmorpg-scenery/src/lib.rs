@@ -2360,6 +2360,7 @@ mod tests {
     /// roads and far outside them.
     #[test]
     fn road_bounds_answer_like_road_distance() {
+        mmorpg_greyhaven::install();
         let scenery = base_scenery();
         let roads = RoadBounds::new(&scenery.roads);
         let mut rng = Rng::new(855);

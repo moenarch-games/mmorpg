@@ -24,7 +24,7 @@ is a level landing at `ROPE_TOP`, the highest point of its segment (406), so the
 off the rope onto it.
 
 Run it headless with `python3` (it needs nothing else): it replaces meshes 400-408 in
-`crates/mmorpg-core/content/collision/redbrand.json` (the cave's meshes, authored by
+`crates/mmorpg-greyhaven/content/collision/redbrand.json` (the cave's meshes, authored by
 `redbrand.py`, stay byte for byte) and writes the ivy on a few of its cuts into
 `content/greyhaven/dressing/hollow-cliffs.json`. Every height is measured from the 11 m datum
 and buried 1.2 m, so the output never depends on the drawn ground and regenerates byte for byte.
@@ -50,7 +50,7 @@ except ImportError:  # headless export
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 CONTEXT = ROOT / 'artifacts/hollow/site.json'
-COLLISION = ROOT / 'crates/mmorpg-core/content/collision/redbrand.json'
+COLLISION = ROOT / 'crates/mmorpg-greyhaven/content/collision/redbrand.json'
 DRESSING_OUT = ROOT / 'content/greyhaven/dressing/hollow-cliffs.json'
 NAME = 'Redbrand quarry (1195 3b) built'
 UNITS = 100

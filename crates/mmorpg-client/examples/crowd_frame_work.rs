@@ -197,6 +197,8 @@ fn crowd(players: u32, world: &WorldScene) -> CrowdWork {
 }
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let world = WorldScene::new(&scenery);
     let mut page = Vec::new();

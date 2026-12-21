@@ -350,6 +350,7 @@ fn road_clearance_is_exact_at_the_boundary() {
 
 #[test]
 fn brook_mill_keeps_its_water_channel_and_bank_crossing_clear() {
+    mmorpg_greyhaven::install();
     use mmorpg_core::physics::{Backend, BodyId, RigidBody, Vec3i, World};
     let definition = greyhaven_vale_definition();
     greyhaven_vale::content_with_definition(definition.clone()).unwrap();

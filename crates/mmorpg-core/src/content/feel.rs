@@ -57,7 +57,7 @@ impl MovementFeel {
 }
 
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Source {
     version: u32,
@@ -71,7 +71,7 @@ struct Source {
 
 /// The walk and jump (authoritative).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Walk {
     #[serde(default, rename = "note")]
@@ -94,7 +94,7 @@ struct Walk {
 
 /// The dodge roll's windows (authoritative); the roll lasts 600 ms.
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Roll {
     #[serde(default, rename = "note")]
@@ -107,7 +107,7 @@ struct Roll {
 
 /// The drawn body's turn (presentation only).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Turn {
     #[serde(default, rename = "note")]
@@ -118,7 +118,7 @@ struct Turn {
 
 /// The shoulder camera's follow (presentation only).
 #[derive(Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[cfg_attr(feature = "schemas", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 struct Camera {
     #[serde(default, rename = "note")]
@@ -230,7 +230,7 @@ pub fn parse_movement_feel(text: &str) -> Result<MovementFeel, String> {
     parse(text)
 }
 
-#[cfg(test)]
+#[cfg(feature = "schemas")]
 pub(crate) fn schemas() -> Vec<(&'static str, schemars::Schema)> {
     vec![("movement-feel", schemars::schema_for!(Source))]
 }

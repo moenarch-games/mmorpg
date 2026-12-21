@@ -1,5 +1,5 @@
 {
-  "description": "One class's four ability slots (content/fight/README.md). The shape is read by crates/sim-fight/src/source.rs; `cargo run -p mmorpg-core --example check-content` checks a file against it.",
+  "description": "One class's four ability slots (content/fight/README.md). The shape is read by crates/sim-fight/src/source.rs; `cargo run -p mmorpg-greyhaven --example check-content` checks a file against it.",
   "properties": {
     "version": {
       "const": 1

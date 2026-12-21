@@ -7,7 +7,7 @@ development only.
 
 ## The files
 
-The tuning loaders read these files (`mmorpg_core::content_sources::files()`), under `content/greyhaven/` unless
+The tuning loaders read these files (`mmorpg_greyhaven::sources::files()`), under `content/greyhaven/` unless
 the path starts at `content/`:
 
 | Files | Schema | Loader |
@@ -87,9 +87,9 @@ check), and a stall offer whose item names none of the settlement's `origins`. I
 
 1. **Editor:** `.vscode/settings.json` maps every tuning file to its JSON Schema in `content/schemas/`, so VS Code
    completes field names and marks unknown or missing fields and wrong types as you type. The schemas come from the
-   loaders' own source types (`schemars`); `cargo test -p mmorpg-core --lib content::sources` fails when a committed
+   loaders' own source types (`schemars`); `cargo test -p mmorpg-greyhaven --lib sources` fails when a committed
    one is stale, and `MMORPG_UPDATE_FIXTURES=1` regenerates them and the mapping.
-2. **Check without a client:** `cargo run -p mmorpg-core --example check-content` runs every tuning loader over
+2. **Check without a client:** `cargo run -p mmorpg-greyhaven --example check-content` runs every tuning loader over
    `content/` (or `-- --dir <dir>`) and prints every error: a missing or unlisted file, each file's shape with its
    JSON path, line and column, then each loader's own validation and what spans files (names resolve, every creature
    has loot, no vendor buys back above any sell price, …). It exits non-zero on any error. For how the domains

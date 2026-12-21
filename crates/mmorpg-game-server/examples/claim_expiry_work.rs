@@ -56,6 +56,8 @@ fn claim_expiry(characters: usize, waiting: usize) -> Result<String> {
 }
 
 fn main() -> Result<()> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = [(16, 32), (128, 32), (448, 32), (448, 8)]
         .into_iter()
         .map(|(characters, waiting)| claim_expiry(characters, waiting))

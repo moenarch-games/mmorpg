@@ -6,6 +6,8 @@
 mod escort_step;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = escort_step::SCALE_POINTS
         .iter()
         .map(|&(escorts, idle)| escort_step::sample(escorts, idle))

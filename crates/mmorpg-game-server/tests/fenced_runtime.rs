@@ -66,6 +66,7 @@ fn reassignment_stops_old_host_commands_ticks_admission_and_publication() {
 
 #[test]
 fn renewal_keeps_runtime_alive_but_expiry_and_time_regression_fail_closed() {
+    mmorpg_greyhaven::install();
     let mut directory = ZoneDirectory::new(10).unwrap();
     let hosts = registered_hosts();
     let lease = directory

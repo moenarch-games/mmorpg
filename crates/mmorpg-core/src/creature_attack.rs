@@ -420,7 +420,7 @@ pub fn winded_ticks(family: CreatureFamily, attack: CreatureAttack) -> Option<u1
     if follow_up(family, attack).is_some() {
         return None;
     }
-    let tuning = crate::content::greyhaven_vale::combat_tuning::winded();
+    let tuning = crate::content::combat_tuning::winded();
     let ticks = if lunge(family).is_some() {
         tuning.charge_ticks
     } else if attack == CreatureAttack::Heavy && contact_ticks(family, attack).is_some() {

@@ -13,6 +13,7 @@ fn stack(item: ItemId, quantity: u16) -> ItemStack {
 
 #[test]
 fn settlement_conserves_rewards_and_uses_existing_ordered_merge_then_empty_slots() {
+    mmorpg_greyhaven::install();
     let mut slots = [Some(stack(DAGGER, 1)); INVENTORY_SLOTS];
     slots[1] = Some(stack(FUR, 18));
     slots[3] = Some(stack(FUR, 17));
@@ -37,6 +38,7 @@ fn settlement_conserves_rewards_and_uses_existing_ordered_merge_then_empty_slots
 
 #[test]
 fn insufficient_total_bag_capacity_never_partially_merges_or_credits_money() {
+    mmorpg_greyhaven::install();
     for available in 0..20 {
         let mut slots = [Some(stack(DAGGER, 1)); INVENTORY_SLOTS];
         slots[4] = Some(stack(FUR, 20 - available));
@@ -61,6 +63,7 @@ fn insufficient_total_bag_capacity_never_partially_merges_or_credits_money() {
 
 #[test]
 fn exact_copper_boundaries_and_overflow_refusals_leave_items_available() {
+    mmorpg_greyhaven::install();
     for (initial, reward, expected) in [
         (0, 0, 0),
         (0, u32::MAX, u32::MAX),
@@ -104,6 +107,7 @@ fn exact_copper_boundaries_and_overflow_refusals_leave_items_available() {
 
 #[test]
 fn money_only_empty_and_item_only_rewards_have_explicit_bounded_behavior() {
+    mmorpg_greyhaven::install();
     let full = Inventory::from_slots([Some(stack(DAGGER, 1)); INVENTORY_SLOTS]);
     let mut bag = full.clone();
     let mut copper = u32::MAX - 1;

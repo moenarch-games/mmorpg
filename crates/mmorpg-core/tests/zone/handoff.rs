@@ -213,6 +213,7 @@ impl CharacterRecordFacts {
 
 #[test]
 fn a_refused_transfer_aborts_back_to_an_unchanged_source() {
+    mmorpg_greyhaven::install();
     let mut west = west_with_character_at(5_900.0);
     west.apply_command(1, 1, walk_east()).unwrap();
     west.advance_tick().unwrap();

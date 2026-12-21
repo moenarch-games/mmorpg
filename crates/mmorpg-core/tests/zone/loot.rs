@@ -17,6 +17,7 @@ fn item(weight: u16, id: ItemId, quantity: [u16; 2]) -> LootOutcome {
 
 #[test]
 fn invalid_authored_tables_fail_before_rolling() {
+    mmorpg_greyhaven::install();
     let none = LootOutcome::Nothing { weight: 1 };
     assert_eq!(MAX_LOOT_OUTCOMES, 4);
     for (money, outcomes, expected) in [
@@ -70,6 +71,7 @@ fn invalid_authored_tables_fail_before_rolling() {
 
 #[test]
 fn weighted_buckets_and_inclusive_ranges_have_exact_boundaries() {
+    mmorpg_greyhaven::install();
     let table = LootTable::new(
         [10, 12],
         &[
@@ -137,6 +139,7 @@ fn weighted_buckets_and_inclusive_ranges_have_exact_boundaries() {
 
 #[test]
 fn extreme_money_ranges_and_weights_never_overflow() {
+    mmorpg_greyhaven::install();
     let table = LootTable::new(
         [0, u32::MAX],
         &[LootOutcome::Nothing { weight: u16::MAX }; 4],

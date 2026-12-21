@@ -47,6 +47,8 @@ fn sample(viewers: u32) -> String {
 }
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = [1, 8, 32].map(sample);
     println!(
         r#"{{"operations":[{{"id":"project-claimed-encounters","samples":[{}]}}]}}"#,

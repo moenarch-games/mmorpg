@@ -134,7 +134,7 @@ pub struct Errand {
 }
 
 /// Ticks a walk of `length` units takes, rounded up.
-pub(crate) fn walk_ticks(length: i64) -> i64 {
+pub fn walk_ticks(length: i64) -> i64 {
     (length + NPC_WALK_UNITS_PER_TICK - 1) / NPC_WALK_UNITS_PER_TICK
 }
 

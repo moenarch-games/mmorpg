@@ -310,6 +310,7 @@ fn journey(restore: bool) -> (u64, CanonicalZoneSnapshot) {
 
 #[test]
 fn real_fights_unlock_the_leaping_slash_and_reload_keeps_it() {
+    mmorpg_greyhaven::install();
     let mut warden = Warden::new(1);
     // Blows bank practice against the living wolf, but only its death pays it.
     warden.fight(FOE, 120);
@@ -394,6 +395,7 @@ fn real_fights_unlock_the_leaping_slash_and_reload_keeps_it() {
 
 #[test]
 fn swinging_at_air_an_unkilled_foe_or_trivial_foes_earns_nothing() {
+    mmorpg_greyhaven::install();
     // Two minutes of swings at nothing, then at a post that never falls.
     let mut warden = Warden::new(1);
     warden.send(arena::stand(EAST));
@@ -427,6 +429,7 @@ fn swinging_at_air_an_unkilled_foe_or_trivial_foes_earns_nothing() {
 
 #[test]
 fn the_journey_replays_exactly_through_a_restore() {
+    mmorpg_greyhaven::install();
     let straight = journey(false);
     assert_eq!(journey(false), straight);
     assert_eq!(journey(true), straight);
@@ -434,6 +437,7 @@ fn the_journey_replays_exactly_through_a_restore() {
 
 #[test]
 fn spear_fights_train_the_spear_and_unlock_the_running_thrust() {
+    mmorpg_greyhaven::install();
     // An untrained spearman's running strike that lands opens nothing.
     let mut novice = Warden::new(1).with_spear();
     assert!(!novice.running_thrust(), "no Running Thrust untrained");

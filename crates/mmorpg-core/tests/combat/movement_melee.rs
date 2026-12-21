@@ -115,6 +115,7 @@ fn first_swing(movement: &[ZoneCommand]) -> (Option<u16>, Option<MeleeStance>, S
 
 #[test]
 fn the_same_swing_hits_harder_charging_or_airborne_and_softer_backing_away() {
+    mmorpg_greyhaven::install();
     let (planted, stance, variant) = first_swing(&[]);
     assert_eq!(
         (stance, variant),

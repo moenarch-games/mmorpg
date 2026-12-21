@@ -5054,6 +5054,7 @@ mod rolling_ranger_tests {
     /// places must still exist in the fetched release and load as drawable glTF.
     #[test]
     fn every_placed_kit_entry_loads_from_the_live_bundles() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let mut budget = usize::MAX;
         for part in mmorpg_presentation::outpost_kit::parts(&scenery) {

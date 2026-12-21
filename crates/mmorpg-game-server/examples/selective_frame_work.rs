@@ -54,6 +54,8 @@ fn sample(players: usize, changed: usize) -> Result<String, Error> {
 }
 
 fn main() -> Result<(), Error> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = [(4, 1), (16, 1), (64, 1), (16, 4), (16, 16)]
         .into_iter()
         .map(|(players, changed)| sample(players, changed))

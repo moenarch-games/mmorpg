@@ -15,6 +15,7 @@ fn the_protocol_id_is_24_bits() {
 /// with [`decode_command_envelope`]; neither accepts bytes of another ID.
 #[test]
 fn a_peer_of_another_protocol_id_is_refused() {
+    mmorpg_greyhaven::install();
     let snapshot = fixture::bytes(
         &std::fs::read_to_string(
             mmorpg_core::golden::workspace_root().join("fixtures/protocol/player-snapshot.hex"),

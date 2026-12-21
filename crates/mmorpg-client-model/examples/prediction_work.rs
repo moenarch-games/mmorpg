@@ -77,6 +77,8 @@ fn solo_work(
 }
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = [3, 6, 9, 180].map(|pending_ticks| {
         let content = greyhaven_vale::content();
         let mut prediction = PredictedMovement::new(ZoneId::new(1), content.clone()).unwrap();

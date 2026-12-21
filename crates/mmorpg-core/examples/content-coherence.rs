@@ -57,6 +57,7 @@ const FENFORD_PEOPLE: [&str; 5] = [
 const CHORES: &str = include_str!("../../../content/greyhaven/chores.json");
 
 fn main() -> ExitCode {
+    mmorpg_greyhaven::install();
     let mut out = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -883,7 +884,7 @@ impl Report {
             ),
             (
                 "Incidents".into(),
-                mmorpg_core::content_sources::files()
+                mmorpg_greyhaven::sources::files()
                     .iter()
                     .filter(|f| f.kind.starts_with("incident-"))
                     .count(),

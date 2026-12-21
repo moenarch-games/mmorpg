@@ -15,12 +15,12 @@
 //! the partner's hands as the fight starts ([`Fight::trainee`], [`partner_record`]), and
 //! [`fight_items`] lists what the page's picker offers.
 
-use mmorpg_core::sandbox::{self, Opponent};
 use mmorpg_core::{
     CharacterLocation, CharacterRecord, CreatureTemplateId, Equipment, EquipmentSlot, ItemId,
     PLAYER_HALF_EXTENTS_UNITS, PlayerId, ZoneCommand, ZoneSimulation,
 };
 use mmorpg_fight_bot::{Bot, Skill};
+use mmorpg_greyhaven::sandbox::{self, Opponent};
 use serde::{Deserialize, Serialize};
 
 use crate::action_lab::LabSetup;
@@ -330,7 +330,7 @@ fn with_hands(
     Equipment::from_slots(slots).map_err(|_| "the fight's items do not fit the hands".to_owned())
 }
 
-/// The sandbox's fight kits for the page (#1908, `mmorpg_core::sandbox::fight_kits`), the
+/// The sandbox's fight kits for the page (#1908, `mmorpg_greyhaven::sandbox::fight_kits`), the
 /// catalog items that have a fight weapon and the shields, as JSON: `{kits: [{name, weapon,
 /// mainHand, offHand}], weapons: [{id, name, weapon, bothHands, takesShield}], shields: [{id,
 /// name}]}`. A kit's `offHand` is its shield item, or 0 for an empty off hand; `weapon` is a
@@ -611,6 +611,7 @@ mod tests {
     /// fight weapon, and the shields.
     #[test]
     fn the_picker_offers_the_ten_kits_as_items() {
+        mmorpg_greyhaven::install();
         let items = fight_items();
         let kits: Vec<_> = items["kits"]
             .as_array()

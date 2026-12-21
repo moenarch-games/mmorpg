@@ -279,7 +279,8 @@ impl ZoneSimulation {
 
     /// The `QuestAction` intent (#1019) at `npc`, or with `decision` the `Decide` intent: see the
     /// module documentation.
-    pub(crate) fn quest_action(
+    #[doc(hidden)]
+    pub fn quest_action(
         &mut self,
         player_id: PlayerId,
         npc: NpcId,

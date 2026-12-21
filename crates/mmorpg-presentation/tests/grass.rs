@@ -29,6 +29,7 @@ fn units(v: f64) -> i32 {
 
 #[test]
 fn the_field_grows_round_barrowdown_but_not_in_its_houses_on_its_lanes_or_in_water() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let grass = Grass::new(&scene, &scenery);
@@ -82,6 +83,7 @@ fn the_field_grows_round_barrowdown_but_not_in_its_houses_on_its_lanes_or_in_wat
 
 #[test]
 fn the_outposts_composed_ground_grows_where_its_cards_stood() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let grass = Grass::new(&scene, &scenery);
@@ -147,6 +149,7 @@ fn the_outposts_composed_ground_grows_where_its_cards_stood() {
 
 #[test]
 fn nothing_grows_on_the_fields() {
+    mmorpg_greyhaven::install();
     let scenery = greyhaven_vale_scenery();
     let scene = StaticScene::new(&scenery);
     let grass = Grass::new(&scene, &scenery);

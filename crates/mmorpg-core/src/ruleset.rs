@@ -1,30 +1,32 @@
-//! The game rules core reads process-wide (#1633): the item catalog and its finds, the waystone
-//! network and the incident tuning. Core owns their types and the mechanics that read them; a
-//! game authors the values and installs them as one [`Ruleset`] for the whole process.
+//! The game rules core reads process-wide (#1633): the item catalog with its values, starter kits
+//! and finds, the waystone network and the incident tuning. Core owns their types and the
+//! mechanics that read them; a game authors the values and installs them as one [`Ruleset`] for
+//! the whole process.
 //!
 //! A process runs one [`Game`]. Each entry point (zone host, browser local host, WASM adapters,
 //! scenario runners, native client) installs its game at start-up with [`install`], before
-//! anything reads a rule; Greyhaven's is
-//! [`greyhaven_vale::install`](crate::greyhaven_vale::install), which its zone content also
+//! anything reads a rule; Greyhaven's is `mmorpg_greyhaven::install`, which its zone content also
 //! calls. The ruleset is built from the game's [`Game::ruleset`] the first time a rule is read,
 //! not when the game is installed, so the browser's dev build can still lay edited tuning files
 //! over the compiled ones first (#1606, [`crate::content_sources::install`]).
 //!
-//! The first read fixes the game: a process that reads a rule before installing one runs the
-//! default game, and installing a different game afterwards fails. The default is Greyhaven for
-//! now, while its loaders still live in this crate; once they move out (#1633's later steps),
-//! the default becomes [`Game::NONE`], whose ruleset is empty, and a game such as Battle Royale
-//! installs its own.
+//! Until a game is installed every rule reads as the empty ruleset (no items, finds, waystones
+//! or incidents), and that read fixes nothing: the install that follows still applies. The first
+//! install fixes the game, and installing a different one afterwards fails. A game without
+//! these tables (Battle Royale) installs [`Game::NONE`] or nothing.
 
 use std::sync::OnceLock;
 
 use crate::content::incidents::{self, IncidentTuning};
-use crate::{ItemFind, ItemTemplate, WaystoneSite};
+use crate::{ItemFind, ItemId, ItemTemplate, ItemValue, PlayerClass, WaystoneSite};
 
 /// Every process-wide rule table of one game.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Ruleset {
     items: Vec<ItemTemplate>,
+    /// Beside `items`.
+    values: Vec<ItemValue>,
+    starters: Vec<(PlayerClass, ItemId)>,
     max_equipped_stamina: u16,
     finds: Vec<ItemFind>,
     waystones: Vec<WaystoneSite>,
@@ -38,6 +40,8 @@ impl Ruleset {
     pub const fn empty() -> Self {
         Self {
             items: Vec::new(),
+            values: Vec::new(),
+            starters: Vec::new(),
             max_equipped_stamina: 0,
             finds: Vec::new(),
             waystones: Vec::new(),
@@ -46,15 +50,19 @@ impl Ruleset {
         }
     }
 
-    /// The ruleset of a game's validated tables: `items` in ID order, `finds` in item order, and
-    /// the stones of every zone of the game, which it orders by ID.
+    /// The ruleset of a game's validated tables: `items` in ID order with their `values`
+    /// beside them, each class's `starters` (the items a new character of the class starts with
+    /// equipped), `finds` in item order, and the stones of every zone of the game, which it orders
+    /// by ID.
     ///
     /// # Panics
     ///
-    /// If two stones share an ID.
+    /// If two stones share an ID, or `values` is not beside `items`.
     #[must_use]
     pub fn new(
         items: Vec<ItemTemplate>,
+        values: Vec<ItemValue>,
+        starters: Vec<(PlayerClass, ItemId)>,
         finds: Vec<ItemFind>,
         mut waystones: Vec<WaystoneSite>,
         incidents: Option<IncidentTuning>,
@@ -64,9 +72,12 @@ impl Ruleset {
             waystones.windows(2).all(|pair| pair[0].id != pair[1].id),
             "waystone IDs are unique across zones"
         );
+        assert_eq!(values.len(), items.len(), "every catalog item has a value");
         Self {
             max_equipped_stamina: crate::equipment::stamina_bound(&items),
             items,
+            values,
+            starters,
             finds,
             waystones,
             incident_fingerprint: incidents.as_ref().map(incidents::words).unwrap_or_default(),
@@ -78,6 +89,21 @@ impl Ruleset {
     #[must_use]
     pub fn items(&self) -> &[ItemTemplate] {
         &self.items
+    }
+
+    /// What one unit of item `id` is worth, and its category; `None` for an unknown item.
+    #[must_use]
+    pub fn value(&self, id: ItemId) -> Option<ItemValue> {
+        self.items
+            .binary_search_by_key(&id, |template| template.id)
+            .ok()
+            .map(|index| self.values[index])
+    }
+
+    /// Each class's starter items, in class then item order.
+    #[must_use]
+    pub fn starters(&self) -> &[(PlayerClass, ItemId)] {
+        &self.starters
     }
 
     /// The largest stamina any combination of catalog items reaches.
@@ -129,9 +155,6 @@ impl Game {
     };
 }
 
-/// The game a process runs when it reads a rule before installing one (see the module docs).
-const DEFAULT: Game = crate::greyhaven_vale::GAME;
-
 static GAME: OnceLock<Game> = OnceLock::new();
 static RULESET: OnceLock<Ruleset> = OnceLock::new();
 
@@ -140,7 +163,7 @@ static RULESET: OnceLock<Ruleset> = OnceLock::new();
 ///
 /// # Errors
 ///
-/// If the process already runs another game, installed or fixed by a read before any install.
+/// If the process already runs another game.
 pub fn install(game: Game) -> Result<(), String> {
     let running = GAME.get_or_init(|| game);
     if running.name == game.name {
@@ -153,16 +176,21 @@ pub fn install(game: Game) -> Result<(), String> {
     }
 }
 
-/// The game this process runs.
+/// The game this process runs, once one is installed.
 #[must_use]
-pub fn game() -> &'static Game {
-    GAME.get_or_init(|| DEFAULT)
+pub fn game() -> Option<&'static Game> {
+    GAME.get()
 }
 
-/// The running game's ruleset, built on the first call.
+/// The running game's ruleset, built on the first read after its install; before any install
+/// the empty ruleset, which fixes nothing (see the module docs).
 #[must_use]
 pub fn active() -> &'static Ruleset {
-    RULESET.get_or_init(|| (game().ruleset)())
+    static EMPTY: Ruleset = Ruleset::empty();
+    match GAME.get() {
+        Some(game) => RULESET.get_or_init(|| (game.ruleset)()),
+        None => &EMPTY,
+    }
 }
 
 #[cfg(test)]

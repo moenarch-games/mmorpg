@@ -66,7 +66,7 @@ const PROP_ID: u32 = 2;
 const PROP_ORIGIN: [i32; 3] = [-300, 0, 150];
 const PROP_YAW: u16 = 8_192;
 /// The core collision file the prop's parts come from, relative to the workspace.
-const PROP_COLLISION_FILE: &str = "crates/mmorpg-core/content/collision/settlement-props.json";
+const PROP_COLLISION_FILE: &str = "crates/mmorpg-greyhaven/content/collision/settlement-props.json";
 /// Ticks each locomotion state holds before it is sampled, and the samples it takes.
 const SETTLE_TICKS: u64 = 30;
 const STATE_SAMPLES: [u64; 3] = [10, 20, 30];
@@ -1065,6 +1065,7 @@ fn game_revision() -> Option<String> {
 }
 
 fn main() -> Result<(), String> {
+    mmorpg_greyhaven::install();
     let mut options = Options {
         class: PlayerClass::Ranger,
         sex: Sex::Male,
@@ -1159,6 +1160,7 @@ mod tests {
 
     #[test]
     fn the_export_is_reproducible_and_carries_the_zones_own_shapes_and_timings() {
+        mmorpg_greyhaven::install();
         let options = Options {
             class: PlayerClass::Ranger,
             sex: Sex::Male,

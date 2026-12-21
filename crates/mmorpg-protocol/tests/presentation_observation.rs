@@ -4,6 +4,7 @@ use mmorpg_core::{CreatureId, EntityRef, ZoneEvent, ZoneId, ZoneSimulation};
 use mmorpg_protocol::{MAX_PLAYER_PROJECTION_BYTES, decode_snapshot, pack_snapshot};
 #[test]
 fn full_cosmetic_section_keeps_critical_feedback_and_required_entities_under_wire_budget() {
+    mmorpg_greyhaven::install();
     let mut zone = ZoneSimulation::new(ZoneId::new(1));
     zone.add_player(1).unwrap();
     let mut view = zone.snapshot_for_player(1).unwrap();

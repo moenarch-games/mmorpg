@@ -52,7 +52,7 @@ pub const MAX_CROSSING_RAIDERS: usize = 6;
 /// Most points a crossing's route may have.
 pub const MAX_CROSSING_ROUTE_POINTS: usize = 16;
 /// A raider running for the cart stops this close (1.4 m).
-pub(crate) const STRIKE_STOP_UNITS: i32 = 140;
+pub const STRIKE_STOP_UNITS: i32 = 140;
 
 /// One raider of a crossing (#1019): a reserved creature spawn standing `after_ticks` into it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

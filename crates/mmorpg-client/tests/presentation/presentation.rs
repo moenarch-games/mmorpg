@@ -77,6 +77,7 @@ fn presentation(now: Instant) -> Presentation {
 
 #[test]
 fn interpolation_preserves_large_ticks_holds_on_loss_and_ignores_old_packets() {
+    mmorpg_greyhaven::install();
     let now = Instant::now();
     let mut presentation = presentation(now);
     presentation
@@ -100,6 +101,7 @@ fn interpolation_preserves_large_ticks_holds_on_loss_and_ignores_old_packets() {
 
 #[test]
 fn camera_target_tracks_the_shared_relief() {
+    mmorpg_greyhaven::install();
     let now = Instant::now();
     let mut presentation = presentation(now);
     // A meadow south of the outpost, off every road and structure.
@@ -124,6 +126,7 @@ fn camera_target_tracks_the_shared_relief() {
 
 #[test]
 fn facing_interpolates_along_the_shorter_arc() {
+    mmorpg_greyhaven::install();
     let now = Instant::now();
     let mut presentation = presentation(now);
     presentation
@@ -142,6 +145,7 @@ fn facing_interpolates_along_the_shorter_arc() {
 
 #[test]
 fn incompatible_content_zones_and_duplicate_entities_fail_closed() {
+    mmorpg_greyhaven::install();
     let now = Instant::now();
     let mut presentation = presentation(now);
     presentation.push(snapshot(1, [0; 3]), now).unwrap();
@@ -161,6 +165,7 @@ fn incompatible_content_zones_and_duplicate_entities_fail_closed() {
 
 #[test]
 fn a_resumed_connection_discards_old_interpolation_even_when_ticks_regress() {
+    mmorpg_greyhaven::install();
     let now = Instant::now();
     let mut presentation = presentation(now);
     presentation.push(snapshot(100, [0, 50, 0]), now).unwrap();
@@ -187,6 +192,7 @@ fn creature(id: u32, template: u32, position: [i32; 3], flags: EntityFlags) -> E
 
 #[test]
 fn creatures_and_npcs_supply_target_status_and_names() {
+    mmorpg_greyhaven::install();
     let now = Instant::now();
     let mut presentation = presentation(now);
     let hostile = EntityFlags {
@@ -268,6 +274,7 @@ fn creatures_and_npcs_supply_target_status_and_names() {
 
 #[test]
 fn a_followed_redirect_presents_the_destination_zone_without_greyhavens_kits() {
+    mmorpg_greyhaven::install();
     let now = Instant::now();
     let mut presentation = presentation(now);
     presentation.push(snapshot(40, [0, 0, 0]), now).unwrap();
@@ -291,6 +298,7 @@ fn a_followed_redirect_presents_the_destination_zone_without_greyhavens_kits() {
 
 #[test]
 fn scenery_and_content_of_different_revisions_are_refused() {
+    mmorpg_greyhaven::install();
     let mut scenery = greyhaven_vale_scenery();
     scenery.content_revision += 1;
     assert!(Presentation::new(1, scenery, greyhaven_vale::content(), Instant::now()).is_err());
@@ -300,6 +308,7 @@ fn scenery_and_content_of_different_revisions_are_refused() {
 /// none shows two, while every living unit keeps its nameplate anchor.
 #[test]
 fn units_draw_no_world_health_bars_but_keep_their_nameplate_anchor() {
+    mmorpg_greyhaven::install();
     let now = Instant::now();
     let mut presentation = presentation(now);
     let sampled = now + Duration::from_secs(1);
@@ -323,6 +332,7 @@ fn units_draw_no_world_health_bars_but_keep_their_nameplate_anchor() {
 
 #[test]
 fn maximum_projection_is_accepted_and_larger_input_is_refused() {
+    mmorpg_greyhaven::install();
     let now = Instant::now();
     let mut presentation = presentation(now);
     let mut sample = snapshot(1, [0, 90, 0]);
@@ -343,6 +353,7 @@ fn maximum_projection_is_accepted_and_larger_input_is_refused() {
 
 #[test]
 fn the_inn_draws_its_bundle_hides_the_roof_inside_and_swings_its_door() {
+    mmorpg_greyhaven::install();
     let now = Instant::now();
     let mut presentation = presentation(now);
     let world = mmorpg_client::world::WorldScene::new(&greyhaven_vale_scenery());

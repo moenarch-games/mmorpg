@@ -223,7 +223,7 @@ impl VendorStock {
 
     /// [`Self::new`] over the item catalog `template` looks items up in, which loading passes
     /// when it checks content other than the zone's (#1591).
-    pub(crate) fn over<'a>(
+    pub fn over<'a>(
         offers: &[VendorOffer],
         template: impl Fn(ItemId) -> Option<&'a ItemTemplate>,
     ) -> Result<Self, VendorStockError> {

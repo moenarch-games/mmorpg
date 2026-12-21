@@ -6,6 +6,8 @@
 mod seal_step;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples = seal_step::SCALE_POINTS
         .iter()
         .map(|&(occupants, idle)| seal_step::sample(occupants, idle))

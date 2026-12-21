@@ -120,6 +120,7 @@ mod tests {
 
     #[test]
     fn saved_recipe_drives_existing_layers_and_real_ground_dressing() {
+        mmorpg_greyhaven::install();
         let s = mmorpg_scenery::greyhaven_vale_scenery();
         assert_eq!(weights(&s, 7900, 18000), [0.; 2]);
         assert!(weights(&s, 10400, 17200)[0] > 0.5);

@@ -129,6 +129,7 @@ fn next_period(zone: &mut ZoneSimulation) {
 
 #[test]
 fn a_per_player_offer_counts_each_character_and_refills_each_period() {
+    mmorpg_greyhaven::install();
     let mut zone = market();
     buy(&mut zone, 1, 1, PER_PLAYER, 1);
     zone.advance_tick().unwrap();
@@ -172,6 +173,7 @@ fn a_per_player_offer_counts_each_character_and_refills_each_period() {
 
 #[test]
 fn a_global_offer_is_shared_by_everyone_and_restocks_each_period() {
+    mmorpg_greyhaven::install();
     let mut zone = market();
     buy(&mut zone, 1, 1, PER_PLAYER, 1);
     buy(&mut zone, 1, 2, GLOBAL, 1);
@@ -207,6 +209,7 @@ fn a_global_offer_is_shared_by_everyone_and_restocks_each_period() {
 
 #[test]
 fn counts_survive_recovery_and_a_characters_logout() {
+    mmorpg_greyhaven::install();
     let mut zone = market();
     buy(&mut zone, 1, 1, PER_PLAYER, 1);
     buy(&mut zone, 2, 1, GLOBAL, 2);
@@ -243,6 +246,7 @@ fn counts_survive_recovery_and_a_characters_logout() {
 
 #[test]
 fn restored_counts_and_authored_limits_are_validated() {
+    mmorpg_greyhaven::install();
     let zone = market();
     let mut state = zone.snapshot().unwrap();
     let sale = |offer, buyer, sold| mmorpg_core::VendorSale {

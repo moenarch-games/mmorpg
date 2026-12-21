@@ -426,6 +426,7 @@ mod tests {
 
     #[test]
     fn every_ladder_is_sections_under_a_cap_that_meets_its_tower_top() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let parts = placements(&scenery);
         let ladders: Vec<_> = scenery
@@ -471,6 +472,7 @@ mod tests {
 
     #[test]
     fn every_rope_hangs_its_axis_off_its_face_from_an_anchor_at_the_top() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let parts = placements(&scenery);
         let ropes: Vec<_> = scenery
@@ -511,6 +513,7 @@ mod tests {
 
     #[test]
     fn ivy_covers_the_listed_faces_and_every_boundary_route() {
+        mmorpg_greyhaven::install();
         let scenery = mmorpg_scenery::greyhaven_vale_scenery();
         let parts = placements(&scenery);
         let ivy: Vec<_> = parts

@@ -208,3 +208,27 @@ fn the_patrol_engages_by_role_and_replays_exactly() {
     }
     assert_eq!(restored.snapshot().unwrap(), zone.snapshot().unwrap());
 }
+
+/// The Bandit falls back over the start of its swing interval (moved from core's unit tests,
+/// #1633: the recovery share is Greyhaven's patrol tuning).
+#[test]
+fn recovery_covers_the_start_of_the_swing_interval() {
+    use mmorpg_core::patrol::recovering;
+    mmorpg_greyhaven::install();
+    assert!(recovering(66, 66));
+    assert!(recovering(41, 66));
+    assert!(!recovering(40, 66));
+    assert!(!recovering(0, 66));
+}
+
+/// The Crossbowman keeps its band (moved from core's unit tests, #1633: the band is Greyhaven's
+/// patrol tuning).
+#[test]
+fn a_marksman_keeps_its_band() {
+    use mmorpg_core::patrol::marksman_step;
+    mmorpg_greyhaven::install();
+    assert_eq!(marksman_step(400 * 400, true), Some(true));
+    assert_eq!(marksman_step(1_000 * 1_000, true), Some(false));
+    assert_eq!(marksman_step(1_000 * 1_000, false), None);
+    assert_eq!(marksman_step(1_800 * 1_800, true), None);
+}

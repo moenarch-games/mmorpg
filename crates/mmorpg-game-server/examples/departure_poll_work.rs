@@ -47,6 +47,8 @@ fn departure_poll(waiting: usize, reachable: usize) -> String {
 }
 
 fn main() {
+    // The workload runs on Greyhaven's rules (#1633).
+    mmorpg_greyhaven::install();
     let samples: Vec<_> = [(4, 4), (64, 4), (512, 4), (64, 64)]
         .into_iter()
         .map(|(waiting, reachable)| departure_poll(waiting, reachable))
