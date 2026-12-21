@@ -214,8 +214,8 @@ python3 scripts/smoke-browser-battle-royale.py --host /path/to/battle-royale-hos
 
 The smoke uses the same Chromium GPU flags as the online smoke. Set
 `MMORPG_SMOKE_RENDERER=swiftshader` for software rendering.
-It reuses the online smoke's TLS, ports and static-file handler. Two actual Chromium clients select builds, fight using normal input (Tab to target, a
-right drag to face the target since offensive abilities fire where the character faces, #517), observe
+It reuses the online smoke's TLS, ports and static-file handler. Two actual Chromium clients select builds, fight using normal input (H to draw, a
+right drag to aim and 1 to cast, #1320), observe
 a real hit, elimination and the same winner, change class/equipment between lives,
 and enter match 2. A client screenshot and the result are written to ignored
 `artifacts/browser-battle-royale/`. It does not use a mocked transport, private health
