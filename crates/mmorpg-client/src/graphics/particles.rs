@@ -35,6 +35,10 @@ const SPRAY_COUNT: u32 = 4;
 /// Mist wisps per square metre of water, and the most one water body holds.
 const MIST_DENSITY: f32 = 1.0 / 14.0;
 const MIST_MAX: u32 = 96;
+/// A mist wisp's height over its width: a wide, low sheet lying on the water (#1781). Square
+/// wisps stood several metres tall, mostly faint puff above the mist or hidden under the water,
+/// and every fragment of them was lit.
+const MIST_ASPECT: f32 = 0.3;
 
 /// Every GPU effect of one renderer. Shared textures are allocated once, on first use, and live
 /// as long as the renderer; emitters live as long as the scene or effect that owns them.
@@ -819,8 +823,8 @@ fn mist(puff: Option<TextureId>, patch: &MistPatch, seed: u32) -> Emitter {
         ],
         accel: Vec3::ZERO,
         size_over_life: Some(Gradient::new(vec![
-            (0.0, Vec2::splat(size * 0.7)),
-            (1.0, Vec2::splat(size * 1.3)),
+            (0.0, Vec2::new(size, size * MIST_ASPECT) * 0.7),
+            (1.0, Vec2::new(size, size * MIST_ASPECT) * 1.3),
         ])),
         color_over_life: Some(ColorOverLife {
             gradient: Gradient::new(vec![
@@ -995,6 +999,12 @@ mod tests {
             1,
         );
         assert!(lake.capacity <= MIST_MAX);
+        // Wide, low sheets, not tall puffs (#1781).
+        let sizes = lake.size_over_life.as_ref().expect("mist sizes");
+        for t in [0.0, 0.5, 1.0] {
+            let size = sizes.sample(t).expect("a size at every age");
+            assert!(size.y <= size.x * MIST_ASPECT + 1e-4, "{size:?}");
+        }
         assert_eq!(
             lake.init[0],
             InitModifier::Position(Value::Uniform {
