@@ -4,6 +4,8 @@
 
 Infrastructure is demand-driven (owner decision 2026-11-24, Atlas 7.2.i1157). Playable multiplayer, durable character progress and reliable hosting come first. Distributed-foundation work below is taken up when concrete gameplay or multiplayer acceptance runs into one of its limits, not for hypothetical scale. The foundation stays a goal: its open items and the production gaps (Atlas 7.2.1–7.2.3) remain recorded here, with no fixed effort split and no blanket deferral.
 
+**Current focus (owner decision 2026-12-22, Atlas 7.2.i1943, [#1943](https://github.com/moenarch-games/mmorpg/issues/1943)).** The combat switch comes first: the fresh fighting system ([#1896](https://github.com/moenarch-games/mmorpg/issues/1896)) is carried through its steps until every zone plays the fresh rules and the earlier combat code is deleted. Until then no new work starts on terrain generation and the region identity decisions, World Studio, Production Studio, the 100-quest goal, failover and placement, or Greyhaven visuals 5 to 8; open pull requests may finish and nothing is dropped. The loading target ([#1919](https://github.com/moenarch-games/mmorpg/issues/1919)) is not paused and is taken up while the fight's demo-first steps wait for the owner. A model, mesh or tool is fixed only when the defect is seen in the fight.
+
 ## Greyhaven Vale starter zone (tech demo)
 
 Design contract: [docs/STARTER_ZONE.md](docs/STARTER_ZONE.md).
