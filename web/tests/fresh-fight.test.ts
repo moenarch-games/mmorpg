@@ -364,6 +364,8 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
 
   test("an online page has the same bodies, bar and reticle from its projections alone (#1945)", () => {
     const zone = wasm.LocalZone.forScenario("fresh-warden", 0n);
+    // The presenter shows the zone the page presents, as entering it online does.
+    wasm.presentZone(910);
     const units = new SharedUnits(new wasm.UnitPresenter(zone.scenarioPlayer!));
     const own = new OwnBodyPrediction(wasm.MovementPrediction.forZone(910));
     const look = { classId: "warden", sex: "male", headwear: null } as const;
@@ -399,6 +401,7 @@ describe("the fresh fighting rules in the sandbox (#1897, #1904)", () => {
     } finally {
       own.free();
       units.dispose();
+      wasm.presentZone(1);
       zone.free();
     }
   }, 60_000);

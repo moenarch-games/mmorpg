@@ -47,7 +47,7 @@ import { publishTopbarEdge } from "./hud/topbar-edge";
 import { createArenaWorld, createPracticeWorld } from "./world/battle-royale/world";
 import "./world/battle-royale/style.css";
 import { WorldSession, type SessionTarget } from "./world/active-session";
-import type { LinkState, ZoneWorld } from "./world/world-source";
+import type { LinkState, WorldSource, ZoneWorld } from "./world/world-source";
 import { GraphicsSession } from "./graphics-session";
 import type { WorldView } from "./world/world-view";
 import type { GameAction } from "./input/game-controls";
@@ -1136,7 +1136,7 @@ function frame(now: number) {
         kits: () => session.active?.world.source.sandbox?.() ? fightItems().kits.length : 0,
         arm: (kit) => sandboxPanel.arm(kit),
       });
-      const { source } = activeWorld;
+      const source: WorldSource = activeWorld.source;
       freshFight.update(sandboxTimeline.playback ? null : source.fight?.() ?? source.sandbox?.() ?? null, projection);
       // The first fight of a visit to the player's own sandbox plays by the fresh fighting rules (#1896).
       sandboxPanel.update(projection, activeWorld.source.sandbox?.() ?? null, wasm.sandboxZoneId(), activeWorld.catalog,
