@@ -8,8 +8,8 @@ use mmorpg_client_model::prediction::PredictedMovement;
 use mmorpg_core::projected_fight::{Standing, skeletons};
 use mmorpg_core::sim_fight::figure::Capsule;
 use mmorpg_core::{
-    FightAim, FightInput, FightSkeleton, FoeSkeleton, ZoneCommand, ZoneContent, ZoneSimulation,
-    ZoneSnapshot,
+    EntityKind, FightAim, FightInput, FightSkeleton, FoeSkeleton, ZoneCommand, ZoneContent,
+    ZoneSimulation, ZoneSnapshot,
 };
 use mmorpg_greyhaven::sandbox;
 
@@ -41,14 +41,26 @@ const fn look(facing: u16, forward: i8) -> ZoneCommand {
     }
 }
 
-fn press(input: FightInput) -> ZoneCommand {
+fn press(input: FightInput, yaw: u16) -> ZoneCommand {
     ZoneCommand::Fight {
         input,
-        aim: FightAim {
-            yaw: sandbox::START_FACING,
-            pitch: -900,
-        },
+        aim: FightAim { yaw, pitch: -900 },
     }
+}
+
+/// The yaw from player `id` to the nearest living foe it sees.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn toward_a_foe(zone: &ZoneSimulation, id: u32) -> u16 {
+    let entities = zone.snapshot_for_player(id).unwrap().entities;
+    let own = entities[0].position;
+    entities
+        .iter()
+        .filter(|unit| unit.kind == EntityKind::Creature && !unit.flags.dead)
+        .map(|unit| [0, 2].map(|axis| f64::from(unit.position[axis] - own[axis])))
+        .min_by(|a, b| a[0].hypot(a[1]).total_cmp(&b[0].hypot(b[1])))
+        .map_or(sandbox::START_FACING, |[x, z]| {
+            (x.atan2(z) / std::f64::consts::TAU * 65_536.) as i64 as u16
+        })
 }
 
 /// How far apart two bodies' capsules are, at their worst end, in units.
@@ -97,22 +109,27 @@ fn a_projection_rebuilds_every_body_the_zone_strikes_with() {
     // Between the bandit and the wolf, and before the brute.
     state.players[0].position = [-300., 90., -1_350.];
     state.players[1].position = [1_300., 90., -800.];
+    // Two of them fall to the first blow, so their fall is compared too; the brute fights on.
+    for foe in &mut state.creatures[..2] {
+        foe.health = 1;
+    }
     let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
     let (mut blended, mut cuts, mut foe_attacks, mut fallen) = (false, 0, 0, 0);
     let mut sequence = [2, 2];
     for tick in 0..900_u32 {
         for (index, sequence) in sequence.iter_mut().enumerate() {
+            let id = u32::try_from(index + 1).unwrap();
+            let yaw = toward_a_foe(&zone, id);
             let input = match tick % 90 {
-                0 => press(FightInput::Basic),
-                45 => press(FightInput::Hold),
-                70 => press(FightInput::Release),
+                0 => press(FightInput::Basic, yaw),
+                45 => press(FightInput::Hold, yaw),
+                70 => press(FightInput::Release, yaw),
                 80 => ZoneCommand::Roll,
-                82 => look(sandbox::START_FACING, i8::from(index == 0)),
-                88 => look(sandbox::START_FACING, 0),
+                82 => look(yaw, i8::from(index == 0)),
+                88 => look(yaw, 0),
                 _ => continue,
             };
             *sequence += 1;
-            let id = u32::try_from(index + 1).unwrap();
             zone.apply_command(id, *sequence, input).unwrap();
         }
         zone.advance_tick().unwrap();
@@ -146,7 +163,10 @@ fn a_projection_rebuilds_every_body_the_zone_strikes_with() {
                 if fighter.act.is_some_and(|act| act.from.is_some()))
         });
     }
-    assert!(blended && cuts > 0 && foe_attacks > 0 && fallen > 0);
+    assert!(
+        blended && cuts > 0 && foe_attacks > 0 && fallen > 0,
+        "blended {blended}, cuts {cuts}, foe attacks {foe_attacks}, fallen {fallen}"
+    );
 }
 
 /// The own fighter over a link four ticks long each way, reconciled to every projection: once the
@@ -167,14 +187,14 @@ fn the_own_fighter_is_predicted_over_a_slow_link() {
     let (mut compared, mut moved) = (0, 0);
     for clock in 0..400_u64 {
         let command = match clock {
-            20 => Some(press(FightInput::Basic)),
+            20 => Some(press(FightInput::Basic, sandbox::START_FACING)),
             // Pressed while the first cut runs, so it waits for the chain.
-            32 => Some(press(FightInput::Basic)),
+            32 => Some(press(FightInput::Basic, sandbox::START_FACING)),
             90 => Some(look(sandbox::START_FACING, 1)),
-            110 => Some(press(FightInput::Basic)),
+            110 => Some(press(FightInput::Basic, sandbox::START_FACING)),
             170 => Some(ZoneCommand::Roll),
-            230 => Some(press(FightInput::Hold)),
-            290 => Some(press(FightInput::Release)),
+            230 => Some(press(FightInput::Hold, sandbox::START_FACING)),
+            290 => Some(press(FightInput::Release, sandbox::START_FACING)),
             _ => None,
         };
         if let Some(command) = command {

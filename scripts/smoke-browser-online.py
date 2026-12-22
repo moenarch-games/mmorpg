@@ -911,6 +911,12 @@ class FreshFightAcceptance(OnlinePages):
           }
         }""", [x, z, pitch])
         self.frames(page, 20)
+        off = page.evaluate("""([x, z]) => {
+          const [ox,, oz] = window.__valeDebug.projection().entities[0].position;
+          const turn = Math.atan2(x - ox, z - oz) - window.__valeDebug.controls().heading;
+          return Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
+        }""", [x, z])
+        self.assertLess(off, 0.2, "the locked mouse turned the camera to the point")
 
     def watch(self, page, player_id):
         """Samples, frame by frame, what `page` draws of the fighter and the foes and the shots it sees."""
@@ -926,7 +932,7 @@ class FreshFightAcceptance(OnlinePages):
               seen.feet.push([body.head[0], body.head[2]]);
             }
             for (const {foe, capsules} of drawn.foes) {
-              // How far its first two capsules lie apart: the pose's own shape, wherever the body stands.
+              // How far its first and last capsules lie apart: the pose's own shape, wherever the body stands.
               const bend = Math.hypot(...[0, 1, 2].map(axis => capsules.at(-1)[axis] - capsules[0][axis]));
               seen.foes[foe] = {bend: span(seen.foes[foe]?.bend, bend), at: capsules[0].slice(0, 3)};
             }
