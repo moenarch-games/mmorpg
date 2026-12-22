@@ -6,8 +6,8 @@ use crate::support;
 use std::sync::Arc;
 
 use mmorpg_core::{
-    CreatureAi, CreatureAttack, CreatureFamily, CreatureId, EntityRef, ZoneContent, ZoneEvent,
-    ZoneId, ZoneSimulation, contact_ticks,
+    CreatureAi, CreatureAttack, CreatureFamily, CreatureId, EntityRef, ThreatEntry, ZoneContent,
+    ZoneEvent, ZoneId, ZoneSimulation, contact_ticks,
 };
 use support::arena::{self, NORTHWARD, WOLF};
 
@@ -176,6 +176,57 @@ fn a_zone_restored_mid_wind_up_bites_like_the_original() {
         assert_eq!(zone.snapshot().unwrap(), restored.snapshot().unwrap());
     }
     assert!(bitten, "the pending bite landed after the restore");
+}
+
+#[test]
+fn a_zone_recovers_while_a_wolf_winds_up_at_a_player_who_is_gone() {
+    // The wolf fights on with player 2, so the attack it began at player 1 runs to its contact
+    // tick after player 1 left. A host may checkpoint on any of those ticks.
+    let mut zone = ZoneSimulation::with_content(ZoneId::new(5), content()).unwrap();
+    zone.add_player(1).unwrap();
+    zone.apply_command(1, 1, arena::walk(NORTHWARD)).unwrap();
+    let mut engaged = false;
+    let mut checkpoint = loop {
+        if !engaged && creature_ai(&zone) == CreatureAi::Engaged {
+            engaged = true;
+            zone.apply_command(1, 2, arena::stand(NORTHWARD)).unwrap();
+        }
+        zone.advance_tick().unwrap();
+        let snapshot = zone.snapshot().unwrap();
+        if snapshot.creatures[0]
+            .attack
+            .is_some_and(|attack| attack.contact > 2)
+        {
+            break snapshot;
+        }
+        assert!(snapshot.tick < 10_000, "the wolf never wound up");
+    };
+    checkpoint.creatures[0].threat.push(ThreatEntry {
+        entity: EntityRef::Player(2),
+        threat: 1,
+    });
+    let mut second = checkpoint.players[0].clone();
+    second.player_id = 2;
+    second.spawn_slot += 1;
+    second.position[0] += 120.0;
+    second.combat.target = None;
+    checkpoint.players.push(second);
+    let mut zone = ZoneSimulation::from_snapshot(checkpoint, content()).unwrap();
+
+    zone.remove_player(1);
+    let mut winding = 0;
+    loop {
+        let checkpoint = zone.snapshot().unwrap();
+        let restored = ZoneSimulation::from_snapshot(checkpoint.clone(), content()).unwrap();
+        assert_eq!(restored.snapshot().unwrap(), checkpoint);
+        if checkpoint.creatures[0].attack.is_none() {
+            break;
+        }
+        winding += 1;
+        zone.advance_tick().unwrap();
+    }
+    assert!(winding > 1, "the wolf dropped its attack at once");
+    assert_eq!(creature_ai(&zone), CreatureAi::Engaged);
 }
 
 /// The zone the tick a wolf's attack begins, with the wolf turned `turn` from its facing then.
