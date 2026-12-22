@@ -39,14 +39,22 @@
 //! pressed roll or jump as a request) and the facts only the zone knows; its steering turns the
 //! facing toward the aim and scales this tick's walk ([`ZoneSimulation::fight_walk`]); its events
 //! are answered: a move that began faces the aim, spends the bar and starts its cooldown, a
-//! release looses the move's ability, a cut strikes what the limb's lines touch, a granted roll or
-//! jump starts through the zone's own movement.
+//! granted roll or jump starts through the zone's own movement. Once every fighter ticked, each
+//! cut finds what the limb's lines touch and each release looses its move's ability.
+//!
+//! **Blows of one tick land together** ([`exchange`], #1912): what a cut, a foe's blow or an
+//! ability that strikes at once touches is only accepted there, and all of it lands at the end of
+//! the tick's combat. No blow is lost because another was worked out first.
 //!
 //! [`FightState`] is canonical player state, so a replay continues mid-move exactly.
 
+mod exchange;
 pub mod projected;
 
 use std::collections::BTreeMap;
+
+use exchange::Blow;
+pub(crate) use exchange::Exchange;
 
 use sim_fight::figure::{Line, Lines, Shield};
 use sim_fight::source::{AimHelp, Reaction};
@@ -864,19 +872,37 @@ impl ZoneSimulation {
         for frame in self.fight_frames.values_mut() {
             frame.hits.clear();
         }
+        self.begin_exchange();
         let ids: Vec<PlayerId> = self.players.keys().copied().collect();
+        let mut strikes = Vec::new();
         for player_id in ids {
-            self.fight_tick(player_id, rules, now)?;
+            self.fight_tick(player_id, rules, &mut strikes)?;
+        }
+        // Every cut meets the bodies as all fighters now stand, and only then does anything
+        // leave: a blink or a leap takes nobody out of a cut of the same tick.
+        for &(player_id, kit, event) in &strikes {
+            if let Event::Cut {
+                mv, token, thick, ..
+            } = event
+            {
+                self.fight_cut(player_id, kit, mv, token, thick);
+            }
+        }
+        for (player_id, kit, event) in strikes {
+            if let Event::Released { mv, token, ground } = event {
+                self.fight_released(player_id, kit, mv, token, ground, now)?;
+            }
         }
         Ok(())
     }
 
-    /// One fighter's tick: presses and facts in, steering and events out.
+    /// One fighter's tick: presses and facts in, steering and events out. Its cut and what its
+    /// move looses go to `strikes`, for when every fighter ticked.
     fn fight_tick(
         &mut self,
         player_id: PlayerId,
         rules: &'static FightRules,
-        now: u64,
+        strikes: &mut Vec<(PlayerId, &'static FightKit, Event)>,
     ) -> Result<(), ZoneError> {
         let unit = EntityRef::Player(player_id);
         // A predicted fighter's private zone knows no stun, carry or haste: its projection says.
@@ -981,18 +1007,23 @@ impl ZoneSimulation {
         frame.steer = Some(steer);
         frame.swept = None;
         for event in events {
-            self.fight_answer(player_id, kit, event, now)?;
+            match event {
+                Event::Cut { .. } => strikes.push((player_id, kit, event)),
+                // What leaves a predicted fighter's hands is the zone's alone to loose.
+                Event::Released { .. } if self.fight_predicted(player_id) => {}
+                Event::Released { .. } => strikes.push((player_id, kit, event)),
+                _ => self.fight_answer(player_id, kit, event)?,
+            }
         }
         Ok(())
     }
 
-    /// What the zone owes one event of a fighter's tick.
+    /// What the zone owes one event of a fighter's tick that touches nobody else.
     fn fight_answer(
         &mut self,
         player_id: PlayerId,
         kit: &'static FightKit,
         event: Event,
-        now: u64,
     ) -> Result<(), ZoneError> {
         match event {
             Event::Began {
@@ -1002,14 +1033,8 @@ impl ZoneSimulation {
                 lean_reach,
                 ..
             } => self.fight_began(player_id, kit, mv, cost, cooldown_ms, lean_reach),
-            // What leaves a predicted fighter's hands is the zone's alone to loose.
-            Event::Released { .. } if self.fight_predicted(player_id) => Ok(()),
-            Event::Released { mv, token, ground } => {
-                self.fight_released(player_id, kit, mv, token, ground, now)
-            }
-            Event::Cut {
-                mv, token, thick, ..
-            } => self.fight_cut(player_id, kit, mv, token, thick, now),
+            // Answered once every fighter ticked ([`Self::advance_fight`]).
+            Event::Released { .. } | Event::Cut { .. } => Ok(()),
             Event::RollGranted => {
                 self.update_player(player_id, |player| player.roll = crate::Roll::Pending);
                 Ok(())
@@ -1188,8 +1213,8 @@ impl ZoneSimulation {
     }
 
     /// The limb cuts this tick: its lines are sampled between the last tick's pose and this
-    /// one's, and each attackable unit a sample touches, in sight, takes the move once, up to
-    /// as many units as the move cleaves.
+    /// one's, and the move is accepted once on each attackable unit a sample touches, in sight,
+    /// up to as many units as the move cleaves.
     fn fight_cut(
         &mut self,
         player_id: PlayerId,
@@ -1197,8 +1222,7 @@ impl ZoneSimulation {
         mv: MoveRef,
         token: Option<Token>,
         thick: f32,
-        now: u64,
-    ) -> Result<(), ZoneError> {
+    ) {
         let source = EntityRef::Player(player_id);
         let (Some(stand), Some(fighter)) = (
             self.fight_stand(player_id),
@@ -1206,7 +1230,7 @@ impl ZoneSimulation {
                 .get(&player_id)
                 .map(|player| player.fight.fighter),
         ) else {
-            return Ok(());
+            return;
         };
         // The units near enough for the limb to reach, each with its body as it stands now.
         let feet = crate::physics::to_units(in_units(stand.feet));
@@ -1246,7 +1270,7 @@ impl ZoneSimulation {
                     let may = self.players.get(&player_id).is_some_and(|player| {
                         player.fight.fighter.may_strike(&kit.kit, unit_code(*unit))
                     });
-                    if !may || !self.attackable_by_player(player_id, *unit) {
+                    if !may {
                         continue;
                     }
                     let Some(touch) = sim_fight::sweep::touch(line, capsules, thick) else {
@@ -1259,36 +1283,47 @@ impl ZoneSimulation {
                     self.update_player(player_id, |player| {
                         player.fight.fighter.struck(unit_code(*unit));
                     });
-                    self.fight_lands(player_id, kit, mv, token, *unit, now)?;
+                    self.fight_touches(player_id, kit, mv, token, *unit);
                 }
             }
         }
         if let Some(frame) = self.fight_frames.get_mut(&player_id) {
             frame.swept = Some(Sweep::of(&samples, thick));
         }
-        Ok(())
     }
 
-    /// The cutting limb of move `mv` touched `target`: the weapon's own blow lands there with
-    /// its reaction and throw, or the move's ability does.
-    fn fight_lands(
+    /// The cutting limb of move `mv` touched `target`: the weapon's own blow is accepted there
+    /// at its damage now, or the move's ability is.
+    fn fight_touches(
         &mut self,
         player_id: PlayerId,
         kit: &'static FightKit,
         mv: MoveRef,
         token: Option<Token>,
         target: EntityRef,
-        now: u64,
-    ) -> Result<(), ZoneError> {
+    ) {
         let source = EntityRef::Player(player_id);
         let Some(one) = kit.kit.mv(mv) else {
-            return Ok(());
+            return;
         };
         let token = token.map(|token| token.0);
-        let Some(strike) = one.strike else {
+        let blow = if let Some(strike) = one.strike {
+            let Some(range) = self.players.get(&player_id).map(PlayerState::melee_damage) else {
+                return;
+            };
+            // The weapon's damage, by the move's share of it: a blow that connects always lands.
+            let weapon = self.landed_damage(target, range);
+            Blow::Weapon {
+                mv,
+                token: token.unwrap_or(0),
+                amount: (weapon * u32::from(strike.damage_percent) / 100).max(1),
+                reaction: strike.reaction,
+                throw_cm: strike.throw_cm,
+            }
+        } else {
             // A class ability on a cutting motion lands on the unit its limb sweeps into.
             let Some(ability) = kit.ability(mv).and_then(crate::ability_by_id) else {
-                return Ok(());
+                return;
             };
             self.notify_units(
                 [Some(source), Some(target)],
@@ -1298,61 +1333,13 @@ impl ZoneSimulation {
                     ability: ability.id,
                 },
             );
-            return self.fight_crediting(player_id, token, |zone| {
-                zone.apply_player_effect(player_id, ability, Some(target), now)
-            });
-        };
-        let Some(range) = self.players.get(&player_id).map(PlayerState::melee_damage) else {
-            return Ok(());
-        };
-        // The weapon's damage, by the move's share of it: a blow that connects always lands.
-        let weapon = self.landed_damage(target, range);
-        let amount = (weapon * u32::from(strike.damage_percent) / 100).max(1);
-        let before = (self.fight_health(target), self.training_hits(player_id));
-        self.fight_striking(player_id, Some(mv));
-        let struck = self.fight_crediting(player_id, token, |zone| {
-            zone.player_damages_unit(player_id, target, amount, false, now)
-        });
-        self.fight_striking(player_id, None);
-        struck?;
-        let landed =
-            self.fight_health(target) < before.0 || self.training_hits(player_id) > before.1;
-        if !landed || !self.unit_alive_now(target) || self.is_prop(target) {
-            return Ok(());
-        }
-        // A large creature shrugs the blade off: no chain of blows locks a brute out of its own
-        // attacks.
-        let large = match target {
-            EntityRef::Creature(id) => Self::creature_content(&self.content, id)
-                .is_ok_and(|(_, template)| template.is_large()),
-            _ => false,
-        };
-        match strike.reaction {
-            _ if large => {}
-            Reaction::None => {}
-            Reaction::Stagger => self.stagger(target, source),
-            Reaction::Knockback => {
-                let from = self.unit_position(source)?;
-                let at = self.unit_position(target)?;
-                let mut away = [i64::from(at[0] - from[0]), i64::from(at[2] - from[2])];
-                if away == [0, 0] {
-                    let facing = self
-                        .players
-                        .get(&player_id)
-                        .map_or(0, |player| player.facing);
-                    let (x, z) = crate::trig::direction(facing);
-                    away = [i64::from(x), i64::from(z)];
-                }
-                self.knock_back(
-                    target,
-                    away,
-                    i32::try_from(strike.throw_cm).unwrap_or(i32::MAX),
-                    Some(player_id),
-                    crate::HitReaction::Knockback,
-                );
+            Blow::Ability {
+                ability,
+                token: token.unwrap_or(0),
+                at: None,
             }
-        }
-        Ok(())
+        };
+        self.accept_blow(source, Some(target), blow);
     }
 
     /// The motion's shot or spell leaves: the move's ability is loosed along the fighter's aim,
@@ -1385,20 +1372,18 @@ impl ZoneSimulation {
             shots: one.shots,
             spread: i32::from(one.spread_degrees) * 65_536 / 360,
         };
-        let token = token.map(|token| token.0);
-        let refused = self.fight_crediting(player_id, token, |zone| {
-            zone.fight_cast(player_id, kit, ability, cast, token.unwrap_or(0), aim, now)
-        })?;
-        if let Some(code) = refused {
+        let token = token.map_or(0, |token| token.0);
+        if let Some(code) = self.fight_cast(player_id, kit, ability, cast, token, aim, now)? {
             self.fight_refuse(player_id, code);
         }
         Ok(())
     }
 
-    /// Resolves `ability` along `aim` at once: a projectile leaves the skeleton's hand for where
-    /// the aim (and its help) points, a placed ability lands on its ground point, a blast bursts
-    /// on the aim line's end, a melee ability lands on the unit in reach ahead, and everything
-    /// else resolves round the fighter. `Some(code)` when it could not go.
+    /// Looses `ability` along `aim`: a projectile leaves the skeleton's hand for where the aim
+    /// (and its help) points, a placed ability goes to its ground point, a blast to the aim
+    /// line's end, a melee ability to the unit in reach ahead, and everything else resolves round
+    /// the fighter. What strikes others at once is accepted for the tick's exchange; what moves
+    /// or helps the fighter itself happens now. `Some(code)` when it could not go.
     #[allow(clippy::too_many_arguments)]
     fn fight_cast(
         &mut self,
@@ -1490,12 +1475,8 @@ impl ZoneSimulation {
                     ),
                 };
                 self.notify_units([Some(source), unit], used(unit));
-                match unit {
-                    Some(unit) => self.apply_player_effect(player_id, ability, Some(unit), now)?,
-                    None => {
-                        self.player_burst(player_id, ability, crate::physics::to_units(to), now)?;
-                    }
-                }
+                let at = Some(crate::physics::to_units(to));
+                self.accept_blow(source, unit, Blow::Ability { ability, token, at });
                 Ok(None)
             }
             _ => match ability.range {
@@ -1505,12 +1486,18 @@ impl ZoneSimulation {
                         return Ok(Some(ErrorCode::NoTarget));
                     };
                     self.notify_units([Some(source), Some(target)], used(Some(target)));
-                    self.apply_player_effect(player_id, ability, Some(target), now)?;
+                    let at = None;
+                    self.accept_blow(source, Some(target), Blow::Ability { ability, token, at });
                     Ok(None)
                 }
                 AbilityRange::SelfCentred | AbilityRange::Friendly(_) => {
                     self.notify_units([Some(source), None], used(None));
-                    self.apply_player_effect(player_id, ability, None, now)?;
+                    if exchange::strikes_others(ability.effect) {
+                        let at = None;
+                        self.accept_blow(source, None, Blow::Ability { ability, token, at });
+                    } else {
+                        self.apply_player_effect(player_id, ability, None, now)?;
+                    }
                     Ok(None)
                 }
             },
@@ -2617,9 +2604,8 @@ impl ZoneSimulation {
         Ok(())
     }
 
-    /// A foe's blow lands on `target`: the creature's damage by the blow's share, through the
-    /// zone's damage functions without a miss or a critical, with its throw. A roll's middle
-    /// lets it pass.
+    /// A foe's blow meets `target`: it is accepted there at the creature's damage by the blow's
+    /// share, without a miss or a critical, with its throw. A roll's middle lets it pass.
     fn foe_lands(
         &mut self,
         creature_id: crate::CreatureId,
@@ -2630,10 +2616,7 @@ impl ZoneSimulation {
         let content = std::sync::Arc::clone(&self.content);
         let (_, template) = Self::creature_content(&content, creature_id)?;
         if let EntityRef::Player(player_id) = target
-            && self
-                .players
-                .get(&player_id)
-                .is_some_and(|player| player.roll.invulnerable(content.movement_feel()))
+            && self.rolls_through(player_id)
         {
             self.notify(player_id, ZoneEvent::Miss { source, target });
             return Ok(());
@@ -2648,30 +2631,15 @@ impl ZoneSimulation {
         };
         let amount = creature.scale_damage(&content, template.id, amount);
         creature.combat_timer = crate::unit::COMBAT_LINGER_TICKS;
-        match target {
-            EntityRef::Player(player_id) => {
-                self.creature_damages_player(creature_id, player_id, amount, false)?;
-            }
-            EntityRef::Minion(minion) => self.damage_minion(source, minion, amount, false)?,
-            EntityRef::Creature(_) | EntityRef::Npc(_) => return Ok(()),
-        }
-        if reaction == Reaction::Knockback && self.unit_alive_now(target) {
-            let from = self.unit_position(source)?;
-            let at = self.unit_position(target)?;
-            let mut away = [i64::from(at[0] - from[0]), i64::from(at[2] - from[2])];
-            if away == [0, 0] {
-                let facing = self.creatures.get(&creature_id).map_or(0, |c| c.facing);
-                let (x, z) = crate::trig::direction(facing);
-                away = [i64::from(x), i64::from(z)];
-            }
-            self.knock_back(
-                target,
-                away,
-                i32::try_from(throw_cm).unwrap_or(i32::MAX),
-                None,
-                crate::HitReaction::Knockback,
-            );
-        }
+        self.accept_blow(
+            source,
+            Some(target),
+            Blow::Foe {
+                amount,
+                reaction,
+                throw_cm,
+            },
+        );
         Ok(())
     }
 

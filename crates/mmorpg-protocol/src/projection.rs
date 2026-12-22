@@ -1847,6 +1847,8 @@ pub(crate) mod tests {
                 yaw: 1_023,
                 rise: -31,
             },
+            // Two that struck each other at once (#1912).
+            ZoneEvent::MutualImpact { source, target },
         ];
         view
     }

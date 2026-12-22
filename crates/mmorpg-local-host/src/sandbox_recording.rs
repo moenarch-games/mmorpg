@@ -281,6 +281,10 @@ pub fn marker(tick: u64, event: ZoneEvent) -> Option<Marker> {
             marker.detail = Some(format!("{kind:?}"));
             "clash"
         }
+        ZoneEvent::MutualImpact { source, target } => {
+            pair(&mut marker, source, target);
+            "mutual"
+        }
         ZoneEvent::CastStarted {
             source,
             target,

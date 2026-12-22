@@ -539,6 +539,14 @@
           "notes": "ZoneTickWork::fight_cut_bodies in the largest measured tick: one per attackable unit standing near a cutting fighter, its hurt volumes placed once for the tick's samples; a unit beyond the reach is ruled out by its centre's distance and never placed.",
           "budget": { "max": 96 },
           "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "linear" }, { "dimension": "far", "bound": "constant" }]
+        },
+        {
+          "name": "fight_blows_accepted",
+          "unit": "blows",
+          "signal": "operation-count",
+          "notes": "ZoneTickWork::fight_blows_accepted in the largest measured tick (#1912): one per unit a cut touched, at most the move's cleave (3 here) a fighter, held until every attack of the tick was worked out and landed once then; the pairs that struck each other are found by sorting those blows, never by comparing units.",
+          "budget": { "max": 96 },
+          "growth": [{ "dimension": "fighters", "bound": "linear" }, { "dimension": "near", "bound": "linear" }, { "dimension": "far", "bound": "constant" }]
         }
       ]
     },

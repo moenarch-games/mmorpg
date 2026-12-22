@@ -248,3 +248,61 @@ fn the_own_fighter_is_predicted_over_a_slow_link() {
             .is_some()
     );
 }
+
+/// Two fighters who land their blows on each other in one tick (#1912): the projection of that
+/// tick tells the viewer's client that its fighter is held, so the next tick it predicts, and
+/// every other of the exchange, is the zone's.
+#[test]
+fn a_traded_blow_holds_the_predicted_fighter_as_it_holds_the_zones() {
+    let content = sandbox::content_with(&[], true).unwrap();
+    for viewer in [1, 2] {
+        let mut state = zone(&content, &[WARDEN, WARDEN]).snapshot().unwrap();
+        let places = [(60., sandbox::START_FACING), (-60., 0)];
+        for (player, (z, facing)) in state.players.iter_mut().zip(places) {
+            player.position = [0., 90., z];
+            player.facing = facing;
+            player.combat.fight.aim = None;
+        }
+        let mut zone = ZoneSimulation::from_snapshot(state, Arc::clone(&content)).unwrap();
+        let mut client = PredictedMovement::new(sandbox::ZONE_ID, Arc::clone(&content)).unwrap();
+        client.enable_solo_combat(&content);
+        client
+            .reconcile_snapshot(&zone.snapshot_for_player(viewer).unwrap())
+            .unwrap();
+        // Wardens hold a sword, whose third cut throws whoever it meets: the chain is held.
+        for (id, (_, facing)) in (1..).zip(places) {
+            let command = press(FightInput::Basic, facing);
+            zone.apply_command(id, 3, command).unwrap();
+            if id == viewer {
+                client.sent(3, command).unwrap();
+            }
+        }
+        let (mut traded, mut held) = (0, 0);
+        for tick in 0..240 {
+            zone.advance_tick().unwrap();
+            client.step().unwrap();
+            let own = zone.fight_skeleton(viewer).unwrap();
+            let (centre, facing) = client.position().unwrap();
+            let figure = client.predictor().fight_figure().unwrap();
+            let view = zone.snapshot_for_player(viewer).unwrap();
+            let seen = skeletons(
+                &content,
+                [(&view.entities[0], &figure, Standing { centre, facing })],
+            );
+            traded += view
+                .events
+                .iter()
+                .filter(|event| matches!(event, mmorpg_core::ZoneEvent::MutualImpact { .. }))
+                .count();
+            let hold = zone.hold(mmorpg_core::EntityRef::Player(viewer)).is_some();
+            // The blow's own tick is the zone's alone; every tick after it is predicted.
+            if hold && held > 0 {
+                let off = apart(&own.parts.capsules, &seen.fighters[0].1.parts.capsules);
+                assert!(off < 3., "viewer {viewer}, tick {tick}: {off}");
+            }
+            held = if hold { held + 1 } else { 0 };
+            client.reconcile_snapshot(&view).unwrap();
+        }
+        assert!(traded > 0, "viewer {viewer}");
+    }
+}

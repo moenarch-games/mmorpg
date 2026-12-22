@@ -344,6 +344,13 @@ pub enum ZoneEvent {
         target: EntityRef,
         kind: crate::ClashKind,
     },
+    /// `source` and `target` struck each other in the same tick and both blows landed (#1912):
+    /// once per pair, beside each blow's own damage. Told of accepted blows alone, never of
+    /// weapons that crossed. `source` is the lower of the two references, which means nothing.
+    MutualImpact {
+        source: EntityRef,
+        target: EntityRef,
+    },
     /// `target`'s shield guard fully blocked `source`'s melee blow of
     /// `amount` in `lane` (#156).
     Blocked {
@@ -429,7 +436,9 @@ impl ZoneEvent {
             Self::SwingBegan { source, .. } if source != own => Some([Some(source), None]),
             Self::StrikeBegan { source, .. } if source != own => Some([Some(source), None]),
             Self::CreatureAttackBegan { source, .. } => Some([Some(source), None]),
-            Self::Clashed { source, target, .. } if source != own && target != own => {
+            Self::Clashed { source, target, .. } | Self::MutualImpact { source, target }
+                if source != own && target != own =>
+            {
                 Some([Some(source), Some(target)])
             }
             Self::Blocked { source, target, .. } | Self::GuardBroken { source, target, .. }
@@ -452,7 +461,7 @@ impl ZoneEvent {
             Self::Died { .. } => 5,
             Self::DamageTaken { .. } | Self::GuardBroken { .. } | Self::TrapHit { .. } => 4,
             Self::Error { .. } | Self::QuestCompleted { .. } | Self::Raid { .. } => 3,
-            Self::DamageDealt { .. } | Self::QuestProgress { .. } => 2,
+            Self::DamageDealt { .. } | Self::QuestProgress { .. } | Self::MutualImpact { .. } => 2,
             Self::CastStarted { .. }
             | Self::AbilityUsed { .. }
             | Self::StrikeSwept { .. }

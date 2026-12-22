@@ -99,6 +99,7 @@ const CREATURE_ATTACK_BEGAN: u8 = 27;
 const STRIKE_REWARDED: u8 = 28;
 const FLANKED: u8 = 29;
 const STRIKE_CONTACT: u8 = 30;
+const MUTUAL_IMPACT: u8 = 31;
 const CRITICAL_FLAG: u32 = 1;
 
 pub(crate) const fn entity_kind_code(kind: EntityKind) -> u8 {
@@ -869,6 +870,9 @@ fn encode_event(payload: &mut Vec<u8>, event: &ZoneEvent) {
             None,
             contact,
         ),
+        ZoneEvent::MutualImpact { source, target } => {
+            (MUTUAL_IMPACT, 0, Some(source), Some(target), 0)
+        }
         ZoneEvent::Clashed {
             source,
             target,
@@ -1201,6 +1205,13 @@ fn decode_event(payload: &[u8], offset: &mut usize) -> Result<ZoneEvent, Protoco
                 kind: mmorpg_core::ClashKind::from_code(code()?)
                     .ok_or_else(|| ProtocolError::new("unknown clash kind"))?,
             }
+        }
+        MUTUAL_IMPACT => {
+            let (source, target) = pair()?;
+            if amount != 0 || flags != 0 {
+                return Err(invalid());
+            }
+            ZoneEvent::MutualImpact { source, target }
         }
         STRIKE_SWEPT => ZoneEvent::StrikeSwept {
             source: source.ok_or_else(invalid)?,

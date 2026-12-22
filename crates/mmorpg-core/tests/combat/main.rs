@@ -48,6 +48,7 @@ mod minions;
 mod movement_melee;
 mod movement_spells;
 mod movement_strikes;
+mod mutual_impact;
 mod outflank;
 mod powder_watch;
 mod projectiles;
