@@ -40,6 +40,7 @@ It was ported from the approved demo's rule core and compared against it: poses 
 | Statuses and their payoffs | the zone's auras | shared |
 | Class bar and cooldowns | the player's resource clock and cooldown list | shared |
 | Knockback, leap, blink, stagger | the zone's forced movement and reactions | shared |
+| Which blows of a tick land (#1912) | the adapter's exchange (`mmorpg-core/src/fight/exchange.rs`): accepted where found, landed together | landing in player order |
 | Dodge roll | `sim-movement`'s roll, started when the fighter grants it | shared |
 | Where the body is | the zone's movement and physics, scaled by the fighter's steer | shared |
 | What an ability does | the ability catalogue and its executors | shared |
@@ -72,7 +73,7 @@ The demo's enemies fight by the same core (Atlas 5.2.i1916). A creature template
 | What a hit costs, threat, death, rewards, the throw | the zone's damage functions without a miss or a critical, its forced movement | shared |
 | What is drawn | the same joint mapping for bandits and brutes, the wolf's capsules, the zone's club and ring | independent creature attack clips and duplicate stick figures |
 
-The adapter ticks a foe's attack in the creature swing step, after the bodies moved, and answers its events; the decision when to begin stays in `combat.rs` beside every other creature's. A foe's state mid-attack is canonical (`FoeState`).
+The adapter ticks a foe's attack in the creature swing step, after the bodies moved, and accepts what it touches; its blows land with the fighters' at the end of that step (Atlas 5.2.i1912); the decision when to begin stays in `combat.rs` beside every other creature's. A foe's state mid-attack is canonical (`FoeState`).
 
 ### Guards
 
