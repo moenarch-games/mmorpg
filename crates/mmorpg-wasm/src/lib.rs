@@ -865,44 +865,11 @@ impl LocalZone {
     /// give by its index among `fightWeapons()`, or null for hands that hold none (#1908: no
     /// move begins, and there are no tiers or slots), `shield` whether a shield is carried
     /// beside it, `ring` the placed slot whose ring is held or null, and a tier of a weapon's
-    /// own blow has a null `ability`. Undefined outside a fight that plays by them. The local
-    /// host reads it from the zone for now; it joins the player projection at the switch.
+    /// own blow has a null `ability`. Undefined outside a fight that plays by them. An
+    /// online page reads the same view from its prediction (`MovementPrediction.fightView`).
     #[wasm_bindgen(js_name = fightView)]
     pub fn fight_view(&self, player: u32) -> Option<String> {
-        let view = self.host.zone().fight_view(player)?;
-        let name = |ability: mmorpg_core::AbilityId| {
-            mmorpg_core::ability_by_id(ability).map(|ability| ability.name)
-        };
-        Some(
-            serde_json::json!({
-                "weapon": view.arms.weapon.map(mmorpg_core::FightWeapon::index),
-                "shield": view.arms.shield,
-                "ring": view.ring,
-                "ranged": view.ranged,
-                "chain": view.chain,
-                "charge": view.charge,
-                "tiers": view.tiers.iter().map(|&(hold, ability)| serde_json::json!({
-                    "hold": hold,
-                    // A weapon's own blow names no ability (#1904).
-                    "ability": ability.map(mmorpg_core::AbilityId::get),
-                    "name": ability.and_then(name),
-                })).collect::<Vec<_>>(),
-                "opening": view.opening,
-                "openingTotal": view.opening_total,
-                "bar": view.bar,
-                "slots": view.slots.iter().map(|slot| serde_json::json!({
-                    "ability": slot.ability.get(),
-                    "name": name(slot.ability),
-                    "empowered": slot.empowered.map(mmorpg_core::AbilityId::get),
-                    "empoweredName": slot.empowered.and_then(name),
-                    "cost": slot.cost,
-                    "cooldown": slot.cooldown,
-                    "cooldownTotal": slot.cooldown_total,
-                    "placed": slot.placed,
-                })).collect::<Vec<_>>(),
-            })
-            .to_string(),
-        )
+        Some(fight::view_json(&self.host.zone().fight_view(player)?))
     }
 
     /// The aim a fighting input carries for the centred reticle (#1896): `[yaw, pitch]` (yaw
@@ -910,18 +877,9 @@ impl LocalZone {
     /// Undefined outside a fight that plays by the fresh rules.
     #[wasm_bindgen(js_name = fightReticle)]
     pub fn fight_reticle(&self, player: u32, eye: &[f64], toward: &[f64]) -> Option<Vec<i32>> {
-        #[allow(clippy::cast_possible_truncation)]
-        let units = |point: &[f64]| -> Option<[f32; 3]> {
-            match point {
-                [x, y, z] => Some([(x * 100.0) as f32, (y * 100.0) as f32, (z * 100.0) as f32]),
-                _ => None,
-            }
-        };
-        let aim = self
-            .host
-            .zone()
-            .fight_reticle(player, units(eye)?, units(toward)?)?;
-        Some(vec![i32::from(aim.yaw), i32::from(aim.pitch)])
+        fight::reticle(eye, toward, |eye, toward| {
+            self.host.zone().fight_reticle(player, eye, toward)
+        })
     }
 
     /// What fighting input `input` (its wire code, `mmorpg_core::FightInput::code`: 0 basic, 1
@@ -933,30 +891,9 @@ impl LocalZone {
     /// nothing in particular.
     #[wasm_bindgen(js_name = fightAim)]
     pub fn fight_aim(&self, player: u32, input: u8, yaw: u16, pitch: i16) -> Option<String> {
-        let input = mmorpg_core::FightInput::from_code(input)?;
-        let aim = mmorpg_core::FightAim {
-            yaw,
-            pitch: pitch.clamp(-mmorpg_core::MAX_AIM_PITCH, mmorpg_core::MAX_AIM_PITCH),
-        };
-        let preview = self.host.zone().fight_aim_preview(player, input, aim)?;
-        let ground = preview.ground;
-        let unit = preview.unit.map(|unit| {
-            let (kind, id) = match unit {
-                mmorpg_core::EntityRef::Player(id) => ("player", id),
-                mmorpg_core::EntityRef::Creature(id) => ("creature", id.get()),
-                mmorpg_core::EntityRef::Npc(id) => ("npc", id.get()),
-                mmorpg_core::EntityRef::Minion(id) => ("minion", id.get()),
-            };
-            serde_json::json!({ "kind": kind, "id": id })
-        });
-        Some(
-            serde_json::json!({
-                "unit": unit,
-                "ground": ground.map(|(point, _)| point),
-                "radius": ground.map_or(0, |(_, radius)| radius),
-            })
-            .to_string(),
-        )
+        fight::aim_json(input, yaw, pitch, |input, aim| {
+            self.host.zone().fight_aim_preview(player, input, aim)
+        })
     }
 
     /// Whether a bot plays the trainee in the sandbox's fight (#1906): the page then submits
@@ -1969,6 +1906,35 @@ impl UnitPresenter {
         self.0
             .set_channel_origins(origins)
             .map_err(|error| JsError::new(&error))
+    }
+
+    /// The fresh fighters and foes of the last frame's units (#1945), each where the frame drew
+    /// it: what an online page draws a fresh fight from. Undefined outside one.
+    #[wasm_bindgen(js_name = fightSkeletons)]
+    pub fn fight_skeletons(&self) -> Result<Option<tsify::Ts<fight::FightSkeletons>>, JsError> {
+        Ok(self
+            .0
+            .fight_skeletons(None)
+            .map(|skeletons| skeletons.into_ts())
+            .transpose()?)
+    }
+
+    /// [`Self::fight_skeletons`] with the viewer's own fighter as `prediction` has it.
+    #[wasm_bindgen(js_name = predictedFightSkeletons)]
+    pub fn predicted_fight_skeletons(
+        &self,
+        prediction: &MovementPrediction,
+    ) -> Result<Option<tsify::Ts<fight::FightSkeletons>>, JsError> {
+        let own = prediction
+            .inner
+            .predictor()
+            .fight_figure()
+            .map(|figure| (prediction.inner.local_tick(), figure));
+        Ok(self
+            .0
+            .fight_skeletons(own)
+            .map(|skeletons| skeletons.into_ts())
+            .transpose()?)
     }
 
     /// The livestock among the last frame's units (#1019): per sheep 16 column-major model floats,
@@ -3159,6 +3125,47 @@ impl MovementPrediction {
     #[wasm_bindgen(js_name = combatOverlay)]
     pub fn combat_overlay(&self) -> Vec<f64> {
         self.inner.combat_overlay().components()
+    }
+
+    /// The own fighter's view of the fresh rules as predicted, as `LocalZone.fightView` gives it.
+    #[wasm_bindgen(js_name = fightView)]
+    pub fn fight_view(&self) -> Option<String> {
+        Some(fight::view_json(&self.inner.predictor().fight_view()?))
+    }
+
+    /// The aim an input carries, as `LocalZone.fightReticle`, among the units projection `id`
+    /// of `store` shows.
+    #[wasm_bindgen(js_name = fightReticle)]
+    pub fn fight_reticle(
+        &self,
+        store: &ProjectionStore,
+        id: u32,
+        eye: &[f64],
+        toward: &[f64],
+    ) -> Option<Vec<i32>> {
+        let snapshot = store.0.get(id)?;
+        fight::reticle(eye, toward, |eye, toward| {
+            self.inner.predictor().fight_reticle(&snapshot, eye, toward)
+        })
+    }
+
+    /// What an input would aim at, as `LocalZone.fightAim`, among the units projection `id` of
+    /// `store` shows.
+    #[wasm_bindgen(js_name = fightAim)]
+    pub fn fight_aim(
+        &self,
+        store: &ProjectionStore,
+        id: u32,
+        input: u8,
+        yaw: u16,
+        pitch: i16,
+    ) -> Option<String> {
+        let snapshot = store.0.get(id)?;
+        fight::aim_json(input, yaw, pitch, |input, aim| {
+            self.inner
+                .predictor()
+                .fight_aim_preview(&snapshot, input, aim)
+        })
     }
 
     /// The predicted centre in units, facing, and 1 while the prediction holds the body off the

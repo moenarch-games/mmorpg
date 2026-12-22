@@ -7,7 +7,9 @@ certificate (valid 10 days, as WebTransport certificate hashes require at most
 with `?server=<admission route>&certHash=<SHA-256>`. One character runs; the
 other page must see it move through its own decoded projections. Closing the
 running page must remove its unit from the other page's projections once the
-host's reconnect grace (one second here) has passed. Nothing is mocked: the
+host's reconnect grace (one second here) has passed. A second host runs the
+combat sandbox, whose fight plays by the fresh rules: two pages fight there and
+see each other's figures, shots and the foes (#1945). Nothing is mocked: the
 pages use the production bundle, browser WebTransport and the real host.
 
 Prerequisites: those of scripts/smoke-browser.py (a built web/dist, Playwright
@@ -59,6 +61,8 @@ GPU_ARGS = GPU_FLAGS(webgpu=True)
 # Entering the world: the WebGPU world first fetches its bundle files, builds its zone and uploads it.
 ENTRY_TIMEOUT_MS = 15_000 if SOFTWARE else 90_000
 TICK_HZ = 60
+# The combat sandbox (`mmorpg_core::sandbox::ZONE_ID`), whose hosted fight plays by the fresh rules (#1945).
+SANDBOX_ZONE = 910
 GRACE_TICKS = TICK_HZ
 READY_TIMEOUT_S = 60
 # Units per metre; the run must carry the character well past its neighbours on the spawn grid.
@@ -97,7 +101,10 @@ def development_certificate(directory: Path) -> tuple[Path, Path, str]:
     return certificate, key, base64.b64encode(hashlib.sha256(der).digest()).decode()
 
 
-class OnlineAcceptance(unittest.TestCase):
+class OnlinePages(unittest.TestCase):
+    """One real zone host running `ZONE` and the pages that join it; its subclasses hold the tests."""
+    ZONE = GREYHAVEN_ZONE
+
     @classmethod
     def setUpClass(cls):
         dist = ROOT / "web" / "dist"
@@ -122,10 +129,10 @@ class OnlineAcceptance(unittest.TestCase):
         cls.cleanups.append(temporary.cleanup)
         certificate, key, cls.certificate_hash = development_certificate(Path(temporary.name))
         transport_port, status_port = free_port(socket.SOCK_DGRAM), free_port(socket.SOCK_STREAM)
-        cls.route = f"https://127.0.0.1:{transport_port}/game/matches/zone-{GREYHAVEN_ZONE}"
+        cls.route = f"https://127.0.0.1:{transport_port}/game/matches/zone-{cls.ZONE}"
         environment = {key_: value for key_, value in os.environ.items() if key_ not in {"MMORPG_RECOVERY_DIR", "MMORPG_CHARACTER_DIR", "MMORPG_PERSISTENCE_MODE", "MMORPG_BIND_IP"}}
         environment.update({
-            **host_env(cert=certificate, key=key, port=transport_port, status_port=status_port, drain_grace_ms=200,
+            **host_env(cert=certificate, key=key, zones=cls.ZONE, port=transport_port, status_port=status_port, drain_grace_ms=200,
                        MMORPG_ROUTE_PREFIX="/game", MMORPG_RECONNECT_GRACE_TICKS=GRACE_TICKS),
             **cls.host_environment(),
         })
@@ -386,6 +393,7 @@ class OnlineAcceptance(unittest.TestCase):
                     page.keyboard.up("KeyW")
         return route
 
+class OnlineAcceptance(OnlinePages):
     def test_outpost_practice_keeps_the_hud_and_combat_private(self):
         def transport_commands(page):
             # The WebTransport command frame has an eight-byte header. The zone's
@@ -875,6 +883,137 @@ class OnlineAcceptance(unittest.TestCase):
             "runnerGoneFromWatcherAfterSeconds": round(gone_after, 2),
             "watcherTick": self.projection(watcher)["tick"],
         })
+
+
+class FreshFightAcceptance(OnlinePages):
+    """Two pages in the combat sandbox a zone host runs, whose fight plays by the fresh rules (#1945): what
+    each draws of the other and of the foes is rebuilt from its own projections."""
+    ZONE = SANDBOX_ZONE
+
+    def fighters(self, page):
+        return page.evaluate("window.__valeDebug.freshFighters()")
+
+    def take_the_mouse(self, page):
+        page.locator("#world").click()
+        self.wait_for(page, "document.pointerLockElement === document.querySelector('#world')")
+        self.wait_for(page, "window.__valeDebug.controls().pointer === 'camera'")
+
+    def look(self, page, x, z, pitch=0):
+        """Turns the camera, and with it the fighter's look, toward the point, by locked mouse motion."""
+        page.evaluate("""([x, z, pitch]) => {
+          const canvas = document.querySelector('#world');
+          const [ox,, oz] = window.__valeDebug.projection().entities[0].position;
+          const turn = Math.atan2(x - ox, z - oz) - window.__valeDebug.controls().heading;
+          const dx = -Math.atan2(Math.sin(turn), Math.cos(turn)) / 0.006;
+          for (let i = 0; i < 5; i++) {
+            canvas.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, pointerId: 1, pointerType: 'mouse',
+              isPrimary: true, movementX: dx / 5, movementY: pitch / 5}));
+          }
+        }""", [x, z, pitch])
+        self.frames(page, 20)
+
+    def watch(self, page, player_id):
+        """Samples, frame by frame, what `page` draws of the fighter and the foes and the shots it sees."""
+        page.evaluate("""id => {
+          const seen = window.__seen = {reach: [], shots: 0, feet: [], foes: {}, stop: false};
+          const span = (range, value) => [Math.min(range?.[0] ?? value, value), Math.max(range?.[1] ?? value, value)];
+          (function next() {
+            if (seen.stop) return;
+            const drawn = window.__valeDebug.freshFighters();
+            const body = drawn.bodies.find(({player}) => player === id);
+            if (body) {
+              seen.reach.push(Math.hypot(body.hand[0] - body.head[0], body.hand[2] - body.head[2]));
+              seen.feet.push([body.head[0], body.head[2]]);
+            }
+            for (const {foe, capsules} of drawn.foes) {
+              // How far its first two capsules lie apart: the pose's own shape, wherever the body stands.
+              const bend = Math.hypot(...[0, 1, 2].map(axis => capsules.at(-1)[axis] - capsules[0][axis]));
+              seen.foes[foe] = {bend: span(seen.foes[foe]?.bend, bend), at: capsules[0].slice(0, 3)};
+            }
+            const view = window.__valeDebug.complete(window.__valeDebug.worldSource().latestProjection());
+            seen.shots = Math.max(seen.shots, view.projectiles.length);
+            requestAnimationFrame(next);
+          })();
+        }""", player_id)
+
+    def watched(self, page):
+        return page.evaluate("(() => { window.__seen.stop = true; return window.__seen; })()")
+
+    def press(self, page, held=6, button="left"):
+        page.mouse.down(button=button)
+        self.frames(page, held)
+        page.mouse.up(button=button)
+
+    def health(self, page, creature):
+        return page.evaluate("""id => window.__valeDebug.complete(window.__valeDebug.worldSource().latestProjection())
+          .entities.find(e => e.kind === 'creature' && e.entityId === id)?.healthPercent ?? null""", creature)
+
+    def test_two_pages_fight_in_one_fresh_zone(self):
+        archer = self.open_player("fresh-archer", animated=True, class_label="Ranger")
+        warden = self.open_player("fresh-warden", animated=True, class_label="Warden")
+        pages = {"archer": archer, "warden": warden}
+        ids = {name: self.projection(page)["viewerId"] for name, page in pages.items()}
+        for page in pages.values():
+            self.wait_for(page, "ids => { const {players} = window.__valeDebug.freshFighters(); return ids.every(id => players.includes(id)); }", list(ids.values()))
+            foes = {foe["foe"]: foe for foe in self.fighters(page)["foes"]}
+            self.assertEqual(set(foes), {"bandit", "brute", "wolf"}, "every foe of the sandbox stands in the page")
+            expect(page.locator(".fresh-fight")).to_be_visible()
+            self.take_the_mouse(page)
+        bandit = foes["bandit"]
+        x, z = bandit["capsules"][0][0] * 100, bandit["capsules"][0][2] * 100
+
+        # The archer looses its chain at the bandit; the warden's page sees its body draw and its arrows fly.
+        self.look(archer, x, z)
+        self.look(warden, x, z)
+        self.watch(warden, ids["archer"])
+        for _ in range(4):
+            self.press(archer, held=40)
+            self.frames(archer, 20)
+        shot = self.watched(warden)
+        self.assertGreater(max(shot["reach"]) - min(shot["reach"]), 0.1, "the archer's figure moves on the other page")
+        self.assertGreater(shot["shots"], 0, "the archer's arrows fly on the other page")
+
+        # The warden swings, charges, uses a slot and rolls; the archer's page sees the figure do it.
+        def seen_by_archer(act):
+            self.watch(archer, ids["warden"])
+            act()
+            self.frames(warden, 60)
+            return self.watched(archer)
+
+        def slot():
+            warden.keyboard.press("KeyR")
+
+        def roll():
+            warden.keyboard.press("ShiftLeft")
+
+        seen = {"swing": seen_by_archer(lambda: self.press(warden, held=30)),
+                "charge": seen_by_archer(lambda: self.press(warden, held=60, button="right")),
+                "slot": seen_by_archer(slot), "roll": seen_by_archer(roll)}
+        moved = {name: max(run["reach"]) - min(run["reach"]) for name, run in seen.items()}
+        self.evidence["wardenSeenByArcher"] = moved
+        self.assertGreater(moved["swing"], 0.2, "the warden's cut shows on the other page")
+        self.assertGreater(moved["charge"], 0.2, "the warden's charged blow shows on the other page")
+        feet = seen["roll"]["feet"]
+        self.assertGreater(math.dist(feet[0], feet[-1]), 1.0, "the roll carries the warden on the other page")
+
+        # Struck from afar, the bandit comes and swings: its own pose changes on both pages.
+        self.watch(warden, ids["archer"])
+        deadline = time.monotonic() + 40
+        while self.health(archer, bandit["creature"]) == 100:
+            self.assertLess(time.monotonic(), deadline, "no arrow struck the bandit")
+            at = next(foe for foe in self.fighters(archer)["foes"] if foe["foe"] == "bandit")["capsules"][1]
+            self.look(archer, at[0] * 100, at[2] * 100)
+            self.press(archer, held=30)
+            self.frames(archer, 30)
+        archer.screenshot(path=str(ARTIFACTS / "fresh-archer-fights.png"))
+        warden.screenshot(path=str(ARTIFACTS / "fresh-warden-sees.png"))
+        self.frames(warden, 240)
+        fight = self.watched(warden)
+        low, high = fight["foes"]["bandit"]["bend"]
+        self.assertGreater(high - low, 0.1, "the bandit's figure moves")
+        self.evidence.update({"archerSeenByWarden": [min(shot["reach"]), max(shot["reach"])], "shotsAtOnce": shot["shots"],
+                              "foesSeenByWarden": fight["foes"], "banditHealth": self.health(warden, bandit["creature"]),
+                              "drawn": {name: self.fighters(page) for name, page in pages.items()}})
 
 
 if __name__ == "__main__":

@@ -250,6 +250,7 @@ pub use evidence::{
     EVIDENCE_HEIGHT_UNITS, EvidenceId, EvidenceSpot, MAX_EVIDENCE_DIRECTIONS_BYTES,
     MAX_EVIDENCE_REACH_UNITS,
 };
+pub use fight::projected as projected_fight;
 pub use fight::{
     FightAim, FightAimPreview, FightFrom, FightHit, FightInput, FightModels, FightSkeleton,
     FightSlotView, FightState, FightTell, FightView, FoeRing, FoeSkeleton, FoeState, MAX_AIM_PITCH,
@@ -496,6 +497,10 @@ pub const MAX_VISIBLE_ENTITIES: usize = 64;
 /// every visible player do not fit one budgeted sheet with it; the others' looks carry
 /// [`FaceDetail::DEFAULT`].
 pub const MAX_FACE_DETAILS: usize = 16;
+/// Looks a projection lists, nearest first: more than the records one datagram can carry, so
+/// every drawn player has its look, and few enough that the sheet fits beside a fresh fight's
+/// state (#1945).
+pub const MAX_PROJECTED_LOOKS: usize = 48;
 
 /// Player intent. The session runtime supplies identity and sequence separately.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

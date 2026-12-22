@@ -121,7 +121,16 @@ pub fn content_with_clips(
     authored: bool,
 ) -> Result<Arc<ZoneContent>, ZoneError> {
     crate::greyhaven_vale::install();
-    let content = floor(templates(), opponents)?
+    assemble(floor(templates(), opponents, false)?, fresh, authored)
+}
+
+/// `floor` with Greyhaven's abilities, shields, feel and, when `fresh`, fighting rules.
+fn assemble(
+    floor: ZoneContent,
+    fresh: bool,
+    authored: bool,
+) -> Result<Arc<ZoneContent>, ZoneError> {
+    let content = floor
         .with_rng_seed(crate::greyhaven_vale::RNG_SEED)
         // The same strikes, creature abilities and shields as Greyhaven's (#1783).
         .with_timed_combat(mmorpg_core::TimedCombat::ARENA)?
@@ -152,7 +161,43 @@ pub fn content_with_clips(
 static EMPTY: LazyLock<Arc<ZoneContent>> =
     LazyLock::new(|| content(&[]).expect("the empty combat sandbox is valid"));
 
-/// The sandbox without opponents: what clients present for [`ZONE_ID`].
+/// The foes that stand in the sandbox a zone host runs, one of each kind that fights on a skeleton
+/// (`content/fight/foes.json`): apart, and far enough from the start to walk up to.
+const HOSTED_FOES: [(&str, i16); 3] = [("bandit", -20), ("wolf", 10), ("brute", 40)];
+const HOSTED_DISTANCE: u16 = 2_600;
+
+static HOSTED: LazyLock<Arc<ZoneContent>> = LazyLock::new(|| {
+    crate::greyhaven_vale::install();
+    let templates = templates();
+    let opponents = HOSTED_FOES.map(|(foe, bearing)| {
+        let template = crate::greyhaven_vale::units::foes()
+            .into_iter()
+            .filter(|(_, kind)| kind == foe)
+            .filter_map(|(id, _)| templates.iter().find(|template| template.id == id))
+            .min_by_key(|template| (template.min_level, template.id))
+            .expect("a creature fights as each foe");
+        Opponent {
+            template: template.id,
+            level: template.min_level,
+            count: 1,
+            distance: HOSTED_DISTANCE,
+            bearing,
+        }
+    });
+    floor(templates, &opponents, true)
+        .and_then(|floor| assemble(floor, true, false))
+        .expect("the hosted combat sandbox is valid")
+});
+
+/// The sandbox as a zone host runs [`ZONE_ID`] (#1945) and every client presents and predicts it:
+/// one fight by the fresh rules, the same for everyone, so both sides have its content revision.
+/// A page that hosts its own sandbox builds its own fight ([`content_with`]) on the same floor.
+#[must_use]
+pub fn hosted() -> Arc<ZoneContent> {
+    Arc::clone(&HOSTED)
+}
+
+/// The sandbox without opponents.
 #[must_use]
 pub fn empty() -> Arc<ZoneContent> {
     Arc::clone(&EMPTY)
@@ -201,6 +246,28 @@ mod tests {
         for sandbox in [empty(), content(&boars).unwrap()] {
             assert_eq!(sandbox.combat_rules(), greyhaven.combat_rules());
             assert_eq!(sandbox.movement_feel(), greyhaven.movement_feel());
+        }
+    }
+
+    #[test]
+    fn a_hosted_sandbox_has_every_foe_and_its_players_arrive_on_the_floor() {
+        let hosted = hosted();
+        assert_eq!(
+            crate::content_for_zone(ZONE_ID).revision(),
+            hosted.revision()
+        );
+        assert!(hosted.is_sandbox() && hosted.fight_rules().is_some());
+        let foes: std::collections::BTreeSet<_> = hosted
+            .creature_spawns()
+            .iter()
+            .filter_map(|spawn| Some(hosted.foe(spawn.template)?.name.clone()))
+            .collect();
+        assert_eq!(foes.len(), 3);
+        let mut zone = mmorpg_core::ZoneSimulation::with_content(ZONE_ID, hosted).unwrap();
+        for player in 1..=40 {
+            zone.add_player(player).unwrap();
+            let own = zone.snapshot_for_player(player).unwrap().entities[0].position;
+            assert!(on_floor([own[0], own[2]], 50), "player {player} at {own:?}");
         }
     }
 

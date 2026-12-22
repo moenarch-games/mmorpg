@@ -843,6 +843,7 @@ mod tests {
             party: None,
             depths_loot: None,
             looks: Vec::new(),
+            fight: None,
             doors: Vec::new(),
             projectiles: Vec::new(),
             debris: Vec::new(),

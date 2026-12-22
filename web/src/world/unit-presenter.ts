@@ -2,6 +2,8 @@ import type { IndexedMeshGeometry, Matrix4Values, RendererSceneNode } from "@mor
 import type { EntityRef, IngestedProjection, StrikeAim, ProjectionView } from "../replication";
 import { KIND_CODE, KINDS, UnitRecords } from "../unit-records";
 import type { ImpactFamily } from "./impact-effects";
+import type { FightSkeletons } from "../generated/mmorpg-wasm/mmorpg_wasm.js";
+import type { PredictionHandle } from "./own-body-prediction";
 import type { ShownUnits } from "./world-source";
 import type { SoundOps } from "./world-sound";
 import type { Color } from "./scenery";
@@ -49,6 +51,9 @@ export type UnitPresenterHandle = {
   takeAudio(): Float64Array;
   /** The cue kind and key of each play the last `takeAudio` took, one per line (each ended by `\n`). */
   takeAudioStrings(): string;
+  /** The fresh fighters and foes of the last frame's units, rebuilt from the projections (#1945); the second draws the viewer's own as predicted. */
+  fightSkeletons?(): FightSkeletons | undefined;
+  predictedFightSkeletons?(prediction: PredictionHandle): FightSkeletons | undefined;
   /** The livestock among the last frame's units (#1019): per sheep 16 model floats, the clip index and the clip time. */
   livestockFrame(seconds: number, animate: boolean): Float32Array;
   /**
@@ -521,6 +526,11 @@ export class SharedUnits {
     for (let at = 0; at < ops.words.length; at += ops.words[at] === 0 ? 5 : 2) { plays ||= ops.words[at] === 0; }
     ops.strings = plays ? this.#handle.takeAudioStrings().split("\n") : NO_STRINGS;
     return ops;
+  }
+
+  /** The fresh fighters and foes of the last frame's units (#1945), the viewer's own from `prediction` if given; null outside a fresh fight. */
+  fightSkeletons(prediction: PredictionHandle | null): FightSkeletons | null {
+    return (prediction ? this.#handle.predictedFightSkeletons?.(prediction) : this.#handle.fightSkeletons?.()) ?? null;
   }
 
   /** The livestock among the last frame's units (#1019), for `Livestock.update`: per sheep 16 model floats, clip and time. */

@@ -55,3 +55,20 @@ fn interpolation_visits_each_bracketing_record_once_and_warm_frames_never_alloca
         assert_eq!(run.step_tracks, run.units, "{entities}: {run:?}");
     }
 }
+
+/// The bodies of a projected fresh fight (#1945, `projected-fight-frame`): each fighter is rebuilt
+/// once a frame, at a cost of its own whoever stands beside it.
+#[test]
+fn a_projected_fight_rebuilds_each_body_once_a_frame() {
+    let one = unit_layout::projected_fight(1);
+    assert!(one.swept_lines > 0, "{one:?}");
+    for fighters in [8, 32] {
+        let run = unit_layout::projected_fight(fighters);
+        assert_eq!(run.skeletons, fighters, "{run:?}");
+        assert_eq!(run.swept_lines, fighters * one.swept_lines, "{run:?}");
+        assert!(
+            run.warm_frame_allocations <= fighters * one.warm_frame_allocations,
+            "{fighters}: {run:?} beside {one:?}"
+        );
+    }
+}

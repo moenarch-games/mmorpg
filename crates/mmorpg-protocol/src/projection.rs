@@ -3,10 +3,11 @@
 //! resource and cast, the target's target and cast, the sheets the client
 //! lacks (#544; doors, pieces, the raid signal and waystones travel in sheets too, #882), the
 //! nearby summoned terrain and traps, events, chat, then entities by relevance until the budget
-//! is used).
+//! is used, each followed by its figure where the zone plays by the fresh fighting rules, #1945).
 
 use std::collections::BTreeSet;
 
+use mmorpg_core::projected_fight::FightProjection;
 use mmorpg_core::{
     CastView, ClassChoice, EntityKind, EntityRef, EntitySnapshot, GLOBAL_COOLDOWN_TICKS, GuardView,
     MAX_CHAT_PER_TICK, MAX_EVENTS_PER_PLAYER, MAX_VISIBLE_ENTITIES, PlayerProjection, ResourceKind,
@@ -14,6 +15,10 @@ use mmorpg_core::{
 };
 
 use crate::codec::Codec;
+use crate::fights::{
+    FIGHT_BIT, FIGHT_TICK_BYTES, FigurePlan, STEADY_FIGURE_BYTES, decode_figure, decode_own,
+    encode_own,
+};
 use crate::records::{CastRecord, DebrisRecord, EntityRecord, LoadRecord, ProjectileRecord};
 use crate::sheet::{
     Abilities, PublishStamps, SHEET_COUNT, Sheet, SheetEncodingCache, SheetRevisions,
@@ -92,7 +97,8 @@ const MAX_PER_TICK_BYTES: usize = 2
     + MAX_CHAT_SECTION_BYTES
     + mmorpg_core::MAX_VISIBLE_SUMMONED * SUMMONED_RECORD_BYTES
     + mmorpg_core::MAX_VISIBLE_TRAPS * TRAP_RECORD_BYTES
-    + 2 * ENTITY_RECORD_BYTES;
+    + 2 * ENTITY_RECORD_BYTES
+    + FIGHT_TICK_BYTES;
 
 /// Every per-tick section at its largest on a tick without events or chat.
 pub(crate) const MAX_QUIET_TICK_BYTES: usize =
@@ -209,6 +215,12 @@ fn pack(
         MAX_EVENTS_PER_PLAYER,
         "player projection has too many events",
     )?;
+    let fight = snapshot.fight.as_ref();
+    if fight.is_some_and(|fight| fight.figures.len() != snapshot.entities.len()) {
+        return Err(ProtocolError::new("a fight shows one figure per entity"));
+    }
+    // What the fight takes beside this tick's sections (#1945); nothing outside the fresh rules.
+    let fight_bytes = fight.map_or(0, |_| FIGHT_TICK_BYTES);
     let mut payload = Vec::with_capacity(budget.min(MAX_PLAYER_PROJECTION_BYTES));
     encode_common_header(
         &mut payload,
@@ -333,6 +345,7 @@ fn pack(
             + chat_payload.len()
             + 2
             + 2 * ENTITY_RECORD_BYTES
+            + fight_bytes
             + 1
             + 1,
     );
@@ -363,6 +376,10 @@ fn pack(
         mask |= 1 << sheet.index();
         payload.extend_from_slice(&bytes);
     }
+    if let Some(fight) = fight {
+        mask |= FIGHT_BIT;
+        encode_own(&mut payload, &fight.own)?;
+    }
     payload[mask_offset..mask_offset + 2].copy_from_slice(&mask.to_be_bytes());
     payload.extend_from_slice(&world_payload);
     // Plan a conservative entity prefix once, before removing cosmetic records.
@@ -370,13 +387,24 @@ fn pack(
     let reserved =
         payload.len() + 1 + usize::from(event_count) * EVENT_RECORD_BYTES + chat_payload.len() + 2;
     // Projectiles (#286) come after the viewer and its target but before other entities.
-    let projectiles = (budget.saturating_sub(reserved + 1 + 2 * ENTITY_RECORD_BYTES)
+    let figures_room = fight.map_or(0, |_| 2 * STEADY_FIGURE_BYTES);
+    let projectiles = (budget
+        .saturating_sub(reserved + 1 + 2 * ENTITY_RECORD_BYTES + figures_room)
         / PROJECTILE_RECORD_BYTES)
         .min(MAX_WIRE_PROJECTILES)
         .min(snapshot.projectiles.len());
     // The projectile count and records, then the debris count byte.
     let reserved = reserved + 1 + projectiles * PROJECTILE_RECORD_BYTES + 1;
-    let planned = (budget.saturating_sub(reserved) / ENTITY_RECORD_BYTES)
+    let room = budget.saturating_sub(reserved);
+    let figures = fight
+        .map(|fight| {
+            let listed = fight.figures.len().min(MAX_WIRE_ENTITIES);
+            FigurePlan::new(&fight.figures[..listed], ENTITY_RECORD_BYTES, room)
+        })
+        .transpose()?;
+    let planned = figures
+        .as_ref()
+        .map_or(room / ENTITY_RECORD_BYTES, |plan| plan.encoded.len())
         .min(MAX_WIRE_ENTITIES)
         .min(snapshot.entities.len());
     let visible: BTreeSet<_> = snapshot.entities[..planned]
@@ -411,11 +439,15 @@ fn pack(
     let mut packed_entities = 0_u16;
     // Projectiles and the debris count follow the entities.
     let projectile_bytes = 1 + projectiles * PROJECTILE_RECORD_BYTES + 1;
-    for entity in snapshot.entities.iter().take(planned) {
-        if payload.len() + ENTITY_RECORD_BYTES + projectile_bytes > budget {
+    for (index, entity) in snapshot.entities.iter().take(planned).enumerate() {
+        let figure = figures
+            .as_ref()
+            .map_or(&[][..], |plan| plan.encoded[index].as_slice());
+        if payload.len() + ENTITY_RECORD_BYTES + figure.len() + projectile_bytes > budget {
             break;
         }
         entity.encode(&mut payload)?;
+        payload.extend_from_slice(figure);
         packed_entities += 1;
     }
     payload[count_offset..count_offset + 2].copy_from_slice(&packed_entities.to_be_bytes());
@@ -774,6 +806,8 @@ fn decode_projection(
     }
 
     let mask = u16::from_be_bytes(take(payload, &mut offset)?);
+    let fights = mask & FIGHT_BIT != 0;
+    let mask = mask & !FIGHT_BIT;
     if u32::from(mask) >> SHEET_COUNT != 0 {
         return Err(ProtocolError::new("unknown sheet in the sheet mask"));
     }
@@ -788,6 +822,9 @@ fn decode_projection(
             });
         }
     }
+    let own_fight = fights
+        .then(|| decode_own(payload, &mut offset))
+        .transpose()?;
     let summoned = crate::wire::decode_summoned_views(payload, &mut offset)?;
     let traps = crate::wire::decode_trap_views(payload, &mut offset)?;
     let event_count = decode_u8_count(
@@ -818,8 +855,13 @@ fn decode_projection(
         "snapshot exceeds configured visible entity capacity",
     )?;
     let mut entities = Vec::with_capacity(count);
+    let mut figures = Vec::with_capacity(if fights { count } else { 0 });
     for _ in 0..count {
-        entities.push(EntitySnapshot::decode(payload, &mut offset)?);
+        let entity = EntitySnapshot::decode(payload, &mut offset)?;
+        if fights {
+            figures.push(decode_figure(payload, &mut offset, entity.kind)?);
+        }
+        entities.push(entity);
     }
     let count = decode_u8_count(
         payload,
@@ -1024,6 +1066,7 @@ fn decode_projection(
         party,
         depths_loot,
         looks,
+        fight: own_fight.map(|own| FightProjection { own, figures }),
     };
     Ok((snapshot, sheets))
 }
@@ -1278,6 +1321,7 @@ pub(crate) mod tests {
         slots[1] = Some(mmorpg_core::ItemStack::new(mmorpg_core::ItemId::new(2), 1).unwrap());
         slots[15] = Some(mmorpg_core::ItemStack::new(mmorpg_core::ItemId::new(1), 20).unwrap());
         ZoneSnapshot {
+            fight: None,
             debris: Vec::new(),
             loads: Vec::new(),
             party: None,
@@ -2872,6 +2916,7 @@ pub(crate) mod tests {
             party: None,
             depths_loot: None,
             looks: Vec::new(),
+            fight: None,
             raid: Some(mmorpg_core::RaidView {
                 phase: 2,
                 integrity: 63,
