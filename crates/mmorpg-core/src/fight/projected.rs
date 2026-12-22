@@ -408,6 +408,7 @@ pub struct ProjectedSkeletons {
 }
 
 /// One projected unit's body.
+#[allow(clippy::large_enum_variant)]
 enum Shown {
     Fighter(FightSkeleton),
     Foe(FoeSkeleton),
