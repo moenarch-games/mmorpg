@@ -25,6 +25,12 @@ WebGPU world's longer entry. `MMORPG_SMOKE_RENDERER=swiftshader` opts back into 
 WebGL 2 without a preference. The tests that inspect the three.js client's own nodes only apply
 to WebGL 2.
 
+Under WSL the default Vulkan backend finds only llvmpipe, a CPU renderer. The GPU is reached by OpenGL over D3D12:
+
+    GALLIUM_DRIVER=d3d12 LD_LIBRARY_PATH=/usr/lib/wsl/lib MMORPG_SMOKE_ANGLE=gl python3 scripts/smoke-browser-online.py
+
+The evidence names the renderer the pages drew with.
+
 Evidence (screenshots, positions, host log) goes to artifacts/browser-online/.
 """
 from __future__ import annotations
@@ -57,7 +63,9 @@ RENDERER = os.environ.get("MMORPG_SMOKE_RENDERER", "webgl2")
 # SwiftShader, opted into with `swiftshader`: the pages open without a preference on a software WebGL 2.
 SOFTWARE = RENDERER == "swiftshader"
 # Chromium's WebGL 2 and WebGPU on the host's Vulkan driver, as `scripts/smoke-graphics-backends.py` launches it.
-GPU_ARGS = GPU_FLAGS(webgpu=True)
+# ANGLE's backend on the GPU: under WSL Mesa has no Vulkan driver for it, only OpenGL over D3D12, which has no WebGPU.
+ANGLE = os.environ.get("MMORPG_SMOKE_ANGLE", "vulkan")
+GPU_ARGS = GPU_FLAGS(webgpu=ANGLE == "vulkan", angle=ANGLE)
 # Entering the world: the WebGPU world first fetches its bundle files, builds its zone and uploads it.
 ENTRY_TIMEOUT_MS = 15_000 if SOFTWARE else 90_000
 TICK_HZ = 60
@@ -162,6 +170,14 @@ class OnlinePages(unittest.TestCase):
         cls.cleanups.append(cls.playwright.stop)
         cls.browser = cls.playwright.chromium.launch(args=SOFTWARE_GL_FLAGS if SOFTWARE else GPU_ARGS)
         cls.cleanups.append(cls.browser.close)
+        probe = cls.browser.new_page()
+        cls.renderer = probe.evaluate("""() => {
+          const gl = document.createElement('canvas').getContext('webgl2');
+          const info = gl?.getExtension('WEBGL_debug_renderer_info');
+          return gl ? gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : null;
+        }""")
+        probe.close()
+        print(f"The pages draw with {cls.renderer}", file=sys.stderr)
 
     @classmethod
     def stop_host(cls):
@@ -277,6 +293,7 @@ class OnlinePages(unittest.TestCase):
             player["context"].close()
         self.evidence["pages"] = evidence
         self.evidence["route"] = self.route
+        self.evidence["renderer"] = self.renderer
         (ARTIFACTS / "online-evidence.json").write_text(json.dumps(self.evidence, indent=2))
         for player in self.players:
             self.assertEqual(player["errors"], [], f"{player['name']} raised an uncaught error")
