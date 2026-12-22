@@ -16,6 +16,7 @@ const BUCKETS = 480;
 /** Timeline colours by marker kind; the order is how telling a kind is when markers share a bucket. */
 export const MARKER_KINDS: readonly { kind: string; label: string; colour: string }[] = [
   { kind: "death", label: "death", colour: "#f4f4f4" },
+  { kind: "mutual", label: "mutual impact", colour: "#ffd9f0" },
   { kind: "hit", label: "hit", colour: "#e5484d" },
   { kind: "dodge", label: "dodge", colour: "#3dd68c" },
   { kind: "block", label: "block", colour: "#4aa8ff" },

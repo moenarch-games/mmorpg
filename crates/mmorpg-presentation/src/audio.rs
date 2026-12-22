@@ -46,6 +46,9 @@ const WINDUP_BIT: u64 = 1 << 40;
 /// Cue kind of a heavy weapon's hit (#1764); mmorpg adds it to the bundle's manifest as the
 /// bundle's hit, louder by the combat feel's `sound.heavy_gain_db`.
 pub const HEAVY_HIT: &str = "combat.hit.heavy";
+/// Cue kind of two units that struck each other at once (#1912), over their two hits; mmorpg adds
+/// it to the bundle's manifest.
+pub const MUTUAL_IMPACT: &str = "combat.mutualImpact";
 /// Cue kind of a light weapon's hit, quieter by `sound.light_gain_db`.
 pub const LIGHT_HIT: &str = "combat.hit.light";
 
@@ -135,6 +138,16 @@ pub fn sound_manifest(bundle: &str) -> Result<String, String> {
             cue["gain_db"] = (gain + f64::from(change)).into();
             cues.push(cue);
         }
+    }
+    // Steel on steel over the two hits (#1912): the bundle's broken guard stands in for a sound
+    // of its own.
+    if let Some(mut cue) = cues
+        .iter()
+        .find(|cue| cue["kind"] == "combat.guardBroken")
+        .cloned()
+    {
+        cue["kind"] = MUTUAL_IMPACT.into();
+        cues.push(cue);
     }
     cues.push(serde_json::json!({
         // Restrained: below an impact, spatial, one per caster. The bundle has no
@@ -256,6 +269,9 @@ impl AudioCues {
                 }
                 ZoneEvent::Blocked { target, .. } => {
                     Some(("combat.blocked", target, audio_entity(target)))
+                }
+                ZoneEvent::MutualImpact { target, .. } => {
+                    Some((MUTUAL_IMPACT, target, audio_entity(target)))
                 }
                 ZoneEvent::GuardBroken { target, .. } => {
                     Some(("combat.guardBroken", target, audio_entity(target)))
